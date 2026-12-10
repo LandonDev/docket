@@ -28,6 +28,10 @@ describe('session params', () => {
     expect(auto.approvalMode).toBe('allowAll')
     expect(auto.config).toEqual({ mcpServers: { app: { transport: 'stdio', command: '/usr/bin/node', args: ['/app/scripts/app-mcp-bridge.mjs'], env: bridge.env, mode: 'optional' } } })
     expect(mcpServersOf(null)).toBeUndefined()
+    // the app's own endpoint: a streamable HTTP server, the token in a header
+    expect(mcpServersOf({ url: 'http://127.0.0.1:5000/mcp', headers: { Authorization: 'Bearer t' } })).toEqual({
+      app: { transport: 'streamableHttp', url: 'http://127.0.0.1:5000/mcp', headers: { Authorization: 'Bearer t' }, mode: 'optional' }
+    })
     expect(sessionResumeParams('abc', { cwd: '/w', model: 'm', permission: 'edits', bridge })).toMatchObject({ sessionId: 'abc', modelId: 'm', permissionProfile: ':ask-me', config: { mcpServers: { app: { transport: 'stdio' } } } })
   })
 

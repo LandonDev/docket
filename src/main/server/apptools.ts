@@ -308,8 +308,14 @@ export interface AppBridgeInfo {
 
 let bridge: AppBridgeInfo | null = null
 let bridgeMissingAt: string | undefined
+const bridgeEnds = new Set<() => void>()
+/** Runs `end` whenever the bridge is set again or taken away: what was served for the old one goes with it (appMcpHttp.ts). */
+export function onAppBridgeEnd(end: () => void): void {
+  bridgeEnds.add(end)
+}
 /** The bridge's launch; with no `tokens` given, a fresh random key. Null with `missingAt`: the script was not there. */
 export function setAppBridge(info: (Omit<AppBridgeInfo, 'tokens'> & { tokens?: MacThreadTokens }) | null, missingAt?: string): void {
+  for (const end of bridgeEnds) end()
   bridge = info && { ...info, tokens: info.tokens ?? new MacThreadTokens(null, 'app-bridge') }
   bridgeMissingAt = info ? undefined : missingAt
 }

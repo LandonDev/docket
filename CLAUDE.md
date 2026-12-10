@@ -168,8 +168,9 @@ Read the file a task touches before changing that subject.
   (installGate.ts), the version each thread started on (`sessions.app_version`), GPT-6.2 Sol and Astra
   (defaults unchanged), the request shape trace and the codex
   model-metadata wait. [docs/agents/provider-traffic.md](docs/agents/provider-traffic.md)
-- **The app bridge** — scripts/app-mcp-bridge.mjs, Codex's and Muse's app
-  tools, Antigravity's over loopback HTTP (`TEMP_CODE_MCP_HTTP`, `httpRefusal`) with `ask_user_question` (`TEMP_CODE_ASK`); every `app.*` call carries the thread's own `appToken`, checked by
+- **The app bridge** — scripts/app-mcp-bridge.mjs, the app tools of Codex, Muse and Antigravity, served in
+  process over loopback HTTP (appMcpHttp.ts, `httpRefusal`; the child is Codex's and Muse's fallback,
+  `TEMP_CODE_APP_TOOLS_STDIO=1`) with `ask_user_question` (`TEMP_CODE_ASK`); every `app.*` call carries the thread's own `appToken`, checked by
   `bridgeCallRefusal` (apptools.ts); undeclared arguments refused.
   [docs/agents/app-bridge.md](docs/agents/app-bridge.md)
 - **Prompt overhead** — what a fresh thread's first request carries, measured

@@ -3938,15 +3938,32 @@ waiting or running. The host's own jobs wait for a quiet loop. CLAUDE.md
 "The interactive lane" has the rules.
 
 **The cap.** `admission.maxRunning` when pinned, else
-floor((budget − reserve) / per-process RSS). The budget is the smaller of
+floor((budget − reserve) / per-process memory). The budget is the smaller of
 the cgroup's `memory.high` or `memory.max` and the machine's RAM. The
 reserve is the larger of 25% and 8 GiB on Linux, of 50% and 16 GiB on
-macOS. The per-process figure is the median RSS of the live harnesses,
-450 MB until five samples exist. Admission pauses while free memory is
+macOS. The per-process figure is the median of the live harnesses: on
+Linux each one's PSS (`Pss` in /proc/<pid>/smaps_rollup), since every
+`claude` maps the same binary and RSS counts it once per process; RSS on
+macOS and Windows. Until five samples exist it is 240 MB on Linux, 450 MB
+elsewhere. On the box on 2026-12-10 (69,120 MB to share) `claude` read a
+median 295 MB RSS but 188 MB PSS: the cap went from 234 to 367, and from
+153 to 288 before any sample. Admission pauses while free memory is
 under 10% of the budget. On the box that is near 120 threads; on a 48 GiB
 Mac, near 54. Every harness process counts, roots and subagents; Start
 now and the focused thread's sends go past it. Settings → Threads (this
 Mac) and each computer's page have Threads at once: "118 of 120 running, 7 waiting".
+
+**Idle release.** A harness idle for two minutes is put down
+(`IDLE_DISPOSE_MS`, sessions.ts `sweepIdle`, every 20 s); the session stays
+listed and its next send resumes it. A thread still starting, or with a card
+waiting on him, is never put down, and a harness booted ahead of a send
+(`focusBoot`) counts from that boot. A driver may keep its own time
+(`idleDisposeMs`: Pi's 30 minutes, its sessions are costly to rebuild). A
+harness whose tree listens on a port (a dev server it started, threadPorts.ts
+`listensUnder`; not the harness's own port, nor a test runner's) is kept until
+the port closes. The box's headed browser stops after 5 idle minutes
+(chromium.ts `IDLE_STOP_MS`). sessions-leak.test.ts deletes twenty threads
+and finds no key of theirs left in any of the registry's maps.
 
 **The sweep of 2026-10-27** (the plan `.temp-code/plan-uwzJrzlRpSL0.md`,
 the report `.temp-code/reports/6hOLqAs21Udx.md`; the probe suite that

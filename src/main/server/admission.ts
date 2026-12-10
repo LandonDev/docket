@@ -17,9 +17,12 @@ import { scanWinProcesses } from './procTree'
  *              and the machine's total memory;
  *   reserve    the larger of 25% of the budget and 8 GiB on Linux, of 50%
  *              and 16 GiB on macOS (the desktop, the browser, the IDE);
- *   perProcess the median RSS of the live harness children, read every
- *              60 s (/proc/<pid>/status VmRSS on Linux, `ps -o rss=`
- *              elsewhere), 450 MB until five readings exist.
+ *   perProcess the median memory of the live harness children, read every
+ *              60 s: on Linux each one's proportional share (Pss in
+ *              /proc/<pid>/smaps_rollup, else VmRSS in /proc/<pid>/status),
+ *              because every `claude` maps the same ~115 MB binary and RSS
+ *              counts it once per process; `ps -o rss=` elsewhere. Until five
+ *              readings exist: 240 MB on Linux (PSS), 450 MB elsewhere (RSS).
  * Admission also pauses while available memory is under 10% of the
  * budget: MemAvailable on Linux; on macOS the kernel's free percentage
  * (`kern.memorystatus_level`, what `memory_pressure` prints), because
@@ -32,6 +35,12 @@ import { scanWinProcesses } from './procTree'
 
 export const ADMISSION_SETTING = 'admission.maxRunning'
 export const DEFAULT_PER_PROCESS_MB = 450
+/** Linux reads PSS: the box measured `claude` at 126–206 MB PSS (233–319 MB RSS) on 2026-12-10. */
+export const DEFAULT_PER_PROCESS_MB_LINUX = 240
+
+export function defaultPerProcessMB(platform: NodeJS.Platform): number {
+  return platform === 'linux' ? DEFAULT_PER_PROCESS_MB_LINUX : DEFAULT_PER_PROCESS_MB
+}
 export const MIN_SAMPLES = 5
 /** Readings kept for the median: enough for a full box, small enough to follow a change. */
 const MAX_SAMPLES = 512
@@ -49,7 +58,7 @@ export interface AdmissionIo {
   readFile(path: string): string | null
   totalmem(): number
   freemem(): number
-  /** Resident set size in KB per pid, in the order given; null for a pid that is gone. */
+  /** Memory in KB per pid (PSS on Linux, else resident size), in the order given; null for a pid that is gone. */
   rssKb(pids: number[]): Promise<(number | null)[]>
   /** macOS: the kernel's free-memory percentage (kern.memorystatus_level); null when unknown. */
   freePercent?(): Promise<number | null>
@@ -121,6 +130,14 @@ export function memAvailableBytes(io: Pick<AdmissionIo, 'readFile'>): number | n
   return m ? Number(m[1]) * 1024 : null
 }
 
+/** A Linux process's memory in KB: its Pss from smaps_rollup, else VmRSS; null when gone. */
+export function linuxProcessKb(readFile: AdmissionIo['readFile'], pid: number): number | null {
+  const pss = /^Pss:\s+(\d+)\s*kB/m.exec(readFile(`/proc/${pid}/smaps_rollup`) ?? '')
+  if (pss) return Number(pss[1])
+  const rss = /^VmRSS:\s+(\d+)\s*kB/m.exec(readFile(`/proc/${pid}/status`) ?? '')
+  return rss ? Number(rss[1]) : null
+}
+
 export function parsePinned(raw: string | null): number | null {
   if (raw === null) return null
   const n = Number(raw)
@@ -148,7 +165,7 @@ export class Admission {
     return this.io.platform === 'darwin' && !!this.io.freePercent
   }
 
-  /** Read RSS every minute and free memory every 15 s; both timers unref'd. */
+  /** Read each harness's memory every minute and free memory every 15 s; both timers unref'd. */
   start(): void {
     if (this.timers.length) return
     const rss = setInterval(() => void this.sample(), SAMPLE_EVERY_MS)
@@ -164,7 +181,7 @@ export class Admission {
     this.timers = []
   }
 
-  /** One RSS reading of every live harness child. */
+  /** One memory reading of every live harness child. */
   async sample(): Promise<void> {
     this.budget = budgetBytes(this.io)
     const pids = this.deps.pids()
@@ -206,7 +223,7 @@ export class Admission {
     return {
       budgetMB,
       reserveMB: Math.round(reserveMB(budgetMB, this.io.platform)),
-      perProcessMB: Math.round(this.samples.length >= MIN_SAMPLES ? median(this.samples) : DEFAULT_PER_PROCESS_MB),
+      perProcessMB: Math.round(this.samples.length >= MIN_SAMPLES ? median(this.samples) : defaultPerProcessMB(this.io.platform)),
       freeMB: Math.round((this.freeBytes ?? this.io.freemem()) / MB),
       floorMB: Math.round(budgetMB * LOW_MEMORY_FRACTION)
     }
@@ -263,15 +280,16 @@ function nodeIo(): AdmissionIo {
         throw err
       }
     )
+  const readFile = (path: string): string | null => {
+    try {
+      return readFileSync(path, 'utf8')
+    } catch {
+      return null
+    }
+  }
   return {
     platform: process.platform,
-    readFile: (path) => {
-      try {
-        return readFileSync(path, 'utf8')
-      } catch {
-        return null
-      }
-    },
+    readFile,
     totalmem: () => os.totalmem(),
     freemem: () => os.freemem(),
     rssKb: async (pids) => {
@@ -280,16 +298,7 @@ function nodeIo(): AdmissionIo {
         const byPid = new Map((await scanWinProcesses()).map((p) => [p.pid, p.rssKb]))
         return pids.map((pid) => byPid.get(pid) ?? null)
       }
-      if (process.platform === 'linux') {
-        return pids.map((pid) => {
-          try {
-            const m = /^VmRSS:\s+(\d+)\s*kB/m.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))
-            return m ? Number(m[1]) : null
-          } catch {
-            return null
-          }
-        })
-      }
+      if (process.platform === 'linux') return pids.map((pid) => linuxProcessKb(readFile, pid))
       const out = await run('ps', ['-o', 'pid=,rss=', '-p', pids.join(',')]).catch(() => '')
       const byPid = new Map<number, number>()
       for (const line of out.split('\n')) {

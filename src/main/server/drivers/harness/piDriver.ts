@@ -41,10 +41,15 @@ import type { HarnessEvent } from './types'
  * the question goes through ctx.requestApproval so the user still sees
  * a card; deny cancels the frame.
  */
+/** Pi refreshes its prompt cache at its first idle 270 s in: a two-minute release would make the next
+ *  message write the whole cache again (T3 Code #50837), so Pi and omp keep their harness half an hour. */
+export const PI_IDLE_DISPOSE_MS = 30 * 60_000
+
 export function createPiDriver(flavor: PiFlavor): HarnessDriver {
   return {
     id: flavor.id,
-    start: (ctx) => start(flavor, ctx)
+    start: (ctx) => start(flavor, ctx),
+    idleDisposeMs: PI_IDLE_DISPOSE_MS
   }
 }
 

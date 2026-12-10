@@ -884,9 +884,9 @@ neither.
   call, an approval asked and answered, cancel, a steer, resume, load, a lost
   session, a quota stop, an unknown protocol, the model and effort, compaction, a
   death mid-turn.
-- `harness/antigravityTools.test.ts`, `app-bridge.server.test.ts` ("HTTP mode"):
-  the thread's bridge over HTTP on a running host: the same tools as stdio, a
-  call landing as its own thread, each refusal, add-ons, its end with stdin.
+- `harness/antigravityTools.test.ts`, `appMcpHttp.test.ts`, `app-bridge.server.test.ts` ("HTTP mode"):
+  the thread's tools on the app's endpoint on a running host: the same tools as stdio, a
+  call landing as its own thread, each refusal, add-ons, its close ending the endpoint.
   `drivers/antigravity.test.ts` sees the `app` entry on new and on resume.
 - `drivers/antigravity.registry.test.ts`: the registry with the real driver: Full
   access and Away answer agy's asks with no card, a signed-out start lands as a
@@ -903,35 +903,32 @@ neither.
 ## The app's tools
 
 agy 1.5.26 takes MCP servers over HTTP alone (`mcpCapabilities: {http: true}`),
-so an Antigravity thread gets the app bridge (scripts/app-mcp-bridge.mjs) in its
-HTTP mode, the same script and tool list as a Codex or Muse thread's
-(docs/agents/app-bridge.md "HTTP mode"). Whether agy takes a stdio server could
-not be told: signed out, it answers `session/new` with "Authentication required"
-before it reads `mcpServers`, whatever they hold.
+so an Antigravity thread gets the app's tools from the app's own HTTP endpoint
+(appMcpHttp.ts, docs/agents/app-bridge.md "In process"): the bridge script's
+code and tool list, run in the server, with no process of the thread's own.
+Whether agy takes a stdio server could not be told: signed out, it answers
+`session/new` with "Authentication required" before it reads `mcpServers`,
+whatever they hold.
 
-- **One per thread.** `startAppTools(session.id)`
-  (drivers/harness/antigravityTools.ts) starts the bridge below the server
-  (`spawnLowered('harness')`) with `bridgeMcpConfig`'s environment and
-  `TEMP_CODE_MCP_HTTP=1`, and waits up to 10 s for its `listening <port>` line.
-  The driver starts it before agy, and gives agy one entry, `app`, on
-  `session/new`, `session/resume` and `session/load` alike (`sessionParams`):
-  `http://127.0.0.1:<port>/mcp` with `Authorization: Bearer <appToken>`.
-- **It ends with agy.** The driver closes it when agy exits, when a start
-  fails and at `dispose`; the bridge also exits when its stdin ends, so a server
-  that dies takes it along. A restarted thread gets a new port and is given it on
-  resume. A bridge that fails to start fails the thread's start in words; a host
-  with no bridge script starts the thread with none.
-- **The guard.** The bridge listens on 127.0.0.1 only. Before any tool runs it
+- **One entry per thread.** `startAppTools(session.id)`
+  (drivers/harness/antigravityTools.ts) registers the thread with
+  `bridgeMcpConfig`'s environment before agy starts, and agy gets one entry,
+  `app`, on `session/new`, `session/resume` and `session/load` alike
+  (`sessionParams`): `http://127.0.0.1:<port>/mcp` with `Authorization: Bearer
+  <appToken>`. Every thread shares the port; the token names the thread.
+- **It ends with agy.** The driver withdraws the thread when agy exits, when a
+  start fails and at `dispose`: its running calls are cancelled and its token
+  refused. The endpoint closes with its last thread, and a restarted thread is
+  given the port again on resume. An endpoint that cannot open fails the
+  thread's start in words; a host with no bridge starts the thread with none.
+- **The guard.** The endpoint listens on 127.0.0.1 only. Before any tool runs it
   refuses a request that carries an `Origin` (a page in a browser), a `Host`
   other than `127.0.0.1:<port>` or `localhost:<port>` (a rebound name), or an
-  `Authorization` that is not this thread's own token, compared in constant time
-  (`httpRefusal`). Each call it forwards then passes `bridgeCallRefusal` in the
-  app as any bridge's does. The token is in a header, never in the URL, and the
-  bridge logs neither.
-- **Never forwarded.** The bridge's command line names `app-mcp-bridge.mjs`, which
-  `NOT_DEV_COMMAND` (src/shared/devServerRules.ts) counts as an MCP server: the
-  port sweep never credits its port to a thread, so it never reaches another
-  computer.
+  `Authorization` that names no registered thread, compared in constant time
+  (`httpRefusal`). Each call then passes `bridgeCallRefusal` in the app as any
+  bridge's does. The token is in a header, never in the URL, and is never logged.
+- **Never forwarded.** The endpoint is the server's own port, never a thread's
+  child, so the port sweep never credits it to a thread.
 - **Add-ons** come as they do for Muse: `addon_find` and `addon_call` are listed
   where the thread's scope holds an enabled add-on (`TEMP_CODE_ADDONS`).
 - **Asks.** agy's asks to run one of the app's tools arrive in `onPermission`

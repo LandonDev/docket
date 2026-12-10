@@ -2,9 +2,10 @@
 
 `scripts/app-mcp-bridge.mjs` is the app's MCP server for every harness that
 cannot take an in-process one: Codex (`mcp_servers.app` in the thread's
-config), Muse (`session/start`'s `config.mcpServers.app`) and Antigravity (over
-HTTP, below). Claude's app
-tools are in process and bound to the thread; this file is about the bridge.
+config), Muse (`session/start`'s `config.mcpServers.app`) and Antigravity.
+Claude's app tools are in process and bound to the thread; this file is about
+the bridge. All three now reach it over HTTP in the app's own process ("In
+process", below); the script as a child is Codex's and Muse's fallback.
 It is a stdio MCP server with no imports that connects back to the app's
 loopback WebSocket and sends each tool call as an `app.*` method
 (`METHOD_FOR`), a `mac.*` method (the Mac bridge's tools), `app.computer*`
@@ -149,8 +150,8 @@ same script serve MCP's Streamable HTTP instead of stdio: `POST /mcp` on
 127.0.0.1, a port the system picks, printed once as `listening <port>`. A
 request is one JSON-RPC message or a batch; the answer is JSON (an array for a
 batch), 202 with no body when there is nothing to answer, no event stream.
-One bridge serves one thread (drivers/harness/antigravityTools.ts starts it
-with `bridgeMcpConfig`'s environment); it exits when its stdin ends.
+As a child, one bridge serves one thread and exits when its stdin ends; the
+app itself serves the same endpoint in process ("In process").
 
 Before any tool runs, `httpRefusal` refuses:
 
@@ -166,6 +167,37 @@ and token as on stdio, and `bridgeCallRefusal` judges them again. The token
 travels in the header alone, never the URL, and the bridge prints neither.
 `NOT_DEV_COMMAND` (src/shared/devServerRules.ts) names the script, so the port
 sweep never forwards its port to another computer.
+
+## In process
+
+`src/main/server/appMcpHttp.ts` runs the script's own code (`bridgeFor`,
+`serveMcp`, `httpRefusal`, imported from the .mjs) in the server: one HTTP
+endpoint on 127.0.0.1 for every Antigravity, Codex and Muse thread, and one
+loopback WebSocket to the app for all their calls. A child cost each thread
+60–67 MB RSS (27–30 MB PSS) and 0.7–0.85 s at start; the endpoint costs
+neither, and answers Codex's tool list in about 20 ms.
+
+- **One thread per token.** `registerAppMcpThread(id, config)` builds a
+  `bridgeFor` from the environment `bridgeMcpConfig` would hand a child, and
+  keys it by the SHA-256 of the thread's `TEMP_CODE_APP_TOKEN`. A request's
+  `Bearer` token picks the thread; `httpRefusal` then judges it as the child's
+  own endpoint would (above), and every call carries that thread's session and
+  token, last, for `bridgeCallRefusal`.
+- **Opens and closes by itself.** The endpoint opens with the first thread and
+  closes, socket and all, with the last; `setAppBridge` (set again or taken
+  away) ends every thread (`onAppBridgeEnd`). A thread's `close()` cancels its
+  running calls (`app.computerCancel`, `app.workCancel`, `app.askCancel`), as a
+  child's exit did, and its token is refused from then on.
+- **Who uses it.** Antigravity always (antigravityTools.ts; an endpoint that
+  cannot open fails the start in words). Codex and Muse through
+  `httpAppTools` (drivers/harness/httpAppTools.ts → `appToolsOverHttp`): the
+  thread's entry becomes `{url, http_headers: {Authorization}}` for Codex
+  (0.170 takes `mcp_servers.<name>.url`) and `{transport: 'streamableHttp',
+  url, headers}` for Muse (museProtocol.ts `mcpServersOf`). Where the endpoint
+  cannot open, the driver starts the child as before. Each driver closes its
+  thread at dispose and on a failed start.
+- **The switch.** `TEMP_CODE_APP_TOOLS_STDIO=1` in the server's environment
+  puts Codex and Muse back on the child.
 
 ## Proof scripts
 
@@ -184,8 +216,12 @@ is the thread's token.
 - `src/main/server/app-bridge.server.test.ts` ("HTTP mode"): the same tools as
   stdio, a call landing as its own thread, and each HTTP refusal: no token, a
   wrong one, another thread's, an Origin, another Host, another path or verb.
-- `src/main/server/drivers/harness/antigravityTools.test.ts`: a thread's bridge
-  starting, failing in words, ending with its stdin; add-ons listed.
+- `src/main/server/appMcpHttp.test.ts`: many threads on one port and one
+  socket, each listed and calling as itself; every refusal; a dropped request
+  cancelling its call; a close cancelling running calls and the last one
+  ending the endpoint; the Codex and Muse entry and the switch.
+- `src/main/server/drivers/harness/antigravityTools.test.ts`: the entry's
+  shape, none without a bridge, add-ons listed.
 - `src/main/server/app-bridge.test.ts`: every forwarded request carries the
   bridge's own thread and token; undeclared arguments refused; no start
   without a token.

@@ -43,13 +43,15 @@ export interface SessionFacts {
   cwd: string
   model: string
   permission: PermissionPolicy
-  /** The app-tools bridge (apptools.ts bridgeMcpConfig), a stdio server the session gets through `config.mcpServers` (the `sessionMcp` grant). */
+  /** The app's tools the session gets through `config.mcpServers` (the `sessionMcp` grant): the app's HTTP endpoint ({url, headers}), else the stdio bridge (apptools.ts bridgeMcpConfig). */
   bridge?: Record<string, unknown> | null
   /** A Work thread's roots, real paths: its empty primary root, then its folder (museConfigDirs.ts museWorkDirs). Absent, the thread's cwd is the one root. */
   roots?: string[]
 }
 
 export function mcpServersOf(bridge: Record<string, unknown> | null | undefined): Record<string, SessionMcpServerConfig> | undefined {
+  // The app's own endpoint (appMcpHttp.ts): the thread's token in a header, never in the URL.
+  if (bridge && typeof bridge.url === 'string') return { app: { transport: 'streamableHttp', url: bridge.url, headers: (bridge.headers as Record<string, string> | undefined) ?? {}, mode: 'optional' } }
   if (!bridge || typeof bridge.command !== 'string') return undefined
   return {
     app: {

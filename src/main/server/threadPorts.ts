@@ -77,6 +77,19 @@ export async function scanHost(platform: NodeJS.Platform = process.platform): Pr
   return { listeners: listen, parents: parsePs(ps), started: parseStarts(ps, Date.now()), args: parseArgs(ps) }
 }
 
+/** Whether a process below `root` (never `root` itself: the harness's own ports) listens on a port that may be
+ *  a dev server, by the ledger's rules: the idle sweep keeps such a harness up (sessions.ts `sweepIdle`). */
+export function listensUnder(scan: Scan, root: number): boolean {
+  const tree = descendants(scan.parents, [root])
+  return scan.listeners.some((l) => {
+    if (l.pid === root || !tree.has(l.pid) || !validPort(l.port)) return false
+    if (notDevServer(l.port, l.command, scan.args?.get(l.pid) ?? null)) return false
+    const chain: (string | undefined)[] = []
+    for (let pid = l.pid, i = 0; pid !== root && i < 64; pid = scan.parents.get(pid) ?? root, i++) chain.push(scan.args?.get(pid))
+    return !underRunner(chain)
+  })
+}
+
 /** One scan shared by everyone who asks within `maxAgeMs` (the watcher and the dev runs). */
 export class SharedScanner {
   private last: { at: number; scan: Promise<Scan> } | null = null

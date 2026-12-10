@@ -51,6 +51,11 @@
  *                      when its stdin ends, so it dies with the driver that
  *                      started it (drivers/antigravity.ts).
  *
+ * The app's own HTTP endpoint for Antigravity threads
+ * (src/main/server/appMcpHttp.ts) builds the same bridge in its process, one
+ * per thread from that thread's environment (`bridgeFor`), and serves them all
+ * on one port (`serveMcp`).
+ *
  * Runs under plain node (node ≥22 has a global WebSocket client). When
  * spawned with the Electron binary, ELECTRON_RUN_AS_NODE=1 makes that
  * binary behave as node.
@@ -68,9 +73,6 @@ const MAC_TOKEN = process.env.TEMP_CODE_MAC_TOKEN
 const MAC_HOME = process.env.TEMP_CODE_MAC_HOME
 const ADDONS = process.env.TEMP_CODE_ADDONS === '1'
 const COMPUTER_TOKEN = process.env.TEMP_CODE_COMPUTER_TOKEN
-const COMPUTER_IMAGES = process.env.TEMP_CODE_COMPUTER_IMAGES === 'parts' ? 'parts' : 'none'
-const computerCalls = new Set()
-let computerToolsReady = null
 const WORK_TOKEN = process.env.TEMP_CODE_WORK_TOKEN
 const WORK_SCOPE = process.env.TEMP_CODE_SCOPE === 'work'
 /** A code thread a job's thread started across a workspace link: every code tool but the gate early. */
@@ -87,10 +89,6 @@ const REVIEWER = process.env.TEMP_CODE_REVIEWER === '1'
 const PROTOTYPE = process.env.TEMP_CODE_PROTOTYPE === '1'
 // A harness with no question tool of its own (agy) is listed ask_user_question (apptools.ts asksThroughBridge).
 const ASK = process.env.TEMP_CODE_ASK === '1'
-const workCalls = new Set()
-// The ask_user_question calls in flight, by MCP id: a cancelled one withdraws its card.
-const askCalls = new Set()
-let workToolsReady = null
 
 // ── WS client to the app server ──────────────────────────────────────
 
@@ -132,12 +130,13 @@ export function callParams(params, session = SESSION, appToken = APP_TOKEN) {
   return { ...params, sessionId: session, appToken }
 }
 
-async function appRequest(method, params, timeoutMs = 120_000) {
+/** One app.* request on this process's socket, its params as given (bridgeFor adds the thread's own). */
+async function wsRequest(method, params, timeoutMs = 120_000) {
   const ws = await connect()
   const id = `bridge-${nextWsId++}`
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject })
-    ws.send(JSON.stringify({ id, method, params: callParams(params) }))
+    ws.send(JSON.stringify({ id, method, params }))
     if (timeoutMs > 0) {
       setTimeout(() => {
         if (pending.delete(id)) reject(new Error('app server timeout'))
@@ -151,7 +150,7 @@ async function appRequest(method, params, timeoutMs = 120_000) {
 // The providers the app offers on this host (TEMP_CODE_PROVIDERS, the catalog's offeredProviders);
 // an older app that sends none leaves the field free and the app refuses a name it does not run.
 const PROVIDERS = (process.env.TEMP_CODE_PROVIDERS || '').split(',').filter(Boolean)
-const providerField = (description) => ({ type: 'string', ...(PROVIDERS.length ? { enum: PROVIDERS } : {}), ...(description ? { description } : {}) })
+const providerField = (description, providers = PROVIDERS) => ({ type: 'string', ...(providers.length ? { enum: providers } : {}), ...(description ? { description } : {}) })
 
 // Copies of src/shared/htmlRender.ts's descriptions (this script has no
 // imports); app-bridge.test.ts keeps them equal.
@@ -1196,48 +1195,23 @@ export const ASK_TOOLS = [
  * Every variant is held to the bridge budgets (promptBudget.test.ts).
  */
 export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER, ask = ASK) {
+  return listFor({ tools: TOOLS, macTools: MAC_TOOLS, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask })
+}
+
+/** listedTools over a thread's own tool table and Mac tools (bridgeFor). */
+function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask }) {
   const tools = [
-    ...TOOLS.filter((t) => (linked || t.name !== 'app_linked_workspaces') && (reviewer || t.name !== 'report_findings')),
+    ...table.filter((t) => (linked || t.name !== 'app_linked_workspaces') && (reviewer || t.name !== 'report_findings')),
     ...(ask ? ASK_TOOLS : []),
     ...(master || mayPin ? BATCH_TOOLS : []),
     ...(master ? MASTER_TOOLS : []),
     ...(prototype ? PROTOTYPE_TOOLS : []),
     ...ADDON_TOOLS,
     ...(addons ? ADDON_CALL_TOOLS : []),
-    ...(macToken ? [...MAC_TOOLS, ...MAC_JOB_TOOLS] : [])
+    ...(macToken ? [...mac, ...MAC_JOB_TOOLS] : [])
   ]
   if (marked) return tools.filter((t) => !MARKED_HIDDEN.has(t.name))
   return work ? tools.filter((t) => !workHides(t.name, master)) : tools
-}
-
-/** Fetch the app's schemas once, including a failed attempt; never ask without a token. */
-function computerTools() {
-  if (!COMPUTER_TOKEN) return []
-  if (!computerToolsReady) {
-    computerToolsReady = appRequest('app.computerTools', { token: COMPUTER_TOKEN })
-      .then((result) => result.tools)
-      .catch((err) => {
-        console.error(`[app-bridge] computer tools: ${String(err?.message ?? err).replace(/[\r\n]+/g, ' ')}`)
-        return []
-      })
-  }
-  return computerToolsReady
-}
-
-/** The Work tools of this thread's scope, fetched once; a failed attempt is asked again at the next list. Never asked without a token. */
-function workTools() {
-  if (!WORK_TOKEN) return []
-  if (!workToolsReady) {
-    const asked = appRequest('app.workTools', { token: WORK_TOKEN })
-      .then((result) => result.tools.map(workListing))
-      .catch((err) => {
-        console.error(`[app-bridge] work tools: ${String(err?.message ?? err).replace(/[\r\n]+/g, ' ')}`)
-        if (workToolsReady === asked) workToolsReady = null
-        return []
-      })
-    workToolsReady = asked
-  }
-  return workToolsReady
 }
 
 /** One Work tool as MCP lists it: the app's name, words and input schema, and its read-only word as an annotation. */
@@ -1372,63 +1346,196 @@ export function wireArgs(name, args) {
   return name === 'batch_rules' ? { rules: args ?? {} } : (args ?? {})
 }
 
-async function callTool(name, args, id) {
-  const refused = (WORK_SCOPE && workHides(name) ? `refused: ${name} is not a Work thread's tool` : null) ?? argumentRefusal(name, args)
-  if (refused) return { content: [{ type: 'text', text: refused }], isError: true }
-  if (name === 'update_plan') return { content: [{ type: 'text', text: 'task list updated' }] }
-  // A question holds until he answers (no client deadline); a cancelled call withdraws its card (app.askCancel).
-  if (name === 'ask_user_question') {
-    askCalls.add(id)
+/** The tool table with this thread's providers in every `provider` field (TEMP_CODE_PROVIDERS), kept per set. */
+const tablesByProviders = new Map()
+function toolsOf(providers) {
+  const key = providers.join(',')
+  if (key === PROVIDERS.join(',')) return TOOLS
+  let table = tablesByProviders.get(key)
+  if (!table) {
+    const map = (node) => {
+      if (Array.isArray(node)) return node.map(map)
+      if (!node || typeof node !== 'object') return node
+      return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, k === 'properties' && v?.provider?.type === 'string' ? { ...map(v), provider: providerField(v.provider.description, providers) } : map(v)]))
+    }
+    table = map(TOOLS)
+    tablesByProviders.set(key, table)
+  }
+  return table
+}
+
+/**
+ * One thread's bridge, from the environment bridgeMcpConfig gives it: what it
+ * lists, its calls and their cancels. `send(method, params, timeoutMs)` carries
+ * an app.* request to the app; every request carries this thread's session and
+ * token last (callParams). `close` cancels the calls still running, as the
+ * app does when a bridge's own socket closes.
+ */
+export function bridgeFor(env, send) {
+  const session = env.TEMP_CODE_SESSION
+  const appToken = env.TEMP_CODE_APP_TOKEN
+  const macToken = env.TEMP_CODE_MAC_TOKEN
+  const computerToken = env.TEMP_CODE_COMPUTER_TOKEN
+  const computerImages = env.TEMP_CODE_COMPUTER_IMAGES === 'parts' ? 'parts' : 'none'
+  const workToken = env.TEMP_CODE_WORK_TOKEN
+  const list = {
+    tools: toolsOf((env.TEMP_CODE_PROVIDERS || '').split(',').filter(Boolean)),
+    macTools: env.TEMP_CODE_MAC_HOME === MAC_HOME ? MAC_TOOLS : macTools(env.TEMP_CODE_MAC_HOME),
+    macToken,
+    addons: env.TEMP_CODE_ADDONS === '1',
+    work: env.TEMP_CODE_SCOPE === 'work',
+    linked: env.TEMP_CODE_LINKED === '1',
+    master: env.TEMP_CODE_MASTER === '1',
+    marked: env.TEMP_CODE_SCOPE === 'marked',
+    prototype: env.TEMP_CODE_PROTOTYPE === '1',
+    mayPin: env.TEMP_CODE_MAY_PIN === '1',
+    reviewer: env.TEMP_CODE_REVIEWER === '1',
+    ask: env.TEMP_CODE_ASK === '1'
+  }
+  const appRequest = (method, params, timeoutMs) => send(method, callParams(params, session, appToken), timeoutMs)
+  const computerCalls = new Set()
+  let computerToolsReady = null
+  const workCalls = new Set()
+  // The ask_user_question calls in flight, by MCP id: a cancelled one withdraws its card.
+  const askCalls = new Set()
+  let workToolsReady = null
+
+  /** Fetch the app's schemas once, including a failed attempt; never ask without a token. */
+  function computerTools() {
+    if (!computerToken) return []
+    if (!computerToolsReady) {
+      computerToolsReady = appRequest('app.computerTools', { token: computerToken })
+        .then((result) => result.tools)
+        .catch((err) => {
+          console.error(`[app-bridge] computer tools: ${String(err?.message ?? err).replace(/[\r\n]+/g, ' ')}`)
+          return []
+        })
+    }
+    return computerToolsReady
+  }
+
+  /** The Work tools of this thread's scope, fetched once; a failed attempt is asked again at the next list. Never asked without a token. */
+  function workTools() {
+    if (!workToken) return []
+    if (!workToolsReady) {
+      const asked = appRequest('app.workTools', { token: workToken })
+        .then((result) => result.tools.map(workListing))
+        .catch((err) => {
+          console.error(`[app-bridge] work tools: ${String(err?.message ?? err).replace(/[\r\n]+/g, ' ')}`)
+          if (workToolsReady === asked) workToolsReady = null
+          return []
+        })
+      workToolsReady = asked
+    }
+    return workToolsReady
+  }
+
+  async function callTool(name, args, id) {
+    const refused = (list.work && workHides(name, list.master) ? `refused: ${name} is not a Work thread's tool` : null) ?? argumentRefusal(name, args)
+    if (refused) return { content: [{ type: 'text', text: refused }], isError: true }
+    if (name === 'update_plan') return { content: [{ type: 'text', text: 'task list updated' }] }
+    // A question holds until he answers (no client deadline); a cancelled call withdraws its card (app.askCancel).
+    if (name === 'ask_user_question') {
+      askCalls.add(id)
+      try {
+        return toolResult(name, await appRequest('app.askUser', { call: id, questions: args?.questions }, 0))
+      } finally {
+        askCalls.delete(id)
+      }
+    }
+    if (computerToken && name?.startsWith('computer_')) {
+      computerCalls.add(id)
+      try {
+        return toolResult(name, await appRequest('app.computer', {
+          call: id, tool: name, args: args ?? {}, token: computerToken, images: computerImages
+        }, 0))
+      } finally {
+        computerCalls.delete(id)
+      }
+    }
+    // A Work tool (one the app listed for this thread): the app holds the deadline, as a held act or a long read may wait.
+    if (workToken && (await workTools()).some((t) => t.name === name)) {
+      workCalls.add(id)
+      try {
+        return workResult(await appRequest('app.workCall', { call: id, tool: name, args: args ?? {}, token: workToken }, 0))
+      } finally {
+        workCalls.delete(id)
+      }
+    }
+    // The Mac decides how long a call may wait (its approval, the command's
+    // timeout); the server holds the deadline, so no client timeout here.
+    if (MAC_JOB_TOOLS.some((t) => t.name === name)) {
+      if (!macToken) throw new Error('the Mac bridge is off for this thread')
+      const result = await runJobTool(name, args, (method, params) =>
+        appRequest(method, { ...params, token: macToken }, 0)
+      )
+      return { content: toolContent(name, result) }
+    }
+    if (MAC_METHOD_FOR[name]) {
+      if (!macToken) throw new Error('the Mac bridge is off for this thread')
+      return { content: toolContent(name, await appRequest(MAC_METHOD_FOR[name], { ...(args ?? {}), token: macToken }, 0)) }
+    }
+    const method = METHOD_FOR[name]
+    // A Work thread's slip goes to the app, which answers it in words with the nearest of the thread's own tools.
+    if (!method && workToken) return workResult(await appRequest('app.workCall', { call: id, tool: name, args: args ?? {}, token: workToken }, 0))
+    if (!method) throw new Error(`unknown tool: ${name}`)
+    // wait_for_agent sleeps until the agent settles (0 = no deadline); an
+    // explicit timeoutSeconds gets a small buffer on top.
+    const timeoutMs = clientTimeoutMs(name, args)
+    const result = await appRequest(method, wireArgs(name, args), timeoutMs)
+    if (name === 'app_read_thread' && result === null) {
+      return { content: [{ type: 'text', text: 'refused: unknown thread id. app_list_threads shows valid ids.' }] }
+    }
+    return toolResult(name, result)
+  }
+
+  /** A request's answer, or null for a notification. */
+  async function reply(msg) {
+    const { id, method, params } = msg ?? {}
+    const answer = (body) => ({ jsonrpc: '2.0', id, ...body })
+    if (method === 'notifications/cancelled') {
+      cancel(params?.requestId)
+      return null
+    }
+    if (method === 'notifications/initialized') return null
+    if (id === undefined) return null
     try {
-      return toolResult(name, await appRequest('app.askUser', { call: id, questions: args?.questions }, 0))
-    } finally {
-      askCalls.delete(id)
+      if (method === 'initialize') {
+        return answer({
+          result: {
+            protocolVersion: params?.protocolVersion ?? '2025-03-26',
+            capabilities: { tools: {} },
+            serverInfo: { name: 'temp-code-app', version: '0.1.0' }
+          }
+        })
+      }
+      if (method === 'ping') return answer({ result: {} })
+      if (method === 'tools/list') return answer({ result: { tools: [...listFor(list), ...(await computerTools()), ...(await workTools())] } })
+      if (method === 'tools/call') return answer({ result: await callTool(params?.name, params?.arguments, id) })
+      return answer({ error: { code: -32601, message: `method not found: ${method}` } })
+    } catch (err) {
+      // Tool failures surface as tool results, not protocol errors — the
+      // model can read and react to them.
+      if (method === 'tools/call') {
+        return answer({ result: { content: [{ type: 'text', text: `error: ${err?.message ?? String(err)}` }], isError: true } })
+      }
+      return answer({ error: { code: -32603, message: err?.message ?? String(err) } })
     }
   }
-  if (COMPUTER_TOKEN && name?.startsWith('computer_')) {
-    computerCalls.add(id)
-    try {
-      return toolResult(name, await appRequest('app.computer', {
-        call: id, tool: name, args: args ?? {}, token: COMPUTER_TOKEN, images: COMPUTER_IMAGES
-      }, 0))
-    } finally {
-      computerCalls.delete(id)
+
+  /** Withdraws one call still running: a computer step, a Work tool, a question's card. */
+  function cancel(call) {
+    if (computerToken && computerCalls.has(call)) void appRequest('app.computerCancel', { call, token: computerToken }).catch(() => {})
+    if (workToken && workCalls.has(call)) void appRequest('app.workCancel', { call, token: workToken }).catch(() => {})
+    if (askCalls.has(call)) void appRequest('app.askCancel', { call }).catch(() => {})
+  }
+
+  return {
+    reply,
+    close() {
+      for (const call of new Set([...computerCalls, ...workCalls, ...askCalls])) cancel(call)
     }
   }
-  // A Work tool (one the app listed for this thread): the app holds the deadline, as a held act or a long read may wait.
-  if (WORK_TOKEN && (await workTools()).some((t) => t.name === name)) {
-    workCalls.add(id)
-    try {
-      return workResult(await appRequest('app.workCall', { call: id, tool: name, args: args ?? {}, token: WORK_TOKEN }, 0))
-    } finally {
-      workCalls.delete(id)
-    }
-  }
-  // The Mac decides how long a call may wait (its approval, the command's
-  // timeout); the server holds the deadline, so no client timeout here.
-  if (MAC_JOB_TOOLS.some((t) => t.name === name)) {
-    if (!MAC_TOKEN) throw new Error('the Mac bridge is off for this thread')
-    const result = await runJobTool(name, args, (method, params) =>
-      appRequest(method, { ...params, token: MAC_TOKEN }, 0)
-    )
-    return { content: toolContent(name, result) }
-  }
-  if (MAC_METHOD_FOR[name]) {
-    if (!MAC_TOKEN) throw new Error('the Mac bridge is off for this thread')
-    return { content: toolContent(name, await appRequest(MAC_METHOD_FOR[name], { ...(args ?? {}), token: MAC_TOKEN }, 0)) }
-  }
-  const method = METHOD_FOR[name]
-  // A Work thread's slip goes to the app, which answers it in words with the nearest of the thread's own tools.
-  if (!method && WORK_TOKEN) return workResult(await appRequest('app.workCall', { call: id, tool: name, args: args ?? {}, token: WORK_TOKEN }, 0))
-  if (!method) throw new Error(`unknown tool: ${name}`)
-  // wait_for_agent sleeps until the agent settles (0 = no deadline); an
-  // explicit timeoutSeconds gets a small buffer on top.
-  const timeoutMs = clientTimeoutMs(name, args)
-  const result = await appRequest(method, wireArgs(name, args), timeoutMs)
-  if (name === 'app_read_thread' && result === null) {
-    return { content: [{ type: 'text', text: 'refused: unknown thread id. app_list_threads shows valid ids.' }] }
-  }
-  return toolResult(name, result)
 }
 
 // ── MCP plumbing: stdio (ndjson JSON-RPC), or HTTP for agy ───────────
@@ -1441,6 +1548,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error('app-mcp-bridge: TEMP_CODE_PORT, TEMP_CODE_SESSION and TEMP_CODE_APP_TOKEN are required')
     process.exit(1)
   }
+  const { reply } = bridgeFor(process.env, wsRequest)
   const lines = createInterface({ input: process.stdin })
   if (process.env.TEMP_CODE_MCP_HTTP === '1') {
     // The driver holds stdin open for the thread's life: its end is the thread's.
@@ -1457,46 +1565,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       }
       void reply(msg).then((answer) => answer && out(answer))
     })
-  }
-}
-
-/** A request's answer, or null for a notification. */
-async function reply(msg) {
-  const { id, method, params } = msg ?? {}
-  const answer = (body) => ({ jsonrpc: '2.0', id, ...body })
-  if (method === 'notifications/cancelled') {
-    if (COMPUTER_TOKEN && computerCalls.has(params?.requestId)) {
-      void appRequest('app.computerCancel', { call: params.requestId, token: COMPUTER_TOKEN }).catch(() => {})
-    }
-    if (WORK_TOKEN && workCalls.has(params?.requestId)) {
-      void appRequest('app.workCancel', { call: params.requestId, token: WORK_TOKEN }).catch(() => {})
-    }
-    if (askCalls.has(params?.requestId)) void appRequest('app.askCancel', { call: params.requestId }).catch(() => {})
-    return null
-  }
-  if (method === 'notifications/initialized') return null
-  if (id === undefined) return null
-  try {
-    if (method === 'initialize') {
-      return answer({
-        result: {
-          protocolVersion: params?.protocolVersion ?? '2025-03-26',
-          capabilities: { tools: {} },
-          serverInfo: { name: 'temp-code-app', version: '0.1.0' }
-        }
-      })
-    }
-    if (method === 'ping') return answer({ result: {} })
-    if (method === 'tools/list') return answer({ result: { tools: [...listedTools(), ...(await computerTools()), ...(await workTools())] } })
-    if (method === 'tools/call') return answer({ result: await callTool(params?.name, params?.arguments, id) })
-    return answer({ error: { code: -32601, message: `method not found: ${method}` } })
-  } catch (err) {
-    // Tool failures surface as tool results, not protocol errors — the
-    // model can read and react to them.
-    if (method === 'tools/call') {
-      return answer({ result: { content: [{ type: 'text', text: `error: ${err?.message ?? String(err)}` }], isError: true } })
-    }
-    return answer({ error: { code: -32603, message: err?.message ?? String(err) } })
   }
 }
 
@@ -1529,13 +1597,27 @@ export function httpRefusal(headers, port, token) {
  * and merge_branch hold a call open for as long as they take.
  */
 export function serveHttp(token, answer) {
+  return serveMcp((headers, port) => {
+    const refused = httpRefusal(headers, port, token)
+    return refused ? { refused } : { answer }
+  })
+}
+
+/**
+ * serveHttp's endpoint over many threads: `route(headers, port)` judges a
+ * request before its body is read and names whose `answer` takes it, or
+ * `{ refused }` with httpRefusal's words (src/main/server/appMcpHttp.ts).
+ */
+export function serveMcp(route) {
   const server = createServer((req, res) => {
     const send = (status, body) => {
       res.writeHead(status, body === undefined ? {} : { 'content-type': 'application/json' })
       res.end(body === undefined ? undefined : JSON.stringify(body))
     }
-    const refused = httpRefusal(req.headers, server.address().port, token)
-    if (refused) return send(refused.status, { error: refused.message })
+    // A request met as the server closes has no address: refused as from another host, never thrown in the app.
+    const routed = route(req.headers, server.address()?.port ?? 0)
+    if (routed.refused) return send(routed.refused.status, { error: routed.refused.message })
+    const { answer } = routed
     if ((req.url ?? '').split('?')[0] !== '/mcp') return send(404, { error: 'not found' })
     // No event stream of the server's own (GET), and no session to end (DELETE).
     if (req.method !== 'POST') {

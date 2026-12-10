@@ -147,10 +147,10 @@ describe('the app bridge token on a running host', () => {
   })
 })
 
-describe("the bridge's HTTP mode, an Antigravity thread's tools, on a running host", () => {
+describe("the app's HTTP endpoint, an Antigravity thread's tools, on a running host", () => {
   async function serve(sessionId: string) {
     const { startAppTools } = await import('./drivers/harness/antigravityTools')
-    const tools = await startAppTools(sessionId, { command: process.execPath, args: [bridgePath], env: bridgeEnv(sessionId) })
+    const tools = await startAppTools(sessionId, { env: bridgeEnv(sessionId) })
     onTestFinished(() => tools?.close())
     const [entry] = tools!.servers
     const auth = entry.headers[0].value
@@ -221,19 +221,18 @@ describe("the bridge's HTTP mode, an Antigravity thread's tools, on a running ho
     me.close()
   })
 
-  it('a body that is not JSON is a parse error, and close ends the endpoint', async () => {
+  it("a body that is not JSON is a parse error, and the last thread's close ends the endpoint", async () => {
     const a = await thread('HTTP close A')
     const { tools, entry, auth } = await serve(a)
     const bad = await fetch(entry.url, { method: 'POST', headers: { authorization: auth, 'content-type': 'application/json' }, body: '{nope' })
     expect([bad.status, await bad.json()]).toEqual([400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: expect.any(String) } }])
+    const { appMcpHttpState } = await import('./appMcpHttp')
+    const before = appMcpHttpState().threads
     tools.close()
-    await expect(
-      (async () => {
-        for (let i = 0; i < 100; i++) {
-          await fetch(entry.url, { method: 'POST', headers: { authorization: auth }, body: '{}' })
-          await new Promise((r) => setTimeout(r, 20))
-        }
-      })()
-    ).rejects.toThrow()
+    expect(appMcpHttpState().threads).toBe(before - 1)
+    if (before === 1) expect(appMcpHttpState().serving).toBe(false)
+    // Its token is refused from then on: the endpoint is gone, or (a Codex thread of this host on it) answers 401.
+    const after = await fetch(entry.url, { method: 'POST', headers: { authorization: auth }, body: '{}' }).then((r) => r.status, () => 'closed')
+    expect([401, 'closed']).toContain(after)
   })
 })

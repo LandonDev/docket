@@ -135,6 +135,7 @@ import {
   type WorkspaceMeta
 } from '@shared/domain'
 import { BUILT_IN_DRIVERS } from './drivers'
+import { listensUnder, SharedScanner, type Scan } from './threadPorts'
 import { touchWarm } from './drivers/warm'
 import { launchGate } from './drivers/installGate'
 import { launchVersion } from './drivers/binaries'
@@ -291,6 +292,30 @@ function transcriptHandoff(rows: EventRow[]): string {
     body = `[earlier conversation trimmed]\n\n…${body.slice(-HANDOFF_MAX_CHARS)}`
   }
   return `<conversation-handoff>\nYou are taking over an ongoing conversation from another assistant. The transcript so far:\n\n${body}\n\nContinue seamlessly — do not re-introduce yourself or revisit settled questions.\n</conversation-handoff>`
+}
+
+/** Rows read per page when a reader walks a log back from its newest row. */
+const LOG_PAGE_ROWS = 2_000
+
+/** A thread's log newest page first, read only as far back as the caller walks: a long agent log is tens of
+ *  thousands of rows, and what these readers want sits near its end. */
+export function* logBackward(store: Store, sessionId: string): Generator<EventRow[]> {
+  for (let before = store.lastSeq(sessionId) + 1; before > 1; before -= LOG_PAGE_ROWS) {
+    yield store.events(sessionId, { afterSeq: Math.max(0, before - 1 - LOG_PAGE_ROWS), beforeSeq: before })
+  }
+}
+
+/** The handoff from the log's tail: the dialogue back to where the cap trims it, never the whole log. */
+export function handoffFromLog(store: Store, sessionId: string): string {
+  const pages: EventRow[][] = []
+  let chars = 0
+  for (const page of logBackward(store, sessionId)) {
+    const dialogue = page.filter(({ event }) => event.type === 'user-text' || (event.type === 'assistant-text' && !event.delta && !event.parentCallId))
+    pages.unshift(dialogue)
+    for (const { event } of dialogue) chars += (event as { text: string }).text.length
+    if (chars > HANDOFF_MAX_CHARS) break
+  }
+  return transcriptHandoff(pages.flat())
 }
 type RemovedListener = (sessionIds: string[]) => void
 /** Whose tool hold a line is: a computer step's (computer/rpc.ts) or a Work call's wait (work/waiting.ts). */
@@ -455,8 +480,12 @@ interface AgentReport {
   settleSeq?: number
 }
 
-/** Dispose idle harness handles after this long; resume restores them. */
-const IDLE_DISPOSE_MS = 10 * 60 * 1000
+/** Dispose idle harness handles after this long; resume restores them. Two minutes: every built-in harness
+ *  resumes its session, the prompt cache lives on the provider's side, and the warm pool usually has a
+ *  process of the shape ready (T3 Code #49083). A driver may keep its own (`idleDisposeMs`: Pi's 30). */
+export const IDLE_DISPOSE_MS = 2 * 60 * 1000
+/** How often the idle sweep looks. */
+export const IDLE_SWEEP_EVERY_MS = 20_000
 /** An idle harness holds its slot this long before a queued thread may take it (reclaimIdle). */
 const RECLAIM_GRACE_MS = 3000
 /** How long a running thread may stand with no harness behind it before it reads stopped. */
@@ -1576,10 +1605,8 @@ export class SessionRegistry {
     let nextAt: number | null = null
     const index = this.indexOf()
     for (const id of this.handles.keys()) {
-      if (index.byId.get(id)?.status !== 'idle') continue
-      if (this.passActive.has(id) || this.passPending.has(id) || this.draining.has(id)) continue
       // A continue in flight (its harness booted, its nudge preparing) reads idle and is busy all the same.
-      if ((this.queues.get(id)?.length ?? 0) > 0 || this.reportsDue(id) || this.nudging.has(id)) continue
+      if (index.byId.get(id)?.status !== 'idle' || this.holdsHarness(id)) continue
       const last = this.lastActivity.get(id) ?? 0
       if (now - last < this.reclaimGraceMs) {
         nextAt = Math.min(nextAt ?? Infinity, last + this.reclaimGraceMs)
@@ -2210,20 +2237,61 @@ export class SessionRegistry {
    * tasks and crons live in the harness process and resume cannot bring
    * them back. It settles idle on its own when the work lands.
    */
-  startIdleSweep(idleMs = IDLE_DISPOSE_MS): void {
-    this.sweepTimer = setInterval(() => {
-      const now = Date.now()
-      for (const [id, handle] of this.handles) {
-        const meta = this.store.getSession(id)
-        const last = this.lastActivity.get(id) ?? 0
-        if (meta?.status === 'idle' && now - last > idleMs) {
-          this.handles.delete(id)
-          void handle.dispose().catch(() => {})
-          // A slot freed: the queue moves.
-          this.scheduler.schedule()
-        }
-      }
-    }, 60_000)
+  startIdleSweep(idleMs?: number): void {
+    this.sweepTimer = setInterval(() => void this.sweepIdle(Date.now(), idleMs), IDLE_SWEEP_EVERY_MS)
+    this.sweepTimer.unref?.()
+  }
+
+  /** The host's listeners and process tree for the idle sweep's port guard (threadPorts.ts `scanHost`), shared
+   *  by every sweep within a few seconds; tests set their own. */
+  idleScan: () => Promise<Scan> = (() => {
+    const scanner = new SharedScanner()
+    return () => scanner.get(5_000)
+  })()
+
+  /** How long one thread's idle harness stays: its driver's own, else the sweep's, else IDLE_DISPOSE_MS. */
+  private idleDisposeMsOf(id: string, idleMs?: number): number {
+    const provider = this.store.getSession(id)?.provider
+    return (provider ? BUILT_IN_DRIVERS[provider]?.idleDisposeMs : undefined) ?? idleMs ?? IDLE_DISPOSE_MS
+  }
+
+  /** Something still comes at the thread's idle (the turn pass, queued messages, reports, a drain or a
+   *  nudge): its harness stays, for the sweep as for reclaimIdle. */
+  private holdsHarness(id: string): boolean {
+    if (this.passActive.has(id) || this.passPending.has(id) || this.draining.has(id)) return true
+    return (this.queues.get(id)?.length ?? 0) > 0 || this.reportsDue(id) || this.nudging.has(id)
+  }
+
+  /** One pass of the idle sweep. A harness whose process tree still listens on a port (a dev server the agent
+   *  started, maybe under nohup) stays up: putting it down could take the server with it (T3 Code #50037).
+   *  Returns the ids put down. */
+  async sweepIdle(now = Date.now(), idleMs?: number): Promise<string[]> {
+    const due: Array<{ id: string; handle: DriverHandle; last: number }> = []
+    const sweepable = (id: string): boolean =>
+      this.store.getSession(id)?.status === 'idle' && !this.holdsHarness(id) && !this.starting.has(id) && !this.pendingApprovals.get(id)?.size && !this.openCards(id).length
+    for (const [id, handle] of this.handles) {
+      if (!sweepable(id)) continue
+      // A harness booted ahead of a send (focusBoot) counts from its boot.
+      const last = Math.max(this.lastActivity.get(id) ?? 0, this.focusBoots.get(id) ?? 0)
+      if (now - last > this.idleDisposeMsOf(id, idleMs)) due.push({ id, handle, last })
+    }
+    if (!due.length) return []
+    // A scan that fails guards nothing: the sweep frees as it did before the guard.
+    const scan = due.some(({ handle }) => handle.pid?.() != null) ? await this.idleScan().catch(() => null) : null
+    if (this.closed) return []
+    const freed: string[] = []
+    for (const { id, handle, last } of due) {
+      // The scan took a moment: the thread may have woken, run a turn, or gone, meanwhile.
+      if (this.handles.get(id) !== handle || Math.max(this.lastActivity.get(id) ?? 0, this.focusBoots.get(id) ?? 0) !== last || !sweepable(id)) continue
+      const pid = handle.pid?.() ?? null
+      if (scan && pid !== null && listensUnder(scan, pid)) continue
+      this.handles.delete(id)
+      void handle.dispose().catch(() => {})
+      freed.push(id)
+    }
+    // A slot freed: the queue moves.
+    if (freed.length) this.scheduler.schedule()
+    return freed
   }
 
   /** Shutdown (SIGTERM, before-quit): every thread whose turn is in flight,
@@ -4909,7 +4977,7 @@ export class SessionRegistry {
     if (provider !== meta.provider) {
       // Cross-harness switch: native resume can't follow, so the next
       // harness starts a fresh native session seeded with the transcript.
-      handoff = transcriptHandoff(this.store.eventsAfter(sessionId, 0))
+      handoff = handoffFromLog(this.store, sessionId)
       await this.dropHandle(sessionId)
       if (this.closed) return { meta, handoff }
       // The old engine's accounting means nothing to the new one.
@@ -7207,16 +7275,17 @@ export class SessionRegistry {
     requestId: string,
     kind: 'question' | 'approval'
   ): Extract<AgentEvent, { type: 'question-request' | 'approval-request' }> | null {
-    const rows = this.store.eventsAfter(sessionId, 0)
+    // Walked back from the newest row: a resolve comes after its request, so the first of the two met decides.
     const resolved = kind === 'question' ? 'question-resolved' : 'approval-resolved'
-    if (rows.some((r) => r.event.type === resolved && r.event.requestId === requestId)) return null
     const reqType = kind === 'question' ? 'question-request' : 'approval-request'
-    const req = rows.find(
-      (r) => r.event.type === reqType && (r.event as { requestId?: string }).requestId === requestId
-    )
-    return req
-      ? (req.event as Extract<AgentEvent, { type: 'question-request' | 'approval-request' }>)
-      : null
+    for (const page of logBackward(this.store, sessionId)) {
+      for (let i = page.length - 1; i >= 0; i--) {
+        const event = page[i].event
+        if (event.type === resolved && event.requestId === requestId) return null
+        if (event.type === reqType && event.requestId === requestId) return event
+      }
+    }
+    return null
   }
 
   async rename(sessionId: string, title: string): Promise<void> {
@@ -7704,6 +7773,8 @@ export class SessionRegistry {
       this.lastNotesReminderAt.delete(id)
       this.notesStreaks.delete(id)
       this.notedDecisions.delete(id)
+      // Per-turn and per-spawn facts that outlive a turn but not the thread (sessions-leak.test.ts).
+      for (const facts of [this.awayToldAs, this.halts, this.lastUserSeq, this.outputs, this.pendingTitles, this.spawnedWith, this.steerEra, this.turnBy]) facts.delete(id)
       const meta = all.find((s) => s.id === id)
       if (meta) removeMirror(this, meta) // mirrors die with the thread
       if (meta) sweepThreadAttachments(meta) // and so do its uploaded attachments
@@ -8068,7 +8139,7 @@ export class SessionRegistry {
   private lostNativeHandoff(meta: SessionMeta): string {
     if (meta.nativeId !== null || !NATIVE_RESUME_PROVIDERS.has(meta.provider)) return ''
     if (this.handles.has(meta.id) || !this.store.hasAssistantText(meta.id)) return ''
-    return transcriptHandoff(this.store.eventsAfter(meta.id, 0))
+    return handoffFromLog(this.store, meta.id)
   }
 
   /** The driver's harness had no transcript for the native id it was asked

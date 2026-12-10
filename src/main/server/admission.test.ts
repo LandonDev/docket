@@ -5,6 +5,8 @@ import {
   budgetBytes,
   cgroupLimitBytes,
   DEFAULT_PER_PROCESS_MB,
+  DEFAULT_PER_PROCESS_MB_LINUX,
+  linuxProcessKb,
   type AdmissionIo
 } from './admission'
 
@@ -66,13 +68,13 @@ describe('the budget', () => {
 })
 
 describe('the default cap', () => {
-  it('on the box: (80 GiB − 25%) / 450 MB until five readings, then the median', async () => {
+  it('on the box: (80 GiB − 25%) / 240 MB (PSS) until five readings, then the median', async () => {
     const a = admission(fakeIo({ files: BOX_FILES, rss: [331 * 1024, 340 * 1024, 320 * 1024] }), new Map(), [1, 2, 3])
-    expect(a.memory()).toMatchObject({ budgetMB: 81920, reserveMB: 20480, perProcessMB: DEFAULT_PER_PROCESS_MB })
-    expect(a.defaultCap()).toBe(Math.floor((81920 - 20480) / 450))
+    expect(a.memory()).toMatchObject({ budgetMB: 81920, reserveMB: 20480, perProcessMB: DEFAULT_PER_PROCESS_MB_LINUX })
+    expect(a.defaultCap()).toBe(Math.floor((81920 - 20480) / 240))
     await a.sample()
-    // Three readings: still the 450 MB guess.
-    expect(a.memory().perProcessMB).toBe(450)
+    // Three readings: still the 240 MB guess.
+    expect(a.memory().perProcessMB).toBe(240)
     await a.sample()
     // Six readings: the median of 320, 320, 331, 331, 340, 340.
     expect(a.memory().perProcessMB).toBe(331)
@@ -81,7 +83,7 @@ describe('the default cap', () => {
 
   it('on a 48 GiB Mac: the larger of 50% and 16 GiB stays free', () => {
     const a = admission(fakeIo({ platform: 'darwin', totalmem: () => 48 * GiB, freemem: () => 20 * GiB }))
-    expect(a.memory()).toMatchObject({ budgetMB: 49152, reserveMB: 24576 })
+    expect(a.memory()).toMatchObject({ budgetMB: 49152, reserveMB: 24576, perProcessMB: DEFAULT_PER_PROCESS_MB })
     expect(a.defaultCap()).toBe(Math.floor(24576 / 450))
   })
 
@@ -96,9 +98,26 @@ describe('the default cap', () => {
     await a.sample()
     await a.sample()
     await a.sample()
-    expect(a.memory().perProcessMB).toBe(450)
+    expect(a.memory().perProcessMB).toBe(240)
     await a.sample()
     expect(a.memory().perProcessMB).toBe(400)
+  })
+})
+
+describe('a Linux process read', () => {
+  it('takes Pss from smaps_rollup, shared pages split, not VmRSS', () => {
+    const files: Record<string, string> = {
+      '/proc/7/smaps_rollup': '55d0-7ffc ---p 00000000 00:00 0 [rollup]\nRss: 300000 kB\nPss: 180000 kB\nPss_Anon: 120000 kB\n',
+      '/proc/7/status': 'Name: claude\nVmRSS:\t300000 kB\n'
+    }
+    expect(linuxProcessKb((p) => files[p] ?? null, 7)).toBe(180000)
+  })
+
+  it('falls back to VmRSS where smaps_rollup is missing or unreadable, and null for a pid that is gone', () => {
+    const files: Record<string, string> = { '/proc/8/status': 'VmRSS:   250000 kB\n', '/proc/9/smaps_rollup': '' }
+    expect(linuxProcessKb((p) => files[p] ?? null, 8)).toBe(250000)
+    expect(linuxProcessKb((p) => files[p] ?? null, 9)).toBeNull()
+    expect(linuxProcessKb(() => null, 10)).toBeNull()
   })
 })
 

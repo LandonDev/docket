@@ -264,38 +264,38 @@ describe('the box browser', () => {
     }
   })
 
-  it('is gone 11 minutes after its last use with no viewer; a viewer or a held step (busy) and each use put the stop off (a fake clock)', async () => {
+  it('is gone 6 minutes after its last use with no viewer; a viewer or a held step (busy) and each use put the stop off (a fake clock)', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     try {
       const MIN = 60_000
-      expect(IDLE_STOP_MS).toBe(10 * MIN)
+      expect(IDLE_STOP_MS).toBe(5 * MIN)
       let busy = false
       const fake = fakeBrowser()
       const b = new BoxChromium({ root: tmp(), bin: () => '/bin/chromium', spawn: fake.spawn, video: () => null, rssMb: () => 100, busy: () => busy, testing: async () => false })
       const stops: string[] = []
       b.onStop((why) => stops.push(why))
-      // left alone after one use: up at 9 minutes, gone by 11, once, for idleness
+      // left alone after one use: up at 4 minutes, gone by 6, once, for idleness
       await b.endpoint()
-      await vi.advanceTimersByTimeAsync(9 * MIN)
+      await vi.advanceTimersByTimeAsync(4 * MIN)
       expect(b.running).toBe(true)
       await vi.advanceTimersByTimeAsync(2 * MIN)
       expect(b.running).toBe(false)
       expect(stops).toEqual(['idle'])
-      // a use at 5 minutes puts it off: up at 11, gone at 16
+      // a use at 3 minutes puts it off: up at 7, gone at 9
       await b.endpoint()
-      await vi.advanceTimersByTimeAsync(5 * MIN)
+      await vi.advanceTimersByTimeAsync(3 * MIN)
       await b.endpoint()
-      await vi.advanceTimersByTimeAsync(6 * MIN)
+      await vi.advanceTimersByTimeAsync(4 * MIN)
       expect(b.running).toBe(true)
-      await vi.advanceTimersByTimeAsync(5 * MIN)
+      await vi.advanceTimersByTimeAsync(2 * MIN)
       expect(b.running).toBe(false)
-      // a viewer or a held step holds it up for as long as it lasts; once it ends, ten more minutes and it is gone
+      // a viewer or a held step holds it up for as long as it lasts; once it ends, five more minutes and it is gone
       await b.endpoint()
       busy = true
       await vi.advanceTimersByTimeAsync(45 * MIN)
       expect(b.running).toBe(true)
       busy = false
-      await vi.advanceTimersByTimeAsync(11 * MIN)
+      await vi.advanceTimersByTimeAsync(6 * MIN)
       expect(b.running).toBe(false)
       expect(stops).toEqual(['idle', 'idle', 'idle'])
       // one start for each use after a stop, never one for a tick of the clock

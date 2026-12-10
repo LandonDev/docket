@@ -445,8 +445,9 @@ this is the short one.
   `admission.maxRunning` setting when pinned, else floor((budget − reserve)
   / perProcess), budget the smaller of the cgroup's memory.high/max and the
   machine's memory, reserve the larger of 25% and 8 GiB on Linux (50% and
-  16 GiB on macOS), perProcess the median harness RSS read every 60 s (450
-  MB until five readings); admission also pauses while available memory is
+  16 GiB on macOS), perProcess the median harness memory read every 60 s
+  (PSS from smaps_rollup on Linux, 240 MB until five readings; RSS and 450
+  MB elsewhere); admission also pauses while available memory is
   under 10% of the budget (MemAvailable on Linux, `kern.memorystatus_level`
   on macOS: os.freemem() there counts only never-used pages). Slots are
   counted by handle: every harness up or booting counts (`handles` ∪

@@ -217,4 +217,7 @@ export interface DriverHandle {
 export interface HarnessDriver {
   id: ProviderId
   start: (ctx: DriverCtx) => Promise<DriverHandle>
+  /** How long an idle harness stays up before the sweep puts it down (sessions.ts `idleDisposeMsOf`);
+   *  unset is IDLE_DISPOSE_MS, two minutes, for a harness that resumes its session. */
+  idleDisposeMs?: number
 }

@@ -19,6 +19,7 @@ import { realpathSync } from 'node:fs'
 import type { Attachment, BackgroundTask } from '@shared/events'
 import { fencedSession } from '@shared/work/ids'
 import { bridgeMcpConfig } from '../apptools'
+import { httpAppTools } from './harness/httpAppTools'
 import { harnessDeniedOf } from '../work/narrowing'
 import { expandSlashRefs } from '../slash'
 import { museConfigDirFor, museDirKind, museSkillsFor, museWorkDirs, museWorkRefusal, recaptureMuseDir, type MuseWorkDirs } from '../museConfigDirs'
@@ -117,12 +118,16 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const workDirs = (): MuseWorkDirs => museWorkDirs(session.id, account, skills?.scope, skills?.pointer ?? null)
   let fence = work ? workDirs() : null
   const configDir = fence ? fence.configDir : museConfigDirFor(account, skills?.scope, skills?.pointer ?? null)
+  const roots = fence ? [fence.root, realpathSync(session.cwd)] : null
+  const stdioEntry = bridgeMcpConfig(session.id, { computerImages: 'parts' })
+  const appTools = await httpAppTools(session.id, stdioEntry)
   const facts: SessionFacts = {
     cwd: session.cwd,
     model: session.model,
     permission: session.permission,
-    bridge: bridgeMcpConfig(session.id, { computerImages: 'parts' }),
-    ...(fence ? { roots: [fence.root, realpathSync(session.cwd)] } : {})
+    // Served by the app's own HTTP endpoint (appMcpHttp.ts), else by the stdio bridge child muse starts.
+    bridge: appTools ? { url: appTools.url, headers: { Authorization: `Bearer ${appTools.token}` } } : stdioEntry,
+    ...(roots ? { roots } : {})
   }
 
   let disposed = false
@@ -249,15 +254,21 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   // ── boot ────────────────────────────────────────────────────────
   emit({ type: 'phase', phase: 'cli-starting' })
   ctx.mark?.('handle', 'cold')
-  host = await spawn([])
-  // No usable sandbox on this host (a Linux box without a bubblewrap the
-  // binary can run): every shell call would be refused, so the host runs
-  // without one; the thread's worktree and the process guard are the fence.
-  const extraArgs = serveArgs(process.platform, host.init)
-  if (extraArgs.length) {
-    console.log(`[muse] ${session.id}: sandbox unavailable (${host.init.sandboxUnavailableReason ?? 'unknown'}); restarting with ${extraArgs.join(' ')}`)
-    await host.close()
-    host = await spawn(extraArgs)
+  try {
+    host = await spawn([])
+    // No usable sandbox on this host (a Linux box without a bubblewrap the
+    // binary can run): every shell call would be refused, so the host runs
+    // without one; the thread's worktree and the process guard are the fence.
+    const extraArgs = serveArgs(process.platform, host.init)
+    if (extraArgs.length) {
+      console.log(`[muse] ${session.id}: sandbox unavailable (${host.init.sandboxUnavailableReason ?? 'unknown'}); restarting with ${extraArgs.join(' ')}`)
+      await host.close()
+      host = await spawn(extraArgs)
+    }
+  } catch (err) {
+    // No host, no thread: its tools leave the endpoint.
+    appTools?.close()
+    throw err
   }
   ctx.mark?.('init')
   emit({ type: 'phase', phase: 'initializing' })
@@ -511,6 +522,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     // MSP acknowledges the configured session but does not report individual server startup.
     ctx.mcpTiming?.({ ms: performance.now() - mcpStartedAt, source: 'muse-session' })
   } catch (err) {
+    appTools?.close()
     await host.close()
     throw err
   }
@@ -624,6 +636,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     pid: () => host?.pid ?? null,
     async dispose(): Promise<void> {
       disposed = true
+      appTools?.close()
       clearWatchdog()
       clearWatchSettle()
       await host?.close()

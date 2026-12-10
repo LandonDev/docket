@@ -15,6 +15,7 @@ import { expandSlashRefs } from '../slash'
 import { recordDriverNote } from '../stalls'
 import { toolDisplay } from './display'
 import { bridgeMcpConfig } from '../apptools'
+import { httpAppTools } from './harness/httpAppTools'
 import { researchWriteRoots } from '../orchestration'
 import { routedEndpointFor } from '../endpoint'
 import { gateway } from '../gateway'
@@ -1270,6 +1271,8 @@ export const codexDriver: HarnessDriver = {
     // minutes, say) is booted again a couple of times; an exit after the
     // thread is up is a crash and is reported, never retried.
     let conn!: AppServerConn
+    /** The thread on the app's HTTP endpoint, from the latest boot; withdrawn at dispose. */
+    let appTools = null as { url: string; token: string; close(): void } | null
     // The skills store (skills/codexSkills.ts): the person's home skills are
     // disabled for this process by path, and the store's folder for the
     // thread's scope is its extra root, set before the thread starts.
@@ -1293,6 +1296,9 @@ export const codexDriver: HarnessDriver = {
       let booted = false
       const onExit = (code: number | null): void => {
         if (disposed || !booted) return
+        // Its tools leave the endpoint; a boot again registers them anew.
+        appTools?.close()
+        appTools = null
         emit({ type: 'error', message: `codex app-server exited unexpectedly (${code})` })
         setStatus('error')
       }
@@ -1321,10 +1327,15 @@ export const codexDriver: HarnessDriver = {
         heldRoot = null
         wantedRoot = skillScope ? codexSkillRoot(skillScope.workspaceId) : null
         if (wantedRoot) await setSkillRoot(wantedRoot)
-        // App tools (docs/PLAN-2.md M10): the stdio bridge forwards
-        // app_list_threads / app_read_thread / app_start_thread back to the
-        // app's WS server, so codex threads can operate the app like claude.
-        const bridgeEntry = bridgeMcpConfig(session.id, { computerImages: computerImages === 'parts' ? 'parts' : 'none' })
+        // App tools (docs/PLAN-2.md M10): app_list_threads / app_read_thread / app_start_thread and the rest, forwarded
+        // to the app's WS server so codex threads can operate the app like claude. Served by the app's own HTTP
+        // endpoint (appMcpHttp.ts), else by the stdio bridge child codex starts.
+        const stdioEntry = bridgeMcpConfig(session.id, { computerImages: computerImages === 'parts' ? 'parts' : 'none' })
+        appTools?.close()
+        appTools = await httpAppTools(session.id, stdioEntry)
+        const bridgeEntry = appTools
+          ? { url: appTools.url, http_headers: { Authorization: `Bearer ${appTools.token}` }, tool_timeout_sec: stdioEntry?.tool_timeout_sec }
+          : stdioEntry
         // Provider traffic goes through Aliax's shim or our own gateway, which
         // swap in this thread's account's token.
         const routed = await routedEndpointFor('codex', { thread: session.id, route: ctx.route ?? null, model: session.model })
@@ -1434,6 +1445,7 @@ export const codexDriver: HarnessDriver = {
         const backoff = bootOptions.backoffMs[attempt - 1]
         if (!(err instanceof AppServerExit || err instanceof AppServerTimeout) || backoff === undefined) {
           disposed = true // expected exit, don't also report it as a crash
+          appTools?.close()
           throw new Error(`codex app-server handshake failed: ${err instanceof Error ? err.message : String(err)}`)
         }
         console.log(`[codex] ${session.id}: app-server boot attempt ${attempt} died (${(err as Error).message}); retrying in ${backoff}ms`)
@@ -1721,6 +1733,7 @@ export const codexDriver: HarnessDriver = {
         disposed = true
         untrackSkills()
         conn.kill()
+        appTools?.close()
         // The thread's own https port (endpoint.ts) outlives reboots of its child, not the session.
         await gateway()?.releaseScoped(session.id)
       }

@@ -26,7 +26,7 @@ import { clearTempCodeLogins } from './logins'
  * is not an error: the browser starts headless and the picture is the JPEG one.
  */
 
-export const IDLE_STOP_MS = 10 * 60_000
+export const IDLE_STOP_MS = 5 * 60_000
 /** the whole tree's resident memory, browser and renderers together */
 export const MEMORY_CAP_MB = 2048
 const WATCH_MS = 15_000
@@ -417,7 +417,7 @@ export class BoxChromium {
     this.proxy?.refresh()
   }
 
-  /** Use: the idle stop waits ten minutes from now. */
+  /** Use: the idle stop waits five minutes from now. */
   touch(): void {
     if (this.idle) clearTimeout(this.idle)
     this.idle = setTimeout(() => (this.opts.busy?.() ? this.touch() : void this.stop('idle')), this.opts.idleMs ?? IDLE_STOP_MS)
