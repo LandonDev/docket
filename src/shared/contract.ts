@@ -28,6 +28,7 @@ import { HostRequestSchemas } from './contract-host'
 import { HostDevicesRequestSchemas } from './contract-hostdevices'
 import { ResourcesRequestSchemas } from './contract-resources'
 import { PortsRequestSchemas } from './contract-ports'
+import { WipRequestSchemas } from './contract-wip'
 import { DevServerRequestSchemas } from './contract-devservers'
 import { AdmissionRequestSchemas } from './contract-admission'
 import { AwayRequestSchemas } from './contract-away'
@@ -281,6 +282,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...HostDevicesRequestSchemas,
   ...ResourcesRequestSchemas,
   ...PortsRequestSchemas,
+  // Work in progress kept on the box (contract-wip.ts): a host's batch threads, at each settle.
+  ...WipRequestSchemas,
   ...DevServerRequestSchemas,
   // Admission control (contract-admission.ts): the running cap and what it is sized from.
   ...AdmissionRequestSchemas,

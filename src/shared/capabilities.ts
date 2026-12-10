@@ -540,6 +540,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'ports.open': 'admin',
   'ports.data': 'admin',
   'ports.close': 'admin',
+  // Work in progress kept on the box (contract-wip.ts): a host's main process, only from the socket it registered on.
+  'wip.put': 'admin',
   'ports.forwards': 'local',
   'ports.setForwarding': 'local',
   // The Dev Server button (contract-devservers.ts): ids only; the command comes from the host's own detection.

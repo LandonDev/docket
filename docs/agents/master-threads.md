@@ -1616,6 +1616,17 @@ this is the short one.
   MasterRow.*.dom set, useBoard.dom), batch's `clearNeed`,
   GateCard.dom, TabIndicator.dom, ThreadBanners, ThreadHeader,
   WorkspaceSessions.dom.
+## Work in progress on the box
+
+At each settle of a batch thread on a branch of its own, its host sends
+the box the thread's tree as it stands, uncommitted work included, as
+`refs/docket/wip/<thread>` in the box's bare mirror of the project
+(remote/wipRefs.ts, `wip.put`). It never goes to origin, never touches the
+thread's checkout, leaves ignored and secret-named files out, sends
+nothing when nothing changed, and is dropped when the thread lands or is
+archived. Masters and Work threads send nothing. What rides, what stays
+behind and what it costs: docs/box.md "Work in progress on the box".
+
 ## The Masters page
 
 Lane D4 of the Docket Philosophy batch. On a median day he sends 65

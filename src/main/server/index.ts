@@ -167,6 +167,7 @@ import { DevRuns } from './devRuns'
 import { PortLogs } from './portLog'
 import { PortForwardHost } from './remote/portForward'
 import { MacPortForwards, forwardSettingKey } from './remote/macPorts'
+import { WipMirror, WipRefs } from './remote/wipRefs'
 import { forwardKey, lookPortsSource, setLookPorts, withdrawLookEndpoint } from './lookPorts'
 import { PORTS_OFFER, type ForwardedPort } from '@shared/contract-ports'
 import { runMacCommand } from './remote/macRunner'
@@ -2696,6 +2697,34 @@ export async function startServer(
     })().catch((err: unknown) => console.warn('[status] the stale watch failed', err))
   }, STALL_CHECK_MS)
   staleStatusTimer.unref?.()
+  // Work in progress kept on the box (remote/wipRefs.ts): each settle of a batch thread on a branch of its own sends
+  // its tree as it stands to refs/docket/wip/<thread> in the box's mirror of the project; the box writes its own.
+  const wipMirror = isHeadless()
+    ? new WipMirror({
+        root: join(options.dataDir ?? dirname(dbPath), 'wip'),
+        checkoutOf: (key) => registry.listProjects().find((p) => p.linkId === key || p.id === key)?.cwd ?? null,
+        log: (line) => console.log(`[wip] ${line}`)
+      })
+    : null
+  const wipRefs = new WipRefs({
+    environmentId,
+    box: () => {
+      if (wipMirror) return { request: (p) => wipMirror.handle(p) }
+      const link = peers.all().find((l) => l.connected && l.build?.platform === 'linux' && l.env.caps.includes('admin') && !l.env.caps.includes('device'))
+      return link ? { request: (p) => link.request('wip.put', p, { timeoutMs: 120_000 }) } : null
+    },
+    // The box knows a project by its link id; its own by either.
+    projectOf: (m) => {
+      const p = m.projectId ? registry.getProject(m.projectId) : undefined
+      return p ? (p.linkId ?? (wipMirror ? p.id : null)) : null
+    },
+    get: (id) => registry.get(id),
+    getSetting: (key) => store.getSetting(key),
+    setSetting: (key, value) => store.setSetting(key, value),
+    log: (line) => console.log(`[wip] ${line}`)
+  })
+  registry.onMeta((m) => wipRefs.onMeta(m))
+  peers.onLinkUp(() => void wipRefs.flush())
   // A thread of another host's batch lands by asking that host (remote/crossHostThreads.ts); a local one by the engine here.
   setMergeReviews(
     new MergeReviews({
@@ -2707,6 +2736,8 @@ export async function startServer(
         // Kept on this host before it is reported: a report lost on the way is read back by its owner (thread.list).
         crossHostThreads.keepLanded(l.session, l)
         if (!crossHostThreads.landingDone(l.session, l)) batchRuns.landed(l)
+        // Landed: its work in progress on the box goes.
+        void wipRefs.drop(l.session.id)
       },
       hold: (s, l, signal) => (crossHostThreads.batchOwnerOf(s) ? crossHostThreads.landingHold(s, l, signal) : batchRuns.hold(s, l)),
       // The batch counted the child as still landing (`landing` above): it looks again now.
@@ -3605,6 +3636,13 @@ export async function startServer(
             case 'ports.close':
               return sendFrame({ id: req.id, ok: true, result: portHost.close(from, req.params.streamId, req.params.seq, req.params.error) })
           }
+        }
+        // A host's work in progress (remote/wipRefs.ts), kept by the box alone and only from the socket the host registered on.
+        if (req.method === 'wip.put') {
+          if (principal.kind !== 'remote') throw new Error('forbidden: wip.put is for another host\'s main process')
+          if (peerCalls.connectionOf(req.params.from) !== connection) throw new Error(`forbidden: ${req.params.from} is not registered on this socket`)
+          if (!wipMirror) throw new Error('refused: work in progress is kept on the box')
+          return sendFrame({ id: req.id, ok: true, result: await wipMirror.handle(req.params) })
         }
         // This Mac's own forwards and their switch (Settings → Hosts).
         if (req.method === 'ports.forwards') return sendFrame({ id: req.id, ok: true, result: { hosts: macPorts.hosts() } })

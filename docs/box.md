@@ -6422,3 +6422,68 @@ before and after the card's own Archive dormant, with the master live,
 archived, and over a thread that still works), the workspace menu's case
 in Sidebar.dom.test.tsx, archiveDormant.test.ts, threadStripModel.test.ts
 and threadHeaderModel.test.ts.
+
+## Work in progress on the box
+
+Each time a batch thread settles (a status move from starting, running,
+waiting or watching into idle, done, error, stopped or paused, after 2 s
+of quiet), its host sends the box the thread's tree as it stands, kept as
+`refs/docket/wip/<thread>` in one bare mirror per linked project under the
+box's data folder (`<dataDir>/wip/<linkId>.git`; a box thread's own
+project by its id). A thread on the box writes its mirror directly; a Mac
+or PC sends over the peer link with `wip.put`, which the box takes only
+from the socket the sender registered on (src/main/server/remote/wipRefs.ts,
+src/shared/contract-wip.ts). Nothing goes to origin. A later lane starts
+the work again on another computer from that ref.
+
+Which threads: a batch thread (`masterId` set), not a master and not a
+Work thread, whose cwd is on a branch of its own (checked out, and not the
+repository's default branch). A thread on main, or on a detached head,
+sends nothing.
+
+The thread's checkout is never touched. The host copies the worktree's
+index (keeping the index's own time, a second early, so git still reads
+an edit made in the second it was written), runs `git add -A` on the copy
+through `GIT_INDEX_FILE` with `core.hooksPath` pointed at an empty folder
+(`git add` would run `post-index-change`), no fsmonitor, no auto gc and
+`GIT_OPTIONAL_LOCKS=0`, then `write-tree` and `commit-tree -p HEAD`. No
+stash, no reset, no ref made in the thread's repository; what is left
+there is a few loose objects no ref names, which git's own housekeeping
+takes. `wipRefs.test.ts` holds the real index's bytes and time, `git
+status`, the refs and the stash list unchanged, with hooks installed that
+would mark the repository had any run.
+
+What rides: tracked changes and new files git does not ignore. What stays
+behind: every ignored file, and every file `wipSecret` names: the sync's
+secrets (`isSecretPath`: `.credentials.json`, `auth.json`, keys by
+extension), `.env` and `.env.*` (not `.env.example`, `.sample`,
+`.template` or `.dist`), `.npmrc`, `.netrc`, `.pypirc`, `.pgpass`,
+`.htpasswd`, `id_rsa` and its kin, `credentials`, `secrets.*`, and
+`.keystore`, `.jks`, `.kdbx`, `.ovpn`. A secret that HEAD tracks keeps
+HEAD's copy in the snapshot; the host's log says how many it left out.
+
+What crosses: the host names up to 40 commits the box may hold (the last
+it sent, HEAD, where the branch leaves each remote branch, then HEAD's own
+line back by doubling steps), the box says which it has (its mirror
+borrows the objects of its own checkout of the project through
+`objects/info/alternates`), and the host sends a thin pack of the rest, in
+4 MiB parts up to 64 MiB (a bigger one is skipped and logged). The box
+fills the pack in (`index-pack --fix-thin`), checks every object from the
+commit down to the named bases is there, and sets the ref. An unchanged
+head and tree since the last send costs one snapshot and sends nothing.
+`git bundle` is not used: it wants a ref to name, and a ref in the
+thread's repository is one every other thread there would see.
+
+When it goes: the thread lands (`onLanded`) or is archived. A drop the box
+cannot hear yet is kept (`wip.drops`) and sent when the link comes up. The
+mirror runs `git gc --auto` in line after a drop, with
+`gc.pruneExpire=1.day.ago`, so a dropped thread's objects are gone a day
+later.
+
+Measured on this repository (9,809 files, 140 MB of packs), 2026-12-10:
+the snapshot takes 13 to 28 ms. Two hundred settles in a row, each an edit
+to one of the four largest source files and a new file, cost 93 ms each
+end to end, sent 207 KB in all as thin packs (22.7 MB as plain ones), and
+left a 22 MB mirror. A day of a busy batch is less than that, and landing
+drops it. If the box's checkout ever pruned a base commit the mirror
+borrows, that thread's ref would be unreadable until its next send.

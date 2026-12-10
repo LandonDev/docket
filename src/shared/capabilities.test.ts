@@ -195,6 +195,8 @@ describe('METHOD_CAPABILITY', () => {
         'limits.settings.set',
         // His own MCP servers (userServers.ts): which workspaces' threads start each.
         'userServers.set',
+        // A host's work in progress, kept on the box (contract-wip.ts): a computer's own call, never a person's.
+        'wip.put',
         // A host's running cap (contract-admission.ts): a settings write.
         'admission.set',
         // Antigravity's Google sign-in and sign-out (contract-antigravity.ts): they change the host's accounts.
