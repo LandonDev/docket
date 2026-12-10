@@ -393,7 +393,7 @@ describe("RulesDialog: the master's standing rules", () => {
     expect(screen.queryByText("Tests")).toBeNull();
     expect(screen.getByText("Questions to you")).toBeTruthy();
     expect(screen.getByText("Model for each role")).toBeTruthy();
-    expect(role("research").querySelector("[data-picker]")!.getAttribute("data-providers")).toBe("claude,codex,muse");
+    expect(role("research").querySelector("[data-picker]")!.getAttribute("data-providers")).toBe("claude,codex,muse,antigravity");
   });
 
   it("opened ahead of the steps, the standing rules save alone and the steps take their place when they land", async () => {

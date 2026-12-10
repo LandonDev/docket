@@ -141,7 +141,7 @@ describe("another computer's page", () => {
     // The list it may not read stands as its heading and one line, never as nothing.
     expect(container.querySelector("[data-setting='pc.signIns']")?.textContent).toContain("Listed on a computer that manages the box");
     expect(screen.queryByText("Add…")).toBeNull();
-    expect(requests.filter((r) => r.env === "env_box").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "attachment.settings", "doctor.get", "doctor.get", "eta.report", "limits.settings", "userServers.get", "work.get"].sort());
+    expect(requests.filter((r) => r.env === "env_box").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "antigravity.path", "attachment.settings", "doctor.get", "doctor.get", "eta.report", "limits.settings", "userServers.get", "work.get"].sort());
   });
 
   it("leads to the Work page's switch, and forgets the box after asking, on this Mac alone", async () => {
