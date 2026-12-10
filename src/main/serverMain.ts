@@ -5,7 +5,7 @@ import { homedir } from 'os'
 import { flushCompileCache, getCompileCacheDir } from 'node:module'
 import { pruneCompileCache } from './compileCachePrune'
 import { bootMark } from './server/boot'
-import { installsOnQuit, noteInstallOnQuit, registerUpdates, selfUpdate, setCodeStatus } from './update'
+import { installsOnQuit, noteInstallOnQuit, registerUpdates, selfUpdate, setCodeStatus, updater } from './update'
 import { Keeper, seamFor, startKeeper } from './keeper'
 import { codeBoot } from './codeBoot'
 import { appRoot } from './server/appRoot'
@@ -148,6 +148,9 @@ export function startMain(shellHooks: ShellHooks): Promise<RunningServer> {
     selfUpdate: headless ? undefined : (version) => selfUpdate(version),
     // A code-only update from a linked host is staged for boot.ts and offered on the update row (codeUpdates.ts).
     code: headless ? undefined : { boot: codeBoot(), onStatus: setCodeStatus },
+    // An update without a click (D2): installed once idle, or on another of his computers' word (server/updateIdle.ts).
+    updater: headless ? undefined : updater,
+    docketInFront: () => BrowserWindow.getFocusedWindow() !== null,
     keeper,
     presence,
     revealWindow,

@@ -37,6 +37,7 @@ import { WipRequestSchemas } from './contract-wip'
 import { DevServerRequestSchemas } from './contract-devservers'
 import { AdmissionRequestSchemas } from './contract-admission'
 import { KeeperRequestSchemas } from './contract-keeper'
+import { HostUpdateRequestSchemas } from './contract-hostUpdate'
 import { ReadinessRequestSchemas } from './contract-readiness'
 import { ToolsRequestSchemas } from './contract-tools'
 import { AppearanceRequestSchemas } from './contract-appearance'
@@ -306,6 +307,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...AdmissionRequestSchemas,
   // The keeper (contract-keeper.ts): open at login and keep running, per computer.
   ...KeeperRequestSchemas,
+  // Update without a click (contract-hostUpdate.ts): install when idle, or on another of his computers' word.
+  ...HostUpdateRequestSchemas,
   // Ready for work (contract-readiness.ts): what a computer lacks to run threads with nobody at it.
   ...ReadinessRequestSchemas,
   // Tools and the GitHub sign-in (contract-tools.ts): rows of the manage table.

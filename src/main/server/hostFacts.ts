@@ -21,6 +21,8 @@ export interface HostFactsDeps {
   away?: () => boolean
   has: () => Omit<HasFact, 'at'>
   docket: { version: string; sha: string | null }
+  /** Its updater's state and the setting "Update when idle" (update.ts, updateIdle.ts); absent where it cannot update. */
+  updater?: () => Pick<NonNullable<HostFacts['docket']>, 'update' | 'whenIdle'>
   /** Every sync record this computer keeps (shared/syncStatus.ts), read with the quick parts and on `syncMoved`. */
   sync?: () => SyncStatus[]
   /** This computer's linked checkouts as its last round read them (checkouts.ts), a slow part; null before one. */
@@ -105,6 +107,24 @@ export class HostFactsCollector {
     for (const fn of this.listeners) fn()
   }
 
+  /** The updater moved (a download, a restart begun, a failure) or its setting did: the docket part again. */
+  docketMoved(): void {
+    if (!this.started) return
+    this.readDocket()
+    this.tell()
+  }
+
+  private readDocket(): void {
+    const updater = this.deps.updater?.() ?? {}
+    this.set('docket', {
+      at: this.now(),
+      version: this.deps.docket.version,
+      sha: this.deps.docket.sha ?? '',
+      ...(updater.update ? { update: updater.update } : {}),
+      ...(updater.whenIdle !== undefined ? { whenIdle: updater.whenIdle } : {})
+    })
+  }
+
   /** A leg started or ended a round here (`sync.now`): the sync part again, said at once when it moved. */
   syncMoved(): void {
     if (!this.started) return
@@ -169,7 +189,7 @@ export class HostFactsCollector {
   private readSlow(): void {
     const at = this.now()
     this.set('has', { at, ...this.deps.has() })
-    this.set('docket', { at, version: this.deps.docket.version, sha: this.deps.docket.sha ?? '' })
+    this.readDocket()
     this.readCheckouts()
   }
 }

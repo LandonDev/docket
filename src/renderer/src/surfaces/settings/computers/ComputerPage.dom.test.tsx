@@ -130,7 +130,8 @@ describe("another computer's page", () => {
     expect(writes).toEqual([{ env: "env_box", method: "admission.set", params: { cap: 90 } }]);
     // This Mac is asked only for its own record of the box; PURDUE-LT is never asked.
     expect(requests.filter((r) => r.env === "local").map((r) => r.method).sort()).toEqual(expect.arrayContaining(["remote.environments.list"]));
-    expect(requests.some((r) => r.env === "env_pc")).toBe(false);
+    // The window's one host feed (lib/hostFacts.ts) asks hosts.facts of each link; the page asks PURDUE-LT nothing.
+    expect(requests.filter((r) => r.env === "env_pc" && r.method !== "hosts.facts")).toEqual([]);
     expect(requests.filter((r) => r.env === "local").every((r) => !r.method.startsWith("admission") && !r.method.startsWith("remote.keys"))).toBe(true);
   });
 

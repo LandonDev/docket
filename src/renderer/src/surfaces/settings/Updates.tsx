@@ -15,19 +15,23 @@ import { MANUAL_DOWNLOAD_URL, canRetry } from "../../lib/updater";
 import { releaseNotesChunk } from "../chunks";
 import { SettingRow, SettingSection } from "./parts/SettingRow";
 import { useSaved } from "./parts/useSaved";
+import { useHost } from "./parts/hostRpc";
+import { IdleUpdateRow } from "./computers/IdleUpdateRow";
 
 /**
  * Settings › Updates (docs/agents/settings.md "This Mac"): Docket on this Mac, with the updater's one button, its
- * release notes and the computer it takes quick updates from; then one row to the Computers place, where each other
+ * release notes, the computer it takes quick updates from and Update when idle; then one row to the Computers place, where each other
  * computer's page has its version and its Update…. Desktop only: the page at /ui updates with the computer that serves it.
  */
 export function UpdatesPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string, markdown?: string) => void }) {
+  const local = useHost(LOCAL_ENVIRONMENT_ID);
   return (
     <>
       <SettingSection of="updates.version">
         <VersionRow />
         <ReleaseNotesRow onOpenWhatsNew={onOpenWhatsNew} />
         <QuickUpdatesRow />
+        <IdleUpdateRow host={local} id="updates.idle" />
       </SettingSection>
       <OtherComputers />
     </>

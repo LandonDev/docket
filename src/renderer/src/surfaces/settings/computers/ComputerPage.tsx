@@ -43,6 +43,7 @@ import { SetUpHere } from "./SetUpHere";
 import { SignIns } from "./SignIns";
 import { ThreadsRows } from "./ThreadsRows";
 import { behindWords, useComputerUpdate } from "./update";
+import { IdleUpdateRow } from "./IdleUpdateRow";
 
 export { behindWords };
 import { SectionRead, useComputerRead, lacksMethod } from "./read";
@@ -302,7 +303,7 @@ function VersionSection({ host }: { host: Host }) {
   const id = host.environmentId;
   const up = useComputerUpdate(id);
   const waiting = useReach(id) === "waiting";
-  const said = up.notInstalled ?? behindWords(up.behind);
+  const said = up.notInstalled ?? up.status ?? behindWords(up.behind);
   const version = !!(up.version || up.notInstalled || up.offered || up.waiting);
   if (!version) return null;
   return (
@@ -334,6 +335,8 @@ function VersionSection({ host }: { host: Host }) {
             </Region>
           ) : null}
         </SettingRow>
+      {/* Its switch is asked only of a computer whose facts say it updates itself: never the box or one out of reach. */}
+      {up.selfUpdates && host.connected ? <IdleUpdateRow host={host} id="pc.updateIdle" /> : null}
       <JobLog environmentId={id} job="deploy" hostName={host.name.name} />
     </PageSection>
   );

@@ -29,8 +29,11 @@ import {
   FEED_RETRY_MS,
   SELF_UPDATE_TIMEOUT_MS,
   decideFetch,
+  docketUpdateOf,
+  waitingOf,
   type SelfUpdateOutcome
 } from './updateTrigger'
+import type { DocketUpdate } from '../shared/hostFacts'
 import { armQuit, cancelQuit, confirmQuit, hasQuitSubscriber, requestQuit, targetWindow } from './windows'
 import type { CodeUpdateStatus } from '../shared/codeUpdate'
 import { codeBoot } from './codeBoot'
@@ -92,6 +95,8 @@ export interface UpdateStatus {
   installFailure?: InstallFailure
   /** Code-only updates (server/codeUpdates.ts): the staged code that runs, one on its way or waiting for the restart, a line to say once. */
   code?: CodeUpdateStatus
+  /** The restart into what waited has begun (an update without a click, D2): the host facts say installing. */
+  installing?: boolean
 }
 
 let status: UpdateStatus = {
@@ -129,11 +134,14 @@ export function notesToText(notes: unknown): string {
 function setStatus(patch: Partial<UpdateStatus>): void {
   status = { ...status, ...patch }
   targetWindow()?.webContents.send('update-status', status)
+  for (const fn of [...watchers]) fn()
   if (status.phase === 'ready' || status.phase === 'error') {
     for (const w of [...settled]) w(status.phase)
   }
 }
 
+/** The server's ear (`updater`): the host facts and the idle installer hear every change. */
+const watchers = new Set<() => void>()
 let lastCheck = 0
 let checking: Promise<UpdateStatus> | null = null
 /** Waiters of `selfUpdate`, settled when the phase reaches ready or error. */
@@ -215,7 +223,7 @@ export function stopChildTree(): void {
  * window says it is installing, then it starts the app again), so the app's
  * work and its child tree are stopped first.
  */
-function restartToInstall(): void {
+function restartToInstall(unattended = false): void {
   if (status.latest) recordAttempt(status.latest)
   armQuit(
     () => {
@@ -237,7 +245,17 @@ function restartToInstall(): void {
     },
     () => forgetAttempt()
   )
-  if (hasQuitSubscriber()) requestQuit()
+  quitNow(unattended)
+}
+
+/**
+ * The armed quit, asked of the window in front (busy threads, his layout) when he pressed; with nobody to ask (no
+ * window, or an install he did not press: idle, or another computer's word) it confirms itself, and every window
+ * still writes its layout. Threads mid-turn resume after the boot, as at any quit (resumeAfterBoot.ts).
+ */
+function quitNow(unattended: boolean): void {
+  if (unattended) setStatus({ installing: true })
+  if (!unattended && hasQuitSubscriber()) requestQuit()
   else void confirmQuit(-1)
 }
 
@@ -259,7 +277,7 @@ export function setCodeStatus(code: CodeUpdateStatus): void {
  * with --tempcode-bundle-code would carry that flag into every restart and
  * never run staged code again.
  */
-function restartIntoCode(): void {
+function restartIntoCode(unattended = false): void {
   armQuit(
     () => {
       codeBoot()?.arm()
@@ -269,8 +287,7 @@ function restartIntoCode(): void {
     },
     () => {}
   )
-  if (hasQuitSubscriber()) requestQuit()
-  else void confirmQuit(-1)
+  quitNow(unattended)
 }
 
 function startDownload(): UpdateStatus {
@@ -301,16 +318,21 @@ async function apply(): Promise<UpdateStatus> {
     return status
   }
   if (status.installFailure || (status.phase === 'error' && status.latest)) {
-    clearStaleUpdate()
-    const updater = await autoUpdater()
-    updater.disableDifferentialDownload = true
-    setStatus({ installFailure: undefined, error: undefined })
+    await freshStart()
     // downloadUpdate needs a check from this process behind it.
     if (!status.checked || !status.latest) await check()
     return status.latest ? startDownload() : status
   }
   if (status.phase === 'idle' && status.latest) return startDownload()
   return status
+}
+
+/** Before a retry: the rejected download and Squirrel's hand-over go, and the zip is fetched whole. */
+async function freshStart(): Promise<void> {
+  clearStaleUpdate()
+  const updater = await autoUpdater()
+  updater.disableDifferentialDownload = true
+  setStatus({ installFailure: undefined, error: undefined, phase: status.phase === 'error' ? 'idle' : status.phase })
 }
 
 /**
@@ -358,6 +380,56 @@ export async function selfUpdate(version: string, opts: { timeoutMs?: number } =
     }
     settled.add(onSettle)
   })
+}
+
+// ── Update without a click (D2): the server's hold on the updater ─────────────────────────────────────────────────
+
+/**
+ * What the server reads and does with this updater (server/updateIdle.ts): the `docket` fact's update, what waits, an
+ * install with nobody pressing (idle, or `host.update` from another of his computers), the feed's newest fetched, and a
+ * restart (`host.restart`). The rules are updateTrigger.ts's.
+ */
+export const updater = {
+  canApply: (): boolean => app.isPackaged,
+  waiting: (): 'release' | 'code' | null => waitingOf(status),
+  downloading: (): boolean => status.phase === 'downloading' || status.code?.offer?.phase === 'downloading',
+  fact: (): DocketUpdate | undefined => docketUpdateOf(status),
+  onChange(fn: () => void): () => void {
+    watchers.add(fn)
+    return () => watchers.delete(fn)
+  },
+  /** Restart into what waits, unasked. False when nothing does. */
+  install(): boolean {
+    if (!app.isPackaged) return false
+    const waiting = waitingOf(status)
+    if (waiting === 'release') restartToInstall(true)
+    else if (waiting === 'code') restartIntoCode(true)
+    return waiting !== null
+  },
+  /** The feed's release newer than this build, or null. */
+  async newest(): Promise<string | null> {
+    if (!app.isPackaged) return null
+    if (status.phase !== 'downloading' && status.phase !== 'ready') await check()
+    return status.latest && compareVersions(status.latest, status.current) > 0 ? status.latest : null
+  },
+  /** That release, downloaded now: after a failed install, from nothing. */
+  async fetch(version: string): Promise<SelfUpdateOutcome> {
+    if (status.installFailure || (status.phase === 'error' && status.latest)) await freshStart()
+    return selfUpdate(version)
+  },
+  /** Docket again, threads resuming after the boot; with an update waiting this is its install. */
+  restart(): void {
+    if (updater.install()) return
+    armQuit(
+      () => {
+        noteLeaving('relaunch')
+        app.relaunch({ args: process.argv.slice(1) })
+        app.quit()
+      },
+      () => {}
+    )
+    quitNow(true)
+  }
 }
 
 // ── Installs that did not land ───────────────────────────────────────────────
@@ -581,7 +653,7 @@ function wire(updater: AutoUpdater): void {
     // gate may already be open for a quit that is not going to happen.
     if (status.phase === 'downloading' || status.phase === 'ready') {
       cancelQuit()
-      setStatus({ phase: 'error', error: err.message })
+      setStatus({ phase: 'error', error: err.message, installing: false })
     }
   })
 }

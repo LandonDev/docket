@@ -307,6 +307,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'admission.get': 'link',
   'limits.settings': 'link',
   'keeper.get': 'link',
+  'updates.idle.get': 'link',
   'doctor.get': 'link',
   'antigravity.path': 'link',
   'userServers.get': 'link',

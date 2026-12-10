@@ -20,6 +20,10 @@ export const MANAGE_METHODS = {
   'power.settings.set': 'manage',
   // keep running
   'keeper.set': 'manage',
+  // update without a click (D2): the switch, and Update… and Restart (their own rows, which a managed computer takes)
+  'updates.idle.set': 'manage',
+  'host.update': 'update',
+  'host.restart': 'restart',
   // his MCP servers
   'userServers.set': 'manage',
   'antigravity.path.set': 'manage',

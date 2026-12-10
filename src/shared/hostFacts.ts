@@ -52,8 +52,28 @@ export const HasFactSchema = z.object({
 })
 export type HasFact = z.infer<typeof HasFactSchema>
 
-/** The Docket this computer runs. */
-export const DocketFactSchema = z.object({ at: Stamp, version: z.string(), sha: z.string() })
+/** Its updater (plan one's D2): a release or quick update on its way, waiting for a restart, installing, or failed and
+ *  why. Absent: nothing newer is known. */
+export const DocketUpdateSchema = z.object({
+  phase: z.enum(['downloading', 'waiting', 'installing', 'failed']),
+  /** The release (1.0.N) or the quick update's release number, said as "release N". */
+  version: z.string().optional(),
+  /** Quick: a code-only update, not a release. */
+  quick: z.boolean().optional(),
+  /** Why the last install or download failed, in the updater's words. */
+  why: z.string().optional()
+})
+export type DocketUpdate = z.infer<typeof DocketUpdateSchema>
+
+/** The Docket this computer runs, and its updater's state. `whenIdle`: it installs a waiting update by itself once
+ *  idle (absent where it cannot update: a dev build, the box). */
+export const DocketFactSchema = z.object({
+  at: Stamp,
+  version: z.string(),
+  sha: z.string(),
+  update: DocketUpdateSchema.optional(),
+  whenIdle: z.boolean().optional()
+})
 export type DocketFact = z.infer<typeof DocketFactSchema>
 
 /** A part a later lane adds: stamped, otherwise kept as it came. */

@@ -113,6 +113,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("updates.version", "updates", "", "Docket {version}", "here", "none", ["General › About"], "act"),
   e("updates.notes", "updates", "", "Release notes", "here", "none", ["General › About › Release notes"], "act"),
   e("updates.quick", "updates", "", "Quick updates from", "app", "host", ["Hosts › Release › Code updates"]),
+  e("updates.idle", "updates", "", "Update when idle", "here", "host", []),
   // Each other computer's version is on its own page in the Computers place: this row opens the place.
   e("updates.others", "updates", "", "Other computers", "computer", "none", ["Updates › Other computers"], "open"),
 
@@ -221,6 +222,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
 
   // ── Other computers ──────────────────────────────────────────────────
   e("pc.version", "computer:*", "", "Docket {version}", "computer", "none", ["Hosts › {computer} › Deploy master…"], "act"),
+  e("pc.updateIdle", "computer:*", "", "Update when idle", "computer", "host", []),
   e("pc.atOnce", "computer:*", "Threads on {computer}", "Threads at once", "computer", "host", ["Hosts › {computer} › Running threads"]),
   e("pc.stuck", "computer:*", "Threads on {computer}", "Tell me a thread is stuck after", "computer", "host", ["Hosts › {computer} › Stuck after"]),
   e("pc.attachment", "computer:*", "Threads on {computer}", "Largest attachment", "computer", "host", ["Hosts › {computer} › Attachment limit"]),
@@ -362,6 +364,7 @@ const NEEDS: Record<string, readonly SettingNeed[]> = {
   "pc.jobs": ["work"],
   // Another computer's page in a browser draws neither its version nor what this Mac keeps of it (ComputerPage.tsx).
   "pc.version": ["desktop"],
+  "pc.updateIdle": ["desktop"],
   "pc.kind": ["desktop"],
   "pc.sync": ["desktop"],
   "pc.mayDo": ["desktop"],

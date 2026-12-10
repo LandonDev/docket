@@ -22,6 +22,16 @@ const host = vi.hoisted(() => ({
   deployPending: false,
   /** What admission.get answers; null refuses it. */
   admission: null as { running: number } | null,
+  /** What host.update answers (a Mac or a PC that updates itself, D2). */
+  updateOutcome: "installing" as string,
+  /** This computer's Update when idle; a dev build offers none. */
+  idle: { offered: false, on: false },
+}));
+/** Each computer's `docket` fact, as its host state carries it. */
+const dockets = vi.hoisted(() => ({ of: {} as Record<string, Record<string, unknown> | undefined> }));
+vi.mock("../../lib/hostState", async (original) => ({
+  ...(await original<typeof import("../../lib/hostState")>()),
+  useHostState: (id: string) => (dockets.of[id] ? { id, docket: dockets.of[id] } : null),
 }));
 vi.mock("../../lib/hostJobs", async (original) => {
   const real = await original<typeof import("../../lib/hostJobs")>();
@@ -56,6 +66,8 @@ const link = vi.hoisted(() => ({
     if (method === "code.settings.get") return host.code;
     if (method === "host.deployStatus" && host.deploy) return host.deploy;
     if (method === "host.deploy") return { ...host.deploy, phase: "running" };
+    if (method === "host.update") return { outcome: host.updateOutcome };
+    if (method === "updates.idle.get") return host.idle;
     if (method === "admission.get" && host.admission) return { running: host.admission.running, cap: 8, queued: 0 };
     if (method === "code.settings.set") {
       if (host.refuse) throw new Error(host.refuse);
@@ -71,7 +83,7 @@ const computers = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/connection", async (original) => ({
   ...(await original<typeof import("../../lib/connection")>()),
-  registry: { primary: () => link, link: () => link, linkOf: () => link, primaryEnvironmentId: "local" },
+  registry: { primary: () => link, link: () => link, linkOf: () => link, primaryEnvironmentId: "local", environment: () => undefined },
   useEnvironments: () => [{ id: "local", name: "This Mac" }, ...computers.list],
   useEnvironmentStatus: (id: string) => ({ transport: computers.hello[id] ? "open" : "closed", lastHello: computers.hello[id] }),
 }));
@@ -87,7 +99,7 @@ const asked = vi.hoisted(() => ({ settings: [] as unknown[][] }));
 vi.mock("../../lib/monaco/debugTab", () => ({ requestSettings: (...args: unknown[]) => asked.settings.push(args) }));
 
 const { UpdatesPage, updateActionLabel } = await import("./Updates");
-const { useComputerUpdate } = await import("./computers/update");
+const { useComputerUpdate, updateWords, failedWords } = await import("./computers/update");
 const { shellStore } = await import("../../stores/shell");
 const real = await import("../../lib/hostJobs");
 const { resetDeployDriftForTest } = await import("../../lib/deployDrift");
@@ -290,6 +302,19 @@ describe("Updates", () => {
     });
   });
 
+  it("draws Update when idle for this computer where its Docket can update itself", async () => {
+    host.idle = { offered: true, on: true };
+    try {
+      page();
+      for (let i = 0; i < 4; i++) await flush();
+      const row = document.querySelector('[data-setting="updates.idle"]');
+      expect(row).not.toBeNull();
+      expect(row?.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
+    } finally {
+      host.idle = { offered: false, on: false };
+    }
+  });
+
   // A computer's Update… is on its own page now (ComputerPage's version row): the one hook and its one confirm.
   describe("a computer's Update…", () => {
     function UpdatePress({ id }: { id: string }) {
@@ -342,6 +367,95 @@ describe("Updates", () => {
         host.admission = null;
         confirms.answer = true;
       }
+    });
+
+    describe("a Mac or a PC that updates itself (D2)", () => {
+      function Row({ id }: { id: string }) {
+        const up = useComputerUpdate(id);
+        return (
+          <div data-testid="row">
+            <span>{up.status}</span>
+            <span>{up.error}</span>
+            {up.offered ? (
+              <button type="button" disabled={up.busy} onClick={() => void up.update()}>
+                Update…
+              </button>
+            ) : null}
+          </div>
+        );
+      }
+
+      it("says what waits, and Update… asks first, then installs it there through host.update", async () => {
+        computers.list = [{ id: "env_mini", name: "Mac mini" }];
+        computers.hello = { env_mini: { build: { release: 511, version: "1.0.511" } } };
+        dockets.of.env_mini = { at: 1, version: "1.0.511", sha: "a", whenIdle: false, update: { phase: "waiting", version: "1.0.512" } };
+        host.admission = { running: 2 };
+        try {
+          render(<Row id="env_mini" />);
+          for (let i = 0; i < 4; i++) await flush();
+          expect(screen.getByTestId("row").textContent).toContain("Ready to install 1.0.512");
+          expect(host.calls.some((c) => c.method === "host.deployStatus")).toBe(false);
+          fireEvent.click(screen.getByRole("button", { name: "Update…" }));
+          for (let i = 0; i < 3; i++) await flush();
+          const asked = confirms.asked.at(-1) as unknown as { title: string; body: string };
+          expect(asked.title).toBe("Update Mac mini?");
+          expect(asked.body).toBe("Docket restarts into 1.0.512 on Mac mini. 2 running threads pause about a minute.");
+          expect(host.calls.filter((c) => c.method === "host.update")).toEqual([{ method: "host.update", params: { when: "now" } }]);
+          expect(host.calls.some((c) => c.method === "host.deploy")).toBe(false);
+        } finally {
+          delete dockets.of.env_mini;
+          host.admission = null;
+        }
+      });
+
+      it("with nothing downloaded, says it fetches the newest first, and Up to date when nothing is", async () => {
+        computers.list = [{ id: "env_mini", name: "Mac mini" }];
+        computers.hello = { env_mini: { build: { release: 511, version: "1.0.511" } } };
+        dockets.of.env_mini = { at: 1, version: "1.0.511", sha: "a", whenIdle: true };
+        host.updateOutcome = "current";
+        try {
+          render(<Row id="env_mini" />);
+          for (let i = 0; i < 4; i++) await flush();
+          fireEvent.click(screen.getByRole("button", { name: "Update…" }));
+          for (let i = 0; i < 3; i++) await flush();
+          expect((confirms.asked.at(-1) as unknown as { body: string }).body).toContain("Mac mini downloads the newest Docket, then restarts into it.");
+          expect(screen.getByTestId("row").textContent).toContain("Up to date");
+        } finally {
+          delete dockets.of.env_mini;
+          host.updateOutcome = "installing";
+        }
+      });
+
+      it("says why its last install failed, and holds Update… while one downloads or installs", async () => {
+        computers.list = [{ id: "env_mini", name: "Mac mini" }];
+        computers.hello = { env_mini: { build: { release: 511, version: "1.0.511" } } };
+        dockets.of.env_mini = { at: 1, version: "1.0.511", sha: "a", whenIdle: true, update: { phase: "failed", version: "1.0.512", why: "The signature did not match." } };
+        try {
+          const view = render(<Row id="env_mini" />);
+          for (let i = 0; i < 4; i++) await flush();
+          expect(screen.getByTestId("row").textContent).toContain("1.0.512 did not install: The signature did not match.");
+          expect((screen.getByRole("button", { name: "Update…" }) as HTMLButtonElement).disabled).toBe(false);
+          dockets.of.env_mini = { ...dockets.of.env_mini, update: { phase: "installing", version: "1.0.512" } };
+          view.rerender(<Row id="env_mini" />);
+          await flush();
+          expect(screen.getByTestId("row").textContent).toContain("Installing 1.0.512…");
+          expect((screen.getByRole("button", { name: "Update…" }) as HTMLButtonElement).disabled).toBe(true);
+        } finally {
+          delete dockets.of.env_mini;
+        }
+      });
+
+      it("words every state of the updater", () => {
+        expect(updateWords(undefined)).toBeUndefined();
+        expect(updateWords({ phase: "waiting", version: "1.0.512" })).toBe("Ready to install 1.0.512");
+        expect(updateWords({ phase: "waiting", version: "release 512", quick: true })).toBe("Quick update ready to install");
+        expect(updateWords({ phase: "downloading", version: "1.0.512" })).toBe("Downloading 1.0.512…");
+        expect(updateWords({ phase: "installing", version: "1.0.512" })).toBe("Installing 1.0.512…");
+        expect(updateWords({ phase: "failed", version: "1.0.512" })).toBeUndefined();
+        expect(failedWords({ phase: "failed", version: "1.0.512" })).toBe("1.0.512 did not install.");
+        expect(failedWords({ phase: "failed" })).toBe("The update did not install.");
+        expect(failedWords({ phase: "waiting", version: "1.0.512" })).toBeNull();
+      });
     });
   });
 });

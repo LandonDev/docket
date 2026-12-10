@@ -307,6 +307,11 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // The keeper (contract-keeper.ts): anyone may look; it writes a login agent on that computer, so only an admin turns it.
   'keeper.get': 'read',
   'keeper.set': 'admin',
+  // Update without a click (contract-hostUpdate.ts): anyone may look; installing or restarting Docket there is an admin's.
+  'updates.idle.get': 'read',
+  'updates.idle.set': 'admin',
+  'host.update': 'admin',
+  'host.restart': 'admin',
   // Ready for work (contract-readiness.ts): his keys read it (FileVault, signing, sign-ins); a given computer's does not.
   'host.readiness': 'admin',
   // Tools and the GitHub sign-in (contract-tools.ts): they install and sign in on that computer, so admin; from afar the manage table.

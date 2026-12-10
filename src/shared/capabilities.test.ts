@@ -244,6 +244,9 @@ describe('METHOD_CAPABILITY', () => {
         'copy.piece',
         // Whether this Mac opens Docket at login and brings it back (keeper.ts): a login item the person owns.
         'keeper.set',
+        'updates.idle.set',
+        'host.update',
+        'host.restart',
         // Ready for work (readiness.ts): FileVault, signing and sign-ins are his keys' to read, never a given computer's.
         'host.readiness',
         // Tools and the GitHub sign-in (contract-tools.ts, M3): from afar the manage table's rows.

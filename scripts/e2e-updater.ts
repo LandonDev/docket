@@ -12,6 +12,8 @@
  *   bun run script:e2e-updater --rename=hand     # the old copy renamed DocketE2E.app by hand first
  *   bun run script:e2e-updater --rename --next   # then DocketE2E 1.0.N → 1.0.N+1 from where that left it
  *   bun run script:e2e-updater --keeper   # the same with "Open at login and keep running" on
+ *   bun run script:e2e-updater --idle     # no click: "Update when idle" installs it two quiet minutes after ready
+ *   bun run script:e2e-updater --told     # no click: host.update {when: 'now'}, as another computer says it
  *   bun scripts/e2e-updater.ts --win            # the Windows update path, in the rig on the box
  *                                               # (scripts/e2e-updater-win.ts has its own account)
  *
@@ -63,6 +65,15 @@
  * and delete the agent, and a plain quit must clear the marker and leave the app closed. The agent
  * is booted out and deleted at the start and the end of every run, so the harness's own kills are
  * never brought back.
+ *
+ * --idle (plan one's D2) turns "Update when idle" on (`updates.idle.set`), downloads the release through the
+ * updater's button, minimizes the window (he may be at this Mac, and Docket in front holds an idle install) and
+ * presses nothing more: the copy must still be on the old version 90 s after the download, then quit and come back
+ * on the new one by itself within five minutes of it, its host facts having said "waiting" meanwhile.
+ *
+ * --told (plan one's D2) asks the old copy over its own server, as another of his computers would through the box,
+ * `host.update {when: 'now'}` with nothing downloaded: it must answer `fetching`, fetch the feed's newest and restart
+ * into it with no click and no dialog.
  *
  * Everything it writes lives under ROOT, the e2e ShipIt cache, the
  * temp-code-harness-updater cache and the launchd labels with the e2e bundle
@@ -134,6 +145,11 @@ const reuse = process.argv.includes('--reuse')
 const busy = process.argv.includes('--busy')
 const stillRunning = process.argv.includes('--still-running')
 const keeper = process.argv.includes('--keeper')
+const idle = process.argv.includes('--idle')
+const told = process.argv.includes('--told')
+if ((idle || told) && (rename || next || busy || stillRunning || keeper || (idle && told))) {
+  throw new Error('--idle and --told each run alone')
+}
 if (keeper && (rename || next)) throw new Error('--keeper runs without --rename and --next, which move the bundle')
 const KEEPER_LABEL = keeperLabel(APP_ID)
 const KEEPER_PLIST = join(homedir(), 'Library', 'LaunchAgents', `${KEEPER_LABEL}.plist`)
@@ -544,6 +560,36 @@ async function keeperAfter(cdp: Cdp): Promise<void> {
   check('the agent leaves a quit app closed', (await mainPids()).length === 0)
 }
 
+/** The old copy's own server, as a window asks it (and as the box relays another computer's call to it). */
+const ask = <T>(cdp: Cdp, method: string, params: unknown = {}): Promise<T> =>
+  cdp.eval<T>(`window.__docket.registry.primary().request(${JSON.stringify(method)}, ${JSON.stringify(params)})`)
+
+/** --idle and --told: the update installs with no press of Restart (plan one's D2). */
+async function withoutAClick(cdp: Cdp): Promise<Cdp | null> {
+  if (told) {
+    const answer = await ask<{ outcome: string }>(cdp, 'host.update', { when: 'now' })
+    check("host.update answers 'fetching' with nothing downloaded", answer.outcome === 'fetching', JSON.stringify(answer))
+    const toldAt = Date.now()
+    check('the told copy fetches, then restarts by itself', await waitExit(oldProc, 300_000), `${((Date.now() - toldAt) / 1000).toFixed(0)}s after host.update`)
+    return finishInstall(toldAt, NEW, 'told')
+  }
+  const state = await ask<{ offered: boolean; on: boolean }>(cdp, 'updates.idle.set', { on: true })
+  check('Update when idle is offered and on', state.offered && state.on, JSON.stringify(state))
+  await cdp.eval<Status>('window.api.updates.check()')
+  await driveToReady(cdp)
+  const readyAt = Date.now()
+  await cdp.eval('window.api.win.minimize()').catch(() => undefined)
+  log('ready; pressing nothing more')
+  const facts = await ask<{ hosts: Array<{ own?: true; facts: { docket?: { update?: { phase: string }; whenIdle?: boolean } } }> }>(cdp, 'hosts.facts')
+  const docket = facts.hosts.find((h) => h.own)?.facts.docket
+  check("its facts say an update waits and it installs when idle", docket?.update?.phase === 'waiting' && docket.whenIdle === true, JSON.stringify(docket))
+  const early = await waitExit(oldProc, 90_000)
+  check('nothing installs inside the two quiet minutes', !early, `${((Date.now() - readyAt) / 1000).toFixed(0)}s after ready`)
+  const exited = early || (await waitExit(oldProc, 210_000))
+  check('the waiting update installs by itself once idle', exited, `${((Date.now() - readyAt) / 1000).toFixed(0)}s after ready`)
+  return exited ? finishInstall(readyAt, NEW, 'idle') : null
+}
+
 async function drive(): Promise<void> {
   try {
     const cdp = await attach(90_000)
@@ -552,6 +598,11 @@ async function drive(): Promise<void> {
     const booted = await cdp.eval<Status>('window.api.updates.get()')
     check(`old app reports current ${OLD}`, booted.current === OLD, JSON.stringify(booted))
     if (keeper) await keeperOn(cdp)
+
+    if (idle || told) {
+      relaunched = await withoutAClick(cdp)
+      return
+    }
 
     const checked = await cdp.eval<Status>('window.api.updates.check()')
     check(

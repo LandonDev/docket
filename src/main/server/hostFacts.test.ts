@@ -182,4 +182,21 @@ describe('HostFactsCollector', () => {
     expect(facts.snapshot().has?.computer).toBe(true)
     expect(told()).toBe(1)
   })
+
+  it('says its updater in the docket part, at once when it moves (D2)', () => {
+    let fact: { update?: { phase: 'downloading' | 'waiting' | 'installing' | 'failed'; version?: string; why?: string }; whenIdle?: boolean } = { whenIdle: true }
+    const { facts, told } = make({ updater: () => fact })
+    expect(facts.snapshot().docket).toMatchObject({ version: '1.0.9', whenIdle: true })
+    expect(facts.snapshot().docket?.update).toBeUndefined()
+    fact = { update: { phase: 'waiting', version: '1.0.10' }, whenIdle: true }
+    facts.docketMoved()
+    expect(told()).toBe(1)
+    expect(facts.snapshot().docket?.update).toEqual({ phase: 'waiting', version: '1.0.10' })
+    facts.docketMoved()
+    expect(told()).toBe(1)
+    fact = { update: { phase: 'failed', version: '1.0.10', why: 'The download stopped' }, whenIdle: false }
+    facts.docketMoved()
+    expect(told()).toBe(2)
+    expect(facts.snapshot().docket).toMatchObject({ update: { phase: 'failed', why: 'The download stopped' }, whenIdle: false })
+  })
 })

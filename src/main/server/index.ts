@@ -262,6 +262,9 @@ import { HeldUpdates } from './drivers/heldUpdate'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
 import { agyPathState, antigravitySignIn } from './antigravitySignIn'
 import { KEEPER_KEY, keeperOn, type KeeperState } from '../keeper'
+import { UPDATE_IDLE_KEY, updatesWhenIdle } from '../updateTrigger'
+import { UpdateIdle, type UpdaterPort } from './updateIdle'
+import { HERE_IDLE_MS } from '@shared/hostFacts'
 import { brokerRun, ReadinessReader } from './readiness'
 import { HostTools } from './hostTools'
 import { agySlotOf } from './drivers/antigravity'
@@ -682,6 +685,10 @@ export async function startServer(
     code?: { boot: CodeBoot | null; onStatus: (status: CodeUpdateStatus) => void }
     /** Open at login and keep running (src/main/keeper.ts): the installed app's login agent. Absent, this host offers none. */
     keeper?: { state(on: boolean): KeeperState; apply(on: boolean): KeeperState }
+    /** This app's updater for an update without a click (update.ts `updater`, server/updateIdle.ts); absent headless. */
+    updater?: UpdaterPort & { onChange(fn: () => void): () => void }
+    /** A Docket window is in front (an idle install waits while he is at it with Docket in front). */
+    docketInFront?: () => boolean
     /** The local devices gatherer, in place of the `isMacHost()` pick: a proof injects a fake on Linux (scripts/ios-client-test-server.ts); null for none. */
     devices?: MacDevices | null
     /** This host's screen and power state for the relay (src/main/presence.ts); default unknown/awake, never changing. */
@@ -984,6 +991,7 @@ export async function startServer(
   configureAgyPath(() => store.getSetting('antigravity.binaryPath'))
   // Open at login and keep running: the setting as stored is carried out at every start, so a moved app rewrites its agent.
   // On by default only on one of his own computers joined by setup link (the giver's manifest says `own`).
+  const updateIdleSetting = (): boolean => updatesWhenIdle(store.getSetting(UPDATE_IDLE_KEY), storedKind(store) === 'own' ? 'own' : null)
   const keeperSetting = (): boolean => keeperOn(store.getSetting(KEEPER_KEY), storedKind(store) === 'own' ? 'own' : null)
   try {
     options.keeper?.apply(keeperSetting())
@@ -1035,6 +1043,7 @@ export async function startServer(
       return { display: !isHeadless(), computer: !!granted?.accessibility && !!granted.screenRecording }
     },
     docket: { version: build.version, sha: build.sha },
+    ...(options.updater ? { updater: () => ({ update: options.updater!.fact(), whenIdle: updateIdleSetting() }) } : {}),
     sync: () => syncBookRef?.records() ?? [],
     checkouts: () => checkoutsRef?.snapshot() ?? null
   })
@@ -3907,7 +3916,10 @@ export async function startServer(
     pids: () => registry.harnessPids(),
     harnesses: () => registry.harnesses(),
     counts: () => registry.scheduler.counts(),
-    onRead: () => hostFacts.tick(),
+    onRead: () => {
+      hostFacts.tick()
+      updateIdle?.tick()
+    },
     // The cap moved, or memory fell under the floor or came back: the scheduler admits more, fewer or none, and
     // every forecast that counts on a slot here is looked at again.
     onChange: () => {
@@ -3940,6 +3952,26 @@ export async function startServer(
   const lowSeam = process.env.TEMP_CODE_E2E_MEMORY_LOW === '1' && !!process.env.TEMP_CODE_USER_DATA
   // Short of memory or crowded (over ten threads running): one shape alone stays warm.
   setWarmMemoryFloor(() => lowSeam || admission.memoryLow(), () => admission.memoryTight() || registry.liveIds().size > 10)
+  // Update without a click (D2): the quiet clock on the 15 s read, Update… and Restart from another of his computers.
+  const updateIdle = options.updater
+    ? new UpdateIdle({
+        updater: options.updater,
+        activity: () => {
+          const a = admission.state()
+          const idle = personIdle?.getSystemIdleTime() ?? null
+          const away = presence.snapshot().screen === 'locked' || presence.snapshot().power === 'asleep'
+          return {
+            threads: a.running + a.queued,
+            bridge: macBridge.pending().length,
+            computer: computer?.sessions.rows().length ?? 0,
+            here: idle !== null && !away && idle * 1000 < HERE_IDLE_MS,
+            front: options.docketInFront?.() ?? false
+          }
+        },
+        setting: updateIdleSetting
+      })
+    : null
+  options.updater?.onChange(() => hostFacts.docketMoved())
   hostFacts.start()
   checkouts.start()
   admission.start()
@@ -6351,6 +6383,24 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: state })
             break
           }
+          case 'updates.idle.get':
+            sendFrame({ id: req.id, ok: true, result: updateIdle?.state() ?? { offered: false, on: false } })
+            break
+          case 'updates.idle.set': {
+            if (!updateIdle?.state().offered) throw new Error('This computer cannot update itself.')
+            store.setSetting(UPDATE_IDLE_KEY, req.params.on ? '1' : '0')
+            hostFacts.docketMoved()
+            sendFrame({ id: req.id, ok: true, result: updateIdle.state() })
+            break
+          }
+          case 'host.update':
+            sendFrame({ id: req.id, ok: true, result: { outcome: updateIdle ? await updateIdle.update(req.params.when) : 'unavailable' } })
+            break
+          case 'host.restart':
+            if (!updateIdle?.state().offered) throw new Error('This computer cannot restart Docket from afar.')
+            updateIdle.restart()
+            sendFrame({ id: req.id, ok: true, result: { ok: true } })
+            break
           case 'host.readiness':
             sendFrame({ id: req.id, ok: true, result: await readiness.read() })
             break

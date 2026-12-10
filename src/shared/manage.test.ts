@@ -4,7 +4,9 @@ import { RELAY_METHODS } from './contract-relay'
 import { BRIDGE_ROWS, MANAGE_METHODS, manageMay, manageRefusal, TOOL_ROWS, type ManageMethod } from './manage'
 
 const METHODS = Object.keys(MANAGE_METHODS) as ManageMethod[]
-const SETTINGS = METHODS.filter((m) => !BRIDGE_ROWS.has(m) && m !== 'host.name.set')
+/** What a managed computer takes from the giver's window and his phone: its name, Update… and Restart. */
+const MANAGED_TAKES: readonly ManageMethod[] = ['host.name.set', 'host.update', 'host.restart']
+const SETTINGS = METHODS.filter((m) => !BRIDGE_ROWS.has(m) && !MANAGED_TAKES.includes(m))
 
 describe("plan one's manage table (D1b)", () => {
   it('crosses the relay, and is admin or local for any other caller', () => {
@@ -14,10 +16,10 @@ describe("plan one's manage table (D1b)", () => {
     }
   })
 
-  it("lets the giver's window and his phone set his own computers' rows, and a managed computer's name alone", () => {
+  it("lets the giver's window and his phone set his own computers' rows, and a managed computer's name, update and restart alone", () => {
     for (const caller of ['giver', 'phone'] as const) {
       for (const m of METHODS) if (caller === 'giver' || m !== 'copy.piece') expect(manageRefusal(caller, 'own', m), `${caller} ${m}`).toBeNull()
-      expect(manageRefusal(caller, 'managed', 'host.name.set')).toBeNull()
+      for (const m of MANAGED_TAKES) expect(manageRefusal(caller, 'managed', m), m).toBeNull()
       for (const m of SETTINGS) expect(manageRefusal(caller, 'managed', m), m).toMatch(/^forbidden/)
       for (const m of METHODS) expect(manageRefusal(caller, 'given', m), m).toMatch(/^forbidden/)
     }
@@ -25,7 +27,7 @@ describe("plan one's manage table (D1b)", () => {
 
   it("lets one of his own computers set the other own computers', and the giver's only once he turned it on there", () => {
     for (const m of METHODS) expect(manageRefusal('own', 'own', m), m).toBeNull()
-    for (const m of SETTINGS) {
+    for (const m of [...SETTINGS, 'host.update', 'host.restart'] as const) {
       expect(manageRefusal('own', 'giver', m)).toBe(`forbidden: ${m} from one of his own computers waits for his press on the giver`)
       expect(manageRefusal('own', 'giver', m, { turnedOn: true })).toBeNull()
       for (const target of ['given', 'managed', 'box'] as const) expect(manageRefusal('own', target, m), `${target} ${m}`).toMatch(/^forbidden/)
