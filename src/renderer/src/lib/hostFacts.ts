@@ -77,7 +77,8 @@ const fed = new Map<string, () => void>();
 
 function feed(id: string): void {
   const link = registry.link(id);
-  if (!link || fed.has(id)) return;
+  // A far computer's lane does not carry `hosts.facts`: the box's list says it (lib/farHosts.ts).
+  if (!link || fed.has(id) || registry.environment(id)?.via) return;
   // An older Docket does not know the read: it has no line.
   const ask = (): void => void link.request<HostsAnswer>("hosts.facts", {}).then((answer) => takeAnswer(id, answer), () => {});
   const offs = [

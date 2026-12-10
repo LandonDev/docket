@@ -151,6 +151,18 @@ describe("another computer's page", () => {
     expect(requests.filter((r) => r.env === "env_box" && r.method !== "hosts.facts").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "antigravity.path", "attachment.settings", "doctor.get", "doctor.get", "eta.report", "limits.settings", "load.get", "userServers.get", "work.get"].sort());
   });
 
+  it("reached through the box, reads what the relay carries and shows its controls as words until they cross (C4)", async () => {
+    hello = { caps: ["admin", "give", "read", "operate", "approve"], key: { id: "k" } };
+    Object.assign(registry, { environment: (id: string) => (id === "env_box" ? { id, name: "The box", routes: [], credentialRef: "env_hub", via: "env_hub" } : undefined) });
+    const { container } = render(<OtherComputerPage environmentId="env_box" />);
+    await flush();
+    expect(container.querySelector("[data-setting='pc.atOnce']")?.textContent).toContain("120");
+    expect(container.querySelector("[data-setting='pc.atOnce'] input")).toBeNull();
+    const asked = requests.filter((r) => r.env === "env_box").map((r) => r.method);
+    expect(asked).toContain("admission.get");
+    expect(asked.filter((m) => m.startsWith("remote.") || m.endsWith(".set"))).toEqual([]);
+  });
+
   it("leads to the Work page's switch, and forgets the box after asking, on this Mac alone", async () => {
     render(<OtherComputerPage environmentId="env_box" />);
     await flush();

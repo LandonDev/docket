@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COMPUTER_KINDS, KIND_RULES, MAY_ACT, TARGETS, VERBS, actingKind, columnOf, hostKind, kindWords, kindsOf, mayAct, type Caller, type Verb } from './computerKind'
+import { COMPUTER_KINDS, KIND_RULES, MAY_ACT, TARGETS, VERBS, actingKind, columnOf, hostKind, kindWords, kindsOf, laneRefusedTo, mayAct, mayOpenLane, type Caller, type Verb } from './computerKind'
 
 describe('computerKind', () => {
   it('names every kind in every rule', () => {
@@ -98,5 +98,16 @@ describe('computerKind', () => {
     expect(kindWords('managed', { by: 'Purdue', sector: 'purdue' })).toBe('Managed by Purdue')
     expect(kindWords('admin')).toBe('Holds a full key')
     expect(kindWords('given')).toBe('Given')
+  })
+
+  it("opens a window's lanes to the computers its kind may reach, and none for a given or managed window (C4)", () => {
+    const giver = ['admin', 'give', 'read']
+    const own = ['approve', 'device', 'operate', 'read', 'own']
+    const given = ['approve', 'device', 'operate', 'read']
+    for (const target of ['giver', 'own', 'given', 'managed', 'admin', undefined] as const) expect(mayOpenLane(giver, target)).toBe(true)
+    expect([mayOpenLane(own, 'giver'), mayOpenLane(own, 'own')]).toEqual([true, true])
+    for (const target of ['given', 'managed', 'admin', undefined] as const) expect(mayOpenLane(own, target)).toBe(false)
+    for (const target of ['giver', 'own'] as const) expect([mayOpenLane(given, target), mayOpenLane(['admin', 'read'], target)]).toEqual([false, false])
+    expect([laneRefusedTo(given), laneRefusedTo(own), laneRefusedTo(['admin']), laneRefusedTo(['operate', 'read'])]).toEqual([true, false, false, false])
   })
 })

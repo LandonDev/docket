@@ -154,3 +154,12 @@ describe('one of his own computers on a relayed lane', () => {
     expect(relayPrincipalOf({ ...lane, caps: ['admin', 'read'] })).toEqual({ keyId: 'k', name: 'Mac mini', audience: 'client', caps: ['admin', 'read'] })
   })
 })
+
+describe('a computer read from another of his computers (C4)', () => {
+  it("carries the page's and Load's reads, and none of their setters", () => {
+    for (const m of ['admission.get', 'limits.settings', 'keeper.get', 'doctor.get', 'antigravity.path', 'userServers.get', 'host.name.get', 'host.readiness', 'load.get'] as const)
+      expect(RELAY_METHODS[m], m).toBe('link')
+    for (const m of ['admission.set', 'limits.settings.set', 'keeper.set', 'userServers.set', 'host.name.set', 'antigravity.path.set', 'remote.status'] as const)
+      expect(RELAY_METHODS[m], m).toBeUndefined()
+  })
+})

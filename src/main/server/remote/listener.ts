@@ -15,6 +15,7 @@ import { RELAY_HOST_QUERY, type HostPresence } from '@shared/contract-relay'
 import { VIDEO_PATH } from '@shared/contract-video'
 import { VIDEO_PUBLISH_PATH } from '@shared/contract-videopublish'
 import { FAREWELL_CLOSE, KIND_CHANGED_CLOSE } from '@shared/contract-devices'
+import { laneRefusedTo } from '@shared/computerKind'
 import { refuseVideoUpgrade, type VideoSockets } from '../video/sockets'
 import { COOKIE_NAME, RemoteAuth, RemoteAuthError, SESSION_TTL_MS, type Verified } from './auth'
 import { isTempCodeBrowserHost, readLocalTempCodeOrigins } from './tempcodeOrigins'
@@ -517,6 +518,11 @@ export async function startRemoteListener(options: RemoteListenerOptions): Promi
       // A device key's relayed lane skips the box's per-socket proof: only a ticket its proved socket minted opens one.
       if (host && principal.caps.includes('device') && !principal.provedEnv) {
         log(`upgrade refused from ${base.ip}: key ${principal.keyId} opens a relayed lane only with a proved ticket`)
+        return refuseUpgrade(socket, 403, 'Forbidden')
+      }
+      // A given or managed computer's window sees only itself and the box (several-computers.md "A window sees every computer").
+      if (host && laneRefusedTo(principal.caps)) {
+        log(`upgrade refused from ${base.ip}: key ${principal.keyId} is a given computer's and opens no lane to another`)
         return refuseUpgrade(socket, 403, 'Forbidden')
       }
       if (host && !options.relayOnline?.(host)) {

@@ -39,6 +39,9 @@ export type Environment = {
    *  with the host so the glyph paints before this launch's hello; for this
    *  machine's own row, preload's `process.platform`. */
   platform?: string;
+  /** Another of his computers reached through the box (lib/connection/farHosts.ts): the id of the saved host whose
+   *  routes and key this one rides, each socket a relayed lane, `host=<id>` on the box's URL. */
+  via?: string;
 };
 
 /** The first frame on every socket. */

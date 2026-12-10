@@ -6,6 +6,10 @@ slashes stripped. Once at boot (`workspaces-folded:v1`), old duplicates fold
 into the oldest row with all project and session references and its link id
 (or the oldest linked duplicate's id).
 
+A window's rail lists every computer it reaches: its own, the box, and his
+other computers through the box (several-computers.md "A window sees every
+computer"); a linked project's copies there fold into it as the box's do.
+
 docs/box.md "One project across hosts" (five sections) and
 docs/LAYOUT.md's sidebar rows are the long account; the proof is
 `bun run script:e2e-linked-projects` (scripts/e2e-linked-projects.ts: two

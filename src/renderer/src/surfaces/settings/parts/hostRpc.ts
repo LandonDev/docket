@@ -1,4 +1,5 @@
 import type { ClientRequest } from "@shared/contract";
+import { RELAY_METHODS } from "@shared/contract-relay";
 import { LOCAL_ENVIRONMENT_ID, registry, useEnvironmentStatus, type Link } from "../../../lib/connection";
 import { capsMay } from "../../../lib/linkMay";
 import { useComputerName, type ComputerName } from "../../../lib/settings/computerName";
@@ -39,12 +40,14 @@ export type Host = {
 export function useHost(environmentId: string): Host {
   const status = useEnvironmentStatus(environmentId === LOCAL_ENVIRONMENT_ID ? registry.primaryEnvironmentId : environmentId);
   const name = useComputerName(environmentId);
+  const via = !!registry.environment(environmentId)?.via;
   return {
     environmentId,
     link: hostLink(environmentId),
     connected: status.transport === "open",
     name,
-    may: (method, params) => capsMay(status.lastHello, method, params),
+    // A computer reached through the box reads what the relay carries; its controls are words until they cross (D1).
+    may: (method, params) => (!via || Object.hasOwn(RELAY_METHODS, method)) && capsMay(status.lastHello, method, params),
     request: (method, params) => hostRequest(environmentId, method, params),
   };
 }

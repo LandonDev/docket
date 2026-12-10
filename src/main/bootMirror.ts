@@ -2,7 +2,7 @@ import { closeSync, existsSync, openSync, readSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import type { LaunchMirrorSnapshot, MirrorEnvironment } from '@shared/launchMirror'
 import { parseWorkSettings, WORK_SETTING_KEY } from '@shared/work/scope'
-import { readMirrorHosts } from './server/launchMirror'
+import { farOfSaved, readFarEnvironments, readMirrorHosts } from './server/launchMirror'
 import { listEnvironments, type EnvironmentsStore } from './server/remote/environments'
 
 /**
@@ -36,7 +36,9 @@ export function readBootMirror(dbPath: string, open: (path: string) => DatabaseS
     const workOn = parseWorkSettings(settings.getSetting(WORK_SETTING_KEY)).enabled
     let snapshot: LaunchMirrorSnapshot | null = null
     try {
-      snapshot = { environments, hosts: readMirrorHosts(db, ['local', ...environments.map((e) => e.id)]) }
+      // The far computers after the hosts they ride, so each one's box is registered first.
+      const all = [...environments, ...farOfSaved(readFarEnvironments(db), environments.map((e) => e.id))]
+      snapshot = { environments: all, hosts: readMirrorHosts(db, ['local', ...all.map((e) => e.id)]) }
     } catch {
       // no mirror tables yet: the server makes them, and its read answers
     }
@@ -72,9 +74,11 @@ export function settingsOf(db: DatabaseSync): EnvironmentsStore {
 
 /** The server's mirror forgets the hosts no longer saved, once it is up (index.ts): best effort, so a failed delete
  *  never stops the rest of the boot. False when it failed. */
-export function forgetUnsavedHosts(mirror: { forgetExcept(keep: Iterable<string>): void }, keep: () => string[]): boolean {
+export function forgetUnsavedHosts(mirror: { forgetExcept(keep: Iterable<string>): void; farEnvironments?(): MirrorEnvironment[] }, keep: () => string[]): boolean {
   try {
-    mirror.forgetExcept(keep())
+    const saved = keep()
+    // A far computer stays while the host it rides is saved (src/renderer/src/lib/farHosts.ts).
+    mirror.forgetExcept([...saved, ...farOfSaved(mirror.farEnvironments?.() ?? [], saved).map((e) => e.id)])
     return true
   } catch (err) {
     console.error('[launch-mirror] could not forget the hosts no longer saved; the boot goes on:', err)

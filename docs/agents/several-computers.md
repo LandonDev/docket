@@ -11,7 +11,8 @@ and `scripts/mac/start-fresh.sh` (lane A1a), the box's refusal of a second machi
 choice in the app (lane A2), which Mac
 `mac` names (lane A4a), one name per computer (lane A3), kinds of computer with `mayAct` (lane G1 of plan two,
 plan-CX-KHTVYn5-u), host facts with `hosts.facts` (lane B2), one state for a computer (lane H1a), and the managed
-fence with a thread cap per caller on every PC (lane G2a).
+fence with a thread cap per caller on every PC (lane G2a), and a window that sees every computer through the box
+(lane C4).
 
 ## The shape
 
@@ -719,6 +720,43 @@ DraftHostPicker and ConnectionLine, lib/threadMove.test.ts, chrome/hostOffline.t
 remote/hostsTable.test.ts (`orderMoved`), remote/relayServe.test.ts (`limitsMoved`), remote/macBridge.test.ts
 (`onLimits`), and hostsFacts.server.test.ts (B2's wiring in index.ts on a real server).
 
+## A window sees every computer
+
+Lane C4. A desktop window links to its own computer and to the saved hosts it holds keys for (the box). Each other
+computer the box lists (`hosts.facts`, the window's one host feed, lib/hostFacts.ts) joins the window's registry as an
+environment of its own whose sockets are relayed lanes through the box (src/renderer/src/lib/farHosts.ts): the box's
+routes and key, the box's ticket, `host=<id>` on the URL (docs/box.md "The relay"), the environment marked `via` the
+box. The rail, the launch mirror, search, read marks, Overview's meters and a computer's Load section then take it as
+any linked host, with no change of their own.
+
+- **Who.** `mayOpenLane` (src/shared/computerKind.ts) on the caps of the window's key to the box: the giver's window
+  (`give`) opens one to every computer the box lists; an `own` computer's to the giver and the other `own` ones (the
+  kinds the box carries its lanes to, `ownLaneRefusal`); a given or managed computer's window, and an old full key's,
+  to none. The box refuses the rest too: a device key with no `own` opens no relayed lane (`laneRefusedTo`,
+  listener.ts, 403).
+- **What stays.** A computer the window already links to itself is never relayed, and the first box by id that lists
+  one carries it. A far computer stays while the box is out of reach: only the box's answer, its key or its removal
+  drops one, so a blip clears nothing; a computer the box says came back (`link` down to up) is dialled at once. A
+  lane mints at the main process each time and keeps no spare ticket (the spare is the box socket's own).
+- **Asked only when shown.** A far computer's catalog, doctor and agent apps are not asked when its lane opens; its
+  model picker asks for them. The lane does not carry `hosts.facts`: the box's list says the computer.
+- **First paint.** The launch mirror keeps a far computer's environment beside its rows (`launch_mirror_hosts.
+  environment`, written with its first list), and the boot read lists it after the box it rides while that box is
+  saved (src/main/bootMirror.ts, `farOfSaved`); the server forgets it with its box.
+- **Its page.** Overview lists it with its meters, and its line opens its page in the Computers place
+  (`ComputerDetail`, lane J1c), as for any computer the window links to. The page reads what the relay carries (`RELAY_METHODS`: `admission.get`, `limits.settings`,
+  `keeper.get`, `doctor.get`, `antigravity.path`, `userServers.get`, `host.name.get`, `host.readiness`, `load.get`
+  since C4) and every control whose setter does not cross is words (`useHost`'s `may`), until D1 carries them. A
+  managed computer's lane takes only its own reads (`MANAGED_LANE_READS`), so its page says the refusal once.
+
+**Tests.** `lib/farHosts.test.ts` (who sees what, a direct link wins, a box out of reach keeps its computers, a
+removed box drops them, routes and keys followed, a return dialled once), `lib/connection/registry.test.ts` (the
+box's ticket, `host=`, no spare), `src/shared/computerKind.test.ts` (`mayOpenLane`, `laneRefusedTo`),
+`remote/listener.test.ts` (a given computer's lane 403, an `own` one's on to the host's reachability),
+`src/shared/contract-relay.test.ts` (the reads cross, the setters do not), `bootMirror.test.ts` and
+`lib/tcserver/launchMirror.test.ts` (the far computer in the mirror), `settings/computers/ComputerPage.dom.test.tsx`
+(its page reads and shows words).
+
 ## Placement
 
 `pickHost(need, hosts, order, caller)` (src/main/server/placement.ts, pure) picks which of his computers takes a
@@ -897,7 +935,7 @@ nothing. Each row names the lane that changes it, where one still does.
 | Memory | none | yes, within seconds: the box nudges the others after it lands a file; conflict copies carry the computer's name and short id; `own` computers too, a PC among them (G3: a project dir named from its drive path maps); off on a given or managed computer and on a PC that is not `own` (`syncKindHere`); the box refuses a PC's exchange unless it is bound `own` | `memory` (the driver's last round; conflict copies) | |
 | Away | none, newest wins | yes, `own` computers too | `away` (behind from a flip until it reached that host or the link-up exchange went through; never off) | |
 | Themes, composer models | none, newest wins | yes; a given or managed computer follows and writes none (appearance.md "On every computer") | | |
-| Rail, threads, search, read marks, Load | each thread's host | no: a window lists itself and the box | | C4 |
+| Rail, threads, search, read marks, Load | each thread's host | yes: a window sees every computer it may through the box, the giver's all, an `own` one's the giver and the other `own` ones, a given or managed one's none ("A window sees every computer") | | |
 | Backups | each host | no: one repo, a label per Mac (`mac-<short id>`), each forgets only its own; a PC has none | | |
 | Code-only updates | the box | every Mac with an admin key, and every `own` computer | `code` (the last ask of the chosen host; behind while an update waits for the restart or the newest needs a full release; off with no host chosen; none in a dev build) | |
 | Release offers | the feed | yes: a Mac's own publish tells the box, which tells every host | | |

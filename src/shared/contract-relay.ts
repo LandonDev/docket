@@ -299,6 +299,17 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'plans.set': 'link',
   'review.set': 'link',
   'hosts.set': 'link',
+  // A computer's page and Load read from a window on another of his computers (plan one's C4, several-computers.md
+  // "A window sees every computer"): reads alone; its setters cross with D1
+  'admission.get': 'link',
+  'limits.settings': 'link',
+  'keeper.get': 'link',
+  'doctor.get': 'link',
+  'antigravity.path': 'link',
+  'userServers.get': 'link',
+  'host.name.get': 'link',
+  'host.readiness': 'link',
+  'load.get': 'link',
   // the host's own harness and memory sync with its links: the Mac answers for itself (admin on both hosts)
   'harness.status': 'link',
   'harness.sync': 'link',

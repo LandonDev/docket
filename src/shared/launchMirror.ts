@@ -26,6 +26,8 @@ export type MirrorHost = {
  *  out is left alone. */
 export type MirrorWrite = {
   environmentId: string
+  /** A far computer's environment, written with its first list so the next launch paints it before the box answers. */
+  environment?: MirrorEnvironment
   full?: boolean
   upserts?: MirrorSummary[]
   removed?: string[]
@@ -42,10 +44,29 @@ export type MirrorEnvironment = {
   keyId?: string
   /** The host's platform from its last hello, for the host glyph. */
   platform?: string
+  /** Another of his computers reached through this saved host (the box): its lanes ride that host's routes and key
+   *  (src/renderer/src/lib/farHosts.ts). The renderer names it in a write; the boot read lists it while that host is saved. */
+  via?: string
 }
 
 /** The boot answer: the hosts to register and what each one last showed. */
 export type LaunchMirrorSnapshot = {
   environments: MirrorEnvironment[]
   hosts: MirrorHost[]
+}
+
+/** A far computer's environment as a write carries it, or null when it is not one: its own id, a `via`, routes. */
+export function farEnvironmentOf(value: unknown, environmentId: string): MirrorEnvironment | null {
+  const e = value as Partial<MirrorEnvironment> | null | undefined
+  if (!e || e.id !== environmentId || typeof e.via !== 'string' || !e.via || typeof e.name !== 'string' || !Array.isArray(e.routes)) return null
+  const routes = e.routes.filter((r) => typeof r?.url === 'string' && (r.kind === 'loopback' || r.kind === 'lan' || r.kind === 'tunnel')).map((r) => ({ url: r.url, kind: r.kind }))
+  if (routes.length === 0) return null
+  return {
+    id: e.id,
+    name: e.name,
+    routes,
+    via: e.via,
+    ...(typeof e.keyId === 'string' ? { keyId: e.keyId } : {}),
+    ...(typeof e.platform === 'string' && e.platform ? { platform: e.platform } : {})
+  }
 }

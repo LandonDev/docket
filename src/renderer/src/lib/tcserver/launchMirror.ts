@@ -1,4 +1,4 @@
-import type { LaunchMirrorSnapshot, MirrorCursor, MirrorSummary, MirrorWrite } from "@server/shared/launchMirror";
+import type { LaunchMirrorSnapshot, MirrorCursor, MirrorEnvironment, MirrorSummary, MirrorWrite } from "@server/shared/launchMirror";
 import { isWebMode, readLaunchMirror, writeLaunchMirror } from "../native";
 import { registry, savedEnvironment } from "../connection";
 import { metaEqual, sessionStore } from "./store";
@@ -81,6 +81,8 @@ export type WriterDeps = {
   catalog: WriterCatalogSource;
   write(write: MirrorWrite): void;
   delayMs?: number;
+  /** A far computer's environment (lib/farHosts.ts), written with its first list; null for any other host. */
+  environmentOf?(environmentId: string): MirrorEnvironment | null;
   /** The document whose `visibilitychange` flushes a pending write at once. */
   doc?: Pick<Document, "addEventListener" | "removeEventListener" | "visibilityState"> | null;
 };
@@ -166,6 +168,8 @@ export function installLaunchMirrorWriter(deps: WriterDeps): () => void {
         }
       }
       if (first) write.full = true;
+      const environment = first ? deps.environmentOf?.(environmentId) : null;
+      if (environment) write.environment = environment;
       if (upserts.length > 0) write.upserts = upserts;
       if (removed.length > 0) write.removed = removed;
       const cursor = deps.sessions.cursorOf(environmentId);
@@ -227,6 +231,11 @@ export function installLaunchMirror(): () => void {
     sessions: sessionStore,
     catalog: workspaceStore,
     write: writeLaunchMirror,
+    environmentOf: (id) => {
+      const env = registry.environment(id);
+      if (!env?.via) return null;
+      return { id, name: env.name, routes: env.routes.map((r) => ({ url: r.url, kind: r.kind })), via: env.via, ...(env.keyId !== undefined ? { keyId: env.keyId } : {}), ...(env.platform ? { platform: env.platform } : {}) };
+    },
     doc: document,
   });
 }

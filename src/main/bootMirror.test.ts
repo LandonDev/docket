@@ -53,6 +53,27 @@ describe('the boot read of the launch mirror', () => {
     db.close()
   })
 
+  it('lists a far computer after the box it rides while the box is saved, and the server keeps it only then (C4)', async () => {
+    const path = join(dir, 'docket.db')
+    const db = openDb(path)
+    const store = new Store(db)
+    const mirror = new LaunchMirror(db)
+    const routes = [{ url: 'wss://box.example/ws', kind: 'tunnel' as const }]
+    store.setSetting('remote.environments.env_box', JSON.stringify({ name: 'The box', key: 'tc_k.s', routes, addedAt: 1 }))
+    await mirror.write({ environmentId: 'env_mini', environment: { id: 'env_mini', name: 'Mac mini', routes, via: 'env_box', platform: 'darwin' }, full: true, upserts: [summary('m', 4)], cursor: null })
+    // A write that names another id, or no box, carries no environment.
+    await mirror.write({ environmentId: 'env_pc', environment: { id: 'env_other', name: 'PC', routes, via: 'env_box' }, full: true, upserts: [], cursor: null })
+    await mirror.write({ environmentId: 'env_lone', environment: { id: 'env_lone', name: 'Lone', routes }, full: true, upserts: [], cursor: null })
+    writer = db
+    const read = readBootMirror(path)
+    expect(read.snapshot?.environments.map((e) => [e.id, e.via ?? null])).toEqual([['env_box', null], ['env_mini', 'env_box']])
+    expect(read.snapshot?.hosts.map((h) => h.environmentId)).toEqual(['env_mini'])
+    expect(forgetUnsavedHosts(mirror, () => ['local', 'env_box'])).toBe(true)
+    expect(mirror.hostIds()).toEqual(['env_mini'])
+    expect(forgetUnsavedHosts(mirror, () => ['local'])).toBe(true)
+    expect(mirror.hostIds()).toEqual([])
+  })
+
   it('says whether Work is on for this host, so its code loads at once only then', async () => {
     expect(readBootMirror(await seeded({ workOn: true })).workOn).toBe(true)
   })

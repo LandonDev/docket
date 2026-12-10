@@ -336,6 +336,25 @@ describe('bearer keys', () => {
     rmSync(ws, { recursive: true, force: true })
     rmSync(outside, { recursive: true, force: true })
   })
+  it("a given computer's key opens no relayed lane; an own computer's goes on to the host's reachability (C4)", async () => {
+    const { key } = await server.remoteAuth.createKey({ name: 'pc', audience: 'client', caps: ['operate'], createdBy: 'local' })
+    const lane = (caps: string[]): Promise<number> => {
+      server.remoteAuth.setCaps(key.id, caps as never)
+      const principal = { kind: 'remote' as const, keyId: key.id, name: 'pc', audience: 'client' as const, caps: caps as never }
+      const ticket = server.remoteAuth.mintTicket(principal, 'env_pc').ticket
+      return upgradeStatus(`${base.replace('http', 'ws')}/ws?ticket=${ticket}&host=env_mini`)
+    }
+    expect(await lane(['approve', 'device', 'operate', 'read'])).toBe(403)
+    // `own` is never stored on a key: the box reads it from the computer's binding (auth.ts principalOf).
+    const bindings = (server.remoteAuth as unknown as { ownKey: (id: string) => boolean }).ownKey
+    server.remoteAuth.setOwnKey((id) => id === key.id || bindings(id))
+    try {
+      expect(await lane(['approve', 'device', 'operate', 'read'])).toBe(503)
+    } finally {
+      server.remoteAuth.setOwnKey(bindings)
+    }
+  })
+
   it('revoking the key closes its live socket', async () => {
     const { key, token } = await server.remoteAuth.createKey({
       name: 'phone2',
@@ -1184,7 +1203,7 @@ describe('the relay (remote/relay.ts): a lane to another host through this one',
     // The box's own gate and the relay's refusals never cross.
     expect((await phone.request('app.listThreads', { sessionId: 'x' })).error).toBe('forbidden: app.listThreads is local-only')
     expect((await phone.request('remote.keys.list', {})).error).toBe('forbidden: remote.keys.list needs admin')
-    expect((await phone.request('doctor.get', {})).error).toBe('forbidden: doctor.get does not relay to another host')
+    expect((await phone.request('hosts.facts', {})).error).toBe('forbidden: hosts.facts does not relay to another host')
     expect((await phone.request('remote.push.status', {})).ok).toBe(true)
     expect(answered).toHaveLength(1)
 

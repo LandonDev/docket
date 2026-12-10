@@ -12,6 +12,7 @@ import {
   type EnvLink,
 } from "../connection";
 import { smoke } from "./smoke";
+import { startFarHosts } from "../farHosts";
 import { focusSignal } from "./commands";
 import { sessionStore } from "./store";
 import { docketOpen } from "../docketOpen";
@@ -67,6 +68,8 @@ export function initServerLink(): void {
     }
     // A new socket holds no focus: tell it which thread this window shows.
     link.onOpen(() => focusSignal.reopened(link.environmentId));
+    // A far computer's catalog and doctor are asked only where its rows are on screen: its model picker asks for both.
+    if (registry.environment(link.environmentId)?.via) return;
     // Each host's model catalog, so a picker on its thread shows its rows; a new socket asks again whatever the 60 s.
     link.onOpen(() => void refreshCatalog(link.environmentId, { force: true }).catch(() => undefined));
     // Its providers' doctor after the first paint (openPhase.ts): one `doctor.get` answers the report and which
@@ -93,6 +96,7 @@ export function initServerLink(): void {
     });
     return;
   }
+  startFarHosts();
   getServerPort().then(
     (port) => registry.add(localEnvironment(port)),
     (e) => console.error(`${TAG} no server port:`, e),
@@ -137,7 +141,8 @@ export async function loadSavedEnvironments(local: EnvLink = registry.linkOf(LOC
       keep.add(row.id);
       registry.add(savedEnvironment(row));
     }
-    for (const env of registry.environments()) if (!keep.has(env.id)) registry.remove(env.id);
+    // A far computer rides a saved host's lane (lib/farHosts.ts): it goes with that host, or when the host's list drops it.
+    for (const env of registry.environments()) if (!keep.has(env.id) && !(env.via && keep.has(env.via))) registry.remove(env.id);
   } catch (e) {
     console.error(`${TAG} saved environments:`, e);
   }

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { MirrorCursor, MirrorHost, MirrorSummary, MirrorWrite } from '@shared/launchMirror'
+import { farEnvironmentOf, type MirrorCursor, type MirrorEnvironment, type MirrorHost, type MirrorSummary, type MirrorWrite } from '@shared/launchMirror'
 
 export type { MirrorCursor, MirrorHost, MirrorSummary, MirrorWrite }
 
@@ -53,6 +53,14 @@ export class LaunchMirror {
       CREATE INDEX IF NOT EXISTS launch_mirror_sessions_by_host
         ON launch_mirror_sessions (environment_id, updated_at);
     `)
+    // A far computer's environment (C4): only added, so an older build reads the table as it was.
+    const columns = db.prepare(`PRAGMA table_info(launch_mirror_hosts)`).all() as unknown as { name: string }[]
+    if (!columns.some((c) => c.name === 'environment')) db.exec(`ALTER TABLE launch_mirror_hosts ADD COLUMN environment TEXT`)
+  }
+
+  /** The far computers mirrored, each reached through a saved host (src/renderer/src/lib/farHosts.ts). */
+  farEnvironments(): MirrorEnvironment[] {
+    return readFarEnvironments(this.db)
   }
 
   /** Every mirrored host with its summaries, newest first. `keep` names the
@@ -102,6 +110,8 @@ export class LaunchMirror {
     }
     transaction(() => {
       this.db.prepare(`INSERT OR IGNORE INTO launch_mirror_hosts (environment_id, written_at) VALUES (?, ?)`).run(env, now)
+      const far = farEnvironmentOf(write.environment, env)
+      if (far) this.db.prepare(`UPDATE launch_mirror_hosts SET environment = ? WHERE environment_id = ?`).run(JSON.stringify(far), env)
       if (write.full) {
         const keep = new Set(upserts.map((s) => s.id))
         const ids = this.db.prepare(`SELECT id FROM launch_mirror_sessions WHERE environment_id = ?`).all(env) as unknown as { id: string }[]
@@ -175,6 +185,30 @@ function parseList(raw: string): unknown[] {
 
 /** Every mirrored host with its summaries, newest first, read and never written: the server's `read` and the boot's
  *  own read-only connection (src/main/bootMirror.ts) share it. A host not in `keep` is left out. */
+/** Every mirrored far computer's environment; none from a table an older build made (no column yet). */
+export function readFarEnvironments(db: DatabaseSync): MirrorEnvironment[] {
+  let rows: { environment_id: string; environment: string | null }[]
+  try {
+    rows = db.prepare(`SELECT environment_id, environment FROM launch_mirror_hosts WHERE environment IS NOT NULL`).all() as unknown as typeof rows
+  } catch {
+    return []
+  }
+  return rows.flatMap((row) => {
+    try {
+      const far = farEnvironmentOf(JSON.parse(row.environment!), row.environment_id)
+      return far ? [far] : []
+    } catch {
+      return []
+    }
+  })
+}
+
+/** The far computers whose saved host is still saved: what the boot lists and the server keeps. */
+export function farOfSaved(far: readonly MirrorEnvironment[], saved: Iterable<string>): MirrorEnvironment[] {
+  const ids = new Set(saved)
+  return far.filter((e) => e.via && ids.has(e.via) && !ids.has(e.id))
+}
+
 export function readMirrorHosts(db: DatabaseSync, keep?: Iterable<string>): MirrorHost[] {
   const wanted = keep ? new Set(keep) : null
   const hosts = db.prepare(`SELECT * FROM launch_mirror_hosts`).all() as unknown as HostRow[]

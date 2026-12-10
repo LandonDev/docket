@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EnvLink } from "./link";
-import { ConnectionRegistry, localEnvironment, savedEnvironment, webEnvironment, type LinkEvent } from "./registry";
+import { RELAY_HOST_QUERY as SHARED_HOST_QUERY } from "@server/shared/contract-relay";
+import { ConnectionRegistry, RELAY_HOST_QUERY, localEnvironment, savedEnvironment, webEnvironment, type LinkEvent } from "./registry";
 import { FakeClock, FakeTransport, HELLO, flush } from "./testing";
 
 const SIGNED_IN = (async () => new Response(JSON.stringify({ environmentId: "env_box", key: { id: "k" } }))) as typeof fetch;
@@ -109,6 +110,29 @@ describe("ConnectionRegistry", () => {
     h.transports[1].answerHello({ ...HELLO, environmentId: "env_box" });
     await flush();
     expect(h.registry.statusOf("env_box").transport).toBe("open");
+  });
+
+  it("a far computer mints the box's ticket and opens a relayed lane under its own id, with no spare (C4)", async () => {
+    const h = harness();
+    h.registry.setVisible(true);
+    h.registry.add(localEnvironment(4000));
+    await flush();
+    h.transports[0].answerHello();
+    await flush();
+    h.registry.add({ ...SAVED, id: "env_mini", name: "Mac mini", via: "env_box" });
+    await flush();
+    expect(h.transports[0].requests.map((r) => [r.method, r.params])).toEqual([
+      ["remote.environments.ticket", { id: "env_box", url: "wss://box.example/ws", waitedMs: expect.any(Number) }],
+    ]);
+    h.transports[0].requests[0].resolve({ ticket: "tk_1", expiresIn: 30000 });
+    await flush();
+    expect(h.transports[1].url).toBe(`wss://box.example/ws?ticket=tk_1&${RELAY_HOST_QUERY}=env_mini`);
+    h.transports[1].answerHello({ ...HELLO, environmentId: "env_mini" });
+    await flush();
+    expect(h.registry.statusOf("env_mini").transport).toBe("open");
+    // The box's own socket keeps the spare; a lane's would be a ticket for the box's socket.
+    expect(h.transports[1].pendingMethods()).toEqual([]);
+    expect(RELAY_HOST_QUERY).toBe(SHARED_HOST_QUERY);
   });
 
   it("a visible key link keeps a spare minted over its own socket, and its redial opens with it at once", async () => {

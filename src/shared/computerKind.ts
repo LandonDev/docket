@@ -180,3 +180,18 @@ export function kindWords(kind: HostKind, managed?: ManagedBy | null): string {
       return 'Holds a full key'
   }
 }
+
+/**
+ * Whether a window whose key to the box holds `caps` opens a lane through the box to a computer of `target` kind
+ * (plan one's C4, several-computers.md "A window sees every computer"). The giver's window (`give`) opens one to every
+ * computer the box lists; an `own` computer's to the giver and the other `own` ones, the kinds the box carries its
+ * lanes to (relay.ts `ownLaneRefusal`); a given or managed computer's window, and an old full key's, to none. An
+ * unknown kind (an older box) is not one of his own.
+ */
+export function mayOpenLane(caps: readonly string[], target: HostKind | undefined): boolean {
+  if (caps.includes('give')) return true
+  return caps.includes('own') && (target === 'giver' || target === 'own')
+}
+
+/** The box's half: a device key with no `own` (a given or managed computer) opens no relayed lane. Phone and bot keys hold no `device`. */
+export const laneRefusedTo = (caps: readonly string[]): boolean => caps.includes('device') && !caps.includes('own')

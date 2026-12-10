@@ -411,14 +411,14 @@ describe('HostRelay lanes', () => {
     await tick()
     ws.request('1', 'app.listThreads', { sessionId: 's' })
     ws.request('2', 'session.send', { sessionId: 's', text: 'hi' })
-    ws.request('3', 'doctor.get', {})
+    ws.request('3', 'hosts.facts', {})
     ws.request('4', 'remote.keys.list', {})
     ws.request('5', 'nonsense.method', {})
     await tick()
     expect(ws.answers()).toEqual([
       { id: '1', ok: false, error: 'forbidden: app.listThreads is local-only' },
       { id: '2', ok: false, error: 'forbidden: session.send needs operate' },
-      { id: '3', ok: false, error: 'forbidden: doctor.get does not relay to another host' },
+      { id: '3', ok: false, error: 'forbidden: hosts.facts does not relay to another host' },
       // the gate runs before the relay table: a cap the key lacks is named first
       { id: '4', ok: false, error: 'forbidden: remote.keys.list needs admin' },
       { id: '5', ok: false, error: expect.stringMatching(/^bad request: /) }

@@ -3434,6 +3434,13 @@ the same query). Nothing on the phone has to know the hop.
   The Mac: `remote/relayServe.ts` (`RelayServer`, `RelaySocket`). The wire:
   `src/shared/contract-relay.ts`. Proof: `bun run script:e2e-mac-relay`
   (two headless instances of the built tree; build first).
+- **His windows.** Since lane C4 a desktop window opens lanes too: to each of
+  his other computers the box lists, on the giver's key or an `own`
+  computer's (`mayOpenLane`), never from a given or managed computer, whose
+  device key the box refuses a lane (`laneRefusedTo`, 403). A computer's
+  page reads across a lane (admission, limits, keeper, doctor, user servers,
+  name, readiness, load); its setters cross with D1
+  (docs/agents/several-computers.md "A window sees every computer").
 
 ### Keep awake
 

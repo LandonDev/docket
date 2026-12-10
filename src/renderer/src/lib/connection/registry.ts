@@ -7,6 +7,8 @@ import type { Transport } from "./transport";
 import { IDLE_STATUS, type Environment, type EnvironmentStatus, type Hello, type Route } from "./types";
 
 export const LOCAL_ENVIRONMENT_ID = "local";
+/** contract-relay.ts `RELAY_HOST_QUERY`, kept here so the first paint loads no zod (registry.test.ts holds them equal). */
+export const RELAY_HOST_QUERY = "host";
 /** How long a key route waits for the primary link before its ticket mint fails as before. */
 export const PRIMARY_WAIT_MS = 10_000;
 export const WEB_ENVIRONMENT_ID = "web";
@@ -134,7 +136,8 @@ export class ConnectionRegistry {
 
   private createSupervisor(environment: Environment, link: EnvLink, spare: SpareTicket): Supervisor {
     // Only a saved key's socket can mint one (`remote.ticket`); the local and /ui links have no ticket to spare.
-    const keyed = environment.routes.some((r) => r.credential === "key");
+    // A lane through the box mints at the main process each time: its spare would be the box's own socket's.
+    const keyed = environment.routes.some((r) => r.credential === "key") && !environment.via;
     return new Supervisor({
       environment,
       spare: keyed ? spare : undefined,
@@ -342,6 +345,8 @@ export class ConnectionRegistry {
       });
       const url = new URL(route.url);
       url.searchParams.set("ticket", minted.ticket);
+      // The box's ticket opens a relayed lane to the computer it names (docs/box.md "The relay").
+      if (environment.via) url.searchParams.set(RELAY_HOST_QUERY, environment.id);
       return url.toString();
     }
     if (route.credential === "cookie") await checkCookie(route.url, this.options.fetch ?? fetch);
@@ -456,12 +461,15 @@ export function savedEnvironment(saved: {
   name: string;
   routes: { url: string; kind: Route["kind"] }[];
   platform?: string;
+  /** A far computer the launch mirror kept (lib/farHosts.ts): the key is its box's. */
+  via?: string;
 }): Environment {
   return {
     id: saved.id,
     name: saved.name,
     routes: saved.routes.map((r) => ({ url: r.url, kind: r.kind, credential: "key" })),
-    credentialRef: saved.id,
+    credentialRef: saved.via ?? saved.id,
+    ...(saved.via ? { via: saved.via } : {}),
     ...(saved.keyId !== undefined ? { keyId: saved.keyId } : {}),
     ...(saved.platform ? { platform: saved.platform } : {}),
   };

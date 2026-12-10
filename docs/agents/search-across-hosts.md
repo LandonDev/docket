@@ -2,7 +2,9 @@
 
 - The search surface (src/renderer/src/surfaces/SearchView.tsx on
   src/renderer/src/lib/crossHostSearch.ts) asks every connected host the
-  same query in parallel (threads by title and transcript, files by
+  same query in parallel (every computer the window links to, his other
+  computers through the box among them: several-computers.md "A window sees
+  every computer") (threads by title and transcript, files by
   `search.project` in the host's copy of the paired project, notes by
   `notes.search`), streams each host's rows as it answers, ranks without
   looking at the host (match quality from the hosts' bm25 ranks plus

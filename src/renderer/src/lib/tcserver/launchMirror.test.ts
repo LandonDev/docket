@@ -145,6 +145,19 @@ describe("installLaunchMirrorWriter", () => {
     expect(writes).toHaveLength(1);
   });
 
+  it("a far computer's first write names its environment, so the next launch paints it; no other write does (C4)", () => {
+    const far = { id: "env_mini", name: "Mac mini", routes: [{ url: "wss://box.example/ws", kind: "tunnel" as const }], via: "env_box" };
+    sessions.rows = [meta({ environmentId: "env_mini", id: "m" }), meta({ id: "a" })];
+    sessions.listed = ["local", "env_mini"];
+    off = installLaunchMirrorWriter({ sessions, catalog, write: (w) => writes.push(w), delayMs: 100, environmentOf: (id) => (id === "env_mini" ? far : null) });
+    vi.advanceTimersByTime(100);
+    expect(writes.map((w) => [w.environmentId, w.environment ?? null])).toEqual([["local", null], ["env_mini", far]]);
+    sessions.rows = [meta({ environmentId: "env_mini", id: "m", title: "renamed" }), meta({ id: "a" })];
+    sessions.change();
+    vi.advanceTimersByTime(100);
+    expect(writes.slice(2).map((w) => [w.environmentId, w.environment ?? null])).toEqual([["env_mini", null]]);
+  });
+
   it("later writes carry only the rows whose meta object changed and the ids that left", () => {
     const a = meta({ id: "a" });
     const b = meta({ id: "b" });

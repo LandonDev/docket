@@ -14,7 +14,9 @@
   carries a client's coalesced marks; `at` absent = as the row stands) and
   `session.markUnread { sessionIds }`, both `operate` (a read key watches
   without moving them), relayed (`RELAY_METHODS`: a Mac thread read on the
-  phone is marked on the Mac), in the phone's subset; the meta push carries
+  phone is marked on the Mac, and one read in a window on another of his
+  computers too, over that window's lane through the box:
+  several-computers.md "A window sees every computer"), in the phone's subset; the meta push carries
   the mark to every client, and the launch mirror keeps it with the rest of
   the meta. An older host sends no `readAt` and its clients keep their own
   maps.
