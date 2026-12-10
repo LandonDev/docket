@@ -324,7 +324,7 @@ describe('the giver and given computers (pc-setup.md)', () => {
   })
 
   it('introducing, handing off and withdrawing an account is the giver\'s alone', () => {
-    expect(withCap('give')).toEqual(['accounts.confirm', 'accounts.push', 'accounts.released', 'accounts.removed', 'devices.activate', 'devices.post', 'devices.remove', 'devices.setupProof'])
+    expect(withCap('give')).toEqual(['accounts.confirm', 'accounts.push', 'accounts.released', 'accounts.removed', 'devices.activate', 'devices.kind', 'devices.post', 'devices.remove', 'devices.setupProof'])
     for (const m of withCap('give')) {
       expect(capabilityRefusal([...ADMIN], req(m))).toMatch(/needs give/)
       expect(capabilityRefusal([...GIVER], req(m))).toBeNull()
