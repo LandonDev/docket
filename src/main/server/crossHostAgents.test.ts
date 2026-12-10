@@ -6,7 +6,7 @@ import type { MacBridgePush } from '@shared/contract-macbridge'
 import { CROSS_HOST_OFFER, CROSS_HOST_REACH, encodeAgentId, type CrossHostCallParams } from '@shared/contract-crosshost'
 import type { SessionMeta } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
-import { CHILDREN_PREFIX, CrossHostAgents, type RemoteLanding } from './crossHostAgents'
+import { CHILDREN_PREFIX, CrossHostAgents, placingWords, type RemoteLanding } from './crossHostAgents'
 import { CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, setBatchOwnerLookup } from './orchestration'
 import { HostLinks } from './remote/hostLinks'
 import { BatchTimeline } from './batchTimeline'
@@ -1477,5 +1477,12 @@ describe('CrossHostAgents: reads and settles in order, a landing in flight, a lo
     a.say({ status: 'idle', at: undefined, protocol: undefined })
     await a.agents.refreshBatch('master-1')
     expect(a.rec().hostProtocol).toBe(0)
+  })
+})
+
+describe('placingWords (D3)', () => {
+  it('a kept start says what its placement is doing, when its host says', () => {
+    expect(placingWords('the box')).toBe('kept; starting on the box: that host has the brief and is placing the thread. check_agent reads it meanwhile; if its host refuses it, you are told why.')
+    expect(placingWords('the box', 'cloning LandonDev/alpha into /srv/agents/work/alpha')).toContain('placing the thread (cloning LandonDev/alpha into /srv/agents/work/alpha).')
   })
 })

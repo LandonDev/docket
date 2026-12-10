@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { EnsureLinkedArgs } from '@shared/projectLinks'
 import type { ProjectMeta, ProjectMode, WorkspaceMeta } from '@shared/domain'
 import { openDb, Store } from './db'
-import { ensureLinked, type EnsureLinkedDeps } from './projectLinks'
+import { cloneAll, cloneDest, ensureLinked, GIVEN_CLONE_REFUSAL, NO_GITHUB_SIGN_IN, type EnsureLinkedDeps } from './projectLinks'
 import { SessionRegistry } from './sessions'
 
 const MAC_ROOT = '/Users/landon/IdeaProjects'
@@ -276,5 +276,158 @@ describe('ensureLinked over the registry', () => {
     registry.linkCatalog({ workspaces: [], projects: [{ id: gamma.id, linkId: 'pl_gamma' }] })
     expect(registry.getProject(gamma.id)).toMatchObject({ linkId: 'pl_gamma' })
     expect(registry.getProject(gamma.id)?.linkNote).toBeUndefined()
+  })
+})
+
+describe('ensureLinked {clone}: a checkout made on first use (D3)', () => {
+  const REPO = 'LandonDev/alpha'
+  const withClone = (opts: Parameters<typeof catalog>[0] & { repoAt?: Record<string, string>; cloneFails?: string; refusal?: string } = {}) => {
+    const c = catalog(opts)
+    const cloned: string[] = []
+    c.deps.cloneRepo = async (repo, dest) => {
+      if (opts.cloneFails) throw new Error(opts.cloneFails)
+      cloned.push(`${repo} → ${dest}`)
+    }
+    c.deps.repoAt = async (path) => opts.repoAt?.[path] ?? null
+    c.deps.cloneRefusal = () => opts.refusal ?? null
+    return { ...c, cloned }
+  }
+
+  it('with no checkout, clones the repo into the mapped folder in the work root, then makes the linked copy there', async () => {
+    const { deps, cloned, workspaces, calls } = withClone()
+    const r = await ensureLinked(deps, args({ clone: true, workspaceGithubRepo: REPO }))
+    expect(cloned).toEqual([`${REPO} → ${BOX_ROOT}/alpha`])
+    expect(workspaces).toEqual([expect.objectContaining({ path: `${BOX_ROOT}/alpha`, linkId: 'wl_alpha' })])
+    expect(r).toMatchObject({ cwd: `${BOX_ROOT}/alpha`, exists: false, project: { name: 'Alpha', linkId: 'pl_alpha' }, note: `cloned ${REPO} into ${BOX_ROOT}/alpha` })
+    expect(calls).toEqual([`workspace ${BOX_ROOT}/alpha wl_alpha`, `project w1 Alpha local - pl_alpha`])
+  })
+
+  it('a caller folder outside its work root clones into <work root>/<folder name>, never outside the fence', async () => {
+    const { deps, cloned } = withClone()
+    await ensureLinked(deps, args({ clone: true, workspaceGithubRepo: REPO, callerWorkspacePath: '/Users/landon/Code/alpha', callerWorkRoot: MAC_ROOT }))
+    expect(cloned).toEqual([`${REPO} → ${BOX_ROOT}/alpha`])
+  })
+
+  it('a folder already at the destination is taken when its origin is the repo, refused when it is another', async () => {
+    const outside = { callerWorkspacePath: '/Users/landon/Code/alpha' }
+    const same = withClone({ dirs: [`${BOX_ROOT}/alpha`], repoAt: { [`${BOX_ROOT}/alpha`]: 'landondev/ALPHA' } })
+    const took = await ensureLinked(same.deps, args({ clone: true, workspaceGithubRepo: REPO, ...outside }))
+    expect(same.cloned).toEqual([])
+    expect(took).toMatchObject({ cwd: `${BOX_ROOT}/alpha`, project: { linkId: 'pl_alpha' }, note: `took the checkout at ${BOX_ROOT}/alpha` })
+
+    const other = withClone({ dirs: [`${BOX_ROOT}/alpha`], repoAt: { [`${BOX_ROOT}/alpha`]: 'someone/else' } })
+    const refused = await ensureLinked(other.deps, args({ clone: true, workspaceGithubRepo: REPO, ...outside }))
+    expect(refused).toMatchObject({ cwd: null, project: null, note: `${BOX_ROOT}/alpha is already there and is not a checkout of ${REPO}` })
+    expect(other.workspaces).toEqual([])
+  })
+
+  it("a failed clone (no GitHub sign-in) makes nothing and says gh's words", async () => {
+    const { deps, workspaces } = withClone({ cloneFails: NO_GITHUB_SIGN_IN })
+    const r = await ensureLinked(deps, args({ clone: true, workspaceGithubRepo: REPO }))
+    expect(r).toMatchObject({ cwd: null, project: null })
+    expect(r.note).toBe(`could not clone ${REPO} into ${BOX_ROOT}/alpha: ${NO_GITHUB_SIGN_IN}`)
+    expect(workspaces).toEqual([])
+  })
+
+  it('no repo known: nothing to clone, said so', async () => {
+    const { deps, cloned } = withClone()
+    const r = await ensureLinked(deps, args({ clone: true }))
+    expect(cloned).toEqual([])
+    expect(r).toMatchObject({ cwd: null, note: 'no checkout of alpha on this host, and no GitHub repo to clone it from' })
+  })
+
+  it('a given or managed computer refuses a clone asked from afar, and clones on its own word', async () => {
+    const afar = withClone({ refusal: GIVEN_CLONE_REFUSAL })
+    const r = await ensureLinked(afar.deps, args({ clone: true, workspaceGithubRepo: REPO }))
+    expect(r).toMatchObject({ cwd: null, project: null, note: GIVEN_CLONE_REFUSAL })
+    expect(afar.cloned).toEqual([])
+
+    const here = withClone({ refusal: GIVEN_CLONE_REFUSAL })
+    const own = await ensureLinked(here.deps, args({ clone: true, workspaceGithubRepo: REPO }), { afar: false })
+    expect(here.cloned).toHaveLength(1)
+    expect(own.project).toMatchObject({ linkId: 'pl_alpha' })
+  })
+
+  it('a dry run says what it would do and clones nothing; without clone the old answer stands', async () => {
+    const { deps, cloned, calls } = withClone()
+    const probe = await ensureLinked(deps, args({ clone: true, dryRun: true, workspaceGithubRepo: REPO }))
+    expect(probe).toEqual({ cwd: `${BOX_ROOT}/alpha`, exists: false, project: null, note: `clones ${REPO} into ${BOX_ROOT}/alpha` })
+    const plain = await ensureLinked(deps, args({ workspaceGithubRepo: REPO }))
+    expect(plain.cwd).toBeNull()
+    expect(cloned).toEqual([])
+    expect(calls).toEqual([])
+  })
+
+  it('the linker never clones: workspaceMustExist wins', async () => {
+    const { deps, cloned } = withClone()
+    const r = await ensureLinked(deps, args({ clone: true, workspaceMustExist: true, workspaceGithubRepo: REPO }))
+    expect(r.cwd).toBeNull()
+    expect(cloned).toEqual([])
+  })
+
+  it('cloneAll takes each project in turn: one that fails says why and the rest go on', async () => {
+    const { deps, cloned } = withClone()
+    const beta = { ...args({ workspaceGithubRepo: REPO }), projectLinkId: 'pl_beta', name: 'Beta' }
+    const none = { ...args(), projectLinkId: 'pl_none', workspaceLinkId: 'wl_none', callerWorkspacePath: `${MAC_ROOT}/none` }
+    const { dryRun: _d, ...first } = args({ workspaceGithubRepo: REPO })
+    const r = await cloneAll(deps, { projects: [first, none, beta] }, { afar: false })
+    expect(r.results.map((x) => [x.projectLinkId, x.project?.name ?? null, x.note])).toEqual([
+      ['pl_alpha', 'Alpha', `cloned ${REPO} into ${BOX_ROOT}/alpha`],
+      ['pl_none', null, 'no checkout of none on this host, and no GitHub repo to clone it from'],
+      ['pl_beta', 'Beta', null]
+    ])
+    expect(cloned).toEqual([`${REPO} → ${BOX_ROOT}/alpha`])
+  })
+
+  it('cloneDest keeps to the work root', () => {
+    expect(cloneDest(BOX_ROOT, `${MAC_ROOT}/alpha`, `${BOX_ROOT}/alpha`)).toBe(`${BOX_ROOT}/alpha`)
+    expect(cloneDest(BOX_ROOT, `${MAC_ROOT}/alpha`, '/etc/alpha')).toBe(`${BOX_ROOT}/alpha`)
+    expect(cloneDest(BOX_ROOT, `${MAC_ROOT}/alpha`, BOX_ROOT)).toBe(`${BOX_ROOT}/alpha`)
+    expect(cloneDest(BOX_ROOT, '/', null)).toBeNull()
+  })
+})
+
+describe('ensureLinked {clone} over the registry and real git', () => {
+  let root = ''
+  let db: ReturnType<typeof openDb> | undefined
+  let registry: SessionRegistry | undefined
+  const home = process.env.HOME
+  afterEach(async () => {
+    process.env.HOME = home
+    await registry?.close()
+    db?.close()
+    if (root) await rm(root, { recursive: true, force: true })
+  })
+
+  it('clones a scratch repo into a scratch work root and lands the linked worktree copy there', async () => {
+    root = await mkdtemp(join(tmpdir(), 'tc-d3-'))
+    process.env.HOME = join(root, 'home') // addProjectWorktree puts worktrees under ~/.temp-code
+    const origin = join(root, 'origin')
+    const work = join(root, 'work')
+    mkdirSync(origin)
+    mkdirSync(work)
+    const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' })
+    git(origin, 'init', '-q', '-b', 'main')
+    git(origin, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'first')
+    git(origin, 'branch', 'tc/alpha')
+    db = openDb(join(root, 'test.db'))
+    const reg = (registry = new SessionRegistry(new Store(db)))
+    const deps: EnsureLinkedDeps = {
+      listProjects: () => reg.listProjects(),
+      listWorkspaces: () => reg.listWorkspaces(),
+      createWorkspace: (path, opts) => reg.createWorkspace(path, undefined, opts),
+      createProject: (workspaceId, name, mode, opts) => reg.createProject(workspaceId, name, mode, opts),
+      linkCatalog: (a) => reg.linkCatalog(a),
+      pathMap: () => ({ roots: {}, prefixes: {} }),
+      workRoot: () => work,
+      cloneRepo: async (_repo, dest) => void git(work, 'clone', '-q', '--', origin, dest),
+      repoAt: async () => null
+    }
+    const r = await ensureLinked(deps, args({ clone: true, mode: 'worktree', workspaceGithubRepo: 'LandonDev/alpha', callerWorkspacePath: `${MAC_ROOT}/alpha` }))
+    expect(r.note).toBe(`cloned LandonDev/alpha into ${join(work, 'alpha')}`)
+    expect(r.project).toMatchObject({ mode: 'worktree', branch: 'tc/alpha', linkId: 'pl_alpha' })
+    expect(reg.listWorkspaces()).toEqual([expect.objectContaining({ path: join(work, 'alpha'), linkId: 'wl_alpha' })])
+    const again = await ensureLinked(deps, args({ clone: true, mode: 'worktree', workspaceGithubRepo: 'LandonDev/alpha' }))
+    expect(again).toMatchObject({ exists: true, project: { id: r.project!.id } })
   })
 })

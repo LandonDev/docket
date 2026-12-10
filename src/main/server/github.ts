@@ -1,8 +1,8 @@
 import { type ExecFileException } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { access, constants, unlink, writeFile } from 'node:fs/promises'
+import { access, constants, mkdir, unlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { harnessEnv, resolveBinary } from './drivers/binaries'
 import { execFileBudgeted } from './spawnBudget'
 import { loginShell, pathOf, withPath } from './loginShell'
@@ -453,6 +453,25 @@ function splitRepo(slug: string): [string, string] {
     throw new Error('GitHub did not return a repository')
   }
   return [owner, name]
+}
+
+/**
+ * Clone `owner/name` into `dest` (D3: a checkout made on first use) with
+ * this computer's own GitHub sign-in: `gh repo clone`, so gh's protocol and
+ * credentials are used and no token enters an argument or a log. No sign-in
+ * throws `noSignIn`'s words.
+ */
+export async function ghRepoClone(repo: string, dest: string, noSignIn: string): Promise<void> {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error(`${repo} is not a GitHub owner/name`)
+  try {
+    await ghAuthToken()
+  } catch (err) {
+    if (err instanceof GhAuthError) throw new Error(err.state === 'missing-gh' ? `${noSignIn} (gh is not installed)` : noSignIn)
+    throw err
+  }
+  const parent = dirname(dest)
+  await mkdir(parent, { recursive: true })
+  await ghRun(parent, ['repo', 'clone', repo, dest, '--', '--quiet'], true)
 }
 
 export async function githubRepo(cwd: string): Promise<string> {

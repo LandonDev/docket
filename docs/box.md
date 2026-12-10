@@ -5551,7 +5551,9 @@ ways:
   a fresh `pl_…` id and `project.ensureLinked` on the side that lacks it
   (over the link for the box, in process for the Mac) with
   `workspaceMustExist`: the workspace is found by its link id or the copy is
-  not made, so the linker never makes a workspace. A worktree project asks
+  not made, so the linker never makes a workspace and never clones (D3:
+  a copy on a host with no checkout is made on first use, by a far start or
+  Clone, not by the linker). A worktree project asks
   for its branch there; a failed worktree is a local copy, as for a far
   start. The source row takes the id only once the copy exists.
 - **When.** The runs above: the catalog change of a create on the Mac, the
@@ -6318,15 +6320,42 @@ for its copy, in this order:
    that fails becomes a `local` copy at the workspace path, and the
    thread's `cwdNote` says so.
 
-The thread lands in that project with its cwd. With no workspace, the
-start falls back to the path logic of "Threads across hosts": the work
-root, `projectId` null, and the note. Admission runs first, so a refused
-start (a cap of 0) makes no copy.
+4. no workspace: the start asks `clone` (D3), so the workspace's GitHub
+   repo is cloned with this host's own sign-in (`gh repo clone`,
+   github.ts `ghRepoClone`) into the folder the caller's maps to when that
+   is inside the work root, else `<work root>/<folder name>`, never outside
+   it (`cloneDest`). A folder already there is taken when its origin is the
+   repo and refused when it names another. The clone gets a workspace born
+   with the link id and steps 3 run in it; the `cwdNote` says "cloned
+   <repo> into <folder>". A batch start kept while it clones lists
+   `placingNote: "cloning <repo> into <folder>"` (contract-crosshost.ts),
+   and its owner's `check_agent` and `wait_for_agent` say it
+   (`placingWords`, crossHostAgents.ts).
+
+The thread lands in that project with its cwd. When nothing is made (no
+repo known, no GitHub sign-in there: "no GitHub sign-in on this computer:
+run gh auth login there, then try again", a clone that failed, a given or
+managed computer), the start falls back to the path logic of "Threads
+across hosts": the work root, `projectId` null, and the note, the clone's
+words first. A given or managed computer (`givenHost`, devices/hostRules.ts)
+clones only on its own window's word: from another computer the clone is
+refused ("refused: this computer clones a checkout only when asked on it").
+Admission runs first, so a refused start (a cap of 0) makes no copy.
+
+`project.cloneAll { projects }` (operate, relayed as `project.ensureLinked`
+is) is the call behind Clone all: each project's copy found or cloned in
+turn, one answer each in the order asked, a failure saying why while the
+rest go on. A per-project Clone is `project.ensureLinked` with `clone:
+true`. Which projects is the caller's: lane L4 makes it his pick per
+computer. The Clone and Clone all buttons belong to the computer page's
+readiness section and wait for it and for the manage routing (D1).
 
 `dryRun: true` answers the same `{ cwd, exists, project, note }` and
 changes nothing; a host with no checkout answers `cwd: null` and the note
 "no checkout of <folder> on this host (looked for <path>)", which the
-pickers show on a disabled host. Tests: projectLinks.test.ts (the order,
+pickers show on a disabled host. With `clone` it answers the folder it
+would use and "clones <repo> into <folder>" (or "takes the checkout at
+<folder>"). Tests: projectLinks.test.ts (the order,
 dryRun, and a real worktree in a scratch repo), crossHostThreads.test.ts,
 crossHostAgents.test.ts, apptools.test.ts.
 

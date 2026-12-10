@@ -270,7 +270,8 @@ Read the file a task touches before changing that subject.
   (lib/crossHostSearch.ts), an FTS5 index per host (turnIndex.ts).
   [docs/agents/search-across-hosts.md](docs/agents/search-across-hosts.md)
 - **One project across hosts** — linked projects by `linkId`, settings homed on
-  the box, one rail, host glyphs (remote/projectLinks.ts, lib/linkedRail.ts).
+  the box, one rail, host glyphs (remote/projectLinks.ts, lib/linkedRail.ts); a far start with no checkout
+  clones the repo first, `project.cloneAll` for Clone all (server/projectLinks.ts).
   [docs/agents/one-project-across-hosts.md](docs/agents/one-project-across-hosts.md)
 - **Chats outside every workspace** — a thread with no project or workspace is
   the home's, whatever its cwd. [docs/agents/chats-outside-workspaces.md](docs/agents/chats-outside-workspaces.md)

@@ -545,6 +545,9 @@ export interface CrossHostThreadState {
    *  one placement fact, read by its owner's words (`check_agent`, `wait_for_agent`). A harness that boots says
    *  `starting` without it. Absent from an older host. */
   placing?: true
+  /** With `placing`: what placement is doing that takes a while, in words ("cloning owner/name into <folder>", D3).
+   *  Absent when there is nothing to say, and from an older host. */
+  placingNote?: string
   /** A batch start this host answered `starting` and then refused in placement: the reason, listed once. Its owner
    *  drops the child and tells its starter why. Absent from an older host, which never answers `starting`. */
   refused?: string
@@ -615,6 +618,8 @@ export interface ThreadPending {
 export interface ThreadWaitResult {
   /** A kept start still being placed when the wait ended (`CrossHostThreadState.placing`). */
   placing?: true
+  /** With `placing`: what placement is doing (see CrossHostThreadState.placingNote). */
+  placingNote?: string
   sessionId: string
   status: SessionStatus
   /** The thread's turn ended (idle, waiting, error, done, paused); false when the deadline passed first. */

@@ -1,7 +1,8 @@
 import { existsSync, statSync } from 'node:fs'
-import { projectMatchKey, type EnsureLinkedArgs } from '@shared/projectLinks'
+import { join } from 'node:path'
+import { projectMatchKey, type CloneAllArgs, type EnsureLinkedArgs } from '@shared/projectLinks'
 import { repoKey } from '@shared/repoKey'
-import type { EnsureLinkedResult } from '@shared/wireSchemas'
+import type { CloneAllResult, EnsureLinkedResult } from '@shared/wireSchemas'
 import type { ProjectMeta, ProjectMode, WorkspaceMeta } from '@shared/domain'
 import { stripSlash, type HistoryMapping } from './pathMap'
 import { hostPathFor } from './remote/crossHostThreads'
@@ -24,7 +25,9 @@ import { hostPathFor } from './remote/crossHostThreads'
  *     created with the caller's name, branch and mode: a worktree copy
  *     adopts the branch when this host has it, and a failed worktree falls
  *     back to a local copy at the workspace path, with a note;
- *  4. no workspace → no cwd, and a note naming the folder that is missing.
+ *  4. no workspace → with `clone` (D3), the workspace's GitHub repo is
+ *     cloned into this host's work root first (`cloneCopy`), else no cwd and
+ *     a note naming the folder that is missing.
  * `workspaceMustExist` (the linker's copies) stops at step 2's link id: a
  * workspace is found by it or not at all, never made.
  * Every row it finds unlinked or creates carries the caller's ids. `dryRun`
@@ -46,7 +49,25 @@ export interface EnsureLinkedDeps {
   workRoot(): string
   /** Whether a folder is there; tests pass their own. */
   exists?(path: string): boolean
+  /** Clone `owner/name` into `dest` with this host's GitHub sign-in (github.ts ghRepoClone); throws the words to show. */
+  cloneRepo?(repo: string, dest: string): Promise<void>
+  /** The GitHub repo a folder's origin names, or null (gitRemote.ts). */
+  repoAt?(path: string): Promise<string | null>
+  /** Why this host takes no clone from another computer (a given or managed one), else null. */
+  cloneRefusal?(): string | null
 }
+
+/** Who asks for a copy: this computer's own window, or another computer (a far start, a far window). */
+export interface EnsureLinkedFrom {
+  afar: boolean
+  /** Told before a clone starts, in words ("cloning owner/name into <folder>"), so a kept start can say so. */
+  cloning?(words: string): void
+}
+
+/** A given or managed computer's checkouts are made on it alone (plan two, "Every kind of machine"). */
+export const GIVEN_CLONE_REFUSAL = 'refused: this computer clones a checkout only when asked on it'
+/** The words when this host has no GitHub sign-in to clone with. */
+export const NO_GITHUB_SIGN_IN = 'no GitHub sign-in on this computer: run gh auth login there, then try again'
 
 const isDir = (path: string): boolean => {
   try {
@@ -86,12 +107,64 @@ function findWorkspace(deps: EnsureLinkedDeps, args: EnsureLinkedArgs): Workspac
   return { row: byRepo, createAt: null, lookedFor: mapped?.path ?? null }
 }
 
-export async function ensureLinked(deps: EnsureLinkedDeps, args: EnsureLinkedArgs): Promise<EnsureLinkedResult> {
+const under = (path: string, root: string): boolean => path === root || path.startsWith(root === '/' ? '/' : `${root}/`)
+
+/** Where a clone lands: the mapped folder when it is inside the work root, else `<work root>/<folder name>`; null outside the fence. */
+export function cloneDest(workRoot: string, callerWorkspacePath: string, lookedFor: string | null): string | null {
+  const root = stripSlash(workRoot)
+  if (lookedFor && under(stripSlash(lookedFor), root) && stripSlash(lookedFor) !== root) return stripSlash(lookedFor)
+  const name = folderName(callerWorkspacePath)
+  if (!name || name === '.' || name === '..' || name.includes('/')) return null
+  return join(root, name)
+}
+
+/** The workspace a clone made or took; else why not, and on a dry run the folder it would use. */
+type Cloned = { row: WorkspaceMeta; note: string } | { row: null; note: string; would?: string }
+
+/**
+ * D3: no checkout here, so make one. A folder already at the destination is
+ * taken when its origin is the repo, refused when it is another; else the
+ * repo is cloned there with this host's GitHub sign-in and gets a workspace
+ * born with the link id. A dry run says what it would do.
+ */
+async function cloneCopy(deps: EnsureLinkedDeps, args: EnsureLinkedArgs, lookedFor: string | null, from: EnsureLinkedFrom): Promise<Cloned> {
+  const name = folderName(args.callerWorkspacePath)
+  const refused = from.afar ? (deps.cloneRefusal?.() ?? null) : null
+  if (refused) return { row: null, note: refused }
+  const repo = args.workspaceGithubRepo?.trim()
+  if (!repo || !deps.cloneRepo) return { row: null, note: `no checkout of ${name} on this host, and no GitHub repo to clone it from` }
+  const dest = cloneDest(deps.workRoot(), args.callerWorkspacePath, lookedFor)
+  if (!dest) return { row: null, note: `no checkout of ${name} on this host, and no folder in its work root to clone into` }
+  const exists = deps.exists ?? isDir
+  if (exists(dest)) {
+    const there = deps.repoAt ? await deps.repoAt(dest) : null
+    if (repoKey(there) !== repoKey(repo)) return { row: null, note: `${dest} is already there and is not a checkout of ${repo}` }
+    if (args.dryRun) return { row: null, note: `takes the checkout at ${dest}`, would: dest }
+    return { row: await deps.createWorkspace(dest, { linkId: args.workspaceLinkId }), note: `took the checkout at ${dest}` }
+  }
+  if (args.dryRun) return { row: null, note: `clones ${repo} into ${dest}`, would: dest }
+  from.cloning?.(`cloning ${repo} into ${dest}`)
+  try {
+    await deps.cloneRepo(repo, dest)
+  } catch (err) {
+    return { row: null, note: `could not clone ${repo} into ${dest}: ${err instanceof Error ? err.message : String(err)}` }
+  }
+  return { row: await deps.createWorkspace(dest, { linkId: args.workspaceLinkId }), note: `cloned ${repo} into ${dest}` }
+}
+
+export async function ensureLinked(deps: EnsureLinkedDeps, args: EnsureLinkedArgs, from: EnsureLinkedFrom = { afar: true }): Promise<EnsureLinkedResult> {
   const projects = deps.listProjects()
   const linked = oldest(projects.filter((p) => p.linkId === args.projectLinkId))
   if (linked) return { cwd: linked.cwd, exists: true, project: linked, note: null }
 
   const ws = findWorkspace(deps, args)
+  let cloned: string | null = null
+  if (!ws.row && !ws.createAt && args.clone && !args.workspaceMustExist) {
+    const made = await cloneCopy(deps, args, ws.lookedFor, from)
+    if (!made.row) return { cwd: made.would ?? null, exists: false, project: null, note: made.note }
+    ws.row = made.row
+    cloned = made.note
+  }
   if (!ws.row && !ws.createAt) {
     const looked = ws.lookedFor ? ` (looked for ${ws.lookedFor})` : ''
     const where = args.dryRun || args.workspaceMustExist ? '' : `; the thread starts in its work root ${stripSlash(deps.workRoot())}`
@@ -126,13 +199,31 @@ export async function ensureLinked(deps: EnsureLinkedDeps, args: EnsureLinkedArg
         ...(args.branch ? { branch: args.branch } : {}),
         linkId: args.projectLinkId
       })
-      return { cwd: project.cwd, exists: false, project, note: null }
+      return { cwd: project.cwd, exists: false, project, note: cloned }
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err)
       const project = await deps.createProject(workspace.id, args.name, 'local', { linkId: args.projectLinkId })
-      return { cwd: project.cwd, exists: false, project, note: `a local copy at ${workspace.path}: the worktree failed (${why})` }
+      const note = `a local copy at ${workspace.path}: the worktree failed (${why})`
+      return { cwd: project.cwd, exists: false, project, note: cloned ? `${cloned}; ${note}` : note }
     }
   }
   const project = await deps.createProject(workspace.id, args.name, 'local', { linkId: args.projectLinkId })
-  return { cwd: project.cwd, exists: false, project, note: null }
+  return { cwd: project.cwd, exists: false, project, note: cloned }
+}
+
+/**
+ * `project.cloneAll` (D3, the call behind Clone all): each project's copy
+ * found or cloned here, one at a time so two clones never race for a
+ * folder; one that fails says why and the rest go on.
+ */
+export async function cloneAll(deps: EnsureLinkedDeps, args: CloneAllArgs, from: EnsureLinkedFrom): Promise<CloneAllResult> {
+  const results: CloneAllResult['results'] = []
+  for (const one of args.projects) {
+    try {
+      results.push({ projectLinkId: one.projectLinkId, ...(await ensureLinked(deps, { ...one, clone: true }, from)) })
+    } catch (err) {
+      results.push({ projectLinkId: one.projectLinkId, cwd: null, exists: false, project: null, note: err instanceof Error ? err.message : String(err) })
+    }
+  }
+  return { results }
 }

@@ -371,7 +371,9 @@ import { DEFAULT_RULES, withProbedDefaults } from '@shared/rules'
 import { DEFAULT_THREAD_DEFAULTS } from '@shared/defaults'
 import { DEFAULT_PLAN_SETTINGS } from '@shared/plans'
 import type { PlanState, ReviewState } from '@shared/contract'
-import { ensureLinked, type EnsureLinkedDeps } from './projectLinks'
+import { cloneAll, ensureLinked, GIVEN_CLONE_REFUSAL, NO_GITHUB_SIGN_IN, type EnsureLinkedDeps } from './projectLinks'
+import { ghRepoClone } from './github'
+import { githubRepoFromRemote, originRemoteUrl } from './gitRemote'
 import {
   blameRange,
   aheadCount,
@@ -1492,7 +1494,14 @@ export async function startServer(
     createProject: (workspaceId, name, mode, opts) => registry.createProject(workspaceId, name, mode, opts),
     linkCatalog: (args) => registry.linkCatalog(args),
     pathMap: () => harnessSync.pathMap(),
-    workRoot: () => workRoot(store).root
+    workRoot: () => workRoot(store).root,
+    // D3: a host with no checkout clones the workspace's repo first; a given or managed computer only on its own word.
+    cloneRepo: (repo, dest) => ghRepoClone(repo, dest, NO_GITHUB_SIGN_IN),
+    repoAt: async (path) => {
+      const url = await originRemoteUrl(path)
+      return url ? githubRepoFromRemote(url) : null
+    },
+    cloneRefusal: () => (givenHost.current() ? GIVEN_CLONE_REFUSAL : null)
   }
   const crossHostThreads = new CrossHostThreads({
     environmentId,
@@ -1501,7 +1510,7 @@ export async function startServer(
     // A far master's batch judges a prototype here by this host's own rule, and hears the looks it shows (looks.ts).
     looks: (sessionId) => currentLooks()?.held(sessionId) ?? null,
     settleLines: (meta) => prototypeLooksLines(meta),
-    ensureLinked: (args) => ensureLinked(linkedCopies, args),
+    ensureLinked: (args, from) => ensureLinked(linkedCopies, args, { afar: true, ...from }),
     environments: knownHosts,
     link: peerRequest,
     links: hostLinks,
@@ -4261,7 +4270,10 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: null })
             break
           case 'project.ensureLinked':
-            sendFrame({ id: req.id, ok: true, result: await ensureLinked(linkedCopies, req.params) })
+            sendFrame({ id: req.id, ok: true, result: await ensureLinked(linkedCopies, req.params, { afar: principal.kind !== 'local' }) })
+            break
+          case 'project.cloneAll':
+            sendFrame({ id: req.id, ok: true, result: await cloneAll(linkedCopies, req.params, { afar: principal.kind !== 'local' }) })
             break
           case 'project.settings.get':
             sendFrame({ id: req.id, ok: true, result: registry.getProjectSettings(req.params.projectId) })

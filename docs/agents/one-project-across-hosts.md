@@ -54,8 +54,13 @@ names the far child).
   mapped folder (`hostPathFor`) or repo, adopting a same-named unlinked
   project or creating one with the caller's name, branch and mode (a
   worktree on the caller's branch, a local copy with a note when that
-  fails); no workspace → `cwd: null` and a note naming the folder; `dryRun`
-  for the pickers. A cross-host `thread.start`/`thread.spawn` carries the
+  fails); no workspace → `cwd: null` and a note naming the folder, or with
+  `clone` (D3, every far start asks it) the workspace's GitHub repo cloned
+  with this host's sign-in into its work root first (`cloneDest`, github.ts
+  `ghRepoClone`; refused from afar on a given or managed computer; a batch
+  start says `placingNote` while it clones); `dryRun` for the pickers.
+  `project.cloneAll` is the call behind Clone all, each project in turn
+  (docs/box.md "a far start lands in the linked project"). A cross-host `thread.start`/`thread.spawn` carries the
   caller's `project` facts (contract-crosshost.ts `ProjectLinkFactsSchema`,
   filled by crossHostAgents.ts from the project row, the ids minted once by
   `registry.projectLinkFacts`), `CrossHostThreads.place()` calls

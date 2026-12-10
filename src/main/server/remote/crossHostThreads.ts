@@ -157,7 +157,7 @@ export const TOMB_WORDS = 'this start was taken out before it arrived (its batch
 const PLACED_POLL_MS = 200
 /** What a kept start taken out while it was placed is told, at its first send: no brief goes. */
 export const TAKEN_OUT_WORDS = 'this start was taken out while it was placed (its batch archived it); no brief was sent.'
-type StartingEntry = { caller: CrossHostCaller; args: ThreadStartArgs; at: number; refused?: string; heard?: true }
+type StartingEntry = { caller: CrossHostCaller; args: ThreadStartArgs; at: number; refused?: string; heard?: true; doing?: string }
 /** Between a settle and the report, so a thread that goes straight into its next queued turn is not announced twice. */
 const SETTLE_DEBOUNCE_MS = 300
 /** How many lines a host holds for an owner it cannot reach. */
@@ -245,7 +245,7 @@ export interface CrossHostThreadsDeps {
    * `ensureLinked`): a start that carries the caller's project facts lands in
    * that copy. Absent, or no copy: the path logic decides as before.
    */
-  ensureLinked?: (args: EnsureLinkedArgs) => Promise<EnsureLinkedResult>
+  ensureLinked?: (args: EnsureLinkedArgs, from?: { cloning?: (words: string) => void }) => Promise<EnsureLinkedResult>
   /** A thread's digest and project name for thread.read (mirror.ts cappedThreadDigest); absent: thread.read is refused. */
   digest?: (meta: SessionMeta) => { digest: string; projectName: string | null }
   /** Where a thread's landing stands while merge_branch still runs for it, else null (mergeReview.ts `landing`): read only. */
@@ -752,13 +752,13 @@ export class CrossHostThreads {
         // A newer word heard since (an edit between a lost answer and this start sent again) stands (`rulesAt`).
         if (start.masterId && start.rules) this.deps.registry.masterRules?.setMirror(start.masterId, start.rules, start.rulesAt)
         const result = await this.underChildId(caller, start, (id) => this.dispatchStart(caller, start, id))
-        line(`started ${result.sessionId} in ${result.cwd}${result.cwdNote ? ' (work root)' : ''}${result.scope === 'work' ? ' as a Work thread' : ''}`)
+        line(`started ${result.sessionId} in ${result.cwd}${result.cwdNote ? ` (${result.cwdNote})` : ''}${result.scope === 'work' ? ' as a Work thread' : ''}`)
         return result
       }
       case 'thread.spawn': {
         const spawn = ThreadSpawnArgsSchema.parse(args)
         const result = spawn.work ? await this.spawnWork(caller, spawn, spawn.work) : await this.spawn(caller, spawn)
-        line(`spawned ${result.sessionId} in ${result.cwd}${result.cwdNote ? ' (work root)' : ''}${result.scope === 'work' ? ' as a Work thread' : ''}`)
+        line(`spawned ${result.sessionId} in ${result.cwd}${result.cwdNote ? ` (${result.cwdNote})` : ''}${result.scope === 'work' ? ' as a Work thread' : ''}`)
         return result
       }
       case 'thread.send': {
@@ -1079,17 +1079,25 @@ export class CrossHostThreads {
   /**
    * Where a thread for a caller works here, and the project that is: the
    * linked copy of the caller's project when the call carries its facts
-   * (created here when this host has the workspace and no copy yet), else
-   * the caller's path mapped onto a checkout here, else the work root.
+   * (created here when this host has the workspace and no copy yet, its
+   * repo cloned first when it has neither, D3), else the caller's path
+   * mapped onto a checkout here, else the work root. A kept start (`id`)
+   * says what a clone is doing while it runs (`placingNote`).
    */
   private async place(
     callerCwd: string,
     callerWorkRoot: string | undefined,
-    project: ProjectLinkFacts | undefined
+    project: ProjectLinkFacts | undefined,
+    id?: string
   ): Promise<{ cwd: string; projectId: string | null; cwdNote?: string }> {
     if (project && this.deps.ensureLinked) {
+      const cloning = (words: string): void => {
+        const kept = id ? this.startingOf(id) : null
+        if (kept && id) this.saveStarting(id, { ...kept, doing: words })
+      }
       try {
         const copy = await this.deps.ensureLinked({
+          clone: true,
           projectLinkId: project.linkId,
           workspaceLinkId: project.workspaceLinkId,
           name: project.name,
@@ -1099,8 +1107,12 @@ export class CrossHostThreads {
           callerProjectCwd: project.cwd,
           ...(callerWorkRoot ? { callerWorkRoot } : {}),
           ...(project.workspaceGithubRepo ? { workspaceGithubRepo: project.workspaceGithubRepo } : {})
-        })
+        }, { cloning })
         if (copy.cwd && copy.project) return { cwd: copy.cwd, projectId: copy.project.id, ...(copy.note ? { cwdNote: copy.note } : {}) }
+        if (copy.note) {
+          const byPath = this.placeByPath(callerCwd, callerWorkRoot)
+          return byPath.cwdNote ? { ...byPath, cwdNote: `${copy.note}; ${byPath.cwdNote}` } : byPath
+        }
       } catch (err) {
         this.deps.log?.(`[crossHost] no linked copy of ${project.name}: ${err instanceof Error ? err.message : String(err)}`)
       }
@@ -1299,6 +1311,7 @@ export class CrossHostThreads {
       at: Date.now(),
       kickoff: true,
       placing: true,
+      ...(entry.doing ? { placingNote: entry.doing } : {}),
       protocol: CROSS_HOST_READS_PROTOCOL,
       ...(entry.refused ? { refused: entry.refused } : {})
     }
@@ -1308,7 +1321,7 @@ export class CrossHostThreads {
     // Admission first: a refused start creates no copy of the project here.
     const refused = this.admitThread(caller.environmentId)
     if (!refused.ok) throw new Error(refused.reason)
-    const placed = await this.place(args.cwd, args.workRoot, args.project)
+    const placed = await this.place(args.cwd, args.workRoot, args.project, id)
     const planPath =
       args.planPath && (args.threadType === 'implementation' || args.threadType === 'orchestration')
         ? (this.mapPath(args.planPath, args.workRoot) ?? undefined)
@@ -1926,7 +1939,7 @@ export class CrossHostThreads {
       kept = this.startingOf(sessionId)
     }
     if (kept?.refused) throw new Error(kept.refused)
-    if (kept) return { sessionId, status: 'starting', settled: false, reply: '', pending: null, title: kept.args.title ?? '', at: Date.now(), placing: true }
+    if (kept) return { sessionId, status: 'starting', settled: false, reply: '', pending: null, title: kept.args.title ?? '', at: Date.now(), placing: true, ...(kept.doing ? { placingNote: kept.doing } : {}) }
     return this.wait(sessionId, Math.max(0, until - Date.now()), reader)
   }
 

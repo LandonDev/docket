@@ -588,6 +588,12 @@ export const EnsureLinkedResultSchema = z.object({
 })
 export type EnsureLinkedResult = z.infer<typeof EnsureLinkedResultSchema>
 
+/** `project.cloneAll`'s answer: each project's own, in the order asked. */
+export const CloneAllResultSchema = z.object({
+  results: z.array(EnsureLinkedResultSchema.extend({ projectLinkId: z.string() }))
+})
+export type CloneAllResult = z.infer<typeof CloneAllResultSchema>
+
 export const FileChangeSchema = z.object({
   path: z.string(),
   adds: z.number().int(),

@@ -431,7 +431,7 @@ nothing. Each row names the lane that changes it, where one still does.
 | Order of computers, release Mac | the box | yes | |
 | Workspace preamble | the box (a linked code workspace) | yes; never to a managed computer | |
 | Linked projects | the pair, the box's id wins | each Mac pairs with the box | B1 |
-| Checkouts | each host | no: no folder, no project there | D3 |
+| Checkouts | each host | cloned on first use: a far start with no checkout clones the repo into the work root; `project.cloneAll` for Clone all; never from afar on a given or managed computer | D3 |
 | Harness config | "the Mac" | no; two senders would delete each other's files on the box | C3 |
 | Memory | none | yes, within seconds: the box nudges the others after it lands a file; conflict copies carry the computer's name and short id | B1 |
 | Away | none, newest wins | yes | B1 |

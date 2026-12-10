@@ -384,6 +384,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // linked project's settings are read from and written to its home.
   'catalog.link': 'admin',
   'project.ensureLinked': 'operate',
+  'project.cloneAll': 'operate',
   'project.settings.get': 'read',
   'project.settings.set': 'admin',
   // Pinning a master is steering threads: the key that starts and sends may make one a master.

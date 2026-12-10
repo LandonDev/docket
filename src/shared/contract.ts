@@ -71,7 +71,7 @@ import { TurnPassSchema } from './turnpass'
 import { ReportFindingsSchema, ReviewSettingsSchema } from './review'
 import { HostSettingsSchema } from './hostOrder'
 import { BuildConfigSchema } from './build'
-import { CatalogLinkArgsSchema, EnsureLinkedArgsSchema, ProjectSettingsBundleSchema } from './projectLinks'
+import { CatalogLinkArgsSchema, CloneAllArgsSchema, EnsureLinkedArgsSchema, ProjectSettingsBundleSchema } from './projectLinks'
 import type { BuildRun } from './build'
 import type { EventRow, SessionMeta } from './events'
 
@@ -438,6 +438,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   z.object({ id: z.string(), method: z.literal('catalog.link'), params: CatalogLinkArgsSchema }),
   /** → EnsureLinkedResult (wireSchemas.ts) */
   z.object({ id: z.string(), method: z.literal('project.ensureLinked'), params: EnsureLinkedArgsSchema }),
+  /** → CloneAllResult (wireSchemas.ts): each linked project's copy found or cloned here, in turn (D3) */
+  z.object({ id: z.string(), method: z.literal('project.cloneAll'), params: CloneAllArgsSchema }),
   /** → ProjectSettingsBundle */
   z.object({ id: z.string(), method: z.literal('project.settings.get'), params: z.object({ projectId: z.string() }) }),
   z.object({

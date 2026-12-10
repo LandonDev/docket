@@ -347,6 +347,11 @@ const legacyStart = (r: Pick<RemoteChildRecord, 'pending' | 'startOnce' | 'unsen
 /** Why a far read gives its state alone: the source's host does not say it asks the reach rule (A R7-S5). */
 const REACH_UNSAID = "is on a host running an older Docket, which does not say whether its words may reach you; its state alone"
 
+/** What a start kept on `hostName` and still placed reads as; `doing` is what placement says it is doing (a clone, D3). */
+export function placingWords(hostName: string, doing?: string): string {
+  return `kept; starting on ${hostName}: that host has the brief and is placing the thread${doing ? ` (${doing})` : ''}. check_agent reads it meanwhile; if its host refuses it, you are told why.`
+}
+
 export class CrossHostAgents {
   private readonly log: (line: string) => void
   /** The newest settle of each far agent a read gave each reader (`collected`), by its fixed id: `parentId|agentId`. */
@@ -1273,9 +1278,10 @@ export class CrossHostAgents {
     }
   }
 
-  /** What a start its host answered `starting` is: kept there, its thread still being placed. */
-  private keptWords(host: string): string {
-    return `kept; starting on ${this.deps.hostName?.(host) ?? host}: that host has the brief and is placing the thread. check_agent reads it meanwhile; if its host refuses it, you are told why.`
+  /** What a start its host answered `starting` is: kept there, its thread still being placed; `doing` is what placement
+   *  says it is doing (a clone, D3). */
+  private keptWords(host: string, doing?: string): string {
+    return placingWords(this.deps.hostName?.(host) ?? host, doing)
   }
 
   /** app.spawnAgent on a host: one resolved entry becomes a child there, the parent's log records it here. */
@@ -1398,7 +1404,7 @@ export class CrossHostAgents {
         ...(words ? {} : { note: REACH_UNSAID }),
         tasks: r.tasks,
         cwd: r.cwd,
-        ...(r.placing ? { note: this.keptWords(rec.environmentId) } : {})
+        ...(r.placing ? { note: this.keptWords(rec.environmentId, r.placingNote) } : {})
       })
     } catch (err) {
       // Its host answered (a refusal): the link is up, and the answer is what is said.
@@ -1544,7 +1550,7 @@ export class CrossHostAgents {
         const pending = r.pending ? { pending: words ? r.pending : { kind: r.pending.kind, requestId: r.pending.requestId } } : {}
         return { agentId, status: r.status, reply: words ? r.reply || '(no reply yet)' : '', ...pending, title: this.titleFor(rec, session, r.title, words ? r.reply : ''), settled: true, ...(r.at !== undefined ? { at: r.at } : {}), ...(r.settleSeq !== undefined ? { settleSeq: r.settleSeq } : {}), ...(words ? {} : { note: REACH_UNSAID }) }
       }
-      if (this.now() >= end) return { agentId, status: r.status, reply: '', title: this.titleFor(rec, session, r.title), note: r.placing ? this.keptWords(rec.environmentId) : 'timeout — still running; check_agent shows progress' }
+      if (this.now() >= end) return { agentId, status: r.status, reply: '', title: this.titleFor(rec, session, r.title), note: r.placing ? this.keptWords(rec.environmentId, r.placingNote) : 'timeout — still running; check_agent shows progress' }
     }
   }
 

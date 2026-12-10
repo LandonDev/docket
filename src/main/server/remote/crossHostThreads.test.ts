@@ -1864,7 +1864,7 @@ const saw = (looks: { get(id: string): { looks: { id: string; title: string; rev
 
 describe('CrossHostThreads: the linked project', () => {
   /** The real ensureLinked over an in-memory catalog of this host (the Mac). */
-  function linker(dirs: string[]) {
+  function linker(dirs: string[], clone?: { repo?: (repo: string, dest: string) => Promise<void> }) {
     const workspaces: WorkspaceMeta[] = []
     const projects: ProjectMeta[] = []
     let n = 0
@@ -1885,9 +1885,14 @@ describe('CrossHostThreads: the linked project', () => {
       linkCatalog: () => {},
       pathMap: () => MAP,
       workRoot: () => '/Users/landon/IdeaProjects',
-      exists: (p) => dirs.includes(p)
+      exists: (p) => dirs.includes(p),
+      ...(clone?.repo ? { cloneRepo: clone.repo } : {})
     }
-    return { ensure: (a: Parameters<typeof ensureLinked>[1]) => ensureLinked(deps, a), workspaces, projects }
+    return {
+      ensure: (a: Parameters<typeof ensureLinked>[1], from?: { cloning?: (words: string) => void }) => ensureLinked(deps, a, { afar: true, ...from }),
+      workspaces,
+      projects
+    }
   }
   const facts: ProjectLinkFacts = {
     linkId: 'pl_alpha',
@@ -1936,6 +1941,47 @@ describe('CrossHostThreads: the linked project', () => {
     expect(r.projectId).toBeNull()
     expect(r.cwd).toBe('/Users/landon/IdeaProjects')
     expect(r.cwdNote).toContain('no checkout for /srv/agents/home/.temp-code/worktrees/alpha')
+  })
+
+  it('D3: no checkout here and a repo: the start clones it into the work root first and lands in the linked copy', async () => {
+    const cloned: string[] = []
+    const l = linker([], { repo: async (repo, dest) => void cloned.push(`${repo} → ${dest}`) })
+    const { svc } = service({ ensureLinked: l.ensure, exists: () => false })
+    const args = { ...linkedArgs, project: { ...facts, workspaceGithubRepo: 'LandonDev/alpha' } }
+    const r = (await svc.handle('thread.start', { caller, args }, ctx)) as { cwd: string; projectId: string | null; cwdNote?: string }
+    expect(cloned).toEqual(['LandonDev/alpha → /Users/landon/IdeaProjects/alpha'])
+    expect(l.workspaces).toEqual([expect.objectContaining({ path: '/Users/landon/IdeaProjects/alpha', linkId: 'wl_alpha' })])
+    expect(r).toMatchObject({ projectId: l.projects[0].id, cwd: '/Users/landon/.temp-code/worktrees/alpha', cwdNote: 'cloned LandonDev/alpha into /Users/landon/IdeaProjects/alpha' })
+  })
+
+  it('D3: a batch start says it is cloning while it clones', async () => {
+    let done!: () => void
+    const gate = new Promise<void>((r) => (done = r))
+    const l = linker([], { repo: () => gate })
+    const { svc, registry } = service({ ensureLinked: l.ensure, exists: () => false })
+    const args = { ...linkedArgs, project: { ...facts, workspaceGithubRepo: 'LandonDev/alpha' }, threadType: 'implementation' as const, masterId: 'box-master', masterHost: BOX, childId: 'kid000000031' }
+    expect(await svc.handle('thread.start', { caller, args }, ctx)).toMatchObject({ starting: true })
+    for (let i = 0; i < 50 && !l.workspaces.length; i++) {
+      const [row] = (await svc.handle('thread.list', { caller, args: { sessionIds: ['kid000000031'] } }, ctx)) as { placingNote?: string }[]
+      if (row?.placingNote) break
+      await new Promise((r) => setTimeout(r, 5))
+    }
+    expect(await svc.handle('thread.list', { caller, args: { sessionIds: ['kid000000031'] } }, ctx)).toEqual([
+      expect.objectContaining({ placing: true, placingNote: 'cloning LandonDev/alpha into /Users/landon/IdeaProjects/alpha' })
+    ])
+    done()
+    for (let i = 0; i < 50 && !registry.get('kid000000031'); i++) await new Promise((r) => setTimeout(r, 5))
+    expect(registry.get('kid000000031')).toMatchObject({ projectId: l.projects[0].id })
+  })
+
+  it("D3: a clone that fails starts in the work root, as before, with the clone's words first", async () => {
+    const l = linker([], { repo: async () => Promise.reject(new Error('no GitHub sign-in on this computer')) })
+    const { svc } = service({ ensureLinked: l.ensure, exists: () => false })
+    const args = { ...linkedArgs, project: { ...facts, workspaceGithubRepo: 'LandonDev/alpha' } }
+    const r = (await svc.handle('thread.start', { caller, args }, ctx)) as { cwd: string; projectId: string | null; cwdNote?: string }
+    expect(r.projectId).toBeNull()
+    expect(r.cwd).toBe('/Users/landon/IdeaProjects')
+    expect(r.cwdNote).toMatch(/^could not clone LandonDev\/alpha into \/Users\/landon\/IdeaProjects\/alpha: no GitHub sign-in on this computer; this host has no checkout/)
   })
 
   it('a refused start makes no copy', async () => {

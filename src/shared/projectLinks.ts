@@ -197,9 +197,16 @@ export const EnsureLinkedArgsSchema = z.object({
   /** answer what would happen without creating anything */
   dryRun: z.boolean().optional(),
   /** find the workspace by its link id or not at all: never make one (the linker's copies) */
-  workspaceMustExist: z.boolean().optional()
+  workspaceMustExist: z.boolean().optional(),
+  /** with no checkout here, clone the workspace's GitHub repo into this host's work root first (D3) */
+  clone: z.boolean().optional()
 })
 export type EnsureLinkedArgs = z.infer<typeof EnsureLinkedArgsSchema>
+
+/** `project.cloneAll` (D3, the call behind Clone all): each project's copy found or cloned here, one at a time. Which
+ *  projects is the caller's (lane L4 makes it his pick per computer). */
+export const CloneAllArgsSchema = z.object({ projects: z.array(EnsureLinkedArgsSchema.omit({ dryRun: true, clone: true })).max(200) })
+export type CloneAllArgs = z.infer<typeof CloneAllArgsSchema>
 
 /** `catalog.link`: the linker stamping a peer's rows. */
 export const CatalogLinkArgsSchema = z.object({
