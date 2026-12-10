@@ -621,7 +621,8 @@ link of each other computer that keeps a matching record, as `memory.nudge` does
 any `mayAct(caller, target, 'syncNow')` refuses (src/shared/computerKind.ts: the giver may ask any computer but a
 managed one; an `own` computer may ask the giver, own computers and the box). Each leg has a public run call:
 `harness.syncAll`, `memory.syncAll`, `StoreSync.syncNow`, `ProjectSettingsSync.syncNow`, and the giver's Retry.
-Settings › Sync's Last synced lists each computer that keeps a record, from the box's answer, with one line (the
+A computer's one state (`hostState`, src/shared/hostState.ts) carries `sync`, the worst of the records it keeps of
+itself (`ownSyncState`, src/shared/syncState.ts, zod-free for the first paint). Settings › Sync's Last synced lists each computer that keeps a record, from the box's answer, with one line (the
 worst state leads; a failure is the red line) and Sync now. L1b adds rules, links, Away, code-only updates and add-on
 rows; B1's `scripts/e2e-several-hosts.ts` prints each row's state from `sync.status`. Tests: syncStatus.test.ts,
 syncBook.test.ts, hostFacts.test.ts, and each leg's own (harnessSync, memorySync, storeSync, projectSettingsSync,

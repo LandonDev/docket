@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { HostEntry, HostsAnswer } from './hostFacts'
 import { inHisOrder } from './hostFacts'
+import { SYNC_STATES, syncRank, type SyncState } from './syncState'
 
 /**
  * One status a sync kind (plan two, "One click sync, with options"; docs/agents/several-computers.md "What syncs
@@ -16,8 +17,7 @@ export const SYNC_KINDS = ['harness', 'memory', 'accounts', 'skills', 'projects'
 export type KnownSyncKind = (typeof SYNC_KINDS)[number]
 export type SyncKind = KnownSyncKind | (string & {})
 
-export const SYNC_STATES = ['in-step', 'behind', 'syncing', 'conflict', 'failed', 'off', 'offline', 'not-allowed'] as const
-export type SyncState = (typeof SYNC_STATES)[number]
+export { SYNC_STATES, type SyncState } from './syncState'
 
 export const SyncStatusSchema = z.object({
   kind: z.string().min(1).max(40),
@@ -128,9 +128,6 @@ export function bindingsStatus(
     )
 }
 
-/** Which of two records of one computer and kind says more: off, then a refusal or a failure, down to in step. */
-const WORST_FIRST: readonly SyncState[] = ['off', 'not-allowed', 'failed', 'conflict', 'offline', 'behind', 'syncing', 'in-step']
-const rank = (s: SyncState): number => WORST_FIRST.indexOf(s)
 
 /** One record a computer and kind: the worst of those kept for it (a computer with two links, the giver's view and the
  *  box's of a given computer's accounts). */
@@ -139,7 +136,7 @@ export function foldRecords(records: readonly SyncStatus[]): SyncStatus[] {
   for (const r of records) {
     const key = `${r.host}\0${r.kind}`
     const had = out.get(key)
-    if (!had || rank(r.state) < rank(had.state)) out.set(key, r)
+    if (!had || syncRank(r.state) < syncRank(had.state)) out.set(key, r)
   }
   return [...out.values()]
 }

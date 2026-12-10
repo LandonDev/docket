@@ -1,6 +1,7 @@
 import type { HostPresence } from './contract-relay'
 import type { HostKind } from './computerKind'
 import type { DocketFact, HostFacts, LoadFact, ThreadsFact } from './hostFacts'
+import { ownSyncState, type SyncState } from './syncState'
 
 // A computer's one state (plan-CX-KHTVYn5-u "Status: one state, every surface"; docs/DESIGN.md "A computer's state"):
 // the box's presence of it joined with its facts and this window's own link, folded by `hostState`, said by
@@ -43,6 +44,8 @@ export type HostState = {
   docket?: DocketFact
   load?: LoadFact
   threads?: ThreadsFact
+  /** Its sync with the box, the worst state of its own records (syncState.ts `ownSyncState`). */
+  sync?: SyncState
 }
 
 export type HostStateInput = {
@@ -76,6 +79,8 @@ function linkOf(input: HostStateInput): HostLink {
   return { is: 'online' }
 }
 
+const syncOf = (id: string, facts: HostFacts): SyncState | undefined => ownSyncState(id, facts.sync)
+
 /** The fold: one computer's state from what this window knows of it. */
 export function hostState(input: HostStateInput): HostState {
   const link = linkOf(input)
@@ -92,7 +97,8 @@ export function hostState(input: HostStateInput): HostState {
     ...(live && facts.here ? { at: facts.here.here } : {}),
     ...(facts.docket ? { docket: facts.docket } : {}),
     ...(facts.load ? { load: facts.load } : {}),
-    ...(live && facts.threads ? { threads: facts.threads } : {})
+    ...(live && facts.threads ? { threads: facts.threads } : {}),
+    ...(syncOf(input.id, facts) ? { sync: syncOf(input.id, facts) } : {})
   }
 }
 

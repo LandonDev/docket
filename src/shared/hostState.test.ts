@@ -42,6 +42,16 @@ describe('hostState: the fold', () => {
     expect(hostState({ ...base, link: { transport: 'open' } })).toEqual({ id: 'env_mini', name: 'Mac mini', own: false, link: { is: 'online' } })
   })
 
+  it("says its sync as the worst of the records it keeps of itself, off only when all are (L1a)", () => {
+    const r = (host: string, state: string) => ({ kind: 'memory', host, state, at: 1, tried: 1, pending: null, detail: null })
+    const sync = (records: unknown[]) => hostState({ ...base, presence: up, facts: { sync: { at: 1, records } } }).sync
+    expect(sync([r('env_mini', 'in-step'), r('env_mini', 'behind'), r('env_pc', 'failed')])).toBe('behind')
+    expect(sync([r('env_mini', 'off'), r('env_mini', 'conflict')])).toBe('conflict')
+    expect(sync([r('env_mini', 'off')])).toBe('off')
+    expect(sync([r('env_pc', 'failed'), r('env_mini', 'new-state')])).toBeUndefined()
+    expect(hostState({ ...base, presence: up }).sync).toBeUndefined()
+  })
+
   it('takes work while online or locked', () => {
     expect([{ is: 'online' }, { is: 'locked' }, { is: 'asleep' }, { is: 'refused' }].map((l) => takesWork(l as never))).toEqual([true, true, false, false])
   })
