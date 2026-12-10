@@ -172,6 +172,8 @@ const ANSWERS: Record<string, unknown> = {
   "attachment.settings": { maxBytes: 64 * 1024 * 1024 },
   "limits.settings": { resume: true, fableFallback: true },
   "limits.settings.set": { resume: true, fableFallback: false },
+  "keeper.get": { offered: true, on: false },
+  "keeper.set": { offered: true, on: true },
   // His own MCP servers on this Mac: every one starts in every workspace, as before.
   "userServers.get": {
     servers: [
@@ -357,8 +359,8 @@ const PUBLISH = {
 };
 /** A computer's hello through a key: what it may do there and the release it runs. The key is this Mac's own, "b2" in
  *  the box's list of who can sign in. */
-const helloOf = (caps: string[], release: number, key = "b2") =>
-  ({ environmentId: "env", caps, key: { id: key, name: "MacBook Pro" }, build: { version: `1.0.${release}`, release, platform: "linux" } }) as unknown as EnvironmentStatus["lastHello"];
+const helloOf = (caps: string[], release: number, key = "b2", platform = "linux") =>
+  ({ environmentId: "env", caps, key: { id: key, name: "MacBook Pro" }, build: { version: `1.0.${release}`, release, platform } }) as unknown as EnvironmentStatus["lastHello"];
 /** This Mac, the box and a PC set up from it. */
 const THREE_COMPUTERS = [
   { id: "local", name: "MacBook Pro", routes: [], credentialRef: "local" },
@@ -1050,6 +1052,19 @@ const PAGES: Record<
     statuses: { env_box: { lastHello: helloOf(["read", "operate"], 397) } },
     body: () => <AsMac><OtherComputerPage environmentId="env_box" /></AsMac>,
   },
+  // A Mac mini of his own, answering as the box does: its threads end with Open at login and keep running, on.
+  "computer-mini": {
+    title: "Mac mini",
+    description: <ComputerLine environmentId="env_mini" />,
+    environments: [...THREE_COMPUTERS, { id: "env_mini", name: "Mac mini", routes: [], credentialRef: "env_mini" }] as unknown as typeof THREE_COMPUTERS,
+    statuses: { env_mini: { lastHello: helloOf(["read", "operate", "approve", "admin"], 399, "b2", "darwin") } },
+    answers: {
+      ...Object.fromEntries(Object.entries(ANSWERS).filter(([key]) => key.startsWith("env_box:")).map(([key, value]) => [`env_mini:${key.slice("env_box:".length)}`, value])),
+      "env_mini:keeper.get": { offered: true, on: true },
+      "env_mini:keeper.set": { offered: true, on: false },
+    },
+    body: () => <AsMac><OtherComputerPage environmentId="env_mini" /></AsMac>,
+  },
   "computer-pc": {
     title: "PURDUE-LT",
     description: <ComputerLine environmentId="env_pc" />,
@@ -1495,7 +1510,7 @@ export const GUARDED_PAGES: Partial<Record<SettingPage, { previews: (keyof typeo
   publish: { previews: ["publish"] },
   winvm: { previews: ["winvm"] },
   // Set up from this Mac is the PC's; the box's version, the Work row and the rest are the box's.
-  "computer:*": { previews: ["computer-box", "computer-box-antigravity", "computer-box-jobs", "computer-pc"] },
+  "computer:*": { previews: ["computer-box", "computer-box-antigravity", "computer-box-jobs", "computer-pc", "computer-mini"] },
   // What a computer may do on this Mac is its sheet's: drawn open by "sharing-may", held by MaySheet.dom.test.tsx.
   sharing: {
     previews: ["sharing"],

@@ -207,7 +207,8 @@ Read the file a task touches before changing that subject.
   kept on the box (rulesSync kind `hosts`; remote/hostComputers.ts; "his own" is `ownComputer`). One name per computer, kept on it: `host.name`, else the Computer Name, else the hostname
   (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). A computer's kind (giver, own, given,
   managed) is on the box's binding, set only by `devices.kind` (give); `mayAct` answers who may act on whom
-  (src/shared/computerKind.ts). [docs/agents/several-computers.md](docs/agents/several-computers.md)
+  (src/shared/computerKind.ts). A Mac keeps Docket open at login and after a crash through a login agent and a marker
+  (src/main/keeper.ts, `keeper.set`; never under the real app's label from a test). [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)

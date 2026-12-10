@@ -35,6 +35,7 @@ import {
 import { armQuit, cancelQuit, confirmQuit, hasQuitSubscriber, requestQuit, targetWindow } from './windows'
 import type { CodeUpdateStatus } from '../shared/codeUpdate'
 import { codeBoot } from './codeBoot'
+import { noteLeaving } from './keeper'
 
 const { autoUpdater } = electronUpdater
 
@@ -209,11 +210,13 @@ function restartToInstall(): void {
         app.once('before-quit', () => {
           quitStarted = true
         })
+        noteLeaving('install')
         autoUpdater.quitAndInstall()
         // The app's work is already stopped: an installer that never starts must not leave a window with nothing behind it.
         relaunchIfStillHere({ quitStarted: () => quitStarted, relaunch: () => (app.relaunch({ args: process.argv.slice(1) }), app.exit(0)) })
         return
       }
+      noteLeaving('install')
       autoUpdater.quitAndInstall()
     },
     () => forgetAttempt()
@@ -244,6 +247,7 @@ function restartIntoCode(): void {
   armQuit(
     () => {
       codeBoot()?.arm()
+      noteLeaving('relaunch')
       app.relaunch({ args: process.argv.slice(1) })
       app.quit()
     },
@@ -361,9 +365,11 @@ function forgetAttempt(): void {
 
 /** before-quit: a downloaded release installs on this quit, with or without a relaunch (not on Windows, where only "Restart to update" installs). */
 export function noteInstallOnQuit(): void {
-  if (app.isPackaged && installsWhenQuitting(process.platform) && status.phase === 'ready' && status.latest) recordAttempt(status.latest)
+  if (installsOnQuit() && status.latest) recordAttempt(status.latest)
 }
 
+/** Whether Squirrel installs a downloaded release when this app quits now. */
+export const installsOnQuit = (): boolean => app.isPackaged && installsWhenQuitting(process.platform) && status.phase === 'ready' && !!status.latest
 
 const cachesDir = (): string => join(homedir(), 'Library', 'Caches')
 

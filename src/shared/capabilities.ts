@@ -290,6 +290,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // Admission control (contract-admission.ts): read the cap and its sizing; only an admin pins it.
   'admission.get': 'read',
   'admission.set': 'admin',
+  // The keeper (contract-keeper.ts): anyone may look; it writes a login agent on that computer, so only an admin turns it.
+  'keeper.get': 'read',
+  'keeper.set': 'admin',
   // Away from computer (contract-away.ts): anyone may look; the switch answers every thread's approvals (allowed, a money act denied), so it needs approve; the peer leg is admin.
   'away.get': 'read',
   'away.set': 'approve',

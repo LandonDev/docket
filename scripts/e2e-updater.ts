@@ -11,6 +11,7 @@
  *   bun run script:e2e-updater --rename=present  # the same with a DocketE2E.app already in the folder
  *   bun run script:e2e-updater --rename=hand     # the old copy renamed DocketE2E.app by hand first
  *   bun run script:e2e-updater --rename --next   # then DocketE2E 1.0.N → 1.0.N+1 from where that left it
+ *   bun run script:e2e-updater --keeper   # the same with "Open at login and keep running" on
  *   bun scripts/e2e-updater.ts --win            # the Windows update path, in the rig on the box
  *                                               # (scripts/e2e-updater-win.ts has its own account)
  *
@@ -55,9 +56,18 @@
  * reported, and the run opens the updated bundle by hand so --next can go on from that state.
  * The facts are also written to ROOT/facts.json.
  *
+ * --keeper turns the old copy's keeper on (src/main/keeper.ts) and holds it to its word around the
+ * update: the login agent is written under the e2e bundle id and loaded, ShipIt's restart leaves the
+ * install hold behind, and after the relaunch one copy runs and stays one past the agent's interval.
+ * Then the relaunched app is killed and must come back by the agent alone, the switch off must unload
+ * and delete the agent, and a plain quit must clear the marker and leave the app closed. The agent
+ * is booted out and deleted at the start and the end of every run, so the harness's own kills are
+ * never brought back.
+ *
  * Everything it writes lives under ROOT, the e2e ShipIt cache, the
- * temp-code-harness-updater cache and the launchd label with the e2e bundle
- * id; the installed app's paths are never read or written.
+ * temp-code-harness-updater cache and the launchd labels with the e2e bundle
+ * id (ShipIt's, and --keeper's agent in ~/Library/LaunchAgents); the installed
+ * app's paths are never read or written.
  */
 import { createHash } from 'node:crypto'
 import {
@@ -73,6 +83,7 @@ import {
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { HARNESS_IDENTITY_FILE, type HarnessIdentity } from '../src/main/harness'
+import { INTERVAL_S, keeperLabel, keeperPaths } from '../src/main/keeper'
 import {
   attach as attachTo,
   builtApp as builtAppAt,
@@ -122,6 +133,12 @@ const SHIPIT_LABEL = `${APP_ID}.ShipIt`
 const reuse = process.argv.includes('--reuse')
 const busy = process.argv.includes('--busy')
 const stillRunning = process.argv.includes('--still-running')
+const keeper = process.argv.includes('--keeper')
+if (keeper && (rename || next)) throw new Error('--keeper runs without --rename and --next, which move the bundle')
+const KEEPER_LABEL = keeperLabel(APP_ID)
+const KEEPER_PLIST = join(homedir(), 'Library', 'LaunchAgents', `${KEEPER_LABEL}.plist`)
+const KEEPER = keeperPaths(USER_DATA)
+const UID = process.getuid?.() ?? 501
 
 prepareEnv()
 
@@ -148,6 +165,12 @@ const bundles = (): string[] =>
 const killAll = async (): Promise<void> => {
   for (const name of bundles()) await killAt(join(ROOT, name))
 }
+/** The e2e keeper's agent, gone: nothing may bring back a copy this script ends. */
+const dropKeeper = async (): Promise<void> => {
+  await tryRun(['launchctl', 'bootout', `gui/${UID}/${KEEPER_LABEL}`])
+  rmSync(KEEPER_PLIST, { force: true })
+}
+await dropKeeper()
 await killAll()
 await tryRun(['launchctl', 'remove', SHIPIT_LABEL])
 rmSync(SHIPIT_DIR, { recursive: true, force: true })
@@ -460,6 +483,67 @@ async function nextUpdate(cdp: Cdp): Promise<void> {
   relaunched = await finishInstall(at, NEXT, 'next')
 }
 
+type KeeperState = { offered: boolean; on: boolean }
+// window.api comes with preload; __docket only once the launch mirror is read, so wait for it.
+const keeperSet = async (cdp: Cdp, on: boolean): Promise<KeeperState> => {
+  for (let i = 0; i < 120; i++) {
+    if (await cdp.eval<boolean>('!!window.__docket?.registry?.primary?.()').catch(() => false)) break
+    await sleep(500)
+  }
+  return cdp.eval<KeeperState>(`window.__docket.registry.primary().request('keeper.set', { on: ${on} })`)
+}
+const agentLoaded = (): Promise<boolean> =>
+  sh(['launchctl', 'print', `gui/${UID}/${KEEPER_LABEL}`], { quiet: true }).then(
+    () => true,
+    () => false
+  )
+const mainPids = (): Promise<number[]> => pidsAt(APP)
+
+async function keeperOn(cdp: Cdp): Promise<void> {
+  const state = await keeperSet(cdp, true)
+  check('the keeper is offered and on', state.offered && state.on, JSON.stringify(state))
+  check('its agent is written under the e2e bundle id', existsSync(KEEPER_PLIST), KEEPER_PLIST)
+  check('its agent is loaded', await agentLoaded())
+  check('its marker stands', existsSync(KEEPER.marker))
+}
+
+/** After the update's relaunch: one copy, kept one; killed, back by the agent; off; quit stays quit. */
+async function keeperAfter(cdp: Cdp): Promise<void> {
+  check('the install hold is lifted at the relaunch', !existsSync(KEEPER.installing))
+  check('the marker stands after the update', existsSync(KEEPER.marker))
+  log(`waiting ${INTERVAL_S + 5}s: the agent must not open a second copy`)
+  await sleep((INTERVAL_S + 5) * 1000)
+  const pids = await mainPids()
+  check('one copy runs past the agent\'s interval', pids.length === 1, `pids ${pids.join(', ') || 'none'}`)
+  cdp.close()
+
+  for (const pid of pids) process.kill(pid, 'SIGKILL')
+  const killedAt = Date.now()
+  let back: number[] = []
+  while (Date.now() - killedAt < (2 * INTERVAL_S + 15) * 1000) {
+    await sleep(1000)
+    back = (await mainPids()).filter((pid) => !pids.includes(pid))
+    if (back.length) break
+  }
+  check('a killed app comes back by the agent', back.length === 1, `${((Date.now() - killedAt) / 1000).toFixed(0)}s, pids ${back.join(', ') || 'none'}`)
+  const again = await attach(90_000).catch(() => null)
+  check('the app the agent opened answers', again !== null)
+  if (!again) return
+
+  const off = await keeperSet(again, false)
+  check('off unloads and deletes the agent', !off.on && !existsSync(KEEPER_PLIST) && !(await agentLoaded()), JSON.stringify(off))
+  await keeperOn(again)
+  again.close()
+
+  await tryRun(['osascript', '-e', `quit app id "${APP_ID}"`])
+  for (let i = 0; i < 60 && (await mainPids()).length; i++) await sleep(500)
+  check('a plain quit ends the app', (await mainPids()).length === 0)
+  check('a plain quit clears the marker', !existsSync(KEEPER.marker))
+  log(`waiting ${INTERVAL_S + 10}s: the agent must leave a quit app closed`)
+  await sleep((INTERVAL_S + 10) * 1000)
+  check('the agent leaves a quit app closed', (await mainPids()).length === 0)
+}
+
 async function drive(): Promise<void> {
   try {
     const cdp = await attach(90_000)
@@ -467,6 +551,7 @@ async function drive(): Promise<void> {
     fact('old.folder', await folder())
     const booted = await cdp.eval<Status>('window.api.updates.get()')
     check(`old app reports current ${OLD}`, booted.current === OLD, JSON.stringify(booted))
+    if (keeper) await keeperOn(cdp)
 
     const checked = await cdp.eval<Status>('window.api.updates.check()')
     check(
@@ -624,12 +709,19 @@ async function drive(): Promise<void> {
       true,
       `exited ${((Date.now() - restartAt) / 1000).toFixed(1)}s after apply`
     )
+    if (keeper) check('the restart leaves the install hold for ShipIt', existsSync(KEEPER.installing))
     relaunched = await finishInstall(restartAt)
     if (next && relaunched) await nextUpdate(relaunched)
+    if (keeper && relaunched) {
+      const cdp3 = relaunched
+      relaunched = null
+      await keeperAfter(cdp3)
+    }
   } catch (e) {
     if ((e as Error).message !== 'stall') check('e2e run', false, (e as Error).message)
   } finally {
     relaunched?.close()
+    await dropKeeper()
     await killAll()
     await tryRun(['launchctl', 'remove', SHIPIT_LABEL])
     server.stop(true)

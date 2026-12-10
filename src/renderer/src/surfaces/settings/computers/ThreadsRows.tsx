@@ -1,5 +1,6 @@
 import type { AdmissionState } from "@server/shared/contract-admission";
 import type { AttachmentSettings } from "@server/shared/contract-attachments";
+import type { KeeperState } from "@server/shared/contract-keeper";
 import type { LimitSettings } from "@server/shared/contract-limits";
 import { RESUME_CAP_WORDS } from "@server/shared/limitResume";
 import type { RemoteStatus } from "@server/shared/contract-remote";
@@ -8,6 +9,7 @@ import { SettingSwitch } from "../../../components/setting-switch";
 import { Button } from "../../../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { forgetAttachmentSettings } from "../../../lib/attachmentUpload";
+import { useHostPlatform } from "../../../lib/hostPlatform";
 import { harnessOffered } from "../../../lib/models";
 import { computerInLine } from "../../../lib/settings/computerName";
 import { CommitField } from "../hosts/CommitField";
@@ -62,6 +64,7 @@ export function ThreadsRows({ host, rows, saysWhoCan = true }: { host: Host; row
             {(value) => <AttachmentRow host={host} id={`${rows}.attachment`} settings={value} onSettings={attachments.set} manage={manage} />}
           </SectionRead>
           <LimitRows host={host} rows={rows} manage={manage} />
+          <KeeperRow host={host} id={`${rows}.keep`} />
           {manage || !saysWhoCan ? null : <ManagedLine computer={host.name.name} />}
         </>
       )}
@@ -233,5 +236,35 @@ function LimitRow({
         <ValueWords>{on ? "On" : "Off"}</ValueWords>
       )}
     </SettingRow>
+  );
+}
+
+/**
+ * Open at login and keep running (src/main/keeper.ts, docs/agents/several-computers.md "Keep Docket running"): the
+ * installed app on a Mac opens at login and comes back after a crash. Drawn on a Mac alone, so no other computer's
+ * page holds a bone for it; a Mac on a Docket from before the row, or a dev build, offers none and has no row.
+ */
+function KeeperRow({ host, id }: { host: Host; id: string }) {
+  const mac = useHostPlatform(host.environmentId) === "darwin";
+  const keeper = useComputerRead<KeeperState>(host, "keeper.get", { skip: !mac });
+  const manage = host.may("keeper.set", { on: true });
+  const saved = useSaved();
+  if (!mac || (keeper.value === undefined && lacksMethod(keeper.error)) || keeper.value?.offered === false) return null;
+  return (
+    <SectionRead read={keeper} computer={host.environmentId} rows={[{ control: "switch" }]}>
+      {(value) => (
+        <SettingRow id={id} saved={manage ? saved : undefined}>
+          {manage ? (
+            <SettingSwitch
+              label="Open at login and keep running"
+              on={value.on}
+              onChange={(on) => saved.run(async () => keeper.set(await host.request<KeeperState>("keeper.set", { on })))}
+            />
+          ) : (
+            <ValueWords>{value.on ? "On" : "Off"}</ValueWords>
+          )}
+        </SettingRow>
+      )}
+    </SectionRead>
   );
 }

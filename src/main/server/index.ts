@@ -224,6 +224,7 @@ import { readPage } from './htmlRender'
 import { configureAgyPath, harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
 import { agyPathState, antigravitySignIn } from './antigravitySignIn'
+import { KEEPER_KEY, keeperOn, type KeeperState } from '../keeper'
 import { agySlotOf } from './drivers/antigravity'
 import { antigravityUsage } from './antigravityUsage'
 import { probeCatalogOf, probeCatalogs } from './drivers/catalogProbe'
@@ -619,6 +620,8 @@ export async function startServer(
     selfUpdate?: (version: string) => Promise<SelfUpdateOutcome>
     /** Code-only updates (codeUpdates.ts): what boot.ts picked for this launch, and where the update row hears the status. The installed Mac app only; absent, this host takes none. */
     code?: { boot: CodeBoot | null; onStatus: (status: CodeUpdateStatus) => void }
+    /** Open at login and keep running (src/main/keeper.ts): the installed app's login agent. Absent, this host offers none. */
+    keeper?: { state(on: boolean): KeeperState; apply(on: boolean): KeeperState }
     /** The local devices gatherer, in place of the `isMacHost()` pick: a proof injects a fake on Linux (scripts/ios-client-test-server.ts); null for none. */
     devices?: MacDevices | null
     /** This host's screen and power state for the relay (src/main/presence.ts); default unknown/awake, never changing. */
@@ -900,6 +903,13 @@ export async function startServer(
   // the person's setting names it (binaries.ts resolveAgyBinary).
   configureAntigravityProfiles({ root: join(options.dataDir ?? dirname(dbPath), 'antigravity-accounts') })
   configureAgyPath(() => store.getSetting('antigravity.binaryPath'))
+  // Open at login and keep running: the setting as stored is carried out at every start, so a moved app rewrites its agent.
+  const keeperSetting = (): boolean => keeperOn(store.getSetting(KEEPER_KEY), null)
+  try {
+    options.keeper?.apply(keeperSetting())
+  } catch (err) {
+    console.warn(`[keeper] the setting was not carried out: ${err instanceof Error ? err.message : String(err)}`)
+  }
   // Its Google sign-in and sign-out (antigravitySignIn.ts): agy's own login, its link to the asking window, the code back to it.
   // A new sign-in has its models probed (the linked hosts hear the rows) and its quota read.
   const agySignIn = antigravitySignIn((slot) => {
@@ -5049,6 +5059,17 @@ export async function startServer(
             configureAgyPath(() => store.getSetting('antigravity.binaryPath'))
             sendFrame({ id: req.id, ok: true, result: await agyPathState(store.getSetting('antigravity.binaryPath')) })
             break
+          case 'keeper.get':
+            sendFrame({ id: req.id, ok: true, result: options.keeper?.state(keeperSetting()) ?? { offered: false, on: false } })
+            break
+          case 'keeper.set': {
+            if (!options.keeper?.state(false).offered) throw new Error('This computer cannot keep Docket running.')
+            // Carried out first: a launchctl that fails leaves the setting as it was.
+            const state = options.keeper.apply(req.params.on)
+            store.setSetting(KEEPER_KEY, req.params.on ? '1' : '0')
+            sendFrame({ id: req.id, ok: true, result: state })
+            break
+          }
           case 'away.apply': {
             const applied = away.apply(req.params.state)
             sendFrame({ id: req.id, ok: true, result: { state: away.get().state, applied } })

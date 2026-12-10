@@ -208,6 +208,8 @@ describe('METHOD_CAPABILITY', () => {
         // His name and colour for a Google account, and the path agy is looked for at (it runs as the person).
         'antigravity.account.set',
         'antigravity.path.set',
+        // Whether this Mac opens Docket at login and brings it back (keeper.ts): a login item the person owns.
+        'keeper.set',
         // The add-on registry and the skills store (contract-addons.ts, contract-skills.ts): a stdio add-on runs as the person.
         'addons.set',
         'addons.remove',

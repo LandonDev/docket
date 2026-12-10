@@ -33,6 +33,7 @@ import { PortsRequestSchemas } from './contract-ports'
 import { WipRequestSchemas } from './contract-wip'
 import { DevServerRequestSchemas } from './contract-devservers'
 import { AdmissionRequestSchemas } from './contract-admission'
+import { KeeperRequestSchemas } from './contract-keeper'
 import { AwayRequestSchemas } from './contract-away'
 import { AntigravityRequestSchemas } from './contract-antigravity'
 import { DevicesRequestSchemas } from './contract-devices'
@@ -291,6 +292,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...DevServerRequestSchemas,
   // Admission control (contract-admission.ts): the running cap and what it is sized from.
   ...AdmissionRequestSchemas,
+  // The keeper (contract-keeper.ts): open at login and keep running, per computer.
+  ...KeeperRequestSchemas,
   // Away from computer (contract-away.ts): the switch, its tally and the peer leg.
   ...AwayRequestSchemas,
   // Antigravity's Google sign-in on a host (contract-antigravity.ts): the link out, the code back to that host's agy.

@@ -7,7 +7,8 @@ import { mkdirSync, writeFileSync } from 'fs'
 import { flushCompileCache, getCompileCacheDir } from 'node:module'
 import { REVEAL_NO_WINDOW } from '@shared/contract-work-reveal'
 import { bootMark } from './server/boot'
-import { noteInstallOnQuit, registerUpdates, selfUpdate, setCodeStatus } from './update'
+import { installsOnQuit, noteInstallOnQuit, registerUpdates, selfUpdate, setCodeStatus } from './update'
+import { Keeper, seamFor, startKeeper } from './keeper'
 import { applyHarness, bakedHarness, harnessIdentity } from './harness'
 import { codeBoot } from './codeBoot'
 import { dataMoveBoot } from './dataMoveBoot'
@@ -242,6 +243,15 @@ void bootDesktop<RunningServer>({
     // Work's code loads at once only while Work is on for this host; else once the first window is up (load.ts).
     const workAfter = bootRead.workOn ? undefined : windowUp
     const prodData = isProdData(app.getPath('userData'), defaultUserData)
+    // Open at login and keep running (keeper.ts): the installed Mac app only, never a dev build or the box.
+    keeper = startKeeper(
+      new Keeper(
+        seamFor({ platform: process.platform, packaged: app.isPackaged, headless, userData: app.getPath('userData'), execPath: process.execPath }),
+        app.getPath('userData')
+      )
+    )
+    // A logout or a power-off quits the app as Cmd-Q does; the keeper must open it again at the next login.
+    if (process.platform === 'darwin') powerMonitor.on('shutdown', () => keeper?.leaving('shutdown'))
     return startServer(dbPath(), {
       prodData,
       // An isolated instance on the installed app's vault never removes an add-on's grant from it (addonGrants.ts).
@@ -268,6 +278,7 @@ void bootDesktop<RunningServer>({
       selfUpdate: headless ? undefined : (version) => selfUpdate(version),
       // A code-only update from a linked host is staged for boot.ts and offered on the update row (codeUpdates.ts).
       code: headless ? undefined : { boot: codeBoot(), onStatus: setCodeStatus },
+      keeper,
       presence,
       revealWindow,
       personIdle: personIdle ?? undefined,
@@ -608,9 +619,14 @@ app.on('before-quit', (e) => {
 /** Windows only: the updater shut the app's work down before it started the installer, so before-quit has nothing left to do. */
 let stoppedForInstall = false
 
+/** Open at login and keep running (keeper.ts), built with the server. */
+let keeper: Keeper | null = null
+
 /** What a certain quit does to the app's own work. */
 function shutDown(): void {
   flushCompileCache()
+  // His own quit clears the keeper's marker; a shutdown, an install or a restart keeps it.
+  keeper?.quitting({ installs: installsOnQuit() })
   // A downloaded release installs on this quit (Squirrel does that on its
   // own); remember it so the next boot can tell whether it landed.
   noteInstallOnQuit()

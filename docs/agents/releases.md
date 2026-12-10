@@ -292,6 +292,20 @@ Never build into or swap /Applications/Docket.app (TempCode.app before the
 rename, docs/agents/name-and-icon.md) yourself: the installed
 app replaces itself from the feed, and only from the feed.
 
+## The keeper and an update
+
+A Mac with "Open at login and keep running" on (src/main/keeper.ts, several-computers.md "Keep Docket running") has a
+login agent that reopens Docket while its marker stands, and an update quits the app with the marker standing. So
+"Restart to update" and a quit that installs a ready release write `<userData>/keeper/installing` first; the agent
+does nothing while that file is under 10 minutes old, ShipIt swaps the bundle and relaunches it, and the relaunched
+app lifts the hold. A ShipIt that never relaunches is covered once the hold runs out. `restartIntoCode` keeps the
+marker and writes no hold: its `app.relaunch` takes the app back within seconds and the agent finds it running.
+
+`bun run script:e2e-updater --keeper` proves it on a Mac: it turns the e2e copy's keeper on (its agent is
+`dev.landon.tempcode.e2e.keeper`, booted out and deleted at the start and end of every run), checks the hold at the
+restart, one copy after the relaunch past the agent's interval, a killed copy reopened by the agent, off unloading
+it, and a plain quit staying quit.
+
 ## The build's heap
 
 `electron-vite build` runs main, preload and the renderer in one node

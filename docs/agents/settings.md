@@ -205,7 +205,9 @@ through `useSaved`.
   hover, `admission.*`; the limit switches, `limits.settings*`, with "Switch Google accounts when Antigravity
   runs out" (`here.agySwitch`, `pc.agySwitch`) drawn only where agy is offered, so its fixtures are the pages
   `here-antigravity` and `computer-box-antigravity`; Tell me a thread is stuck after, `remote.status` and `remote.settings.set`, left out for a key
-  that cannot read it; Largest attachment, `attachment.settings*`); `AgentApps` (`doctor.get`; the apps it has, each
+  that cannot read it; Largest attachment, `attachment.settings*`; last, "Open at login and keep running" (`here.keep`, `pc.keep`,
+  `keeper.get` and `keeper.set`), drawn only on a Mac whose Docket offers it, page `computer-mini`; several-computers.md
+  "Keep Docket running"); `AgentApps` (`doctor.get`; the apps it has, each
   version as "2.1.311 → 2.1.320" when a newer one is out and "2 threads still on 2.1.280" under it, Update where
   `update.canUpdate` and only in the computer's own window, `providers.update`, else the update's command behind Copy
   and its `why`, nothing when current; the rest behind one row, "7 more you can install", whose sheet

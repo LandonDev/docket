@@ -289,6 +289,37 @@ part per computer, only the slow ones while a link is down, and answers
 (`hosts.order`). A `hosts` push says when one moved. The Load page's threads line reads it. The whole account:
 [host-load.md "Host facts"](host-load.md#host-facts).
 
+## Keep Docket running
+
+A Mac nobody sits at (his Mac mini) must have Docket open after a login and after a crash. One switch per computer,
+"Open at login and keep running", the last row of Threads on that computer (`here.keep`, `pc.keep`), does it
+(src/main/keeper.ts).
+
+**The setting.** `keeper.on` in that computer's store; with none stored it is `keepsByDefault(kind)`, on only for a
+computer joined by setup link as one of his own (`own`, B1) and off on the giver. Until B1 hands the kind in, every
+computer starts off. `keeper.get` (read) answers `{offered, on}`; `keeper.set {on}` (admin) applies it, then stores it.
+It is offered only in the packaged Mac app, not headless, and only when the bundle's own Info.plist names its id: a
+test copy can never write the installed app's agent.
+
+**The agent.** On, the app writes `<userData>/keeper/keep.sh` and `~/Library/LaunchAgents/<bundle id>.keeper.plist`
+(RunAtLoad, every 30 s, Background), then `launchctl bootout` and `bootstrap` in `gui/<uid>`; an unchanged pair is
+left alone. Off unloads and deletes both. The script never owns the app. It does nothing when the `SingletonLock`'s
+pid runs from the bundle, or while `keeper/installing` is under 10 minutes old; otherwise it runs `open -g` on the
+bundle at a new login (loginwindow's pid changed) or while the marker `keeper/running` stands. The single-instance
+lock stays the backstop.
+
+**The marker.** Written at boot while on. Only his own quit clears it (`markerAfterQuit`); a shutdown
+(`powerMonitor` 'shutdown'), an update's restart, a restart into new code (`noteLeaving` in update.ts), a signal and
+a crash leave it, so the agent brings the app back. A quit that installs a release (`installsOnQuit`) also writes
+`installing`, so the agent waits for ShipIt's own relaunch (releases.md "The keeper and an update"); the next boot
+lifts the hold.
+
+**Windows.** `seamFor` gives win32 a seam that refuses ("Docket cannot keep itself running on Windows yet."), so
+the row is not drawn there; G4 fills it. Linux (the box) keeps itself running under systemd and has no row.
+
+**Proof.** `keeper.test.ts`, `computers/KeeperRow.dom.test.tsx`, the settings map guard, and on a Mac
+`bun run script:e2e-updater --keeper` (releases.md).
+
 ## What syncs today
 
 "Today" is what a computer with an admin key (the 14-inch) gets. A given computer follows the box and writes
