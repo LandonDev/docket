@@ -36,22 +36,35 @@ export function stopGlide(box: HTMLElement): void {
 }
 
 /**
+ * Makes the styles just written the ones a transition starts from. It asks
+ * for a computed value no layout feeds, so the browser resolves style alone:
+ * `void el.offsetHeight` did the same and laid the page out to do it.
+ */
+export function commitStyle(el: HTMLElement): void {
+  void getComputedStyle(el).transitionProperty;
+}
+
+/**
  * Glides `box` from `before` (the height it was drawn at before its content
  * changed) to its natural height now. Mid-glide the drawn height is the
  * animated one, so a change that lands while it glides retargets from where
- * the box is on screen. Nothing moves under reduced motion, for a box with no
- * layout (a hidden pane) or for a change under a pixel. Returns the natural
- * height.
+ * the box is on screen: `before` itself when the caller says it is the
+ * height `shown` (an observer's last report), else a read of the box.
+ * Nothing moves under reduced motion, for a box with no layout (a hidden
+ * pane) or for a change under a pixel. Returns the natural height.
+ *
+ * One layout read is left, the natural height: the new content has to be
+ * laid out before the frame paints for the glide to know where it ends.
  */
-export function glideHeight(box: HTMLElement, curve: GlideCurve, before: number | null): number {
-  const from = isGliding(box) || before === null ? box.getBoundingClientRect().height : before;
+export function glideHeight(box: HTMLElement, curve: GlideCurve, before: number | null, shown = false): number {
+  const from = before === null || (isGliding(box) && !shown) ? box.getBoundingClientRect().height : before;
   stopGlide(box);
   const to = box.offsetHeight;
   if (Math.abs(to - from) < 1 || !box.isConnected || box.offsetParent === null || prefersReducedMotion()) return to;
   const { transition, ms } = CURVES[curve];
   box.style.transition = "none";
   box.style.height = `${from}px`;
-  void box.offsetHeight;
+  commitStyle(box);
   box.style.transition = transition;
   box.style.height = `${to}px`;
   box.dataset.heightGlide = "";
@@ -74,10 +87,19 @@ export function glideHeight(box: HTMLElement, curve: GlideCurve, before: number 
 }
 
 /**
+ * Whether this page's ResizeObserver reports: true from the first report any
+ * glide box gets. Until then (the first box of a launch, a test's observer
+ * that never fires) the hook reads the box as it used to.
+ */
+let reports = false;
+
+/**
  * Glides `boxRef`'s box whenever `key` changes, never on the first run, so
- * nothing moves at mount. The height it glides from is the one it was last
- * drawn at: the natural height after the previous change, kept fresh by a
- * ResizeObserver for growth the key does not name (a row's body opening).
+ * nothing moves at mount. The height it glides from is the one the box was
+ * last laid out at, which a ResizeObserver reports after every layout that
+ * changed it: at mount, for growth the key does not name (a row's body
+ * opening) and frame by frame through a glide, so a retarget starts from
+ * the height on screen. The hook reads no layout of its own for it.
  * `enabled` turning false ends a glide at once. `hold` names what else may
  * change the box in the same commit with motion of its own (a fold opening,
  * a table's entry): a commit that changes it glides nothing.
@@ -94,10 +116,13 @@ export function useHeightGlide(
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) return;
-    drawn.current = box.offsetHeight;
+    if (!reports) drawn.current = box.offsetHeight;
     if (typeof ResizeObserver !== "function") return;
-    const observer = new ResizeObserver(() => {
-      if (!isGliding(box)) drawn.current = box.offsetHeight;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (!entry) return;
+      reports = true;
+      drawn.current = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
     });
     observer.observe(box);
     return () => {
@@ -114,7 +139,11 @@ export function useHeightGlide(
     if (!enabled || held) stopGlide(box);
     if (lastKey.current === key) return;
     lastKey.current = key;
-    drawn.current = enabled && !held ? glideHeight(box, curve, drawn.current) : box.offsetHeight;
+    // An observer that reports keeps `drawn` itself: the height on screen now, the new one after the next layout.
+    if (enabled && !held) {
+      const to = glideHeight(box, curve, drawn.current, reports);
+      if (!reports) drawn.current = to;
+    } else if (!reports) drawn.current = box.offsetHeight;
   }, [boxRef, key, enabled, curve, hold]);
 }
 

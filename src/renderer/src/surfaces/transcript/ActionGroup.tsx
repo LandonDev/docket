@@ -12,7 +12,7 @@ import { sessionStore, useLiveEdits } from "../../lib/tcserver/store";
 import { isWorkThread } from "../../lib/workRow";
 import { useTitlesOf } from "../../lib/threadMentions";
 import { DUR, SPRING_LAYOUT_CSS, STAGGER } from "../../lib/ease";
-import { useHeightGlide } from "../../lib/heightGlide";
+import { commitStyle, useHeightGlide } from "../../lib/heightGlide";
 import { useFoldHold } from "../../lib/foldHold";
 import { SwapIcon } from "../../motion/IconSwap";
 import { MorphText } from "../../motion/MorphText";
@@ -315,7 +315,7 @@ function useWindowGlide(
     list.style.transition = "none";
     list.style.marginTop = `${-height}px`;
     list.style.transform = `translateY(${height}px)`;
-    void list.offsetHeight;
+    commitStyle(list);
     list.style.transition = "transform var(--dur-base) var(--ease-out)";
     list.style.transform = "";
     let done = false;
@@ -364,7 +364,7 @@ function useTableEntry(listRef: RefObject<HTMLDivElement | null>, lone: boolean,
     }
     list.style.transition = "none";
     list.style.transform = "translateX(-12px)";
-    void list.offsetHeight;
+    commitStyle(list);
     list.style.transition = "transform var(--dur-layout) var(--ease-layout)";
     list.style.transform = "";
     const end = () => {
