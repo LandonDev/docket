@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import type { AdmissionMemory, AdmissionState } from '@shared/contract-admission'
 import { execFileOffBudget } from './spawnBudget'
@@ -15,16 +15,25 @@ import { scanWinProcesses } from './procTree'
  *   budget     the smaller of the process's cgroup memory.high / memory.max
  *              (any level up the cgroup v2 tree; `max` and absent ignored)
  *              and the machine's total memory;
- *   reserve    the larger of 25% of the budget and 8 GiB on Linux, of 50%
- *              and 16 GiB on macOS (the desktop, the browser, the IDE);
- *   perProcess the median memory of the live harness children, read every
- *              60 s: on Linux each one's proportional share (Pss in
+ *   reserve    the larger of 15% of the budget and 8 GiB on Linux (the box
+ *              runs nothing but the fleet), of 50% and 16 GiB on macOS (the
+ *              desktop, the browser, the IDE);
+ *   perProcess what the live harnesses weigh, read every 60 s and kept per
+ *              provider: the median of each provider's readings, weighted by
+ *              how many of its harnesses run now. On Linux a reading is the
+ *              harness's whole process tree (its MCP servers, its shells, what
+ *              the agent runs) by proportional share (Pss in
  *              /proc/<pid>/smaps_rollup, else VmRSS in /proc/<pid>/status),
  *              because every `claude` maps the same ~115 MB binary and RSS
- *              counts it once per process; `ps -o rss=` elsewhere. Until five
- *              readings exist: 240 MB on Linux (PSS), 450 MB elsewhere (RSS).
+ *              counts it once per process; the harness's own `ps -o rss=`
+ *              elsewhere. A provider with under five readings counts at its
+ *              guess: 240 MB on Linux (PSS; agy and muse 320), 450 MB
+ *              elsewhere (RSS).
  * Admission also pauses while available memory is under 10% of the
- * budget: MemAvailable on Linux; on macOS the kernel's free percentage
+ * budget: on Linux the smaller of MemAvailable and the cgroup's room under
+ * its limit (memory.high, else memory.max, less the working set: memory.current
+ * without inactive_file), because a slice the kernel throttles at memory.high
+ * still shows the machine's memory free; on macOS the kernel's free percentage
  * (`kern.memorystatus_level`, what `memory_pressure` prints), because
  * os.freemem() there counts only never-used pages and reads a few GiB on
  * a machine with half its memory to spare; os.freemem() elsewhere.
@@ -37,9 +46,12 @@ export const ADMISSION_SETTING = 'admission.maxRunning'
 export const DEFAULT_PER_PROCESS_MB = 450
 /** Linux reads PSS: the box measured `claude` at 126–206 MB PSS (233–319 MB RSS) on 2026-12-10. */
 export const DEFAULT_PER_PROCESS_MB_LINUX = 240
+/** The heavier harnesses' Linux guess: agy 217–311 MB PSS, muse 279–318 MB, measured on the box 2026-12-10. */
+const LINUX_PROVIDER_MB: Readonly<Record<string, number>> = { antigravity: 320, muse: 320 }
 
-export function defaultPerProcessMB(platform: NodeJS.Platform): number {
-  return platform === 'linux' ? DEFAULT_PER_PROCESS_MB_LINUX : DEFAULT_PER_PROCESS_MB
+export function defaultPerProcessMB(platform: NodeJS.Platform, provider?: string): number {
+  if (platform !== 'linux') return DEFAULT_PER_PROCESS_MB
+  return (provider && LINUX_PROVIDER_MB[provider]) || DEFAULT_PER_PROCESS_MB_LINUX
 }
 export const MIN_SAMPLES = 5
 /** Readings kept for the median: enough for a full box, small enough to follow a change. */
@@ -47,6 +59,7 @@ const MAX_SAMPLES = 512
 export const SAMPLE_EVERY_MS = 60_000
 export const FREE_EVERY_MS = 15_000
 export const LOW_MEMORY_FRACTION = 0.1
+export const TIGHT_MEMORY_FRACTION = 0.25
 export const MAX_CAP = 10_000
 
 const MB = 1024 * 1024
@@ -58,7 +71,8 @@ export interface AdmissionIo {
   readFile(path: string): string | null
   totalmem(): number
   freemem(): number
-  /** Memory in KB per pid (PSS on Linux, else resident size), in the order given; null for a pid that is gone. */
+  /** Memory in KB per harness pid (on Linux its whole tree's PSS, else its resident size), in the order given;
+   *  null for a pid that is gone. */
   rssKb(pids: number[]): Promise<(number | null)[]>
   /** macOS: the kernel's free-memory percentage (kern.memorystatus_level); null when unknown. */
   freePercent?(): Promise<number | null>
@@ -69,6 +83,8 @@ export interface AdmissionDeps {
   setSetting(key: string, value: string | null): void
   /** The live harness children's pids. */
   pids(): number[]
+  /** The live harnesses with their provider, for the per-provider size; without it every one is pooled. */
+  harnesses?(): Array<{ pid: number; provider: string }>
   /** Running slots taken and threads queued, as the scheduler counts them. */
   counts(): { running: number; queued: number }
   /** The cap or the memory floor moved: the scheduler looks again. */
@@ -79,25 +95,51 @@ export interface AdmissionDeps {
   log?(line: string): void
 }
 
-/** The tightest numeric memory.high / memory.max from the process's cgroup up to the root (cgroup v2). */
-export function cgroupLimitBytes(io: Pick<AdmissionIo, 'readFile'>): number | null {
+/** Each cgroup v2 level from the process's own up to the root, with its tightest numeric memory.high / memory.max. */
+function cgroupLimits(io: Pick<AdmissionIo, 'readFile'>): Array<{ dir: string; limit: number }> {
   const self = io.readFile('/proc/self/cgroup')
-  if (!self) return null
+  if (!self) return []
   // v2: the one line `0::/agents.slice/temp-code.service`.
   const line = self.split('\n').find((l) => l.startsWith('0::'))
-  if (!line) return null
+  if (!line) return []
   const parts = line.slice(3).trim().split('/').filter(Boolean)
-  let limit: number | null = null
+  const levels: Array<{ dir: string; limit: number }> = []
   for (let depth = parts.length; depth >= 0; depth--) {
     const dir = ['/sys/fs/cgroup', ...parts.slice(0, depth)].join('/')
+    let limit: number | null = null
     for (const file of ['memory.high', 'memory.max']) {
       const raw = io.readFile(`${dir}/${file}`)?.trim()
       if (!raw || raw === 'max') continue
       const n = Number(raw)
       if (Number.isFinite(n) && n > 0) limit = limit === null ? n : Math.min(limit, n)
     }
+    if (limit !== null) levels.push({ dir, limit })
   }
-  return limit
+  return levels
+}
+
+/** The tightest numeric memory.high / memory.max from the process's cgroup up to the root (cgroup v2). */
+export function cgroupLimitBytes(io: Pick<AdmissionIo, 'readFile'>): number | null {
+  const levels = cgroupLimits(io)
+  return levels.length ? Math.min(...levels.map((l) => l.limit)) : null
+}
+
+/**
+ * The room left under the tightest cgroup limit up the tree: the limit less the working set (memory.current
+ * without inactive_file, the page cache the kernel drops first). Null with no limit or no reading. The box's
+ * agents.slice on 2026-12-10: 91.3 GB working set under a 96.6 GB memory.high, 5.3 GB of room, while
+ * MemAvailable read 29 GB and the kernel was throttling the slice (memory.events high 1.36 billion, 7 OOM kills).
+ */
+export function cgroupRoomBytes(io: Pick<AdmissionIo, 'readFile'>): number | null {
+  let room: number | null = null
+  for (const { dir, limit } of cgroupLimits(io)) {
+    const current = Number(io.readFile(`${dir}/memory.current`)?.trim())
+    if (!Number.isFinite(current) || current <= 0) continue
+    const inactive = Number(/^inactive_file (\d+)/m.exec(io.readFile(`${dir}/memory.stat`) ?? '')?.[1] ?? 0)
+    const left = Math.max(0, limit - (current - inactive))
+    room = room === null ? left : Math.min(room, left)
+  }
+  return room
 }
 
 /** The budget in bytes: the cgroup's limit when tighter than the machine. */
@@ -110,7 +152,7 @@ export function budgetBytes(io: Pick<AdmissionIo, 'readFile' | 'totalmem' | 'pla
 export function reserveMB(budgetMB: number, platform: NodeJS.Platform): number {
   return platform === 'darwin'
     ? Math.max(budgetMB * 0.5, 16 * GIB_MB)
-    : Math.max(budgetMB * 0.25, 8 * GIB_MB)
+    : Math.max(budgetMB * 0.15, 8 * GIB_MB)
 }
 
 /** floor((budget − reserve) / perProcess), never under one. */
@@ -138,6 +180,34 @@ export function linuxProcessKb(readFile: AdmissionIo['readFile'], pid: number): 
   return rss ? Number(rss[1]) : null
 }
 
+/** Processes read per harness tree at most: a runaway fork is a reading, not a walk without end. */
+const TREE_MAX = 256
+
+/**
+ * A Linux process and everything below it, in KB (linuxProcessKb each); null when the root is gone. Children
+ * come from every thread's `children` file: Go and Bun start a child from whichever thread runs the call.
+ */
+export function linuxTreeKb(readFile: AdmissionIo['readFile'], listDir: (path: string) => string[], pid: number): number | null {
+  const own = linuxProcessKb(readFile, pid)
+  if (own === null) return null
+  let kb = own
+  const seen = new Set([pid])
+  const queue = [pid]
+  while (queue.length && seen.size < TREE_MAX) {
+    const p = queue.shift()!
+    for (const task of listDir(`/proc/${p}/task`)) {
+      for (const raw of (readFile(`/proc/${p}/task/${task}/children`) ?? '').split(/\s+/)) {
+        const child = Number(raw)
+        if (!child || seen.has(child) || seen.size >= TREE_MAX) continue
+        seen.add(child)
+        queue.push(child)
+        kb += linuxProcessKb(readFile, child) ?? 0
+      }
+    }
+  }
+  return kb
+}
+
 export function parsePinned(raw: string | null): number | null {
   if (raw === null) return null
   const n = Number(raw)
@@ -146,7 +216,8 @@ export function parsePinned(raw: string | null): number | null {
 
 export class Admission {
   private readonly io: AdmissionIo
-  private readonly samples: number[] = []
+  /** Readings in MB by provider ('' when the deps name none), newest last. */
+  private readonly samples = new Map<string, number[]>()
   private budget: number
   /** Available memory; null on a Mac before the kernel's first answer (unknown is not low). */
   private freeBytes: number | null
@@ -181,15 +252,26 @@ export class Admission {
     this.timers = []
   }
 
+  /** The live harnesses, each with its provider ('' when the deps name none). */
+  private live(): Array<{ pid: number; provider: string }> {
+    return this.deps.harnesses?.() ?? this.deps.pids().map((pid) => ({ pid, provider: '' }))
+  }
+
   /** One memory reading of every live harness child. */
   async sample(): Promise<void> {
     this.budget = budgetBytes(this.io)
-    const pids = this.deps.pids()
-    if (pids.length > 0) {
+    const live = this.live()
+    if (live.length > 0) {
       try {
-        const kb = await this.io.rssKb(pids)
-        for (const v of kb) if (v !== null && v > 0) this.samples.push(v / 1024)
-        if (this.samples.length > MAX_SAMPLES) this.samples.splice(0, this.samples.length - MAX_SAMPLES)
+        const kb = await this.io.rssKb(live.map((h) => h.pid))
+        kb.forEach((v, i) => {
+          if (v === null || v <= 0) return
+          const key = live[i]!.provider
+          const list = this.samples.get(key) ?? []
+          list.push(v / 1024)
+          if (list.length > MAX_SAMPLES) list.splice(0, list.length - MAX_SAMPLES)
+          this.samples.set(key, list)
+        })
       } catch (error) {
         this.deps.log?.(`[admission] rss read failed: ${error instanceof Error ? error.message : String(error)}`)
       }
@@ -210,8 +292,25 @@ export class Admission {
   }
 
   private syncFree(): number {
-    if (this.io.platform === 'linux') return memAvailableBytes(this.io) ?? this.io.freemem()
-    return this.io.freemem()
+    if (this.io.platform !== 'linux') return this.io.freemem()
+    const available = memAvailableBytes(this.io) ?? this.io.freemem()
+    const room = cgroupRoomBytes(this.io)
+    return room === null ? available : Math.min(available, room)
+  }
+
+  /** One provider's size in MB: the median of its readings once there are five, else its guess. */
+  private sizeOf(provider: string): number {
+    const list = this.samples.get(provider) ?? []
+    return list.length >= MIN_SAMPLES ? median(list) : defaultPerProcessMB(this.io.platform, provider || undefined)
+  }
+
+  /** What one more harness weighs: each live provider's size, weighted by how many of it run now; with none
+   *  running, the median of every reading (or the guess). */
+  private perProcessMB(): number {
+    const live = this.live()
+    if (live.length) return live.reduce((sum, h) => sum + this.sizeOf(h.provider), 0) / live.length
+    const all = [...this.samples.values()].flat()
+    return all.length >= MIN_SAMPLES ? median(all) : defaultPerProcessMB(this.io.platform)
   }
 
   pinned(): number | null {
@@ -223,7 +322,7 @@ export class Admission {
     return {
       budgetMB,
       reserveMB: Math.round(reserveMB(budgetMB, this.io.platform)),
-      perProcessMB: Math.round(this.samples.length >= MIN_SAMPLES ? median(this.samples) : defaultPerProcessMB(this.io.platform)),
+      perProcessMB: Math.round(this.perProcessMB()),
       freeMB: Math.round((this.freeBytes ?? this.io.freemem()) / MB),
       floorMB: Math.round(budgetMB * LOW_MEMORY_FRACTION)
     }
@@ -243,6 +342,13 @@ export class Admission {
     if (this.freeBytes === null) return false
     const m = this.memory()
     return m.freeMB < m.floorMB
+  }
+
+  /** Available memory is under a quarter of the budget: warm processes shrink to one shape (warm.ts). */
+  memoryTight(): boolean {
+    if (this.freeBytes === null) return false
+    const m = this.memory()
+    return m.freeMB < m.budgetMB * TIGHT_MEMORY_FRACTION
   }
 
   state(): AdmissionState {
@@ -298,7 +404,16 @@ function nodeIo(): AdmissionIo {
         const byPid = new Map((await scanWinProcesses()).map((p) => [p.pid, p.rssKb]))
         return pids.map((pid) => byPid.get(pid) ?? null)
       }
-      if (process.platform === 'linux') return pids.map((pid) => linuxProcessKb(readFile, pid))
+      if (process.platform === 'linux') {
+        const listDir = (path: string): string[] => {
+          try {
+            return readdirSync(path)
+          } catch {
+            return []
+          }
+        }
+        return pids.map((pid) => linuxTreeKb(readFile, listDir, pid))
+      }
       const out = await run('ps', ['-o', 'pid=,rss=', '-p', pids.join(',')]).catch(() => '')
       const byPid = new Map<number, number>()
       for (const line of out.split('\n')) {

@@ -4,9 +4,11 @@ import {
   Admission,
   budgetBytes,
   cgroupLimitBytes,
+  cgroupRoomBytes,
   DEFAULT_PER_PROCESS_MB,
   DEFAULT_PER_PROCESS_MB_LINUX,
   linuxProcessKb,
+  linuxTreeKb,
   type AdmissionIo
 } from './admission'
 
@@ -68,17 +70,17 @@ describe('the budget', () => {
 })
 
 describe('the default cap', () => {
-  it('on the box: (80 GiB − 25%) / 240 MB (PSS) until five readings, then the median', async () => {
+  it('on the box: (80 GiB − 15%) / 240 MB (PSS) until five readings, then the median', async () => {
     const a = admission(fakeIo({ files: BOX_FILES, rss: [331 * 1024, 340 * 1024, 320 * 1024] }), new Map(), [1, 2, 3])
-    expect(a.memory()).toMatchObject({ budgetMB: 81920, reserveMB: 20480, perProcessMB: DEFAULT_PER_PROCESS_MB_LINUX })
-    expect(a.defaultCap()).toBe(Math.floor((81920 - 20480) / 240))
+    expect(a.memory()).toMatchObject({ budgetMB: 81920, reserveMB: 12288, perProcessMB: DEFAULT_PER_PROCESS_MB_LINUX })
+    expect(a.defaultCap()).toBe(Math.floor((81920 - 12288) / 240))
     await a.sample()
     // Three readings: still the 240 MB guess.
     expect(a.memory().perProcessMB).toBe(240)
     await a.sample()
     // Six readings: the median of 320, 320, 331, 331, 340, 340.
     expect(a.memory().perProcessMB).toBe(331)
-    expect(a.defaultCap()).toBe(Math.floor(61440 / 331))
+    expect(a.defaultCap()).toBe(Math.floor(69632 / 331))
   })
 
   it('on a 48 GiB Mac: the larger of 50% and 16 GiB stays free', () => {
@@ -102,6 +104,30 @@ describe('the default cap', () => {
     await a.sample()
     expect(a.memory().perProcessMB).toBe(400)
   })
+
+  it('sizes each provider apart and weighs them by how many of each run now', async () => {
+    let live = [
+      { pid: 1, provider: 'claude' },
+      { pid: 2, provider: 'antigravity' }
+    ]
+    const a = new Admission({
+      io: fakeIo({ files: BOX_FILES, rss: [200 * 1024, 400 * 1024] }),
+      getSetting: () => null,
+      setSetting: () => {},
+      pids: () => live.map((h) => h.pid),
+      harnesses: () => live,
+      counts: () => ({ running: 2, queued: 0 })
+    })
+    // Guesses until five readings each: claude 240, agy 320.
+    expect(a.memory().perProcessMB).toBe(280)
+    for (let i = 0; i < 5; i++) await a.sample()
+    expect(a.memory().perProcessMB).toBe(300)
+    live = [live[0]!, live[0]!, live[0]!, live[1]!]
+    expect(a.memory().perProcessMB).toBe(250)
+    live = []
+    // None running: the median of every reading.
+    expect(a.memory().perProcessMB).toBe(300)
+  })
 })
 
 describe('a Linux process read', () => {
@@ -118,6 +144,53 @@ describe('a Linux process read', () => {
     expect(linuxProcessKb((p) => files[p] ?? null, 8)).toBe(250000)
     expect(linuxProcessKb((p) => files[p] ?? null, 9)).toBeNull()
     expect(linuxProcessKb(() => null, 10)).toBeNull()
+  })
+})
+
+describe('a Linux process tree', () => {
+  it("adds every process below the harness, children from each of its threads, once each", () => {
+    const pss = (kb: number): string => `Pss: ${kb} kB\n`
+    const files: Record<string, string> = {
+      '/proc/10/smaps_rollup': pss(100_000),
+      '/proc/10/task/10/children': '11 ',
+      '/proc/10/task/12/children': '13 11',
+      '/proc/11/smaps_rollup': pss(20_000),
+      '/proc/11/task/11/children': '14',
+      '/proc/13/smaps_rollup': pss(30_000),
+      '/proc/14/smaps_rollup': pss(5_000)
+    }
+    const tasks: Record<string, string[]> = { '/proc/10/task': ['10', '12'], '/proc/11/task': ['11'] }
+    expect(linuxTreeKb((p) => files[p] ?? null, (d) => tasks[d] ?? [], 10)).toBe(155_000)
+    expect(linuxTreeKb(() => null, () => [], 10)).toBeNull()
+  })
+})
+
+describe('the cgroup room', () => {
+  it('is the tightest limit less the working set (memory.current without inactive_file)', () => {
+    const files = {
+      ...BOX_FILES,
+      '/sys/fs/cgroup/agents.slice/memory.current': `${78 * GiB}\n`,
+      '/sys/fs/cgroup/agents.slice/memory.stat': `anon ${70 * GiB}\nfile ${8 * GiB}\ninactive_file ${3 * GiB}\n`
+    }
+    expect(cgroupRoomBytes(fakeIo({ files }))).toBe(5 * GiB)
+    expect(cgroupRoomBytes(fakeIo())).toBeNull()
+  })
+
+  it('pauses admission when the slice nears memory.high though the machine has memory free', () => {
+    const files = {
+      ...BOX_FILES,
+      '/sys/fs/cgroup/agents.slice/memory.current': `${78 * GiB}\n`,
+      '/sys/fs/cgroup/agents.slice/memory.stat': `inactive_file ${3 * GiB}\n`
+    }
+    const a = admission(fakeIo({ files }))
+    expect(a.memory()).toMatchObject({ freeMB: 5120, floorMB: 8192 })
+    expect(a.memoryLow()).toBe(true)
+    expect(a.memoryTight()).toBe(true)
+    const roomy = admission(fakeIo({ files: { ...files, '/sys/fs/cgroup/agents.slice/memory.current': `${40 * GiB}\n` } }))
+    // MemAvailable (40 GiB) is the smaller now
+    expect(roomy.memory().freeMB).toBe(40 * 1024)
+    expect(roomy.memoryLow()).toBe(false)
+    expect(roomy.memoryTight()).toBe(false)
   })
 })
 

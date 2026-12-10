@@ -4026,29 +4026,51 @@ waiting or running. The host's own jobs wait for a quiet loop. CLAUDE.md
 **The cap.** `admission.maxRunning` when pinned, else
 floor((budget − reserve) / per-process memory). The budget is the smaller of
 the cgroup's `memory.high` or `memory.max` and the machine's RAM. The
-reserve is the larger of 25% and 8 GiB on Linux, of 50% and 16 GiB on
-macOS. The per-process figure is the median of the live harnesses: on
-Linux each one's PSS (`Pss` in /proc/<pid>/smaps_rollup), since every
-`claude` maps the same binary and RSS counts it once per process; RSS on
-macOS and Windows. Until five samples exist it is 240 MB on Linux, 450 MB
-elsewhere. On the box on 2026-12-10 (69,120 MB to share) `claude` read a
-median 295 MB RSS but 188 MB PSS: the cap went from 234 to 367, and from
-153 to 288 before any sample. Admission pauses while free memory is
-under 10% of the budget. On the box that is near 120 threads; on a 48 GiB
-Mac, near 54. Every harness process counts, roots and subagents; Start
-now and the focused thread's sends go past it. Settings → Threads (this
-Mac) and each computer's page have Threads at once: "118 of 120 running, 7 waiting".
+reserve is the larger of 15% and 8 GiB on Linux, of 50% and 16 GiB on
+macOS. The per-process figure is each live harness's whole tree (the
+harness and every process under it, through /proc/<pid>/task/*/children, at
+most 256), sampled per provider; the cap reads the live mix, each provider's
+median weighted by how many of it run. On Linux a tree's size is PSS (`Pss`
+in /proc/<pid>/smaps_rollup), since every `claude` maps the same binary and
+RSS counts it once per process; RSS on macOS and Windows. Until five samples
+exist a provider is 240 MB on Linux (Antigravity and Muse 320 MB,
+`LINUX_PROVIDER_MB`), 450 MB elsewhere. On the box on 2026-12-10 (a 92,160 MB
+budget) the reserve fell from 23,040 to 13,824 MB: before any sample the cap
+went from 288 to 326, and at the 188 MB PSS median from 367 to 416.
+Admission pauses while free memory is under 10% of the budget. On Linux free
+memory is the smaller of MemAvailable and the cgroup's room: at each level
+from the process's cgroup up, the tightest of `memory.high` and `memory.max`
+less its working set (`memory.current` less `inactive_file`), as
+`cgroupRoomBytes` reads it. The box that day showed why: MemAvailable said
+29 GB while agents.slice held 91.3 GB of its 96.6 GB `memory.high` (5.3 GB of
+room, 1.36 billion `high` events, 7 OOM kills), so admission saw no pressure
+while the slice was throttled. On a 48 GiB Mac the cap is near 54. Every
+harness process counts, roots and subagents; Start now and the focused
+thread's sends go past it, and so does a parked thread waking. Settings →
+Threads (this Mac) and each computer's page have Threads at once: "118 of
+120 running, 7 waiting".
 
-**Idle release.** A harness idle for two minutes is put down
-(`IDLE_DISPOSE_MS`, sessions.ts `sweepIdle`, every 20 s); the session stays
-listed and its next send resumes it. A thread still starting, or with a card
-waiting on him, is never put down, and a harness booted ahead of a send
-(`focusBoot`) counts from that boot. A driver may keep its own time
-(`idleDisposeMs`: Pi's 30 minutes, its sessions are costly to rebuild). A
-harness whose tree listens on a port (a dev server it started, threadPorts.ts
-`listensUnder`; not the harness's own port, nor a test runner's) is kept until
-the port closes. The box's headed browser stops after 5 idle minutes
-(chromium.ts `IDLE_STOP_MS`). sessions-leak.test.ts deletes twenty threads
+**Idle release.** A harness idle for two minutes on a desktop, one on the
+box (headless Linux), is put down (`IDLE_DISPOSE_MS`, sessions.ts
+`sweepIdle`, every 20 s); the session stays listed and its next send resumes
+it. A thread still starting, or with a card waiting on him, is never put
+down, and a harness booted ahead of a send (`focusBoot`) counts from that
+boot. A driver may keep its own time (`idleDisposeMs`: Pi's 30 minutes, its
+sessions are costly to rebuild). A harness whose tree listens on a port (a
+dev server it started, threadPorts.ts `listensUnder`; not the harness's own
+port, nor a test runner's) is kept until the port closes. The box's headed
+browser stops after 5 idle minutes (chromium.ts `IDLE_STOP_MS`).
+
+**Parking a quiet watch.** A `watching` thread whose harness is quiet (the
+driver's `quiet()`: no turn open, no background task, cron, steer or whisper
+of its own) for 90 s on a desktop, 60 s on the box (`WATCH_PARK_MS`), is put
+down and the row stays `watching` (`registry.parked`). It is kept while its
+tree listens on a port or runs any process started 30 s or more after the
+harness (threadPorts.ts `workUnder`, `HARNESS_BOOT_MS`: MCP servers start
+with the harness and do not count), when the scan fails, or when it has a
+watching task. The liveness sweep and `settleGoneHarness` pass a parked row
+by; its next send resumes it natively, past the cap (scheduler.ts `takeSlot`).
+sessions-leak.test.ts deletes twenty threads
 and finds no key of theirs left in any of the registry's maps.
 
 **The sweep of 2026-10-27** (the plan `.temp-code/plan-uwzJrzlRpSL0.md`,
@@ -4936,9 +4958,10 @@ the rules, this is what runs on the box and what it measured).
   slot they evicted each other (132 of 380 new Claude threads adopted).
   Three seconds after an adoption the shape's replacement spawns, at once
   when the shape started twice inside a minute (a burst); a fourth shape
-  retires the one that started longest ago; each shape retires ten minutes
+  retires the one that started longest ago; each shape retires three minutes
   after its own last start; nothing warms while available memory is under
-  the admission floor. A start that finds nothing logs the first field it
+  the admission floor, and only the newest shape is kept while free memory
+  is under 25% of the budget or more than ten threads run. A start that finds nothing logs the first field it
   differs on from the nearest warm process (`[warm] claude: miss (tools) 2
   warm`; `harness.warm`'s `misses` counts them). It is never a session:
   `session.list`, running counts, spawn caps and the Mac load guard never

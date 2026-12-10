@@ -15,9 +15,11 @@ import { randomBytes } from 'node:crypto'
  * the shape that started longest ago. After an adoption the shape's
  * replacement waits for the adopted thread to boot, unless the shape is in a
  * burst (started twice within WARM_BURST_MS), when it spawns at once so the
- * next start of the burst adopts too. Each shape retires on its own ten
+ * next start of the burst adopts too. Each shape retires on its own three
  * minutes after its last start. No warm process is spawned while memory is
- * under the admission floor (setWarmMemoryFloor). None of this is a session:
+ * under the admission floor, and one shape alone is kept while the host is
+ * tight: under a quarter of its memory free, or more than ten threads
+ * running (setWarmMemoryFloor). None of this is a session:
  * nothing here is listed, counted or capped, it is a child process the pool
  * owns until a driver takes it.
  *
@@ -76,7 +78,7 @@ export interface WarmPoolOptions<T> {
   rebind?: string[]
   /** Wait after an adoption or a cold start before spawning (the new thread boots first). Default 3 s. */
   replaceAfterMs?: number
-  /** Retire a shape this long after its last start. Default 10 min, or TEMP_CODE_WARM_RETIRE_MS. */
+  /** Retire a shape this long after its last start. Default 3 min, or TEMP_CODE_WARM_RETIRE_MS. */
   retireAfterMs?: number
   /** Shapes kept warm at once. Default WARM_SHAPES. */
   shapes?: number
@@ -87,7 +89,8 @@ export interface WarmPoolOptions<T> {
 }
 
 export const WARM_REPLACE_AFTER_MS = 3_000
-export const WARM_RETIRE_AFTER_MS = 10 * 60_000
+/** Three minutes, from ten: each warm `claude` holds ~130 MB PSS, and a burst refills within one. */
+export const WARM_RETIRE_AFTER_MS = 3 * 60_000
 export const WARM_SHAPES = 3
 export const WARM_BURST_MS = 60_000
 
@@ -175,10 +178,13 @@ export function missField(spec: WarmSpec, warm: WarmSpec[], rebind: string[] = [
 }
 
 let memoryLow: () => boolean = () => false
+let tight: () => boolean = () => false
 
-/** The admission floor (admission.ts memoryLow): no warm spawn while it holds. */
-export function setWarmMemoryFloor(low: () => boolean): void {
+/** The admission floor (admission.ts memoryLow): no warm spawn while it holds. `tightNow`: the host is short
+ *  (memoryTight, or a crowd of threads running): one shape alone stays warm, the newest. */
+export function setWarmMemoryFloor(low: () => boolean, tightNow: () => boolean = () => false): void {
   memoryLow = low
+  tight = tightNow
 }
 
 interface Shape<T> {
@@ -338,6 +344,11 @@ export class WarmPool<T> {
     pools.delete(this as WarmPool<unknown>)
   }
 
+  /** Shapes kept warm now: one while the host is tight. */
+  private shapeCap(): number {
+    return tight() ? Math.min(1, this.maxShapes) : this.maxShapes
+  }
+
   /** The shape of `spec` at the front, its start recorded and its retirement pushed out; a shape past the cap retires. */
   private front(spec: WarmSpec): Shape<T> {
     const key = this.keyOf(spec)
@@ -349,8 +360,8 @@ export class WarmPool<T> {
     } else {
       shape = { key, spec, starts: [], child: null, spawnTimer: null, spawning: null, generation: 0, retireTimer: null, retireAt: now }
       this.shapes.unshift(shape)
-      for (const old of this.shapes.splice(this.maxShapes)) this.drop(old, 'retiring the oldest shape:')
     }
+    for (const old of this.shapes.splice(this.shapeCap())) this.drop(old, 'retiring the oldest shape:')
     shape.starts = [...shape.starts.filter((t) => now - t < WARM_BURST_MS), now]
     this.touch(shape)
     return shape
@@ -390,6 +401,8 @@ export class WarmPool<T> {
 
   private spawnNow(shape: Shape<T>): void {
     if (shape.child || shape.spawning || !this.shapes.includes(shape) || !this.canWarm()) return
+    // Tight since it was scheduled: only the newest shape warms.
+    if (this.shapes.indexOf(shape) >= this.shapeCap()) return
     const spec = shape.spec
     const id = `w${randomBytes(6).toString('hex')}`
     const generation = ++shape.generation

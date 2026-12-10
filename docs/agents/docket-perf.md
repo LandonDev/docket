@@ -133,6 +133,28 @@ What a host does with no one asking: syncs, pushes, git polls and the answers a 
   file over 8 MB streams with a weak ETag. A first load: 5.8 MB → 1.15 MB (zstd) or 1.30 MB (gzip); a reload
   answers 304s.
 
+## A thread's cost on the host
+
+What one running thread holds on the box, and how many run at once (docs/box.md "The cap", "Idle release",
+"Parking a quiet watch").
+
+- **No descriptor of Electron's.** On Linux a child keeps every fd not marked close-on-exec, so each harness
+  held 40 to 50 of the main process's (sockets, the database, pipes). `spawnLowered` (childPriority.ts) runs
+  the child under a bash prefix that closes every fd above 2 first (about 0.6 ms a spawn), and the unlowered
+  helpers go through `spawnClean`. On the box, idle: claude 61 → 15 fds, agy 58 → 12.
+- **A clean environment.** `harnessEnv` (drivers/binaries.ts) drops `TEMP_CODE_HUB_*`, `TEMP_CODE_APNS_*` and
+  `NODE_OPTIONS`; on Linux it caps the JSC GC and compiler threads for claude (17 → 11 threads, 4 MB less PSS)
+  and sets `GOMAXPROCS=4` for agy (16 to 22 → 8 threads), with no change in turn latency over the bench. Other
+  allocator knobs measured as noise and were left out.
+- **Put down sooner.** An idle harness goes after one minute on the box (two on a desktop, Pi's 30), and a quiet
+  `watching` thread is parked after 60 s on the box (90 on a desktop), freeing its slot and its process tree.
+- **A smaller warm pool.** Each warm shape retires three minutes after its last start (ten before), and the pool
+  keeps one shape while free memory is under 25% of the budget or more than ten threads run.
+- **Admission reads the real room.** The Linux reserve is the larger of 15% and 8 GiB (25% before), each provider
+  is sized by its whole process tree, and the room is the cgroup's when that is tighter than MemAvailable. On the
+  box's 92,160 MB budget the unsampled cap is 288 → 326 and the 188 MB median's 367 → 416, while a slice near
+  its `memory.high` now pauses admission (2026-12-10: 5.3 GB of room under 29 GB MemAvailable).
+
 ## The host's database
 
 What keeps SQLite off the loop and a long thread off an agent's tool call. The numbers are from the box,

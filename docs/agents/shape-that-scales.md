@@ -105,7 +105,9 @@ proof and the sizing rules; the pieces, by name:
   box's real logs indexed twice, on the loop and through the worker, the
   loop's worst lag under each).
 - `admission.get` / `admission.set`: the running cap; "Master threads"
-  above.
+  above. A thread's cost (descriptors, env, idle release, parking a quiet
+  watch, the warm pool, the cgroup's room): docket-perf.md "A thread's cost
+  on the host".
 - A project switch: `bun run script:measure-project-switch`
   (scripts/measure-project-switch.ts, on the Mac: a TEMP_CODE_PROFILE=1
   build under a fresh userData, paired read-only to the box and revoked at

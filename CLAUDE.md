@@ -343,8 +343,8 @@ Read the file a task touches before changing that subject.
 - **The renderer over time** — React 19.3.1, the renderer soak and its gate
   rows, the rules that keep a push re-rendering only what it changed.
   [docs/agents/renderer-over-time.md](docs/agents/renderer-over-time.md)
-- **The shape that scales** — profiling, checkpoints, the running cap and the
-  stats worker. [docs/agents/shape-that-scales.md](docs/agents/shape-that-scales.md)
+- **The shape that scales** — profiling, checkpoints, the running cap (the cgroup's room) and the
+  stats worker; a thread's cost: no inherited fds (`spawnLowered`), quiet watches parked (`WATCH_PARK_MS`). [docs/agents/shape-that-scales.md](docs/agents/shape-that-scales.md)
 - **The iOS contract** — `bun run gen:swift` makes `ios/TempCodeContract` from zod; never edit Generated/.
   [docs/agents/ios-contract.md](docs/agents/ios-contract.md)
 - **The iOS client** — ios/TempCodeClient, ios/TempCode, docs/IOS-DESIGN.md, the master's board (`MasterBoard`, `batch.board`), the look (the kit in Design/,

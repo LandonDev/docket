@@ -3233,6 +3233,7 @@ export async function startServer(
     getSetting: (key) => store.getSetting(key),
     setSetting: (key, value) => store.setSetting(key, value),
     pids: () => registry.harnessPids(),
+    harnesses: () => registry.harnesses(),
     counts: () => registry.scheduler.counts(),
     onRead: () => hostFacts.tick(),
     // The cap moved, or memory fell under the floor or came back: the scheduler admits more, fewer or none, and
@@ -3265,7 +3266,8 @@ export async function startServer(
   // Warm processes count against memory, never the cap: none spawn under the floor.
   // TEMP_CODE_E2E_MEMORY_LOW=1 on an isolated instance holds the floor for the warm-start proof.
   const lowSeam = process.env.TEMP_CODE_E2E_MEMORY_LOW === '1' && !!process.env.TEMP_CODE_USER_DATA
-  setWarmMemoryFloor(() => lowSeam || admission.memoryLow())
+  // Short of memory or crowded (over ten threads running): one shape alone stays warm.
+  setWarmMemoryFloor(() => lowSeam || admission.memoryLow(), () => admission.memoryTight() || registry.liveIds().size > 10)
   hostFacts.start()
   checkouts.start()
   admission.start()

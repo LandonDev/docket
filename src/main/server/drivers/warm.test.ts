@@ -136,23 +136,23 @@ describe('WarmPool', () => {
     expect(spawned).toHaveLength(5)
   })
 
-  it('each shape retires on its own, ten minutes after its last start', async () => {
+  it('each shape retires on its own, three minutes after its last start', async () => {
     const a = spec()
     const b = spec({ cwd: '/work/b' })
     pool.noteStart(a)
     await vi.advanceTimersByTimeAsync(3_100)
-    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    await vi.advanceTimersByTimeAsync(60_000)
     pool.noteStart(b)
     await vi.advanceTimersByTimeAsync(3_100)
-    // a started at 0, b at 303.1 s; now 306.2 s. a is alive at 590 s, gone past 600 s.
-    await vi.advanceTimersByTimeAsync(283_800)
+    // a started at 0, b at 63.1 s; now 66.2 s. a is alive at 170 s, gone past 180 s.
+    await vi.advanceTimersByTimeAsync(103_800)
     expect(spawned[0].killed).toBe(false)
     await vi.advanceTimersByTimeAsync(10_100)
     expect(spawned[0].killed).toBe(true)
     expect(spawned[1].killed).toBe(false)
     expect(pool.status().warm.map((w) => w.cwd)).toEqual(['/work/b'])
-    // b retires at 903.1 s.
-    await vi.advanceTimersByTimeAsync(303_100)
+    // b retires at 243.1 s.
+    await vi.advanceTimersByTimeAsync(63_100)
     expect(spawned[1].killed).toBe(true)
     expect(pool.status().warm).toEqual([])
   })
@@ -161,9 +161,9 @@ describe('WarmPool', () => {
     pool.noteStart(spec())
     pool.noteStart(spec({ cwd: '/work/b' }))
     await vi.advanceTimersByTimeAsync(3_100)
-    await vi.advanceTimersByTimeAsync(9 * 60_000)
-    touchWarm('/work/a')
     await vi.advanceTimersByTimeAsync(2 * 60_000)
+    touchWarm('/work/a')
+    await vi.advanceTimersByTimeAsync(60_000)
     expect(pool.status().warm.map((w) => w.cwd)).toEqual(['/work/a'])
     expect(pool.touchCwd('/nowhere')).toBe(0)
   })
@@ -185,6 +185,29 @@ describe('WarmPool', () => {
       pool.noteStart(spec())
       await vi.advanceTimersByTimeAsync(3_100)
       expect(spawned).toHaveLength(1)
+    } finally {
+      setWarmMemoryFloor(() => false)
+    }
+  })
+
+  it('keeps one shape alone, the newest, while the host is tight', async () => {
+    let tight = false
+    setWarmMemoryFloor(() => false, () => tight)
+    try {
+      pool.noteStart(spec())
+      pool.noteStart(spec({ cwd: '/work/b' }))
+      await vi.advanceTimersByTimeAsync(3_100)
+      expect(pool.status().warm).toHaveLength(2)
+      tight = true
+      pool.noteStart(spec({ cwd: '/work/c' }))
+      expect(spawned.filter((p) => p.killed)).toHaveLength(2)
+      pool.noteStart(spec({ cwd: '/work/d' }))
+      await vi.advanceTimersByTimeAsync(3_100)
+      expect(pool.status().warm.map((w) => w.cwd)).toEqual(['/work/d'])
+      tight = false
+      pool.noteStart(spec())
+      await vi.advanceTimersByTimeAsync(3_100)
+      expect(pool.status().warm.map((w) => w.cwd)).toEqual(['/work/a', '/work/d'])
     } finally {
       setWarmMemoryFloor(() => false)
     }
@@ -240,13 +263,13 @@ describe('WarmPool', () => {
     expect(lines.some((l) => /miss \(model\) \d warm/.test(l))).toBe(true)
   })
 
-  it('retires after ten minutes without a thread start; a start pushes it out', async () => {
+  it('retires after three minutes without a thread start; a start pushes it out', async () => {
     pool.noteStart(spec())
     await vi.advanceTimersByTimeAsync(3_100)
-    await vi.advanceTimersByTimeAsync(9 * 60_000)
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
     expect(spawned[0].killed).toBe(false)
     pool.noteStart(spec())
-    await vi.advanceTimersByTimeAsync(9 * 60_000)
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
     expect(spawned[0].killed).toBe(false)
     expect(pool.status().retiresInMs).toBeGreaterThan(0)
     await vi.advanceTimersByTimeAsync(60_000 + 3_100)
