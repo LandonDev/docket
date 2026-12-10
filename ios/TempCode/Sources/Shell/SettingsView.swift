@@ -244,8 +244,8 @@ private struct AwayComputerSection: View {
 
     var body: some View {
         let work = client.work
-        let threads = client.listedSessions
-        let switches = work.awaySwitches { id in threads.first { $0.id == id }?.scope }
+        // A thread's scope is stamped once at create: read untracked, so a session publish never redraws Away.
+        let switches = work.awaySwitches { id in client.currentSession(id)?.scope }
             .filter { $0.kind != .work || work.isOn }
         Section {
             // Switches only once this link's read answered; old-release words only for a reply that says so; a read

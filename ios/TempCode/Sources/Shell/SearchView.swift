@@ -6,7 +6,8 @@ import TempCodeContract
 /// a thread's working notes among them), the app's notes (`notes.search`),
 /// or lines of each live project's files (`search.project`) and projects by
 /// name. The field is the system one; the scopes show only when an open
-/// host has a project to grep; `host:`, `type:` (which wins over the scope)
+/// host has a project to grep (or Work to ask), and stay while that host
+/// reconnects; `host:`, `type:` (which wins over the scope)
 /// and `project:` are typed in the box. A query waits 250 ms after the last
 /// keystroke and runs on every open host at once, off the main actor; rows
 /// land per host as it answers, ranked together without regard to the host,
@@ -31,6 +32,11 @@ struct SearchView: View {
     @State private var workKind: String?
     @State private var workOpening: String?
     @State private var workFailure: String?
+    /// Leaving cut a Work search still out: coming back asks it again.
+    @State private var workCut = false
+    /// What was on offer before a host began to reconnect (`hold`).
+    @State private var heldFiles = false
+    @State private var heldWork = false
     /// Where a head's title starts past the text edge: the glyph column and
     /// its gap, scaled with the glyph. A hit's line starts here, on its thread's title.
     @ScaledMetric(relativeTo: .subheadline) private var glyphEdge = Layout.glyphWidth + Layout.rowGap
@@ -41,7 +47,11 @@ struct SearchView: View {
     /// Every paired host in rail order, open or not.
     private var paired: [EnvironmentClient] { model.registry.ordered }
     private var openHosts: [EnvironmentClient] { paired.filter { $0.status.transport == .open } }
-    private var offersFiles: Bool { openHosts.contains { client in client.projects.contains { !$0.archived } } }
+    private var liveFiles: Bool { openHosts.contains { client in client.projects.contains { !$0.archived } } }
+    private var reconnecting: Bool { paired.contains { $0.status.transport == .reconnecting } }
+    /// A scope stays on offer while a host reconnects, as Home holds a reconnecting host's row: a dropped
+    /// link never takes the scope bar or his scope away and gives them back a second later.
+    private var offersFiles: Bool { liveFiles || (reconnecting && heldFiles) }
     private var severalHosts: Bool { paired.count > 1 }
     private var workInputs: [WorkSearchHosts.Input] {
         paired.map { client in
@@ -55,7 +65,8 @@ struct SearchView: View {
             )
         }
     }
-    private var offersWork: Bool { WorkSearchHosts.offered(workInputs) }
+    private var liveWork: Bool { WorkSearchHosts.offered(workInputs) }
+    private var offersWork: Bool { liveWork || (reconnecting && heldWork) }
     /// Every Work job across the hosts: a sector's workspaces are one job.
     private var workJobs: [String: String] {
         var jobs: [String: String] = [:]
@@ -210,7 +221,13 @@ struct SearchView: View {
             // The simulator proof's shot of the Files scope; nothing else reads it.
             if let asked = ProcessInfo.processInfo.environment["TC_TEST_SEARCH_SCOPE"], let shot = SearchScope(rawValue: asked), shot != .threads { scope = shot }
             #endif
+            // Leaving cancelled the asks and the key has not changed since: the same words, asked again.
+            if workCut, let key = workKey { searchWork(key) }
+            workCut = false
         }
+        .onChange(of: liveFiles, initial: true) { hold() }
+        .onChange(of: liveWork) { hold() }
+        .onChange(of: reconnecting) { hold() }
         .onChange(of: offersFiles) {
             if !offersFiles, scope == .files { scope = .threads }
         }
@@ -224,11 +241,13 @@ struct SearchView: View {
         // Every change of his words asks at once (the fast answer); the run waits 120 ms for the slow one.
         .onChange(of: workKey, initial: true) { _, key in
             guard let key else { return }
-            Motion.withoutAnimation {
-                work.search(key.query, kind: key.kind, hosts: key.hosts, offline: key.offline, ask: ask)
-            }
+            searchWork(key)
         }
-        .onDisappear { work.cancel() }
+        .onDisappear {
+            // A cancelled ask writes nothing, so `busy` would stand for good.
+            workCut = work.model.busy
+            work.cancel()
+        }
         .task(id: SearchKey(query: trimmed, scope: scope, hosts: openHosts.map(\.environment.id))) { await run() }
     }
 
@@ -272,6 +291,18 @@ struct SearchView: View {
                 SearchStatusLine("Everything in every job.")
             }
         }
+    }
+
+    private func searchWork(_ key: WorkKey) {
+        Motion.withoutAnimation {
+            work.search(key.query, kind: key.kind, hosts: key.hosts, offline: key.offline, ask: ask)
+        }
+    }
+
+    /// What is on offer now is what a reconnect holds; with no host reconnecting nothing is held past it.
+    private func hold() {
+        heldFiles = liveFiles || (reconnecting && heldFiles)
+        heldWork = liveWork || (reconnecting && heldWork)
     }
 
     /// `work.search.query` on the host the run names.
@@ -399,22 +430,20 @@ private struct SearchField: ViewModifier {
 }
 
 /// The scope buttons under the field, only where a second scope is on offer. With Work they show as the
-/// field opens, so Recent is one tap away before he types.
+/// field opens, so Recent is one tap away before he types. Always the one modifier, with no scopes in it
+/// when there is nothing to choose: a branch here would rebuild the list and the field under his typing.
 private struct SearchScopes: ViewModifier {
     @Binding var scope: SearchScope
     let files: Bool
     let work: Bool
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if files || work {
-            content.searchScopes($scope, activation: work ? .onSearchPresentation : .onTextEntry) {
+        content.searchScopes($scope, activation: work ? .onSearchPresentation : .onTextEntry) {
+            if files || work {
                 Text("Threads").tag(SearchScope.threads)
                 if files { Text("Files").tag(SearchScope.files) }
                 if work { Text("Work").tag(SearchScope.work) }
             }
-        } else {
-            content
         }
     }
 }

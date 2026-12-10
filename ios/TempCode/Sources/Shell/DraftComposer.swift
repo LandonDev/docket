@@ -43,6 +43,12 @@ struct DraftComposer: View {
     @State private var sentCount = 0
     /// The host the picker was last seeded for from the draft's saved pick.
     @State private var seededHost: String?
+    /// A focus asked for and not yet given, and when this composer came on screen (`pushSettle`).
+    @State private var focusPending = false
+    @State private var shownAt: ContinuousClock.Instant?
+    /// The navigation push that brings a draft on screen: the keyboard rises once it has settled, so the
+    /// composer moves once, never with the push and again with the keyboard.
+    private static let pushSettle: Duration = .milliseconds(350)
     private let store = ProjectDraftStore.shared
     #if DEBUG
     /// The launch action ran (a shell rebuilt by the send must not run it again).
@@ -184,12 +190,27 @@ struct DraftComposer: View {
         }
         // The drafts wait 500 ms of quiet before they are written; leaving writes them now.
         .onChange(of: scenePhase) { if scenePhase != .active { store.flush() } }
-        .onDisappear { store.flush() }
+        .onAppear { shownAt = ContinuousClock.now }
+        .onDisappear {
+            store.flush()
+            // A composer that left takes no focus when it comes back.
+            focusPending = false
+        }
         .onChange(of: store.focusRequest, initial: true) {
             guard store.focusRequest == key else { return }
             show(store.draft(key) ?? current)
-            focused = true
+            focusPending = true
             store.focusRequest = nil
+        }
+        // The focus waits out what is left of the push; asked of a composer already at rest it is given at
+        // once. Leaving cancels the wait.
+        .task(id: focusPending) {
+            guard focusPending else { return }
+            let rest = Self.pushSettle - (shownAt.map { ContinuousClock.now - $0 } ?? .zero)
+            if rest > .zero { try? await Task.sleep(for: rest) }
+            guard !Task.isCancelled, focusPending else { return }
+            focusPending = false
+            focused = true
         }
         // The model and effort follow the catalog of the host the draft starts on; a pick is kept with the draft.
         // A host whose link was down answered nothing: its coming up runs this again.
@@ -350,29 +371,24 @@ private struct DraftRow: View {
     @ScaledMetric(relativeTo: .caption) private var titleMin = ComposerMetrics.titleMin
 
     var body: some View {
-        // A narrow row gives the host's name up (its glyph stays); the thread's name truncates after that.
-        ViewThatFits(in: .horizontal) {
-            content(hostName: true)
-            content(hostName: false)
-        }
-        .transcriptType(TranscriptType.detail)
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .padding(.horizontal, ComposerMetrics.inset)
-        .frame(minHeight: ComposerMetrics.row)
-    }
-
-    private func content(hostName: Bool) -> some View {
+        // One row and one name field, whatever fits: a second copy of the field would take the focus from
+        // the first as his words grew. A narrow row gives the host's name up (its glyph stays).
         HStack(spacing: TranscriptMetrics.glyphGap * 2) {
             typeMenu
                 .fixedSize()
             titleField
             Spacer(minLength: 0)
             if copies.count > 1 || !newCopyHosts.isEmpty {
-                hostMenu(showsName: hostName)
-                    .fixedSize()
+                hostMenu
+                    // Offered the row less the type and the name's least width: its name shows when that holds it.
+                    .layoutPriority(1)
             }
         }
+        .transcriptType(TranscriptType.detail)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .padding(.horizontal, ComposerMetrics.inset)
+        .frame(minHeight: ComposerMetrics.row)
     }
 
     /// The thread's name, the desktop's DraftTitleField: one line sized to
@@ -426,7 +442,7 @@ private struct DraftRow: View {
         }
     }
 
-    private func hostMenu(showsName: Bool) -> some View {
+    private var hostMenu: some View {
         let current = copies.first { $0.id == environmentId } ?? copies.first
         return Menu {
             ForEach(copies) { copy in
@@ -448,11 +464,12 @@ private struct DraftRow: View {
                 }
             }
         } label: {
-            HStack(spacing: TranscriptMetrics.wordGap) {
-                Glyph(.desktopcomputer, size: .small)
-                if showsName {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: TranscriptMetrics.wordGap) {
+                    Glyph(.desktopcomputer, size: .small)
                     Text(current?.client.environment.name ?? "")
                 }
+                Glyph(.desktopcomputer, size: .small)
             }
             .rowHit()
         }

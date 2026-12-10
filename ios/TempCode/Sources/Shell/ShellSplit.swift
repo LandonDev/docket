@@ -18,12 +18,29 @@ import UIKit
 /// `columnVisibility` always carries the expanded preference (the remembered
 /// toggle), never the collapsed state, so the sidebar arrives with the
 /// expansion and never flickers in.
-struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
+///
+/// Every input is a value (`HomeSlots` comes from `HomeSlotsBox`, the screens from `RouteDestination`), so a root body
+/// that runs again hands the split nothing new (audit C1).
+struct ShellSplit<Sidebar: View>: View {
     @Bindable var navigator: ShellNavigator
-    @ViewBuilder let sidebar: () -> Sidebar
-    @ViewBuilder let placeholder: () -> Placeholder
-    @ViewBuilder let destination: (Route) -> Destination
+    let slots: HomeSlots
+    let placeholder: DetailPlaceholder
+    let sidebar: Sidebar
     @Environment(\.shellPose) private var pose
+    /// Collapsed: the root Back is taking off screen. The system writes `.sidebar` as the pop starts and the navigator
+    /// lets go of the root at once (`compactColumn`), so the leaving page keeps its screen until the pop has run
+    /// (audit C4).
+    @State private var leaving: Route?
+
+    init(navigator: ShellNavigator, slots: HomeSlots, placeholder: DetailPlaceholder, @ViewBuilder sidebar: () -> Sidebar) {
+        self.navigator = navigator
+        self.slots = slots
+        self.placeholder = placeholder
+        self.sidebar = sidebar()
+    }
+
+    /// The detail's root as drawn: the navigator's, else, collapsed, the one still leaving.
+    private var shownRoot: Route? { navigator.detailRoot ?? (pose.isSplit ? nil : leaving) }
     /// The device partially open (tabletop): the seam sits on the fold.
     @State private var halfOpen = false
     /// Where the window's centre line (the fold) falls in this split's own coordinates.
@@ -46,12 +63,15 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
                 // The shell's own sidebar button on every page of the column, the root and each page pushed over it,
                 // where the system's toggle stood (`SidebarButtonItem`): his press is its action, never guessed from
                 // the binding's timing (`ShellNavigator.pressSidebar`).
-                sidebar()
+                sidebar
                     // iPad: the root names its column too, so a page its screens push themselves inherits the marker.
                     .deskColumnGround(.sidebar, split: pose.isSplit)
                     .modifier(SidebarButtonItem(navigator: navigator, column: .sidebar))
-                    .navigationDestination(for: Route.self) { destination($0).deskColumnGround(.sidebar, split: pose.isSplit).modifier(SidebarButtonItem(navigator: navigator, column: .sidebar)) }
+                    .navigationDestination(for: Route.self) { RouteDestination(route: $0, slots: slots).deskColumnGround(.sidebar, split: pose.isSplit).modifier(SidebarButtonItem(navigator: navigator, column: .sidebar)) }
             }
+            // iPad: the column's one foot, over the stack, so a push slides the rows and never the tabs; each page keeps
+            // its room (`SidebarButtonItem`'s `sidebarFoot(pinned:)`).
+            .sidebarFootPinned(split: pose.isSplit)
             // Every page of the column, a screen's own pushes among them, finds its column here (`sidebarButtonPage`).
             .environment(\.sidebarButtonColumn, SidebarButtonColumn(navigator: navigator, column: .sidebar))
             // The column's ground: beside content it wears the sidebar's; collapsed to the phone's stack it is the page.
@@ -67,18 +87,22 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
         } detail: {
             NavigationStack(path: $navigator.detailStack) {
                 Group {
-                    if let root = navigator.detailRoot {
-                        destination(root)
-                    } else {
-                        placeholder()
+                    if let root = shownRoot {
+                        RouteDestination(route: root, slots: slots)
+                    } else if pose.isSplit {
+                        // Collapsed, the detail shows only while a route is open (`compactColumn`): never the placeholder.
+                        placeholder
                     }
                 }
                 // A new root is a new screen; the same root through a fold is the same one, and a
                 // project's shell is one screen whichever thread it shows.
-                .id(ShellPaths.identity(of: navigator.detailRoot))
+                .id(ShellPaths.identity(of: shownRoot))
+                // The tab bar for the column's root, decided with the route, so it is set as the push starts and never
+                // moves the composer at its end (audit C5).
+                .tabBarChrome(hidden: DetailBar.hidden(shownRoot, split: pose.isSplit))
                 .deskColumnGround(.detail, split: pose.isSplit)
                 .modifier(SidebarButtonItem(navigator: navigator, column: .detail))
-                .navigationDestination(for: Route.self) { destination($0).deskColumnGround(.detail, split: pose.isSplit).modifier(SidebarButtonItem(navigator: navigator, column: .detail, pushed: true, by: "route")) }
+                .navigationDestination(for: Route.self) { RouteDestination(route: $0, slots: slots).deskColumnGround(.detail, split: pose.isSplit).modifier(SidebarButtonItem(navigator: navigator, column: .detail, pushed: true, by: "route")) }
                 // At the stack's root, not on Hosts: a push made while Hosts itself was still
                 // arriving (the proof's hook) found no destination and drew the warning glyph.
                 .navigationDestination(for: HostDetailRoute.self) {
@@ -104,6 +128,13 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
         .task { await proofSidebarTap() }
         #endif
         .onDisappear { navigator.splitAppeared(false) }
+        .onChange(of: navigator.detailRoot) { old, new in leaving = new == nil && !pose.isSplit ? old : nil }
+        .task(id: leaving) {
+            guard leaving != nil else { return }
+            try? await Task.sleep(for: ShellNavigator.listSettle)
+            guard !Task.isCancelled else { return }
+            leaving = nil
+        }
         #if DEBUG
         // The Duo proof's notes (the split of the tab on screen, Home's or Work's): the split's own
         // width, the column the sidebar and the detail share, and the sidebar's state.
@@ -226,8 +257,10 @@ struct SidebarButtonItem: ViewModifier {
     /// Pops this page, for the desk's own Back.
     @Environment(\.dismiss) private var dismiss
 
-    /// A phone and the Duo ask master's rule; the frame is read on an iPad alone.
+    /// A phone and the Duo ask master's rule; the frame is read on an iPad alone. A stack never shows the button, so
+    /// its pages read nothing of the sidebar's state and no push or pop rebuilds their toolbars (audit C7).
     private var shows: Bool {
+        guard navigator.pose.isSplit else { return false }
         guard DeskDevice.pad else { return SidebarButtonPlace.shows(in: column, pose: navigator.pose, sidebarShown: navigator.splitShown) }
         return SidebarButtonPlace.shows(in: column, pose: navigator.pose, sidebarShown: navigator.splitShown, frame: navigator.frame)
     }
@@ -248,7 +281,8 @@ struct SidebarButtonItem: ViewModifier {
     func body(content: Content) -> some View {
         content
             // Its rows scroll clear above the foot, and the foot rides above the keyboard.
-            .sidebarFoot(foot, mounted: column == .sidebar)
+            // The column draws the foot itself (`sidebarFootPinned`); the page keeps its room.
+            .sidebarFoot(foot, mounted: column == .sidebar, pinned: true)
             .toolbar(removing: .sidebarToggle)
             .toolbar {
                 if shows {
@@ -342,48 +376,52 @@ private struct SidebarButtonPage: ViewModifier {
     }
 }
 
-/// iPad desk: a pushed page that hides the system's Back keeps the navigation controller's swipe back. While the page
-/// is on top it turns the pop gestures on with no delegate (the system's delegate refuses them once Back is hidden),
-/// the content pop of iOS 26 too, and gives each its old state back as the page leaves. On a stack's root it does
-/// nothing.
+/// Whether the system's tab bar stands under a detail column's root: a thread and a project's shell give the composer
+/// the foot of the screen outside the split, as their screens ask; a file's reader hides it everywhere.
+enum DetailBar {
+    static func hidden(_ root: Route?, split: Bool) -> Bool {
+        switch root {
+        case .thread, .project: !split
+        case .file: true
+        default: false
+        }
+    }
+}
+
+/// iPad desk: a pushed page that hides the system's Back keeps the navigation controller's edge swipe back. While the
+/// page is on top the edge pop gets a delegate of ours (the system's refuses it once Back is hidden), and its old one
+/// back as the page leaves. iOS 26's content pop, which starts anywhere on the page, is left to the system: with no
+/// delegate it took a rightward pan on a diff line, a pager or a row (audit C#1). On a stack's root it does nothing.
 private struct DeskSwipeBack: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Keeper { Keeper() }
     func updateUIViewController(_ controller: Keeper, context: Context) {}
 
     final class Keeper: UIViewController {
-        private final class Saved {
-            weak var gesture: UIGestureRecognizer?
-            weak var delegate: (any UIGestureRecognizerDelegate)?
-            let enabled: Bool
-            init(_ gesture: UIGestureRecognizer) {
-                self.gesture = gesture
-                delegate = gesture.delegate
-                enabled = gesture.isEnabled
-            }
-        }
-
-        private var saved: [Saved] = []
+        private weak var gesture: UIGestureRecognizer?
+        private weak var saved: (any UIGestureRecognizerDelegate)?
+        private var savedEnabled = true
+        private var edge: EdgePop?
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            guard saved.isEmpty, let navigation = navigationController, navigation.viewControllers.count > 1,
-                  let top = navigation.topViewController, isInside(top) else { return }
-            var gestures = [navigation.interactivePopGestureRecognizer]
-            if #available(iOS 26.0, *) { gestures.append(navigation.interactiveContentPopGestureRecognizer) }
-            for gesture in gestures.compactMap({ $0 }) {
-                saved.append(Saved(gesture))
-                gesture.isEnabled = true
-                gesture.delegate = nil
-            }
+            guard edge == nil, let navigation = navigationController, navigation.viewControllers.count > 1,
+                  let top = navigation.topViewController, isInside(top),
+                  let pop = navigation.interactivePopGestureRecognizer else { return }
+            let edge = EdgePop(navigation: navigation)
+            self.edge = edge
+            gesture = pop
+            saved = pop.delegate
+            savedEnabled = pop.isEnabled
+            pop.isEnabled = true
+            pop.delegate = edge
         }
 
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
-            for held in saved {
-                held.gesture?.delegate = held.delegate
-                held.gesture?.isEnabled = held.enabled
-            }
-            saved = []
+            guard edge != nil else { return }
+            gesture?.delegate = saved
+            gesture?.isEnabled = savedEnabled
+            edge = nil
         }
 
         /// This controller is `top` or sits inside it: the page it backs is the one on top.
@@ -394,6 +432,37 @@ private struct DeskSwipeBack: UIViewControllerRepresentable {
                 at = current.parent
             }
             return false
+        }
+    }
+
+    /// The edge pop's rules: a page to go back to and no transition running; never from a touch that scrolls sideways
+    /// content still able to move right, nor in a text field being edited; and a row's own swipe goes first.
+    final class EdgePop: NSObject, UIGestureRecognizerDelegate {
+        private weak var navigation: UINavigationController?
+
+        init(navigation: UINavigationController) { self.navigation = navigation }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let navigation else { return false }
+            return navigation.viewControllers.count > 1 && navigation.transitionCoordinator == nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            var at = touch.view
+            while let view = at {
+                if let input = view as? UITextInput, (input as? UIResponder)?.isFirstResponder == true { return false }
+                if let scroll = view as? UIScrollView, scroll.contentOffset.x > -scroll.adjustedContentInset.left { return false }
+                at = view.superview
+            }
+            return true
+        }
+
+        /// A list's row swipe: a pan on the list that is not its scroll. One that finds no action on that side fails at
+        /// once, so the pop waits only on a row that has one.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+            guard other is UIPanGestureRecognizer, let list = other.view as? UIScrollView,
+                  list is UICollectionView || list is UITableView else { return false }
+            return other !== list.panGestureRecognizer
         }
     }
 }

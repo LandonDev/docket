@@ -19,12 +19,15 @@ final class InboxStore {
     /// A stored snapshot older than this is read again when the tab opens (the desktop may have refreshed it).
     static let reaskInterval: TimeInterval = 60
     private(set) var seen: [String: Int]
-    private(set) var details: [String: GitHubWorkItemDetails] = [:]
-    private(set) var threads: [String: GitHubWorkItemThread] = [:]
-    private(set) var diffs: [String: GitHubPrDiff] = [:]
+    /// What each item's screen loaded, a box per key, so one item's load redraws that item's screen alone.
+    @ObservationIgnored private var items: [String: InboxItemData] = [:]
+    /// The last sort and the hosts (id and name, in order) it was made for; dropped when a snapshot changes.
+    @ObservationIgnored private var sorted: (hosts: [String], entries: [InboxEntry])?
 
     private let defaults: UserDefaults
     private let directory: URL
+    /// Snapshots go to disk here, off the main thread and in the order they came.
+    private let writer = DispatchQueue(label: "inbox.snapshots", qos: .utility)
     private static let seenKey = "inbox.seen"
     private static let seededKey = "inbox.seen.seeded"
 
@@ -43,18 +46,24 @@ final class InboxStore {
     func put(_ snapshot: GithubInboxSnapshot, for environmentId: String) {
         reads[environmentId] = .answered
         askedAt[environmentId] = .now
-        snapshots[environmentId] = snapshot
         if !defaults.bool(forKey: Self.seededKey) {
             let now = Int(Date.now.timeIntervalSince1970 * 1000)
             seen.merge(InboxModel.seedSeen(snapshot, environmentId: environmentId, now: now)) { _, seeded in seeded }
             defaults.set(true, forKey: Self.seededKey)
             saveSeen()
         }
-        let url = directory.appending(path: "\(environmentId).json")
-        if let data = try? JSONEncoder().encode(snapshot) {
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
-        }
+        // The same snapshot again (a reopened tab, a pull with nothing new): no redraw, no write.
+        guard snapshots[environmentId] != snapshot else { return }
+        snapshots[environmentId] = snapshot
+        sorted = nil
+        let directory = directory
+        writer.async { Self.write(snapshot, to: directory, as: environmentId) }
+    }
+
+    nonisolated private static func write(_ snapshot: GithubInboxSnapshot, to directory: URL, as environmentId: String) {
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: directory.appending(path: "\(environmentId).json"), options: .atomic)
     }
 
     func markAsked(_ environmentId: String) {
@@ -98,9 +107,14 @@ final class InboxStore {
         }
     }
 
-    /// Every item of every client, newest first, as the desktop sorts.
+    /// Every item of every client, newest first, as the desktop sorts; sorted once per change of snapshots or hosts.
     func entries(clients: [EnvironmentClient]) -> [InboxEntry] {
-        InboxModel.entries(hosts(clients))
+        let held = hosts(clients)
+        let order = held.map { "\($0.environmentId)\n\($0.name)" }
+        if let sorted, sorted.hosts == order { return sorted.entries }
+        let entries = InboxModel.entries(held)
+        sorted = (order, entries)
+        return entries
     }
 
     // MARK: seen
@@ -123,9 +137,22 @@ final class InboxStore {
 
     // MARK: detail
 
-    func putDetails(_ value: GitHubWorkItemDetails, for id: String) { details[id] = value }
-    func putThread(_ value: GitHubWorkItemThread, for id: String) { threads[id] = value }
-    func putDiff(_ value: GitHubPrDiff, for id: String) { diffs[id] = value }
+    /// The item's box; made on first ask, outside observation, so a body may ask.
+    func item(_ id: String) -> InboxItemData {
+        if let held = items[id] { return held }
+        let made = InboxItemData()
+        items[id] = made
+        return made
+    }
+
+    func putDetails(_ value: GitHubWorkItemDetails, for id: String) { item(id).details = value }
+    func putThread(_ value: GitHubWorkItemThread, for id: String) { item(id).thread = value }
+    /// The diff with its files already split, so the screen never parses the patch in a body.
+    func putDiff(_ value: GitHubPrDiff, changes: [InboxChange], for id: String) {
+        let box = item(id)
+        box.diff = value
+        box.changes = changes
+    }
 
     // MARK: disk
 
@@ -145,6 +172,16 @@ final class InboxStore {
         }
         return out
     }
+}
+
+/// One item's loaded parts; its screen reads these alone.
+@MainActor @Observable
+final class InboxItemData {
+    var details: GitHubWorkItemDetails?
+    var thread: GitHubWorkItemThread?
+    var diff: GitHubPrDiff?
+    /// `InboxPatch.changes(diff)`, split once off the main thread.
+    var changes: [InboxChange] = []
 }
 
 /// Each tone's one color; `plain` is the muted ink, so the word sits
@@ -175,6 +212,14 @@ struct InboxAvatar: View {
     @State private var image: UIImage?
     @Environment(\.colorScheme) private var scheme
 
+    /// A picture already held paints in the first frame, with no letter and no fade.
+    init(url: String, login: String, size: CGFloat) {
+        self.url = url
+        self.login = login
+        self.size = size
+        _image = State(initialValue: AvatarCache.shared.image(for: url))
+    }
+
     var body: some View {
         ZStack {
             Circle().fill(Surface.muted)
@@ -191,7 +236,6 @@ struct InboxAvatar: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .hairlineBorder(Circle(), color: scheme == .dark ? .white.opacity(0.1) : .black.opacity(0.1))
-        .animation(Motion.crossFade, value: image == nil)
         .accessibilityHidden(true)
         .task(id: url) { await load() }
     }
@@ -202,14 +246,15 @@ struct InboxAvatar: View {
             return
         }
         if let held = AvatarCache.shared.image(for: url) {
-            image = held
+            if held !== image { image = held }
             return
         }
         guard let (data, _) = try? await URLSession.shared.data(from: remote), let decoded = UIImage(data: data) else { return }
         let side = size * 3
         let prepared = await decoded.byPreparingThumbnail(ofSize: CGSize(width: side, height: side)) ?? decoded
         AvatarCache.shared.store(prepared, for: url)
-        if !Task.isCancelled { image = prepared }
+        // Only a picture fetched from the network fades in over the letter.
+        if !Task.isCancelled { withAnimation(Motion.crossFade) { image = prepared } }
     }
 }
 

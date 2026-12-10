@@ -31,7 +31,9 @@ struct ThreadStripView: View {
     let key: String
     /// The thread on screen, "<environment>:<session>".
     let thread: String?
-    @State private var width: CGFloat = 0
+    /// Each row's width in whole points, by row (`onShelf`): a fold moves only the row it changed, never the other's
+    /// scroll (audit #19).
+    @State private var widths: [Bool: Int] = [:]
     /// Where each chip sits in its row's visible width, and each row's width, kept without drawing anything again:
     /// read only to decide whether the picked chip needs a scroll at all.
     @State private var seen = ChipsSeen()
@@ -109,12 +111,12 @@ struct ThreadStripView: View {
             .mask { EdgeFade() }
             .coordinateSpace(.named(Self.rowSpace))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { size in
-                width = size
                 seen.widths[onShelf] = size
+                if widths[onShelf] != Int(size) { widths[onShelf] = Int(size) }
             }
             // The selected chip (else a send in flight) into view on a change of selection, of the
             // chips (a restore paints them whole), or of the row's width (a fold); never animated.
-            .onChange(of: scrollKey(chips), initial: true) {
+            .onChange(of: scrollKey(chips, onShelf: onShelf), initial: true) {
                 guard let target = StripModel.scrollTarget(chips) else { return }
                 // A chip wholly in view stays where it is: his tap on a chip he can see never moves it from under
                 // his finger. Only one partly or wholly out of view is brought in.
@@ -176,8 +178,8 @@ struct ThreadStripView: View {
         navigator.open(.project(key: scopeKey, thread: chip.id))
     }
 
-    private func scrollKey(_ chips: [StripChip]) -> String {
-        "\(StripModel.scrollTarget(chips) ?? "")|\(chips.map(\.id).joined(separator: ","))|\(Int(width))"
+    private func scrollKey(_ chips: [StripChip], onShelf: Bool) -> String {
+        "\(StripModel.scrollTarget(chips) ?? "")|\(chips.map(\.id).joined(separator: ","))|\(widths[onShelf] ?? 0)"
     }
 }
 

@@ -292,3 +292,23 @@ private func shown(_ env: String, _ sid: String) -> (environmentId: String, sess
         #expect(landing([meta("root", projectId: "p1"), meta("sub", parentId: "root", projectId: "p1", status: .running, lastEventAt: 5)]) == nil)
     }
 }
+
+/// The cheap lookups behind the strip: a `loose:` key finds its workspace
+/// without grouping every other one, and a root is found with one scan.
+@Suite struct ThreadStripLookupTests {
+    @Test func `a loose key finds its workspace's chats, by link or by its own id`() {
+        let workspaces = [ws("wa", "/repo/a"), ws("wb", "/repo/b", linkId: "L")]
+        let sessions = [meta("in-a", cwd: "/repo/a", status: .running), meta("in-b", cwd: "/repo/b", status: .running)]
+        let hosts = [host("h1", workspaces: workspaces, projects: [], sessions: sessions)]
+        #expect(ThreadStrip.scope(key: "loose:h1:wa", hosts: hosts)?.roots.map(\.item.meta.id) == ["in-a"])
+        #expect(ThreadStrip.scope(key: "loose:L", hosts: hosts)?.roots.map(\.item.meta.id) == ["in-b"])
+        #expect(ThreadStrip.scope(key: "loose:h1:wb", hosts: hosts) == nil)
+    }
+
+    @Test func `root(of:) answers a root, walks a subagent up, and knows nothing of an unknown id`() {
+        let sessions = [meta("r"), meta("c", parentId: "r"), meta("g", parentId: "c")]
+        #expect(ThreadStrip.root(of: "r", in: sessions)?.id == "r")
+        #expect(ThreadStrip.root(of: "g", in: sessions)?.id == "r")
+        #expect(ThreadStrip.root(of: "x", in: sessions) == nil)
+    }
+}

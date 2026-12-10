@@ -265,7 +265,7 @@ private struct NeedLine: View {
         let detail = far?.down == true ? far?.noLink : need.detail
         let lastHeard = far?.down == true || ownerHost.down
         // Under a sub-master's name: what it needs, then an item's detail; its host out of reach says so last.
-        let lines = who.map { _ in [need.title, detail, ownerHost.down ? ownerHost.noLink : nil].compactMap { $0 } } ?? [detail].compactMap { $0 }
+        let lines = NeedLineText.keyed(who.map { _ in [need.title, detail, ownerHost.down ? ownerHost.noLink : nil].compactMap { $0 } } ?? [detail].compactMap { $0 })
         let words = HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
             Glyph(failed ? .exclamationmarkCircle : .tcStatusNeedsYou, size: .small)
                 .foregroundStyle(lastHeard ? Ink.muted : failed ? Tint.destructive : Tint.warning)
@@ -273,8 +273,9 @@ private struct NeedLine: View {
             VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
                 Text(who ?? need.title)
                     .textStep(.title, tint: lastHeard ? Ink.muted : failed && who == nil ? Tint.destructiveText : nil)
-                ForEach(lines.indices, id: \.self) { i in
-                    Text(lines[i]).textStep(.meta, tint: failed && who != nil && i == 0 && !lastHeard ? Tint.destructiveText : nil)
+                // Each line by its words (a repeat by its place too), so a line that shifts moves rather than morphs.
+                ForEach(Array(lines.enumerated()), id: \.element.lineId) { i, line in
+                    Text(line.text).textStep(.meta, tint: failed && who != nil && i == 0 && !lastHeard ? Tint.destructiveText : nil)
                 }
             }
             Spacer(minLength: 0)
@@ -364,4 +365,17 @@ private enum MastersSample {
         .init(hostId: "", masterId: "b", title: "Update 39 Master", tier: .working, mark: .working, line: "Landing the last three lanes, then the gate", at: 0),
         .init(hostId: "", masterId: "c", title: "Work workspaces", tier: .working, mark: .working, line: "Paused until the Mac is back", at: 0),
     ]
+}
+
+/// One of a need's lines with its id: the words, and for a line that repeats an earlier one, its place as well.
+private struct NeedLineText {
+    let text: String
+    let lineId: String
+
+    static func keyed(_ texts: [String]) -> [NeedLineText] {
+        var seen = Set<String>()
+        return texts.enumerated().map { i, text in
+            NeedLineText(text: text, lineId: seen.insert(text).inserted ? text : "\(text)\u{1f}\(i)")
+        }
+    }
 }

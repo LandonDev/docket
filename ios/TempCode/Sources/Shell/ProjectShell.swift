@@ -16,6 +16,7 @@ import TempCodeContract
 struct ProjectShell: View {
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
+    @Environment(\.shellPose) private var pose
     let key: String
     let thread: String?
     let seq: Int?
@@ -50,6 +51,9 @@ struct ProjectShell: View {
             }
         }
         .background(Surface.background)
+        // As on a thread: outside the split the tab bar gives the composer the screen's foot. On the container, so the
+        // bar is gone while the scope is still coming and stays gone as the child changes (audit C5).
+        .tabBarChrome(hidden: !pose.isSplit)
         .onChange(of: thread, initial: true) { ShellLandingStore.shared.remember(.project(key: key, thread: thread)) }
         .task(id: "\(key)|\(thread ?? "")") { await kept.follow(key: key, thread: thread, registry: registry) }
     }
@@ -74,7 +78,6 @@ private struct ShellDraftBody: View {
 /// plan chip and menu, an empty body, and the draft composer.
 private struct ShellDraft: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.shellPose) private var pose
     @Environment(NewThreadPresenter.self) private var presenter
     let scope: StripScope
     let slots: HomeSlots
@@ -90,8 +93,6 @@ private struct ShellDraft: View {
             }
         .navigationTitle(scope.name)
         .tcTitle(scope.name)
-        // As on a thread: outside the split the tab bar gives the composer the screen's foot.
-        .tabBarChrome(hidden: !pose.isSplit)
         .toolbar {
             if case .project(let project) = scope.kind, let lead {
                 if let trailing = slots.projectTrailing {

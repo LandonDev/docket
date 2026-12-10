@@ -320,8 +320,21 @@ final class ShellNavigator {
     func open(_ route: Route, over list: Route) async {
         if sidebarPath.last != list {
             sidebarPath.append(list)
-            try? await Task.sleep(for: .milliseconds(400))
+            try? await Task.sleep(for: Self.listSettle)
         }
+        open(route)
+    }
+
+    /// How long the collapsed split takes to land a list's push before the route over it may open.
+    static let listSettle: Duration = .milliseconds(400)
+
+    /// A notice's tap: the route over its list as the only thing in the sidebar (`ShellPaths.list(under:)`). A list
+    /// already there stays (no pop and push of the same page), and only a list newly put there waits `listSettle`
+    /// before the route opens (audit C9).
+    func openNotice(_ route: Route, over list: Route) async {
+        guard sidebarPath != [list] else { return open(route) }
+        sidebarPath = [list]
+        try? await Task.sleep(for: Self.listSettle)
         open(route)
     }
 
@@ -355,6 +368,20 @@ final class ShellNavigator {
     func isOpen(environmentId: String, sessionId: String) -> Bool {
         guard let shown = ShellPaths.shown(detailRoot) else { return false }
         return shown.environmentId == environmentId && shown.sessionId == sessionId
+    }
+
+    /// What the memory keeps of this tab, as cheap values to watch: the stack's count stands for its encoding, which
+    /// only `memory` builds, when the save runs (audit C2).
+    var memoryKey: MemoryKey {
+        MemoryKey(sidebar: sidebarPath, detailRoot: detailRoot, stackCount: detailStack.count, sidebarShown: sidebarShown, landing: landing)
+    }
+
+    struct MemoryKey: Equatable {
+        let sidebar: [Route]
+        let detailRoot: Route?
+        let stackCount: Int
+        let sidebarShown: Bool
+        let landing: WorkTab.ListLanding?
     }
 
     /// What the memory keeps of this tab.

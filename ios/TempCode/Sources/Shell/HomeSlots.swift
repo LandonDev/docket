@@ -38,3 +38,44 @@ struct HomeSlots {
     /// A project gets a menu only when something fills it.
     var hasProjectMenu: Bool { projectBatch != nil || projectSettings != nil || projectPlan != nil }
 }
+
+extension HomeSlots {
+    /// The shell's slots: the fleet switches and Away in the host menu, project settings, the plan, the drift mark
+    /// and a relayed host's line. Built once per window (`HomeSlotsBox`), never per body: closures never compare
+    /// equal, so a fresh value re-ran every screen that takes it on every push of any tab (audit C1).
+    @MainActor static func shell(registry: ClientRegistry) -> HomeSlots {
+        var base = HomeSlots(
+            projectSettings: { client, project in AnyView(ProjectSettingsMenuItem(client: client, project: project)) },
+            projectTrailing: { AnyView(ProjectPlanChip(client: $0, project: $1)) },
+            projectPlan: { AnyView(ProjectPlanMenuItem(client: $0, project: $1)) }
+        )
+        base.hostTrailing = { AnyView(DriftMark(client: $0)) } // iOS 21: the deploy drift mark (Shell/Hosts)
+        // Thread 29: a relayed host's "through <carrier>, <presence>" line under its header's name.
+        base.hostSubline = { client in
+            AnyView(HostSubline(client: client, carrierName: registry.carrier(of: client.environment.id)?.environment.name))
+        }
+        var slots = FleetSwitches.homeSlots(base)
+        // Away as a check item in the host menu, beside the fleet switches (milestone 46).
+        let fleet = slots.hostMenu
+        slots.hostMenu = { client in
+            AnyView(Group {
+                AwayMenuItem(client: client)
+                fleet?(client)
+            })
+        }
+        return slots
+    }
+}
+
+/// The window's one `HomeSlots`, held in the root's `@State` and built on first read, so every screen of every tab
+/// gets the same closures.
+@MainActor final class HomeSlotsBox {
+    private var built: HomeSlots?
+
+    func slots(_ registry: ClientRegistry) -> HomeSlots {
+        if let built { return built }
+        let slots = HomeSlots.shell(registry: registry)
+        built = slots
+        return slots
+    }
+}

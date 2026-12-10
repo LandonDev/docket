@@ -34,7 +34,12 @@ struct RootView: View {
     @State private var desk: DeskState?
     /// The window's keys: the scene's menus read it (Desk/DeskCommands.swift). None off the iPad.
     @State private var keys: DeskKeyBoard? = DeskDevice.pad ? DeskKeyBoard() : nil
-    @State private var size = CGSize.zero
+    /// The root's width as the frame reads it (`ShellFrame.of`): which side of `Desk.width` it is on, and nothing
+    /// finer, so a step of a live resize never runs this body (audit C11). The exact width goes to the navigators and
+    /// the desk from the geometry's action (`placed`).
+    @State private var deskWide = false
+    /// The window's one `HomeSlots` (`HomeSlotsBox`).
+    @State private var slotsBox = HomeSlotsBox()
     @State private var routed = false
     @State private var restoredSheet: SheetMemory?
     /// The app went to the background since it was last in front: only that return opens the day's first place, never
@@ -65,12 +70,16 @@ struct RootView: View {
     /// The new-thread sheet, opened from any screen of the Home stack.
     @State private var newThread = NewThreadPresenter()
 
+    /// The rule reads the size classes alone (`ShellPose.of` takes a size it does not read), so the root keeps no size.
     private var pose: ShellPose {
-        ShellPose.of(horizontal: SizeClass(horizontalSizeClass), vertical: SizeClass(verticalSizeClass), size: size)
+        ShellPose.of(horizontal: SizeClass(horizontalSizeClass), vertical: SizeClass(verticalSizeClass), size: .zero)
     }
 
     /// The window's frame beside the pose (`ShellFrame.of`): from the root's own width, never the device.
-    private var frame: ShellFrame { ShellFrame.of(pose: pose, width: size.width) }
+    private var frame: ShellFrame { ShellFrame.of(pose: pose, width: deskWide ? Desk.width : 0) }
+
+    /// What every screen of every tab plugs in.
+    private var slots: HomeSlots { slotsBox.slots(model.registry) }
 
     /// Where the tabs are drawn (`TabChrome`): the system's bar, or the sidebar's foot.
     private var tabChrome: TabChrome {
@@ -124,21 +133,16 @@ struct RootView: View {
             restoredSheet = nil
             router.restoredSheet = sheet
         }
-        .onChange(of: tab) { remember() }
-        .onChange(of: memoryKey) { remember() }
+        // Where he is, kept for the next launch; what the clients are told is on screen; a bare thread placed once its
+        // host lists it; the Work workspace open now. Each a leaf, so none of it runs this body (RootWatchers.swift).
+        .modifier(NavigationMemoryWriter(tab: tab, movedWork: movedWork, inboxPath: inboxPath, navigators: navigators))
+        .modifier(VisibilityReporter(tab: tab))
+        .modifier(ListedWatcher(navigators: navigators))
+        .modifier(ShareOpenWatcher(work: work))
         // The new-thread sheet the last run had up (return flow, thread 14); the cached shell is painted by `ready`.
         .onChange(of: router.restoredSheet, initial: true) { restoreSheet() }
         .onChange(of: model.ready) { restoreSheet() }
-        .onChange(of: router.visible) { reportVisibility() }
-        // The Work workspace open now, for Save to TempCode's first check (`ShareTargets.preselected`).
-        .onChange(of: [work.detailRoot, work.sidebarPath.last]) {
-            ShareBridge.noteOpen(ShareBridge.open(work.detailRoot, registry: model.registry) ?? ShareBridge.open(work.sidebarPath.last, registry: model.registry))
-        }
-        .onChange(of: router.lists) { reportVisibility() }
-        // A thread opened bare before its host listed it moves into its shell when the list lands.
-        .onChange(of: navigators.map(\.awaitsListing)) { for navigator in navigators { navigator.placeListed() } }
         .onChange(of: scenePhase) {
-            reportVisibility()
             // A Send waiting its five seconds is cancelled and its item put back: nothing goes while the app is away.
             // A request's Send too; a reply's goes back by MessagesPresses' own ear.
             if scenePhase == .background {
@@ -171,14 +175,15 @@ struct RootView: View {
             LaunchRestore.end()
             let hosts = HomeRows.inputs(model.registry.ordered, current: true)
             let navigator = show(ShellPaths.tab(of: route) { ShellPaths.isWork($0, hosts: hosts) })
-            navigator.sidebarPath = []
-            // A held act's notice: the item over the Outbox, so Back is the list.
+            // A held act's notice: the item over the Outbox, so Back is the list (a list already there stays).
             if let list = ShellPaths.list(under: route) {
-                Task { await navigator.open(route, over: list) }
+                Task { await navigator.openNotice(route, over: list) }
             } else if WorkTab.noticeLands(route) {
                 // A list (the Digest): seen where he looks, over wide Mail or a hidden sidebar (`landOnList`).
                 navigator.landOnList(route)
             } else {
+                // The sidebar at its root; written only when it moves, since a write notifies even when equal.
+                if !navigator.sidebarPath.isEmpty { navigator.sidebarPath = [] }
                 navigator.open(route)
             }
             router.pending = nil
@@ -195,11 +200,9 @@ struct RootView: View {
     private var shell: some View {
         TabView(selection: selection) {
             Tab("Home", image: Icon.house.assetName, value: AppTab.home) {
-                ShellSplit(navigator: home) {
-                    HomeView(slots: shellSlots)
-                } placeholder: {
-                    DetailPlaceholder(title: "No Thread Selected", symbol: "bubble.left.and.bubble.right")
-                } destination: { destination($0) }
+                ShellSplit(navigator: home, slots: slots, placeholder: DetailPlaceholder(title: "No Thread Selected", symbol: "bubble.left.and.bubble.right")) {
+                    HomeView(slots: slots)
+                }
                 // Over the whole split, as Work's: Settings → Work pushed from Home says its outcome over that page.
                 .fleetToastInset()
                 .outboxUndoFallback()
@@ -209,11 +212,9 @@ struct RootView: View {
             }
             if showsWork {
                 Tab("Work", image: Icon.briefcase.assetName, value: AppTab.work) {
-                    ShellSplit(navigator: work) {
+                    ShellSplit(navigator: work, slots: slots, placeholder: DetailPlaceholder(title: "Nothing Selected", symbol: "briefcase")) {
                         WorkListView()
-                    } placeholder: {
-                        DetailPlaceholder(title: "Nothing Selected", symbol: "briefcase")
-                    } destination: { destination($0) }
+                    }
                     // One host for the sticky outcome over every route Work pushes (a person's page, Today, a job's
                     // place), not only the list at the stack's root: a Mail send stopped while he was there is seen.
                     .fleetToastInset()
@@ -229,11 +230,9 @@ struct RootView: View {
                     .tabRootChrome()
             }
             Tab(value: AppTab.search, role: .search) {
-                ShellSplit(navigator: search) {
+                ShellSplit(navigator: search, slots: slots, placeholder: DetailPlaceholder(title: "No Result Selected", symbol: "magnifyingglass")) {
                     SearchView(initialQuery: model.launchSearch)
-                } placeholder: {
-                    DetailPlaceholder(title: "No Result Selected", symbol: "magnifyingglass")
-                } destination: { destination($0) }
+                }
                 // Over the whole split, as Work's: a Work page Search opens (a person, a job's Forms) says a stopped
                 // or refused send over that page, not behind it under Search's list.
                 .fleetToastInset()
@@ -248,15 +247,13 @@ struct RootView: View {
         // and width handed to the navigators and the desk as they move: on an iPad alone. A phone and the Duo compute,
         // publish and observe none of it (`desk` is nil there, so the values are never built).
         .modifier(DeskRootPublish(desk: desk, navigators: navigators, values: desk == nil ? nil : DeskRootValues(
-            frame: frame, chrome: tabChrome, width: size.width,
+            frame: frame, chrome: tabChrome,
             foot: TabFootSelection(selected: tab, showsWork: showsWork, select: { selection.wrappedValue = $0 }))))
         // The iPad's keys: the board as the scene's focused value, on the TabView (spike §5; Desk/DeskCommands.swift).
         .deskKeysHost(keys, root: DeskKeyRootFacts(tab: tab, frame: frame, workOn: showsWork, inboxDepth: pose.isSplit ? max(0, inboxPath.count - 1) : inboxPath.count), navigators: navigators, desk: desk, acts: { deskKeyActs })
         // The root's own bounds, never the orientation: with the size classes, the one layout input.
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { placed($0) }
         .onChange(of: pose, initial: true) { for navigator in navigators { navigator.pose = pose } }
-        .onChange(of: size.width, initial: true) { for navigator in navigators { navigator.windowWidth = size.width } }
-        .onChange(of: size.height > size.width, initial: true) { for navigator in navigators { navigator.windowTall = size.height > size.width } }
         // The launch's first frame on screen: the signpost `launch.firstFrame` (Perf/LaunchFrames.swift).
         .onAppear { LaunchFrames.rootAppeared() }
         .onAppear {
@@ -331,11 +328,10 @@ struct RootView: View {
         .modifier(CaptureSheetHost { environmentId, sessionId in
             show(.work).open(.thread(environmentId: environmentId, sessionId: sessionId, seq: nil))
         })
-        .sheet(item: $projectSettings.target) { target in
+        // A target whose host has left since never presents: the sheet would rise empty and fall again (audit C12).
+        .sheet(item: projectSettingsTarget) { target in
             if let client = model.registry.client(target.home.environmentId) {
                 ProjectSettingsSheet(client: client, target: target)
-            } else {
-                Color.clear.onAppear { projectSettings.target = nil }
             }
         }
         #if DEBUG
@@ -421,7 +417,7 @@ struct RootView: View {
     private func moveWork() {
         guard !movedWork, model.ready else { return }
         let hosts = HomeRows.inputs(model.registry.ordered, current: true)
-        let moved = snapshot.movingWork { ShellPaths.isWork($0, hosts: hosts) }
+        let moved = NavigationSnapshot.of(tab: tab, movedWork: movedWork, navigators: navigators).movingWork { ShellPaths.isWork($0, hosts: hosts) }
         movedWork = true
         home.restore(moved[.home])
         work.restore(moved[.work])
@@ -438,27 +434,6 @@ struct RootView: View {
               let client = model.registry.client(environmentId), let workspace = client.workspaces.first(where: { $0.id == workspaceId }) else { return }
         router.restoredSheet = nil
         newThread.compose(client, workspace, projectId.flatMap { id in client.projects.first { $0.id == id } })
-    }
-
-    /// Every field of every navigator the memory keeps, as one value to watch.
-    private var memoryKey: NavigationSnapshot { snapshot }
-
-    private var snapshot: NavigationSnapshot {
-        var snapshot = NavigationSnapshot(tab: tab, sidebarShown: home.sidebarShown, hasWorkTab: movedWork ? true : nil)
-        for navigator in navigators { snapshot[navigator.tab] = navigator.memory }
-        return snapshot
-    }
-
-    /// Every change of where the person is, written at once: the write is one
-    /// small defaults key, and the background has no reliable last moment.
-    private func remember() {
-        NavigationMemory.save(snapshot, inbox: InboxRoute.remembered(inboxPath))
-        reportVisibility()
-        #if DEBUG
-        LayoutProbe.route(tab: tab.rawValue, depth: focusedDepth)
-        // The Work fold check: the focused navigator's typed route, the sidebar's top and the detail's root.
-        if let shown = navigators.first(where: { $0.tab == tab }) { LayoutProbe.note("work.route", "\(shown.sidebarPath.last.map { String(describing: $0) } ?? "list") > \(shown.detailRoot.map { String(describing: $0) } ?? "none")") }
-        #endif
     }
 
     /// How deep the selected tab is: the sidebar's routes, the detail's root and its stack
@@ -488,120 +463,25 @@ struct RootView: View {
     private var padHooks: some ViewModifier { EmptyModifier() }
     #endif
 
-    /// What is on screen, for the clients: Home's or Work's lists when their tab shows
-    /// one; the thread the thread screen reported. Off screen, nothing.
-    private func reportVisibility() {
-        let active = scenePhase == .active
-        model.setVisible(thread: active ? router.visible : nil, listVisible: active && (tab == .home || tab == .work) && !router.lists.isEmpty)
-    }
-
-    /// Home's slots with the fleet switches: what every screen of the Home stack reads.
-    private var shellSlots: HomeSlots {
-        var slots = FleetSwitches.homeSlots(homeSlots)
-        // Away as a check item in the host menu, beside the fleet switches (milestone 46).
-        let fleet = slots.hostMenu
-        slots.hostMenu = { client in
-            AnyView(Group {
-                AwayMenuItem(client: client)
-                fleet?(client)
-            })
-        }
-        return slots
-    }
-
-    /// What sibling features plug into Home; every slot optional.
-    private var homeSlots: HomeSlots {
-        var slots = HomeSlots(
-            projectSettings: { client, project in AnyView(ProjectSettingsMenuItem(client: client, project: project)) },
-            projectTrailing: { AnyView(ProjectPlanChip(client: $0, project: $1)) },
-            projectPlan: { AnyView(ProjectPlanMenuItem(client: $0, project: $1)) }
+    /// The project settings sheet's target, nil while its host is gone.
+    private var projectSettingsTarget: Binding<SettingsTarget?> {
+        Binding(
+            get: { projectSettings.target.flatMap { model.registry.client($0.home.environmentId) == nil ? nil : $0 } },
+            set: { projectSettings.target = $0 }
         )
-        let registry = model.registry
-        slots.hostTrailing = { AnyView(DriftMark(client: $0)) } // iOS 21: the deploy drift mark (Shell/Hosts)
-        // Thread 29: a relayed host's "through <carrier>, <presence>" line under its header's name.
-        slots.hostSubline = { client in
-            AnyView(HostSubline(client: client, carrierName: registry.carrier(of: client.environment.id)?.environment.name))
-        }
-        return slots
     }
 
-    /// Every route's screen, in whichever column `ShellPaths.column(of:)` placed it.
-    @ViewBuilder
-    private func destination(_ route: Route) -> some View {
-        switch route {
-        case .thread(let environmentId, let sessionId, let seq):
-            if let client = model.registry.client(environmentId) {
-                ThreadScreen(client: client, sessionId: sessionId, targetSeq: seq)
-            } else {
-                // A tap for a host forgotten since: say so, never a blank column.
-                EmptyState("Thread Not Here", icon: .bubbleLeft)
-            }
-        case .workspace(let key):
-            WorkspaceScreen(key: key, slots: shellSlots)
-        case .project(let key, let thread, let seq):
-            ProjectShell(key: key, thread: thread, seq: seq, slots: shellSlots)
-        case .archivedThreads(let environmentId, let projectId):
-            if let client = model.registry.client(environmentId) {
-                ArchivedThreadsView(client: client, projectId: projectId)
-            }
-        case .archivedProjects(let environmentId, let workspaceId):
-            if let client = model.registry.client(environmentId) {
-                ArchivedProjectsView(client: client, workspaceId: workspaceId)
-            }
-        case .prototypes(let environmentId, let projectId):
-            if let client = model.registry.client(environmentId) {
-                PrototypesPage(client: client, projectId: projectId)
-            }
-        case .look(let environmentId, let sessionId, let lookId):
-            if let client = model.registry.client(environmentId) {
-                LookStage(client: client, route: LookStageRoute(environmentId: environmentId, sessionId: sessionId, lookId: lookId))
-            }
-        case .settings:
-            SettingsView()
-        case .masters:
-            MastersScreen()
-        case .hosts:
-            HostsView()
-        case .place, .outbox, .digest, .computers:
-            if case .place(let place, let job) = route.current {
-                WorkPlaceList(place: place, job: job)
-                    .countsScreenUse(route)
-            }
-        case .outboxItem(let environmentId, let ref):
-            OutboxItemScreen(environmentId: environmentId, refKey: ref)
-        case .workSettings:
-            WorkSettingsScreen()
-        case .houseRules(let environmentId, let workspaceId):
-            HouseRulesScreen(environmentId: environmentId, workspaceId: workspaceId)
-        case .workView(let environmentId, let workspaceId, let view):
-            WorkViewScreen(environmentId: environmentId, workspaceId: workspaceId, view: view)
-                .countsScreenUse(route)
-        case .file(let environmentId, let item, let sessionId):
-            if let client = model.registry.client(environmentId) {
-                FileReaderPage(client: client, item: item, thread: sessionId)
-            }
-        case .chat(let environmentId, let workspaceId, let chatId):
-            ChatScreen(environmentId: environmentId, workspaceId: workspaceId, chatId: chatId)
-        case .person(let environmentId, let workspaceId, let personId):
-            PersonScreen(environmentId: environmentId, workspaceId: workspaceId, personId: personId)
-        case .lifeProject(let environmentId, let workspaceId, let projectId):
-            WorkViewScreen(environmentId: environmentId, workspaceId: workspaceId, view: LifeViewScreen.Kind.projects.rawValue, project: projectId)
-        case .prep(let environmentId, let workspaceId, let eventId):
-            PrepScreen(environmentId: environmentId, workspaceId: workspaceId, eventId: eventId)
-        case .clash(let environmentId, let clashId):
-            ClashScreen(environmentId: environmentId, clashId: clashId)
-        case .msformAnswers(let environmentId, let workspaceId, let formId):
-            MsFormAnswersScreen(environmentId: environmentId, workspaceId: workspaceId, formId: formId)
-        case .folder(let environmentId, let workspaceId, let placeId, let at, let title, let through):
-            if let client = model.registry.client(environmentId) {
-                FolderScreen(client: client, workspaceId: workspaceId, placeId: placeId, at: at, title: title, through: through)
-            }
-        case .filesFile(let environmentId, let workspaceId, let placeId, let entry):
-            if let client = model.registry.client(environmentId) {
-                FilesOpen.page(client: client, route: FileOpenRoute(environmentId: environmentId, workspaceId: workspaceId, placeId: placeId, entry: entry))
-                    .id(entry.key)
-            }
+    /// The root's size, from its geometry: the exact width and the window's shape to the navigators and the desk,
+    /// each written only when it moves, and `deskWide` to this body only when it crosses (audit C11).
+    private func placed(_ size: CGSize) {
+        let wide = size.width >= Desk.width
+        if deskWide != wide { deskWide = wide }
+        let tall = size.height > size.width
+        for navigator in navigators {
+            if navigator.windowWidth != size.width { navigator.windowWidth = size.width }
+            if navigator.windowTall != tall { navigator.windowTall = tall }
         }
+        if let desk { desk.place(frame: desk.frame, width: size.width) }
     }
 
     /// DEBUG only: the Work workspace a proof route names by a part of its name (`TC_TEST_JOB`); nil when none is named.
@@ -982,18 +862,17 @@ private struct PadProofHooks: ViewModifier {
 }
 #endif
 
-/// What the root hands the desk on an iPad: the frame, where the tabs are drawn, the window's width, the foot's
-/// selection.
+/// What the root hands the desk on an iPad: the frame, where the tabs are drawn and the foot's selection. The
+/// window's width goes to the desk from the root's geometry (`RootView.placed`), never through this body.
 private struct DeskRootValues {
     let frame: ShellFrame
     let chrome: TabChrome
-    let width: CGFloat
     let foot: TabFootSelection
 }
 
 /// The iPad's mount at the root (`DeskDevice.pad` fixes for the launch whether `desk` exists, so the tree never changes
 /// shape): the frame, the tabs' place, the desk and the foot's selection in the environment, and the frame and width
-/// handed to the navigators and the desk as they move. A phone or the Duo publishes and observes none of it.
+/// handed to the navigators and the desk as it moves. A phone or the Duo publishes and observes none of it.
 private struct DeskRootPublish: ViewModifier {
     let desk: DeskState?
     let navigators: [ShellNavigator]
@@ -1008,9 +887,8 @@ private struct DeskRootPublish: ViewModifier {
                 .environment(\.tabFoot, values.foot)
                 .onChange(of: values.frame, initial: true) {
                     for navigator in navigators { navigator.frame = values.frame }
-                    desk.place(frame: values.frame, width: values.width)
+                    desk.place(frame: values.frame, width: desk.width)
                 }
-                .onChange(of: values.width, initial: true) { desk.place(frame: values.frame, width: values.width) }
         } else {
             content
         }

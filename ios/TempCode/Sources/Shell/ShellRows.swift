@@ -190,14 +190,29 @@ private struct NeedsYouCues: ViewModifier {
     }
 }
 
+/// A list on screen tells the router once its push or pop has settled: the catch-up publish it starts lands after
+/// the gesture's first frames and without motion, so rows never move under his finger (audit #5). A pop he
+/// cancels takes the list off screen again before the wait ends, and nothing is published.
 private struct ListOnScreen: ViewModifier {
     @Environment(NavigationRouter.self) private var router
     let id: String
+    @State private var arriving: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
-            .onAppear { router.lists.insert(id) }
-            .onDisappear { router.lists.remove(id) }
+            .onAppear {
+                arriving?.cancel()
+                arriving = Task {
+                    try? await Task.sleep(for: ShellNavigator.listSettle)
+                    guard !Task.isCancelled else { return }
+                    Motion.withoutAnimation { _ = router.lists.insert(id) }
+                }
+            }
+            .onDisappear {
+                arriving?.cancel()
+                arriving = nil
+                router.lists.remove(id)
+            }
     }
 }
 

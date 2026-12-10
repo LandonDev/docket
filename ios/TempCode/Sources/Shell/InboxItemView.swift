@@ -33,12 +33,15 @@ struct InboxItemView: View {
     private var cwd: String? { InboxModel.checkout(repo: item.repo, in: client.workspaces) }
 
     var body: some View {
-        let details = store.details[key]
-        let thread = store.threads[key]
-        let diff = store.diffs[key]
+        // This item's box alone: a sibling item's load never redraws this screen.
+        let loaded = store.item(key)
+        let details = loaded.details
+        let thread = loaded.thread
+        let diff = loaded.diff
         let failure = InboxModel.detailFailure(settled: settled, details: details != nil, thread: thread != nil)
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            // Lazy, as the conversation and the file rows inside it: a long pull request builds what is on screen.
+            LazyVStack(alignment: .leading, spacing: 20) {
                 header(details: details, thread: thread)
                 description(details, failed: failure == .body)
                 if let thread, !thread.comments.isEmpty {
@@ -47,7 +50,7 @@ struct InboxItemView: View {
                     InboxLoadFailed(text: "The conversation could not be loaded.") { retry() }
                 }
                 if isPullRequest {
-                    changes(diff)
+                    changes(diff, files: loaded.changes)
                 }
             }
             .padding(.horizontal, Layout.textEdge)
@@ -167,10 +170,10 @@ struct InboxItemView: View {
     // MARK: - changes
 
     @ViewBuilder
-    private func changes(_ diff: GitHubPrDiff?) -> some View {
+    private func changes(_ diff: GitHubPrDiff?, files: [InboxChange]) -> some View {
         Group {
             if let diff {
-                InboxChanges(title: "\(item.repo) #\(item.number)", diff: diff)
+                InboxChanges(title: "\(item.repo) #\(item.number)", diff: diff, changes: files)
             } else if cwd != nil {
                 if diffFailed {
                     InboxLoadFailed(text: "The changes could not be loaded.") { retry() }
@@ -197,7 +200,8 @@ struct InboxItemView: View {
     private func load() async {
         guard let cwd else { return }
         let kind = item.kind.rawValue
-        if store.details[key] == nil || store.threads[key] == nil {
+        let loaded = store.item(key)
+        if loaded.details == nil || loaded.thread == nil {
             async let detailsCall = try? client.request(Methods.GithubDetails.self, .init(cwd: cwd, kind: .init(rawValue: kind), number: item.number, repo: item.repo))
             async let threadCall = try? client.request(Methods.GithubThread.self, .init(cwd: cwd, kind: .init(rawValue: kind), number: item.number, repo: item.repo))
             let (details, thread) = await (detailsCall, threadCall)
@@ -206,11 +210,14 @@ struct InboxItemView: View {
             if let thread { store.putThread(thread, for: key) }
         }
         settled = true
-        if isPullRequest, store.diffs[key] == nil {
+        if isPullRequest, loaded.diff == nil {
             let diff = try? await client.request(Methods.GithubPrDiff.self, .init(cwd: cwd, number: item.number))
             guard !Task.isCancelled else { return }
             if let diff {
-                store.putDiff(diff, for: key)
+                // The patch is split by file once, off the main thread; the screen reads the result.
+                let files = await Task.detached(priority: .userInitiated) { InboxPatch.changes(diff) }.value
+                guard !Task.isCancelled else { return }
+                store.putDiff(diff, changes: files, for: key)
             } else {
                 diffFailed = true
             }
@@ -220,8 +227,8 @@ struct InboxItemView: View {
 
     /// DEBUG only: `TC_TEST_OPEN=item-diff` pushes the first file's diff once the patch is in.
     private func openDiffForProof() {
-        guard TestHooks.open == "item-diff", !proofPushed, let diff = store.diffs[key] else { return }
-        guard let change = InboxPatch.changes(diff).first(where: { $0.patch != nil }), let patch = change.patch else { return }
+        guard TestHooks.open == "item-diff", !proofPushed, store.item(key).diff != nil else { return }
+        guard let change = store.item(key).changes.first(where: { $0.patch != nil }), let patch = change.patch else { return }
         proofPushed = true
         path.append(.diff(PatchDiffRoute(title: change.path, patch: patch)))
     }
@@ -303,7 +310,7 @@ private struct InboxConversation: View {
     let thread: GitHubWorkItemThread
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        LazyVStack(alignment: .leading, spacing: 16) {
             Hairline()
             HStack(spacing: 6) {
                 Text("Conversation")
@@ -391,9 +398,10 @@ private struct InboxCommentView: View {
 private struct InboxChanges: View {
     let title: String
     let diff: GitHubPrDiff
+    /// `InboxPatch.changes(diff)`, split once when the diff landed (`InboxStore.putDiff`).
+    let changes: [InboxChange]
 
     var body: some View {
-        let changes = InboxPatch.changes(diff)
         VStack(alignment: .leading, spacing: 12) {
             Hairline()
             HStack(spacing: 6) {
@@ -406,7 +414,7 @@ private struct InboxChanges: View {
                 Text("No file changes.")
                     .textStep(.meta)
             } else {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     if changes.count > 1 {
                         InboxChangeRow(route: PatchDiffRoute(title: title, patch: diff.patch), enabled: !diff.patch.isEmpty) {
                             Text("All files")

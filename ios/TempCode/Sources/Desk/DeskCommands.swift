@@ -7,8 +7,10 @@ import TempCodeClient
 // `DeskKeyBoard`, which RootView publishes as a focused scene value on the TabView (the spike's proven path). The
 // board holds what each view knows, written by that view alone: the root's tab and frame, the thread screen's pane
 // beside, the strip's threads, the front screen's Panel and Back, the front sheet's dismiss, a holder's claim on keys
-// (a hosted editor, a mention list, the search field). Only the menus' own views read it, so no screen's body runs
-// when a fact moves; a key never animates what it moves.
+// (a hosted editor, a mention list, the search field). No screen's body runs when a fact moves, and no menu is
+// rebuilt by one either: the board follows its own facts (`follow`) and hands each menu, the second keys and the list
+// keys only what they draw (a row's title and whether it can run), written when that differs. A key never animates
+// what it moves.
 //
 // All of it is the iPad's. `DeskDevice.pad` is fixed for the launch: off the iPad no command group is installed (the
 // system's New stays), no board exists, and every modifier here returns the view untouched, so the phone's and the
@@ -70,9 +72,26 @@ struct DeskKeyActs {
     var show: (Route) -> ShellNavigator? = { _ in nil }
     /// New Thread where no strip offers its own: the presenter the bar's New Thread uses, on the tab's first workspace.
     var newThread: () -> Void = {}
-    /// Some workspace of the tab's kind can take a new thread (read in the menus' views, so it is observed there).
+    /// Some workspace of the tab's kind can take a new thread (read in the board's `follow`, so it is observed there).
     var canStartThread: () -> Bool = { false }
     var popInbox: () -> Void = {}
+}
+
+/// What a row of the menus shows now: its title and whether it can run.
+struct DeskKeyShown: Equatable {
+    var title: String
+    var enabled: Bool
+}
+
+/// One reader's part of the board: the rows one menu draws, or the second keys'. Observed apart from the board's
+/// facts and from every other part, so a menu is rebuilt only when a row of its own changes.
+@MainActor @Observable
+final class DeskKeysShown {
+    fileprivate(set) var rows: [DeskKey.Act: DeskKeyShown] = [:]
+
+    fileprivate static func byMenu() -> [DeskKey.Menu: DeskKeysShown] {
+        DeskKey.Menu.allCases.reduce(into: [:]) { $0[$1] = DeskKeysShown() }
+    }
 }
 
 /// The window's key facts and acts. One per window, on an iPad alone: RootView makes it, publishes it with
@@ -116,6 +135,24 @@ final class DeskKeyBoard {
     private(set) var searchAsks = 0
     private(set) var searchWork = false
     @ObservationIgnored private var searchPending = false
+
+    /// What the menus' views draw, a part each (`follow` writes them). They read these and never `context`: a push,
+    /// a focus change, a keyboard frame or a step of a resize moves the facts many times for each time a row changes.
+    @ObservationIgnored let menuRows = DeskKeysShown.byMenu()
+    @ObservationIgnored let secondKeys = DeskKeysShown()
+    /// The window's plain ↑, ↓ and Return go to a list now (`ListMove.keysGoToList`).
+    private(set) var listKeysOn = false
+    /// The newest `follow`: an older one's change is dropped, so one loop runs however often the host appears.
+    @ObservationIgnored private var following = 0
+    @ObservationIgnored private var followed: DeskKeyContext?
+
+    /// The table's rows by menu and its rows with a second key, built once for the launch's flags.
+    fileprivate static let menuTable = DeskKeys.menus(DeskKeyFlags.current)
+    fileprivate static let secondTable = DeskKeys.table(DeskKeyFlags.current).filter { $0.handler == .menu && $0.second != nil }
+
+    fileprivate static func rows(of menu: DeskKey.Menu) -> [DeskKey] {
+        menuTable.first { $0.menu == menu }?.rows ?? []
+    }
 
     /// SearchView answers an ask once: true the first time it reads one that came.
     func takeSearchAsk() -> Bool {
@@ -207,6 +244,37 @@ final class DeskKeyBoard {
     }
 
     var context: DeskKeyContext { DeskKeyContext.of(facts) }
+
+    /// Reads the facts once and again after each change of any of them (the registries here, the navigators' paths,
+    /// the keyboard, the hosts' workspaces), and writes the parts the menus draw where they differ. The read is the
+    /// only observer of the facts; a key's act reads them live (`run`, `listKey`), never these parts. Called by the
+    /// host once the navigators are set.
+    func follow() {
+        following &+= 1
+        let mine = following
+        let (context, hasList) = withObservationTracking {
+            (self.context, shownList != nil)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.following == mine else { return }
+                self.follow()
+            }
+        }
+        let on = ListMove.keysGoToList(context, hasList: hasList)
+        if listKeysOn != on { listKeysOn = on }
+        guard followed != context else { return }
+        followed = context
+        for (menu, rows) in Self.menuTable { show(rows, on: menuRows[menu], in: context) }
+        show(Self.secondTable, on: secondKeys, in: context)
+    }
+
+    private func show(_ rows: [DeskKey], on part: DeskKeysShown?, in context: DeskKeyContext) {
+        guard let part else { return }
+        let next = rows.reduce(into: [DeskKey.Act: DeskKeyShown]()) {
+            $0[$1.id] = DeskKeyShown(title: DeskKeys.title($1, in: context), enabled: DeskKeys.commandEnabled($1.id, in: context))
+        }
+        if part.rows != next { part.rows = next }
+    }
 
     // MARK: the acts
 
@@ -487,17 +555,18 @@ struct DeskCommands: Commands {
     }
 }
 
-/// One menu's rows: a view, so the enabled states it reads (the board's observed facts) redraw these buttons alone.
+/// One menu's rows: a view that reads its own part of the board (`DeskKeyBoard.menuRows`), so these buttons are
+/// redrawn, and the system's menu rebuilt, only when a title or an enabled state in this menu changes.
 private struct DeskMenuRows: View {
     let menu: DeskKey.Menu
     let board: DeskKeyBoard?
 
     var body: some View {
-        let context = board?.context
-        ForEach(DeskKeys.menus(DeskKeyFlags.current).first { $0.menu == menu }?.rows ?? []) { row in
-            Button(context.map { DeskKeys.title(row, in: $0) } ?? row.title) { board?.run(row.id) }
+        let shown = board?.menuRows[menu]?.rows
+        ForEach(DeskKeyBoard.rows(of: menu)) { row in
+            Button(shown?[row.id]?.title ?? row.title) { board?.run(row.id) }
                 .deskShortcut(row.key)
-                .disabled(context.map { !DeskKeys.commandEnabled(row.id, in: $0) } ?? true)
+                .disabled(shown?[row.id]?.enabled != true)
         }
     }
 }
@@ -509,12 +578,12 @@ struct DeskSecondKeys: View {
     let board: DeskKeyBoard
 
     var body: some View {
-        let context = board.context
+        let shown = board.secondKeys.rows
         ZStack {
-            ForEach(DeskKeys.table(DeskKeyFlags.current).filter { $0.handler == .menu && $0.second != nil }) { row in
+            ForEach(DeskKeyBoard.secondTable) { row in
                 Button(row.title) { board.run(row.id) }
                     .deskShortcut(row.second)
-                    .disabled(!DeskKeys.commandEnabled(row.id, in: context))
+                    .disabled(shown[row.id]?.enabled != true)
             }
         }
         .frame(width: 0, height: 0)
@@ -622,6 +691,7 @@ private struct DeskKeysHost: ViewModifier {
                 board.navigators = Dictionary(uniqueKeysWithValues: navigators.map { ($0.tab, $0) })
                 board.desk = desk
                 board.acts = acts()
+                board.follow()
             }
     }
 }
@@ -806,7 +876,7 @@ private struct DeskListKeys: View {
     let board: DeskKeyBoard
 
     var body: some View {
-        let on = ListMove.keysGoToList(board.context, hasList: board.shownList != nil)
+        let on = board.listKeysOn
         ZStack {
             Button("Previous Row") { board.listKey(.step(.up)) }.keyboardShortcut(.upArrow, modifiers: [])
             Button("Next Row") { board.listKey(.step(.down)) }.keyboardShortcut(.downArrow, modifiers: [])
