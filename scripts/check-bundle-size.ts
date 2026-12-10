@@ -174,7 +174,11 @@ export const NEVER_IN_ENTRY = [
   'node_modules/cuelume/dist/audio/engine.js',
   'node_modules/character-entities/index.js',
   // The window only reads markdown: remark-gfm's writing half is aliased away (lib/remarkGfmRead.ts).
-  'node_modules/mdast-util-to-markdown/lib/index.js'
+  'node_modules/mdast-util-to-markdown/lib/index.js',
+  // A block's HTML is parsed a second time only when it has some: rehype-raw is aliased to lib/rehypeRawLazy.ts,
+  // and parse5 is the parse worker's, the window's as a chunk asked for at the first streaming block with HTML.
+  'node_modules/hast-util-raw/lib/index.js',
+  'node_modules/parse5/dist/index.js'
 ]
 
 /** Packages that must stay out of the entry whole, any file of theirs. zod: the first paint reads

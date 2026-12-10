@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentProps,
   type ReactNode,
 } from "react";
@@ -25,7 +26,8 @@ import { FileRefMenu } from "./FileRefMenu";
 import { createLazyMermaidPlugin } from "./mermaidPlugin";
 import { cachedParse, restoreHast } from "../lib/markdownCache";
 import { useMarkdownReady } from "../lib/markdownParse";
-import { MARKDOWN_REHYPE_PLUGINS, MARKDOWN_REMARK_PLUGINS } from "../lib/markdownPipeline";
+import { createBlockSplitter, MARKDOWN_REHYPE_PLUGINS, MARKDOWN_REMARK_PLUGINS } from "../lib/markdownPipeline";
+import { onRawLoaded, rawLoaded } from "../lib/rehypeRawLazy";
 import { REVEAL } from "../lib/ease";
 import { createStreamReveal, StreamRevealContext } from "../lib/streamReveal";
 import { parseFileHref } from "../lib/paths";
@@ -338,6 +340,15 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   const streamedHere = useRef(revealing);
   if (revealing) streamedHere.current = true;
   const ready = useMarkdownReady(shown, settled && !streamedHere.current);
+  // A streaming row splits only the text after its last closed block
+  // (lib/markdownPipeline.ts): the blocks before it are the ones it gave last.
+  const [splitBlocks] = useState(createBlockSplitter);
+  // The window loads the HTML parser the first time a block it parses itself
+  // holds HTML (lib/rehypeRawLazy.ts). A row drawn before it landed with a
+  // `<` in its text draws again, once: streamdown's memo hears no other way.
+  const rawIn = useSyncExternalStore(onRawLoaded, rawLoaded);
+  const [raw, setRaw] = useState({ loaded: rawIn, redraw: false });
+  if (rawIn !== raw.loaded) setRaw({ loaded: rawIn, redraw: rawIn && shown.includes("<") });
   return (
     <FileOpenContext.Provider value={fileOpen}>
       {/* A token longer than the column (a bare URL, a path, an id) breaks
@@ -353,9 +364,11 @@ export const AgentMarkdown = memo(function AgentMarkdown({
         ) : (
         <StreamRevealContext.Provider value={settled ? null : reveal}>
         <Streamdown
+          key={raw.redraw ? "raw" : undefined}
           className={cn("agent-markdown min-w-0 wrap-break-word font-sans", SIZE_CLASS[size], className)}
           components={MARKDOWN_COMPONENTS}
           controls={false}
+          parseMarkdownIntoBlocksFn={splitBlocks}
           // streamdown's memo ignores the plugin lists: the settle reaches it
           // through this flag, which stays on through the last fade.
           isAnimating={!settled}

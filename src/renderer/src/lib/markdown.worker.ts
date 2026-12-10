@@ -8,13 +8,18 @@
  * tells the client the worker is up.
  */
 import { characterEntities } from "character-entities";
+import { raw } from "hast-util-raw";
 import { provideCharacterEntities } from "./decodeNamed";
 import { digestOf, parseMarkdownBlocks, type ParsedBlock } from "./markdownPipeline";
 import { createWorkerQueue, type WorkerMessage } from "./markdownWorkerQueue";
+import { provideRaw } from "./rehypeRawLazy";
 import { RENDER_CACHE_BYTES, RenderCache, treeBytes } from "./renderCache";
 
 // No document here: micromark's `&amp;` decoder reads this table (decodeNamed.ts).
 provideCharacterEntities(characterEntities);
+// A block's HTML is parsed here in full from the first row: parse5 is this bundle's, and the
+// window's only as a chunk it asks for when a streaming block holds HTML (rehypeRawLazy.ts).
+provideRaw(raw);
 
 /** The worker's own kept results, with the same byte limit as the window's cache. */
 const done = new RenderCache<ParsedBlock[]>(4000, RENDER_CACHE_BYTES);

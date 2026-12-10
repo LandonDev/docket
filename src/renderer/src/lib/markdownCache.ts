@@ -14,6 +14,8 @@
  *                   the pipeline just built.
  *
  * Both key on the block's text (the vfile is built from that same string).
+ * A tree made while the block's HTML waited for its parser (`rawPending`,
+ * lib/rehypeRawLazy.ts) is drawn and never kept: the next parse is whole.
  * Streaming blocks use the plain plugin lists and never touch the cache;
  * only a settled AgentMarkdown passes these in. Trees share the renderer's
  * 48 MiB cache with Shiki HTML and are weighed by their estimated size
@@ -53,7 +55,7 @@ export const restoreHast: Plugin<[], HastRoot, HastRoot> = function () {
     const text = String(file);
     const hit = transcriptRenderCache.get(cacheKey("markdown", text));
     if (hit && typeof hit !== "string") return hit;
-    keepHast(text, tree);
+    if (!file.data.rawPending) keepHast(text, tree);
     return undefined;
   };
 };

@@ -282,6 +282,11 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig({
         // remark-gfm reads and writes GFM; the window only reads it. The writing half pulled mdast-util-to-markdown
         // into the first paint (lib/remarkGfmRead.ts, its test holds the trees equal).
         'remark-gfm': resolve('src/renderer/src/lib/remarkGfmRead.ts'),
+        // rehype-raw parses every markdown block's tree a second time through parse5, HTML in it or not, and
+        // pulled parse5 and its table of entities (333 kB) into the first paint. Our own file skips a block
+        // with no HTML, takes the parser from the parse worker's bundle, and loads it in the window as a
+        // chunk when a streaming block holds HTML (lib/rehypeRawLazy.ts, its test holds the markup equal).
+        'rehype-raw': resolve('src/renderer/src/lib/rehypeRawLazy.ts'),
         // motion/react is framer-motion re-exported, but it binds `motion` to a local const, so a lazy
         // chunk's `motion.*` (work-kit's combobox) kept the whole component, layout projection and drag,
         // in the module the first paint loads. framer-motion exports it straight from its own module.
