@@ -161,6 +161,13 @@ export async function recordIdle(ctx: QuietCtx): Promise<boolean> {
 // ── long ─────────────────────────────────────────────────────────────────
 type Held = { blocks: number; rows: number | null; oldest: number | null; target: string | null; loaded: boolean }
 
+/**
+ * SOAK_STEP_PROFILES=1, a hand run: the stream and the jump are CPU profiled
+ * too (`<label>.stream.cpuprofile`, `<label>.jump.cpuprofile`). The sampler
+ * costs time, so such a run's numbers are not the ones to compare.
+ */
+const STEP_PROFILES = process.env.SOAK_STEP_PROFILES === '1'
+
 async function trace(c: Cdp, run: () => Promise<unknown>): Promise<TraceEvent[]> {
   const events: TraceEvent[] = []
   let complete: () => void = () => {}
@@ -233,9 +240,11 @@ export async function recordLong(ctx: QuietCtx): Promise<boolean> {
   // The stream into the live turn, traced.
   const s0 = await now()
   let sent: Record<string, number> = {}
+  if (STEP_PROFILES) await c.send('Profiler.start')
   const events = await trace(c, async () => {
     sent = (await host.ask<{ streamed: Record<string, number> }>(`stream ${LONG_TIMING.streamMs}`, (o) => !!o.streamed, LONG_TIMING.streamMs + 15_000)).streamed
   })
+  if (STEP_PROFILES) writeFileSync(join(ctx.root, `${ctx.label}.stream.cpuprofile`), JSON.stringify(((await c.send('Profiler.stop')) as { profile: CpuProfile }).profile))
   const s1 = await now()
   const summary = summarizeTrace(events)
   const frames = frameMainMs(events, summary.rendererPid, summary.mainTid)
@@ -248,6 +257,7 @@ export async function recordLong(ctx: QuietCtx): Promise<boolean> {
   const j0 = await now()
   let armedFor: string | null = before.target
   await c.eval(`window.__long.armJump(${JSON.stringify(id)}, ${JSON.stringify(before.target ?? '\u0000')})`)
+  if (STEP_PROFILES) await c.send('Profiler.start')
   await c.eval(`window.__docket.open(${JSON.stringify(id)}, { seq: ${LONG_JUMP_SEQ} }).then(() => true)`)
   const jumpUntil = Date.now() + LONG_TIMING.jumpWaitMs
   let landed: number | null = null
@@ -262,6 +272,7 @@ export async function recordLong(ctx: QuietCtx): Promise<boolean> {
     }
   }
   await c.eval("window.__long.disarm('jump')")
+  if (STEP_PROFILES) writeFileSync(join(ctx.root, `${ctx.label}.jump.cpuprofile`), JSON.stringify(((await c.send('Profiler.stop')) as { profile: CpuProfile }).profile))
   const j1 = await now()
   const jump: LongResult['jump'] = { seq: LONG_JUMP_SEQ, oldestLoaded: before.oldest, inLoaded: before.target !== null, landedMs: landed === null ? null : round(landed - j0), tasks: taskList((await c.eval<{ tasks: { start: number; duration: number }[] }>(`window.__long.between(${j0}, ${j1})`)).tasks, j0) }
   log(`jump to seq ${LONG_JUMP_SEQ} (oldest loaded ${before.oldest}): ${jump.landedMs === null ? `did not land in ${LONG_TIMING.jumpWaitMs / 1000} s` : `landed in ${jump.landedMs} ms`}`)
