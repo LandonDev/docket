@@ -1,5 +1,5 @@
 import { MessageChannelMain, utilityProcess } from 'electron'
-import { join } from 'node:path'
+import { outFile } from './server/appRoot'
 import type { AddonHostLink, AddonWireMessage } from './server/addons/addonWire'
 import { portWire } from './server/gatewayWire'
 import { utilityEnv } from './utilityCompileCache'
@@ -13,7 +13,7 @@ import { utilityEnv } from './utilityCompileCache'
  */
 export function spawnAddonHostChild(): AddonHostLink {
   // Kept at the server's priority: it only relays tool calls; the MCP servers it starts run lowered (addons/downstream.ts, childPriority.ts).
-  const child = utilityProcess.fork(join(__dirname, 'addonHost.js'), [], { serviceName: 'TempCode Add-ons', stdio: 'inherit', env: utilityEnv() })
+  const child = utilityProcess.fork(outFile('main', 'addonHost.js'), [], { serviceName: 'TempCode Add-ons', stdio: 'inherit', env: utilityEnv() })
   const { port1, port2 } = new MessageChannelMain()
   child.postMessage({ t: 'port' }, [port2])
   return {

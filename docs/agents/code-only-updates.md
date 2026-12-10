@@ -294,15 +294,19 @@ swapped. At every launch boot links each other entry of the bundle
   the bundle (`bundleFile`), the path its signature and privacy grants were
   given under;
 - every entry under `out/` comes from the same tree, because each is found
-  from the code that runs: `__dirname` for the preload, the renderer
-  (`tempcode-app://`), the gateway, the exec broker, the add-on host, the
-  stats worker and the sheet worker; `appRoot()` for the Work service, the
-  hosted pages, the `/ui` handler and the app bridge.
+  from the code that runs through `appRoot()`: `outFile(...)` for the
+  preloads, the renderer (`tempcode-app://`), the gateway, the exec broker,
+  the add-on host, the stats worker and the sheet worker; `appRoot()` itself
+  for the Work service, the hosted pages, the `/ui` handler and the app
+  bridge. Never `__dirname`: it is out/main in index.js but out/main/chunks
+  in a lazy chunk (serverMain and all it loads), and a path counted from it
+  broke all five in R2-7.
 
 `app.getAppPath()` stays the bundle. Only boot.ts and the harness block
-read it. `src/main/codePaths.test.ts` holds the main process to four
+read it. `src/main/codePaths.test.ts` holds the main process to five
 rules: no other `getAppPath()`, no runtime import of codeChoice.ts outside
-boot.ts, no path counted up from `__dirname` to `resources/`, and every
+boot.ts, no `__dirname` but in boot.ts and appRoot.ts (a `typeof` check
+aside), no path counted up from `__dirname` to `resources/`, and every
 `app.relaunch` naming its arguments (below).
 
 `buildInfo()` answers with the staged code's release and commit when one

@@ -1,5 +1,5 @@
 import { MessageChannelMain, utilityProcess } from 'electron'
-import { join } from 'node:path'
+import { outFile } from './server/appRoot'
 import type { ExecBrokerLink } from './server/execBroker'
 import { brokerPort } from './server/execBrokerWire'
 import { utilityEnv } from './utilityCompileCache'
@@ -13,7 +13,7 @@ import { utilityEnv } from './utilityCompileCache'
  */
 export function spawnExecBrokerChild(): ExecBrokerLink {
   // Kept at the server's priority (childPriority.ts lowers others): its git, gh and ps children answer the windows' own reads.
-  const child = utilityProcess.fork(join(__dirname, 'execBroker.js'), [], { serviceName: 'TempCode Exec', stdio: 'inherit', env: utilityEnv() })
+  const child = utilityProcess.fork(outFile('main', 'execBroker.js'), [], { serviceName: 'TempCode Exec', stdio: 'inherit', env: utilityEnv() })
   const { port1, port2 } = new MessageChannelMain()
   child.postMessage({ t: 'port', mainPid: process.pid }, [port2])
   return {

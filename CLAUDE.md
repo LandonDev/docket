@@ -114,7 +114,7 @@ Read the file a task touches before changing that subject.
   from the one host its setting names, over TLS, checks and stages it under `<userData>/code/`
   (server/codeUpdates.ts) and warms its compile cache (codeWarm.ts); it runs only after his Restart, on one trial that boot.js itself judges,
   else the bundle's code (src/main/codeChoice.ts; boot.ts shares no module with index.ts). Paths go
-  through `appRoot()`, never `app.getAppPath()`, and every `app.relaunch` names its arguments
+  through `appRoot()`, never `app.getAppPath()` or `__dirname`, and every `app.relaunch` names its arguments
   (codePaths.test.ts). A base that differs needs a full release.
   [docs/agents/code-only-updates.md](docs/agents/code-only-updates.md)
 - **A new thread's access and model** — his New threads set on every start path, one rule a side:

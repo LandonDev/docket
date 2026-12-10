@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appRoot, bundleFile, unpacked } from './appRoot'
+import { appRoot, bundleFile, outFile, unpacked } from './appRoot'
 
 /**
  * The app's root from wherever the bundle put the code: out/main/index.js or a
@@ -53,6 +53,44 @@ describe('appRoot', () => {
     const found = JSON.parse(execFileSync('node', [chunk], { encoding: 'utf8' })) as { vm: string | null; mac: string }
     expect(found.vm).toBe(join(root, 'resources', 'native', 'tc-computer.exe'))
     expect(found.mac).toBe(join(root, 'resources', 'native', 'tc-computer.exe'))
+  })
+})
+
+describe('outFile', () => {
+  /** outFile bundled into a chunk as the app's main build bundles it, run there: what it names for each built entry. */
+  function fromChunk(root: string): Record<string, string> {
+    const entry = join(root, 'entry.ts')
+    writeFileSync(
+      entry,
+      `import { outFile } from ${JSON.stringify(resolve(__dirname, 'appRoot.ts'))}\n` +
+        `console.log(JSON.stringify({ gateway: outFile('main', 'gateway.js'), capture: outFile('preload', 'capture.js'), renderer: outFile('renderer') }))\n`
+    )
+    const chunk = join(root, 'out', 'main', 'chunks', 'serverMain-test.js')
+    execFileSync(resolve(__dirname, '../../../node_modules/.bin/esbuild'), [entry, '--bundle', '--platform=node', '--format=cjs', `--outfile=${chunk}`])
+    return JSON.parse(execFileSync('node', [chunk], { encoding: 'utf8' })) as Record<string, string>
+  }
+
+  it('is out/<parts> under the root', () => {
+    expect(outFile('main', 'gateway.js')).toBe(join(appRoot(), 'out', 'main', 'gateway.js'))
+  })
+
+  it('names out/main and out/preload from code in a lazy chunk, never out/main/chunks', () => {
+    const root = build()
+    expect(fromChunk(root)).toEqual({ gateway: join(root, 'out', 'main', 'gateway.js'), capture: join(root, 'out', 'preload', 'capture.js'), renderer: join(root, 'out', 'renderer') })
+  })
+
+  it('names the staged tree\u2019s own out/ under a code-only update', () => {
+    const bundle = build()
+    const staged = mkdtempSync(join(tmpdir(), 'tc-approot-staged-'))
+    dirs.push(staged)
+    mkdirSync(join(staged, 'out', 'main', 'chunks'), { recursive: true })
+    symlinkSync(join(bundle, 'package.json'), join(staged, 'package.json'))
+    expect(fromChunk(staged).gateway).toBe(join(staged, 'out', 'main', 'gateway.js'))
+  })
+
+  it('stays inside app.asar in a packed app: Electron reads a utility process, worker or preload there', () => {
+    const asar = '/x/resources/app.asar'
+    expect(appRoot(join(asar, 'out', 'main', 'chunks'), (path) => path === join(asar, 'package.json'))).toBe(asar)
   })
 })
 

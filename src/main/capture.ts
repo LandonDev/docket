@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { is } from '@electron-toolkit/utils'
 import { APP_HOST, APP_SCHEME } from './appScheme'
 import { captureWindowRef } from './captureWindow'
+import { outFile } from './server/appRoot'
 
 /**
  * Capture from anywhere (docs/agents/work-capture.md): a key he sets opens
@@ -133,7 +134,7 @@ const PREWARM_MS = 8_000
 const picturesDir = (): string => join(app.getPath('userData'), 'capture-pictures')
 
 function makeWindow(): BrowserWindow {
-  const win = new BrowserWindow(captureWindowOptions(nativeTheme.shouldUseDarkColors, join(__dirname, '../preload/capture.js')))
+  const win = new BrowserWindow(captureWindowOptions(nativeTheme.shouldUseDarkColors, outFile('preload', 'capture.js')))
   win.setAlwaysOnTop(true, 'floating')
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
   win.on('closed', () => {

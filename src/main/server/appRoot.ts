@@ -19,6 +19,15 @@ export function appRoot(start: string = typeof __dirname === 'string' ? __dirnam
 }
 
 /**
+ * A built file under `out/`: `outFile('main', 'gateway.js')`,
+ * `outFile('preload', 'capture.js')`, `outFile('renderer')`. Named from the
+ * root, never counted up from `__dirname`, which is out/main in index.js but
+ * out/main/chunks in a lazy chunk (codePaths.test.ts holds src/main to it).
+ * Under a code-only update it is the staged tree's own `out/`.
+ */
+export const outFile = (...parts: string[]): string => join(appRoot(), 'out', ...parts)
+
+/**
  * A file the bundle ships beside `out/`, by its real path. Under a code-only
  * update (docs/agents/code-only-updates.md) `appRoot()` is the staged tree's
  * folder and `resources/` there is a link to the bundle's: a program started

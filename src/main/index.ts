@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { flushCompileCache, getCompileCacheDir } from 'node:module'
 import { REVEAL_NO_WINDOW } from '@shared/contract-work-reveal'
 import { bootMark } from './server/boot'
+import { outFile } from './server/appRoot'
 import { applyHarness, bakedHarness, harnessIdentity } from './harness'
 import { dataMoveBoot } from './dataMoveBoot'
 import { SOAK_SWITCHES, soakWindow } from './soakWindow'
@@ -213,7 +214,7 @@ void bootDesktop<RunningServer>({
   // file:// origin's entries move over once (originMigration.ts).
   migrateLocalStorage: () =>
     migrateLocalStorage({
-      rendererDir: join(__dirname, '../renderer'),
+      rendererDir: outFile('renderer'),
       userData: app.getPath('userData')
     }),
   // A live Office file's tickets, before any window can ask for one (officeLive.ts).

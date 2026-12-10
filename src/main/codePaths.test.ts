@@ -42,6 +42,13 @@ describe('paths under a code-only update', () => {
     for (const call of calls) expect(call.after, `${call.file}: app.relaunch(${call.after}`).toMatch(/^\{ args: \[?(\.\.\.)?process\.argv\.slice\(1\)/)
   })
 
+  it('no file names a path from __dirname but boot.ts and appRoot.ts: a lazy chunk runs from out/main/chunks, so a built entry is outFile(...)', () => {
+    const code = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    // a -testkit.ts file serves tests alone and is never bundled
+    const users = files.filter((f) => !f.name.endsWith('-testkit.ts') && /\b__dirname\b/.test(code(f.text).replace(/typeof __dirname\b/g, ''))).map((f) => f.name)
+    expect(users.sort()).toEqual(['boot.ts', join('server', 'appRoot.ts')])
+  })
+
   it('no file counts up from __dirname to resources/: appRoot() finds it through the mirror', () => {
     const counted = files.filter((f) => /__dirname[^\n]*resources/.test(f.text)).map((f) => f.name)
     expect(counted).toEqual([])

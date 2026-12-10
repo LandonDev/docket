@@ -1,8 +1,9 @@
 import { protocol } from 'electron'
 import { readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { fenced } from './assets'
 import { mimeFor } from './mime'
+import { outFile } from './server/appRoot'
 import { lifeosAddress, withLifeosConnect } from '@shared/pagePolicy'
 
 /**
@@ -20,9 +21,9 @@ export function appIndexUrl(): string {
   return `${APP_SCHEME}://${APP_HOST}/index.html`
 }
 
-/** The built renderer beside out/main. */
+/** The built renderer, out/renderer. */
 export function rendererRoot(): string {
-  return resolve(join(__dirname, '../renderer'))
+  return outFile('renderer')
 }
 
 /** A file under `root` for an app-scheme URL, or null: wrong scheme or host,

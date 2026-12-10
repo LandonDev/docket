@@ -16,6 +16,7 @@ import { attachLiveFence } from './officeLive'
 import { QuitGate } from './quitGate'
 import { soakWindow } from './soakWindow'
 import { bootMark } from './server/boot'
+import { outFile } from './server/appRoot'
 import { windowsGate } from './windowGate'
 import { CAPTION_HEIGHT, captionInk, frameOptions, isDarkColor, BACKING, readAppearance, withPlace, type WindowAppearance, takeAppearance } from './windowFrame'
 
@@ -245,7 +246,7 @@ export function createWindow(opts: { slot?: string; from?: number } = {}): Brows
     ...frameOptions(process.platform, { dark: state.appearance ? state.appearance.scheme === 'dark' : nativeTheme.shouldUseDarkColors, icon }),
     ...(state.appearance ? {} : { backgroundColor: BACKING.dark }),
     webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
+      preload: outFile('preload', 'index.js'),
       sandbox: false,
       // The soak's window keeps its timers and paint behind other windows (soakWindow.ts).
       backgroundThrottling: !soakWindow(),
