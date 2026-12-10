@@ -137,7 +137,11 @@
   one drawing, chrome/railBones.tsx), and a file of static drawings is
   `"use no memo"`, since the React Compiler's cache code around a drawing that never
   changes is bytes for nothing (SurfaceSkeleton, cardWaits, railBones: 4.1 kB;
-  2026-12-09: 5,158.7 kB before, 5,131.6 kB after); and
+  2026-12-09: 5,158.7 kB before, 5,131.6 kB after); the Mac bridge's held row
+  takes its type and words from shared/macBridgeHeld.ts, which has no zod, so
+  the wire contract (contract-macbridge.ts with hostFacts.ts and
+  contract-macjobs.ts) stays out of the first paint (2026-12-10: 5,140.4 kB
+  with it, 5,120.7 kB without); and
   `scripts/check-bundle-size.ts` (`bun run check:bundle`, in `bun run
   build` and the release gate) fails when the index chunk's static closure
   passes 5 MiB + 16 KiB or holds one of the lazy modules (the Base UI primitives

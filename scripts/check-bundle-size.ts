@@ -75,6 +75,10 @@ export const NEVER_IN_ENTRY = [
   'src/shared/computer/protocol.ts',
   'src/shared/computer/descriptions.ts',
   'src/shared/computer/confirmSchema.ts',
+  // The Mac bridge's wire contract and what it imports (hostFacts.ts, contract-macjobs.ts): the renderer reads
+  // the held row's words from macBridgeHeld.ts and the rest as types (2026-12-10: 5,140.4 kB over the budget).
+  'src/shared/contract-macbridge.ts',
+  'src/shared/hostFacts.ts',
   // The full capability table imports every Work contract (333 kB); first paint asks lib/linkMayCore.ts (D5).
   'src/shared/capabilities.ts',
   // surfaces
