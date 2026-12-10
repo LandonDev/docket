@@ -8,7 +8,7 @@ import type { SessionMeta } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
 import { CHILDREN_PREFIX, CrossHostAgents, placingWords, type RemoteLanding } from './crossHostAgents'
 import { CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, setBatchOwnerLookup } from './orchestration'
-import { HostLinks } from './remote/hostLinks'
+import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { BatchTimeline } from './batchTimeline'
 import { openDb, Store } from './db'
 import { PeerCalls, handlePeerRequest, servePeerCall, type LinkRequest, type PeerCallHandler, type PeerSocket } from './remote/peerCalls'
@@ -60,6 +60,9 @@ function setup(
     settings?: Map<string, string>
     /** What placement reads (`hosts.facts`); unset, `mac` is the default Mac alone. */
     hosts?: () => HostsAnswer
+    /** The box's list of his computers, read by the way through the box (lane E4); `carrier` names the box that carries. */
+    roster?: RelayRoster
+    carrier?: string
   } = {}
 ) {
   const calls = new PeerCalls(BOX, () => {})
@@ -118,7 +121,14 @@ function setup(
       append: (_id, event) => appended.push(event),
       deliverAgentReport: (_id, report) => reports.push(report)
     },
-    links: new HostLinks({ calls, offer: CROSS_HOST_OFFER, link: (id) => linked[id] ?? null, linkIds: () => Object.keys(linked) }),
+    links: new HostLinks({
+      calls,
+      offer: CROSS_HOST_OFFER,
+      link: (id) => linked[id] ?? null,
+      linkIds: () => Object.keys(linked),
+      ...(opts.roster ? { features: () => ['threads.forward'], self: BOX, listed: (b: string) => opts.roster!.rows(b) } : {})
+    }),
+    ...(opts.carrier ? { carrier: (from: string) => from === opts.carrier } : {}),
     link: (id) => linked[id] ?? null,
     macPeerOf: () => opts.bridged ?? null,
     ...(opts.macs ? { macs: opts.macs(calls) } : {}),
@@ -1178,6 +1188,32 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     expect(landings).toHaveLength(1)
     expect(replies).toEqual([{ method: 'peer.reply', params: { callId: 'c9', ok: true, result: { hold: false } } }])
     expect(agents.onPeerPush(BOX2, { push: 'peer.call', callId: 'c1', method: 'mac.run', params: {}, deadlineMs: 1 } as never)).toBe(false)
+  })
+  it('E4: a thread started through the box on a computer this one has no link to, and its settle carried back, are that computer\'s', async () => {
+    const MINI = `env_${'i'.repeat(22)}`
+    const roster = new RelayRoster()
+    roster.set(BOX2, [{ environmentId: MINI, link: 'up', features: ['threads.forward'], kind: 'own' }])
+    const forwards: { method: string; params: unknown }[] = []
+    const replies: unknown[] = []
+    const box: LinkRequest = async (method, params) => {
+      if (method.startsWith('peer.')) return void replies.push(params)
+      forwards.push({ method, params })
+      return { sessionId: 'mini1', title: 'On the mini', cwd: '/x', projectId: 'p1' }
+    }
+    const { agents } = setup({ linked: { [BOX2]: box }, parent: master, roster, carrier: BOX2 })
+    await agents.startThread(master, MINI, { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+    expect(forwards).toMatchObject([{ method: 'thread.forward', params: { target: MINI, method: 'thread.start' } }])
+    const settle = { from: MINI, sessionId: 'mini1', parentSessionId: 'master-1', title: 'On the mini', status: 'idle', reply: 'done', pending: null }
+    expect(agents.onPeerPush(BOX2, { push: 'peer.call', callId: 'c2', method: 'crossHost.settled', params: settle, deadlineMs: 10_000 } as never)).toBe(true)
+    await new Promise((r) => setTimeout(r, 5))
+    expect(replies).toEqual([{ callId: 'c2', ok: true, result: { ok: true } }])
+    expect(agents.batchChildren('master-1').find((c) => c.sessionId === 'mini1')).toMatchObject({ environmentId: MINI, status: 'idle' })
+    // A host that carries nothing may not speak for another.
+    const plain = setup({ linked: { [BOX2]: box }, parent: master })
+    replies.length = 0
+    plain.agents.onPeerPush(BOX2, { push: 'peer.call', callId: 'c3', method: 'crossHost.settled', params: settle, deadlineMs: 10_000 } as never)
+    await new Promise((r) => setTimeout(r, 5))
+    expect(replies).toMatchObject([{ callId: 'c3', ok: false }])
   })
 })
 

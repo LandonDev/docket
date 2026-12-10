@@ -260,6 +260,9 @@ const isMarked = (session: SessionMeta): boolean => !isWork(session) && session.
 export interface CrossHostAgentsDeps {
   /** This host's own environment id. */
   environmentId: string
+  /** Whether a host is the box that carries calls between his computers (lane E4): a report it sends may name the
+   *  computer it carried it from. Absent: every report is its sender's own. */
+  carrier?: (from: string) => boolean
   store: {
     getSetting(key: string): string | null
     setSetting(key: string, value: string | null): void
@@ -442,7 +445,8 @@ export class CrossHostAgents {
       if (placed.host) return { host: placed.host, why: placed.why }
       throw new Error(online.some((id) => this.macs.isMac(id)) && placed.why ? placed.why : noMac)
     }
-    const pool = reachable
+    // Through the box (lane E4) only by name or `any`: an unnamed start keeps to the hosts this one links to itself.
+    const pool = reachable.filter((r) => r.via !== 'relay')
     if (pool.length === 1) return { host: pool[0].id, why: null }
     if (pool.length === 0) throw new Error(noMac)
     throw new Error(
@@ -486,7 +490,7 @@ export class CrossHostAgents {
     return reachable.map((r) => ({
       id: r.id,
       name: this.deps.hostName?.(r.id) ?? r.id,
-      alias: r.via === 'registered' ? (r.id === mac ? MAC_HOST_ALIAS : null) : linked.length === 1 ? BOX_HOST_ALIAS : null
+      alias: r.via === 'registered' ? (r.id === mac ? MAC_HOST_ALIAS : null) : r.via === 'link' && linked.length === 1 ? BOX_HOST_ALIAS : null
     }))
   }
 
@@ -1897,10 +1901,13 @@ export class CrossHostAgents {
       push as Extract<MacBridgePush, { push: 'peer.call' }>,
       from,
       async (method, params) => {
-        if ((method as string) === 'crossHost.settled') return this.settled(from, CrossHostSettledSchema.parse(params))
-        if ((method as string) === 'crossHost.status') return this.status(from, CrossHostStatusSchema.parse(params))
-        if ((method as string) === 'crossHost.child') return this.child(from, CrossHostChildSchema.parse(params))
-        return this.landing(from, CrossHostLandingSchema.parse(params))
+        // A report the box carried back from the computer a thread of this one's runs on (lane E4) is that computer's.
+        const named = (params as { from?: unknown } | null)?.from
+        const host = typeof named === 'string' && named !== from && this.deps.carrier?.(from) ? named : from
+        if ((method as string) === 'crossHost.settled') return this.settled(host, CrossHostSettledSchema.parse(params))
+        if ((method as string) === 'crossHost.status') return this.status(host, CrossHostStatusSchema.parse(params))
+        if ((method as string) === 'crossHost.child') return this.child(host, CrossHostChildSchema.parse(params))
+        return this.landing(host, CrossHostLandingSchema.parse(params))
       },
       request,
       this.log

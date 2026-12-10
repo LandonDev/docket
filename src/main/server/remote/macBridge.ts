@@ -446,6 +446,12 @@ export class MacBridge {
     return parsed.success ? parsed.data : 'off'
   }
 
+  /** The policy stored for a host, or null when none was ever set (a forwarded asker's terms read it, lane E4). */
+  policySet(envId: string): MacBridgePolicy | null {
+    const parsed = MacBridgePolicySchema.safeParse(this.deps.store.getSetting(`${POLICY_PREFIX}${envId}`))
+    return parsed.success ? parsed.data : null
+  }
+
   setPolicy(envId: string, policy: MacBridgePolicy): MacBridgeHostPolicy[] {
     this.knownHost(envId)
     const offered = this.computerOffered(envId)

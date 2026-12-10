@@ -450,6 +450,19 @@ devices/hostRules.ts), and "if turned on" is his switch on the giver for that co
 not a row: it has its own table, the watch rule (src/shared/video/watchRule.ts), since its cells read the watched
 computer's switch and a Work tile's sector.
 
+## Threads from any of his computers on any other
+
+Lane E4. A thread on any Mac starts and supervises threads on any of his computers through the box: Macs never link to
+each other. The asking Mac's `HostLinks` reaches a computer the box lists by a third way, `relay`, as
+`thread.forward` on its own link; the box asks `mayAct`'s `command` row (`forwardRefusal`, src/shared/forwarding.ts),
+refuses a given or managed asker or target, the asker itself and the box, carries one hop, and keeps who asked for each
+thread it started (`crossHost.forwarded.<target>.<sessionId>`), so the asker reaches only those and their reports go back
+only to it; a settle for an asker out of reach waits on the box. The target judges again (`forwardTerms`): its kind,
+the giver's switch for that asker, the Mac bridge policy it gives the asker (never the box's), and the asker's cap.
+`ForwardAsker` and the record are the shape N3's `bridge.forward` and N5's move reuse. The account: docs/box.md
+"Through the box". Tests: `src/shared/forwarding.test.ts`, `remote/threadForward.test.ts`, `remote/hostLinks.test.ts`,
+`remote/crossHostThreads.test.ts` and `crossHostAgents.test.ts` ("lane E4", "E4").
+
 ## One of his own computers
 
 B1 turns `own` on: the giver picks it in the setup link's dialog, or with Change… on the computer's page, and the box

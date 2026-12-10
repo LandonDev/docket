@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ServerFrame } from '@shared/contract'
 import type { MacBridgePush } from '@shared/contract-macbridge'
-import { HostLinks } from './hostLinks'
+import { HostLinks, RelayRoster } from './hostLinks'
 import { PeerAnswerLost, PeerCallDropped, PeerCalls, PeerOfflineError, answerLost, handlePeerRequest, type LinkRequest } from './peerCalls'
 
 const MAC = `env_${'m'.repeat(22)}`
@@ -107,3 +107,82 @@ describe('HostLinks', () => {
     expect(hosts.reachable()).toEqual([])
   })
 })
+
+describe('HostLinks: the way through the box (lane E4)', () => {
+  const MINI = `env_${'i'.repeat(22)}`
+  const PC = `env_${'p'.repeat(22)}`
+  const SELF = `env_${'s'.repeat(22)}`
+  function relaySetup(boxFeatures: string[] = ['threads.forward']) {
+    const calls = new PeerCalls(SELF, () => {})
+    const roster = new RelayRoster()
+    let boxUp = true
+    const sent: { method: string; params: unknown; timeoutMs?: number }[] = []
+    let answer: (method: string, params: unknown) => unknown = () => ({ ok: true })
+    const hosts = new HostLinks({
+      calls,
+      offer: 'threads',
+      link: (id) => (id === BOX && boxUp ? async (method, params, opts) => (sent.push({ method, params, timeoutMs: opts?.timeoutMs }), answer(method, params)) : null),
+      linkIds: () => [BOX],
+      features: () => boxFeatures,
+      self: SELF,
+      listed: (box) => roster.rows(box)
+    })
+    roster.set(BOX, [
+      { environmentId: SELF, link: 'up', features: ['threads.forward'], kind: 'own' },
+      { environmentId: BOX, link: 'up', features: ['threads.forward'] },
+      { environmentId: MINI, link: 'up', features: ['threads.forward', 'threads.startOnce'], kind: 'own' },
+      { environmentId: PC, link: 'up', features: ['threads.forward'], kind: 'given' },
+      { environmentId: OLD, link: 'up', features: [], kind: 'own' }
+    ])
+    return { hosts, roster, sent, setAnswer: (f: typeof answer) => (answer = f), boxDown: () => (boxUp = false) }
+  }
+
+  it("reaches one of his own computers the box lists up by thread.forward to the box; never itself, the box, a given computer or an older app", async () => {
+    const { hosts, sent } = relaySetup()
+    expect(hosts.reachable()).toEqual([
+      { id: BOX, via: 'link' },
+      { id: MINI, via: 'relay' }
+    ])
+    expect(hosts.via(MINI)).toBe('relay')
+    expect(hosts.via(PC)).toBeNull()
+    expect(hosts.via(SELF)).toBeNull()
+    expect(hosts.offers(MINI, 'threads.startOnce')).toBe(true)
+    expect(hosts.offers(MINI, 'threads.reach')).toBe(false)
+    expect(hosts.refusal(PC)).toMatch('only his own computers')
+    expect(hosts.refusal(OLD)).toMatch('an older app there')
+    await hosts.call(MINI, 'thread.start', { caller: 'c', args: {} }, 7_000)
+    expect(sent).toEqual([{ method: 'thread.forward', params: { target: MINI, method: 'thread.start', params: { caller: 'c', args: {} }, deadlineMs: 7_000 }, timeoutMs: 12_000 }])
+  })
+
+  it('a box that carries no forwards, or a computer it lists down, is no way; the box answering offline, or its link gone, reads as the host offline', async () => {
+    expect(relaySetup([]).hosts.via(MINI)).toBeNull()
+    const { hosts, roster, setAnswer, boxDown } = relaySetup()
+    roster.onPush(BOX, { push: 'hosts', host: { environmentId: MINI, link: 'down', features: ['threads.forward'], kind: 'own' } })
+    expect(hosts.via(MINI)).toBeNull()
+    expect(hosts.refusal(MINI)).toMatch('no live link to the box')
+    roster.onPush(BOX, { push: 'presence', hosts: [{ environmentId: MINI, link: 'up', features: ['threads.forward'], kind: 'own' }] })
+    expect(hosts.via(MINI)).toBe('relay')
+    setAnswer(() => {
+      throw new Error(`host offline: ${MINI} has no live link to the box`)
+    })
+    await expect(hosts.call(MINI, 'thread.check', {}, 5_000)).rejects.toBeInstanceOf(PeerOfflineError)
+    setAnswer(() => {
+      throw new Error('forbidden: a given computer takes no threads')
+    })
+    await expect(hosts.call(MINI, 'thread.check', {}, 5_000)).rejects.toThrow('forbidden')
+    boxDown()
+    expect(hosts.via(MINI)).toBeNull()
+  })
+
+  it("the roster takes the box's hosts.facts answer when the link comes up, and keeps what it had when none comes", async () => {
+    const roster = new RelayRoster()
+    await roster.ask(BOX, async () => ({ hosts: [{ environmentId: MINI, name: 'Mac mini', link: 'up', kind: 'own', features: ['threads.forward'], facts: {} }, { bad: true }] }))
+    expect(roster.rows(BOX)).toEqual([{ environmentId: MINI, name: 'Mac mini', link: 'up', kind: 'own', features: ['threads.forward'] }])
+    expect(roster.nameOf(MINI)).toBe('Mac mini')
+    await roster.ask(BOX, async () => {
+      throw new Error('older box')
+    })
+    expect(roster.rows(BOX)).toHaveLength(1)
+  })
+})
+

@@ -128,7 +128,9 @@ import type { HardwareSaid, IdentityCheck } from '@shared/hardware'
 import { handlePeerPull, macWriteStages } from './macWriteStage'
 import { MacBridge, handleMacBridge } from './remote/macBridge'
 import { CrossHostThreads, crossHostOffers } from './remote/crossHostThreads'
-import { HostLinks } from './remote/hostLinks'
+import { HostLinks, RelayRoster } from './remote/hostLinks'
+import { ThreadForwardRelay } from './remote/threadForward'
+import { FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
 import { CROSS_HOST_OFFER, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, hostDevicesOffers, isMacHost } from './devices/hostDevices'
@@ -1030,6 +1032,7 @@ export async function startServer(
       onPush: (from, push) => {
         // The menu bar's masters (mastersWatch.ts) fold what the link already carries; nothing is consumed.
         mastersWatchRef?.onPeerPush(from, push)
+        relayRosterRef?.onPush(from, push)
         if (given?.onPeerPush(from, push)) return
         // The giver hears its computers' news from the box: a setup link's claim, an ack (the first manifest after Allow).
         if (push.push === 'device-joined' && push.pairingId) return void setupLinksRef?.onJoined(push.pairingId).catch((err) => console.log(`[devices] setup claim not checked (${(err as Error).message})`))
@@ -1113,6 +1116,7 @@ export async function startServer(
   }
   // The menu bar's masters (mastersWatch.ts), built once the batch engine is up; the links' pushes reach it through this.
   let mastersWatchRef: MastersWatch | null = null
+  let relayRosterRef: RelayRoster | null = null
   // The batch engine (below), built after the links: a link coming up reaches it through this.
   let batchRunsRef: Batches | null = null
   // The far threads' service (below), built after the links: a link coming up reaches it through this.
@@ -1473,7 +1477,22 @@ export async function startServer(
     })
     return [...dialed, ...registered]
   }
-  const hostLinks = new HostLinks({ calls: peerCalls, offer: CROSS_HOST_OFFER, link: peerRequest, linkIds: () => listEnvironments(store).map((e) => e.id), features: (id) => peers.get(id)?.features ?? null })
+  // The box's list of his computers, kept here so a thread can name one it has no link to (lane E4, `relay`).
+  const relayRoster = new RelayRoster()
+  relayRosterRef = relayRoster
+  peers.onLinkUp((id) => void relayRoster.ask(id, peerRequest(id)))
+  const hostLinks = new HostLinks({
+    calls: peerCalls,
+    offer: CROSS_HOST_OFFER,
+    link: peerRequest,
+    linkIds: () => listEnvironments(store).map((e) => e.id),
+    features: (id) => peers.get(id)?.features ?? null,
+    self: environmentId,
+    listed: (box) => relayRoster.rows(box)
+  })
+  // The box carries a call one of his computers makes to another (lane E4); a settle kept for one away goes as it registers.
+  const threadForward = new ThreadForwardRelay({ environmentId, store, kindOf: (id) => kindOfRef?.(id) ?? null, links: hostLinks })
+  peerCalls.onRegister((id) => void threadForward.registered(id))
   // The hosts this one knows: the ones it saved (and dials), and the ones
   // that dialed it and registered (the Mac on the box), named by their key.
   const knownHosts = (): { id: string; name: string }[] => {
@@ -1481,7 +1500,7 @@ export async function startServer(
     const registered = peerCalls.registeredIds().filter((id) => !saved.some((e) => e.id === id)).map((id) => ({ id, name: shortHostName(peerCalls.info(id)?.name ?? peerCalls.nameOf(id) ?? id) }))
     return [...saved, ...registered]
   }
-  const hostNameOf = (id: string): string | null => knownHosts().find((e) => e.id === id)?.name ?? null
+  const hostNameOf = (id: string): string | null => knownHosts().find((e) => e.id === id)?.name ?? relayRoster.nameOf(id)
   // The Mac bridge (docs/box.md): this host as the Mac, answering the hosts it
   // links to under its own policy; and as the box, asking a registered Mac.
   const macBridge = new MacBridge({
@@ -1556,7 +1575,20 @@ export async function startServer(
       projectName: meta.projectId ? (registry.getProject(meta.projectId)?.name ?? null) : null
     }),
     // A thread whose landing still runs here is not done to the batch that asks (thread.list): a read, never a change.
-    landing: (id) => mergeReviews()?.landing(id) ?? null
+    landing: (id) => mergeReviews()?.landing(id) ?? null,
+    // A call the box carried from another of his computers (lane E4): judged here by this computer's kind, the giver's
+    // switch for that asker and the Mac bridge policy this computer gives it (shared/forwarding.ts `forwardTerms`).
+    forwarded: {
+      carrier: (from) => hostLinks.via(from) === 'link' && hostLinks.offers(from, FORWARD_FEATURE),
+      terms: (asker, permission) =>
+        forwardTerms({
+          asker,
+          self: givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver',
+          turnedOn: fenceOpen.of(asker.environmentId),
+          policy: macBridge.policySet(asker.environmentId),
+          permission
+        })
+    }
   })
   crossHostThreadsRef = crossHostThreads
   // A thread another host started here waits in line at that host's cap on this one (scheduler.ts `callerCap`).
@@ -2612,6 +2644,7 @@ export async function startServer(
   let homeComputers: OrderComputer[] = []
   const crossHostAgents = new CrossHostAgents({
     environmentId,
+    carrier: (from) => hostLinks.via(from) === 'link' && hostLinks.offers(from, FORWARD_FEATURE),
     store,
     sessions: registry,
     links: hostLinks,
@@ -4095,6 +4128,13 @@ export async function startServer(
                     ? crossHostAgents.child(from, req.params)
                     : crossHostAgents.landing(from, req.params)
           })
+        }
+        // One of his computers asking for a thread on another it has no link to: the box carries it (remote/threadForward.ts).
+        if (req.method === 'thread.forward') {
+          if (principal.kind !== 'remote') throw new Error('forbidden: thread.forward is for another host\'s main process')
+          const asker = peerCalls.environmentOf(connection)
+          if (!asker) throw new Error('thread.forward needs a registered peer: send peer.register on this socket first')
+          return sendFrame({ id: req.id, ok: true, result: await threadForward.forward(asker, req.params) })
         }
         // Another host asking for a thread here (the Mac → the box): the thread.* methods as requests, the caller the socket's registration.
         if (req.method.startsWith('thread.')) {

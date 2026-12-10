@@ -59,8 +59,9 @@ export const CONTRACT_VERSION = 1
  *  (contract-crosshost.ts `START_ONCE`). Round 14's `cleanup.guarded` is withdrawn with the archive checkbox it
  *  gated (I R15): a batch archive never deletes anything on any host, so there is nothing to advertise.
  *  `threads.reach`: it asks the one reach rule at every far read and applies a source's fence to what it is told
- *  automatically (contract-crosshost.ts `CROSS_HOST_REACH`). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach'] as const
+ *  automatically (contract-crosshost.ts `CROSS_HOST_REACH`). `threads.forward`: it carries (the box) or takes (a target) a
+ *  call one of his computers makes to another through the box (shared/forwarding.ts `FORWARD_FEATURE`). */
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without
@@ -550,6 +551,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'crossHost.status': 'admin',
   'crossHost.child': 'admin',
   'thread.start': 'admin',
+  // His computer's call for another, carried by the box (shared/forwarding.ts): judged by kind there and on the target.
+  'thread.forward': 'admin',
   'thread.spawn': 'admin',
   'thread.send': 'admin',
   'thread.list': 'admin',

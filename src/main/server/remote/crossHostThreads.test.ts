@@ -1,3 +1,4 @@
+import { forwardTerms } from '@shared/forwarding'
 import { CROSS_HOST_REACH } from '@shared/contract-crosshost'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -221,6 +222,8 @@ function service(
     ensureLinked?: ConstructorParameters<typeof CrossHostThreads>[0]['ensureLinked']
     digest?: (m: SessionMeta) => { digest: string; projectName: string | null }
     landing?: (sessionId: string) => string | null
+    forwarded?: ConstructorParameters<typeof CrossHostThreads>[0]['forwarded']
+    links?: ConstructorParameters<typeof CrossHostThreads>[0]['links']
     /** the store of a host restarting on the same disk */
     settings?: Map<string, string>
     /** its threads' rows, there before it boots */
@@ -237,6 +240,8 @@ function service(
     ...(opts.ensureLinked ? { ensureLinked: opts.ensureLinked } : {}),
     ...(opts.digest ? { digest: opts.digest } : {}),
     ...(opts.landing ? { landing: opts.landing } : {}),
+    ...(opts.forwarded ? { forwarded: opts.forwarded } : {}),
+    ...(opts.links ? { links: opts.links } : {}),
     environmentId: MAC,
     store: {
       getSetting: (k) => settings.get(k) ?? null,
@@ -3547,3 +3552,86 @@ describe('CrossHostThreads: the builds a host owes its owner word of', () => {
     }
   })
 })
+
+describe('CrossHostThreads: a call the box carried from another of his computers (lane E4)', () => {
+  const ASKER = `env_${'a'.repeat(22)}`
+  const asker: CrossHostCaller = { environmentId: ASKER, sessionId: 'mini-thread', title: 'Mini thread', permission: 'auto' }
+  const own = { environmentId: ASKER, kind: 'own' as const }
+  /** This Mac as one of his own (or the giver), the box its carrier, a policy for the asker when one is set. */
+  function forwardedService(o: { self?: 'own' | 'giver' | 'given'; turnedOn?: boolean; policy?: 'off' | 'read' | 'read+run' | 'full' | null; maxThreads?: (envId: string) => number } = {}) {
+    const reported: { host: string; method: string; params: unknown }[] = []
+    const links = {
+      reachable: () => [],
+      via: () => null,
+      refusal: () => null,
+      offers: () => true,
+      call: async <T,>(host: string, method: string, params: unknown): Promise<T> => (reported.push({ host, method, params }), { ok: true } as T)
+    }
+    const made = service({
+      links,
+      ...(o.maxThreads ? { maxThreads: o.maxThreads } : {}),
+      forwarded: {
+        carrier: (from) => from === BOX,
+        terms: (a, permission) => forwardTerms({ asker: a, self: o.self ?? 'own', turnedOn: !!o.turnedOn, policy: o.policy ?? null, permission })
+      }
+    })
+    return { ...made, reported }
+  }
+
+  it("starts, sends, waits and settles as the asker's thread: owned by the asker, counted against its cap, its settle told to the asker once", async () => {
+    vi.useFakeTimers()
+    const { svc, registry, reported } = forwardedService({ maxThreads: (id) => (id === ASKER ? 3 : 0) })
+    const { sessionId } = (await svc.handle('thread.start', { caller: asker, args: startArgs, forwarded: own }, ctx)) as { sessionId: string }
+    expect(svc.ownerOf(sessionId)).toBe(ASKER)
+    expect(svc.callerCap(sessionId)).toMatchObject({ key: ASKER, max: 3 })
+    expect(registry.get(sessionId)?.permission).toBe('auto')
+    await svc.handle('thread.send', { caller: asker, args: { sessionId, message: 'go on' }, forwarded: own }, ctx)
+    registry.setStatus(sessionId, 'running')
+    const waiting = svc.handle('thread.wait', { caller: asker, args: { sessionId, deadlineMs: 60_000 }, forwarded: own }, { ...ctx, deadlineAt: Date.now() + 120_000 }) as Promise<{ settled: boolean }>
+    await vi.advanceTimersByTimeAsync(1)
+    registry.setStatus(sessionId, 'idle')
+    expect((await waiting).settled).toBe(true)
+    await vi.advanceTimersByTimeAsync(500)
+    const settles = reported.filter((r) => r.method === 'crossHost.settled')
+    expect(settles).toHaveLength(1)
+    expect(settles[0]).toMatchObject({ host: ASKER, params: { from: MAC, sessionId } })
+    svc.close()
+    vi.useRealTimers()
+  })
+
+  it("refuses another asker's thread, a forward from a host that is not the carrier, and an asker the forward does not name", async () => {
+    const { svc } = forwardedService()
+    const { sessionId } = (await svc.handle('thread.start', { caller: asker, args: startArgs, forwarded: own }, ctx)) as { sessionId: string }
+    const other = { environmentId: 'env_other', kind: 'own' as const }
+    await expect(svc.handle('thread.send', { caller: { ...asker, environmentId: 'env_other' }, args: { sessionId, message: 'x' }, forwarded: other }, ctx)).rejects.toThrow('not a thread this host started')
+    // The box's own thread does not reach it either.
+    await expect(svc.handle('thread.send', { caller, args: { sessionId, message: 'x' } }, ctx)).rejects.toThrow('not a thread this host started')
+    await expect(svc.handle('thread.start', { caller: asker, args: startArgs, forwarded: own }, { ...ctx, from: 'env_other' })).rejects.toThrow('does not know that host')
+    await expect(svc.handle('thread.start', { caller: asker, args: startArgs, forwarded: { ...own, environmentId: 'env_other' } }, ctx)).rejects.toThrow('names another computer')
+    // A host with no carrier takes no forwarded call.
+    const plain = service()
+    await expect(plain.svc.handle('thread.start', { caller: asker, args: startArgs, forwarded: own }, ctx)).rejects.toThrow('only from the box it links to')
+  })
+
+  it('a given asker is refused by kind; the giver refuses an own asker until he turns it on, then counts it', async () => {
+    await expect(forwardedService().svc.handle('thread.start', { caller: asker, args: startArgs, forwarded: { ...own, kind: 'given' } }, ctx)).rejects.toThrow('only his own computers')
+    await expect(forwardedService({ self: 'given' }).svc.handle('thread.start', { caller: asker, args: startArgs, forwarded: own }, ctx)).rejects.toThrow('takes no threads from his other computers')
+    const closed = forwardedService({ self: 'giver' })
+    await expect(closed.svc.handle('thread.start', { caller: asker, args: startArgs, forwarded: own }, ctx)).rejects.toThrow('once he turns that computer on here')
+    expect(closed.registry.list()).toHaveLength(0)
+    const open = forwardedService({ self: 'giver', turnedOn: true })
+    const { sessionId } = (await open.svc.handle('thread.start', { caller: asker, args: startArgs, forwarded: own }, ctx)) as { sessionId: string }
+    expect(open.svc.ownerOf(sessionId)).toBe(ASKER)
+  })
+
+  it("runs under the policy this computer gives the asker, never the box's: off refuses, read cuts to safe", async () => {
+    await expect(forwardedService({ policy: 'off' }).svc.handle('thread.start', { caller: asker, args: startArgs, forwarded: own }, ctx)).rejects.toThrow('policy for')
+    const read = forwardedService({ policy: 'read' })
+    const { sessionId } = (await read.svc.handle('thread.start', { caller: asker, args: startArgs, forwarded: own }, ctx)) as { sessionId: string }
+    expect(read.registry.get(sessionId)?.permission).toBe('safe')
+    // The box's own thread on the same host keeps its permission.
+    const box = (await read.svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    expect(read.registry.get(box.sessionId)?.permission).toBe('auto')
+  })
+})
+

@@ -68,7 +68,8 @@ import {
 } from '@shared/contract-crosshost'
 import type { WorkspaceMeta } from '@shared/domain'
 import { fencedSession, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
-import type { EventRow, SessionMeta, SessionStatus, UserTextBy } from '@shared/events'
+import type { EventRow, PermissionPolicy, SessionMeta, SessionStatus, UserTextBy } from '@shared/events'
+import { ForwardAskerSchema, type ForwardAsker } from '@shared/forwarding'
 import { looksAtWork, showingCount, type LooksDoc } from '@shared/looks'
 import { threadFact } from '../batchTimeline'
 import type { EnsureLinkedArgs, ProjectLinkFacts } from '@shared/projectLinks'
@@ -250,6 +251,15 @@ export interface CrossHostThreadsDeps {
   digest?: (meta: SessionMeta) => { digest: string; projectName: string | null }
   /** Where a thread's landing stands while merge_branch still runs for it, else null (mergeReview.ts `landing`): read only. */
   landing?: (sessionId: string) => string | null
+  /**
+   * Calls the box carries from another of his computers (shared/forwarding.ts): whether a host is the box that carries
+   * them to this one, and this host's terms for the asker (its kind, the giver's switch, the Mac bridge policy this host
+   * gives the asker, never the box's). Absent: none is taken. The thread counts against the asker's cap here.
+   */
+  forwarded?: {
+    carrier: (from: string) => boolean
+    terms: (asker: ForwardAsker, permission: PermissionPolicy) => { ok: true; permission: PermissionPolicy } | { ok: false; reason: string }
+  }
 }
 
 /** The last landing of a thread here that another host's batch counts (`keepLanded`), per thread. */
@@ -700,6 +710,17 @@ export class CrossHostThreads {
     return true
   }
 
+  /** The asker of a call the box carried (lane E4): its caller, with the permission this host's terms give it. */
+  private forwardedCaller(from: string, raw: unknown, named: CrossHostCaller): CrossHostCaller {
+    const forward = this.deps.forwarded
+    if (!forward?.carrier(from)) throw new Error('this host takes a forwarded call only from the box it links to')
+    const asker = ForwardAskerSchema.parse(raw)
+    if (asker.environmentId !== named.environmentId) throw new Error('the forwarded call names another computer as its caller')
+    const terms = forward.terms(asker, named.permission)
+    if (!terms.ok) throw new Error(`forbidden: ${terms.reason}`)
+    return { ...named, permission: terms.permission }
+  }
+
   async handle(
     method: CrossHostPeerMethod,
     params: CrossHostCallParams,
@@ -707,8 +728,10 @@ export class CrossHostThreads {
   ): Promise<unknown> {
     const env = this.deps.environments().find((e) => e.id === ctx.from)
     if (!env) throw new Error('this Mac does not know that host')
-    const caller = CrossHostCallerSchema.parse(params?.caller)
-    if (caller.environmentId !== ctx.from) throw new Error('the call names another host as its caller')
+    const named = CrossHostCallerSchema.parse(params?.caller)
+    // A call the box carried from another of his computers runs as that computer's, on this host's terms for it.
+    const caller = params?.forwarded !== undefined ? this.forwardedCaller(ctx.from, params.forwarded, named) : named
+    if (caller.environmentId !== ctx.from && params?.forwarded === undefined) throw new Error('the call names another host as its caller')
     // What a host says it knows, kept: a call that says nothing of it (a Work read or call, an older path) leaves what
     // was heard as it is. Only a host that has never said reads as an older owner.
     if (caller.protocol !== undefined) this.heardOwner(ctx.from, caller.protocol)

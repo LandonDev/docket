@@ -3030,6 +3030,49 @@ follow the batch's Pause and Archive. A link that drops leaves the thread
 queued, and its settle is kept for its owner (`crossHost.settleOwed`). The
 Mac's running cap and load guard for commands are untouched.
 
+#### Through the box: a thread on any Mac names any host
+
+Macs never link to each other (lane E4, docs/agents/several-computers.md). A
+Mac's `HostLinks` has a third way, `relay`, for a computer the box lists up,
+of kind `own` or `giver`, that names the `threads.forward` feature, when the
+box this Mac links to names it too: the call goes to the box as
+`thread.forward {target, method, params, deadlineMs}` on the Mac's own link.
+The Mac keeps the box's list of computers from its `hosts.facts` answer when
+the link comes up and its `presence` and `hosts` pushes after
+(`RelayRoster`, remote/hostLinks.ts). A relayed host is reached by its
+environment id or picked by `any`; it never takes the `mac` or `box` alias,
+and an unnamed start keeps to the hosts this one links to itself.
+
+The box (`remote/threadForward.ts`, `ThreadForwardRelay`) takes the asker
+to be the computer its socket registered as and judges the call by kind
+(`forwardRefusal`, `mayAct`'s `command` row, src/shared/forwarding.ts): only
+the giver or an `own` computer asks, never to itself, the box, a given or a
+managed computer. It carries start, spawn, send, list, events, read, check,
+wait, interrupt, answer, pause, resume and archive; Work asks and the
+batch's join, adopt, askRule and rules stay between hosts that link to each
+other. It carries one hop: a call that came through the box goes no
+further. It calls the target with the asker named (`forwarded: {environmentId,
+kind}`, `ForwardAsker`) and keeps who asked for each thread it started
+(`crossHost.forwarded.<target>.<sessionId>`, a `childId` kept before the
+call so a resend reaches it); the asker reaches only those. A report
+(`crossHost.settled`, `.status`, `.child`, `.landing`) from the computer a
+carried thread runs on goes back through the box only to that thread's
+asker, the sender named in it. A settle for an asker out of reach waits on
+the box (`crossHost.forwardOwed.<asker>`, the newest per thread) and goes
+when that computer registers again; another report fails and its sender's
+own retry holds it. Plan two's `bridge.forward` (N3) and move (N5) reuse the
+asker and the record.
+
+The target (`CrossHostThreads.handle`) takes a forwarded call only from the
+box it links to, and judges it again (`forwardTerms`): `mayAct` for the
+asker's kind and its own; on the giver, nothing until he turns that
+computer on (Settings → Computers, B1's switch); then the Mac bridge policy
+it stored for the asker, never the box's: `off` refuses, `read` cuts the
+thread's permission to `safe`, `read+run` to `edits`, `full` or none set
+leaves the asker's. The thread is the asker's there: its owner mark, its
+cap (`macBridge.maxThreads.<asker>`, default 2) and its settle all name the
+asker, and its reports reach the asker through the box by the same relay.
+
 What a thread started, spawned or adopted elsewhere is kept on the asking
 side in `crossHost.children.<sessionId>` with the last state seen, so
 `list_agents` still names it, marked `linkDown`, while the host is away.

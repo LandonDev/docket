@@ -4,6 +4,7 @@ import { AGENT_TYPES, REASONING_LEVELS } from './catalog'
 import { ThreadTypeSchema } from './domain'
 import { PermissionPolicySchema, type SessionStatus } from './events'
 import { EffectiveRulesSchema } from './rules'
+import { FORWARD_MAX_MS, type ForwardAsker } from './forwarding'
 
 // Threads on another host (docs/box.md "Threads across hosts"). A thread
 // on either host starts a thread, or spawns a subagent, on the other and
@@ -468,7 +469,21 @@ export type CrossHostArgs =
 export interface CrossHostCallParams {
   caller: CrossHostCaller
   args: CrossHostArgs
+  /** Set by the box on a call it carried from another computer (shared/forwarding.ts): the asker, which `caller` names. */
+  forwarded?: ForwardAsker
 }
+
+/**
+ * `thread.forward`: a call for a computer this one has no link to, sent to the box on its own link (docs/box.md
+ * "Through the box"). `method` is a thread.* call, or a report (crossHost.*) back to the thread's asker.
+ */
+export const ThreadForwardSchema = z.object({
+  target: z.string().min(1).max(200),
+  method: z.string().min(1).max(100),
+  params: z.unknown(),
+  deadlineMs: z.number().int().positive().max(FORWARD_MAX_MS).optional()
+})
+export type ThreadForward = z.infer<typeof ThreadForwardSchema>
 
 // ── what the Mac answers ─────────────────────────────────────────────
 
@@ -871,7 +886,9 @@ export const CrossHostRequestSchemas = [
   req('thread.read', z.object({ caller: CrossHostCallerSchema, args: ThreadReadArgsSchema })),
   req('thread.rules', z.object({ caller: CrossHostCallerSchema, args: ThreadRulesArgsSchema })),
   req('thread.join', z.object({ caller: CrossHostCallerSchema, args: ThreadJoinArgsSchema })),
-  req('thread.askRule', z.object({ caller: CrossHostCallerSchema, args: ThreadAskRuleArgsSchema }))
+  req('thread.askRule', z.object({ caller: CrossHostCallerSchema, args: ThreadAskRuleArgsSchema })),
+  // A call for a computer this one has no link to, carried by the box (shared/forwarding.ts).
+  req('thread.forward', ThreadForwardSchema)
 ] as const
 
 /** What thread.adopt answers: the thread as it stands there, for the caller's record. */
