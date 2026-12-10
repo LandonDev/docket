@@ -239,6 +239,10 @@ export interface ComputerRow {
   syncedAt: number | null
   /** Its lease ran out and its given accounts are paused there. */
   paused: boolean
+  /** The giver's newest letter to it, and the one its newest signed ack applied (null before the first); absent from
+   *  a giver one release behind. */
+  seq?: number
+  ackSeq?: number | null
   /** A removal waits for the computer to be in touch. */
   waitingForContact: boolean
   lastError: string | null

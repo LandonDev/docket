@@ -1,3 +1,4 @@
+import type { SyncStatus } from '@shared/syncStatus'
 import { describe, expect, it } from 'vitest'
 import type { AdmissionState } from '@shared/contract-admission'
 import { HostFactsCollector, type HostFactsDeps } from './hostFacts'
@@ -132,6 +133,18 @@ describe('HostFactsCollector', () => {
     later()
     facts.tick()
     expect(facts.snapshot().threads?.at).toBe(31_000)
+  })
+
+  it('carries the sync records as a part, said at once on syncMoved and only when they moved (L1a)', () => {
+    let records: SyncStatus[] = [{ kind: 'memory', host: 'mac', state: 'behind', at: null, tried: null, pending: null, detail: null }]
+    const { facts, told } = make({ sync: () => records })
+    expect(facts.snapshot().sync).toEqual({ at: 1_000, records })
+    facts.syncMoved()
+    expect(told()).toBe(0)
+    records = [{ ...records[0], state: 'in-step', at: 5, tried: 5 }]
+    facts.syncMoved()
+    expect(told()).toBe(1)
+    expect(facts.snapshot().sync).toMatchObject({ records: [{ state: 'in-step' }] })
   })
 
   it('reads nothing before it starts', () => {

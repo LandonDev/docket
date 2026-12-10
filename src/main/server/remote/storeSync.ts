@@ -4,7 +4,9 @@ import { AddonRowSchema, type AddonRow, type StoreHome } from '@shared/contract-
 import { SkillMetaSchema, SkillSchema, type SkillMeta } from '@shared/contract-skills'
 import type { AddonStore } from '../addonStore'
 import type { SkillStore } from '../skillStore'
+import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { Peers, WorkspaceSnapshot } from './peers'
+import { SyncLedger } from './syncLedger'
 import type { Scope } from './rulesSync'
 
 /**
@@ -39,6 +41,8 @@ export const STORE_SYNC_PERIOD_MS = 5 * 60_000
 export const STORE_SYNC_DEBOUNCE_MS = 500
 /** + `<home id>:<table>` → JSON array of the scope keys seeded ('global', a workspace's linkId). */
 export const STORE_SEEDED_KEY = 'store-sync:seeded:'
+/** The skills' last round with each home (syncLedger.ts): their sync record. */
+export const SKILLS_STATUS_KEY = 'store-sync.skills.status'
 
 type Link = NonNullable<ReturnType<Peers['get']>>
 
@@ -51,6 +55,7 @@ export interface StoreSyncDeps {
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
   peers: Pick<Peers, 'get' | 'all'>
   log?: (line: string) => void
+  now?: () => number
 }
 
 export type StoreWrite = 'addons.set' | 'addons.remove' | 'skills.set' | 'skills.remove'
@@ -85,8 +90,10 @@ export class StoreSync {
   private closed = false
   /** Forwards started: a follow whose read began before one never writes. */
   private writes = 0
+  private readonly ledger: SyncLedger
 
   constructor(private readonly deps: StoreSyncDeps) {
+    this.ledger = new SyncLedger(deps.store, SKILLS_STATUS_KEY, deps.now)
     const { addons, skills } = deps
     this.tables = [
       {
@@ -208,7 +215,9 @@ export class StoreSync {
           workspaces = this.again.get(id)
         } while (this.again.has(id) && !this.closed)
       } catch (err) {
-        this.log(`${this.deps.peers.get(id)?.env.name ?? id}: ${err instanceof Error ? err.message : String(err)}`)
+        const message = err instanceof Error ? err.message : String(err)
+        if (this.deps.home.homeOf() === id) this.ledger.failed(id, message)
+        this.log(`${this.deps.peers.get(id)?.env.name ?? id}: ${message}`)
       } finally {
         this.running.delete(id)
       }
@@ -222,20 +231,38 @@ export class StoreSync {
     await this.deps.home.syncWith(id, workspaces)
     const link = this.deps.peers.get(id)
     if (!link?.connected || this.deps.home.homeOf() !== id) return
+    this.ledger.tried(id)
     await this.follow(link, this.tables[0])
-    await this.follow(link, this.tables[1])
+    // A round a write cut short is behind until the next one goes through.
+    if (await this.follow(link, this.tables[1])) this.ledger.done(id)
   }
 
-  /** One table against the home: seed what is new to it, then write its rows here and drop what it no longer lists. */
-  private async follow<R extends { id: string; name: string; workspaceId: string | null }>(link: Link, table: Table<R>): Promise<void> {
+  /** Sync now (`sync.now`): one round with the home, when it is a peer. */
+  syncNow(): Promise<void> {
+    const home = this.deps.home.homeOf()
+    return this.deps.peers.get(home) ? this.syncWith(home) : Promise.resolve()
+  }
+
+  /** The skills' sync record with the home (shared/syncStatus.ts): rides this host's facts. Add-on rows are L1b's. */
+  syncRecords(): SyncStatus[] {
+    const home = this.deps.home.homeOf()
+    const link = this.deps.peers.all().find((l) => l.id === home)
+    if (!link) return []
+    const r = this.ledger.get(home)
+    return [legStatus({ host: this.deps.environmentId, kind: 'skills', on: true, connected: link.connected, running: this.running.has(home), ...r })]
+  }
+
+  /** One table against the home: seed what is new to it, then write its rows here and drop what it no longer lists.
+   *  False when a write here cut it short. */
+  private async follow<R extends { id: string; name: string; workspaceId: string | null }>(link: Link, table: Table<R>): Promise<boolean> {
     const scopes = this.deps.home.sharedScopes(link.id)
     const byPeer = new Map(scopes.map((s) => [s.peer, s]))
     const before = this.writes
     let theirs = table.parseList(await link.request(table.list, {}))
-    if (this.writes !== before) return
+    if (this.writes !== before) return false
     if (await this.seed(link, table, scopes, theirs)) {
       theirs = table.parseList(await link.request(table.list, {}))
-      if (this.writes !== before) return
+      if (this.writes !== before) return false
     }
     const stale = (): boolean => this.writes !== before
     const listed = new Set<string>()
@@ -243,15 +270,16 @@ export class StoreSync {
       const scope = byPeer.get(row.workspaceId)
       if (!scope) continue // a workspace this host has no copy of
       listed.add(row.id)
-      if (stale()) return
+      if (stale()) return false
       if (await table.land(link, { ...row, workspaceId: scope.local }, stale)) this.log(`${link.env.name}: followed ${table.name} ${row.name} (${scope.key})`)
     }
-    if (stale()) return
+    if (stale()) return false
     const shared = new Set(scopes.map((s) => s.local))
     for (const row of table.rows()) {
       if (!shared.has(row.workspaceId) || listed.has(row.id)) continue
       if (table.drop(row.id)) this.log(`${link.env.name}: dropped ${table.name} ${row.name}, gone from the home`)
     }
+    return true
   }
 
   /** Seed each shared scope not yet seeded for this home and table; true when the home got anything. */

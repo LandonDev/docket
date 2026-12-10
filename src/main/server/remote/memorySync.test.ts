@@ -139,7 +139,9 @@ describe('the first sync', () => {
   it('lands each side\'s memory on the other, the project dir and the paths translated, MEMORY.md unioned; transcripts and secrets never cross', async () => {
     seedBoth()
     const { sender, receiver, sent } = pair()
+    expect(sender.syncRecords()).toEqual([expect.objectContaining({ kind: 'memory', state: 'behind', at: null })])
     await sender.syncWith('env_box', 'link-up')
+    expect(sender.syncRecords()[0].state).toBe('in-step')
     // The Mac's memory on the box, under the box's project dir, its paths translated.
     expect(read(box, boxMem('mac-build.md'))).toBe(`---\nname: mac-build\n---\nBuild from ${work}/shop with xcodebuild.\n`)
     expect(mtimeOf(box, boxMem('mac-build.md'))).toBe(T0)
@@ -397,6 +399,7 @@ describe('changes after the first sync', () => {
     // The copy reached the Mac in the second round.
     expect(read(mac, macMem('mac-build.conflict-mac_mac-20261021T120100.md'))).toBe('the mac edit\n')
     expect((await sender.status()).environments[0].conflicts).toBe(1)
+    expect(sender.syncRecords()).toEqual([expect.objectContaining({ kind: 'memory', state: 'conflict', pending: 1 })])
     expect((await sender.status()).conflicts).toEqual([{ path: join(mac, macMem('mac-build.conflict-mac_mac-20261021T120100.md')), of: macMem('mac-build.md'), host: 'mac_mac', at: T0 + 60_000 }])
     expect((await receiver.status()).conflicts.map((c) => c.host)).toEqual(['mac_mac'])
     // Settled: a third sync changes nothing.

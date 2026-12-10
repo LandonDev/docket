@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, webcrypto } from 'node:crypto'
 import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, rmdir, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import { basename, dirname, join, relative, sep } from 'node:path'
+import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { ClientRequest, ServerPush } from '@shared/contract'
 import {
   MEMORY_FILES_FRAME_BYTES,
@@ -432,6 +433,24 @@ export class MemorySync {
     const blank: EnvRecord = { files: null, syncedAt: null, lastAttemptAt: null, error: null, conflicts: 0 }
     all[id] = Object.assign(blank, all[id], patch)
     this.deps.store.setSetting(MEMORY_STATUS_KEY, JSON.stringify(all))
+  }
+
+  /** Its sync record of each link it holds (shared/syncStatus.ts), from the status it keeps: rides this host's facts. */
+  syncRecords(): SyncStatus[] {
+    const records = this.records()
+    return this.deps.peers.all().map((link) => {
+      const r = records[link.id]
+      return legStatus({
+        host: this.deps.environmentId,
+        kind: 'memory',
+        on: this.enabled(),
+        connected: link.connected,
+        running: this.syncing.has(link.id),
+        at: r?.syncedAt ?? null,
+        tried: r?.lastAttemptAt ?? null,
+        error: r?.error ?? null, conflicts: r?.conflicts ?? 0
+      })
+    })
   }
 
   async status(): Promise<MemorySyncStatus> {

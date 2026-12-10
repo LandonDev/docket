@@ -1,10 +1,11 @@
 import os from 'node:os'
 import type { AdmissionState } from '@shared/contract-admission'
+import type { SyncStatus } from '@shared/syncStatus'
 import { factsMoved, HERE_IDLE_MS, partMoved, QUICK_FACTS_MS, SLOW_FACTS_MS, TIGHT_CPU, type HasFact, type HostFacts } from '@shared/hostFacts'
 
 /**
  * This computer's facts (docs/agents/host-load.md "Host facts"). The quick parts (load, threads, here) are read on
- * the running cap's own 15 s memory read (admission.ts `onRead`), the slow parts (has, docket) at boot, when a window
+ * the running cap's own 15 s memory read (admission.ts `onRead`) with the sync records (`sync`), the slow parts (has, docket) at boot, when a window
  * comes forward and every 40th quick read (10 minutes): no timer of its own. A read that moved nothing past its step
  * says nothing; one that did calls `onChange`, and the relay sends the moved parts with the next presence
  * (relayServe.ts). Every read is in memory or a single cheap system call: no child process.
@@ -19,6 +20,8 @@ export interface HostFactsDeps {
   away?: () => boolean
   has: () => Omit<HasFact, 'at'>
   docket: { version: string; sha: string | null }
+  /** Every sync record this computer keeps (shared/syncStatus.ts), read with the quick parts and on `syncMoved`. */
+  sync?: () => SyncStatus[]
   cpus?: () => Pick<os.CpuInfo, 'times'>[]
   now?: () => number
 }
@@ -99,8 +102,26 @@ export class HostFactsCollector {
     for (const fn of this.listeners) fn()
   }
 
+  /** A leg started or ended a round here (`sync.now`): the sync part again, said at once when it moved. */
+  syncMoved(): void {
+    if (!this.started) return
+    this.readSync()
+    this.tell()
+  }
+
+  private readSync(): void {
+    if (!this.deps.sync) return
+    let records: SyncStatus[]
+    try {
+      records = this.deps.sync()
+    } catch {
+      return
+    }
+    this.set('sync', { at: this.now(), records })
+  }
+
   /** A read that did not move its part keeps the old one, stamp and all: a stamp is when the part last moved. */
-  private set<K extends 'load' | 'threads' | 'here' | 'has' | 'docket'>(name: K, now: NonNullable<HostFacts[K]>): void {
+  private set<K extends 'load' | 'threads' | 'here' | 'has' | 'docket' | 'sync'>(name: K, now: NonNullable<HostFacts[K]>): void {
     const had = this.facts[name]
     if (!had || partMoved(name, had, now)) this.facts[name] = now
   }
@@ -126,6 +147,7 @@ export class HostFactsCollector {
     this.set('threads', { at, running: a.running, waiting: a.queued, cap: a.cap, free: Math.max(0, a.cap - a.running) })
     const idle = this.deps.idleS?.() ?? null
     if (idle !== null) this.set('here', { at, here: !this.deps.away?.() && idle * 1000 < HERE_IDLE_MS })
+    this.readSync()
   }
 
   private readSlow(): void {

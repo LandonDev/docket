@@ -214,6 +214,19 @@ describe('GiverDevices', () => {
     expect(await r.devices.setKind('env_nope', 'given')).toBe(false)
   })
 
+  it('keeps a sync record a computer: a failed post, a letter not sent, Stop, and the seq on its row (L1a)', async () => {
+    const failPosts = { n: 1 }
+    const r = rig({ failPosts })
+    await r.devices.manifest('env_pc')
+    expect(r.devices.syncRecords()).toEqual([expect.objectContaining({ kind: 'accounts', host: 'env_pc', state: 'failed' })])
+    await r.devices.manifest('env_pc')
+    expect(r.devices.syncRecords()[0].state).toBe('in-step')
+    expect(r.devices.rows([{ envId: 'env_pc', state: 'active', ack: { seq: 1 } } as never])[0]).toMatchObject({ seq: 2, ackSeq: 1 })
+    failPosts.n = 1
+    await r.devices.stop('env_pc')
+    expect(r.devices.syncRecords()[0].state).toBe('off')
+  })
+
   it("a computer the box retired is handed on to leave this host's workspaces", () => {
     const settings = new Map<string, string>()
     const gone: string[] = []

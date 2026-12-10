@@ -512,6 +512,23 @@ describe('mac → box', () => {
   })
 })
 
+describe('its sync record (L1a)', () => {
+  it('is behind before the first sync, in step after, failed when a file cannot land, and off when sending is off', async () => {
+    put(mac, '.claude/commands/a.md', 'a')
+    put(mac, '.claude/commands/b.md', 'b')
+    const { sender } = pair()
+    expect(sender.syncRecords()).toEqual([expect.objectContaining({ kind: 'harness', host: 'env_mac', state: 'behind', at: null })])
+    await sender.syncWith('env_box')
+    expect(sender.syncRecords()[0].state).toBe('in-step')
+    mkdirSync(join(box, '.claude/commands/c.md/inside'), { recursive: true })
+    put(mac, '.claude/commands/c.md', 'c')
+    await sender.syncWith('env_box')
+    expect(sender.syncRecords()[0]).toMatchObject({ state: 'failed', detail: expect.stringMatching(/did not land/) })
+    rmSync(join(box, '.claude/commands/c.md'), { recursive: true })
+    expect(pair({ macEnabled: false }).sender.syncRecords()[0].state).toBe('off')
+  })
+})
+
 describe('the receiver', () => {
   const entry = (relPath: string, body: string) => ({ relPath, size: Buffer.byteLength(body), sha256: createHash('sha256').update(body).digest('hex'), mode: 0o644, mtime: Date.now() })
   const b64 = (s: string): string => Buffer.from(s).toString('base64')

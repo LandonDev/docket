@@ -6,6 +6,7 @@ import { LEASE_MS, type ComputerRow, type DeviceBinding, type DeviceIdentity } f
 import type { BoundKind, ManagedBy } from '@shared/computerKind'
 import { sealLetter, type Grant, type Letter, type LetterAccount, type LetterHeader, type LetterKind } from '@shared/devices/envelope'
 import type { DeviceKeys } from '@shared/devices/keys'
+import { givenAccountsStatus, type SyncStatus } from '@shared/syncStatus'
 
 /**
  * The giver's side of given computers (docs/agents/pc-setup.md): which
@@ -433,6 +434,8 @@ export class GiverDevices {
         holds: b?.ack?.holds ?? [],
         syncedAt: b?.ack?.at ?? null,
         paused: !!b?.ack?.paused,
+        seq: c.seq,
+        ackSeq: b?.ack?.seq ?? null,
         waitingForContact: c.state === 'removing',
         lastError: c.lastError ?? null,
         // The box's binding says the kind; a box one release behind says none, and this Mac's last answer stands.
@@ -441,6 +444,16 @@ export class GiverDevices {
       })
     }
     return out
+  }
+
+  /** Its sync record of each computer it gives accounts (shared/syncStatus.ts): what this Mac knows alone, a failed
+   *  post or a letter not sent; the box's record says whether the computer applied the newest. */
+  syncRecords(): SyncStatus[] {
+    return this.list()
+      .filter((c) => c.accounts && c.state !== 'removing')
+      .map((c) =>
+        givenAccountsStatus({ host: c.envId, stopped: c.state === 'stopped', seq: c.seq, error: c.lastError ?? null, unsent: !!c.unsent, tried: c.lastPostAt ?? null })
+      )
   }
 
   /** The box retired it (its receipt, or 30 days): it leaves the list. */

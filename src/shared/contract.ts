@@ -14,6 +14,7 @@ import { LimitRequestSchemas } from './contract-limits'
 import { UserServerRequestSchemas } from './userServers'
 import { HostLoadRequestSchemas } from './hostLoad'
 import { HostFactsRequestSchemas } from './hostFacts'
+import { SyncRequestSchemas } from './syncStatus'
 import { CodeRequestSchemas } from './contract-code'
 import { SessionMoveRequestSchemas } from './contract-session-move'
 import { MacBridgeRequestSchemas } from './contract-macbridge'
@@ -268,6 +269,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...UserServerRequestSchemas,
   ...HostLoadRequestSchemas,
   ...HostFactsRequestSchemas,
+  ...SyncRequestSchemas,
   ...CodeRequestSchemas,
   ...SessionMoveRequestSchemas,
   ...MacBridgeRequestSchemas,
@@ -1903,6 +1905,8 @@ export type ServerPush =
   | import('./contract-hostdevices').HostDevicesPush
   // Memory sync (contract-memory.ts): a receiver's nudge down a driver's link.
   | import('./contract-memory').MemoryNudgePush
+  // One status a sync kind (syncStatus.ts): the box, down the link of a computer that keeps the asked records; it runs those legs.
+  | import('./syncStatus').SyncNowPush
   // A release landed (releaseAnnounce.ts): the box, down every Mac's link, after its deploy or a batch's publish; the Mac checks the feed at once.
   | { push: 'release-available'; from: string; version: string }
   // A host packed a green commit's code (codeOffer.ts): down every Mac's link; the Mac asks for the manifest and the bytes over that link (codeUpdates.ts).

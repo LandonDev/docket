@@ -1378,6 +1378,9 @@ servers (`src/shared/userServers.ts`, `src/main/server/userServers.ts`):
 
 ### Memory: synced both ways
 
+Its state per computer, with every other leg's, is `sync.status` on the box and
+Sync now is `sync.now` (docs/agents/several-computers.md "One status a kind").
+
 The notes the harnesses write for themselves are the one part of the
 harness config every host writes, so they cross both ways
 (`src/main/server/remote/{memorySet,memoryMerge,memorySync}.ts`,

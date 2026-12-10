@@ -98,6 +98,8 @@ export const MAY_ACT = {
   want: { giver: every('yes'), own: { giver: 'no', own: 'yes', given: 'no', managed: 'no', box: 'no' } },
   /** A row of sync policy (L2); the giver's, a given's and a managed's rows are the giver's alone. */
   syncPolicy: { giver: every('yes'), own: { giver: 'no', own: 'yes', given: 'no', managed: 'no', box: 'no' } },
+  /** Sync now there (L1a): it runs its own legs with its own rights; nothing runs on a managed computer at another's word. */
+  syncNow: { giver: { giver: 'yes', own: 'yes', given: 'yes', managed: 'no', box: 'yes' }, own: { giver: 'yes', own: 'yes', given: 'no', managed: 'no', box: 'yes' } },
   /** Move a thread (N5): asked of both ends. */
   move: { giver: { giver: 'yes', own: 'yes', given: 'yes', managed: 'no', box: 'yes' }, own: { giver: 'if turned on', own: 'yes', given: 'no', managed: 'no', box: 'yes' } },
   /** A command through the box (N3) or a thread forward (E4), then the target's own policy for the asker. */

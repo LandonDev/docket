@@ -22,7 +22,8 @@ import { HeadroomStore } from './headroom'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { createServer } from 'node:http'
 import { visibleCatalog } from '@shared/catalog'
-import { hostKind, type ComputerKind, type HostKind, type ManagedBy } from '@shared/computerKind'
+import { actingKind, hostKind, mayAct, type Caller, type ComputerKind, type HostKind, type ManagedBy } from '@shared/computerKind'
+import { bindingsStatus } from '@shared/syncStatus'
 import { lifeosAddress } from '@shared/pagePolicy'
 import { networkRefusalOf, refusalCodeOf } from './failureKind'
 import { ClientRequestSchema, type ClientRequest, type CreateSessionReply, type ServerFrame, type ServerPush, type ServerResponse } from '@shared/contract'
@@ -441,6 +442,7 @@ import { PARTS_HELLO, readAck } from '@shared/answerParts'
 import { FocusSet } from './focus'
 import { HostFactsCollector } from './hostFacts'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
+import { SyncBook } from './remote/syncBook'
 import { bulkKey, CANCEL_REFUSED, LaneCancelled, LaneGate, laneOf, type Lane } from './lane'
 import { withRequestSignal } from './requestSignal'
 import { ListChangeLog } from './listChanges'
@@ -972,7 +974,8 @@ export async function startServer(
       const granted = computer?.service.state().permissions
       return { display: !isHeadless(), computer: !!granted?.accessibility && !!granted.screenRecording }
     },
-    docket: { version: build.version, sha: build.sha }
+    docket: { version: build.version, sha: build.sha },
+    sync: () => syncBookRef?.records() ?? []
   })
   const relayServer = new RelayServer({
     environmentId,
@@ -1044,6 +1047,7 @@ export async function startServer(
         if (addonSignInMac.onPeerPush(from, push)) return
         if (videoPublisher.onPeerPush(from, push)) return
         if (memorySync.onPeerPush(from, push)) return
+        if (syncBookRef?.onPeerPush(from, push)) return
         if (releaseAnnouncer.onPeerPush(from, push)) return
         if (codeUpdates.onPeerPush(from, push)) return
         if (keepAwake.onPeerPush(from, push)) return
@@ -1112,6 +1116,7 @@ export async function startServer(
   let deviceMailboxRef: DeviceMailbox | null = null
   // Each registered computer's kind (computerKind.ts), set once the device bindings exist below.
   let kindOfRef: ((envId: string) => HostKind | null) | null = null
+  let syncBookRef: SyncBook | null = null
   const accountSync: AccountSync = new AccountSync({
     // A Mac one release behind names no handoff id; the box takes that only until a giver claims (devices/giver.ts).
     handoffIdRequired: () => !givers.legacy(),
@@ -2154,6 +2159,44 @@ export async function startServer(
   }
   hostRelay.setKindOf(kindHere)
   kindOfRef = (envId) => kindHere(envId)?.kind ?? null
+  // One status a sync kind (remote/syncBook.ts, shared/syncStatus.ts): each leg's record rides this computer's facts;
+  // sync.status is the box's answer for every computer, and sync.now runs the legs here and has the box ask the rest.
+  const syncBook = new SyncBook({
+    legs: [
+      { kind: 'harness', records: () => harnessSync.syncRecords(), run: () => harnessSync.syncAll('manual') },
+      { kind: 'memory', records: () => memorySync.syncRecords(), run: () => memorySync.syncAll('manual') },
+      { kind: 'skills', records: () => storeSync.syncRecords(), run: () => storeSync.syncNow() },
+      { kind: 'projects', records: () => projectSettings.syncRecords(), run: () => projectSettings.syncNow() },
+      // The giver's record of each computer it gives accounts, and Retry; the box's from its bindings, with nothing to run.
+      {
+        kind: 'accounts',
+        records: () => giverDevices.syncRecords(),
+        run: async (host) => {
+          const hosts = host ? [host] : giverDevices.syncRecords().map((r) => r.host)
+          await Promise.all(hosts.map((h) => giverDevices.retry(h)))
+        }
+      },
+      { kind: 'accounts', records: () => bindingsStatus(deviceBindings.list()), run: async () => {} }
+    ],
+    box: () => boxLink(),
+    hosts: () => hostsTable.answer(),
+    push: (envId, frame) => peerCalls.push(envId, frame),
+    moved: () => hostFacts.syncMoved()
+  })
+  syncBookRef = syncBook
+  // Who asks sync.now, as MAY_ACT reads callers: the computer behind the socket or its key, the giver's key, else his
+  // phone or browser; this host's own socket asks anything.
+  const syncCaller = (principal: Principal, connection: number): Caller | null => {
+    if (principal.kind === 'local') return null
+    const env = peerCalls.environmentOf(connection) ?? peerCalls.registeredIds().find((id) => peerCalls.registrantOf(id) === principal.keyId)
+    if (env) return kindOfRef?.(env) ?? 'admin'
+    return principal.keyId === givers.giver()?.keyId ? 'giver' : 'phone'
+  }
+  const syncMay = (caller: Caller | null) => (envId: string): boolean => {
+    if (caller === null) return true
+    const kind = kindOfRef?.(envId)
+    return !!kind && mayAct(caller, actingKind(kind), 'syncNow')
+  }
   const devicesSweep = setInterval(() => {
     farewell.sweep()
     deviceMailbox.sweepQueue()
@@ -5784,6 +5827,14 @@ export async function startServer(
             hostsSinks.add(hostsSink)
             sendFrame({ id: req.id, ok: true, result: hostsTable.answer() })
             break
+          case 'sync.status':
+            sendFrame({ id: req.id, ok: true, result: await syncBook.status() })
+            break
+          case 'sync.now': {
+            const from = principal.kind === 'remote' ? (peerCalls.environmentOf(connection) ?? null) : null
+            sendFrame({ id: req.id, ok: true, result: await syncBook.now(req.params ?? {}, from, syncMay(syncCaller(principal, connection))) })
+            break
+          }
           case 'userServers.get':
             sendFrame({ id: req.id, ok: true, result: userServers.list() })
             break

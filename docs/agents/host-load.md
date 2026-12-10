@@ -194,6 +194,7 @@ a part it does not know, so later lanes add parts without a new message.
 | `here` | he is at it: awake, unlocked, touched in the last 2 minutes; absent on the box | 15 s |
 | `has` | a screen, the computer-use service with both grants | boot, a window forward, 10 min |
 | `docket` | version and sha | the same |
+| `sync` | every sync record this computer keeps, one a computer and kind (several-computers.md "One status a kind") | 15 s, and at once after a Sync now |
 
 The keeper is src/main/server/hostFacts.ts (`HostFactsCollector`). It has
 no timer of its own: the quick parts are read on the running cap's own

@@ -485,6 +485,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'load.get': 'read',
   // Every computer this host knows with its presence and facts (remote/hostsTable.ts).
   'hosts.facts': 'read',
+  'sync.status': 'read',
+  'sync.now': 'admin',
   // Code-only updates (contract-code.ts): the pack script's word and This Mac's switch stay on the loopback socket; a Mac asks a host for the pack as admin.
   'code.announce': 'local',
   'code.latest': 'admin',

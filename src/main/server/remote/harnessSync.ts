@@ -3,6 +3,7 @@ import { existsSync, watch, type FSWatcher } from 'node:fs'
 import { chmod, lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
+import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { ClientRequest } from '@shared/contract'
 import {
   HARNESS_CHUNK_BYTES,
@@ -287,6 +288,24 @@ export class HarnessSync {
     const blank: EnvRecord = { files: null, sets: null, syncedAt: null, lastAttemptAt: null, error: null }
     all[id] = Object.assign(blank, all[id], patch)
     this.deps.store.setSetting(STATUS_KEY, JSON.stringify(all))
+  }
+
+  /** Its sync record of each link it holds (shared/syncStatus.ts), from the status it keeps: rides this host's facts. */
+  syncRecords(): SyncStatus[] {
+    const records = this.records()
+    return this.deps.peers.all().map((link) => {
+      const r = records[link.id]
+      return legStatus({
+        host: this.deps.environmentId,
+        kind: 'harness',
+        on: this.enabled(),
+        connected: link.connected,
+        running: this.syncing.has(link.id),
+        at: r?.syncedAt ?? null,
+        tried: r?.lastAttemptAt ?? null,
+        error: r?.error ?? null
+      })
+    })
   }
 
   status(): HarnessSyncStatus {

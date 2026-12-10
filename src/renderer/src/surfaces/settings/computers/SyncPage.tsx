@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
-import type { HarnessEnvironmentStatus, HarnessSyncStatus } from "@server/shared/contract-harness";
-import type { MemoryEnvironmentStatus, MemorySyncStatus } from "@server/shared/contract-memory";
+import { useEffect, useRef, useState } from "react";
+import type { HarnessSyncStatus } from "@server/shared/contract-harness";
+import type { MemorySyncStatus } from "@server/shared/contract-memory";
+import { syncKindWords, type SyncAnswer, type SyncComputer, type SyncStatus } from "@server/shared/syncStatus";
 import { Loaded, Region } from "../../../components/bones";
 import { PageEmpty, PageRow, PageRowsSkeleton, PageSection } from "../../../components/page";
 import { SettingSwitch } from "../../../components/setting-switch";
@@ -89,25 +90,37 @@ function RetryButton({ retry }: { retry: () => Promise<void> }) {
 export const conflictWords = (count: number): string =>
   count === 1 ? "1 note differs. Both copies are kept." : `${count} notes differ. Both copies of each are kept.`;
 
-const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
+/** "Agent settings and skills": kinds joined as a sentence, the first capitalised and the rest in lower case. */
+const kindsWords = (records: readonly SyncStatus[]): string =>
+  capital(namesWords(records.map((r, i) => (i === 0 ? syncKindWords(r.kind) : syncKindWords(r.kind).toLowerCase()))));
 
 /**
- * One computer's last sync as one comma sentence ("212 agent settings files and 48 memory files, synced 2m ago"):
- * the legs that are on, the newer of their times; a leg's failure is the row's red line.
+ * One computer's sync as one line, from the box's records of it: what is off says nothing, the worst of the rest
+ * leads ("Syncing…", "Offline", the conflict copies, "Skills behind"), else "In step, synced 2m ago". A failure or a
+ * refusal is the row's red line, named by its kind.
  */
-export function syncedWords(settings: HarnessEnvironmentStatus | null, memory: MemoryEnvironmentStatus | null, now = Date.now()): { words: string; error: string | null } {
-  const legs = [settings, memory].filter((leg): leg is HarnessEnvironmentStatus | MemoryEnvironmentStatus => leg !== null);
-  if (legs.length === 0) return { words: "Nothing syncs", error: null };
-  if (legs.some((leg) => leg.running)) return { words: "Syncing…", error: null };
-  const error = legs.find((leg) => leg.error)?.error ?? null;
-  const at = Math.max(...legs.map((leg) => leg.syncedAt ?? 0));
-  if (!at) return { words: "Never synced", error };
-  const files = [
-    settings?.files != null ? plural(settings.files, "agent settings file") : null,
-    memory?.files != null ? plural(memory.files, "memory file") : null,
-  ].filter(Boolean);
-  const what = files.length ? `${files.join(" and ")}, ` : "";
-  return { words: `${what}synced ${ago(at, now)}`, error };
+export function syncRowWords(records: readonly SyncStatus[], now = Date.now()): { words: string | null; error: string | null } {
+  const on = records.filter((r) => r.state !== "off");
+  if (on.length === 0) return { words: "Nothing syncs", error: null };
+  const failed = on.find((r) => r.state === "failed" || r.state === "not-allowed");
+  const error = !failed ? null : failed.state === "not-allowed" ? `${syncKindWords(failed.kind)}: the box does not allow it` : `${syncKindWords(failed.kind)}: ${failed.detail ?? "failed"}`;
+  const rest = on.filter((r) => r.state !== "failed" && r.state !== "not-allowed");
+  const of = (state: SyncStatus["state"]): SyncStatus[] => rest.filter((r) => r.state === state);
+  const conflict = of("conflict")[0];
+  const words =
+    rest.length === 0 ? null
+    : of("syncing").length ? "Syncing…"
+    : of("offline").length === rest.length ? "Offline"
+    : conflict ? conflictWords(conflict.pending ?? 1)
+    : of("behind").length ? `${kindsWords(of("behind"))} behind`
+    : of("offline").length ? `${kindsWords(of("offline"))} offline`
+    : inStep(rest, now);
+  return { words, error };
+}
+
+function inStep(records: readonly SyncStatus[], now: number): string {
+  const at = Math.max(...records.map((r) => r.at ?? 0));
+  return at ? `In step, synced ${ago(at, now)}` : "In step";
 }
 
 const COUNTS = ["", "", "", "three", "four", "five", "six", "seven", "eight", "nine"];
@@ -117,7 +130,6 @@ export const memoryWords = (computers: number): string =>
   computers <= 2 ? "Kept the same both ways." : `Kept the same on all ${COUNTS[computers] ?? computers}, both ways.`;
 
 const SAMPLE_SYNC_LINE = "This Mac keeps the box and the studio PC the same as itself.";
-const SAMPLE_SYNCED_LINE = "40 memory files, synced 2 minutes ago";
 const STILL = () => {};
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -184,23 +196,7 @@ function SyncBody({
     }
     return settings.run(async () => onHarness(await link.request<HarnessSyncStatus>("harness.settings.set", { enabled })));
   };
-  // One row a computer, whichever leg names it.
-  const rows = new Map<string, { id: string; name: string; connected: boolean; harness: HarnessEnvironmentStatus | null; memory: MemoryEnvironmentStatus | null }>();
-  for (const env of harness.environments) rows.set(env.id, { id: env.id, name: env.name, connected: env.connected, harness: env, memory: null });
-  for (const mem of memory?.environments ?? []) {
-    const row = rows.get(mem.id) ?? { id: mem.id, name: mem.name, connected: mem.connected, harness: null, memory: null };
-    rows.set(mem.id, { ...row, memory: mem });
-  }
   const count = memory?.conflicts.length ?? 0;
-  // One region a row's line, so the words land over the bones they stood as.
-  const lineOf = (said: { words: string; error: string | null } | null) => ({
-    words: (
-      <Loaded inline data={said?.words} sample={SAMPLE_SYNCED_LINE} label="">
-        {(words) => words}
-      </Loaded>
-    ),
-    error: said?.error ?? null,
-  });
   return (
     <>
       <PageSection>
@@ -238,67 +234,56 @@ function SyncBody({
           <SettingRow id="sync.conflicts" description={conflictWords(count)} onOpen={() => setConflicts(true)} openLabel="Conflict copies" />
         ) : null}
       </PageSection>
-      <SettingSection of="sync.last">
-        {rows.size === 0 ? <PageEmpty>No other computer is linked</PageEmpty> : null}
-        {[...rows.values()].map((row) => (
-          <LastSynced
-            key={row.id}
-            id={row.id}
-            name={row.name}
-            line={
-              // While the memory's own read is out or failed, the line says only what the agent settings know: with them
-              // off it claims nothing ("Nothing syncs" would read as memory off), its words drawn from a sample while that
-              // read is out.
-              memoryRead.value === undefined && !harness.enabled
-                ? memoryRead.error ? { words: undefined, error: null } : lineOf(null)
-                : lineOf(syncedWords(harness.enabled ? row.harness : null, memory?.enabled ? row.memory : null))
-            }
-            reachable={row.connected}
-            running={row.harness?.running === true || row.memory?.running === true}
-            harnessOn={harness.enabled}
-            memoryOn={memory?.enabled ?? false}
-            onSynced={(h, m) => {
-              if (h) onHarness(h);
-              if (m) onMemory(m);
-            }}
-          />
-        ))}
-      </SettingSection>
+      <LastSynced />
       {conflicts && memory ? <ConflictsDialog memory={memory} onClose={() => setConflicts(false)} /> : null}
     </>
   );
 }
 
-function LastSynced({
-  id,
-  name,
-  line,
-  reachable,
-  running,
-  harnessOn,
-  memoryOn,
-  onSynced,
-}: {
-  id: string;
-  name: string;
-  line: { words: ReactNode; error: string | null };
-  reachable: boolean;
-  running: boolean;
-  harnessOn: boolean;
-  memoryOn: boolean;
-  onSynced: (harness: HarnessSyncStatus | null, memory: MemorySyncStatus | null) => void;
-}) {
+/** After a Sync now, the box's answer is read again at these times: the other computers report through their facts. */
+const AFTER_SYNC_MS = [5_000, 15_000];
+
+/**
+ * Last synced: every computer that keeps a sync record, as the box answers `sync.status` (through this computer's own
+ * server, which asks the box), each with its line and Sync now. A computer that syncs nothing is not listed.
+ */
+function LastSynced() {
+  const link = registry.primary();
+  const read = useHostRead<SyncAnswer>(link, () => link.request<SyncAnswer>("sync.status", {}), "sync-status");
+  const { retry, set } = read;
+  const timers = useRef<number[]>([]);
+  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
+  const synced = (answer: SyncAnswer): void => {
+    set(answer);
+    timers.current.forEach((t) => window.clearTimeout(t));
+    timers.current = AFTER_SYNC_MS.map((ms) => window.setTimeout(() => void retry(), ms));
+  };
+  return (
+    <SettingSection of="sync.last">
+      <SectionRead read={read} computer={LOCAL_ENVIRONMENT_ID} rows={[{ description: true, control: "button" }, { description: true, control: "button" }]}>
+        {(answer) => {
+          const computers = answer.computers.filter((c) => c.records.length > 0);
+          if (computers.length === 0) return <PageEmpty>No other computer is linked</PageEmpty>;
+          return computers.map((c) => <SyncedRow key={c.environmentId} computer={c} onSynced={synced} />);
+        }}
+      </SectionRead>
+    </SettingSection>
+  );
+}
+
+function SyncedRow({ computer, onSynced }: { computer: SyncComputer; onSynced: (answer: SyncAnswer) => void }) {
   const names = useComputerNames();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const link = registry.primary();
+  const said = syncRowWords(computer.records);
+  const running = computer.records.some((r) => r.state === "syncing");
+  const nothing = computer.records.every((r) => r.state === "off");
   const sync = async (): Promise<void> => {
     setBusy(true);
     setError(null);
     try {
-      const h = harnessOn ? await link.request<HarnessSyncStatus>("harness.sync", { environmentId: id }) : null;
-      const m = memoryOn ? await link.request<MemorySyncStatus>("memory.sync", { environmentId: id }) : null;
-      onSynced(h, m);
+      onSynced(await link.request<SyncAnswer>("sync.now", { host: computer.environmentId }));
     } catch (err) {
       setError(refusalWords(err));
     } finally {
@@ -306,12 +291,8 @@ function LastSynced({
     }
   };
   return (
-    <PageRow
-      data-synced={id}
-      {...computerRow(names(id, name), line.words)}
-      error={error ?? line.error ?? undefined}
-    >
-      <Button variant="ghost" size="sm" disabled={(!harnessOn && !memoryOn) || !reachable || running || busy} onClick={() => void sync()}>
+    <PageRow data-synced={computer.environmentId} {...computerRow(names(computer.environmentId, computer.name), said.words ?? undefined)} error={error ?? said.error ?? undefined}>
+      <Button variant="ghost" size="sm" disabled={nothing || computer.link !== "up" || running || busy} onClick={() => void sync()}>
         <BusyLabel busy={busy || running} label="Sync now" />
       </Button>
     </PageRow>

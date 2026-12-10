@@ -158,6 +158,28 @@ describe('the follower', () => {
     expect(w.mac.getProject('p-mac')?.archived).toBe(true)
   })
 
+  it('keeps its sync record with the home: in step after a pull, failed when one throws, none with nothing linked (L1a)', async () => {
+    expect(w.sync.syncRecords()).toEqual([])
+    await w.sync.syncWith(BOX)
+    expect(w.sync.syncRecords()).toEqual([expect.objectContaining({ kind: 'projects', host: MAC, state: 'in-step' })])
+    w.box.setProjectSettings('p-box', bundle(w.box, { preamble: 'NEW' }), 9_000)
+    const request = w.link.request
+    w.link.request = async <T,>(method: string, params?: unknown): Promise<T> => {
+      if (method === 'project.settings.get') throw new Error('timed out')
+      return request<T>(method, params)
+    }
+    await w.sync.syncWith(BOX)
+    expect(w.sync.syncRecords()[0]).toMatchObject({ state: 'failed', detail: 'timed out' })
+    w.link.request = request
+    await w.sync.syncWith(BOX)
+    expect(w.sync.syncRecords()[0].state).toBe('in-step')
+    const unlinked = world({ macLinked: false })
+    await unlinked.sync.syncWith(BOX)
+    expect(unlinked.sync.syncRecords()).toEqual([])
+    unlinked.sync.close()
+    for (const db of unlinked.dbs) db.close()
+  })
+
   it('a burst of pushes is one pull', async () => {
     vi.useFakeTimers()
     for (let i = 0; i < 5; i++) w.sync.onPeerPush(BOX, { push: 'projects', projects: w.box.listProjects() })

@@ -240,6 +240,24 @@ describe('forward', () => {
     expect(mac.addons.get(first.id)?.description).toBe('two')
   })
 
+  it("keeps the skills' sync record with the home: behind, in step, failed, offline, and none where this host is the home (L1a)", async () => {
+    expect(sync.syncRecords()).toEqual([expect.objectContaining({ kind: 'skills', host: MAC, state: 'behind', at: null })])
+    await sync.syncWith(BOX)
+    expect(sync.syncRecords()[0].state).toBe('in-step')
+    const request = link.request
+    link.request = async <T,>(method: string, params?: unknown): Promise<T> => {
+      if (method === 'skills.list') throw new Error('forbidden: skills.list needs read')
+      return request<T>(method, params)
+    }
+    await sync.syncWith(BOX)
+    expect(sync.syncRecords()[0]).toMatchObject({ state: 'not-allowed', detail: 'forbidden: skills.list needs read' })
+    link.request = request
+    link.connected = false
+    expect(sync.syncRecords()[0].state).toBe('offline')
+    home = MAC
+    expect(sync.syncRecords()).toEqual([])
+  })
+
   it('says where each scope lives', () => {
     expect(sync.homeFor(null)).toEqual({ name: 'box', online: true })
     expect(sync.homeFor('w-mac')).toEqual({ name: 'box', online: true })

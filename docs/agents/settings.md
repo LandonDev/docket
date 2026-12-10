@@ -413,10 +413,13 @@ the set the computer last confirmed on a refusal.
   title names the computers this Mac keeps the same (`SyncLine`, drawn by SettingsView, a bone in its place while it
   reads); Agent settings (turning it on asks first, naming each computer that receives them) and Agents' memory (its
   own read: bones while out, its failure on its row with Retry, a bad request too; absent only when the server does not
-  know `memory.status`); while that read is out or failed and the agent settings are off, Last synced claims nothing; Last
-  synced, a row per computer, one sentence ("212 agent settings files and 48 memory files, synced 2m ago",
-  `syncedWords`) with Sync now; Conflict copies, "1 note differs. Both copies are kept.", an open row to a dialog only
-  while there are any. While the read is out the switches and Last synced stand in their shape.
+  know `memory.status`); Last synced, its own read of the box's `sync.status` through this computer's server: a row per
+  computer that keeps a sync record, every one the box knows, with one line (`syncRowWords`: the worst state leads,
+  "Agents' memory behind", "Syncing…", "Offline", else "In step, synced 2m ago"; a failure or a refusal is the red line
+  by its kind) and Sync now (`sync.now {host}`, then the answer read again at 5 s and 15 s, since the others report
+  through their facts); Conflict copies, "1 note differs. Both copies are kept.", an open row to a dialog only while
+  there are any. While a read is out its part stands in its shape; a failed Last synced read says so with Retry.
+  several-computers.md "One status a kind".
 - **AI accounts** (page `accounts`). The Accounts page (`@aliax/pages`, DOCKET's) in its own chunk, changed in nothing,
   and after it, in its column, one open row, "LifeOS, Office and Google sign-ins", to Connections
   (`AccountsFoot.tsx`), while some computer has Work on.

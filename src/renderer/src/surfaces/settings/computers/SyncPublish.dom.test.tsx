@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { PublishStatus } from "@server/shared/contract-host";
+import type { SyncStatus } from "@server/shared/syncStatus";
 import { registry, type Link } from "../../../lib/connection";
 
 /**
@@ -20,7 +21,7 @@ vi.mock("../../../chrome/ConfirmDialog", async (original) => ({
   },
 }));
 
-const { SyncLine, SyncPage, conflictWords, memoryWords, namesWords, noteName, syncedWords } = await import("./SyncPage");
+const { SyncLine, SyncPage, conflictWords, memoryWords, namesWords, noteName, syncRowWords } = await import("./SyncPage");
 let stops = 0;
 vi.mock("../../../lib/hostJobs", async (original) => ({
   ...(await original<typeof import("../../../lib/hostJobs")>()),
@@ -29,6 +30,7 @@ vi.mock("../../../lib/hostJobs", async (original) => ({
 }));
 const { PublishPage, newReleaseWords, publishable, publishShown } = await import("./PublishPage");
 
+const rec = (over: Partial<SyncStatus> = {}): SyncStatus => ({ kind: "memory", host: "local", state: "in-step", at: Date.now() - 120_000, tried: null, pending: null, detail: null, ...over });
 const env = (id: string, name: string) => ({ id, name, connected: true, running: false, files: 3, sets: null, syncedAt: Date.now() - 120_000, lastAttemptAt: null, error: null });
 let answers: Record<string, unknown> = {};
 const requests: { method: string; params: unknown }[] = [];
@@ -55,6 +57,13 @@ beforeEach(() => {
     "harness.status": { enabled: false, skipped: 2, environments: [env("env_box", "The box"), env("env_pc", "PURDUE-LT")], pathMap: { roots: {}, prefixes: {} } },
     "memory.status": { enabled: true, skipped: 0, environments: [{ ...env("env_box", "The box"), conflicts: 0 }], conflicts: [] },
     "harness.settings.set": (p: { enabled: boolean }) => ({ ...(answers["harness.status"] as object), enabled: p.enabled }),
+    "sync.status": {
+      computers: [
+        { environmentId: "local", name: "This Mac", link: "up", records: [rec({ kind: "harness" }), rec({ kind: "memory", state: "behind" })] },
+        { environmentId: "env_pc", name: "PURDUE-LT", link: "up", records: [rec({ kind: "accounts", host: "env_pc" })] },
+        { environmentId: "env_box", name: "The box", link: "up", own: true, records: [] },
+      ],
+    },
   };
 });
 afterEach(() => {
@@ -83,6 +92,7 @@ describe("Sync", () => {
     expect(document.querySelector("[data-setting='sync.conflicts']")).toBeNull();
     expect(document.querySelectorAll("[data-synced]")).toHaveLength(2);
   });
+
 
   it("asks before sending the agent settings, naming every computer that receives them", async () => {
     answer = false;
@@ -156,25 +166,32 @@ describe("Sync", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
-  it("claims nothing about memory in Last synced while its read is out or failed and the agent settings are off", async () => {
-    answers["memory.status"] = () => new Promise(() => {});
+  it("lists every computer that keeps a sync record, from the box's answer, and Sync now asks for that computer (L1a)", async () => {
+    answers["sync.now"] = (p: { host: string }) => ({ computers: [{ environmentId: p.host, name: "PURDUE-LT", link: "up", records: [rec({ kind: "accounts", host: p.host, state: "syncing" })] }] });
     render(<SyncPage />);
-    await act(async () => {});
+    await flush();
     const rows = [...document.querySelectorAll("[data-synced]")];
-    expect(rows).toHaveLength(2);
-    for (const row of rows) {
-      expect(row.textContent).not.toContain("Nothing syncs");
-      expect(row.querySelector("[data-region][data-inline][data-bones]")).not.toBeNull();
-    }
-    cleanup();
-    answers["memory.status"] = () => Promise.reject(new Error("The computer did not answer"));
+    expect(rows.map((r) => r.getAttribute("data-synced"))).toEqual(["local", "env_pc"]);
+    expect(rows[0].textContent).toContain("This Mac, agents' memory behind");
+    expect(rows[1].textContent).toContain("In step, synced 2m ago");
+    fireEvent.click(within(rows[1] as HTMLElement).getByRole("button", { name: "Sync now" }));
+    await flush();
+    expect(requests.filter((r) => r.method === "sync.now")).toEqual([{ method: "sync.now", params: { host: "env_pc" } }]);
+    expect(document.querySelector("[data-synced='env_pc']")?.textContent).toContain("Syncing…");
+  });
+
+  it("stands in its rows' shape while the box's answer is out, and says a failed read with Retry", async () => {
+    answers["sync.status"] = () => new Promise(() => {});
     render(<SyncPage />);
-    await act(async () => {});
-    await act(async () => {});
-    for (const row of document.querySelectorAll("[data-synced]")) {
-      expect(row.textContent).not.toContain("Nothing syncs");
-      expect(row.textContent).not.toContain("Never synced");
-    }
+    await flush();
+    expect(document.querySelectorAll("[data-synced]")).toHaveLength(0);
+    expect(screen.queryByText("No other computer is linked")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sync now" })).toBeNull();
+    cleanup();
+    answers["sync.status"] = () => Promise.reject(new Error("The computer did not answer"));
+    render(<SyncPage />);
+    await flush();
+    expect(screen.getAllByRole("button", { name: "Retry" }).length).toBeGreaterThan(0);
   });
 
   it("counts the computers the memory is kept the same on", () => {
@@ -182,15 +199,17 @@ describe("Sync", () => {
     expect(memoryWords(3)).toBe("Kept the same on all three, both ways.");
   });
 
-  it("says a computer's last sync as one sentence, the conflict copies in plain words", () => {
+  it("says a computer's sync as one line: the worst state leads, a failure is the red line by its kind", () => {
     const now = 1_000_000;
-    const leg = { id: "b", name: "The box", connected: true, running: false, sets: null, lastAttemptAt: null, error: null };
-    expect(syncedWords({ ...leg, files: 212, syncedAt: now - 120_000 }, { ...leg, files: 48, syncedAt: now - 60_000, conflicts: 1 }, now)).toEqual({
-      words: "212 agent settings files and 48 memory files, synced 1m ago",
-      error: null,
-    });
-    expect(syncedWords(null, { ...leg, files: 1, syncedAt: null, conflicts: 0 }, now).words).toBe("Never synced");
-    expect(syncedWords({ ...leg, files: 3, syncedAt: now, running: true }, null, now).words).toBe("Syncing…");
+    const r = (over: Partial<SyncStatus>) => rec({ at: now - 60_000, ...over });
+    expect(syncRowWords([r({ kind: "harness" }), r({ kind: "skills", at: now - 120_000 })], now)).toEqual({ words: "In step, synced 1m ago", error: null });
+    expect(syncRowWords([r({ kind: "harness", state: "off" })], now).words).toBe("Nothing syncs");
+    expect(syncRowWords([r({ kind: "harness", state: "behind" }), r({ kind: "skills", state: "behind" })], now).words).toBe("Agent settings and skills behind");
+    expect(syncRowWords([r({ state: "conflict", pending: 2 }), r({ kind: "skills", state: "syncing" })], now).words).toBe("Syncing…");
+    expect(syncRowWords([r({ state: "conflict", pending: 1 })], now).words).toBe("1 note differs. Both copies are kept.");
+    expect(syncRowWords([r({ state: "offline" }), r({ kind: "skills", state: "offline" })], now).words).toBe("Offline");
+    expect(syncRowWords([r({ state: "failed", detail: "ENOSPC" }), r({ kind: "skills" })], now)).toEqual({ words: "In step, synced 1m ago", error: "Agents' memory: ENOSPC" });
+    expect(syncRowWords([r({ kind: "harness", state: "not-allowed" })], now)).toEqual({ words: null, error: "Agent settings: the box does not allow it" });
     expect(conflictWords(1)).toBe("1 note differs. Both copies are kept.");
   });
 

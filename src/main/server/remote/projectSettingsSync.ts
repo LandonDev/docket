@@ -2,7 +2,9 @@ import type { ServerPush } from '@shared/contract'
 import type { DesignSystem } from '@shared/designSystem'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import { headlessOf, ProjectSettingsBundleSchema, settingsHomeOf, type HostBuild, type ProjectSettingsBundle } from '@shared/projectLinks'
+import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { Peers, WorkspaceSnapshot } from './peers'
+import { SyncLedger } from './syncLedger'
 
 /**
  * Project settings live on the box (docs/box.md "One project across hosts:
@@ -39,6 +41,8 @@ import type { Peers, WorkspaceSnapshot } from './peers'
 export const PROJECT_SETTINGS_PERIOD_MS = 5 * 60_000
 export const PROJECT_SETTINGS_DEBOUNCE_MS = 500
 export const PEER_KEY = 'project-settings-sync:peer:'
+/** The last round with each home (syncLedger.ts): the project settings' sync record. */
+export const PROJECT_SETTINGS_STATUS_KEY = 'project-settings-sync.status'
 
 /** What this host remembers of a peer: its platform, whether it is headless and its linked projects. */
 interface PeerRecord {
@@ -85,8 +89,28 @@ export class ProjectSettingsSync {
   private readonly again = new Map<string, WorkspaceSnapshot | undefined>()
   private period: NodeJS.Timeout | null = null
   private closed = false
+  /** The peers the last pull found to be the home of a linked project or workspace here. */
+  private readonly following = new Set<string>()
+  private readonly ledger: SyncLedger
 
-  constructor(private readonly deps: ProjectSettingsSyncDeps) {}
+  constructor(private readonly deps: ProjectSettingsSyncDeps) {
+    this.ledger = new SyncLedger(deps.store, PROJECT_SETTINGS_STATUS_KEY, () => this.now())
+  }
+
+  /** Sync now (`sync.now`): one pull from every peer. */
+  async syncNow(): Promise<void> {
+    await Promise.all(this.deps.peers.all().map((link) => this.syncWith(link.id)))
+  }
+
+  /** The sync record with each home this host follows (shared/syncStatus.ts): rides this host's facts. */
+  syncRecords(): SyncStatus[] {
+    return this.deps.peers
+      .all()
+      .filter((link) => this.following.has(link.id))
+      .map((link) =>
+        legStatus({ host: this.deps.environmentId, kind: 'projects', on: true, connected: link.connected, running: this.running.has(link.id), ...this.ledger.get(link.id) })
+      )
+  }
 
   private log(line: string): void {
     ;(this.deps.log ?? ((l: string) => console.log(`[project-settings] ${l}`)))(line)
@@ -154,7 +178,9 @@ export class ProjectSettingsSync {
           workspaces = this.again.get(id)
         } while (this.again.has(id) && !this.closed)
       } catch (err) {
-        this.log(`${this.deps.peers.get(id)?.env.name ?? id}: ${err instanceof Error ? err.message : String(err)}`)
+        const message = err instanceof Error ? err.message : String(err)
+        if (this.following.has(id)) this.ledger.failed(id, message)
+        this.log(`${this.deps.peers.get(id)?.env.name ?? id}: ${message}`)
       } finally {
         this.running.delete(id)
       }
@@ -166,8 +192,14 @@ export class ProjectSettingsSync {
   private async pull(id: string, workspaces?: WorkspaceSnapshot): Promise<void> {
     const link = this.deps.peers.get(id)
     if (!link?.connected) return
+    if (this.following.has(id)) this.ledger.tried(id)
     const theirs = await link.request<ProjectMeta[]>('project.list')
     this.remember(id, theirs)
+    const linked = [...this.deps.registry.listProjects(), ...this.deps.registry.listWorkspaces()].filter((x) => x.linkId)
+    if (linked.some((x) => this.homeOf(x.linkId!) === id)) {
+      if (!this.following.has(id)) this.ledger.tried(id)
+      this.following.add(id)
+    } else this.following.delete(id)
     const byLink = new Map(theirs.filter((p) => p.linkId).map((p) => [p.linkId!, p]))
     for (const local of this.deps.registry.listProjects()) {
       const peer = local.linkId ? byLink.get(local.linkId) : undefined
@@ -184,6 +216,7 @@ export class ProjectSettingsSync {
       await this.apply(link, local.id, peer.id)
     }
     await this.followWorkspaces(id, link, workspaces)
+    if (this.following.has(id)) this.ledger.done(id)
   }
 
   /** Each linked workspace whose home is this peer takes the home's name, and a code workspace its design system. */
