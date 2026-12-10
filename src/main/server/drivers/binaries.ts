@@ -67,15 +67,26 @@ function exists(path: string): Promise<boolean> {
 
 /**
  * Fewer runtime threads per harness on Linux, where the box's pids cap counts
- * threads. Measured on the box (R2-5): the Bun-built claude CLI goes from 17
- * threads to 11 and about 4 MB less PSS, agy (Go) from 16–22 to 8, with no
- * change in turn latency. A command the agent runs inherits them too.
+ * threads, set only on the harness of their runtime (never on terminals, builds
+ * or language servers). Measured on the box (R2-5): the Bun-built claude CLI
+ * goes from 17 threads to 11 and about 4 MB less PSS, agy (Go) from 16–22 to 8,
+ * with no change in turn latency. A command the agent runs inherits them too.
  */
-export const LINUX_THREAD_CAPS: Readonly<Record<string, string>> = {
-  BUN_JSC_numberOfGCMarkers: '2',
-  BUN_JSC_numberOfDFGCompilerThreads: '1',
-  BUN_JSC_numberOfFTLCompilerThreads: '1',
-  GOMAXPROCS: '4'
+const LINUX_THREAD_CAPS: Readonly<Record<'claude' | 'antigravity', Readonly<Record<string, string>>>> = {
+  claude: { BUN_JSC_numberOfGCMarkers: '2', BUN_JSC_numberOfDFGCompilerThreads: '1', BUN_JSC_numberOfFTLCompilerThreads: '1' },
+  antigravity: { GOMAXPROCS: '4' }
+}
+
+export function threadCaps(harness: 'claude' | 'antigravity', platform: NodeJS.Platform = process.platform): Readonly<Record<string, string>> {
+  return platform === 'linux' ? LINUX_THREAD_CAPS[harness] : {}
+}
+
+/** `env` less the host's own push keys and Node flags: the server's, never a child's. */
+export function withoutHostKeys(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out = { ...env }
+  for (const key of Object.keys(out)) if (key.startsWith('TEMP_CODE_HUB_') || key.startsWith('TEMP_CODE_APNS_')) delete out[key]
+  delete out.NODE_OPTIONS
+  return out
 }
 
 /**
@@ -89,7 +100,7 @@ export const LINUX_THREAD_CAPS: Readonly<Record<string, string>> = {
  * Each CLI's own updater is switched off here.
  */
 export async function harnessEnv(): Promise<NodeJS.ProcessEnv> {
-  const env: NodeJS.ProcessEnv = withPath(process.env, await loginPath())
+  const env: NodeJS.ProcessEnv = withoutHostKeys(withPath(process.env, await loginPath()))
   for (const key of Object.keys(env)) {
     if (key.startsWith('ELECTRON_') || key.startsWith('npm_')) delete env[key]
   }
@@ -98,10 +109,6 @@ export async function harnessEnv(): Promise<NodeJS.ProcessEnv> {
   delete env.NODE_ENV
   delete env.NODE_ENV_ELECTRON_VITE
   delete env.NODE
-  // The host's own push keys and Node flags are the server's, never a child's.
-  for (const key of Object.keys(env)) if (key.startsWith('TEMP_CODE_HUB_') || key.startsWith('TEMP_CODE_APNS_')) delete env[key]
-  delete env.NODE_OPTIONS
-  if (process.platform === 'linux') Object.assign(env, LINUX_THREAD_CAPS)
   if (codexCa) env.CODEX_CA_CERTIFICATE = codexCa
   // Every agent app's own updater stays off: a version moves only when Docket moves it (agentApps.ts).
   Object.assign(env, updatersOffEnv())

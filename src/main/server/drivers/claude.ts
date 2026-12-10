@@ -53,7 +53,7 @@ import { fencedSession } from '@shared/work/ids'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf, narrowedToolRefusal } from '../work/narrowing'
 import { expandSlashRefs } from '../slash'
-import { resolveClaude } from './binaries'
+import { resolveClaude, threadCaps, withoutHostKeys } from './binaries'
 import { isMetaModel, type ProviderId } from '@shared/catalog'
 import { claudeCompactWindow, claudeWindow, clampCompactWindow } from '@shared/compaction'
 import { routedEndpointFor } from '../endpoint'
@@ -2027,7 +2027,8 @@ export const claudeDriver: HarnessDriver = {
       // which ours never is, and add-on tools are deferred behind it (addons/exposure.ts).
       // Its own updater off: the version moves only on his press (agentApps.ts).
       env: {
-        ...process.env,
+        ...withoutHostKeys(process.env),
+        ...threadCaps('claude'),
         ...updatersOffEnv(),
         CLAUDE_CODE_ENABLE_TODO_TOOLS: '1',
         ENABLE_TOOL_SEARCH: 'true',
@@ -2523,7 +2524,13 @@ export const claudeDriver: HarnessDriver = {
         return aliveOf(dead, cli)
       },
       quiet: () =>
-        !state.working && !state.pendingSend && state.tasks.size === 0 && state.crons.length === 0 && state.steers.size === 0 && state.pendingWhispers.length === 0,
+        !state.working &&
+        !state.pendingSend &&
+        state.tasks.size === 0 &&
+        state.foreground.size === 0 &&
+        state.crons.length === 0 &&
+        state.steers.size === 0 &&
+        state.pendingWhispers.length === 0,
       pid(): number | null {
         return cli && cli.exitCode === null && !cli.killed ? (cli.pid ?? null) : null
       },

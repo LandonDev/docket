@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync, promises as fsp } from 'node:fs'
 import os from 'node:os'
 import type { AdmissionMemory, AdmissionState } from '@shared/contract-admission'
 import { execFileOffBudget } from './spawnBudget'
@@ -172,11 +172,16 @@ export function memAvailableBytes(io: Pick<AdmissionIo, 'readFile'>): number | n
   return m ? Number(m[1]) * 1024 : null
 }
 
+/** Reads for the Linux tree walk: async, so a hundred harness trees never hold the loop (one smaps_rollup read
+ *  took about 17 ms on the loaded box). */
+export type TreeRead = (path: string) => Promise<string | null> | string | null
+export type TreeList = (path: string) => Promise<string[]> | string[]
+
 /** A Linux process's memory in KB: its Pss from smaps_rollup, else VmRSS; null when gone. */
-export function linuxProcessKb(readFile: AdmissionIo['readFile'], pid: number): number | null {
-  const pss = /^Pss:\s+(\d+)\s*kB/m.exec(readFile(`/proc/${pid}/smaps_rollup`) ?? '')
+export async function linuxProcessKb(readFile: TreeRead, pid: number): Promise<number | null> {
+  const pss = /^Pss:\s+(\d+)\s*kB/m.exec((await readFile(`/proc/${pid}/smaps_rollup`)) ?? '')
   if (pss) return Number(pss[1])
-  const rss = /^VmRSS:\s+(\d+)\s*kB/m.exec(readFile(`/proc/${pid}/status`) ?? '')
+  const rss = /^VmRSS:\s+(\d+)\s*kB/m.exec((await readFile(`/proc/${pid}/status`)) ?? '')
   return rss ? Number(rss[1]) : null
 }
 
@@ -187,21 +192,21 @@ const TREE_MAX = 256
  * A Linux process and everything below it, in KB (linuxProcessKb each); null when the root is gone. Children
  * come from every thread's `children` file: Go and Bun start a child from whichever thread runs the call.
  */
-export function linuxTreeKb(readFile: AdmissionIo['readFile'], listDir: (path: string) => string[], pid: number): number | null {
-  const own = linuxProcessKb(readFile, pid)
+export async function linuxTreeKb(readFile: TreeRead, listDir: TreeList, pid: number): Promise<number | null> {
+  const own = await linuxProcessKb(readFile, pid)
   if (own === null) return null
   let kb = own
   const seen = new Set([pid])
   const queue = [pid]
   while (queue.length && seen.size < TREE_MAX) {
     const p = queue.shift()!
-    for (const task of listDir(`/proc/${p}/task`)) {
-      for (const raw of (readFile(`/proc/${p}/task/${task}/children`) ?? '').split(/\s+/)) {
+    for (const task of await listDir(`/proc/${p}/task`)) {
+      for (const raw of ((await readFile(`/proc/${p}/task/${task}/children`)) ?? '').split(/\s+/)) {
         const child = Number(raw)
         if (!child || seen.has(child) || seen.size >= TREE_MAX) continue
         seen.add(child)
         queue.push(child)
-        kb += linuxProcessKb(readFile, child) ?? 0
+        kb += (await linuxProcessKb(readFile, child)) ?? 0
       }
     }
   }
@@ -308,7 +313,13 @@ export class Admission {
    *  running, the median of every reading (or the guess). */
   private perProcessMB(): number {
     const live = this.live()
-    if (live.length) return live.reduce((sum, h) => sum + this.sizeOf(h.provider), 0) / live.length
+    if (live.length) {
+      const count = new Map<string, number>()
+      for (const h of live) count.set(h.provider, (count.get(h.provider) ?? 0) + 1)
+      let sum = 0
+      for (const [provider, n] of count) sum += this.sizeOf(provider) * n
+      return sum / live.length
+    }
     const all = [...this.samples.values()].flat()
     return all.length >= MIN_SAMPLES ? median(all) : defaultPerProcessMB(this.io.platform)
   }
@@ -405,14 +416,11 @@ function nodeIo(): AdmissionIo {
         return pids.map((pid) => byPid.get(pid) ?? null)
       }
       if (process.platform === 'linux') {
-        const listDir = (path: string): string[] => {
-          try {
-            return readdirSync(path)
-          } catch {
-            return []
-          }
-        }
-        return pids.map((pid) => linuxTreeKb(readFile, listDir, pid))
+        const read = (path: string): Promise<string | null> => fsp.readFile(path, 'utf8').catch(() => null)
+        const listDir = (path: string): Promise<string[]> => fsp.readdir(path).catch(() => [])
+        const out: (number | null)[] = []
+        for (const pid of pids) out.push(await linuxTreeKb(read, listDir, pid))
+        return out
       }
       const out = await run('ps', ['-o', 'pid=,rss=', '-p', pids.join(',')]).catch(() => '')
       const byPid = new Map<number, number>()

@@ -252,7 +252,9 @@ export class ThreadScheduler {
   /** A slot for this start: one free under the cap, or a focused thread's exemption. */
   private takeSlot(sessionId: string): boolean {
     const live = this.live()
-    if (live.has(sessionId) || this.reg.parked?.(sessionId)) return true
+    if (live.has(sessionId)) return true
+    // A parked watch was admitted once: it wakes past the cap, never past the memory floor.
+    if (this.reg.parked?.(sessionId) && !this.reg.memoryLow?.()) return true
     if (!this.reg.memoryLow?.() && live.size < this.cap()) return true
     if (!this.focused(sessionId)) return false
     for (const id of this.overCap) if (!live.has(id)) this.overCap.delete(id)

@@ -1,6 +1,6 @@
 import { tmpdir } from 'node:os'
 import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
-import { spawnLowered } from '../childPriority'
+import { spawnClean } from '../childPriority'
 import { harnessEnv, resolveClaude } from './binaries'
 import { oneShotBudget } from '../spawnBudget'
 import { loadClaudeSdk } from '../claudeSdk'
@@ -21,11 +21,11 @@ export function generateText(
 }
 
 /**
- * The SDK's own spawn, as a harness's: below the server and, on Linux, with none of Electron's descriptors
- * (childPriority.ts). Left to itself the SDK forks the CLI from main holding all of them.
+ * The SDK's own spawn with, on Linux, none of Electron's descriptors (childPriority.ts); left to itself the SDK
+ * forks the CLI from main holding all of them. Not lowered: ghost text waits on it while he types.
  */
 export const oneShotSpawn = (o: SpawnOptions): SpawnedProcess =>
-  spawnLowered('harness')(o.command, o.args, { cwd: o.cwd, env: o.env, stdio: ['pipe', 'pipe', 'ignore'], signal: o.signal, windowsHide: true }) as unknown as SpawnedProcess
+  spawnClean(o.command, o.args, { cwd: o.cwd, env: o.env, stdio: ['pipe', 'pipe', 'ignore'], signal: o.signal, windowsHide: true }) as unknown as SpawnedProcess
 
 async function generateNow(
   prompt: string,

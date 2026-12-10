@@ -18,7 +18,7 @@ vi.mock('./warm', async () => ({
   retireWarm: vi.fn()
 }))
 
-const { checkProvider, harnessEnv, installOwner, LINUX_THREAD_CAPS, newestVersion, runDoctor, updatePlan, updateProvider } = await import('./binaries')
+const { checkProvider, harnessEnv, installOwner, newestVersion, runDoctor, threadCaps, updatePlan, updateProvider, withoutHostKeys } = await import('./binaries')
 const { launchGate } = await import('./installGate')
 const { retireWarm } = await import('./warm')
 const { AGENT_APPS } = await import('@shared/agentApps')
@@ -57,7 +57,7 @@ describe('the environment a harness child gets', () => {
     }
   })
 
-  it("carries none of the host's push keys or Node flags, and on Linux the thread caps", async () => {
+  it("carries none of the host's push keys or Node flags, nor any harness's thread caps", async () => {
     vi.stubEnv('TEMP_CODE_HUB_TOKEN', 'hub')
     vi.stubEnv('TEMP_CODE_HUB_URL', 'https://hub')
     vi.stubEnv('TEMP_CODE_APNS_KEY_PATH', '/k.p8')
@@ -65,11 +65,18 @@ describe('the environment a harness child gets', () => {
     try {
       const env = await harnessEnv()
       expect(Object.keys(env).filter((k) => /^TEMP_CODE_(HUB|APNS)_|^NODE_OPTIONS$/.test(k))).toEqual([])
-      if (process.platform === 'linux') expect(env).toMatchObject(LINUX_THREAD_CAPS)
-      else expect(env.GOMAXPROCS).toBe(process.env.GOMAXPROCS)
+      expect(env.GOMAXPROCS).toBe(process.env.GOMAXPROCS)
+      expect(env.BUN_JSC_numberOfGCMarkers).toBe(process.env.BUN_JSC_numberOfGCMarkers)
+      expect(withoutHostKeys({ TEMP_CODE_HUB_URL: 'x', NODE_OPTIONS: 'y', PATH: '/bin' })).toEqual({ PATH: '/bin' })
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+
+  it('caps runtime threads per harness on Linux alone', () => {
+    expect(threadCaps('claude', 'linux')).toEqual({ BUN_JSC_numberOfGCMarkers: '2', BUN_JSC_numberOfDFGCompilerThreads: '1', BUN_JSC_numberOfFTLCompilerThreads: '1' })
+    expect(threadCaps('antigravity', 'linux')).toEqual({ GOMAXPROCS: '4' })
+    expect(threadCaps('claude', 'darwin')).toEqual({})
   })
 })
 

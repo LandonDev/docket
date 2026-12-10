@@ -13,7 +13,7 @@ import { guardInstanceEnv, THREAD_MARK } from '../processGuard'
 import { expandSlashRefs } from '../slash'
 import { systemPromptMechanics } from '../threads'
 import { harnessDeniedOf } from '../work/narrowing'
-import { harnessEnv, resolveAgyBinary } from './binaries'
+import { harnessEnv, resolveAgyBinary, threadCaps } from './binaries'
 import { AgySessionLost, startAgyEngine, type AgyEngine, type AgyTurnEnd } from './harness/antigravityEngine'
 import { sessionLogPath } from './harness/antigravityOutcome'
 import { AGY_SIGNED_OUT, agyToolName, editsAllow, optionFor, promptBlocks, type AgyPermission } from './harness/antigravityProtocol'
@@ -518,7 +518,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       binary: binary.path,
       args: agyAcpArgs(home),
       // The login PATH and none of this server's build variables, the guard's marks, then the profile's own scrubbed environment.
-      env: agyEnv(home, { ...(await harnessEnv()), ...guardInstanceEnv(), [THREAD_MARK]: session.id }),
+      env: agyEnv(home, { ...(await harnessEnv()), ...threadCaps('antigravity'), ...guardInstanceEnv(), [THREAD_MARK]: session.id }),
       appVersion,
       nativeId: session.nativeId ?? null,
       session: { mcpServers: tools?.servers ?? [], systemPromptAppend: antigravitySystemPrompt(session) },

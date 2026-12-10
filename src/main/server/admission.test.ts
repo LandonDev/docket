@@ -131,24 +131,24 @@ describe('the default cap', () => {
 })
 
 describe('a Linux process read', () => {
-  it('takes Pss from smaps_rollup, shared pages split, not VmRSS', () => {
+  it('takes Pss from smaps_rollup, shared pages split, not VmRSS', async () => {
     const files: Record<string, string> = {
       '/proc/7/smaps_rollup': '55d0-7ffc ---p 00000000 00:00 0 [rollup]\nRss: 300000 kB\nPss: 180000 kB\nPss_Anon: 120000 kB\n',
       '/proc/7/status': 'Name: claude\nVmRSS:\t300000 kB\n'
     }
-    expect(linuxProcessKb((p) => files[p] ?? null, 7)).toBe(180000)
+    expect(await linuxProcessKb((p) => files[p] ?? null, 7)).toBe(180000)
   })
 
-  it('falls back to VmRSS where smaps_rollup is missing or unreadable, and null for a pid that is gone', () => {
+  it('falls back to VmRSS where smaps_rollup is missing or unreadable, and null for a pid that is gone', async () => {
     const files: Record<string, string> = { '/proc/8/status': 'VmRSS:   250000 kB\n', '/proc/9/smaps_rollup': '' }
-    expect(linuxProcessKb((p) => files[p] ?? null, 8)).toBe(250000)
-    expect(linuxProcessKb((p) => files[p] ?? null, 9)).toBeNull()
-    expect(linuxProcessKb(() => null, 10)).toBeNull()
+    expect(await linuxProcessKb((p) => files[p] ?? null, 8)).toBe(250000)
+    expect(await linuxProcessKb((p) => files[p] ?? null, 9)).toBeNull()
+    expect(await linuxProcessKb(() => null, 10)).toBeNull()
   })
 })
 
 describe('a Linux process tree', () => {
-  it("adds every process below the harness, children from each of its threads, once each", () => {
+  it("adds every process below the harness, children from each of its threads, once each", async () => {
     const pss = (kb: number): string => `Pss: ${kb} kB\n`
     const files: Record<string, string> = {
       '/proc/10/smaps_rollup': pss(100_000),
@@ -160,8 +160,8 @@ describe('a Linux process tree', () => {
       '/proc/14/smaps_rollup': pss(5_000)
     }
     const tasks: Record<string, string[]> = { '/proc/10/task': ['10', '12'], '/proc/11/task': ['11'] }
-    expect(linuxTreeKb((p) => files[p] ?? null, (d) => tasks[d] ?? [], 10)).toBe(155_000)
-    expect(linuxTreeKb(() => null, () => [], 10)).toBeNull()
+    expect(await linuxTreeKb((p) => files[p] ?? null, (d) => tasks[d] ?? [], 10)).toBe(155_000)
+    expect(await linuxTreeKb(() => null, () => [], 10)).toBeNull()
   })
 })
 
