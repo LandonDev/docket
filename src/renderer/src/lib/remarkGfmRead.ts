@@ -1,4 +1,3 @@
-import type { Root } from "mdast";
 import type { Extension as FromMarkdownExtension } from "mdast-util-from-markdown";
 import { gfmAutolinkLiteralFromMarkdown } from "mdast-util-gfm-autolink-literal";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
@@ -63,7 +62,7 @@ function reader(options: Options, autolink: boolean, table: boolean): Reader {
  * four readers the parser sees. remarkGfmRead.test.ts holds the trees equal to the package's over every GFM
  * construct and over texts built to slip past the two tests.
  */
-export default function remarkGfmRead(this: Processor<Root>, options?: Options | null): undefined {
+export default function remarkGfmRead(this: Processor, options?: Options | null): undefined {
   const data = this.data() as { micromarkExtensions?: MicromarkExtension[]; fromMarkdownExtensions?: FromMarkdownExtension[][] };
   const syntax = (data.micromarkExtensions ??= []);
   const tree = (data.fromMarkdownExtensions ??= []);

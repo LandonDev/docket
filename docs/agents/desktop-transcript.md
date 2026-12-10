@@ -36,6 +36,28 @@
   `scrollToRow`, which lands exactly once the row is measured (a keyboard
   jump with `instant`, no glide). Never put `content-visibility` or size containment on a row:
   the window measures natural heights.
+- The window costs what moved (perf Track 5, 2026-12-10). It is a range of
+  indexes, so it moves with its rows in the render that changes the list
+  (`carryWindow`, lib/transcriptWindow.ts): a page of history landing above
+  shifts it by the page's rows and mounts none of them (before, a jump to an
+  old search hit mounted every paged row for one commit, a 948 ms task on
+  the 30,000-row thread); rows appended to a window that reached the end
+  grow it; an empty window stays empty. A reader's scroll mounts at most
+  `MOUNT_STEP` (4) rows a commit while the rows on screen are all mounted
+  (`stepWindow`), a frame finishing the step when the scroll events stop;
+  a viewport the window does not cover (a jump, a scrollbar drag) takes its
+  rows at once. `RowLayout.setRows` takes the rows themselves and knows an
+  unchanged one by identity, so a delta walks the settled rows without
+  reading a key or a height. The scroll handler reads the scroller's offset
+  and heights once, before its writes, and `--transcript-viewport` is
+  written after every read. Measured heights outlive the pane: at unmount
+  the transcript keeps them by thread and pane width (`keepRowHeights`,
+  lib/transcriptScrollMemory.ts: `KEEP_HEIGHTS` 6 threads, as the store's
+  `KEEP_RECENT`; a thread the store unloaded loses its own), and a thread
+  shown again at that width seeds its layout from them before a row mounts
+  (`RowLayout.seed`), so its first frame lays out as its last did.
+  transcriptWindow.test.ts, transcriptScrollMemory.test.ts and
+  AgentTranscript.window.test.tsx hold each.
 - The work a thread costs grows with its rows, never their square.
   Folding (lib/tcserver/fold.ts): a live push goes through `foldEvent`, which
   copies the blocks array once, as an immutable update must; a page of rows
@@ -130,6 +152,12 @@
   glides to its height (lib/heightGlide.ts `useHeightGlide`: the open tool
   table on the layout spring, a streaming code block's body on
   `--dur-base`), rows landing together staggered `--stagger-step` apart.
+  The glide starts from the height its ResizeObserver last reported (at
+  mount, for growth its key does not name, and frame by frame through a
+  glide, so a retarget starts from the height on screen) and reads layout
+  once, for the height it ends at; the styles a transition starts from are
+  made current by `commitStyle`, a computed-style read no layout feeds, in
+  place of `void el.offsetHeight` (heightGlide.observed.dom.test.ts).
   `watchMotion` in the no-jerk runner and the soak's `--height-report`
   hold it.
 - Settled markdown parses in `lib/markdown.worker.ts` (streamdown's own
@@ -150,7 +178,33 @@
   the vite config, and hand the table in from any new worker that parses
   markdown (it throws without one). `remark-gfm` is aliased to
   `lib/remarkGfmRead.ts`, its reading half alone (remarkGfmRead.test.ts
-  holds the trees equal to the package's).
+  holds the trees equal to the package's). Its bare-link and table readers
+  were half the cost of reading plain prose, so each parse leaves out the
+  one its text cannot hold: bare links need `@`, `&`, `www` or `http` in the
+  text (`MAY_AUTOLINK`), a table needs a delimiter line (`MAY_TABLE`).
+- `rehype-raw` is aliased to `lib/rehypeRawLazy.ts`. The package parsed
+  every block's tree again through parse5; ours does so only for a block
+  whose tree holds a `raw` node, and the trees are drawn alike
+  (rehypeRawLazy.test.ts: equal markup over 51 texts and every third prefix
+  of each). The worker hands the parser in at boot (`provideRaw`), so a
+  settled row's HTML is parsed there in full. The window has no parse5 in
+  its first paint: the first streaming block that holds HTML asks for it as
+  a chunk (`loadRaw`). Until that lands the block draws with its tags
+  dropped by the sanitize step, the file is marked `rawPending` so
+  `restoreHast` keeps no such tree, and the row remounts its Streamdown once
+  by key when the parser arrives (AgentMarkdown.tsx `onRawLoaded`; text
+  already shown does not fade again, AgentMarkdown.raw.dom.test.tsx). Keep
+  that alias when touching the vite config, and call `provideRaw` from any
+  new worker that parses markdown, or its HTML never draws.
+- A streaming row splits only what is new: `createBlockSplitter`
+  (lib/markdownPipeline.ts), given to Streamdown as
+  `parseMarkdownIntoBlocksFn`, keeps the blocks before its last cut and
+  splits the text after it. A cut is made only after a true blank line that
+  follows a closed block, and only where a second split of the remainder
+  agrees; a footnote, a carriage return, a link definition given twice or a
+  text that is not the last one grown takes the whole split
+  (markdownPipeline.test.ts holds it equal to streamdown's own split at
+  every character of every kind of block and over random documents).
 - A settled code fence keeps its Shiki HTML by text, language and Shiki
   theme. A returning tab can draw the cached highlight on its first render.
   The neutral Shiki theme uses CSS variables for both app palettes. Settled

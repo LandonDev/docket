@@ -178,7 +178,8 @@ export const NEVER_IN_ENTRY = [
   // A block's HTML is parsed a second time only when it has some: rehype-raw is aliased to lib/rehypeRawLazy.ts,
   // and parse5 is the parse worker's, the window's as a chunk asked for at the first streaming block with HTML.
   'node_modules/hast-util-raw/lib/index.js',
-  'node_modules/parse5/dist/index.js'
+  'node_modules/parse5/dist/parser/index.js',
+  'node_modules/entities/dist/esm/decode.js'
 ]
 
 /** Packages that must stay out of the entry whole, any file of theirs. zod: the first paint reads
