@@ -60,8 +60,9 @@ export const CONTRACT_VERSION = 1
  *  gated (I R15): a batch archive never deletes anything on any host, so there is nothing to advertise.
  *  `threads.reach`: it asks the one reach rule at every far read and applies a source's fence to what it is told
  *  automatically (contract-crosshost.ts `CROSS_HOST_REACH`). `threads.forward`: it carries (the box) or takes (a target) a
- *  call one of his computers makes to another through the box (shared/forwarding.ts `FORWARD_FEATURE`). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward'] as const
+ *  call one of his computers makes to another through the box (shared/forwarding.ts `FORWARD_FEATURE`).
+ *  `threads.startAgain`: it starts a thread from another's work kept on the box (contract-crosshost.ts `START_AGAIN`). */
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without
@@ -98,6 +99,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.batchRules': 'local',
   'app.adoptThread': 'local',
   'app.archiveThreads': 'local',
+  'app.restartElsewhere': 'local',
   'app.needsYou': 'local',
   'app.pinLook': 'local',
   'app.buildLook': 'local',

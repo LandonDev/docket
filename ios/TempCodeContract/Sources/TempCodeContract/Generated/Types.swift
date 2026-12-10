@@ -2533,12 +2533,14 @@ public struct BatchRules: Codable, Hashable, Sendable {
     public let steps: [BatchStepSpec]
     public let then: BatchThen
     public let summary: String?
+    public let startAgainAfter: Int?
 
-    public init(land: BatchLand, steps: [BatchStepSpec], then: BatchThen, summary: String? = nil) {
+    public init(land: BatchLand, steps: [BatchStepSpec], then: BatchThen, summary: String? = nil, startAgainAfter: Int? = nil) {
         self.land = land
         self.steps = steps
         self.then = then
         self.summary = summary
+        self.startAgainAfter = startAgainAfter
     }
 }
 

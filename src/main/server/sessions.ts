@@ -722,6 +722,7 @@ const TOOL_WORDS: Record<string, Activity> = {
   deploy_watch: { text: 'Watching the deploy', kind: 'investigate' },
   adopt_thread: { text: 'Adding a thread', kind: 'think' },
   archive_threads: { text: 'Archiving threads', kind: 'think' },
+  restart_elsewhere: { text: 'Starting a thread again elsewhere', kind: 'think' },
   needs_you: { text: 'Raising a needs-you item', kind: 'think' },
   pin_look: { text: 'Pinning a look', kind: 'edit' },
   build_look: { text: 'Starting the build', kind: 'think' },

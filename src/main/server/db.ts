@@ -1266,6 +1266,22 @@ export class Store {
     ).run(masterId, at, kind, sessionId, payload, masterId, sessionId, seq)
   }
 
+  /** What one thread of the master's batch said (its status lines and decisions), newest first: what a start again
+   *  carries (startAgain.ts). A far thread goes by `<env>:<id>`. */
+  threadSaid(masterId: string, sessionId: string, limit: number): { text: string }[] {
+    const rows = this.stmt(
+      `SELECT payload FROM batch_timeline WHERE master_id = ? AND session_id = ? AND kind IN ('thread-status', 'decision') ORDER BY at DESC, rowid DESC LIMIT ?`
+    ).all(masterId, sessionId, limit) as unknown as { payload: string }[]
+    return rows.flatMap((r) => {
+      try {
+        const text = (JSON.parse(r.payload) as { text?: unknown }).text
+        return typeof text === 'string' && text.trim() ? [{ text }] : []
+      } catch {
+        return []
+      }
+    })
+  }
+
   /** Whether the master's timeline already holds a fact of this kind for the child. */
   hasBatchFact(masterId: string, kind: string, sessionId: string): boolean {
     return !!this.stmt(`SELECT 1 FROM batch_timeline WHERE master_id = ? AND kind = ? AND session_id = ? LIMIT 1`).get(masterId, kind, sessionId)

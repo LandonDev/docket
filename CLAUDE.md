@@ -363,7 +363,7 @@ Read the file a task touches before changing that subject.
   steps (`batch_gate`, `deploy_watch` report later), board (its orders, `boardOrders.ts`; row selection), status, timeline,
   Also send to; the Masters page (shared/mastersPage.ts); orchestration retired; Master a type in a draft (chrome/DraftType.tsx),
   still the pin; a code chat pins itself at its first `app_start_thread` (`selfPin`); a master edits until
-  a batch thread is live (`masterEditRefusal`); a sub-master lands only; "New master from this…" carries rules,
+  a batch thread is live (`masterEditRefusal`); a sub-master lands only; start again on another computer (`restart_elsewhere`, startAgain.ts); "New master from this…" carries rules,
   steps, notes and folder (masterSuccessor.ts); the end waits for a far host out of reach. [docs/agents/master-threads.md](docs/agents/master-threads.md)
 - **Work editors** — what the document, sheet and deck kinds share: who hears a key (`data-editor-keys`,
   `MenuState.editing`), File → Print… and Export… as one `work:command` event a kind's Body answers

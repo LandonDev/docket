@@ -45,7 +45,7 @@ import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./master/boardP
 import { ComingRowView, FinishLine, HeadCells, HeadFinish } from "./master/boardTimes";
 import { dueClock, etaLive, laterWords } from "@shared/etaWords";
 import { LimitRowView, NeedRow, StepRow, type LimitFix } from "./master/BoardRows";
-import { EACH_FIELD, EACH_TITLE, ORDER_ANOTHER, ORDER_END_REVIEW, anotherWords, eachLabel, eachWords, endReviewWords, endReviewsBody, limitMenuRow, limitPressOf, orderMenuRows, rowOrders, withOrders, type EachKind, type OrderThread } from "./master/boardOrders";
+import { EACH_FIELD, EACH_TITLE, ORDER_ANOTHER, ORDER_END_REVIEW, againHosts, anotherWords, offersAgain, startAgainPick, startAgainRow, startAgainWords, eachLabel, eachWords, endReviewWords, endReviewsBody, limitMenuRow, limitPressOf, orderMenuRows, rowOrders, withOrders, type EachKind, type OrderThread } from "./master/boardOrders";
 import { NO_SELECTION, pick as pickRow, pickAll, prune, selectedWords, selectionCounts, selectionScope, stepFrom, type PickHow, type Selection } from "./master/boardSelection";
 import { OrderDialog } from "./master/OrderDialog";
 import { SelectionBar } from "./master/SelectionBar";
@@ -1463,6 +1463,16 @@ function MasterBoardView(props: ThreadViewProps) {
 
   // The thread as one of a limit row's presses would move it (boardModel.ts `limitRowsOf`), if that press reaches it.
   const limitTarget = (press: LimitPress, id: string): LimitTarget | undefined => limits.flatMap((limit) => limit.targets?.[press] ?? []).find((t) => t.id === id);
+  // "Start again on" for a row on another computer that has been offline ten minutes, read as the menu opens.
+  const againRow = (slot: string) => {
+    const dropped = hostId(slotOf(slot));
+    if (dropped === hostId(masterEnv) || !offersAgain(hostStateNow(slotOf(slot)), Date.now())) return null;
+    const states = registry.environments().flatMap((e) => {
+      const state = hostStateNow(e.id);
+      return state ? [{ hostId: hostId(e.id), state }] : [];
+    });
+    return startAgainRow(againHosts(states, dropped), hostHeld);
+  };
   orderApi.current = {
     rowsFor: (id) => {
       const ref = layout.rows.find((r) => r.id === id);
@@ -1476,6 +1486,8 @@ function MasterBoardView(props: ThreadViewProps) {
       const held = sessionStore.metaOf(id) ?? ref.fallback;
       if (!held) return threadRows;
       const orders = maySend ? orderMenuRows(rowOrders(held, ref.group, digests.get(id).state), hostHeld) : [];
+      // A thread whose computer has been offline ten minutes: his order to start it again elsewhere (startAgain.ts).
+      const again = maySend && ref.group !== "landed" ? againRow(ref.environmentId) : null;
       // A thread a limit holds: its own share of the limit row's presses, on the host the row would send it to.
       const limited = LIMIT_PRESSES.flatMap((press) => {
         const target = limitTarget(press, id);
@@ -1484,7 +1496,7 @@ function MasterBoardView(props: ThreadViewProps) {
       // A Landed row's menu ends with how its expected times went (master/pastTimes.tsx): its clock can hold no hover.
       // Only once its host has said how the row stands: a row drawn before its digest is in has nothing to say yet.
       const past = ref.group === "landed" && digests.has(id) ? pastMenuRows(digests.get(id).past, Date.now()) : [];
-      return [...withOrders(threadRows, [...limited, ...orders]), ...past];
+      return [...withOrders(threadRows, [...limited, ...orders, ...(again ? [again] : [])]), ...past];
     },
     onPick: (id, picked) => {
       const action = selectionPick(picked);
@@ -1494,6 +1506,12 @@ function MasterBoardView(props: ThreadViewProps) {
       }
       const ref = layout.rows.find((r) => r.id === id);
       if (!ref) return false;
+      const againTo = startAgainPick(picked);
+      if (againTo) {
+        const name = againTo === "any" ? null : (registry.environments().map((e) => hostStateNow(e.id)).find((h) => h && hostId(h.id) === againTo)?.name ?? againTo);
+        void tell(startAgainWords(orderThread(ref), name === null ? null : { id: againTo, name }));
+        return true;
+      }
       if (picked === ORDER_END_REVIEW) void tell(endReviewWords([orderThread(ref)]));
       else if (picked === ORDER_ANOTHER) setAnother(id);
       else if (limitPressOf(picked)) {

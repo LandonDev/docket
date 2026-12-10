@@ -53,6 +53,7 @@ import { landsNothing } from './landsNothing'
 import type { HostTransport } from './remote/hostLinks'
 import { nanoid } from 'nanoid'
 import { ARCHIVE_THREADS_TOOL_NAME } from '@shared/gate'
+import { BRIEF_MAX, BRIEF_PREFIX } from './startAgain'
 import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from './remote/peerCalls'
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
 import { listHosts, meets, needsAnyComputer, pickHost, PLATFORM_NEEDS, type ListedHost } from './placement'
@@ -1151,6 +1152,18 @@ export class CrossHostAgents {
     if (tell) this.deps.batchChanged?.(masterId)
   }
 
+  /** A thread started again elsewhere (startAgain.ts): it leaves the batch here, owing its host no archive, so its
+   *  notice and its patch stay on its host for him; the box tells that host it was replaced. */
+  forgetReplaced(masterId: string, encodedId: string): void {
+    this.forgetFromBatch(masterId, [encodedId])
+    this.deps.store.setSetting(`${BRIEF_PREFIX}${encodedId}`, null)
+  }
+
+  /** Whether a host says it takes `what` (its registration's offers, its hello's features). */
+  offers(host: string, what: string): boolean {
+    return this.deps.links.offers(host, what)
+  }
+
   private forgetFromBatch(masterId: string, encodedIds: readonly string[]): void {
     const all = this.pointers(masterId)
     const gone = all.filter((p) => encodedIds.includes(encodeAgentId(p.environmentId, p.sessionId)))
@@ -1257,7 +1270,7 @@ export class CrossHostAgents {
     const rules = 'masterId' in membership ? this.deps.rulesOf?.(membership.masterId) : undefined
     // A batch's start names its thread's id, and is the batch's before it is sent: an answer that never comes leaves a
     // thread the batch can find. Every start is a new id: none is reused by matching its words.
-    const childId = 'masterId' in membership ? nanoid(12) : undefined
+    const childId = 'masterId' in membership ? (args.childId ?? nanoid(12)) : undefined
     // A Work thread that carries a link mark hands it to the Work thread it starts there, as a Work child here keeps its
     // parent's (work/scope.ts stampScope): that host's reach rule then asks the link at every read (A R6-S2).
     if (rest.work?.kind === 'start' && sessionScopeOf(session) === 'work' && session.linkFrom?.by === 'thread')
@@ -1290,6 +1303,8 @@ export class CrossHostAgents {
         ...(pending ? { pending, resend: wire, ...(startOnce !== undefined ? { startOnce } : { unsent: true as const }) } : {})
       })
     if (childId && 'masterId' in membership) {
+      // Its brief, kept for a start again while its computer is offline (startAgain.ts).
+      if (args.firstMessage) this.deps.store.setSetting(`${BRIEF_PREFIX}${encodeAgentId(host, childId)}`, args.firstMessage.slice(0, BRIEF_MAX))
       started({ sessionId: childId, title: args.title ?? '', cwd: args.cwd }, true)
       this.deps.batchChanged?.(membership.masterId)
     }

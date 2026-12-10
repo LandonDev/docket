@@ -6736,8 +6736,9 @@ box's data folder (`<dataDir>/wip/<linkId>.git`; a box thread's own
 project by its id). A thread on the box writes its mirror directly; a Mac
 or PC sends over the peer link with `wip.put`, which the box takes only
 from the socket the sender registered on (src/main/server/remote/wipRefs.ts,
-src/shared/contract-wip.ts). Nothing goes to origin. A later lane starts
-the work again on another computer from that ref.
+src/shared/contract-wip.ts). Nothing goes to origin. A thread whose
+computer has dropped is started again on another from that ref ("Starting
+the work again", below).
 
 Which threads: a batch thread (`masterId` set), not a master and not a
 Work thread, whose cwd is on a branch of its own (checked out, and not the
@@ -6790,3 +6791,38 @@ end to end, sent 207 KB in all as thin packs (22.7 MB as plain ones), and
 left a 22 MB mirror. A day of a busy batch is less than that, and landing
 drops it. If the box's checkout ever pruned a base commit the mirror
 borrows, that thread's ref would be unreadable until its next send.
+
+### Starting the work again
+
+A put carries, beside the pack, HEAD under the snapshot, the branch and the
+thread's notes (up to 64,000 characters); a change to the notes alone is
+sent too. The box keeps them beside the ref in
+`<mirror>/docket/<thread>.json`. Three more asks of `wip.put` start the
+work again on another computer (src/main/server/startAgain.ts; the master's
+side is docs/agents/master-threads.md "Start again on another computer"):
+
+- `replace`, from the master's host: the box marks the thread replaced by
+  `{host, thread}`. It is the point of no return. From then a put of that
+  thread stores nothing and answers `replaced`, and the mark outlives the
+  ref's drop, so a host back late still hears.
+- `get`, from the new thread's host: a thin pack of what it lacks (it names
+  up to 40 commits it holds), in 4 MiB parts. That host indexes it into its
+  checkout of the project, keeps it under `refs/docket/wip/<old thread>`,
+  and makes a worktree at `.claude/worktrees/<branch>` on the old thread's
+  branch (`<branch>-again` where the name is taken) at HEAD under the
+  snapshot, with the snapshot's changes applied uncommitted. The thread
+  starts there with the old thread's notes as its own. On the box the
+  same is a `git fetch` from its own mirror.
+- `state`, from a host back on its link: which of the threads it sent were
+  replaced while it was away. It asks at every link-up, after the owed
+  drops.
+
+The old host, told either way, retires the thread once (`retire`, the mark
+`startAgain.retired.<id>` written first): it stops its turn, writes what
+it had not sent (the diff from the last commit the box took to the tree as
+it stands, untracked files included) to `start-again.patch` beside the
+thread's notes, and puts one notice on the thread. Its checkout is left as
+it was. A retired thread sends nothing more. The minutes between its last
+settle and its computer dropping are lost unless that patch holds them.
+A host takes a start with `wip` only when it names `threads.startAgain`
+in its offers and features; an older one is never sent one.

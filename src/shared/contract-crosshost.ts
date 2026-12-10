@@ -38,6 +38,9 @@ export const START_ONCE = 'threads.startOnce'
  * words (its settle's reply, its posts) from a receiver that does not.
  */
 export const CROSS_HOST_REACH = 'threads.reach'
+/** A host that starts a thread from another's work kept on the box (`ThreadStartArgs.wip`, startAgain.ts): named in its
+ *  registration's offers. An older one would drop `wip` and start the thread on a bare checkout, so none is sent it. */
+export const START_AGAIN = 'threads.startAgain'
 
 export const CROSS_HOST_PEER_METHODS = [
   'thread.start',
@@ -252,7 +255,10 @@ export const ThreadStartArgsSchema = z
   /** Work's ask of this host (above); absent for a code thread's start. */
   work: ThreadWorkSchema.optional(),
   /** A start across a workspace link (above); absent otherwise. */
-  link: ThreadLinkSchema.optional()
+  link: ThreadLinkSchema.optional(),
+  /** Start again (startAgain.ts): the thread starts in a worktree of the work the box keeps for `thread`
+   *  (`refs/docket/wip/<thread>` in the mirror of `project`), with that thread's notes. */
+  wip: z.object({ project: z.string().min(1).max(200), thread: z.string().regex(/^[A-Za-z0-9_-]{1,120}$/) }).optional()
   })
   .superRefine((args, ctx) => {
     if (args.work && args.firstMessage !== '') ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a Work call leaves firstMessage empty' })

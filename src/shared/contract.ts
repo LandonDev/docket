@@ -881,7 +881,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   z.object({
     id: z.string(),
     method: z.literal('app.batchRules'),
-    params: z.object({ sessionId: z.string(), rules: BatchRulesSchema.partial().extend({ standing: StandingPatchSchema.optional() }).optional() })
+    params: z.object({ sessionId: z.string(), rules: BatchRulesSchema.partial().extend({ standing: StandingPatchSchema.optional(), startAgainAfter: BatchRulesSchema.shape.startAgainAfter.unwrap().nullable().optional() }).optional() })
   }),
   // The codex bridge's adopt_thread (batch.ts): an existing root thread joins the master's batch.
   z.object({
@@ -894,6 +894,12 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     id: z.string(),
     method: z.literal('app.archiveThreads'),
     params: z.object({ sessionId: z.string(), which: z.enum(['done', 'all']).optional(), threadIds: z.array(z.string()).max(100).optional() })
+  }),
+  // The codex bridge's restart_elsewhere (batch.ts, startAgain.ts): a far thread started again on another computer.
+  z.object({
+    id: z.string(),
+    method: z.literal('app.restartElsewhere'),
+    params: z.object({ sessionId: z.string(), threadId: z.string().max(300), environmentId: z.string().max(200).optional() })
   }),
   // The codex bridge's needs_you (batch.ts): the master raises, clears or lists what only he can do.
   z.object({

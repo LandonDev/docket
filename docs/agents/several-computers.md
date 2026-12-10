@@ -682,6 +682,14 @@ threads. A host that keeps no facts (a Mac) says so.
 `computer/chooseMac.test.ts`, `computer/bridge.test.ts` (a call with no Mac), `app-bridge.test.ts` (list_hosts and
 needs), `promptBudget.test.ts`.
 
+## A computer that drops mid-batch
+
+A batch thread whose computer has been offline ten minutes is started again on another of his computers from the
+work the box keeps for it, by his press on the board, the master's `restart_elsewhere`, or a batch rule that is off by
+default. The new computer is picked as above (`any`, or one he names); the dropped one, back, stops the old thread and
+saves what it had not sent as a patch beside its notes. The asks ride `wip.put`, so no peer method is added.
+docs/agents/master-threads.md "Start again on another computer", docs/box.md "Starting the work again".
+
 ## Keep Docket running
 
 A Mac nobody sits at (his Mac mini) must have Docket open after a login and after a crash. One switch per computer,

@@ -33,9 +33,12 @@ import {
   DEPLOY_WATCH_TOOL_NAME,
   NEEDS_YOU_PARAMS,
   NEEDS_YOU_TOOL_DESCRIPTION,
-  NEEDS_YOU_TOOL_NAME
+  NEEDS_YOU_TOOL_NAME,
+  RESTART_ELSEWHERE_PARAMS,
+  RESTART_ELSEWHERE_TOOL_DESCRIPTION,
+  RESTART_ELSEWHERE_TOOL_NAME
 } from '@shared/gate'
-import { PLAN_THREADS_SHAPE, NOTE_DECISION_SHAPE, POST_STATUS_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, NEEDS_YOU_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
+import { PLAN_THREADS_SHAPE, NOTE_DECISION_SHAPE, POST_STATUS_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, NEEDS_YOU_SHAPE, RESTART_ELSEWHERE_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
 import * as addons from '@shared/addons'
 import { offeredProviders } from '@shared/catalog'
 import { setAntigravityHost } from '@shared/antigravity'
@@ -637,6 +640,18 @@ describe('app-mcp-bridge archive_threads', () => {
     for (const [name, schema] of Object.entries(t.inputSchema.properties)) {
       expect(schema.description).toBe(ARCHIVE_THREADS_PARAMS[name as keyof typeof ARCHIVE_THREADS_PARAMS])
     }
+  })
+})
+
+describe('app-mcp-bridge restart_elsewhere', () => {
+  it("the bridge's restart_elsewhere matches the shared description and params, and maps to app.restartElsewhere", () => {
+    const t = bridge.BATCH_TOOLS.find((x) => x.name === RESTART_ELSEWHERE_TOOL_NAME)!
+    expect(t.description).toBe(RESTART_ELSEWHERE_TOOL_DESCRIPTION)
+    expect(Object.keys(t.inputSchema.properties)).toEqual(Object.keys(RESTART_ELSEWHERE_SHAPE))
+    for (const [name, schema] of Object.entries(t.inputSchema.properties)) {
+      expect(schema.description).toBe(RESTART_ELSEWHERE_PARAMS[name as keyof typeof RESTART_ELSEWHERE_PARAMS])
+    }
+    expect(bridge.METHOD_FOR.restart_elsewhere).toBe('app.restartElsewhere')
   })
 })
 

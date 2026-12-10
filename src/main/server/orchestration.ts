@@ -1942,7 +1942,8 @@ or \`subagent\`. A thread one of them starts (a plan's
 build) joins the batch too. adopt_thread brings an existing thread in.
 interrupt_agent stops a batch thread with its own subagents (a queued one
 leaves the queue unstarted, archived); archive_threads takes threads out
-of the batch (the done ones, all, or by id). You never delete a thread:
+of the batch (the done ones, all, or by id); restart_elsewhere starts one
+whose computer has been offline 10 minutes again on another. You never delete a thread:
 deleting is the person's, from the board; asked to, archive and say so.
 You are woken by a <subagent-report> when a batch thread settles,
 including when it waits on a question you can relay or answer with
@@ -2009,7 +2010,7 @@ export function masterMechanicsFor(session: Pick<SessionMeta, 'id' | 'parentId' 
 
 /** Where a chat that pinned itself mid-turn finds its batch tools until its next turn boots a master's harness (claude: they are listed deferred on an unpinned root, apptools.ts). */
 export const MASTER_TOOLS_DEFERRED =
-  'Your batch tools are behind tool search until your next turn: load them with ToolSearch (select:mcp__app__batch_rules,mcp__app__batch_gate,mcp__app__deploy_watch,mcp__app__adopt_thread,mcp__app__archive_threads,mcp__app__needs_you).'
+  'Your batch tools are behind tool search until your next turn: load them with ToolSearch (select:mcp__app__batch_rules,mcp__app__batch_gate,mcp__app__deploy_watch,mcp__app__adopt_thread,mcp__app__archive_threads,mcp__app__restart_elsewhere,mcp__app__needs_you).'
 
 /** What a thread hears when it is pinned as a master, or unpinned, while
  *  its harness is up: the harness's prompt was built at its spawn

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MenuRow } from "../../../chrome/menuRows";
-import { EACH_FIELD, ORDER_ANOTHER, ORDER_END_REVIEW, anotherWords, eachItems, eachLabel, eachWords, endReviewWords, endReviewsBody, inReview, limitMenuRow, limitPressOf, orderMenuRows, rowOrders, withOrders } from "./boardOrders";
+import type { HostState } from "@server/shared/hostState";
+import { EACH_FIELD, ORDER_ANOTHER, ORDER_END_REVIEW, ORDER_START_AGAIN, againHosts, anotherWords, offersAgain, startAgainPick, startAgainRow, startAgainWords, eachItems, eachLabel, eachWords, endReviewWords, endReviewsBody, inReview, limitMenuRow, limitPressOf, orderMenuRows, rowOrders, withOrders } from "./boardOrders";
 
 describe("a thread in review", () => {
   it("is one whose State line says a review round, never one whose review ended", () => {
@@ -153,5 +154,62 @@ describe("a limit's press in the menu of a thread it holds", () => {
     // The thread menu's own Resume (a paused or stopped thread) is not a limit's.
     expect(limitPressOf("resume")).toBeNull();
     expect(limitPressOf(ORDER_END_REVIEW)).toBeNull();
+  });
+});
+
+describe("start again on another computer", () => {
+  const NOW = 1_000_000_000;
+  const state = (link: HostState["link"], name = "MacBook"): HostState => ({ id: "x", name, own: false, link });
+
+  it("is offered once the row's computer has been offline ten minutes, as the box saw it drop", () => {
+    expect(offersAgain(state({ is: "offline", since: NOW - 10 * 60_000 }), NOW)).toBe(true);
+    expect(offersAgain(state({ is: "offline", since: NOW - 9 * 60_000 }), NOW)).toBe(false);
+    // No time known, or this window's own network or pairing at fault: not the computer's drop.
+    expect(offersAgain(state({ is: "offline", since: null }), NOW)).toBe(false);
+    expect(offersAgain(state({ is: "offline", since: NOW - 60 * 60_000, why: "no-network" }), NOW)).toBe(false);
+    expect(offersAgain(state({ is: "online" }), NOW)).toBe(false);
+    expect(offersAgain(state({ is: "asleep" }), NOW)).toBe(false);
+    expect(offersAgain(null, NOW)).toBe(false);
+  });
+
+  it("lists Any computer, then every other computer, one that cannot take work held with its sentence", () => {
+    const hosts = againHosts(
+      [
+        { hostId: "env-mac", state: state({ is: "offline", since: NOW }, "MacBook") },
+        { hostId: "env-box", state: state({ is: "online" }, "The box") },
+        { hostId: "env-mini", state: state({ is: "asleep" }, "Mac mini") },
+        { hostId: "env-pc", state: state({ is: "locked" }, "Gaming PC") },
+      ],
+      "env-mac",
+    );
+    expect(hosts).toEqual([
+      { id: "env-box", name: "The box", held: null },
+      { id: "env-mini", name: "Mac mini", held: "Mac mini is asleep" },
+      { id: "env-pc", name: "Gaming PC", held: null },
+    ]);
+    const row = startAgainRow(hosts);
+    expect(row).toMatchObject({ kind: "sub", id: ORDER_START_AGAIN, label: "Start again on" });
+    const items = (row as Extract<MenuRow, { kind: "sub" }>).items;
+    expect(items.map((r) => (r.kind === "item" ? [r.label, r.disabled ?? false, r.reason ?? null] : r.kind))).toEqual([
+      ["Any computer", false, null],
+      "sep",
+      ["The box", false, null],
+      ["Mac mini", true, "Mac mini is asleep"],
+      ["Gaming PC", false, null],
+    ]);
+    // The master's host away holds the whole row, as every order there.
+    expect(startAgainRow(hosts, "The box is offline")).toMatchObject({ disabled: true, reason: "The box is offline" });
+  });
+
+  it("a pick names where, and his order names the thread, the place and the tool", () => {
+    const items = (startAgainRow([{ id: "env-pc", name: "Gaming PC", held: null }]) as Extract<MenuRow, { kind: "sub" }>).items;
+    const ids = items.flatMap((r) => (r.kind === "item" ? [r.id] : []));
+    expect(ids.map(startAgainPick)).toEqual(["any", "env-pc"]);
+    expect(startAgainPick(ORDER_ANOTHER)).toBeNull();
+    const thread = { id: "env-mac:t1", title: "Parser" };
+    expect(startAgainWords(thread, { id: "env-pc", name: "Gaming PC" })).toBe(
+      'Start "Parser" (env-mac:t1) again on Gaming PC (environmentId "env-pc") with restart_elsewhere: its computer has been offline ten minutes or more.',
+    );
+    expect(startAgainWords(thread, null)).toBe('Start "Parser" (env-mac:t1) again on whichever computer fits (environmentId "any") with restart_elsewhere: its computer has been offline ten minutes or more.');
   });
 });

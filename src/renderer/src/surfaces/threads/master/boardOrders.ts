@@ -1,5 +1,7 @@
 import { limitPressLabel, type LimitPress } from "@server/shared/limitStrip";
-import { CopyPlus, GitMerge, Play } from "../../../chrome/icons";
+import { hostWords, takesWork, type HostState } from "@server/shared/hostState";
+import { mayStartAgain } from "@server/shared/startAgain";
+import { CopyPlus, GitMerge, Play, RotateCcw, Server } from "../../../chrome/icons";
 import type { MenuRow } from "../../../chrome/menuRows";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import type { BoardGroupId } from "./boardModel";
@@ -101,6 +103,59 @@ export function eachWords(kind: EachKind, text: string): string {
   if (items.length === 0) return `${one} item you last listed. ${rule}`;
   if (items.length === 1) return `${one} of these: ${items[0]}\n${rule}`;
   return [`${one} of these ${String(items.length)}. ${rule}`, ...items.map((item) => `- ${item}`)].join("\n");
+}
+
+// ── start again on another computer ─────────────────────────────────────
+
+/** A computer the submenu offers: its id as the master's host names it, its name, and while it cannot take work the
+ *  sentence that says why (hostWords' `sentence`), which holds its row. */
+export type AgainHost = { id: string; name: string; held: string | null };
+
+export const ORDER_START_AGAIN = "order:start-again";
+const AGAIN_ANY = `${ORDER_START_AGAIN}:any`;
+
+/**
+ * "Start again on": for a thread on another computer offline ten minutes or more (shared/startAgain.ts), the
+ * restart_elsewhere press. Any computer first (placement picks by need, his order and what is open), then his other
+ * computers in his order, one that cannot take work shown disabled with its sentence, as Move to… shows it.
+ */
+export function startAgainRow(hosts: readonly AgainHost[], held: string | null = null): MenuRow {
+  return {
+    kind: "sub",
+    id: ORDER_START_AGAIN,
+    label: "Start again on",
+    icon: RotateCcw,
+    ...(held ? { disabled: true, reason: held } : {}),
+    items: [
+      { kind: "item", id: AGAIN_ANY, label: "Any computer", icon: Server },
+      ...(hosts.length ? [{ kind: "sep" } as const] : []),
+      ...hosts.map((h): MenuRow => ({ kind: "item", id: `${ORDER_START_AGAIN}:${h.id}`, label: h.name, icon: Server, ...(h.held ? { disabled: true, reason: h.held } : {}) })),
+    ],
+  };
+}
+
+/** Whether a row's computer has been offline long enough to start its thread again (the box saw it drop, and when). */
+export function offersAgain(state: Pick<HostState, "link"> | null, now: number): boolean {
+  const link = state?.link;
+  return link?.is === "offline" && !link.why && link.since !== null && mayStartAgain({ link: "down", since: link.since }, now);
+}
+
+/** The submenu's computers: every one the window holds but the one that dropped, by the id the master's host names it. */
+export function againHosts(states: readonly { hostId: string; state: HostState }[], dropped: string): AgainHost[] {
+  return states
+    .filter((h) => h.hostId !== dropped)
+    .map(({ hostId, state }) => ({ id: hostId, name: state.name, held: takesWork(state.link) ? null : hostWords(state).sentence }));
+}
+
+/** Where a pick in that submenu starts the thread: "any", a computer's id, or null for another pick. */
+export function startAgainPick(pick: string): string | null {
+  return pick.startsWith(`${ORDER_START_AGAIN}:`) ? pick.slice(ORDER_START_AGAIN.length + 1) : null;
+}
+
+/** His order: the thread started again from the box's copy of its work, where he picked. */
+export function startAgainWords(thread: OrderThread, to: { id: string; name: string } | null): string {
+  const where = to ? `on ${to.name} (environmentId "${to.id}")` : 'on whichever computer fits (environmentId "any")';
+  return `Start ${named(thread)} again ${where} with restart_elsewhere: its computer has been offline ten minutes or more.`;
 }
 
 // ── which rows offer which ──────────────────────────────────────────────

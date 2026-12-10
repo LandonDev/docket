@@ -39,7 +39,8 @@ import type { SessionMeta } from '@shared/events'
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
 import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
-import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, NEEDS_YOU_TOOL_NAME, logTail } from '@shared/gate'
+import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, NEEDS_YOU_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, logTail } from '@shared/gate'
+import { startAgainNow } from './startAgain'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
 import { gateQueue, Kept, LeftQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep, type GateRunResult } from './gateRun'
@@ -961,11 +962,15 @@ export class Batches {
     // His rules the same as they stand change nothing and arm nothing: a Save that only checked them must not run the end
     // again. The master's own batch_rules call, even with the same steps, is its hand re-run.
     const same = by === 'person' && JSON.stringify(next) === JSON.stringify(row.rules)
+    // The start-again rule is no step: setting it alone runs no end again.
+    const stepsAlike = JSON.stringify({ ...next, startAgainAfter: undefined }) === JSON.stringify({ ...row.rules, startAgainAfter: undefined })
+    if (next.startAgainAfter === undefined) delete next.startAgainAfter
     row.rules = next
     // Only a list of steps states them: a summary or a `then` alone leaves the steps the row started with.
     if (patch.steps) row.stated = true
     row.steps = reconcileSteps(row.steps, withLandStep(next.steps))
-    if (!same) row.armed = true
+    const ruleAlone = 'startAgainAfter' in patch && Object.keys(patch).every((k) => k === 'startAgainAfter')
+    if (!same && !(stepsAlike && ruleAlone)) row.armed = true
     this.save(row)
     this.schedule(masterId)
     return this.get(masterId)
@@ -3652,10 +3657,12 @@ export class Batches {
    * (masterRules.ts), which every thread of the batch obeys. Nothing is
    * set unless every field passes. Never throws.
    */
-  rulesTool(master: SessionMeta, args: Partial<BatchRules> & { standing?: StandingPatch } = {}): string {
+  rulesTool(master: SessionMeta, args: Omit<Partial<BatchRules>, 'startAgainAfter'> & { standing?: StandingPatch; startAgainAfter?: number | null } = {}): string {
     const refused = this.refusal(master, BATCH_RULES_TOOL_NAME)
     if (refused) return refused
     const { standing = {}, ...patch } = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined && v !== null)) as Partial<BatchRules> & { standing?: StandingPatch }
+    // null turns the start-again rule off: the one field whose null is a value.
+    if (args.startAgainAfter === null) patch.startAgainAfter = undefined
     const registry = this.deps.registry
     const standingNow = (): string => {
       const rules = registry.masterRules?.effectiveOf(master.id)
@@ -3688,7 +3695,10 @@ export class Batches {
         return `refused: ${err instanceof Error ? err.message : String(err)}`
       }
       const n = state.pending.length + state.landed.length
-      said.push(`Rules set: ${rulesLine(state.rules)}${state.rules.summary ? ` — "${state.rules.summary}"` : ''}. The app runs the steps when every thread of the batch is done${n ? ` (${n} now)` : ''}.`)
+      const onlyStartAgain = 'startAgainAfter' in patch && Object.keys(patch).every((k) => k === 'startAgainAfter')
+      if (!onlyStartAgain) said.push(`Rules set: ${rulesLine(state.rules)}${state.rules.summary ? ` — "${state.rules.summary}"` : ''}. The app runs the steps when every thread of the batch is done${n ? ` (${n} now)` : ''}.`)
+      if ('startAgainAfter' in patch)
+        said.push(state.rules.startAgainAfter ? `A thread whose computer stays offline ${state.rules.startAgainAfter} min is started again elsewhere by the app, as ${RESTART_ELSEWHERE_TOOL_NAME} does; you are told each time.` : 'Threads are started again elsewhere only by you or him.')
     }
     if (hasStandingPatch(kept.data)) {
       registry.patchStanding!(master.id, kept.data)
@@ -4416,8 +4426,41 @@ export class Batches {
       this.checkStalls()
       this.checkHosts()
       void this.deps.remote?.retry?.()
+      this.checkStartAgain()
     }, everyMs)
     this.stallTimer.unref?.()
+  }
+
+  /** The start-again rule, each minute (startAgain.ts): a master whose rule is on has its threads on a computer offline
+   *  past those minutes started again elsewhere. Off by default; one pass a master at a time. */
+  checkStartAgain(): void {
+    const engine = startAgainNow()
+    if (!engine) return
+    for (const row of this.rows.values()) {
+      const minutes = row.rules.startAgainAfter
+      const master = minutes ? this.deps.registry.get(row.masterId) : null
+      if (!minutes || !master || master.archived || !master.isMaster || this.startingAgain.has(master.id)) continue
+      this.startingAgain.add(master.id)
+      void engine.tick(master, minutes).finally(() => this.startingAgain.delete(master.id))
+    }
+  }
+  private readonly startingAgain = new Set<string>()
+
+  /** Whether the batch counts a thread landed, or holds its landing: nothing of it is started again. */
+  settledMember(masterId: string, id: string): boolean {
+    const row = this.rows.get(masterId) ?? parseRow(this.deps.store.getSetting(`${ROW_PREFIX}${masterId}`))
+    return !!row && (row.landed.includes(id) || !!row.holds[id])
+  }
+
+  /** The `restart_elsewhere` tool: a far thread of the batch started again on another computer (startAgain.ts). */
+  async restartElsewhereTool(master: SessionMeta, args: { threadId: string; environmentId?: string }): Promise<string> {
+    const refused = this.refusal(master, RESTART_ELSEWHERE_TOOL_NAME)
+    if (refused) return refused
+    const engine = startAgainNow()
+    if (!engine) return 'refused: starting threads again is not available here'
+    const answer = await engine.restart(master, args.threadId.trim(), args.environmentId?.trim() || 'any')
+    this.schedule(master.id)
+    return answer
   }
 
   /** One pass of the stall watch; answers the masters told. For every open

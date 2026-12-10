@@ -1646,6 +1646,49 @@ nothing when nothing changed, and is dropped when the thread lands or is
 archived. Masters and Work threads send nothing. What rides, what stays
 behind and what it costs: docs/box.md "Work in progress on the box".
 
+## Start again on another computer
+
+A batch thread on another computer that has been offline ten minutes (the
+box saw it drop, `START_AGAIN_AFTER_MS`, src/shared/startAgain.ts) can be
+started again elsewhere from the box's copy of its work. Three ways in, one
+engine on the master's host (`StartAgain`, src/main/server/startAgain.ts):
+
+- **His press.** The board's thread menu offers "Start again on" on such a
+  row (not a landed one): Any computer, then his other computers, one that
+  cannot take work disabled with its sentence. A pick is his order to the
+  master (boardOrders.ts `startAgainWords`), which acts with the tool.
+- **The master's tool.** `restart_elsewhere {threadId: "<host>:<id>",
+  environmentId?}`, `any` by default (placement by need, his order and
+  what is open). Refused while the computer is online or under ten minutes
+  off, for a landed or held thread, a start still out, a Work thread, the
+  computer that dropped, a host from before the feature, or a project not
+  linked across computers.
+- **The batch rule.** `batch_rules {startAgainAfter: N}` (10 to 1440
+  minutes; null turns it off, the default): each minute the engine starts
+  again every thread whose computer has been offline N minutes and tells
+  the master in a notice. A start that failed is tried again only after N
+  more minutes. Setting the rule runs no end again.
+
+What a start again does, in order: the checks again (its computer back
+meanwhile goes on there); the box's claim (`wip.put {ask: 'replace'}`, the
+point of no return); the new thread started on the picked computer under
+the id the claim names, with the same title, type, provider, model and
+effort, in a worktree of the old thread's branch as it stood at its last
+settle, uncommitted changes included, its notes seeded; then the old thread
+leaves the batch here owing its host nothing (`forgetReplaced`). Its first
+message says whom it takes over and why, what the old one said (its newest
+twelve status lines and decisions from the timeline), and the old brief,
+kept on the master's host at each far batch start
+(`startAgain.brief.<host>:<id>`). A start that fails after the claim says
+so: the old thread still stops when its computer is back, so the master
+names another computer.
+
+The old computer, back, hears from the box and stops the thread, saving
+what it had not sent as `start-again.patch` beside its notes with one
+notice (docs/box.md "Starting the work again"). The box's claim is the one
+word, so the two never both reach the end. Not built: a start again of a
+thread on the box itself (the box keeps the work), and of a Work thread.
+
 ## The Masters page
 
 Lane D4 of the Docket Philosophy batch. On a median day he sends 65

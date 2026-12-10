@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { START_AGAIN_RULE_MAX, START_AGAIN_RULE_MIN } from './startAgain'
 import { EtaMoveWhySchema, EtaPastSchema, EtaSchema, ThreadEtaSchema } from './contract-eta'
 import { DigestLooksSchema } from './looks'
 
@@ -101,7 +102,9 @@ export const BatchRulesSchema = z.object({
   /** when every step is done: notify the person, or also archive the done children */
   then: z.enum(['notify', 'archive-children']),
   /** one line the master writes, e.g. "Land all seven, gate once, release, then tell me" */
-  summary: z.string().optional()
+  summary: z.string().optional(),
+  /** minutes a thread's computer may stay offline before the engine starts it again elsewhere (startAgain.ts); absent: off */
+  startAgainAfter: z.number().int().min(START_AGAIN_RULE_MIN).max(START_AGAIN_RULE_MAX).optional()
 })
 export type BatchRules = z.infer<typeof BatchRulesSchema>
 

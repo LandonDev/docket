@@ -85,6 +85,9 @@ import {
   ARCHIVE_THREADS_PARAMS,
   ARCHIVE_THREADS_TOOL_DESCRIPTION,
   ARCHIVE_THREADS_TOOL_NAME,
+  RESTART_ELSEWHERE_PARAMS,
+  RESTART_ELSEWHERE_TOOL_DESCRIPTION,
+  RESTART_ELSEWHERE_TOOL_NAME,
   NEEDS_YOU_PARAMS,
   NEEDS_YOU_TOOL_DESCRIPTION,
   NEEDS_YOU_TOOL_NAME,
@@ -97,6 +100,7 @@ import {
   DEPLOY_WATCH_TOOL_DESCRIPTION,
   DEPLOY_WATCH_TOOL_NAME
 } from '@shared/gate'
+import { START_AGAIN_RULE_MAX, START_AGAIN_RULE_MIN } from '@shared/startAgain'
 import { batches } from './batch'
 import {
   ADDON_ADD_DESCRIPTION,
@@ -1501,7 +1505,13 @@ export const BATCH_RULES_SHAPE = {
   steps: z.array(BatchStepSpecSchema).max(32).optional().describe(BATCH_RULES_PARAMS.steps),
   then: z.enum(['notify', 'archive-children']).optional().describe(BATCH_RULES_PARAMS.then),
   summary: z.string().optional().describe(BATCH_RULES_PARAMS.summary),
+  startAgainAfter: z.number().int().min(START_AGAIN_RULE_MIN).max(START_AGAIN_RULE_MAX).nullable().optional().describe(BATCH_RULES_PARAMS.startAgainAfter),
   standing: StandingPatchSchema.optional().describe(BATCH_RULES_PARAMS.standing)
+}
+
+export const RESTART_ELSEWHERE_SHAPE = {
+  threadId: z.string().describe(RESTART_ELSEWHERE_PARAMS.threadId),
+  environmentId: z.string().optional().describe(RESTART_ELSEWHERE_PARAMS.environmentId)
 }
 
 export const ADOPT_THREAD_SHAPE = {
@@ -1526,7 +1536,7 @@ export const ARCHIVE_THREADS_SHAPE = {
  *  that may yet pin itself, which lists them deferred (appToolsMcp). */
 export function batchToolsFor(t: { master: boolean; fenced: boolean; mayPin: boolean }): string[] {
   if (!t.master && !t.mayPin) return []
-  return [BATCH_RULES_TOOL_NAME, ...(t.master && t.fenced ? [] : [BATCH_GATE_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME]), ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, NEEDS_YOU_TOOL_NAME]
+  return [BATCH_RULES_TOOL_NAME, ...(t.master && t.fenced ? [] : [BATCH_GATE_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME]), ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, NEEDS_YOU_TOOL_NAME]
 }
 
 /** A master thread (the pin on its row), which alone gets the batch tools. */
@@ -1815,6 +1825,14 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
                 return text(b ? await b.archiveTool(live, args) : 'refused: batches are not available here')
               })
             ),
+            // restart_elsewhere: a thread whose computer dropped, started again on another from the box's copy (startAgain.ts).
+            batchTool(
+              tool(RESTART_ELSEWHERE_TOOL_NAME, RESTART_ELSEWHERE_TOOL_DESCRIPTION, RESTART_ELSEWHERE_SHAPE, async (args) => {
+                const b = batches()
+                const live = registry?.get(session.id) ?? session
+                return text(b ? await b.restartElsewhereTool(live, args) : 'refused: batches are not available here')
+              })
+            ),
             batchTool(
               tool(NEEDS_YOU_TOOL_NAME, NEEDS_YOU_TOOL_DESCRIPTION, NEEDS_YOU_SHAPE, async (args) => {
                 const b = batches()
@@ -1987,6 +2005,7 @@ export const APP_TOOLS = [
   `mcp__app__${BATCH_RULES_TOOL_NAME}`,
   `mcp__app__${ADOPT_THREAD_TOOL_NAME}`,
   `mcp__app__${ARCHIVE_THREADS_TOOL_NAME}`,
+  `mcp__app__${RESTART_ELSEWHERE_TOOL_NAME}`,
   `mcp__app__${NEEDS_YOU_TOOL_NAME}`,
   `mcp__app__${PIN_LOOK_TOOL_NAME}`,
   `mcp__app__${BUILD_LOOK_TOOL_NAME}`,

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
-import { WIP_CANDIDATES_MAX, WIP_CHUNK_BYTES, WIP_PACK_CAP, WIP_THREAD, type WipPutParams } from '@shared/contract-wip'
+import { WIP_CANDIDATES_MAX, WIP_CHUNK_BYTES, WIP_NOTES_MAX, WIP_PACK_CAP, WIP_THREAD, type WipGot, type WipPutParams, type WipReplaced } from '@shared/contract-wip'
 import type { SessionMeta, SessionStatus } from '@shared/events'
 import { isSecretPath } from '@shared/secretPaths'
 import { execFileChildBudgeted } from '../spawnBudget'
@@ -202,6 +202,22 @@ interface Incoming {
   at: number
 }
 
+/** What the box keeps beside a thread's ref (`<mirror>/docket/<thread>.json`): what a start again takes with the work,
+ *  and who replaced the thread. It outlives the ref's drop once the thread was replaced, so its old host still hears. */
+export interface WipSide {
+  from: string
+  head?: string
+  branch?: string | null
+  notes?: string | null
+  replaced?: { by: { host: string; thread: string }; at: number }
+}
+
+/** A `get`'s pack, made once and kept while its parts are asked. */
+interface Outgoing {
+  pack: Buffer
+  at: number
+}
+
 /**
  * One bare repository a linked project, borrowing the objects of the box's
  * own checkout of it (objects/info/alternates), so what a host sends is only
@@ -209,6 +225,7 @@ interface Incoming {
  */
 export class WipMirror {
   private readonly incoming = new Map<string, Incoming>()
+  private readonly outgoing = new Map<string, Outgoing>()
   private readonly git: WipGit
 
   constructor(private readonly deps: WipMirrorDeps) {
@@ -251,7 +268,10 @@ export class WipMirror {
   }
 
   /** One part of a sent pack; the last indexes it, checks it reaches `commit` from `base`, and sets the thread's ref. */
-  async put(p: Extract<WipPutParams, { ask: 'put' }>): Promise<{ ok: true; stored: boolean }> {
+  async put(p: Extract<WipPutParams, { ask: 'put' }>): Promise<{ ok: true; stored: boolean; replaced?: WipReplaced }> {
+    // A replaced thread's work stays as it was when its replacement took it: what it sends now is its host's to keep.
+    const was = await this.sideOf(p.project, p.thread)
+    if (was?.replaced) return { ok: true, stored: false, replaced: { thread: p.thread, ...was.replaced } }
     const key = `${p.from}:${p.thread}:${p.sendId}`
     for (const [k, v] of this.incoming) if (Date.now() - v.at > 10 * 60_000) this.incoming.delete(k)
     if (p.parts > 0) {
@@ -274,8 +294,96 @@ export class WipMirror {
     // Every object from `commit` down to what the sender left out is here, or the ref is not set.
     await this.bare(dir, ['rev-list', '--objects', '--quiet', p.commit, ...(p.base.length ? ['--not', ...p.base] : [])], { timeoutMs: 300_000 })
     await this.bare(dir, ['update-ref', `${WIP_REF_PREFIX}${p.thread}`, p.commit])
+    this.writeSide(dir, p.thread, { from: p.from, ...(p.head ? { head: p.head } : {}), branch: p.branch ?? null, notes: p.notes ?? null })
     this.deps.log?.(`wip: ${p.thread} from ${p.from} at ${p.commit.slice(0, 9)}`)
     return { ok: true, stored: true }
+  }
+
+  private sidePath(dir: string, thread: string): string {
+    return join(dir, 'docket', `${thread}.json`)
+  }
+
+  private readSide(dir: string, thread: string): WipSide | null {
+    try {
+      return JSON.parse(readFileSync(this.sidePath(dir, thread), 'utf8')) as WipSide
+    } catch {
+      return null
+    }
+  }
+
+  private writeSide(dir: string, thread: string, side: WipSide | null): void {
+    const path = this.sidePath(dir, thread)
+    if (!side) return void rmSync(path, { force: true })
+    mkdirSync(join(dir, 'docket'), { recursive: true })
+    writeFileSync(path, JSON.stringify(side))
+  }
+
+  /** What the box keeps beside a thread's ref, or null. */
+  async sideOf(project: string, thread: string): Promise<WipSide | null> {
+    if (!WIP_THREAD.test(thread)) return null
+    const dir = await this.mirrorOf(project)
+    return dir ? this.readSide(dir, thread) : null
+  }
+
+  /** The commit the thread's ref names, or null. */
+  private async refOf(dir: string, thread: string): Promise<string | null> {
+    const out = await this.bare(dir, ['rev-parse', '--verify', '-q', `${WIP_REF_PREFIX}${thread}^{commit}`]).catch(() => null)
+    const sha = out?.toString('utf8').trim() ?? ''
+    return SHA.test(sha) ? sha : null
+  }
+
+  /** A start again claims the thread's work: from now its old host hears it was replaced. Refused with no work kept. */
+  async replace(p: Extract<WipPutParams, { ask: 'replace' }>): Promise<{ ok: true; commit: string; branch: string | null }> {
+    const dir = await this.mirrorOf(p.project)
+    if (!dir) throw new Error(`refused: the box has no checkout of project ${p.project}`)
+    const commit = await this.refOf(dir, p.thread)
+    if (!commit) throw new Error('refused: the box keeps no work of that thread (it never settled on a branch of its own, or it landed)')
+    const side = this.readSide(dir, p.thread) ?? { from: '' }
+    this.writeSide(dir, p.thread, { ...side, replaced: { by: p.by, at: Date.now() } })
+    this.deps.log?.(`wip: ${p.thread} replaced by ${p.by.thread} on ${p.by.host}, asked by ${p.from}`)
+    return { ok: true, commit, branch: side.branch ?? null }
+  }
+
+  /** One part of the thread's work for the host that starts it again: a pack of what it lacks. */
+  async get(p: Extract<WipPutParams, { ask: 'get' }>): Promise<WipGot> {
+    const dir = await this.mirrorOf(p.project)
+    if (!dir) throw new Error(`refused: the box has no checkout of project ${p.project}`)
+    const commit = await this.refOf(dir, p.thread)
+    if (!commit) throw new Error('refused: the box keeps no work of that thread')
+    const side = this.readSide(dir, p.thread)
+    for (const [k, v] of this.outgoing) if (Date.now() - v.at > 10 * 60_000) this.outgoing.delete(k)
+    const key = `${p.from}:${p.thread}:${p.getId}`
+    let out = this.outgoing.get(key)
+    if (!out) {
+      // Only what the asker names and the mirror holds is left out: an unknown commit would fail the walk.
+      const have = (await this.have(p.project, p.have)).filter((h) => h !== commit)
+      const held = p.have.includes(commit)
+      const pack = held ? Buffer.alloc(0) : await this.bare(dir, ['pack-objects', '--revs', '--thin', '--stdout', '-q'], { input: [commit, ...have.map((h) => `^${h}`)].join('\n') + '\n', timeoutMs: 300_000 })
+      if (pack.length > WIP_PACK_CAP) throw new Error('refused: the work is over what one fetch carries')
+      out = { pack, at: Date.now() }
+      this.outgoing.set(key, out)
+    }
+    const parts = out.pack.length ? Math.ceil(out.pack.length / WIP_CHUNK_BYTES) : 0
+    if (p.part >= parts - 1) this.outgoing.delete(key)
+    return {
+      commit,
+      head: side?.head ?? commit,
+      branch: side?.branch ?? null,
+      notes: side?.notes ?? null,
+      parts,
+      part: p.part,
+      data: out.pack.subarray(p.part * WIP_CHUNK_BYTES, (p.part + 1) * WIP_CHUNK_BYTES).toString('base64')
+    }
+  }
+
+  /** Which of a host's threads were replaced while it was away. */
+  async state(p: Extract<WipPutParams, { ask: 'state' }>): Promise<{ replaced: WipReplaced[] }> {
+    const replaced: WipReplaced[] = []
+    for (const t of p.threads) {
+      const side = await this.sideOf(t.project, t.thread)
+      if (side?.replaced) replaced.push({ thread: t.thread, ...side.replaced })
+    }
+    return { replaced }
   }
 
   /** The thread landed or was archived: its ref goes, and git's own housekeeping takes what nothing names. */
@@ -284,6 +392,8 @@ export class WipMirror {
     const dir = await this.mirrorOf(project)
     if (!dir) return { ok: true }
     await this.bare(dir, ['update-ref', '-d', `${WIP_REF_PREFIX}${thread}`]).catch(() => undefined)
+    // Who replaced it stays: its old host may not have heard yet.
+    if (!this.readSide(dir, thread)?.replaced) this.writeSide(dir, thread, null)
     await this.bare(dir, ['gc', '--auto', '-q']).catch(() => undefined)
     return { ok: true }
   }
@@ -292,6 +402,9 @@ export class WipMirror {
   handle(p: WipPutParams): Promise<unknown> {
     if (p.ask === 'have') return this.have(p.project, p.candidates).then((have) => ({ have }))
     if (p.ask === 'put') return this.put(p)
+    if (p.ask === 'replace') return this.replace(p)
+    if (p.ask === 'get') return this.get(p)
+    if (p.ask === 'state') return this.state(p)
     return this.drop(p.project, p.thread)
   }
 }
@@ -311,6 +424,14 @@ export interface WipRefsDeps {
   get: (id: string) => SessionMeta | null | undefined
   getSetting: (key: string) => string | null
   setSetting: (key: string, value: string | null) => void
+  /** Every setting under a prefix: the threads sent, which a host back on its link asks about. */
+  settingsWithPrefix?: (prefix: string) => Map<string, string>
+  /** A thread's notes as they stand (threadNotes.ts), sent with its work. */
+  notesOf?: (id: string) => string | null
+  /** The box says the thread was started again elsewhere: its host stops it (startAgain.ts `retire`). */
+  onReplaced?: (id: string, replaced: WipReplaced) => void
+  /** A thread this host already retired as replaced: nothing of it is sent again. */
+  isRetired?: (id: string) => boolean
   git?: WipGit
   log?: (line: string) => void
   debounceMs?: number
@@ -321,6 +442,8 @@ interface Sent {
   head: string
   tree: string
   commit: string
+  /** The notes sent with it: a change to them alone is sent too. */
+  notes?: string | null
 }
 
 const SENT_PREFIX = 'wip.sent.'
@@ -387,7 +510,7 @@ export class WipRefs {
 
   private async sendNow(id: string): Promise<void> {
     const meta = this.deps.get(id)
-    if (!meta || meta.archived || !isBatchThread(meta)) return
+    if (!meta || meta.archived || !isBatchThread(meta) || this.deps.isRetired?.(id)) return
     const project = this.deps.projectOf(meta)
     if (!project) return
     const box = this.deps.box()
@@ -395,25 +518,66 @@ export class WipRefs {
     const snap = await snapshot(meta.cwd, this.git)
     if (!snap) return
     const sent = this.sentOf(id)
+    const notes = this.deps.notesOf?.(id)?.slice(0, WIP_NOTES_MAX) ?? null
     // Nothing changed since the last send: nothing goes.
-    if (sent && sent.project === project && sent.head === snap.head && sent.tree === snap.tree) return
+    if (sent && sent.project === project && sent.head === snap.head && sent.tree === snap.tree && (sent.notes ?? null) === notes) return
     if (snap.leftOut.length) this.log(`${id}: left out ${snap.leftOut.length} secret file${snap.leftOut.length === 1 ? '' : 's'}`)
     const from = this.deps.environmentId
     const candidates = await candidatesOf(meta.cwd, snap.head, sent?.project === project ? sent.commit : null, this.git)
     const { have } = (await box.request({ ask: 'have', from, project, thread: id, candidates })) as { have: string[] }
     const sendId = randomUUID()
+    const side = { head: snap.head, branch: snap.branch, ...(notes !== null ? { notes } : {}) }
+    let answer: { replaced?: WipReplaced } | undefined
     if (have.includes(snap.commit)) {
-      await box.request({ ask: 'put', from, project, thread: id, commit: snap.commit, base: [], sendId, part: 0, parts: 0, data: '' })
+      answer = (await box.request({ ask: 'put', from, project, thread: id, commit: snap.commit, base: [], sendId, part: 0, parts: 0, data: '', ...side })) as typeof answer
     } else {
       const pack = await packOf(meta.cwd, snap.commit, have, this.git)
       if (pack.length > WIP_PACK_CAP) return this.log(`${id}: ${Math.round(pack.length / 1048576)} MiB is over what a snapshot carries; not sent`)
       const parts = Math.max(1, Math.ceil(pack.length / WIP_CHUNK_BYTES))
       for (let part = 0; part < parts; part++) {
         const data = pack.subarray(part * WIP_CHUNK_BYTES, (part + 1) * WIP_CHUNK_BYTES).toString('base64')
-        await box.request({ ask: 'put', from, project, thread: id, commit: snap.commit, base: have, sendId, part, parts, data })
+        answer = (await box.request({ ask: 'put', from, project, thread: id, commit: snap.commit, base: have, sendId, part, parts, data, ...side })) as typeof answer
+        if (answer?.replaced) break
       }
     }
-    this.deps.setSetting(`${SENT_PREFIX}${id}`, JSON.stringify({ project, head: snap.head, tree: snap.tree, commit: snap.commit } satisfies Sent))
+    // Started again elsewhere while this host was away: the box kept the work its replacement took, and this one stops.
+    if (answer?.replaced) return this.deps.onReplaced?.(id, answer.replaced)
+    this.deps.setSetting(`${SENT_PREFIX}${id}`, JSON.stringify({ project, head: snap.head, tree: snap.tree, commit: snap.commit, notes } satisfies Sent))
+  }
+
+  /** The box as this host reaches it now (over the link, or in this process on the box); null while out of reach. */
+  boxNow(): WipBox | null {
+    return this.deps.box()
+  }
+
+  /** What this host last sent of a thread: the commit the box holds, which its replacement started from. */
+  lastSent(id: string): { project: string; commit: string } | null {
+    const sent = this.sentOf(id)
+    return sent ? { project: sent.project, commit: sent.commit } : null
+  }
+
+  /** Back on the link to the box: ask which threads this host sent were started again elsewhere meanwhile, and stop those. */
+  async checkReplaced(): Promise<void> {
+    const box = this.deps.box()
+    if (!box || !this.deps.settingsWithPrefix) return
+    const threads: { project: string; thread: string }[] = []
+    for (const [key, raw] of this.deps.settingsWithPrefix(SENT_PREFIX)) {
+      const id = key.slice(SENT_PREFIX.length)
+      if (!WIP_THREAD.test(id) || this.deps.isRetired?.(id)) continue
+      try {
+        threads.push({ project: (JSON.parse(raw) as Sent).project, thread: id })
+      } catch {
+        continue
+      }
+    }
+    for (let i = 0; i < threads.length; i += 500) {
+      try {
+        const { replaced } = (await box.request({ ask: 'state', from: this.deps.environmentId, threads: threads.slice(i, i + 500) })) as { replaced: WipReplaced[] }
+        for (const r of replaced) this.deps.onReplaced?.(r.thread, r)
+      } catch (err) {
+        return this.log(`the replaced threads were not asked (${(err as Error).message})`)
+      }
+    }
   }
 
   /** The thread landed or was archived: the box forgets its work in progress (kept to retry while the box is out of reach). */

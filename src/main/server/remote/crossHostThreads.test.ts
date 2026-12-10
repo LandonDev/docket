@@ -221,6 +221,8 @@ function service(
     maxThreads?: (envId: string) => number
     managed?: () => { by: string; sector: string } | null
     ensureLinked?: ConstructorParameters<typeof CrossHostThreads>[0]['ensureLinked']
+    startFromWip?: ConstructorParameters<typeof CrossHostThreads>[0]['startFromWip']
+    seedNotes?: ConstructorParameters<typeof CrossHostThreads>[0]['seedNotes']
     digest?: (m: SessionMeta) => { digest: string; projectName: string | null }
     landing?: (sessionId: string) => string | null
     forwarded?: ConstructorParameters<typeof CrossHostThreads>[0]['forwarded']
@@ -240,6 +242,8 @@ function service(
     ...(opts.maxThreads ? { maxThreads: opts.maxThreads } : {}),
     ...(opts.managed ? { managed: opts.managed } : {}),
     ...(opts.ensureLinked ? { ensureLinked: opts.ensureLinked } : {}),
+    ...(opts.startFromWip ? { startFromWip: opts.startFromWip } : {}),
+    ...(opts.seedNotes ? { seedNotes: opts.seedNotes } : {}),
     ...(opts.digest ? { digest: opts.digest } : {}),
     ...(opts.landing ? { landing: opts.landing } : {}),
     ...(opts.forwarded ? { forwarded: opts.forwarded } : {}),
@@ -1959,6 +1963,29 @@ describe('CrossHostThreads: the linked project', () => {
     const again = (await svc.handle('thread.start', { caller, args: linkedArgs }, ctx)) as { projectId: string | null }
     expect(again.projectId).toBe(l.projects[0].id)
     expect(l.projects).toHaveLength(1)
+  })
+
+  it('start again: the thread works in a worktree of the work the box kept, its notes seeded; refused with no copy or no way', async () => {
+    const l = linker(['/Users/landon/IdeaProjects/alpha'])
+    const made: string[] = []
+    const notes: [string, string][] = []
+    const { svc, registry } = service({
+      ensureLinked: l.ensure,
+      startFromWip: async (wip, repo) => (made.push(`${wip.project}/${wip.thread} in ${repo}`), { cwd: `${repo}/.claude/worktrees/thread-branch`, notes: 'Left: the tests.' }),
+      seedNotes: (id, text) => void notes.push([id, text])
+    })
+    const args = { ...linkedArgs, wip: { project: 'pl_alpha', thread: 't1' } }
+    const r = (await svc.handle('thread.start', { caller, args }, ctx)) as { sessionId: string; cwd: string }
+    expect(made).toEqual(['pl_alpha/t1 in /Users/landon/.temp-code/worktrees/alpha'])
+    expect(r.cwd).toBe('/Users/landon/.temp-code/worktrees/alpha/.claude/worktrees/thread-branch')
+    expect(registry.get(r.sessionId)).toMatchObject({ cwd: r.cwd, projectId: l.projects[0].id })
+    expect(notes).toEqual([[r.sessionId, 'Left: the tests.']])
+
+    // A host with no way to take the work, or no copy of the project, starts nothing.
+    const bare = service({ ensureLinked: linker(['/Users/landon/IdeaProjects/alpha']).ensure })
+    await expect(bare.svc.handle('thread.start', { caller, args }, ctx)).rejects.toThrow(/does not start a thread from work kept on the box/)
+    const none = service({ ensureLinked: linker([]).ensure, exists: () => false, startFromWip: async () => ({ cwd: '/x', notes: null }) })
+    await expect(none.svc.handle('thread.start', { caller, args }, ctx)).rejects.toThrow(/no copy of the project/)
   })
 
   it('thread.spawn lands the child in the linked copy too', async () => {

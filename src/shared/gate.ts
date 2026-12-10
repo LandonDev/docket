@@ -173,6 +173,7 @@ export const BATCH_RULES_PARAMS = {
   steps: "The whole list in order. Each: { id (unique, letters/digits/dots/dashes), name (what the board shows), kind: land | gate | release | publish | deploy | shell, run (shell only: the command line), cwd (shell only: default the project checkout), when: all-done (default) | each-landing (shell only: run again after every landing) }. One step per built-in kind; a list without a land step gets one at the front.",
   then: "notify: a notice row on this thread and a wake. archive-children: the same, and every done thread of the batch archived.",
   summary: "One line in your words, e.g. \"Land all seven, gate once, release, then tell me\".",
+  startAgainAfter: "Minutes (10 to 1440) a thread's computer may stay offline before the app starts it again elsewhere by itself, as restart_elsewhere does; null turns it off (the default). Set it only when he asks.",
   standing: "His standing rules; the app gives them to every batch thread, never copy them into a brief: { recipe: { planner|implementer|prototype|research|computer: { model, reasoning, context1m, provider? } }, review: { opus, sol: pass scores 0-10, rounds } (0: no reviews), tests: touched|suite, ask: never|interview, lines: [his words] }. Omitted fields and review parts stay; null lets a field follow the master above, or the default. Record a rule he states for the batch and say it back."
 }
 
@@ -199,4 +200,12 @@ export const ARCHIVE_THREADS_TOOL_DESCRIPTION =
 export const ARCHIVE_THREADS_PARAMS = {
   which: 'done: every finished thread of the batch (done, or idle after a completed turn). all: every thread of the batch.',
   threadIds: 'Batch threads to archive by id (list_agents shows them); a thread on another host goes by `<host>:<id>`.'
+}
+
+export const RESTART_ELSEWHERE_TOOL_NAME = 'restart_elsewhere'
+export const RESTART_ELSEWHERE_TOOL_DESCRIPTION =
+  "Start a thread of your batch again on another computer when its own has been offline 10 minutes or more. The new thread starts from the work the box kept at its last settle, uncommitted changes included, with its notes and brief; the old one leaves your batch and stops when its computer is back, its unsent work saved as a patch. Only a master may call it. Minutes since that settle are lost."
+export const RESTART_ELSEWHERE_PARAMS = {
+  threadId: 'The thread to start again, as `<host>:<id>`.',
+  environmentId: 'Where: a host id, or `any` (default) for placement by need, his order and what is open.'
 }

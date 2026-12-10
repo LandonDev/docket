@@ -17,6 +17,7 @@ import {
   CROSS_HOST_OFFER,
   START_ONCE,
   CROSS_HOST_REACH,
+  START_AGAIN,
   CROSS_HOST_REPLY_MAX,
   CROSS_HOST_ROW_TEXT_MAX,
   CrossHostCallerSchema,
@@ -254,6 +255,11 @@ export interface CrossHostThreadsDeps {
    * that copy. Absent, or no copy: the path logic decides as before.
    */
   ensureLinked?: (args: EnsureLinkedArgs, from?: { cloning?: (words: string) => void }) => Promise<EnsureLinkedResult>
+  /** A start again (startAgain.ts `startFromWip`): the project checkout made into a worktree of another thread's work
+   *  the box keeps; the cwd and that thread's notes. Absent: a start with `wip` is refused. */
+  startFromWip?: (wip: NonNullable<ThreadStartArgs['wip']>, repo: string) => Promise<{ cwd: string; notes: string | null }>
+  /** A started thread's notes, written as its first (threadNotes.ts `write`). */
+  seedNotes?: (sessionId: string, text: string) => void
   /** A thread's digest and project name for thread.read (mirror.ts cappedThreadDigest); absent: thread.read is refused. */
   digest?: (meta: SessionMeta) => { digest: string; projectName: string | null }
   /** Where a thread's landing stands while merge_branch still runs for it, else null (mergeReview.ts `landing`): read only. */
@@ -1366,6 +1372,15 @@ export class CrossHostThreads {
     const refused = this.admitThread(caller.environmentId)
     if (!refused.ok) throw new Error(refused.reason)
     const placed = await this.place(args.cwd, args.workRoot, args.project, id, caller.environmentId)
+    // Start again: the thread works in a worktree of the work the box kept for the thread it replaces.
+    let notes: string | null = null
+    if (args.wip) {
+      if (!this.deps.startFromWip) throw new Error('refused: this host does not start a thread from work kept on the box')
+      if (!placed.projectId) throw new Error(`refused: this host has no copy of the project to start the work in${placed.cwdNote ? ` (${placed.cwdNote})` : ''}`)
+      const from = await this.deps.startFromWip(args.wip, placed.cwd)
+      placed.cwd = from.cwd
+      notes = from.notes
+    }
     const planPath =
       args.planPath && (args.threadType === 'implementation' || args.threadType === 'orchestration')
         ? (this.mapPath(args.planPath, args.workRoot, caller.environmentId) ?? undefined)
@@ -1396,6 +1411,7 @@ export class CrossHostThreads {
     ))
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
+    if (notes?.trim()) this.deps.seedNotes?.(thread.id, notes)
     const created = this.deps.registry.get(thread.id) ?? thread
     return { sessionId: thread.id, title: created.title, cwd: placed.cwd, projectId: placed.projectId, ...(placed.cwdNote ? { cwdNote: placed.cwdNote } : {}) }
   }
@@ -2476,7 +2492,7 @@ export class CrossHostThreads {
 }
 
 /** The offer this Mac adds to its peer.register: it runs threads for the hosts it links to. */
-export const crossHostOffers = (): string[] => [CROSS_HOST_OFFER, START_ONCE, CROSS_HOST_REACH]
+export const crossHostOffers = (): string[] => [CROSS_HOST_OFFER, START_ONCE, CROSS_HOST_REACH, START_AGAIN]
 
 /** A settle's fixed id on this host: the seq of the thread's newest own status row (a subagent's is its own business).
  *  Undefined with none. */

@@ -188,6 +188,7 @@ import { PortForwardHost } from './remote/portForward'
 import { MacPortForwards, forwardSettingKey } from './remote/macPorts'
 import { PortSource } from './remote/portSource'
 import { WipMirror, WipRefs } from './remote/wipRefs'
+import { StartAgain, isRetired, retire, setStartAgain, startFromWip, type StartFromWipDeps } from './startAgain'
 import { forwardKey, lookPortsSource, setLookPorts, withdrawLookEndpoint } from './lookPorts'
 import { PORTS_OFFER, type ForwardedPort } from '@shared/contract-ports'
 import { runMacCommand } from './remote/macRunner'
@@ -1619,6 +1620,9 @@ export async function startServer(
     looks: (sessionId) => currentLooks()?.held(sessionId) ?? null,
     settleLines: (meta) => prototypeLooksLines(meta),
     ensureLinked: (args, from) => ensureLinked(linkedCopies, args, { afar: true, ...from }),
+    // Start again (startAgain.ts): a thread from another's work the box keeps, its notes seeded.
+    startFromWip: (wip, repo) => startFromWip(wipFromDeps(), wip, repo),
+    seedNotes: (id, text) => void registry.notes.write(id, text, Date.now(), 'file'),
     environments: knownHosts,
     link: peerRequest,
     links: hostLinks,
@@ -3195,10 +3199,77 @@ export async function startServer(
     get: (id) => registry.get(id),
     getSetting: (key) => store.getSetting(key),
     setSetting: (key, value) => store.setSetting(key, value),
+    settingsWithPrefix: (prefix) => store.settingsWithPrefix(prefix),
+    notesOf: (id) => registry.notes.textFor(id),
+    isRetired: (id) => isRetired((key) => store.getSetting(key), id),
+    // The box says the thread was started again elsewhere: it stops here, its unsent work saved as a patch.
+    onReplaced: (id, replaced) =>
+      void retire(
+        {
+          get: (x) => registry.get(x),
+          stop: (x) => registry.interrupt(x),
+          append: (x, event) => registry.append(x, event),
+          notesPath: (x) => registry.notes.pathOf(x),
+          fallbackDir: join(options.dataDir ?? dirname(dbPath), 'start-again'),
+          lastSent: (x) => wipRefs.lastSent(x),
+          getSetting: (key) => store.getSetting(key),
+          setSetting: (key, value) => store.setSetting(key, value),
+          hostName: hostNameOf,
+          log: (line) => console.log(`[start-again] ${line}`)
+        },
+        id,
+        replaced
+      ),
     log: (line) => console.log(`[wip] ${line}`)
   })
+  const wipFromDeps = (): StartFromWipDeps => ({ environmentId, box: () => (wipMirror ? null : wipRefs.boxNow()), mirror: wipMirror })
   registry.onMeta((m) => wipRefs.onMeta(m))
-  peers.onLinkUp(() => void wipRefs.flush())
+  // Back on the link to the box: owed drops go, and a thread started again elsewhere meanwhile stops (startAgain.ts).
+  peers.onLinkUp(() => void wipRefs.flush().then(() => wipRefs.checkReplaced()))
+  const startAgain = new StartAgain({
+    environmentId,
+    box: () => wipRefs.boxNow(),
+    hosts: () => hostsTable.answer(),
+    crossHost: crossHostAgents,
+    projectKeyOf: (m) => {
+      const p = m.projectId ? registry.getProject(m.projectId) : undefined
+      return p ? (p.linkId ?? (wipMirror ? p.id : null)) : null
+    },
+    projectCwdOf: (m) => (m.projectId ? registry.getProject(m.projectId)?.cwd : null) ?? m.cwd,
+    getSetting: (key) => store.getSetting(key),
+    said: (masterId, id, limit) => store.threadSaid(masterId, id, limit),
+    settled: (masterId, id) => batchRuns.settledMember(masterId, id),
+    startHere: async (master, { args, wip, childId }) => {
+      const project = args.projectId ? registry.getProject(args.projectId) : undefined
+      if (!project) throw new Error('this host has no copy of the project')
+      const from = await startFromWip(wipFromDeps(), wip, project.cwd)
+      // The master's grant as it stands now: a thread it starts never gets more.
+      const live = registry.get(master.id) ?? master
+      const thread = await registry.startWith(
+        {
+          id: childId,
+          provider: args.provider,
+          model: args.model,
+          reasoning: args.reasoning,
+          permission: live.permission,
+          projectId: project.id,
+          threadType: args.threadType,
+          title: args.title,
+          parentId: null,
+          startedBy: master.id,
+          masterId: master.id,
+          cwd: from.cwd
+        },
+        args.firstMessage,
+        { by: { kind: 'thread', sessionId: master.id } }
+      )
+      if (from.notes?.trim()) registry.notes.write(thread.id, from.notes, Date.now(), 'file')
+      return { threadId: thread.id }
+    },
+    tell: (master, text) => registry.append(master.id, { type: 'notice', kind: 'batch', message: text }),
+    log: (line) => console.log(`[start-again] ${line}`)
+  })
+  setStartAgain(startAgain)
   // A thread of another host's batch lands by asking that host (remote/crossHostThreads.ts); a local one by the engine here.
   setMergeReviews(
     new MergeReviews({
@@ -5982,6 +6053,11 @@ export async function startServer(
           case 'app.archiveThreads': {
             const { sessionId, ...args } = req.params
             sendFrame({ id: req.id, ok: true, result: await batchRuns.archiveTool(callerOf(registry, sessionId), args) })
+            break
+          }
+          case 'app.restartElsewhere': {
+            const { sessionId, ...args } = req.params
+            sendFrame({ id: req.id, ok: true, result: await batchRuns.restartElsewhereTool(callerOf(registry, sessionId), args) })
             break
           }
           case 'app.needsYou': {

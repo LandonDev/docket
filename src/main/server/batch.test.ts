@@ -306,6 +306,24 @@ describe('Batches: the rows and the rules', () => {
     expect(w.pushes).toEqual([])
   })
 
+  it('the start-again rule is set by minutes and turned off by null, and runs no end again (startAgain.ts)', () => {
+    const w = world()
+    const b = w.make()
+    const master = w.sessions.get('m')!
+    const armed = (): boolean => JSON.parse(w.store.getSetting('batch:m')!).armed
+    b.rulesTool(master, { summary: 'x' })
+    w.store.setSetting('batch:m', JSON.stringify({ ...JSON.parse(w.store.getSetting('batch:m')!), armed: false }))
+    const b2 = w.make()
+    expect(b2.rulesTool(master, { startAgainAfter: 30 })).toBe('A thread whose computer stays offline 30 min is started again elsewhere by the app, as restart_elsewhere does; you are told each time. State them to the person.')
+    expect(b2.rules('m').startAgainAfter).toBe(30)
+    expect(armed()).toBe(false)
+    expect(b2.rulesTool(master, { startAgainAfter: 5 })).toMatch(/^refused: startAgainAfter/)
+    expect(b2.rulesTool(master, { startAgainAfter: null })).toBe('Threads are started again elsewhere only by you or him. State them to the person.')
+    expect(b2.rules('m').startAgainAfter).toBeUndefined()
+    expect(armed()).toBe(false)
+    expect(b2.rulesTool(w.sessions.get('a')!, { startAgainAfter: 30 })).toMatch(/^refused: batch_rules is for a master thread/)
+  })
+
   it('setRules merges a patch, validates it, pushes, and the tool answers the line; a non-master is refused', () => {
     const w = world()
     const b = w.make()
