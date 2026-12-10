@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
-import { hostState, hostWords, type HostState } from "@shared/hostState";
+import { hostState, hostWords, takesWork, type HostState } from "@shared/hostState";
 import type { HostEntry, HostFacts } from "@shared/hostFacts";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 import { degradedNow, downSinceOf, ownLinkOf, useEnvironmentDegraded, useGraceEnd, type Degraded } from "./connection/degraded";
@@ -112,4 +112,46 @@ export function hostLabel(id: string): string | null {
 export function useHostLabel(id: string | null | undefined): string | null {
   useEffect(ensureHostFeed, []);
   return useSyncExternalStore(subscribeAll, () => (id ? hostLabel(id) : null));
+}
+
+/** Every computer's link state and whether he is at it, as one string: moves only when one of them does, never on a
+ *  load or thread count. A reader that folds states itself (the master board's row hosts) reads them again on it. */
+export function hostStatesKey(): string {
+  return registry
+    .environmentsSnapshot()
+    .map((e) => {
+      const state = hostStateNow(e.id);
+      return state ? `${e.id}:${state.link.is}:${state.at ? 1 : 0}:${state.name}` : e.id;
+    })
+    .join("\n");
+}
+
+/** `hostStatesKey`, live. */
+export function useHostStatesKey(): string {
+  useEffect(ensureHostFeed, []);
+  return useSyncExternalStore(subscribeAll, hostStatesKey);
+}
+
+/** What a row that already names a computer says of its state: "Offline since 9:14 AM" where the time is known (`time`
+ *  says it: `clockTime`), else the one word ("Asleep", "Signed out", "Reconnecting…"); null while it is simply online
+ *  or the window does not hold it. */
+export function hostWord(id: string, time?: (at: number) => string): string | null {
+  const state = hostStateNow(id);
+  if (!state || state.link.is === "online") return null;
+  const words = hostWords(state, undefined, time);
+  return words.detail ?? words.word;
+}
+
+/** `hostWord`, live: a row re-renders only when its words change, never on a load or thread count. */
+export function useHostWord(id: string | null | undefined, time?: (at: number) => string): string | null {
+  useEffect(ensureHostFeed, []);
+  return useSyncExternalStore(subscribeAll, () => (id ? hostWord(id, time) : null));
+}
+
+/** A computer's word where its row already names it and only trouble is said (a settings row's end, the Hosts menu):
+ *  its one state's word while it cannot take work ("Offline", "Asleep", "Reconnecting…", "Signed out"); null while it
+ *  can, a locked computer too. */
+export function awayWordOf(id: string): string | null {
+  const state = hostStateNow(id);
+  return state && !takesWork(state.link) ? hostWords(state).word : null;
 }

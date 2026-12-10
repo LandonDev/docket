@@ -13,6 +13,7 @@ import {
   type SearchKind,
 } from "./appSearch";
 import type { Environment } from "./connection/types";
+import { awaySentence } from "@shared/hostState";
 import { projectName } from "./paths";
 import { relativeInPair, type ProjectPair } from "./projectPairs";
 
@@ -160,6 +161,10 @@ export type HostProgress = {
   elapsedMs: number;
   /** Why it was skipped or failed. */
   detail?: string;
+  /** A skipped host's one state (src/shared/hostState.ts `hostWords`): its word for the footer ("Asleep") and its
+   *  sentence for the line ("Mac mini is asleep"). Absent: plain offline. */
+  word?: string;
+  said?: string;
   /** A host that answered with some of its sources while others failed: the first failure's text. Its hits
    *  stand; the search says it answered in part rather than read as a clean answer. */
   missed?: string;
@@ -180,6 +185,8 @@ export type SearchHost = {
   environmentId: string;
   name: string;
   online: boolean;
+  /** A host that is not online, in its one state's words (`hostWords`); absent, it reads plain offline. */
+  words?: { word: string; sentence: string };
 };
 
 export type RunOptions = {
@@ -227,6 +234,7 @@ export function runCrossHostSearch(options: RunOptions): () => void {
         state: "skipped",
         elapsedMs: 0,
         detail: "offline",
+        ...(host.words ? { word: host.words.word, said: host.words.sentence } : {}),
       });
       continue;
     }
@@ -607,23 +615,20 @@ export function notePreview(title: string, body: string): string {
   return "";
 }
 
-/** What the footer says after a host's name: its time ("1.2 s"), "offline"
- *  when it was skipped, "failed" (its raw reason is the tooltip's), "…" while
- *  it searches. Two spans on screen, never "box: 1.2 s". */
+/** What the footer says after a host's name: its time ("1.2 s"), its one state's word, lowered mid-line, when it was
+ *  skipped ("offline", "asleep", "signed out"), "failed" (its raw reason is the tooltip's), "…" while it searches. Two
+ *  spans on screen, never "box: 1.2 s". */
 export function hostTimingWord(row: HostProgress): string {
-  if (row.state === "skipped") return row.detail ?? "skipped";
+  if (row.state === "skipped") return row.word?.toLowerCase() ?? row.detail ?? "skipped";
   if (row.state === "failed") return "failed";
   if (row.state === "searching") return "…";
   return formatSeconds(row.elapsedMs);
 }
 
-/** Every host skipped as offline, said as one line: "The box is offline",
- *  "The box and Studio are offline"; null when none was. */
+/** Every host skipped as offline, said as one line in its one state's words: "The box is offline", "The box and
+ *  Studio are offline", "Mac mini is asleep and the box is offline"; null when none was. */
 export function offlineLine(progress: readonly HostProgress[]): string | null {
-  const names = progress.filter((row) => row.state === "skipped" && row.detail === "offline").map((row) => row.name);
-  if (names.length === 0) return null;
-  if (names.length === 1) return `${names[0]} is offline`;
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are offline`;
+  return awaySentence(progress.filter((row) => row.state === "skipped" && row.detail === "offline").map((row) => ({ name: row.name, word: row.word, sentence: row.said })));
 }
 
 const andList = (names: string[]): string => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
@@ -645,9 +650,8 @@ export function failedLine(progress: readonly HostProgress[], late = false): str
  *  failed, answered in part or never answered in time ("Mac is offline and the box did not answer"), each by
  *  its own name, as `offlineLine` says it. Null when every host searched in full. */
 export function unsearchedLine(progress: readonly HostProgress[]): string | null {
-  const offline = progress.filter((row) => row.state === "skipped" && row.detail === "offline").map((row) => row.name);
   const parts = [
-    offline.length > 0 ? `${andList(offline)} ${offline.length === 1 ? "is" : "are"} offline` : null,
+    offlineLine(progress),
     failedLine(progress, true),
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(" and ") : null;

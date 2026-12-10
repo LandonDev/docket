@@ -1379,8 +1379,11 @@ this is the short one.
   `children` list, when the host sends one, overrides a row's host and
   status, `mergeBatchChildren`); a row on another host than the master's
   carries that host's glyph after its title, its name on hover
-  (`rowHost`), and sits under the offline tint while that host's link is
-  not open. With two hosts of one kind linked (two Macs; the glyph alone
+  (`rowHost`), and sits under the offline tint while that host cannot take
+  work by its one state (several-computers.md "One state for a computer":
+  offline, asleep, reconnecting past the grace, signed out); then the
+  glyph's label, a held press's reason and a wait on the host's link all
+  say that state's sentence ("Mac mini is asleep", `hostSaid`). With two hosts of one kind linked (two Macs; the glyph alone
   cannot tell them apart), a row's line ends with its host, the master's
   own included: "Editing Rail.swift, on Mac mini", after any
   run fact (`namedHost` in lib/hostPlatform.ts; `boardLine`'s `named` and
@@ -1728,8 +1731,8 @@ stuck. It is no second board.
   may not send, or the master's host is out of reach, there is no Run
   again and the line opens the master; while this window's own link to
   that host is away it is held with the link's words. A batch thread that
-  asks from a host out of reach says "No link to the box" where its detail
-  stood. A stopped or failed batch thread and a model's
+  asks from a host out of reach says its one state's sentence ("The box is
+  offline", "Mac mini is asleep") where its detail stood. A stopped or failed batch thread and a model's
   limit are not items here: the brief does not carry them, the master is
   told of both, and its board lists them.
 - **A sub-master** (`MasterBrief.parent`, its meta's `masterId`) is no row
@@ -1744,8 +1747,8 @@ stuck. It is no second board.
   own. A sub-master whose own host is out of reach, under a master in
   reach, says so on its own line.
 - **A host out of reach** keeps its masters as last heard: the title
-  muted, never by opacity, and "No link to the box" where the age stood,
-  the menu bar item's words.
+  muted, never by opacity, and its one state's sentence where the age
+  stood ("The box is offline", "Mac mini is asleep").
 - **The feed is the menu bar item's.** A window asks no host and opens no
   board for the page. The main process's `MastersWatch`
   (src/main/server/mastersWatch.ts, docs/agents/menu-bar-masters.md) already

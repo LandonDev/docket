@@ -35,7 +35,7 @@ function needsSignIn(spec: AddonSpec, grant: GrantKnown): boolean {
 }
 
 /**
- * The row's second line, in the Hosts page's way (`linkMarkOf`): a sign-in in
+ * The row's second line, in the Hosts page's way: a sign-in in
  * flight first, then Off for a disabled row, then the host's state of the
  * add-on. A needs-grant detail is the host's own words unless they only
  * restate the word ("Needs values for …"), then the missing names once known.

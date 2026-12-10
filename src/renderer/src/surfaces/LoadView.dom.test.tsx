@@ -136,7 +136,7 @@ describe("a computer with no reading", () => {
   const named = (state: LoadHost["state"]): LoadHost => ({ id: "env_box", name: { name: "The box", own: false }, state });
 
   it("says why in one line and draws no meter", () => {
-    for (const [state, words] of [["out", "Out of reach"], ["old", "Update Docket here to see its load"], ["silent", "Did not answer"]] as const) {
+    for (const [state, words] of [["out", "Offline"], ["old", "Update Docket here to see its load"], ["silent", "Did not answer"]] as const) {
       const { container } = draw([named(state)]);
       expect(container.querySelector("[data-load-away]")?.textContent).toBe(words);
       expect(container.querySelector("[data-load-meter]")).toBeNull();

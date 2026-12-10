@@ -24,7 +24,8 @@ export type ListWindow = {
   work: boolean;
   has: SettingsHas;
   /** The computers besides this window's own, in the registry's order; at /ui the one computer that serves the page. */
-  computers: readonly { id: string; name: string; platform?: string; offline?: boolean }[];
+  /** `state`: a computer that cannot take work, its one state's word ("Offline", "Asleep", "Signed out"; src/shared/hostState.ts). */
+  computers: readonly { id: string; name: string; platform?: string; state?: string | null }[];
   /** The environment id of the computer that holds the Windows VM: its row stands right under that computer's. */
   vmOn?: string | null;
   jobs: readonly { id: string; name: string; sector?: string | null; on?: string | null }[];
@@ -37,7 +38,7 @@ export type ListRow = {
   /** The page's own title where it is not its row's label ("Work" for the Work group's Setup, "Threads on this Mac"). */
   title?: string;
   kind: "page" | "computer" | "job" | "workspace";
-  /** The muted word at the row's end: the computer a job or workspace is on, "Offline", "in the box". */
+  /** The muted word at the row's end: the computer a job or workspace is on, a computer's state ("Offline", "Asleep"), "in the box". */
   end?: string;
   platform?: string;
   sector?: string | null;
@@ -61,7 +62,7 @@ export function settingsList(window: ListWindow): ListGroup[] {
   const vm = others.rows.find((row) => row.id === "winvm");
   const holder = window.computers.find((computer) => computer.id === window.vmOn);
   others.rows = window.computers.flatMap((computer): ListRow[] => [
-    { id: computerSettingsSection(computer.id), label: computer.name, kind: "computer", platform: computer.platform, ...(computer.offline ? { end: "Offline" } : {}) },
+    { id: computerSettingsSection(computer.id), label: computer.name, kind: "computer", platform: computer.platform, ...(computer.state ? { end: computer.state } : {}) },
     // Right under the computer that holds it: its place says where it is.
     ...(vm && computer === holder ? [vm] : []),
   ]);

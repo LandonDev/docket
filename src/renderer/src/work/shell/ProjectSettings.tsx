@@ -196,7 +196,7 @@ export function WorkProjectFields({
   return (
     <div className="flex flex-col gap-6 px-5 pb-6">
       {failed ? (
-        // Out of reach: what is known, as words. A control that cannot write is not drawn (docs/DESIGN.md).
+        // Not reached: what is known, as words. A control that cannot write is not drawn (docs/DESIGN.md).
         <div className="flex flex-col">
           <FieldRow label="Name">
             <span data-readonly-name className="min-w-0 truncate text-[13px] text-muted-foreground">

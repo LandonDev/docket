@@ -111,6 +111,8 @@ describe("where a thread sits", () => {
     expect(causeWords({ kind: "sibling", title: "Design tokens" }, "Opus 5.5")).toBe("Waiting for Design tokens");
     expect(causeWords({ kind: "sibling", sessionId: "s1" }, "Opus 5.5", "Waiting for Home")).toBe("Waiting for Home");
     expect(causeWords({ kind: "host-link" }, "Opus 5.5", "", "the Mac")).toBe("Waiting on the link to the Mac");
+    // A host this window also finds unable to take work says its one state, not the link.
+    expect(causeWords({ kind: "host-link" }, "Opus 5.5", "", "Mac mini", "Mac mini is asleep")).toBe("Mac mini is asleep");
     // The time is the limit row's to say, once.
     expect(causeWords({ kind: "limit", until: NOW }, "Fable 5.2")).toBe("Fable 5.2 limit");
     expect(causeWords({ kind: "limit" }, "")).toBe("Usage limit");

@@ -86,7 +86,7 @@ vi.mock("../../lib/settings/computerName", async (original) => ({
 const asked = vi.hoisted(() => ({ settings: [] as unknown[][] }));
 vi.mock("../../lib/monaco/debugTab", () => ({ requestSettings: (...args: unknown[]) => asked.settings.push(args) }));
 
-const { UpdatesPage, updateActionLabel, versionWords } = await import("./Updates");
+const { UpdatesPage, awayWord, updateActionLabel, versionWords } = await import("./Updates");
 const real = await import("../../lib/hostJobs");
 const { resetDeployDriftForTest } = await import("../../lib/deployDrift");
 
@@ -354,10 +354,18 @@ describe("Updates", () => {
     });
 
     it("says how far behind in words", () => {
-      expect(versionWords("1.0.399", 0, true)).toBe("1.0.399, up to date");
-      expect(versionWords("1.0.398", 1, true)).toBe("1.0.398, 1 release behind");
-      expect(versionWords(null, null, false)).toBe("Offline");
-      expect(versionWords("1.0.398", null, false)).toBe("1.0.398, offline");
+      expect(versionWords("1.0.399", 0, null)).toBe("1.0.399, up to date");
+      expect(versionWords("1.0.398", 1, null)).toBe("1.0.398, 1 release behind");
+      expect(versionWords(null, null, "Offline")).toBe("Offline");
+      expect(versionWords("1.0.398", null, "Offline")).toBe("1.0.398, offline");
+      // A computer's one state (src/shared/hostState.ts), not always "offline".
+      expect(versionWords("1.0.398", 2, "Asleep")).toBe("1.0.398, 2 releases behind, asleep");
+      expect(versionWords(null, null, "Signed out")).toBe("Signed out");
+      expect(awayWord(true, null)).toBeNull();
+      expect(awayWord(true, "Locked")).toBeNull();
+      expect(awayWord(true, "Asleep")).toBe("Asleep");
+      expect(awayWord(false, null)).toBe("Offline");
+      expect(awayWord(false, "Reconnecting…")).toBe("Reconnecting…");
     });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EnvironmentStatus } from "../../../lib/connection/types";
+import type { HostState } from "@shared/hostState";
 import { DEFAULT_BATCH_RULES, emptyBatch, type BatchState, type BoardDigest, type MasterStatus } from "@server/shared/contract-batch";
 import type { SessionMeta, SessionStatus } from "../../../lib/tcserver/types";
 import { GROUP_LABEL, GROUP_ORDER, groupOf } from "../../../lib/threadGroups";
@@ -18,7 +18,7 @@ import {
   masterChildrenOf,
   mergeBatchChildren,
   standInMeta,
-  hostDown,
+  hostSaid,
   rowHost,
   typeWord,
   type BatchChild,
@@ -93,30 +93,25 @@ describe("a row's host", () => {
   ];
   const master = { environmentId: "local" };
   it("is nothing for a thread on the master's host", () => {
-    expect(rowHost(meta("idle"), master, envs, () => false)).toBeNull();
+    expect(rowHost(meta("idle"), master, envs, () => null)).toBeNull();
   });
-  it("names another host, and offline while it is down", () => {
+  const state = (link: HostState["link"], at = false): HostState => ({ id: "box", name: "The box", own: false, link, at });
+  it("names another host, and offline with its one state's sentence while it cannot take work", () => {
     const away = meta("idle", { environmentId: "box" });
-    expect(rowHost(away, master, envs, () => false)).toEqual({ id: "box", name: "The box", offline: false });
-    expect(rowHost(away, master, envs, () => true)).toEqual({ id: "box", name: "The box", offline: true });
-    expect(rowHost(meta("idle", { environmentId: "studio" }), master, envs, () => true)?.name).toBe("studio");
+    expect(rowHost(away, master, envs, () => state({ is: "online" }))).toEqual({ id: "box", name: "The box", offline: false });
+    expect(rowHost(away, master, envs, () => state({ is: "locked" }))).toEqual({ id: "box", name: "The box", offline: false });
+    expect(rowHost(away, master, envs, () => state({ is: "online" }, true))?.offline).toBe(false);
+    expect(rowHost(away, master, envs, () => state({ is: "offline", since: null }))).toEqual({ id: "box", name: "The box", offline: true, said: "The box is offline" });
+    expect(rowHost(away, master, envs, () => state({ is: "asleep" }))?.said).toBe("The box is asleep");
+    expect(rowHost(away, master, envs, () => state({ is: "refused" }))?.said).toBe("The box no longer lets this computer in");
+    expect(rowHost(away, master, envs, () => state({ is: "trying", first: false, retryAt: null }))?.said).toBe("Reconnecting to the box…");
   });
-  it("is down as every held control is: a dropped link only past the 1.5 s grace, a stopped host or a refused key at once", () => {
-    vi.useFakeTimers();
-    try {
-      const status = (transport: EnvironmentStatus["transport"]) => ({ transport, fresh: false }) as EnvironmentStatus;
-      expect(hostDown("grace-box", status("reconnecting"))).toBe(false);
-      vi.advanceTimersByTime(1000);
-      expect(hostDown("grace-box", status("reconnecting"))).toBe(false);
-      vi.advanceTimersByTime(600);
-      expect(hostDown("grace-box", status("reconnecting"))).toBe(true);
-      expect(hostDown("grace-box", status("open"))).toBe(false);
-      expect(hostDown("stopped-box", status("offline"))).toBe(true);
-      expect(hostDown("refused-box", status("unauthorized"))).toBe(true);
-      expect(hostDown("unknown-box", undefined)).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
+  it("counts a host the window does not hold as offline at once", () => {
+    expect(rowHost(meta("idle", { environmentId: "studio" }), master, envs, () => null)).toEqual({ id: "studio", name: "studio", offline: true, said: "Studio is offline" });
+  });
+  it("says a held host by its own sentence, else the offline one for its name", () => {
+    expect(hostSaid({ id: "box", name: "The box", offline: true, said: "The box is asleep" })).toBe("The box is asleep");
+    expect(hostSaid({ id: "mac", name: "This Mac", offline: true })).toBe("This Mac is offline");
   });
 });
 

@@ -28,7 +28,8 @@ import { loadSavedEnvironments } from "../../../lib/tcserver/link";
 import { workOnRow } from "../../../lib/settings/reveal";
 import { setWorkOn, useWorkHosts } from "../../../lib/workSwitch";
 import { environment as environmentSelection } from "../../../stores/environment";
-import { ago } from "../../harnessLine";
+import { clockWords } from "@shared/etaWords";
+import { useHostWord } from "../../../lib/hostState";
 import { RoutesDialog } from "../hosts/dialogs/RoutesDialog";
 import { JobLog } from "./JobLog";
 import { useHost, type Host } from "../parts/hostRpc";
@@ -78,29 +79,33 @@ const WaitLine = ({ words, sample }: { words: string | null; sample: string }) =
 const servedHere = (environmentId: string): boolean => environmentId === WEB_ENVIRONMENT_ID;
 
 
-/** The line under a computer's title: how this window reaches it, in the house's words. */
+/**
+ * The line under a computer's title: how this window reaches it. Not reached, its one state's word, the title naming
+ * the computer (src/shared/hostState.ts; docs/DESIGN.md "A computer's state"): "Offline since 9:14 AM", "Asleep",
+ * "Reconnecting…", "Signed out". `word` is the state's (`hostWord`); an offline one whose drop this window never saw
+ * takes its time from when the link was last open.
+ */
 export function computerLineWords({
   transport,
   url,
   lastSeen,
-  name,
+  word,
   web,
   now = Date.now(),
 }: {
   transport: string;
   url: string | undefined;
   lastSeen: number | null;
-  name: string;
+  word: string | null;
   web: boolean;
   now?: number;
 }): string {
   if (web) return "This page is served from it.";
   // The socket's address as he would type it: its host, without the socket's own path.
   const where = url ? originText(url).replace(/\/ws$/, "") : null;
-  if (transport === "open") return where ? `Connected at ${where}.` : "Connected.";
-  if (transport === "connecting") return "Connecting…";
-  if (transport === "unauthorized") return `${name} no longer lets ${thisDesktopInLine()} in.`;
-  return lastSeen ? `Offline, last seen ${ago(lastSeen, now)}.` : "Offline.";
+  if (transport === "open" && (!word || word === "Locked" || word === "In use")) return where ? `Connected at ${where}.` : "Connected.";
+  const said = word && word !== "Offline" ? word : lastSeen ? `Offline since ${clockWords(lastSeen, now)}` : (word ?? (transport === "connecting" ? "Connecting…" : transport === "unauthorized" ? "Signed out" : "Offline"));
+  return /[.…]$/.test(said) ? said : `${said}.`;
 }
 
 /**
@@ -168,8 +173,11 @@ export function ReplaceAskLine({ found, reread }: { found: ReplaceAsk | null; re
 
 /**
  * The line under a computer's page title and its one press (SettingsView draws the title): connected, where; offline,
- * when it was last seen, with Retry; a key it no longer takes, Sign in again…; and `IdentityLine` under it.
+ * since when, with Retry; a key it no longer takes, Sign in again…; and `IdentityLine` under it.
  */
+/** A time on the line under a computer's title, with its day when it is not today (`clockWords`). */
+const onTheClock = (at: number): string => clockWords(at, Date.now());
+
 export function ComputerLine({ environmentId }: { environmentId: string }) {
   const status = useEnvironmentStatus(environmentId);
   const lastSeen = useLastSeenAt(environmentId);
@@ -183,7 +191,8 @@ export function ComputerLine({ environmentId }: { environmentId: string }) {
   const shared = useIdentityShared(environmentId, (web || status.transport === "open") && !silent && !waiting);
   // A copy's ask to take this computer's identity, as the hosts this window reaches hold it.
   const replace = useReplaceAsk(environmentId);
-  const words = computerLineWords({ transport: status.transport, url, lastSeen, name: host.name.name, web });
+  const word = useHostWord(environmentId, onTheClock);
+  const words = computerLineWords({ transport: status.transport, url, lastSeen, word, web });
   // A key that may not change it: the page's values are words, and who can is said once, here, as a sentence.
   const managed = status.transport === "open" && !silent && !host.may("remote.settings.set", {});
   // A computer whose page got no answer: the page says so once, in its body; the line claims no connection. While its
@@ -225,7 +234,7 @@ export function OtherComputerPage({ environmentId, advancedOpen = false }: { env
   const host = useHost(environmentId);
   const web = isWebMode();
   const transport = useEnvironmentStatus(environmentId).transport;
-  // Out of reach (offline, or a key it no longer takes): what this Mac knows of it, and nothing that would wait on it.
+  // Not reached (offline, or a key it no longer takes): what this Mac knows of it, and nothing that would wait on it.
   const away = !web && (transport === "offline" || transport === "reconnecting" || transport === "unauthorized");
   if (away)
     return (
@@ -352,7 +361,7 @@ const noWork = lacksMethod;
 /**
  * Whether Work is on there, opening the Work page at its switch: the switch's one home. Its own read of the computer
  * (`work.get`), so the row claims nothing before that answer: bones while it is out, the page's one line if it fails;
- * then the switch as the `work` push keeps it. Out of reach, the last answer it gave, said as such, or no state at all.
+ * then the switch as the `work` push keeps it. Not reached, the last answer it gave, said as such, or no state at all.
  */
 function WorkRow({ environmentId }: { environmentId: string }) {
   const host = useHost(environmentId);

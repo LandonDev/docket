@@ -162,6 +162,26 @@ export function hostWords(state: Pick<HostState, 'name' | 'own' | 'platform' | '
   }
 }
 
+/** A computer that cannot take work, as a list of them says it: its name, and its one state's word and sentence
+ *  (`hostWords`); with no words, or the word "Offline", it is plain offline. */
+export type AwayHost = { name: string; word?: string | null; sentence?: string }
+
+/**
+ * Several computers that cannot take work, said as one sentence: the plain offline ones share one "is offline" or "are
+ * offline" ("The box and Studio are offline"), and any other state says its own ("Mac mini is asleep"), joined with
+ * "and", each after the first named mid-line. Null for none.
+ */
+export function awaySentence(hosts: readonly AwayHost[]): string | null {
+  const plain = hosts.filter((h) => !h.sentence || !h.word || h.word === 'Offline').map((h) => h.name)
+  const parts = [
+    plain.length > 0 ? `${andList(plain)} ${plain.length === 1 ? 'is' : 'are'} offline` : null,
+    ...hosts.filter((h) => h.sentence && h.word && h.word !== 'Offline').map((h) => h.sentence!)
+  ].filter((part): part is string => part !== null)
+  return parts.length > 0 ? andList(parts.map((part, i) => (i === 0 ? part : nameInLine(part)))) : null
+}
+
+const andList = (items: readonly string[]): string => (items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`)
+
 /** Whether a computer can take work now: a thread started or moved there would run. */
 export const takesWork = (link: HostLink): boolean => link.is === 'online' || link.is === 'locked'
 

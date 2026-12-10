@@ -5,7 +5,8 @@ import type { ComputerTile } from "../lib/computers";
 import { closeFullWindow, fullWindowTarget, toggleFullScreen } from "../lib/fullWindow";
 import { closePopOut, popOutTarget, requestStage } from "../lib/popOut";
 import { registry } from "../lib/connection/registry";
-import { computerNames, ComputersPage, computersState, ComputersView, LOST_TRIES, lostPlate, pictureFrame, RestingVmPicture, Tile, tileLine } from "./ComputersView";
+import { degradedNow } from "../lib/connection/degraded";
+import { awayWords, ComputersPage, computersState, ComputersView, LOST_TRIES, lostPlate, pictureFrame, RestingVmPicture, Tile, tileLine } from "./ComputersView";
 import fixtures from "./ComputersView.fixtures";
 import type { BarReading } from "./threads/computer/ComputerBar";
 import { tile } from "./threads/computer/FullWindow.fixtures";
@@ -106,19 +107,22 @@ describe("the Computers page", () => {
   /** Council round 1, sitting E (R1-E20): "Nothing is being driven" before any computer answered and while one was away. */
   it("waits in the stage's shape until a connected computer answers, names computers away, and is idle only once all have", () => {
     expect(computersState([{ name: "The box", linked: true, read: false }, { name: "This Mac", linked: true, read: true }])).toEqual({ kind: "reading" });
-    expect(computersState([{ name: "The box", linked: false, read: false }])).toEqual({ kind: "away", names: ["The box"] });
-    expect(computersState([{ name: "The box", linked: true, read: true }, { name: "Studio", linked: false, read: false }])).toEqual({ kind: "idle", away: ["Studio"] });
+    expect(computersState([{ name: "The box", linked: false, read: false }])).toEqual({ kind: "away", names: [{ name: "The box" }] });
+    expect(computersState([{ name: "The box", linked: true, read: true }, { name: "Studio", linked: false, read: false }])).toEqual({ kind: "idle", away: [{ name: "Studio" }] });
+    // A computer away carries its one state: asleep says so, not plain offline.
+    expect(computersState([{ name: "Mac mini", linked: false, read: false, word: "Asleep", sentence: "Mac mini is asleep" }])).toEqual({ kind: "away", names: [{ name: "Mac mini", word: "Asleep", sentence: "Mac mini is asleep" }] });
     expect(computersState([])).toEqual({ kind: "idle", away: [] });
-    expect(computerNames(["The box", "This Mac", "Studio"])).toBe("the box, this Mac and Studio");
+    expect(awayWords([{ name: "The box" }, { name: "This Mac" }, { name: "Studio" }])).toBe("The box, This Mac and Studio are offline");
+    expect(awayWords([{ name: "Studio" }, { name: "Mac mini", word: "Asleep", sentence: "Mac mini is asleep" }])).toBe("Studio is offline and Mac mini is asleep");
     const shown = render(<ComputersPage tiles={[]} onOpenSession={() => undefined} state={{ kind: "reading" }} />);
     expect(screen.getByLabelText("Loading computers")).not.toBeNull();
     expect(screen.queryByText("Nothing is being driven")).toBeNull();
-    shown.rerender(<ComputersPage tiles={[]} onOpenSession={() => undefined} state={{ kind: "away", names: ["The box"] }} />);
-    expect(screen.getByText("Not connected to the box")).not.toBeNull();
+    shown.rerender(<ComputersPage tiles={[]} onOpenSession={() => undefined} state={{ kind: "away", names: [{ name: "The box" }] }} />);
+    expect(screen.getByText("The box is offline")).not.toBeNull();
     expect(screen.queryByText("Nothing is being driven")).toBeNull();
-    shown.rerender(<ComputersPage tiles={[]} onOpenSession={() => undefined} state={{ kind: "idle", away: ["The box"] }} />);
+    shown.rerender(<ComputersPage tiles={[]} onOpenSession={() => undefined} state={{ kind: "idle", away: [{ name: "The box", word: "Signed out", sentence: "The box no longer lets this computer in" }] }} />);
     expect(screen.getByText("Nothing is being driven")).not.toBeNull();
-    expect(screen.getByText("Not connected to the box.")).not.toBeNull();
+    expect(screen.getByText("The box no longer lets this computer in.")).not.toBeNull();
   });
 
   it("says nothing is being driven, with one line and no action", () => {
@@ -564,6 +568,8 @@ describe("driving from the page", () => {
   });
 
   it("waits out the link's grace, then waits for the host in the picture's own box, with no stream asked for, no Retry and the bar's presses held in place", async () => {
+    // An earlier test's page read the box's one state while it was down (its words on the empty page): the drop starts now.
+    degradedNow("box", { transport: "open" } as never);
     vi.useFakeTimers();
     try {
       vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", {}]]) as never);

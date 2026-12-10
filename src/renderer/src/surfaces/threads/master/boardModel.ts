@@ -94,11 +94,13 @@ export function inQueue(wait: BoardWait["kind"] | null): boolean {
  * sibling, a slot or the link; for a limit the model's name alone ("Fable
  * 5.2 limit"), since the limit's own row says until when. `fallback` is the
  * thread's own detail ("Waiting for Home"), used where the wait names no
- * title of its own.
+ * title of its own. A wait on the link to a host this window also finds unable to take work says that host's one state
+ * (`hostSaid`: "Mac mini is asleep", "Reconnecting to the box…"); else the batch's own words for its link.
  */
-export function causeWords(wait: BoardWait, model: string, fallback = "", hostName = ""): string {
+export function causeWords(wait: BoardWait, model: string, fallback = "", hostName = "", hostSaid = ""): string {
   if (wait.kind === "limit") return model ? `${model} limit` : "Usage limit";
   if (wait.kind === "sibling" && !wait.title?.trim() && fallback) return fallback;
+  if (wait.kind === "host-link" && hostSaid) return hostSaid;
   if (wait.kind === "host-link") return waitWords({ ...wait, host: wait.host ?? hostName }, clockTime);
   return waitWords(wait, clockTime);
 }

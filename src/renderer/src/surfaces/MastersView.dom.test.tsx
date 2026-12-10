@@ -339,11 +339,11 @@ describe("the Masters page", () => {
     expect(document.activeElement).toBe(elsewhere);
   });
 
-  it("a host out of reach keeps its masters as last heard: title and lead muted, never by opacity, with the link's words under its workspace and no age", () => {
+  it("a host out of reach keeps its masters as last heard: title and lead muted, never by opacity, with its one state's words under its workspace and no age", () => {
     render(<MastersPage {...fixture("A host out of reach").props} />);
     const far = masters().find((m) => m.dataset.master === "mac1")!;
     expect(far.dataset.hostOffline).toBe("true");
-    expect(part(far, "when")).toBe("No link to this Mac");
+    expect(part(far, "when")).toBe("This Mac is offline");
     // One place for them, a fact of the end column like a finish: under the workspace, whole (a long host's name wraps), and under the status in a narrow page.
     expect(far.querySelectorAll(":scope > div:first-child [data-row-when]").length).toBe(1);
     const words = far.querySelector("[data-row-when]")!;
@@ -366,15 +366,15 @@ describe("the Masters page", () => {
     const sub = near.querySelector<HTMLElement>("[data-sub-master]")!;
     expect(sub.dataset.subMaster).toBe("far-sub");
     expect(sub.dataset.hostOffline).toBe("true");
-    expect(part(sub, "when")).toBe("No link to this Mac");
-    expect(within(sub).getByRole("button", { name: "Packaged proof, needs you, No link to this Mac" })).toBeTruthy();
+    expect(part(sub, "when")).toBe("This Mac is offline");
+    expect(within(sub).getByRole("button", { name: "Packaged proof, needs you, This Mac is offline" })).toBeTruthy();
     // what it asks is as last heard too: its own line takes the muted ink
     expect(sub.querySelector("[data-need] .truncate")!.className).toContain("text-muted-foreground");
     // the survey runs on the Mac: its line says the link is down, not that it waits on him as if he could answer
     const ios = masters().find((m) => m.dataset.master === "ios")!;
     const survey = ios.querySelector<HTMLElement>('[data-need-kind="thread"]')!;
     expect(survey.dataset.hostOffline).toBe("true");
-    expect(within(survey).getByRole("button", { name: "Pricing survey, No link to this Mac" })).toBeTruthy();
+    expect(within(survey).getByRole("button", { name: "Pricing survey, This Mac is offline" })).toBeTruthy();
     // in reach, neither says anything of its host
     cleanup();
     render(<MastersPage {...fixture("Eight:").props} />);

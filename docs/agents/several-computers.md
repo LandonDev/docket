@@ -493,11 +493,22 @@ only where one is passed: `clockTime` in the composer's picker).
 Moved so far: the rail's dimming and held host verbs (chrome/hostOffline.ts), `HostGlyph`'s label, the thread header
 chip's host line, Move to… and its reasons (lib/threadMove.ts `moveTargets` takes `heldOf`), the composer's host
 picker (every computer, one that cannot take the thread disabled with its word), and the line over the composer.
-The rest of the desktop is lane H1b, the phone and the tray H2. Not yet folded, since no lane sends them: an update
-waiting, agent apps, what needs him, sync.
+Lane H1b moved the rest of the desktop: the master board's rows, held presses and link waits (`rowHost`, `hostSaid`,
+`causeWords`), the Masters page, search's footer and its empty line (`awaySentence`, beside `hostWords`: several
+computers away in one sentence), Load, the Computers page's empty state, Settings → Updates' rows (`awayWord`), the
+line under a computer's page title ("Offline since 9:14 AM", "Signed out"), the settings list's row ends and the
+rail's Hosts menu (`awayWordOf`). The right panel's subagent rows, the Inbox, dev servers, the Away review and Work's
+links and column draw `HostGlyph`, whose label is the one state's. Readers that fold states themselves re-read on
+`useHostStatesKey`, which moves only when a computer's state does, never on its load; `useHostWord(id)` is the word a
+row that names the computer says. `linkMarkOf`, a second wording no surface read, is gone, and
+lib/hostWordsGuard.test.ts now reads every file of the renderer. The phone and the tray are H2. Not yet folded, since
+no lane sends them: an update waiting, agent apps, what needs him, sync.
 
-**Tests.** src/shared/hostState.test.ts (the fold and the words as tables), lib/hostState.dom.test.tsx (one
-computer's push re-renders its rows alone; the feed), lib/hostWordsGuard.test.ts, the dom tests of HostGlyph,
+**Tests.** src/shared/hostState.test.ts (the fold and the words as tables, `awaySentence`), lib/hostState.dom.test.tsx
+(one computer's push re-renders its rows alone; the feed; `hostWord`, `hostStatesKey`, `awayWordOf`),
+lib/hostWordsGuard.test.ts (the whole renderer), useMasterModel.test.ts, boardModel.test.ts and rowBody.test.ts (a
+row's host), lib/crossHostSearch.test.ts, and the dom tests of MasterView, MastersView, LoadView, ComputersView,
+Updates and ComputerPage, the dom tests of HostGlyph,
 DraftHostPicker and ConnectionLine, lib/threadMove.test.ts, chrome/hostOffline.test.ts; on the host,
 remote/hostsTable.test.ts (`orderMoved`), remote/relayServe.test.ts (`limitsMoved`), remote/macBridge.test.ts
 (`onLimits`), and hostsFacts.server.test.ts (B2's wiring in index.ts on a real server).

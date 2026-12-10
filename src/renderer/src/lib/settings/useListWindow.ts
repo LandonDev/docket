@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { useTabGroupLabels } from "../../hooks/useTabGroupLabels";
 import { LOCAL_ENVIRONMENT_ID, registry, useEnvironmentStatuses, useEnvironments } from "../connection";
 import { platformOf } from "../hostPlatform";
+import { awayWordOf, useHostStatesKey } from "../hostState";
 import { nativePlatform } from "../native";
 import { isWebMode } from "../nativeWeb";
 import type { SettingsHas } from "../settings";
@@ -59,7 +60,10 @@ export function useListWindow(): ListWindow {
   // The name Customize set, as the rail says it.
   const labels = useTabGroupLabels();
   const { has, vmOn } = useSettingsKnown();
+  // A computer's state moving (asleep, signed out) words its row again; its load does not.
+  const states = useHostStatesKey();
   return useMemo(() => {
+    void states;
     const own = registry.primaryEnvironmentId;
     const nameOf = (id: string): string => environments.find((environment) => environment.id === id)?.name ?? id;
     // With another computer linked, a job or workspace on it says so: two computers can hold a folder of one name.
@@ -77,7 +81,7 @@ export function useListWindow(): ListWindow {
           id: environment.id,
           name: environment.name,
           platform: platformOf(environment.id),
-          offline: !web && ["offline", "reconnecting"].includes(statuses.get(environment.id)?.transport ?? ""),
+          state: web ? null : awayWordOf(environment.id),
         })),
       vmOn,
       jobs: all.filter((workspace) => workspace.kind === "work").map((workspace) => ({ id: workspace.id, name: label(workspace), sector: workspace.sector ?? null, on: onOf(workspace.environmentId) })),
@@ -88,5 +92,5 @@ export function useListWindow(): ListWindow {
         on: onOf(workspace.environmentId) ?? workspaceHint(workspace, code.filter((w) => w.id !== workspace.id && w.environmentId === workspace.environmentId && w.name === workspace.name)),
       })),
     };
-  }, [web, environments, statuses, all, work, labels, has, vmOn]);
+  }, [web, environments, statuses, states, all, work, labels, has, vmOn]);
 }

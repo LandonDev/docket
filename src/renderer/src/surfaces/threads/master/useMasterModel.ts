@@ -20,10 +20,9 @@ import { loadToast } from "../../../components/ui/toaster";
 import { AgentSummaries, subtreeOf } from "./agentSummary";
 import { registry } from "../../../lib/connection";
 import { useEnvironmentStatuses } from "../../../lib/connection/status";
-import { degradedNow } from "../../../lib/connection/degraded";
+import { hostWords, takesWork, type HostState } from "@shared/hostState";
 import { failureReason } from "../../../lib/threadActionFailure";
 import type { SessionBatchResult } from "@server/shared/contract";
-import type { EnvironmentStatus } from "../../../lib/connection/types";
 import { sessionStore, useSessionMeta } from "../../../lib/tcserver/store";
 import type { SessionMeta, SessionStatus, ThreadType } from "../../../lib/tcserver/types";
 import { REASONING_LEVELS, type ProviderId, type Reasoning } from "@server/shared/catalog";
@@ -110,28 +109,29 @@ function lookupOf(metas: readonly SessionMeta[]): (id: string) => SessionMeta | 
 
 // ── the row's host ──────────────────────────────────────────────────────
 
-/** A row's host when it is not the master's: its name and whether it is
- *  out of reach (its rows are the launch mirror's, under the offline tint).
- *  The row draws the host's glyph either way (chrome/HostGlyph.tsx). */
-export type RowHost = { id: string; name: string; offline: boolean };
+/** A row's host when it is not the master's: its name, whether it cannot take work by its one state (lib/hostState.ts:
+ *  offline, asleep, reconnecting past the link's grace, signed out; its rows are the launch mirror's, under the offline
+ *  tint) and then that state as a sentence ("Mac mini is asleep"), the glyph's label and a held press's reason. The row
+ *  draws the host's glyph either way (chrome/HostGlyph.tsx). */
+export type RowHost = { id: string; name: string; offline: boolean; said?: string };
 
 export function rowHost(
   meta: Pick<SessionMeta, "environmentId">,
   master: Pick<SessionMeta, "environmentId">,
   environments: readonly { id: string; name: string }[],
-  downOf: (id: string) => boolean,
+  stateOf: (id: string) => HostState | null,
 ): RowHost | null {
   if (meta.environmentId === master.environmentId) return null;
-  return {
-    id: meta.environmentId,
-    name: environments.find((e) => e.id === meta.environmentId)?.name ?? meta.environmentId,
-    offline: downOf(meta.environmentId),
-  };
+  const name = environments.find((e) => e.id === meta.environmentId)?.name ?? meta.environmentId;
+  const state = stateOf(meta.environmentId);
+  // A host the window does not hold is down at once, as every held control counts it.
+  if (state && takesWork(state.link)) return { id: meta.environmentId, name, offline: false };
+  const said = hostWords(state ?? { name, own: false, link: { is: "offline", since: null } }).sentence;
+  return { id: meta.environmentId, name, offline: true, said };
 }
 
-/** A row's host is out of reach as every held control is (`degradedFor`): a refused key or a stopped host at
- *  once, a dropped link only past the 1.5 s grace counted from the drop; a host the window does not know, at once. */
-export const hostDown = (id: string, status: EnvironmentStatus | undefined): boolean => !status || degradedNow(id, status) !== null;
+/** The held sentence of a row's host: its own, else the one state's offline sentence for its name. */
+export const hostSaid = (host: RowHost): string => host.said ?? hostWords({ name: host.name, own: false, link: { is: "offline", since: null } }).sentence;
 
 /** One child as `batch.get` may list it once the host spans hosts: the
  *  thread, its host and its state as the master's host last saw them.

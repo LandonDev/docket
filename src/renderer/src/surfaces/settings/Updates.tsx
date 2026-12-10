@@ -9,6 +9,7 @@ import { BusyLabel, Button } from "../../components/ui/button";
 import { Progress } from "../../components/ui/progress";
 import { BUNDLED_RELEASE } from "../../lib/bundledRelease";
 import { LOCAL_ENVIRONMENT_ID, WEB_ENVIRONMENT_ID, registry, useEnvironmentStatus, useEnvironments } from "../../lib/connection";
+import { useHostWord } from "../../lib/hostState";
 import { useHostRead } from "../../lib/connection/hostRead";
 import { useDeployDrift } from "../../lib/deployDrift";
 import { requestSettings } from "../../lib/monaco/debugTab";
@@ -182,14 +183,22 @@ function QuickUpdatesRow() {
   );
 }
 
-/** How far a computer's build is from master's, in a few words. */
-export function versionWords(version: string | null, behind: number | null, online: boolean): string {
-  if (!online && !version) return "Offline";
+/** How far a computer's build is from master's, in a few words; `away`, a computer that cannot take work, its one
+ *  state's word after them ("1.0.412, asleep"; src/shared/hostState.ts), or alone with no version known. */
+export function versionWords(version: string | null, behind: number | null, away: string | null): string {
+  if (away && !version) return away;
   const parts = [version ?? "Version not known yet"];
   if (behind === 0) parts.push("up to date");
   else if (behind !== null && behind > 0) parts.push(`${behind} ${behind === 1 ? "release" : "releases"} behind`);
-  if (!online) parts.push("offline");
+  if (away) parts.push(`${away.charAt(0).toLowerCase()}${away.slice(1)}`);
   return parts.join(", ");
+}
+
+/** A computer's state as its Updates row says it: null while its link is open and it takes work, else its one word
+ *  ("Asleep", "Signed out"), "Offline" where the window has no word yet. */
+export function awayWord(open: boolean, word: string | null): string | null {
+  if (open) return word && word !== "Locked" && word !== "In use" ? word : null;
+  return word ?? "Offline";
 }
 
 /** Each linked computer, by its one name, with what it runs; the row opens its page at its version. */
@@ -208,7 +217,8 @@ function OtherComputers() {
 
 function OtherComputerRow({ id, name }: { id: string; name: string }) {
   const drift = useDeployDrift(id);
-  const online = useEnvironmentStatus(id).transport === "open";
+  const away = awayWord(useEnvironmentStatus(id).transport === "open", useHostWord(id));
+  const online = away === null;
   const up = useComputerUpdate(id);
   // A computer that is behind is updated from its row, with the same confirm as its page's Update…; any other row
   // opens its page. While its deploy status is read, the row's end is a button's bone: never a chevron that turns
@@ -218,7 +228,7 @@ function OtherComputerRow({ id, name }: { id: string; name: string }) {
     <PageRow
       title={name}
       data-computer={id}
-      description={versionWords(drift.deployedVersion, drift.behind, online)}
+      description={versionWords(drift.deployedVersion, drift.behind, away)}
       error={up.error ?? undefined}
       onOpen={() => requestSettings(computerSettingsSection(id), "pc.version")}
       openLabel={name}

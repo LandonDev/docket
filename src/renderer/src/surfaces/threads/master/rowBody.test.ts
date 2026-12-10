@@ -394,6 +394,8 @@ describe("boardLine", () => {
       "Fable 5.2 limit",
     );
     expect(boardLine(m({ status: "idle" }), {}, at("waiting", { wait: { kind: "host-link" }, hostName: "the Mac" })).detail).toBe("Waiting on the link to the Mac");
+    // A host this window also finds unable to take work: the one state says why, once (src/shared/hostState.ts).
+    expect(boardLine(m({ status: "idle" }), {}, at("waiting", { wait: { kind: "host-link" }, hostName: "Mac mini", hostSaid: "Mac mini is asleep", named: "Mac mini" }))).toMatchObject({ detail: "Mac mini is asleep", where: "" });
   });
 
   it("names its host after its words only when it is given one, and never in an amber line or an empty one", () => {

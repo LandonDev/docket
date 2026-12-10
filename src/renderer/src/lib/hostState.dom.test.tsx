@@ -8,7 +8,7 @@ import type { HostEntry, HostsAnswer } from "@shared/hostFacts";
 import { registry } from "./connection/registry";
 import { IDLE_STATUS, type Environment, type EnvironmentStatus } from "./connection/types";
 import { ensureHostFeed, hostFactsStore, resetHostFactsForTest, takeAnswer, takeRow } from "./hostFacts";
-import { hostStateNow, useHostState } from "./hostState";
+import { awayWordOf, hostStateNow, hostStatesKey, hostWord, useHostState } from "./hostState";
 
 const listeners = new Set<() => void>();
 const environments: Environment[] = [
@@ -119,5 +119,28 @@ describe("the window's one feed", () => {
       links.mockRestore();
       vi.spyOn(registry, "link").mockImplementation(() => undefined);
     }
+  });
+});
+
+describe("hostWord and hostStatesKey", () => {
+  it("say a computer's state where its row already names it, and move only when a state does", () => {
+    act(() => takeAnswer("env_box", answer));
+    expect(hostWord("env_mini")).toBeNull();
+    const before = hostStatesKey();
+    // A load or thread count is not a state: the key holds.
+    act(() => takeRow("env_box", row("env_mini", { facts: { threads: { at: 2, running: 3, waiting: 0, free: 1 } } as never })));
+    expect(hostStatesKey()).toBe(before);
+    act(() => takeRow("env_box", row("env_mini", { power: "asleep" })));
+    expect(hostWord("env_mini")).toBe("Asleep");
+    expect(hostStatesKey()).not.toBe(before);
+    act(() => takeRow("env_box", row("env_mini", { link: "down", since: 1_000 })));
+    expect(hostWord("env_mini", () => "9:14 AM")).toBe("Offline since 9:14 AM");
+    expect(hostWord("env_mini")).toBe("Offline");
+    expect(hostWord("nobody")).toBeNull();
+    // The settings list's row end: the word while it cannot take work, nothing while locked.
+    expect(awayWordOf("env_mini")).toBe("Offline");
+    act(() => takeRow("env_box", row("env_mini", { screen: "locked" })));
+    expect(hostWord("env_mini")).toBe("Locked");
+    expect(awayWordOf("env_mini")).toBeNull();
   });
 });

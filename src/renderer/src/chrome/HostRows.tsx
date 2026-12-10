@@ -28,6 +28,7 @@ import { FolderPlus, LogIn, Server, Settings } from "./icons";
 import { tidy, useMenuBody, type MenuRow } from "./menuRows";
 import { RailRow } from "./RailRow";
 import { hostsHeld } from "./hostOffline";
+import { awayWordOf } from "../lib/hostState";
 import { linkMay } from "../lib/linkMayCore";
 import { computerPageOf } from "../lib/computerPage";
 
@@ -46,12 +47,16 @@ export function toneOf(status: EnvironmentStatus, slow = false): string {
   }
 }
 
-/** One host's state, the trailing fact of its row in the menu: "Connected", "Signed out". */
-const hostState = (status: EnvironmentStatus | undefined, slow: boolean): string => (status ? statusText(status, slow) : "Not connected");
+/** One host's state, the trailing fact of its row in the menu: "Connected", "Signed out", "Asleep". An open link says its
+ *  own words unless the box sees the machine away (asleep, gone); else the one state's word (src/shared/hostState.ts). */
+const hostState = (id: string, status: EnvironmentStatus | undefined, slow: boolean): string => {
+  const away = awayWordOf(id);
+  return away ?? (status ? statusText(status, slow) : "Offline");
+};
 
 /** "This Mac, connected", one host's words for the row's aria-label. */
 function hostWord(environment: Environment, status: EnvironmentStatus | undefined, slow: boolean): string {
-  const state = hostState(status, slow);
+  const state = hostState(environment.id, status, slow);
   return `${environment.name}, ${state.charAt(0).toLowerCase()}${state.slice(1)}`;
 }
 
@@ -103,7 +108,7 @@ export function HostsRow({ onAddWorkspace }: { onAddWorkspace: (environmentId: s
       <DropdownMenuContent side="right" align="end" aria-label="Hosts">
         <HostsMenuRows
           environments={environments}
-          words={new Map(environments.map((e) => [e.id, hostState(statuses.get(e.id), slow.has(e.id))]))}
+          words={new Map(environments.map((e) => [e.id, hostState(e.id, statuses.get(e.id), slow.has(e.id))]))}
           held={new Map(environments.map((e) => [e.id, hostsHeld([e.id])]))}
           onAddWorkspace={onAddWorkspace}
         />

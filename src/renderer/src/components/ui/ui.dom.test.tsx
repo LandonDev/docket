@@ -5,7 +5,7 @@ import { Button } from "./button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger, Dialog, DialogContent, DialogTitle } from "./dialog";
 import { Sheet, SheetContent, SheetTitle } from "./sheet";
 import { Switch } from "./switch";
-import { computerServiceMarkOf, linkMarkOf, STATUS_TONE, STATUS_WORD, StatusMark, statusNeedsYou, threadStateOf, type ThreadState } from "./status";
+import { computerServiceMarkOf, STATUS_TONE, STATUS_WORD, StatusMark, statusNeedsYou, threadStateOf, type ThreadState } from "./status";
 import { Kbd } from "./kbd";
 import { GroupInput, InputGroup } from "./input";
 import { Progress } from "./progress";
@@ -261,18 +261,6 @@ describe("StatusMark", () => {
     expect(threadStateOf("running", { planReady: true })).toBe("working");
     expect(threadStateOf("waiting", { planReady: true })).toBe("waiting");
     expect(STATUS_TONE["plan-ready"]).toBe("muted");
-  });
-
-  it("gives a host link one word per transport, the unreachable one with its time", () => {
-    expect(linkMarkOf("open")).toEqual({ state: "done", word: "Connected" });
-    expect(linkMarkOf("connecting")).toEqual({ state: "working", word: "Connecting" });
-    expect(linkMarkOf("reconnecting")).toEqual({ state: "working", word: "Reconnecting" });
-    expect(linkMarkOf("offline")).toEqual({ state: "stopped", word: "Offline" });
-    expect(linkMarkOf("unauthorized")).toEqual({ state: "failed", word: "Sign in needed" });
-    const since = new Date(2026, 9, 27, 14, 2).getTime();
-    const unreachable = linkMarkOf("offline", { unreachableSince: since });
-    expect(unreachable.state).toBe("waiting");
-    expect(unreachable.word).toMatch(/^Unreachable since \d{1,2}:\d{2}/);
   });
 
   it("gives the computer service one word per state, the down and unavailable ones with their detail", () => {

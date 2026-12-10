@@ -4,7 +4,6 @@ import type { ComputerServiceState } from "@shared/contract-computer";
 import { COMPUTER_CRASHES_TO_DOWN } from "@shared/computer/limits";
 import { Check, Circle, CircleAlert, CircleDashed, CircleDot, FileText, Pause, Square } from "@renderer/chrome/icons";
 import { cn } from "@renderer/lib/cn";
-import { clockTime } from "@renderer/lib/duration";
 import { DUR } from "@renderer/lib/ease";
 import { plainStatus } from "@shared/statusWords";
 import { leadOf } from "@shared/runWords";
@@ -109,36 +108,6 @@ export function threadStateOf(
       return opts.settled ? "done" : "idle";
     default:
       return "idle";
-  }
-}
-
-/** What a host's link says: the transport's word, in one place. */
-export type LinkTransport = "connecting" | "open" | "reconnecting" | "offline" | "unauthorized";
-
-/**
- * A host link as a mark: Connected (a check, muted), Connecting and
- * Reconnecting (the spinner), Offline (stopped, muted), Unreachable since a
- * time (amber: the person has to look), Sign in needed (red). The host
- * rows, the environment switcher, the connection indicator and the thread
- * header's host chip all read this; none keeps a map of its own.
- */
-export function linkMarkOf(
-  transport: LinkTransport,
-  opts: { unreachableSince?: number | null; now?: number } = {},
-): { state: ThreadState; word: string } {
-  switch (transport) {
-    case "open":
-      return { state: "done", word: "Connected" };
-    case "connecting":
-      return { state: "working", word: "Connecting" };
-    case "reconnecting":
-      return { state: "working", word: "Reconnecting" };
-    case "unauthorized":
-      return { state: "failed", word: "Sign in needed" };
-    case "offline":
-      return opts.unreachableSince
-        ? { state: "waiting", word: `Unreachable since ${clockTime(opts.unreachableSince)}` }
-        : { state: "stopped", word: "Offline" };
   }
 }
 

@@ -35,7 +35,7 @@ import { useTaskFold } from "./taskFold";
 import { DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
 import { useLiveFade } from "./boardMotion";
 import type { PickHow } from "./boardSelection";
-import { SeenMarkContext, typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost } from "./useMasterModel";
+import { SeenMarkContext, typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost, hostSaid } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
 import { CLOCK_COLUMN_CLASS, COLUMNS_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DUE_CLOCK_CLASS, DUE_UNSURE_CLASS, FIGURE_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS, MODEL_NAME_CLASS } from "./columns";
 import { pastDescription } from "./pastTimes";
@@ -343,7 +343,7 @@ export function MasterRowView({
 }) {
   const title = planTitle || meta.title;
   const wait = waitOf(meta, digest.wait, linkDown);
-  const line = boardLine(meta, digest, { group, landed, blocked, wait, model: modelMarkName(meta.provider, meta.model), hostName: host?.name, named });
+  const line = boardLine(meta, digest, { group, landed, blocked, wait, model: modelMarkName(meta.provider, meta.model), hostName: host?.name, ...(host?.offline ? { hostSaid: hostSaid(host) } : {}), named });
   const { state, toned } = line;
   const tasks = taskList(digest);
   // The bar is a working row's: it keeps line two, and the row's line goes under it.
@@ -578,7 +578,7 @@ export function MasterRowView({
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex h-5 min-w-0 items-center gap-2">
               {titleText}
-              {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
+              {hostGlyph(meta.environmentId, host?.offline ? hostSaid(host) : undefined)}
             </span>
             {detail ? (
               <CutTip text={shown}>
@@ -681,7 +681,7 @@ export function MasterRowView({
           <span ref={statusLine} className="flex min-w-0 flex-col" data-row-thread>
             <span className={cn("flex min-w-0 gap-2", ask ? "min-h-5 items-center @max-[32rem]:items-start" : "h-5 items-center")}>
               {titleText}
-              {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
+              {hostGlyph(meta.environmentId, host?.offline ? hostSaid(host) : undefined)}
             </span>
             {/* A bar row's glyph names its status for a reader, so the words here are the eye's alone; any other row's line carries the name. */}
             <span aria-hidden={progress ? true : undefined} aria-label={progress ? undefined : statusLabel} role={progress ? undefined : "group"} className="flex min-h-4 min-w-0 items-start gap-x-2" data-row-status>

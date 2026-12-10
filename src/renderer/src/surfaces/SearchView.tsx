@@ -37,6 +37,8 @@ import {
 import { registry, useEnvironmentStatuses, useEnvironments } from "../lib/connection";
 import { usePageEscape } from "../lib/pageEscape";
 import type { Environment, EnvironmentStatus } from "../lib/connection/types";
+import { hostWords, takesWork } from "@shared/hostState";
+import { hostStateNow } from "../lib/hostState";
 import {
   browseHits,
   failedDetail,
@@ -307,11 +309,7 @@ export function SearchView({
     }
     let cancel: (() => void) | null = null;
     const timer = window.setTimeout(() => {
-      const hosts: SearchHost[] = askedHosts.map((env) => ({
-        environmentId: env.id,
-        name: env.name,
-        online: isOnline(env, statuses.get(env.id)),
-      }));
+      const hosts: SearchHost[] = askedHosts.map((env) => searchHost(env, statuses.get(env.id)));
       cancel = runCrossHostSearch({
         hosts,
         onUpdate: (next) => setSnapshot({ ...next, stamp }),
@@ -679,6 +677,16 @@ function isOnline(env: Environment, status: EnvironmentStatus | undefined): bool
   // registry says about it; a saved host is online while its socket is open.
   if (env.id === registry.primaryEnvironmentId) return true;
   return status?.transport === "open";
+}
+
+/** A host as the search asks it: online while its link is open and its one state takes work (the box may know it
+ *  asleep or gone first), else skipped in that state's words (src/shared/hostState.ts). */
+function searchHost(env: Environment, status: EnvironmentStatus | undefined): SearchHost {
+  const state = hostStateNow(env.id);
+  const away = state !== null && !takesWork(state.link);
+  if (isOnline(env, status) && (!away || env.id === registry.primaryEnvironmentId)) return { environmentId: env.id, name: env.name, online: true };
+  const said = away ? hostWords(state) : null;
+  return { environmentId: env.id, name: env.name, online: false, ...(said?.word ? { words: { word: said.word, sentence: said.sentence } } : {}) };
 }
 
 /** Each host at the foot: its name, then 4px on its time muted, or "offline". A host that failed is not here:

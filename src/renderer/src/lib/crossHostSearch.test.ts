@@ -598,6 +598,24 @@ describe("hit builders and labels", () => {
     expect(offlineLine([{ environmentId: "b", name: "box", state: "failed", elapsedMs: 0, detail: "x" }])).toBeNull();
   });
 
+  it("says a skipped host in its one state's words: its own sentence, and its word lowered in the footer", () => {
+    const off = (name: string) => ({ environmentId: name, name, state: "skipped" as const, elapsedMs: 0, detail: "offline" });
+    const asleep = { ...off("Mac mini"), word: "Asleep", said: "Mac mini is asleep" };
+    const refused = { ...off("The box"), word: "Signed out", said: "The box no longer lets this computer in" };
+    expect(offlineLine([asleep])).toBe("Mac mini is asleep");
+    expect(offlineLine([off("Studio"), asleep, refused])).toBe("Studio is offline, Mac mini is asleep and the box no longer lets this computer in");
+    expect(offlineLine([{ ...off("Air"), word: "Offline", said: "Air is offline" }, off("Studio")])).toBe("Air and Studio are offline");
+    expect(hostTimingWord(asleep)).toBe("asleep");
+    expect(hostTimingWord(refused)).toBe("signed out");
+  });
+
+  it("skips a host the search is told is not online, with its words", async () => {
+    const snapshots: SearchSnapshot[] = [];
+    runCrossHostSearch({ hosts: [{ environmentId: "m", name: "Mac mini", online: false, words: { word: "Asleep", sentence: "Mac mini is asleep" } }], sources: () => [], onUpdate: (s) => snapshots.push(s) });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(snapshots.at(-1)!.progress[0]).toMatchObject({ state: "skipped", detail: "offline", word: "Asleep", said: "Mac mini is asleep" });
+  });
+
   it("says what a settled search did not search: offline hosts, then those that did not answer", () => {
     const row = (name: string, state: "done" | "skipped" | "failed" | "searching", detail?: string) => ({ environmentId: name, name, state, elapsedMs: 0, ...(detail ? { detail } : {}) });
     expect(unsearchedLine([row("Mac", "done"), row("Studio", "done")])).toBeNull();

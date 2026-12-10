@@ -14,6 +14,8 @@ import { cn } from "../lib/cn";
 import { registry } from "../lib/connection/registry";
 import { useEnvironmentStatuses, useEnvironments } from "../lib/connection/status";
 import { useHostFactsFeed, useInHisOrder, useThreadsFact } from "../lib/hostFacts";
+import { useHostWord } from "../lib/hostState";
+import { clockTime } from "../lib/duration";
 import { usePageEscape } from "../lib/pageEscape";
 import { computerInLine, useComputerNames, type ComputerName as Name } from "../lib/settings/computerName";
 import { IS_MAC } from "../lib/platform";
@@ -219,9 +221,10 @@ function ThreadsLine({ hostId }: { hostId: string }) {
   );
 }
 
-/** Why a computer has no reading, in one line under its name (which says whose it is). */
-function awayWords(host: LoadHost): string {
-  if (host.state === "out") return "Out of reach";
+/** Why a computer has no reading, in one line under its name (which says whose it is). With its link down, its one state
+ *  says why (src/shared/hostState.ts): "Offline since 9:14 AM", "Asleep", "Signed out", "Reconnecting…". */
+function awayWords(host: LoadHost, word: string | null): string {
+  if (host.state === "out") return word ?? "Offline";
   if (host.state === "old") return "Update Docket here to see its load";
   return "Did not answer";
 }
@@ -233,6 +236,7 @@ function HostBlock({ host, show, onOpenThread }: { host: LoadHost; show: LoadSho
   // Nothing of what runs here could be read, Docket's part with it: the list's one line says so, and the meters say
   // nothing more (a computer that reads its processes but not Docket's cores, Windows, keeps the CPU line).
   const blind = !!load && !load.breakdown && load.docket.cpu === null && load.docket.memory === null;
+  const word = useHostWord(host.state === "out" ? host.id : null, clockTime);
   return (
     <section data-load-host={host.id} aria-label={host.name.name} className="flex flex-col">
       {/* The computer's own name alone: this page is about machines, not this window. Known before its load, so its
@@ -241,7 +245,7 @@ function HostBlock({ host, show, onOpenThread }: { host: LoadHost; show: LoadSho
       {host.state === "out" ? null : <ThreadsLine hostId={host.id} />}
       {host.state !== "ok" || !load || !memory ? (
         <p data-load-away className="m-0 text-xs leading-4 text-muted-foreground">
-          {awayWords(host)}
+          {awayWords(host, word)}
         </p>
       ) : (
         <>

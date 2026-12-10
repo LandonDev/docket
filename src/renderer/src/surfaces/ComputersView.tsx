@@ -17,6 +17,8 @@ import { useDriveHold } from "../lib/driveHold";
 import { computerSessionsStore, previewContext, startComputerSessions } from "../lib/computerSessions";
 import { useEnvironments } from "../lib/connection/status";
 import { nameInLine } from "../lib/hostWords";
+import { awaySentence, hostWords, takesWork, type AwayHost } from "@shared/hostState";
+import { hostStateNow, useHostStatesKey } from "../lib/hostState";
 import { Bone, Bones } from "@renderer/components/bones";
 import { useStore } from "zustand";
 import { offerFullScreen, openFullWindow, screenRectOf, useFullWindow, type ScreenRect } from "../lib/fullWindow";
@@ -377,32 +379,46 @@ function StageBar({ tile, vm, picture, onOpenSession, onTookOver, pictureRect, r
  * computer that has not answered yet is a wait, computers all away are named, and the rest is idle, naming the ones
  * away. A computer's failed read counts as an answer (lib/computerSessions.ts), so no wait is endless.
  */
-export type ComputersState = { kind: "reading" } | { kind: "away"; names: string[] } | { kind: "idle"; away: string[] };
+export type ComputersState = { kind: "reading" } | { kind: "away"; names: AwayHost[] } | { kind: "idle"; away: AwayHost[] };
 
-export function computersState(hosts: readonly { name: string; linked: boolean; read: boolean }[]): ComputersState {
-  const away = hosts.filter((h) => !h.linked).map((h) => h.name);
+/** A computer as the page counts it: whether its link is open, whether it has answered, and while it is not linked,
+ *  its one state's word and sentence (src/shared/hostState.ts). */
+export type ComputerLink = { name: string; linked: boolean; read: boolean; word?: string | null; sentence?: string };
+
+export function computersState(hosts: readonly ComputerLink[]): ComputersState {
+  const away = hosts.filter((h) => !h.linked).map(({ name, word, sentence }) => ({ name, ...(word ? { word } : {}), ...(sentence ? { sentence } : {}) }));
   const linked = hosts.filter((h) => h.linked);
   if (!linked.length && away.length) return { kind: "away", names: away };
   if (linked.some((h) => !h.read)) return { kind: "reading" };
   return { kind: "idle", away };
 }
 
-/** "the box", "the box and Studio": computers named mid-line. */
-export const computerNames = (names: readonly string[]): string => {
-  const said = names.map(nameInLine);
-  return said.length < 2 ? (said[0] ?? "") : `${said.slice(0, -1).join(", ")} and ${said.at(-1)}`;
-};
+/** The computers away, in their one state's words: "The box is offline", "Mac mini is asleep and Studio is offline". */
+export const awayWords = (away: readonly AwayHost[]): string => awaySentence(away) ?? "";
 
 function useComputersState(): ComputersState {
   useEffect(startComputerSessions, []);
   const environments = useEnvironments();
   const byHost = useStore(computerSessionsStore, (s) => s.byHost);
-  // a computer the registry lists no status for is up, as the bar's own link reads it (`useHostLink`)
+  // a computer the registry lists no status for is up, as the bar's own link reads it (`useHostLink`); one that is not
+  // says its one state ("Asleep", "Signed out"), read again when that moves
+  const states = useHostStatesKey();
   const linked = useSyncExternalStore(
     (fn) => registry.subscribe(fn),
     () => environments.map((e) => (!registry.statuses().has(e.id) || registry.statusOf(e.id).transport === "open" ? "1" : "0")).join(""),
   );
-  return useMemo(() => computersState(environments.map((e, i) => ({ name: e.name, linked: linked[i] === "1", read: e.id in byHost }))), [environments, linked, byHost]);
+  return useMemo(() => {
+    void states;
+    return computersState(environments.map((e, i) => ({ name: e.name, linked: linked[i] === "1", read: e.id in byHost, ...(linked[i] === "1" ? {} : awayOf(e.id)) })));
+  }, [environments, linked, byHost, states]);
+}
+
+/** A computer that is not linked, in its one state's words; a state still inside the link's grace reads plain offline. */
+function awayOf(id: string): { word?: string; sentence?: string } {
+  const state = hostStateNow(id);
+  if (!state || takesWork(state.link)) return {};
+  const words = hostWords(state);
+  return words.word ? { word: words.word, sentence: words.sentence } : {};
 }
 
 /** With nothing driven: bones in the stage's shape while a computer has not answered, else the one empty state. */
@@ -416,8 +432,8 @@ function NothingDriven({ state }: { state: ComputersState }) {
         </Bones>
       </div>
     );
-  if (state.kind === "away") return <EmptyState title={`Not connected to ${computerNames(state.names)}`} />;
-  return <EmptyState title="Nothing is being driven" line={state.away.length ? `Not connected to ${computerNames(state.away)}.` : "A browser or an app an agent is using shows here, live."} />;
+  if (state.kind === "away") return <EmptyState title={awayWords(state.names)} />;
+  return <EmptyState title="Nothing is being driven" line={state.away.length ? `${awayWords(state.away)}.` : "A browser or an app an agent is using shows here, live."} />;
 }
 
 /** The page: its header (the stage's bar, or its name when nothing is driven), the stage and the strip, or the one empty state. */

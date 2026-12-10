@@ -179,7 +179,7 @@ export function withHost(text: string, where: string): string {
 export function boardLine(
   meta: Parameters<typeof rowStatus>[0] & Pick<SessionMeta, "isMaster"> & Partial<Pick<SessionMeta, "scope">>,
   digest: Parameters<typeof rowStatus>[1] & Pick<BoardDigest, "looks">,
-  at: { group: BoardGroupId; landed: boolean; blocked: string | null; wait: BoardWait | null; model: string; hostName?: string; named?: string },
+  at: { group: BoardGroupId; landed: boolean; blocked: string | null; wait: BoardWait | null; model: string; hostName?: string; /** the row's host cannot take work: its one state as a sentence */ hostSaid?: string; named?: string },
 ): BoardLine {
   const named = at.named?.trim() ?? "";
   const line = lineOf(meta, digest, at, named);
@@ -199,7 +199,7 @@ function lineOf(
   if (at.group === "waiting") {
     // A slot is the host's: "Waiting for a free slot on Mac mini".
     const wait = at.wait?.kind === "slot" && named ? { ...at.wait, host: named } : at.wait;
-    const cause = wait ? causeWords(wait, at.model, status.state === "queued" ? status.detail : "", at.hostName) : status.detail;
+    const cause = wait ? causeWords(wait, at.model, status.state === "queued" ? status.detail : "", at.hostName, at.hostSaid) : status.detail;
     return { state: "queued", word: false, detail: cause, toned: false, where: "" };
   }
   if (at.group === "landed") {

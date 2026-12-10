@@ -193,6 +193,21 @@ vi.mock("../../lib/connection/degraded", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/connection/degraded")>()),
   useHostHeld: () => access.held,
 }));
+// A computer's one state (lib/hostState.ts) as the cases set their hosts: its link from `hosts.statuses`, none for a
+// computer the window does not hold.
+vi.mock("../../lib/hostState", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/hostState")>();
+  const { hostState } = await import("@shared/hostState");
+  return {
+    ...actual,
+    hostStateNow: (id: string) => {
+      const env = hosts.environments.find((e) => e.id === id);
+      const status = hosts.statuses.get(id);
+      return env ? hostState({ id, name: env.name, own: id === "local", link: { transport: (status?.transport ?? "offline") as never } }) : null;
+    },
+    useHostStatesKey: () => "",
+  };
+});
 vi.mock("../../lib/tcserver/workspaces", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/tcserver/workspaces")>()),
   useWorkspaces: () => catalog.workspaces,

@@ -23,7 +23,8 @@ import { cn } from "../lib/cn";
 import { sameData, useKept } from "../lib/keptValue";
 import { useHostHeld } from "../lib/connection/degraded";
 import { useEnvironmentStatuses } from "../lib/connection/status";
-import { nameInLine } from "../lib/hostWords";
+import { hostWords, takesWork } from "@shared/hostState";
+import { hostStateNow, useHostStatesKey } from "../lib/hostState";
 import { capsMay } from "../lib/linkMay";
 import { useMasters } from "../lib/masters";
 import { masters as mastersFeed } from "../lib/native";
@@ -76,8 +77,9 @@ const LINE_BUTTON = "h-5 shrink-0";
 
 type Target = { hostId: string; id: string };
 
-/** What the page reads of a host: its name, and whether its link is down (its rows are as last heard). */
-export type HostFacts = { name: string; down: boolean };
+/** What the page reads of a host: its name, whether its link is down (its rows are as last heard) and then its one
+ *  state as a sentence ("Mac mini is asleep"; src/shared/hostState.ts). */
+export type HostFacts = { name: string; down: boolean; said?: string };
 
 export interface MastersPageProps {
   rows: readonly PageRow[];
@@ -203,8 +205,8 @@ function SubBlock({ sub, host, hostOf, stop, onOpen, press }: { sub: PageSub; ho
 /** A mark of a host out of reach: what it says is as last heard, so it takes the muted ink, never its state's colour. */
 const AS_LAST_HEARD = "text-muted-foreground";
 
-/** A host out of reach, in the menu bar item's words: "No link to the box". */
-const noLink = (host: HostFacts): string => `No link to ${nameInLine(host.name)}`;
+/** A host whose link is down, in its one state's words: "The box is offline", "Mac mini is asleep". */
+const noLink = (host: HostFacts): string => host.said ?? hostWords({ name: host.name, own: false, link: { is: "offline", since: null } }).sentence;
 
 const MARK_WORD: Record<PageRow["mark"], string> = { waiting: "needs you", failed: "failed", done: "finished", working: "working", paused: "paused", queued: "queued", stopped: "stopped", idle: "" };
 
@@ -527,12 +529,21 @@ const UNNAMED = new Map<string, HostFacts>();
 const unnamedHost = (hostId: string): HostFacts => UNNAMED.get(hostId) ?? UNNAMED.set(hostId, { name: hostId, down: false }).get(hostId)!;
 
 /** Each host's facts, one object a host for as long as they read the same, so a row redraws only when its own host moved. */
+/** A down host's sentence: its one state where this window holds it and finds it unable to take work, else offline. */
+function downSaid(host: { id: string; name: string }): string {
+  const state = hostStateNow(host.id);
+  return hostWords(state && !takesWork(state.link) ? state : { name: host.name, own: false, link: { is: "offline", since: null } }).sentence;
+}
+
 function useHostFacts(hosts: MastersState["hosts"]): (hostId: string) => HostFacts {
   const kept = useKept(hosts, sameData);
+  // A computer's state moving (asleep, signed out) words its rows again; its load does not.
+  const states = useHostStatesKey();
   return useMemo(() => {
-    const facts = new Map<string, HostFacts>(kept.map((h) => [h.id, { name: h.name, down: !h.up }]));
+    void states;
+    const facts = new Map<string, HostFacts>(kept.map((h) => [h.id, h.up ? { name: h.name, down: false } : { name: h.name, down: true, said: downSaid(h) }]));
     return (hostId) => facts.get(hostId) ?? unnamedHost(hostId);
-  }, [kept]);
+  }, [kept, states]);
 }
 
 export function MastersView({ besideRail = false, onClose, onToggleSidebar, onOpenThread }: Props) {

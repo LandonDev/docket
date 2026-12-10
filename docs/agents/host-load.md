@@ -161,8 +161,11 @@ never a bare "0" under the others' tenths. At its least the page keeps 16px
 from the window's edge, so a meter key's dot, hung 12px into the gutter,
 never meets it.
 
-Under a computer with no reading, one line: "Out of reach", "Update Docket
-here to see its load", or "Did not answer". Before any has answered the page
+Under a computer with no reading, one line: with its link down, its one
+state's word (`useHostWord`, several-computers.md "One state for a
+computer": "Offline since 9:14 AM", "Asleep", "Signed out",
+"Reconnecting…"), else "Update Docket here to see its load" or "Did not
+answer". Before any has answered the page
 is Skullet's bones of a sample computer.
 
 `useHostLoads` asks each linked computer every `LOAD_POLL_MS` (5 s) while

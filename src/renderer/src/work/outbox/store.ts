@@ -571,7 +571,7 @@ export async function decideMany(
           if (end) settle(keyOf(environmentId, item.ref), end);
           else if (now.state !== item.state || now.updatedAt !== item.updatedAt) moved = Date.now();
         } catch {
-          // Out of reach for now: read again when the link opens, or on the next round.
+          // Not reached for now: read again when the link opens, or on the next round.
         }
       }
       const still = list.filter((i) => !all.has(keyOf(environmentId, i.ref)));

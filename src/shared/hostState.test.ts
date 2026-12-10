@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { clockWords } from './etaWords'
-import { hostState, hostWords, nameInLine, takesWork, type HostStateInput } from './hostState'
+import { awaySentence, hostState, hostWords, nameInLine, takesWork, type HostStateInput } from './hostState'
 
 const ZONE = 'America/Chicago'
 // 2026-12-10 9:14 AM Central.
@@ -84,5 +84,17 @@ describe('hostWords: the one wording', () => {
 
   it('names a host mid-line in lower case only when it is not a proper noun', () => {
     expect(['The box', 'This Mac', 'The Purdue Office', 'MacBook'].map(nameInLine)).toEqual(['the box', 'this Mac', 'The Purdue Office', 'MacBook'])
+  })
+})
+
+describe('awaySentence', () => {
+  it('says several computers that cannot take work as one sentence: plain offline ones together, any other state its own', () => {
+    expect(awaySentence([])).toBeNull()
+    expect(awaySentence([{ name: 'The box' }])).toBe('The box is offline')
+    expect(awaySentence([{ name: 'The box' }, { name: 'Studio', word: 'Offline', sentence: 'Studio is offline' }])).toBe('The box and Studio are offline')
+    expect(awaySentence([{ name: 'Mac mini', word: 'Asleep', sentence: 'Mac mini is asleep' }])).toBe('Mac mini is asleep')
+    expect(awaySentence([{ name: 'Studio' }, { name: 'Mac mini', word: 'Asleep', sentence: 'Mac mini is asleep' }, { name: 'The box', word: 'Signed out', sentence: 'The box no longer lets this computer in' }])).toBe(
+      'Studio is offline, Mac mini is asleep and the box no longer lets this computer in'
+    )
   })
 })

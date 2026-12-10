@@ -70,6 +70,7 @@ function linkFor(env: string): Link {
     connected: true,
     onOpen: () => () => {},
     onPush: () => () => {},
+    onClose: () => () => {},
     request: (method: string, params: unknown) => {
       requests.push({ env, method, params });
       const answer = ANSWERS[env]?.[method];
@@ -145,7 +146,8 @@ describe("another computer's page", () => {
     // The list it may not read stands as its heading and one line, never as nothing.
     expect(container.querySelector("[data-setting='pc.signIns']")?.textContent).toContain("Listed on a computer that manages the box");
     expect(screen.queryByText("Add…")).toBeNull();
-    expect(requests.filter((r) => r.env === "env_box").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "antigravity.path", "attachment.settings", "doctor.get", "doctor.get", "eta.report", "limits.settings", "userServers.get", "work.get"].sort());
+    // The window's one host feed (lib/hostFacts.ts) asks hosts.facts once a link, for the line's one state: not the page's.
+    expect(requests.filter((r) => r.env === "env_box" && r.method !== "hosts.facts").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "antigravity.path", "attachment.settings", "doctor.get", "doctor.get", "eta.report", "limits.settings", "userServers.get", "work.get"].sort());
   });
 
   it("leads to the Work page's switch, and forgets the box after asking, on this Mac alone", async () => {
@@ -495,9 +497,17 @@ describe("its name", () => {
 
 describe("its words", () => {
   it("says how this window reaches it", () => {
-    expect(computerLineWords({ transport: "open", url: "wss://docket.landonhale.com/ws", lastSeen: null, name: "The box", web: false })).toBe("Connected at docket.landonhale.com.");
-    expect(computerLineWords({ transport: "offline", url: undefined, lastSeen: 1_000, name: "The box", web: false, now: 121_000 })).toBe("Offline, last seen 2m ago.");
-    expect(computerLineWords({ transport: "unauthorized", url: undefined, lastSeen: null, name: "The box", web: false })).toBe("The box no longer lets this Mac in.");
+    expect(computerLineWords({ transport: "open", url: "wss://docket.landonhale.com/ws", lastSeen: null, word: null, web: false })).toBe("Connected at docket.landonhale.com.");
+    // Not reached, the computer's one state's word: the title names it.
+    const at = new Date(2026, 11, 10, 9, 14).getTime();
+    expect(computerLineWords({ transport: "offline", url: undefined, lastSeen: at, word: "Offline", web: false, now: at + 2 * 60_000 })).toBe("Offline since 9:14 AM.");
+    expect(computerLineWords({ transport: "offline", url: undefined, lastSeen: null, word: "Offline since 9:14 AM", web: false })).toBe("Offline since 9:14 AM.");
+    expect(computerLineWords({ transport: "offline", url: undefined, lastSeen: null, word: null, web: false })).toBe("Offline.");
+    expect(computerLineWords({ transport: "unauthorized", url: undefined, lastSeen: null, word: "Signed out", web: false })).toBe("Signed out.");
+    expect(computerLineWords({ transport: "reconnecting", url: undefined, lastSeen: at, word: "Reconnecting…", web: false })).toBe("Reconnecting…");
+    // The box sees it asleep while this window's link still stands: the state wins; locked is still reached.
+    expect(computerLineWords({ transport: "open", url: undefined, lastSeen: null, word: "Asleep", web: false })).toBe("Asleep.");
+    expect(computerLineWords({ transport: "open", url: undefined, lastSeen: null, word: "Locked", web: false })).toBe("Connected.");
   });
 
   it("says how far behind it is", () => {

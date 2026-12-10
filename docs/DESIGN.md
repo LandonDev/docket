@@ -1074,8 +1074,10 @@ A computer that cannot take work (not online or locked) dims its rail rows,
 holds their host verbs, and is shown, disabled with its word, in Move to…
 and the composer's host picker: never left out. "Out of reach", "Not
 connected to…", "No link to…", "unreachable since" and "no longer accepts
-this key" are retired; lib/hostWordsGuard.test.ts refuses them in the
-surfaces moved so far.
+this key" are retired; lib/hostWordsGuard.test.ts refuses them in every
+file of the renderer. Several computers away in one line say it as one
+sentence (`awaySentence`): "The box and Studio are offline", "Mac mini
+is asleep and the box is offline".
 
 ## Panels, modals, menus, popovers, sheets
 

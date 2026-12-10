@@ -9,7 +9,7 @@ const MAC: ListWindow = {
   has: { publish: true, winvm: true },
   computers: [
     { id: "env_box", name: "The box", platform: "linux" },
-    { id: "env_pc", name: "PURDUE-LT", platform: "win32", offline: true },
+    { id: "env_pc", name: "PURDUE-LT", platform: "win32", state: "Offline" },
   ],
   vmOn: "env_box",
   jobs: [{ id: "j1", name: "Purdue Esports", sector: "purdue", on: "The box" }],

@@ -18,7 +18,7 @@ export function screenOpened(kind: ScreenKind, what: string, workspaceId?: strin
       .request("work.use.opened", { kind, what, ...(workspaceId ? { workspaceId } : {}) })
       .catch(() => {});
   } catch {
-    // No link to that host: nothing is counted, and the open goes on.
+    // That host not linked: nothing is counted, and the open goes on.
   }
 }
 

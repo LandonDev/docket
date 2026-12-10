@@ -2,6 +2,7 @@ import { defaultRangeExtractor, measureElement, useVirtualizer, type Range, type
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { linkMay, useLinkMay } from "../../lib/linkMayCore";
 import { useGraceEnd, useHostHeld } from "../../lib/connection/degraded";
+import { hostStateNow, useHostStatesKey } from "../../lib/hostState";
 import { hostsHeld } from "../../chrome/hostOffline";
 import { ConfirmDialog } from "../../chrome/ConfirmDialog";
 import { RowsContextMenu, RowsMenu, type MenuRow } from "../../chrome/menuRows";
@@ -70,7 +71,7 @@ import {
   batchHasPast,
   BoardDigestContext,
   boardShown,
-  hostDown,
+  hostSaid,
   rowHost,
   rowModels,
   setBatchRules,
@@ -243,10 +244,10 @@ const LiveLimitRow = memo(function LiveLimitRow({ limit, presses, hostOf, times 
   const fixes = useMemo((): LimitFix[] => {
     // A row with no stamp offers Resume only where session.resume moves every thread (stopped or paused): an errored
     // one would spin and stay put, and its own menu has Continue (R1-S11).
-    if (!limit.targets) return resume && limit.resumable ? [{ label: (limit.resumeIds ?? limit.ids).length > 1 ? "Resume all" : "Resume", run: () => resume(limit), held: away ? `${away.name} is offline` : own }] : [];
+    if (!limit.targets) return resume && limit.resumable ? [{ label: (limit.resumeIds ?? limit.ids).length > 1 ? "Resume all" : "Resume", run: () => resume(limit), held: away ? hostSaid(away) : own }] : [];
     const heldAt = (environmentId: string): string | null => {
       const host = hostOf(environmentId);
-      return host ? (host.offline ? `${host.name} is offline` : null) : presses.held;
+      return host ? (host.offline ? hostSaid(host) : null) : presses.held;
     };
     return (["resume", "fallback"] as const).flatMap((press) => {
       const allowed = limit.targets![press].filter((t) => linkMay(t.environmentId, "session.batch"));
@@ -849,16 +850,19 @@ function MasterBoardView(props: ThreadViewProps) {
   const mayAdopt = useLinkMay(masterHost, "batch.adopt");
   // Round 2: all of them go to the master's host; held while it is away.
   const hostHeld = useHostHeld(masterHost);
-  // A row's host goes offline as every held control does, past the 1.5 s grace: the memo reads again when a grace ends.
+  // A row's host by its one state (lib/hostState.ts), a dropped link only past the 1.5 s grace: the memo reads again
+  // when a grace ends or a computer's state moves (offline, asleep, signed out), never on its load.
   const graceEnded = useGraceEnd(useMemo(() => environments.map((e) => e.id), [environments]));
+  const hostStates = useHostStatesKey();
   const hostOf = useMemo(() => {
     void graceEnded;
+    void hostStates;
     const cache = new Map<string, RowHost | null>();
     return (environmentId: string): RowHost | null => {
-      if (!cache.has(environmentId)) cache.set(environmentId, rowHost({ environmentId }, { environmentId: masterHost }, environments, (id) => hostDown(id, statuses.get(id))));
+      if (!cache.has(environmentId)) cache.set(environmentId, rowHost({ environmentId }, { environmentId: masterHost }, environments, hostStateNow));
       return cache.get(environmentId) ?? null;
     };
-  }, [environments, statuses, masterHost, graceEnded]);
+  }, [environments, statuses, masterHost, graceEnded, hostStates]);
   const [chatOpen, setChatOpen] = useChatFold(session.id, true, session.status === "waiting");
   // A board that arrives live (the first child, or a step starting after
   // the batch emptied) comes with the chat open: a fold remembered from an
