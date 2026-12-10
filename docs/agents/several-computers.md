@@ -508,7 +508,8 @@ src/main/server/devices/managedFence.ts, read on the box (by the binding, `manag
    giver that was away learns the kind from `devices.list` at its next catch-up, before its next manifest.
    The box refuses to keep a letter that names an account for it and hands it no older one that did
    (devices/mailbox.ts `post`, `mail`), and answers its `accounts.pull` with nothing (`admittedFor`). Accounts it
-   already holds leave when that empty manifest lands, which the giver sends the moment the box tells it.
+   already holds leave when that empty manifest lands, which the giver sends the moment the box tells it; if none
+   ever lands, its lease runs out and they leave then.
 3. Copies at rest of what his threads read. The box refuses its peer socket the follower reads
    (`MANAGED_FOLLOWER_READS`: `skills.list`, `skills.get`, `addons.list`, `rules.get`, `defaults.get`, `plans.get`,
    `review.get`, `project.settings.get`). On the computer the store, rules and project-settings followers stop
