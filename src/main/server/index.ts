@@ -2533,7 +2533,7 @@ export async function startServer(
     }
   })
   rekeys.sweep()
-  deviceBindings.setSwapping((envId, keyId) => rekeys.swapping(envId, keyId))
+  deviceBindings.setSwaps({ fullKey: (envId, keyId) => rekeys.swapping(envId, keyId), waiting: (envId) => rekeys.waiting(envId) })
   peerCalls.onRegister((envId) => rekeys.registered(envId))
   const rekeySweep = setInterval(() => rekeys.sweep(), 60_000)
   rekeySweep.unref()

@@ -45,7 +45,7 @@ async function setup() {
     now: () => box.clock.now,
     log: () => {}
   })
-  box.bindings.setSwapping((envId, keyId) => rekeys.swapping(envId, keyId))
+  box.bindings.setSwaps({ fullKey: (envId, keyId) => rekeys.swapping(envId, keyId), waiting: (envId) => rekeys.waiting(envId) })
   const remote = (keyId: string): Principal => ({ kind: 'remote', keyId, name: keyId, audience: 'client', caps: box.auth.getKey(keyId)!.caps })
   const giver = remote(box.giverKey.id)
   const start = (narrow = false) => rekeys.start(giver, { envId: PC, by: 'Purdue', sector: 'purdue', narrow, giver: { envId: 'env_mac', name: 'MacBook' } })
@@ -76,8 +76,11 @@ describe('the swap on the box (devices/rekey.ts)', () => {
     expect(offer).toMatchObject({ push: 'device-rekey-offer', rekeyId, box: { envId: BOX }, giver: { signPublic: t.box.giverKeys.signPublic, envId: 'env_mac', name: 'MacBook' } })
 
     const answer = await t.claim(rekeyId)
-    // The same env id, bound to the new key; managed only once the swap is done, so an undone one fences nothing there.
+    // The same env id, bound to the new key; not the computer's until the swap is done: no kind (it reads as its full
+    // key), and the account sync admits it as before, so an undone swap leaves it as it was.
     expect(t.box.bindings.get(PC)).toMatchObject({ envId: PC, keyId: answer.keyId, state: 'active', computerKind: 'given', generation: answer.generation })
+    expect(t.box.bindings.kindOf(PC)).toBeNull()
+    expect(t.box.mailbox.admittedFor(PC)).toBeUndefined()
     expect(t.box.auth.getKey(answer.keyId)!.caps.sort()).toEqual([...DEVICE_CAPS].sort())
     // Two keys live until the proof: the full key is not touched yet.
     expect(t.live(t.admin.key.id)).toBe(true)
@@ -91,6 +94,7 @@ describe('the swap on the box (devices/rekey.ts)', () => {
     expect(t.live(t.other.key.id)).toBe(true)
     expect(t.live(answer.keyId)).toBe(true)
     expect(t.box.bindings.get(PC)).toMatchObject({ computerKind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } })
+    expect(t.box.bindings.kindOf(PC)).toEqual({ kind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } })
     // The full key no longer registers as the PC.
     expect(t.box.bindings.registerRefusal(ADMIN_SOCKET, t.remote(t.admin.key.id) as Principal & { kind: 'remote' }, { from: PC })).toMatch(/another key may not register/)
     expect(t.swaps().map((s) => s.phase)).toEqual(['offered', 'claimed', 'done'])
@@ -246,6 +250,20 @@ describe('the swap on the box (devices/rekey.ts)', () => {
     expect(t.live(t.minted.key.id)).toBe(false)
   })
 
+  it('never stops on a swap it cannot close out: the row is marked ended and the next sweep runs', async () => {
+    const t = await setup()
+    const { rekeyId } = t.start()
+    await t.claim(rekeyId)
+    // The full key revoked by hand, then the binding gone before the sweep: completing it cannot set a kind.
+    t.box.auth.revokeKey(t.admin.key.id)
+    t.box.db.prepare(`DELETE FROM device_bindings WHERE env_id = ?`).run(PC)
+    t.box.clock.now += REKEY_TTL_MS
+    expect(t.rekeys.sweep()).toBe(1)
+    expect(t.rekeys.list().swaps[0].phase).toBe('expired')
+    expect(t.rekeys.sweep()).toBe(0)
+    expect(() => t.rekeys.preview(PC)).not.toThrow()
+  })
+
   it("holds the gates: the giver's verbs are give, the computer's steps an admin or device key's, the proof let through unproved", async () => {
     const t = await setup()
     expect(capabilityRefusal(['admin', 'approve', 'operate', 'read'], { method: 'devices.rekey' })).not.toBeNull()
@@ -381,7 +399,9 @@ describe("the computer's half (devices/rekeyHere.ts)", () => {
     // The last run wrote the pins and stopped before the row was saved.
     await cut.here['deps'].given.pinGiver({ giver: offer.giver, box: held.box, boxKey: answer.key, generation: answer.generation })
     expect(await cut.here.resume()).toBe(true)
-    expect(cut.pinned).toHaveLength(1)
+    // Pinned again, the same pins: a seal the last run may not have made is made now.
+    expect(cut.pinned).toHaveLength(2)
+    expect(cut.pinned[1]).toEqual(cut.pinned[0])
     expect(cut.refreshed()).toBe(1)
     expect(cut.held.read()).toBeNull()
   })
@@ -490,7 +510,7 @@ describe("the giver's half", () => {
 describe("the swap's second socket (remote/peers.ts probeStore)", () => {
   it('reads the saved row with the new key in its place, and keeps nothing it writes to that row', () => {
     const rows = new Map<string, string>([['remote.environments.env_box', JSON.stringify({ name: 'box', routes: [{ url: 'wss://box', kind: 'tunnel' }], caps: ['admin'], key: 'tc_old.secret' })]])
-    const store = { getSetting: (k: string) => rows.get(k) ?? null, setSetting: (k: string, v: string | null) => void (v === null ? rows.delete(k) : rows.set(k, v)), settingsWithPrefix: (p: string) => [...rows].filter(([k]) => k.startsWith(p)) }
+    const store = { getSetting: (k: string) => rows.get(k) ?? null, setSetting: (k: string, v: string | null) => void (v === null ? rows.delete(k) : rows.set(k, v)), settingsWithPrefix: (p: string) => new Map([...rows].filter(([k]) => k.startsWith(p))) }
     const before = rows.get('remote.environments.env_box')
     const probe = probeStore(store, 'env_box', 'tc_new.secret')
     expect(JSON.parse(probe.getSetting('remote.environments.env_box')!).key).toBe('tc_new.secret')

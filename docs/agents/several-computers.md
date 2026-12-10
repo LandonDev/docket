@@ -642,8 +642,10 @@ device key already, the giver's own key, the box's own socket, a swap under way)
    from the box's giver record, the box's id, the end 15 minutes on.
 2. The computer, holding no pins, signs a claim with its device identity (made then if it had none) and sends
    `devices.rekeyStep` `claim` on that same registered socket. The box checks the key, the socket, the signature and
-   the swap's end, mints the device key (`created_by` `rekey:<id>`), and binds the same env id to it in one commit,
-   as a given computer's: nothing there acts on managed (its fence, its purge) for a swap that may still end undone.
+   the swap's end, mints the device key (`created_by` `rekey:<id>`), and binds the same env id to it in one commit.
+   Until the swap is done that binding is not the computer's yet (`DeviceBindings.swapWaiting`): it has no kind (the
+   host list, sync options and fences read the full key, as before) and the account sync admits it as before, so a
+   swap that ends undone leaves the computer as it was; only the new key's proof reads it.
    While the swap waits the full key still registers as that computer (`DeviceBindings.setSwapping`), and each time it
    does the offer goes again (`Rekeys.registered`): a claim asked again with the same identity gets the same key id
    under a new secret, so a restart that lost the answer goes on.

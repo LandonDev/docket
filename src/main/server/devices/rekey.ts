@@ -142,6 +142,12 @@ export class Rekeys {
     })
   }
 
+  /** A swap has written its binding and is not done: the computer still runs on its full key (DeviceBindings.setSwaps). */
+  waiting(envId: string): boolean {
+    const row = this.liveRow(envId)
+    return !!row && row.phase === 'claimed' && row.expires_at > this.now()
+  }
+
   /** Every swap, newest first. */
   list(): { swaps: RekeyRecord[] } {
     return { swaps: (this.db.prepare(`SELECT * FROM device_rekeys ORDER BY started_at DESC LIMIT 50`).all() as unknown as RekeyRow[]).map(recordOf) }
@@ -308,10 +314,17 @@ export class Rekeys {
     return { ended: true }
   }
 
-  /** Swaps past their 15 minutes end. */
+  /** Swaps past their 15 minutes end. A row that cannot be closed out is marked ended and logged: it never stops the box. */
   sweep(): number {
     const rows = this.db.prepare(`SELECT * FROM device_rekeys WHERE phase IN ('offered', 'claimed') AND expires_at <= ?`).all(this.now()) as unknown as RekeyRow[]
-    for (const row of rows) this.end(row, 'expired')
+    for (const row of rows) {
+      try {
+        this.end(row, 'expired')
+      } catch (err) {
+        this.db.prepare(`UPDATE device_rekeys SET phase = 'expired', ended_at = ? WHERE id = ? AND phase IN ('offered', 'claimed')`).run(this.now(), row.id)
+        this.log(`${row.env_id}: the swap could not be closed out (${(err as Error).message}); marked ended`)
+      }
+    }
     return rows.length
   }
 
@@ -335,7 +348,8 @@ export class Rekeys {
   private tell(id: string): void {
     const row = this.row(id)
     if (row) this.deps.toGiver({ push: 'device-rekey', swap: recordOf(row) })
-    if (row && row.phase !== 'offered') this.deps.kindMoved?.(row.env_id)
+    // Only an end moves a kind: a claim's binding is not the computer's until the swap is done.
+    if (row && row.phase !== 'offered' && row.phase !== 'claimed' && row.new_key_id) this.deps.kindMoved?.(row.env_id)
   }
 }
 

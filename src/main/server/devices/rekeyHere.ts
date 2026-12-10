@@ -196,7 +196,9 @@ export class RekeyHere {
   private async settle(held: Held): Promise<boolean> {
     for (let i = 0; ; i++) {
       try {
-        if (this.deps.given.pins()?.boxKey !== held.key) await this.deps.given.pinGiver({ giver: held.giver, box: held.box, boxKey: held.key, generation: held.generation })
+        // Every time, though the pins may hold the key already: pinGiver writes them before it seals the row, and the same
+        // pins again change nothing but the seal.
+        await this.deps.given.pinGiver({ giver: held.giver, box: held.box, boxKey: held.key, generation: held.generation })
         await this.deps.resave(held.box.envId)
         break
       } catch (err) {

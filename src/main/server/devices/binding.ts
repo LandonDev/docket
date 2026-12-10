@@ -272,6 +272,7 @@ export class DeviceBindings {
 
   /** The kind the box holds for an env id, null for a host it binds none for (the giver, an old full key, the box). */
   kindOf(envId: string): { kind: BoundKind; managed: ManagedBy | null } | null {
+    if (this.swaps.waiting(envId)) return null
     const b = this.get(envId)
     return b && b.state !== 'retired' ? { kind: b.computerKind, managed: b.managed } : null
   }
@@ -312,7 +313,7 @@ export class DeviceBindings {
     if (!principal.caps.includes('device')) {
       // A pending claim is a setup link's, not yet allowed: it never shuts a host out of its own id. Nor does a swap under
       // way (devices/rekey.ts): its full key registers as before until the swap is done or ends.
-      if (!claimed || claimed.state === 'pending' || this.swapping(params.from, principal.keyId)) return null
+      if (!claimed || claimed.state === 'pending' || this.swaps.fullKey(params.from, principal.keyId)) return null
       return `forbidden: ${params.from} is a given computer's; another key may not register as it`
     }
     const issued = this.nonces.get(connection)
@@ -373,11 +374,19 @@ export class DeviceBindings {
     return this.proved.has(connection) ? null : `forbidden: ${method} needs this socket's proof (devices.challenge, then peer.register)`
   }
 
-  /** The full key of a swap under way for an env id (Rekeys.swapping): it may still register as that computer. */
-  private swapping: (envId: string, keyId: string) => boolean = () => false
+  /**
+   * A swap under way (devices/rekey.ts): its full key may still register as that computer, and until the swap is done
+   * the binding it wrote is not the computer's yet (`swapWaiting`): no kind, no letters' admission, only the proof.
+   */
+  private swaps: { fullKey: (envId: string, keyId: string) => boolean; waiting: (envId: string) => boolean } = { fullKey: () => false, waiting: () => false }
 
-  setSwapping(of: (envId: string, keyId: string) => boolean): void {
-    this.swapping = of
+  setSwaps(swaps: { fullKey: (envId: string, keyId: string) => boolean; waiting: (envId: string) => boolean }): void {
+    this.swaps = swaps
+  }
+
+  /** A swap's binding, written at its claim, while the swap waits: the computer still runs on its full key. */
+  swapWaiting(envId: string): boolean {
+    return this.swaps.waiting(envId)
   }
 
   dropConnection(connection: number): void {

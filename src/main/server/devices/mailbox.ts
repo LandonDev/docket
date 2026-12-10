@@ -178,7 +178,8 @@ export class DeviceMailbox {
    */
   admittedFor(envId: string): readonly Grant[] | null | undefined {
     const binding = this.deps.bindings.get(envId)
-    if (!binding) return undefined
+    // A swap's binding while the swap waits is not the computer's yet: it still pulls as its full key (devices/rekey.ts).
+    if (!binding || this.deps.bindings.swapWaiting(envId)) return undefined
     if (binding.state !== 'active') return null
     const newest = this.newest(envId)
     if (newest?.kind !== 'manifest') return null
