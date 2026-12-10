@@ -7,6 +7,7 @@ import { WORK_NOT_CARRIED, WORK_RELAY } from './contract-work'
 import type { HostKind, ManagedBy } from './computerKind'
 import type { BuildFacts } from './deployDrift'
 import { HostFactsSchema } from './hostFacts'
+import { MANAGE_METHODS } from './manage'
 import { MacPresenceSchema, PowerStateSchema, ScreenStateSchema, type MacPresence, type PowerState, type ScreenState } from './macPresence'
 
 /**
@@ -129,6 +130,8 @@ export function relayRefusal(p: HostPresence, need: 'link' | 'screen', now: numb
 export function linkDownText(p: Pick<HostPresence, 'since'>, now: number, timeZone?: string): string {
   return `linkDown: the Mac is unreachable since ${sinceText(p.since, now, timeZone)}`
 }
+
+const MANAGE_RELAY = Object.fromEntries(Object.keys(MANAGE_METHODS).map((m) => [m, 'link' as const])) as Record<keyof typeof MANAGE_METHODS, 'link'>
 
 /** Which contract methods a relayed lane forwards, and what each needs on the host. */
 export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'screen'>> = {
@@ -300,7 +303,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'review.set': 'link',
   'hosts.set': 'link',
   // A computer's page and Load read from a window on another of his computers (plan one's C4, several-computers.md
-  // "A window sees every computer"): reads alone; its setters cross with D1
+  // "A window sees every computer")
   'admission.get': 'link',
   'limits.settings': 'link',
   'keeper.get': 'link',
@@ -310,6 +313,9 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'host.name.get': 'link',
   'host.readiness': 'link',
   'load.get': 'link',
+  'power.status': 'link',
+  // and their setters (D1b): plan one's manage table, which the box and the computer each ask of the caller (manage.ts)
+  ...MANAGE_RELAY,
   // the host's own harness and memory sync with its links: the Mac answers for itself (admin on both hosts)
   'harness.status': 'link',
   'harness.sync': 'link',
@@ -338,6 +344,9 @@ export const RELAY_NOT_CARRIED: readonly ClientRequest['method'][] = [
   'host.log',
   'macBridge.activity',
   'macBridge.stop',
+  // Asks on his other computers (D1a): the box keeps them all and answers them on its own lane (remote/farAskBook.ts).
+  'macBridge.far.list',
+  'macBridge.far.decide',
   // Away is one state the hosts keep in step themselves (remote/awaySync.ts): the phone reads and sets it on each lane's own host.
   'away.get',
   'away.set',
@@ -383,14 +392,26 @@ export const RelayPrincipalSchema = z.object({
    * One of his own computers (shared/ownCaps.ts): its env id, the box's word. `own` itself never rides in `caps`, so
    * a host from before it reads the lane as the given computer's it also is (zod drops this field there).
    */
-  own: z.string().min(1).max(64).optional()
+  own: z.string().min(1).max(64).optional(),
+  /** The giver's window or his phone, on the box's word (D1b): the column a manage row is asked in there (manage.ts). */
+  caller: z.enum(['giver', 'phone']).optional()
 })
 export type RelayPrincipal = z.infer<typeof RelayPrincipalSchema>
 
 /** A lane's caller as the box sends it to the far host: `own` out of the caps, its computer named beside them. */
-export function relayPrincipalOf(p: { keyId: string; name: string; audience: 'client' | 'mcp'; caps: readonly string[]; provedEnv?: string }): RelayPrincipal {
+export function relayPrincipalOf(
+  p: { keyId: string; name: string; audience: 'client' | 'mcp'; caps: readonly string[]; provedEnv?: string },
+  caller?: 'giver' | 'phone' | null
+): RelayPrincipal {
   const own = p.caps.includes('own') && p.provedEnv ? p.provedEnv : undefined
-  return { keyId: p.keyId, name: p.name, audience: p.audience, caps: p.caps.filter((c): c is RelayPrincipal['caps'][number] => c !== 'own'), ...(own ? { own } : {}) }
+  return {
+    keyId: p.keyId,
+    name: p.name,
+    audience: p.audience,
+    caps: p.caps.filter((c): c is RelayPrincipal['caps'][number] => c !== 'own'),
+    ...(own ? { own } : {}),
+    ...(caller && !own ? { caller } : {})
+  }
 }
 
 const socketId = z.string().min(1).max(40)

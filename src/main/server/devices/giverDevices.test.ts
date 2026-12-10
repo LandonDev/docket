@@ -151,7 +151,7 @@ function rig(opts: { failPosts?: { n: number }; bindings?: () => unknown[]; sett
       }
       if (method === 'devices.list') return { bindings: opts.bindings?.() ?? [] } as T
       if (method === 'devices.post') posted.push((params as { letter: Letter }).letter)
-      if (method === 'devices.remove') return { removalId: `rm${++removals}` } as T
+      if (method === 'devices.remove') return { removalId: `rm${++removals}`, wrote: ['skill deploy-notes'] } as T
       if (method === 'devices.kind') {
         const p = params as { kind: 'given' | 'own' | 'managed'; by?: string; sector?: string }
         return { binding: { computerKind: kindAnswer ?? p.kind, managed: p.kind === 'managed' ? { by: p.by, sector: p.sector } : null } } as T
@@ -207,6 +207,8 @@ describe('GiverDevices', () => {
     expect(r.posted[0].header.kind).toBe('remove')
     expect(revoked).toEqual(['enr1'])
     expect(r.devices.list()[0]).toMatchObject({ state: 'removing', removalId: 'rm1' })
+    // What the box named it as having written stays on its row while it leaves (D1b).
+    expect(r.devices.rows([])[0]).toMatchObject({ waitingForContact: true, wrote: ['skill deploy-notes'] })
     await r.devices.manifest('env_pc')
     expect(r.posted).toHaveLength(1)
   })

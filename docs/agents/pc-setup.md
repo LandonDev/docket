@@ -103,9 +103,10 @@ Rules, skills, add-on rows, defaults, plans, reviews, project settings, the
 order of computers (`hosts.set`, the release Mac with it), looks, memory,
 Away, linked projects, thread moves and code-only updates all pass. An `own`
 key reads the box's files as his own desktop does (`ownerReader`,
-remote/ownerReads.ts). The deny list is one list for every host, so a row
-`mayAct` would let one `own` computer do to another (its keeper, its name)
-waits for the manage lane (D1).
+remote/ownerReads.ts). The deny list is one list for every host and keeps the
+box's own machine; what one `own` computer may set on another (its keeper, its
+name, its caps) is plan one's manage table, asked in its place on a relayed lane
+(several-computers.md "Managing another computer").
 
 **Where it lives.** Never on a key row: `normalizeCaps` drops it. The box
 adds `own` to a device key's principal while that key's binding is live and
@@ -152,9 +153,9 @@ and never `answer`: his asks are answered on that Mac or his phone (and, for an
 ask of the Mac bridge, from another `own` computer's window only when raised on
 another `own` computer: several-computers.md "Asks answered from afar"). An admin
 row never reaches the giver from an `own` computer: there its lane is the
-device key it is, refused every admin row but `DEVICE_METHODS`, so `manage`
-on the giver waits for the manage lane (D1). The Mac
-bridge's policy rows are local-only already. A box thread an
+device key it is, refused every admin row but `DEVICE_METHODS`; a row of the
+manage table reaches it only once he turned that computer on here
+(`manageRule`), and the Mac bridge's policy rows never do. A box thread an
 `own` window started that reaches the giver through the bridge is lane E4's
 to fence by its asker.
 
@@ -163,6 +164,21 @@ computers, or Managed by someone else (who, and the Work job it serves);
 Allow sets it on the box. On the giver, the computer's page says its kind
 once, in its "Set up from this Mac" section, with Change…, and for an `own`
 one the fence's switch.
+
+**Who may command whom** (plan one's table; `mayAct` rows in src/shared/computerKind.ts, the manage table in
+src/shared/manage.ts, several-computers.md "Managing another computer"):
+
+| | the giver | `own` | given |
+|---|---|---|---|
+| Key to the box | admin + give | device + own | device |
+| Give, stop, remove accounts and computers | yes | no | no |
+| Edit rules, skills, add-ons, defaults, project settings; memory; Away | yes | yes | no |
+| Start threads on other `own` computers, through the box | yes | yes | no |
+| Start threads on the giver | — | once he turned that caller on there | no |
+| Change settings of other `own` computers (the manage table), a managed one's name | yes | `own` ones | no |
+| The same on the giver | — | once turned on; never its Mac bridge | no |
+| See another computer's rail, load, settings | yes | yes | no |
+| Mint or revoke keys, deploy the box, move the giver | yes | no | no |
 
 **What a stolen `own` computer can do until Remove**: all a given computer
 can, plus write what every thread reads (skills, memory, rules, add-on rows),
@@ -366,8 +382,12 @@ stays the one computer that gives.
   with a random id and sets the binding `removing` in one commit, and puts the key in
   farewell: its tickets go, its sockets (relayed lanes too) close with
   FAREWELL_CLOSE (4010), the calls out on its registrations fail
-  (`PeerCalls.dropKey`) and its video streams end. A second Remove answers
-  the same id. From then the key reaches only `POST /api/farewell` (bearer):
+  (`PeerCalls.dropKey`) and its video streams end. Then its hooks run once
+  (`FarewellHook`, one list later lanes add to): its setup record goes, and
+  its threads waiting in line leave it here and on every other computer
+  (`asker-removed`); the answer's `wrote` names what it last wrote that stays,
+  which the giver's page shows while it leaves. A second Remove answers
+  the same id and drops nothing more. From then the key reaches only `POST /api/farewell` (bearer):
   `{op: 'mail'}` answers its mail, and `{op: 'receipt', removalId,
   signature}` (the device key over canonicalJson({removalId, envId}))
   records the receipt, revokes the key, retires the binding, empties its
@@ -643,8 +663,8 @@ CX-KHTVYn5-u, "One-stop setup").
 - **Not yet.** The link carries the kind and the accounts tick; agent apps and tools
   installed as steps are lanes K2 and M3, the GitHub sign-in by a code on the adder is
   M3; the installers and setup over SSH are below ("From nothing"). A press on the giver that fixes a row
-  on the computer waits for D1b's manage table (Ready for work's `READY_FIX_METHODS`
-  is the seam).
+  on the computer goes through the manage table (`keeper.set` is one of its rows;
+  Ready for work's `READY_FIX_METHODS` is the seam).
 - **Tests:** shared/setupRun.test.ts, devices/setup/run.test.ts (its own id only;
   dropped at Remove; picked up after a restart), devices/setup/useLink.test.ts,
   SetupRun.dom.test.tsx, UseSetupLink.dom.test.tsx, the Overview tests.

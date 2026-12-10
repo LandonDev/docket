@@ -140,6 +140,9 @@ export const RemoteRequestSchemas = [
   /** → { key, token }: the only time the secret is readable. */
   request('remote.keys.create', NewClient),
   request('remote.keys.revoke', Id),
+  /** → { revoked, kept }: the key and every key it made, theirs in turn, and their open pairings; for a stolen giver
+   *  (remote/auth.ts `revokeWithMade`). The caller's own key and a computer's key (Remove ends it) are kept and named. */
+  request('remote.keys.revokeWithMade', Id),
   /** → { pairing, code, url }. */
   request('remote.pairings.create', NewPairingSchema),
   request('remote.pairings.list', z.object({}).optional()),

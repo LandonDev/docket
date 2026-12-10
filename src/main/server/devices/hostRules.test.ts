@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { capabilityRefusal, type Principal } from '@shared/capabilities'
-import { fenceOpen, givenHost, givenHostRefusal, ownFenceRefusal, relayedRefusal, actsAsGiven } from './hostRules'
+import { fenceOpen, givenHost, givenHostRefusal, manageRule, ownFenceRefusal, relayedRefusal, actsAsGiven } from './hostRules'
 import { videoRemoteOn } from '@shared/video/settings'
 
 const remote = (via?: string): Principal => ({ kind: 'remote', keyId: 'k', name: 'phone', audience: 'client', caps: ['admin', 'read'], ...(via ? { via } : {}) })
@@ -90,5 +90,50 @@ describe("one of his own computers' screen", () => {
     expect(actsAsGiven()).toBe(false)
     expect(videoRemoteOn(null, { owner: true, given: actsAsGiven() })).toBe(true)
     expect(videoRemoteOn('0', { owner: true, given: actsAsGiven() })).toBe(false)
+  })
+})
+
+describe("plan one's manage table on the computer (D1b)", () => {
+  const lane = (p: Partial<Extract<Principal, { kind: 'remote' }>>): Principal => ({ kind: 'remote', keyId: 'k', name: 'MacBook Pro via box', audience: 'client', caps: ['device', 'read'], via: 'env_box', ...p })
+  const ownLane = (env = 'env_studio'): Principal => lane({ caps: ['device', 'own', 'read'], provedEnv: env, ownLane: true })
+  afterEach(() => {
+    givenHost.managed = () => false
+    fenceOpen.of = () => false
+  })
+
+  it('judges only a relayed manage row, and leaves the rest to the usual rules', () => {
+    expect(manageRule(lane({ farCaller: 'giver' }), 'session.list', {})).toBeNull()
+    expect(manageRule({ ...(lane({ farCaller: 'giver' }) as Extract<Principal, { kind: 'remote' }>), via: undefined }, 'admission.set', {})).toBeNull()
+    expect(manageRule({ kind: 'local' }, 'admission.set', {})).toBeNull()
+  })
+
+  it("takes the giver's window and his phone on one of his own computers, and an own computer there too", () => {
+    givenHost.current = () => true
+    givenHost.own = () => true
+    expect(manageRule(lane({ farCaller: 'giver' }), 'admission.set', { cap: 2 })).toEqual({ ok: true })
+    expect(manageRule(lane({ farCaller: 'phone' }), 'macBridge.limits.set', { environmentId: 'env_box', maxThreads: 3 })).toEqual({ ok: true })
+    expect(manageRule(ownLane(), 'keeper.set', { on: true })).toEqual({ ok: true })
+    // His own computer never widens the bridge policy this one gives it.
+    expect(manageRule(ownLane('env_studio'), 'macBridge.policy.set', { environmentId: 'env_studio', policy: 'full' })).toEqual({ refused: 'forbidden: macBridge.policy.set cannot widen what that computer lets this one do' })
+    // A lane the box named nobody on (an old full key, an older box) takes no manage row.
+    expect(manageRule(lane({ caps: ['admin', 'read'] }), 'admission.set', { cap: 2 })).toEqual({ refused: 'forbidden: admission.set is set there from his own computers and his phone alone' })
+  })
+
+  it('on the giver: an own computer only once he turned it on here, and never its Mac bridge', () => {
+    expect(manageRule(ownLane(), 'admission.set', { cap: 2 })).toEqual({ refused: 'forbidden: admission.set from one of his own computers waits for his press on the giver' })
+    fenceOpen.of = (env) => env === 'env_studio'
+    expect(manageRule(ownLane(), 'admission.set', { cap: 2 })).toEqual({ ok: true })
+    expect(manageRule(ownLane(), 'macBridge.limits.set', { environmentId: 'env_box', maxThreads: 3 })).toEqual({ refused: "forbidden: macBridge.limits.set is set at that computer's own screen" })
+    expect(manageRule(lane({ farCaller: 'phone' }), 'macBridge.policy.set', { environmentId: 'env_box', policy: 'full' })).toEqual({ refused: "forbidden: macBridge.policy.set is set at that computer's own screen" })
+  })
+
+  it('on a managed computer only its name, and on a given one nothing', () => {
+    givenHost.current = () => true
+    givenHost.managed = () => true
+    expect(manageRule(lane({ farCaller: 'giver' }), 'host.name.set', { name: 'Purdue PC' })).toEqual({ ok: true })
+    expect(manageRule(lane({ farCaller: 'giver' }), 'admission.set', { cap: 2 })).toEqual({ refused: 'forbidden: admission.set is not for one of his own computers there' })
+    givenHost.managed = () => false
+    expect(manageRule(lane({ farCaller: 'giver' }), 'host.name.set', { name: 'PC' })).toEqual({ refused: 'forbidden: host.name.set is not for one of his own computers there' })
+    expect(manageRule(ownLane(), 'host.name.set', { name: 'PC' })).toEqual({ refused: 'forbidden: host.name.set is not for one of his own computers there' })
   })
 })

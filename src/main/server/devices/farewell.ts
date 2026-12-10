@@ -20,7 +20,28 @@ import type { DeviceMailbox } from './mailbox'
  * canonicalJson({removalId, envId})) records the receipt, revokes the key
  * and retires the binding for good. A key with no receipt is revoked
  * FAREWELL_TTL_MS after the removal (`sweep`).
+ *
+ * Remove also runs `hooks`, one list every lane adds its drop to (plan two:
+ * setup records, queued jobs, and later wants, claims and forwards): each
+ * drops what the computer left or asked for on the box or another computer,
+ * and may name what it last wrote that stays (a skill, an add-on row, a
+ * harness file), so he can look. The names ride on `devices.remove`'s answer.
  */
+
+/** The computer Remove takes off. */
+export interface Leaving {
+  envId: string
+  keyId: string
+  name: string
+}
+
+/** One hook of Remove: `drop` runs once per removal, at once; `wrote` names what the computer last wrote that stays. */
+export interface FarewellHook {
+  /** For the log. */
+  name: string
+  drop?(leaving: Leaving): void
+  wrote?(leaving: Leaving): string[] | Promise<string[]>
+}
 
 export interface FarewellDeps {
   bindings: DeviceBindings
@@ -33,6 +54,8 @@ export interface FarewellDeps {
   /** Fail the calls queued on the key's registrations (PeerCalls.dropKey). */
   dropCalls?: (keyId: string) => void
   toGiver: (push: DevicesPush) => void
+  /** Run once at Remove, in order; one that throws is logged and the rest still run. */
+  hooks?: readonly FarewellHook[]
   /** The binding retired: the env id leaves every workspace's reach here for good (WorkSettingsStore.dropHost). */
   onRetired?: (envId: string) => void
   now?: () => number
@@ -113,7 +136,7 @@ export class Farewell {
     return (this.db.prepare(`SELECT * FROM device_removals WHERE removal_id = ?`).get(id) as RemovalRow | undefined) ?? null
   }
 
-  /** devices.remove (give). A second ask for a computer already leaving answers its removal again. */
+  /** devices.remove (give). A second ask for a computer already leaving answers its removal again, and drops nothing more. */
   remove(envId: string): { removalId: string } {
     const binding = this.deps.bindings.get(envId)
     if (!binding || binding.state === 'retired') throw new Error(`refused: ${envId} is not bound here`)
@@ -127,7 +150,33 @@ export class Farewell {
     this.deps.auth.farewell(binding.keyId)
     this.deps.dropCalls?.(binding.keyId)
     this.log(`${envId} (${binding.name}): removal ${removalId}, key ${binding.keyId} in farewell`)
+    const leaving = { envId, keyId: binding.keyId, name: binding.name }
+    for (const hook of this.deps.hooks ?? []) {
+      try {
+        hook.drop?.(leaving)
+      } catch (err) {
+        this.log(`${envId}: Remove's ${hook.name} failed (${(err as Error).message})`)
+      }
+    }
     return { removalId }
+  }
+
+  /** What a computer being removed last wrote that stays, from every hook that keeps such a record; a hook that fails names nothing. */
+  async wrote(envId: string): Promise<string[]> {
+    const binding = this.deps.bindings.get(envId)
+    if (!binding) return []
+    const leaving = { envId, keyId: binding.keyId, name: binding.name }
+    const lists = await Promise.all(
+      (this.deps.hooks ?? []).map(async (hook) => {
+        try {
+          return (await hook.wrote?.(leaving)) ?? []
+        } catch (err) {
+          this.log(`${envId}: Remove's ${hook.name} could not say what it wrote (${(err as Error).message})`)
+          return []
+        }
+      })
+    )
+    return lists.flat()
   }
 
   /** `POST /api/farewell` from a key in farewell. */

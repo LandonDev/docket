@@ -180,6 +180,13 @@
   computer the title names, over that computer's own link (`hostRequest`), so a
   key here that holds `admin` on the box makes the box's sign-ins
   (`openAddComputer({ way: "device", computer })`).
+  Remove… on a full key that is not this window's own asks with a second
+  answer, "Remove with keys it made" (`remote.keys.revokeWithMade`, admin,
+  `revokeWithMade` in auth.ts): the key, every key it made directly or through
+  a pairing it made (`remote_keys.made_by`, `remote_pairings.created_by`),
+  theirs in turn and their open pairings; the press's own key and a computer's
+  key (Remove ends it) are kept and named. It is the answer to a stolen giver,
+  from his phone or `/ui` (several-computers.md "Managing another computer").
   Redemption claims the row in one conditional UPDATE before minting, so
   concurrent redeems answer one key (R2 M1). The link's origin is learned
   only from an admin's own authenticated request, never from the Host of an

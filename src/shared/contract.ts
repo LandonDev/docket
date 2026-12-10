@@ -1915,6 +1915,8 @@ export type ServerPush =
   | { push: 'account'; from: string; transfer: import('aliax-core/sync').Transfer }
   // Account sync: a host deleted profiles; the same sockets as `account`.
   | { push: 'accounts-removed'; from: string; removed: import('./accounts').AccountRemoval[] }
+  /** The box to every computer at Remove (devices/farewell.ts): the threads that computer queued here leave the line. */
+  | { push: 'asker-removed'; envId: string }
   // The Mac bridge (contract-macbridge.ts): `peer.call` to a registered Mac's
   // link only; `macBridge.*` to the Mac's own local sockets only.
   | import('./contract-macbridge').MacBridgePush

@@ -66,6 +66,12 @@ describe("Set up from this Mac", () => {
     render(<SetUpView row={row({ waitingForContact: true })} onAct={async () => {}} />);
     expect(screen.queryByText("Remove…")).toBeNull();
     expect(screen.getByText("Waiting for PURDUE-LT to be in touch")).toBeTruthy();
+    expect(document.querySelector("[data-setting='pc.setupWrote']")).toBeNull();
+  });
+
+  it("names what a computer being removed last wrote that stays, while it leaves (D1b)", () => {
+    const { container } = render(<SetUpView row={row({ waitingForContact: true, state: "removing", wrote: ["skill deploy-notes", "harness file .claude/settings.json"] })} onAct={async () => {}} />);
+    expect(container.querySelector("[data-setting='pc.setupWrote']")?.textContent).toBe("What it last wroteskill deploy-notes, harness file .claude/settings.json");
   });
 });
 

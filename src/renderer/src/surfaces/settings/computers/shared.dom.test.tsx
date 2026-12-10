@@ -18,7 +18,12 @@ vi.mock("../../../chrome/ConfirmDialog", async (original) => ({
     confirms.push(request);
     return confirmAnswer;
   },
+  confirmChoice: async (request: { title: string; body?: string; other: string }) => {
+    confirms.push(request);
+    return confirmAnswer ? choiceAnswer : null;
+  },
 }));
+let choiceAnswer: "action" | "other" = "action";
 const opened: unknown[] = [];
 vi.mock("../../../lib/settings/addComputer", () => ({ openAddComputer: (ask: unknown) => opened.push(ask) }));
 
@@ -572,13 +577,37 @@ describe("Who can sign in", () => {
     expect(screen.getByText(/Sign-in link, runs threads and approves, ends in 9:0\d|Sign-in link, runs threads and approves, ends in 8:5\d/)).toBeTruthy();
     fireEvent.click(document.querySelector("[data-sign-in=k1] button")!);
     await flush();
-    expect(confirms[0]).toEqual(expect.objectContaining({ title: "Remove MacBook Pro?", body: "It must sign in again to come back. It is the last device that can manage the box." }));
+    // A full key may have made others: Remove offers to end them too (D1b), and Remove alone ends the key.
+    expect(confirms[0]).toEqual(expect.objectContaining({ title: "Remove MacBook Pro?", body: "It must sign in again to come back. It is the last device that can manage the box.", other: "Remove with keys it made" }));
     expect(requests.filter((r) => r.method.endsWith("revoke"))).toEqual([{ env: "env_box", method: "remote.keys.revoke", params: { id: "k1" } }]);
     fireEvent.click(screen.getByText("Cancel the link"));
     await flush();
     expect(requests.filter((r) => r.method === "remote.pairings.revoke")).toEqual([{ env: "env_box", method: "remote.pairings.revoke", params: { id: "p1" } }]);
     fireEvent.click(screen.getByText("Add…"));
     expect(opened).toEqual([{ way: "device", computer: "env_box" }]);
+  });
+
+  it("ends a full key and every key it made with the second answer, and offers it for no other row (D1b)", async () => {
+    answers = {
+      "remote.keys.list": [key({ id: "k1", name: "MacBook Pro", caps: ["read", "operate", "approve", "admin"] }), key({ id: "k2", name: "iPhone", caps: ["read", "operate", "approve"] })],
+      "remote.sessions.list": [],
+      "remote.pairings.list": [],
+      "remote.keys.revoke": { ok: true },
+      "remote.keys.revokeWithMade": { revoked: ["k1"], kept: [] },
+    };
+    choiceAnswer = "other";
+    try {
+      render(<SignIns host={hostOf("env_box", "The box")} rows="pc" />);
+      await flush();
+      fireEvent.click(document.querySelector("[data-sign-in=k1] button")!);
+      await flush();
+      expect(requests.filter((r) => r.method.startsWith("remote.keys.revoke"))).toEqual([{ env: "env_box", method: "remote.keys.revokeWithMade", params: { id: "k1" } }]);
+      fireEvent.click(document.querySelector("[data-sign-in=k2] button")!);
+      await flush();
+      expect(confirms[1]).not.toHaveProperty("other");
+    } finally {
+      choiceAnswer = "action";
+    }
   });
 
   it("marks this window's own key, and says this window loses the computer when it is removed", async () => {

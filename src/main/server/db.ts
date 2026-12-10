@@ -417,6 +417,10 @@ export function openDb(path: string): DatabaseSync {
     // A setup link's pairing (devices/setupPairings.ts): its verifier and sealed bundle, then the claim made with it.
     `ALTER TABLE remote_pairings ADD COLUMN setup TEXT`,
     `ALTER TABLE remote_pairings ADD COLUMN claim TEXT`,
+    // Which key made a key, directly or through a pairing it made (remote/auth.ts `revokeWithMade`): a stolen giver's
+    // key ends with every key it minted.
+    `ALTER TABLE remote_pairings ADD COLUMN created_by TEXT`,
+    `ALTER TABLE remote_keys ADD COLUMN made_by TEXT`,
     // Moving a thread between hosts (sessionMove.ts): frozen here while it
     // crosses (moving_to), landed here provisionally (moving_from), or left
     // as a tombstone after it moved (moved_to); move_id names the attempt.

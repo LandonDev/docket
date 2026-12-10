@@ -59,7 +59,7 @@ import { AccountSync, accountSyncHooks } from './remote/accountSync'
 import { Peers, openKeyProbe, type WorkspaceSnapshot } from './remote/peers'
 import { Givers, claimsGiver, giverMoveBytes } from './devices/giver'
 import { signBytes } from '@shared/devices/keys'
-import { fenceOpen, givenHost, givenHostRefusal, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
+import { fenceOpen, givenHost, givenHostRefusal, manageRule, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
 import { FarAskBook, type FarWho } from './remote/farAskBook'
 import type { FarAskReport } from '@shared/farAsks'
 import { WORK_SETTING_KEY } from '@shared/work/scope'
@@ -71,7 +71,7 @@ import { ManagedHere, managedBound, managedCallRefusal, managedRequestRule, purg
 import { DeviceMailbox } from './devices/mailbox'
 import { DeviceOffers } from './devices/offers'
 import { GiverOffers, tokenIdentity } from './devices/giverOffers'
-import { Farewell } from './devices/farewell'
+import { Farewell, type FarewellHook } from './devices/farewell'
 import { SetupPairings } from './devices/setupPairings'
 import { SetupLinks, type LifeosGrant } from './devices/setup/makeLink'
 import { SetupThisPc, CODES_NAME } from './devices/setup/useLink'
@@ -117,7 +117,7 @@ import { oauthFlow } from './addons/oauthFlow'
 import { probeFields } from './addons/grantProbe'
 import { ADDON_SERVICE } from '@shared/addonGrant'
 import type { SpawnAddonHost } from './addons/addonWire'
-import { approverOf, assertMayAnswer } from '@shared/addons'
+import { approverOf, assertMayAnswer, type Writer } from '@shared/addons'
 import { AwaySync } from './remote/awaySync'
 import { APPEARANCE_REFUSAL, AppearanceBook, AppearanceSync, writesAppearance } from './remote/appearanceSync'
 import { SessionMover, handleSessionMove, onMovePeerPush, type MoveLink } from './remote/sessionMover'
@@ -1053,6 +1053,7 @@ export async function startServer(
       })
   })
   const fenced = (): boolean => managedHere.current() !== null
+  givenHost.managed = fenced
   const peers = new Peers(
     { store, environmentId },
     {
@@ -2489,11 +2490,36 @@ export async function startServer(
   }
   // One setup record a computer (devices/setup/run.ts): written by its own proved socket, read by the giver, gone at Remove.
   const setupRuns = new SetupRuns({ store, bindings: deviceBindings, toGiver })
+  // Remove's hooks (devices/farewell.ts): what each lane drops when a computer goes, and what it last wrote that stays.
+  // A later lane adds its drop here (wants, claims, forwards).
+  const farewellHooks: FarewellHook[] = [
+    { name: 'setup record', drop: ({ envId }) => setupRuns.drop(envId) },
+    // Offers of its sign-ins it made (D4) go with it.
+    { name: 'sign-in offers', drop: () => deviceOffers.sweep() },
+    {
+      // Its threads waiting in line here and on every other computer (E1) leave the line; one running goes to its end.
+      name: 'queued threads',
+      drop: ({ envId }) => {
+        void crossHostThreads.dropAsker(envId).catch((err: unknown) => console.warn(`[devices] ${envId}: queued threads not dropped`, err))
+        for (const id of peerCalls.registeredIds()) if (id !== envId) peerCalls.push(id, { push: 'asker-removed', envId })
+      }
+    },
+    {
+      name: 'skills and add-ons',
+      wrote: ({ envId, keyId }) => {
+        const keyName = remoteAuth.getKey(keyId)?.name
+        const its = (w: Writer): boolean => (w.kind === 'thread' && w.environmentId === envId) || (w.kind === 'person' && !!keyName && w.key === keyName)
+        return [...skillStore.list().filter((r) => its(r.writtenBy)).map((r) => `skill ${r.name}`), ...addonStore.list().filter((r) => its(r.writtenBy)).map((r) => `add-on ${r.name}`)]
+      }
+    },
+    { name: 'harness files', wrote: ({ envId }) => harnessSync.wroteBy(envId) }
+  ]
   const farewell = new Farewell(db, {
     bindings: deviceBindings,
     mailbox: deviceMailbox,
     auth: remoteAuth,
     dropCalls: (keyId) => peerCalls.dropKey(keyId),
+    hooks: farewellHooks,
     toGiver,
     onRetired: (envId) => {
       dropHostReach(envId)
@@ -2720,6 +2746,10 @@ export async function startServer(
     req.params.asker = asker
     return undefined
   }
+  hostRelay.setCallerOf((principal) => {
+    const { caller } = farWho(principal)
+    return caller === 'mcp' ? null : caller
+  })
   const syncMay = (caller: Caller | null) => (envId: string): boolean => {
     if (caller === null) return true
     const kind = kindOfRef?.(envId)
@@ -4591,11 +4621,14 @@ export async function startServer(
       if (lane) return lane
       const managed = managedRule(req)
       if (managed && 'refused' in managed) return managed.refused
+      // Plan one's manage table (D1b): a far setter the caller's column and this computer's kind allow stands in for the key's own row and the fence.
+      const manage = manageRule(principal, req.method, (req as { params?: unknown }).params)
+      if (manage && 'refused' in manage) return manage.refused
       return (
-        (managed ? null : capabilityRefusal(givers.withGive(principal), req)) ??
+        (managed || manage ? null : capabilityRefusal(givers.withGive(principal), req)) ??
         relayedRefusal(principal, req.method) ??
         givenHostRefusal(principal, req.method) ??
-        ownFenceRefusal(principal, req.method, requiredCapability(req)) ??
+        (manage ? null : ownFenceRefusal(principal, req.method, requiredCapability(req))) ??
         deviceBindings.socketRefusal(principal, connection, req.method) ??
         (syncPolicyBookRef?.refusal(syncCallerEnvRef?.(principal, connection) ?? null, req.method) ?? null) ??
         // A computer's own row: memory, agent settings and a linked computer's themes stop here when off.
@@ -5003,9 +5036,7 @@ export async function startServer(
         if (req.method === 'devices.list') return sendFrame({ id: req.id, ok: true, result: deviceMailbox.list() })
         if (req.method === 'devices.remove') {
           const removed = farewell.remove(req.params.envId)
-          setupRuns.drop(req.params.envId)
-          deviceOffers.sweep()
-          return sendFrame({ id: req.id, ok: true, result: removed })
+          return sendFrame({ id: req.id, ok: true, result: { ...removed, wrote: await farewell.wrote(req.params.envId) } })
         }
         // A computer's setup record: a device socket speaks for the id it proved; the giver's key reads and leaves any; no other key.
         if (req.method === 'devices.run') {

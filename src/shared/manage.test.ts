@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+import { requiredCapability } from './capabilities'
+import { RELAY_METHODS } from './contract-relay'
+import { BRIDGE_ROWS, MANAGE_METHODS, manageMay, manageRefusal, type ManageMethod } from './manage'
+
+const METHODS = Object.keys(MANAGE_METHODS) as ManageMethod[]
+const SETTINGS = METHODS.filter((m) => !BRIDGE_ROWS.has(m) && m !== 'host.name.set')
+
+describe("plan one's manage table (D1b)", () => {
+  it('crosses the relay, and is admin or local for any other caller', () => {
+    for (const m of METHODS) {
+      expect(RELAY_METHODS[m], m).toBe('link')
+      expect(['admin', 'local'], m).toContain(requiredCapability({ method: m, params: {} } as never))
+    }
+  })
+
+  it("lets the giver's window and his phone set his own computers' rows, and a managed computer's name alone", () => {
+    for (const caller of ['giver', 'phone'] as const) {
+      for (const m of METHODS) expect(manageRefusal(caller, 'own', m), `${caller} ${m}`).toBeNull()
+      expect(manageRefusal(caller, 'managed', 'host.name.set')).toBeNull()
+      for (const m of SETTINGS) expect(manageRefusal(caller, 'managed', m), m).toMatch(/^forbidden/)
+      for (const m of METHODS) expect(manageRefusal(caller, 'given', m), m).toMatch(/^forbidden/)
+    }
+  })
+
+  it("lets one of his own computers set the other own computers', and the giver's only once he turned it on there", () => {
+    for (const m of METHODS) expect(manageRefusal('own', 'own', m), m).toBeNull()
+    for (const m of SETTINGS) {
+      expect(manageRefusal('own', 'giver', m)).toBe(`forbidden: ${m} from one of his own computers waits for his press on the giver`)
+      expect(manageRefusal('own', 'giver', m, { turnedOn: true })).toBeNull()
+      for (const target of ['given', 'managed', 'box'] as const) expect(manageRefusal('own', target, m), `${target} ${m}`).toMatch(/^forbidden/)
+    }
+  })
+
+  it("keeps the Mac bridge's rows off the giver and the box, turned on or not, and from widening the caller's own", () => {
+    for (const m of BRIDGE_ROWS) {
+      for (const caller of ['giver', 'phone', 'own'] as const) {
+        expect(manageRefusal(caller, 'giver', m, { turnedOn: true })).toBe(`forbidden: ${m} is set at that computer's own screen`)
+        expect(manageRefusal(caller, 'box', m, { turnedOn: true })).toBe(`forbidden: ${m} is set at that computer's own screen`)
+      }
+    }
+    const policy = { environmentId: 'env_mini', policy: 'full' }
+    expect(manageRefusal('own', 'own', 'macBridge.policy.set', { self: 'env_mini', params: policy })).toBe(
+      'forbidden: macBridge.policy.set cannot widen what that computer lets this one do'
+    )
+    expect(manageRefusal('own', 'own', 'macBridge.policy.set', { self: 'env_studio', params: policy })).toBeNull()
+    expect(manageRefusal('giver', 'own', 'macBridge.policy.set', { self: 'env_mini', params: policy })).toBeNull()
+  })
+
+  it('refuses every other caller and a computer the box does not know', () => {
+    for (const caller of ['given', 'managed', 'admin', 'thread', 'box', null] as const)
+      expect(manageRefusal(caller, 'own', 'admission.set')).toBe('forbidden: admission.set is set there from his own computers and his phone alone')
+    expect(manageRefusal('giver', null, 'admission.set')).toBe('forbidden: admission.set reaches only a computer the box knows')
+  })
+
+  it("offers a control by the window's key and the computer's kind", () => {
+    const giver = ['admin', 'approve', 'operate', 'read']
+    const own = ['device', 'own', 'read']
+    expect(manageMay(giver, 'own', 'admission.set')).toBe(true)
+    expect(manageMay(giver, 'managed', 'admission.set')).toBe(false)
+    expect(manageMay(giver, 'managed', 'host.name.set')).toBe(true)
+    expect(manageMay(own, 'own', 'keeper.set')).toBe(true)
+    // The giver's switch is the giver's to judge: offered, and the giver's refusal says why.
+    expect(manageMay(own, 'giver', 'keeper.set')).toBe(true)
+    expect(manageMay(own, 'giver', 'macBridge.policy.set')).toBe(false)
+    expect(manageMay(['device', 'read'], 'own', 'admission.set')).toBe(false)
+    expect(manageMay(giver, undefined, 'admission.set')).toBe(false)
+    // An old full key's computer acts as a given one.
+    expect(manageMay(giver, 'admin', 'admission.set')).toBe(false)
+  })
+})

@@ -12,6 +12,15 @@ export function kindLine(statuses: ReadonlyMap<string, EnvironmentStatus>, envir
   return null;
 }
 
+/** A computer's kind as the box's host list says it, or undefined when no link says one. */
+export function kindOf(statuses: ReadonlyMap<string, EnvironmentStatus>, environmentId: string): HostKind | undefined {
+  for (const status of statuses.values()) {
+    const said = status.lastHello?.kinds?.[environmentId];
+    if (said) return said.kind;
+  }
+  return undefined;
+}
+
 export function useKindLine(environmentId: string): string | null {
   return kindLine(useEnvironmentStatuses(), environmentId);
 }

@@ -533,6 +533,51 @@ an `own` caller only once he turned that caller on, and a managed computer is ne
 the home and work root its manifest names (`matchForm`, sessionMove.ts). The account: docs/box.md "Moving a thread
 between hosts". Tests: `sessionMoveAnywhere.test.ts`, `batch.test.ts` ("move_thread"), `lib/threadMove.test.ts`.
 
+## Managing another computer
+
+Lane D1b (plan one's D1, the rest). One table, `MANAGE_METHODS` (src/shared/manage.ts), names the setters a window
+may send to another of his computers through the box, each a row of `mayAct`:
+
+| Row | Methods | The giver's window, his phone | An `own` computer |
+|---|---|---|---|
+| `name` | `host.name.set` | his own computers, a managed one | other `own` ones; the giver once turned on |
+| `manage` | `admission.set` (threads at once), `limits.settings.set`, `attachment.settings.set`, `power.settings.set` (keep awake), `keeper.set` (keep running), `userServers.set`, `antigravity.path.set` | his own computers | other `own` ones; the giver once turned on |
+| `manage`, the bridge | `macBridge.policy.set`, `.shared.set`, `.showRunning.set`, `.limits.set`, `.computer.set`, `.loadLimit.set` | his own computers, never the giver or the box | other `own` ones, never the giver, never the policy given to itself |
+
+A given computer, an old full key, an `mcp` key, a thread and the box's own socket set nothing; a given computer takes
+nothing. Each method is admin (the bridge rows `local`) for every other caller, as before: the table stands in for
+the key's own row only on a relayed lane.
+
+- **The box** (remote/relay.ts `manageRefusal`): a lane's caller in a column that may manage (`managerOf`: `own` on
+  the key, else the giver's key or a key paired as his phone holding `admin`, read by index.ts `farWho`), the
+  computer's kind from its binding. It tells the computer `caller: 'giver' | 'phone'` beside an `own` lane's mark
+  (`RelayPrincipal.caller`); a host from before drops it and takes no manage row.
+- **The computer** (devices/hostRules.ts `manageRule`, asked first in index.ts `callerRefusal`): the same table with
+  its own kind (`hereTarget`: managed, `own`, given, else the giver) and the giver's switch for an `own` caller
+  (`fenceOpen`). A row it allows skips the key's own row and the giver's fence; one it refuses says why.
+- **The window** (surfaces/settings/parts/hostRpc.ts `farMay`, `manageMay`): a far computer's control is offered by
+  the same table, the kind from the box's host list; on the giver the giver judges its own switch.
+- Not carried: the stuck clock and the listener (`remote.*`), harness and memory sync's switches (sync policy, L2),
+  update and restart (D2), agent apps (K2).
+
+**Remove** (devices/farewell.ts) runs one list of hooks, which later lanes add their drops to (wants, claims,
+forwards): its setup record goes; its threads waiting in line leave it, on the box (`CrossHostThreads.dropAsker`) and
+on every other computer (the `asker-removed` push); its sign-in offers go (D4); and `devices.remove` answers `wrote`, what it last wrote that
+stays (skills and add-on rows by its key or its threads, harness files the box's ledger says it wrote last). The giver
+keeps that list on its row and the computer's page shows it under "What it last wrote" while it leaves; a stolen
+computer never answers, so the list stays the 30 days.
+
+**A stolen giver.** `remote.keys.revokeWithMade` (admin, the box) ends a key and every key it made, directly or
+through a pairing it made, theirs in turn, and their open pairings (remote/auth.ts `revokeWithMade`; a key's maker is
+`remote_keys.made_by`, a pairing's `remote_pairings.created_by`). It spares the key the press is made with and a
+computer's key (Remove ends that), naming both. His phone or `/ui` makes the press: Remove… on a full key in the box's
+"Who can sign in" offers "Remove with keys it made". Then the giver moves with `tc-local devices.setGiver`.
+
+**Tests.** `src/shared/manage.test.ts`, `devices/hostRules.test.ts`, `remote/relay.test.ts`, `contract-relay.test.ts`,
+`devices/farewell.test.ts` ("Remove's hooks"), `remote/crossHostThreads.test.ts` ("Remove of a computer"),
+`remote/auth.test.ts` ("revoke a key and every key it made"), `devices/giverDevices.test.ts`,
+`computers/ComputerPage.dom.test.tsx`, `computers/shared.dom.test.tsx`, `computers/SetUpHere.dom.test.tsx`.
+
 ## One of his own computers
 
 B1 turns `own` on: the giver picks it in the setup link's dialog, or with Change… on the computer's page, and the box
@@ -839,8 +884,10 @@ any linked host, with no change of their own.
 - **Its page.** Overview lists it with its meters, and its line opens its page in the Computers place
   (`ComputerDetail`, lane J1c), as for any computer the window links to. The page reads what the relay carries (`RELAY_METHODS`: `admission.get`, `limits.settings`,
   `keeper.get`, `doctor.get`, `antigravity.path`, `userServers.get`, `host.name.get`, `host.readiness`, `load.get`
-  since C4) and every control whose setter does not cross is words (`useHost`'s `may`), until D1 carries them. A
-  managed computer's lane takes only its own reads (`MANAGED_LANE_READS`), so its page says the refusal once.
+  since C4, `power.status` since D1b), and its setters by the manage table ("Managing another computer"): a control
+  is offered where the table lets this window's key set that computer's kind (`useHost`'s `may`, `farMay`), else
+  words. The stuck clock sits with the listener's settings (`remote.*`), which never cross, so a far page leaves it
+  out. A managed computer's lane takes only its own reads and its name (`MANAGED_LANE_READS`, `MANAGED_ORDERS_FROM_AFAR`).
 
 **Tests.** `lib/farHosts.test.ts` (who sees what, a direct link wins, a box out of reach keeps its computers, a
 removed box drops them, routes and keys followed, a return dialled once), `lib/connection/registry.test.ts` (the
@@ -988,7 +1035,7 @@ Accessibility and Screen Recording, Checkouts, Kept running and Ready for work r
 **Fixes.** A fix names a method from `READY_FIX_METHODS` with its params, so setup (plan two M1, M3) can run it as a
 step: `keeper.set {on: true}` and `project.cloneAll` with each linked project the peers hold that has no copy here
 (`ProjectLinker.uncopied`: a Work workspace's and an archived project left out). The page offers the press only where
-`host.may` allows it, then reads the rows again; D1b's `mayAct` rows judge these methods when they land.
+`host.may` allows it, then reads the rows again; on a far computer `keeper.set` is a row of the manage table.
 
 ## First setup of a Mac
 

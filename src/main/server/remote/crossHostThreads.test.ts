@@ -1148,6 +1148,20 @@ describe('CrossHostThreads: the box serving the Mac', () => {
     expect(await svc.handle('thread.interrupt', { caller, args: { sessionId, queuedOnly: true } }, ctx)).toEqual({ ok: true, outcome: 'dequeued' })
     expect(stopped).toEqual([sessionId])
   })
+  it("Remove of a computer takes its threads out of line here, the box's word alone, and leaves the rest (D1b)", async () => {
+    const { svc, registry, settings } = service()
+    const stopped: string[] = []
+    Object.assign(registry, { stopSubtree: async (id: string) => void stopped.push(id) })
+    const start = async (): Promise<string> => ((await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }).sessionId
+    const [waiting, running, others] = [await start(), await start(), await start()]
+    for (const id of [waiting, others]) registry.sessions.set(id, { ...registry.sessions.get(id)!, status: 'queued' })
+    settings.set(`crossHost.owner.${others}`, 'env_other')
+    expect(svc.onPeerPush(BOX, { push: 'asker-removed', envId: BOX })).toBe(true)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(stopped).toEqual([waiting])
+    expect(await svc.dropAsker(BOX)).toBe(1)
+    expect(stopped).not.toContain(running)
+  })
   it('thread.pause, thread.resume and thread.archive reach the registry for a thread this caller started, and nothing else', async () => {
     const { svc, registry } = service()
     const calls: string[] = []

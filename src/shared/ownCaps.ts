@@ -45,6 +45,7 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   'remote.keys.list',
   'remote.keys.create',
   'remote.keys.revoke',
+  'remote.keys.revokeWithMade',
   'remote.pairings.create',
   'remote.pairings.list',
   'remote.pairings.revoke',

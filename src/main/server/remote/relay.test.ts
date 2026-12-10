@@ -446,6 +446,59 @@ describe('HostRelay lanes', () => {
     expect(ctx.transport.frames).toHaveLength(1)
   })
 
+  it("carries plan one's manage table by the caller's column and the computer's kind, in place of the key's own row (D1b)", async () => {
+    const ctx = make()
+    ctx.calls.register('env_mac', { name: 'Studio', build, presence: { screen: 'unlocked', power: 'awake', at: T0 } })
+    const kinds = new Map<string, { kind: 'own' | 'given' | 'managed' | 'giver'; managed: null }>([['env_mac', { kind: 'own', managed: null }]])
+    ctx.relay.setKindOf((envId) => kinds.get(envId) ?? null)
+    ctx.relay.setCallerOf((p) => (p.keyId === 'k_giver' ? 'giver' : p.keyId === 'k_phone' ? 'phone' : 'admin'))
+    const giver = { ...principal(['read', 'admin']), keyId: 'k_giver' }
+    const ws = new FakeWs()
+    ctx.relay.attachRelayed(ws, giver, 'env_mac')
+    await tick()
+    // The far computer hears who asks, and asks the table again itself.
+    expect(ctx.transport.opens[0].principal).toMatchObject({ keyId: 'k_giver', caller: 'giver' })
+    ws.request('1', 'admission.set', { cap: 3 })
+    // `local` for every other caller: the Mac bridge's rows cross only here.
+    ws.request('2', 'macBridge.limits.set', { environmentId: 'env_box', maxThreads: 2 })
+    await tick()
+    expect(ctx.transport.frames.map((f) => (f.frame as { id: string }).id)).toEqual(['1', '2'])
+    kinds.set('env_mac', { kind: 'managed', managed: null })
+    ws.request('3', 'admission.set', { cap: 3 })
+    await tick()
+    expect(ws.answers()).toEqual([{ id: '3', ok: false, error: 'forbidden: admission.set is not for one of his own computers there' }])
+    kinds.set('env_mac', { kind: 'giver', managed: null })
+    ws.request('4', 'macBridge.policy.set', { environmentId: 'env_box', policy: 'full' })
+    await tick()
+    expect(ws.answers().at(-1)).toEqual({ id: '4', ok: false, error: "forbidden: macBridge.policy.set is set at that computer's own screen" })
+
+    // One of his own: another own computer's rows, past the deny list that keeps the box's own; the giver's is the giver's to judge.
+    kinds.set('env_mac', { kind: 'own', managed: null })
+    const own = new FakeWs()
+    ctx.relay.attachRelayed(own, { ...principal(['read']), keyId: 'k_mini', caps: ['device', 'own', 'read'] as Capability[], provedEnv: 'env_mini' }, 'env_mac')
+    await tick()
+    expect(ctx.transport.opens[1].principal).not.toHaveProperty('caller')
+    own.request('5', 'keeper.set', { on: true })
+    own.request('6', 'macBridge.policy.set', { environmentId: 'env_mini', policy: 'full' })
+    await tick()
+    expect(own.answers()).toEqual([{ id: '6', ok: false, error: 'forbidden: macBridge.policy.set cannot widen what that computer lets this one do' }])
+    kinds.set('env_mac', { kind: 'giver', managed: null })
+    own.request('7', 'keeper.set', { on: true })
+    await tick()
+    expect(ctx.transport.frames.map((f) => (f.frame as { id: string }).id)).toEqual(['1', '2', '5', '7'])
+
+    // An old full key, or the phone with no admin, takes none.
+    kinds.set('env_mac', { kind: 'own', managed: null })
+    for (const p of [{ ...principal(['read', 'admin']), keyId: 'k_old' }, { ...principal(['read', 'operate']), keyId: 'k_phone' }]) {
+      const other = new FakeWs()
+      ctx.relay.attachRelayed(other, p, 'env_mac')
+      await tick()
+      other.request('8', 'admission.set', { cap: 3 })
+      await tick()
+      expect(other.answers()).toEqual([{ id: '8', ok: false, error: 'forbidden: admission.set is set there from his own computers and his phone alone' }])
+    }
+  })
+
   it('carries to a managed computer only reads that give no file away (devices/managedFence.ts)', async () => {
     const { ws, transport, relay } = lane({ caps: ['read', 'operate'] })
     relay.setKindOf((envId) => (envId === 'env_mac' ? { kind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } } : null))

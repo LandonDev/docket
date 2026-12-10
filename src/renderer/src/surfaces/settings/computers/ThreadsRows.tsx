@@ -44,7 +44,9 @@ const FIELD_BONE = "me-8";
 export function ThreadsRows({ host, rows, saysWhoCan = true }: { host: Host; rows: "here" | "pc"; saysWhoCan?: boolean }) {
   const admission = useComputerRead<AdmissionState>(host, "admission.get", { poll: true });
   const manage = host.may("admission.set", { cap: 1 });
-  const status = useComputerRead<RemoteStatus>(host, "remote.status", { skip: !manage });
+  // The stuck clock sits with the listener's settings (`remote.*`), which never cross the relay: a far page leaves it out.
+  const stuck = manage && host.may("remote.status");
+  const status = useComputerRead<RemoteStatus>(host, "remote.status", { skip: !stuck });
   const attachments = useComputerRead<AttachmentSettings>(host, "attachment.settings");
   const vars = { computer: computerInLine(host.name) };
   // A field's bone where the field lands: before its 24px unit column and the 8px gap to it (`Unit`, `NoUnit`). A
@@ -55,7 +57,7 @@ export function ThreadsRows({ host, rows, saysWhoCan = true }: { host: Host; row
       {(state) => (
         <>
           <AtOnceRow host={host} id={`${rows}.atOnce`} state={state} onState={admission.set} manage={manage} />
-          {manage ? (
+          {stuck ? (
             <SectionRead read={status} computer={host.environmentId} rows={[field]}>
               {(value) => <StuckRow host={host} id={`${rows}.stuck`} status={value} onStatus={status.set} />}
             </SectionRead>

@@ -446,6 +446,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'remote.keys.list': 'admin',
   'remote.keys.create': 'admin',
   'remote.keys.revoke': 'admin',
+  'remote.keys.revokeWithMade': 'admin',
   'remote.pairings.create': 'admin',
   'remote.pairings.list': 'admin',
   'remote.pairings.revoke': 'admin',
@@ -867,6 +868,8 @@ export type Principal =
       provedEnv?: string
       /** A lane the box relays from one of his own computers (relayServe.ts): `provedEnv` is that computer, on the box's word. */
       ownLane?: true
+      /** A relayed lane from the giver's window or his phone, on the box's word: the column its manage rows are asked in (shared/manage.ts). */
+      farCaller?: 'giver' | 'phone'
       /** A ticket minted over a socket (`remote.ticket`): its socket is a window's whatever its upgrade carries,
        *  never a peer endpoint, so it holds no more than the socket that asked for it. */
       windowTicket?: true

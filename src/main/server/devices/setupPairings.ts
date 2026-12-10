@@ -100,8 +100,8 @@ export class SetupPairings {
     const now = this.now()
     const setup: SetupFields = { verifier: input.verifier, bundle: input.bundle, name: input.name.trim() }
     this.db
-      .prepare(`INSERT INTO remote_pairings (id, code_hash, name, audience, caps, created_at, expires_at, setup) VALUES (?, ?, ?, 'client', 'pending,read', ?, ?, ?)`)
-      .run(id, sha256(code), setup.name, now, now + SETUP_TTL_MS, JSON.stringify(setup))
+      .prepare(`INSERT INTO remote_pairings (id, code_hash, name, audience, caps, created_at, expires_at, setup, created_by) VALUES (?, ?, ?, 'client', 'pending,read', ?, ?, ?, ?)`)
+      .run(id, sha256(code), setup.name, now, now + SETUP_TTL_MS, JSON.stringify(setup), input.createdBy === 'local' ? null : input.createdBy)
     this.log(`setup link ${id} (${setup.name}) made by key ${input.createdBy}`)
     return { pairing: { id, name: setup.name, expiresAt: now + SETUP_TTL_MS }, code: formatPairingCode(code) }
   }

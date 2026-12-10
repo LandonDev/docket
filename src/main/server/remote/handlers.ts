@@ -150,6 +150,9 @@ export async function handleRemote(req: ClientRequest, ctx: RemoteContext): Prom
     case 'remote.keys.revoke':
       // A given computer's key ends by Remove, which wipes it and revokes LifeOS (RemoteAuth's guard, HTTP alike).
       return result(ctx.auth.revokeByOwner(req.params.id))
+    case 'remote.keys.revokeWithMade':
+      // For a stolen giver: his phone or /ui on the box ends its key and everything it minted.
+      return result(ctx.auth.revokeWithMade(req.params.id, ctx.createdBy ?? null))
     case 'remote.pairings.create': {
       const { ttlMinutes, setup, ...rest } = req.params
       if (setup) {

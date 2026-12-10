@@ -1012,6 +1012,13 @@ export class HarnessSync {
     }
   }
 
+  /** On the box: the files and ~/.claude.json keys a computer wrote last that are still here, for Remove's list (devices/farewell.ts). */
+  async wroteBy(envId: string): Promise<string[]> {
+    const ledger = await this.serial(() => this.loadLedger())
+    const live = (rows: Record<string, Row>): string[] => Object.entries(rows).flatMap(([k, r]) => (r.from === envId && !r.deleted ? [k] : []))
+    return [...live(ledger.files).map((k) => `harness file ${k}`), ...live(ledger.claude).map((k) => `~/.claude.json ${k}`)]
+  }
+
   /**
    * Drop every ledger entry under a retired skill root. The file itself
    * stays where it is: nothing deletes a skill folder, and with no entry a

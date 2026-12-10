@@ -1,6 +1,7 @@
 import type { MethodCapability, Principal } from '@shared/capabilities'
-import { mayAct, type Target } from '@shared/computerKind'
+import { mayAct, type Caller, type Target } from '@shared/computerKind'
 import { RELAY_METHODS } from '@shared/contract-relay'
+import { isManageMethod, manageRefusal } from '@shared/manage'
 
 /**
  * Two rules every host applies itself, whatever a carrier says
@@ -37,8 +38,26 @@ export const GIVEN_HOST_LOCAL: ReadonlySet<string> = new Set([
   'linear.setToken'
 ])
 
-/** Whether this host is a given computer, set once its pinned giver is on file, and one of his own, once the giver's manifest says so (devices/given.ts). */
-export const givenHost: { current: () => boolean; own: () => boolean } = { current: () => false, own: () => false }
+/** Whether this host is a given computer, set once its pinned giver is on file, and one of his own, once the giver's manifest says so (devices/given.ts);
+ *  whether the box marks it managed (devices/managedFence.ts ManagedHere). */
+export const givenHost: { current: () => boolean; own: () => boolean; managed: () => boolean } = { current: () => false, own: () => false, managed: () => false }
+
+/** This host as the target of a relayed request: the giver, one of his own, a given or a managed computer. The box serves no relayed lane. */
+export const hereTarget = (): Target => (givenHost.managed() ? 'managed' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver')
+
+/**
+ * Plan one's manage table on this host (D1b, shared/manage.ts), asked again here whatever the box let through: a
+ * relayed manage row runs for the caller `mayAct` pairs with this computer, in place of the key's own row (which keeps
+ * these setters on the box itself for `own`, and at the screen for the Mac bridge's). Null for every other request,
+ * which the usual rules judge; `ok` when it may run.
+ */
+export function manageRule(principal: Principal, method: string, params: unknown): { ok: true } | { refused: string } | null {
+  if (principal.kind !== 'remote' || !principal.via || !isManageMethod(method)) return null
+  const caller: Caller | null = principal.ownLane ? 'own' : (principal.farCaller ?? null)
+  const env = principal.provedEnv ?? null
+  const refused = manageRefusal(caller, hereTarget(), method, { turnedOn: !!env && fenceOpen.of(env), self: env, params })
+  return refused ? { refused } : { ok: true }
+}
 
 export function givenHostRefusal(principal: Principal, method: string): string | null {
   if (principal.kind !== 'remote' || !givenHost.current()) return null
@@ -53,7 +72,8 @@ export const fenceOpen: { of: (envId: string) => boolean } = { of: () => false }
  * of his own computers: what it may do here is `mayAct`'s row for its kind and this host's. On another `own`
  * computer it reads, starts or steers threads (`command`), changes settings (`manage`) and answers (`answer`, every
  * approve row); on the giver it reads, and commands and manages only once he turned it on here, and never answers;
- * on a given or managed computer it does nothing. Mac-bridge policy is local-only already.
+ * on a given or managed computer it does nothing. Plan one's manage table (`manageRule`) judges its far setters in its
+ * place.
  */
 export function ownFenceRefusal(principal: Principal, method: string, need: MethodCapability): string | null {
   if (principal.kind !== 'remote' || !principal.via || !principal.ownLane) return null

@@ -148,3 +148,32 @@ describe('devices.remove and farewell', () => {
     expect(pc.keyId).toBeTruthy()
   })
 })
+
+describe("Remove's hooks (D1b)", () => {
+  it('runs each drop once a removal, past one that throws, and names what the computer wrote that stays', async () => {
+    const drops: string[] = []
+    const box = await makeBox(Date.now(), {
+      hooks: [
+        { name: 'setup record', drop: ({ envId }) => void drops.push(`setup ${envId}`) },
+        {
+          name: 'broken',
+          drop: () => {
+            throw new Error('down')
+          },
+          wrote: () => Promise.reject(new Error('down'))
+        },
+        { name: 'queued threads', drop: ({ envId, keyId }) => void drops.push(`queued ${envId} ${keyId}`) },
+        { name: 'skills', wrote: ({ name }) => [`skill notes (${name})`] },
+        { name: 'harness files', wrote: async () => ['harness file .claude/settings.json'] }
+      ]
+    })
+    const pc = await box.computer()
+    const { removalId } = box.farewell.remove('env_pc')
+    expect(drops).toEqual(['setup env_pc', `queued env_pc ${pc.keyId}`])
+    expect(await box.farewell.wrote('env_pc')).toEqual(['skill notes (env_pc)', 'harness file .claude/settings.json'])
+    // A second Remove answers the same removal and drops nothing more.
+    expect(box.farewell.remove('env_pc')).toEqual({ removalId })
+    expect(drops).toHaveLength(2)
+    expect(await box.farewell.wrote('env_unknown')).toEqual([])
+  })
+})

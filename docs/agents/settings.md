@@ -50,7 +50,9 @@ holds a Docket checkout, the Windows VM where a computer can hold one) tells the
    or this Mac's Sharing (`sharing.name`), never in one window alone; a window calls a linked computer what its hello
    says (`ConnectionRegistry.setStatus`), and the name it saved stands in only until then.
 4. **No write reaches a computer the row does not name.** A page about a computer asks that computer over its own
-   link (`parts/hostRpc.ts`). A setting kept the same everywhere by design (Away, Digest, Sync) says so in its page
+   link (`parts/hostRpc.ts`), or through the box for one this window reaches only there; such a page sets what plan
+   one's manage table lets this window's key set on that kind of computer (`farMay`, several-computers.md "Managing
+   another computer"). A setting kept the same everywhere by design (Away, Digest, Sync) says so in its page
    line and names the computers.
 5. **Feedback, one contract** (`parts/useSaved.ts`, `SaveMark`): a change that stays in this window shows in the
    control at once. A change that leaves it moves the control at once; past 150 ms a 12px spinner sits before the

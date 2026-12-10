@@ -142,6 +142,8 @@ export function SetUpView({
         </SettingRow>
       ) : null}
       {kindOpen ? <KindDialog row={row} onKind={onKind} onClose={() => setKindOpen(false)} /> : null}
+      {/* While it leaves: what it wrote that stays (skills, add-ons, harness files), so he can look. */}
+      {row.waitingForContact && row.wrote?.length ? <SettingRow id="pc.setupWrote" description={row.wrote.join(", ")} /> : null}
       {row.waitingForContact ? null : (
         <SettingRow id="pc.setupRemove">
           <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={busy !== null} onClick={() => void run("remove")}>

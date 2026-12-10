@@ -722,8 +722,28 @@ export class CrossHostThreads {
     return this.handle(method, params as CrossHostCallParams, { from, deadlineAt: Date.now() + CROSS_HOST_CALL_MS })
   }
 
-  /** A push from a host: a thread.* peer.call is served and answered on the same link. */
+  /**
+   * Remove of a computer (devices/farewell.ts): each thread it started here that still waits in line leaves it
+   * unstarted, as its own Stop would take it out (`thread.interrupt` with `queuedOnly`); one already running goes on
+   * to its own end. Its owner marks stay with the threads. The box runs it for itself and tells every other computer
+   * with `asker-removed`. Returns how many left the line.
+   */
+  async dropAsker(envId: string): Promise<number> {
+    const queued = this.deps.registry.list().filter((m) => m.status === 'queued' && this.ownerOf(m.id) === envId)
+    for (const m of queued) {
+      if (this.deps.registry.stopSubtree) await this.deps.registry.stopSubtree(m.id)
+      else await this.deps.registry.interrupt(m.id)
+    }
+    if (queued.length) this.log(`${envId} was removed: ${queued.length} of its threads left the line here`)
+    return queued.length
+  }
+
+  /** A push from a host: a thread.* peer.call is served and answered on the same link; the box's `asker-removed`. */
   onPeerPush(envId: string, push: ServerPush): boolean {
+    if (push.push === 'asker-removed') {
+      void this.dropAsker(push.envId).catch((err: unknown) => this.log(`asker-removed ${push.envId}: ${err instanceof Error ? err.message : String(err)}`))
+      return true
+    }
     if (push.push !== 'peer.call' || !isCrossHostPeerMethod(push.method)) return false
     const request = this.deps.link(envId)
     if (!request) return true

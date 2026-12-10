@@ -2401,7 +2401,7 @@ export const FarAsksPushSchema = push('macBridge.far', { asks: z.array(FarAskSch
 /**
  * Every push a remote connection can receive. Out by rule: the singular
  * `event`, `session`, `live-edit` and `build` frames (local sockets), the
- * peer-link pushes (`account`, `accounts-removed`, `memory.nudge`, `harness.nudge`,
+ * peer-link pushes (`account`, `accounts-removed`, `asker-removed`, `memory.nudge`, `harness.nudge`,
  * `release-available`, `live-work`, `peer.call`, `peer.identity`), the Mac's own renderer's
  * (`macBridge.request`, `macBridge.resolved`), `deploy-master`,
  * `file-event` and `sync`; a client that meets one keeps it as unknown.

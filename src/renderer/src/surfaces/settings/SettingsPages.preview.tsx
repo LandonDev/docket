@@ -1598,7 +1598,8 @@ export const GUARDED_PAGES: Partial<Record<SettingPage, { previews: (keyof typeo
   publish: { previews: ["publish"] },
   winvm: { previews: ["winvm"] },
   // Set up from this Mac is the PC's; the box's version, the Work row and the rest are the box's.
-  "computer:*": { previews: ["computer-box", "computer-box-antigravity", "computer-box-jobs", "computer-pc", "computer-mini"] },
+  // What a removed computer last wrote is drawn only while it leaves: SetUpHere.dom.test.tsx holds it.
+  "computer:*": { previews: ["computer-box", "computer-box-antigravity", "computer-box-jobs", "computer-pc", "computer-mini"], elsewhere: ["pc.setupWrote"] },
   // What a computer may do on this Mac is its sheet's: drawn open by "sharing-may", held by MaySheet.dom.test.tsx.
   sharing: {
     previews: ["sharing"],

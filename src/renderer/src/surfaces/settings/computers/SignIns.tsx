@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { RemoteKey, RemotePairing, RemoteSession } from "@server/shared/contract-remote";
 import { PageEmpty, PageRow } from "../../../components/page";
 import { Button } from "../../../components/ui/button";
-import { confirmAction } from "../../../chrome/ConfirmDialog";
+import { confirmAction, confirmChoice } from "../../../chrome/ConfirmDialog";
 import { useEnvironmentStatus } from "../../../lib/connection";
 import { thisDesktopInLine } from "../../../lib/native";
 import { isWebMode } from "../../../lib/nativeWeb";
@@ -72,15 +72,18 @@ export function SignIns({ host, rows, saysWhoCan = true }: { host: Host; rows: "
 const ownWords = (): string => (isWebMode() ? "this browser" : thisDesktopInLine());
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const own = (row: SignIn): boolean => row.kind !== "link" && row.own === true;
+/** A key that could have made other keys: a full one, not this window's own. */
+export const mayMake = (row: SignIn): boolean => row.kind === "key" && !own(row) && row.caps.includes("admin") && !row.caps.includes("device");
+export const WITH_MADE = "Remove with keys it made";
 
 function SignInRows({ host, rows, computer, onChanged }: { host: Host; rows: SignIn[]; computer: string; onChanged: () => Promise<void> }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const words = useCallback((row: SignIn) => row.name, []);
   const filter = useListFilter(rows, words);
-  const revoke = async (row: SignIn): Promise<void> => {
+  const revoke = async (row: SignIn, withMade = false): Promise<void> => {
     setErrors(({ [row.id]: _gone, ...rest }) => rest);
     try {
-      await host.request(REVOKE[row.kind], { id: row.id });
+      await host.request(withMade ? "remote.keys.revokeWithMade" : REVOKE[row.kind], { id: row.id });
       await onChanged();
     } catch (err) {
       setErrors((prev) => ({ ...prev, [row.id]: refusalWords(err) }));
@@ -90,7 +93,14 @@ function SignInRows({ host, rows, computer, onChanged }: { host: Host; rows: Sig
     const last = lastManager(rows, row) ? ` It is the last device that can manage ${computer}.` : "";
     // This window's own: it says what this window loses, not what some device must do.
     const loses = own(row) ? `${capital(ownWords())} loses ${computer} until it signs in again.` : "It must sign in again to come back.";
-    if (await confirmAction({ title: `Remove ${row.name}?`, body: `${loses}${last}`, action: "Remove", danger: true })) await revoke(row);
+    const ask = { title: `Remove ${row.name}?`, body: `${loses}${last}`, action: "Remove", danger: true };
+    // A full key may have made others (a stolen giver): the second answer ends them too, all but this window's own.
+    if (!mayMake(row) || !host.may("remote.keys.revokeWithMade")) {
+      if (await confirmAction(ask)) await revoke(row);
+      return;
+    }
+    const answer = await confirmChoice({ ...ask, other: WITH_MADE });
+    if (answer) await revoke(row, answer === "other");
   };
   if (rows.length === 0) return <PageEmpty>No devices</PageEmpty>;
   return (

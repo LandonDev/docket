@@ -135,6 +135,8 @@ interface PairingRow {
   consumed_by: string | null
   /** A setup link's pairing (devices/setupPairings.ts): redeemed only by /api/setup/claim. */
   setup?: string | null
+  /** The key that made it; null for a pairing from before (or made on the box's own socket). */
+  created_by?: string | null
 }
 interface SessionRow {
   id: string
@@ -280,9 +282,53 @@ export class RemoteAuth {
   ): void {
     this.db
       .prepare(
-        `INSERT INTO remote_keys (id, name, audience, caps, hash, salt, created_at, created_by, webhook_url, webhook_secret, events, client) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO remote_keys (id, name, audience, caps, hash, salt, created_at, created_by, webhook_url, webhook_secret, events, client, made_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(row.id, row.name, row.audience, row.caps, row.hash, row.salt, row.created_at, row.created_by, row.webhook_url ?? null, row.webhook_secret ?? null, row.events ?? null, row.client ?? null)
+      .run(row.id, row.name, row.audience, row.caps, row.hash, row.salt, row.created_at, row.created_by, row.webhook_url ?? null, row.webhook_secret ?? null, row.events ?? null, row.client ?? null, this.makerOf(row.created_by))
+  }
+
+  /** The key behind a `created_by`: a key id as it is, a pairing's maker; null for the box's own socket ('local'). */
+  private makerOf(createdBy: string): string | null {
+    if (createdBy.startsWith('pairing:')) return this.pairingRow(createdBy.slice('pairing:'.length))?.created_by ?? null
+    return this.keyRow(createdBy) ? createdBy : null
+  }
+
+  /**
+   * "Revoke this key and every key it made" (D1b, docs/agents/remote-access.md "A stolen giver"): the key, then each
+   * key it made directly or through a pairing it made, and theirs in turn, with their open pairings. Spared: the
+   * caller's own key (his phone was most likely paired from the giver), and a computer's key the guard holds (it ends
+   * by Remove, which wipes what it was given); both are named in the answer. Keys made before this build carry no
+   * maker and are not followed.
+   */
+  revokeWithMade(id: string, caller: string | null): { revoked: string[]; kept: { id: string; name: string; why: string }[] } {
+    const root = this.keyRow(id)
+    if (!root || root.revoked_at) throw new RemoteAuthError(404, `unknown key: ${id}`)
+    if (id === caller) throw new RemoteAuthError(409, 'refused: that is the key this press is made with')
+    const revoked: string[] = []
+    const kept: { id: string; name: string; why: string }[] = []
+    const seen = new Set<string>()
+    const walk = (keyId: string): void => {
+      if (seen.has(keyId)) return
+      seen.add(keyId)
+      this.db.prepare(`DELETE FROM remote_pairings WHERE created_by = ? AND consumed_at IS NULL AND setup IS NULL`).run(keyId)
+      for (const p of this.db.prepare(`SELECT id FROM remote_pairings WHERE created_by = ? AND consumed_at IS NULL AND setup IS NOT NULL`).all(keyId) as { id: string }[]) this.revokePairing(p.id)
+      const made = this.db.prepare(`SELECT id, name FROM remote_keys WHERE made_by = ? AND revoked_at IS NULL ORDER BY created_at, rowid`).all(keyId) as { id: string; name: string }[]
+      for (const k of made) {
+        if (k.id === caller) {
+          kept.push({ ...k, why: 'the key this press is made with' })
+          continue
+        }
+        const guarded = this.revokeGuard(k.id)
+        if (guarded) kept.push({ ...k, why: guarded })
+        else if (this.revokeKey(k.id)) revoked.push(k.id)
+        walk(k.id)
+      }
+    }
+    const guarded = this.revokeGuard(id)
+    if (guarded) throw new RemoteAuthError(409, guarded)
+    if (this.revokeKey(id)) revoked.push(id)
+    walk(id)
+    return { revoked, kept }
   }
 
   private freshKeyId(): string {
@@ -524,8 +570,8 @@ export class RemoteAuth {
     const id = crockfordId()
     const now = this.now()
     this.db
-      .prepare(`INSERT INTO remote_pairings (id, code_hash, name, audience, caps, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, sha256(code), name, input.audience, capsToText(caps), now, now + ttl)
+      .prepare(`INSERT INTO remote_pairings (id, code_hash, name, audience, caps, created_at, expires_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, sha256(code), name, input.audience, capsToText(caps), now, now + ttl, this.keyRow(input.createdBy) ? input.createdBy : null)
     return { pairing: pairingOf(this.pairingRow(id)!), code: formatPairingCode(code) }
   }
 

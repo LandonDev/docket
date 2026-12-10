@@ -3542,8 +3542,9 @@ the same query). Nothing on the phone has to know the hop.
   computer's (`mayOpenLane`), never from a given or managed computer, whose
   device key the box refuses a lane (`laneRefusedTo`, 403). A computer's
   page reads across a lane (admission, limits, keeper, doctor, user servers,
-  name, readiness, load); its setters cross with D1
-  (docs/agents/several-computers.md "A window sees every computer").
+  name, readiness, load), and sets what plan one's manage table lets the
+  caller set (docs/agents/several-computers.md "A window sees every computer",
+  "Managing another computer").
 
 ### Keep awake
 
@@ -6667,7 +6668,7 @@ turn, one answer each in the order asked, a failure saying why while the
 rest go on. A per-project Clone is `project.ensureLinked` with `clone:
 true`. Which projects is the caller's: lane L4 makes it his pick per
 computer. The Clone and Clone all buttons belong to the computer page's
-readiness section and wait for it and for the manage routing (D1).
+readiness section and wait for it (the manage table, D1b, carries setters only).
 
 `dryRun: true` answers the same `{ cwd, exists, project, note }` and
 changes nothing; a host with no checkout answers `cwd: null` and the note

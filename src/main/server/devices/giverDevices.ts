@@ -60,6 +60,8 @@ export interface GivenComputer {
   /** His pick of accounts for it (`service:account`, shared/syncPolicy.ts ACCOUNT_PICK); absent: every account this Mac
    *  can give, later ones too. */
   picked?: string[]
+  /** What the box named at Remove as written by it and left in place (devices/farewell.ts), shown while it leaves. */
+  wrote?: string[]
 }
 
 export interface ManifestSource {
@@ -389,8 +391,8 @@ export class GiverDevices {
     if (!c || !box) return null
     // Owed before the box hears anything (F06): a lost reply or a crash after it still leaves the revoke on file.
     this.owe(c.enrollments ?? [], c.name)
-    const { removalId } = await box.request<{ removalId: string }>('devices.remove', { envId })
-    this.update(envId, { state: 'removing', removalId })
+    const { removalId, wrote } = await box.request<{ removalId: string; wrote?: string[] }>('devices.remove', { envId })
+    this.update(envId, { state: 'removing', removalId, ...(wrote?.length ? { wrote } : {}) })
     await this.send(envId, 'remove', () => ({ extra: { removalId } }))
     if (revokeLifeos) await this.revokeOwed(revokeLifeos)
     return removalId
@@ -528,7 +530,8 @@ export class GiverDevices {
         kind: b?.computerKind ?? c.kind ?? 'given',
         managed: b?.computerKind ? (b.managed ?? null) : (c.managed ?? null),
         ...(c.open && (b?.computerKind ?? c.kind) === 'own' ? { open: true } : {}),
-        ...(c.picked ? { picked: c.picked } : {})
+        ...(c.picked ? { picked: c.picked } : {}),
+        ...(c.state === 'removing' && c.wrote?.length ? { wrote: c.wrote } : {})
       })
     }
     return out

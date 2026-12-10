@@ -300,6 +300,7 @@ export class RelayServer {
           // the device key it is, never as his desktop (remote/ownerReads.ts).
           caps: a.principal.own && givenHost.own() ? [...a.principal.caps, 'own'] : a.principal.caps,
           ...(a.principal.own ? { provedEnv: a.principal.own, ownLane: true as const } : {}),
+          ...(a.principal.caller ? { farCaller: a.principal.caller } : {}),
           via: env.id
         }
         this.deps.attach(socket, principal)

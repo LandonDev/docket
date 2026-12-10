@@ -17,6 +17,7 @@ import {
   type HostPresence
 } from './contract-relay'
 import { isWorkMethod } from './work/wire'
+import { BRIDGE_ROWS } from './manage'
 
 const UTC = 'UTC'
 // 2026-03-04 09:14 UTC
@@ -94,10 +95,10 @@ describe('RELAY_METHODS', () => {
   const contractMethods = new Set(
     (ClientRequestSchema.options as { shape: { method: { value: string } } }[]).map((o) => o.shape.method.value)
   )
-  it('names only contract methods, none of them local', () => {
+  it('names only contract methods, none of them local but the Mac bridge rows of the manage table', () => {
     for (const m of Object.keys(RELAY_METHODS)) {
       expect(contractMethods.has(m), m).toBe(true)
-      expect(METHOD_CAPABILITY[m as keyof typeof METHOD_CAPABILITY], m).not.toBe('local')
+      if (!BRIDGE_ROWS.has(m as never)) expect(METHOD_CAPABILITY[m as keyof typeof METHOD_CAPABILITY], m).not.toBe('local')
     }
     for (const m of RELAY_BOX_LOCAL) expect(contractMethods.has(m), m).toBe(true)
   })
@@ -156,10 +157,21 @@ describe('one of his own computers on a relayed lane', () => {
 })
 
 describe('a computer read from another of his computers (C4)', () => {
-  it("carries the page's and Load's reads, and none of their setters", () => {
-    for (const m of ['admission.get', 'limits.settings', 'keeper.get', 'doctor.get', 'antigravity.path', 'userServers.get', 'host.name.get', 'host.readiness', 'load.get'] as const)
+  it("carries the page's and Load's reads, and of the setters only the manage table's (D1b)", () => {
+    for (const m of ['admission.get', 'limits.settings', 'keeper.get', 'doctor.get', 'antigravity.path', 'userServers.get', 'host.name.get', 'host.readiness', 'load.get', 'power.status'] as const)
       expect(RELAY_METHODS[m], m).toBe('link')
-    for (const m of ['admission.set', 'limits.settings.set', 'keeper.set', 'userServers.set', 'host.name.set', 'antigravity.path.set', 'remote.status'] as const)
+    for (const m of ['admission.set', 'limits.settings.set', 'keeper.set', 'userServers.set', 'host.name.set', 'antigravity.path.set', 'macBridge.policy.set'] as const)
+      expect(RELAY_METHODS[m], m).toBe('link')
+    for (const m of ['remote.status', 'harness.settings.set', 'memory.settings.set', 'remote.settings.set', 'providers.update', 'macBridge.decide'] as const)
       expect(RELAY_METHODS[m], m).toBeUndefined()
+  })
+
+  it("names the giver's window or his phone to the far computer, never beside an own computer's mark", () => {
+    const lane = { keyId: 'k', name: 'MacBook Pro', audience: 'client' as const, caps: ['admin', 'read'] }
+    expect(relayPrincipalOf(lane, 'giver')).toEqual({ ...lane, caller: 'giver' })
+    expect(relayPrincipalOf(lane, null)).not.toHaveProperty('caller')
+    expect(relayPrincipalOf({ ...lane, caps: ['device', 'own', 'read'], provedEnv: 'env_mini' }, 'giver')).toEqual({ ...lane, caps: ['device', 'read'], own: 'env_mini' })
+    // A host from before D1b drops the word, and takes no manage row from afar.
+    expect(RelayPrincipalSchema.omit({ caller: true }).parse(relayPrincipalOf(lane, 'phone'))).not.toHaveProperty('caller')
   })
 })

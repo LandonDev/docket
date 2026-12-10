@@ -363,3 +363,44 @@ describe('webhooks on keys', () => {
     await expectStatus(() => auth.createKey({ name: 'x', audience: 'mcp', caps: [], createdBy: 'local', events: ['finished'] }), 400, 'need a webhookUrl')
   })
 })
+
+describe('revoke a key and every key it made (D1b, a stolen giver)', () => {
+  const made = async (name: string, createdBy: string, caps: Capability[] = ['admin']) => (await auth.createKey({ name, audience: 'client', caps, createdBy })).key
+  const live = (id: string): boolean => auth.getKey(id)?.revokedAt === null
+
+  it('follows keys it made directly and through its pairings, theirs in turn, and ends its open pairings', async () => {
+    const giver = await made('MacBook Pro', 'local')
+    const bot = await made('grok', giver.id, ['read'])
+    const offer = auth.createPairing({ name: 'iPad', audience: 'client', caps: ['admin'], createdBy: giver.id })
+    const ipad = (await auth.exchange(offer.code, { kind: 'key' })) as { key: { id: string } }
+    const grandchild = await made('script', ipad.key.id, ['read'])
+    const waiting = auth.createPairing({ name: 'later', audience: 'client', caps: ['read'], createdBy: giver.id })
+    const phone = await made('iPhone', 'local')
+    const other = await made('box /ui', 'local')
+    expect(auth.revokeWithMade(giver.id, phone.id)).toEqual({ revoked: [giver.id, bot.id, ipad.key.id, grandchild.id], kept: [] })
+    for (const k of [giver.id, bot.id, ipad.key.id, grandchild.id]) expect(live(k), k).toBe(false)
+    expect(auth.listPairings().map((p) => p.id)).not.toContain(waiting.pairing.id)
+    // What it did not make stays.
+    expect(live(phone.id)).toBe(true)
+    expect(live(other.id)).toBe(true)
+  })
+
+  it("spares the key the press is made with and a computer's key, naming each, and refuses its own", async () => {
+    const giver = await made('MacBook Pro', 'local')
+    const offer = auth.createPairing({ name: 'iPhone', audience: 'client', caps: ['admin'], createdBy: giver.id })
+    const phone = (await auth.exchange(offer.code, { kind: 'key', client: 'phone' })) as { key: { id: string } }
+    const mini = await made('Mac mini', giver.id, ['device', 'read'])
+    auth.setRevokeGuard((id) => (id === mini.id ? 'refused: Remove it under Computers on the giver' : null))
+    expect(auth.revokeWithMade(giver.id, phone.key.id)).toEqual({
+      revoked: [giver.id],
+      kept: [
+        { id: phone.key.id, name: 'iPhone', why: 'the key this press is made with' },
+        { id: mini.id, name: 'Mac mini', why: 'refused: Remove it under Computers on the giver' }
+      ]
+    })
+    expect(live(phone.key.id)).toBe(true)
+    expect(live(mini.id)).toBe(true)
+    await expectStatus(() => Promise.resolve().then(() => auth.revokeWithMade(phone.key.id, phone.key.id)), 409)
+    await expectStatus(() => Promise.resolve().then(() => auth.revokeWithMade(giver.id, phone.key.id)), 404)
+  })
+})

@@ -4,7 +4,7 @@ import { canonicalJson, generateDeviceKeys, signBytes, type DeviceKeys } from '@
 import { openDb } from '../db'
 import { RemoteAuth } from '../remote/auth'
 import { ackBytes, DeviceBindings, proofBytes } from './binding'
-import { Farewell } from './farewell'
+import { Farewell, type FarewellHook } from './farewell'
 import { Givers } from './giver'
 import { DeviceMailbox, headerDigest } from './mailbox'
 
@@ -13,7 +13,7 @@ import { DeviceMailbox, headerDigest } from './mailbox'
  * database, real RemoteAuth, a giver on file, and every push recorded.
  * Keys and secrets are fakes made here.
  */
-export async function makeBox(start = 1_700_000_000_000) {
+export async function makeBox(start = 1_700_000_000_000, opts: { hooks?: FarewellHook[] } = {}) {
   const clock = { now: start }
   const now = (): number => clock.now
   const db = openDb(':memory:')
@@ -31,7 +31,7 @@ export async function makeBox(start = 1_700_000_000_000) {
   const retired: string[] = []
   const bindings = new DeviceBindings(db, { now, log: () => {}, inFarewell: (k) => auth.inFarewell(k), retired: (envId) => void retired.push(envId) })
   const mailbox = new DeviceMailbox(db, { bindings, giver: () => givers.giver(), auth, toComputer: (envId, push) => toComputer.push({ envId, push }), toGiver: (p) => toGiver.push(p), now, log: () => {} })
-  const farewell = new Farewell(db, { bindings, mailbox, auth, dropCalls: (k) => dropped.push(k), toGiver: (p) => toGiver.push(p), now, log: () => {} })
+  const farewell = new Farewell(db, { bindings, mailbox, auth, dropCalls: (k) => dropped.push(k), hooks: opts.hooks, toGiver: (p) => toGiver.push(p), now, log: () => {} })
   auth.setFarewellCheck((k) => farewell.inFarewell(k))
 
   /** A pending computer's key and identity, activated as `envId` at `generation`. */

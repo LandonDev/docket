@@ -242,6 +242,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("pc.setupKind", "computer:*", "Set up from {mac}", "Kind", "computer", "box", []),
   e("pc.setupOpen", "computer:*", "Set up from {mac}", "Starts threads on {mac}", "computer", "box", []),
   e("pc.setupRemove", "computer:*", "Set up from {mac}", "{mac}'s setup of it", "computer", "box", ["Hosts › Computers › Remove"], "act"),
+  e("pc.setupWrote", "computer:*", "Set up from {mac}", "What it last wrote", "computer", "box", [], "list"),
   e("pc.times", "computer:*", "Expected times", "Expected times", "computer", "host", [], "list"),
   // Settings › Sync went into the Computers place's Sync view, which a computer's Sync row opens.
   e("pc.sync", "computer:*", "", "Sync", "computer", "box", ["Hosts › Sync › Harness config", "Hosts › Sync › Memory", "Hosts › Sync now", "Hosts › Sync › Conflict copies", "Settings › Sync › Agent settings", "Settings › Sync › Agents' memory", "Settings › Sync › Last synced"], "open"),
@@ -371,6 +372,7 @@ const NEEDS: Record<string, readonly SettingNeed[]> = {
   "pc.setupKind": ["desktop"],
   "pc.setupOpen": ["desktop"],
   "pc.setupRemove": ["desktop"],
+  "pc.setupWrote": ["desktop"],
   "pc.may": ["desktop"],
   "pc.addresses": ["desktop"],
   "pc.forget": ["desktop"],

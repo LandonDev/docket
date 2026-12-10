@@ -203,9 +203,10 @@ export const DevicesRequestSchemas = [
   /** → { bindings }: every computer the box binds, for the giver's Computers list (give; admin reads too). */
   z.object({ id: z.string(), method: z.literal('devices.list'), params: z.object({}).optional() }),
   /**
-   * → { removalId }: Remove (give): the box persists the removal, puts the key in farewell (its sockets,
+   * → { removalId, wrote }: Remove (give): the box persists the removal, puts the key in farewell (its sockets,
    * lanes and tickets closed with FAREWELL_CLOSE, queued calls cancelled), and retires the binding
-   * everywhere; the key is revoked on the computer's receipt at /api/farewell, or after 30 days.
+   * everywhere; the key is revoked on the computer's receipt at /api/farewell, or after 30 days. Its threads
+   * waiting in line on any computer leave it; `wrote` names what it last wrote that stays (devices/farewell.ts).
    */
   request('devices.remove', z.object({ envId: z.string().min(1).max(64) })),
   /**
@@ -407,6 +408,8 @@ export interface ComputerRow {
   open?: boolean
   /** His pick of the accounts it holds (`service:account`); absent: every account the giver can give. */
   picked?: string[]
+  /** What it last wrote that stays, as the box named it at Remove (devices/farewell.ts); absent before a Remove. */
+  wrote?: string[]
 }
 
 /** The box's row in the Computers group: what it holds and when this Mac last synced with it; no Stop or Remove. */

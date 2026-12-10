@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { capabilityRefusal, type Principal } from '@shared/capabilities'
 import { ClientRequestSchema, type ClientRequest, type ServerFrame, type ServerPush } from '@shared/contract'
 import { REVEAL_INVALID } from '@shared/contract-work-reveal'
-import type { HostKind, ManagedBy } from '@shared/computerKind'
+import { actingKind, type Caller, type HostKind, type ManagedBy } from '@shared/computerKind'
+import { isManageMethod, manageRefusal } from '@shared/manage'
 import { pastIdentities } from '@shared/hostNames'
 import {
   RELAY_BOX_LOCAL,
@@ -199,6 +200,40 @@ export class HostRelay {
 
   private kindOf: ((envId: string) => { kind: HostKind; managed: ManagedBy | null } | null) | null = null
 
+  /** Who asks on a lane as `mayAct` reads callers (index.ts `farWho`): the giver's window, his phone, a computer by its kind. */
+  setCallerOf(callerOf: (principal: Principal & { kind: 'remote' }) => Caller | null): void {
+    this.callerOf = callerOf
+  }
+
+  private callerOf: ((principal: Principal & { kind: 'remote' }) => Caller | null) | null = null
+
+  /** A lane's caller in a column that may manage: the giver's window and his phone with a full key, an `own` computer. */
+  private managerOf(principal: Principal & { kind: 'remote' }): Caller | null {
+    if (principal.caps.includes('own')) return 'own'
+    const caller = this.callerOf?.(principal) ?? null
+    return (caller === 'giver' || caller === 'phone') && principal.caps.includes('admin') ? caller : null
+  }
+
+  /** The box's word to the computer on a lane from the giver's window or his phone (RelayPrincipal.caller). */
+  private farCallerOf(principal: Principal & { kind: 'remote' }): 'giver' | 'phone' | null {
+    const caller = this.managerOf(principal)
+    return caller === 'giver' || caller === 'phone' ? caller : null
+  }
+
+  /**
+   * Plan one's manage table on the box (shared/manage.ts): a setter crosses only for a caller and a computer `mayAct`
+   * pairs, in place of the key's own row, which keeps these setters on the box itself (`own`) or at the screen
+   * (`local`). The giver's switch for an `own` caller is the giver's to judge.
+   */
+  private manageRefusal(lane: Lane, req: ClientRequest): string | null {
+    const kind = this.kindOf?.(lane.envId)?.kind
+    return manageRefusal(this.managerOf(lane.principal), kind ? actingKind(kind) : null, req.method as Parameters<typeof manageRefusal>[2], {
+      turnedOn: true,
+      self: lane.principal.provedEnv ?? null,
+      params: (req as { params?: unknown }).params
+    })
+  }
+
   /** A row as read now: the link's last frame, and the kind the box holds. */
   private live(row: HostPresence): HostPresence {
     const info = this.deps.calls.info(row.environmentId)
@@ -383,7 +418,7 @@ export class HostRelay {
       return
     }
     this.transport
-      .open(envId, socketId, relayPrincipalOf(principal))
+      .open(envId, socketId, relayPrincipalOf(principal, this.farCallerOf(principal)))
       .then((answer) => {
         if (lane.closed) return
         if (answer.contract !== this.deps.contract) {
@@ -453,7 +488,7 @@ export class HostRelay {
       return
     }
     const req = parsed.data
-    const refused = capabilityRefusal(lane.principal.caps, req) ?? this.ownLaneRefusal(lane, req.method)
+    const refused = (isManageMethod(req.method) ? this.manageRefusal(lane, req) : capabilityRefusal(lane.principal.caps, req)) ?? this.ownLaneRefusal(lane, req.method)
     if (refused) return this.send(lane, { id: req.id, ok: false, error: refused })
     if ((RELAY_BOX_LOCAL as readonly string[]).includes(req.method)) {
       if (req.method === 'remote.push.activity') return this.send(lane, { id: req.id, ok: true, result: null })
