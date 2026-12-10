@@ -34,6 +34,7 @@ import { WipRequestSchemas } from './contract-wip'
 import { DevServerRequestSchemas } from './contract-devservers'
 import { AdmissionRequestSchemas } from './contract-admission'
 import { KeeperRequestSchemas } from './contract-keeper'
+import { AppearanceRequestSchemas } from './contract-appearance'
 import { AwayRequestSchemas } from './contract-away'
 import { AntigravityRequestSchemas } from './contract-antigravity'
 import { DevicesRequestSchemas } from './contract-devices'
@@ -296,6 +297,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...KeeperRequestSchemas,
   // Away from computer (contract-away.ts): the switch, its tally and the peer leg.
   ...AwayRequestSchemas,
+  // Themes and the composer's models on every computer (contract-appearance.ts): a window's choice and the peer leg.
+  ...AppearanceRequestSchemas,
   // Antigravity's Google sign-in on a host (contract-antigravity.ts): the link out, the code back to that host's agy.
   ...AntigravityRequestSchemas,
   // Computers set up from the giver (contract-devices.ts): the giver's claim and its record.
@@ -1895,6 +1898,8 @@ export type ServerPush =
   | { push: 'peer.identity'; from: string; shared: import('./hardware').IdentityShared | null }
   // Away from computer (contract-away.ts): the state and the stretch's tally, to every client socket.
   | import('./contract-away').AwayPush
+  // Themes and the composer's models (contract-appearance.ts): to every client socket when a field moved.
+  | import('./contract-appearance').AppearancePush
   // Computers set up from the giver (contract-devices.ts): a letter waiting, a computer's news.
   | import('./contract-devices').DevicesPush
   // The add-on registry and the skills store (contract-addons.ts, contract-skills.ts): every row

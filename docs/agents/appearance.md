@@ -9,14 +9,49 @@ Settings → Appearance holds a theme for each kind of place: **Code** and
 **Work**, each System, Light or Dark, and the editor's type size. Nothing
 else: no accent, no contrast, no code theme, no density.
 
-- Stored per device in localStorage: `docket.colorScheme` (Code) and
-  `docket.colorScheme.work` (Work). `loadThemePreference(kind)` and
-  `saveThemePreference(kind, value)` in `src/renderer/src/lib/appearance.ts`.
+- Kept in each window's localStorage, which boot paints from:
+  `docket.colorScheme` (Code) and `docket.colorScheme.work` (Work).
+  `loadThemePreference(kind)` and `saveThemePreference(kind, value)` in
+  `src/renderer/src/lib/appearance.ts`. The same on every computer (below).
 - Code is Dark for anyone who never chose. Work follows Code until it has a
   choice of its own, and the Work row shows Code's choice until then.
 - With Work off on every host (`useWorkOn`, lib/workSwitch.ts) the page is
   one row, Theme, which is Code's.
 - The page is `surfaces/settings/Appearance.tsx`, in the lazy Settings chunk.
+
+## On every computer
+
+The two themes, the composer's default model per provider and the favourite
+models are one record on every computer (plan one's decision 13): each field
+with the time it was chosen, newest wins field by field, so a theme chosen on
+one Mac and a favourite starred on another both stand
+(`mergeAppearance`, src/shared/appearanceSync.ts).
+
+- **A window.** The save functions stamp a real change
+  (lib/appearanceStamps.ts `stampChoice`; `docket.appearanceStamps`).
+  lib/appearanceSync.ts, loaded after first paint, sends it to the window's
+  own host (`appearance.set`), and at each open of that link takes the host's
+  newer fields and gives its own. A value chosen before stamps carries
+  `UNSTAMPED_AT`, so the first computer to arrive sets the record and any later
+  choice wins. A field that arrives is written to storage and announced as a
+  `storage` event, so the place's theme (with its one dissolve) and Settings →
+  Appearance follow it as they follow another window.
+- **A host.** `AppearanceBook` keeps the record in the store (`appearance`) and
+  pushes `appearance` to every socket when a field moves; `AppearanceSync`
+  sends a change to every open peer link, merges a link's push without sending
+  it back, and at link-up takes the other side's newer fields and gives its
+  own (src/main/server/remote/appearanceSync.ts). No host is the home, so a
+  choice made while the box is away stands here and reaches the box when it is
+  back.
+- **Who writes.** The giver and an `own` computer. The box refuses
+  `appearance.set` from the link of a given or managed computer, or an old full
+  key (`writesAppearance`, by the computer's kind); that computer follows the
+  box's record and writes none. Its own windows still keep his choice there.
+- The setup link no longer seeds themes or models; an older giver's seeds are
+  dropped on the parse.
+
+Tests: src/shared/appearanceSync.test.ts, remote/appearanceSync.test.ts,
+lib/appearanceSync.dom.test.ts.
 
 ## Place to theme
 

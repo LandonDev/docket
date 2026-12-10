@@ -169,6 +169,8 @@ describe('METHOD_CAPABILITY', () => {
         // This Mac's keep-awake setting (contract-power.ts).
         'power.settings.set',
         'away.apply',
+        // Themes and models reach every computer (contract-appearance.ts).
+        'appearance.set',
         // A stored agent page, read by another host's main process over the peer link.
         'page.read',
         // A slice of a media file by its token, the same way.

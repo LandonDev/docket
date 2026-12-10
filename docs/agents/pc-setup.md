@@ -276,7 +276,7 @@ listens on nothing.
   the box; no log line, error text, settings row or push holds the link, the
   code, the secret or a LifeOS code (setupLink.test.ts "never logged").
 - **The giver** (devices/setup/makeLink.ts, `devices.setup.make`): seals the
-  bundle `{giver, box, items, workspaces, seeds}` with the bundle key, mints a
+  bundle `{giver, box, items, workspaces, seeds}` (the seeds are the Work switch alone) with the bundle key, mints a
   setup pairing on the box (`remote.pairings.create` with `setup`, give), and
   keeps the secret in its vault (`addon/~setup-<pairingId>`) until the link is
   used, cancelled or ends (the sweep). `devices.setup.links` lists the open
@@ -374,9 +374,9 @@ listens on nothing.
   file): an older one is installed over from the checked feed, a feed still
   older fails the step in words, and the program run is where its folder
   really leads, never through a link out of the user's programs folder.
-  `devices.setup.state` answers the steps, the words and the seeds (appearance
-  and default models, for the window to write once); the Work switch is set
-  to the giver's. A link that ends before Allow drops the pins
+  `devices.setup.state` answers the steps and the words; the Work switch is set
+  to the giver's. Themes and models are not in the link: they reach the
+  computer as synced settings (appearance.md "On every computer"). A link that ends before Allow drops the pins
   (`GivenComputer.abandon`). No platform rides the flow: a second Mac gets the
   same steps less LifeOS's install.
 - Accounts → Refresh on a given computer polls its own rows and never asks
@@ -471,7 +471,8 @@ until the setup starts. Shapes: `SetupItems`, `SetupStep`, `SetupPeek`,
 | Harness settings | Never | POSIX paths; the box refuses a Windows home |
 | Memory | Off on Windows | POSIX path map; less Purdue exposure |
 | Away | Already syncs | unchanged |
-| Appearance, default models, the Work switch | Written once by the link | per window, per host |
+| Themes, the composer's default and favourite models | Synced settings, newest wins (appearance.md "On every computer") | the same on every computer; a given or managed one follows and writes none |
+| The Work switch | Written once by the link | per host |
 | LifeOS sign-in (LifeOS app and TempCode's Work) | Two enrolled sessions made for that computer after Allow | never the Mac's own token |
 | Outlook and Teams reader | Reading on (Windows); sending stays his switch | his own Outlook and Teams sign-ins stay his |
 | Folders in Files | Picked on the computer (Add folders…) | the paths are its own |

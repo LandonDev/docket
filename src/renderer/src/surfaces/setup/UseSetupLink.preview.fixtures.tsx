@@ -3,7 +3,7 @@ import type { SetupPeek, SetupState } from "@server/shared/contract-devices";
 /** The computer's setup screens for ui:preview: the first screen, the paste from Settings, the confirm, the steps in every state, Ready. */
 const items = { accounts: true, lifeos: true, reader: true, folders: true };
 const peek: SetupPeek = { giver: "Landon's MacBook", origin: "https://tempcode.landonhale.com", items, expiresAt: Date.now() + 600_000 };
-const state = (steps: SetupState["steps"]): SetupState => ({ giver: peek.giver, origin: peek.origin, steps, words: ["maple", "river", "seven"], seeds: null, done: false });
+const state = (steps: SetupState["steps"]): SetupState => ({ giver: peek.giver, origin: peek.origin, steps, words: ["maple", "river", "seven"], done: false });
 const base = { onClose: () => {} };
 
 export default [

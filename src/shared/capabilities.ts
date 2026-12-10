@@ -297,6 +297,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'away.get': 'read',
   'away.set': 'approve',
   'away.apply': 'admin',
+  // Themes and the composer's models (contract-appearance.ts): anyone may look; a write reaches every computer, so admin.
+  'appearance.get': 'read',
+  'appearance.set': 'admin',
   // Antigravity's Google sign-in (contract-antigravity.ts): anyone may look; a sign-in or sign-out changes the host's accounts, so admin.
   'antigravity.accounts': 'read',
   'antigravity.signIn.start': 'admin',

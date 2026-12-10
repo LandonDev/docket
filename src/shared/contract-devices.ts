@@ -148,9 +148,7 @@ export const DevicesRequestSchemas = [
     z.object({
       name: z.string().trim().min(1).max(80),
       items: SetupItemsSchema,
-      workspaces: z.array(z.string().min(1).max(120)).max(200),
-      /** The window's appearance and default models, written once into the new computer's window. */
-      seeds: z.object({ appearance: z.unknown().optional(), defaultModels: z.unknown().optional() }).optional()
+      workspaces: z.array(z.string().min(1).max(120)).max(200)
     })
   ),
   /** → { ok }: Cancel: the pairing, its pending key and any claim end on the box; the secret goes. */
@@ -227,8 +225,6 @@ export interface SetupState {
   /** The three words, once the claim is made; the giver's notice shows the same. */
   words: string[] | null
   steps: SetupStepRow[]
-  /** Written once into this window's storage. */
-  seeds: { appearance?: unknown; defaultModels?: unknown } | null
   done: boolean
 }
 

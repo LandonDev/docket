@@ -11,9 +11,8 @@ import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
 import { giveSetupFolders, onDevicesPush, peekSetupLink, readSetupState, retrySetupStep, startSetup, type StepPush } from "../../lib/devicesClient";
 import { pickFolders } from "../../lib/fs";
 import { thisDesktopInLine, thisDesktopName } from "../../lib/native";
-import { applyPlaceScheme } from "../../lib/placeScheme";
 import { allDone, givesText, landStep, stepTitle } from "../settings/hosts/computersText";
-import { hostOf, stepReasonWords, writeSeedsOnce } from "./setupFlow";
+import { hostOf, stepReasonWords } from "./setupFlow";
 
 /**
  * The computer's side of a setup link (docs/agents/pc-setup.md "On the PC"):
@@ -72,11 +71,6 @@ export function useSetupLink({ onClose, first = false, phase: initial }: UseSetu
     if (phase.at !== "steps") return;
     return onDevicesPush({ step: (step) => setPhase((p) => (p.at === "steps" ? { ...p, state: land(p.state, step) } : p)) });
   }, [phase.at]);
-  // The seeds land once, the first time the state carries them.
-  const seeds = phase.at === "steps" ? phase.state.seeds : null;
-  useEffect(() => {
-    if (writeSeedsOnce(seeds)) applyPlaceScheme();
-  }, [seeds]);
 
   const here = thisDesktopName();
   const title = phase.at === "steps" ? (ready ? "Ready" : `Setting up ${thisDesktopInLine()}`) : "Use a setup link";
@@ -200,7 +194,7 @@ function Confirm({
       setPending(false);
     }
     // Started, so the link is claimed and Allow is awaited: the steps, from the peek until the host's first answer lands.
-    onStarted({ giver: peek.giver, origin: peek.origin, steps: [{ step: "link", state: "done" }, { step: "allow", state: "working" }], words: null, seeds: null, done: false });
+    onStarted({ giver: peek.giver, origin: peek.origin, steps: [{ step: "link", state: "done" }, { step: "allow", state: "working" }], words: null, done: false });
   };
   return (
     <>

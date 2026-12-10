@@ -179,7 +179,7 @@ describe('the setup link', () => {
 
   it('goes from Make link to Allow to the first manifest, LifeOS and folders', async () => {
     const w = await makeWorld()
-    const { link, pairingId } = await w.giver.make({ name: 'Purdue laptop', items: ALL, workspaces: ['ws_work'], seeds: { appearance: { code: 'dark' } } })
+    const { link, pairingId } = await w.giver.make({ name: 'Purdue laptop', items: ALL, workspaces: ['ws_work'] })
     // The box never sees the secret; the giver's vault holds it until the link is used.
     expect(w.giverSecrets.m.size).toBe(1)
     const row = w.box.db.prepare(`SELECT setup FROM remote_pairings WHERE id = ?`).get(pairingId) as { setup: string }
@@ -224,7 +224,8 @@ describe('the setup link', () => {
     const state = w.pc.state()!
     expect(state.steps.map((s) => [s.step, s.state])).toEqual([['link', 'done'], ['allow', 'done'], ['accounts', 'done'], ['lifeos', 'done'], ['work', 'done'], ['folders', 'done']])
     expect(state.done).toBe(true)
-    expect(state.seeds).toEqual({ appearance: { code: 'dark' }, defaultModels: undefined })
+    // No look rides the link: themes and models are synced settings (remote/appearanceSync.ts).
+    expect('seeds' in state).toBe(false)
     expect(w.codes.read()).toBeNull()
   })
 

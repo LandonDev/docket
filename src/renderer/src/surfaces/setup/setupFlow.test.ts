@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { hostOf, isFreshInstall, writeSeedsOnce } from "./setupFlow";
+import { describe, expect, it } from "vitest";
+import { hostOf, isFreshInstall } from "./setupFlow";
 import { allDone, givesText, holdsParts, isGiverHere, landStep, computerParts } from "../settings/hosts/computersText";
 
 describe("the setup's rules", () => {
@@ -27,17 +27,6 @@ describe("the setup's rules", () => {
     expect(allDone(steps)).toBe(false);
     expect(allDone([])).toBe(false);
     expect(allDone(steps.map((s) => ({ ...s, state: "done" as const })))).toBe(true);
-  });
-
-  it("writes only seeds it can read", () => {
-    const kept = new Map<string, string>();
-    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
-    expect(writeSeedsOnce({ appearance: { code: "neon", work: "light" }, defaultModels: ["x"] })).toBe(true);
-    expect(localStorage.getItem("docket.colorScheme")).toBeNull();
-    expect(localStorage.getItem("docket.colorScheme.work")).toBe("light");
-    expect(localStorage.getItem("docket.defaultModels")).toBeNull();
-    expect(writeSeedsOnce({ appearance: { code: "dark" } })).toBe(false);
-    vi.unstubAllGlobals();
   });
 
   it("counts what a computer holds by provider and knows the giver by its key", () => {

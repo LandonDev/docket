@@ -141,7 +141,9 @@ Read the file a task touches before changing that subject.
   `script:preview-smoke`), `script:docket-walk` for windows. No prettier on the renderer. [docs/agents/ui-standard.md](docs/agents/ui-standard.md)
 - **Appearance** — a theme for Code, one for Work (lib/appearance.ts); a
   window wears its place's (`placeKind`, `changeScheme`, lib/placeScheme.ts),
-  opens in it (`appearance:scheme`, windowFrame.ts, boot.js).
+  opens in it (`appearance:scheme`, windowFrame.ts, boot.js). Themes and the composer's models are one record on
+  every computer, newest wins per field, never waiting for the box (shared/appearanceSync.ts, remote/appearanceSync.ts,
+  lib/appearanceSync.ts); a given or managed computer follows and writes none.
   `lib/tokenContrast.test.ts` holds token pairs to the contrast contract;
   `lib/colourGuard.test.ts` refuses `dark:`, `.theme-light`, black or white
   by name, text as an opacity. **Dark is held** (`lib/darkHeld.test.ts`,

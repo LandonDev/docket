@@ -1,5 +1,6 @@
 import type { HarnessId } from "./session";
 import { HARNESSES } from "./session";
+import { stampChoice } from "./appearanceStamps";
 
 export type ModelSettingChoice = {
   value: string;
@@ -322,12 +323,13 @@ export const DEFAULT_MODEL_ID: Record<HarnessId, string> = {
   antigravity: "",
 };
 
-const FAVORITES_KEY = "docket.favoriteModels";
+/** Read by lib/appearanceSync.ts, which writes another computer's choice straight to them. */
+export const FAVORITES_KEY = "docket.favoriteModels";
 const MODEL_PICKER_TAB_KEY = "docket.modelPickerTab";
 const HIDDEN_PICKER_PROVIDERS_KEY = "docket.hiddenPickerProviders";
 const LAST_MODEL_KEY = "docket.lastModel";
 const LAST_MODEL_SETTINGS_KEY = "docket.lastModelSettings";
-const DEFAULT_MODELS_KEY = "docket.defaultModels";
+export const DEFAULT_MODELS_KEY = "docket.defaultModels";
 
 export type ModelPickerTab = "favorites" | HarnessId;
 
@@ -646,10 +648,14 @@ export function loadFavoriteModels(): string[] {
 
 export function saveFavoriteModels(ids: string[]) {
   try {
-    localStorage.setItem(FAVORITES_KEY, JSON.stringify(ids));
+    const next = JSON.stringify(ids);
+    if (localStorage.getItem(FAVORITES_KEY) === next) return;
+    localStorage.setItem(FAVORITES_KEY, next);
   } catch {
     // private mode / quota
+    return;
   }
+  stampChoice("favorites");
 }
 
 function isHarnessId(value: string): value is HarnessId {
@@ -799,13 +805,17 @@ export function loadDefaultModels(): Partial<Record<HarnessId, string>> {
   }
 }
 
+/** His pick: saved, and stamped so it reaches his other computers (lib/appearanceStamps.ts). */
 export function saveDefaultModel(harness: HarnessId, model: string) {
-  const next = { ...loadDefaultModels(), [harness]: model };
+  const saved = loadDefaultModels();
+  if (saved[harness] === model) return;
   try {
-    localStorage.setItem(DEFAULT_MODELS_KEY, JSON.stringify(next));
+    localStorage.setItem(DEFAULT_MODELS_KEY, JSON.stringify({ ...saved, [harness]: model }));
   } catch {
     // private mode / quota
+    return;
   }
+  stampChoice("defaultModels");
 }
 
 /** User-picked model for a provider, else the catalog default. */

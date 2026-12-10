@@ -45,7 +45,6 @@ interface Saved {
   expiresAt: number
   words: string[]
   items: SetupItems
-  seeds: SetupState['seeds']
   steps: SetupStepRow[]
 }
 
@@ -251,7 +250,8 @@ export class SetupThisPc {
       boxKey: answer.key,
       generation: answer.generation
     })
-    const { appearance, defaultModels, work } = o.bundle.seeds
+    // Themes and models are synced settings now (remote/appearanceSync.ts); an older giver's look seeds are not read.
+    const { work } = o.bundle.seeds
     this.save({
       origin: o.origin,
       giver: o.bundle.giver.name,
@@ -260,7 +260,6 @@ export class SetupThisPc {
       expiresAt: answer.expiresAt,
       words: setupWords(fields),
       items: o.bundle.items,
-      seeds: appearance !== undefined || defaultModels !== undefined ? { appearance, defaultModels } : null,
       steps: this.stepsFor(o.bundle.items)
     })
     if (typeof work === 'boolean') this.deps.setWork(work)
@@ -409,7 +408,7 @@ export class SetupThisPc {
   state(): SetupState | null {
     const s = this.saved()
     if (!s) return null
-    return { origin: s.origin, giver: s.giver, words: s.words, steps: s.steps, seeds: s.seeds, done: s.steps.every((r) => r.state === 'done') }
+    return { origin: s.origin, giver: s.giver, words: s.words, steps: s.steps, done: s.steps.every((r) => r.state === 'done') }
   }
 
   /** Every step done: the codes go; the state stays for the Ready screen. */

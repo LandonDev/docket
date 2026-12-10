@@ -1,3 +1,4 @@
+import { stampChoice } from "./appearanceStamps";
 import { IS_MAC } from "./platform";
 
 const PROJECT_RAIL_OPEN_KEY = "docket.projectRailOpen";
@@ -33,7 +34,8 @@ export type ThemePreference = ColorScheme | "system";
  *  (docs/DESIGN.md "Appearance by place"): a code workspace or Chats, and a
  *  Work workspace or Work Chats. */
 export type PlaceKind = "code" | "work";
-const SCHEME_KEYS: Record<PlaceKind, string> = { code: SCHEME_KEY, work: WORK_SCHEME_KEY };
+/** Each kind's storage key; lib/appearanceSync.ts writes a theme another computer chose straight to it. */
+export const SCHEME_KEYS: Record<PlaceKind, string> = { code: SCHEME_KEY, work: WORK_SCHEME_KEY };
 
 export const THEME_PREFERENCE_DEFAULT: ThemePreference = "dark";
 
@@ -133,11 +135,25 @@ export function loadThemePreference(kind: PlaceKind = "code"): ThemePreference {
   }
 }
 
+/** His choice: saved, and stamped so it reaches his other computers (lib/appearanceStamps.ts). */
 export function saveThemePreference(kind: PlaceKind, value: ThemePreference) {
   try {
+    if (localStorage.getItem(SCHEME_KEYS[kind]) === value) return;
     localStorage.setItem(SCHEME_KEYS[kind], value);
   } catch {
     // private mode / quota
+    return;
+  }
+  stampChoice(kind);
+}
+
+/** The theme stored for a kind of place, or null: Work's own, never the Code theme it follows. */
+export function storedThemePreference(kind: PlaceKind): ThemePreference | null {
+  try {
+    const own = localStorage.getItem(SCHEME_KEYS[kind]);
+    return isThemePreference(own) ? own : null;
+  } catch {
+    return null;
   }
 }
 

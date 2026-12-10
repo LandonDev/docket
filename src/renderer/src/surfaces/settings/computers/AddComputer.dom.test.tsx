@@ -308,8 +308,6 @@ describe("setting up a new computer", () => {
 
   it("makes a link from the name and the list, then shows it with Copy, its end and Cancel the link", async () => {
     localStorage.clear();
-    localStorage.setItem("docket.colorScheme", "light");
-    localStorage.setItem("docket.defaultModels", JSON.stringify({ claude: "claude:opus" }));
     workspaces.list = [
       { id: "w1", name: "Purdue", kind: "work" },
       { id: "w2", name: "Hypixel", kind: "work" },
@@ -334,7 +332,6 @@ describe("setting up a new computer", () => {
       name: "Purdue laptop",
       items: { accounts: true, lifeos: true, reader: true, folders: true },
       workspaces: ["w1"],
-      seeds: { appearance: { code: "light", work: "light" }, defaultModels: { claude: "claude:opus" } },
     });
     expect(((await screen.findByLabelText("Link")) as HTMLInputElement).value).toBe(LINK);
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();

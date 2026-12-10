@@ -7,10 +7,8 @@ import { Tip } from "../../../components/tip";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { CheckRow, Field } from "../../../chrome/DialogField";
 import { ModalBody, useModalClose } from "../../../chrome/Modal";
-import { loadThemePreference } from "../../../lib/appearance";
 import { LOCAL_ENVIRONMENT_ID } from "../../../lib/connection";
 import { cancelSetupLink, makeSetupLink, type MadeLink } from "../../../lib/devicesClient";
-import { loadDefaultModels } from "../../../lib/models";
 import { thisDesktopInLine } from "../../../lib/native";
 import { useWorkspaces } from "../../../lib/tcserver/workspaces";
 import { hostRequest } from "../parts/hostRpc";
@@ -23,12 +21,6 @@ import { ChoiceField, Secret, useFrame } from "./frame";
  */
 
 type Workspace = { id: string; name: string };
-
-/** This window's theme per kind of place and its default models, written once into the new computer's window. */
-const windowSeeds = () => ({
-  appearance: { code: loadThemePreference("code"), work: loadThemePreference("work") },
-  defaultModels: loadDefaultModels(),
-});
 
 /** Signed in to LifeOS: a token is here, whether or not LifeOS answered last. */
 const signedIn = (status: LifeosStatus | null): boolean =>
@@ -137,7 +129,7 @@ function SetupForm({
     setPending(true);
     setError(null);
     try {
-      onMade(await makeSetupLink({ name: name.trim(), items: { ...items, folders }, workspaces: folders ? chosen : [], seeds: windowSeeds() }));
+      onMade(await makeSetupLink({ name: name.trim(), items: { ...items, folders }, workspaces: folders ? chosen : [] }));
     } catch (err) {
       setError(addErrorWords(err, thisDesktopInLine()));
     } finally {

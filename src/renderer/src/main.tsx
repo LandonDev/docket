@@ -179,5 +179,7 @@ void Promise.all([mirrorHydrated.then(() => loadBootWorkspace()), runningVersion
     warmRecentTabsAtBoot();
     // The idle warm, off the first paint (lib/idleWarm.ts).
     void import("./lib/idleWarm").then((m) => m.warmAtIdle(), () => {});
+    // Themes and models on every computer (lib/appearanceSync.ts), off the first paint.
+    void import("./lib/appearanceSync").then((m) => m.startAppearanceSync(), () => {});
   },
 );

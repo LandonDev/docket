@@ -435,7 +435,7 @@ nothing. Each row names the lane that changes it, where one still does.
 | Harness config | "the Mac" | no; two senders would delete each other's files on the box | C3 |
 | Memory | none | yes, within seconds: the box nudges the others after it lands a file; conflict copies carry the computer's name and short id | B1 |
 | Away | none, newest wins | yes | B1 |
-| Themes, composer models | each window | no, seeded once by the setup link | C2 |
+| Themes, composer models | none, newest wins | yes; a given or managed computer follows and writes none (appearance.md "On every computer") | |
 | Rail, threads, search, read marks, Load | each thread's host | no: a window lists itself and the box | C4 |
 | Backups | each host | no: one repo, a label per Mac (`mac-<short id>`), each forgets only its own; a PC has none | |
 | Code-only updates | the box | every Mac with an admin key | B1 |

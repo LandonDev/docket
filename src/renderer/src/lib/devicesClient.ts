@@ -22,7 +22,7 @@ export const actOnComputer = (envId: string, action: "stop" | "start" | "remove"
 
 // The giver's side.
 export type MadeLink = { link: string; expiresAt: number; pairingId: string };
-export const makeSetupLink = (params: { name: string; items: SetupItems; workspaces: string[]; seeds?: { appearance?: unknown; defaultModels?: unknown } }): Promise<MadeLink> =>
+export const makeSetupLink = (params: { name: string; items: SetupItems; workspaces: string[] }): Promise<MadeLink> =>
   call("devices.setup.make", params);
 export const cancelSetupLink = (pairingId: string): Promise<unknown> => call("devices.setup.cancel", { pairingId });
 export const allowComputer = (pairingId: string): Promise<unknown> => call("devices.setup.allow", { pairingId });

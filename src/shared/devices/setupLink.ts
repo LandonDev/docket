@@ -63,7 +63,8 @@ export const SetupBundleSchema = z.object({
   box: z.object({ envId: z.string().min(1).max(64), origin: z.string().min(1).max(300) }),
   items: SetupItemsSchema,
   workspaces: z.array(z.string().max(120)).max(200),
-  seeds: z.object({ appearance: z.unknown().optional(), defaultModels: z.unknown().optional(), work: z.boolean().optional() })
+  /** The Work switch. An older giver's theme and model seeds are dropped on the parse: those are synced settings now. */
+  seeds: z.object({ work: z.boolean().optional() })
 })
 export type SetupBundle = z.infer<typeof SetupBundleSchema>
 

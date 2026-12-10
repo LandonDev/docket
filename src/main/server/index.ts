@@ -106,6 +106,7 @@ import { ADDON_SERVICE } from '@shared/addonGrant'
 import type { SpawnAddonHost } from './addons/addonWire'
 import { approverOf, assertMayAnswer } from '@shared/addons'
 import { AwaySync } from './remote/awaySync'
+import { APPEARANCE_REFUSAL, AppearanceBook, AppearanceSync, writesAppearance } from './remote/appearanceSync'
 import { SessionMover, handleSessionMove } from './remote/sessionMover'
 import { claudeConfigDir, codexHomeDir, registerMoveModule } from './sessionMove'
 import { limitMoveModule } from './limitMove'
@@ -1015,6 +1016,7 @@ export async function startServer(
         rulesSync.onPeerPush(from, push)
         storeSync.onPeerPush(from, push)
         if (awaySync.onPeerPush(from, push)) return
+        if (appearanceSync.onPeerPush(from, push)) return
         // A linked host's dev servers, forwarded here (remote/macPorts.ts).
         if (push.push === 'ports') return void macPorts.onPorts(from, push.ports)
         if (push.push === 'ports.data') return macPorts.onData(from, push.streamId, push.seq, push.data)
@@ -1068,6 +1070,7 @@ export async function startServer(
     storeSync.linkUp(id, workspaces)
     runSkillImport()
     void awaySync.linkUp(id)
+    void appearanceSync.linkUp(id)
     // A far master's host back in reach answers the questions it could not while away (sessions.ts recheckWaiting).
     registry.recheckWaiting()
     etasNow()?.waitsChanged()
@@ -1379,6 +1382,10 @@ export async function startServer(
   // Away from computer: one state on every host, newest wins (remote/awaySync.ts).
   const awaySync = new AwaySync({ away, peers })
   awaySync.start()
+  // Themes and the composer's models: one record on every computer, newest wins (remote/appearanceSync.ts).
+  const appearanceBook = new AppearanceBook(store)
+  const appearanceSync = new AppearanceSync({ book: appearanceBook, peers })
+  appearanceSync.start()
   // Moving one thread between this host and a peer (remote/sessionMover.ts); its stop on a usage limit goes with it (limitMove.ts).
   registerMoveModule(db, limitMoveModule())
   // The first message's rules his Stop left owed go with it too; an older host refuses by name (firstRulesMove.ts).
@@ -3538,6 +3545,7 @@ export async function startServer(
     const offBootResume = bootResumer.onDone((notice) => sendFrame({ push: 'boot-resume', ...notice }))
     // Away from computer: every change of the state or the tally, to every client.
     const offAway = away.onChange((snapshot) => sendFrame({ push: 'away', ...snapshot }))
+    const offAppearance = appearanceBook.onChange((appearance) => sendFrame({ push: 'appearance', appearance }))
     // His rename of this computer, from any window: every client shows the new name at once.
     const offHostName = onHostLabel((name) => sendFrame({ push: 'host-name', name }))
     const onComputers = (): void => sendFrame({ push: 'device-acked', envId: '' })
@@ -5173,6 +5181,18 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: state })
             break
           }
+          case 'appearance.get':
+            sendFrame({ id: req.id, ok: true, result: { appearance: appearanceBook.get() } })
+            break
+          case 'appearance.set': {
+            // A computer's link writes only as the giver or one of his own; a given or managed one follows.
+            const writer = principal.kind === 'remote' ? peerCalls.environmentOf(connection) : null
+            const kind = writer ? kindHere(writer)?.kind : null
+            if (kind && !writesAppearance(kind)) throw new Error(APPEARANCE_REFUSAL)
+            appearanceBook.take(req.params.appearance)
+            sendFrame({ id: req.id, ok: true, result: { appearance: appearanceBook.get() } })
+            break
+          }
           case 'away.apply': {
             const applied = away.apply(req.params.state)
             sendFrame({ id: req.id, ok: true, result: { state: away.get().state, applied } })
@@ -5727,6 +5747,7 @@ export async function startServer(
       deskFocus.delete(connection)
       offBootResume()
       offAway()
+      offAppearance()
       offHostName()
       computersListeners.delete(onComputers)
       setupListeners.delete(onSetup)

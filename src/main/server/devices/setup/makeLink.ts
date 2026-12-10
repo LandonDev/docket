@@ -73,7 +73,6 @@ export interface MakeInput {
   name: string
   items: SetupItems
   workspaces: string[]
-  seeds?: { appearance?: unknown; defaultModels?: unknown }
 }
 
 export class SetupLinks {
@@ -155,7 +154,8 @@ export class SetupLinks {
       box: { envId: box.envId, origin },
       items: input.items,
       workspaces: input.items.folders ? input.workspaces : [],
-      seeds: { ...(input.seeds ?? {}), work: this.deps.workOn() }
+      // The Work switch alone: themes and models reach the computer as synced settings (remote/appearanceSync.ts).
+      seeds: { work: this.deps.workOn() }
     }
     const sealed = sealWithKey(bundleKey, Buffer.from(JSON.stringify(bundle)))
     const made = await box.request<{ pairing: { id: string; expiresAt: number }; code: string }>('remote.pairings.create', {
