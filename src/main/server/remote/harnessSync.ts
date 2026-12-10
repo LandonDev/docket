@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
 import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { ClientRequest, ServerPush } from '@shared/contract'
-import { KIND_RULES, type BoundKind } from '@shared/computerKind'
+import { KIND_RULES, type BoundKind, type HostKind } from '@shared/computerKind'
 import { shortEnvId } from '@shared/hostNames'
 import {
   HARNESS_CHUNK_BYTES,
@@ -33,6 +33,7 @@ import {
   isSecretPath,
   missingHookExecutables,
   isRetired,
+  markUnrunnableHooks,
   ruleFor,
   ruleRoot,
   setCounts,
@@ -42,7 +43,7 @@ import {
   type SetRule
 } from './harnessSet'
 import type { Peers } from './peers'
-import { translationBetween, type PeerHomes } from './peerHomes'
+import { mappableHome, pcSyncRefusal, syncKindHere, translationBetween, type PeerHomes } from './peerHomes'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 import { noteWatchFailure } from '../watchGuard'
 import type { SyncPolicyValue } from '@shared/syncPolicy'
@@ -87,11 +88,11 @@ export const ENABLED_KEY = 'harness.sync.enabled'
 export const sendsHarness = (kind: BoundKind | null): boolean => kind === null || KIND_RULES[kind].harness
 
 /**
- * Sending is on by default on the giver and his own computers (decided by kind); the box relays and sends nothing,
- * a given or managed computer neither sends nor takes, and a Windows computer waits until its home maps (lane G3).
+ * Sending is on by default on the giver and his own computers, a PC among them (decided by kind, syncKindHere); the
+ * box relays and sends nothing, and a given or managed computer, or a PC on an old full key, neither sends nor takes.
  */
 export function harnessSyncDefault(headless: boolean, platform: NodeJS.Platform = process.platform, kind: BoundKind | null = null): boolean {
-  return !headless && platform !== 'win32' && sendsHarness(kind)
+  return !headless && sendsHarness(syncKindHere(kind, platform))
 }
 export const STATUS_KEY = 'harness.sync.status'
 export const PATH_MAP_KEY = 'harness.sync.pathMap'
@@ -217,14 +218,21 @@ export interface HarnessSyncDeps {
   policy?: () => SyncPolicyValue
   /** <userData>: the ledgers, the store and staging live under harness-sync/. */
   dataDir: string
-  /** Sending is on unless the setting says otherwise; a headless host defaults to off (it receives). */
-  defaultEnabled: boolean
+  /** Sending is on unless the setting says otherwise; a headless host defaults to off (it receives). Read at each ask
+   *  when a function: a PC's default moves when the giver makes it his own (harnessSyncDefault by kind). */
+  defaultEnabled: boolean | (() => boolean)
   /** This computer's kind as the giver gave it (devices/given.ts storedKind): a given or managed one never sends or takes. */
   kind?: () => BoundKind | null
   /** Whether files another computer wrote wait for his press on this link: this computer is the giver. */
   holds?: (environmentId: string) => boolean
   /** Each computer's home (peerHomes.ts): a manifest names its sender's. */
-  homes?: Pick<PeerHomes, 'note'>
+  homes?: Pick<PeerHomes, 'note' | 'of'>
+  /** On the box, a linked computer's kind: a PC sends and takes only as `own` (pcSyncRefusal). */
+  peerKind?: (environmentId: string) => HostKind | null
+  /** This host's platform (tests); process.platform otherwise. */
+  platform?: NodeJS.Platform
+  /** Whether a path a hook names is there (tests, a PC's drive paths); existsSync otherwise. */
+  exists?: (path: string) => boolean
   /** A computer's name for words (the hold's "Take 3 files from Mac mini"). */
   nameOf?: (environmentId: string) => string | null
   /** Push a frame down the link of every computer registered here that sends harness config, but `except`'s. */
@@ -346,9 +354,10 @@ export class HarnessSync {
 
   enabled(): boolean {
     // A given or managed computer neither sends nor takes, whatever the setting says; a managed one by the box's word too.
-    if (this.deps.fenced?.() || !sendsHarness(this.deps.kind?.() ?? null)) return false
+    if (this.deps.fenced?.() || !sendsHarness(syncKindHere(this.deps.kind?.() ?? null, this.deps.platform ?? process.platform))) return false
     const raw = this.deps.store.getSetting(ENABLED_KEY)
-    return raw === null ? this.deps.defaultEnabled : raw === 'true'
+    const fallback = this.deps.defaultEnabled
+    return raw === null ? (typeof fallback === 'function' ? fallback() : fallback) : raw === 'true'
   }
 
   pathMap(): HistoryMapping {
@@ -917,6 +926,12 @@ export class HarnessSync {
         out = Buffer.from(stripped.text, 'utf8')
         this.log(`settings.json: dropped env ${stripped.dropped.join(', ')} (a loopback address on the sender means nothing here)`)
       }
+      // On a PC a hook naming a path it lacks is kept, marked and never run; elsewhere a PC's marks come off.
+      const pc = (this.deps.platform ?? process.platform) === 'win32'
+      const kept = this.rules.flatMap((r) => (r.kind === 'tree' ? [r.root] : []))
+      const hooks = markUnrunnableHooks(out.toString('utf8'), { pc, home: this.home(), kept, ...(this.deps.exists ? { exists: this.deps.exists } : {}) })
+      if (hooks.text !== out.toString('utf8')) out = Buffer.from(hooks.text, 'utf8')
+      if (hooks.skipped.length) this.log(`settings.json: ${hooks.skipped.length} hook${hooks.skipped.length === 1 ? '' : 's'} skipped, naming a path this PC lacks: ${hooks.skipped.join(' | ')}`)
     }
     if (relPath === '.codex/config.toml') {
       const stripped = stripHostBoundToml(out.toString('utf8'))
@@ -1013,8 +1028,8 @@ export class HarnessSync {
   }
 
   private async manifest(params: HarnessManifestParams): Promise<HarnessManifestAnswer> {
-    // A Windows home maps nowhere yet (lane G3); its harness config stays on it.
-    if (!params.home.startsWith('/')) throw new Error('harness.manifest: home must be absolute (a Windows home is not mapped yet)')
+    if (!mappableHome(params.home)) throw new Error('harness.manifest: home must be absolute')
+    this.refusePc(params.from, params.home)
     await this.discardGeneration()
     this.deps.homes?.note(params.from, params.home, params.workRoot)
     const ledger = await this.dropRetired()
@@ -1264,8 +1279,15 @@ export class HarnessSync {
     }
   }
 
+  /** A PC (a Windows home) that is not one of his own is turned away (peerHomes.ts pcSyncRefusal). */
+  private refusePc(from: string, home: string | undefined): void {
+    const why = home ? pcSyncRefusal(home, this.deps.peerKind?.(from) ?? null) : null
+    if (why) throw new Error(`harness: ${why}`)
+  }
+
   /** The rows changed since a computer last asked (every row under another epoch), with who wrote each. */
   async handlePull(params: { from: string; epoch?: string; since: number }): Promise<HarnessPullAnswer> {
+    this.refusePc(params.from, this.deps.homes?.of(params.from)?.home)
     const ledger = await this.serial(() => this.loadLedger())
     const since = params.epoch === ledger.epoch ? params.since : 0
     const rows: HarnessPullRow[] = []

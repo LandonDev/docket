@@ -17,6 +17,9 @@
  *  6. (run before 5) `devices.setKind` given: M's sockets close and reopen without `own`, rules.set is refused again;
  *     own once more: they reopen with it. While M is given, its relayed lane to G is refused (check 4's other side).
  *  5. Remove cuts M off: its sockets close in farewell and no new socket of its key holds `own`
+ *  7. (run after 1, lane G3) agent settings and memory cross: a command G writes lands on X and on M under each
+ *     home; one M writes, and a memory note in a project dir named from M's home, land on X under X's. With --win,
+ *     M's home is a drive path (C:\Users\tcuser) and both syncs are on by default there, M being own.
  * Run: bun scripts/e2e-several-hosts.ts [--win --installer dist/temp-code-1.0.N-setup.exe]   (build first)
  * `--win`: M is a fresh install in the Windows rig (the `rig` instance, never `standing`), as tcuser, reaching X at
  * 10.0.2.2; its server is reached through an SSH tunnel. TC_SH_KEEP=1 keeps the run's folder.
@@ -259,6 +262,11 @@ interface Computer {
   boxKey(): string | null
   /** What it stored for the box of the Mac-bridge choices an own computer takes from the giver. */
   bridge(xEnv: string): Promise<Record<string, string>>
+  /** Its home as its own paths spell it (`C:\\Users\\tcuser` in the rig). */
+  home: string
+  /** A file under its home, written and read as text (relPath with `/`); null when there is none. */
+  writeHome(rel: string, text: string): Promise<void>
+  readHome(rel: string): Promise<string | null>
   stop(): Promise<void>
 }
 function localComputer(i: Inst): Computer {
@@ -270,6 +278,12 @@ function localComputer(i: Inst): Computer {
       return text ? (/tc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/.exec(text)?.[0] ?? null) : null
     },
     bridge: async (xEnv) => bridgeOf({ getSetting: (k) => settingOn(i, k) }, xEnv) as Record<string, string>,
+    home: i.home,
+    writeHome: async (rel, text) => {
+      mkdirSync(join(i.home, rel, '..'), { recursive: true })
+      writeFileSync(join(i.home, rel), text)
+    },
+    readHome: async (rel) => (existsSync(join(i.home, rel)) ? readFileSync(join(i.home, rel), 'utf8') : null),
     stop: () => stop(i)
   }
 }
@@ -300,7 +314,9 @@ async function windowsComputer(boxPort: number): Promise<Computer> {
   log(`the rig is up in ${Math.round((Date.now() - upAt) / 1000)} s`)
   const tunnels: ChildProcess[] = []
   const USER_DATA = `${pcRig.GUEST_LOCAL}\\tc-several-hosts`
-  const envKeys = ['TEMP_CODE_USER_DATA', 'TEMP_CODE_E2E_DEVICES', 'TEMP_CODE_ALIAX_DATA_DIR']
+  const envKeys = ['TEMP_CODE_USER_DATA', 'TEMP_CODE_E2E_DEVICES', 'TEMP_CODE_ALIAX_DATA_DIR', 'TEMP_CODE_DEBUG_PORT']
+  // A windowed app writes no server.json (only a headless one does): its port is read from its window over CDP.
+  const GUEST_CDP = 9333
   const down = async (): Promise<void> => {
     for (const t of tunnels) t.kill()
     await pcRig.ps(`Get-Process ${APP_PROCESSES} -EA 0 | Stop-Process -Force -EA 0; ${envKeys.map((k) => `[Environment]::SetEnvironmentVariable('${k}', $null, 'User')`).join('; ')}`).catch(() => {})
@@ -315,16 +331,17 @@ async function windowsComputer(boxPort: number): Promise<Computer> {
     const fw = await pcRig.openHostPorts([boxPort])
     if (fw.code !== 0) throw new Error(`the guest's firewall: ${fw.out.slice(-200)}`)
     // The harness marker and the proof seam, honoured only under TEMP_CODE_USER_DATA; a vault of its own.
-    const env = { TEMP_CODE_USER_DATA: USER_DATA, TEMP_CODE_E2E_DEVICES: '1', TEMP_CODE_ALIAX_DATA_DIR: `${USER_DATA}\\aliax` }
+    const env = { TEMP_CODE_USER_DATA: USER_DATA, TEMP_CODE_E2E_DEVICES: '1', TEMP_CODE_ALIAX_DATA_DIR: `${USER_DATA}\\aliax`, TEMP_CODE_DEBUG_PORT: String(GUEST_CDP) }
     await pcRig.ps(Object.entries(env).map(([k, v]) => `[Environment]::SetEnvironmentVariable('${k}', '${v}', 'User')`).join('; '))
     const started = await pcRig.inSession([app.exe])
     if (started.code !== 0) throw new Error(`the app did not start: ${started.out.slice(0, 200)}`)
+    const cdp = await freePort()
+    tunnels.push(pcRig.tunnel([`${cdp}:127.0.0.1:${GUEST_CDP}`]))
+    await sleep(3000)
+    const win = await pcRig.Window.attach(cdp, 180_000)
     let guestPort = 0
-    await until('the app writes server.json in the rig', 180_000, async () => {
-      const r = await pcRig.ps(`(Get-Content -Raw '${USER_DATA}\\server.json' -EA 0 | ConvertFrom-Json).port`)
-      guestPort = Number(r.out.trim())
-      return guestPort > 0
-    }, 3000)
+    await until("the app's window names its server's port", 180_000, async () => (guestPort = (await win.eval<number | null>('window.api.getServerPort()')) ?? 0) > 0, 3000)
+    win.close()
     const local = await freePort()
     tunnels.push(pcRig.tunnel([`${local}:127.0.0.1:${guestPort}`]))
     await sleep(2500)
@@ -337,6 +354,19 @@ async function windowsComputer(boxPort: number): Promise<Computer> {
         const hosts = await rpcAt<{ environmentId: string; policy: string; maxRunning: number }[]>(local, 'M', 'macBridge.policy.get', {})
         const h = hosts.find((x) => x.environmentId === xEnv)
         return h ? { 'macBridge.policy.': h.policy, 'macBridge.maxRunning.': String(h.maxRunning) } : {}
+      },
+      home: pcRig.GUEST_HOME,
+      // Bytes as base64, so no quoting of the text can go wrong in PowerShell.
+      writeHome: async (rel, text) => {
+        const path = `${pcRig.GUEST_HOME}\\${rel.replace(/\//g, '\\')}`
+        const r = await pcRig.ps(`New-Item -Force -ItemType Directory (Split-Path '${path}') | Out-Null; [IO.File]::WriteAllBytes('${path}', [Convert]::FromBase64String('${Buffer.from(text).toString('base64')}'))`)
+        if (r.code !== 0) throw new Error(`writing ${path} in the rig: ${r.out.slice(-200)}`)
+      },
+      readHome: async (rel) => {
+        const path = `${pcRig.GUEST_HOME}\\${rel.replace(/\//g, '\\')}`
+        const r = await pcRig.ps(`if (Test-Path '${path}') { [Convert]::ToBase64String([IO.File]::ReadAllBytes('${path}')) }`)
+        const b64 = r.out.trim()
+        return b64 ? Buffer.from(b64, 'base64').toString('utf8') : null
       },
       stop: down
     }
@@ -620,6 +650,42 @@ try {
     )
   })
 
+  await stage('7. agent settings and memory cross through X (G3)', async () => {
+    const pc = WIN
+    // Claude Code's name for a project's dir: the cwd with every other character as `-` (memorySet.ts encodeProjectDir).
+    const enc = (cwd: string): string => cwd.replace(/[^A-Za-z0-9]/g, '-')
+    const sep = pc ? '\\' : '/'
+    // G → X → M: a command naming G's home lands under each home. Written before G's switch: turning it on starts a round.
+    mkdirSync(join(G.home, '.claude', 'commands'), { recursive: true })
+    writeFileSync(join(G.home, '.claude', 'commands', 'g3-ship.md'), `run ${G.home}/bin/ship\n`)
+    // A headless instance sends nothing by default; on the rig M is a desktop of kind own, so both are on unasked.
+    // G's round ends before M's switch: the box keeps one round at a time, and a second manifest ends the first.
+    await rpc(G, 'harness.settings.set', { enabled: true })
+    await rpc(G, 'harness.sync', {})
+    const onX = (rel: string): string | null => (existsSync(join(X.home, rel)) ? readFileSync(join(X.home, rel), 'utf8') : null)
+    check("X: G's command lands under X's home", onX('.claude/commands/g3-ship.md') === `run ${X.home}/bin/ship\n`, String(onX('.claude/commands/g3-ship.md')))
+    if (!pc) await m!.rpc('harness.settings.set', { enabled: true })
+    const mHarness = await m!.rpc<{ enabled: boolean }>('harness.status')
+    const mMemory = await m!.rpc<{ enabled: boolean }>('memory.status')
+    check('M: agent settings and memory sync are on', mHarness.enabled && mMemory.enabled, JSON.stringify({ harness: mHarness.enabled, memory: mMemory.enabled }))
+    await m!.rpc('harness.sync', {})
+    const mHome = pc ? m!.home.replace(/\\/g, '/') : m!.home
+    const landed = await m!.readHome('.claude/commands/g3-ship.md')
+    check("M: G's command lands under M's home", landed === `run ${mHome}/bin/ship\n`, String(landed))
+    // M → X: a command and a memory note naming M's home as M spells it.
+    await m!.writeHome('.claude/commands/g3-notes.md', `notes in ${m!.home}${sep}notes${sep}today.md\n`)
+    await m!.rpc('harness.sync', {})
+    check("X: M's command lands under X's home", onX('.claude/commands/g3-notes.md') === `notes in ${X.home}/notes/today.md\n`, String(onX('.claude/commands/g3-notes.md')))
+    await m!.writeHome(`.claude/projects/${enc(`${m!.home}${sep}shop`)}/memory/g3-note.md`, `Build in ${m!.home}${sep}shop with bun.\n`)
+    await m!.rpc('memory.sync', {})
+    const xNote = `.claude/projects/${enc(`${X.home}/shop`)}/memory/g3-note.md`
+    await until("M's memory note lands on X", 60_000, () => onX(xNote) !== null, 1000).catch(() => {})
+    check("X: M's memory note lands in X's project dir under X's home", onX(xNote) === `Build in ${X.home}/shop with bun.\n`, `${xNote}: ${String(onX(xNote))}`)
+    const after = await m!.rpc<{ environments: { environmentId: string; error: string | null }[] }>('memory.status')
+    const errs = after.environments.filter((e) => e.error).map((e) => `${e.environmentId}: ${e.error}`)
+    check('M: its memory record with X names no error', errs.length === 0, errs.join('; ') || 'in step')
+  })
+
   let s2: Sock | null = null
   await stage('2. every row his own computer may call on X passes the gate', async () => {
     s2 = await mSocket()
@@ -748,7 +814,9 @@ try {
     const closedAgain = await within(again.closed, 20_000, "M's socket closing")
     check(`own again: the socket closes with ${KIND_CHANGED_CLOSE}`, closedAgain.code === KIND_CHANGED_CLOSE, JSON.stringify(closedAgain))
     await until("M's peer link reopens with own", 90_000, () => mSocketsAfter(mark).some((caps) => caps.includes('own')), 500)
-    const third = await mSocket()
+    // The link's socket opens before its proof (peer.register) lands; on the rig the ticket can ask in between.
+    let third!: Sock
+    await until("M's link proves itself again and mints a ticket", 60_000, async () => !!(third = await mSocket()), 1000)
     check("own again: hello's caps hold own", !!(await within(third.hello, 20_000, 'hello')).caps?.includes('own'))
     third.close()
   })

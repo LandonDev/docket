@@ -1,5 +1,6 @@
+import type { BoundKind, HostKind } from '@shared/computerKind'
 import { invertMapping, mappingReadsForward } from './memorySet'
-import { stripSlash, type HistoryMapping } from '../pathMap'
+import { pathKey, windowsPath, type HistoryMapping } from '../pathMap'
 
 /**
  * A home per computer (docs/agents/several-computers.md "A home per
@@ -10,9 +11,25 @@ import { stripSlash, type HistoryMapping } from '../pathMap'
  * (`/Users/landon`) still maps. Memory sync, harness sync and a far start's
  * paths (`crossHostThreads.ts` `hostPathFor`) read it.
  *
- * Any home is kept, a Windows drive path too (`C:\Users\name`); a map is
- * made only from a POSIX one (lane G3 maps Windows).
+ * Any absolute home is kept and mapped, a Windows drive path too
+ * (`C:\Users\name`, spelled `C:/Users/name` in a map: pathMap.ts `pathKey`).
  */
+
+/**
+ * This computer's kind as harness and memory sync read it. No kind on a Mac is the giver (or an old full key there);
+ * on a PC it is an old full key that is not the giver's, which counts as given (plan two's decision 1): a PC takes
+ * part only once it is `own`.
+ */
+export const syncKindHere = (kind: BoundKind | null, platform: NodeJS.Platform = process.platform): BoundKind | null => kind ?? (platform === 'win32' ? 'given' : null)
+
+/**
+ * Why the box refuses a round from a PC (a Windows home): it takes part only as one of his own computers, so a
+ * given or managed PC, an old full key or a PC of no kind is turned away. A POSIX home passes: its kind is judged
+ * where it always was (the key's capabilities).
+ */
+export function pcSyncRefusal(home: string, kind: HostKind | null): string | null {
+  return windowsPath(home) && kind !== 'own' ? 'a PC syncs agent settings and memory only as one of his own computers' : null
+}
 
 /** The record memory sync started under this key; kept, so nothing heard before is lost. */
 export const PEER_HOMES_KEY = 'memory-sync:peer-homes'
@@ -26,6 +43,9 @@ export interface PeerHome {
 type Kept = Record<string, { home: string; workRoot?: string }>
 
 export const posixHome = (home: string | null | undefined): home is string => typeof home === 'string' && home.startsWith('/')
+
+/** A home a map can be made for: a POSIX one, or a Windows drive path. */
+export const mappableHome = (home: string | null | undefined): home is string => posixHome(home) || (typeof home === 'string' && windowsPath(home))
 
 /** A macOS home, `/Users/<name>`: the side of the shipped map its sources are written for. */
 const MAC_HOME = /^\/Users\/[^/]+/
@@ -76,11 +96,11 @@ export class PeerHomes {
     return v && typeof v.home === 'string' ? { environmentId, home: v.home, ...(typeof v.workRoot === 'string' ? { workRoot: v.workRoot } : {}) } : null
   }
 
-  /** Every computer heard with a POSIX home: the ones a map can be made for today. */
+  /** Every computer heard with a home a map can be made for: POSIX or Windows. */
   list(): PeerHome[] {
     return Object.keys(this.load())
       .map((id) => this.of(id))
-      .filter((p): p is PeerHome => !!p && posixHome(p.home))
+      .filter((p): p is PeerHome => !!p && mappableHome(p.home))
       .sort((a, b) => (a.environmentId < b.environmentId ? -1 : 1))
   }
 
@@ -97,7 +117,7 @@ export class PeerHomes {
  */
 export function rebaseMacHome(mapping: HistoryMapping, macHome: string | null | undefined): HistoryMapping {
   if (!posixHome(macHome) || !MAC_HOME.test(macHome)) return mapping
-  const to = stripSlash(macHome)
+  const to = pathKey(macHome)
   const twin = (table: Record<string, string>): Record<string, string> => {
     const out: Record<string, string> = {}
     for (const [from, dest] of Object.entries(table)) {
@@ -125,12 +145,13 @@ export function translationBetween(
   sender: { home: string; workRoot?: string },
   here: { home: string; workRoot?: string }
 ): HistoryMapping {
-  const home = stripSlash(here.home)
-  const from = stripSlash(sender.home)
-  // Mac to Mac: the shipped map (Mac → box) names neither end; the work roots and the homes are the whole map.
-  if (MAC_HOME.test(from) && MAC_HOME.test(home)) {
+  const home = pathKey(here.home)
+  const from = pathKey(sender.home)
+  // Mac to Mac, or Windows at either end: the shipped map (Mac → box) names neither end; the work roots and the homes
+  // are the whole map. A Windows end is spelled `C:/Users/name`, so a path that lands on a PC has `/` between its parts.
+  if ((MAC_HOME.test(from) && MAC_HOME.test(home)) || windowsPath(from) || windowsPath(home)) {
     const prefixes: Record<string, string> = {}
-    if (sender.workRoot && here.workRoot && stripSlash(sender.workRoot) !== stripSlash(here.workRoot)) prefixes[stripSlash(sender.workRoot)] = stripSlash(here.workRoot)
+    if (sender.workRoot && here.workRoot && pathKey(sender.workRoot) !== pathKey(here.workRoot)) prefixes[pathKey(sender.workRoot)] = pathKey(here.workRoot)
     if (from !== home) prefixes[from] = home
     return { roots: {}, prefixes }
   }
@@ -143,13 +164,13 @@ export function translationBetween(
   }
   const work = here.workRoot
   if (forward) {
-    if (work && stripSlash(work) !== home) {
-      add(`${from}/IdeaProjects`, stripSlash(work))
-      add(`${from}/Desktop/Websites`, stripSlash(work))
+    if (work && pathKey(work) !== home) {
+      add(`${from}/IdeaProjects`, pathKey(work))
+      add(`${from}/Desktop/Websites`, pathKey(work))
     }
-  } else if (sender.workRoot && stripSlash(sender.workRoot) !== from) {
+  } else if (sender.workRoot && pathKey(sender.workRoot) !== from) {
     // The other way round is ambiguous (IdeaProjects or Desktop/Websites); the map's roots name the known ones, IdeaProjects is the guess.
-    add(stripSlash(sender.workRoot), `${home}/IdeaProjects`)
+    add(pathKey(sender.workRoot), `${home}/IdeaProjects`)
   }
   add(from, home)
   return { roots: { ...mapped.roots }, prefixes }

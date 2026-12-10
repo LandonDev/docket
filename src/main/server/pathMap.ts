@@ -1,4 +1,4 @@
-import { isAbsolute, join, normalize } from 'node:path'
+import { isAbsolute, join, normalize, posix } from 'node:path'
 
 /**
  * Mac paths → box paths, shared by the history importer (historyImport.ts,
@@ -17,6 +17,22 @@ export interface HistoryMapping {
 
 export const stripSlash = (path: string): string => normalize(path).replace(/\/+$/, '') || '/'
 
+/** A Windows drive path, `C:\Users\name` or `c:/x`. */
+export const windowsPath = (path: string): boolean => /^[A-Za-z]:[\\/]/.test(path)
+
+/**
+ * A path as the maps spell it on every host: a POSIX path normalized as POSIX
+ * (a Windows host's own normalize would turn its slashes), a Windows path with
+ * `/` between its parts and its drive upper case (`C:/Users/name`, the one
+ * spelling JSON, TOML, Node and Git Bash all read). No separator at the end.
+ */
+export function pathKey(path: string): string {
+  if (!windowsPath(path)) return posix.normalize(path).replace(/\/+$/, '') || '/'
+  const p = posix.normalize(path.replace(/\\/g, '/'))
+  const out = p.length > 3 ? p.replace(/\/+$/, '') : p
+  return out[0]!.toUpperCase() + out.slice(1)
+}
+
 export function parseMapping(raw: string): HistoryMapping {
   const parsed = JSON.parse(raw) as Partial<HistoryMapping>
   const clean = (table: unknown): Record<string, string> => {
@@ -24,7 +40,7 @@ export function parseMapping(raw: string): HistoryMapping {
     if (table && typeof table === 'object') {
       for (const [from, to] of Object.entries(table as Record<string, unknown>)) {
         if (typeof to !== 'string' || !isAbsolute(from) || !isAbsolute(to)) throw new Error(`mapping: ${from} → ${String(to)} must be two absolute paths`)
-        out[stripSlash(from)] = stripSlash(to)
+        out[pathKey(from)] = pathKey(to)
       }
     }
     return out
@@ -43,10 +59,22 @@ export interface Remapper {
 
 const byLength = (table: Record<string, string>): [string, string][] =>
   Object.entries(table)
-    .map(([from, to]): [string, string] => [stripSlash(from), stripSlash(to)])
+    .map(([from, to]): [string, string] => [pathKey(from), pathKey(to)])
     .sort((a, b) => b[0].length - a[0].length)
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** A separator of a Windows path in a text: `\\` (inside JSON or TOML), `\` or `/`. */
+const WIN_SEP = String.raw`(?:\\\\|\\|/)`
+/** One more part of a Windows path after a mapped source, up to a quote, a space or a separator. */
+const WIN_TAIL = String.raw`(?:${WIN_SEP}[^\s"'\`<>|*?:\\/]+)*`
+const anyCase = (s: string): string => [...s].map((c) => (c.toLowerCase() !== c.toUpperCase() ? `[${c.toLowerCase()}${c.toUpperCase()}]` : escapeRe(c))).join('')
+
+/**
+ * A Windows source (`C:/Users/name`, as pathKey spells it) as it may be written
+ * in a text: any case, any of the three separators, and the parts that follow it.
+ */
+const windowsSource = (from: string): string => `${anyCase(from.slice(0, 2))}${WIN_SEP}${from.slice(3).split('/').map(anyCase).join(WIN_SEP)}${WIN_TAIL}`
 
 export function remapper(mapping: HistoryMapping): Remapper {
   const roots = byLength(mapping.roots)
@@ -60,11 +88,26 @@ export function remapper(mapping: HistoryMapping): Remapper {
   // In a text, a source path counts only on a path boundary on both sides:
   // `/Users/landonx` and `/opt/Users/landon` are left alone. The longest
   // source that matches wins (a root over a prefix of the same spelling).
-  const ordered = [...roots, ...prefixes].filter(([from]) => from !== '/')
+  // A Windows source is matched in any case and spelling of its separators, with
+  // the parts after it, which land with `/` between them (pathKey's spelling).
+  const ordered = [...roots, ...prefixes].filter(([from]) => from !== '/' && !/^[A-Z]:\/?$/.test(from))
   const target = new Map<string, string>()
   for (const [from, to] of ordered) if (!target.has(from)) target.set(from, to)
   const sources = [...target.keys()].sort((a, b) => b.length - a.length)
-  const re = sources.length > 0 ? new RegExp(`(?<![A-Za-z0-9_.-])(${sources.map(escapeRe).join('|')})(?![A-Za-z0-9_.-])`, 'g') : null
+  const windows = sources.filter(windowsPath)
+  const fromWindows = (m: string): string => {
+    const spelled = m.replace(/\\\\|\\/g, '/')
+    const lower = spelled.toLowerCase()
+    for (const from of windows) {
+      const f = from.toLowerCase()
+      if (lower === f || lower.startsWith(f + '/')) return target.get(from)! + spelled.slice(from.length)
+    }
+    return m
+  }
+  const re =
+    sources.length > 0
+      ? new RegExp(`(?<![A-Za-z0-9_.-])(${sources.map((s) => (windowsPath(s) ? windowsSource(s) : escapeRe(s))).join('|')})(?![A-Za-z0-9_.-])`, 'g')
+      : null
   return {
     isRoot: (path) => roots.some(([from]) => from === stripSlash(path)),
     path: (path) => {
@@ -72,6 +115,6 @@ export function remapper(mapping: HistoryMapping): Remapper {
       const clean = stripSlash(path)
       return apply(clean, roots) ?? apply(clean, prefixes) ?? path
     },
-    text: (text) => (re ? text.replace(re, (m) => target.get(m) ?? m) : text)
+    text: (text) => (re ? text.replace(re, (m) => target.get(m) ?? fromWindows(m)) : text)
   }
 }

@@ -486,9 +486,10 @@ computers"](pc-setup.md#one-of-his-own-computers-b1).
 Each computer names its home directory when it registers with the box (`peer.register`'s `home`), and its home and
 work root in every memory exchange and harness manifest. The last one heard is kept by environment id
 (`PeerHomes`, src/main/server/remote/peerHomes.ts, under the setting memory sync started, `memory-sync:peer-homes`).
-Any home is kept, a Windows drive path too; only a POSIX one makes a map today (lane G3 maps Windows). Three readers:
-memory sync and harness sync translate a writer's paths onto this host's (`translationBetween`: between two Macs the
-homes and work roots alone; to or from the box the shipped map with its Mac side moved onto the Mac's own home,
+Any home is kept, and a POSIX one or a Windows drive path makes a map (lane G3: a PC's home spelled `C:/Users/name`,
+pathMap.ts `pathKey`; a PC's path read in a text with any separator). Three readers:
+memory sync and harness sync translate a writer's paths onto this host's (`translationBetween`: between two Macs, or
+a PC and any computer, the homes and work roots alone; to or from the box the shipped map with its Mac side moved onto the Mac's own home,
 `rebaseMacHome`), and a far start maps the caller's folder with its home (`hostPathFor`'s `homes`,
 crossHostThreads.ts; `callerHome` on `project.ensureLinked`), so a Mac whose user is not `landon` still finds its
 checkouts. Tests: `remote/peerHomes.test.ts`, `crossHostThreads.test.ts` ("a Mac whose user is not the one the map
@@ -852,8 +853,8 @@ nothing. Each row names the lane that changes it, where one still does.
 | Workspace preamble | the box (a linked code workspace) | yes; never to a managed computer | | |
 | Linked projects | the pair, the box's id wins | each Mac pairs with the box, an `own` one too | `links` (the linker's last run with each host; behind while a project here holds the reason its copy could not be made) | |
 | Checkouts | each host; his pick of projects per computer on the box | cloned on first use: a far start with no checkout clones the repo into the work root; `project.cloneAll` for Clone all; fetched every 30 minutes where gh is signed in; Clone and Pull (fast-forward only) on his press; never from afar on a given or managed computer | `checkouts` (picked projects not here or behind; a failed fetch) | L4 |
-| Harness config | the box relays and keeps who wrote each file | yes: the giver and every `own` computer send and take, newest file wins, the loser kept; on the giver another computer's files wait for Take; never a given or managed computer, nor Windows until G3 (box.md "Harness config: newest file wins, through the box") | `harness` (the sender's last round) | |
-| Memory | none | yes, within seconds: the box nudges the others after it lands a file; conflict copies carry the computer's name and short id; `own` computers too | `memory` (the driver's last round; conflict copies) | |
+| Harness config | the box relays and keeps who wrote each file | yes: the giver and every `own` computer send and take, newest file wins, the loser kept; on the giver another computer's files wait for Take; a PC of his own too (G3: its home mapped, a hook naming a path it lacks kept and marked skipped); never a given or managed computer, nor a PC on an old full key (box.md "Harness config: newest file wins, through the box") | `harness` (the sender's last round) | |
+| Memory | none | yes, within seconds: the box nudges the others after it lands a file; conflict copies carry the computer's name and short id; `own` computers too, a PC among them (G3: a project dir named from its drive path maps); off on a given or managed computer and on a PC that is not `own` (`syncKindHere`); the box refuses a PC's exchange unless it is bound `own` | `memory` (the driver's last round; conflict copies) | |
 | Away | none, newest wins | yes, `own` computers too | `away` (behind from a flip until it reached that host or the link-up exchange went through; never off) | |
 | Themes, composer models | none, newest wins | yes; a given or managed computer follows and writes none (appearance.md "On every computer") | | |
 | Rail, threads, search, read marks, Load | each thread's host | no: a window lists itself and the box | | C4 |
@@ -899,7 +900,8 @@ A computer's one state (`hostState`, src/shared/hostState.ts) carries `sync`, th
 itself (`ownSyncState`, src/shared/syncState.ts, zod-free for the first paint). Settings › Sync's Last synced lists each computer that keeps a record, from the box's answer, with one line (the
 worst state leads; a failure is the red line) and Sync now; a row that keeps checkouts opens them (L4,
 one-project-across-hosts.md "Checkouts on each computer"). B1's `scripts/e2e-several-hosts.ts` prints each row's
-state from `sync.status`. Tests: syncStatus.test.ts, syncBook.test.ts, hostFacts.test.ts, and each leg's own
+state from `sync.status`; its stage 7 (G3) proves agent settings and memory crossing between the giver, the box
+and M, with `--win` a PC of his own in the rig. Tests: syncStatus.test.ts, syncBook.test.ts, hostFacts.test.ts, and each leg's own
 (harnessSync, memorySync, storeSync, rulesSync, projectSettingsSync, projectLinks, awaySync, codeUpdates, accountSync,
 giverDevices), SyncPublish.dom.test.tsx.
 

@@ -1,7 +1,7 @@
 import { readdir, stat } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import type { HistoryMapping } from '../pathMap'
-import { stripSlash } from '../pathMap'
+import { pathKey } from '../pathMap'
 import { buildManifest, isSecretPath, validRelPath, type Manifest, type ScanManifestFiles, type SetRule } from './harnessSet'
 
 /**
@@ -122,7 +122,7 @@ export const encodeProjectDir = (cwd: string): string => cwd.replace(/[^A-Za-z0-
  */
 export function translateEncodedDir(encoded: string, mapping: HistoryMapping): string {
   const pairs = [...Object.entries(mapping.roots), ...Object.entries(mapping.prefixes)]
-    .map(([from, to]): [string, string] => [encodeProjectDir(stripSlash(from)), encodeProjectDir(stripSlash(to))])
+    .map(([from, to]): [string, string] => [encodeProjectDir(pathKey(from)), encodeProjectDir(pathKey(to))])
     .filter(([from]) => from.length > 1)
     .sort((a, b) => b[0].length - a[0].length)
   for (const [from, to] of pairs) {
@@ -152,8 +152,8 @@ export function invertMapping(mapping: HistoryMapping): HistoryMapping {
 /** Whether the shipped map (Mac → box) reads forward for a sender at `senderHome` received by `myHome`: its sources live under the sender's home (or its destinations under mine). */
 export function mappingReadsForward(mapping: HistoryMapping, senderHome: string, myHome: string): boolean {
   const under = (path: string, root: string): boolean => path === root || path.startsWith(root.endsWith('/') ? root : root + '/')
-  const from = stripSlash(senderHome)
-  const mine = stripSlash(myHome)
+  const from = pathKey(senderHome)
+  const mine = pathKey(myHome)
   const sources = [...Object.keys(mapping.roots), ...Object.keys(mapping.prefixes)]
   const targets = [...Object.values(mapping.roots), ...Object.values(mapping.prefixes)]
   if (sources.some((s) => under(s, from)) || targets.some((t) => under(t, mine))) return true

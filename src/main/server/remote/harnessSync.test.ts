@@ -9,8 +9,9 @@ import { requiredCapability } from '@shared/capabilities'
 import { HarnessSync, handleHarness, harnessSyncDefault, judge, PATH_MAP_KEY, stripHostBoundEnv } from './harnessSync'
 import { setLagForTests } from '../stalls'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
+import { PeerHomes } from './peerHomes'
 import { HARNESS_SET_LABELS } from '@shared/harnessSets'
-import { HARNESS_SET, RETIRED_ROOTS, SKILL_BINARY_CACHE, buildManifest, commandExecutable, inSet, isMachO, isRetired, isSecretPath, missingHookExecutables, ruleFor, ruleRoot, setCounts, validRelPath, type SetRule } from './harnessSet'
+import { HARNESS_SET, RETIRED_ROOTS, SKILL_BINARY_CACHE, buildManifest, commandExecutable, hookPaths, inSet, isMachO, isRetired, isSecretPath, markUnrunnableHooks, missingHookExecutables, skippedHook, ruleFor, ruleRoot, setCounts, validRelPath, type SetRule } from './harnessSet'
 
 /** A Mach-O header: the 64-bit little-endian magic the Mac's arm64 binaries carry, then anything. */
 const machO = (body = 'engine'): Buffer => Buffer.concat([Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]), Buffer.from(body)])
@@ -675,6 +676,27 @@ describe('the receiver', () => {
   })
 })
 
+describe('hooks on a PC (G3)', () => {
+  it('names the absolute, drive and ~/ paths of a command; a word with a variable is not judged', () => {
+    expect(hookPaths('bash ~/.claude/hooks/a.sh "C:\\tools\\x.exe" $HOME/y /opt/z --flag')).toEqual(['~/.claude/hooks/a.sh', 'C:\\tools\\x.exe', '/opt/z'])
+  })
+  it('marks a hook whose path is missing, quoting it so it comes back whole; elsewhere only takes marks off', () => {
+    const odd = "/opt/x -m 'it''s'"
+    const text = JSON.stringify({ hooks: { Stop: [{ hooks: [{ command: odd }, { command: 'echo ok' }] }] } }, null, 2)
+    const marked = markUnrunnableHooks(text, { pc: true, home: 'C:/Users/tc', kept: ['.claude/hooks'], exists: () => false })
+    expect(marked.skipped).toEqual([odd])
+    const mark = (JSON.parse(marked.text) as { hooks: { Stop: { hooks: { command: string }[] }[] } }).hooks.Stop[0]!.hooks[0]!.command
+    expect(skippedHook(mark)).toBe(odd)
+    // The file keeps its form: only the one string changed.
+    expect(marked.text.split('\n').length).toBe(text.split('\n').length)
+    expect(markUnrunnableHooks(marked.text, { pc: false, home: '/Users/landon', kept: [] }).text).toBe(text)
+    // A path that is there, or under a root the sync fills, is run as written.
+    expect(markUnrunnableHooks(text, { pc: true, home: 'C:/Users/tc', kept: [], exists: (p) => p === '/opt/x' }).skipped).toEqual([])
+    expect(markUnrunnableHooks('not json', { pc: true, home: 'C:/Users/tc', kept: [] }).text).toBe('not json')
+    expect(skippedHook('echo ok')).toBe(null)
+  })
+})
+
 describe('hook executables', () => {
   it('names the executable past env assignments and quotes', () => {
     expect(commandExecutable('FOO=1 BAR="a b" terminal-notifier -message hi')).toBe('terminal-notifier')
@@ -707,10 +729,13 @@ describe('stripHostBoundToml', () => {
 })
 
 describe('harnessSyncDefault', () => {
-  it('a Mac sends by default; the box receives; a Windows host sends nothing unless told to', () => {
+  it('a Mac sends by default; the box receives; a PC sends by its kind: as his own, never on an old full key (G3)', () => {
     expect(harnessSyncDefault(false, 'darwin')).toBe(true)
     expect(harnessSyncDefault(true, 'linux')).toBe(false)
     expect(harnessSyncDefault(false, 'win32')).toBe(false)
+    expect(harnessSyncDefault(false, 'win32', 'own')).toBe(true)
+    expect(harnessSyncDefault(false, 'win32', 'given')).toBe(false)
+    expect(harnessSyncDefault(false, 'win32', 'managed')).toBe(false)
   })
 })
 
@@ -723,7 +748,11 @@ function fleet() {
   const nudged: { frame: unknown; except: string }[] = []
   const boxData = join(root, 'box-data')
   const names: Record<string, string> = { env_giver: 'MacBook Pro', env_mini: 'Mac mini', env_given: 'PURDUE-LT' }
+  const kinds: Record<string, 'own' | 'given' | 'managed' | null> = {}
+  const homes = new PeerHomes(store())
   const hub = new HarnessSync({
+    homes,
+    peerKind: (id) => kinds[id] ?? null,
     environmentId: 'env_box',
     store: store(),
     peers: { get: () => undefined, all: () => [] },
@@ -737,7 +766,9 @@ function fleet() {
     pathEnv: () => '/usr/bin:/bin'
   })
   let seq = 0
-  const computer = (id: string, opts: { holds?: boolean; kind?: 'own' | 'given' | 'managed' | null; policy?: () => 'off' | 'follow' | 'edit' } = {}) => {
+  /** `pc`: a PC's home as its manifests name it (`C:\\Users\\tc`); its files live in a folder here. */
+  const computer = (id: string, opts: { holds?: boolean; kind?: 'own' | 'given' | 'managed' | null; policy?: () => 'off' | 'follow' | 'edit'; pc?: string; exists?: (path: string) => boolean } = {}) => {
+    kinds[id] = opts.kind ?? null
     const home = join(root, `${id}-home`)
     mkdirSync(home, { recursive: true })
     const log: string[] = []
@@ -748,7 +779,8 @@ function fleet() {
       connected: true,
       request: async <T,>(method: string, params?: unknown): Promise<T> => {
         sent.push(method)
-        const req = ClientRequestSchema.parse(JSON.parse(JSON.stringify({ id: `r${++seq}`, method, params })))
+        const spelled = opts.pc && method === 'harness.manifest' ? { ...(params as object), home: opts.pc, workRoot: `${opts.pc}\\IdeaProjects` } : params
+        const req = ClientRequestSchema.parse(JSON.parse(JSON.stringify({ id: `r${++seq}`, method, params: spelled })))
         const out = await handleHarness(req, hub)
         if (!out.handled) throw new Error(`unhandled ${method}`)
         return JSON.parse(JSON.stringify(out.result ?? null)) as T
@@ -764,11 +796,13 @@ function fleet() {
       holds: () => opts.holds ?? false,
       policy: opts.policy,
       home: () => home,
+      ...(opts.pc ? { platform: 'win32' as const, workRoot: () => join(home, 'IdeaProjects') } : {}),
+      ...(opts.exists ? { exists: opts.exists } : {}),
       log: (l) => log.push(l)
     })
     return { id, home, sync, log, sent, round: () => sync.syncWith('env_box') }
   }
-  return { hub, boxLog, nudged, boxData, computer }
+  return { hub, homes, kinds, boxLog, nudged, boxData, computer }
 }
 
 /** A file written at a given time, so "newest" is decided by the test, not the clock. */
@@ -994,6 +1028,96 @@ describe('his computers through the box (C3)', () => {
     expect(harnessSyncDefault(false, 'darwin', 'given')).toBe(false)
     expect(harnessSyncDefault(false, 'darwin', 'own')).toBe(true)
     expect(harnessSyncDefault(false, 'darwin', null)).toBe(true)
+  })
+
+  it('a PC of his own sends and takes through the box: its drive paths land under each home, each home\'s under its own (G3)', async () => {
+    const f = fleet()
+    const giver = f.computer('env_giver')
+    const pc = f.computer('env_pc', { kind: 'own', pc: 'C:\\Users\\tc' })
+    expect(pc.sync.enabled()).toBe(true)
+    // In JSON a PC's backslashes are written twice; in markdown once.
+    put(pc.home, '.claude/commands/build.md', 'cd C:\\Users\\tc\\IdeaProjects\\shop && bun run build')
+    put(pc.home, '.codex/config.toml', '[projects."C:\\\\Users\\\\tc\\\\IdeaProjects\\\\shop"]\ntrust_level = "trusted"\n')
+    await pc.round()
+    expect(read(box, '.claude/commands/build.md')).toBe(`cd ${work}/shop && bun run build`)
+    expect(read(box, '.codex/config.toml')).toBe(`[projects."${work}/shop"]\ntrust_level = "trusted"\n`)
+    await giver.round()
+    expect(read(giver.home, '.claude/commands/build.md')).toBe(`cd ${giver.home}/IdeaProjects/shop && bun run build`)
+    // The other way: a Mac's file reaches the PC under its own home.
+    put(giver.home, '.claude/commands/ship.md', `run ${giver.home}/bin/ship`)
+    await giver.round()
+    await pc.round()
+    expect(read(pc.home, '.claude/commands/ship.md')).toBe(`run ${pc.home}/bin/ship`)
+  })
+
+  it('a PC joined after boot turns on when the giver makes it his own: the default is read at each ask (G3)', () => {
+    let kind: 'own' | null = null
+    const pc = new HarnessSync({
+      environmentId: 'env_pc',
+      store: store(),
+      peers: { get: () => undefined, all: () => [] },
+      dataDir: join(root, 'pc-late-data'),
+      defaultEnabled: () => harnessSyncDefault(false, 'win32', kind),
+      kind: () => kind,
+      platform: 'win32'
+    })
+    expect(pc.enabled()).toBe(false)
+    kind = 'own'
+    expect(pc.enabled()).toBe(true)
+    pc.close()
+  })
+
+  it('the box turns away a PC that is not his own, and a PC on an old full key sends nothing (G3)', async () => {
+    const f = fleet()
+    const pc = f.computer('env_pc', { kind: 'own', pc: 'C:\\Users\\tc' })
+    put(pc.home, '.claude/commands/x.md', 'x')
+    await pc.round()
+    expect(has(box, '.claude/commands/x.md')).toBe(true)
+    // The box's binding turns it given: its manifest and its pulls are refused there.
+    f.kinds.env_pc = 'given'
+    put(pc.home, '.claude/commands/y.md', 'y')
+    await pc.round()
+    expect(has(box, '.claude/commands/y.md')).toBe(false)
+    await expect(f.hub.handlePull({ from: 'env_pc', since: 0 })).rejects.toThrow(/only as one of his own/)
+    // A PC on an old full key (the Purdue PC's today) sends nothing, and the box would refuse it anyway.
+    const old = f.computer('env_old', { kind: null, pc: 'C:\\Users\\purdue' })
+    put(old.home, '.claude/commands/z.md', 'z')
+    expect(old.sync.enabled()).toBe(false)
+    await old.round()
+    expect(old.sent).toEqual([])
+    await expect(f.hub.handleManifest({ from: 'env_old', generation: 'g9', home: 'C:\\Users\\purdue', entries: [] } as never)).rejects.toThrow(/only as one of his own/)
+  })
+
+  it('on a PC a hook naming a path it lacks is kept, marked and never run; the mark comes off where the path is (G3)', async () => {
+    const f = fleet()
+    const giver = f.computer('env_giver')
+    const pc = f.computer('env_pc', { kind: 'own', pc: 'C:\\Users\\tc', exists: () => false })
+    const notify = '/opt/homebrew/bin/terminal-notifier -message done'
+    put(
+      giver.home,
+      '.claude/settings.json',
+      JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: `bash ${giver.home}/.claude/hooks/a.sh` }, { type: 'command', command: notify }, { type: 'command', command: '/usr/bin/env true' }] }] } }, null, 2)
+    )
+    put(giver.home, '.claude/hooks/a.sh', 'echo hi')
+    await giver.round()
+    await pc.round()
+    const landed = JSON.parse(read(pc.home, '.claude/settings.json')) as { hooks: { Stop: { hooks: { command: string }[] }[] } }
+    const commands = landed.hooks.Stop[0]!.hooks.map((h) => h.command)
+    // The hook script comes with the sync and Git Bash has /usr/bin: both run. The notifier is a Mac's alone.
+    expect(commands[0]).toBe(`bash ${pc.home}/.claude/hooks/a.sh`)
+    expect(commands[1]).toBe(`: docket-skipped '${notify}'`)
+    expect(skippedHook(commands[1]!)).toBe(notify)
+    expect(commands[2]).toBe('/usr/bin/env true')
+    expect(pc.log.some((l) => l.includes('1 hook skipped'))).toBe(true)
+    // Unchanged since it landed, the PC sends it back to no one; edited there, it goes up and the box takes the mark off.
+    await pc.round()
+    expect(read(box, '.claude/settings.json')).not.toContain('docket-skipped')
+    put(pc.home, '.claude/settings.json', read(pc.home, '.claude/settings.json').replace('"hooks"', '"model": "opus",\n  "hooks"'))
+    await pc.round()
+    const onBox = read(box, '.claude/settings.json')
+    expect(onBox).toContain('"model": "opus"')
+    expect(onBox).toContain(JSON.stringify(notify))
+    expect(onBox).not.toContain('docket-skipped')
   })
 
   it('a box from before C3 is read again: its one sender\'s rows are taken once more, then offered to the others', async () => {

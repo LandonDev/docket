@@ -18,7 +18,7 @@ import {
   type MemorySyncStatus
 } from '@shared/contract-memory'
 import type { SessionMeta } from '@shared/events'
-import { KIND_RULES, type HostKind } from '@shared/computerKind'
+import { KIND_RULES, type BoundKind, type HostKind } from '@shared/computerKind'
 import { shortEnvId } from '@shared/hostNames'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { remapper, type HistoryMapping } from '../pathMap'
@@ -39,7 +39,7 @@ import {
   translateMemoryPath
 } from './memorySet'
 import type { Peers } from './peers'
-import { PeerHomes, translationBetween, type PeerHome } from './peerHomes'
+import { PeerHomes, mappableHome, pcSyncRefusal, syncKindHere, translationBetween, type PeerHome } from './peerHomes'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 import type { SyncPolicyValue } from '@shared/syncPolicy'
 
@@ -200,12 +200,13 @@ export interface MemorySyncDeps {
   now?: () => number
   /** This host's platform (tests); process.platform otherwise. */
   platform?: NodeJS.Platform
+  /** This computer's kind as the giver gave it (devices/given.ts storedKind): a PC syncs memory only as `own`. */
+  kind?: () => BoundKind | null
+  /** On the box, a linked computer's kind: a PC's exchange is taken only from one of his own (pcSyncRefusal). */
+  peerKind?: (environmentId: string) => HostKind | null
   /** The host's disk and memory pressure, percent (tests); /proc/pressure otherwise. */
   pressure?: () => Promise<number | null>
 }
-
-/** A Windows host's memory never crosses (docs/agents/windows-host.md): the path map that rewrites a note's paths is POSIX only. */
-export const MEMORY_NO_WINDOWS = 'memory sync takes no Windows host yet: its path map is POSIX only'
 
 /**
  * Whether a computer linked here takes the nudge after a landing: one whose kind may sync memory (KIND_RULES
@@ -384,7 +385,10 @@ export class MemorySync {
   }
 
   enabled(): boolean {
-    if ((this.deps.platform ?? process.platform) === 'win32' || this.deps.fenced?.()) return false
+    // A given or managed computer, or a PC that is not one of his own (Purdue's among them), keeps its memory to itself.
+    if (this.deps.fenced?.()) return false
+    const kind = syncKindHere(this.deps.kind?.() ?? null, this.deps.platform ?? process.platform)
+    if (kind !== null && !KIND_RULES[kind].harness) return false
     const raw = this.deps.store.getSetting(MEMORY_ENABLED_KEY)
     return raw === null ? true : raw === 'true'
   }
@@ -927,8 +931,9 @@ export class MemorySync {
   }
 
   private async exchange(params: MemoryExchangeParams, timings: MemoryTimings): Promise<MemoryExchangeAnswer> {
-    if (/^[A-Za-z]:[\\/]/.test(params.home)) throw new Error(MEMORY_NO_WINDOWS)
-    if (!params.home.startsWith('/')) throw new Error('memory.exchange: home must be absolute')
+    if (!mappableHome(params.home)) throw new Error('memory.exchange: home must be absolute')
+    const notOwn = pcSyncRefusal(params.home, this.deps.peerKind?.(params.from) ?? null)
+    if (notOwn) throw new Error(`memory.exchange: ${notOwn}`)
     this.generation = null
     const home = this.home()
     const myManifest = await this.manifest(home, timings)

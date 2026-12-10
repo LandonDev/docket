@@ -1246,7 +1246,7 @@ export async function startServer(
   })
   const policyOf = (kind: SyncPolicyKind) => () => syncPolicyHere.value(kind)
   // The user's Claude Code and Codex config, mirrored onto the same hosts
-  // (remote/harnessSync.ts). A headless host (the box) receives and does not send; nor does a Windows host by default.
+  // (remote/harnessSync.ts). A headless host (the box) receives and does not send; a PC sends only as one of his own.
   // A home per computer (remote/peerHomes.ts): heard at registration, in memory exchanges and in harness manifests.
   const peerHomes = new PeerHomes(store)
   const harnessSync = new HarnessSync({
@@ -1257,11 +1257,13 @@ export async function startServer(
     policy: policyOf('harness'),
     dataDir: options.dataDir ?? dirname(dbPath),
     // The giver and his own computers send and take; the box relays; a given or managed one does neither (decision 12).
-    defaultEnabled: harnessSyncDefault(isHeadless(), process.platform, storedKind(store)),
+    defaultEnabled: () => harnessSyncDefault(isHeadless(), process.platform, storedKind(store)),
     kind: () => storedKind(store),
     // On the giver, files another computer wrote wait for his press (Settings → Sync).
     holds: (id) => givesOn(id),
     homes: peerHomes,
+    // On the box: a PC's manifest and pulls are taken only from one of his own (peerHomes.ts pcSyncRefusal).
+    peerKind: (id) => kindOfRef?.(id) ?? null,
     nameOf: (id) => hostNameOf(id),
     // A change landed here reaches every other computer registered here that sends harness config.
     nudgePeers: (frame, except) => {
@@ -1305,6 +1307,9 @@ export async function startServer(
     pathMap: () => harnessSync.pathMap(),
     workRoot: () => workRoot(store).root,
     hostName: () => hostLabel(),
+    // A PC syncs memory only as one of his own; the box takes a PC's exchange only from one (G3).
+    kind: () => storedKind(store),
+    peerKind: (id) => kindOfRef?.(id) ?? null,
     // A settle here goes to every host registered here; a landing from one goes to the others that sync memory.
     nudgePeers: (frame, except) => {
       if (except === undefined) return peerCalls.notify(frame)
@@ -2565,6 +2570,13 @@ export async function startServer(
         } catch (err) {
           console.warn(`[keeper] not applied after the kind changed: ${(err as Error).message}`)
         }
+      }
+      // Its kind moved what syncs here: a PC made his own starts sending agent settings and memory at once (G3).
+      if (kind === 'manifest') {
+        harnessSync.start()
+        memorySync.start()
+        if (harnessSync.enabled()) void harnessSync.syncAll('link-up')
+        if (memorySync.enabled()) void memorySync.syncAll('link-up')
       }
       setupThisPc.onApplied(kind, extra)
     },

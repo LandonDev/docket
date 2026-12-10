@@ -602,8 +602,8 @@ until the setup starts. Shapes: `SetupItems`, `SetupStep`, `SetupPeek`,
 | Cursor | Never | its IDE keeps its own tokens |
 | Add-ons (registry), skills | Already sync from the box's store | unchanged |
 | Rules, thread defaults, project settings, linked projects | Already sync | the box is home; a new computer never seeds over it |
-| Harness settings | Never on a given or managed computer; an `own` PC from lane G3 | POSIX paths; the box refuses a Windows home until G3 |
-| Memory | Off on Windows | POSIX path map; less Purdue exposure |
+| Harness settings | Never on a given or managed computer, nor on a PC with an old full key; an `own` PC sends and takes (lane G3) | its home maps as `C:/Users/name`; the box refuses a PC not bound `own` |
+| Memory | Off on a PC unless it is `own` (lane G3) | a managed or given PC never; less Purdue exposure |
 | Anything above, on a managed computer | Nothing: no account, no copy of skills, add-ons, rules or project settings, no harness config or memory | someone else administers it (several-computers.md "A managed computer") |
 | Away | Already syncs | unchanged |
 | Themes, the composer's default and favourite models | Synced settings, newest wins (appearance.md "On every computer") | the same on every computer; a given or managed one follows and writes none |

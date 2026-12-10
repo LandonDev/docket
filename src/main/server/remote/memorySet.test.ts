@@ -54,6 +54,12 @@ describe('the encoded project dir', () => {
     expect(translateEncodedDir('-srv-agents-work-temp-code', inv)).toBe('-Users-landon-IdeaProjects-temp-code')
     expect(translateEncodedDir(translateEncodedDir('-Users-landon-IdeaProjects-temp-code--claude-worktrees-a', MAP), inv)).toBe('-Users-landon-IdeaProjects-temp-code--claude-worktrees-a')
   })
+  it('translates a PC\'s project dir, which Claude Code names from its drive path, both ways (lane G3)', () => {
+    const pc = { roots: {}, prefixes: { 'C:\\Users\\name\\IdeaProjects': '/srv/agents/work', 'C:\\Users\\name': '/srv/agents/home' } }
+    expect(encodeProjectDir('C:\\Users\\name\\IdeaProjects\\temp-code')).toBe('C--Users-name-IdeaProjects-temp-code')
+    expect(translateEncodedDir('C--Users-name-IdeaProjects-temp-code', pc)).toBe('-srv-agents-work-temp-code')
+    expect(translateEncodedDir('-srv-agents-home-notes', invertMapping(pc))).toBe('C--Users-name-notes')
+  })
   it('translates only the encoded dir of a project memory path', () => {
     expect(translateMemoryPath('.claude/projects/-Users-landon-IdeaProjects-temp-code/memory/MEMORY.md', MAP)).toBe('.claude/projects/-srv-agents-work-temp-code/memory/MEMORY.md')
     expect(translateMemoryPath('.claude/plans/x.md', MAP)).toBe('.claude/plans/x.md')

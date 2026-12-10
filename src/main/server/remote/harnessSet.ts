@@ -1,5 +1,5 @@
 import { createHash, webcrypto } from 'node:crypto'
-import { accessSync, constants, readdirSync, statSync, type Stats } from 'node:fs'
+import { accessSync, constants, existsSync, readdirSync, statSync, type Stats } from 'node:fs'
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { untilLoopIdle } from '../stalls'
 import { slicer } from './offLoop'
@@ -433,6 +433,70 @@ export function missingHookExecutables(settingsText: string, env: { PATH?: strin
     if (!found) missing.add(exe)
   }
   return [...missing]
+}
+
+// ── a PC: hooks that name a path it lacks ─────────────────────────────
+
+/**
+ * The mark a hook that cannot run on a PC wears: its command as one quoted word after `: docket-skipped`, a no-op
+ * in Git Bash (where Claude Code runs hooks on Windows) and in cmd. Kept, so the hook comes back as it was wherever
+ * its paths are there: every receiver takes the mark off before it judges the hook again.
+ */
+const SKIP_MARK = ': docket-skipped '
+const shellQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
+
+/** The command a marked hook stood for; null for a hook that is not marked. */
+export function skippedHook(command: string): string | null {
+  if (!command.startsWith(SKIP_MARK)) return null
+  const rest = command.slice(SKIP_MARK.length)
+  const m = /^'((?:[^']|'\\'')*)'$/.exec(rest)
+  return m ? m[1]!.replace(/'\\''/g, "'") : null
+}
+
+/** The POSIX folders Git Bash serves on a PC from its own root: a path under them is there whatever the drive holds. */
+const GIT_BASH_DIRS = /^\/(usr|bin|dev|tmp|etc|proc)(\/|$)/
+
+/** The paths a hook command names: absolute (POSIX or a drive), or under `~/`; words with a variable are not judged. */
+export function hookPaths(command: string): string[] {
+  const words = command.trim().match(/(?:"[^"]*"|'[^']*'|[^\s"']+)+/g) ?? []
+  return words.map((w) => w.replace(/["']/g, '')).filter((w) => !w.includes('$') && (w.startsWith('/') || w.startsWith('~/') || /^[A-Za-z]:[\\/]/.test(w)))
+}
+
+/**
+ * A Claude `settings.json` as it lands on a PC: every hook whose command names a path the PC lacks wears the skip
+ * mark, every other hook is as written (a mark from another computer comes off). A path under one of `kept` (the
+ * set's roots under this home: their files come with the sync) or Git Bash's own folders counts as there. Off a PC
+ * (`pc` false) only the marks come off. The text is edited in place, string by string, so the file keeps its form.
+ */
+export function markUnrunnableHooks(
+  text: string,
+  opts: { pc: boolean; home: string; kept: readonly string[]; exists?: (path: string) => boolean }
+): { text: string; skipped: string[] } {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return { text, skipped: [] }
+  }
+  const exists = opts.exists ?? existsSync
+  const home = opts.home.replace(/\\/g, '/').replace(/\/+$/, '')
+  const there = (path: string): boolean => {
+    const p = (path.startsWith('~/') ? `${home}/${path.slice(2)}` : path).replace(/\\/g, '/')
+    if (GIT_BASH_DIRS.test(p)) return true
+    const lower = p.toLowerCase()
+    if (opts.kept.some((root) => lower.startsWith(`${home}/${root}/`.toLowerCase()))) return true
+    return exists(p)
+  }
+  const skipped: string[] = []
+  let out = text
+  for (const command of new Set(hookCommands(parsed))) {
+    const was = skippedHook(command) ?? command
+    const skip = opts.pc && hookPaths(was).some((p) => !there(p))
+    const next = skip ? SKIP_MARK + shellQuote(was) : was
+    if (skip) skipped.push(was)
+    if (next !== command) out = out.split(JSON.stringify(command)).join(JSON.stringify(next))
+  }
+  return { text: out, skipped }
 }
 
 /** Remove the dirs a delete left empty, up to (not including) `stop`. */

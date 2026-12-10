@@ -180,9 +180,11 @@ desktop it is, with that platform's rules. The tool names stay `mac_*`.
   `host.deployStatus` and `host.deploy` (`DEPLOY_NOT_ON_WINDOWS`), so its Deploy row never shows;
   its drift mark's kind is `pc` (shared/deployDrift.ts), which updates from the feed once the Mac
   publishes with `--win`. Its glyph is the desktop (`hostKind` 'pc', M12).
-- **Sync.** Harness sync sends nothing from a Windows host unless told to
-  (`harnessSyncDefault`); memory sync never runs there, and the box refuses a drive-path home
-  (`MEMORY_NO_WINDOWS`): its path map is POSIX only. Moving a thread between a Windows host and the
+- **Sync.** A PC of his own (`own`) syncs agent settings and memory with the box as a Mac does
+  (lane G3): its home maps as `C:/Users/name` (pathMap.ts `pathKey`), a hook naming a path it lacks
+  is kept and marked skipped (docs/box.md "Harness config: newest file wins, through the box"). Any
+  other PC, the Purdue PC's old full key among them, sends and takes neither (`syncKindHere`), and
+  the box refuses a drive-path home from a computer not bound `own` (`pcSyncRefusal`). Moving a thread between a Windows host and the
   box maps no paths (sessionMove.ts and crossHostThreads.ts read POSIX roots), so a moved thread
   keeps its old paths in its text. A PC set up by a setup link (docs/agents/pc-setup.md) gets his
   accounts by the giver's sealed letters, not by account sync: it pulls only the access copies its

@@ -8,7 +8,7 @@ import { ClientRequestSchema } from '@shared/contract'
 import { requiredCapability } from '@shared/capabilities'
 import { parseMapping } from '../pathMap'
 import { flushStallLog, recordSlowRequest, setStallLog, withRequestNotes } from '../stalls'
-import { MEMORY_NO_WINDOWS, MemorySync, copyHost, takesMemoryNudge, PEER_HOMES_KEY, SETTLE_GAP_MS, handleMemory, MissingFile, readInRoot, readWalked } from './memorySync'
+import { MemorySync, copyHost, takesMemoryNudge, PEER_HOMES_KEY, SETTLE_GAP_MS, handleMemory, MissingFile, readInRoot, readWalked } from './memorySync'
 import { encodeProjectDir } from './memorySet'
 import { TOMBSTONE_MS } from './memoryMerge'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
@@ -644,15 +644,68 @@ describe('a managed computer (devices/managedFence.ts)', () => {
   })
 })
 
-describe('a Windows host', () => {
-  const quiet = (platform?: NodeJS.Platform) =>
-    new MemorySync({ environmentId: 'env_x', store: store(), peers: { get: () => undefined, all: () => [] }, dataDir: join(tmpdir(), 'tc-mem-win'), pathMap: () => ({ roots: {}, prefixes: {} }), ...(platform ? { platform } : {}) })
+describe('a Windows host (lane G3)', () => {
+  const quiet = (platform?: NodeJS.Platform, kind?: 'own' | 'given' | 'managed' | null) =>
+    new MemorySync({
+      environmentId: 'env_x',
+      store: store(),
+      peers: { get: () => undefined, all: () => [] },
+      dataDir: join(tmpdir(), 'tc-mem-win'),
+      pathMap: () => ({ roots: {}, prefixes: {} }),
+      ...(platform ? { platform } : {}),
+      ...(kind !== undefined ? { kind: () => kind } : {})
+    })
+  const PC_HOME = 'C:\\Users\\tc'
 
-  it('never syncs from a Windows host, whatever the setting, and the box refuses a Windows home', async () => {
+  it('syncs on a PC only when it is one of his own; a given or managed computer, or a PC on an old full key, keeps its memory', () => {
+    expect(quiet('win32', 'own').enabled()).toBe(true)
+    expect(quiet('win32', null).enabled()).toBe(false)
     expect(quiet('win32').enabled()).toBe(false)
+    expect(quiet('win32', 'given').enabled()).toBe(false)
+    expect(quiet('win32', 'managed').enabled()).toBe(false)
+    expect(quiet('darwin', 'given').enabled()).toBe(false)
     expect(quiet('linux').enabled()).toBe(true)
-    await expect(
-      quiet('linux').handleExchange({ from: 'env_pc', home: 'C:\\Users\\tc', generation: 'g', entries: [], tombstones: [] })
-    ).rejects.toThrow(MEMORY_NO_WINDOWS)
+    expect(quiet('darwin', null).enabled()).toBe(true)
+  })
+
+  it('the box refuses a PC that is not his own, by the kind it holds for it', async () => {
+    const boxOf = (kind: 'own' | 'given' | 'managed' | 'admin' | null) =>
+      new MemorySync({ environmentId: 'env_box', store: store(), peers: { get: () => undefined, all: () => [] }, dataDir: join(root, `box-${kind}`), pathMap: () => ({ roots: {}, prefixes: {} }), home: () => box, peerKind: () => kind })
+    for (const kind of ['given', 'managed', 'admin', null] as const)
+      await expect(boxOf(kind).handleExchange({ from: 'env_pc', home: PC_HOME, generation: 'g', entries: [], tombstones: [] }), String(kind)).rejects.toThrow(/only as one of his own/)
+    await expect(boxOf('own').handleExchange({ from: 'env_pc', home: PC_HOME, generation: 'g', entries: [], tombstones: [] })).resolves.toBeTruthy()
+    // A Mac's exchange is judged by its key, as before.
+    await expect(boxOf(null).handleExchange({ from: 'env_mac', home: mac, generation: 'g', entries: [], tombstones: [] })).resolves.toBeTruthy()
+    await expect(boxOf('own').handleExchange({ from: 'env_pc', home: 'relative', generation: 'g', entries: [], tombstones: [] })).rejects.toThrow(/must be absolute/)
+  })
+
+  it('an own PC exchanges with the box: its project dir and its drive paths land under the box\'s, the box\'s under its own', async () => {
+    // The PC's files live in a folder here; the link says its home is C:\Users\tc, as a PC's exchange does.
+    const pc = join(root, 'pc-home')
+    const pcShop = 'C--Users-tc-IdeaProjects-shop'
+    put(pc, `.claude/projects/${pcShop}/memory/pc-note.md`, 'Build in C:\\Users\\tc\\IdeaProjects\\shop\\src with bun.\n', T0)
+    put(box, boxMem('box-loop.md'), `Run vitest in ${work}/shop.\n`, T0)
+    const pcSpelling = (params: Record<string, unknown>): Record<string, unknown> =>
+      params.home === pc ? { ...params, home: PC_HOME, workRoot: `${PC_HOME}\\IdeaProjects` } : params
+    const receiver = new MemorySync({ environmentId: 'env_box', store: store(), peers: { get: () => undefined, all: () => [] }, dataDir: join(root, 'box-data'), pathMap: () => ({ roots: {}, prefixes: {} }), home: () => box, workRoot: () => work, hostName: () => 'box', peerKind: (id) => (id === 'env_pc' ? 'own' : null), log: () => {} })
+    let seq = 0
+    const link = {
+      id: 'env_box',
+      env: { name: 'box' },
+      connected: true,
+      request: async <T,>(method: string, params?: Record<string, unknown>): Promise<T> => {
+        const req = ClientRequestSchema.parse(JSON.parse(JSON.stringify({ id: `r${++seq}`, method, params: params && method === 'memory.exchange' ? pcSpelling(params) : params })))
+        const out = await handleMemory(req, receiver)
+        if (!out.handled) throw new Error(`unhandled ${method}`)
+        return JSON.parse(JSON.stringify(out.result ?? null)) as T
+      }
+    }
+    const sender = new MemorySync({ environmentId: 'env_pc', store: store(), platform: 'win32', kind: () => 'own', peers: { get: () => link as never, all: () => [link as never] }, dataDir: join(root, 'pc-data'), pathMap: () => ({ roots: {}, prefixes: {} }), home: () => pc, workRoot: () => join(pc, 'IdeaProjects'), hostName: () => 'pc', log: () => {} })
+    expect(sender.enabled()).toBe(true)
+    await sender.syncWith('env_box')
+    expect(read(box, boxMem('pc-note.md'))).toBe(`Build in ${work}/shop/src with bun.\n`)
+    expect(receiver.peerHomes()).toEqual([{ environmentId: 'env_pc', home: PC_HOME, workRoot: `${PC_HOME}\\IdeaProjects` }])
+    // The box's note reaches the PC under a project dir and paths the PC side reads as its own.
+    expect(walk(join(pc, '.claude/projects')).some((f) => f.endsWith('memory/box-loop.md'))).toBe(true)
   })
 })

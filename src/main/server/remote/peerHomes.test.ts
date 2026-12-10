@@ -19,8 +19,9 @@ describe('a home per computer', () => {
     expect(heard).toBe(2)
     expect(homes.of('env_mini')).toEqual({ environmentId: 'env_mini', home: '/Users/lj', workRoot: '/Users/lj/IdeaProjects' })
     expect(homes.of('env_pc')?.home).toBe('C:\\Users\\landon')
-    // Only a POSIX home makes a map today (Windows maps in lane G3).
-    expect(homes.list().map((h) => h.environmentId)).toEqual(['env_mini'])
+    // A Windows home maps too (lane G3); a home that is neither POSIX nor a drive path does not.
+    homes.note('env_odd', 'relative/home')
+    expect(homes.list().map((h) => h.environmentId)).toEqual(['env_mini', 'env_pc'])
     // The record memory sync started is the same one, read again by a new instance.
     expect(JSON.parse(s.rows[PEER_HOMES_KEY]!).env_mini.home).toBe('/Users/lj')
     expect(new PeerHomes(s).of('env_mini')?.workRoot).toBe('/Users/lj/IdeaProjects')
@@ -41,5 +42,19 @@ describe('a home per computer', () => {
     const toBox = translationBetween(MAP, { home: '/Users/lj' }, { home: '/srv/agents/home', workRoot: '/srv/agents/work' })
     expect(toBox.roots['/Users/lj/IdeaProjects/temp-code']).toBe('/srv/agents/work/temp-code')
     expect(toBox.prefixes['/Users/lj']).toBe('/srv/agents/home')
+  })
+
+  it('translates to and from a Windows home by the homes and work roots, spelled with /', () => {
+    const pc = { home: 'C:\\Users\\name', workRoot: 'C:\\Users\\name\\IdeaProjects' }
+    expect(translationBetween(MAP, pc, { home: '/srv/agents/home', workRoot: '/srv/agents/work' })).toEqual({
+      roots: {},
+      prefixes: { 'C:/Users/name/IdeaProjects': '/srv/agents/work', 'C:/Users/name': '/srv/agents/home' }
+    })
+    expect(translationBetween(MAP, { home: '/Users/landon', workRoot: '/Users/landon/IdeaProjects' }, pc)).toEqual({
+      roots: {},
+      prefixes: { '/Users/landon/IdeaProjects': 'C:/Users/name/IdeaProjects', '/Users/landon': 'C:/Users/name' }
+    })
+    // Two PCs with one home: nothing to translate.
+    expect(translationBetween(MAP, { home: 'c:/Users/name' }, { home: 'C:\\Users\\name' })).toEqual({ roots: {}, prefixes: {} })
   })
 })

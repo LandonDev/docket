@@ -1210,12 +1210,33 @@ Each of those computers sends its set to the box over the same admin link
 the accounts use and takes from the box what another computer wrote. The
 box keeps who wrote each file and when, and the newest file wins. An edit
 made on the box itself is still overwritten. Who sends is read from the
-computer's kind, not its platform: the giver (or an old full key) and an
-`own` computer send and take (`sendsHarness`, `harnessSyncDefault`); a given
-or managed computer does neither, whatever its switch says; the box relays
-and sends nothing (`harness.sync.enabled` defaults to off there). A Windows
-computer's home maps nowhere yet, so its sending stays off and the box
-refuses a drive-path home; Windows joins in lane G3.
+computer's kind, not its platform: the giver (or an old full key on a Mac)
+and an `own` computer send and take (`sendsHarness`, `harnessSyncDefault`); a
+given or managed computer does neither, whatever its switch says; the box
+relays and sends nothing (`harness.sync.enabled` defaults to off there).
+
+**A PC of his own** (lane G3 of plan CX-KHTVYn5-u) sends and takes like a Mac.
+A PC with no kind holds an old full key that is not the giver's (the Purdue
+PC's today) and counts as given (`syncKindHere`, peerHomes.ts), so it sends
+nothing. The box takes a manifest or a pull from a PC (a drive-path home)
+only when its binding says `own` (`pcSyncRefusal`; a Mac is judged by its key
+as before). A PC's home, `C:\Users\name`, is spelled `C:/Users/name` in a map
+(pathMap.ts `pathKey`): between a PC and any other computer the homes and the
+work roots are the whole map. A PC's path in a text is read in any case and
+with any of its separators (`\`, `\\` inside JSON and TOML, `/`), and its
+parts land with `/` between them; a path that lands on a PC is written
+`C:/Users/name/...`, which JSON, TOML, Node and Git Bash all read. The set is
+the same paths under the PC's home (`.claude`, `.codex`, `.config/muse`); the
+copies each account's config dir keeps of the person's files there
+(skills/links.ts `syncCopy`) take a landed file at their next pass. On a PC a
+hook in `.claude/settings.json` whose command names a path the PC lacks (a
+Homebrew tool, a Mac folder no map moves) is kept and marked, never run:
+`: docket-skipped '<command>'`, a no-op in Git Bash and in cmd, and the round
+logs it (`markUnrunnableHooks`, harnessSet.ts). A path under one of the set's
+folders counts as there (its file comes with the sync), as do Git Bash's own
+`/usr`, `/bin`, `/dev`, `/tmp`, `/etc`. Every receiver takes a mark off before
+it lands the file, so a PC's edit never carries a skipped hook to a Mac. A
+hook is judged again when settings.json next lands.
 
 Skills are not in the set any more: they are the skills store's ("Skills: one store,
 materialized per host" below), which every CLI on every host reads, and
