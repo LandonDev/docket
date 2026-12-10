@@ -273,7 +273,11 @@ back after the box restarted into the new build). A green publish, or a
 green deploy of a v1.0.N, is announced (src/main/server/releaseAnnounce.ts):
 the box pushes `release-available { version }` down every registered Mac's
 socket and the Mac's updater fetches it; on the Mac the announcer is the
-local updater itself.
+local updater itself, and it also tells the box over each link it holds
+(`release.announce { version }`, admin, bound to the computer's registered
+socket), which pushes `release-available` to every host registered there.
+So a Mac's own publish reaches his other Macs and the PCs that second; the
+publishing Mac hears its own word back and its updater ignores it.
 
 **What the app carries of node_modules is `dependencies` alone**, with their own dependencies.
 That means the packages out/main and out/preload load at run time: those they `require`, plus

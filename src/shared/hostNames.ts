@@ -55,3 +55,12 @@ export function hostLabels(hosts: readonly { id: string; name: string; custom?: 
   for (const h of short) counts.set(h.label.toLowerCase(), (counts.get(h.label.toLowerCase()) ?? 0) + 1)
   return new Map(short.map((h) => [h.id, (counts.get(h.label.toLowerCase()) ?? 0) > 1 ? h.full : h.label]))
 }
+
+/**
+ * A computer's short id: the first six letters and digits of its environment id after `env_`. It tells two
+ * computers of one name apart where a name alone would not: a memory conflict copy (remote/memorySync.ts) and a
+ * Mac's backup label (scripts/mac/backup.sh computes the same).
+ */
+export function shortEnvId(environmentId: string): string {
+  return environmentId.replace(/^env_/, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 6) || 'host'
+}

@@ -429,18 +429,27 @@ nothing. Each row names the lane that changes it, where one still does.
 | Add-on grants | the box | yes; sign-in goes to the default Mac | |
 | Thread defaults | the box | yes; `startOn: 'mac'` is the window's own Mac, else the default Mac | |
 | Order of computers, release Mac | the box | yes | |
-| Workspace preamble | each host | no | C1 |
+| Workspace preamble | the box (a linked code workspace) | yes; never to a managed computer | |
 | Linked projects | the pair, the box's id wins | each Mac pairs with the box | B1 |
 | Checkouts | each host | no: no folder, no project there | D3 |
 | Harness config | "the Mac" | no; two senders would delete each other's files on the box | C3 |
-| Memory | none | yes, within five minutes | B1, C1 |
+| Memory | none | yes, within seconds: the box nudges the others after it lands a file; conflict copies carry the computer's name and short id | B1 |
 | Away | none, newest wins | yes | B1 |
 | Themes, composer models | each window | no, seeded once by the setup link | C2 |
 | Rail, threads, search, read marks, Load | each thread's host | no: a window lists itself and the box | C4 |
-| Backups | each host | collide: one label for every Mac | C1 |
+| Backups | each host | no: one repo, a label per Mac (`mac-<short id>`), each forgets only its own; a PC has none | |
 | Code-only updates | the box | every Mac with an admin key | B1 |
-| Release offers | the feed | only when the box publishes | C1 |
+| Release offers | the feed | yes: a Mac's own publish tells the box, which tells every host | |
 | A computer's name | that computer | yes: every window, the box and the phone say it | |
+
+Between his Macs the box is the road (lane C1): a linked code workspace's preamble follows the box as its design
+system does and is withheld from a managed computer (`withoutPreambles`, remote/projectSettingsSync.ts); the box nudges
+the computers whose kind syncs memory after it lands a file from one (`takesMemoryNudge`, remote/memorySync.ts), and a
+conflict copy names the computer by name and short id (`copyHost`, `shortEnvId` in src/shared/hostNames.ts); a Mac's own
+publish goes to the box as `release.announce` and on to every host (releaseAnnounce.ts `told`); each Mac backs up under
+`mac-<short id>` and forgets only its own (scripts/mac/backup.sh). docs/box.md "Memory: synced both ways", "Backups",
+"One project across hosts: settings live on the box"; releases.md. Tests: workspacePreamble.pair.test.ts,
+memorySync.test.ts, releaseAnnounce.test.ts, scripts/mac/backupScripts.test.ts.
 
 Not synced on purpose: per-computer settings (threads at once, the listener, Mac-bridge policy and caps, Work's
 switch), Work's state, the bridge's remembered approvals, and sign-ins outside the vault (the Claude Code Keychain

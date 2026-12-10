@@ -16,9 +16,11 @@
   peer's state merges kind by kind, newest wins (`mergeAway`), so a flip of
   one kind on one host never brings back a stale value of the other. The
   tally's stretch runs while any kind is away: the first kind on starts it,
-  the last one off ends it. No home host: the Mac sends a
-  flip to every link, applies the box's push when newer and never sends it
-  back, and link-up settles both ways, newest wins
+  the last one off ends it. No home host: a computer that holds a link (a
+  Mac or a PC) sends a flip to every link, applies the box's push when
+  newer and never sends it back, and link-up settles both ways, newest wins;
+  the box pushes each change to every computer registered there, so a flip
+  on one Mac reaches his other Macs through it
   (remote/awaySync.ts; docs/box.md "Away from computer: one state on every
   host"). Only a person turns it off.
 - **Each thread by its own kind.** A thread's kind is its row's scope

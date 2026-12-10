@@ -288,10 +288,23 @@ ssh box 'systemctl list-timers box-restore-drill.timer box-restic-check.timer'
 ```
 
 The Mac side is scripts/mac/backup.sh installed by scripts/mac/install-backup.sh
-as the launchd agent `dev.landon.tempcode.backup` (03:30 daily, log in
+as the launchd agent `dev.landon.tempcode.backup` (log in
 `~/Library/Logs/tempcode-backup.log`): same snapshot step over
 `~/Library/Application Support/temp-code`, resolved to the real folder
 (`Docket` once the app has moved it), including `checkpoints/`.
+
+Every Mac writes the one `…/tempcode-backups/mac` repo under a label of its
+own, `mac-<short id>`: the first six letters and digits of its
+`environment.json` id after `env_` (`shortEnvId`, src/shared/hostNames.ts).
+It backs up, forgets and reports by that label alone, so one Mac's prune
+never drops another Mac's day; a Mac with no id yet is refused before restic
+runs. The job runs daily in the 3 o'clock hour, at a minute install-backup.sh
+draws from the id (its `cksum` mod 60), so his Macs do not reach the repo at
+once. Snapshots under the old shared label `mac` stay as they are; nothing
+forgets them. A new Mac needs the repo password in its Keychain
+(`tempcode-restic`, account `landon`) and the R2 item once, by hand, then
+install-backup.sh. A Windows PC has no backup. Proof:
+scripts/mac/backupScripts.test.ts, with a stub restic.
 
 ## Heartbeat scaffold (initial install; live state below)
 
@@ -1418,7 +1431,9 @@ a restart hashes only files whose dev, inode, size or mtime moved.
 - changed on both (or never synced and different): the newer mtime wins
   on both hosts, and the other copy is kept beside it as
   `<name>.conflict-<host>-<yyyymmddThhmmss><ext>` (the host whose copy
-  lost), on both hosts; never silently dropped
+  lost, by its one name and short id, `copyHost`: `MacBook_Pro_1gPMhk`, so
+  two Macs of one name keep two copies), on both hosts; never silently
+  dropped
 - `MEMORY.md` under a project's `memory/` is unioned instead: one line per
   memory file, the newer file's order, the other's extra lines after the
   nearest shared line, deduped by file name; a line whose file is gone from
@@ -1432,7 +1447,12 @@ settles idle on either host (memory is usually written at the end of a
 turn: the Mac syncs; the box, which holds no link, pushes a `memory.nudge`
 down the Mac's link and the Mac syncs), and from Sync now. A round that
 made something the other side should have (a union result, a conflict copy)
-runs one more at once.
+runs one more at once. The box is the road between Macs: when it lands a
+file from one, it pushes `memory.nudge` about three seconds later (at most
+once per 30 s per sender) down every other registered link whose kind syncs
+memory (the giver, an `own` computer, an old full key: `takesMemoryNudge`),
+so another Mac has the change within seconds, not at its next 5-minute
+round. A given or managed computer is never nudged.
 
 Status: Settings → Sync on the Mac, a Memory line under each paired
 computer's Agent settings line: `42 files  synced 2m ago  1 conflict`; the
@@ -5597,6 +5617,16 @@ is written on the Mac. The Mac remembers which host holds a copy, and that
 host's platform, in the settings row `project-settings-sync:peer:<envId>`,
 so it refuses even after a restart with the box still down. An unlinked
 project, and every write on the box itself, behave as before.
+
+A linked code workspace's preamble (`workspaces.preamble`, the workspace
+menu → "Preamble…") goes the same way as its name and design system:
+`workspace.setPreamble` on the Mac writes the box's copy first, then the
+Mac's, and the Mac follows the box's on link-up, on its `workspaces` push
+and every 5 minutes. A Work workspace's stays on its own host. The box never
+sends a managed computer a workspace preamble (`withoutPreambles` on its
+`workspace.list` answer and `workspaces` push to that socket), so his house
+rules never reach the threads of a computer someone else runs, and one set
+there stays.
 
 Tests: `remote/projectSettingsSync.test.ts` (the pull, an older stamp, a
 rename and an archive following, the forwarded write, the refusal, the cold

@@ -227,7 +227,9 @@ describe('METHOD_CAPABILITY', () => {
         // Code-only updates (contract-code.ts): a host hands its packed code only to a link that holds admin,
         // the same key that may deploy it (`host.deploy`).
         'code.latest',
-        'code.chunk'
+        'code.chunk',
+        // A computer's own publish, told to the box (releaseAnnounce.ts).
+        'release.announce'
       ].sort()
     )
   })

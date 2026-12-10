@@ -28,6 +28,7 @@ import { networkRefusalOf, refusalCodeOf } from './failureKind'
 import { ClientRequestSchema, type ClientRequest, type CreateSessionReply, type ServerFrame, type ServerPush, type ServerResponse } from '@shared/contract'
 import { hasCreateSteps, runCreateSteps, type ItemFailed } from './createSteps'
 import type { SessionChanges, SessionPage } from '@shared/wire'
+import type { WorkspaceMeta } from '@shared/domain'
 import {
   LOCAL_CAPS,
   capabilityRefusal,
@@ -72,9 +73,9 @@ import { HarnessSync, handleHarness, harnessSyncDefault } from './remote/harness
 import { DeployTrigger, Publisher, handleHost, scriptsEnv, type HostJobs } from './hostJobs'
 import { NightProofs, startNightGate, startTouchWatch } from './nightProofs'
 import { loginShell } from './loginShell'
-import { MemorySync, handleMemory } from './remote/memorySync'
+import { MemorySync, handleMemory, takesMemoryNudge } from './remote/memorySync'
 import { ProjectLinker } from './remote/projectLinks'
-import { ProjectSettingsSync } from './remote/projectSettingsSync'
+import { ProjectSettingsSync, withoutPreambles } from './remote/projectSettingsSync'
 import { RulesSync } from './remote/rulesSync'
 import { StoreSync } from './remote/storeSync'
 import { AddonStore } from './addonStore'
@@ -1091,6 +1092,8 @@ export async function startServer(
   let addonGrantsRef: AddonGrants | null = null
   // The box's mailbox for given computers (devices/mailbox.ts), built with the giver below; the sync filters by it.
   let deviceMailboxRef: DeviceMailbox | null = null
+  // Each registered computer's kind (computerKind.ts), set once the device bindings exist below.
+  let kindOfRef: ((envId: string) => HostKind | null) | null = null
   const accountSync: AccountSync = new AccountSync({
     // A Mac one release behind names no handoff id; the box takes that only until a giver claims (devices/giver.ts).
     handoffIdRequired: () => !givers.legacy(),
@@ -1182,7 +1185,12 @@ export async function startServer(
     dataDir: options.dataDir ?? dirname(dbPath),
     pathMap: () => harnessSync.pathMap(),
     workRoot: () => workRoot(store).root,
-    nudgePeers: (frame) => peerCalls.notify(frame)
+    hostName: () => hostLabel(),
+    // A settle here goes to every host registered here; a landing from one goes to the others that sync memory.
+    nudgePeers: (frame, except) => {
+      if (except === undefined) return peerCalls.notify(frame)
+      for (const id of peerCalls.registeredIds()) if (id !== except && takesMemoryNudge(kindOfRef?.(id) ?? null)) peerCalls.push(id, frame)
+    }
   })
   memorySync.start()
   // One project across hosts (remote/projectLinks.ts): over the links this
@@ -2110,6 +2118,7 @@ export async function startServer(
     return kind ? { kind, managed: bound?.managed ?? null } : null
   }
   hostRelay.setKindOf(kindHere)
+  kindOfRef = (envId) => kindHere(envId)?.kind ?? null
   const devicesSweep = setInterval(() => {
     farewell.sweep()
     deviceMailbox.sweepQueue()
@@ -2449,6 +2458,7 @@ export async function startServer(
   const releaseAnnouncer = new ReleaseAnnouncer({
     environmentId,
     notify: (frame) => peerCalls.notify(frame),
+    links: () => peers.all().filter((l) => l.connected),
     selfUpdate: options.selfUpdate,
     log: (line) => console.log(line)
   })
@@ -3468,8 +3478,14 @@ export async function startServer(
     const offBoardSeen = batchTimeline.onSeen((masterId, seen) => {
       if (boardWatch.isWatching(connection, masterId)) emitPush({ push: 'board-seen', masterId, seen })
     })
+    // A managed computer is never sent a workspace preamble (projectSettingsSync.ts `withoutPreambles`).
+    const workspacesFor = (): WorkspaceMeta[] => {
+      const env = peerCalls.environmentOf(connection)
+      const all = registry.listWorkspaces()
+      return env && kindHere(env)?.kind === 'managed' ? withoutPreambles(all) : all
+    }
     const offCatalog = registry.onCatalog((kind) => emitPush(kind === 'workspaces'
-      ? { push: 'workspaces', workspaces: registry.listWorkspaces() }
+      ? { push: 'workspaces', workspaces: workspacesFor() }
       : { push: 'projects', projects: registry.listProjects() }))
     // A live edit goes only to the sockets watching a thread that owns it
     // (the writer or its root, livediff.ts): every edit of a fleet went to
@@ -4150,7 +4166,7 @@ export async function startServer(
             })
             break
           case 'workspace.list':
-            sendFrame({ id: req.id, ok: true, result: registry.listWorkspaces() })
+            sendFrame({ id: req.id, ok: true, result: workspacesFor() })
             break
           case 'workspace.root':
             sendFrame({ id: req.id, ok: true, result: workRoot(store) })
@@ -4211,8 +4227,9 @@ export async function startServer(
             await projectSettings.renameWorkspace(req.params.workspaceId, req.params.name)
             sendFrame({ id: req.id, ok: true, result: null })
             break
+          // A linked code workspace's preamble is written on its settings home first (projectSettingsSync.ts).
           case 'workspace.setPreamble':
-            registry.setWorkspacePreamble(req.params.workspaceId, req.params.preamble, req.params.enabled)
+            await projectSettings.setWorkspacePreamble(req.params.workspaceId, req.params.preamble, req.params.enabled)
             sendFrame({ id: req.id, ok: true, result: null })
             break
           // A linked code workspace's design system is written on its settings home first, as its name is (projectSettingsSync.ts).
@@ -5603,6 +5620,11 @@ export async function startServer(
           // Code-only updates (contract-code.ts): the pack script's word, a Mac's asks, This Mac's switch.
           case 'code.announce':
             sendFrame({ id: req.id, ok: true, result: codeOffers.announce(req.params.dir) })
+            break
+          // A computer linked here published a release: every host registered here hears it (releaseAnnounce.ts).
+          case 'release.announce':
+            releaseAnnouncer.told(peerCalls.environmentOf(connection) ?? 'a computer', req.params.version)
+            sendFrame({ id: req.id, ok: true, result: null })
             break
           case 'code.latest':
             sendFrame({ id: req.id, ok: true, result: codeOffers.latest() })

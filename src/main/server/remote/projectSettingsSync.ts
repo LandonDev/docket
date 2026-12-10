@@ -26,8 +26,10 @@ import type { Peers, WorkspaceSnapshot } from './peers'
  * A linked workspace's name follows the same home (`workspace.rename`):
  * the home's name wins on link-up, on its `workspaces` push and in the
  * periodic pull, and a rename here goes to the home first (`renameWorkspace`).
- * Its design system follows it the same way (`workspace.setDesignSystem`,
- * `setWorkspaceDesignSystem`); a Work workspace's stays on its own host.
+ * Its design system and its preamble follow it the same way
+ * (`workspace.setDesignSystem`, `workspace.setPreamble`); a Work workspace's
+ * stay on its own host. The box never sends a managed computer a workspace
+ * preamble (`withoutPreambles`), so one there keeps its own.
  *
  * Which peer holds a copy is remembered per peer in the settings table
  * (`PEER_KEY`), so a Mac that boots with the box down still knows the box is
@@ -64,6 +66,7 @@ export interface ProjectSettingsSyncDeps {
     listWorkspaces(): WorkspaceMeta[]
     renameWorkspace(workspaceId: string, name: string): void
     setWorkspaceDesignSystem(workspaceId: string, designSystem: DesignSystem | null): void
+    setWorkspacePreamble(workspaceId: string, preamble: string | null, enabled: boolean): void
   }
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
   peers: Pick<Peers, 'get' | 'all'>
@@ -197,9 +200,15 @@ export class ProjectSettingsSync {
         this.deps.registry.renameWorkspace(local.id, peer.name)
         this.log(`${link.env.name}: followed the name ${peer.name}`)
       }
-      if (local.kind !== 'work' && !sameDesign(local.designSystem, peer.designSystem)) {
+      if (local.kind === 'work') continue
+      if (!sameDesign(local.designSystem, peer.designSystem)) {
         this.deps.registry.setWorkspaceDesignSystem(local.id, peer.designSystem ?? null)
         this.log(`${link.env.name}: followed the design system of ${peer.name}`)
+      }
+      // A preamble the home withheld (undefined: this host is managed, or the home is older) is never cleared here.
+      if (peer.preamble !== undefined && ((local.preamble ?? null) !== (peer.preamble ?? null) || (local.preambleEnabled ?? true) !== (peer.preambleEnabled ?? true))) {
+        this.deps.registry.setWorkspacePreamble(local.id, peer.preamble ?? null, peer.preambleEnabled ?? true)
+        this.log(`${link.env.name}: followed the preamble of ${peer.name}`)
       }
     }
   }
@@ -366,23 +375,38 @@ export class ProjectSettingsSync {
    * a save made before its first catalog arrives is not one the next pull
    * would put back.
    */
-  async setWorkspaceDesignSystem(workspaceId: string, designSystem: DesignSystem | null): Promise<void> {
+  setWorkspaceDesignSystem(workspaceId: string, designSystem: DesignSystem | null): Promise<void> {
+    return this.writeWorkspace(workspaceId, 'workspace.setDesignSystem', { designSystem }, () =>
+      this.deps.registry.setWorkspaceDesignSystem(workspaceId, designSystem))
+  }
+
+  /** A workspace's preamble, written as its design system is: on the home first for a linked code workspace. */
+  setWorkspacePreamble(workspaceId: string, preamble: string | null, enabled: boolean): Promise<void> {
+    return this.writeWorkspace(workspaceId, 'workspace.setPreamble', { preamble, enabled }, () =>
+      this.deps.registry.setWorkspacePreamble(workspaceId, preamble, enabled))
+  }
+
+  private async writeWorkspace(workspaceId: string, method: string, params: Record<string, unknown>, writeHere: () => void): Promise<void> {
     const local = this.deps.registry.listWorkspaces().find((w) => w.id === workspaceId)
     if (local?.linkId && local.kind !== 'work') await this.hearWorkspaces(local.name)
     const home = local?.linkId && local.kind !== 'work' ? this.homeOf(local.linkId) : this.deps.environmentId
     const link = home === this.deps.environmentId ? undefined : this.deps.peers.get(home)
     const copy = link && this.record(home)?.workspaces?.find((w) => w.linkId === local!.linkId)
-    if (!link || !copy) return this.deps.registry.setWorkspaceDesignSystem(workspaceId, designSystem)
+    if (!link || !copy) return writeHere()
     if (!link.connected) throw new Error(refusal(local!.name, link.env.name))
     try {
-      await link.request('workspace.setDesignSystem', { workspaceId: copy.id, designSystem })
+      await link.request(method, { workspaceId: copy.id, ...params })
     } catch (err) {
       if (!link.connected) throw new Error(refusal(local!.name, link.env.name))
       throw err
     }
-    this.deps.registry.setWorkspaceDesignSystem(workspaceId, designSystem)
+    writeHere()
   }
 }
+
+/** The workspaces as a managed computer is sent them: no preamble, so its threads never take his house rules. */
+export const withoutPreambles = (workspaces: WorkspaceMeta[]): WorkspaceMeta[] =>
+  workspaces.map(({ preamble: _p, preambleEnabled: _e, ...rest }) => rest)
 
 /** Why a save waits on a peer whose copies could not be read. */
 export const unheard = (name: string, peer: string): string => `${peer} has not said which workspaces it holds, so ${name}'s settings cannot be saved yet. Try again.`

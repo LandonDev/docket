@@ -53,4 +53,34 @@ describe('ReleaseAnnouncer', () => {
     await new Promise((r) => setTimeout(r, 0))
     expect(log).toEqual(['[release] 1.0.283 from this host: no feed'])
   })
+
+  it("a Mac's own publish tells the box over its link, and the box tells every host registered there", async () => {
+    const box = new ReleaseAnnouncer({ environmentId: 'box', notify: (f) => toHosts.push(f) })
+    const toHosts: ServerFrame[] = []
+    const asked: { method: string; params: unknown }[] = []
+    const mac = new ReleaseAnnouncer({
+      environmentId: 'mac',
+      selfUpdate: async () => 'current',
+      links: () => [{ id: 'box', request: async (method, params) => (asked.push({ method, params }), box.told('mac', (params as { version: string }).version), null) }]
+    })
+    mac.announce('v1.0.510')
+    await Promise.resolve()
+    expect(asked).toEqual([{ method: 'release.announce', params: { version: '1.0.510' } }])
+    expect(toHosts).toEqual([{ push: 'release-available', from: 'mac', version: '1.0.510' }])
+    // A word that is not a version is dropped.
+    box.told('mac', 'master')
+    expect(toHosts).toHaveLength(1)
+  })
+
+  it('a box out of reach is logged, never thrown', async () => {
+    const log: string[] = []
+    const mac = new ReleaseAnnouncer({
+      environmentId: 'mac',
+      links: () => [{ id: 'box', request: async () => { throw new Error('closed') } }],
+      log: (l) => log.push(l)
+    })
+    mac.announce('1.0.510')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(log).toEqual(['[release] 1.0.510 not told to box: closed'])
+  })
 })

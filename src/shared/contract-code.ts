@@ -40,5 +40,7 @@ export const CodeRequestSchemas = [
   /** → CodeSettings. */
   request('code.settings.get', z.object({}).optional()),
   /** → CodeSettings. */
-  request('code.settings.set', z.object({ host: z.string().min(1).max(200).nullable() }))
+  request('code.settings.set', z.object({ host: z.string().min(1).max(200).nullable() })),
+  /** A computer's word that a release it published is on the feed (releaseAnnounce.ts): the box tells every host. → null. */
+  request('release.announce', z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/) }))
 ] as const

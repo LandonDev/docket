@@ -486,6 +486,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'code.chunk': 'admin',
   'code.settings.get': 'local',
   'code.settings.set': 'local',
+  // A computer's own publish, told to the box, which tells every host (releaseAnnounce.ts).
+  'release.announce': 'admin',
   // Moving a thread between hosts (contract-session-move.ts): the desktop starts it; peers answer as admin.
   'session.move': 'local',
   'session.import.begin': 'admin',

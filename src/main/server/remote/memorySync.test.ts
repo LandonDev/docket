@@ -8,7 +8,7 @@ import { ClientRequestSchema } from '@shared/contract'
 import { requiredCapability } from '@shared/capabilities'
 import { parseMapping } from '../pathMap'
 import { flushStallLog, recordSlowRequest, setStallLog, withRequestNotes } from '../stalls'
-import { MEMORY_NO_WINDOWS, MemorySync, PEER_HOMES_KEY, SETTLE_GAP_MS, handleMemory, MissingFile, readInRoot, readWalked } from './memorySync'
+import { MEMORY_NO_WINDOWS, MemorySync, copyHost, takesMemoryNudge, PEER_HOMES_KEY, SETTLE_GAP_MS, handleMemory, MissingFile, readInRoot, readWalked } from './memorySync'
 import { encodeProjectDir } from './memorySet'
 import { TOMBSTONE_MS } from './memoryMerge'
 
@@ -75,8 +75,10 @@ function pair(opts: { now?: () => number } = {}) {
   const sent: { method: string; params: unknown }[] = []
   const boxStore = store()
   const now = opts.now ?? (() => Date.now())
+  const boxNudged: { frame: unknown; except?: string }[] = []
   const receiver = new MemorySync({
     environmentId: 'env_box',
+    nudgePeers: (frame, except) => boxNudged.push({ frame, except }),
     store: boxStore,
     peers: { get: () => undefined, all: () => [] },
     dataDir: join(root, 'box-data'),
@@ -116,7 +118,7 @@ function pair(opts: { now?: () => number } = {}) {
     log: (l) => macLog.push(l),
     now
   })
-  return { sender, receiver, link, sent, boxLog, macLog, boxStore, macStore, nudged, methods: () => sent.map((s) => s.method) }
+  return { sender, receiver, link, sent, boxLog, macLog, boxStore, macStore, nudged, boxNudged, methods: () => sent.map((s) => s.method) }
 }
 
 function seedBoth(): void {
@@ -390,13 +392,13 @@ describe('changes after the first sync', () => {
     expect(read(mac, macMem('mac-build.md'))).toBe('the box edit, later\n')
     expect(read(box, boxMem('mac-build.md'))).toBe('the box edit, later\n')
     const copies = walk(box).filter((r) => r.includes('.conflict-'))
-    expect(copies).toEqual([boxMem('mac-build.conflict-mac-20261021T120100.md')])
+    expect(copies).toEqual([boxMem('mac-build.conflict-mac_mac-20261021T120100.md')])
     expect(read(box, copies[0])).toBe('the mac edit\n')
     // The copy reached the Mac in the second round.
-    expect(read(mac, macMem('mac-build.conflict-mac-20261021T120100.md'))).toBe('the mac edit\n')
+    expect(read(mac, macMem('mac-build.conflict-mac_mac-20261021T120100.md'))).toBe('the mac edit\n')
     expect((await sender.status()).environments[0].conflicts).toBe(1)
-    expect((await sender.status()).conflicts).toEqual([{ path: join(mac, macMem('mac-build.conflict-mac-20261021T120100.md')), of: macMem('mac-build.md'), host: 'mac', at: T0 + 60_000 }])
-    expect((await receiver.status()).conflicts.map((c) => c.host)).toEqual(['mac'])
+    expect((await sender.status()).conflicts).toEqual([{ path: join(mac, macMem('mac-build.conflict-mac_mac-20261021T120100.md')), of: macMem('mac-build.md'), host: 'mac_mac', at: T0 + 60_000 }])
+    expect((await receiver.status()).conflicts.map((c) => c.host)).toEqual(['mac_mac'])
     // Settled: a third sync changes nothing.
     const before = walk(mac).map((r) => [r, mtimeOf(mac, r)])
     await sender.syncWith('env_box')
@@ -453,7 +455,7 @@ describe('deletions', () => {
     expect(read(box, '.claude/plans/sunny-otter.md')).toBe('revised after the box deleted it')
     expect(has(box, '.claude/CLAUDE.md')).toBe(false)
     const copies = walk(box).filter((r) => r.includes('CLAUDE.conflict-'))
-    expect(copies).toEqual(['.claude/CLAUDE.conflict-box-20261021T120110.md'])
+    expect(copies).toEqual(['.claude/CLAUDE.conflict-box_box-20261021T120110.md'])
     expect(read(box, copies[0])).toBe('box tweak')
     expect(read(mac, copies[0])).toBe('box tweak')
     // The deletion does not come back on the next sync.
@@ -478,6 +480,34 @@ describe('deletions', () => {
 })
 
 describe('triggers', () => {
+  it('the box nudges the other hosts linked to it after it lands a file from one, and not after a round that changed nothing', async () => {
+    seedBoth()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const { sender, boxNudged } = pair({ now: () => Date.now() })
+      await sender.syncWith('env_box')
+      expect(boxNudged).toEqual([])
+      await vi.advanceTimersByTimeAsync(3_100)
+      // Never back to the host it came from: index.ts sends it to the others whose kind syncs memory.
+      expect(boxNudged).toEqual([{ frame: { push: 'memory.nudge', from: 'env_box' }, except: 'env_mac' }])
+      await vi.advanceTimersByTimeAsync(SETTLE_GAP_MS)
+      await sender.syncWith('env_box')
+      await vi.advanceTimersByTimeAsync(SETTLE_GAP_MS)
+      expect(boxNudged.length).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('the nudge after a landing goes to the giver, his own computers and an old full key, never to a given or managed one', () => {
+    expect((['giver', 'own', 'admin', 'given', 'managed', null] as const).map(takesMemoryNudge)).toEqual([true, true, true, false, false, false])
+  })
+
+  it('a conflict copy names the computer by its one name and its short id, so two Macs of one name keep two copies', () => {
+    expect(copyHost('MacBook Pro', 'env_1gP-MhkVVRaMwHbVCysYow')).toBe('MacBook Pro-1gPMhk')
+    expect(copyHost('MacBook Pro', 'env_Zq9xxxxxxxx')).not.toBe(copyHost('MacBook Pro', 'env_1gP-MhkVVRaMwHbVCysYow'))
+  })
+
   it('a thread settling idle syncs after a short quiet and nudges the hosts linked here; a nudge from the other side syncs', async () => {
     vi.useFakeTimers()
     try {

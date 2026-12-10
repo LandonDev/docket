@@ -10,7 +10,9 @@
   workspace default (`workspaces.preamble`, the workspace menu → "Preamble…")
   for projects without their own. A project switched off carries nothing,
   whatever the workspace says. RPCs `project.setPreamble` and
-  `workspace.setPreamble` (admin). The temp-code workspace's default is
+  `workspace.setPreamble` (admin). A linked code workspace's default lives
+  on the box and follows it on every computer but a managed one (docs/box.md
+  "One project across hosts: settings live on the box"). The temp-code workspace's default is
   seeded once from the old house-rules block (`HOUSE_PREAMBLE`,
   `seedHousePreamble` at boot; marker setting `preamble-seeded:house`), so
   a cleared default stays cleared. Its keep-off line names the installed app

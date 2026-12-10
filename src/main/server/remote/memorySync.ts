@@ -17,6 +17,8 @@ import {
   type MemorySyncStatus
 } from '@shared/contract-memory'
 import type { SessionMeta } from '@shared/events'
+import { KIND_RULES, type HostKind } from '@shared/computerKind'
+import { shortEnvId } from '@shared/hostNames'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
 import { noteRequest } from '../stalls'
@@ -59,7 +61,8 @@ import type { Peers } from './peers'
  *  - per file, last writer wins by mtime, with the content digest so a
  *    no-op never writes; when both sides changed since the last sync the
  *    newer wins and the other is kept beside it as `<name>.conflict-<host>-
- *    <time><ext>`, and the status says so. MEMORY.md (Claude Code's index)
+ *    <time><ext>`, `<host>` the computer's one name and its short id
+ *    (`copyHost`), and the status says so. MEMORY.md (Claude Code's index)
  *    is unioned instead. A deletion crosses as a tombstone (kept 30 days)
  *    unless the other side edited after it.
  *  - state: `<userData>/memory-sync/state.json`: per peer, the hashes both
@@ -187,10 +190,10 @@ export interface MemorySyncDeps {
   pathMap: () => HistoryMapping
   home?: () => string
   workRoot?: () => string
-  /** This host's name as a conflict copy carries it. */
+  /** This host's one name (hostLabel.ts); a conflict copy carries it with the short id. */
   hostName?: () => string
-  /** Push a frame down every link another host's main process holds to this one (a receiver's nudge). */
-  nudgePeers?: (frame: ServerPush) => void
+  /** Push a frame down every link another host's main process holds to this one (a receiver's nudge), but `except`'s. */
+  nudgePeers?: (frame: ServerPush, except?: string) => void
   log?: (line: string) => void
   now?: () => number
   /** This host's platform (tests); process.platform otherwise. */
@@ -201,6 +204,16 @@ export interface MemorySyncDeps {
 
 /** A Windows host's memory never crosses (docs/agents/windows-host.md): the path map that rewrites a note's paths is POSIX only. */
 export const MEMORY_NO_WINDOWS = 'memory sync takes no Windows host yet: its path map is POSIX only'
+
+/**
+ * Whether a computer linked here takes the nudge after a landing: one whose kind may sync memory (KIND_RULES
+ * `harness`: the giver and `own`), or an old full key, which syncs it today. A given or managed computer, or one of
+ * no kind, is never nudged: its round would be refused.
+ */
+export const takesMemoryNudge = (kind: HostKind | null): boolean => kind === 'admin' || (kind !== null && KIND_RULES[kind].harness)
+
+/** A computer as a conflict copy names it: its one name and its short id, so two Macs of one name make two copies. */
+export const copyHost = (name: string, environmentId: string): string => `${name}-${shortEnvId(environmentId)}`
 
 const within = (path: string, root: string): boolean => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep)
 
@@ -373,6 +386,11 @@ export class MemorySync {
 
   private hostName(): string {
     return this.deps.hostName?.() ?? hostname().split('.')[0]
+  }
+
+  /** This host as its own conflict copies name it. */
+  private copyHost(): string {
+    return copyHost(this.hostName(), this.deps.environmentId)
   }
 
   private log(line: string): void {
@@ -1014,7 +1032,7 @@ export class MemorySync {
           let dest = await this.destination(localRel)
           if ('refused' in dest) break
           if (d.keep === 'conflict') {
-            const copy = conflictName(localRel, this.hostName(), now)
+            const copy = conflictName(localRel, this.copyHost(), now)
             let data: Buffer | null = null
             try {
               data = await this.readContent(dest.path, dest.root, timings)
@@ -1111,7 +1129,7 @@ export class MemorySync {
       }
       if (landing.as === 'conflict') {
         if ('refused' in await this.destination(landing.localRel)) continue
-        const copy = join(home, conflictName(landing.localRel, g.fromName, now))
+        const copy = join(home, conflictName(landing.localRel, copyHost(g.fromName, g.from), now))
         if (await this.land(copy, out, mode, staged.file.mtime)) {
           g.conflicts++
           g.again = true
@@ -1154,7 +1172,7 @@ export class MemorySync {
         }
       }
       if (landing.keepMine && current) {
-        const copy = join(home, conflictName(landing.localRel, this.hostName(), now))
+        const copy = join(home, conflictName(landing.localRel, this.copyHost(), now))
         const st = await stat(dest.path)
         if (await this.land(copy, current, st.mode & 0o777, Math.floor(st.mtimeMs))) {
           g.conflicts++
@@ -1172,6 +1190,9 @@ export class MemorySync {
       if (landed) ledger[localRel] = { remote: landed, local: sha }
     }
     await this.saveState(state)
+    // What landed here from one host is news to the others linked here (the box's other Macs): they sync soon, not at
+    // their next 5-minute round. Coalesced per sender, as a settle is.
+    if (written || g.deleted || g.conflicts || merged) this.settleSoon(`${NUDGE_KEY}${g.from}`, () => this.deps.nudgePeers?.({ push: 'memory.nudge', from: this.deps.environmentId }, g.from))
     const files = (await this.manifest(home, timings)).entries.length
     if (written || g.deleted || g.conflicts || merged) this.log(`from ${g.fromName}: ${written} written, ${g.deleted} deleted${merged ? `, ${merged} merged` : ''}${g.conflicts ? `, ${g.conflicts} conflict copies` : ''}`)
     return { files, written, deleted: g.deleted, conflicts: g.conflicts, merged, again: g.again }

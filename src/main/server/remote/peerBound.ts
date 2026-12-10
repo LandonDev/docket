@@ -31,6 +31,7 @@ export const BOUND_PEER_METHODS: readonly string[] = [
   'catalog.exchange',
   'code.latest',
   'code.chunk',
+  'release.announce',
   'devices.claimGiver',
   'devices.post',
   'session.import.begin',
