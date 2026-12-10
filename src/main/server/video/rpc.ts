@@ -3,6 +3,7 @@ import type { ClientRequest } from '@shared/contract'
 import type { ComputerClickPush } from '@shared/contract-computer'
 import { type VideoAccept, type VideoCopyAnswer, type VideoOpenAnswer, type VideoRefusal, type VideoSizeAnswer, type VideoSizeParams } from '@shared/contract-video'
 import { mayWatch } from '@shared/video/access'
+import { mayWatchShown, viewerOf, type KeyKind, type Viewer } from '@shared/video/watchRule'
 import type { RemoteAuth, StreamHolder } from '../remote/auth'
 import type { VideoFeed } from './feed'
 import type { StreamInfo, VideoRelay } from './relay'
@@ -10,9 +11,20 @@ import type { StreamInfo, VideoRelay } from './relay'
 /**
  * `video.open`, `video.close`, `video.paste`, `video.copy` and `video.size`
  * on the host the asking socket is connected to (docs/agents/live-video.md).
- * `mayWatch` decides who; a source decides what: the box's browser, a window
- * in tc-computer, or a stream another host publishes here.
+ * `mayWatch` admits the key and the watch rule (shared/video/watchRule.ts)
+ * names the viewer, which every source asks again of what it shows; a source
+ * decides what: the box's browser, the Windows VM, a window in tc-computer, or
+ * a stream another host publishes here.
  */
+
+/** Who asks, by the watch rule: the viewer's kind, a managed one's sector, a name the watched computer shows. */
+export interface AskViewer {
+  kind: Viewer
+  sector: string | null
+  name: string
+  /** the Work sector of a thread of this host, for a tile it holds; absent where this host has no Work */
+  sectorOf?: (thread: string) => string | null
+}
 
 export interface VideoAsk {
   thread: string
@@ -30,6 +42,35 @@ export interface VideoAsk {
   owner?: boolean
   /** a push to the asking socket, for what rides beside a stream (the agent's click on a window) */
   push?: (push: ComputerClickPush) => void
+  /** the viewer by the watch rule; VideoRpc sets it, and an ask without it reads from its principal alone (`askViewer`) */
+  viewer?: AskViewer
+}
+
+/** The ask's viewer: VideoRpc's, else its principal's with no key known (a desktop key is `given`). */
+export function askViewer(ask: Pick<VideoAsk, 'viewer' | 'principal' | 'local'>): AskViewer {
+  if (ask.viewer) return ask.viewer
+  const { viewer, sector } = viewerOf(ask.principal, { desktop: ask.local })
+  return { kind: viewer, sector, name: ask.principal.kind === 'remote' ? ask.principal.name : 'This computer' }
+}
+
+/**
+ * Whether the viewer may watch a Work tile (the Windows VM, the box's browser) that `holder` holds: any viewer the
+ * rule lets watch Work, and a managed one only for a tile a Work thread of its own sector holds.
+ */
+export function mayWatchWorkTile(ask: Pick<VideoAsk, 'viewer' | 'principal' | 'local'>, holder: string | null): boolean {
+  const v = askViewer(ask)
+  if (v.kind !== 'managed') return mayWatchShown(v.kind, 'work')
+  const tile = holder && v.sectorOf ? v.sectorOf(holder) : null
+  return mayWatchShown(v.kind, 'work', { sector: { viewer: v.sector, tile } })
+}
+
+/** What the watch rule reads on this host: the box's bindings and giver, the Work sector of a thread. */
+export interface VideoWatchDeps {
+  /** a key's computer by kind; only the box knows (index.ts `kindOfKey`) */
+  kindOfKey?: (keyId: string) => KeyKind
+  /** a key's computer's name, for the sign on the watched computer */
+  nameOf?: (keyId: string) => string | null
+  sectorOf?: (thread: string) => string | null
 }
 
 export type VideoOpening =
@@ -88,7 +129,8 @@ export class VideoRpc {
     private readonly relay: VideoRelay,
     private readonly auth: Pick<RemoteAuth, 'mintStreamTicket'>,
     /** this host has a desktop of its own; the box does not */
-    private readonly desktop: () => boolean
+    private readonly desktop: () => boolean,
+    private readonly watch: VideoWatchDeps = {}
   ) {
     relay.onChange(() => {
       if (!this.origin.size) return
@@ -117,14 +159,18 @@ export class VideoRpc {
     via?: (ask: VideoAsk) => Promise<VideoOpening | null>
   ): Promise<VideoOpenAnswer> {
     if (!mayWatch(caller.principal, { desktop: this.desktop() })) return { ok: false, reason: 'refused' }
+    const viewer = this.viewerOf(caller.principal)
+    if (viewer.kind === 'none') return { ok: false, reason: 'refused' }
     const ask: VideoAsk = {
       thread: params.threadId,
       ...(params.computer ? { computer: params.computer } : {}),
       maxEdge: params.maxEdge,
       take: params.take === true,
-      drive: params.drive === true,
+      // a managed computer's window watches its sector's tile and never drives it (video/managedKeys.ts `driveRefusal`)
+      drive: params.drive === true && viewer.kind !== 'managed',
       principal: caller.principal,
       local: caller.principal.kind === 'local',
+      viewer,
       ...(caller.push ? { push: caller.push } : {})
     }
     for (const source of via ? [{ open: via } satisfies VideoSource] : [...this.sources, ...this.last]) {
@@ -154,6 +200,13 @@ export class VideoRpc {
       return { ok: true, stream, ticket, width: opening.width, height: opening.height, fps: opening.fps }
     }
     return { ok: false, reason: 'unsupported' }
+  }
+
+  /** The viewer a principal is on this host (shared/video/watchRule.ts `viewerOf`). */
+  viewerOf(principal: Principal): AskViewer {
+    const { viewer, sector } = viewerOf(principal, { desktop: this.desktop(), ...(this.watch.kindOfKey ? { kindOfKey: this.watch.kindOfKey } : {}) })
+    const name = principal.kind === 'remote' ? (this.watch.nameOf?.(principal.keyId) ?? principal.name) : 'This computer'
+    return { kind: viewer, sector, name, ...(this.watch.sectorOf ? { sectorOf: this.watch.sectorOf } : {}) }
   }
 
   close(stream: string, caller: VideoCaller): null {

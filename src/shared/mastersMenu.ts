@@ -1,3 +1,4 @@
+import { watchedLine } from './video/watchWords'
 import { MASTER_LANDED_TITLES, fitLine, type BatchState, type MasterBrief, type MasterBriefs } from './contract-batch'
 import type { SessionMeta } from './events'
 import { stateLine } from './notes'
@@ -421,6 +422,8 @@ export type TrayItem =
   /** words alone: no masters, or a host out of reach */
   | { kind: 'note'; label: string }
   | { kind: 'open'; label: string }
+  /** his Stop on a watched Mac: every stream of its windows to elsewhere ends (video/watchers.ts) */
+  | { kind: 'stopWatching'; label: string }
 
 /**
  * The menu: the masters that need him, a rule, the rest, then a line for
@@ -428,8 +431,16 @@ export type TrayItem =
  * door to the window. No counts and no headings: a row that needs him says
  * what he must do, in the status vocabulary's words ("Needs you", "Gate failed").
  */
-export function trayMenu(rows: readonly MasterRow[], opts: { app: string; down?: readonly string[] }): TrayItem[] {
+export function trayMenu(rows: readonly MasterRow[], opts: { app: string; down?: readonly string[]; watchedFrom?: readonly string[]; masters?: boolean }): TrayItem[] {
   const items: TrayItem[] = []
+  // Watched from elsewhere comes first: the sign (docs/agents/live-video.md "The sign"), with his Stop
+  const watched = watchedLine(opts.watchedFrom ?? [])
+  if (watched) items.push({ kind: 'note', label: watched }, { kind: 'stopWatching', label: 'Stop watching' }, { kind: 'separator' })
+  // the item is there only as the sign, his masters' setting off: no masters' rows
+  if (opts.masters === false) {
+    items.push({ kind: 'open', label: `Open ${opts.app}` })
+    return items
+  }
   const item = (row: MasterRow): TrayItem => ({ kind: 'master', hostId: row.hostId, id: row.id, label: row.title, sublabel: row.says })
   const first = rows.filter((r) => r.needsHim)
   const rest = rows.filter((r) => !r.needsHim)

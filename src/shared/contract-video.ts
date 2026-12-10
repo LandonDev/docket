@@ -128,8 +128,34 @@ export const VideoRequestSchemas = [
    * → VideoSizeAnswer: the guest's size, on his say alone. The paste gate (a `drive` stream this socket opened, while
    * he drives), never a phone's key, and of his streams only the one that last sent input.
    */
-  request('video.size', VideoSizeParamsSchema)
+  request('video.size', VideoSizeParamsSchema),
+  /**
+   * → VideoWatchersAnswer: who watches this machine's windows from elsewhere now (the publish leg), for the sign on
+   * it; the socket then hears `video-watchers` at each change until it closes. `local`: this desktop's alone.
+   */
+  request('video.watchers', z.object({})),
+  /** → null: he stops one watcher (`id`), or every one, from the watched machine itself; `local` */
+  request('video.watchers.stop', z.object({ id: z.string().min(1).max(64).optional() }))
 ] as const
+
+/** One viewer of this machine's windows: who, from which computer or phone, since when. */
+export const VideoWatcherSchema = z.object({
+  id: z.string(),
+  /** the viewer by the watch rule (shared/video/watchRule.ts) */
+  viewer: z.enum(['giver', 'phone', 'own']),
+  /** its computer or phone by name ("MacBook Pro") */
+  name: z.string(),
+  since: z.number()
+})
+export type VideoWatcher = z.infer<typeof VideoWatcherSchema>
+export const VideoWatchersAnswerSchema = z.object({ watchers: z.array(VideoWatcherSchema) })
+export type VideoWatchersAnswer = z.infer<typeof VideoWatchersAnswerSchema>
+
+/** Who watches this machine changed: to its own desktop's sockets that asked `video.watchers`, never a remote one. */
+export interface VideoWatchersPush {
+  push: 'video-watchers'
+  watchers: VideoWatcher[]
+}
 
 /** What `video.copy` answers: the text, or null when the far clipboard holds none; `truncated` past its cap. */
 export const VideoCopyAnswerSchema = z.object({ text: z.string().nullable(), truncated: z.boolean().optional() })

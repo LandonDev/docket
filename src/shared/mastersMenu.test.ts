@@ -652,6 +652,24 @@ describe('trayMenu', () => {
     ])
   })
 
+  it('says first who watches this Mac from elsewhere, with his Stop (the sign)', () => {
+    expect(trayMenu([], { app: 'Docket', watchedFrom: ['MacBook Pro', 'iPhone', 'MacBook Pro'] }).slice(0, 3)).toEqual([
+      { kind: 'note', label: 'Being watched from MacBook Pro and iPhone' },
+      { kind: 'stopWatching', label: 'Stop watching' },
+      { kind: 'separator' }
+    ])
+    expect(trayMenu([], { app: 'Docket', watchedFrom: [] })[0]).toEqual({ kind: 'note', label: 'No masters at work' })
+  })
+
+  it('is the sign alone while his masters setting is off', () => {
+    expect(trayMenu(rows, { app: 'Docket', watchedFrom: ['iPhone'], masters: false })).toEqual([
+      { kind: 'note', label: 'Being watched from iPhone' },
+      { kind: 'stopWatching', label: 'Stop watching' },
+      { kind: 'separator' },
+      { kind: 'open', label: 'Open Docket' }
+    ])
+  })
+
   it('carries no count anywhere', () => {
     const text = JSON.stringify(trayMenu(rows, { app: 'Docket' }))
     expect(text).not.toMatch(/\b\d+ (masters?|threads?|need)/i)

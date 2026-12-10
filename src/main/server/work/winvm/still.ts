@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Capability } from '@shared/capabilities'
 import type { WinvmStill } from '@shared/contract-work-winvm'
 import { mayWatch } from '@shared/video/access'
+import { isManagedKey } from '../../video/managedKeys'
 import type { Caller } from '../modules'
 
 /**
@@ -61,6 +62,8 @@ export class VmStill {
 export function stillRefusal(by: Caller, desktop: boolean): string | null {
   if (by.kind === 'model') return 'forbidden: work.winvm.still is not a thread\'s'
   const principal = by.kind === 'local' ? ({ kind: 'local' } as const) : ({ kind: 'remote', keyId: by.keyId ?? '', name: '', audience: by.audience ?? 'mcp', caps: by.caps as Capability[] } as const)
+  // the watch rule (shared/video/watchRule.ts): nobody holds a sleeping VM, so a managed computer's window never has its still
+  if (principal.kind === 'remote' && isManagedKey(principal.keyId)) return "forbidden: a managed computer's window sees the Windows VM only while its own sector's thread holds it"
   if (mayWatch(principal, { desktop })) return null
   return by.kind === 'local' ? "forbidden: work.winvm.still is not served on this host's own socket" : 'forbidden: work.winvm.still needs approve'
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { VIDEO_MAX_EDGE, VIDEO_MIN_EDGE, VIDEO_REFUSALS } from './contract-video'
+import { PUBLISH_VIEWERS } from './video/watchRule'
 
 /**
  * The publish leg of live video (docs/agents/live-video.md "From his other
@@ -30,8 +31,12 @@ export const VideoPublishArgsSchema = z.object({
   publish: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
   ticket: z.string().min(1).max(256),
   maxEdge: z.number().int().min(VIDEO_MIN_EDGE).max(VIDEO_MAX_EDGE),
-  /** the viewer's key is his own desktop's: a machine whose switch he never set publishes to it alone */
-  owner: z.boolean().optional()
+  /** the viewer's key is his own desktop's: a machine whose switch he never set publishes to it alone. A box before S1 sends only this */
+  owner: z.boolean().optional(),
+  /** the viewer by the watch rule (shared/video/watchRule.ts): the machine asks the rule again with its own switch */
+  viewer: z.enum(PUBLISH_VIEWERS).optional(),
+  /** the viewer's computer or phone by name, for the sign on the watched machine ("Being watched from MacBook Pro") */
+  viewerName: z.string().min(1).max(120).optional()
 })
 export type VideoPublishArgs = z.infer<typeof VideoPublishArgsSchema>
 /** A `video.publish` call's params: the asking host and its args. */

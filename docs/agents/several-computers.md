@@ -346,8 +346,9 @@ Every computer but the box has one kind (src/shared/computerKind.ts):
 | `managed` | someone else administers it (his Purdue PC), with who and the one Work sector it serves | Managed by Purdue |
 
 `KIND_RULES` says what each kind gets: its default for every synced kind (follow and edit, follow, or off), whether
-harness config and memory may sync there, whether placement may pick it, and whether its screen may be watched. No
-rule reads the table yet; the lanes that add each switch do.
+harness config and memory may sync there, whether placement may pick it, and whether its screen may be watched. The
+watch rule reads `watched` (src/shared/video/watchRule.ts, live-video.md "Who may watch"): a kind that may not be
+watched has its switch off while he never set it. The other rules wait for the lanes that add each switch.
 
 **Where it lives.** On the box's binding of the computer (devices/binding.ts): the column `computer_kind` (the
 binding's `kind` is its newest letter's), with `managed_by` and `managed_sector` for a managed one. A binding with no
@@ -361,7 +362,8 @@ key that is not the giver's, with no binding, reads as `admin` ("Holds a full ke
 (`HostPresence.kind`, `.managed`; `HostRelay.setKindOf`), and says the list again when the giver sets a kind. A
 window keeps it on its hello (`Hello.kinds`, `kindsOf`; a `presence` push updates it) and a computer's page draws one
 read-only row, Kind (`pc.kind`, `useKindLine` in lib/settings/computerKind.ts), only once the box has said it. The
-kind is words only: nothing is refused by it yet.
+kind is words, and since S1 also who may watch whom: the watch rule reads a viewer's key as its computer's kind on
+the box (live-video.md "Who may watch").
 
 ## Who may act on whom
 
@@ -375,7 +377,9 @@ Each verb is one row of `MAY_ACT`: `name`, `update`, `restart`, `manage`, `want`
 only for its name, update and restart, and a given computer for nothing it manages; an `own` computer reaches other
 `own` computers, the giver only once turned on there, and never the box's deploy, wants, the giver's sync policy or
 its asks; always-asks are the giver's window's or the phone's alone. A verb with no row throws, so a lane cannot
-forget one (computerKind.test.ts). G1 adds the rows; no method asks them yet, and B1 adds the switches.
+forget one (computerKind.test.ts). G1 adds the rows; no method asks them yet, and B1 adds the switches. Watching is
+not a row: it has its own table, the watch rule (src/shared/video/watchRule.ts), since its cells read the watched
+computer's switch and a Work tile's sector.
 
 **Tests.** `src/shared/computerKind.test.ts` (every rule names every kind, `mayAct` as a table, a verb with no row),
 `devices/binding.test.ts`, `devices/giverDevices.test.ts`, `remote/relay.test.ts`, and

@@ -134,6 +134,11 @@ describe("railFootRows", () => {
     expect(railFootRows({ signIn: false, update: false, hosts: 3 })[0]).toBe("hosts");
   });
 
+  it("leads with the sign that this computer is watched, before everything else", () => {
+    expect(railFootRows({ watched: true, signIn: true, update: true, hosts: 1 })).toEqual(["watched", "signIn", "update", "away", "settings"]);
+    expect(railFootRows({ watched: false, signIn: false, update: false, hosts: 1 })).not.toContain("watched");
+  });
+
   it("leads with the sign-in on first run, before the update, and leaves it out when there is an account", () => {
     expect(railFootRows({ signIn: true, update: true, hosts: 1 })).toEqual(["signIn", "update", "away", "settings"]);
     expect(railFootRows({ signIn: false, update: true, hosts: 1 })).not.toContain("signIn");

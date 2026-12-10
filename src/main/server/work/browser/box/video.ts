@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 import { VIDEO_FPS, type VideoRefusal } from '@shared/contract-video'
 import type { StreamInfo, VideoRelay } from '../../../video/relay'
-import type { VideoAsk, VideoOpening, VideoSource } from '../../../video/rpc'
+import { mayWatchWorkTile, type VideoAsk, type VideoOpening, type VideoSource } from '../../../video/rpc'
 import type { BoxChromium } from './chromium'
 import { displayEnv, displayPixels } from './display'
 import type { BoxEngines } from './engine'
@@ -94,6 +94,8 @@ export class BoxVideo implements VideoSource {
     const target = deps.pageOf(ask.thread)
     // not a page of this browser: another source may know the thread
     if (!target) return null
+    // the watch rule: a managed computer's window sees a page only when a Work thread of its own sector shows it
+    if (!mayWatchWorkTile(ask, ask.thread)) return this.refuse('refused')
     const display = deps.browser.display
     if (!deps.browser.running || !display) return this.refuse(!deps.setting() ? 'off' : !deps.installed() ? 'no-tools' : 'unsupported')
     const url = await deps.urlOf(target)

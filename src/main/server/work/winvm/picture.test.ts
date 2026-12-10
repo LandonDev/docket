@@ -102,6 +102,61 @@ describe("the Windows VM's row", () => {
     expect(t.picture.rows()[0]!.idle).toBeUndefined()
   })
 
+  it("goes to a managed computer's window only while a Work thread of its own sector holds it (the watch rule)", async () => {
+    const t = setup({ holder: 'purdue-thread' })
+    const managed = { kind: 'managed' as const, sector: 'purdue', name: 'Purdue PC', sectorOf: (thread: string) => (thread === 'purdue-thread' ? 'purdue' : 'cosmic') }
+    const remote = { kind: 'remote' as const, keyId: 'k', name: 'Purdue PC', audience: 'client' as const, caps: ['approve' as const] }
+    expect(await t.picture.open({ ...ask(), principal: remote, local: false, viewer: managed })).toMatchObject({ ok: true })
+    t.hold('cosmic-thread')
+    expect(await t.picture.open({ ...ask(), principal: remote, local: false, viewer: managed })).toEqual({ ok: false, reason: 'refused' })
+    t.hold(null)
+    expect(await t.picture.open({ ...ask(), principal: remote, local: false, viewer: managed })).toEqual({ ok: false, reason: 'refused' })
+    // a given computer's window sees it as before
+    expect(await t.picture.open({ ...ask(), principal: remote, local: false, viewer: { kind: 'given', sector: null, name: 'PC' } })).toMatchObject({ ok: true })
+    // the VM changes hands while the engine starts: asked again, refused, and the engine given back
+    t.hold('purdue-thread')
+    const opening = t.picture.open({ ...ask(), principal: remote, local: false, viewer: managed })
+    t.hold('cosmic-thread')
+    expect(await opening).toEqual({ ok: false, reason: 'refused' })
+    expect(t.leases.at(-1)!.released).toBe(1)
+  })
+
+  it("ends a managed window's stream once the VM passes out of its sector, or to him", async () => {
+    const t = setup({ holder: 'purdue-thread' })
+    const start = vi.spyOn(EngineFeed.prototype, 'start').mockImplementation(() => {})
+    try {
+      const sectors: Record<string, string> = { 'purdue-thread': 'purdue', 'purdue-2': 'purdue', 'cosmic-thread': 'cosmic' }
+      const rpc = new VideoRpc(t.relay, { mintStreamTicket: () => ({ ticket: 'k', expiresIn: 30 }) }, () => false, {
+        kindOfKey: (id) => (id === 'purdue-pc' ? { kind: 'managed', sector: 'purdue' } : { kind: 'giver' }),
+        sectorOf: (thread) => sectors[thread] ?? null
+      })
+      rpc.addSource(t.picture)
+      const open = async (keyId: string) => {
+        const answer = await rpc.open({ threadId: 'vm:windows', computer: VM_COMPUTER, maxEdge: 640 }, { connectionId: keyId, connection: {}, principal: { kind: 'remote', keyId, name: keyId, audience: 'client', caps: ['approve'] } })
+        if (!answer.ok) throw new Error(answer.reason)
+        return answer.stream
+      }
+      const purdue = await open('purdue-pc')
+      const giver = await open('giver')
+      const live = () => t.relay.list().map((s) => s.id)
+      // another thread of the same sector keeps it
+      t.hold('purdue-2')
+      t.picture.rowsChanged()
+      expect(live()).toEqual([purdue, giver])
+      t.hold('cosmic-thread')
+      t.picture.rowsChanged()
+      expect(live()).toEqual([giver])
+      // his Take over ends a managed window's stream too: nobody's sector holds it then
+      const again = (t.hold('purdue-thread'), await open('purdue-pc'))
+      t.picture.setDriving(true)
+      expect(live()).not.toContain(again)
+      expect(live()).toContain(giver)
+    } finally {
+      start.mockRestore()
+      t.relay.shutdown()
+    }
+  })
+
   it('offers no Take over where the VM has no window', () => {
     expect(setup({ display: false, missingTool: 'qemu-window' }).picture.rows()[0]).toMatchObject({ pictureOnly: true })
     expect(setup().picture.rows()[0]!.pictureOnly).toBeUndefined()

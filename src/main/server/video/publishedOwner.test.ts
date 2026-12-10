@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { Capability, Principal } from '@shared/capabilities'
+import type { HostKind } from '@shared/computerKind'
 import type { VideoPublishArgs } from '@shared/contract-videopublish'
+import type { Viewer } from '@shared/video/watchRule'
 import { VideoPublishing } from './published'
 
-/** The box tells the machine whose windows a viewer asks for whether that viewer is on his own desktop's key (F-default-allow.md row 24). */
-describe('a publish ask names an owner viewer', () => {
-  const ask = async (principal: Principal): Promise<VideoPublishArgs> => {
+/**
+ * The box asks the watch rule before it asks a machine to publish, and tells the machine who watches: the viewer's
+ * kind, its name for the sign, and `owner` for a machine before S1 (F-default-allow.md row 24).
+ */
+describe('a publish ask names its viewer', () => {
+  const ask = async (viewer: Viewer | null, o: { kind?: HostKind | null; principal?: Principal; turnedOn?: boolean } = {}): Promise<{ args: VideoPublishArgs | undefined; reason: string | null }> => {
     const calls: VideoPublishArgs[] = []
     const publishing = new VideoPublishing({
       auth: { mintStreamTicket: () => ({ ticket: 't'.repeat(16) }), consumeStreamTicket: () => null } as never,
@@ -13,15 +18,46 @@ describe('a publish ask names an owner viewer', () => {
         calls.push(args)
         return { ok: false, reason: 'off' }
       },
-      macOf: () => ({ mac: 'mac-env', key: 'box-env:t1' })
+      macOf: () => ({ mac: 'mac-env', key: 'box-env:t1' }),
+      kindOf: () => (o.kind === undefined ? 'own' : o.kind),
+      turnedOn: () => o.turnedOn === true
     })
-    await publishing.open({ thread: 't1', maxEdge: 1280, take: false, drive: false, principal, local: false })
-    return calls[0]!
+    const principal = o.principal ?? key(['read', 'operate', 'approve', 'admin'])
+    const answer = await publishing.open({ thread: 't1', maxEdge: 1280, take: false, drive: false, principal, local: false, ...(viewer ? { viewer: { kind: viewer, sector: null, name: 'MacBook Pro' } } : {}) })
+    return { args: calls[0], reason: answer && !answer.ok ? answer.reason : null }
   }
-  const key = (caps: Capability[], audience: 'client' | 'mcp' = 'client'): Principal => ({ kind: 'remote', keyId: 'k', name: 'K', audience, caps })
+  const key = (caps: Capability[]): Principal => ({ kind: 'remote', keyId: 'k', name: 'K', audience: 'client', caps })
 
-  it('for his desktop\'s key, and for no phone, lesser key or given computer\'s', async () => {
-    expect((await ask(key(['read', 'operate', 'approve', 'admin']))).owner).toBe(true)
-    for (const caps of [['read', 'operate', 'approve'], ['read', 'operate', 'approve', 'admin', 'device']] as Capability[][]) expect((await ask(key(caps))).owner).toBeUndefined()
+  it("the giver's window and an own one: owner, their kind and name", async () => {
+    expect((await ask('giver')).args).toMatchObject({ owner: true, viewer: 'giver', viewerName: 'MacBook Pro' })
+    expect((await ask('own')).args).toMatchObject({ owner: true, viewer: 'own' })
+  })
+
+  it('the phone: its kind, never owner, so a machine before S1 needs its switch on', async () => {
+    const { args } = await ask('phone')
+    expect(args?.viewer).toBe('phone')
+    expect(args?.owner).toBeUndefined()
+  })
+
+  it("a given or managed computer's window is refused on the box: the machine is never asked", async () => {
+    for (const v of ['given', 'managed', 'none'] as const) expect(await ask(v)).toEqual({ args: undefined, reason: 'refused' })
+  })
+
+  it("no viewer of the box's: a full key it knows no computer for counts as given", async () => {
+    expect(await ask(null)).toEqual({ args: undefined, reason: 'refused' })
+  })
+
+  it('a given or managed machine is never asked, nor one the box knows no kind for', async () => {
+    for (const kind of ['given', 'managed', null] as const) expect((await ask('giver', { kind })).reason).toBe('refused')
+  })
+
+  it('an old full key reads as his own machine', async () => {
+    expect((await ask('giver', { kind: 'admin' })).args?.viewer).toBe('giver')
+  })
+
+  it("an own window watches the giver only once he turned it on there", async () => {
+    expect((await ask('own', { kind: 'giver' })).reason).toBe('refused')
+    expect((await ask('own', { kind: 'giver', turnedOn: true })).args?.viewer).toBe('own')
+    expect((await ask('giver', { kind: 'giver' })).args?.viewer).toBe('giver')
   })
 })

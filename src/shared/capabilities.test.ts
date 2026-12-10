@@ -79,6 +79,9 @@ describe('METHOD_CAPABILITY', () => {
         // The computer history is pictures of the person's windows and the reads off them: this desktop's alone.
         'computer.history.read',
         'computer.history.step',
+        // Who watches this machine and his Stop: the watched desktop's own sign.
+        'video.watchers',
+        'video.watchers.stop',
         // Settings → Computer use: this Mac's own values.
         'computer.settings.get',
         'computer.settings.set',

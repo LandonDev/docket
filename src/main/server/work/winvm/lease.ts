@@ -45,6 +45,7 @@ export class VmLease {
   private readonly waiting = new Set<string>()
   private owner = false
   private readonly clock: LeaseClock
+  private readonly holderListeners = new Set<() => void>()
 
   constructor(private readonly o: LeaseOptions) {
     this.clock = o.clock ?? REAL
@@ -63,13 +64,26 @@ export class VmLease {
       return vmInUseLine(this.o.title(this.holder.pane))
     }
     this.clear()
+    const before = this.holderPane()
     this.holder = { pane, settledAt: null }
+    this.moved(before)
     return null
   }
 
   /** The thread whose pane holds the machine, or null. */
   holderPane(): string | null {
     return this.holder?.pane ?? null
+  }
+
+  /** Told each time the pane that holds the machine changes (the VM's picture asks the watch rule again). */
+  onHolder(fn: () => void): () => void {
+    this.holderListeners.add(fn)
+    return () => void this.holderListeners.delete(fn)
+  }
+
+  private moved(before: string | null): void {
+    if (this.holderPane() === before) return
+    for (const fn of [...this.holderListeners]) fn()
   }
 
   /**
@@ -102,7 +116,9 @@ export class VmLease {
       this.clear()
       // the thread he took it from is stopped (computer/drive.ts): it is woken when he hands back, as one turned away is
       if (this.holder) this.waiting.add(this.holder.pane)
+      const before = this.holderPane()
       this.holder = null
+      this.moved(before)
     } else this.release()
   }
 
@@ -113,7 +129,9 @@ export class VmLease {
   /** Frees the machine and wakes every thread that was turned away. */
   release(): void {
     this.clear()
+    const before = this.holderPane()
     this.holder = null
+    this.moved(before)
     if (this.owner) return
     const woken = [...this.waiting]
     this.waiting.clear()

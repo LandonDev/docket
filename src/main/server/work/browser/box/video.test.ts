@@ -142,6 +142,15 @@ describe('the box browser as a source of video', () => {
     ])
   })
 
+  it("shows a page to a managed computer's window only when a Work thread of its own sector holds it (the watch rule)", async () => {
+    const r = rig()
+    const sectorOf = (thread: string): string | null => (thread === 'a' ? 'purdue' : null)
+    const remote = { kind: 'remote' as const, keyId: 'k', name: 'Purdue PC', audience: 'client' as const, caps: ['approve' as const] }
+    expect(await r.open('a', { principal: remote, local: false, viewer: { kind: 'managed', sector: 'cosmic', name: 'Purdue PC', sectorOf } })).toEqual({ ok: false, reason: 'refused' })
+    expect(r.leases).toHaveLength(0)
+    expect(await r.open('a', { principal: remote, local: false, viewer: { kind: 'managed', sector: 'purdue', name: 'Purdue PC', sectorOf } })).toMatchObject({ ok: true })
+  })
+
   it('answers the display’s own pixels as the stream’s size: 2560×1600 on a display at scale 2', async () => {
     const r = rig()
     r.state.scale = 2

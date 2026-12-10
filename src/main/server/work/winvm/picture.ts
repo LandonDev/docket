@@ -10,7 +10,7 @@ import { previewRefusal, type PreviewAccess, type Viewer } from '../../computer/
 import { PreviewGate } from '../../computer/previewGate'
 import type { InputEvent } from '@shared/video/nsl1'
 import type { StreamInfo, VideoRelay } from '../../video/relay'
-import type { VideoAsk, VideoOpening, VideoSource } from '../../video/rpc'
+import { mayWatchWorkTile, type VideoAsk, type VideoOpening, type VideoSource } from '../../video/rpc'
 import { EngineFeed } from '../browser/box/engineFeed'
 import type { VmScreen } from './window'
 import { askedMode, type VmDisplay } from './display'
@@ -85,7 +85,7 @@ export class VmPicture implements VideoSource {
   private handBack: (() => void) | null = null
   readonly previews: VmPreviews
   /** each drive or watch stream's feed by its stream id, for a paste */
-  private readonly streams = new Map<string, { feed: EngineFeed; push?: VideoAsk['push'] }>()
+  private readonly streams = new Map<string, { feed: EngineFeed; push?: VideoAsk['push']; ask: Pick<VideoAsk, 'viewer' | 'principal' | 'local'> }>()
 
   constructor(private readonly d: VmPictureDeps) {
     this.awake = d.state()?.state === 'awake'
@@ -148,8 +148,16 @@ export class VmPicture implements VideoSource {
     return () => void this.rowListeners.delete(fn)
   }
 
-  /** The thread that holds the machine changed (B5's lease): the row's title follows it. */
+  /**
+   * The thread that holds the machine changed (B5's lease), or he took it over: the row's title follows it, and a
+   * stream the watch rule no longer lets its viewer have ends (a managed window's, once another sector holds it).
+   */
   rowsChanged(): void {
+    const holder = this.owner ? null : (this.d.holder?.() ?? null)
+    this.d.relay.endWhere((s) => {
+      const held = this.streams.get(s.id)
+      return !!held && !mayWatchWorkTile(held.ask, holder)
+    }, 'ended')
     const rows = this.rows()
     for (const fn of [...this.rowListeners]) fn(rows)
   }
@@ -184,6 +192,8 @@ export class VmPicture implements VideoSource {
    */
   async open(ask: VideoAsk): Promise<VideoOpening | null> {
     if (ask.computer !== VM_COMPUTER) return null
+    // the watch rule: a managed computer's window sees the VM only while a Work thread of its own sector holds it
+    if (!mayWatchWorkTile(ask, this.owner ? null : (this.d.holder?.() ?? null))) return refuse('refused')
     if (this.d.state()?.state !== 'awake') return refuse('unsupported')
     if (!this.d.screen.env) this.d.screen.adopt()
     const size = this.d.screen.size
@@ -197,6 +207,11 @@ export class VmPicture implements VideoSource {
       return refuse('unsupported')
     }
     if (!lease) return refuse('busy')
+    // the VM may have changed hands while the engine started: the rule is asked again before a frame leaves
+    if (!mayWatchWorkTile(ask, this.owner ? null : (this.d.holder?.() ?? null))) {
+      lease.release()
+      return refuse('refused')
+    }
     // a drive stream only while he drives: the relay passes input by what it was told, so it is told at every open
     this.d.relay.setDriver(VM_COMPUTER, this.owner)
     const scope = ask.drive && this.owner ? 'drive' : 'watch'
@@ -213,7 +228,7 @@ export class VmPicture implements VideoSource {
       tag: VM_COMPUTER,
       captureClock: true,
       ...(this.d.hardwareCursor?.() === false ? { cursor: false as const } : {}),
-      opened: (stream) => this.streams.set(stream, { feed, push: ask.push })
+      opened: (stream) => this.streams.set(stream, { feed, push: ask.push, ask })
     }
   }
 

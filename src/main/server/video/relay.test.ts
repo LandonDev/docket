@@ -477,7 +477,8 @@ describe('VideoRpc', () => {
     expect(answer).toMatchObject({ ok: true, ticket: 'ticket-1', width: 1280, height: 800, fps: 120 })
     if (!answer.ok) throw new Error()
     expect(minted).toEqual([{ stream: answer.stream, scope: 'watch', holder: { keyId: 'k1' } }])
-    expect(s.asks).toEqual([{ thread: 't1', maxEdge: 1280, take: true, drive: false, principal: key(['approve', 'read']), local: false }])
+    // a key the host knows no computer for watches as a given computer's (shared/video/watchRule.ts)
+    expect(s.asks).toEqual([{ thread: 't1', maxEdge: 1280, take: true, drive: false, principal: key(['approve', 'read']), local: false, viewer: { kind: 'given', sector: null, name: 'Phone' } }])
     expect(relay.list()).toMatchObject([{ id: answer.stream, thread: 't1', scope: 'watch', group: 'pane', joined: false }])
   })
 

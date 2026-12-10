@@ -91,8 +91,8 @@ too.
 
 ## Who may watch
 
-One rule, `mayWatch` (`src/shared/video/access.ts`), decides for video and
-for the JPEG preview of the box's browser:
+Two checks, in this order. `mayWatch` (`src/shared/video/access.ts`) admits
+the key:
 
 - A remote caller needs `approve` on a `client` key. An `mcp` key and a key
   without `approve` never get a picture.
@@ -100,6 +100,100 @@ for the JPEG preview of the box's browser:
   may watch. On a host with no desktop (the box) it is refused: any process
   of the `agents` user reaches that socket as admin, the app bridge and a
   code thread's shell among them.
+
+Then the watch rule (`src/shared/video/watchRule.ts`, lane S1 of plan two)
+says whom that viewer may watch, by the kinds of computer
+(several-computers.md "Kinds of computer"). `video.open` names the viewer
+(`VideoRpc.viewerOf`: the box's binding of the key's computer, else the
+giver's key, else an old full key; a phone's key is the phone) and every
+source asks the rule again of what it shows (`mayWatchWorkTile` for the
+Windows VM and the box's browser; `mayAskToWatch` on the box and
+`mayWatchShown` on the machine for a Mac's or a PC's window).
+
+| Viewer ↓ / shown → | the giver | an `own` computer | a given one | a managed one | the VM, the box's browser |
+|---|---|---|---|---|---|
+| the giver's window | by its switch | by its switch | no | no | yes |
+| his phone | by its switch, "and my phone" | by its switch, "and my phone" | no | no | yes |
+| an `own` computer's window | only once he turned it on at the giver | by its switch | no | no | yes |
+| a given computer's window | no | no | no | no | yes |
+| a managed computer's window | no | no | no | no | only a tile a Work thread of its own sector holds |
+| a thread's tool, the box's own socket, an `mcp` key | never | never | never | never | never |
+
+- **Its switch** is the watched computer's `computer.video.remote`, read as
+  three values (`watchSwitchOf`): `'0'` off, `'1'` my computers and my
+  phone, unset my computers on a kind that may be watched
+  (`KIND_RULES.watched`), else off. A window needs either on value; the
+  phone needs the one with the phone.
+- **An old full key** that is not the giver's counts as a given computer's
+  when it watches. A Mac on such a key reads as `own` when it is watched
+  (`shownKind`), so his own Macs stay watchable until he marks them.
+- **Turned on at the giver**: no switch says so yet, so an `own` window
+  never watches the giver; the box refuses that cell before it asks.
+- **A Work tile is asked again** once its engine is in hand, so a VM that
+  changed hands while one started never gives the old holder's viewer a frame.
+- **A tile's sector** is the Work sector of the Work home of the thread that
+  holds it (the VM's lease holder, the browser page's thread; its workspace
+  or its project's, `workHomeOfSession`), read on the box (`sectorOf` in
+  index.ts). A tile nobody holds, or one a code thread holds, is never a
+  managed window's. The rule is asked again as the VM changes hands
+  (`VmLease.onHolder`, `VmPicture.rowsChanged`) and at his Take over: a
+  stream it no longer allows ends.
+- **The box's binding wins** over what a key said of itself when it paired:
+  a bound computer, or any `device` key, is never the phone. A phone key
+  paired before keys said `client` reads as given: it keeps the VM and the
+  box's browser, and pairs again for a Mac's windows.
+- **A kind changed** (`devices.kind`) ends that computer's streams, so the
+  next open asks the rule again.
+- **Take over** (`computer.drive`, and `work.browser.drive` under its old
+  name) is refused to a managed computer's key, whatever caps it holds
+  (`driveRefusal`, video/managedKeys.ts): it would stop threads that may be
+  another sector's. Its `video.open` never asks a source for a drive stream
+  either, so it watches only, even a page he drives. His Take over ends a
+  managed window's VM stream (the VM then has no holder) but not a box
+  browser page's, whose thread still holds it: that window keeps watching
+  its own sector's page.
+- **No giver on file** names no giver viewer: until his Mac claims the giver
+  when it links, his desktop's full key watches as a given computer's and
+  sees no Mac's window.
+- **Two cells narrow what was allowed before S1**: a given computer's window
+  no longer watches a driven thread's window on a Mac whose switch is on,
+  and a managed window sees only its own sector's tiles. The 4 fps JPEG
+  picture (`previewRefusal`) and the VM's still (`stillRefusal`) name no
+  holder, so a managed window has neither.
+- **On the machine** the publish leg asks again (`VideoPublisher`, its
+  `watch` dep): the box sends the viewer's kind and name (`viewer`,
+  `viewerName` in `VideoPublishArgs`), and the machine asks the rule with its
+  own switch, reading itself as a given computer or one of his own (it
+  cannot tell the giver from another of his own; that cell is the box's). A
+  box from before S1 sends only `owner`, which the machine reads as his
+  window (else the phone) and asks the rule all the same;
+  the new box still sends `owner` for a window and never for the phone, so a
+  machine from before S1 reads the switch as it did.
+
+## The sign
+
+A Mac or a PC whose windows go elsewhere says so on itself, with Stop
+(`video/watchers.ts`):
+
+- `VideoPublisher` keeps one row a stream: who (`viewer`), its computer's or
+  phone's name, since when (`VideoWatcher`, contract-video.ts).
+- `video.watchers` (`local`) answers the rows and the socket then hears
+  `video-watchers` at each change; `video.watchers.stop {id?}` (`local`) ends
+  one stream or every one. Neither reaches a key, the phone or the relay.
+- **Docket's window**: the rail foot's first row while anyone watches
+  (`chrome/WatchedLine.tsx`, `railFootRows`' `watched`), "MacBook Pro is
+  watching", names first so a narrow rail keeps who; its press is Stop, and
+  it leaves with the last watcher. `lib/videoWatchers.ts` keeps the rows; a
+  page at `/ui` reads none.
+- **The menu bar** (src/main/tray.ts): while anyone watches, the item is
+  there even with "masters in the menu bar" off, its glyph lit, its tooltip
+  and first row "Being watched from MacBook Pro", then "Stop watching"
+  (`trayMenu`'s `watchedFrom`). Settings still reads and sets the masters'
+  setting alone, and with it off the menu lists no masters (`masters: false`).
+- Stop ends the streams; it does not bar the viewer, who may open again as
+  the rule allows. Turning the switch off is what keeps one out.
+- A Mac's own window watching its own screen shows no sign: that is the
+  person at it.
 
 `computer.preview.*` moved from `local` to `approve` so the box's browser can
 answer a key. `previewRefusal` (computer/preview.ts) keeps a person's own
@@ -708,14 +802,15 @@ ahead of it; no screenshot was taken).
 ## From his other devices
 
 A Mac's or a PC's windows are watched from elsewhere only through the host
-that machine dials, and only while "Let my other devices watch"
-(`computer.video.remote`) is on at that machine.
+that machine dials, and only while the watch rule ("Who may watch") and
+"Let my other devices watch" (`computer.video.remote`) at that machine
+admit the viewer.
 
 1. The viewer (the phone, another desktop) asks the box `video.open`.
 2. The box asks the machine over the peer link: `video.publish { key,
-   publish, ticket, maxEdge }` (`src/shared/contract-videopublish.ts`). The
+   publish, ticket, maxEdge, viewer, viewerName }` (`src/shared/contract-videopublish.ts`). The
    ticket is a stream ticket of scope `publish`, single use, 30 seconds.
-3. The machine checks its switch and that it has saved the asking host,
+3. The machine asks the watch rule with its switch, checks that it has saved the asking host,
    opens its own window source in `budget` mode at 1280 at most, and dials
    that host's `/video-publish/<publish>?ticket=…` (subprotocol `nsl1`). It
    sends frames up the socket and takes the viewer's acks down it

@@ -7,6 +7,7 @@ import { awayVerdict } from '@shared/away'
 import { CONFIRM_KIND_INFO } from '@shared/computer/policy'
 import { ownerDrivesLine } from '../../computer/run'
 import { configureDriveSessions } from '../../computer/drive'
+import { configureManagedKey } from '../../video/managedKeys'
 import { canvas } from '../canvas/index'
 import { outbox as outboxModule } from '../outbox/index'
 import { approveKey, cast, makeRig, readKey, type Rig } from '../outbox/rig'
@@ -137,6 +138,16 @@ describe('the live browser', () => {
       await expect(browser.handle!({ id: '1', method: 'work.browser.drive', params: { sessionId: 't-work', driver } } as never, rig.work.ctx, by)).rejects.toThrow(NOT_A_PERSON)
     }
     expect(rig.woke).toEqual([])
+  })
+
+  it("a managed computer's window cannot take over, whatever its key holds (the watch rule)", async () => {
+    configureManagedKey((keyId) => keyId === 'purdue')
+    try {
+      const by = { kind: 'remote' as const, caps: ['read', 'operate', 'approve', 'device'], keyId: 'purdue', audience: 'client' as const }
+      await expect(browser.handle!({ id: '1', method: 'work.browser.drive', params: { sessionId: 't-work', driver: 'owner' } } as never, rig.work.ctx, by as never)).rejects.toThrow(/managed computer's window/)
+    } finally {
+      configureManagedKey(() => false)
+    }
   })
 
   it('a page that needs him is the one ask: taking over answers it, and a new site starts clean', async () => {

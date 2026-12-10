@@ -102,6 +102,8 @@ import type { WorkspaceMark } from "../lib/sidebarRows";
 import { DevModeSlot, TabVisitNav } from "./TitleBar";
 import { UpdateRow, useUpdateRowState } from "./UpdateRow";
 import { SignInRow, useSignInTarget } from "./SignInRow";
+import { WatchedLine } from "./WatchedLine";
+import { useVideoWatchers } from "../lib/videoWatchers";
 import { UsageMeter } from "./UsageMeter";
 import { RailWorking } from "./RailWorking";
 import { useGitDiffStats } from "../lib/gitIndexStore";
@@ -1293,13 +1295,15 @@ export function railTopRows(facts: { chats: boolean; notes: boolean; aliax: bool
   return rows;
 }
 
-export type RailFootRowId = "signIn" | "update" | "hosts" | "away" | "settings";
+export type RailFootRowId = "watched" | "signIn" | "update" | "hosts" | "away" | "settings";
 
 /** The foot's rows, in order: the sign-in while this machine has no account,
  *  the update when there is one to act on, the hosts with two or more, the
  *  Away switch, then Settings. */
-export function railFootRows(facts: { signIn: boolean; update: boolean; hosts: number }): RailFootRowId[] {
+export function railFootRows(facts: { watched?: boolean; signIn: boolean; update: boolean; hosts: number }): RailFootRowId[] {
   const rows: RailFootRowId[] = [];
+  // the sign that this computer is watched from elsewhere leads, with his Stop (WatchedLine.tsx)
+  if (facts.watched) rows.push("watched");
   if (facts.signIn) rows.push("signIn");
   if (facts.update) rows.push("update");
   if (facts.hosts >= 2) rows.push("hosts");
@@ -1337,13 +1341,17 @@ export function RailFoot({
   // the one sign that Resume or Settings lies past the edge. Its content box is watched, so a strip that lands or
   // Working that opens sets the edge with no scroll.
   const footEdges = useOverflowEdges<HTMLDivElement>("y", { content: true });
+  const watched = useVideoWatchers().length > 0;
   const ids = railFootRows({
+    watched,
     signIn: signIn !== null,
     update: update !== null,
     hosts: environments.length,
   });
   const row = (id: RailFootRowId) => {
     switch (id) {
+      case "watched":
+        return <WatchedLine key={id} />;
       case "signIn":
         return signIn ? <SignInRow key={id} provider={signIn} /> : null;
       case "update":

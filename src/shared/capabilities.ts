@@ -616,6 +616,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'video.paste': 'approve',
   'video.copy': 'approve',
   'video.size': 'approve',
+  // who watches this machine, and his Stop, on the watched machine itself (the sign, contract-video.ts)
+  'video.watchers': 'local',
+  'video.watchers.stop': 'local',
   'computer.proofHold': 'local',
   // The thread's computer history: pictures of the person's windows and what was read off them, this desktop's alone.
   'computer.history.read': 'local',

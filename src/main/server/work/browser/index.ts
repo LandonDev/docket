@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { configureComputerDrive, driveComputer, type ComputerDriveHook } from '../../computer/drive'
+import { driveRefusal } from '../../video/managedKeys'
 import { configureOwnerDrives } from '../../computer/run'
 import { PortalSourceSchema, type BrowserState, type BrowserVideo } from '@shared/contract-work-browser'
 import { handled, NOT_HANDLED, workText } from '@shared/work'
@@ -150,6 +151,9 @@ export const browser: WorkModule = {
       case 'work.browser.drive': {
         // The agent never hands itself the wheel, and never takes it from him.
         if (by.kind === 'model') throw new Error(NOT_A_PERSON)
+        // a managed computer's window drives nothing (video/managedKeys.ts), as under `computer.drive`
+        const refused = driveRefusal(by.kind === 'remote' ? by.keyId : null)
+        if (refused) throw new Error(refused)
         return handled(await driveComputer<BrowserState>(`browser:${req.params.sessionId}`, req.params.driver, ctx.log))
       }
       case 'work.browser.video': {

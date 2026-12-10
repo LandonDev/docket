@@ -1,5 +1,6 @@
 import { app, ipcMain, Menu, nativeImage, Tray, type BrowserWindow, type MenuItemConstructorOptions, type NativeImage, type WebContents } from 'electron'
 import { trayMenu, type MasterRow, type TrayItem } from '@shared/mastersMenu'
+import { watchedLine } from '@shared/video/watchWords'
 import { APP_NAME } from '../shared/appName'
 import { glyphBitmap } from './trayGlyph'
 import { isAppWindow, openSavedWindows, targetWindow } from './windows'
@@ -34,10 +35,12 @@ export interface TrayServer {
     onChange(listener: () => void): () => void
   }
   store: { getSetting(key: string): string | null | undefined; setSetting(key: string, value: string): void }
+  /** who watches this Mac's windows from elsewhere (video/watchers.ts): the mark shows while anyone does, whatever the masters' setting */
+  watchers?: { watchers(): { name: string }[]; onWatchers(fn: () => void): () => void; stop(id?: string): void }
 }
 
 /** The menu's data as Electron's template; a master's row and the door call back, words alone are greyed. */
-export function trayTemplate(items: readonly TrayItem[], act: { master(id: string, hostId: string): void; open(): void }): MenuItemConstructorOptions[] {
+export function trayTemplate(items: readonly TrayItem[], act: { master(id: string, hostId: string): void; open(): void; stopWatching?(): void }): MenuItemConstructorOptions[] {
   return items.map((item): MenuItemConstructorOptions => {
     switch (item.kind) {
       case 'separator':
@@ -48,6 +51,8 @@ export function trayTemplate(items: readonly TrayItem[], act: { master(id: strin
         return { label: item.label, click: () => act.open() }
       case 'master':
         return { label: item.label, sublabel: item.sublabel, click: () => act.master(item.id, item.hostId) }
+      case 'stopWatching':
+        return { label: item.label, click: () => act.stopWatching?.() }
     }
   })
 }
@@ -76,7 +81,13 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
   let pending: { sessionId: string; hostId: string } | null = null
   const listening = new Map<number, WebContents>()
 
+  const watchedFrom = (): string[] => server?.watchers?.watchers().map((w) => w.name) ?? []
+  /** The masters' setting, his alone: Settings shows and sets this. */
   const isOn = (): boolean => supported && server?.store.getSetting(TRAY_SETTING) !== '0'
+  /** The item is there for the masters, or as the sign while this Mac is watched, whatever the setting says. */
+  const shown = (): boolean => isOn() || (supported && watchedFrom().length > 0)
+  /** Whether the masters' watch is held for the item: only while the setting is on. */
+  let holding = false
 
   const flush = (prefer?: BrowserWindow | null): void => {
     if (!pending) return
@@ -113,30 +124,46 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
 
   const paint = (): void => {
     if (!tray || !server) return
-    const needs = server.masters.snapshot().rows.some((row) => row.needsHim)
+    const watched = watchedLine(watchedFrom())
+    const needs = watched !== null || (holding && server.masters.snapshot().rows.some((row) => row.needsHim))
+    tray.setToolTip(watched ? `${APP_NAME}: ${watched}` : needs ? `${APP_NAME}: a master needs you` : APP_NAME)
     if (needs === lit) return
     lit = needs
     tray.setImage(glyph(needs))
-    tray.setToolTip(needs ? `${APP_NAME}: a master needs you` : APP_NAME)
   }
 
   const popUp = (): void => {
     if (!tray || !server) return
     const { rows, down } = server.masters.snapshot()
-    tray.popUpContextMenu(Menu.buildFromTemplate(trayTemplate(trayMenu(rows, { app: APP_NAME, down }), { master: (sessionId, hostId) => pressed(sessionId, hostId), open: () => openWindow(null) })))
+    const items = trayMenu(rows, { app: APP_NAME, down, watchedFrom: watchedFrom(), masters: holding })
+    tray.popUpContextMenu(Menu.buildFromTemplate(trayTemplate(items, { master: (sessionId, hostId) => pressed(sessionId, hostId), open: () => openWindow(null), stopWatching: () => server?.watchers?.stop() })))
+  }
+
+  /** The masters' watch is held while the item is there and the setting is on, and only then. */
+  const hold = (): void => {
+    if (!server) return
+    const want = !!tray && isOn()
+    if (want === holding) return
+    holding = want
+    if (want) server.masters.hold(TRAY_HOLD)
+    else server.masters.drop(TRAY_HOLD)
   }
 
   const apply = (): void => {
     if (!server) return
-    if (isOn() === !!tray) return
+    if (shown() === !!tray) {
+      hold()
+      paint()
+      return
+    }
     if (tray) {
       offChange?.()
       offChange = null
       if (settle) clearTimeout(settle)
       settle = null
-      server.masters.drop(TRAY_HOLD)
       tray.destroy()
       tray = null
+      hold()
       return
     }
     lit = false
@@ -152,7 +179,7 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
       }, GLYPH_SETTLE_MS)
       settle.unref?.()
     })
-    server.masters.hold(TRAY_HOLD)
+    hold()
     // The watch may already run for a window, with a master that needs him held: nothing would change to say so.
     paint()
   }
@@ -186,7 +213,7 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
     ipcMain.handle('debug:tray', () => {
       if (!server || !tray) return null
       const { rows, down } = server.masters.snapshot()
-      return { lit, bounds: tray.getBounds(), items: trayMenu(rows, { app: APP_NAME, down }) }
+      return { lit, bounds: tray.getBounds(), items: trayMenu(rows, { app: APP_NAME, down, watchedFrom: watchedFrom(), masters: holding }) }
     })
     ipcMain.handle('debug:tray-open', (_e, sessionId: unknown, hostId: unknown) => {
       if (typeof sessionId !== 'string') return openWindow(null)
@@ -199,6 +226,11 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
   void serverUp.then(
     (running) => {
       server = running
+      // the sign: the mark comes and goes with who watches, and says it at once
+      running.watchers?.onWatchers(() => {
+        apply()
+        paint()
+      })
       apply()
     },
     () => undefined

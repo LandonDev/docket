@@ -163,3 +163,18 @@ describe("his Take over of the Windows VM", () => {
     expect(t.lease.owns()).toBe(false)
   })
 })
+
+describe('the lease tells who holds the VM', () => {
+  it('at each change of the pane that holds it, and not when the same pane takes it again', () => {
+    const lease = new VmLease({ pane: (id) => id, title: (id) => id, wake: () => {} })
+    const seen: (string | null)[] = []
+    lease.onHolder(() => seen.push(lease.holderPane()))
+    lease.take('t1')
+    lease.take('t1')
+    lease.release()
+    lease.take('t2')
+    lease.ownerDrives(true)
+    lease.ownerDrives(false)
+    expect(seen).toEqual(['t1', null, 't2', null])
+  })
+})

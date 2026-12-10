@@ -307,7 +307,9 @@ Read the file a task touches before changing that subject.
   the chore bench is `script:e2e-computer-chores` (§21.8). [docs/agents/computer-use.md](docs/agents/computer-use.md)
 - **Live video** — the computer an agent drives as H.264 video on screen-relay's NSL1 wire
   (src/shared/video/nsl1.ts): `video.open`, `.close`, `.paste`, `.copy`, `.size` (shared/video/guestSize.ts), a ticket per stream, the
-  `/video/<stream>` socket and `VideoRelay` (src/main/server/video/), who may watch (`mayWatch`); the
+  `/video/<stream>` socket and `VideoRelay` (src/main/server/video/), who may watch (`mayWatch`, then the watch rule by kind,
+  shared/video/watchRule.ts, asked by every source and again on the watched machine), the sign there with Stop (`video.watchers`,
+  chrome/WatchedLine.tsx, the menu bar); the
   box's browser headed on a private display at twice the page's pixels (2560×1600, scale 2) under our own window manager, one `relay-engine` per
   viewer (src/main/server/work/browser/box/); the Mac's windows from tc-computer (`capture.video.*`
   on descriptor 3: Capture/VideoCapture.swift, ComputerService/Video.swift, the flow in

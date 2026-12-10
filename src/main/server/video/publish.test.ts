@@ -57,7 +57,8 @@ async function hosts(opts: { remote?: boolean; knows?: boolean } = {}) {
   const db = openDb(join(dir, 'app.db'))
   const auth = new RemoteAuth(db, { resolveHost: async () => [] })
   const relay = new VideoRelay()
-  const rpc = new VideoRpc(relay, auth, () => false)
+  // the box knows the viewer's key as the giver's and the Mac as one of his own (shared/video/watchRule.ts)
+  const rpc = new VideoRpc(relay, auth, () => false, { kindOfKey: () => ({ kind: 'giver' }) })
   const sockets = new VideoSockets(relay, auth)
   const calls: VideoPublishArgs[] = []
   const publishing = new VideoPublishing({
@@ -68,6 +69,7 @@ async function hosts(opts: { remote?: boolean; knows?: boolean } = {}) {
       return publisher.publish('box-env', args)
     },
     macOf: (thread) => (thread === 't1' ? { mac: 'mac-env', key: 'box-env:t1' } : null),
+    kindOf: () => 'own',
     joinMs: 1_000
   })
   rpc.addSource(publishing, 'last')

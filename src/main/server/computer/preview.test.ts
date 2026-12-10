@@ -377,6 +377,11 @@ describe('ComputerPreviews over tc-computer', () => {
     expect(previewRefusal(DESK, req.method)).toBeNull()
     await previews.close()
   })
+  it("gives no 4 fps picture to a managed computer's window: it names no holder (the watch rule)", () => {
+    const access = (viewer: 'managed' | 'given') => ({ principal: key(['approve', 'read']), desktop: false, box: true, viewer: () => viewer })
+    expect(previewRefusal(access('managed'), 'computer.preview.start')).toMatch(/not a managed computer's/)
+    expect(previewRefusal(access('given'), 'computer.preview.start')).toBeNull()
+  })
   it("gives the box's browser to a client key with approve, and to no other caller", async () => {
     const { previews, va, a } = await setup()
     const req = { id: 'p', method: 'computer.preview.start', params: { threadId: 't1', maxEdge: 512 } } as const

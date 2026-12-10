@@ -258,7 +258,7 @@ describe('the notice kinds', () => {
     expect(() => W.ComputerHistoryPushSchema.parse({ push: 'computer-history', call })).toThrow()
     // pictures of the person's windows and the reads off them: the Mac desktop's own socket only
     const remote: string[] = W.RemotePushSchema.options.map((o) => o.shape.push.value)
-    for (const local of ['computer-history', 'computer-frame', 'computer-click', 'computer-preview']) expect(remote).not.toContain(local)
+    for (const local of ['computer-history', 'computer-frame', 'computer-click', 'computer-preview', 'video-watchers']) expect(remote).not.toContain(local)
   })
   it("a prototype's looks push reaches a remote connection, its doc whole", () => {
     const frame = {

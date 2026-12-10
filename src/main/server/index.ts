@@ -22,7 +22,7 @@ import { HeadroomStore } from './headroom'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { createServer } from 'node:http'
 import { visibleCatalog } from '@shared/catalog'
-import { hostKind, type HostKind, type ManagedBy } from '@shared/computerKind'
+import { hostKind, type ComputerKind, type HostKind, type ManagedBy } from '@shared/computerKind'
 import { lifeosAddress } from '@shared/pagePolicy'
 import { networkRefusalOf, refusalCodeOf } from './failureKind'
 import { ClientRequestSchema, type ClientRequest, type CreateSessionReply, type ServerFrame, type ServerPush, type ServerResponse } from '@shared/contract'
@@ -135,9 +135,12 @@ import type { AppRef } from '@shared/computer/protocol'
 import { computerUnavailable } from './computer/binary'
 import { computerHooks, type ComputerHost } from './computer/mcp'
 import type { VmPreviews } from './work/winvm/picture'
+import { configureManagedKey, driveRefusal } from './video/managedKeys'
 import { ComputerPreviews, handleComputerPreview } from './computer/preview'
 import { VideoRelay } from './video/relay'
-import { VideoRpc, handleVideo } from './video/rpc'
+import { VideoRpc, askViewer, handleVideo } from './video/rpc'
+import { VideoWatchersRpc, handleVideoWatchers } from './video/watchers'
+import { mayWatchShown, watchSwitchOf, type KeyKind } from '@shared/video/watchRule'
 import { VideoSockets, refuseVideoUpgrade } from './video/sockets'
 import { VIDEO_PATH } from '@shared/contract-video'
 import { VIDEO_PUBLISH_PATH } from '@shared/contract-videopublish'
@@ -288,6 +291,7 @@ import {
   setPeerCatalogs,
   farWorkHomeOf,
   scopeFactsOf,
+  workHomeOfSession,
   workspaceOfSession,
   batchMembershipOf,
   prototypeLooksLines
@@ -562,6 +566,8 @@ export interface RunningServer {
   batches: Batches
   /** Every linked host's masters for the menu bar item (mastersWatch.ts); src/main/tray.ts starts and stops it. */
   masters: MastersWatch
+  /** Who watches this machine's windows from elsewhere, and his Stop: the menu bar's mark (src/main/tray.ts). */
+  watchers: Pick<VideoPublisher, 'watchers' | 'onWatchers' | 'stop'>
   /** The thread resources ledger (threadResources.ts); proofs record rows through `record`. */
   resources: ThreadResources
   /** The devices hub (devices/hostDevices.ts), over the `devices` option's gatherer. */
@@ -1599,7 +1605,7 @@ export async function startServer(
     // A phone relayed to a Mac asks for one of that Mac's windows: the Mac publishes it here (video/published.ts).
     video: async (req, lane) => {
       const caller = { principal: lane.principal, connection: lane.connection, connectionId: 'relay', alive: lane.alive }
-      if (req.method === 'video.open') return { handled: true, result: await videoRpc.open(req.params, caller, (ask) => videoPublishing.from(lane.envId, ask.thread, ask.maxEdge)) }
+      if (req.method === 'video.open') return { handled: true, result: await videoRpc.open(req.params, caller, (ask) => videoPublishing.from(lane.envId, ask.thread, ask.maxEdge, askViewer(ask))) }
       if (req.method === 'video.close') return { handled: true, result: videoRpc.close(req.params.stream, caller) }
       return { handled: false }
     },
@@ -2274,7 +2280,33 @@ export async function startServer(
   const hasDesktop = (): boolean => options.desktop ?? personsDesktop()
   const videoRelay = new VideoRelay()
   const videoSockets = new VideoSockets(videoRelay, remoteAuth)
-  const videoRpc = new VideoRpc(videoRelay, remoteAuth, hasDesktop)
+  // The watch rule (shared/video/watchRule.ts) reads a viewer's key as its computer's kind on the box: a live binding's,
+  // else the giver's, else an old full key. No giver on file names no giver viewer: a full key then watches as given.
+  const watchKindOfKey = (keyId: string): KeyKind => {
+    const b = deviceBindings.byKey(keyId)
+    if (b) {
+      if (b.state !== 'active' && b.state !== 'stopped') return null
+      const k = deviceBindings.kindOf(b.envId)
+      return { kind: k?.kind ?? 'given', sector: k?.managed?.sector ?? null }
+    }
+    if (givers.isGiver(keyId)) return { kind: 'giver' }
+    return fullKey(keyId) ? { kind: 'admin' } : null
+  }
+  const videoRpc = new VideoRpc(videoRelay, remoteAuth, hasDesktop, {
+    kindOfKey: watchKindOfKey,
+    nameOf: (keyId) => {
+      const b = deviceBindings.byKey(keyId)
+      return (b ? hostNameOf(b.envId) : null) ?? (givers.isGiver(keyId) ? (givers.giver()?.name ?? null) : null)
+    },
+    // a tile's sector is its holder's: a Work thread's workspace's
+    sectorOf: (thread) => {
+      const meta = store.getSession(thread)
+      if (meta?.scope !== 'work') return null
+      // its Work home: the workspace, or a project's, as every Work rule reads it (work/scope.ts)
+      const home = workHomeOfSession(scopeFactsOf(registry), meta)
+      return home && typeof home !== 'string' ? (home.sector ?? null) : null
+    }
+  })
   remoteAuth.onRevoke((keyId) => videoRelay.revoke(keyId))
   remoteAuth.onFarewell((keyId) => videoRelay.revoke(keyId))
   computerHooks.current = computer
@@ -2292,15 +2324,23 @@ export async function startServer(
     macOf: (thread) => {
       const mac = macTools.macPeerOf(thread).macPeer
       return mac ? { mac, key: macComputerKey(environmentId, thread) } : null
-    }
+    },
+    kindOf: (mac) => kindHere(mac)?.kind ?? null
   })
   videoRpc.addSource(videoPublishing, 'last')
+  // This machine by the watch rule: a given computer, else one of his own. It cannot tell the giver from another of his
+  // own; that cell (an own window watching the giver) the box refuses before it asks.
+  const watchSelf = (): ComputerKind => (givenHost.current() ? 'given' : 'own')
+  configureManagedKey((keyId) => watchKindOfKey(keyId)?.kind === 'managed')
   const videoPublisher = new VideoPublisher({
     remote: videoRemote,
+    watch: (viewer) => mayWatchShown(viewer, watchSelf(), { switch: watchSwitchOf(store.getSetting(VIDEO_REMOTE_SETTING), watchSelf()) }),
     source: computerVideo ?? { open: async () => null },
     urlOf: (envId) => listEnvironments(store).find((e) => e.id === envId)?.routes[0]?.url ?? null,
     link: peerRequest
   })
+  // The sign on this machine while its windows are watched from elsewhere (video/watchers.ts), with his Stop.
+  const videoWatchers = new VideoWatchersRpc(videoPublisher)
   /** The previews are of the box's browser, not of a person's windows: a key that may watch gets them (computer/preview.ts `previewRefusal`). */
   let boxPreviews = false
   /** The Windows VM's 4 fps picture (work/winvm/picture.ts), beside the box browser's previews, its ids its own. */
@@ -2374,6 +2414,8 @@ export async function startServer(
         const dataDir = options.dataDir ?? dirname(dbPath)
         const vm = m.wireVm({ registry, store, dataDir })
         const picture = h.wireVmPicture({ dataDir, video: { relay: videoRelay, rpc: videoRpc }, holder: () => vm.lease.holderPane(), log: (line) => console.log(`[winvm] ${line}`) })
+        // a stream the watch rule gave for one holder is asked again when the VM passes to another (a managed window's)
+        vm.lease.onHolder(() => picture.rowsChanged())
         vmPreviews = picture.previews
         computerRpc.setBox(h.joinRows(vm.rows, picture))
         vm.onClick((at) => picture.click(at))
@@ -4045,6 +4087,9 @@ export async function startServer(
           const set = deviceBindings.setKind(req.params)
           if (!set.ok) throw new Error(set.error)
           hostRelay.broadcast()
+          // what it watches now went by its old kind: its streams end, and the next open asks the watch rule again
+          videoRelay.revoke(set.binding.keyId)
+          videoRelay.endWhere((s) => s.tag === `published:${set.binding.envId}`, 'ended')
           return sendFrame({ id: req.id, ok: true, result: { binding: set.binding } })
         }
         if (req.method === 'remote.ticket') return sendFrame({ id: req.id, ok: true, result: socketTicket(remoteAuth, principal) })
@@ -4078,17 +4123,19 @@ export async function startServer(
         if (batched.handled) return sendFrame({ id: req.id, ok: true, result: batched.result })
         const macBridged = handleMacBridge(req, macBridge)
         if (macBridged.handled) return sendFrame({ id: req.id, ok: true, result: macBridged.result })
-        const vmPreview = vmPreviews ? await vmPreviews.handle(req, { connection: previewConnection, send: sendFrame }, { principal, desktop: hasDesktop(), box: true }) : { handled: false }
+        const vmPreview = vmPreviews ? await vmPreviews.handle(req, { connection: previewConnection, send: sendFrame }, { principal, desktop: hasDesktop(), box: true, viewer: () => videoRpc.viewerOf(principal).kind }) : { handled: false }
         if (vmPreview.handled) return sendFrame({ id: req.id, ok: true, result: vmPreview.result })
         const preview = await handleComputerPreview(
           req,
           previews,
           { connection: previewConnection, send: sendFrame },
-          { principal, desktop: hasDesktop(), box: boxPreviews }
+          { principal, desktop: hasDesktop(), box: boxPreviews, viewer: () => videoRpc.viewerOf(principal).kind }
         )
         if (preview.handled) return sendFrame({ id: req.id, ok: true, result: preview.result })
         const video = await handleVideo(req, videoRpc, { principal, connection: previewConnection, connectionId: String(connection), alive: () => !socketClosed, push: sendFrame })
         if (video.handled) return sendFrame({ id: req.id, ok: true, result: video.result })
+        const watched = handleVideoWatchers(req, videoWatchers, { connection: previewConnection, send: sendFrame })
+        if (watched.handled) return sendFrame({ id: req.id, ok: true, result: watched.result })
         const computerSteps = await handleComputerHistory(req, computerHistoryRpc, { connection: previewConnection, send: sendFrame })
         if (computerSteps.handled) return sendFrame({ id: req.id, ok: true, result: computerSteps.result })
         const proofHold = handleComputerProofHold(req, holds)
@@ -5661,6 +5708,9 @@ export async function startServer(
             break
           case 'computer.drive': {
             const { computer, driver } = req.params
+            // Take over goes by the watch rule (shared/video/watchRule.ts): a managed computer's window never drives a tile
+            const refused = driveRefusal(principal.kind === 'remote' ? principal.keyId : null)
+            if (refused) throw new Error(refused)
             await driveComputer(computer, driver)
             sendFrame({ id: req.id, ok: true, result: { driver } })
             break
@@ -5825,6 +5875,7 @@ export async function startServer(
       vmPreviews?.dropConnection(previewConnection)
       videoRelay.dropConnection(previewConnection)
       computerHistoryRpc?.dropConnection(previewConnection)
+      videoWatchers.dropConnection(previewConnection)
       for (const off of unsubs.values()) off()
       unsubs.clear()
       for (const off of fsWatches.values()) off()
@@ -6075,6 +6126,7 @@ export async function startServer(
     hostFacts,
     batches: batchRuns,
     masters: mastersWatch,
+    watchers: videoPublisher,
     resources,
     hostDevices,
     projectPlans,
@@ -6170,6 +6222,7 @@ export async function startServer(
       computerRpc.close()
       computerSettings.close()
       computerHistoryRpc?.close()
+      videoWatchers.close()
       computerBridge?.close()
       holds?.close()
       void previews?.close()

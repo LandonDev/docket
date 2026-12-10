@@ -11,6 +11,7 @@ import {
 } from '@shared/contract-computer'
 import type { ComputerNotification } from '@shared/computer/protocol'
 import { mayWatch } from '@shared/video/access'
+import type { Viewer as WatchViewer } from '@shared/video/watchRule'
 import { ComputerRpcError } from './connection'
 import { PreviewGate } from './previewGate'
 import type { Clock, ComputerService } from './service'
@@ -319,6 +320,8 @@ export interface PreviewAccess {
   desktop: boolean
   /** the previews are of the box's browser (work/browser/box), not of a person's windows */
   box: boolean
+  /** the caller by the watch rule (video/rpc.ts `viewerOf`): a managed computer's window has no 4 fps picture */
+  viewer?: () => WatchViewer
 }
 
 /**
@@ -330,7 +333,10 @@ export interface PreviewAccess {
 export function previewRefusal(access: PreviewAccess, method: string): string | null {
   const { principal } = access
   if (principal.kind !== 'local' && !access.box) return `forbidden: ${method} is local-only`
-  if (mayWatch(principal, access)) return null
+  if (mayWatch(principal, access)) {
+    // the watch rule gives a managed window only its own sector's live tiles; the 4 fps picture names no holder
+    return access.viewer?.() === 'managed' ? `forbidden: ${method} is not a managed computer's` : null
+  }
   return principal.kind === 'local' ? `forbidden: ${method} is not served on this host's own socket` : `forbidden: ${method} needs approve`
 }
 

@@ -1933,6 +1933,7 @@ export type ServerPush =
   | import('./contract-computer').ComputerPreviewPush
   // The thread's computer history (contract-computer.ts): a call that changed, to the sockets that read its key only.
   | import('./contract-computer').ComputerHistoryPush
+  | import('./contract-video').VideoWatchersPush
   // Work (contract-work.ts): the switch's state and every pillar's pushes, to every client socket.
   | import('./contract-work').WorkPush
   // Thread resources (contract-resources.ts): a thread's ledger rows after any change.

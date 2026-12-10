@@ -1,5 +1,4 @@
 import type { IncomingMessage } from 'node:http'
-import { ownerReader } from '../remote/ownerReads'
 import { randomBytes } from 'node:crypto'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -8,7 +7,9 @@ import { VIDEO_PUBLISH_MS, VIDEO_PUBLISH_PATH, VideoPublishAnswerSchema, type Vi
 import { MAX_MESSAGE_BYTES, MESSAGE_TYPES, SUBPROTOCOL, messageType } from '@shared/video/nsl1'
 import type { RemoteAuth } from '../remote/auth'
 import type { FeedSink, VideoFeed } from './feed'
-import type { VideoAsk, VideoOpening, VideoSource } from './rpc'
+import { isPublishViewer, mayAskToWatch, shownKind } from '@shared/video/watchRule'
+import type { HostKind } from '@shared/computerKind'
+import { askViewer, type AskViewer, type VideoAsk, type VideoOpening, type VideoSource } from './rpc'
 import { offeredProtocols, type VideoUpgradeRefusal } from './sockets'
 
 /**
@@ -124,6 +125,10 @@ export interface PublishingDeps {
   call(mac: string, args: VideoPublishArgs, deadlineMs: number): Promise<unknown>
   /** the machine whose computer service holds a thread of this host's session, and the key it knows it by; null when none does */
   macOf(thread: string): { mac: string; key: string } | null
+  /** a machine's kind on the box's host list (index.ts `kindHere`), for the watch rule; null when the box knows none */
+  kindOf?(mac: string): HostKind | null
+  /** he turned this viewer's computer on at the giver. No switch says so yet and index.ts wires none, so an own window never watches the giver */
+  turnedOn?(mac: string, viewer: AskViewer): boolean
   joinMs?: number
   log?: (line: string) => void
 }
@@ -138,18 +143,26 @@ export class VideoPublishing implements VideoSource {
   /** A thread of this host whose computer session lives on a machine of his (a box thread that drives the Mac). */
   async open(ask: VideoAsk): Promise<VideoOpening | null> {
     const at = this.deps.macOf(ask.thread)
-    return at ? this.from(at.mac, at.key, ask.maxEdge, ownerReader(ask.principal)) : null
+    return at ? this.from(at.mac, at.key, ask.maxEdge, askViewer(ask)) : null
   }
 
-  /** Asks `mac` to publish the session it knows as `key`. Every such viewer is across a link: the picture is at most 1280 on its long edge. */
-  async from(mac: string, key: string, maxEdge: number, owner = false): Promise<VideoOpening> {
+  /**
+   * Asks `mac` to publish the session it knows as `key`, once the watch rule lets this viewer ask that machine at all;
+   * the machine asks the rule again with its own switch. Every such viewer is across a link: the picture is at most
+   * 1280 on its long edge.
+   */
+  async from(mac: string, key: string, maxEdge: number, viewer: AskViewer): Promise<VideoOpening> {
+    const shown = shownKind(this.deps.kindOf?.(mac) ?? null)
+    if (!isPublishViewer(viewer.kind) || !mayAskToWatch(viewer.kind, shown, { turnedOn: this.deps.turnedOn?.(mac, viewer) === true })) return { ok: false, reason: 'refused' }
+    // a machine before S1 reads only `owner`: its unset switch admits his windows, never the phone
+    const owner = viewer.kind !== 'phone'
     const id = randomBytes(12).toString('base64url')
     const feed = new PublishedFeed(id, () => void this.feeds.delete(id), this.deps.joinMs)
     this.feeds.set(id, feed)
     const { ticket } = this.deps.auth.mintStreamTicket({ stream: id, scope: 'publish', holder: { local: `publish:${mac}` } })
     let answer: VideoPublishAnswer
     try {
-      answer = VideoPublishAnswerSchema.parse(await this.deps.call(mac, { key, publish: id, ticket, maxEdge: Math.min(maxEdge, VIDEO_LINK_EDGE), ...(owner ? { owner: true } : {}) }, VIDEO_PUBLISH_MS))
+      answer = VideoPublishAnswerSchema.parse(await this.deps.call(mac, { key, publish: id, ticket, maxEdge: Math.min(maxEdge, VIDEO_LINK_EDGE), ...(owner ? { owner: true } : {}), viewer: viewer.kind, viewerName: viewer.name.slice(0, 120) || 'Another computer' }, VIDEO_PUBLISH_MS))
     } catch (err) {
       feed.close()
       // not connected, an older build that does not know the call, or no answer in time
