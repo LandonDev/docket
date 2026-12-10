@@ -1,4 +1,5 @@
 {
+  "ran": true,
   "scroll-cpu": false,
   "batch-turn": false,
   "scale": true,
@@ -12,6 +13,8 @@
   "panel-keys": true,
   "panel-load-only": true,
   "jumps": false,
+  "jumps-warm-idle": true,
   "jump-up": false,
+  "moving-writes": true,
   "late-frames": false
 }

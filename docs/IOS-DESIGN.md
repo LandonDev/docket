@@ -5954,22 +5954,41 @@ status). Each run writes `Documents/perf/<run>.json`:
 | `follow` | Pinned at the bottom of the 12,000-row thread: 5 s of load alone (the load-only window), then stream and load for 20 s |
 | `scroll-idle`, `scroll-busy` | 30,000 pt up and back at 3,000 pt/s, cold then warm; `busy` streams and loads meanwhile |
 | `type-idle`, `type-busy` | 140 keys into the composer of the 2,600-row chat; `busy` streams 1,000 rows past its cap |
-| `rest` | A working turn on screen, no pushes, 10 s |
+| `rest` | A working turn on screen, no pushes, 10 s, on a recorder with no display link of its own |
 | `master` | The master's chat scrolled while its eight children stream |
 | `scale-short`, `scale-build` | The same 200-frame stream into 600 rows and into 12,000 |
 
 A report carries the frame intervals (p50, p95, p99, worst, late frames,
-hitch time), the main thread's own CPU per interval and per second, the
-turn cost of each applied batch and each key (that CPU from the event to
-the end of the commit after it), the body counts by view, refolds, rows
-built, publishes, the app's offset writes under a moving reader, the jump
-tracker's jumps (a visible row that moved more than 2 pt beyond the
-driver's step) and the Mac's load. `scripts/lib/ios_perf_check.py` judges
-a pass against the gates in `scripts/lib/ios_perf_gates.json`; CPU gates
-read the best of three passes, counts must hold in every pass, and the
+hitch time), each judged against the interval planned for that tick, so a
+panel that slows from 120 Hz to 80 is not counted late; the main thread's
+own CPU per interval and per second, and the whole process's per second;
+Core Animation's commit time per frame and per batch turn (`commitMs`,
+`batchCommitMs`); the turn cost of each applied batch and each key (that
+CPU from the event to the end of the commit after it). A turn that held a
+batch and a key counts as `mixedTurns` and in neither. The first key
+(`firstKeyMs`), keys that wrapped the field (`wrapKeyCpuMs`) and the rest
+(`plainKeyCpuMs`) are apart, with the ten costliest keys in `keySamples`.
+It also carries the body counts by view, refolds, rows built, publishes,
+the app's offset writes under a moving reader, the jump tracker's jumps (a
+visible row that moved more than 2 pt beyond the driver's step), the same
+measured against the median row's move (`relativeJumps`, which a scroll
+of every row cannot fake), frames where every row moved down
+(`rowJumpUps`), and the Mac's load. The rest run records the main
+thread's CPU and its run-loop wakes over its window (`idle`, `wakesPerS`)
+and no frames, since a display link of its own would wake the thread every
+frame. Each batch and key turn is also a signpost interval in category
+`thread` (`batch`, `key`), so Instruments shows them beside the frames.
+
+`scripts/lib/ios_perf_check.py` judges a pass against the gates in
+`scripts/lib/ios_perf_gates.json`. A CPU gate reads the run's best pass
+whole, never a field from each pass, and a worst case from the middle
+pass; counts must hold in every pass. `ran` is always on: every run
+measured in every pass, frames drawn (at least half the screen's rate over
+the run), both scroll passes moved, 140 keys and two wraps typed, batches
+timed in `follow`. A report from before these fields reads as it did. The
 frame gates compare with a baseline app run in turn in the same simulator
-(`TC_PERF_APP`, `--baseline`). Wall-clock frames on a loaded Mac are noise;
-CPU time and counts are what can fail a change.
+(`TC_PERF_APP`, `--baseline`). Wall-clock frames on a loaded Mac are
+noise; CPU time and counts are what can fail a change.
 
 The headless simulator shows no software keyboard, so the typing runs time
 the field, the bar and the dock and not the keyboard's own cost, and it
@@ -6081,8 +6100,11 @@ Every other Work screen runs none.
 The signposts, subsystem `dev.landon.tempcode` (`Signposts` in the client
 package): `launch.firstFrame` and `launch.cachedRow`; in `list`,
 `today.cached` (Today's first rows from the disk on screen) and `today.fresh`
-(every source answered). The categories `file` (`first`, `whole`) and
-`press` (a press to its answer) exist and are unused. Settings → Diagnostics' Work
+(every source answered); in `thread`, the perf recorder's `batch` and `key`
+turns. The categories `file` (`first`, `whole`), `press` (a press to its
+answer) and `nav` (`push`, `pop`, `tabSwitch`, `boardScroll`) exist and are
+unused, as are `thread`'s `open`, `join`, `pin` and `correction`; a view
+marks one with `Signposts.thread.interval(Signposts.Name.open) { … }`. Settings → Diagnostics' Work
 Checks shows the phone's own numbers: this launch's first frame and cached
 row, Run List Check (rows built against the limit, any rebuilt while still, late frames,
 hitch time), the repeating tasks alive (`TickLedger`), and the Work cache's
@@ -6124,6 +6146,9 @@ opened, in the Release build:
    saw (120 Hz reads as a median interval of 8.3 ms); "Scroll Hitches" is
    MetricKit's scroll hitch ratio over the app's real use, which iOS
    reports at most once a day. Under 5 ms a second is smooth.
+   `HitchMetrics` also keeps MetricKit's hang time and its hang
+   diagnostics (`HitchMetrics.hangs`, `.diagnosedHangs`), which no screen
+   shows yet.
 5. **Share Report** sends the numbers as JSON.
 
 A miss on the phone with the simulator's gates passing points at what the
@@ -6168,8 +6193,11 @@ the samples are in `.temp-code/findings/ios-perf-pass/`.
 | | `scroll-idle` | half | | 285 / 338 |
 
 The gates in `scripts/lib/ios_perf_gates.json` that hold in every pass are
-on: `load-only`, `bodies-per-batch`, `refolds`, `rows-built`,
-`keystroke-bodies`, `scale`. The rest are off, and their targets stand:
+on: `ran`, `load-only`, `bodies-per-batch`, `refolds`, `rows-built`,
+`keystroke-bodies`, `panel-keys`, `panel-load-only`, `scale`, and two split
+out of off gates, `moving-writes` (no offset write under a moving reader,
+from `jump-up`) and `jumps-warm-idle` (no warm jump in `scroll-idle`, from
+`jumps`). The rest are off, and their targets stand:
 
 - **A batch costs 10.8 ms at p95, not 2.** With the thread screen and the
   board out of it, what is left is SwiftUI's update of the list, the

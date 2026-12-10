@@ -50,22 +50,52 @@ struct FrameMeasure {
     var maxFramesPerSecond = 60
     var expectedMs = 1000.0 / 60
     var intervals: [Double] = []
+    /// What the display link planned for each interval, beside it: a panel that paced at 80 Hz for a stretch is on time at 12.5 ms.
+    var expected: [Double] = []
     var cpu: [Double] = []
-    /// Per turn that applied pushed rows: CPU and wall milliseconds per batch, and the rows built for it.
+    /// Per frame, the main thread's CPU inside Core Animation's commit (layout, display and the commit itself).
+    var commit: [Double] = []
+    /// Per turn that applied pushed rows: CPU and wall milliseconds per batch, the part of it in commits, and the rows built for it.
     var batchCpu: [Double] = []
     var batchWall: [Double] = []
+    var batchCommit: [Double] = []
     var batchRows: [Double] = []
     /// Per turn that inserted a key.
     var keyCpu: [Double] = []
     var keyWall: [Double] = []
+    /// Every key turn in order, mixed ones too, so the run can name each by the key that opened it.
+    var keyTurns: [KeyTurn] = []
+    /// Turns that held both a batch and a key: in neither distribution, since neither caused all of it.
+    var mixedTurns = 0
     var jumps: [PerfJump] = []
+    /// Rows that moved more than 2 pt from the median visible row that frame: a measure that needs no step from the driver.
+    var relativeJumps: [PerfJump] = []
     /// Points the driver moved the list in the cold pass and the warm one.
     var travel = [0.0, 0.0]
     var jumpUps = 0
+    /// Frames where every visible row moved down more than 200 pt beyond the step: a `jumpUp` the reader saw.
+    var rowJumpUps = 0
+    /// The idle driver: main-thread CPU over the whole run and the run loop's wakes.
+    var idleCpuMs: Double?
+    var wakes = 0
+    /// The whole process's CPU, every thread, user and system.
+    var processCpuMs = 0.0
 
-    /// Frames later than one and a half intervals, and the time they ran over.
-    var late: Int { intervals.count { $0 > expectedMs * 1.5 } }
-    var hitchMs: Double { intervals.reduce(0) { $0 + ($1 > expectedMs * 1.5 ? $1 - expectedMs : 0) } }
+    struct KeyTurn {
+        /// The key's place in the run, from 0.
+        var index: Int
+        var cpuMs: Double
+        var wallMs: Double
+        var mixed: Bool
+    }
+
+    /// Frames later than one and a half of their own intervals, and the time they ran over.
+    var late: Int { judged.count { $0.interval > $0.expected * 1.5 } }
+    var hitchMs: Double { judged.reduce(0) { $0 + ($1.interval > $1.expected * 1.5 ? $1.interval - $1.expected : 0) } }
+
+    private var judged: [(interval: Double, expected: Double)] {
+        intervals.indices.map { (intervals[$0], $0 < expected.count ? expected[$0] : expectedMs) }
+    }
 }
 
 /// Frame intervals from a display link while a scroll runs: how many frames
@@ -84,6 +114,8 @@ final class FrameRecorder: NSObject {
         case scroll
         case stream(pinned: () -> Bool, seq: () -> Int)
         case perf
+        /// No display link: the main thread's CPU at the start and the end, and the run loop's wakes, so a run at rest pays nothing for its own measure.
+        case idle
     }
 
     private var driver: Driver = .scroll
@@ -96,6 +128,7 @@ final class FrameRecorder: NSObject {
     private var last: CFTimeInterval?
     private var intervals: [Double] = []
     private var expected: Double = 1 / 60
+    private var expectedAt: [Double] = []
     private let log = Logger(subsystem: "dev.landon.tempcode", category: "scroll")
 
     struct Report: Codable {
@@ -162,8 +195,16 @@ final class FrameRecorder: NSObject {
     private var cpu: [Double] = []
     private var lastCPU: UInt64?
     private var measure = FrameMeasure()
-    private var observer: CFRunLoopObserver?
+    private var observers: [CFRunLoopObserver] = []
     private var turn: OpenTurn?
+    /// Keys marked so far: the next key's index.
+    private var keysSeen = 0
+    /// Main-thread CPU inside commits: since the bracket opened, this frame, and in all.
+    private var commitOpen: UInt64?
+    private var commitFrame: UInt64 = 0
+    private var commitTotal: UInt64 = 0
+    private var idleStart: (wall: CFTimeInterval, cpu: UInt64)?
+    private var processStart = 0.0
     /// Moves the list by a step from where it is and answers the step the list took (`ScrollDriver`).
     var mover: ((UIScrollView, _ elapsed: Double) -> Double)?
     /// The pass the mover is in: 0 cold, 1 warm.
@@ -172,7 +213,8 @@ final class FrameRecorder: NSObject {
     var rowAt: ((_ item: Int, _ items: Int) -> TranscriptRowID?)?
     private var tops: [TranscriptRowID: Double] = [:]
     private var lastStep = 0.0
-    private var drop: (from: Double, at: Double)?
+    /// Where the offset stood before a drop, plus the step then.
+    private var drop: Double?
 
     private struct OpenTurn {
         var batches = 0
@@ -180,14 +222,30 @@ final class FrameRecorder: NSObject {
         var cpu: UInt64
         var wall: CFTimeInterval
         var rowsBuilt: Int
+        var commit: UInt64
+        var firstKey: Int?
         var ticks = 0
         var waits = 0
+        let signpost: Signposts.Interval
     }
 
-    /// A drop the next pin puts right inside two frames never reaches the screen (the trace's rule).
-    private static let visible = 0.034
-
     private static func threadCPU() -> UInt64 { clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }
+
+    /// The process's CPU in milliseconds, every thread, user and system.
+    static func processCPU() -> Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        let ms = { (time: timeval) in Double(time.tv_sec) * 1_000 + Double(time.tv_usec) / 1_000 }
+        return ms(usage.ru_utime) + ms(usage.ru_stime)
+    }
+
+    private func observe(_ activity: CFRunLoopActivity, order: CFIndex, _ body: @escaping @MainActor (FrameRecorder) -> Void) {
+        let observer = CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault, activity.rawValue, true, order) { [weak self] _, _ in
+            MainActor.assumeIsolated { if let self { body(self) } }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        observers.append(observer!)
+    }
 
     func start(sourceRows: Int, items: Int, scrollView: UIScrollView, driver: Driver = .scroll) {
         self.driver = driver
@@ -198,6 +256,12 @@ final class FrameRecorder: NSObject {
         initialOffset = scrollView.contentOffset.y
         self.sourceRows = sourceRows
         self.items = items
+        processStart = Self.processCPU()
+        if case .idle = driver {
+            idleStart = (CACurrentMediaTime(), Self.threadCPU())
+            observe(.afterWaiting, order: 0) { $0.measure.wakes += 1 }
+            return
+        }
         if case .perf = driver { watchTurns() }
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
@@ -209,20 +273,32 @@ final class FrameRecorder: NSObject {
     /// run loop goes back to waiting after a display tick, which is past
     /// the SwiftUI update the event caused and Core Animation's commit. An
     /// interval that holds several batches is one sample, divided by them.
+    /// Two more observers bracket Core Animation's commit (order 2,000,000):
+    /// the CPU between them is the layout and commit of that iteration.
     private func watchTurns() {
         PerfCounters.onEvent = { [weak self] event in self?.begin(event) }
-        let observer = CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault, CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.waiting() }
+        observe(.beforeWaiting, order: 1_999_999) { $0.commitOpen = Self.threadCPU() }
+        observe(.beforeWaiting, order: 2_000_001) { recorder in
+            guard let open = recorder.commitOpen else { return }
+            let spent = Self.threadCPU() - open
+            recorder.commitOpen = nil
+            recorder.commitFrame += spent
+            recorder.commitTotal += spent
         }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-        self.observer = observer
+        observe(.beforeWaiting, order: CFIndex.max) { $0.waiting() }
     }
 
     private func begin(_ event: PerfEvent) {
-        var open = turn ?? OpenTurn(cpu: Self.threadCPU(), wall: CACurrentMediaTime(), rowsBuilt: PerfCounters.value(.rowsBuilt))
+        var open = turn ?? OpenTurn(
+            cpu: Self.threadCPU(), wall: CACurrentMediaTime(), rowsBuilt: PerfCounters.value(.rowsBuilt), commit: commitTotal,
+            signpost: Signposts.thread.begin(event == .key ? Signposts.Name.key : Signposts.Name.batch)
+        )
         switch event {
         case .batch: open.batches += 1
-        case .key: open.keys += 1
+        case .key:
+            if open.firstKey == nil { open.firstKey = keysSeen }
+            open.keys += 1
+            keysSeen += 1
         }
         turn = open
     }
@@ -237,19 +313,29 @@ final class FrameRecorder: NSObject {
 
     private func close(_ open: OpenTurn) {
         turn = nil
+        open.signpost.end()
         let cpuMs = Double(Self.threadCPU() - open.cpu) / 1_000_000
         let wallMs = (CACurrentMediaTime() - open.wall) * 1_000
-        if open.keys > 0 {
+        let mixed = open.keys > 0 && open.batches > 0
+        if let first = open.firstKey {
+            measure.keyTurns.append(FrameMeasure.KeyTurn(index: first, cpuMs: cpuMs / Double(open.keys), wallMs: wallMs, mixed: mixed))
+        }
+        if mixed {
+            measure.mixedTurns += 1
+        } else if open.keys > 0 {
             measure.keyCpu.append(cpuMs / Double(open.keys))
             measure.keyWall.append(wallMs)
         } else if open.batches > 0 {
             measure.batchCpu.append(cpuMs / Double(open.batches))
             measure.batchWall.append(wallMs)
+            measure.batchCommit.append(Double(commitTotal - open.commit) / 1_000_000 / Double(open.batches))
             measure.batchRows.append(Double(PerfCounters.value(.rowsBuilt) - open.rowsBuilt) / Double(open.batches))
         }
     }
 
     @objc private func tick(_ link: CADisplayLink) {
+        // The interval ending now was planned at the last tick; the next one is planned now.
+        let planned = expected
         expected = link.targetTimestamp - link.timestamp
         if startedAt == nil { startedAt = link.timestamp }
         let elapsed = link.timestamp - (startedAt ?? link.timestamp)
@@ -264,9 +350,14 @@ final class FrameRecorder: NSObject {
         if let last {
             let interval = (link.timestamp - last) * 1_000
             intervals.append(interval)
+            expectedAt.append(planned * 1_000)
             if let lastCPU { cpu.append(Double(cpuNow - lastCPU) / 1_000_000) }
+            if case .perf = driver {
+                measure.commit.append(Double(commitFrame) / 1_000_000)
+                commitFrame = 0
+            }
             if moving { movingIntervals.append(interval) }
-            if interval - expected * 1_000 > 8 {
+            if interval - planned * 1_000 > 8 {
                 if hitchTimes.count < 20 { hitchTimes.append(elapsed) }
                 if lateFrames.count < 20 { lateFrames.append(LateFrame(atS: elapsed, intervalMs: interval, offset: offset, previousOffset: previous, moving: moving)) }
             }
@@ -292,6 +383,8 @@ final class FrameRecorder: NSObject {
                     : top + (bottom - top) * min(1, (elapsed - 26) / 25)
                 scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: target), animated: false)
             }
+        case .idle:
+            break
         case .perf:
             if var open = turn {
                 open.ticks += 1
@@ -299,7 +392,7 @@ final class FrameRecorder: NSObject {
                 // A run loop that never waits (timers back to back) still ends the turn, two ticks on.
                 if open.ticks >= 3 { close(open) }
             }
-            watchJumpUp(offset: offset, previous: previous, elapsed: elapsed)
+            watchJumpUp(offset: offset, previous: previous)
             if let scrollView, let mover {
                 trackRows(scrollView, elapsed: elapsed)
                 lastStep = mover(scrollView, sinceLast)
@@ -312,29 +405,27 @@ final class FrameRecorder: NSObject {
     }
 
     /// The offset fell more than 200 pt beyond the driver's own step and
-    /// stayed down two frames: the transcript trace's `jumpUp`, counted in
-    /// every configuration.
-    private func watchJumpUp(offset: Double, previous: Double, elapsed: Double) {
-        if var open = drop {
+    /// was still down at the next tick: the transcript trace's `jumpUp`,
+    /// counted in every configuration. The offset a tick reads was committed
+    /// in the iteration before, so a drop still there one tick on reached
+    /// the panel; frames count, not seconds, at any rate.
+    private func watchJumpUp(offset: Double, previous: Double) {
+        if let from = drop {
             // The driver's own travel since is no part of the drop.
-            open.from += lastStep
-            if offset >= open.from - 200 {
-                drop = nil
-            } else if elapsed - open.at >= Self.visible {
-                measure.jumpUps += 1
-                drop = nil
-            } else {
-                drop = open
-            }
+            if offset < from + lastStep - 200 { measure.jumpUps += 1 }
+            drop = nil
         } else if (previous - offset) + lastStep > 200 {
-            drop = (previous + lastStep, elapsed)
+            drop = previous + lastStep
         }
     }
 
     /// Each visible row's top on screen (its presentation frame less the
     /// presentation offset) against the last frame's: the driver's step
     /// explains a move of that size, and anything more than 2 pt beyond it
-    /// is a jump. One jump a frame, the largest.
+    /// is a jump. One jump a frame, the largest. Beside it, the measure that
+    /// needs no step: the median visible row's move is the scroll, and a row
+    /// more than 2 pt from it moved on its own; when every row moved down
+    /// more than 200 pt beyond the step, the reader saw a `jumpUp`.
     private func trackRows(_ scroll: UIScrollView, elapsed: Double) {
         guard let list = scroll as? UICollectionView, list.numberOfSections == 1, let rowAt else {
             tops = [:]
@@ -343,6 +434,7 @@ final class FrameRecorder: NSObject {
         let items = list.numberOfItems(inSection: 0)
         let offset = Double(scroll.layer.presentation()?.bounds.origin.y ?? scroll.contentOffset.y)
         var now: [TranscriptRowID: Double] = [:]
+        var moves: [(moved: Double, id: TranscriptRowID)] = []
         var worst: (pt: Double, id: TranscriptRowID)?
         for cell in list.visibleCells {
             guard let item = list.indexPath(for: cell)?.item, let id = rowAt(item, items) else { continue }
@@ -350,29 +442,47 @@ final class FrameRecorder: NSObject {
             now[id] = top
             guard let before = tops[id] else { continue }
             let moved = (top - before) + lastStep
+            moves.append((moved, id))
             if abs(moved) > 2, abs(moved) > abs(worst?.pt ?? 0) { worst = (moved, id) }
         }
         tops = now
-        if let worst { measure.jumps.append(PerfJump(atS: PerfDist.round(elapsed), pt: PerfDist.round(worst.pt), rowKey: worst.id.key, pass: min(1, pass))) }
+        let at = PerfDist.round(elapsed)
+        if let worst { measure.jumps.append(PerfJump(atS: at, pt: PerfDist.round(worst.pt), rowKey: worst.id.key, pass: min(1, pass))) }
+        guard !moves.isEmpty else { return }
+        if moves.allSatisfy({ $0.moved > 200 }) { measure.rowJumpUps += 1 }
+        let median = moves.map { $0.moved }.sorted()[moves.count / 2]
+        if let apart = moves.max(by: { abs($0.moved - median) < abs($1.moved - median) }), abs(apart.moved - median) > 2 {
+            measure.relativeJumps.append(PerfJump(atS: at, pt: PerfDist.round(apart.moved - median), rowKey: apart.id.key, pass: min(1, pass)))
+        }
     }
 
     private func end() {
         link?.invalidate()
         link = nil
-        if let observer {
-            CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
+        if !observers.isEmpty {
+            for observer in observers { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
+            observers = []
             PerfCounters.onEvent = nil
-            self.observer = nil
         }
+        turn?.signpost.end()
+        turn = nil
     }
 
     /// The perf driver's result.
     func finish() -> FrameMeasure {
         end()
-        measure.seconds = startedAt.map { (last ?? $0) - $0 } ?? 0
+        measure.processCpuMs = Self.processCPU() - processStart
         measure.maxFramesPerSecond = maxFramesPerSecond
+        if let idleStart {
+            measure.seconds = CACurrentMediaTime() - idleStart.wall
+            measure.idleCpuMs = Double(Self.threadCPU() - idleStart.cpu) / 1_000_000
+            measure.expectedMs = 1_000 / Double(maxFramesPerSecond)
+            return measure
+        }
+        measure.seconds = startedAt.map { (last ?? $0) - $0 } ?? 0
         measure.expectedMs = expected * 1_000
         measure.intervals = intervals
+        measure.expected = expectedAt
         measure.cpu = cpu
         return measure
     }
@@ -398,6 +508,7 @@ final class FrameRecorder: NSObject {
         report.cpuMs = PerfDist(cpu)
         var late = FrameMeasure()
         late.intervals = intervals
+        late.expected = expectedAt
         late.expectedMs = expectedMs
         report.late = late.late
         report.hitchMsPerS = report.seconds > 0 ? PerfDist.round(late.hitchMs / report.seconds) : 0

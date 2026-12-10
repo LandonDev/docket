@@ -36,9 +36,11 @@ enum LayoutProbe {
     /// A performance run is on: nothing is noted, counted or written.
     static let off = TestHooks.perf != nil || WorkPerfRun.active
 
-    /// A free-form fact for the report (`notes.<key>`), and an event when it changes.
-    static func note(_ key: String, _ value: String) {
+    /// A free-form fact for the report (`notes.<key>`), and an event when it changes. The value is
+    /// made only when the probe is on: a body that notes runs no string work in a performance run.
+    static func note(_ key: String, _ value: @autoclosure () -> String) {
         guard !off else { return }
+        let value = value()
         guard state.notes[key] != value else { return }
         // The reveal's step count changes ten times a second: kept as a note, never logged as an event.
         if key != "revealedUnits" { state.event(key, from: state.notes[key], to: value) }
@@ -62,10 +64,11 @@ enum LayoutProbe {
         [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0.rounded())) }.joined(separator: ",")
     }
 
-    /// Counts an occurrence (`counts.<key>` in the report): how often a thing was drawn.
-    static func count(_ key: String) {
+    /// Counts an occurrence (`counts.<key>` in the report): how often a thing was drawn. The key, too,
+    /// is made only when the probe is on.
+    static func count(_ key: @autoclosure () -> String) {
         guard !off else { return }
-        state.counts[key, default: 0] += 1
+        state.counts[key(), default: 0] += 1
         state.schedule()
     }
 

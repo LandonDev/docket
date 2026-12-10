@@ -6,21 +6,25 @@
 Each DIR holds one pass of the set: `<run>.json` as the app wrote it
 (ios/TempCode/Sources/Perf/PerfRun.swift `PerfReport`) and `<run>.load.txt`,
 the Mac's load when the run began. Three passes are the rule: a CPU target
-reads the best pass (load only adds), a count must hold in every pass.
+reads the best pass (load only adds), whole, never a field from each, with a
+worst taken as the median pass; a count must hold in every pass.
 
 A gate is a named target of docs/IOS-DESIGN.md "Performance". The gates
 file (ios_perf_gates.json beside this script) says which are on; one that is
 off is printed and never fails. A gate that has nothing to read (its run
-missing, no frames recorded) fails when it is on. `late-frames` needs
+missing, no frames recorded) fails when it is on. `ran` says the set ran at
+all: every run measured in every pass, with frames, travel, keys and batches. `late-frames` needs
 --baseline: the same passes of the kept baseline app, taken in turn with
 these. Exit 0 when every gate that is on holds, 5 otherwise.
 """
 import json
 import os
+import statistics
 import sys
 
 RUNS = ['scale-short', 'scale-build', 'follow', 'scroll-idle', 'scroll-busy', 'type-idle', 'type-busy', 'rest', 'master']
 SCROLLS = ['scroll-idle', 'scroll-busy', 'master']
+TYPING = ['type-idle', 'type-busy']
 BODIES = ['projectShellBody', 'threadScreenBody', 'transcriptBody', 'bottomDockBody', 'composerBarBody', 'transcriptRowBody']
 # The desk's right panel (iPad): its column and a section's body. Zero on the phone, where no panel is drawn.
 PANEL_BODIES = ['panelBody', 'panelSectionBody']
@@ -47,6 +51,14 @@ def measured(passes, run):
     return [p[run] for p in passes if run in p and not p[run].get('note')]
 
 
+def dig(report, path):
+    """`path` (a.b) in the report; None where it is missing."""
+    value = report
+    for key in path.split('.'):
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
 class Judge:
     def __init__(self, gates, passes, baseline, cores):
         self.gates = gates
@@ -66,21 +78,21 @@ class Judge:
             self.failed.append(name)
 
     def best(self, run, path):
-        """The lowest value of `path` (a.b) over the run's passes; None with nothing measured."""
-        values = []
-        for report in measured(self.passes, run):
-            value = report
-            for key in path.split('.'):
-                value = value.get(key) if isinstance(value, dict) else None
-            if value is not None:
-                values.append(value)
-        return min(values) if values else None
+        """The run's pass with the lowest `path` (a.b), read whole; {} with nothing measured."""
+        reports = [r for r in measured(self.passes, run) if dig(r, path) is not None]
+        return min(reports, key=lambda r: dig(r, path)) if reports else {}
+
+    def median(self, run, path):
+        """The middle pass's `path`, for a worst case one loaded pass would lift; None with nothing measured."""
+        values = [v for v in (dig(r, path) for r in measured(self.passes, run)) if v is not None]
+        return statistics.median_low(values) if values else None
 
     def need(self, runs):
         missing = [r for r in runs if len(measured(self.passes, r)) < len(self.passes)]
         return [f"{r}: {len(measured(self.passes, r))} of {len(self.passes)} passes measured" for r in missing]
 
     def judge(self):
+        self.ran()
         self.scroll_cpu()
         self.batch_turn()
         self.scale()
@@ -94,15 +106,51 @@ class Judge:
         self.panel_keys()
         self.panel_load_only()
         self.jumps()
+        self.jumps_warm_idle()
         self.jump_up()
+        self.moving_writes()
         self.late_frames()
+
+    def ran(self):
+        """Every run measured in every pass, and each did what it is for: frames drawn, the list moved, keys typed, batches timed."""
+        problems = self.need(RUNS)
+        frames = []
+        for run in RUNS:
+            for report in measured(self.passes, run):
+                count, seconds, rate = dig(report, 'frames.count') or 0, report.get('seconds', 0), report.get('maxFramesPerSecond', 0)
+                if report.get('idle'):
+                    # The rest run records no frames: no display link of its own wakes the main thread.
+                    if not seconds:
+                        problems.append(f'{run}: the idle window recorded no time')
+                    continue
+                frames.append(count)
+                if not count:
+                    problems.append(f'{run}: no frame was recorded')
+                elif rate and seconds and count < 0.5 * seconds * rate:
+                    problems.append(f'{run}: {count} frames in {seconds} s at {rate} Hz (half of them at least)')
+        for run in ['scroll-idle', 'scroll-busy']:
+            for report in measured(self.passes, run):
+                travel = report.get('travelPt', [0, 0])
+                if travel[0] < 1_000 or travel[1] < 1_000:
+                    problems.append(f'{run}: the list moved {round(travel[0])} and {round(travel[1])} pt, so nothing was scrolled')
+        for run in TYPING:
+            for report in measured(self.passes, run):
+                if report.get('keys', 0) < 140:
+                    problems.append(f"{run}: {report.get('keys', 0)} of 140 keys went in")
+                if report.get('wraps', 0) < 2:
+                    problems.append(f"{run}: the field wrapped {report.get('wraps', 0)} times, so wraps are not in the number")
+        for report in measured(self.passes, 'follow'):
+            if not dig(report, 'batchCpuMs.count'):
+                problems.append('follow: no batch was timed')
+        self.gate('ran', problems, f'{len(frames)} recorded reports, fewest frames {min(frames) if frames else 0}')
 
     def scroll_cpu(self):
         problems = self.need(SCROLLS)
         facts = []
         for run in SCROLLS:
-            p95, p99, worst = (self.best(run, 'cpuMs.' + k) for k in ('p95', 'p99', 'worst'))
-            if p95 is None or not self.best(run, 'cpuMs.count'):
+            best = self.best(run, 'cpuMs.p95')
+            p95, p99, worst = dig(best, 'cpuMs.p95'), dig(best, 'cpuMs.p99'), self.median(run, 'cpuMs.worst')
+            if p95 is None or not dig(best, 'cpuMs.count'):
                 problems.append(f'{run}: no interval was recorded')
                 continue
             facts.append(f'{run} {p95}/{p99}/{worst}')
@@ -112,8 +160,9 @@ class Judge:
 
     def batch_turn(self):
         problems = self.need(['follow'])
-        p95 = self.best('follow', 'batchCpuMs.p95')
-        if not self.best('follow', 'batchCpuMs.count'):
+        best = self.best('follow', 'batchCpuMs.p95')
+        p95 = dig(best, 'batchCpuMs.p95')
+        if not dig(best, 'batchCpuMs.count'):
             problems.append('follow: no batch was timed')
         elif p95 > 2:
             problems.append(f'follow: an applied batch costs p95 {p95} ms (2)')
@@ -121,7 +170,7 @@ class Judge:
 
     def scale(self):
         problems = self.need(['scale-short', 'scale-build'])
-        short, build = self.best('scale-short', 'batchCpuMs.p95'), self.best('scale-build', 'batchCpuMs.p95')
+        short, build = (dig(self.best(run, 'batchCpuMs.p95'), 'batchCpuMs.p95') for run in ('scale-short', 'scale-build'))
         ratio = None
         if not short or build is None:
             problems.append('scale: no batch was timed in one of the two threads')
@@ -132,34 +181,35 @@ class Judge:
         self.gate('scale', problems, f'build {build} ms / short {short} ms = {ratio}')
 
     def keystroke(self):
-        runs = ['type-idle', 'type-busy']
-        problems = self.need(runs)
+        problems = self.need(TYPING)
         facts = []
-        for run in runs:
-            p95, worst = self.best(run, 'keyCpuMs.p95'), self.best(run, 'keyCpuMs.worst')
-            if not self.best(run, 'keyCpuMs.count'):
+        for run in TYPING:
+            best = self.best(run, 'keyCpuMs.p95')
+            p95, worst = dig(best, 'keyCpuMs.p95'), self.median(run, 'keyCpuMs.worst')
+            if not dig(best, 'keyCpuMs.count'):
                 problems.append(f'{run}: no key was timed')
                 continue
-            facts.append(f'{run} {p95}/{worst}')
+            first, wrap, plain = best.get('firstKeyMs'), dig(best, 'wrapKeyCpuMs.p95'), dig(best, 'plainKeyCpuMs.p95')
+            split = f' (first {first}, wrap {wrap}, plain {plain})' if first is not None else ''
+            facts.append(f'{run} {p95}/{worst}{split}')
             if p95 > 3 or worst > 8:
                 problems.append(f'{run}: a keystroke costs p95 {p95}, worst {worst} ms (3, 8)')
-            for report in measured(self.passes, run):
-                if report.get('keys', 0) < 140:
-                    problems.append(f"{run}: {report.get('keys', 0)} of 140 keys went in")
-                if report.get('wraps', 0) < 2:
-                    problems.append(f"{run}: the field wrapped {report.get('wraps', 0)} times, so wraps are not in the number")
-        heights = [r.get('keyboardHeight', 0) for run in runs for r in measured(self.passes, run)]
+        heights = [r.get('keyboardHeight', 0) for run in TYPING for r in measured(self.passes, run)]
         keyboard = '' if all(h >= 100 for h in heights) else '; no keyboard was up in some pass'
         self.gate('keystroke', problems, 'p95/worst ms: ' + ', '.join(facts) + keyboard)
 
     def rest(self):
         problems = self.need(['rest'])
-        value = self.best('rest', 'cpuMsPerS')
-        if not self.best('rest', 'cpuMs.count'):
+        best = self.best('rest', 'cpuMsPerS')
+        value, idle = best.get('cpuMsPerS'), best.get('idle')
+        wakes = self.median('rest', 'wakesPerS') if idle else None
+        if not (best.get('seconds') if idle else dig(best, 'cpuMs.count')):
             problems.append('rest: no interval was recorded')
         elif value > 10:
             problems.append(f'rest: {value} ms of main-thread CPU per second with nothing arriving (10)')
-        self.gate('rest', problems, f'{value} ms per second')
+        if wakes is not None and wakes > 2:
+            problems.append(f'rest: the main thread woke {wakes} times a second with nothing arriving (2)')
+        self.gate('rest', problems, f'{value} ms per second' + (f', {wakes} wakes per second' if idle else ', the recorder ticking'))
 
     def load_only(self):
         problems = self.need(['follow'])
@@ -181,10 +231,12 @@ class Judge:
         for report in measured(self.passes, 'follow'):
             stream = report.get('stream') or {}
             bodies, batches, seconds = stream.get('transcriptBody', 0), stream.get('batches', 0), report.get('streamSeconds', 0)
+            # A body a frame at most, at the screen's rate (60 Hz in reports from before the rate was kept).
+            rate = report.get('maxFramesPerSecond') or 60
             facts.append(f'{bodies} bodies, {batches} batches, {seconds} s')
             if not batches:
                 problems.append('follow: no batch landed while the thread streamed')
-            elif bodies > batches or bodies > 62 * seconds:
+            elif bodies > batches or bodies > (rate + 2) * seconds:
                 problems.append(f'follow: the transcript ran {bodies} times for {batches} batches in {seconds} s')
         self.gate('bodies-per-batch', problems, '; '.join(facts))
 
@@ -223,10 +275,9 @@ class Judge:
 
     def panel_keys(self):
         """No panel body runs while keys go into the composer beside it."""
-        runs = ['type-idle', 'type-busy']
-        problems = self.need(runs)
+        problems = self.need(TYPING)
         seen = {}
-        for run in runs:
+        for run in TYPING:
             for report in measured(self.passes, run):
                 counts = report.get('typing') or {}
                 for body in PANEL_BODIES:
@@ -259,9 +310,8 @@ class Judge:
                 cold, warm = report.get('jumpCount', [0, 0])
                 travel = report.get('travelPt', [0, 0])
                 worst = report.get('worstJumpPt', 0)
-                facts.append(f'{run} cold {cold} in {round(travel[0])} pt, warm {warm}, worst {worst} pt')
-                if travel[0] < 1_000 or travel[1] < 1_000:
-                    problems.append(f'{run}: the list moved {round(travel[0])} and {round(travel[1])} pt, so nothing was scrolled')
+                apart = report.get('relativeJumpCount')
+                facts.append(f'{run} cold {cold} in {round(travel[0])} pt, warm {warm}, worst {worst} pt' + (f', apart from the rest {apart[0]}/{apart[1]}' if apart else ''))
                 if warm:
                     problems.append(f'{run}: {warm} rows jumped on the warm pass')
                 if cold > travel[0] / 10_000:
@@ -270,19 +320,37 @@ class Judge:
                     problems.append(f'{run}: a row jumped {worst} pt (8)')
         self.gate('jumps', problems, '; '.join(facts))
 
+    def jumps_warm_idle(self):
+        """No row jumps on the warm pass with nothing streaming: every height is known by then."""
+        problems = self.need(['scroll-idle'])
+        warm = [report.get('jumpCount', [0, 0])[1] for report in measured(self.passes, 'scroll-idle')]
+        for count in warm:
+            if count:
+                problems.append(f'scroll-idle: {count} rows jumped on the warm pass')
+        self.gate('jumps-warm-idle', problems, f'warm {warm}')
+
     def jump_up(self):
         problems = []
-        ups = writes = 0
+        ups = rows = 0
         for run in RUNS:
             for report in measured(self.passes, run):
                 ups += report.get('jumpUps', 0)
-                moving = report.get('counters', {}).get('offsetWritesMoving', 0)
-                writes += moving
+                rows += report.get('rowJumpUps', 0)
                 if report.get('jumpUps', 0):
                     problems.append(f"{run}: {report['jumpUps']} jumpUp")
+        self.gate('jump-up', problems, f'{ups} jumpUp, {rows} frames where every row moved down')
+
+    def moving_writes(self):
+        """The app never writes the offset while the reader moves the list."""
+        problems = []
+        writes = 0
+        for run in RUNS:
+            for report in measured(self.passes, run):
+                moving = report.get('counters', {}).get('offsetWritesMoving', 0)
+                writes += moving
                 if moving:
                     problems.append(f'{run}: the app wrote the offset {moving} times while the reader moved')
-        self.gate('jump-up', problems, f'{ups} jumpUp, {writes} writes under a moving reader')
+        self.gate('moving-writes', problems, f'{writes} writes under a moving reader')
 
     def late_frames(self):
         problems = []

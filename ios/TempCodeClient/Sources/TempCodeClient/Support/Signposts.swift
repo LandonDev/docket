@@ -23,6 +23,13 @@ public struct Signposts: Sendable {
     public static let file = Signposts(category: "file")
     /// Unused until the presses are marked: an interval from a press to the host's answer.
     public static let press = Signposts(category: "press")
+    /// A thread on screen (docs/IOS-DESIGN.md "Performance"): intervals `open` (the route to the first rows on
+    /// screen), `batch` and `key` (an event to the end of the commit after it, from the perf recorder), `join`
+    /// (an older page asked for to the list landing it); events `pin` and `correction` (the list moving its own
+    /// offset). They line up with Instruments' Hitches track, which sees the render server too.
+    public static let thread = Signposts(category: "thread")
+    /// Moving between screens: intervals `push`, `pop`, `tabSwitch` and `boardScroll`.
+    public static let nav = Signposts(category: "nav")
 
     public static let subsystem = "dev.landon.tempcode"
 
@@ -50,6 +57,27 @@ public struct Signposts: Sendable {
         #else
         Interval()
         #endif
+    }
+
+    /// Runs `body` inside an interval named `name`.
+    public func interval<T>(_ name: StaticString, _ body: () throws -> T) rethrows -> T {
+        let mark = begin(name)
+        defer { mark.end() }
+        return try body()
+    }
+
+    /// The names `thread` and `nav` use, so Instruments' tracks read the same from every caller.
+    public enum Name {
+        public static let open: StaticString = "open"
+        public static let batch: StaticString = "batch"
+        public static let key: StaticString = "key"
+        public static let join: StaticString = "join"
+        public static let pin: StaticString = "pin"
+        public static let correction: StaticString = "correction"
+        public static let push: StaticString = "push"
+        public static let pop: StaticString = "pop"
+        public static let tabSwitch: StaticString = "tabSwitch"
+        public static let boardScroll: StaticString = "boardScroll"
     }
 
     /// An interval begun and not yet ended.

@@ -18,7 +18,7 @@ enum PerfRun: String, CaseIterable, Sendable {
     case typeIdle = "type-idle"
     /// The same in a chat paged in whole while 1,000 rows stream past its cap.
     case typeBusy = "type-busy"
-    /// A working turn on screen and no pushes, 10 s.
+    /// A working turn on screen and no pushes, 10 s, measured with no display link (`FrameRecorder.Driver.idle`).
     case rest
     /// A master's chat scrolled while its children stream.
     case master
@@ -52,13 +52,29 @@ struct PerfReport: Codable, Equatable {
     /// The main thread's CPU time per display interval, and per second of the run.
     var cpuMs = PerfDist()
     var cpuMsPerS = 0.0
-    /// Per applied batch of pushed rows: CPU and wall time to the end of the commit after it, and the rows built for it.
+    /// Per frame, the main thread's CPU inside Core Animation's commit: layout, display and the commit.
+    var commitMs = PerfDist()
+    /// The whole process's CPU per second of the run, every thread: work moved off the main thread still shows here.
+    var processCpuMsPerS = 0.0
+    /// `rest`: measured with no display link, so `frames` is empty; the run loop's wakes per second.
+    var idle = false
+    var wakesPerS = 0.0
+    /// Per applied batch of pushed rows: CPU and wall time to the end of the commit after it, the part of it in
+    /// commits, and the rows built for it.
     var batchCpuMs = PerfDist()
     var batchWallMs = PerfDist()
+    var batchCommitMs = PerfDist()
     var batchRows = PerfDist()
     /// Per key: CPU and wall time to the end of the commit after it.
     var keyCpuMs = PerfDist()
     var keyWallMs = PerfDist()
+    /// Turns that held both a batch and a key, counted in neither distribution.
+    var mixedTurns = 0
+    /// The first key's CPU, the keys that wrapped the field, the rest, and the costliest keys by name.
+    var firstKeyMs = 0.0
+    var wrapKeyCpuMs = PerfDist()
+    var plainKeyCpuMs = PerfDist()
+    var keySamples: [PerfKey] = []
     var counters: [String: Int] = [:]
     /// `follow`: the counters while only other threads and other sessions got pushes.
     var loadOnly: [String: Int]?
@@ -79,10 +95,27 @@ struct PerfReport: Codable, Equatable {
     /// Points scrolled in the cold and the warm pass.
     var travelPt = [0.0, 0.0]
     var jumpUps = 0
+    /// Rows that moved more than 2 pt from the median visible row (the first 40), how many in each pass, and the
+    /// frames where every visible row moved down more than 200 pt beyond the step.
+    var relativeJumps: [PerfJump] = []
+    var relativeJumpCount = [0, 0]
+    var rowJumpUps = 0
     /// Wire rows held and transcript rows at the end, and the rows of the last turn.
     var rowsHeld = 0
     var items = 0
     var liveTurnRows = 0
+}
+
+/// One key of a typing run: where it fell, what it did to the field, and what it cost.
+struct PerfKey: Codable, Equatable {
+    var index: Int
+    var cpuMs: Double
+    var wallMs: Double
+    var first = false
+    var wrapped = false
+    var deleted = false
+    /// A batch landed in the same turn: the cost is not the key's alone.
+    var mixed = false
 }
 
 /// The run that is asked for, running or done. The transcript of the asked
@@ -186,6 +219,7 @@ struct PerfRunner {
         let id = context.sessionId
         let client = context.client
         if run == .typeBusy { await pageIn(client, id) }
+        var tags: [TypingDriver.Tag] = []
         // A board thread fetches its whole history after it opens: the run measures the thread
         // once that is in, as a thread the person has had open, not the fetch.
         await history(client, id)
@@ -195,7 +229,7 @@ struct PerfRunner {
         var start = PerfCounters.snapshot()
         let begin = {
             start = PerfCounters.snapshot()
-            recorder.start(sourceRows: client.threads[id]?.rows.count ?? 0, items: 0, scrollView: scroll, driver: .perf)
+            recorder.start(sourceRows: client.threads[id]?.rows.count ?? 0, items: 0, scrollView: scroll, driver: run == .rest ? .idle : .perf)
         }
         switch run {
         case .follow:
@@ -264,6 +298,7 @@ struct PerfRunner {
             report.keys = typed.keys
             report.wraps = typed.wraps
             report.keyboardHeight = typed.keyboardHeight
+            tags = typed.tags
         }
         let measure = recorder.finish()
         // The screen left mid-run: what was measured is no run.
@@ -272,6 +307,7 @@ struct PerfRunner {
         report.counters["offMainFolds"] = PerfOffMain.foldCount
         if run.types { TypingDriver.clear() }
         fill(&report, from: measure)
+        fillKeys(&report, from: measure.keyTurns, tags: tags)
         if let state = client.threads[id] {
             report.rowsHeld = state.rows.count
             let rows = TranscriptRows.rows(state.entries, turnOpen: state.fold.board.turnOpen)
@@ -291,17 +327,42 @@ struct PerfRunner {
         report.late = measure.late
         report.hitchMsPerS = measure.seconds > 0 ? PerfDist.round(measure.hitchMs / measure.seconds) : 0
         report.cpuMs = PerfDist(measure.cpu)
-        report.cpuMsPerS = measure.seconds > 0 ? PerfDist.round(measure.cpu.reduce(0, +) / measure.seconds) : 0
+        let perS = { (value: Double) in measure.seconds > 0 ? PerfDist.round(value / measure.seconds) : 0 }
+        report.cpuMsPerS = perS(measure.idleCpuMs ?? measure.cpu.reduce(0, +))
+        report.commitMs = PerfDist(measure.commit)
+        report.processCpuMsPerS = perS(measure.processCpuMs)
+        report.idle = measure.idleCpuMs != nil
+        report.wakesPerS = perS(Double(measure.wakes))
         report.batchCpuMs = PerfDist(measure.batchCpu)
         report.batchWallMs = PerfDist(measure.batchWall)
+        report.batchCommitMs = PerfDist(measure.batchCommit)
         report.batchRows = PerfDist(measure.batchRows)
         report.keyCpuMs = PerfDist(measure.keyCpu)
         report.keyWallMs = PerfDist(measure.keyWall)
+        report.mixedTurns = measure.mixedTurns
         report.jumps = Array(measure.jumps.prefix(40))
         report.jumpCount = [measure.jumps.count { $0.pass == 0 }, measure.jumps.count { $0.pass == 1 }]
         report.worstJumpPt = measure.jumps.map { abs($0.pt) }.max() ?? 0
         report.travelPt = measure.travel.map(PerfDist.round)
         report.jumpUps = measure.jumpUps
+        report.relativeJumps = Array(measure.relativeJumps.prefix(40))
+        report.relativeJumpCount = [measure.relativeJumps.count { $0.pass == 0 }, measure.relativeJumps.count { $0.pass == 1 }]
+        report.rowJumpUps = measure.rowJumpUps
+    }
+
+    /// Each key turn named by the key that opened it: the first, those that
+    /// wrapped the field, the plain rest, and the ten costliest. A turn that
+    /// also held a batch is in none of the distributions.
+    private func fillKeys(_ report: inout PerfReport, from turns: [FrameMeasure.KeyTurn], tags: [TypingDriver.Tag]) {
+        let keys = turns.map { turn in
+            let tag = turn.index < tags.count ? tags[turn.index] : TypingDriver.Tag()
+            return PerfKey(index: turn.index, cpuMs: PerfDist.round(turn.cpuMs), wallMs: PerfDist.round(turn.wallMs), first: turn.index == 0, wrapped: tag.wrapped, deleted: tag.deleted, mixed: turn.mixed)
+        }
+        report.firstKeyMs = keys.first { $0.first }?.cpuMs ?? 0
+        let clean = keys.filter { !$0.mixed && !$0.first }
+        report.wrapKeyCpuMs = PerfDist(clean.filter(\.wrapped).map(\.cpuMs))
+        report.plainKeyCpuMs = PerfDist(clean.filter { !$0.wrapped }.map(\.cpuMs))
+        report.keySamples = Array(keys.sorted { $0.cpuMs > $1.cpuMs }.prefix(10))
     }
 
     /// The list's scroll view once the probe has found it (10 s at most).
@@ -462,28 +523,38 @@ struct TypingDriver {
         return nil
     }
 
-    func type(into field: UIResponder & UIKeyInput) async -> (keys: Int, wraps: Int, keyboardHeight: Double) {
+    /// What a key did to the field, by its place in the run.
+    struct Tag: Equatable {
+        var wrapped = false
+        var deleted = false
+    }
+
+    func type(into field: UIResponder & UIKeyInput) async -> (keys: Int, wraps: Int, keyboardHeight: Double, tags: [Tag]) {
         let view = field as? UIView
         var height = view?.bounds.height ?? 0
         var keys = 0
         var wraps = 0
+        var tags: [Tag] = []
         func key(_ insert: Character?) async {
             PerfCounters.mark(.key)
             if let insert { field.insertText(String(insert)) } else { field.deleteBackward() }
             Self.left += insert == nil ? -1 : 1
             keys += 1
+            var tag = Tag(deleted: insert == nil)
             await PerfRunner.sleep(0.1)
             if let now = view?.bounds.height, abs(now - height) > 1 {
                 wraps += 1
                 height = now
+                tag.wrapped = true
             }
+            tags.append(tag)
         }
         for (index, character) in Self.text.enumerated() {
             await key(character)
             if index == 99 { for _ in 0..<20 { await key(nil) } }
         }
         let keyboard = view?.window.map { Double($0.keyboardLayoutGuide.layoutFrame.height) } ?? 0
-        return (keys, wraps, keyboard)
+        return (keys, wraps, keyboard, tags)
     }
 
     /// Takes the typed characters out again and lets the keyboard go: a draft the person had is as it was.

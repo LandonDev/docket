@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 const check = resolve(__dirname, 'lib', 'ios_perf_check.py')
 const shipped = JSON.parse(readFileSync(resolve(__dirname, 'lib', 'ios_perf_gates.json'), 'utf8')) as Record<string, boolean>
-const GATES = ['scroll-cpu', 'batch-turn', 'scale', 'keystroke', 'rest', 'load-only', 'bodies-per-batch', 'refolds', 'rows-built', 'keystroke-bodies', 'panel-keys', 'panel-load-only', 'jumps', 'jump-up', 'late-frames']
+const GATES = ['ran', 'scroll-cpu', 'batch-turn', 'scale', 'keystroke', 'rest', 'load-only', 'bodies-per-batch', 'refolds', 'rows-built', 'keystroke-bodies', 'panel-keys', 'panel-load-only', 'jumps', 'jumps-warm-idle', 'jump-up', 'moving-writes', 'late-frames']
 const RUNS = ['scale-short', 'scale-build', 'follow', 'scroll-idle', 'scroll-busy', 'type-idle', 'type-busy', 'rest', 'master']
 const dirs: string[] = []
 afterEach(() => {
@@ -26,6 +26,7 @@ function good(): Record<string, Report> {
     run,
     sessionId: 'ios-perf-build',
     seconds: 20,
+    maxFramesPerSecond: 60,
     frames: dist(16.7, 20),
     late: 2,
     hitchMsPerS: 1,
@@ -88,7 +89,7 @@ const change = (run: string, patch: Report): Record<string, Report> => {
 describe('ios_perf_check.py', () => {
   it('passes three passes that meet every target, with the baseline beside them', () => {
     const r = run([good(), good(), good()], GATES, [slow(), slow(), slow()])
-    expect(r.out).toContain('ios-perf-check: PASS (15 gates on)')
+    expect(r.out).toContain('ios-perf-check: PASS (18 gates on)')
     expect(r.status).toBe(0)
   })
 
@@ -98,6 +99,34 @@ describe('ios_perf_check.py', () => {
     const r = run([loaded, loaded, loaded], ['scroll-cpu'])
     expect(r.status).toBe(5)
     expect(r.out).toContain('scroll-idle: main-thread CPU per interval p95 14')
+  })
+
+  it('reads the best pass whole, and a worst case from the middle pass', () => {
+    // Pass 1 has the lowest p95, pass 2 the lowest p99: a stitched report would pass, neither pass does.
+    const one = change('scroll-idle', { cpuMs: { ...dist(4), p99: 20, worst: 9 } })
+    const two = change('scroll-idle', { cpuMs: { ...dist(7), p99: 10, worst: 9 } })
+    const r = run([one, two, two], ['scroll-cpu'])
+    expect(r.status).toBe(5)
+    expect(r.out).toContain('scroll-idle: main-thread CPU per interval p95 4, p99 20, worst 9')
+    // One pass's worst of 40 is load; two of three is the app.
+    const spiked = change('scroll-idle', { cpuMs: dist(4, 40) })
+    expect(run([spiked, good(), good()], ['scroll-cpu']).status).toBe(0)
+    expect(run([spiked, spiked, good()], ['scroll-cpu']).out).toContain('worst 40')
+  })
+
+  it('reads a rest run on its own recorder by its seconds, with no frames', () => {
+    const idle = change('rest', { idle: true, frames: { count: 0, p50: 0, p95: 0, p99: 0, worst: 0, mean: 0 }, cpuMs: { count: 0, p50: 0, p95: 0, p99: 0, worst: 0, mean: 0 }, wakesPerS: 1.2, cpuMsPerS: 3 })
+    const r = run([idle, idle, idle], ['ran', 'rest'])
+    expect(r.status).toBe(0)
+    expect(r.out).toContain('3 ms per second, 1.2 wakes per second')
+  })
+
+  it('reads a report from before the new fields as it did', () => {
+    const old = good()
+    for (const report of Object.values(old)) delete report.maxFramesPerSecond
+    const r = run([old, old, old], GATES, [slow(), slow(), slow()])
+    expect(r.status).toBe(0)
+    expect(r.out).toMatch(/bodies-per-batch\s+on  PASS/)
   })
 
   it('holds a count in every pass: one bad pass fails', () => {
@@ -111,10 +140,18 @@ describe('ios_perf_check.py', () => {
     ['batch-turn', 'follow', { batchCpuMs: dist(6) }, 'an applied batch costs p95 6'],
     ['scale', 'scale-build', { batchCpuMs: dist(9) }, '12,000 rows cost 7.5 times 600 rows'],
     ['keystroke', 'type-busy', { keyCpuMs: dist(5, 30) }, 'a keystroke costs p95 5'],
-    ['keystroke', 'type-idle', { keys: 12 }, '12 of 140 keys went in'],
+    ['ran', 'type-idle', { keys: 12 }, '12 of 140 keys went in'],
+    ['ran', 'type-busy', { wraps: 1 }, 'the field wrapped 1 times'],
+    ['ran', 'scroll-idle', { travelPt: [0, 0] }, 'nothing was scrolled'],
+    ['ran', 'follow', { batchCpuMs: { count: 0, p50: 0, p95: 0, p99: 0, worst: 0, mean: 0 } }, 'follow: no batch was timed'],
+    ['ran', 'master', { frames: { count: 0, p50: 0, p95: 0, p99: 0, worst: 0, mean: 0 } }, 'master: no frame was recorded'],
+    ['ran', 'scroll-busy', { frames: dist(16.7), seconds: 40 }, '1000 frames in 40 s at 60 Hz'],
+    ['ran', 'rest', { idle: true, seconds: 0 }, 'the idle window recorded no time'],
     ['rest', 'rest', { cpuMsPerS: 48 }, '48 ms of main-thread CPU per second'],
+    ['rest', 'rest', { idle: true, wakesPerS: 60, cpuMs: dist(0) }, 'woke 60 times a second'],
     ['load-only', 'follow', { loadOnly: { ...quietBodies, projectShellBody: 41 } }, 'projectShellBody ran 41 times'],
     ['bodies-per-batch', 'follow', { stream: { transcriptBody: 3000, batches: 1000 } }, 'the transcript ran 3000 times for 1000 batches'],
+    ['bodies-per-batch', 'follow', { stream: { transcriptBody: 900, batches: 1000 }, streamSeconds: 10, maxFramesPerSecond: 60 }, 'the transcript ran 900 times for 1000 batches in 10 s'],
     ['rows-built', 'scale-build', { batchRows: dist(9000) }, '9000 rows built per batch at p95, the live turn holds 40'],
     ['keystroke-bodies', 'type-idle', { typing: { ...quietBodies, composerBarBody: 140 } }, 'the composer bar ran 140 times'],
     ['keystroke-bodies', 'type-idle', { typing: { ...quietBodies, transcriptBody: 3 } }, 'transcriptBody ran 3 times'],
@@ -125,9 +162,9 @@ describe('ios_perf_check.py', () => {
     ['jumps', 'scroll-idle', { jumpCount: [1, 2] }, '2 rows jumped on the warm pass'],
     ['jumps', 'scroll-busy', { jumpCount: [9, 0] }, '9 rows jumped in 30000 pt of the cold pass'],
     ['jumps', 'scroll-idle', { worstJumpPt: 120 }, 'a row jumped 120 pt'],
-    ['jumps', 'scroll-idle', { travelPt: [0, 0] }, 'nothing was scrolled'],
+    ['jumps-warm-idle', 'scroll-idle', { jumpCount: [1, 1] }, 'scroll-idle: 1 rows jumped on the warm pass'],
     ['jump-up', 'follow', { jumpUps: 1 }, 'follow: 1 jumpUp'],
-    ['jump-up', 'scroll-busy', { counters: { refolds: 0, offsetWritesMoving: 3 } }, 'wrote the offset 3 times while the reader moved']
+    ['moving-writes', 'scroll-busy', { counters: { refolds: 0, offsetWritesMoving: 3 } }, 'wrote the offset 3 times while the reader moved']
   ] as const)('%s fails when %s misses its target', (gate, name, patch, words) => {
     const bad = change(name, patch as Report)
     const r = run([bad, bad, bad], [gate])

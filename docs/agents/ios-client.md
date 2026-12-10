@@ -2579,7 +2579,7 @@ split to `Documents/work-perf/<run>.json`. scripts/lib/ios_work_perf_check.py
 judges it against scripts/lib/ios_work_perf_gates.json
 (scripts/ios-work-perf-check.test.ts feeds it canned reports). The client
 package holds the pure parts under `Support/`: `Signposts` (subsystem
-`dev.landon.tempcode`, categories `launch`, `list`, `file`, `press`),
+`dev.landon.tempcode`, categories `launch`, `list`, `file`, `press`, `thread`, `nav`; names in `Signposts.Name`),
 `LaunchMarks` and `LaunchClock` (this launch's marks from the kernel's process
 start), `SocketRequests` (the socket's requests, counted in DEBUG and Measure
 builds only), `LaunchRowLedger`, `WorkPerfReport` and `WorkPerfWait` (what a

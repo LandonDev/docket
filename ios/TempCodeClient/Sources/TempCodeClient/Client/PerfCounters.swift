@@ -35,6 +35,18 @@ public enum PerfCounter: Int, CaseIterable, Sendable {
     /// other threads get pushes (`panel-keys`, `panel-load-only` in scripts/lib/ios_perf_check.py).
     case panelBody
     case panelSectionBody
+    /// Navigation: the root, Home, a workspace, the posed (iPad/Duo) frame and the thread's pager.
+    case rootViewBody
+    case homeViewBody
+    case workspaceBody
+    case posedBody
+    case pagerBody
+    /// A master's board: its screen, the head, and one board row (a row should run only for its own child).
+    case masterViewBody
+    case boardHeadBody
+    case boardRowBody
+    /// Times the dock's height moved the transcript's bottom inset (a paste, a wrap, the keyboard).
+    case dockInsetChanges
 
     public var name: String { String(describing: self) }
 }
