@@ -323,11 +323,13 @@ export class GiverDevices {
         if (now?.unsent?.header.id === letter.header.id) this.update(c.envId, { unsent: undefined, lastError: null, lastPostAt: this.now() })
       }
     }
-    if (!this.list().some((c) => c.awaitingActivate && (!only || c.envId === only))) return
     const bindings = await box.request<{ bindings: DeviceBinding[] }>('devices.list').then((a) => a.bindings, () => [] as DeviceBinding[])
     for (const c of this.list()) {
-      if (!c.awaitingActivate || (only && c.envId !== only)) continue
+      if (only && c.envId !== only) continue
       const b = bindings.find((x) => x.envId === c.envId)
+      // A kind the box set while this Mac was away (its device-kind push missed): kept, so the manifest after is right.
+      if (b?.computerKind && (b.computerKind !== c.kind || JSON.stringify(b.managed ?? null) !== JSON.stringify(c.managed ?? null))) this.update(c.envId, { kind: b.computerKind, managed: b.managed ?? null })
+      if (!c.awaitingActivate) continue
       // The caller sends the manifest next (manifestAll, retry).
       if (b?.kind === 'activate' && b.seq !== null && b.ack?.seq === b.seq) this.update(c.envId, { awaitingActivate: false })
     }

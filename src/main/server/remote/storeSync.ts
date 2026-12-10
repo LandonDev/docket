@@ -279,14 +279,14 @@ export class StoreSync {
       theirs = table.parseList(await link.request(table.list, {}))
       if (this.writes !== before) return false
     }
-    const stale = (): boolean => this.writes !== before
+    // stale too once this computer became managed: a skill's files fetched since land nothing after its purge
+    const stale = (): boolean => this.writes !== before || this.deps.fenced?.() === true
     const listed = new Set<string>()
     for (const row of theirs) {
       const scope = byPeer.get(row.workspaceId)
       if (!scope) continue // a workspace this host has no copy of
       listed.add(row.id)
-      // a pull under way when this computer became managed lands nothing after its purge
-      if (stale() || this.deps.fenced?.()) return false
+      if (stale()) return false
       if (await table.land(link, { ...row, workspaceId: scope.local }, stale)) this.log(`${link.env.name}: followed ${table.name} ${row.name} (${scope.key})`)
     }
     if (stale()) return false

@@ -227,6 +227,7 @@ export class ProjectSettingsSync {
     const linked = this.deps.registry.listWorkspaces().filter((w) => w.linkId)
     if (linked.length === 0) return
     const theirs = await (workspaces?.() ?? link.request<WorkspaceMeta[]>('workspace.list'))
+    if (this.deps.fenced?.()) return // became managed while it read: nothing of the box's lands here
     this.rememberWorkspaces(id, theirs)
     const byLink = new Map(theirs.filter((w) => w.linkId).map((w) => [w.linkId!, w]))
     for (const local of linked) {

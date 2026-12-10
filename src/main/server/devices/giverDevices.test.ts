@@ -255,6 +255,16 @@ describe('GiverDevices', () => {
     expect(r.posted.at(-1)!.header.grants.length).toBeGreaterThan(0)
   })
 
+  it('a giver away when the box marked a computer managed learns it at its next catch-up, and that manifest is empty', async () => {
+    const managed = { envId: 'env_pc', state: 'active', computerKind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } }
+    const r = rig({ bindings: () => [managed] })
+    await r.devices.activate('env_pc', { box: { envId: 'env_box', origin: 'https://box' } })
+    await r.devices.manifestAll()
+    expect(r.posted.at(-1)!.header.kind).toBe('manifest')
+    expect(r.posted.at(-1)!.header.grants).toEqual([])
+    expect(r.devices.list()[0]).toMatchObject({ kind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } })
+  })
+
   it("a computer the box retired is handed on to leave this host's workspaces", () => {
     const settings = new Map<string, string>()
     const gone: string[] = []

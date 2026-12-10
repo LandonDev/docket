@@ -44,13 +44,14 @@ describe('managedCallRefusal: what reaches a managed computer from afar', () => 
     expect(managedCallRefusal('mac.computerEnd', { thread: { id: 't', title: 't' }, args: {} }, PURDUE)).toBeNull()
   })
   it('leaves the reads and stops of a thread there, a pause and the relay alone; nothing drives one or takes one over', () => {
-    const open = ['thread.list', 'thread.events', 'thread.check', 'thread.wait', 'thread.read', 'thread.interrupt', 'thread.pause', 'thread.archive']
+    const open = ['thread.list', 'thread.events', 'thread.check', 'thread.wait', 'thread.interrupt', 'thread.pause', 'thread.archive']
     for (const m of CROSS_HOST_PEER_METHODS) {
       if (m === 'thread.start') continue
       if (open.includes(m)) expect(managedCallRefusal(m, {}, PURDUE), m).toBeNull()
       else expect(managedCallRefusal(m, {}, PURDUE), m).toMatch(/does not reach it from afar/)
     }
-    for (const m of ['thread.adopt', 'thread.send', 'thread.resume', 'thread.answer']) expect(managedCallRefusal(m, {}, PURDUE), m).not.toBeNull()
+    // thread.read reads any thread there whoever started it; relay.facade is the box's /mcp calling the host straight
+    for (const m of ['thread.adopt', 'thread.send', 'thread.resume', 'thread.answer', 'thread.read', 'relay.facade']) expect(managedCallRefusal(m, {}, PURDUE), m).not.toBeNull()
     for (const m of ['mac.cancel', 'mac.held', 'relay.open', 'relay.frame', 'relay.close', 'host.devices', 'video.publish']) expect(managedCallRefusal(m, {}, PURDUE), m).toBeNull()
   })
 })
@@ -62,7 +63,7 @@ describe('managedLaneRefusal: a remote caller on a managed computer (a relayed l
     expect(managedLaneRefusal('host.name.set', 'admin', PURDUE)).toBeNull()
     for (const [m, need] of [['session.create', 'operate'], ['session.send', 'operate'], ['workspace.create', 'admin'], ['plans.set', 'admin'], ['hosts.set', 'admin']])
       expect(managedLaneRefusal(m, need, PURDUE), m).toMatch(/managed by Purdue, and .* does not reach it from afar/)
-    for (const m of ['fs.read', 'fs.list', 'fs.readPreview', 'fs.projectFiles', 'fs.media', 'file.read', 'project.files', 'media.read', 'page.read'])
+    for (const m of ['fs.read', 'fs.list', 'fs.readPreview', 'fs.projectFiles', 'fs.media', 'file.read', 'project.files', 'project.diff', 'project.log', 'project.show', 'project.blame', 'project.changes', 'project.compare', 'github.prDiff', 'media.read', 'page.read', 'work.office.filesRead', 'work.office.filesFetch', 'work.office.filesList', 'work.office.filesLibraries', 'work.office.read'])
       expect(managedLaneRefusal(m, 'read', PURDUE), m).not.toBeNull()
   })
 })

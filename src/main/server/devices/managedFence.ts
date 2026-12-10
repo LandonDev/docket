@@ -77,7 +77,6 @@ const MANAGED_CALLS_OPEN: ReadonlySet<string> = new Set([
   'thread.events',
   'thread.check',
   'thread.wait',
-  'thread.read',
   'thread.interrupt',
   'thread.pause',
   'thread.archive',
@@ -86,7 +85,6 @@ const MANAGED_CALLS_OPEN: ReadonlySet<string> = new Set([
   'relay.open',
   'relay.frame',
   'relay.close',
-  'relay.facade',
   'relay.browserEndpoints',
   'host.devices',
   // the end and the reading of a computer session already running there (only a Work thread's starts one, below)
@@ -135,7 +133,7 @@ export function managedLaneRefusal(method: string, need: string, managed: Manage
 export const MANAGED_ORDERS_FROM_AFAR: ReadonlySet<string> = new Set(['host.name.set'])
 
 /** Reads that would carry its files away (R:, J:, its checkouts): a read of them stays at its own window. */
-const LANE_FILE_READ = /^(fs|file|git|search|attachment|media)\.|^project\.files$|^page\.read$/
+const LANE_FILE_READ = /^(fs|file|git|github|search|attachment|media|work)\.|^project\.(files|diff|log|show|blame|changes|compare)$|^page\.read$/
 
 export interface ManagedGrantDeps {
   /** A workspace's Work sector on the box, null for none or a code workspace. */

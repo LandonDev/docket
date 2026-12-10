@@ -504,9 +504,11 @@ src/main/server/devices/managedFence.ts, read on the box (by the binding, `manag
 **May never reach it.**
 1. A key that acts. Its key stays a device key; `own`, `give`, deploy and minting are not in it.
 2. His accounts. The box tells the giver each kind it sets (`device-kind` push, `GiverDevices.heardKind`), and the
-   giver sends that computer a manifest with no account at once and every time after (`GiverDevices.manifest`).
+   giver sends that computer a manifest with no account at once and every time after (`GiverDevices.manifest`); a
+   giver that was away learns the kind from `devices.list` at its next catch-up, before its next manifest.
    The box refuses to keep a letter that names an account for it and hands it no older one that did
-   (devices/mailbox.ts `post`, `mail`), and answers its `accounts.pull` with nothing (`admittedFor`).
+   (devices/mailbox.ts `post`, `mail`), and answers its `accounts.pull` with nothing (`admittedFor`). Accounts it
+   already holds leave when that empty manifest lands, which the giver sends the moment the box tells it.
 3. Copies at rest of what his threads read. The box refuses its peer socket the follower reads
    (`MANAGED_FOLLOWER_READS`: `skills.list`, `skills.get`, `addons.list`, `rules.get`, `defaults.get`, `plans.get`,
    `review.get`, `project.settings.get`). On the computer the store, rules and project-settings followers stop
@@ -521,24 +523,25 @@ src/main/server/devices/managedFence.ts, read on the box (by the binding, `manag
 4. Threads from afar. Every call the box sends down passes `managedCallRefusal` before it is sent
    (`PeerCalls.setCallFence`) and again when it arrives (`ManagedHere.callRefusal`, ahead of every handler): no
    `thread.start` but Work's `probe` and `call` asks, no `thread.spawn`, no workspace-link ask, no Mac-bridge
-   command, file or job, no publish, no add-on sign-in, no simulator, and of `thread.*` only the reads and stops
-   (`list`, `events`, `check`, `wait`, `read`, `interrupt`, `pause`, `archive`): nothing drives a thread there or
-   takes one over (`thread.adopt`, `send`, `resume`, `answer` are refused). A Work thread's computer use there
+   command, file or job, no publish, no add-on sign-in, no simulator, no `/mcp` call through the box (`relay.facade`),
+   and of `thread.*` only the reads and stops of threads the caller started there (`list`, `events`, `check`, `wait`,
+   `interrupt`, `pause`, `archive`): nothing drives a thread there, takes one over or reads one it did not start
+   (`thread.adopt`, `send`, `resume`, `answer`, `read` are refused). A Work thread's computer use there
    (`mac.computer` marked `hold.work`) and its picture go as today. Its thread cap is 0 for every caller, fixed
    (`CrossHostThreads.capOf`), whatever "Threads at once" says.
 5. An order from afar beyond its name, Update Docket, Restart Docket and Remove. A lane the box carries to it (his
-   phone, another window) takes only reads, and no read of its files (`fs.*`, `file.*`, `project.files`, media,
-   pages): `managedLaneRefusal`, asked by the box's relay (`HostRelay`) and again on the computer for every remote
+   phone, another window) takes only reads, and no read of its files or its Work (`fs.*`, `file.*`, `git.*`,
+   `github.*`, `work.*`, `project.files`, `.diff`, `.log`, `.show`, `.blame`, `.changes`, `.compare`, media, pages): `managedLaneRefusal`, asked by the box's relay (`HostRelay`) and again on the computer for every remote
    caller. `MANAGED_ORDERS_FROM_AFAR` lets `host.name.set` through; the lanes that add update and restart add their
    methods there. Its own window is local and keeps everything.
 
 **Kept for Purdue's job.** The Work rows its window uses that a device key lacks are granted back for its own
-sector only (`MANAGED_GRANTS`, `managedRequestRule`): `work.office.filesCopySet`, `work.mail.setWaiting` and
-`work.routines.save` for a Work workspace of that sector (a save that names a routine, only one already in such a
+sector only (`MANAGED_GRANTS`, `managedRequestRule`): `work.office.filesCopySet` and `work.routines.save` for a Work workspace of that sector (a save that names a routine, only one already in such a
 workspace), `work.routines.remove` for a routine in one, and `work.office.vmSync` for the VM's own job
 (`VM_SECTOR`, purdue) while the box holds its workspace. Not granted, since each reaches every job on the box:
 `work.set`, `work.office.filesSetRoots` (whose handler takes only his own desktop anyway), `.filesCopyOut` and
-`work.browser.video`. The list was read from the code: the box keeps no record of which methods a key has called.
+`work.browser.video`; nor `work.mail.setWaiting`, whose handler takes only an admin key, so his Purdue window loses
+that setting (G2b's dialog names it). The list was read from the code: the box keeps no record of which methods a key has called.
 The window still hides a control its key's caps lack, so it offers the granted rows only once lane G2b gives the
 PC its device key and tells the window what is granted.
 
