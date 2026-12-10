@@ -10,6 +10,7 @@ import { ConfirmGate } from "./chrome/ConfirmGate";
 const Toaster = lazy(() => import("./components/ui/toaster").then((m) => ({ default: m.Toaster })));
 import { initAppearance } from "./lib/appearance";
 import { initMotion } from "./lib/motion";
+import { MotionRoot } from "./motion/lite";
 import { initPlaceScheme } from "./lib/placeScheme";
 import { initSounds } from "./lib/sounds";
 import { focusSignal } from "./lib/tcserver/commands";
@@ -169,7 +170,9 @@ void Promise.all([mirrorHydrated.then(() => loadBootWorkspace()), runningVersion
     }).render(
       <React.StrictMode>
         <RootBoundary>
-          <Root />
+          <MotionRoot>
+            <Root />
+          </MotionRoot>
         </RootBoundary>
       </React.StrictMode>,
     );

@@ -166,7 +166,8 @@
   them in, the entry measured 5,139.0 kB; out, 5,132.6 kB). A draft opened
   before the warm-up draws its row a beat before the switch; a first-paint
   element animates through `motion` from motion/lite.tsx (`m` with
-  `domAnimation` under its own `LazyMotion`), never motion/react's, whose
+  `domAnimation` under the window's one `LazyMotion`, `MotionRoot` in
+  main.tsx, else its own), never motion/react's, whose
   layout projection and drag no element of ours uses, and `motion/react` is
   aliased to `framer-motion` (electron.vite.config.ts), because its local
   rebinding of `motion` kept work-kit's lazy combobox's copy in the entry

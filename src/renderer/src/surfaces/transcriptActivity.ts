@@ -124,7 +124,8 @@ export function isHiddenTool(block: Block): boolean {
     return false;
   }
   const state = toolCallState(block);
-  return isIncompleteTool(block, toolCallLabel(block), state);
+  // Only a pending call can be incomplete: a settled one never builds its label here.
+  return state === "pending" && isIncompleteTool(block, toolCallLabel(block), state);
 }
 
 /**
@@ -132,10 +133,15 @@ export function isHiddenTool(block: Block): boolean {
  * still awaiting approval stays out: you cannot judge a diff you cannot see.
  */
 export function isActivityBlock(block: Block): boolean {
+  return activityOf(block, () => standsAlone(block), () => isHiddenTool(block));
+}
+
+/** `isActivityBlock`, given what the caller already knows of the block. */
+function activityOf(block: Block, alone: () => boolean, hidden: () => boolean): boolean {
   if (isThinkingBlock(block)) return true;
   if (isFoldedStep(block)) return true;
   if (block.role !== "tool" && block.role !== "approval") return false;
-  if (standsAlone(block)) return false;
+  if (alone()) return false;
   if (
     isEditTool(
       block.tool?.kind,
@@ -146,7 +152,7 @@ export function isActivityBlock(block: Block): boolean {
   ) {
     return false;
   }
-  return !isHiddenTool(block);
+  return !hidden();
 }
 
 /**
@@ -488,10 +494,14 @@ const kinds = new WeakMap<Block, number>();
 function groupKindOf(block: Block): number {
   let kind = kinds.get(block);
   if (kind === undefined) {
-    const shown = !isIgnoredTurnBlock(block) && (isTodoBlock(block) || standsAlone(block) || !isHiddenTool(block));
+    // Each test once: a jump that loads thousands of older blocks asks them all at once.
+    const alone = standsAlone(block);
+    let hidden: boolean | undefined;
+    const isHidden = () => (hidden ??= isHiddenTool(block));
+    const shown = !isIgnoredTurnBlock(block) && (isTodoBlock(block) || alone || !isHidden());
     kind =
       (shown ? 0 : SKIP) |
-      (shown && !standsAlone(block) && !endsWork(block) && isActivityBlock(block) ? FOLDS : 0) |
+      (shown && !alone && !endsWork(block) && activityOf(block, () => alone, isHidden) ? FOLDS : 0) |
       (block.role === "reasoning" ? THOUGHT : 0) |
       (block.role === "assistant" && !block.text.trim() ? EMPTY_PROSE : 0);
     kinds.set(block, kind);

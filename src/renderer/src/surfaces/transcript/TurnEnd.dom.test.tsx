@@ -11,7 +11,7 @@ import { TooltipProvider, tooltipChunk, warmTooltips } from "../../components/ui
 import { minuteAge, sinceWords } from "../../lib/duration";
 import { computeAccessibleDescription } from "dom-accessibility-api";
 import { PaneVisibilityContext } from "../../hooks/paneVisibility";
-import { TurnStateContext, type TurnSession } from "../turnState";
+import { TurnStateProvider, type TurnSession } from "../turnState";
 import type { Block } from "../../lib/session";
 import { TranscriptSessionContext } from "../transcriptSession";
 import { ErrorRowView } from "./NoticeRow";
@@ -91,13 +91,13 @@ describe("TurnEnd of a paused turn", () => {
     const user = { id: "u", role: "user" as const, text: "go", startedAt: 10, durationMs: 1000 };
     const state = { status: "paused", busy: false, frozenActiveElapsed: 63_000, blocks: [user] } as unknown as TurnSession;
     const { container } = render(
-      <TurnStateContext.Provider value={state}>
+      <TurnStateProvider value={state}>
         <TurnEnd
           turn={{ id: "t", index: 0, isLast: true, settled: false, blocks: [user], userBlock: user, durationMs: 1000, startedAt: 10 }}
           harnessOf={() => undefined}
           turnState={state}
         />
-      </TurnStateContext.Provider>,
+      </TurnStateProvider>,
     );
     expect(container.textContent).not.toMatch(/Worked for/);
     expect(container.querySelector('[data-slot="turn-line"]')).toBeNull();
@@ -110,14 +110,14 @@ describe("TurnEnd of a queued turn", () => {
     const user = { id: "u", role: "user" as const, text: "go", startedAt: 10, durationMs: 1000 };
     const state = { status: "queued", busy: false, blocks: [user] } as unknown as TurnSession;
     const { container } = render(
-      <TurnStateContext.Provider value={state}>
+      <TurnStateProvider value={state}>
         <TurnEnd
           turn={{ id: "t", index: 0, isLast: true, settled: false, blocks: [user], userBlock: user, durationMs: 1000, startedAt: 10 }}
           harnessOf={() => undefined}
           turnState={state}
           liveState={false}
         />
-      </TurnStateContext.Provider>,
+      </TurnStateProvider>,
     );
     expect(container.textContent).not.toMatch(/Worked for/);
     expect(container.querySelector('[data-slot="turn-line"]')).toBeNull();
@@ -127,13 +127,13 @@ describe("TurnEnd of a queued turn", () => {
     const user = { id: "u", role: "user" as const, text: "go" };
     const state = { status: "queued", busy: false, blocks: [user] } as unknown as TurnSession;
     const { container } = render(
-      <TurnStateContext.Provider value={state}>
+      <TurnStateProvider value={state}>
         <TurnEnd
           turn={{ id: "t", index: 0, isLast: true, settled: false, blocks: [user], userBlock: user, durationMs: undefined, startedAt: undefined }}
           harnessOf={() => undefined}
           turnState={state}
         />
-      </TurnStateContext.Provider>,
+      </TurnStateProvider>,
     );
     expect(container.querySelector('[data-state="queued"]')).not.toBeNull();
     expect(container.textContent).not.toMatch(/Working/);
@@ -146,14 +146,14 @@ describe("TurnEnd's live state", () => {
   const state = { status: "running", busy: true, busySince: Date.now() - 5_000, blocks: [user, reply] } as unknown as TurnSession;
   const live = (liveState?: boolean) =>
     render(
-      <TurnStateContext.Provider value={state}>
+      <TurnStateProvider value={state}>
         <TurnEnd
           turn={{ id: "t", index: 0, isLast: true, settled: false, blocks: [user, reply], userBlock: user, durationMs: undefined, startedAt: undefined }}
           harnessOf={() => undefined}
           turnState={state}
           liveState={liveState}
         />
-      </TurnStateContext.Provider>,
+      </TurnStateProvider>,
     );
 
   it("draws Working by default, for a surface with no strip (the fleet's detail)", () => {
@@ -173,9 +173,9 @@ describe("TurnEnd's lines through their changes, never remounted", () => {
   const reply = { id: "a", role: "assistant" as const, text: "on it" };
   const turnOf = (blocks: Block[], settled: boolean) => ({ id: "t", index: 0, isLast: true, settled, blocks, userBlock: user, durationMs: settled ? 2_000 : undefined, startedAt: undefined });
   const draw = (session: TurnSession, settled = false) => (
-    <TurnStateContext.Provider value={session}>
+    <TurnStateProvider value={session}>
       <TurnEnd turn={turnOf(session.blocks as Block[], settled)} harnessOf={() => undefined} turnState={session} onOpenActivity={() => {}} />
-    </TurnStateContext.Provider>
+    </TurnStateProvider>
   );
   /** The live state's line (the fleet's agent detail), not the working line. */
   const liveLine = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('[role="status"]')].find((el) => !el.closest('[data-slot="turn-line"]') && el.querySelector('[data-slot="status-mark"]'));
@@ -232,9 +232,9 @@ describe("TurnEnd of a watching thread", () => {
   const settledTurn = { id: "t", index: 0, isLast: true, settled: true, blocks: [user, reply], userBlock: user, durationMs: 2_000, startedAt: 10 };
   const end = (state: TurnSession, liveState?: boolean, onOpenActivity?: () => void) =>
     render(
-      <TurnStateContext.Provider value={state}>
+      <TurnStateProvider value={state}>
         <TurnEnd turn={settledTurn} harnessOf={() => undefined} turnState={state} liveState={liveState} onOpenActivity={onOpenActivity} />
-      </TurnStateContext.Provider>,
+      </TurnStateProvider>,
     );
   const watching = {
     status: "watching",
@@ -509,7 +509,7 @@ describe("TurnEnd of a stopped turn", () => {
   const view = () =>
     render(
       <TranscriptSessionContext.Provider value="s1">
-        <TurnStateContext.Provider value={state}>
+        <TurnStateProvider value={state}>
           <ErrorRowView block={stop} />
           <TurnEnd
             turn={stoppedTurn}
@@ -519,7 +519,7 @@ describe("TurnEnd of a stopped turn", () => {
             onHandoff={() => {}}
             onSecondOpinion={() => {}}
           />
-        </TurnStateContext.Provider>
+        </TurnStateProvider>
       </TranscriptSessionContext.Provider>,
     );
 
@@ -559,10 +559,10 @@ describe("TurnEnd of a stopped turn", () => {
     const busy = { ...state, status: "running", busy: true } as unknown as TurnSession;
     const { container } = render(
       <TranscriptSessionContext.Provider value="s1">
-        <TurnStateContext.Provider value={busy}>
+        <TurnStateProvider value={busy}>
           <ErrorRowView block={stop} />
           <TurnEnd turn={{ ...stoppedTurn, settled: false }} harnessOf={() => undefined} turnState={busy} liveState={false} />
-        </TurnStateContext.Provider>
+        </TurnStateProvider>
       </TranscriptSessionContext.Provider>,
     );
     expect(container.textContent).toBe("Stopped");
@@ -585,9 +585,9 @@ describe("TurnEnd while the turn waits on its agents", () => {
     const state = { status: "running", busy: true, busySince: Date.now() - 5_000, blocks } as unknown as TurnSession;
     const turn = { id: "t", index: 0, isLast: true, settled: false, blocks, userBlock: user, durationMs: undefined, startedAt: undefined };
     return render(
-      <TurnStateContext.Provider value={state}>
+      <TurnStateProvider value={state}>
         <TurnEnd turn={turn as never} harnessOf={() => undefined} turnState={state} liveState={false} />
-      </TurnStateContext.Provider>,
+      </TurnStateProvider>,
     );
   };
   /** The working line's words, as its status names them. */

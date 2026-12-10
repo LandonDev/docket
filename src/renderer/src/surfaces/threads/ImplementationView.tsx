@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence } from "motion/react";
+import { AnimatePresence } from "@renderer/motion/lite";
 import { useLinkMay } from "../../lib/linkMayCore";
 import { ChevronRight, FileText } from "../../chrome/icons";
 import { Counts } from "../../chrome/rail/changeRows";

@@ -1,7 +1,7 @@
 import { Fragment, useMemo, type ReactNode } from "react";
 import { subagentPort } from "../../../lib/subagentPort";
 import { useShownSubagent } from "../../../lib/shownSubagent";
-import { AnimatePresence } from "motion/react";
+import { AnimatePresence } from "@renderer/motion/lite";
 import { Empty, EmptyHeader, EmptyTitle } from "@renderer/components/ui/empty";
 import type { OpenFileFn } from "../../../lib/search";
 import type { SessionMeta } from "../../../lib/tcserver/types";

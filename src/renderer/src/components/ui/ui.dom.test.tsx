@@ -463,6 +463,57 @@ describe("Tooltip", () => {
     expect(screen.getByRole("button", { name: "Save" }).getAttribute("data-slot")).toBe("tooltip-trigger");
   });
 
+  it("wakes the hovered tooltip first and the rest a slice per task, never a whole page in one", async () => {
+    await tooltipChunk.load();
+    resetTooltips();
+    const names = Array.from({ length: 120 }, (_, i) => `Tip ${i}`);
+    render(
+      <>
+        {names.map((name) => (
+          <Tooltip key={name}>
+            <TooltipTrigger render={<button type="button" aria-label={name} />} />
+            <TooltipContent>{name}</TooltipContent>
+          </Tooltip>
+        ))}
+      </>,
+    );
+    const warm = () => document.querySelectorAll("[data-slot=tooltip-trigger]").length;
+    const task = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    fireEvent.pointerEnter(document.querySelector('[aria-label="Tip 60"]')!);
+    await task();
+    expect(warm()).toBe(1);
+    expect(document.querySelector('[aria-label="Tip 60"]')!.getAttribute("data-slot")).toBe("tooltip-trigger");
+    const counts: number[] = [];
+    for (let i = 0; i < 100 && warm() < names.length; i++) {
+      await task();
+      counts.push(warm());
+    }
+    expect(warm()).toBe(names.length);
+    // Each task took a slice, never every cold tooltip at once.
+    const steps = counts.map((count, i) => count - (i === 0 ? 1 : counts[i - 1]));
+    expect(Math.max(...steps)).toBeLessThanOrEqual(64);
+    expect(steps.filter((step) => step > 0).length).toBeGreaterThan(1);
+  });
+
+  it("swaps nothing while a scroller scrolls under a still pointer, and wakes once it rests", async () => {
+    await tooltipChunk.load();
+    resetTooltips();
+    render(
+      <div data-testid="scroller" data-scroll-quiet="">
+        <Tooltip>
+          <TooltipTrigger render={<button type="button" aria-label="Row" />} />
+          <TooltipContent>Row</TooltipContent>
+        </Tooltip>
+      </div>,
+    );
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "Row" }));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, TOOLTIP.delay))));
+    expect(screen.getByRole("button", { name: "Row" }).getAttribute("data-slot")).toBeNull();
+    screen.getByTestId("scroller").removeAttribute("data-scroll-quiet");
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 200))));
+    expect(screen.getByRole("button", { name: "Row" }).getAttribute("data-slot")).toBe("tooltip-trigger");
+  });
+
   it("never swaps a trigger between its press and its click: the first click on a cold one lands", async () => {
     await tooltipChunk.load();
     resetTooltips();

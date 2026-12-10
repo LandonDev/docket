@@ -52,10 +52,17 @@ export function saveMotionPreference(next: MotionPreference): void {
 
 const systemReduces = (): boolean => typeof window !== "undefined" && !!window.matchMedia?.(QUERY)?.matches;
 
+/** The answer while the window's listeners hear every change, so a render
+ *  reads neither storage nor the media query; null when it is read afresh. */
+let known: boolean | null = null;
+
 /** Whether movement is cut now: the person's choice, else the system's. */
 export function reducedMotion(): boolean {
+  if (known !== null) return known;
   const preference = loadMotionPreference();
-  return preference === "system" ? systemReduces() : preference === "reduced";
+  const answer = preference === "system" ? systemReduces() : preference === "reduced";
+  if (stopListening) known = answer;
+  return answer;
 }
 
 /** Everyone told when the answer may have changed; the window's three listeners are theirs to share. */
@@ -65,6 +72,7 @@ let stopListening: (() => void) | null = null;
 function listen(): () => void {
   const query = window.matchMedia?.(QUERY);
   const tell = (): void => {
+    known = null;
     for (const listener of [...motionListeners]) listener();
   };
   const onStorage = (event: StorageEvent): void => {
@@ -94,6 +102,7 @@ export function onMotionChange(listener: () => void): () => void {
     if (!motionListeners.delete(own) || motionListeners.size > 0) return;
     stopListening?.();
     stopListening = null;
+    known = null;
   };
 }
 

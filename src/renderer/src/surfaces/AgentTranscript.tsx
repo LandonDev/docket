@@ -45,7 +45,7 @@ import { type Block, type HarnessId } from "../lib/session";
 import { sessionStore, useSessionMetaValue } from "../lib/tcserver/store";
 import { getEditOpen, setEditOpen } from "./editOpenState";
 import { ReportFold, ReportFoldContext } from "./transcript/ReportFold";
-import { ParkPendingContext, TurnStateContext, type TurnSession } from "./turnState";
+import { ParkPendingContext, TurnStateProvider, type TurnSession } from "./turnState";
 import { isTurnHeld } from "../lib/turnClock";
 import { useLockOverscroll } from "../hooks/useLockOverscroll";
 import { restoreScrollTop } from "../lib/scrollActivity";
@@ -1260,7 +1260,7 @@ export const AgentTranscript = memo(function AgentTranscript({
     <SelectSessionContext.Provider value={onSelectSession}>
     <TranscriptSessionContext.Provider value={sessionId}>
     <ReportFoldContext.Provider value={toggleFold}>
-    <TurnStateContext.Provider value={turnState ?? null}>
+    <TurnStateProvider value={turnState ?? null}>
     <ParkPendingContext.Provider value={isParking}>
     <ThreadHeadContext.Provider value={headBlock}>
     <div className="relative h-full">
@@ -1339,7 +1339,7 @@ export const AgentTranscript = memo(function AgentTranscript({
     </div>
     </ThreadHeadContext.Provider>
     </ParkPendingContext.Provider>
-    </TurnStateContext.Provider>
+    </TurnStateProvider>
     </ReportFoldContext.Provider>
     </TranscriptSessionContext.Provider>
     </SelectSessionContext.Provider>

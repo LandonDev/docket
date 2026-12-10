@@ -99,7 +99,10 @@
   focus back later (a menu's opener, held from the press while the menu's
   code loads) is read through `liveTrigger`, which finds the new trigger by
   its `data-tip-id`; a menu's Escape gives the focus back that way
-  (`restoreFocus`, chrome/menuBody.tsx; WorkRail.dom.test.tsx). A
+  (`restoreFocus`, chrome/menuBody.tsx; WorkRail.dom.test.tsx). The
+  waking is never one task and never inside a scroll: the tooltip under the
+  pointer or the focus swaps first, the rest in slices of about 6 ms a task,
+  and none while a scroller holds `data-scroll-quiet` (ui.dom.test.tsx). A
   hover reveal is `reveal(group)` on a wrapper (components/ui/reveal.ts;
   what it covers `yields(group)`; lib/revealGuard.test.ts refuses a reveal
   without `--delay-hover` or on focus-within), a

@@ -211,6 +211,27 @@ describe("TitleBar", () => {
     }
   });
 
+  it("measures the live row nothing more on a push that moves only a chip's clock", () => {
+    const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+    let reads = 0;
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => (reads++, 0) });
+    try {
+      const chip = (updatedAt: number) => ({
+        id: "a", thread: { ...chat, id: "a", title: "a", status: "running" as const, updatedAt }, tabId: "a", live: true,
+        status: "running" as const, unread: false, updatedAt,
+      });
+      const view = (updatedAt: number) => (
+        <TitleBar cwd="/r" activeId="a" onToggleSidebar={() => {}} onNew={() => {}} header={{ ...header, model: { live: [chip(updatedAt)], dormant: [], activeId: "a" } }} />
+      );
+      const { rerender } = render(view(1));
+      const before = reads;
+      for (let at = 2; at < 10; at++) rerender(view(at));
+      expect(reads).toBe(before);
+    } finally {
+      if (scroll) Object.defineProperty(HTMLElement.prototype, "scrollWidth", scroll);
+    }
+  });
+
   it("names the rail's toggle by what it shows, as the panel's and the sidebar's are", () => {
     render(<TabVisitNav onTogglePanel={() => {}} />);
     expect(screen.getByRole("button", { name: "Workspaces" })).toBeTruthy();

@@ -1,4 +1,4 @@
-import { AnimatePresence } from "motion/react";
+import { AnimatePresence } from "@renderer/motion/lite";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { OpenFileFn } from "../../lib/search";
 import { FileText, Search } from "../../chrome/icons";

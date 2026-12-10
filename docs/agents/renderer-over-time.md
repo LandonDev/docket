@@ -196,7 +196,14 @@
     10 s, 0.8 s is layerizing, 0.5 s style, 0.3 s the frame's start and 0.2 s
     pre-paint, paid a frame whatever changed, and React's commits are
     mostly chrome outside the transcript (the header, the rail, the
-    board's cells). `SOAK_STEP_PROFILES=1` on a hand run writes a CPU
+    board's cells). Perf Track 8 (2026-12-10), on the box under load:
+    the jump's long task 129 → 89 to 104 ms (`activityOf` reads each row's
+    kind once); the stream's p95 11.9 → 11.2 to 12.4 ms, still the frame's
+    cost; React's context walks under the split board 367 → 14 ms a
+    minute (one `LazyMotion`, presence kept), the board's gate CPU 34.8 →
+    30.9%, and the board wheel's longest frame 83 → 33 to 50 ms with its
+    one long task gone (the tooltips wake in slices after a scroll).
+    `SOAK_STEP_PROFILES=1` on a hand run writes a CPU
     profile of the stream and of the jump beside the open's.
   - day: every running thread streams with 400 rows of history; ten are
     opened one after another (`window.__docket.open`) and left inside one
@@ -286,7 +293,15 @@
   (`settledRows`, `estimateRowHeight`), so a send builds and measures the
   last turn's rows alone, however long the thread; and only
   the live turn's closing row is handed the session (`rowTurnState`; a
-  notice reads it from context). A streaming row's markdown costs what
+  notice reads it through `useTurnState`, from a store whose context value
+  never changes, surfaces/turnState.ts, so a push renders the readers and
+  walks no row). A provider above many memoized rows hands a new value only
+  when its readers must render: at each row React skips it walks the row's
+  whole subtree for readers of a provider that changed. motion's own
+  `LazyMotion` and `AnimatePresence` hand one on every render, so the
+  window has one `LazyMotion` (`MotionRoot` in main.tsx) and every
+  `AnimatePresence` is motion/lite.tsx's, `presenceAffectsLayout` off
+  (motion/lite.dom.test.tsx counts both and refuses motion's own import). A streaming row's markdown costs what
   grew (perf Track 5, 2026-12-10): the block split keeps its sealed blocks
   and splits only the text after the last one (`createBlockSplitter`,
   lib/markdownPipeline.ts), a text with no sign of a bare link or a table

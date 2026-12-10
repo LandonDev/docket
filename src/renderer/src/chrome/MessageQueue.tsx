@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { isQueuedCommand } from '@shared/compactCommand'
-import { AnimatePresence } from 'motion/react'
-import { motion } from '@renderer/motion/lite'
+import { AnimatePresence, motion } from '@renderer/motion/lite'
 import { useReducedMotion } from '../lib/motion'
 import { useSortable } from '../hooks/useSortable'
 import { DUR, EASE_OUT, FADE_OUT } from '../lib/ease'

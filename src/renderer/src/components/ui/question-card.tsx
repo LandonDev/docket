@@ -1,7 +1,7 @@
 import { DUR, EASE_EXIT, EASE_OUT } from "@renderer/lib/ease";
 import { chordKey, keyCaps, modOrCtrl } from "@renderer/lib/keys";
-import { AnimatePresence, MotionConfig, type Variants } from "motion/react";
-import { motion } from "@renderer/motion/lite";
+import { MotionConfig, type Variants } from "motion/react";
+import { AnimatePresence, motion } from "@renderer/motion/lite";
 import { useReducedMotion } from "../../lib/motion";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@renderer/lib/cn";

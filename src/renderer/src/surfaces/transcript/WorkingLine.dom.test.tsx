@@ -12,7 +12,7 @@ import { setEditorConfigForTest } from "../../lib/editorConfig";
 import type { Block } from "../../lib/session";
 import type { TurnInfo } from "../transcriptRows";
 import { TranscriptSessionContext } from "../transcriptSession";
-import { TurnStateContext, type TurnSession } from "../turnState";
+import { TurnStateProvider, type TurnSession } from "../turnState";
 import { ActionGroup } from "./ActionGroup";
 import { TurnEnd } from "./TurnEnd";
 import { TurnLine } from "./WorkingLine";
@@ -77,9 +77,9 @@ const end = (blocks: Block[], activity?: string, over: Partial<TurnInfo> = {}, s
   const state = { status, busy: status === "running", blocks, activity } as unknown as TurnSession;
   return (
     <TranscriptSessionContext.Provider value="s1">
-      <TurnStateContext.Provider value={state}>
+      <TurnStateProvider value={state}>
         <TurnEnd turn={turnOf(blocks, over)} cwd={CWD} harnessOf={() => undefined} turnState={state} liveState={false} />
-      </TurnStateContext.Provider>
+      </TurnStateProvider>
     </TranscriptSessionContext.Provider>
   );
 };
@@ -311,9 +311,9 @@ describe("a turn held by one long command", () => {
     const state = { status: "running", busy: true, blocks, busyWith } as unknown as TurnSession;
     return (
       <TranscriptSessionContext.Provider value="s1">
-        <TurnStateContext.Provider value={state}>
+        <TurnStateProvider value={state}>
           <TurnEnd turn={turnOf(blocks)} cwd={CWD} harnessOf={() => undefined} turnState={state} liveState={false} onOpenActivity={onOpenActivity} />
-        </TurnStateContext.Provider>
+        </TurnStateProvider>
       </TranscriptSessionContext.Provider>
     );
   };

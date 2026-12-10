@@ -61,6 +61,25 @@ describe("the motion rule", () => {
     expect(result.current).toBe(true);
   });
 
+  it("a reader's renders read neither storage nor the system's setting while the rule is heard, and a change is read afresh", () => {
+    const system = systemSetting(false);
+    const { result, rerender } = renderHook(() => useReducedMotion());
+    const media = vi.spyOn(window, "matchMedia");
+    const stored = vi.spyOn(Storage.prototype, "getItem");
+    try {
+      for (let i = 0; i < 20; i++) rerender();
+      expect(media).not.toHaveBeenCalled();
+      expect(stored).not.toHaveBeenCalled();
+      act(() => system.turn(true));
+      expect(result.current).toBe(true);
+      act(() => saveMotionPreference("full"));
+      expect(result.current).toBe(false);
+    } finally {
+      media.mockRestore();
+      stored.mockRestore();
+    }
+  });
+
   it("a window of rows reading the rule shares one set of listeners, and each is told once", () => {
     systemSetting(false);
     const added = vi.spyOn(window, "addEventListener");

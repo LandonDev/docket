@@ -7,8 +7,7 @@ import {
   useState,
 } from "react";
 import { warmProjectForCwd } from "../lib/monaco/focusBoot";
-import { AnimatePresence } from "motion/react";
-import { motion } from "@renderer/motion/lite";
+import { AnimatePresence, motion } from "@renderer/motion/lite";
 import { DUR, EASE_OUT } from "../lib/ease";
 import { basename } from "../lib/fs";
 import { projectName } from "../lib/paths";

@@ -313,11 +313,14 @@ function TitleBarComponent({
   }, [syncTabOverflow, tabStrip]);
 
   // A chip joining a full row changes neither the scroller's box nor the
-  // tab, so the arrows re-measure on the live row itself.
-  const liveChips = header.model.live;
+  // tab, so the arrows re-measure on the live row itself: on what sets the
+  // chips' widths, never on each push that only moves a chip's clock.
+  const liveRow = header.model.live
+    .map(({ id, status, thread }) => `${id}\t${status}\t${thread.title}\t${thread.environmentId ?? ""}`)
+    .join("\n");
   useLayoutEffect(() => {
     syncTabOverflow();
-  }, [activeId, liveChips, syncTabOverflow]);
+  }, [activeId, liveRow, syncTabOverflow]);
 
   const railClosed = !projectRailOpen;
   const showCurrentProject = looksLikeProject(cwd);

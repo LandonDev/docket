@@ -1,4 +1,4 @@
-import { AnimatePresence } from "motion/react";
+import { AnimatePresence } from "@renderer/motion/lite";
 import { useMemo, useState, type ReactNode } from "react";
 import { taskTitle, useAgents } from "../../lib/threads/agents";
 import { OpenAgentDetailContext } from "../agentDetailContext";
