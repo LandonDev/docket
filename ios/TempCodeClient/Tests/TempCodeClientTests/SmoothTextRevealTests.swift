@@ -184,4 +184,44 @@ private let prose = String(repeating: "the gateway forwards every request ", cou
         rig.run(limitMs: 1_200)
         #expect(rig.reveal.revealed == open + "\n", "the next line holds afresh: \(rig.reveal.revealed.debugDescription)")
     }
+
+    @Test func `the shown text is built once a step, and again after a rewrite of the same length`() {
+        let rig = Rig(text: "hello", streaming: true)
+        let full = "hello " + prose
+        rig.reveal.update(text: full, streaming: true)
+        rig.run(limitMs: 300)
+        let units = rig.reveal.revealedUnits
+        #expect(units > 5 && units < full.utf16.count)
+        #expect(rig.reveal.revealed == SmoothText.prefix(of: full, units: units))
+        #expect(rig.reveal.revealed == SmoothText.prefix(of: full, units: units), "asked twice, the same")
+        // The text grows and the count shown has not moved yet: the prefix is still right.
+        rig.reveal.update(text: full + "and more words", streaming: true)
+        #expect(rig.reveal.revealed == SmoothText.prefix(of: full, units: rig.reveal.revealedUnits))
+        // A rewrite to a text of the same length snaps: what is shown is the new text, not the old one kept.
+        let other = String(full.reversed()) + "and more words"
+        rig.reveal.update(text: other, streaming: false)
+        #expect(rig.reveal.revealedUnits == other.utf16.count)
+        #expect(rig.reveal.revealed == other)
+    }
+
+    @Test func `a reveal over a fence and a table steps where a fresh read of each step would`() {
+        let text = "Intro words here.\n```ts\nconst a = 1\nconst b = await load(path)\n```\n| a | b |\n|---|---|\n| 1 | 2 |\n\nAnd the closing words of the reply."
+        let rig = Rig(text: "", streaming: true, fromStart: true)
+        var held = ""
+        var seen: [Int] = []
+        // The text arrives a chunk every 30 ms; every published cut is one a fresh read allows.
+        for chunk in stride(from: 0, to: text.count, by: 9) {
+            held = String(text.prefix(chunk + 9))
+            rig.reveal.update(text: held, streaming: true)
+            rig.clock.advance(30)
+            let units = rig.reveal.revealedUnits
+            seen.append(units)
+            #expect(rig.reveal.revealed == SmoothText.prefix(of: held, units: units))
+            #expect(SmoothText.revealCut(held, pos: units, revealing: true) <= units)
+        }
+        rig.reveal.update(text: text, streaming: false)
+        rig.run()
+        #expect(rig.reveal.revealed == text)
+        #expect(seen == seen.sorted(), "the prefix only grows")
+    }
 }

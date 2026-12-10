@@ -56,6 +56,43 @@ import Testing
         #expect(runs.last?.to == text.count)
     }
 
+    @Test func `a block the step did not touch adds no step and keeps its runs`() {
+        var ledger = armed()
+        let first = ledger.segments(for: "A settled paragraph above. ", at: 0)
+        // Every later step asks for every block: the unchanged one answers what it held.
+        #expect(ledger.segments(for: "A settled paragraph above. ", at: 0.1) == first)
+        #expect(ledger.segments(for: "A settled paragraph above. ", at: 0.2) == first)
+        #expect(first == [RevealSegment(from: 0, to: 27, bornAt: 0)])
+        // Past its fade it is one settled run, and the newest step is still the first.
+        #expect(ledger.segments(for: "A settled paragraph above. ", at: 0.7) == [RevealSegment(from: 0, to: 27, bornAt: nil)])
+        #expect(!ledger.fading(at: 0.7))
+    }
+
+    @Test func `steps past their fade leave the ledger as the block grows`() {
+        var ledger = armed()
+        var text = ""
+        var runs: [RevealSegment] = []
+        // Two hundred steps a tenth of a second apart: only the young ones are ever answered.
+        for step in 0..<200 {
+            text += "word\(step) "
+            runs = ledger.segments(for: text, at: Double(step) * 0.1)
+            #expect(runs.count <= StreamRevealLedger.maxYoung + 1)
+        }
+        #expect(runs.first?.bornAt == nil && runs.first?.from == 0)
+        #expect(runs.last?.to == text.count)
+        #expect(runs.dropFirst().allSatisfy { 19.9 - ($0.bornAt ?? 0) < StreamRevealLedger.fade })
+        // The runs tile the text with no gap.
+        for (run, next) in zip(runs, runs.dropFirst()) { #expect(run.to == next.from) }
+    }
+
+    @Test func `a block that grows past the key keeps its count`() {
+        var ledger = armed()
+        _ = ledger.segments(for: "Short start", at: 0)
+        let grown = "Short start that now runs well past the ledger's key length"
+        #expect(ledger.segments(for: grown, at: 1) == [RevealSegment(from: 0, to: 11, bornAt: nil), RevealSegment(from: 11, to: grown.count, bornAt: 1)])
+        #expect(ledger.segments(for: grown, at: 1.05) == [RevealSegment(from: 0, to: 11, bornAt: nil), RevealSegment(from: 11, to: grown.count, bornAt: 1)])
+    }
+
     @Test func `a block reparsed into another text fades in whole`() {
         var ledger = armed()
         _ = ledger.segments(for: "A paragraph that grows past the ledger key", at: 0)

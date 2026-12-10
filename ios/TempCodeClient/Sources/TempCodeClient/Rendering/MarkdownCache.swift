@@ -38,12 +38,30 @@ public struct CodeText: Sendable, Hashable, ExpressibleByStringLiteral {
     public let lineCount: Int
     /// "1", "2" and on, a line each, for every line of the text.
     public let numbers: String
+    /// The longest line, in columns: a scalar each, two for one outside ASCII (a wide glyph may take two cells).
+    public let maxColumns: Int
+    /// A line past this many columns fits no column the app has: its view scrolls sideways without measuring it.
+    public static let alwaysWide = 200
 
     public init(_ text: String) {
         self.text = text
         var count = 1
-        for byte in text.utf8 where byte == UInt8(ascii: "\n") { count += 1 }
+        var columns = 0
+        var widest = 0
+        for byte in text.utf8 {
+            if byte == UInt8(ascii: "\n") {
+                count += 1
+                widest = max(widest, columns)
+                columns = 0
+            } else if byte < 0x80 {
+                columns += 1
+            } else if byte >= 0xC0 {
+                // A scalar's first byte; its continuation bytes count nothing.
+                columns += 2
+            }
+        }
         lineCount = count
+        maxColumns = max(widest, columns)
         numbers = (1...count).map(String.init).joined(separator: "\n")
     }
 
@@ -201,6 +219,10 @@ public final class MarkdownCache {
     @ObservationIgnored private var used: [Key: Int] = [:]
     @ObservationIgnored private var costs: [Key: Int] = [:]
     @ObservationIgnored private var reads = 0
+    /// The read counter when the running prefetch pass began; nil outside one.
+    @ObservationIgnored private var passFloor: Int?
+    /// Times the held documents were put in order to find what leaves (the test's count).
+    @ObservationIgnored public private(set) var sorts = 0
     @ObservationIgnored public private(set) var cost = 0
     @ObservationIgnored public private(set) var parses = 0
     /// Blocks inline-parsed by `streamingDocument` so far (the test's count).
@@ -224,8 +246,9 @@ public final class MarkdownCache {
         text.utf8.count * 4 + 256
     }
 
-    public func document(scope: MarkdownScope = MarkdownScope(), seq: Int, text: String) -> MarkdownDocument? {
-        let key = Key(scope: scope, seq: seq, textHash: text.hashValue)
+    /// `hash` is the text's hash when the caller holds it (`TextBlock.textHash`): the text is not hashed again.
+    public func document(scope: MarkdownScope = MarkdownScope(), seq: Int, text: String, hash: Int? = nil) -> MarkdownDocument? {
+        let key = Key(scope: scope, seq: seq, textHash: hash ?? text.hashValue)
         let streamKey = StreamKey(scope: scope, seq: seq)
         if let ready = short[key] ?? rows[key]?.document {
             read(key, text)
@@ -258,13 +281,27 @@ public final class MarkdownCache {
     /// transcript asks for the rows of its window), so the row draws its
     /// styled document from its first frame. A short text parses at the
     /// mount anyway; a ready or running parse is left alone.
-    public func prefetch(scope: MarkdownScope = MarkdownScope(), seq: Int, text: String) {
+    public func prefetch(scope: MarkdownScope = MarkdownScope(), seq: Int, text: String, hash: Int? = nil) {
         guard text.utf8.count > min(Self.prefetchFloor, syncLimit) else { return }
-        let key = Key(scope: scope, seq: seq, textHash: text.hashValue)
+        let key = Key(scope: scope, seq: seq, textHash: hash ?? text.hashValue)
         guard short[key] == nil, !inflight.contains(key) else { return }
         let row = slot(key, text)
         guard row.document == nil else { return }
         startParse(key, row: row, text: text, streamKey: StreamKey(scope: scope, seq: seq))
+    }
+
+    /// One pass of prefetches over a window's rows. Nothing leaves the cache
+    /// while it runs, so a window with more rows than the cache keeps never
+    /// throws out a parse the same pass started (the next pass would start
+    /// it again, and the one after that). The bounds are held once, at the
+    /// pass's end, and what the pass touched stays.
+    public func prefetchPass(_ body: () -> Void) {
+        guard passFloor == nil else { return body() }
+        passFloor = reads
+        body()
+        let floor = passFloor
+        passFloor = nil
+        trim(keeping: nil, after: floor)
     }
 
     /// Whether a row's document is ready to draw now (the test's probe).
@@ -383,7 +420,7 @@ public final class MarkdownCache {
     /// The document for `key` was read (or its slot made): it is the newest
     /// used, and what was used longest ago leaves once the count or the
     /// cost is past its bound, a quarter at a time. A parse still running
-    /// keeps its slot.
+    /// keeps its slot. Inside a prefetch pass nothing leaves (`prefetchPass`).
     private func read(_ key: Key, _ text: String) {
         reads += 1
         used[key] = reads
@@ -392,16 +429,49 @@ public final class MarkdownCache {
             costs[key] = weight
             cost += weight
         }
+        if passFloor == nil { trim(keeping: key, after: nil) }
+    }
+
+    /// Holds the bounds: the oldest reads leave, never `key`, a running
+    /// parse, or anything read after `floor`.
+    private func trim(keeping key: Key?, after floor: Int?) {
         guard used.count > limit || cost > costLimit else { return }
         let keepCount = limit - limit / 4
         let keepCost = costLimit - costLimit / 4
+        sorts += 1
         for old in used.keys.sorted(by: { (used[$0] ?? 0) < (used[$1] ?? 0) }) {
             guard used.count > keepCount || cost > keepCost else { break }
+            if let floor, (used[old] ?? 0) > floor { break }
             if old == key || inflight.contains(old) { continue }
             rows[old] = nil
             short[old] = nil
             used[old] = nil
             cost -= costs.removeValue(forKey: old) ?? 0
         }
+    }
+}
+
+/// What a transcript last asked the cache to parse ahead: each reply's seq
+/// and text hash, for the rows of its last pass alone. A pass asks only for
+/// a reply that entered the range or whose text changed, so a batch that
+/// moves nothing asks for nothing; a row that left the range and comes back
+/// is asked for again (its parse may have left the cache meanwhile).
+public struct PrefetchLedger {
+    private var asked: [Int: Int] = [:]
+
+    public init() {}
+
+    public var count: Int { asked.count }
+
+    /// Runs one pass over the settled replies in range, in the order given,
+    /// and calls `ask` for each the last pass did not hold as it is now.
+    public mutating func pass(_ blocks: some Sequence<TextBlock>, ask: (TextBlock, Int) -> Void) {
+        var next: [Int: Int] = [:]
+        for block in blocks where !block.streaming {
+            let hash = block.textHash.value ?? block.text.hashValue
+            next[block.seq] = hash
+            if asked[block.seq] != hash { ask(block, hash) }
+        }
+        asked = next
     }
 }

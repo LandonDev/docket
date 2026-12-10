@@ -267,3 +267,95 @@ import Testing
         #expect(ahead.parses == 1, "the mount found it ready")
     }
 }
+
+@Suite struct MarkdownPrefetchTests {
+    @MainActor @Test func `a pass over more rows than the cache keeps starts each parse once`() async {
+        let cache = MarkdownCache(limit: 8, syncLimit: 0)
+        let texts = (0..<20).map { "row \($0)" }
+        func walk() {
+            cache.prefetchPass {
+                for (seq, text) in texts.enumerated() { cache.prefetch(seq: seq, text: text) }
+            }
+        }
+        func ready() -> Bool { texts.enumerated().allSatisfy { cache.isReady(seq: $0.offset, text: $0.element) } }
+        walk()
+        #expect(await eventually { ready() })
+        // The same window again, as every batch asks: nothing left, so nothing starts again.
+        walk()
+        walk()
+        #expect(ready())
+        #expect(cache.parses == 20, "a parse a row, however many passes")
+        #expect(cache.sorts == 3, "the bounds are held once a pass")
+        // A read outside a pass holds the bounds as before: the oldest read leaves.
+        _ = cache.document(seq: 99, text: "late")
+        #expect(!cache.isReady(seq: 0, text: "row 0"))
+        #expect(cache.isReady(seq: 19, text: "row 19"))
+    }
+
+    @MainActor @Test func `a pass inside a pass is one pass`() {
+        let cache = MarkdownCache(limit: 4, syncLimit: 0)
+        cache.prefetchPass {
+            cache.prefetchPass {
+                for seq in 0..<6 { cache.prefetch(seq: seq, text: "row \(seq)") }
+            }
+            for seq in 6..<12 { cache.prefetch(seq: seq, text: "row \(seq)") }
+        }
+        #expect(cache.sorts == 1)
+    }
+
+    @MainActor @Test func `a hash the caller holds keys the same document as the text`() {
+        let cache = MarkdownCache()
+        let text = "a **reply**"
+        let held = cache.document(seq: 1, text: text, hash: text.hashValue)
+        #expect(held != nil && cache.document(seq: 1, text: text) == held)
+        #expect(cache.parses == 1)
+        #expect(cache.isReady(seq: 1, text: text))
+    }
+
+    @Test func `a pass asks only for a reply that is new to the range or changed`() {
+        var ledger = PrefetchLedger()
+        var asked: [Int] = []
+        func block(_ seq: Int, _ text: String, streaming: Bool = false) -> TextBlock {
+            TextBlock(seq: seq, ts: 0, text: text, streaming: streaming, parentCallId: nil)
+        }
+        var hashes: [Int: Int] = [:]
+        func pass(_ blocks: [TextBlock]) -> [Int] {
+            asked = []
+            ledger.pass(blocks) { block, hash in
+                asked.append(block.seq)
+                hashes[block.seq] = hash
+            }
+            return asked
+        }
+        #expect(pass([block(1, "one"), block(2, "two"), block(3, "thr", streaming: true)]) == [1, 2])
+        #expect(hashes[1] == "one".hashValue && ledger.count == 2)
+        // The same range again, as a batch that moved nothing: no ask.
+        #expect(pass([block(1, "one"), block(2, "two"), block(3, "three", streaming: true)]) == [])
+        // The stream landed and a reply was rewritten: those two alone.
+        #expect(pass([block(1, "one"), block(2, "two!"), block(3, "three")]) == [2, 3])
+        // A reply that left the range and came back is asked for again.
+        #expect(pass([block(2, "two!"), block(3, "three")]) == [])
+        #expect(ledger.count == 2)
+        #expect(pass([block(1, "one"), block(2, "two!"), block(3, "three")]) == [1])
+    }
+
+    @Test func `a pass takes the hash the fold stamped`() {
+        var ledger = PrefetchLedger()
+        var stamped = TextBlock(seq: 4, ts: 0, text: "settled", streaming: false, parentCallId: nil)
+        stamped.textHash = TextHash("settled")
+        var got: Int?
+        ledger.pass([stamped]) { _, hash in got = hash }
+        #expect(got == "settled".hashValue)
+    }
+
+    @Test func `a code block knows its longest line in columns`() {
+        #expect(CodeText("ab\nabcd\n").maxColumns == 4)
+        #expect(CodeText("").maxColumns == 0)
+        #expect(CodeText("abc").maxColumns == 3)
+        // A scalar outside ASCII may take two cells.
+        #expect(CodeText("é日").maxColumns == 4)
+        #expect(CodeText("😀").maxColumns == 2)
+        #expect(CodeText(String(repeating: "x", count: 300)).maxColumns > CodeText.alwaysWide)
+        #expect(CodeText(String(repeating: "x", count: 80)).maxColumns <= CodeText.alwaysWide)
+    }
+}

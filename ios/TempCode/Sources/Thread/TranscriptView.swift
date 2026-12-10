@@ -154,10 +154,12 @@ struct TranscriptView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
+            // No floor under a row: a 28 pt line is 28 pt. Set below `tcList`, whose own 44 pt
+            // floor would win over one set outside it (the nearest write to the list is the one it reads).
+            .environment(\.defaultMinListRowHeight, 0)
             // The column's ground, no rules; each row keeps its own gap insets (`RowGap`) in place of
             // `tcRow`'s text edge, so a row does no more than it did.
             .tcList()
-            .environment(\.defaultMinListRowHeight, 0)
             .environment(scrollState)
             .environment(\.revealDrain, revealDrain)
             .environment(\.transcriptFollow, follow)
@@ -174,8 +176,9 @@ struct TranscriptView: View {
                 // The client keeps the window's rows through its trim.
                 client.keepRows(sessionId, from: shown.lazy.compactMap(\.anchorSeq).first { $0 > 0 })
             }
-            // The window's settled replies parse off the main actor before their rows mount, newest first.
-            .onChange(of: "\(shown.first?.id.key ?? 0)|\(shown.count)|\(content.lastSeq)", initial: true) { prefetch(from: start) }
+            // The window's settled replies parse off the main actor before their rows mount, newest first:
+            // asked again when the window moves or a reply settles, never at a batch that only streams.
+            .onChange(of: PrefetchKey(top: shown.first?.id, count: shown.count, settled: model.newestSettledReply(from: start)), initial: true) { prefetch(from: start) }
             // The measure: the inset past the 16 pt row inset that centres a column no wider than the cap.
             // In the desk the rows carry it themselves (`edge`) and the list takes none, so it is never counted twice;
             // with no extra (the phone, the Duo, a column under the measure) this is today's margin to the point.
@@ -311,6 +314,8 @@ struct TranscriptView: View {
     @State private var proofScrollView: UIScrollView?
     /// The list's scroll view and the reader's place a restore keeps (plain storage).
     @State private var listScroll = ListScroll()
+    /// What the last prefetch pass asked for (`PrefetchLedger`), outside observation.
+    @State private var prefetched = PrefetchBox()
     @State private var scrollRan = false
     @State private var recorder: FrameRecorder?
     /// The scrolled-up run's held offsets (DEBUG proof only), outside observation so a sample re-renders nothing.
@@ -384,11 +389,20 @@ struct TranscriptView: View {
     /// Starts the parse of every settled reply in the window and in the page
     /// above it that has none, newest first, so each row draws styled from
     /// its first frame and a reader scrolling back meets rows already parsed.
+    /// A pass asks only for a reply that entered that range or changed since the
+    /// last one (`PrefetchLedger`), with the hash the fold took of its text, and
+    /// the cache lets nothing go until the pass ends (`prefetchPass`).
     private func prefetch(from start: Int) {
         let rows = model.rows[max(0, start - TranscriptWindow.page)...]
-        for row in rows.reversed() {
-            guard case .item(let entry) = row, case .assistant(let block) = entry.item, !block.streaming else { continue }
-            ThreadCaches.markdown.prefetch(scope: markdownScope, seq: block.seq, text: block.text)
+        let replies = rows.reversed().lazy.compactMap { row -> TextBlock? in
+            guard case .item(let entry) = row, case .assistant(let block) = entry.item else { return nil }
+            return block
+        }
+        let scope = markdownScope
+        ThreadCaches.markdown.prefetchPass {
+            prefetched.ledger.pass(replies) { block, hash in
+                ThreadCaches.markdown.prefetch(scope: scope, seq: block.seq, text: block.text, hash: hash)
+            }
         }
     }
 
@@ -1011,6 +1025,18 @@ final class ListScroll {
 }
 
 /// The rows on screen, kept outside observation.
+/// The prefetch ledger, held outside observation: a pass writes it and no body reads it.
+final class PrefetchBox {
+    var ledger = PrefetchLedger()
+}
+
+/// What a prefetch pass follows from: the window's first row and length, and the newest settled reply in it.
+private struct PrefetchKey: Equatable {
+    var top: TranscriptRowID?
+    var count: Int
+    var settled: Int?
+}
+
 final class OnScreenRows {
     var ids: Set<TranscriptRowID> = []
 }

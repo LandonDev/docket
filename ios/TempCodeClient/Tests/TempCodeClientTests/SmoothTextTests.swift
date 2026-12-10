@@ -296,6 +296,86 @@ private func burstFrame() -> (arrivals: [Arrival], at: Double) {
     }
 }
 
+@Suite struct RevealLinesTests {
+    private static let texts: [String] = [
+        "The gateway forwards every request to the account with the most room.\n\nA second paragraph follows it.",
+        "Intro line\n- one item\n- [ ] a task\n1. numbered\n> quoted words\n### A heading\n",
+        "Text\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\nafter the table\n| x | y |\n| not a delimiter |\n| z ",
+        "```ts\nconst a = 1\nconst b = await load(path)\n```\nprose after\n~~~\n| grep x\n- \n~~~\nlast line here",
+        "  ```sh\nls\n  ```\n    ```not a fence\n| a |\n|:-:|\n| b |\n",
+        "emoji 😀😀 and 👨‍👩‍👧 with " + String(repeating: "x", count: MotionValues.longToken + 9) + " a long token\n# ",
+        "crlf line\r\n- item\r\n| a | b |\r\n|---|---|\r\n| 1 | 2 |\r\n",
+    ]
+
+    @Test(arguments: texts)
+    func `one ledger carried along a stream cuts where a fresh read cuts`(text: String) {
+        // The stream: the text grows a few units at a time and the pace trails it.
+        var lines = SmoothText.RevealLines()
+        let count = text.utf16.count
+        for pos in 1...count {
+            let held = SmoothText.prefix(of: text, units: min(count, pos + 7))
+            let cuts = SmoothText.revealCuts(held, pos: pos, revealing: true, lines: &lines)
+            #expect(cuts.held == SmoothText.revealCut(held, pos: pos, revealing: true), "held at \(pos)")
+            #expect(cuts.free == SmoothText.revealCut(held, pos: pos, revealing: true, holdOpenLine: false), "free at \(pos)")
+            #expect(cuts.held <= cuts.free && cuts.free <= pos)
+        }
+    }
+
+    @Test(arguments: texts)
+    func `a ledger read past a cut starts again for a cut before its open line`(text: String) {
+        let count = text.utf16.count
+        var lines = SmoothText.RevealLines()
+        _ = SmoothText.revealCuts(text, pos: count, revealing: true, lines: &lines)
+        // A rewrite snapped the pace back: every earlier cut still matches a fresh read.
+        for pos in stride(from: count, through: 1, by: -3) {
+            let cuts = SmoothText.revealCuts(text, pos: pos, revealing: true, lines: &lines)
+            #expect(cuts.held == SmoothText.revealCut(text, pos: pos, revealing: true), "held at \(pos)")
+            #expect(cuts.free == SmoothText.revealCut(text, pos: pos, revealing: true, holdOpenLine: false), "free at \(pos)")
+        }
+    }
+
+    @Test func `the ledger holds the open line's start and whether a fence is open`() {
+        var lines = SmoothText.RevealLines()
+        let text = "intro\n```sh\nls -la\n"
+        _ = SmoothText.revealCuts(text + "| grep", pos: text.utf16.count + 6, revealing: true, lines: &lines)
+        #expect(lines.lineStart == text.utf16.count && lines.fenced)
+        let closed = text + "| grep x\n```\nafter "
+        _ = SmoothText.revealCuts(closed, pos: closed.utf16.count, revealing: true, lines: &lines)
+        #expect(lines.lineStart == closed.utf16.count - 6 && !lines.fenced)
+        // Nothing left to reveal: the whole text, and the ledger is left alone.
+        let before = lines
+        #expect(SmoothText.revealCuts(closed, pos: 3, revealing: false, lines: &lines) == (closed.utf16.count, closed.utf16.count))
+        #expect(lines == before)
+    }
+
+    @Test func `a text appends another when it starts with all of it, byte for byte`() {
+        #expect(SmoothText.appends("", to: ""))
+        #expect(SmoothText.appends("", to: "a"))
+        #expect(SmoothText.appends("the same", to: "the same"))
+        #expect(SmoothText.appends("the rep", to: "the reply"))
+        #expect(SmoothText.appends("one 😀", to: "one 😀 two"))
+        #expect(!SmoothText.appends("the reply", to: "the rep"))
+        #expect(!SmoothText.appends("the reply", to: "The reply grows"))
+        #expect(!SmoothText.appends("abc", to: "abd and more"))
+        // A stream that only grows is never a rewrite.
+        #expect(!SmoothText.isRewrite(prev: "the rep", next: "the reply", revealed: 7))
+        #expect(SmoothText.isRewrite(prev: "the reply", next: "another text", revealed: 4))
+        // A change past what is shown is no rewrite of it.
+        #expect(!SmoothText.isRewrite(prev: "the reply", next: "the rest", revealed: 4))
+    }
+
+    @Test func `a prefix by units never splits a surrogate pair`() {
+        let text = "a😀b"
+        #expect(SmoothText.prefix(of: text, units: 0) == "")
+        #expect(SmoothText.prefix(of: text, units: 1) == "a")
+        #expect(SmoothText.prefix(of: text, units: 2) == "a")
+        #expect(SmoothText.prefix(of: text, units: 3) == "a😀")
+        #expect(SmoothText.prefix(of: text, units: 4) == text)
+        #expect(SmoothText.prefix(of: text, units: 40) == text)
+        #expect(SmoothText.prefix(of: text, units: -2) == "")
+    }
+}
+
 @Suite struct RevealCutTests {
     private func shown(_ text: String, _ pos: Int, _ revealing: Bool = true) -> String {
         SmoothText.prefix(of: text, units: SmoothText.revealCut(text, pos: pos, revealing: revealing))

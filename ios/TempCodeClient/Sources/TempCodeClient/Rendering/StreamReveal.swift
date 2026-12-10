@@ -31,6 +31,8 @@ public struct StreamRevealLedger: Sendable {
 
     struct Ledger: Sendable {
         var text = ""
+        /// `text`'s Characters, counted once when it was noted.
+        var count = 0
         var steps: [Step] = []
     }
 
@@ -52,17 +54,27 @@ public struct StreamRevealLedger: Sendable {
     /// `maxYoung`. Under reduced motion the step is noted but the block is
     /// one settled run: the word steps stay, nothing fades.
     public mutating func segments(for text: String, at now: Double, reduced: Bool = false) -> [RevealSegment] {
-        let count = text.count
-        guard count > 0 else { return [] }
-        var ledger = ledgerFor(text)
-        let held = ledger.text.count
-        if count > held {
-            let at = armed ? now : -Double.infinity
-            ledger.steps.append(Step(from: held, to: count, at: at))
-            if at > lastStepAt { lastStepAt = at }
+        guard !text.isEmpty else { return [] }
+        let key = Self.key(text)
+        var ledger: Ledger
+        if let same = ledgers[key], same.text == text {
+            // A block this step did not touch: nothing to count and nothing new.
+            ledger = same
+        } else {
+            ledger = ledgerFor(text, key: key)
+            let count = text.count
+            if count > ledger.count {
+                let at = armed ? now : -Double.infinity
+                // A step past its fade is the prefix's from here on.
+                ledger.steps.removeAll { now - $0.at >= Self.fade }
+                ledger.steps.append(Step(from: ledger.count, to: count, at: at))
+                if at > lastStepAt { lastStepAt = at }
+            }
+            ledger.text = text
+            ledger.count = count
+            ledgers[key] = ledger
         }
-        ledger.text = text
-        ledgers[Self.key(text)] = ledger
+        let count = ledger.count
         if reduced { return [RevealSegment(from: 0, to: count, bornAt: nil)] }
         // Only steps inside this text: a ledger reached through a shorter text under the same key holds longer steps.
         let young = ledger.steps.filter { now - $0.at < Self.fade && $0.from < count }.suffix(Self.maxYoung)
@@ -85,8 +97,7 @@ public struct StreamRevealLedger: Sendable {
     }
 
     /// Read once per call: the key, and the text without marks only when a lookup needs it.
-    private mutating func ledgerFor(_ text: String) -> Ledger {
-        let key = Self.key(text)
+    private mutating func ledgerFor(_ text: String, key: String) -> Ledger {
         var ledger = ledgers[key]
         if ledger == nil, ledgers.contains(where: { $0.key.count < Self.keyChars }) {
             // A block shorter than the key grows into a longer key.
@@ -129,7 +140,8 @@ public struct StreamRevealLedger: Sendable {
     /// `ledger` read on `text`: what it showed stays shown, its steps where they fell.
     static func moved(_ ledger: Ledger, onto text: String) -> Ledger {
         var moved = Ledger()
-        moved.text = String(text.prefix(shownEnd(ledger.text.count, in: ledger.text, onto: text)))
+        moved.text = String(text.prefix(shownEnd(ledger.count, in: ledger.text, onto: text)))
+        moved.count = moved.text.count
         moved.steps = ledger.steps.map { step in
             Step(from: shownEnd(step.from, in: ledger.text, onto: text), to: shownEnd(step.to, in: ledger.text, onto: text), at: step.at)
         }.filter { $0.to > $0.from }

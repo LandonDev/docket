@@ -719,11 +719,13 @@ public struct ThreadFold: Sendable, Hashable {
                 block.text = text
                 block.streaming = false
                 block.doneTs = row.ts
+                block.textHash = TextHash(text)
             }
             set(at, wrap(block))
             return
         }
-        let block = TextBlock(seq: row.seq, ts: row.ts, text: text, streaming: delta, parentCallId: parentCallId, doneTs: delta ? nil : row.ts)
+        var block = TextBlock(seq: row.seq, ts: row.ts, text: text, streaming: delta, parentCallId: parentCallId, doneTs: delta ? nil : row.ts)
+        if !delta { block.textHash = TextHash(text) }
         append(wrap(block))
         if let key { textIndex[key] = items.count - 1 }
     }

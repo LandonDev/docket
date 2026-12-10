@@ -56,18 +56,33 @@ public enum SmoothText {
     public static let stepMs = MotionValues.revealStep * 1_000
 
     /// True when the shown prefix changed under the reveal (a rewrite, not an append).
+    /// `revealed` never passes `prev`'s length. A stream's push appends, and that is
+    /// answered by one compare of bytes; only a text that is not an append is read by units.
     public static func isRewrite(prev: String, next: String, revealed: Double) -> Bool {
+        if appends(prev, to: next) { return false }
         let whole = Int(revealed.rounded(.down))
         return !next.utf16.prefix(whole).elementsEqual(prev.utf16.prefix(whole))
+    }
+
+    /// Whether `next` starts with every byte of `prev`.
+    static func appends(_ prev: String, to next: String) -> Bool {
+        let old = prev.utf8, new = next.utf8
+        guard new.count >= old.count else { return false }
+        return old.withContiguousStorageIfAvailable { was in
+            new.withContiguousStorageIfAvailable { now in
+                guard let old = was.baseAddress, let new = now.baseAddress else { return was.isEmpty }
+                return memcmp(old, new, was.count) == 0
+            }
+        }.flatMap { $0 } ?? false
     }
 
     /// The first `units` UTF-16 units of `text`, never splitting a surrogate pair.
     public static func prefix(of text: String, units: Int) -> String {
         let utf16 = text.utf16
         guard units < utf16.count else { return text }
-        var cut = max(0, units)
-        if cut > 0, UTF16.isLeadSurrogate(utf16[utf16.index(utf16.startIndex, offsetBy: cut - 1)]) { cut -= 1 }
-        return String(decoding: utf16.prefix(cut), as: UTF16.self)
+        var cut = utf16.index(utf16.startIndex, offsetBy: max(0, units))
+        if cut > utf16.startIndex, UTF16.isLeadSurrogate(utf16[utf16.index(before: cut)]) { cut = utf16.index(before: cut) }
+        return String(text[..<cut])
     }
 
     // MARK: Where a step ends
@@ -87,18 +102,36 @@ public enum SmoothText {
     /// it steps by words like prose. Once nothing is left to reveal the cut
     /// is the whole text.
     public static func revealCut(_ text: String, pos: Int, revealing: Bool, holdOpenLine: Bool = true) -> Int {
-        let units = Array(text.utf16)
-        guard revealing else { return units.count }
-        var cut = max(0, min(pos, units.count))
-        if cut == 0 { return 0 }
+        var lines = RevealLines()
+        let cuts = revealCuts(text, pos: pos, revealing: revealing, lines: &lines)
+        return holdOpenLine ? cuts.held : cuts.free
+    }
+
+    /// Both cuts of one step, read once: `held` with an open fence's unfinished line
+    /// held to its start, `free` with it stepped by words. They differ only there.
+    /// `lines` is what the reveal has read of this text so far (`RevealLines`), so a
+    /// step reads back one word and on from the open line's start, not the reply.
+    public static func revealCuts(_ text: String, pos: Int, revealing: Bool, lines: inout RevealLines) -> (held: Int, free: Int) {
+        let utf16 = text.utf16
+        let count = utf16.count
+        guard revealing else { return (count, count) }
+        var cut = max(0, min(pos, count))
+        if cut == 0 { return (0, 0) }
+        // Back to the word's start, and no further than a long token reaches.
         var boundary = cut
-        while boundary > 0, !isSpace(units[boundary - 1]) { boundary -= 1 }
+        var index = utf16.index(utf16.startIndex, offsetBy: cut)
+        while boundary > 0, cut - boundary <= MotionValues.longToken {
+            let before = utf16.index(before: index)
+            if isSpace(utf16[before]) { break }
+            index = before
+            boundary -= 1
+        }
         if cut - boundary <= MotionValues.longToken {
             cut = boundary
         } else {
             cut = graphemeStart(text, at: cut)
         }
-        return holdBlockStart(text, units: units, cut: cut, holdOpenLine: holdOpenLine)
+        return holdBlockStart(text, cut: cut, lines: &lines)
     }
 
     /// JavaScript's `\s` on one UTF-16 unit.
@@ -119,42 +152,113 @@ public enum SmoothText {
     }
 
     nonisolated(unsafe) private static let bareMarker = try! Regex(#"^(?:[ \t]*>)*[ \t]*(?:#{1,6}|[-*+](?:[ \t]+\[[ xX]?\]?)?|\d{1,9}[.)])?[ \t]*$"#)
-    nonisolated(unsafe) private static let tableDelimiter = try! Regex(#"^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$"#)
-    nonisolated(unsafe) private static let fence = try! Regex(#"^[ \t]{0,3}(?:```|~~~)"#)
-    nonisolated(unsafe) private static let tableLine = try! Regex(#"^[ \t]*\|"#)
+    nonisolated(unsafe) fileprivate static let tableDelimiter = try! Regex(#"^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$"#)
     /// A table row with nothing but its pipes yet.
     nonisolated(unsafe) private static let bareRow = try! Regex(#"^[ \t]*\|[ \t|]*$"#)
 
-    /// The cut pulled back to the start of a trailing bare marker, an
-    /// unfinished table or, with `holdOpenLine`, an open fence's unfinished line.
-    static func holdBlockStart(_ text: String, units: [UInt16], cut: Int, holdOpenLine: Bool = true) -> Int {
-        let shown = String(decoding: units[0..<cut], as: UTF16.self)
-        let lines = shown.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var starts: [Int] = []
-        var at = 0
-        for line in lines {
-            starts.append(at)
-            at += line.utf16.count + 1
+    /// What a reveal has read of its text: the whole lines before the open one, kept
+    /// so a step reads only what is new. A text only grows under a reveal; a rewrite
+    /// of what was read starts a new one (`SmoothTextReveal.update`), as does a cut
+    /// before the open line's start.
+    public struct RevealLines: Sendable, Equatable {
+        /// Where the open line starts (UTF-16): just past the last newline read.
+        public private(set) var lineStart = 0
+        /// The whole lines hold an odd number of fence lines: the open line is inside a fence.
+        public private(set) var fenced = false
+        /// The run of whole lines starting with `|` that ends at the open line: how
+        /// many, where the first starts, and whether the second is a whole delimiter row.
+        var tableLines = 0
+        var tableStart = 0
+        var tableDelimited = false
+
+        public init() {}
+
+        /// Reads the whole lines of `text` up to `cut`.
+        mutating func read(_ text: String, to cut: Int) {
+            if cut < lineStart { self = RevealLines() }
+            let utf16 = text.utf16
+            var start = utf16.index(utf16.startIndex, offsetBy: lineStart)
+            let end = utf16.index(utf16.startIndex, offsetBy: cut)
+            var index = start
+            var at = lineStart
+            while index < end {
+                let unit = utf16[index]
+                let next = utf16.index(after: index)
+                at += 1
+                if unit == 0x0A {
+                    note(text[start..<index])
+                    lineStart = at
+                    start = next
+                }
+                index = next
+            }
         }
-        // Inside an open fence a `-` or a `|` is code.
-        var fenced = false
-        for line in lines.dropLast() where line.prefixMatch(of: fence) != nil { fenced.toggle() }
-        let lastIndex = lines.count - 1
-        let last = lines[lastIndex]
-        // A code line shows once its newline has come; the closing fence as typed.
-        if fenced, last.prefixMatch(of: fence) == nil { return holdOpenLine ? starts[lastIndex] : cut }
-        if fenced || last.prefixMatch(of: fence) != nil { return cut }
-        if !last.isEmpty, last.wholeMatch(of: bareMarker) != nil { return starts[lastIndex] }
+
+        private mutating func note(_ line: Substring) {
+            if SmoothText.isFence(line) { fenced.toggle() }
+            guard SmoothText.isTableLine(line) else {
+                tableLines = 0
+                tableDelimited = false
+                return
+            }
+            if tableLines == 0 { tableStart = lineStart }
+            if tableLines == 1 { tableDelimited = line.wholeMatch(of: SmoothText.tableDelimiter) != nil }
+            tableLines += 1
+        }
+    }
+
+    /// `^[ \t]{0,3}(?:```|~~~)`: a line that opens or closes a code fence.
+    static func isFence(_ line: Substring) -> Bool {
+        var units = line.utf16.makeIterator()
+        var indent = 0
+        var mark: UInt16 = 0
+        var run = 0
+        while let unit = units.next() {
+            if run == 0, unit == 0x20 || unit == 0x09 {
+                indent += 1
+                if indent > 3 { return false }
+                continue
+            }
+            if run == 0, unit == 0x60 || unit == 0x7E { mark = unit }
+            guard unit == mark else { return false }
+            run += 1
+            if run == 3 { return true }
+        }
+        return false
+    }
+
+    /// `^[ \t]*\|`: a line that starts a table row.
+    static func isTableLine(_ line: Substring) -> Bool {
+        for unit in line.utf16 {
+            if unit == 0x20 || unit == 0x09 { continue }
+            return unit == 0x7C
+        }
+        return false
+    }
+
+    /// The cut pulled back to the start of a trailing bare marker or an unfinished
+    /// table, and (`held`) of an open fence's unfinished line; `free` leaves that line
+    /// stepping by words. Reads the open line and what `lines` has not yet read.
+    static func holdBlockStart(_ text: String, cut: Int, lines: inout RevealLines) -> (held: Int, free: Int) {
+        lines.read(text, to: cut)
+        let utf16 = text.utf16
+        let lineStart = lines.lineStart
+        let last = text[utf16.index(utf16.startIndex, offsetBy: lineStart)..<utf16.index(utf16.startIndex, offsetBy: cut)]
+        // Inside an open fence a `-` or a `|` is code. A code line shows once its
+        // newline has come; the closing fence as typed.
+        let closes = isFence(last)
+        if lines.fenced, !closes { return (lineStart, cut) }
+        if lines.fenced || closes { return (cut, cut) }
+        if !last.isEmpty, last.wholeMatch(of: bareMarker) != nil { return (lineStart, lineStart) }
         // The trailing run of lines that start with `|`; it stands once its
         // second line is a whole delimiter row (a newline after it).
-        let end = last.isEmpty ? lastIndex - 1 : lastIndex
-        guard end >= 0, lines[end].prefixMatch(of: tableLine) != nil else { return cut }
-        var first = end
-        while first > 0, lines[first - 1].prefixMatch(of: tableLine) != nil { first -= 1 }
-        let delimiterWhole = first + 1 < lastIndex && lines[first + 1].wholeMatch(of: tableDelimiter) != nil
-        guard delimiterWhole else { return starts[first] }
+        let typing = !last.isEmpty
+        if typing, !isTableLine(last) { return (cut, cut) }
+        guard lines.tableLines > 0 else { return typing ? (lineStart, lineStart) : (cut, cut) }
+        guard lines.tableLines > 1, lines.tableDelimited else { return (lines.tableStart, lines.tableStart) }
         // A row being typed with no cell content yet would draw as an empty row.
-        return end == lastIndex && last.wholeMatch(of: bareRow) != nil ? starts[lastIndex] : cut
+        let bare = typing && last.wholeMatch(of: bareRow) != nil
+        return bare ? (lineStart, lineStart) : (cut, cut)
     }
 }
 
@@ -376,6 +480,10 @@ public final class SmoothTextReveal {
     @ObservationIgnored private var lineHold: (at: Int, since: Double)?
     /// The pacer's position the last publish cut.
     @ObservationIgnored private var lastUnits = 0
+    /// What the cut has read of `prev`: a step reads on from the open line.
+    @ObservationIgnored private var lines = SmoothText.RevealLines()
+    /// The revealed prefix as last built: one string a step, not one a read.
+    @ObservationIgnored private var shown: (units: Int, text: String)?
     @ObservationIgnored private let clock: any RevealClock
 
     /// - Parameters:
@@ -394,7 +502,14 @@ public final class SmoothTextReveal {
     }
 
     /// The revealed prefix of the text.
-    public var revealed: String { SmoothText.prefix(of: prev, units: revealedUnits) }
+    public var revealed: String {
+        let text = prev
+        let units = revealedUnits
+        if let shown, shown.units == units { return shown.text }
+        let made = SmoothText.prefix(of: text, units: units)
+        shown = (units, made)
+        return made
+    }
 
     /// Text is still to be shown: the row stays on its streaming render.
     public var revealing: Bool { revealedUnits < prev.utf16.count }
@@ -410,6 +525,9 @@ public final class SmoothTextReveal {
         born = false
         if !pacing || SmoothText.isRewrite(prev: prev, next: text, revealed: pacer.pos) {
             pacer.snap(to: count)
+            // What was read and built is of the old text.
+            lines = SmoothText.RevealLines()
+            shown = nil
         } else {
             pacer.noteArrival(end: count, now: clock.now)
         }
@@ -469,8 +587,7 @@ public final class SmoothTextReveal {
         lastUnits = units
         let total = prev.utf16.count
         let revealing = live || units < total
-        let held = SmoothText.revealCut(prev, pos: units, revealing: revealing)
-        let free = SmoothText.revealCut(prev, pos: units, revealing: revealing, holdOpenLine: false)
+        let (held, free) = SmoothText.revealCuts(prev, pos: units, revealing: revealing, lines: &lines)
         var shown = held
         if held < free {
             let now = clock.now

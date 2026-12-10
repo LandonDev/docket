@@ -79,15 +79,34 @@ public struct SteerStamp: Sendable, Hashable {
     }
 }
 
+/// A settled text's hash, taken once where the fold settles the block, so
+/// the markdown cache keys a reply without hashing its text at every ask.
+/// It follows from the text alone and is no part of a block's value: it
+/// compares equal to every other and hashes to nothing.
+public struct TextHash: Sendable, Hashable {
+    public let value: Int?
+
+    public init() { value = nil }
+    public init(_ text: String) { value = text.hashValue }
+
+    public static func == (lhs: TextHash, rhs: TextHash) -> Bool { true }
+    public func hash(into hasher: inout Hasher) {}
+}
+
 public struct TextBlock: Sendable, Hashable {
     public var seq: Int
     public var ts: Int
-    public var text: String
+    /// A write drops `textHash`: whoever settles the text stamps it again.
+    public var text: String {
+        didSet { textHash = TextHash() }
+    }
     /// Only deltas so far; the final row has not come.
     public var streaming: Bool
     public var parentCallId: String?
     /// When the final row landed; nil while streaming.
     public var doneTs: Int? = nil
+    /// The settled text's hash (`TextHash`); empty while streaming, and for a block made outside the fold.
+    public var textHash = TextHash()
 
     /// How long the block streamed, when it did.
     public var durationMs: Int? {

@@ -43,11 +43,13 @@ struct MarkdownView: View {
     var streaming = false
     /// The streaming row's phrase fade; nil draws every block as it stands.
     var fade: StreamFadeState? = nil
+    /// The settled text's hash when the caller holds it (`TextBlock.textHash`): the cache hashes nothing.
+    var hash: Int? = nil
 
     var body: some View {
         if streaming {
             MarkdownBlocksView(document: ThreadCaches.markdown.streamingDocument(scope: scope, seq: seq, text: text), dim: dim, fade: fade)
-        } else if let document = ThreadCaches.markdown.document(scope: scope, seq: seq, text: text) {
+        } else if let document = ThreadCaches.markdown.document(scope: scope, seq: seq, text: text, hash: hash) {
             MarkdownBlocksView(document: document, dim: dim)
         } else {
             // The parse is on its way: the row's height, nothing drawn.
@@ -144,6 +146,10 @@ struct MarkdownBlocksView: View {
 /// without the colouring (no highlighter runs on the phone). The lines were
 /// counted and numbered at the parse (`CodeText`): the body splits and joins
 /// nothing, and a block within its fold draws the parse's strings as they are.
+/// A block whose lines fit the column is plain text in the same frame, with no
+/// scroll view of its own (a scroll view in a cell is a UIKit view tree and a
+/// layout pass at every mount); one with a line past `CodeText.alwaysWide`
+/// columns scrolls without being measured first.
 struct CodeBlock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let code: CodeText
@@ -166,27 +172,15 @@ struct CodeBlock: View {
                     .frame(minHeight: TranscriptMetrics.tableRow)
                 Hairline()
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 8) {
-                    if lineNumbers, code.lineCount > 1 {
-                        Text(shown.numbers)
-                            .transcriptType(type)
-                            .foregroundStyle(.tertiary)
-                            .monospacedDigit()
-                            .multilineTextAlignment(.trailing)
-                            .frame(minWidth: 24, alignment: .trailing)
-                            .accessibilityHidden(true)
-                    }
-                    Text(shown.text)
-                        .transcriptType(type)
-                        .foregroundStyle(tint ?? .primary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: true, vertical: false)
+            if code.maxColumns > CodeText.alwaysWide {
+                sideways(shown)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    lines(shown)
+                        .padding(.horizontal, TranscriptMetrics.tableInset)
+                    sideways(shown)
                 }
-                .padding(.vertical, 8)
             }
-            // The first character rests on the block's inset at either end of a sideways scroll.
-            .contentMargins(.horizontal, TranscriptMetrics.tableInset, for: .scrollContent)
             if folds {
                 Button {
                     withAnimation(expanded ? Motion.collapse : (reduceMotion ? Motion.crossFade : Motion.expand)) { expanded.toggle() }
@@ -207,6 +201,34 @@ struct CodeBlock: View {
             Button("Copy", icon: .docOnDoc) { UIPasteboard.general.string = code.text }
         }
     }
+
+    private func lines(_ shown: (text: String, numbers: String)) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            if lineNumbers, code.lineCount > 1 {
+                Text(shown.numbers)
+                    .transcriptType(type)
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+                    .multilineTextAlignment(.trailing)
+                    .frame(minWidth: 24, alignment: .trailing)
+                    .accessibilityHidden(true)
+            }
+            Text(shown.text)
+                .transcriptType(type)
+                .foregroundStyle(tint ?? .primary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func sideways(_ shown: (text: String, numbers: String)) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            lines(shown)
+        }
+        // The first character rests on the block's inset at either end of a sideways scroll.
+        .contentMargins(.horizontal, TranscriptMetrics.tableInset, for: .scrollContent)
+    }
 }
 
 /// A pipe table in the desktop's 8 pt frame: the header in medium muted on no
@@ -217,28 +239,38 @@ private struct MarkdownTable: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let rows: [[AttributedString]]
 
+    /// A table that fits the column is its grid in the same frame, with no scroll view of its own (`CodeBlock`).
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(cell.inlineStyled(typeSize))
-                                .transcriptType(TranscriptType.line, weight: index == 0 ? .medium : .regular)
-                                .monospacedDigit()
-                                .foregroundStyle(index == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-                                .padding(.vertical, TranscriptMetrics.bodyGap)
-                                .gridColumnAlignment(.leading)
-                        }
+        ViewThatFits(in: .horizontal) {
+            grid
+                .padding(.horizontal, TranscriptMetrics.tableInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView(.horizontal, showsIndicators: false) {
+                grid
+            }
+            .contentMargins(.horizontal, TranscriptMetrics.tableInset, for: .scrollContent)
+        }
+        .transcriptBlock()
+    }
+
+    private var grid: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                GridRow {
+                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                        Text(cell.inlineStyled(typeSize))
+                            .transcriptType(TranscriptType.line, weight: index == 0 ? .medium : .regular)
+                            .monospacedDigit()
+                            .foregroundStyle(index == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                            .padding(.vertical, TranscriptMetrics.bodyGap)
+                            .gridColumnAlignment(.leading)
                     }
-                    if index < rows.count - 1 {
-                        Divider().gridCellUnsizedAxes(.horizontal)
-                    }
+                }
+                if index < rows.count - 1 {
+                    Divider().gridCellUnsizedAxes(.horizontal)
                 }
             }
         }
-        .contentMargins(.horizontal, TranscriptMetrics.tableInset, for: .scrollContent)
-        .transcriptBlock()
     }
 }
 

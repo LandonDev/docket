@@ -98,7 +98,7 @@ struct StreamingAssistantRow: View {
             .onChange(of: revealing, initial: true) { report() }
             .onDisappear { revealDrain?.report(turn: revealTurn ?? -1, row: block.seq, on: false) }
         } else {
-            MarkdownView(seq: block.seq, text: block.text)
+            MarkdownView(seq: block.seq, text: block.text, hash: block.textHash.value)
                 .textSelection(.enabled)
                 .padding(.vertical, 6)
                 .contextMenu {

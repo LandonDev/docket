@@ -65,6 +65,7 @@ public final class TranscriptModel {
     /// What the last build took out, from the row it started at (`changedIDs`).
     private var replaced: (from: Int, rows: [TranscriptRowModel]) = (0, [])
     private var gapsFor: (build: Int, start: Int, gaps: [TranscriptRowID: Double])?
+    private var settledFor: (build: Int, start: Int, seq: Int?)?
 
     public init(memory: RowKeyMemory = RowKeyMemory()) {
         self.memory = memory
@@ -222,6 +223,21 @@ public final class TranscriptModel {
         }
         gapsFor = (builds, start, gaps)
         return gaps
+    }
+
+    /// The newest settled reply from `start` on, by seq: what a prefetch
+    /// pass waits on. A batch that only streams moves it nowhere. Kept until
+    /// the rows are built again or the window starts elsewhere.
+    public func newestSettledReply(from start: Int) -> Int? {
+        if let settledFor, settledFor.build == builds, settledFor.start == start { return settledFor.seq }
+        var seq: Int?
+        for row in rows[min(max(0, start), rows.count)...].reversed() {
+            guard case .item(let entry) = row, case .assistant(let block) = entry.item, !block.streaming else { continue }
+            seq = block.seq
+            break
+        }
+        settledFor = (builds, start, seq)
+        return seq
     }
 
     /// The earliest, in list order, of the rows on screen that the window

@@ -224,4 +224,28 @@ private func tool(_ fold: ThreadFold, _ index: Int) -> ToolItem? {
         fold.apply(row(2, answer("hi")))
         #expect(fold.items.map(\.key) == [1, 2])
     }
+
+    @Test func `a settled reply carries its text's hash, and a streaming one none`() {
+        func block(_ fold: ThreadFold, _ index: Int) -> TextBlock? {
+            guard fold.items.indices.contains(index), case .assistant(let block) = fold.items[index].item else { return nil }
+            return block
+        }
+        var fold = ThreadFold()
+        fold.apply(row(1, user("go")))
+        fold.apply(row(2, .assistantText(AssistantTextEvent(text: "The pal", delta: true, msgId: "m", blockIndex: 0))))
+        #expect(block(fold, 1)?.streaming == true)
+        #expect(block(fold, 1)?.textHash.value == nil)
+        // The final row settles the block in place and stamps the hash of what it now holds.
+        fold.apply(row(3, answer("The palette is in.", msgId: "m")))
+        #expect(block(fold, 1)?.streaming == false)
+        #expect(block(fold, 1)?.textHash.value == "The palette is in.".hashValue)
+        // A reply that never streamed is stamped where it is made.
+        fold.apply(row(4, answer("Done.", msgId: "n")))
+        #expect(block(fold, 2)?.textHash.value == "Done.".hashValue)
+        // The hash is no part of the block's value, and a write to the text drops it.
+        var written = block(fold, 2)!
+        #expect(written == TextBlock(seq: written.seq, ts: written.ts, text: "Done.", streaming: false, parentCallId: nil, doneTs: written.doneTs))
+        written.text = "Done, twice."
+        #expect(written.textHash.value == nil)
+    }
 }

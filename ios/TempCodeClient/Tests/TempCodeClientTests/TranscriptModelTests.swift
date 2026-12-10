@@ -216,6 +216,23 @@ private final class Play {
         #expect(play.model.topRow(onScreen: []) == nil)
         #expect(play.model.rowID(containing: 3) == TranscriptRows.rowID(containing: 3, in: rows))
     }
+
+    @Test func `the newest settled reply moves when a reply lands, never while one streams`() {
+        let play = Play()
+        play.push("turn one", user("One", newPass: true), status(.running), answer("First.", msgId: "m1"), closed, status(.idle))
+        let first = play.model.newestSettledReply(from: 0)
+        #expect(first == 3)
+        play.push("turn two opens", user("Two"), status(.running))
+        play.push("prose streams", delta("The palette ", "m2"))
+        play.push("more prose", delta("is in.", "m2"))
+        #expect(play.model.newestSettledReply(from: 0) == first, "a stream settles nothing")
+        play.push("the prose lands", answer("The palette is in.", msgId: "m2"))
+        let second = play.model.newestSettledReply(from: 0)
+        #expect(second != nil && second != first)
+        // A window that starts past every settled reply holds none.
+        #expect(play.model.newestSettledReply(from: play.model.rows.count) == nil)
+        #expect(play.model.newestSettledReply(from: 0) == second, "asked again from the first start")
+    }
 }
 
 @Suite struct FoldChangesTests {
