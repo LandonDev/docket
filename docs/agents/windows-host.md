@@ -113,6 +113,10 @@ A standard Windows user may make a junction but no symlink, file or directory (s
   `bun.exe` and `node.exe`; Codex starts without `nice`; the profiles folder is as broad as
   `/Users` to the indexer; the postinstall `chmod` is skipped.
 
+- An agent app's update waits while a thread of it is mid-turn, since a running .exe cannot be replaced; "Pause and
+  update" pauses those threads, updates and resumes them (drivers/heldUpdate.ts; provider-traffic.md "Agent apps").
+  Install runs the maker's PowerShell line where it gives one (Claude, Antigravity) and npm's for Codex.
+
 ## A Windows host linked to the box
 
 Milestone 41. A Windows PC links to the box the way the Mac does: it saves the box as an

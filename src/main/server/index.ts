@@ -16,7 +16,7 @@ import { gateway as runningGateway, startGateway, type Gateway, type SpawnGatewa
 import { BootResumer } from './resumeAfterBoot'
 import { Admission } from './admission'
 import { AwayService } from './away'
-import { closeWarmPools, retireWarmPools, setWarmMemoryFloor, warmStatuses } from './drivers/warm'
+import { closeWarmPools, retireWarm, retireWarmPools, setWarmMemoryFloor, warmStatuses } from './drivers/warm'
 import { observeHooks } from './gatewayObserve'
 import { HeadroomStore } from './headroom'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -252,7 +252,8 @@ import { localThreadOf, userTextByOf } from './userTextBy'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
-import { configureAgyPath, harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
+import { configureAgyPath, harnessEnv, installProvider, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
+import { HeldUpdates } from './drivers/heldUpdate'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
 import { agyPathState, antigravitySignIn } from './antigravitySignIn'
 import { KEEPER_KEY, keeperOn, type KeeperState } from '../keeper'
@@ -787,6 +788,19 @@ export async function startServer(
     }
   })
   const registry = new SessionRegistry(store)
+  // An agent app's update on his press, held on Windows while its threads hold the binary (K2).
+  const heldUpdates = new HeldUpdates({
+    platform: process.platform,
+    busy: (provider) => registry.appBusy(provider),
+    release: (provider, paused) => {
+      registry.putDownApp(provider, paused)
+      retireWarm(provider, 'an update on Windows:')
+    },
+    pause: async (ids) => void (await Promise.allSettled(ids.map((id) => registry.pauseRun(id)))),
+    resume: async (ids) => void (await Promise.allSettled(ids.map((id) => registry.resumePausedRun(id)))),
+    update: (provider, before) => updateProvider(provider, { before }),
+    row: async (provider) => (await runDoctor({ updates: true }))[provider]!
+  })
   // The limit resumer looks at nothing until the boot resumer has claimed its threads (startLimitResumer, below).
   registry.resumer.hold()
   bootMark('registry')
@@ -5199,7 +5213,7 @@ export async function startServer(
             break
           case 'doctor.get': {
             const live = registry.liveAppVersions()
-            const report = Object.fromEntries(Object.entries(await runDoctor({ updates: req.params?.updates })).map(([id, row]) => [id, withOlderThreads(row, live[id])])) as Awaited<ReturnType<typeof runDoctor>>
+            const report = Object.fromEntries(Object.entries(await runDoctor({ updates: req.params?.updates })).map(([id, row]) => [id, heldUpdates.withWaiting(id, withOlderThreads(row, live[id]))])) as Awaited<ReturnType<typeof runDoctor>>
             const java = await javaDoctor()
             const { process, port, timings } = gateway.status()
             sendFrame({
@@ -5229,12 +5243,21 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: await profileHost(req.params) })
             break
           case 'providers.update': {
-            const updated = await updateProvider(req.params.provider)
+            const updated = await heldUpdates.update(req.params.provider, req.params.when)
             if (req.params.provider === 'codex') {
               forgetCodexVersion()
               await installedCodexVersion()
             }
             sendFrame({ id: req.id, ok: true, result: withOlderThreads(updated, registry.liveAppVersions()[req.params.provider]) })
+            break
+          }
+          case 'providers.install': {
+            const installed = await installProvider(req.params.provider)
+            if (req.params.provider === 'codex') {
+              forgetCodexVersion()
+              await installedCodexVersion()
+            }
+            sendFrame({ id: req.id, ok: true, result: installed })
             break
           }
           case 'workspace.create':
@@ -7373,6 +7396,7 @@ export async function startServer(
       offGateRuns()
       setEtas(null)
       runWatch.dispose()
+      heldUpdates.close()
       await registry.close()
       offCheckpointEdits()
       closeWarmPools()

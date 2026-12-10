@@ -40,6 +40,9 @@ export interface AgentApp {
   updaterOff: { env?: Record<string, string>; args?: string[] }
   /** platforms Docket never updates it on */
   noUpdateOn?: string[]
+  /** the vendor's own user-level installer, one shell line for macOS and Linux and a PowerShell line for Windows;
+   *  none where the vendor gives none (drivers/binaries.ts `installPlan`) */
+  install: { posix?: string; win32?: string }
 }
 
 /** What the Doctor row says about updating an app on its computer (drivers/binaries.ts `updatePlan`). */
@@ -55,6 +58,8 @@ export interface AgentAppUpdate {
   command?: string
   /** why Docket will not run it */
   why?: string
+  /** on Windows, an update he pressed waits on this many of the app's threads mid-turn (drivers/heldUpdate.ts) */
+  waitingOn?: number
 }
 
 const json = (key: string) => (body: string): string | null => {
@@ -80,7 +85,8 @@ export const AGENT_APPS: Record<AgentAppId, AgentApp> = {
     newestOf: (body) => versionIn(body.trim()),
     installers: ['bundled', 'native', 'npm', 'brew'],
     npm: '@anthropic-ai/claude-code',
-    updaterOff: { env: { DISABLE_AUTOUPDATER: '1' } }
+    updaterOff: { env: { DISABLE_AUTOUPDATER: '1' } },
+    install: { posix: 'curl -fsSL https://claude.ai/install.sh | bash', win32: 'irm https://claude.ai/install.ps1 | iex' }
   },
   codex: {
     id: 'codex',
@@ -92,7 +98,9 @@ export const AGENT_APPS: Record<AgentAppId, AgentApp> = {
     installers: ['npm', 'brew'],
     npm: '@openai/codex',
     // Codex has no updater of its own.
-    updaterOff: {}
+    updaterOff: {},
+    // npm's own global prefix: user-owned under Homebrew's node and the box's ~/.npm-global.
+    install: { posix: 'npm install -g @openai/codex', win32: 'npm install -g @openai/codex' }
   },
   muse: {
     id: 'muse',
@@ -105,7 +113,8 @@ export const AGENT_APPS: Record<AgentAppId, AgentApp> = {
     installers: ['launcher'],
     // The launcher checks hourly and replaces itself and the binary in the background.
     updaterOff: { env: { MUSE_NO_AUTO_UPDATE: '1' } },
-    noUpdateOn: ['win32']
+    noUpdateOn: ['win32'],
+    install: { posix: 'curl -fsSL https://dev.meta.ai/install.sh | sh' }
   },
   antigravity: {
     id: 'antigravity',
@@ -117,7 +126,9 @@ export const AGENT_APPS: Record<AgentAppId, AgentApp> = {
       `https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/${AGY_OS[platform] ?? platform}_${AGY_ARCH[arch] ?? arch}.json`,
     newestOf: json('version'),
     installers: ['vendor'],
-    updaterOff: { env: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } }
+    updaterOff: { env: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } },
+    // Google's own (antigravity.google/docs/getting-started): ~/.local/bin/agy; on Windows %LOCALAPPDATA%\agy\bin.
+    install: { posix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win32: 'irm https://antigravity.google/cli/install.ps1 | iex' }
   },
   cursor: {
     id: 'cursor',
@@ -130,7 +141,8 @@ export const AGENT_APPS: Record<AgentAppId, AgentApp> = {
     newestOf: (body) => body.match(/\/lab\/(\d+\.\d+\.\d+[^/\s"]*)\//)?.[1] ?? null,
     installers: ['vendor'],
     // A run checks for a build a moment after start and installs it unless told not to.
-    updaterOff: { args: ['--disable-auto-update'] }
+    updaterOff: { args: ['--disable-auto-update'] },
+    install: { posix: 'curl https://cursor.com/install -fsS | bash' }
   }
 }
 
@@ -157,6 +169,9 @@ export function compareVersions(a: string, b: string): number {
   }
   return 0
 }
+
+/** The vendor's installer line for this platform (Node's name), or undefined where it gives none. */
+export const installLine = (app: AgentApp, platform: string): string | undefined => (platform === 'win32' ? app.install.win32 : app.install.posix)
 
 /** Why Docket will not run this version of the app; null inside its range. */
 export function outsideRange(app: AgentApp, version: string): string | null {

@@ -1535,7 +1535,34 @@ Later lanes (updates from afar, Update all) read only this.
   the live threads on a version other than the one installed, by version,
   newest first (`liveAppVersions` in sessions.ts, `withOlderThreads`).
 - **Settings → Agent apps** reads it all: "2.1.311 → 2.1.320" when a newer
-  version is out, Update where `canUpdate` in the computer's own window, the
-  command behind Copy elsewhere or where Docket will not run it (with `why`),
-  and "2 threads still on 2.1.280" under the version. An app on the newest
-  version has no control. Remote updates and Update all are later lanes.
+  version is out, Update where `canUpdate` and the window may ask that
+  computer, the command behind Copy elsewhere or where Docket will not run it
+  (with `why`), and "2 threads still on 2.1.280" under the version. An app on
+  the newest version has no control. Update all is K3.
+- **From afar (K2).** `providers.update` and `providers.install` are admin
+  rows of plan one's manage table (src/shared/manage.ts, `manage` in
+  `mayAct`): the giver's window and his phone reach his own computers and the
+  box, an `own` computer the other `own` ones and the giver once he turned it
+  on there; never a given or managed computer, never a thread. The box and the
+  computer each judge it (several-computers.md "Managing another computer").
+- **Install** (`providers.install`, binaries.ts `installProvider`). For an app
+  the computer lacks, the maker's own user-level installer for its platform,
+  one line in the table (`AgentApp.install`: a shell line for macOS and Linux,
+  PowerShell on Windows, run as `powershell.exe -NoProfile -ExecutionPolicy
+  Bypass -Command`; Codex is npm's own line everywhere). None for Muse or
+  Cursor on Windows. An app with a ceiling installs only once its newest is
+  read and inside the range (`installPlan`). It runs under the same gate as an
+  update, with the app's own updater switch lifted, refuses an app already
+  installed, and answers the fresh row. Settings' sheet shows the same lines
+  behind Copy (`harnessInstallCommand` reads the table).
+- **Windows holds a running binary** (drivers/heldUpdate.ts `HeldUpdates`).
+  Windows will not replace an .exe a process holds, so there an update runs
+  once none of the app's threads is mid-turn (`appBusy`: a live harness that
+  is not at rest, idle or paused with nothing due). Until then the press
+  answers at once with the row's `update.waitingOn`, and a look every 10 s runs
+  it when the last is done. Inside the gate, before the installer, the
+  harnesses of its threads at rest are put down (`putDownApp`; each boots
+  again at its next message) and its warm pool retired. `when: 'now'` pauses
+  the threads mid-turn (`pauseRun`), puts them down too, updates and resumes
+  them (`resumePausedRun`), the update's failure included. Off Windows the
+  update runs at once: a running thread keeps the binary it started with.

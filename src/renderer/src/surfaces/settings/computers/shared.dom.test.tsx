@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { AdmissionState } from "@server/shared/contract-admission";
 import type { RemoteKey, RemoteStatus } from "@server/shared/contract-remote";
 import type { Link } from "../../../lib/connection";
@@ -493,25 +493,61 @@ describe("His own MCP servers", () => {
 });
 
 describe("Agent apps", () => {
-  it("says each app's version, opens the rest's install commands in a sheet, and offers Update only in the computer's own window", async () => {
-    const plan = { installer: "npm", behind: false, canUpdate: true, command: "npm install -g x" } as const;
-    answers = { "doctor.get": { claude: { found: true, version: "2.1.263 (Claude Code)", update: plan }, codex: { found: true, version: "codex-cli 0.162.1", update: plan } }, "antigravity.path": { setting: null, using: { path: "/home/a/.local/bin/agy", version: "1.5.26" } } };
+  it("says each app's version, and offers Update and Install from any window that may ask that computer (K2)", async () => {
+    const plan = { installer: "npm", behind: true, newest: "0.171.0", canUpdate: true, command: "npm install -g x" } as const;
+    answers = {
+      "doctor.get": { claude: { found: true, version: "2.1.263 (Claude Code)", update: { ...plan, behind: false, newest: "2.1.263" } }, codex: { found: true, version: "codex-cli 0.162.1", update: plan } },
+      "antigravity.path": { setting: null, using: { path: "/home/a/.local/bin/agy", version: "1.5.26" } },
+      "providers.update": { found: true, version: "codex-cli 0.171.0", update: { ...plan, behind: false } },
+      "providers.install": { found: true, version: "Muse Code 1.4.30" },
+    };
     const { container } = render(<AgentApps host={hostOf("env_box", "The box")} rows="pc" />);
     await flush();
     expect(screen.getByText("2.1.263")).toBeTruthy();
-    expect(screen.getByText("0.162.1")).toBeTruthy();
-    expect(screen.queryByText("Update")).toBeNull();
-    // The apps it lacks are one row; their commands are in its sheet, each behind Copy.
+    expect(screen.getByText("0.162.1 → 0.171.0")).toBeTruthy();
+    // The box's page in another window updates it there.
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    await flush();
+    expect(requests.filter((r) => r.method === "providers.update")).toEqual([{ env: "env_box", method: "providers.update", params: { provider: "codex" } }]);
+    expect(screen.getByText("0.171.0")).toBeTruthy();
+    // The apps it lacks are one row; its sheet installs each one the host has an installer for.
     expect(container.querySelector("[data-agent-app=muse]")).toBeNull();
     expect(container.querySelector("[data-setting='pc.install']")?.textContent).toContain("7 more you can install");
     fireEvent.click(screen.getByRole("button", { name: "Agent apps you can install" }));
     await flush();
-    expect(document.querySelector("[data-install-sheet] [aria-label='Copy the command that installs Muse Code']")).not.toBeNull();
+    const muse = document.querySelector("[data-install-sheet] [data-agent-app=muse]")!;
     expect(document.querySelector("[data-install-sheet]")?.textContent).not.toContain("curl");
-    cleanup();
-    render(<AgentApps host={hostOf("local", "MacBook Pro")} rows="here" />);
+    fireEvent.click(within(muse as HTMLElement).getByRole("button", { name: "Install" }));
     await flush();
-    expect(screen.getAllByText("Update")).toHaveLength(2);
+    expect(requests.filter((r) => r.method === "providers.install")).toEqual([{ env: "env_box", method: "providers.install", params: { provider: "muse" } }]);
+    // Installed, it leaves the sheet and has its row.
+    expect(document.querySelector("[data-install-sheet] [data-agent-app=muse]")).toBeNull();
+    expect(container.querySelector("[data-setting='pc.install']")?.textContent).toContain("6 more you can install");
+  });
+
+  it("puts the commands behind Copy where this window may not ask that computer", async () => {
+    const plan = { installer: "npm", behind: true, newest: "0.171.0", canUpdate: true, command: "npm install -g @openai/codex@0.171.0" } as const;
+    answers = { "doctor.get": { codex: { found: true, version: "codex-cli 0.162.1", update: plan } }, "antigravity.path": { setting: null } };
+    render(<AgentApps host={hostOf("env_pc", "Purdue PC", false)} rows="pc" />);
+    await flush();
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    expect(screen.getByLabelText("Copy the command that updates Codex")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Agent apps you can install" }));
+    await flush();
+    expect(document.querySelector("[data-install-sheet] [aria-label='Copy the command that installs Muse Code']")).not.toBeNull();
+    expect(document.querySelector("[data-install-sheet] [data-agent-app=muse] button[aria-label]")?.textContent ?? "").not.toContain("Install");
+  });
+
+  it("on Windows says how many threads an update waits on, and Pause and update goes at once", async () => {
+    const plan = { installer: "npm", behind: true, newest: "0.171.0", canUpdate: true, command: "npm install -g x", waitingOn: 2 } as const;
+    answers = { "doctor.get": { codex: { found: true, version: "codex-cli 0.162.1", update: plan } }, "antigravity.path": { setting: null }, "providers.update": { found: true, version: "codex-cli 0.171.0", update: { ...plan, behind: false, waitingOn: undefined } } };
+    render(<AgentApps host={hostOf("env_pc", "Gaming PC")} rows="pc" />);
+    await flush();
+    expect(screen.getByText("Updates when 2 threads finish")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Pause and update" }));
+    await flush();
+    expect(requests.filter((r) => r.method === "providers.update")).toEqual([{ env: "env_pc", method: "providers.update", params: { provider: "codex", when: "now" } }]);
+    expect(screen.queryByText("Updates when 2 threads finish")).toBeNull();
   });
 
   it("lists Antigravity to install where agy is not found, with no app row of its own, and keeps the path agy is looked for at", async () => {
@@ -541,7 +577,8 @@ describe("Agent apps", () => {
     await flush();
     const row = document.querySelector("[data-install-sheet] [data-agent-app=antigravity]")!;
     expect(row.textContent).toContain("Antigravity");
-    expect(row.querySelector("[aria-label='Copy the command that installs Antigravity']")).not.toBeNull();
+    // This window may ask the box: Docket runs Google's installer there.
+    expect(within(row as HTMLElement).getByRole("button", { name: "Install" })).toBeTruthy();
   });
 
   it("gives Antigravity its PowerShell install line on Windows, and its curl line elsewhere", async () => {
@@ -549,6 +586,9 @@ describe("Agent apps", () => {
     expect(harnessInstallCommand("antigravity", "win32")).toBe("irm https://antigravity.google/cli/install.ps1 | iex");
     expect(harnessInstallCommand("antigravity", "darwin")).toBe("curl -fsSL https://antigravity.google/cli/install.sh | bash");
     expect(harnessInstallCommand("muse", "win32")).toBe("curl -fsSL https://dev.meta.ai/install.sh | sh");
+    // Each agent app's line is its maker's, from the shared table the host runs (K2).
+    expect(harnessInstallCommand("claude", "win32")).toBe("irm https://claude.ai/install.ps1 | iex");
+    expect(harnessInstallCommand("codex", "linux")).toBe("npm install -g @openai/codex");
   });
 
   it("words a version without the app's own name", () => {

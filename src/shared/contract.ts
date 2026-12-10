@@ -354,10 +354,18 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   z.object({ id: z.string(), method: z.literal('harness.warm'), params: z.object({ retire: z.boolean().optional() }).optional() }),
   // → MasterRelease | null: master's release.json as this host last read it (local; src/main/deployDrift.ts).
   z.object({ id: z.string(), method: z.literal('deploy.master'), params: z.object({}).optional() }),
-  // Update a provider's CLI in place; returns its fresh health row.
+  // Update a provider's CLI in place; returns its fresh health row. On Windows, where a running binary cannot be
+  // replaced, `when: 'idle'` (the default) updates once none of its threads is mid-turn, answering at once with the row's
+  // `update.waitingOn`; `now` pauses those threads, updates and resumes them (drivers/heldUpdate.ts).
   z.object({
     id: z.string(),
     method: z.literal('providers.update'),
+    params: z.object({ provider: providerEnum, when: z.enum(['idle', 'now']).optional() })
+  }),
+  // Install a provider's CLI it lacks with its vendor's user-level installer; returns its fresh health row.
+  z.object({
+    id: z.string(),
+    method: z.literal('providers.install'),
     params: z.object({ provider: providerEnum })
   }),
   z.object({

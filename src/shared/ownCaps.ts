@@ -66,6 +66,8 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   'userServers.set',
   'doctor.profile',
   'antigravity.path.set',
+  'providers.update',
+  'providers.install',
   'work.set',
   'work.browser.video',
   'work.meet.setOrigin',

@@ -74,6 +74,7 @@ const LONG_METHOD = /^(search|git|github|doctor)\.|\.search$/;
 const LONG_WRITES: Readonly<Record<string, number>> = {
   // the installer runs up to 30 minutes (binaries.ts INSTALL_LIMIT_MS)
   "providers.update": 31 * 60_000,
+  "providers.install": 31 * 60_000,
   "session.move": 600_000,
   "session.move.preview": LONG_TIMEOUT_MS,
   "session.create": LONG_TIMEOUT_MS,

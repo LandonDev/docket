@@ -69,3 +69,25 @@ describe("plan one's manage table (D1b)", () => {
     expect(manageMay(giver, 'admin', 'admission.set')).toBe(false)
   })
 })
+
+describe('agent apps from afar (K2)', () => {
+  const APPS = ['providers.update', 'providers.install'] as const
+  it("updates and installs on his own computers and the box from the giver's window and the phone, never on a given or managed one", () => {
+    for (const caller of ['giver', 'phone'] as const)
+      for (const m of APPS) {
+        for (const target of ['own', 'box', 'giver'] as const) expect(manageRefusal(caller, target, m), `${caller} ${target} ${m}`).toBeNull()
+        for (const target of ['given', 'managed'] as const) expect(manageRefusal(caller, target, m), `${caller} ${target} ${m}`).toMatch(/^forbidden/)
+      }
+  })
+
+  it('from an own computer: on another own computer, on the giver once he turned it on, never on the box', () => {
+    for (const m of APPS) {
+      expect(manageRefusal('own', 'own', m)).toBeNull()
+      expect(manageRefusal('own', 'giver', m)).toMatch(/waits for his press on the giver/)
+      expect(manageRefusal('own', 'giver', m, { turnedOn: true })).toBeNull()
+      for (const target of ['box', 'given', 'managed'] as const) expect(manageRefusal('own', target, m), target).toMatch(/^forbidden/)
+      // An old full key, a given computer and a thread never.
+      for (const caller of ['admin', 'given', 'managed', 'thread', 'box'] as const) expect(manageRefusal(caller, 'own', m), caller).toMatch(/^forbidden/)
+    }
+  })
+})

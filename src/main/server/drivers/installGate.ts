@@ -33,7 +33,8 @@ export function installingNow(provider: ProviderId): AgentAppId | null {
 export function whileInstalling<T>(app: AgentAppId, install: () => Promise<T>, now = Date.now): Promise<T> {
   const held = running.get(app)
   if (held) return held.done as Promise<T>
-  const done = install()
+  // The gate is held before the install's first line runs: what it puts down first is taken up by no launch.
+  const done = Promise.resolve().then(install)
   const entry: Install = { done, startedAt: now() }
   running.set(app, entry)
   const open = (): void => {

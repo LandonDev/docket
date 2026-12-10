@@ -4,8 +4,8 @@ import { PageEmpty, PageRow, PageSection } from "../../../components/page";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../../components/ui/sheet";
 import { computerInLine } from "../../../lib/settings/computerName";
 import { BusyLabel, Button } from "../../../components/ui/button";
-import { LOCAL_ENVIRONMENT_ID, WEB_ENVIRONMENT_ID, registry } from "../../../lib/connection";
 import type { AntigravityPathState } from "@server/shared/contract-antigravity";
+import { agentApp, installLine } from "@shared/agentApps";
 import { harnessInstallCommand, probeHarnessAvailability } from "../../../lib/harness/availability";
 import { useHostPlatform } from "../../../lib/hostPlatform";
 import { refreshHarnessCatalogs } from "../../../lib/harness/registry";
@@ -32,23 +32,21 @@ export function olderThreadsWords(older: readonly { version: string; count: numb
   return older.map(({ version, count }, i) => (i === 0 ? `${count} ${count === 1 ? "thread" : "threads"} still on ${version}` : `${count} on ${version}`)).join(", ");
 }
 
-/** This window is the computer's own: its server, or the box serving its own page. */
-export const ownWindowOf = (environmentId: string): boolean =>
-  environmentId === LOCAL_ENVIRONMENT_ID || environmentId === WEB_ENVIRONMENT_ID || environmentId === registry.primaryEnvironmentId;
-
 /**
  * The agent apps one computer has (`doctor.get` with `updates`, a read any key may make): each with its version; the ones it lacks
- * behind one row, "N more you can install", whose sheet holds each one's command behind Copy. An app with a newer version
- * out reads "2.1.311 → 2.1.320". Update is offered where Docket can run the installer (`update.canUpdate`), and only in
- * that computer's own window: an update elsewhere would run where no one sees it go. Elsewhere, or where Docket will not
- * run it, the exact command is behind Copy. Threads still running an older version are counted under the version.
+ * behind one row, "N more you can install", whose sheet offers Install where this window may ask that computer
+ * (`providers.install`, plan one's manage table: his own computers and the box, never a given or managed one) and its
+ * maker gives an installer for that platform, else the command behind Copy. An app with a newer version out reads
+ * "2.1.311 → 2.1.320". Update is offered where Docket can run the installer (`update.canUpdate`) and this window may ask
+ * (`providers.update`), from any of his windows (K2); elsewhere, or where Docket will not run it, the exact command is
+ * behind Copy. Threads still running an older version are counted under the version. On Windows an update he pressed
+ * waits for the app's threads mid-turn ("Updates when 2 threads finish"), and Pause and update goes at once.
  * Antigravity is offered only once agy is installed and signed in there (docs/agents/antigravity.md rule 5), so where
  * agy is not found it joins the apps to install, an app to install and nothing more, and the path agy is looked for
  * at has its row (`AgyPathRow`).
  */
 export function AgentApps({ host, rows }: { host: Host; rows: "here" | "pc" }) {
   const doctor = useComputerRead<Doctor>(host, "doctor.get", { params: { updates: true } });
-  const own = ownWindowOf(host.environmentId);
   const [installing, setInstalling] = useState(false);
   const platform = useHostPlatform(host.environmentId);
   return (
@@ -70,7 +68,6 @@ export function AgentApps({ host, rows }: { host: Host; rows: "here" | "pc" }) {
                   host={host}
                   harness={harness}
                   row={value[harness]!}
-                  own={own}
                   onRow={(row) => doctor.set({ ...value, [harness]: row })}
                 />
               ))}
@@ -78,7 +75,15 @@ export function AgentApps({ host, rows }: { host: Host; rows: "here" | "pc" }) {
                 <SettingRow id={`${rows}.install`} vars={{ n: missing.length }} onOpen={() => setInstalling(true)} openLabel="Agent apps you can install" />
               ) : null}
               <AgyPathRow host={host} id={`${rows}.agyPath`} onChanged={doctor.retry} />
-              <InstallSheet open={installing} onOpenChange={setInstalling} apps={missing} computer={computerInLine(host.name)} platform={platform} />
+              <InstallSheet
+                open={installing}
+                onOpenChange={setInstalling}
+                host={host}
+                apps={missing}
+                computer={computerInLine(host.name)}
+                platform={platform}
+                onInstalled={(harness, row) => doctor.set({ ...value, [harness]: row })}
+              />
             </>
           );
         }}
@@ -87,49 +92,91 @@ export function AgentApps({ host, rows }: { host: Host; rows: "here" | "pc" }) {
   );
 }
 
-/** The agent apps a computer does not have, each with the command that installs it behind Copy. */
+/** The agent apps a computer does not have: Install where this window may and the maker gives an installer there, else
+ *  the command behind Copy. An app installed leaves the sheet. */
 function InstallSheet({
   open,
   onOpenChange,
+  host,
   apps,
   computer,
   platform,
+  onInstalled,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  host: Host;
   apps: readonly HarnessId[];
   computer: string;
   /** The computer's platform: Windows takes its own command where the maker gives one. */
   platform: string | undefined;
+  onInstalled: (harness: HarnessId, row: DoctorRow) => void;
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" data-install-sheet="">
         <SheetHeader>
           <SheetTitle>Agent apps you can install</SheetTitle>
-          <SheetDescription>Each command runs in a terminal on {computer}.</SheetDescription>
+          <SheetDescription>On {computer}</SheetDescription>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-5 pb-5">
           <PageSection>
-            {apps.map((harness) => {
-              const install = harnessInstallCommand(harness, platform);
-              const title = HARNESS_TITLE[harness];
-              return (
-                <PageRow
-                  key={harness}
-                  data-agent-app={harness}
-                  media={<HarnessIcon harness={harness} className="size-4" />}
-                  title={title}
-                  description={install ? undefined : "No command to copy"}
-                >
-                  {install ? <CopyButton text={install} label={`Copy the command that installs ${title}`} /> : null}
-                </PageRow>
-              );
-            })}
+            {apps.map((harness) => (
+              <InstallRow key={harness} host={host} harness={harness} platform={platform} onInstalled={(row) => onInstalled(harness, row)} />
+            ))}
           </PageSection>
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** That computer's pickers list the app's models anew; a computer this window has dropped meanwhile is passed over. */
+function refreshPickers(environmentId: string, harness: HarnessId): void {
+  try {
+    void probeHarnessAvailability({ force: true, environmentId });
+    void refreshHarnessCatalogs([harness]);
+  } catch {
+    // Nothing to refresh there.
+  }
+}
+
+function InstallRow({ host, harness, platform, onInstalled }: { host: Host; harness: HarnessId; platform: string | undefined; onInstalled: (row: DoctorRow) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const title = HARNESS_TITLE[harness];
+  const app = agentApp(harness);
+  const install = harnessInstallCommand(harness, platform);
+  // The host runs only its maker's line for its own platform; its platform unknown, the host says why if it has none.
+  const runs = !!app && host.may("providers.install") && (platform === undefined || !!installLine(app, platform));
+  const press = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      onInstalled(await host.request<DoctorRow>("providers.install", { provider: harness }));
+      refreshPickers(host.environmentId, harness);
+    } catch (err) {
+      setError(refusalWords(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <PageRow
+      data-agent-app={harness}
+      media={<HarnessIcon harness={harness} className="size-4" />}
+      title={title}
+      description={install || runs ? undefined : "No command to copy"}
+      error={error ? <span className="whitespace-pre-line">{error}</span> : undefined}
+    >
+      {runs ? (
+        <Button variant="ghost" size="sm" onClick={() => void press()} disabled={busy}>
+          <BusyLabel busy={busy} label="Install" />
+        </Button>
+      ) : install ? (
+        <CopyButton text={install} label={`Copy the command that installs ${title}`} />
+      ) : null}
+    </PageRow>
   );
 }
 
@@ -176,17 +223,15 @@ function AgyPathRow({ host, id, onChanged }: { host: Host; id: string; onChanged
   );
 }
 
-function AppRow({ host, harness, row, own, onRow }: { host: Host; harness: HarnessId; row: DoctorRow; own: boolean; onRow: (row: DoctorRow) => void }) {
+function AppRow({ host, harness, row, onRow }: { host: Host; harness: HarnessId; row: DoctorRow; onRow: (row: DoctorRow) => void }) {
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const update = async (): Promise<void> => {
+  const update = async (when?: "now"): Promise<void> => {
     setUpdating(true);
     setError(null);
     try {
-      onRow(await host.request<DoctorRow>("providers.update", { provider: harness }));
-      // This window's picker lists the new version's models.
-      void probeHarnessAvailability({ force: true });
-      void refreshHarnessCatalogs([harness]);
+      onRow(await host.request<DoctorRow>("providers.update", when ? { provider: harness, when } : { provider: harness }));
+      refreshPickers(host.environmentId, harness);
     } catch (err) {
       setError(refusalWords(err));
     } finally {
@@ -198,6 +243,7 @@ function AppRow({ host, harness, row, own, onRow }: { host: Host; harness: Harne
   const version = row.version ? versionWords(row.version) : "Installed";
   // A control only where an update may be out: newer published, or the newest unknown.
   const offer = plan ? plan.behind || !plan.newest : false;
+  const waiting = plan?.waitingOn ?? 0;
   return (
     <PageRow
       data-agent-app={harness}
@@ -206,6 +252,7 @@ function AppRow({ host, harness, row, own, onRow }: { host: Host; harness: Harne
       description={
         <>
           <span className="block tabular-nums">{plan?.behind && plan.newest ? `${version} → ${plan.newest}` : version}</span>
+          {waiting > 0 ? <span className="block tabular-nums">{`Updates when ${waiting} ${waiting === 1 ? "thread finishes" : "threads finish"}`}</span> : null}
           {row.olderThreads?.length ? <span className="block tabular-nums">{olderThreadsWords(row.olderThreads)}</span> : null}
           {plan?.behind && !plan.canUpdate && plan.why ? <span className="block">{plan.why}</span> : null}
           {row.error ? <span className="block text-warning">{row.error}</span> : null}
@@ -213,9 +260,9 @@ function AppRow({ host, harness, row, own, onRow }: { host: Host; harness: Harne
       }
       error={error ? <span className="whitespace-pre-line">{error}</span> : undefined}
     >
-      {offer && own && plan?.canUpdate ? (
-        <Button variant="ghost" size="sm" onClick={() => void update()} disabled={updating}>
-          <BusyLabel busy={updating} label="Update" />
+      {offer && plan?.canUpdate && host.may("providers.update") ? (
+        <Button variant="ghost" size="sm" onClick={() => void update(waiting > 0 ? "now" : undefined)} disabled={updating}>
+          <BusyLabel busy={updating} label={waiting > 0 ? "Pause and update" : "Update"} />
         </Button>
       ) : offer && plan?.command ? (
         <CopyButton text={plan.command} label={`Copy the command that updates ${title}`} />

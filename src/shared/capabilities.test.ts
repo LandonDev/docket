@@ -32,7 +32,6 @@ describe('METHOD_CAPABILITY', () => {
         'idea.eula',
         'idea.acceptEula',
         'idea.checkUpdate',
-        'providers.update',
         'fim.complete',
         // Saved hosts and their keys never leave this machine (thread K1).
         ...methods.filter((m) => m.startsWith('remote.environments.')),
@@ -233,6 +232,9 @@ describe('METHOD_CAPABILITY', () => {
         // His name and colour for a Google account, and the path agy is looked for at (it runs as the person).
         'antigravity.account.set',
         'antigravity.path.set',
+        // An agent app's update or install there (K2): his own computers' and the box's, from afar through the manage table.
+        'providers.update',
+        'providers.install',
         // Whether this Mac opens Docket at login and brings it back (keeper.ts): a login item the person owns.
         'keeper.set',
         // Ready for work (readiness.ts): FileVault, signing and sign-ins are his keys' to read, never a given computer's.

@@ -542,6 +542,7 @@ may send to another of his computers through the box, each a row of `mayAct`:
 |---|---|---|---|
 | `name` | `host.name.set` | his own computers, a managed one | other `own` ones; the giver once turned on |
 | `manage` | `admission.set` (threads at once), `limits.settings.set`, `attachment.settings.set`, `power.settings.set` (keep awake), `keeper.set` (keep running), `userServers.set`, `antigravity.path.set` | his own computers | other `own` ones; the giver once turned on |
+| `manage`, agent apps (K2) | `providers.update`, `providers.install` | his own computers and the box | other `own` ones; the giver once turned on; never the box |
 | `manage`, the bridge | `macBridge.policy.set`, `.shared.set`, `.showRunning.set`, `.limits.set`, `.computer.set`, `.loadLimit.set` | his own computers, never the giver or the box | other `own` ones, never the giver, never the policy given to itself |
 
 A given computer, an old full key, an `mcp` key, a thread and the box's own socket set nothing; a given computer takes
@@ -558,7 +559,12 @@ the key's own row only on a relayed lane.
 - **The window** (surfaces/settings/parts/hostRpc.ts `farMay`, `manageMay`): a far computer's control is offered by
   the same table, the kind from the box's host list; on the giver the giver judges its own switch.
 - Not carried: the stuck clock and the listener (`remote.*`), harness and memory sync's switches (sync policy, L2),
-  update and restart (D2), agent apps (K2).
+  update and restart (D2).
+- **Agent apps (K2).** `providers.update` and `providers.install` left `local` for admin rows of the table: an `own`
+  computer's key calls neither on the box itself (`OWN_DENIED`), and a given or managed computer's apps move only at
+  its own screen. Install runs the app maker's own user-level installer for that platform
+  (`AgentApp.install`, drivers/binaries.ts `installPlan`); on Windows an update waits for the app's threads
+  mid-turn, or pauses them on his "Pause and update" (drivers/heldUpdate.ts; provider-traffic.md "Agent apps").
 
 **Remove** (devices/farewell.ts) runs one list of hooks, which later lanes add their drops to (wants, claims,
 forwards): its setup record goes; its threads waiting in line leave it, on the box (`CrossHostThreads.dropAsker`) and

@@ -7,9 +7,9 @@ import type { Host } from "../parts/hostRpc";
 import type { DoctorRow } from "../../../lib/tcserver/catalog";
 
 /**
- * Agent apps while threads run (plan-CX-KHTVYn5-u K1b): a version with a newer one out reads "old → new"; Update is
- * offered where Docket can run the installer, in the computer's own window; the command is behind Copy everywhere
- * else; threads still on an older version are counted under it.
+ * Agent apps while threads run (plan-CX-KHTVYn5-u K1b, K2): a version with a newer one out reads "old → new"; Update is
+ * offered where Docket can run the installer and this window may ask that computer, from any of his windows; the
+ * command is behind Copy everywhere else; threads still on an older version are counted under it.
  */
 
 vi.mock("../../../lib/settings/addComputer", () => ({ openAddComputer: () => {} }));
@@ -18,11 +18,11 @@ const { AgentApps, olderThreadsWords } = await import("./AgentApps");
 
 let doctor: Record<string, DoctorRow> = {};
 
-function hostOf(env: string): Host {
+function hostOf(env: string, may = true): Host {
   const request = <T,>(method: string): Promise<T> =>
     method === "doctor.get" ? Promise.resolve(doctor as T) : Promise.reject(new Error(`no ${method}`));
   const link = { environmentId: env, connected: true, onOpen: () => () => {}, onPush: () => () => {}, request } as unknown as Link;
-  return { environmentId: env, link, connected: true, name: { name: env, own: env === "local" }, may: () => true, request };
+  return { environmentId: env, link, connected: true, name: { name: env, own: env === "local" }, may: () => may, request };
 }
 
 const flush = async (): Promise<void> => {
@@ -55,9 +55,13 @@ describe("Agent apps while threads run", () => {
     expect(row("claude").querySelector("[aria-label='Copy the command that updates Claude Code']")).toBeNull();
   });
 
-  it("puts the command behind Copy in another computer's window", async () => {
+  it("offers Update in another computer's window that may ask it, and Copy in one that may not", async () => {
     doctor = { claude: { found: true, version: "2.1.311", update: plan() } };
     render(<AgentApps host={hostOf("env_box")} rows="pc" />);
+    await flush();
+    expect(row("claude").querySelector("button")?.textContent).toBe("Update");
+    cleanup();
+    render(<AgentApps host={hostOf("env_pc", false)} rows="pc" />);
     await flush();
     expect(screen.queryByText("Update")).toBeNull();
     expect(row("claude").querySelector("[aria-label='Copy the command that updates Claude Code']")).not.toBeNull();

@@ -127,6 +127,20 @@ describe("plan one's manage table on the computer (D1b)", () => {
     expect(manageRule(lane({ farCaller: 'phone' }), 'macBridge.policy.set', { environmentId: 'env_box', policy: 'full' })).toEqual({ refused: "forbidden: macBridge.policy.set is set at that computer's own screen" })
   })
 
+  it("takes an agent app's update and install from afar on his own computers, never on a managed or given one (K2)", () => {
+    givenHost.current = () => true
+    givenHost.own = () => true
+    for (const m of ['providers.update', 'providers.install']) {
+      expect(manageRule(lane({ farCaller: 'giver' }), m, { provider: 'codex' })).toEqual({ ok: true })
+      expect(manageRule(ownLane(), m, { provider: 'codex' })).toEqual({ ok: true })
+    }
+    givenHost.managed = () => true
+    expect(manageRule(lane({ farCaller: 'giver' }), 'providers.update', { provider: 'codex' })).toEqual({ refused: 'forbidden: providers.update is not for one of his own computers there' })
+    givenHost.managed = () => false
+    givenHost.own = () => false
+    expect(manageRule(lane({ farCaller: 'phone' }), 'providers.install', { provider: 'codex' })).toEqual({ refused: 'forbidden: providers.install is not for one of his own computers there' })
+  })
+
   it('on a managed computer only its name, and on a given one nothing', () => {
     givenHost.current = () => true
     givenHost.managed = () => true

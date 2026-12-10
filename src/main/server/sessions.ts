@@ -1648,6 +1648,34 @@ export class SessionRegistry {
     return out
   }
 
+  /** The threads with a live harness of this provider that cannot be put down now: mid-turn, booting, or with
+   *  something still coming at their idle (K2's Windows rule, drivers/heldUpdate.ts). */
+  appBusy(provider: string): string[] {
+    const ids = new Set([...this.handles.keys(), ...this.starting.keys()])
+    return [...ids].filter((id) => this.store.getSession(id)?.provider === provider && !this.restingHarness(id))
+  }
+
+  /** Put down the harnesses of this provider's threads at rest, and of `paused` whatever they hold (a Windows update
+   *  cannot replace a binary a process holds). Each boots again at its next message. Returns the ids put down. */
+  putDownApp(provider: string, paused: readonly string[] = []): string[] {
+    const down: string[] = []
+    for (const [id, handle] of this.handles) {
+      if (this.store.getSession(id)?.provider !== provider) continue
+      if (!paused.includes(id) && !this.restingHarness(id)) continue
+      this.handles.delete(id)
+      void handle.dispose().catch(() => {})
+      down.push(id)
+    }
+    return down
+  }
+
+  /** A harness the idle sweep could put down now: its thread idle or paused, nothing due at its idle, no ask open. */
+  private restingHarness(id: string): boolean {
+    if (this.starting.has(id) || !this.handles.has(id)) return false
+    const status = this.store.getSession(id)?.status
+    return (status === 'idle' || status === 'paused') && !this.holdsHarness(id) && !this.pendingApprovals.get(id)?.size && !this.openCards(id).length
+  }
+
   /** The pids of the live harness processes, for the admission sampler. */
   harnessPids(): number[] {
     const pids: number[] = []

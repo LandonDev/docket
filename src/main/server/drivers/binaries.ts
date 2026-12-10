@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { ProviderId } from '@shared/catalog'
-import { AGENT_APPS, agentApp, compareVersions, outsideRange, updatersOffEnv, versionIn, type AgentApp, type AgentAppUpdate, type Installer } from '@shared/agentApps'
+import { AGENT_APPS, agentApp, compareVersions, installLine, outsideRange, updatersOffEnv, versionIn, type AgentApp, type AgentAppUpdate, type Installer } from '@shared/agentApps'
 import { setAntigravityHost } from '@shared/antigravity'
 import { hasAppBridge } from '../apptools'
 import { INSTALL_LIMIT_MS, whileInstalling } from './installGate'
@@ -689,6 +689,22 @@ export function updatePlan(
   return { ...base, canUpdate: true, ...how }
 }
 
+/**
+ * How to install an app this computer lacks (K2): the vendor's own user-level installer for its platform, a shell line
+ * off Windows and a PowerShell line on it, or why Docket will not. An installer takes the vendor's newest, so an app
+ * with a ceiling is installed only once that newest is read and inside the range.
+ */
+export function installPlan(app: AgentApp, at: { newest: string | null; platform: NodeJS.Platform }): { command: string; run: UpdateRun } | { why: string } {
+  const command = installLine(app, at.platform)
+  if (!command) return { why: `Docket has no installer for ${app.name} on ${PLATFORM_NAME[at.platform] ?? at.platform}` }
+  if (app.range.below && !at.newest) return { why: `Docket could not read the newest ${app.name} version` }
+  const past = at.newest && app.range.below ? outsideRange(app, at.newest) : null
+  if (past) return { why: past }
+  const run: UpdateRun =
+    at.platform === 'win32' ? (app.npm && command.startsWith('npm ') ? { shell: command } : { argv: ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command] }) : { shell: command }
+  return { command, run }
+}
+
 async function fetchText(url: string): Promise<string> {
   const res = await fetch(url, { signal: AbortSignal.timeout(8_000) })
   if (!res.ok) throw new Error(`${url} answered ${res.status}`)
@@ -745,11 +761,13 @@ async function withUpdate(provider: ProviderId, row: DoctorReport): Promise<Doct
  * gate opens, so the next thread boots the new one. A second press while one
  * runs joins it.
  */
-export function updateProvider(provider: ProviderId): Promise<DoctorReport> {
+export function updateProvider(provider: ProviderId, opts: { before?: () => Promise<void> | void } = {}): Promise<DoctorReport> {
   const app = agentApp(provider)
   if (!app) return Promise.reject(new Error(`Docket does not update ${BIN_NAME[provider]}`))
   return whileInstalling(app.id, async () => {
     try {
+      // Inside the gate: on Windows what holds the old binary is put down here, and no launch takes it up again.
+      await opts.before?.()
       return await runUpdate(provider, app)
     } finally {
       forgetBinaries()
@@ -799,13 +817,43 @@ export function withOlderThreads(row: DoctorReport, live: Record<string, number>
   return older.length ? { ...row, olderThreads: older } : row
 }
 
+/**
+ * Install an agent app this computer lacks with its vendor's user-level installer (`installPlan`), then check it again.
+ * Throws why Docket will not, or the installer's last lines. New launches of the app wait while it runs, as for an
+ * update, and a second press joins the first.
+ */
+export function installProvider(provider: ProviderId): Promise<DoctorReport> {
+  const app = agentApp(provider)
+  if (!app) return Promise.reject(new Error(`Docket does not install ${BIN_NAME[provider]}`))
+  return whileInstalling(app.id, async () => {
+    try {
+      const row = await checkProvider(provider)
+      if (row.found) throw new Error(`${app.name} is already installed`)
+      const plan = installPlan(app, { newest: await newestVersion(app), platform: process.platform })
+      if ('why' in plan) throw new Error(plan.why)
+      // Nothing of the app runs yet: its installer goes without the switch that keeps its updater still.
+      await runInstaller(plan.run, Object.keys(app.updaterOff.env ?? {}))
+      return withUpdate(provider, await checkProvider(provider))
+    } finally {
+      forgetBinaries()
+    }
+  })
+}
+
 async function runUpdate(provider: ProviderId, app: AgentApp): Promise<DoctorReport> {
   const row = await checkProvider(provider)
   if (!row.found) throw new Error(row.error ?? `${app.bin} not found`)
   const plan = await planFor(app, row)
   if (!plan?.run) throw new Error(plan?.why ?? `Docket can't update ${app.name}`)
-  const { run } = plan
+  await runInstaller(plan.run)
+  forgetBinaries()
+  return withUpdate(provider, await checkProvider(provider))
+}
+
+/** Run an installer under the children's environment, with `run.lift` (and `lift`) removed; throws its last lines. */
+async function runInstaller(run: UpdateRun, lift: readonly string[] = []): Promise<void> {
   const env = await harnessEnv()
+  for (const key of lift) delete env[key]
   for (const key of run.lift ?? []) delete env[key]
   Object.assign(env, run.env)
   const opts = { env, timeout: INSTALL_LIMIT_MS, maxBuffer: 8 * 1024 * 1024 }
@@ -820,6 +868,4 @@ async function runUpdate(provider: ProviderId, app: AgentApp): Promise<DoctorRep
     const shell = commandShell()
     await execFileP(shell.file, shell.args(process.platform === 'win32' ? shellLine(run.shell, shell) : run.shell), { ...opts, ...shell.options }).catch(fail)
   }
-  forgetBinaries()
-  return withUpdate(provider, await checkProvider(provider))
 }

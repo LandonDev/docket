@@ -128,7 +128,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'idea.eula': 'local',
   'idea.acceptEula': 'local',
   'idea.checkUpdate': 'local',
-  'providers.update': 'local',
+  'providers.update': 'admin',
+  'providers.install': 'admin',
   'fim.complete': 'local',
 
   // read

@@ -1,3 +1,4 @@
+import { agentApp } from "@shared/agentApps";
 import { registry } from "../connection";
 import { nameInLine } from "../hostWords";
 import type { HarnessId } from "../session";
@@ -10,7 +11,8 @@ export type HarnessAvailability = Record<HarnessId, boolean>;
 /**
  * The server's doctor answers "is the CLI installed" for every harness it
  * runs; we only ever check for the binary, never for a login, so the hint
- * must not blame one.
+ * must not blame one. The agent apps' install lines are their vendors' own,
+ * from the shared table (@shared/agentApps), which the host runs on his press.
  */
 const CLI: Record<HarnessId, { name: string; install?: string }> = {
   claude: { name: "Claude Code CLI" },
@@ -24,17 +26,8 @@ const CLI: Record<HarnessId, { name: string; install?: string }> = {
   pi: { name: "Pi CLI", install: "npm i -g @earendil-works/pi-coding-agent" },
   omp: { name: "omp CLI", install: "curl -fsSL https://omp.sh/install | sh" },
   fx: { name: "fx CLI", install: "curl -fsSL https://fx.sh/setup.sh | bash" },
-  muse: { name: "Muse Code CLI", install: "curl -fsSL https://dev.meta.ai/install.sh | sh" },
-  antigravity: {
-    name: "Antigravity CLI",
-    // Google's own (antigravity.google/docs/getting-started): ~/.local/bin/agy; on Windows %LOCALAPPDATA%\agy\bin.
-    install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
-  },
-};
-
-/** Where an install command differs on Windows, the PowerShell line the maker publishes. */
-const WINDOWS_INSTALL: Partial<Record<HarnessId, string>> = {
-  antigravity: "irm https://antigravity.google/cli/install.ps1 | iex",
+  muse: { name: "Muse Code CLI" },
+  antigravity: { name: "Antigravity CLI" },
 };
 
 const NONE: HarnessAvailability = Object.fromEntries(HARNESSES.map((id) => [id, false])) as HarnessAvailability;
@@ -81,7 +74,9 @@ export function isHarnessAvailable(id: HarnessId, environmentId: string = here()
 
 /** The shell command that installs a CLI on a computer of this platform (`process.platform`), when there is one to give. */
 export function harnessInstallCommand(id: HarnessId, platform?: string): string | undefined {
-  return (platform === "win32" ? WINDOWS_INSTALL[id] : undefined) ?? CLI[id].install;
+  const app = agentApp(id);
+  // Where the vendor gives no Windows line, its shell line still runs in Git Bash.
+  return app ? (platform === "win32" ? app.install.win32 : undefined) ?? app.install.posix : CLI[id].install;
 }
 
 /** Why a provider's models cannot be picked, in a person's words: no program's name, no command, no plan.

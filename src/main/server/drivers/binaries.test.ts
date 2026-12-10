@@ -18,8 +18,8 @@ vi.mock('./warm', async () => ({
   retireWarm: vi.fn()
 }))
 
-const { bundledClaudeExe, checkProvider, claudeExecutable, harnessEnv, installOwner, newestVersion, runDoctor, threadCaps, updatePlan, updateProvider, withoutHostKeys } = await import('./binaries')
-const { launchGate } = await import('./installGate')
+const { bundledClaudeExe, checkProvider, claudeExecutable, harnessEnv, installOwner, installPlan, installProvider, newestVersion, runDoctor, threadCaps, updatePlan, updateProvider, withoutHostKeys } = await import('./binaries')
+const { installingNow, launchGate } = await import('./installGate')
 const { retireWarm } = await import('./warm')
 const { AGENT_APPS } = await import('@shared/agentApps')
 
@@ -346,6 +346,59 @@ describe('an update while threads run', () => {
       expect(row.update).toMatchObject({ installer: 'launcher', behind: false })
       await launch
       expect(retireWarm).toHaveBeenCalledWith('muse', 'Muse Code updated:')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
+describe("an agent app's install (K2)", () => {
+  const plan = (id: keyof typeof AGENT_APPS, platform: NodeJS.Platform, newest: string | null = null) => installPlan(AGENT_APPS[id], { newest, platform })
+
+  it("runs the vendor's own user-level installer: a shell line off Windows, PowerShell on it", () => {
+    expect(plan('claude', 'darwin')).toEqual({ command: 'curl -fsSL https://claude.ai/install.sh | bash', run: { shell: 'curl -fsSL https://claude.ai/install.sh | bash' } })
+    expect(plan('claude', 'win32')).toEqual({
+      command: 'irm https://claude.ai/install.ps1 | iex',
+      run: { argv: ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://claude.ai/install.ps1 | iex'] }
+    })
+    expect(plan('cursor', 'linux')).toMatchObject({ command: 'curl https://cursor.com/install -fsS | bash' })
+    // npm's own line runs through the command shell on Windows too.
+    expect(plan('codex', 'win32')).toEqual({ command: 'npm install -g @openai/codex', run: { shell: 'npm install -g @openai/codex' } })
+    expect(plan('muse', 'darwin', '1.4.30-R11000.1')).toMatchObject({ command: 'curl -fsSL https://dev.meta.ai/install.sh | sh' })
+    expect(plan('antigravity', 'win32', '1.5.30')).toMatchObject({ command: 'irm https://antigravity.google/cli/install.ps1 | iex' })
+  })
+
+  it('says why where the vendor gives no installer, or its newest is past the range or unread', () => {
+    expect(plan('muse', 'win32', '1.4.30')).toEqual({ why: 'Docket has no installer for Muse Code on Windows' })
+    expect(plan('cursor', 'win32')).toEqual({ why: 'Docket has no installer for Cursor on Windows' })
+    expect(plan('antigravity', 'linux', '2.0.1')).toEqual({ why: 'Docket does not support Antigravity 2 yet' })
+    expect(plan('antigravity', 'linux')).toEqual({ why: 'Docket could not read the newest Antigravity version' })
+  })
+
+  it.skipIf(process.platform === 'win32')('refuses an app that is already installed, and runs the update gate', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'muse-install-'))
+    const bin = join(dir, 'muse')
+    writeFileSync(bin, '#!/bin/sh\necho "Muse Code 1.4.28"\n')
+    chmodSync(bin, 0o755)
+    fake.path = bin
+    await expect(installProvider('muse')).rejects.toThrow('Muse Code is already installed')
+  })
+})
+
+describe('what an update puts down first', () => {
+  it.skipIf(process.platform === 'win32')('runs `before` inside the install gate, so no launch takes the binary up again', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'muse-before-'))
+    const bin = join(dir, 'muse')
+    writeFileSync(join(dir, '.muse-version'), '1.4.28-R10562.1\n')
+    writeFileSync(bin, '#!/bin/sh\nd=$(dirname "$0")\n[ "$MUSE_SYNC_UPDATE" = 1 ] && echo 1.4.30-R11000.1 > "$d/.muse-version"\necho "Muse Code $(cat "$d/.muse-version")"\n')
+    chmodSync(bin, 0o755)
+    fake.path = bin
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ version: '1.4.30-R11000.1' })))
+    try {
+      let gated: string | null = null
+      const row = await updateProvider('muse', { before: () => void (gated = installingNow('muse')) })
+      expect(gated).toBe('muse')
+      expect(row.version).toBe('Muse Code 1.4.30-R11000.1')
     } finally {
       vi.unstubAllGlobals()
     }

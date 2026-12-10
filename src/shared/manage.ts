@@ -23,6 +23,9 @@ export const MANAGE_METHODS = {
   // his MCP servers
   'userServers.set': 'manage',
   'antigravity.path.set': 'manage',
+  // its agent apps (K2): an update, or the vendor's installer for one it lacks
+  'providers.update': 'manage',
+  'providers.install': 'manage',
   // the Mac bridge's policy and caps for each caller (BRIDGE_ROWS)
   'macBridge.policy.set': 'manage',
   'macBridge.shared.set': 'manage',

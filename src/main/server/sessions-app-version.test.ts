@@ -72,3 +72,25 @@ it('a launch waits while the app installs, and boots once the installer ends', a
   await sent
   expect(started).toEqual([session.id])
 })
+
+it("names an app's threads mid-turn, and puts down the ones at rest for a Windows update (K2)", async () => {
+  const session = await registry.create({ cwd: root, provider: 'claude' })
+  await registry.send(session.id, 'hi')
+  await vi.waitFor(() => expect(started).toEqual([session.id]))
+  // Mid-turn: it holds the binary, and nothing puts it down.
+  store.updateSession(session.id, { status: 'running' })
+  expect(registry.appBusy('claude')).toEqual([session.id])
+  expect(registry.appBusy('codex')).toEqual([])
+  expect(registry.putDownApp('claude')).toEqual([])
+  // At rest: no longer busy, and put down; its next message boots it again.
+  store.updateSession(session.id, { status: 'idle' })
+  expect(registry.appBusy('claude')).toEqual([])
+  expect(registry.putDownApp('codex')).toEqual([])
+  expect(registry.putDownApp('claude')).toEqual([session.id])
+  expect(registry.liveAppVersions()).toEqual({})
+  // One "now" paused is put down whatever it holds.
+  await registry.send(session.id, 'again')
+  await vi.waitFor(() => expect(started).toEqual([session.id, session.id]))
+  store.updateSession(session.id, { status: 'running' })
+  expect(registry.putDownApp('claude', [session.id])).toEqual([session.id])
+})

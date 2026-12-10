@@ -219,9 +219,12 @@ through `useSaved`.
   `keeper.get` and `keeper.set`), drawn only on a Mac whose Docket offers it, page `computer-mini`; several-computers.md
   "Keep Docket running"); `AgentApps` (`doctor.get`; the apps it has, each
   version as "2.1.311 → 2.1.320" when a newer one is out and "2 threads still on 2.1.280" under it, Update where
-  `update.canUpdate` and only in the computer's own window, `providers.update`, else the update's command behind Copy
-  and its `why`, nothing when current; the rest behind one row, "7 more you can install", whose sheet
-  holds each command behind Copy); `UserServers` ("Your MCP servers", `userServers.get` and `userServers.set`: a row per
+  `update.canUpdate` and this window may ask that computer (`providers.update`, a row of the manage table, K2: from
+  any of his windows to his own computers and the box), else the update's command behind Copy and its `why`, nothing
+  when current; on Windows "Updates when 2 threads finish" while the update waits, its button "Pause and update"
+  (`when: 'now'`); the rest behind one row, "7 more you can install", whose sheet offers Install where that window may
+  ask (`providers.install`) and the maker gives an installer for that platform, else the command behind Copy; an app
+  installed leaves the sheet); `UserServers` ("Your MCP servers", `userServers.get` and `userServers.set`: a row per
   stdio server his agent apps' config names on that computer, the apps that name it under its name (never its command line), and one menu of that computer's
   code workspaces with Every workspace over them, whose words are "Every workspace", "Off", the one workspace's name or
   "3 workspaces"; every write's answer is kept as it comes and a write whose answer was lost reads the computer again,
