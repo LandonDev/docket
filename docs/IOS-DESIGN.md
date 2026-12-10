@@ -1338,7 +1338,12 @@ first a small `primary` chip, the rest small `secondary` chips, Retry last.
 The phone's set is the desktop's within its reach
 (`FailureActions`): Route automatically, Continue on another model (the
 composer's model menu; the pick continues the thread on it through
-`session.continue`) and Retry; no line sends the person to the desktop. A key
+`session.continue`), Pick another account (an Antigravity thread's at a cap
+while another of its host's Google accounts has room: a menu of them, the
+pick moving the thread there and continuing it) and Retry. Only an
+Antigravity thread signed out sends the person to the desktop, in the
+cause's own line ("Sign in again on the box from the desktop, then retry."),
+since the phone signs in to nothing. A key
 that may not act sees nothing in the buttons' place: the composer says it once,
 in the desktop's words ("Send from a computer that manages the box",
 `ActionBlock.sendText`); an approval or question card, whose presses are the
@@ -1952,7 +1957,11 @@ next one (`PickedProvider`). Its bar reads every window it reports. A login
 that names a host (`AccountProfile.host`, Antigravity's) is listed only on a
 thread of that host: a login on another computer never shows. Project and
 Workspace appear only once the host's pins can name the provider; until
-then the menu has This thread alone.
+then the menu has This thread alone. An Antigravity thread keeps its Google account and moves
+only by his pick, so This thread has no Route automatically pill: under no
+pin its rows are presses (`session.reroute` with the account), the check
+moves at once, and the reserved line says "Moves to work at its next start";
+under a pin they only read.
 
 ### Implementation: the board is the hero
 

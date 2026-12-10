@@ -242,18 +242,40 @@ in, and `session/new` then answered with `configOptions`. **Not yet proven**:
 The phone shows Antigravity only where its host does: its model pickers list
 a provider only while the host's catalog has models for it, and Antigravity
 comes last in the order (`providerOrder` in ComposerStyles.swift and
-ProjectSettings.swift), with the generic chip glyph. The accounts snapshot's `providers` is a record keyed by provider id
+ProjectSettings.swift). Its mark is the desktop's (`ProviderGlyph`,
+Thread/FleetStyles.swift: the outline of assets/providers/antigravity.svg's
+mask, filled in the text's colour as the other marks are), read "Antigravity". The accounts snapshot's `providers` is a record keyed by provider id
 (src/shared/wireSchemas.ts), so the phone reads `providers.antigravity` with no
 type of its own, and `AccountProfile.host` names a login's host. The account
 chip and menu (`PickedProvider`, Client/Accounts.swift) list only the logins
 whose `host` is the thread's host. The host's pins (`AccountPinsSchema`,
 contract-m3a.ts) name `antigravity`, so the menu pins a project or workspace
-(`pinnable`); This thread asks `session.reroute` with no account, which leaves a
-held thread where it is, and the phone has no way yet to pick one Google account
-for one thread (the desktop's `account` argument). The phone
-gets a row's name, nickname, host, colour and usage windows, never a token,
-and it signs in to nothing. For the menu to show logins, the host must fill
+(`pinnable`).
+
+**His pick (Gemini E).** `PickedProvider.held` (`holds(.antigravity)`, the
+phone's `isHeldProvider`) marks a thread that keeps its account. Under This
+thread and no pin (`AccountMenuModel.picksAccount`) its rows are presses:
+`rerouteAccount(sessionId, account:)` sends `session.reroute {account}`, the
+check moves at once, and the line says "Moves to <name> at its next start";
+a refusal brings the check back with the host's reason. Under a pin the rows
+only read. Route automatically shows only where the host routes by itself
+(`offersRoute`), so never on an Antigravity thread.
+
+**Failure cards.** `FailureActions.actions(…, held: true)` takes the desktop's
+`googleIds`: at a cap, Pick another account while `roomElsewhere` is true,
+else Continue on another model; `account_unknown` offers the pick too. The
+card (Thread/FailureCard.swift) lists the host's other Google accounts
+(`FailureActions.accountChoices`, none under a pin) in a menu; the pick
+reroutes with the account, says "Now on <name>" and continues the thread.
+Signed out (`oauth_expired`), the phone cannot sign in (the sign-in calls are
+`admin`), so the cause line goes on "Sign in again on <host> from the desktop,
+then retry." (`FailureActions.note`) over Retry. The phone gets a row's name,
+nickname, host, colour and usage windows, never a token, and it signs in to
+nothing. For the menu to show logins, the host must fill
 `providers.antigravity` with its rows and their `host` (G9 does).
+
+Tests: AccountsTests.swift (`DirectProviderTests`), NoticesTests.swift
+(`FailureActionsTests`).
 
 A pin bump of aliax-core changes the code-only base: his Mac takes it only
 with a signed release.
