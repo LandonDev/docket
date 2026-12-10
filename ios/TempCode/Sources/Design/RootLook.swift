@@ -18,7 +18,17 @@ extension View {
     /// a button that could not act drew in full `foreground` (taste round 3).
     /// Each ink resolves to itself at half strength wherever the environment
     /// says its control is disabled: the standard's disabled step.
+    ///
+    /// In the app it also mounts the one `ThreadRowActionHost` for the rows under it.
     func rootLook() -> some View {
+        #if TC_SHARE_EXTENSION
+        inked()
+        #else
+        inked().threadRowActionHost()
+        #endif
+    }
+
+    private func inked() -> some View {
         foregroundStyle(InkStyle(Ink.foreground), InkStyle(Ink.muted), InkStyle(Ink.faint))
             // Three styles would turn every symbol to palette rendering, which the system's bars draw dark in dark.
             .symbolRenderingMode(.monochrome)

@@ -19,7 +19,8 @@ extension View {
     /// Shape this sheet's presentation by what it holds. Applied inside the
     /// sheet's body, on its root `NavigationStack`, where the presentation
     /// modifiers used to sit. `fitted` is the measured content height a
-    /// confirm passes (its `.fitted` detent).
+    /// confirm passes (its `.fitted` detent); the first value it gets holds
+    /// with no spring, and a change under a point is let go.
     func tcSheet(_ kind: SheetKind, fitted height: CGFloat? = nil) -> some View {
         modifier(SheetShapeModifier(kind: kind, fitted: height))
     }
@@ -29,6 +30,8 @@ private struct SheetShapeModifier: ViewModifier {
     let kind: SheetKind
     let fitted: CGFloat?
     @Environment(\.windowClasses) private var window
+    /// The fitted height in use: the caller's first measure lands at once, and only a real change moves it after.
+    @State private var height: CGFloat?
 
     func body(content: Content) -> some View {
         let shape = SheetRules.shape(kind, in: window)
@@ -39,6 +42,8 @@ private struct SheetShapeModifier: ViewModifier {
             .presentationBackground(Surface.popover)
             .modifier(HorizontalBars(on: shape.horizontalBars))
             .presentationDetents(detents(shape))
+            // A list to pick from scrolls under the finger at medium, never grows the sheet first.
+            .presentationContentInteraction(kind == .picker ? .scrolls : .automatic)
             // One adapter type for every sizing: a branch per case would give the
             // sheet a new identity on a fold and drop its draft.
             .presentationSizing(SheetSizingAdapter(sizing: shape.sizing))
@@ -49,6 +54,7 @@ private struct SheetShapeModifier: ViewModifier {
             .deskSheetKeys()
             // A sheet starts its own page: never the measure of the screen it was presented from (iPad only).
             .measureBoundary()
+            .onChange(of: fitted, initial: true) { _, new in settle(new) }
             #if DEBUG
             // The Work fold check: a sheet that is up stays up through a fold (`work.sheet`, its kind, `none` once it goes).
             .onAppear { LayoutProbe.note("work.sheet", "\(kind)") }
@@ -61,9 +67,16 @@ private struct SheetShapeModifier: ViewModifier {
             switch detent {
             case .medium: .medium
             case .large: .large
-            case .fitted: .height(fitted ?? SheetShapeModifier.fittedFallback)
+            case .fitted: .height(height ?? fitted ?? SheetShapeModifier.fittedFallback)
             }
         })
+    }
+
+    /// A measure that lands while the sheet comes up moves the detent with no spring, so it never bounces; a
+    /// sub-point wobble from a relayout is let go.
+    private func settle(_ new: CGFloat?) {
+        guard let new, abs(new - (height ?? -1)) >= 1 else { return }
+        withTransaction(Transaction(animation: nil)) { height = new }
     }
 
     /// A confirm's height before its content has measured itself.

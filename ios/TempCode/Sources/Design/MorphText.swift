@@ -7,8 +7,9 @@ import TempCodeClient
 /// 3 pt and fade over `swapOut`, and only then do the new rise from 3 pt
 /// below over `base`, both on the swap curve, so two sets of words are
 /// never drawn in one place. While the new words arrive the box glides its
-/// width from where it stood to theirs: they are laid out at their own
-/// width and clipped by the box, never cut with an ellipsis mid-glide.
+/// width from where it stood to theirs, never past the room it is offered:
+/// they are laid out at their own width and clipped by the box, never cut
+/// with an ellipsis mid-glide.
 /// Keyed by `key`: new words under the same key (a count, a seconds
 /// figure, a sentence growing) are drawn at once, and nothing moves on
 /// mount. Reduced motion fades out, then in, `fast` each, with no lift and
@@ -45,7 +46,10 @@ struct MorphText<Value: Equatable, Content: View>: View {
             .fixedSize(horizontal: stage == .arriving && !reduced && lines == 1, vertical: false)
             .offset(y: offset)
             .opacity(opacity)
-            .frame(width: boxWidth, alignment: .leading)
+            // The box's width, never past the room it is offered: a flexible frame capped at `boxWidth` takes the
+            // smaller of the two, so longer arriving words glide to the edge of the row and are clipped there
+            // instead of pushing the row wider mid-glide and snapping back at the end.
+            .frame(minWidth: boxWidth.map { _ in 0 }, idealWidth: boxWidth, maxWidth: boxWidth, alignment: .leading)
             .clipped()
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shownWidth = $0 }
             // The arriving words at the width they will take, never shown: the

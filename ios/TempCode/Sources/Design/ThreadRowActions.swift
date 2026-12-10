@@ -14,16 +14,18 @@ import TempCodeContract
 /// `menu` is the slot for a sibling's rows (Start now on a queued thread,
 /// Resume on a stopped one): they render after Pin and before the Divider
 /// that sets Archive apart.
+///
+/// The rename sheet, the archive prompt and the failure alert are not the
+/// row's: a row hands them to the `ThreadRowActionHost` its root mounted
+/// (`rootLook`), so a list of a hundred rows carries no sheet or alert of
+/// its own. A row with no host above it mounts one itself.
 struct ThreadRowActions<Rows: View>: ViewModifier {
     let client: EnvironmentClient
     let meta: SessionMeta
     let menu: Rows
     /// Told when the menu opens and when it has gone (the master's board, whose visit rests while a menu covers rows).
     var onMenu: ((Bool) -> Void)? = nil
-    @State private var renaming = false
-    @State private var failure: String?
-    /// A thread that holds worktrees or simulators asks before archiving (thread iOS 20).
-    @State private var archiving: ArchiveWithResourcesSheet.Target?
+    @Environment(\.threadRowActionHost) private var host
 
     private var block: ActionBlock? { client.operateBlock }
 
@@ -48,23 +50,21 @@ struct ThreadRowActions<Rows: View>: ViewModifier {
                 .disabled(block != nil)
             }
             .modifier(RowMenu(onMenu: onMenu) { items })
-            .sheet(isPresented: $renaming) { RenameSheet(client: client, session: meta) }
-            .sheet(item: $archiving) { ArchiveWithResourcesSheet(target: $0) }
             // DEBUG proof: `TC_TEST_SHEET=rename` opens the sheet on the first row that appears.
-            .onAppear { if TestHooks.sheet == "rename", TestHooks.once("rename") { renaming = true } }
-            .alert("Couldn't do that", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(failure ?? "")
-            }
+            .onAppear { if TestHooks.sheet == "rename", TestHooks.once("rename") { rename() } }
+    }
+
+    private func rename() {
+        host?.renaming = ThreadRowActionHost.Target(client: client, meta: meta)
     }
 
     private func act(_ body: @escaping () async throws -> Void) {
+        let host = host
         Task {
             do {
                 try await body()
             } catch {
-                failure = ActionError.wrap(error).message
+                host?.failure = ActionError.wrap(error).message
             }
         }
     }
@@ -76,7 +76,7 @@ struct ThreadRowActions<Rows: View>: ViewModifier {
                 Text(block.text(now: Date().timeIntervalSince1970 * 1000))
             }
             Button {
-                renaming = true
+                rename()
             } label: {
                 Label("Rename…", icon: .pencil)
             }
@@ -102,7 +102,8 @@ struct ThreadRowActions<Rows: View>: ViewModifier {
         if meta.archived {
             try await client.setArchived(meta.id, false)
         } else {
-            try await ArchivePrompt.archive(client, meta) { archiving = $0 }
+            let host = host
+            try await ArchivePrompt.archive(client, meta) { host?.archiving = $0 }
         }
     }
 }
@@ -134,14 +135,75 @@ private struct RowMenu<Items: View>: ViewModifier {
     }
 }
 
+/// Where every thread row's sheets and alert live: one rename sheet, one
+/// archive prompt and one failure alert for everything under a root, in
+/// place of a set per row. Rows reach it through the environment
+/// (`threadRowActionHost`); `rootLook` mounts it, so each presentation that
+/// sets the root look presents its own rows' sheets from itself.
+@MainActor @Observable final class ThreadRowActionHost {
+    /// A thread a sheet acts on, on its environment.
+    struct Target: Identifiable {
+        let client: EnvironmentClient
+        let meta: SessionMeta
+
+        var id: String { "\(client.environment.id):\(meta.id)" }
+    }
+
+    var renaming: Target?
+    /// A thread that holds worktrees or simulators asks before archiving (thread iOS 20).
+    var archiving: ArchiveWithResourcesSheet.Target?
+    var failure: String?
+}
+
+extension EnvironmentValues {
+    /// The nearest root's row action host; nil outside every root.
+    @Entry var threadRowActionHost: ThreadRowActionHost? = nil
+}
+
+/// Mounts a `ThreadRowActionHost` and presents what its rows ask for.
+private struct ThreadRowActionHostMount: ViewModifier {
+    @State private var host = ThreadRowActionHost()
+
+    func body(content: Content) -> some View {
+        @Bindable var host = self.host
+        content
+            .environment(\.threadRowActionHost, host)
+            .sheet(item: $host.renaming) { RenameSheet(client: $0.client, session: $0.meta) }
+            .sheet(item: $host.archiving) { ArchiveWithResourcesSheet(target: $0) }
+            .alert("Couldn't do that", isPresented: Binding(get: { host.failure != nil }, set: { if !$0 { host.failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(host.failure ?? "")
+            }
+    }
+}
+
+/// A row outside every root's host (a view no `rootLook` reaches) mounts its own, so its actions still present.
+private struct EnsureRowHost: ViewModifier {
+    @Environment(\.threadRowActionHost) private var host
+
+    func body(content: Content) -> some View {
+        if host == nil {
+            content.modifier(ThreadRowActionHostMount())
+        } else {
+            content
+        }
+    }
+}
+
 extension View {
+    /// The one host for every thread row's rename sheet, archive prompt and failure alert under this view.
+    func threadRowActionHost() -> some View {
+        modifier(ThreadRowActionHostMount())
+    }
+
     /// Swipe, context menu and the rename and failure alerts for one thread row.
     func threadRowActions(client: EnvironmentClient, meta: SessionMeta) -> some View {
-        modifier(ThreadRowActions(client: client, meta: meta, menu: EmptyView()))
+        modifier(ThreadRowActions(client: client, meta: meta, menu: EmptyView())).modifier(EnsureRowHost())
     }
 
     /// The same, with the caller's rows after Pin and before Archive.
     func threadRowActions<Rows: View>(client: EnvironmentClient, meta: SessionMeta, onMenu: ((Bool) -> Void)? = nil, @ViewBuilder menu: () -> Rows) -> some View {
-        modifier(ThreadRowActions(client: client, meta: meta, menu: menu(), onMenu: onMenu))
+        modifier(ThreadRowActions(client: client, meta: meta, menu: menu(), onMenu: onMenu)).modifier(EnsureRowHost())
     }
 }

@@ -118,20 +118,15 @@ struct BottomEdgeFade: View {
     @Environment(\.bottomFadeReach) private var reach
 
     var body: some View {
-        Group {
-            if solid {
-                VStack(spacing: 0) {
-                    ramp(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
-                        .frame(height: Self.lead)
-                    ZStack {
-                        Rectangle().fill(.ultraThinMaterial)
-                        ground.color.opacity(GlassMetrics.fadeGround)
-                    }
-                }
-            } else {
-                ramp(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.45)], startPoint: .top, endPoint: .bottom))
-            }
+        // One material and one mask, mounted once whatever `solid` is: the material is a backdrop that samples and
+        // blurs the moving transcript every frame, so it is never stacked, and the ground lays over it inside the
+        // same mask. A flip of `solid` (each turn's start and end) changes only the mask's two shapes' opacities,
+        // so the backdrop layer is never built again mid-spring and never flashes unblurred.
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            ground.color.opacity(GlassMetrics.fadeGround)
         }
+        .mask { shape }
         // On an iPad the band spans the column past a capped dock's sides (`bottomFadeReach`); a phone's is master's.
         .padOnly { $0.padding(.horizontal, -reach) }
         .padding(.top, -Self.lead)
@@ -140,11 +135,18 @@ struct BottomEdgeFade: View {
         .accessibilityHidden(true)
     }
 
-    /// The material under `mask` and the column's ground stepping to 85 % with it.
-    private func ramp(_ mask: LinearGradient) -> some View {
+    /// The edge's alpha: a ramp to 45 % of the height for a floating bar, or a `lead` ramp over a band backed whole
+    /// for a solid one. Both stay mounted; only their opacities change.
+    private var shape: some View {
         ZStack {
-            Rectangle().fill(.ultraThinMaterial).mask(mask)
-            ground.color.opacity(GlassMetrics.fadeGround).mask(mask)
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.45)], startPoint: .top, endPoint: .bottom)
+                .opacity(solid ? 0 : 1)
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.lead)
+                Color.black
+            }
+            .opacity(solid ? 1 : 0)
         }
     }
 }

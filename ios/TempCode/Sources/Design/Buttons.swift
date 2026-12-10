@@ -182,10 +182,11 @@ struct TCButtonBody<Label: View>: View {
         case .plain, .destructive: nil
         }
         // Interactive glass answers the touch itself (it swells and brightens): no scale of ours on top.
+        // Disabled dims the words, never the glass: opacity on glass takes a compositing pass and can draw it flat.
         return laidOut(ink, weight: .semibold)
+            .opacity(enabled ? 1 : ButtonMetrics.disabled)
             .contentShape(hit)
             .tcGlass(in: shape, tint: tint, interactive: true)
-            .opacity(enabled ? 1 : ButtonMetrics.disabled)
     }
 }
 

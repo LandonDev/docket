@@ -77,10 +77,19 @@ extension View {
         modifier(TitleMenuModifier(title: title, menu: menu()))
     }
 
+    /// The same title, a menu only while `opensMenu` (a workspace's switcher
+    /// once there is another to switch to): one modifier either way, so the
+    /// screen under it keeps its identity when the menu comes or goes.
+    func tcTitle<M: View>(_ title: String, opensMenu: Bool, @ViewBuilder menu: () -> M) -> some View {
+        modifier(TitleMenuModifier(title: title, menu: menu(), opensMenu: opensMenu))
+    }
+
     /// A plain list on the column's ground: the scroll background hidden, no
     /// rules between rows (each row says so with `tcRow`), rows 44 pt at least.
-    func tcList() -> some View {
-        modifier(ListGround())
+    /// `minRowHeight` replaces that floor for a list whose rows size
+    /// themselves (a transcript passes 0).
+    func tcList(minRowHeight: CGFloat? = nil) -> some View {
+        modifier(ListGround(minRowHeight: minRowHeight ?? Layout.rowHeight))
     }
 
     /// A screen that is not a `List`: the column's ground behind it, to the edges.
@@ -147,6 +156,7 @@ private struct TitleModifier: ViewModifier {
 private struct TitleMenuModifier<M: View>: ViewModifier {
     let title: String
     let menu: M
+    var opensMenu = true
     @Environment(\.columnGround) private var ground
 
     func body(content: Content) -> some View {
@@ -155,26 +165,36 @@ private struct TitleMenuModifier<M: View>: ViewModifier {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: titlePlacement(ground)) {
-                        Menu {
-                            menu
-                        } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: Layout.titleChevronGap) {
-                                TitleText(title: title)
-                                Glyph(.chevronDown, size: .small)
-                                    .foregroundStyle(Ink.muted)
-                            }
-                            .contentShape(Rectangle())
+                        if opensMenu {
+                            titleMenu
+                        } else {
+                            TitleText(title: title, centred: ground == .popover)
                         }
-                        .menuIndicator(.hidden)
-                        .accessibilityLabel(title)
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
-        } else {
+        } else if opensMenu {
             content
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarTitleMenu { menu }
+        } else {
+            content.navigationBarTitleDisplayMode(.inline)
         }
+    }
+
+    private var titleMenu: some View {
+        Menu {
+            menu
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: Layout.titleChevronGap) {
+                TitleText(title: title)
+                Glyph(.chevronDown, size: .small)
+                    .foregroundStyle(Ink.muted)
+            }
+            .contentShape(Rectangle())
+        }
+        .menuIndicator(.hidden)
+        .accessibilityLabel(title)
     }
 }
 
@@ -188,7 +208,10 @@ private struct TitleText: View {
         Text(title)
             .textStep(.screen)
             .lineLimit(1)
-            // The bar gives a leading item only its content's ideal width when it asks for it: without this the title was cut to "H…".
+            // The bar gives a leading item only its content's ideal width when it asks for it: without the fixed size
+            // the title was cut to "H…". Its ideal width up to the bar's measure, so a long one truncates there
+            // instead of running under the trailing buttons.
+            .frame(maxWidth: centred ? nil : Layout.barTitleMax, alignment: .leading)
             .fixedSize(horizontal: !centred, vertical: false)
             .layoutPriority(1)
             .accessibilityHidden(true)
@@ -215,6 +238,7 @@ enum BarTitle {
 }
 
 private struct ListGround: ViewModifier {
+    let minRowHeight: CGFloat
     @Environment(\.columnGround) private var ground
 
     func body(content: Content) -> some View {
@@ -222,7 +246,7 @@ private struct ListGround: ViewModifier {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(ground.color.ignoresSafeArea())
-            .environment(\.defaultMinListRowHeight, Layout.rowHeight)
+            .environment(\.defaultMinListRowHeight, minRowHeight)
             // A list that opens on a heading puts it `headingAbove - sectionGap` under the bar, where an opening row's words
             // sit: no system minimum header height adds to it.
             .environment(\.defaultMinListHeaderHeight, 0)
