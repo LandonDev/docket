@@ -1082,6 +1082,7 @@ export function Composer({
       busy={busy}
       compacting={compacting}
       compactedAt={lastCompacted}
+      harness={harness}
       tokens={work}
       compact={compactOffer}
       finalFocus={fieldTarget}

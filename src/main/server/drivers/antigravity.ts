@@ -1,8 +1,11 @@
-import { join } from 'node:path'
+import { existsSync, realpathSync } from 'node:fs'
+import { environmentId } from 'aliax-core/config'
+import { join, sep } from 'node:path'
 import type { Attachment, SessionMeta } from '@shared/events'
 import { fencedSession } from '@shared/work/ids'
 import { version as appVersion } from '../../../../package.json'
 import { AGY_APP_DATA, agyAcpArgs, agyEnv, agySkillsFor, antigravityWorkBase, profileDir, profileSlots } from '../antigravityProfiles'
+import { agyProfileViews } from '../antigravityUsage'
 import { agyWorkBreach, agyWorkDirs, watchAgyWork, type AgyWorkDirs } from '../antigravityWork'
 import { guardInstanceEnv, THREAD_MARK } from '../processGuard'
 import { expandSlashRefs } from '../slash'
@@ -10,6 +13,7 @@ import { systemPromptMechanics } from '../threads'
 import { harnessDeniedOf } from '../work/narrowing'
 import { harnessEnv, resolveAgyBinary } from './binaries'
 import { AgySessionLost, startAgyEngine, type AgyEngine, type AgyTurnEnd } from './harness/antigravityEngine'
+import { sessionLogPath } from './harness/antigravityOutcome'
 import { AGY_SIGNED_OUT, agyToolName, editsAllow, optionFor, promptBlocks, type AgyPermission } from './harness/antigravityProtocol'
 import { startAppTools, type AgyAppTools } from './harness/antigravityTools'
 import { withReset } from './harness/antigravityWords'
@@ -87,6 +91,33 @@ export function antigravityProfile(route: DriverCtx['route']): string {
 /** The row's words for a session agy has no record of; the registry then replays the thread's transcript into a fresh one. */
 export const AGY_SESSION_LOST = "this computer's Antigravity profile has no record of the thread's session; a fresh one starts with the thread's own history as context"
 
+/** The row's words when the session is in another Google account's profile here: his pick (or failover) moved the thread, and nothing was lost. */
+export const agyMovedWords = (label: string | null): string => `Moved to ${label ?? 'another Google account'}; it goes on from this thread's history.`
+
+/**
+ * Whether a session agy has no record of in this profile is another
+ * profile's on this computer: its log sits under that profile's app data
+ * (the one file name of agy's this checks for, never opened). A thread that
+ * came from another computer, or whose session agy purged, is in none.
+ */
+export function agySessionElsewhere(nativeId: string, profile: string): boolean {
+  return profileSlots().some((slot) => {
+    const dir = profileDir(slot)
+    const log = dir !== profile ? sessionLogPath(join(dir, AGY_APP_DATA), nativeId) : null
+    return !!log && existsSync(log)
+  })
+}
+
+/** The name he gave the Google account a thread runs on (its Aliax row's nickname), else null. */
+function agyAccountLabel(account: string | undefined): string | null {
+  if (!account) return null
+  try {
+    return agyProfileViews(environmentId()).find((p) => p.name === account)?.nickname ?? null
+  } catch {
+    return null
+  }
+}
+
 /** A narrowed Work thread (a mail chat) may not run on agy: its built-in tools cannot be taken away one by one. */
 export function agyNarrowRefusal(denied: readonly string[]): string | null {
   return denied.length ? `refused: Antigravity cannot be kept from ${denied.join(', ')}, which this thread may not use. Start it on Claude.` : null
@@ -101,6 +132,39 @@ const TOOL_ENDED = new Set(['completed', 'failed', 'cancelled', 'canceled'])
 
 /** A tool's name where ACP gives only a kind, for the approval card and the host's rules. */
 const KIND_NAMES: Record<string, string> = { execute: 'Bash', edit: 'Edit', read: 'Read', search: 'Grep', fetch: 'WebFetch', delete: 'Delete', move: 'Move', think: 'Think' }
+
+/** The bridge's door to an add-on's own tools (scripts/app-mcp-bridge.mjs). */
+const ADDON_CALL = 'addon_call'
+
+const realOrNull = (path: string): string | null => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * An ask the app's own tools make, allowed with no card as Claude's
+ * `allowedTools` allows APP_TOOLS and Work's tools: a call to one of the `app`
+ * server's own tools (agy's lazy loader makes it an `execute` call), and agy's
+ * read of a tool's schema file under the profile's `antigravity-acp/mcp/`, by
+ * its real path. An add-on's tool behind `app` (`addon_call`, or a name
+ * `<addon>__<tool>`) still asks, as an add-on's tool does on Claude. What the
+ * app's tools do is held by their own checks (the outbox, `bridgeCallRefusal`,
+ * Work's hold, the cards they raise themselves).
+ */
+export function appToolAsk(ask: Pick<AgyPermission, 'kind' | 'input'>, profile: string): boolean {
+  const { input } = ask
+  const tool = typeof input.ToolName === 'string' ? input.ToolName : ''
+  if (input.ServerName === 'app') return !!tool && tool !== ADDON_CALL && !tool.includes('__')
+  if ((ask.kind ?? '').toLowerCase() !== 'read') return false
+  const path = [input.Path, input.file_path, input.path].find((p): p is string => typeof p === 'string')
+  if (!path?.endsWith('.json')) return false
+  const schemas = realOrNull(join(profile, AGY_APP_DATA, 'mcp'))
+  const file = realOrNull(path)
+  return !!schemas && !!file && file.startsWith(schemas + sep)
+}
 
 async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const { session, emit } = ctx
@@ -173,6 +237,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
 
   const onUpdate = (events: HarnessEvent[], replyEnded: boolean): void => {
     if (disposed) return
+    /** A call of the open turn ended and nothing came after it: the model has the floor again. */
+    let backToModel = false
     for (const ev of events) {
       sawFrame()
       const content = ev.type === 'message.delta' || ev.type === 'reasoning.delta' || ev.type === 'tool.started' || ev.type === 'plan'
@@ -193,9 +259,14 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
         ctx.mark?.('first-content')
         emit({ type: 'phase', phase: null })
       }
+      if (content) backToModel = false
+      else if (ev.type === 'tool.updated' && ev.status && TOOL_ENDED.has(ev.status)) backToModel = true
       translator.push(ev)
     }
     if (ownReply) armOwnReplyEnd()
+    // A model step on agy takes seconds and short turns send no thought: with its last call ended and the turn still
+    // open, the thread waits on the model again, as before its first output, until the next thing it says or starts.
+    if (backToModel && !replyEnded && turnOpen && !compacting && engine && engine.state.openTools.size === 0 && (engine.turnOpen() || ownReply)) emit({ type: 'phase', phase: 'waiting-provider' })
     if (!replyEnded) return
     translator.push({ type: 'reasoning.completed' })
     translator.push({ type: 'message.completed' })
@@ -218,6 +289,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     if (ask.subagent) return optionFor(false, ask.options)
     if (ask.question) return onQuestion(ask)
     if (editsAllow(session.permission, ask.kind)) return optionFor(true, ask.options)
+    if (appToolAsk(ask, profile)) return optionFor(true, ask.options)
     const toolName = agyToolName(ask) ?? KIND_NAMES[(ask.kind ?? '').toLowerCase()] ?? 'tool'
     // Away and Full access are decided in there, by the rules every provider follows; otherwise it is his card.
     const allow = await ctx.requestApproval({ toolName, input: ask.input, ...(ask.title ? { title: ask.title } : {}), ...(ask.callId ? { callId: ask.callId } : {}), signal: cards.signal })
@@ -293,8 +365,9 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     tools?.close()
     emit({ type: 'phase', phase: null })
     if (!(err instanceof AgySessionLost)) throw err
+    const moved = !!session.nativeId && agySessionElsewhere(session.nativeId, profile)
     ctx.nativeSessionLost?.()
-    throw new Error(AGY_SESSION_LOST)
+    throw new Error(moved ? agyMovedWords(agyAccountLabel(ctx.route?.account)) : AGY_SESSION_LOST)
   }
   if (fence) {
     // What agy read at its start is what the dirs hold now: anything planted in the start's race shows here.

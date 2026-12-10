@@ -148,7 +148,9 @@ describe('the registry over the real antigravity driver', () => {
     await registry.send(id, 'clean the build folder')
     await waitFor(() => of(id, 'approval-request').length === 1, 'the card')
     const card = of(id, 'approval-request')[0]
-    expect(card).toMatchObject({ toolName: 'Bash', title: 'Run rm -rf build?', callId: 'tc-rm-1', input: { command: 'rm -rf build' } })
+    // agy's own title is not passed for a command: the card's line is built from the tool and its input (shared/approvalLine.ts).
+    expect(card).toMatchObject({ toolName: 'Bash', callId: 'tc-rm-1', input: { command: 'rm -rf build' } })
+    expect(card).not.toHaveProperty('title')
     expect(store.getSession(id)?.status).toBe('waiting')
     await registry.approve(id, card.requestId, false)
     await waitFor(() => sent().some((f) => f.method === undefined), 'the answer')

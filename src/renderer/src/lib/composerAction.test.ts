@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactFirstHint, composerActionHint, composerActionLabel, decideComposerAction } from "./composerAction";
+import { COMPACTABLE_HARNESSES, COMPACTING_HARNESSES, compactFirstHint, composerActionHint, composerActionLabel, decideComposerAction } from "./composerAction";
 
 const base = { busy: false, paused: false, hasText: true, invert: false, midTurnDefault: "queue" as const };
 
@@ -59,5 +59,12 @@ describe("decideComposerAction", () => {
     expect(decideComposerAction({ ...base, busy: true, hasText: false, compactFirst: true })).toBe("pause");
     expect(compactFirstHint(true)).toEqual({ keys: "⌥⏎", verb: "compacts first" });
     expect(compactFirstHint(false)).toEqual({ keys: "Alt+Enter", verb: "compacts first" });
+  });
+});
+
+describe("the harnesses that compact", () => {
+  it("Antigravity compacts as agy's own /compact, a turn: Compact, Queue compact and ⌥⏎ are its own; Muse's opens no turn", () => {
+    expect([...COMPACTABLE_HARNESSES].sort()).toEqual(["antigravity", "claude", "codex", "muse"]);
+    expect([...COMPACTING_HARNESSES].sort()).toEqual(["antigravity", "claude", "codex"]);
   });
 });

@@ -6600,9 +6600,11 @@ export class SessionRegistry {
     // one waiting on a thread at rest goes now.
     if (this.compactions.has(sessionId) || this.owesCompaction(sessionId)) return
     if (this.queues.get(sessionId)?.some(isQueuedCommand)) return this.drainIfSettled(sessionId, false)
-    // Claude's and Codex's compaction is a turn that settles, which clears the claim; Muse's opens none to clear it.
+    // Claude's, Codex's and Antigravity's compaction is a turn that settles, which clears the claim; Muse's opens none
+    // to clear it. An agy session that offers no /compact refuses the call at once (its driver's `compacts()`), and the
+    // refusal lets the claim go below.
     const provider = this.store.getSession(sessionId)?.provider
-    const claims = provider === 'claude' || provider === 'codex'
+    const claims = provider === 'claude' || provider === 'codex' || provider === 'antigravity'
     if (claims) this.compactions.add(sessionId)
     try {
       await this.goalCall(sessionId, (h) => {

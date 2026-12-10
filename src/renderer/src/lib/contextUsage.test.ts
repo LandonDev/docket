@@ -136,6 +136,12 @@ describe("contextTone", () => {
     expect(contextTone(765_000, 1_000_000)).toBe("text-warning");
     expect(contextTone(1_000_000, 1_000_000)).toBe("text-warning");
   });
+
+  it("stays muted for Antigravity, which nothing compacts by itself; every other harness keeps the amber", () => {
+    expect(contextTone(1_000_000, 1_048_576, "antigravity")).toBe("text-muted-foreground");
+    expect(contextTone(900_000, 1_000_000, "claude")).toBe("text-warning");
+    expect(contextTone(900_000, 1_000_000, "codex")).toBe("text-warning");
+  });
 });
 
 describe("compactedAt", () => {

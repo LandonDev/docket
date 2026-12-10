@@ -77,7 +77,8 @@ export function compactFirstHint(mac?: boolean): { keys: string; verb: string } 
 }
 
 /** The harnesses whose driver compacts at all (`compact` in src/main/server/drivers): the row's Compact is theirs alone. */
-export const COMPACTABLE_HARNESSES: ReadonlySet<HarnessId> = new Set<HarnessId>(["claude", "codex", "muse"]);
+export const COMPACTABLE_HARNESSES: ReadonlySet<HarnessId> = new Set<HarnessId>(["claude", "codex", "muse", "antigravity"]);
 
-/** The harnesses whose compaction runs as a turn the queue waits behind: ⌥⏎ is theirs alone (Muse's opens no turn). */
-export const COMPACTING_HARNESSES: ReadonlySet<HarnessId> = new Set<HarnessId>(["claude", "codex"]);
+/** The harnesses whose compaction runs as a turn the queue waits behind: ⌥⏎ is theirs alone (Muse's opens no turn;
+ *  Antigravity's is agy's own /compact, a turn). */
+export const COMPACTING_HARNESSES: ReadonlySet<HarnessId> = new Set<HarnessId>(["claude", "codex", "antigravity"]);

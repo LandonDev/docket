@@ -24,10 +24,10 @@ const intoCompaction: string[] = []
 let bootGate: Promise<void> | null = null
 let bootFails = false
 let compactFails = false
-vi.mock('./drivers', () => ({
-  BUILT_IN_DRIVERS: {
-    claude: {
-      id: 'claude',
+// Antigravity's compaction is agy's own /compact, a turn that settles as Claude's does.
+vi.mock('./drivers', () => {
+  const fakeDriver = (provider: string) => ({
+      id: provider,
       start: async (ctx: DriverCtx): Promise<DriverHandle> => {
         const id = ctx.session.id
         if (bootGate) await bootGate
@@ -66,9 +66,9 @@ vi.mock('./drivers', () => ({
           dispose: async () => void compactingNow.delete(id)
         }
       }
-    }
-  }
-}))
+    })
+  return { BUILT_IN_DRIVERS: { claude: fakeDriver('claude'), antigravity: fakeDriver('antigravity') } }
+})
 
 let root: string
 let db: ReturnType<typeof openDb>
@@ -537,5 +537,43 @@ describe('round 6: Send now and the button take the drain\'s own record (r1/F-r6
     await end(ctx)
     await archived
     expect([compacted(ctx.id), wordsSent(ctx.id), held(ctx.id)]).toEqual([0, 0, false])
+  })
+})
+
+describe('Antigravity: the button and ⌥⏎ hold the same record (Gemini B)', () => {
+  async function agyAtRest(): Promise<string> {
+    const s = await registry.create({ cwd: root, provider: 'antigravity' })
+    await registry.send(s.id, 'go', { by: HIM })
+    await wait()
+    settleTurn(s.id, 'idle')
+    await wait()
+    return s.id
+  }
+
+  it('a Compact press claims the record: his words while it runs wait behind it, then go once', async () => {
+    const id = await agyAtRest()
+    await registry.compact(id)
+    expect(held(id)).toBe(true)
+    await registry.send(id, WORDS, { by: HIM })
+    await wait()
+    expect(wordsSent(id)).toBe(0)
+    await end({ id, boot: () => {}, pressed: Promise.resolve() })
+    expect([compacted(id), wordsSent(id), held(id)]).toEqual([1, 1, false])
+    expect(intoCompaction).toEqual([])
+  })
+
+  it('⌥⏎: one compaction, then the words', async () => {
+    const id = await agyAtRest()
+    altEnter(id)
+    await end({ id, boot: () => {}, pressed: Promise.resolve() })
+    expect([compacted(id), wordsSent(id)]).toEqual([1, 1])
+    expect(intoCompaction).toEqual([])
+  })
+
+  it('a session that offers no /compact refuses the press and lets the record go', async () => {
+    const id = await agyAtRest()
+    compactFails = true
+    await expect(registry.compact(id)).rejects.toThrow('nothing to compact')
+    expect(held(id)).toBe(false)
   })
 })

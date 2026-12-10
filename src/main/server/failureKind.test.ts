@@ -334,6 +334,17 @@ describe('context_overflow', () => {
     })
   })
 
+  it("reads Gemini's too-long refusal on an Antigravity thread, so its card offers Compact and retry", () => {
+    for (const message of [
+      'INVALID_ARGUMENT (code 400): The input token count (1052113) exceeds the maximum number of tokens allowed (1048576).',
+      'Error 400, Message: The input token count (1100000) exceeds the maximum number of tokens allowed (1048576)., Status: INVALID_ARGUMENT'
+    ]) {
+      expect(failureKindOf(ctx({ message, provider: 'antigravity', model: 'gemini-4-carbon', account: null, accountKnown: null })), message).toBe('context_overflow')
+    }
+    // Words about tokens that are no refusal of the window stay what they were.
+    expect(failureKindOf(ctx({ message: 'the input token count was 1200' }))).not.toBe('context_overflow')
+  })
+
   it('leaves the thrash guard its own kind', () => {
     expect(failureKindOf(ctx({ message: 'context thrash: 4 compactions in 6 min' }))).toBe('context_thrash')
   })

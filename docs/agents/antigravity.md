@@ -544,7 +544,11 @@ and fails on a token file's name or a Google API address.
    answered protocol 2, and Docket knows 1."
 4. `authenticate {methodId: "oauth-personal"}`, before any session call, as T3
    Code does. Its answer is not judged: the words of a refusal move between
-   versions.
+   versions. It stays, though it is most of a start: on 2026-12-10, three live
+   starts each way on the signed-in profile (`acp-capture.ts --no-auth`) showed
+   `session/new` answering without it but doing the sign-in's work itself
+   (493–598 ms alone, against 414–562 ms for `authenticate` and 71–97 ms for
+   `session/new` after it), so skipping it saves nothing.
 5. The session. With a native id: `session/resume`, and if agy refuses that in
    any way but "no such session", `session/load`, whose replayed updates make no
    rows. With none: `session/new`. `-32000` "Authentication required" on the
@@ -556,7 +560,11 @@ A session agy has no record of (`-32002`, or resume and load both refused) is
 The registry forgets the id and starts fresh with the thread's own transcript
 (`antigravity` is in `NATIVE_RESUME_PROVIDERS`, sessions.ts). This is what a
 switch of Google account will do, since a session lives in one account's profile
-on one computer.
+on one computer. When the session's log is in another profile's app data on
+this computer (`agySessionElsewhere`: the file's name checked, never opened),
+nothing was lost: his pick or failover moved the thread, and the row says
+"Moved to <the account's name>; it goes on from this thread's history."
+(`agyMovedWords`, the name from the account's Aliax row).
 
 ### A turn
 
@@ -622,7 +630,8 @@ on one computer.
   its own checklist tool wherever the thread type's words name a task-list
   tool, one list for the whole job (threads.ts `systemPromptMechanics`) — never
   at the bridge's `update_plan`, whose lazy-loader calls would take an approval
-  card at every status change under Supervised and Auto-accept edits.
+  card at every status change under Supervised and Auto-accept edits (before
+  `appToolAsk`).
   `lastPlan` clears at each fresh turn (antigravityEngine.ts `prompt`), so a
   list agy repeats when a new pass starts still makes its row. The host's
   mid-turn minutes nudge still skips agy (no whisper; eta/restate.ts,
@@ -637,7 +646,14 @@ on one computer.
   Away rows only what Full access would have asked him (a money act).
   Auto-accept edits answers what touches files itself (`editsAllow`: edit, read,
   search, delete, move) and asks for a command, a fetch and anything unnamed.
-  Supervised asks for all of it. A Deny sends `reject_once`; an ask with no such
+  Supervised asks for all of it. The app's own tools take no card at any access,
+  as Claude's `allowedTools` lets APP_TOOLS and Work's tools through
+  (`appToolAsk`): a `call_mcp_tool` to the `app` server, and agy's read of a
+  tool's schema file whose real path is under the profile's
+  `antigravity-acp/mcp/`. `addon_call` and a name `<addon>__<tool>` still ask,
+  as an add-on's tool does on Claude; what the app's tools do is held by their
+  own checks (the outbox, `bridgeCallRefusal`, Work's hold, the cards they raise
+  themselves). A Deny sends `reject_once`; an ask with no such
   option, and every ask open at a Stop, is answered `cancelled`.
 - **agy's own subagents.** agy 1.5.26 has `invoke_subagent` (and
   `define_subagent`, `send_message`, `manage_subagents`): its agents run
@@ -676,7 +692,20 @@ on one computer.
 - **Compaction** is agy's own `/compact`, sent as a prompt: by `compact()`, or
   when he types it. The turn is bracketed by compaction rows with the context
   reading before and after. A session that has said what commands it offers, with
-  no `compact` among them, refuses.
+  no `compact` among them, refuses. The composer offers Compact, Queue compact
+  and ⌥⏎ (`COMPACTABLE_HARNESSES`, `COMPACTING_HARNESSES`, lib/composerAction.ts),
+  and the registry claims the compaction as it does Claude's and Codex's
+  (sessions.ts `compact()`), so a message sent while it runs waits behind it; a
+  refused `/compact` lets the claim go. Nothing compacts an agy thread by
+  itself, so its context meter keeps a plain fill and never turns amber
+  (`NO_AUTO_COMPACT`, lib/contextUsage.ts). Gemini's refusal of a request too
+  large for the window ("The input token count (…) exceeds the maximum number of
+  tokens allowed (…)") reads as `context_overflow` (failureKind.ts), so its card
+  offers Compact and retry.
+- **Waiting on the model.** A model step on agy takes 4.7 s at the median and a
+  short turn sends no thought, so when a call ends with the turn still open and
+  no other call running, the driver puts the thread back in `waiting-provider`,
+  as before its first output, until the next thing agy says or starts.
 - **A reply agy starts by itself** (a command it kept running past its turn ended)
   opens a turn with no prompt of ours and ends at its `usage_update`.
 
@@ -688,7 +717,8 @@ engine also reads agy's own record of it: the last step the prompt added to
 `<profile>/antigravity-acp/conversations/<session id>.db`, when that step is an
 error (`antigravityOutcome.ts`, after T3's `AntigravityTurnOutcome.ts`). The read
 is the only one Docket makes in agy's folder: read-only, a plain file and never a
-link, the `steps` table alone, one row, 16 KiB of its text.
+link, the `steps` table alone, one row, 16 KiB of its text. It never waits on
+agy's writer (`busy_timeout` 0): a log agy holds locked reads as no answer.
 
 | what agy said | the row | the failure (`failureKind.ts`) |
 |---|---|---|
@@ -843,10 +873,10 @@ before it reads `mcpServers`, whatever they hold.
 - **Add-ons** come as they do for Muse: `addon_find` and `addon_call` are listed
   where the thread's scope holds an enabled add-on (`TEMP_CODE_ADDONS`).
 - **Asks.** agy's asks to run one of the app's tools arrive in `onPermission`
-  like any other and take a card under Supervised and Auto-accept edits; Full
-  access and Away pass them. agy 1.5.26 loads a server's tools lazily: it
+  and are allowed with no card, at every access ("Approvals" under "A turn").
+  agy 1.5.26 loads a server's tools lazily: it
   first reads the tool's schema from `<profile>/antigravity-acp/mcp/<server>/<tool>.json`
-  (a read, asked as one), then calls `call_mcp_tool` with `{ServerName,
+  (a read, allowed with no card), then calls `call_mcp_tool` with `{ServerName,
   ToolName, Arguments}`, kind `execute`, titled "MCP Tool <tool>". The driver
   names that call `mcp__<server>__<tool>` and gives its row and its card the
   tool's own arguments (`agyMcpName`, `toolInput`); before G8 it read as a

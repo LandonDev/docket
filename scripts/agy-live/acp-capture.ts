@@ -12,10 +12,11 @@
  * with `--edit`, one turn of file edits on seeded files (one replace, two in one
  * call, a new file, an append) and a second turn whose command fails; with
  * `--question`, one turn asked to put a choice to the user through agy's own ask, the first
- * option chosen. `--level <level>` sets the thinking level before the turn and `--text <prompt>`
+ * option chosen; with `--no-auth`, the start with no `authenticate`, each call timed.
+ * `--level <level>` sets the thinking level before the turn and `--text <prompt>`
  * replaces `--prompt`'s words (the step-time runs).
  *
- *   bun scripts/agy-live/acp-capture.ts <proof root> <profile> [--models|--prompt|--mcp|--subagent|--edit|--question] [--level <level>] [--text <prompt>]
+ *   bun scripts/agy-live/acp-capture.ts <proof root> <profile> [--models|--prompt|--mcp|--subagent|--edit|--question|--no-auth] [--level <level>] [--text <prompt>]
  *
  * Prints the models and their efforts; the tee log is cut into a fixture
  * with scripts/agy-live/fixture.ts.
@@ -98,10 +99,18 @@ async function main(): Promise<void> {
   })
   const echo = flag === '--mcp' ? await echoServer() : null
   try {
-    await request('initialize', initializeParams('capture'))
-    await request('authenticate', { methodId: AGY_AUTH_METHOD }).catch(() => undefined)
+    const timed = async <T>(label: string, call: () => Promise<T>): Promise<T> => {
+      const at = performance.now()
+      try {
+        return await call()
+      } finally {
+        console.log(`${label}: ${Math.round(performance.now() - at)} ms`)
+      }
+    }
+    await timed('initialize', () => request('initialize', initializeParams('capture')))
+    if (flag !== '--no-auth') await timed('authenticate', () => request('authenticate', { methodId: AGY_AUTH_METHOD }).catch(() => undefined))
     const mcpServers = echo ? [{ type: 'http', name: 'probe', url: echo.url, headers: [] }] : []
-    const made = (await request('session/new', { cwd, mcpServers })) as { sessionId: string; configOptions?: unknown }
+    const made = (await timed('session/new', () => request('session/new', { cwd, mcpServers }))) as { sessionId: string; configOptions?: unknown }
     // read as the driver reads them: a shape it cannot parse prints nothing here
     for (const option of configOptionsOf(made.configOptions)) console.log(`${option.id} (${option.category}): ${option.choices.map((c) => c.value).join(', ')}`)
     if (rest.includes('--level') && level) {

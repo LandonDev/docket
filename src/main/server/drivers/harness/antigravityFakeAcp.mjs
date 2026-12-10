@@ -12,13 +12,16 @@
 //   { "dir": "wait",   "ms": 100 }     let that long pass
 //   { "dir": "include", "file": "…" }   play another transcript here
 //
+// A recorded path under the scrubbed profile, `/profile/…`, is played as the
+// same path under the `--gemini-dir` this process was given, so a test's real
+// profile folder holds what the transcript names.
 // A frame the transcript did not expect ends the play with exit code 3 and one
 // stderr line that names both. FAKE_AGY_SEEN, when set, gets one line saying
 // how the process was started (its arguments, cwd and the environment names a
 // test asks about), then every client frame, so a test can read what was
 // really sent.
 import { appendFileSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 
 function load(path) {
@@ -27,10 +30,11 @@ function load(path) {
     .filter((line) => line.trim())
     .flatMap((line) => {
       const step = JSON.parse(line)
-      return step.dir === 'include' ? load(join(dirname(path), step.file)) : [step]
+      return step.dir === 'include' ? load(resolve(dirname(path), step.file)) : [step]
     })
 }
 
+const geminiDir = process.argv[process.argv.indexOf('--gemini-dir') + 1]
 const steps = load(process.env.FAKE_AGY_TRANSCRIPT)
 const ids = new Map()
 const inbox = []
@@ -65,7 +69,7 @@ for (const step of steps) {
     }
     if (want.method !== undefined && want.id !== undefined) ids.set(want.id, got.id)
   } else if (step.dir === 'agent') {
-    const frame = { ...step.frame }
+    const frame = process.argv.includes('--gemini-dir') ? JSON.parse(JSON.stringify(step.frame).replaceAll('"/profile/', JSON.stringify(geminiDir + '/').slice(0, -1))) : { ...step.frame }
     if (frame.method === undefined && ids.has(frame.id)) frame.id = ids.get(frame.id)
     out(frame)
   } else if (step.dir === 'text') process.stdout.write(step.text + '\n')

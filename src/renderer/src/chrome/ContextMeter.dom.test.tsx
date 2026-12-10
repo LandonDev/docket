@@ -90,6 +90,12 @@ describe("ContextMeter", () => {
     expect(meter().dataset.tone).toBe("muted");
   });
 
+  it("keeps a plain fill on an Antigravity thread, which nothing compacts by itself", () => {
+    render(<ContextMeter sessionId="s" harness="antigravity" usage={{ used: 1_000_000, window: 1_048_576 }} />);
+    expect(meter().dataset.tone).toBe("muted");
+    expect(meter().className).toContain("text-muted-foreground");
+  });
+
   it("says the tokens on hover, and Compacting context with a spinner while the harness compacts", async () => {
     // Warm, as after the first hover: a cold trigger swaps for the menu chunk's.
     await tooltipChunk.load();

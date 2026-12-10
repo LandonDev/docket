@@ -38,6 +38,7 @@ export function ContextMeter({
   finalFocus,
   tokens = false,
   compactedAt = null,
+  harness,
 }: {
   sessionId: string;
   usage?: ContextUsage;
@@ -51,6 +52,8 @@ export function ContextMeter({
   tokens?: boolean;
   /** When the thread last compacted. */
   compactedAt?: number | null;
+  /** The thread's harness: one that never compacts by itself keeps the plain fill (`contextTone`). */
+  harness?: string;
 }) {
   const [open, setOpen] = useState(false);
   const reading = useContextReading(sessionId, open && !busy);
@@ -58,7 +61,7 @@ export function ContextMeter({
   const ratio = contextRatio(usage);
   if (!usage?.window || ratio === null) return null;
   const percent = contextPercent(usage);
-  const tone = contextTone(usage.used, usage.window);
+  const tone = contextTone(usage.used, usage.window, harness);
   const ofWindow = `${formatTokens(usage.used)} of ${formatTokens(usage.window)}`;
   const ago = compactedAt ? timeAgo(compactedAt) : null;
   const warn = tone === "text-warning";

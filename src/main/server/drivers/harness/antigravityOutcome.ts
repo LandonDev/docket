@@ -37,7 +37,8 @@ function read<T>(file: string, query: (db: DatabaseSync) => T): T | null {
   let db: DatabaseSync | null = null
   try {
     db = new DatabaseSync(file, { readOnly: true })
-    db.exec('PRAGMA busy_timeout = 100')
+    // A log agy holds locked reads as no answer: the turn's end never waits on agy's writer.
+    db.exec('PRAGMA busy_timeout = 0')
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'steps'").get()) return null
     return query(db)
   } catch {

@@ -25,6 +25,22 @@ describe("agy's session log", () => {
     expect(sessionLogPath('/p/antigravity-acp', 'a/b')).toBeNull()
   })
 
+  it('a log agy holds locked reads as no answer at once: the turn never waits on its writer', () => {
+    const file = logWith([[0, 15, 'a'], [1, 17, 'boom']])
+    const writer = new DatabaseSync(file)
+    writer.exec('BEGIN EXCLUSIVE')
+    try {
+      const started = performance.now()
+      expect(lastStepIndex(file)).toBeNull()
+      expect(errorStepAfter(file, 0)).toBeNull()
+      expect(performance.now() - started).toBeLessThan(50)
+    } finally {
+      writer.exec('ROLLBACK')
+      writer.close()
+    }
+    expect(errorStepAfter(file, 0)).toBe('boom')
+  })
+
   it('a session with no log yet starts at -1; one with steps starts at its last', () => {
     expect(lastStepIndex(join(tmpdir(), 'agy-no-such', 'x.db'))).toBe(-1)
     expect(lastStepIndex(logWith([]))).toBe(-1)

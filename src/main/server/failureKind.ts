@@ -85,9 +85,11 @@ const MODEL_UNAVAILABLE =
 const NETWORK =
   /econnrefused|econnreset|etimedout|enotfound|eai_again|epipe|ehostunreach|enetunreach|fetch failed|network error|connection error|socket hang up|getaddrinfo|stream disconnected|certificate|unable to verify|tls|dns|request timed out|timed out/i
 /** The API's refusal of a request larger than the window: Claude Code's
- *  synthetic "Prompt is too long", Codex's context-window error. */
+ *  synthetic "Prompt is too long", Codex's context-window error, Gemini's
+ *  "The input token count (…) exceeds the maximum number of tokens allowed
+ *  (…)" as agy passes it on. */
 const CONTEXT_OVERFLOW =
-  /prompt is too long|outgrew its context window|context_length_exceeded|maximum context length|ran out of room in the model's context window|exceeds the context window/i
+  /prompt is too long|outgrew its context window|context_length_exceeded|maximum context length|ran out of room in the model's context window|exceeds the context window|input token count\b[^\n]*?\bexceeds the maximum number of tokens allowed/i
 const HARNESS_CRASHED =
   /harness stream ended mid-turn|exited unexpectedly|never reported the turn done|process exited|exited with code|exit code|\benoent\b|closed before|crashed|killed|sigkill|sigterm|out of memory|heap out of memory|the harness is gone|harness (was )?lost/i
 /** The claude driver's row for a result the CLI ended itself: the subtype,

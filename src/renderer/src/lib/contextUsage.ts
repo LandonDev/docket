@@ -55,9 +55,15 @@ export function compactState(s: { busy: boolean; queued: boolean; canNow: boolea
   return s.canNow ? "now" : null;
 }
 
+/** The harnesses nothing compacts by itself: agy compacts only when asked, so its meter makes no promise of a
+ *  compaction point and stays a plain fill. */
+export const NO_AUTO_COMPACT: ReadonlySet<string> = new Set(["antigravity"]);
+
 /** The context meter's ink: muted, then amber from 90% of the way to the
- *  compaction point (a 1M window at 765K, a 200k one at 141K). */
-export function contextTone(used: number, window: number): "text-muted-foreground" | "text-warning" {
+ *  compaction point (a 1M window at 765K, a 200k one at 141K); always muted
+ *  for a harness that never compacts by itself (`NO_AUTO_COMPACT`). */
+export function contextTone(used: number, window: number, harness?: string): "text-muted-foreground" | "text-warning" {
+  if (harness && NO_AUTO_COMPACT.has(harness)) return "text-muted-foreground";
   return used >= compactionPoint(window) * CONTEXT_WARN_RATIO ? "text-warning" : "text-muted-foreground";
 }
 

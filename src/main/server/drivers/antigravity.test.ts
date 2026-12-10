@@ -1,6 +1,6 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { SendStoodDown, type DriverCtx, type DriverHandle } from './types'
@@ -14,7 +14,7 @@ const fakeBin = join(scratch, 'agy')
 const fakeScript = join(process.cwd(), 'src/main/server/drivers/harness/antigravityFakeAcp.mjs')
 writeFileSync(fakeBin, `#!/bin/sh\nexec "${process.execPath}" "${fakeScript}" "$@"\n`)
 chmodSync(fakeBin, 0o755)
-const fixture = (name: string): string => join(process.cwd(), 'src/main/server/drivers/fixtures/antigravity', name)
+const fixture = (name: string): string => (isAbsolute(name) ? name : join(process.cwd(), 'src/main/server/drivers/fixtures/antigravity', name))
 
 const play = { transcript: '', seen: '' }
 vi.mock('./binaries', () => ({
@@ -24,6 +24,10 @@ vi.mock('./binaries', () => ({
   harnessEnv: async () => ({ PATH: process.env.PATH, FAKE_AGY_TRANSCRIPT: play.transcript, FAKE_AGY_SEEN: play.seen, GEMINI_API_KEY: 'k-inherited', GOOGLE_CLOUD_PROJECT: 'p-inherited', AGY_ACCOUNT: 'someone' })
 }))
 
+// The Google accounts' Aliax rows, by the names he gave them: the real vault is never read here.
+vi.mock('aliax-core/config', async (actual) => ({ ...(await actual<Record<string, unknown>>()), environmentId: () => 'env_t' }))
+vi.mock('../antigravityUsage', () => ({ agyProfileViews: () => [{ name: 'work@env_t', createdAt: 0, active: false, nickname: 'Google 2' }] }))
+
 // The thread's app tools: the bridge's own start is proven in
 // harness/antigravityTools.test.ts; here it is the entry it would give.
 const APP_TOOLS = { type: 'http', name: 'app', url: 'http://127.0.0.1:41234/mcp', headers: [{ name: 'Authorization', value: 'Bearer t0ken' }] }
@@ -32,7 +36,7 @@ vi.mock('./harness/antigravityTools', () => ({
   startAppTools: async (sessionId: string) => (tools.started.push(sessionId), { servers: [APP_TOOLS], close: () => void tools.closed++ })
 }))
 
-const { agyNarrowRefusal, antigravityDriver, antigravityProfile, antigravitySystemPrompt, AGY_SESSION_LOST } = await import('./antigravity')
+const { agyMovedWords, agyNarrowRefusal, antigravityDriver, appToolAsk, antigravityProfile, antigravitySystemPrompt, AGY_SESSION_LOST } = await import('./antigravity')
 const { configureAntigravityProfiles, profileDir } = await import('../antigravityProfiles')
 const { NO_BROWSER_SSH } = await import('./harness/antigravityEngine')
 
@@ -188,6 +192,18 @@ describe('the antigravity driver over the fake agy', () => {
     expect(said(t.events)).toEqual(['Listing the files.', 'Fixed the typo.'])
   })
 
+  it('after each call ends, while the turn is open, the thread waits on the model again until its next output', async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-tool.jsonl')
+    await (await t.start()).send('list the files, then fix the typo')
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    const trail = t.events.flatMap((e) =>
+      e.type === 'phase' ? [`phase:${e.phase}`] : e.type === 'tool-result' && e.callId.startsWith('tc-') ? [`done:${e.callId}`] : e.type === 'assistant-text' && !e.delta ? ['said'] : []
+    )
+    // Each call's end puts the wait back; the next thing agy says or starts clears it; the turn's end clears it once more.
+    expect(trail.slice(trail.indexOf('done:tc-shell-1'))).toEqual(['done:tc-shell-1', 'phase:waiting-provider', 'phase:null', 'done:tc-edit-1', 'phase:waiting-provider', 'phase:null', 'said', 'phase:null'])
+  })
+
   it('a checklist agy repeats at a fresh turn makes its row again: the dedupe clears per turn, so a new pass still gets its list', async () => {
     profileDir('spare')
     const t = ctxFor('1.5.26/turn-plan-repeat.jsonl')
@@ -223,16 +239,15 @@ describe('the antigravity driver over the fake agy', () => {
   })
 
   it("an MCP tool through agy's lazy loader (recorded live): named mcp__server__tool, its arguments lifted, Allow sent as agy's own option", async () => {
-    profileDir('spare')
+    const schema = join(profileDir('spare'), 'antigravity-acp/mcp/probe/echo_back.json')
+    mkdirSync(join(schema, '..'), { recursive: true })
+    writeFileSync(schema, '{}')
     const t = ctxFor('1.5.26/turn-mcp.jsonl')
     const h = await t.start()
     await h.send('call echo_back')
-    // agy first reads the tool's schema from the profile, at Supervised a card of its own
-    await waitFor(() => t.approvals.length === 1, 'the card for the schema read')
-    expect(t.approvals[0]).toMatchObject({ toolName: 'Read', input: { Path: '/profile/antigravity-acp/mcp/probe/echo_back.json' } })
-    t.decide(true)
-    await waitFor(() => t.approvals.length === 2, 'the card for the tool')
-    expect(t.approvals[1]).toMatchObject({ toolName: 'mcp__probe__echo_back', input: { text: 'mcp-capture', ServerName: 'probe', ToolName: 'echo_back' } })
+    // agy first reads the tool's schema from the profile: allowed with no card, at Supervised too
+    await waitFor(() => t.approvals.length === 1, 'the card for the tool')
+    expect(t.approvals[0]).toMatchObject({ toolName: 'mcp__probe__echo_back', input: { text: 'mcp-capture', ServerName: 'probe', ToolName: 'echo_back' } })
     t.decide(true)
     await waitFor(() => turns(t.events) === 1, 'the turn')
     const call = of(t.events, 'tool-call').filter((c) => c.name === 'mcp__probe__echo_back')
@@ -244,6 +259,24 @@ describe('the antigravity driver over the fake agy', () => {
     ])
     expect(of(t.events, 'tool-result').at(-1)).toMatchObject({ callId: 'call_4413808856443380907', output: 'mcp-capture', isError: false })
     expect(said(t.events)).toEqual(['The `echo_back` tool on the `probe` MCP server answered:\n\n`mcp-capture`'])
+  })
+
+  it("the app's own tools take no card at Supervised, as Claude's allowedTools; the schema read must really be under the profile", async () => {
+    // The recorded ask, its server made the app's and its tool one of the app's own.
+    const recorded = readFileSync(fixture('1.5.26/turn-mcp.jsonl'), 'utf8')
+    const appAsk = join(dir, 'turn-mcp-app.jsonl')
+    writeFileSync(appAsk, recorded.replaceAll('"probe"', '"app"').replaceAll('echo_back', 'post_status').replace('{"dir":"include","file":"open.jsonl"}', JSON.stringify({ dir: 'include', file: fixture('1.5.26/open.jsonl') })))
+    const schema = join(profileDir('spare'), 'antigravity-acp/mcp/probe/post_status.json')
+    mkdirSync(join(schema, '..'), { recursive: true })
+    writeFileSync(schema, '{}')
+    const t = ctxFor(appAsk)
+    await (await t.start()).send('post a status')
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    expect(t.approvals).toEqual([])
+    expect(t.sent().filter((f) => f.method === undefined).map((f) => f.result)).toEqual([
+      { outcome: { outcome: 'selected', optionId: 'allow' } },
+      { outcome: { outcome: 'selected', optionId: 'allow' } }
+    ])
   })
 
   it("agy's own subagent (recorded live): its calls make no row of the thread's, its ask is refused with no card; the thread's own call stays", async () => {
@@ -400,6 +433,21 @@ describe('the antigravity driver over the fake agy', () => {
     await expect(t.start()).rejects.toThrow(AGY_SESSION_LOST)
     expect(lost).toHaveBeenCalledTimes(1)
     expect(t.nativeIds).toEqual([])
+  })
+
+  it("a session that lives in another Google account's profile here: the thread moved, and the words say so, not a loss", async () => {
+    const before = profileDir('spare')
+    profileDir('work')
+    mkdirSync(join(before, 'antigravity-acp/conversations'), { recursive: true })
+    writeFileSync(join(before, 'antigravity-acp/conversations', `${SID}.db`), '')
+    const lost = vi.fn()
+    const t = ctxFor('1.5.26/resume-lost.jsonl', { nativeId: SID }, { nativeSessionLost: lost, route: { account: 'work@env_t', pin: false } })
+    await expect(t.start()).rejects.toThrow("Moved to Google 2; it goes on from this thread's history.")
+    expect(lost).toHaveBeenCalledTimes(1)
+    expect(agyMovedWords(null)).toBe("Moved to another Google account; it goes on from this thread's history.")
+    // The same loss with no other profile holding the session keeps the lost-session words.
+    const gone = ctxFor('1.5.26/resume-lost.jsonl', { nativeId: '00000000-0000-4000-8000-000000000000' }, { route: { account: 'work@env_t', pin: false } })
+    await expect(gone.start()).rejects.toThrow(AGY_SESSION_LOST)
   })
 
   it('signed out: the start fails with the signed-out words, and no id is written', async () => {
@@ -599,6 +647,32 @@ describe('the antigravity driver over the fake agy', () => {
   it('a narrowed Work thread is refused: agy\'s own tools cannot be taken away one by one', () => {
     expect(agyNarrowRefusal([])).toBeNull()
     expect(agyNarrowRefusal(['Bash', 'Write'])).toBe('refused: Antigravity cannot be kept from Bash, Write, which this thread may not use. Start it on Claude.')
+  })
+
+  it("appToolAsk: the app server's own tools and schema reads under the profile, nothing else", () => {
+    const profile = profileDir('spare')
+    const schemas = join(profile, 'antigravity-acp/mcp/app')
+    mkdirSync(schemas, { recursive: true })
+    writeFileSync(join(schemas, 'post_status.json'), '{}')
+    writeFileSync(join(cwd, 'post_status.json'), '{}')
+    symlinkSync(join(cwd, 'post_status.json'), join(schemas, 'planted.json'))
+    const mcp = (ServerName: string, ToolName: string) => ({ kind: 'execute', input: { ServerName, ToolName } })
+    expect(appToolAsk(mcp('app', 'post_status'), profile)).toBe(true)
+    expect(appToolAsk(mcp('app', 'work_mail_search'), profile)).toBe(true)
+    // An add-on's tool behind the app server asks, as it does on Claude; another server asks.
+    expect(appToolAsk(mcp('app', 'slack__slack_send_message'), profile)).toBe(false)
+    expect(appToolAsk(mcp('app', 'addon_call'), profile)).toBe(false)
+    expect(appToolAsk(mcp('app', 'addon_find'), profile)).toBe(true)
+    expect(appToolAsk(mcp('probe', 'echo_back'), profile)).toBe(false)
+    const read = (Path: string, kind = 'read') => ({ kind, input: { Path } })
+    expect(appToolAsk(read(join(schemas, 'post_status.json')), profile)).toBe(true)
+    expect(appToolAsk(read(join(schemas, 'post_status.json'), 'edit'), profile)).toBe(false)
+    // The real path decides: a climb out, a link out, a file elsewhere with the same tail, a file that is not there.
+    expect(appToolAsk(read(join(schemas, '../../../../work/post_status.json')), profile)).toBe(false)
+    expect(appToolAsk(read(join(schemas, 'planted.json')), profile)).toBe(false)
+    expect(appToolAsk(read(join(cwd, 'antigravity-acp/mcp/app/post_status.json')), profile)).toBe(false)
+    expect(appToolAsk(read(join(schemas, 'missing.json')), profile)).toBe(false)
+    expect(appToolAsk(read(join(profile, 'antigravity-acp/settings.json')), profile)).toBe(false)
   })
 
   it('is the driver every antigravity thread finds', async () => {
