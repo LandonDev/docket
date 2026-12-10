@@ -32,8 +32,8 @@ extension PushHandler {
     }
 
     /// Approve or Deny (Run now or Skip) from the notification's actions: the host's `session.approve`,
-    /// through the thread's client. The app runs in the background for this, so the
-    /// socket is brought up first and given a moment. A refusal (a key that may not
+    /// through the thread's client. The app runs in the background for this, so that
+    /// host's socket alone is brought up first and given a moment. A refusal (a key that may not
     /// approve, a host out of reach, a prompt already decided) is said back as one
     /// quiet notification on the same thread, and the card in the app says why too.
     func pushDecide(_ decision: PushDecision) async {
@@ -42,17 +42,22 @@ extension PushHandler {
             PushDelegate.explain(decision, "This host is no longer paired")
             return
         }
-        await registry.setForeground(true)
+        // Only the thread's host comes up (and the carrier it is relayed through):
+        // the other hosts' sockets stay down while the app is in the background.
+        let woken = [client] + [client.environment.via.flatMap { registry.client($0) }].compactMap { $0 }
+        for host in woken { await host.setForeground(true) }
         let deadline = Date.now.addingTimeInterval(8)
         while client.status.transport != .open, Date.now < deadline {
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(for: .milliseconds(50))
         }
         do {
             try await client.approve(target.sessionId, requestId: decision.requestId, allow: decision.allow, choices: decision.choices)
         } catch {
             PushDelegate.explain(decision, ActionError.wrap(error).message)
         }
-        if UIApplication.shared.applicationState != .active { await registry.setForeground(false) }
+        if UIApplication.shared.applicationState != .active {
+            for host in woken { await host.setForeground(false) }
+        }
     }
 }
 

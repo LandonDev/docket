@@ -1,5 +1,6 @@
 import CoreMedia
 import Foundation
+import Observation
 import Testing
 import TempCodeContract
 @testable import TempCodeClient
@@ -23,6 +24,9 @@ private final class ScriptedSocket: VideoStreamSocket, @unchecked Sendable {
     }
 
     var acks: [Data] { lock.withLock { sentAcks } }
+
+    /// More messages for a socket that holds.
+    func push(_ messages: [Data]) { lock.withLock { queue += messages } }
 
     func send(_ data: Data) async throws { lock.withLock { sentAcks.append(data) } }
 
@@ -49,10 +53,32 @@ private final class Held<T>: @unchecked Sendable {
     }
 }
 
-private final class Layer: VideoSampleSink {
-    var enqueued = 0
-    func enqueue(_ sample: CMSampleBuffer) -> Bool { enqueued += 1; return true }
+/// The display layer, which `LiveVideo`'s pump hands samples to off the main actor.
+private final class Layer: VideoSampleSink, @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var enqueued: Int { lock.withLock { count } }
+
+    func enqueue(_ sample: CMSampleBuffer) -> Bool {
+        lock.withLock { count += 1 }
+        return true
+    }
+
     func flush() {}
+}
+
+/// How many times what `read` reads changed, tracked again after each change.
+@MainActor private final class Changes {
+    private(set) var count = 0
+
+    func watch(_ read: @escaping @MainActor @Sendable () -> Void) {
+        withObservationTracking { read() } onChange: {
+            Task { @MainActor in
+                self.count += 1
+                self.watch(read)
+            }
+        }
+    }
 }
 
 @MainActor
@@ -87,6 +113,80 @@ private final class Layer: VideoSampleSink {
         await until { socket.acks.count == 30 }
         #expect(socket.acks.map { Int($0[14]) << 8 | Int($0[15]) } == Array(1...30))
         #expect(closed == ["s1"])
+    }
+
+    @Test func `a view hears the first frame and the picture's size once, however many frames follow`() async throws {
+        let messages = try BoxStream.messages()
+        let video = LiveVideo(
+            open: { _ in .opened(.init(stream: "s1", ticket: "t")) },
+            close: { _ in },
+            rpcURL: { URL(string: "ws://h")! },
+            socket: { url in ScriptedSocket(url: url, messages: Array(messages.prefix(30)), code: nil, hold: true) }
+        )
+        let layer = Layer()
+        let shows = Changes(), sizes = Changes(), counts = Changes()
+        shows.watch { _ = video.hasFrames }
+        sizes.watch { _ = (video.width, video.height) }
+        counts.watch { _ = video.frames }
+        video.start(sink: layer, maxEdge: 1280)
+        await until { video.frames == 30 && shows.count > 0 && sizes.count > 0 }
+        // what a re-run of a view would catch, had a later frame written anything it reads
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(video.frames == 30 && layer.enqueued == 30 && video.phase == .playing)
+        #expect(video.hasFrames && video.width == 1280 && video.height == 800)
+        #expect(shows.count == 1 && sizes.count == 1 && counts.count == 0)
+        // stop keeps the last picture; the next start begins again
+        video.stop()
+        #expect(video.hasFrames)
+        video.start(sink: layer, maxEdge: 1280)
+        #expect(!video.hasFrames && video.frames == 0)
+        video.stop()
+    }
+
+    @Test func `a frame probe hears the count each time it moved, and stops with its task`() async throws {
+        let messages = try BoxStream.messages()
+        let video = LiveVideo(
+            open: { _ in .opened(.init(stream: "s1", ticket: "t")) },
+            close: { _ in },
+            rpcURL: { URL(string: "ws://h")! },
+            socket: { url in ScriptedSocket(url: url, messages: Array(messages.prefix(30)), code: nil, hold: true) }
+        )
+        let noted = Held<[Int]>([])
+        let probe = Task { await video.watchFrames(every: .milliseconds(5)) { count in noted.value.append(count) } }
+        await until { noted.value == [0] }
+        video.start(sink: Layer(), maxEdge: 1280)
+        await until { noted.value.last == 30 }
+        try await Task.sleep(for: .milliseconds(30))
+        // each count once, rising, ending on the last frame
+        #expect(noted.value.first == 0 && noted.value.last == 30 && noted.value == noted.value.sorted() && Set(noted.value).count == noted.value.count)
+        probe.cancel()
+        await probe.value
+        video.stop()
+    }
+
+    @Test func `frames are taken, shown and acked while the main actor is busy`() async throws {
+        let messages = try BoxStream.messages()
+        let socket = Held<ScriptedSocket?>(nil)
+        let video = LiveVideo(
+            open: { _ in .opened(.init(stream: "s1", ticket: "t")) },
+            close: { _ in },
+            rpcURL: { URL(string: "ws://h")! },
+            socket: { url in
+                let made = ScriptedSocket(url: url, messages: Array(messages.prefix(1)), code: nil, hold: true)
+                socket.value = made
+                return made
+            }
+        )
+        let layer = Layer()
+        video.start(sink: layer, maxEdge: 1280)
+        await until { video.hasFrames }
+        let live = try #require(socket.value)
+        live.push(Array(messages[1..<30]))
+        // the main actor held, with no suspension, until the rest are in or two seconds pass
+        let deadline = ContinuousClock.now + .seconds(2)
+        while (layer.enqueued < 30 || live.acks.count < 30), ContinuousClock.now < deadline { usleep(1_000) }
+        #expect(layer.enqueued == 30 && video.frames == 30 && live.acks.count == 30)
+        video.stop()
     }
 
     @Test func `a drop that named no reason opens again with a fresh video.open, and gives way after five`() async throws {
@@ -196,7 +296,7 @@ private final class Layer: VideoSampleSink {
         #expect(asks.map(\.drive) == [false, true])
         #expect(asks.last?.threadId == "pane" && asks.last?.take == true)
         // the picture is kept: the count goes on, so no spinner covers it
-        #expect(video.frames >= shown)
+        #expect(video.frames >= shown && video.hasFrames)
         video.input(.move(0.5, 0.5))
         let socket = sockets.value[1]
         await until { socket.acks.contains { $0[5] == 3 } }

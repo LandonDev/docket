@@ -75,7 +75,7 @@ public actor Transport {
     /// The last frame handed to the socket: each send waits for the one
     /// before it, so frames reach the wire in the order their requests were made.
     private var sendTail: Task<Void, Never>?
-    private var pending: [String: (method: String, continuation: CheckedContinuation<Response, any Error>)] = [:]
+    private var pending: [String: (method: String, continuation: CheckedContinuation<Answer, any Error>)] = [:]
     private var helloWaiters: [CheckedContinuation<HelloPush, any Error>] = []
     private var closeWaiters: [CheckedContinuation<CloseReason, Never>] = []
 
@@ -115,7 +115,7 @@ public actor Transport {
             // Nothing left the phone: a refusal, never the unreadable answer `.decoding` is (PressLedger.reached).
             throw ActionError.refused(message: "\(M.name): could not encode the request", forbidden: false)
         }
-        let response: Response = try await withTaskCancellationHandler {
+        let answer: Answer = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 pending[id] = (M.name, continuation)
                 let previous = sendTail
@@ -136,12 +136,12 @@ public actor Transport {
         } onCancel: {
             Task { await self.fail(id: id, with: TransportError.cancelled) }
         }
-        switch response {
-        case .error(_, let message):
+        switch answer {
+        case .refused(let message):
             throw TransportError.server(method: M.name, message: message)
-        case .ok(_, let result):
+        case .ok(let frame):
             do {
-                return try result.decode(M.Output.self)
+                return try await Self.output(from: frame)
             } catch {
                 throw TransportError.decoding(method: M.name, detail: String(describing: error))
             }
@@ -188,7 +188,8 @@ public actor Transport {
                     await self?.socketFailed(error, socket: socket)
                     return
                 }
-                await self?.handle(text)
+                guard let frame = await Transport.read(text) else { continue }
+                await self?.handle(frame)
             }
         }
     }
@@ -198,14 +199,9 @@ public actor Transport {
         close(CloseReason(kind: .protocol, message: "no hello from the server"))
     }
 
-    private func handle(_ text: String) {
+    /// Routes a frame `read` already parsed: the actor only hands it on.
+    private func handle(_ frame: Incoming) {
         guard state != .closed else { return }
-        let frame: ServerFrame
-        do {
-            frame = try decodeFrame(Data(text.utf8))
-        } catch {
-            return
-        }
         switch frame {
         case .push(.hello(let hello)):
             guard self.hello == nil else { return }
@@ -218,9 +214,73 @@ public actor Transport {
             for waiter in waiters { waiter.resume(returning: hello) }
         case .push(let push):
             pushSink.yield(push)
-        case .response(let response):
-            guard let entry = pending.removeValue(forKey: response.id) else { return }
-            entry.continuation.resume(returning: response)
+        case .response(let id, let answer):
+            guard let entry = pending.removeValue(forKey: id) else { return }
+            entry.continuation.resume(returning: answer)
+        }
+    }
+
+    // MARK: - frames, read off the actor
+
+    /// A response as the reader found it. An answer keeps its frame's bytes, so its result is decoded once, straight
+    /// into the method's output by the caller, never into a `JSONValue` tree that is encoded and decoded again.
+    enum Answer: Sendable {
+        case ok(Data)
+        case refused(String)
+    }
+
+    enum Incoming: Sendable {
+        case push(ServerPush)
+        case response(id: String, Answer)
+    }
+
+    /// One text frame told apart, off the actor so a big answer holds up no push or other response. A response's
+    /// `result` is skipped here; nil for a frame that does not parse, which is dropped.
+    @concurrent
+    static func read(_ text: String) async -> Incoming? {
+        let data = Data(text.utf8)
+        guard let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else { return nil }
+        switch envelope {
+        case .push(let push): return .push(push)
+        case .answered(let id): return .response(id: id, .ok(data))
+        case .refused(let id, let message): return .response(id: id, .refused(message))
+        }
+    }
+
+    /// The answer's `result` read as `Output`, from the frame's bytes, off the actor.
+    @concurrent
+    static func output<Output: Decodable & Sendable>(from frame: Data) async throws -> Output {
+        try JSONDecoder().decode(Answered<Output>.self, from: frame).result
+    }
+
+    /// `ServerFrame` without the result: a push in full, a response by its id and outcome.
+    private enum Envelope: Decodable {
+        case push(ServerPush)
+        case answered(id: String)
+        case refused(id: String, message: String)
+
+        private enum Keys: String, CodingKey { case push, id, ok, error }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: Keys.self)
+            if container.contains(.push) {
+                self = .push(try ServerPush(from: decoder))
+                return
+            }
+            let id = try container.decode(String.self, forKey: .id)
+            self = try container.decode(Bool.self, forKey: .ok) ? .answered(id: id) : .refused(id: id, message: try container.decode(String.self, forKey: .error))
+        }
+    }
+
+    /// A response's `result` alone; one left out reads as `null`, as `Response` reads it.
+    private struct Answered<Output: Decodable>: Decodable {
+        let result: Output
+
+        private enum Keys: String, CodingKey { case result }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: Keys.self)
+            result = container.contains(.result) ? try container.decode(Output.self, forKey: .result) : try Output(from: container.superDecoder(forKey: .result))
         }
     }
 

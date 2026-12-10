@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 import TempCodeContract
 
 /// One live stream on the phone (docs/agents/live-video.md "The viewer"): `video.open` on the host the thread is on,
@@ -7,7 +8,8 @@ import TempCodeContract
 /// retry rule when it closes. It runs between `start` and `stop`: the view starts it while its picture is on screen and
 /// the app is active, and stops it otherwise (`video.close`). The list's picture and its full screen play the same one:
 /// `want` opens it again only when the full screen needs what the open it has cannot give (a turn of the phone, the
-/// display taken, a stream he drives).
+/// display taken, a stream he drives). Each socket's frames run off the main actor (`VideoPump`): only what a view
+/// reads, and only when it changes, comes back to it.
 @MainActor @Observable
 public final class LiveVideo {
     public enum Phase: Equatable, Sendable {
@@ -53,9 +55,24 @@ public final class LiveVideo {
     }
 
     public private(set) var phase: Phase = .idle
-    /// frames shown since `start`
-    public private(set) var frames = 0
-    /// the picture's size, from the last frame shown
+    /// frames shown since `start`; not observed, so no view runs per frame (a view reads `hasFrames`)
+    public var frames: Int { frameCount.value }
+    /// a frame was shown since `start`: false until the first, then true until the next `start`
+    public private(set) var hasFrames = false
+
+    /// Hands `note` the count of frames shown each time it moved, looked at every `interval` until the task is
+    /// cancelled: a probe that wants the count reads it here, since `frames` is not observed.
+    public func watchFrames(every interval: Duration, _ note: (Int) -> Void) async {
+        var noted = -1
+        while !Task.isCancelled {
+            if frames != noted {
+                noted = frames
+                note(noted)
+            }
+            try? await Task.sleep(for: interval)
+        }
+    }
+    /// the picture's size, from the last frame shown; written only when it changes
     public private(set) var width = 0
     public private(set) var height = 0
     /// what the open that runs now asked for; nil before the first
@@ -72,7 +89,8 @@ public final class LiveVideo {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var live: (any VideoStreamSocket)?
     @ObservationIgnored private var stream: String?
-    @ObservationIgnored private var sink: (any VideoSampleSink)?
+    @ObservationIgnored private var sink: (any VideoSampleSink & Sendable)?
+    @ObservationIgnored private let frameCount = FrameCount()
     /// the socket's one ordered sender, acks and his input alike, while a socket plays
     @ObservationIgnored private var outbound: AsyncStream<Data>.Continuation?
     /// the generation the last frame said: his input is numbered with it
@@ -130,9 +148,11 @@ public final class LiveVideo {
     public var isRunning: Bool { task != nil }
 
     /// Plays into `sink` at most `maxEdge` on the long edge, from a fresh `video.open`, until `stop` or the stream is over.
-    public func start(sink: any VideoSampleSink, maxEdge: Int, take: Bool = false, drive: Bool = false) {
+    /// The sink takes samples off the main actor.
+    public func start(sink: any VideoSampleSink & Sendable, maxEdge: Int, take: Bool = false, drive: Bool = false) {
         guard task == nil else { return }
-        frames = 0
+        frameCount.reset()
+        if hasFrames { hasFrames = false }
         begin(Ask(threadId: asked?.threadId ?? threadId, maxEdge: maxEdge, take: take, drive: drive), sink: sink)
     }
 
@@ -185,7 +205,7 @@ public final class LiveVideo {
         return try await copyText(stream)
     }
 
-    private func begin(_ ask: Ask, sink: any VideoSampleSink) {
+    private func begin(_ ask: Ask, sink: any VideoSampleSink & Sendable) {
         asked = ask
         self.sink = sink
         task = Task { [weak self] in await self?.run(sink: sink) }
@@ -209,7 +229,7 @@ public final class LiveVideo {
         }
     }
 
-    private func run(sink: any VideoSampleSink) async {
+    private func run(sink: any VideoSampleSink & Sendable) async {
         var tries = 0
         while !Task.isCancelled {
             phase = .opening
@@ -262,35 +282,78 @@ public final class LiveVideo {
         }
     }
 
-    /// One socket's life: frames in, acks out in the order they were made, the stall check every quarter second.
-    /// Answers how many frames it showed, the socket's close code (0 for one that named none) and the player's fault.
-    private func play(url: URL, sink: any VideoSampleSink) async -> (shown: Int, code: Int, fault: VideoFault?) {
+    /// One socket's life: frames in, acks out in the order they were made, the stall check every quarter second, all
+    /// on the socket's `VideoPump` and its sender, off the main actor. Answers how many frames it showed, the socket's
+    /// close code (0 for one that named none) and the player's fault.
+    private func play(url: URL, sink: any VideoSampleSink & Sendable) async -> (shown: Int, code: Int, fault: VideoFault?) {
         let socket = self.socket(url)
         live = socket
         let (acks, ackOut) = AsyncStream<Data>.makeStream()
-        let sender = Task { for await ack in acks { try? await socket.send(ack) } }
+        let sender = Task.detached { for await ack in acks { try? await socket.send(ack) } }
         plays += 1
         let play = plays
         outbound = ackOut
         generation = 0
         let started = ContinuousClock.now
-        let now = {
+        let pump = VideoPump(sink: sink, send: { ackOut.yield($0) }, now: {
             let (seconds, attoseconds) = started.duration(to: .now).components
             return Double(seconds) * 1_000 + Double(attoseconds) / 1e15
-        }
-        let player = VideoPlayerCore(sink: sink, send: { ackOut.yield($0) }, now: now)
-        let watch = Task { @MainActor [weak socket] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(250))
-                if player.check() != nil { socket?.cancel() }
-            }
-        }
+        })
+        let watch = Task.detached { await pump.watch(socket) }
         defer {
             if plays == play { outbound = nil }
             watch.cancel()
             ackOut.finish()
             sender.cancel()
         }
+        let (count, fault) = await pump.run(socket, counting: frameCount) { [weak self] picture in
+            // a stopped play's last frame changes nothing
+            guard !Task.isCancelled else { return }
+            self?.show(picture)
+        }
+        if live === socket { live = nil }
+        return (count, fault == nil ? (socket.closeCode ?? 0) : 0, fault)
+    }
+
+    /// What a play's frames changed: the first of them, a new generation or a new size.
+    private func show(_ picture: VideoPump.Picture) {
+        generation = picture.generation
+        if width != picture.width { width = picture.width }
+        if height != picture.height { height = picture.height }
+        if !hasFrames { hasFrames = true }
+        if phase != .playing { phase = .playing }
+    }
+}
+
+/// `frames` as the pump counts it, read on the main actor without observing it.
+final class FrameCount: Sendable {
+    private let count = Atomic<Int>(0)
+    var value: Int { count.load(ordering: .relaxed) }
+    func add() { count.add(1, ordering: .relaxed) }
+    func reset() { count.store(0, ordering: .relaxed) }
+}
+
+/// One socket's frames off the main actor: the receive, the NSL1 parse, the sample into the display layer and its ack,
+/// one after another on this actor, with the stall check between them. The main actor hears only a `Picture` that
+/// differs from the last one it heard.
+actor VideoPump {
+    /// What a view reads of the frames: the generation his input is numbered with, and the picture's size.
+    struct Picture: Equatable, Sendable {
+        var generation: UInt32
+        var width: Int
+        var height: Int
+    }
+
+    private let player: VideoPlayerCore
+
+    init(sink: any VideoSampleSink & Sendable, send: @escaping @Sendable (Data) -> Void, now: @escaping @Sendable () -> Double) {
+        player = VideoPlayerCore(sink: sink, send: send, now: now)
+    }
+
+    /// Frames until the socket closes or one fails; `shown` hears each new `Picture`. Answers the frames shown and the
+    /// player's fault, a stall's included.
+    func run(_ socket: any VideoStreamSocket, counting frames: FrameCount, shown: @escaping @MainActor @Sendable (Picture) -> Void) async -> (shown: Int, fault: VideoFault?) {
+        var last: Picture?
         var fault: VideoFault?
         do {
             while !Task.isCancelled {
@@ -300,15 +363,23 @@ public final class LiveVideo {
                     socket.cancel()
                     break
                 }
-                frames += 1
-                generation = player.generation
-                width = player.size?.width ?? width
-                height = player.size?.height ?? height
-                if phase != .playing { phase = .playing }
+                frames.add()
+                let size = player.size ?? (0, 0)
+                let picture = Picture(generation: player.generation, width: size.width, height: size.height)
+                if picture != last {
+                    last = picture
+                    await shown(picture)
+                }
             }
         } catch {}
-        if fault == nil, let stalled = player.fault { fault = stalled }
-        if live === socket { live = nil }
-        return (player.frames, fault == nil ? (socket.closeCode ?? 0) : 0, fault)
+        return (player.frames, fault ?? player.fault)
+    }
+
+    /// Every quarter second until cancelled: a stream whose first frame never came closes its socket.
+    func watch(_ socket: any VideoStreamSocket) async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(250))
+            if player.check() != nil { socket.cancel() }
+        }
     }
 }

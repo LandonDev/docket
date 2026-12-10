@@ -5,28 +5,31 @@ import TempCodeClient
 import TempCodeContract
 
 /// A stream's samples on an `AVSampleBufferDisplayLayer` (docs/agents/live-video.md "The viewer"): each sample is shown
-/// as it comes, and the layer keeps the last one, so a stream that ends leaves its last picture as the still.
-final class DisplayLayerView: UIView, VideoSampleSink {
+/// as it comes, and the layer keeps the last one, so a stream that ends leaves its last picture as the still. `LiveVideo`
+/// hands it samples off the main actor; the layer's renderer takes them on any thread.
+final class DisplayLayerView: UIView, nonisolated VideoSampleSink {
     override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
     var display: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
+    /// the layer's renderer, taken once at init so no sample reaches for the view
+    nonisolated(unsafe) private var renderer: AVSampleBufferVideoRenderer?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         display.videoGravity = .resizeAspect
+        renderer = display.sampleBufferRenderer
         isUserInteractionEnabled = false
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func enqueue(_ sample: CMSampleBuffer) -> Bool {
-        let renderer = display.sampleBufferRenderer
-        guard renderer.status != .failed else { return false }
+    nonisolated func enqueue(_ sample: CMSampleBuffer) -> Bool {
+        guard let renderer, renderer.status != .failed else { return false }
         renderer.enqueue(sample)
         return renderer.status != .failed
     }
 
-    func flush() {
-        display.sampleBufferRenderer.flush()
+    nonisolated func flush() {
+        renderer?.flush()
     }
 }
 
@@ -121,7 +124,7 @@ struct LivePicture: View {
             // screen once it plays, as a tap would
             guard TestHooks.open == "live-full" || TestHooks.open == "live-drive" else { return }
             for _ in 0..<150 {
-                if (video?.frames ?? 0) > 0, TestHooks.once("live-full") {
+                if video?.hasFrames == true, TestHooks.once("live-full") {
                     openFull()
                     return
                 }
@@ -150,7 +153,7 @@ struct LivePicture: View {
                     follow()
                 }
                 .accessibilityIdentifier("live-watch")
-            } else if video?.phase == .opening, (video?.frames ?? 0) == 0 {
+            } else if video?.phase == .opening, video?.hasFrames != true {
                 ProgressView()
             }
         }
@@ -161,21 +164,21 @@ struct LivePicture: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onTapGesture {
             // a picture that plays, or one the display shows another page in place of: full screen takes it
-            guard !waitsForTap, (video?.frames ?? 0) > 0 || video?.phase == .refused(.busy) else { return }
+            guard !waitsForTap, video?.hasFrames == true || video?.phase == .refused(.busy) else { return }
             openFull()
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("The computer the agent is using")
         .accessibilityIdentifier("live-picture")
         #if DEBUG
-        .onChange(of: video?.frames ?? 0) { _, frames in LayoutProbe.note("videoFrames", "\(frames)") }
+        .task(id: video.map(ObjectIdentifier.init)) { await video?.noteFrames() }
         .onChange(of: phaseName) { _, name in LayoutProbe.note("videoPhase", name) }
         #endif
     }
 
     private var aspect: CGFloat { LiveWords.aspect(video) }
 
-    private var waitsForTap: Bool { cost.expensive && !asked && !(video?.isRunning ?? false) && (video?.frames ?? 0) == 0 }
+    private var waitsForTap: Bool { cost.expensive && !asked && !(video?.isRunning ?? false) && video?.hasFrames != true }
 
     private var phaseName: String {
         switch video?.phase {
@@ -287,15 +290,20 @@ private struct FullScreenLive: View {
         ComputerTiles.find(ComputerEntries.tiles([client]), host: client.environment.id, threadId: threadId, pane: ComputerEntries.pane(of: threadId, on: client))
     }
 
-    private var driving: Bool { tile?.driving == true && tile?.drivable == true }
+    private var driving: Bool { Self.drives(tile) }
+
+    private static func drives(_ tile: ComputerTile?) -> Bool { tile?.driving == true && tile?.drivable == true }
 
     var body: some View {
+        // one scan of the computer entries a pass: the surface, the foot and the watches read the same tile
+        let tile = self.tile
+        let driving = Self.drives(tile)
         ZStack {
             Color.black.ignoresSafeArea()
             DriveSurface(control: surface, layer: layer, aspect: LiveWords.aspect(video), input: driving && video.asked?.drive == true ? input : nil)
                 .ignoresSafeArea(.keyboard)
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { turned($0) }
-            if video.phase == .opening, video.frames == 0 {
+            if video.phase == .opening, !video.hasFrames {
                 // Dark is set for the whole cover: the root's spinner turns in its light ink on the black.
                 ProgressView()
             }
@@ -306,7 +314,7 @@ private struct FullScreenLive: View {
                 .padding(Layout.textEdge)
                 .accessibilityIdentifier("live-done")
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { foot }
+        .safeAreaInset(edge: .bottom, spacing: 0) { foot(tile, driving: driving) }
         .environment(\.colorScheme, .dark)
         .onChange(of: driving) { ask() }
         .onChange(of: tile?.threadId) { ask() }
@@ -317,12 +325,13 @@ private struct FullScreenLive: View {
         .accessibilityIdentifier("live-full-screen")
         #if DEBUG
         .onChange(of: driving, initial: true) { _, on in LayoutProbe.note("videoDriving", on ? "1" : "0") }
+        .task { await video.noteFrames() }
         .task { await testDrive() }
         #endif
     }
 
     /// One row at the foot: the line a stream that is not playing says, then the buttons, at their full size.
-    private var foot: some View {
+    private func foot(_ tile: ComputerTile?, driving: Bool) -> some View {
         VStack(spacing: 8) {
             if let line = LiveWords.line(video.phase, place: place) {
                 Text(line.text).textStep(.meta).multilineTextAlignment(.center)
@@ -451,8 +460,8 @@ private struct FullScreenLive: View {
     private func testDrive() async {
         guard TestHooks.open == "live-drive" else { return }
         for _ in 0..<200 {
-            if let tile, tile.drivable, !driving, video.frames > 0, TestHooks.once("live-take-over") { drive(tile, owner: true) }
-            if driving, video.asked?.drive == true, video.phase == .playing, video.frames > 0, TestHooks.once("live-tap") {
+            if let tile, tile.drivable, !driving, video.hasFrames, TestHooks.once("live-take-over") { drive(tile, owner: true) }
+            if driving, video.asked?.drive == true, video.phase == .playing, video.hasFrames, TestHooks.once("live-tap") {
                 try? await Task.sleep(for: .milliseconds(500))
                 input.tap(0.5, 0.5)
                 input.type("Hi")
@@ -463,6 +472,16 @@ private struct FullScreenLive: View {
     }
     #endif
 }
+
+#if DEBUG
+extension LiveVideo {
+    /// The video set's count of frames shown (`videoFrames`), four times a second while a place shows the stream.
+    func noteFrames() async {
+        guard !LayoutProbe.off else { return }
+        await watchFrames(every: .milliseconds(250)) { LayoutProbe.note("videoFrames", "\($0)") }
+    }
+}
+#endif
 
 /// What the full screen's buttons ask of its touch surface: the keyboard up or down.
 @MainActor @Observable

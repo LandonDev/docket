@@ -1163,6 +1163,18 @@ The iPhone plays a stream as the desktop's viewer does, natively
   row moved to. Hand Back opens nothing: the host made it a watch stream.
   His input goes down the stream's socket through the acks' one ordered
   sender, numbered with the last frame's generation.
+- **Off the main actor** (the iOS speed pass, 2026-12). A `VideoPump` actor
+  per socket owns `VideoPlayerCore`: it reads, parses, hands each sample to the
+  layer and acks, and runs the stall check, so a busy main actor holds no frame
+  and no ack. The main actor hears from it only when the generation or the
+  picture's size changes. `frames` is a counter no view tracks; a view reads
+  `hasFrames`, true from the first frame until the next `start` (a stopped
+  stream keeps its still). `start(sink:)` takes a `VideoSampleSink & Sendable`:
+  `DisplayLayerView` conforms `nonisolated` and enqueues on the renderer it took
+  at init. The DEBUG probe's `videoFrames` reads the count four times a second
+  through `LiveVideo.watchFrames(every:_:)`. Tests: `LiveVideoTests` "a view
+  hears the first frame…", "frames are taken, shown and acked while the main
+  actor is busy", "a frame probe hears the count…".
 - **The screens.** `LivePicture` (an `AVSampleBufferDisplayLayer`) in the
   browser item above who drives and in each Computers tile; it plays while on
   screen and the app is active, waits for a tap on mobile data, and opens full

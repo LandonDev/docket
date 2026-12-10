@@ -25,6 +25,7 @@ final class AppModel: PushHandler {
     /// With `search`: the query to run at launch.
     let launchSearch: String?
     private let monitor = NWPathMonitor()
+    @ObservationIgnored private var memoryWarnings: (any NSObjectProtocol)?
 
     init() {
         let store = EnvironmentStore(directory: EnvironmentStore.defaultDirectory(), keys: KeychainKeyStore())
@@ -77,6 +78,7 @@ final class AppModel: PushHandler {
         activities.reconcile(registry)
         followHosts()
         followShareTargets()
+        followMemoryWarnings()
         await refreshPushPermission()
         if registry.push.enabled, registry.push.permission == .granted { UIApplication.shared.registerForRemoteNotifications() }
         let registry = self.registry
@@ -85,6 +87,14 @@ final class AppModel: PushHandler {
             Task { @MainActor in await registry.setOnline(online) }
         }
         monitor.start(queue: DispatchQueue(label: "dev.landon.tempcode.network"))
+    }
+
+    /// At a memory warning every host lets go of the threads no screen has open (EnvironmentClient.purgeClosedThreads).
+    private func followMemoryWarnings() {
+        let registry = registry
+        memoryWarnings = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { registry.purgeClosedThreads() }
+        }
     }
 
     /// The paired hosts' names go to the App Group for the notification service extension, now and after every pairing added or removed.

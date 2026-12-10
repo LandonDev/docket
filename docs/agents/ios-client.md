@@ -2198,6 +2198,58 @@ most easily breaks:
   (`let _ = PerfCounters.bump(...)`); a new view on the push or key path
   that should stay still gets a counter and a gate.
 
+## The data path, the cache and the socket (the iOS speed pass, 2026-12)
+
+- **Observed dictionaries are written only when the value changes.** A
+  `_modify` write of nil notifies every reader even when nothing was there, so
+  `NotesState`, `LooksState`, `Boards` and the store's maps go through guarded
+  helpers; bookkeeping no view reads is `@ObservationIgnored`.
+- **The session store keeps a children index** (`childrenByParent`), so
+  `descendants`, `isUnder` and a board's agents walk only their own subtree. A
+  projection says which ids it `touches`; a put, move or remove refreshes only
+  the projections that touch it, and a projection whose reader is gone is
+  pruned at the next refresh. `agentsShown` hears a parent's answer turn, not a
+  child's status line.
+- **Closed threads.** A thread closed is kept for a reopen in an LRU of 8
+  (`closedHeld`); older ones are released with their projections. A memory
+  warning (`AppModel.followMemoryWarnings`) purges every closed thread
+  (`purgeClosedThreads`); an open one is kept. A board's status lands at once,
+  never behind the list's 250 ms trail.
+- **Keyed cache drains.** `CacheWriter.write(touching:)` tags a write with the
+  session it touches; `drained(for:)` waits only for writes to that session and
+  untagged ones, so one thread's history page never waits behind another's.
+- **A board's history** folds what the cache holds before it asks the host,
+  and writes each page it gets back to the cache while the thread holds at most
+  1,000 rows. A drop mid-load goes on from the page it reached
+  (`HistoryProgress`); a reconnect whose resume fails leaves the thread
+  loading, never empty and live.
+- **The cache's launch.** The database opens on first use, off the paint. The
+  launch reads the list, its cursor, the read marks and the icons in one hop
+  (`SessionCache.launch`). The cap of 200 threads a host kept on disk
+  (`trimThreads`) runs behind the paint through `cacheWrites`. A file is moved
+  aside only on `SQLITE_CORRUPT` or `SQLITE_NOTADB`: one iOS keeps shut until
+  the first unlock, or one busy or full, stays where it is. Keychain keys are
+  read once a process (`KeyMemo`, cleared on set and remove; a miss is not
+  kept).
+- **Pushes in the background.** A notification's decide wakes the client that
+  owns the thread and the carrier it rides (`via`), polls every 50 ms, and sets
+  the client back to background when the app is not active.
+- **The socket.** An answer's result is decoded once, into the method's output
+  type, off the `Transport` actor. `statuses` never repeats a status. When the
+  app comes back inside the 10 s grace, or the network returns, the probe runs
+  as before, and after 175 ms of silence (`probeHedgeMs`) a new socket opens
+  beside it: whichever answers first wins, and a probe that reaches its 5 s
+  deadline hands over to the socket already opening. A stale replace holds
+  `reconnecting` off `statuses` for 1 s (`quietReplaceMs`), so a quick replace
+  never flashes; any other state shows at once. `socket.status` is always the
+  true state.
+- **Tests.** `DataPathTests` (the index, scoped refresh, pruning, the LRU, the
+  purge, guarded writes, keyed drains), `SessionCacheLaunchTests`,
+  `SocketHedgeTests`, `EnvironmentClientTests` (a board's history from the
+  cache, resume after a drop, a failed resume), `BatchClientTests` (status at
+  once). The cache, socket and drain suites also run on the box in scratch
+  packages; the rest need the Mac.
+
 ## A thread's open is one ask (the perf sweep's M13, 2026-11-26)
 
 - **One ask.** A thread not yet subscribed on the current socket opens and

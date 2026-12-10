@@ -81,7 +81,8 @@ public enum VideoRules {
     private static let formSafe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*-._")
 }
 
-/// Where a stream's samples go: the phone's display layer. False from `enqueue` is a layer that failed.
+/// Where a stream's samples go: the phone's display layer. False from `enqueue` is a layer that failed. `LiveVideo`
+/// calls it off the main actor, from one socket's `VideoPump` at a time, so the sink it is given is `Sendable`.
 public protocol VideoSampleSink: AnyObject {
     func enqueue(_ sample: CMSampleBuffer) -> Bool
     /// a new generation: what the old encoder left is of no use

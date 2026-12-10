@@ -27,11 +27,11 @@ extension EnvironmentClient {
         looks[sessionId, default: LooksState()].isLoading = true
         let fetch = Task { [weak self] () -> ThreadLooks? in
             guard let self else { return nil }
-            defer { self.looks[sessionId]?.isLoading = false }
+            defer { if self.looks[sessionId]?.isLoading == true { self.looks[sessionId]?.isLoading = false } }
             do {
                 let doc = try await self.request(Methods.LooksGet.self, .init(sessionId: sessionId))
-                guard self.looks[sessionId] != nil else { return doc }
-                self.looks[sessionId] = LooksState(doc: doc)
+                guard let held = self.looks[sessionId] else { return doc }
+                if held != LooksState(doc: doc, isLoading: held.isLoading) { self.looks[sessionId] = LooksState(doc: doc) }
                 return doc
             } catch {
                 if self.looks[sessionId] != nil { self.looks[sessionId]?.error = ActionError.wrap(error) }
@@ -46,7 +46,7 @@ extension EnvironmentClient {
     public func loadProjectLooks(_ projectId: String) async throws -> [ThreadLooks] {
         do {
             let docs = try await request(Methods.LooksList.self, .init(projectId: projectId))
-            for doc in docs { looks[doc.sessionId] = LooksState(doc: doc) }
+            for doc in docs where looks[doc.sessionId] != LooksState(doc: doc) { looks[doc.sessionId] = LooksState(doc: doc) }
             return docs
         } catch {
             throw ActionError.wrap(error)

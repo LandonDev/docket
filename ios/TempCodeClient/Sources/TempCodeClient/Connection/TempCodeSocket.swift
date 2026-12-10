@@ -12,10 +12,20 @@ public enum SessionEvent: Sendable, Hashable {
     case closed(CloseReason)
 }
 
+/// A probe unanswered this long starts a replacement socket beside the probed one (a hedge).
+public let probeHedgeMs: Double = 175
+/// How long a stale replace keeps `reconnecting` off `statuses`.
+public let quietReplaceMs: Double = 1_000
+
 public struct SocketConfiguration: Sendable, Hashable {
     public var backoff: BackoffPolicy = .standard
     /// The cheap read a probe sends over the live session, and how long it may take.
     public var probeTimeoutMs: Double = 5_000
+    /// How long a probe waits before a replacement opens beside it; whichever answers first wins.
+    public var probeHedgeMs: Double = TempCodeClient.probeHedgeMs
+    /// How long a stale replace holds `reconnecting` back from `statuses`, so a replacement that opens within it
+    /// never shows "Reconnecting…".
+    public var quietReplaceMs: Double = TempCodeClient.quietReplaceMs
     public var helloTimeoutMs: Double = TempCodeClient.helloTimeoutMs
     /// How long after the app leaves the foreground the socket stays up.
     public var backgroundGraceMs: Double = 10_000
@@ -41,8 +51,10 @@ public typealias TicketMint = @Sendable () async throws(RemoteAPIError) -> Strin
 public actor TempCodeSocket {
     public let environmentId: String
     public let socketURL: URL
+    /// The truth, at once. `statuses` may lag it during a stale replace's hold.
     public private(set) var status: EnvironmentStatus = .idle
-    /// Every status change, in order.
+    /// Every status change, in order, never the same status twice. A stale replace holds `reconnecting` back
+    /// for `quietReplaceMs`, so one that opens within it reads `open` throughout.
     public nonisolated let statuses: AsyncStream<EnvironmentStatus>
     /// Pushes of whichever session is live, across replacements.
     public nonisolated let pushes: AsyncStream<ServerPush>
@@ -65,6 +77,14 @@ public actor TempCodeSocket {
     private var pushRelay: Task<Void, Never>?
     private var attempting: Task<Void, Never>?
     private var probing: Task<Void, Never>?
+    /// Starts the hedge if the probe stays silent for `probeHedgeMs`.
+    private var hedgeTimer: Task<Void, Never>?
+    /// The replacement a hedge is opening beside the live session; closed if the probe answers first.
+    private var hedging: Transport?
+    /// Running while a stale replace holds `reconnecting` back from `statuses`.
+    private var quietTimer: Task<Void, Never>?
+    /// The last status `statuses` carried.
+    private var shown: EnvironmentStatus?
     private var everOpened = false
     private var stopped = true
     private var online = true
@@ -135,8 +155,7 @@ public actor TempCodeSocket {
         clearGrace()
         attempting?.cancel()
         attempting = nil
-        probing?.cancel()
-        probing = nil
+        clearProbe()
         let live = session
         dropSession()
         set(EnvironmentStatus(transport: .offline, lastHello: status.lastHello))
@@ -162,7 +181,7 @@ public actor TempCodeSocket {
         self.online = online
         guard !stopped else { return }
         if online {
-            probe(.online)
+            probe(.online, hedged: true)
         } else if session != nil {
             probe(.offline)
         } else {
@@ -193,7 +212,7 @@ public actor TempCodeSocket {
                 if away >= config.backgroundGraceMs {
                     replaceStale(session, away: away)
                 } else {
-                    probe(.foreground)
+                    probe(.foreground, hedged: true)
                 }
             } else if status.transport == .suspended || status.transport == .reconnecting || status.transport == .connecting {
                 clearRetry()
@@ -259,8 +278,7 @@ public actor TempCodeSocket {
         clearRetry()
         attempting?.cancel()
         attempting = nil
-        probing?.cancel()
-        probing = nil
+        clearProbe()
         generation += 1
         let message = reason ?? "host unreachable"
         if let live = session {
@@ -279,16 +297,22 @@ public actor TempCodeSocket {
     /// Checks the live session with one cheap request; only a failed probe
     /// reconnects, and then at once. With no session, a pending retry fires now.
     public func probe(_ trigger: ProbeTrigger) {
+        probe(trigger, hedged: false)
+    }
+
+    /// `hedged`: the socket may have gone stale under the app (it was away, or the network changed), so a
+    /// replacement opens beside a probe that stays silent (`probeSession`).
+    private func probe(_ trigger: ProbeTrigger, hedged: Bool) {
         guard !stopped, hostReachable else { return }
         if status.transport == .unauthorized && trigger != .retry { return }
         if halted && trigger != .retry { return }
         if !foreground && trigger != .retry { return }
         if !online && trigger != .online && trigger != .retry {
-            if let session { probeSession(session, trigger) }
+            if let session { probeSession(session, trigger, hedged: hedged) }
             return
         }
         if let session {
-            probeSession(session, trigger)
+            probeSession(session, trigger, hedged: hedged)
             return
         }
         clearRetry()
@@ -336,19 +360,28 @@ public actor TempCodeSocket {
         // Cleared on the actor as the walk's last act, so no call can land
         // between "the walk is over" and "another may start"; a walk a newer
         // generation superseded leaves the newer walk's handle alone.
-        defer { if generation == self.generation { attempting = nil } }
+        defer {
+            if generation == self.generation {
+                attempting = nil
+                hedging = nil
+            }
+        }
         clearRetry()
-        var pending = status
-        pending.transport = pendingState()
-        pending.nextRetryAt = nil
-        set(pending)
+        // A hedge opens beside a live session: the status stays until one of the two wins, and its failure is the
+        // probe's to judge.
+        if session == nil {
+            var pending = status
+            pending.transport = pendingState()
+            pending.nextRetryAt = nil
+            set(pending)
+        }
 
         let ticket: String
         do {
             SocketRequests.began()
             ticket = try await mint()
         } catch {
-            guard generation == self.generation, !stopped else { return }
+            guard generation == self.generation, !stopped, session == nil else { return }
             switch error {
             case .unauthorized(let message), .forbidden(let message):
                 var next = status
@@ -376,6 +409,7 @@ public actor TempCodeSocket {
         var parts = URLComponents(url: socketURL, resolvingAgainstBaseURL: false) ?? URLComponents()
         parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "ticket", value: ticket)]
         let transport = Transport(url: parts.url ?? socketURL, connect: connect, clock: clock, helloTimeoutMs: config.helloTimeoutMs)
+        if session != nil { hedging = transport }
         do {
             SocketRequests.began()
             let hello = try await transport.open()
@@ -385,7 +419,7 @@ public actor TempCodeSocket {
             }
             await adopt(transport, hello: hello)
         } catch {
-            guard generation == self.generation, !stopped else { return }
+            guard generation == self.generation, !stopped, session == nil else { return }
             let reason = await transport.closeReason ?? CloseReason(kind: .network, message: (error as? TransportError)?.message ?? String(describing: error))
             if reason.kind == .unauthorized {
                 var next = status
@@ -418,6 +452,9 @@ public actor TempCodeSocket {
         }
         let previous = session
         session = transport
+        hedging = nil
+        // A hedge won: the probe of the session it replaces has nothing left to decide.
+        if previous != nil { clearProbe() }
         everOpened = true
         clearRetry()
         clearUp()
@@ -451,6 +488,13 @@ public actor TempCodeSocket {
     private func halt(_ reason: HaltReason, transport: Transport, hello: HelloPush) async {
         halted = true
         await transport.close(CloseReason(kind: .protocol, message: reason.message))
+        // A hedge found someone else at the address: the session it was hedging is no longer the paired host's.
+        if let live = session {
+            clearProbe()
+            dropSession()
+            Task { await live.close(CloseReason(kind: .protocol, message: reason.message)) }
+            sessionSink.yield(.closed(CloseReason(kind: .protocol, message: reason.message)))
+        }
         var next = status
         next.transport = .offline
         next.lastError = reason.message
@@ -507,6 +551,12 @@ public actor TempCodeSocket {
                 next.lastError = reason.message
                 next.nextRetryAt = nil
                 set(next)
+            } else if attempting != nil {
+                // A hedge is already opening the replacement: no backoff on top of it.
+                next.transport = pendingState()
+                next.lastError = reason.message
+                next.nextRetryAt = nil
+                set(next)
             } else {
                 scheduleRetry(reason.message)
             }
@@ -551,7 +601,10 @@ public actor TempCodeSocket {
 
     // MARK: - probes
 
-    private func probeSession(_ session: Transport, _ trigger: ProbeTrigger) {
+    /// The probe races its 5 s deadline. A socket that may be stale (`hedged`: back from the background, a network
+    /// change) often never answers at all, so after `probeHedgeMs` of silence a replacement opens beside it
+    /// (T3 #48468): whichever answers first wins and the other is closed.
+    private func probeSession(_ session: Transport, _ trigger: ProbeTrigger, hedged: Bool) {
         guard probing == nil else { return }
         probing = Task { [weak self, clock, timeout = config.probeTimeoutMs] in
             let ok = await withTaskGroup(of: Bool.self) { group in
@@ -564,35 +617,75 @@ public actor TempCodeSocket {
                 group.cancelAll()
                 return first
             }
+            // Cancelled: whoever cancelled it has moved on, and may have started a newer probe.
+            guard !Task.isCancelled else { return }
             await self?.probeFinished(session, ok: ok, trigger: trigger)
         }
+        // Offline, a replacement could not mint a ticket either: the probe alone decides.
+        guard hedged, online else { return }
+        hedgeTimer = Task { [weak self, clock, delay = config.probeHedgeMs] in
+            try? await clock.sleep(ms: delay)
+            guard !Task.isCancelled else { return }
+            await self?.hedge(session)
+        }
+    }
+
+    /// The probe has been silent for `probeHedgeMs`: open a replacement beside the session.
+    private func hedge(_ probed: Transport) {
+        hedgeTimer = nil
+        guard probing != nil, session === probed, !stopped, foreground, online, hostReachable, !halted else { return }
+        attempt()
     }
 
     private func probeFinished(_ probed: Transport, ok: Bool, trigger: ProbeTrigger) async {
         probing = nil
-        guard session === probed, await probed.state == .open else { return }
+        hedgeTimer?.cancel()
+        hedgeTimer = nil
+        guard session === probed, await probed.state == .open, session === probed else { return }
         if ok {
+            dropHedge()
             markFresh(true)
             return
         }
         let reason = CloseReason(kind: .local, message: "probe on \(trigger.rawValue) failed")
         await probed.close(reason)
+        // A hedge still opening carries on as the reconnect (`attempt` leaves it be).
         lost(probed, reason)
+    }
+
+    /// The probe answered first: the replacement opening beside it goes.
+    private func dropHedge() {
+        guard attempting != nil else { return }
+        generation += 1
+        attempting?.cancel()
+        attempting = nil
+        if let replacement = hedging {
+            Task { await replacement.close(CloseReason(kind: .local, message: "the probe answered first")) }
+        }
+        hedging = nil
+    }
+
+    private func clearProbe() {
+        probing?.cancel()
+        probing = nil
+        hedgeTimer?.cancel()
+        hedgeTimer = nil
+        hedging = nil
     }
 
     // MARK: - background
 
     /// The app slept through the grace with the socket still held: close it
-    /// and reconnect now. The `local` close reconnects with no delay.
+    /// and reconnect now. The `local` close reconnects with no delay, the
+    /// ticket minted while the old socket closes, and `reconnecting` is held
+    /// back from `statuses` for `quietReplaceMs`.
     private func replaceStale(_ stale: Transport, away: Double) {
         suspending = false
-        probing?.cancel()
-        probing = nil
-        Task { [weak self] in
-            let reason = CloseReason(kind: .local, message: "stale after \(Int(away / 1000)) s in the background")
-            await stale.close(reason)
-            await self?.lost(stale, reason)
-        }
+        clearProbe()
+        holdReconnecting()
+        let reason = CloseReason(kind: .local, message: "stale after \(Int(away / 1000)) s in the background")
+        Task { await stale.close(reason) }
+        lost(stale, reason)
     }
 
     private func suspend() async {
@@ -611,8 +704,32 @@ public actor TempCodeSocket {
         emit()
     }
 
+    /// Yields `status` when it differs from the last one shown. During a stale replace's hold a pending state
+    /// waits; any other state (open, offline, refused) ends the hold at once.
     private func emit() {
+        if quietTimer != nil {
+            if status.transport == .reconnecting || status.transport == .connecting { return }
+            quietTimer?.cancel()
+            quietTimer = nil
+        }
+        guard status != shown else { return }
+        shown = status
         statusSink.yield(status)
+    }
+
+    private func holdReconnecting() {
+        quietTimer?.cancel()
+        quietTimer = Task { [weak self, clock, hold = config.quietReplaceMs] in
+            try? await clock.sleep(ms: hold)
+            guard !Task.isCancelled else { return }
+            await self?.holdEnded()
+        }
+    }
+
+    /// The replacement took longer than the hold: say so now.
+    private func holdEnded() {
+        quietTimer = nil
+        emit()
     }
 
     private func clearRetry() {

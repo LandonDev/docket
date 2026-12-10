@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import TempCodeContract
 
 /// What a cold launch paints for one environment before its socket is up.
@@ -69,6 +70,24 @@ public struct ListCursor: Sendable, Hashable, Codable {
     }
 }
 
+/// What a cold launch paints for one environment, read in one actor hop:
+/// what `shell`, `cursor`, `seen` and `icons` return. `shell` is never nil,
+/// as `shell(_:)` is not: an environment with nothing cached reads as
+/// `CachedShell.empty`.
+public struct CachedLaunch: Sendable, Hashable {
+    public let shell: CachedShell
+    public let cursor: ListCursor?
+    public let seen: [String: SeenMark]
+    public let icons: [String: CachedIcon]
+
+    public init(shell: CachedShell, cursor: ListCursor?, seen: [String: SeenMark], icons: [String: CachedIcon]) {
+        self.shell = shell
+        self.cursor = cursor
+        self.seen = seen
+        self.icons = icons
+    }
+}
+
 /// Rows a thread keeps on disk at most; the oldest go first. Rows, not
 /// turns: an agent thread packs tens of thousands of rows into a few turns.
 public let cacheRowsPerThread = 1_000
@@ -76,6 +95,9 @@ public let cacheRowsPerThread = 1_000
 let cachePruneAt = 1_300
 /// Pushed rows are counted against `cachePruneAt` once in this many stores.
 let cacheCountEvery = 50
+/// Threads per environment whose rows stay on disk; the least recently
+/// updated past this lose their rows and bodies at the next launch.
+public let cacheThreadsPerEnv = 200
 
 /// The on-disk mirror of what the socket has shown, keyed by environment:
 /// the shell (workspaces, projects, sessions), the newest rows of each
@@ -84,20 +106,76 @@ let cacheCountEvery = 50
 /// byte for byte, so an older build can hold what a newer host sent.
 /// Rows key on (environment, session, seq): writing a row the cache already
 /// has replaces it, so a resume can never duplicate one.
+///
+/// The database opens on first use, on the actor, so building the cache
+/// costs the launch nothing. A file that will not open or migrate is moved
+/// aside (`.corrupt`) and made again once; if that fails too, the run keeps
+/// a memory-only cache, as a failed open always did.
 public actor SessionCache {
-    private let db: Database
+    /// The file SQLite opens; nil for a private in-memory database.
+    private let file: String?
+    private var opened: Database?
     /// Stores of pushed rows since each thread's rows were last counted, by environment and thread.
     private var storesSinceCount: [String: Int] = [:]
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
 
     public init(path: URL) throws(CacheError) {
-        try? FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
         try self.init(databasePath: path.path(percentEncoded: false))
     }
 
     /// `path` as SQLite reads it: a file, or `:memory:` for a private in-memory database.
+    /// Throws nothing today; kept throwing so callers need no change.
     init(databasePath: String) throws(CacheError) {
-        db = try Database(path: databasePath)
-        try SessionCache.migrate(db)
+        file = databasePath == ":memory:" ? nil : databasePath
+    }
+
+    private var db: Database {
+        get throws(CacheError) {
+            if let opened { return opened }
+            let database = try open()
+            opened = database
+            return database
+        }
+    }
+
+    private func open() throws(CacheError) -> Database {
+        guard let file else { return try SessionCache.connect(":memory:") }
+        try? FileManager.default.createDirectory(at: URL(filePath: file).deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            return try SessionCache.connect(file)
+        } catch {
+            if SessionCache.isBadFile(error) {
+                SessionCache.moveAside(file)
+                if let fresh = try? SessionCache.connect(file) { return fresh }
+            }
+        }
+        return try SessionCache.connect(":memory:")
+    }
+
+    private static func connect(_ path: String) throws(CacheError) -> Database {
+        let db = try Database(path: path)
+        try migrate(db)
+        return db
+    }
+
+    /// Whether the file itself is the trouble: SQLite read it and found no
+    /// database. Any other failure (busy, full, or a file iOS keeps shut until
+    /// the first unlock, as at a push that wakes the app after a restart)
+    /// leaves a good file where it is.
+    private static func isBadFile(_ error: CacheError) -> Bool {
+        guard case .sqlite(let code, _) = error else { return false }
+        return [SQLITE_CORRUPT, SQLITE_NOTADB].contains(code & 0xff)
+    }
+
+    /// Renames the database and its WAL and shared-memory files to `<name>.corrupt`,
+    /// replacing any earlier ones, so the next open starts a fresh file.
+    private static func moveAside(_ file: String) {
+        let files = FileManager.default
+        for name in [file, file + "-wal", file + "-shm"] where files.fileExists(atPath: name) {
+            try? files.removeItem(atPath: name + ".corrupt")
+            try? files.moveItem(atPath: name, toPath: name + ".corrupt")
+        }
     }
 
     /// A cache that lives only as long as its connection: tests and previews.
@@ -111,6 +189,8 @@ public actor SessionCache {
 
     private static func migrate(_ db: Database) throws(CacheError) {
         try db.exec("PRAGMA journal_mode = WAL")
+        // A checkpoint truncates the WAL back to 4 MB instead of leaving it at its high-water mark.
+        try db.exec("PRAGMA journal_size_limit = 4194304")
         try db.exec("PRAGMA synchronous = NORMAL")
         try db.exec("""
         CREATE TABLE IF NOT EXISTS workspaces (env TEXT NOT NULL, id TEXT NOT NULL, json BLOB NOT NULL, PRIMARY KEY (env, id));
@@ -124,6 +204,14 @@ public actor SessionCache {
         CREATE TABLE IF NOT EXISTS cursors (env TEXT PRIMARY KEY, seq INTEGER NOT NULL, generation TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS notices (env TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (env, kind));
         """)
+    }
+
+    // MARK: - launch
+
+    /// The four launch reads in one hop. The thread cap (`trimThreads`) is the
+    /// caller's to queue behind the paint.
+    public func launch(_ env: String) throws(CacheError) -> CachedLaunch {
+        CachedLaunch(shell: try shell(env), cursor: try cursor(env), seen: try seen(env), icons: try icons(env))
     }
 
     // MARK: - shell
@@ -251,19 +339,46 @@ public actor SessionCache {
         (try db.scalar("SELECT more_before FROM session_state WHERE env = ? AND session_id = ?", [.text(env), .text(sessionId)]) ?? 1) == 1
     }
 
-    /// Drops everything but the newest `keep` rows of the thread.
+    /// Drops everything but the newest `keep` rows of the thread, and the bodies below them.
     public func prune(_ env: String, sessionId: String, keep: Int = cacheRowsPerThread) throws(CacheError) {
         try db.run("""
         DELETE FROM rows WHERE env = ? AND session_id = ? AND seq < (
             SELECT MIN(seq) FROM (SELECT seq FROM rows WHERE env = ? AND session_id = ? ORDER BY seq DESC LIMIT ?)
         )
         """, [.text(env), .text(sessionId), .text(env), .text(sessionId), .int(keep)])
+        try db.run("""
+        DELETE FROM bodies WHERE env = ?1 AND session_id = ?2 AND seq < (SELECT MIN(seq) FROM rows WHERE env = ?1 AND session_id = ?2)
+        """, [.text(env), .text(sessionId)])
         try db.run("INSERT OR REPLACE INTO session_state (env, session_id, more_before) VALUES (?, ?, 1)", [.text(env), .text(sessionId)])
+    }
+
+    /// Keeps rows for the newest `keep` threads of the environment and drops
+    /// the rows, bodies and state of the rest. Recency is the meta's
+    /// `updatedAt`, the shell's order: a seen mark is that same stamp taken
+    /// when he looked, so it is never newer. Seen marks and metas stay, so a
+    /// trimmed thread still lists, unread or not, and refetches when opened.
+    public func trimThreads(_ env: String, keep: Int = cacheThreadsPerEnv) throws(CacheError) {
+        var stale: [String] = []
+        try db.query("""
+        SELECT id FROM sessions WHERE env = ?1 AND EXISTS (SELECT 1 FROM rows WHERE rows.env = ?1 AND rows.session_id = sessions.id)
+        ORDER BY updated_at DESC, id DESC LIMIT -1 OFFSET ?2
+        """, [.text(env), .int(max(keep, 0))]) { (row) throws(CacheError) in
+            stale.append(row.text(0))
+        }
+        guard !stale.isEmpty else { return }
+        try db.transaction { () throws(CacheError) in
+            for id in stale {
+                for table in ["rows", "bodies", "session_state"] {
+                    try db.run("DELETE FROM \(table) WHERE env = ? AND session_id = ?", [.text(env), .text(id)])
+                }
+                storesSinceCount["\(env)\n\(id)"] = nil
+            }
+        }
     }
 
     // MARK: - bodies
 
-    /// The whole row `session.rowBody` answered, kept for good: persisted rows never change.
+    /// The whole row `session.rowBody` answered, kept until its thread is pruned past it or trimmed: persisted rows never change.
     public func storeBody(_ env: String, sessionId: String, seq: Int, row: EventRow) throws(CacheError) {
         try db.run("INSERT OR REPLACE INTO bodies (env, session_id, seq, json) VALUES (?, ?, ?, ?)", [.text(env), .text(sessionId), .int(seq), .blob(try encode(row))])
     }
@@ -356,7 +471,7 @@ public actor SessionCache {
 
     private func encode(_ value: some Encodable) throws(CacheError) -> Data {
         do {
-            return try JSONEncoder().encode(value)
+            return try encoder.encode(value)
         } catch {
             throw CacheError.encoding(String(describing: error))
         }
@@ -364,7 +479,7 @@ public actor SessionCache {
 
     private func decode<T: Decodable>(_ data: Data) throws(CacheError) -> T {
         do {
-            return try JSONDecoder().decode(T.self, from: data)
+            return try decoder.decode(T.self, from: data)
         } catch {
             throw CacheError.encoding(String(describing: error))
         }

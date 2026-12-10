@@ -75,12 +75,14 @@ extension EnvironmentClient {
 
     /// A change to a board from a push, coalesced as the batch push is: a
     /// fleet's digests move four times a second each, and the board redraws
-    /// at most twice a second, the newest of a burst always landing.
-    func changeBoard(_ masterId: String, _ change: (inout BoardHeld) -> Void) {
+    /// at most twice a second, the newest of a burst always landing. `now`
+    /// lands the change at once with whatever waits for the window (the
+    /// master's status: its dot and the board's header must not lag half a second).
+    func changeBoard(_ masterId: String, now atOnce: Bool = false, _ change: (inout BoardHeld) -> Void) {
         var next = boardPending[masterId] ?? boards[masterId] ?? BoardHeld()
         change(&next)
         let now = clock.now
-        guard let last = boardLanded[masterId], now - last < Self.batchWindowMs else {
+        guard !atOnce, let last = boardLanded[masterId], now - last < Self.batchWindowMs else {
             publishBoard(masterId, next)
             return
         }

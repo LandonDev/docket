@@ -414,7 +414,7 @@ public final class EnvironmentClient {
     public private(set) var icons: [String: CachedIcon] = [:]
     /// Threads this host moved elsewhere in this process, by the root's and each subagent's id.
     public private(set) var moved: [String: MovedThread] = [:]
-    private var iconRequests: Set<String> = []
+    @ObservationIgnored private var iconRequests: Set<String> = []
     /// Each thread's notes (Client/NotesState.swift, iOS 18): fetched on first use, kept by the notes push.
     public internal(set) var notes: [String: NotesState] = [:]
     /// Each prototype's looks (Client/LooksState.swift, lane P1): read when its view shows, kept by the looks push.
@@ -500,6 +500,11 @@ public final class EnvironmentClient {
     @ObservationIgnored private var childrenOf: [String: SessionProjection<[SessionMeta]>] = [:]
     @ObservationIgnored private var cueOf: [String: SessionProjection<AgentsCue?>] = [:]
     @ObservationIgnored private var pausedBatchOf: [String: SessionProjection<Int>] = [:]
+    @ObservationIgnored private var shownOf: [String: SessionProjection<Bool>] = [:]
+    /// Threads closed but still held for a quick reopen, the oldest first;
+    /// past `closedKept` the oldest is dropped.
+    @ObservationIgnored private(set) var closedHeld: [String] = []
+    static let closedKept = 8
     /// How a change nobody is looking at is published. The app sets this to
     /// `withTransaction(Transaction(animation: nil))`, so rows that landed
     /// while the person was elsewhere are simply there when they come back,
@@ -526,12 +531,12 @@ public final class EnvironmentClient {
         environment.name = name
     }
     private let keys: any KeyStore
-    private var loops: [Task<Void, Never>] = []
-    private var started = false
-    private var historyLoads: [String: Task<Void, Never>] = [:]
-    private var historyTokens: [String: UUID] = [:]
+    @ObservationIgnored private var loops: [Task<Void, Never>] = []
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var historyLoads: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var historyTokens: [String: UUID] = [:]
     /// Screens showing each thread right now; the subscription lives while any does.
-    private var opens: [String: Int] = [:]
+    @ObservationIgnored private var opens: [String: Int] = [:]
 
     /// - Parameter presence: a relayed host's last known presence (the
     ///   registry's store), so the cold paint and the first block are right
@@ -556,7 +561,9 @@ public final class EnvironmentClient {
     public func start() async {
         guard !started else { return }
         started = true
-        if let shell = try? await cache.shell(environment.id) {
+        // One hop to the cache for the whole paint: the list, its cursor, the read marks and the icons land together.
+        let launch = try? await cache.launch(environment.id)
+        if let shell = launch?.shell {
             workspaces = shell.workspaces
             projects = shell.projects
             store.replace(shell.sessions)
@@ -566,10 +573,13 @@ public final class EnvironmentClient {
             reindexPlacing(shell.sessions, gone: [])
             if !shell.sessions.isEmpty { shellSource = .cache }
         }
-        listCursor = try? await cache.cursor(environment.id)
-        localSeen = (try? await cache.seen(environment.id)) ?? [:]
+        listCursor = launch?.cursor
+        localSeen = launch?.seen ?? [:]
         refreshSeen()
-        icons = (try? await cache.icons(environment.id)) ?? [:]
+        icons = launch?.icons ?? [:]
+        // The cap on threads kept on disk, behind the paint: it costs only disk, so it never holds the launch.
+        let env = environment.id
+        cacheWrites.write { try? await $0.trimThreads(env) }
         let socket = self.socket
         loops = [
             Task { [weak self] in
@@ -615,7 +625,7 @@ public final class EnvironmentClient {
         await stop()
         push?.forget(environment.id)
         let env = environment.id
-        cacheWrites.write { try? await $0.clear(env) }
+        cacheWrites.write(touching: nil) { try? await $0.clear(env) }
         await cacheWrites.drained()
         workspaces = []
         projects = []
@@ -624,6 +634,7 @@ public final class EnvironmentClient {
         liveRevision += 1
         reindexPlacing([], gone: Set(placingIndex.keys))
         models = [:]
+        closedHeld = []
         heldStamp += 1
         listCursor = nil
         shellSource = .none
@@ -682,16 +693,26 @@ public final class EnvironmentClient {
     /// again only when that list changed.
     public func children(of id: String) -> [SessionMeta] {
         if let held = childrenOf[id] { return held.value }
-        let made = store.project { Fleet.children(of: id, in: $0) }
+        let made = store.project(touches: { meta, _ in meta.parentId == id }) { Fleet.children(of: id, in: $0.children(of: id)) }
         childrenOf[id] = made
+        return made.value
+    }
+
+    /// Whether the thread has any unarchived child, observed on its own: a
+    /// reader runs again only when that answer turns, never for a child's
+    /// activity (the thread screen's agents control).
+    public func agentsShown(of id: String) -> Bool {
+        if let held = shownOf[id] { return held.value }
+        let made = store.project(touches: { meta, _ in meta.parentId == id }) { $0.children(of: id).contains { !$0.archived } }
+        shownOf[id] = made
         return made.value
     }
 
     /// The agents cue of a root (`AgentsCue.of`), observed on its own.
     public func agentsCue(of rootId: String) -> AgentsCue? {
         if let held = cueOf[rootId] { return held.value }
-        let made = store.project { metas in
-            AgentsCue.of(rootId: rootId, metas: metas, rootRunning: metas.first { $0.id == rootId }?.status == .running)
+        let made = store.project(touches: { meta, store in store.isUnder(meta, rootId) }) { store in
+            AgentsCue.of(rootId: rootId, metas: store.descendants(of: rootId), rootRunning: store.byId[rootId]?.status == .running)
         }
         cueOf[rootId] = made
         return made.value
@@ -700,10 +721,38 @@ public final class EnvironmentClient {
     /// How many of a master's batch threads are paused (`ComposerSlot.batchPaused`), observed on its own.
     public func pausedBatch(of masterId: String) -> Int {
         if let held = pausedBatchOf[masterId] { return held.value }
-        let made = store.project { ComposerSlot.batchPaused(of: masterId, in: $0) }
+        let made = store.project(touches: { meta, _ in meta.masterId == masterId }) { ComposerSlot.batchPaused(of: masterId, in: $0.sorted) }
         pausedBatchOf[masterId] = made
         return made.value
     }
+
+    /// Lets go of the projections a thread's screen asked for; the next ask makes them again.
+    private func releaseProjections(_ id: String) {
+        childrenOf.removeValue(forKey: id)?.retire()
+        shownOf.removeValue(forKey: id)?.retire()
+        cueOf.removeValue(forKey: id)?.retire()
+        pausedBatchOf.removeValue(forKey: id)?.retire()
+    }
+
+    /// Drops every held thread no screen has open, and the projections asked
+    /// for them (the app's memory warning). A dropped thread reopens from the
+    /// cache's tail, as at a cold launch.
+    public func purgeClosedThreads() {
+        closedHeld = []
+        for id in Array(models.keys) where opens[id] == nil {
+            releaseProjections(id)
+            quietly { drop(id) }
+        }
+    }
+
+    /// Where the thread went, if this host moved it elsewhere in this process.
+    public func moved(of id: String) -> MovedThread? { moved[id] }
+
+    /// The thread's notes as held, if any.
+    public func notes(of id: String) -> NotesState? { notes[id] }
+
+    /// The prototype's looks as held, if any.
+    public func looks(of id: String) -> LooksState? { looks[id] }
 
     /// The held thread, observed on its own; nil for one not held. A reader
     /// that asked before the thread was held runs again when it is.
@@ -870,7 +919,7 @@ public final class EnvironmentClient {
         if let state = peek(id), !state.rows.isEmpty, state.isLive || peeked[id] == updatedAt {
             return state.rows.suffix(limit).map { $0 }
         }
-        await cacheWrites.drained()
+        await cacheWrites.drained(for: id)
         let cached = (try? await cache.tail(environment.id, sessionId: id, limit: limit))?.rows ?? []
         if !cached.isEmpty, peeked[id] == updatedAt { return cached }
         guard await socket.isOpen,
@@ -878,20 +927,22 @@ public final class EnvironmentClient {
         else { return cached }
         peeked[id] = updatedAt
         let env = environment.id
-        cacheWrites.write { try? await $0.store(env, sessionId: id, rows: page.rows, moreBefore: page.moreBefore) }
+        cacheWrites.write(touching: [id]) { try? await $0.store(env, sessionId: id, rows: page.rows, moreBefore: page.moreBefore) }
         return page.rows
     }
     /// The meta's `updatedAt` each peeked tail was fetched for.
-    private var peeked: [String: Int] = [:]
+    @ObservationIgnored private var peeked: [String: Int] = [:]
 
     /// Shows the thread: its cached tail at once, then one ask when the socket
     /// is up, `session.events {subscribe: true}` from the cache's cursor.
     public func openThread(_ id: String) async {
         opens[id, default: 0] += 1
+        closedHeld.removeAll { $0 == id }
         if models[id] == nil {
             var state = ThreadState()
-            // What this client queued for the cache (a removal, rows pushed before a close) is on disk first.
-            await cacheWrites.drained()
+            // What this client queued for this thread (a removal, rows pushed before a close) is on
+            // disk first; the catch-up's pages for other threads are not waited for.
+            await cacheWrites.drained(for: id)
             if let tail = try? await cache.tail(environment.id, sessionId: id, limit: coldOpenTail) {
                 state.rows = tail.rows
                 state.moreBefore = tail.moreBefore
@@ -943,6 +994,14 @@ public final class EnvironmentClient {
         cancelHistory(id)
         windowFloors[id] = nil
         write(id) { $0.isLive = false }
+        releaseProjections(id)
+        guard models[id] != nil else { return }
+        closedHeld.removeAll { $0 == id }
+        closedHeld.append(id)
+        while closedHeld.count > Self.closedKept {
+            let oldest = closedHeld.removeFirst()
+            if opens[oldest] == nil { quietly { drop(oldest) } }
+        }
     }
 
     /// Older rows: from the cache while it has them, then from the host.
@@ -950,7 +1009,7 @@ public final class EnvironmentClient {
         guard let state = peek(id), !state.isLoadingOlder, state.moreBefore, let first = state.rows.first(where: { $0.ephemeral != true }) else { return }
         write(id) { $0.isLoadingOlder = true }
         defer { write(id) { $0.isLoadingOlder = false } }
-        await cacheWrites.drained()
+        await cacheWrites.drained(for: id)
         let cached = (try? await cache.rows(environment.id, sessionId: id, before: first.seq, limit: olderPage)) ?? []
         if !cached.isEmpty {
             await prepend(id, rows: cached, moreBefore: nil)
@@ -959,7 +1018,7 @@ public final class EnvironmentClient {
         guard await socket.isOpen else { return }
         guard let page = try? await socket.request(Methods.SessionEvents.self, .init(sessionId: id, afterSeq: nil, beforeSeq: first.seq, tail: olderPage, limit: nil)) else { return }
         let env = environment.id
-        cacheWrites.write { try? await $0.store(env, sessionId: id, rows: page.rows, moreBefore: page.moreBefore) }
+        cacheWrites.write(touching: [id]) { try? await $0.store(env, sessionId: id, rows: page.rows, moreBefore: page.moreBefore) }
         await prepend(id, rows: page.rows, moreBefore: page.moreBefore)
     }
 
@@ -998,6 +1057,17 @@ public final class EnvironmentClient {
         }
     }
 
+    /// What a board history load has fetched so far: its rows, the seq it
+    /// asks below next, and the first held row they reach up to. A closed
+    /// socket leaves it here, and the next load goes on from it.
+    private final class HistoryProgress {
+        var before: Int
+        let upTo: Int
+        var rows: [EventRow] = []
+        init(from first: Int) { before = first; upTo = first }
+    }
+    @ObservationIgnored private var historyKept: [String: HistoryProgress] = [:]
+
     /// A transcript-only thread keeps its newest rows in memory. A board
     /// thread keeps the history its fold needs, and a thread whose meta has
     /// not listed yet is not cut either: it may be a board.
@@ -1005,7 +1075,8 @@ public final class EnvironmentClient {
         store.byId[id] != nil && !needsBoardHistory(id)
     }
 
-    private func cancelHistory(_ id: String) {
+    private func cancelHistory(_ id: String, keep: Bool = false) {
+        if !keep { historyKept[id] = nil }
         historyTokens[id] = nil
         historyLoads.removeValue(forKey: id)?.cancel()
         if peek(id)?.isLoadingHistory == true { write(id) { $0.isLoadingHistory = false } }
@@ -1013,6 +1084,9 @@ public final class EnvironmentClient {
 
     /// Fetch pages without publishing each intermediate fold. The transcript
     /// keeps painting its tail; the complete fold is built off the main actor.
+    /// The cache's older rows come first, then the host's pages, which go into
+    /// the cache while it keeps them; a load a closed socket cut short leaves
+    /// what it fetched in `historyKept`, and the next one goes on from there.
     private func loadBoardHistory(_ id: String) {
         guard needsBoardHistory(id), historyLoads[id] == nil,
               let state = peek(id), state.moreBefore,
@@ -1023,6 +1097,13 @@ public final class EnvironmentClient {
             $0.isLoadingHistory = true
             $0.historyError = nil
         }
+        let env = environment.id
+        let heldRows = state.rows.count { $0.ephemeral != true }
+        // Kept rows reach up to the first row held when they were fetched; a fresh
+        // tail that starts above them (a reset page) leaves a gap, so they go.
+        let progress = historyKept[id].flatMap { $0.upTo >= first ? $0 : nil } ?? HistoryProgress(from: first)
+        progress.before = min(progress.before, first)
+        historyKept[id] = progress
         historyLoads[id] = Task { [weak self] in
             guard let self else { return }
             defer {
@@ -1032,19 +1113,35 @@ public final class EnvironmentClient {
                     self.write(id) { $0.isLoadingHistory = false }
                 }
             }
-            var before = first
-            var older: [EventRow] = []
             do {
-                while before > 1 {
+                await self.cacheWrites.drained(for: id)
+                var fromCache = true
+                while progress.before > 1 {
                     try Task.checkCancellation()
+                    if fromCache {
+                        let cached = (try? await self.cache.rows(env, sessionId: id, before: progress.before, limit: olderPage)) ?? []
+                        guard self.historyTokens[id] == token else { return }
+                        if let next = cached.map(\.seq).min(), next < progress.before {
+                            progress.rows.append(contentsOf: cached)
+                            progress.before = next
+                            continue
+                        }
+                        fromCache = false
+                    }
+                    let before = progress.before
                     let page = try await self.socket.request(Methods.SessionEvents.self, .init(sessionId: id, afterSeq: nil, beforeSeq: before, tail: olderPage, limit: nil))
                     guard self.historyTokens[id] == token else { return }
                     let rows = page.rows.filter { $0.ephemeral != true && $0.seq < before }
-                    older.append(contentsOf: rows)
+                    // Pages past what the cache keeps of a thread would be pruned as they land.
+                    if heldRows + progress.rows.count < cacheRowsPerThread {
+                        self.cacheWrites.write(touching: [id]) { try? await $0.store(env, sessionId: id, rows: rows, moreBefore: page.moreBefore) }
+                    }
+                    progress.rows.append(contentsOf: rows)
                     if !page.moreBefore { break }
                     guard let next = rows.map(\.seq).min(), next < before else { throw TransportError.notConnected }
-                    before = next
+                    progress.before = next
                 }
+                let older = progress.rows
                 // A live push or an older transcript page can land during the
                 // off-actor fold. Rebuild against that revision before publishing.
                 while let current = self.peek(id), self.historyTokens[id] == token {
@@ -1062,6 +1159,7 @@ public final class EnvironmentClient {
                         latest.moreBefore = false
                         latest.revision += 1
                     }
+                    if self.historyKept[id] === progress { self.historyKept[id] = nil }
                     break
                 }
             } catch {
@@ -1085,7 +1183,7 @@ public final class EnvironmentClient {
         if let cached = try? await cache.body(environment.id, sessionId: sessionId, seq: seq) { return cached }
         guard let answer = try? await socket.request(Methods.SessionRowBody.self, .init(sessionId: sessionId, seq: seq)) else { return nil }
         let env = environment.id
-        cacheWrites.write { try? await $0.storeBody(env, sessionId: sessionId, seq: seq, row: answer.row) }
+        cacheWrites.write(touching: [sessionId]) { try? await $0.storeBody(env, sessionId: sessionId, seq: seq, row: answer.row) }
         return answer.row
     }
 
@@ -1178,10 +1276,15 @@ public final class EnvironmentClient {
                 self?.lookPictures.forgetFailures()
                 await self?.reloadLooks()
             }
+            // A resume that failed leaves an empty thread loading, as `openThread` does: the next
+            // resume's page ends it, or the host's refusal. A thread with nothing to change is not written.
             for (id, model) in models where subscriptions.has(id) {
                 let live = subscriptions.isLive(id)
+                let held = model.value
+                let loading = held.isLoading && !live && held.rows.isEmpty
+                guard held.isLoading != loading || held.isLive != live else { continue }
                 model.mutate {
-                    $0.isLoading = false
+                    $0.isLoading = loading
                     $0.isLive = live
                 }
             }
@@ -1193,7 +1296,8 @@ public final class EnvironmentClient {
             focusSignal.reconnected()
             subscriptions.sessionChanged()
             extras.connectionLost()
-            for id in Array(historyLoads.keys) { cancelHistory(id) }
+            // What a cut history load fetched stays for the next socket's load.
+            for id in Array(historyLoads.keys) { cancelHistory(id, keep: true) }
             for model in models.values where model.value.isLive { model.mutate { $0.isLive = false } }
         }
     }
@@ -1350,7 +1454,7 @@ public final class EnvironmentClient {
             // remembers where it went for a screen that is open on it.
             ingress.flush()
             let record = MovedThread(sessionId: value.id, to: value.to, subagents: value.sessionIds.filter { $0 != value.id }, at: Int(Date().timeIntervalSince1970 * 1000))
-            for id in [value.id] + record.subagents { moved[id] = record }
+            for id in [value.id] + record.subagents where moved[id] != record { moved[id] = record }
             heard(value.sessionIds)
             removeSessions(value.sessionIds)
         case .events(let value):
@@ -1386,7 +1490,7 @@ public final class EnvironmentClient {
         case .board(let value):
             changeBoard(value.masterId) { $0.digests[value.sessionId] = value.digest }
         case .boardStatus(let value):
-            changeBoard(value.masterId) { $0.status = value.status }
+            changeBoard(value.masterId, now: true) { $0.status = value.status }
         case .boardEta(let value):
             changeBoard(value.masterId) { $0.eta = value.eta } // when the batch is done, what has not started
         case .boardSeen(let value):
@@ -1454,7 +1558,7 @@ public final class EnvironmentClient {
                 // A block of streaming previews alone holds nothing the cache keeps.
                 if rows.contains(where: { $0.ephemeral != true }) {
                     let env = environment.id
-                    cacheWrites.write { try? await $0.store(env, sessionId: sessionId, rows: rows) }
+                    cacheWrites.write(touching: [sessionId]) { try? await $0.store(env, sessionId: sessionId, rows: rows) }
                 }
             case .liveEdits(let edits):
                 // The host's live diff of a file a thread is changing: into that
@@ -1473,7 +1577,8 @@ public final class EnvironmentClient {
                 }
             case .sessions(let metas):
                 // A thread listed here again (moved back) is no longer away.
-                for meta in metas { moved[meta.id] = nil }
+                // A `_modify` write notifies even when nothing was there, so only a held id is cleared.
+                if !moved.isEmpty { for meta in metas where moved[meta.id] != nil { moved[meta.id] = nil } }
                 heard(metas.map(\.id))
                 merge(metas)
             }
@@ -1584,18 +1689,22 @@ public final class EnvironmentClient {
         for id in ids {
             windowFloors[id] = nil
             quietly { drop(id) }
+            releaseProjections(id)
             subscriptions.remove(id)
+            closedHeld.removeAll { $0 == id }
             cancelHistory(id)
             localSeen[id] = nil
+            // Each observed map is written only when it holds the id: a `_modify` write of nil
+            // notifies every reader of the map even when nothing was there.
             peeked[id] = nil
-            notes[id] = nil // iOS 18: a removed thread's notes go with it
-            looks[id] = nil
+            if notes[id] != nil { notes[id] = nil } // iOS 18: a removed thread's notes go with it
+            if looks[id] != nil { looks[id] = nil }
         }
         readMarks.forget(ids)
         forgetBoardChildren(gone)
         refreshSeen()
         let env = environment.id
-        cacheWrites.write { try? await $0.removeSessions(env, ids) }
+        cacheWrites.write(touching: Set(ids)) { try? await $0.removeSessions(env, ids) }
     }
 
     /// Publishes a change to one thread with the view's motion only when that
@@ -1644,7 +1753,7 @@ public final class EnvironmentClient {
         if visibleThread == id { markSeen(id) }
         let env = environment.id
         let moreBefore = page.reset || tailFirst ? page.moreBefore : nil
-        cacheWrites.write { try? await $0.store(env, sessionId: id, rows: page.rows, moreBefore: moreBefore, reset: page.reset) }
+        cacheWrites.write(touching: [id]) { try? await $0.store(env, sessionId: id, rows: page.rows, moreBefore: moreBefore, reset: page.reset) }
         loadBoardHistory(id)
     }
 
@@ -1725,5 +1834,12 @@ public final class EnvironmentClient {
         fold.carryLiveEdits(from: previous)
         PerfOffMain.counted()
         return (rows, fold, !fresh.isEmpty)
+    }
+}
+
+extension ClientRegistry {
+    /// Every host drops the threads no screen has open (`EnvironmentClient.purgeClosedThreads`).
+    public func purgeClosedThreads() {
+        for client in clients.values { client.purgeClosedThreads() }
     }
 }

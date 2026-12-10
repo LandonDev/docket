@@ -479,6 +479,86 @@ private func markedSession(_ id: String, updatedAt: Int, readAt: Int) -> Session
         await rig.client.stop()
     }
 
+    @Test func `a board folds the history the cache holds before asking the host`() async throws {
+        let cache = try SessionCache.inMemory()
+        try await cache.store("env_test", sessionId: "s1", rows: (1...800).map { textRow("s1", seq: $0) }, moreBefore: false)
+        let rig = try ClientRig(cache: cache)
+        await rig.client.start()
+        let fake = await rig.sockets.socket(0)
+        fake.hello()
+        await rig.answerShell(fake, sessions: [sampleSession("s1")])
+        #expect(await rig.wait { rig.client.hasShell })
+        await rig.client.openThread("s1")
+        #expect(rig.client.threads["s1"]?.rows.first?.seq == 501)
+        let resume = try #require(await rig.waitForRequest(fake, "session.events"))
+        fake.answer(id: resume.id, result: json(EventsPage(rows: [], moreBefore: false, moreAfter: false, reset: false, subscribed: true)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.rows.count == 800 && rig.client.threads["s1"]?.isLoadingHistory == false })
+        #expect(rig.client.threads["s1"]?.moreBefore == false)
+        // The cache held it all: the host was asked only for the resume.
+        #expect(rig.sent(fake, "session.events").count == 1)
+        await rig.client.stop()
+    }
+
+    @Test func `a board's history goes into the cache, and a drop mid-load goes on from the page it reached`() async throws {
+        let rig = try ClientRig()
+        await rig.client.start()
+        let first = await rig.sockets.socket(0)
+        first.hello()
+        await rig.answerShell(first, sessions: [sampleSession("s1")])
+        #expect(await rig.wait { rig.client.hasShell })
+        await rig.client.openThread("s1")
+        let tail = try #require(await rig.waitForRequest(first, "session.events"))
+        first.answer(id: tail.id, result: json(EventsPage(rows: (301...600).map { textRow("s1", seq: $0) }, moreBefore: true, moreAfter: false, reset: false, subscribed: true)))
+        let page = try #require(await rig.waitForRequest(first, "session.events", count: 2))
+        #expect(page.params["beforeSeq"] == .number(301))
+        first.answer(id: page.id, result: json(EventsPage(rows: (101...300).map { textRow("s1", seq: $0) }, moreBefore: true, moreAfter: false, reset: false)))
+        let cut = try #require(await rig.waitForRequest(first, "session.events", count: 3))
+        #expect(cut.params["beforeSeq"] == .number(101))
+
+        first.serverClose(code: 1006)
+        #expect(await rig.wait { rig.client.status.transport == .reconnecting })
+        await rig.clock.advance(ms: 750)
+        let second = await rig.sockets.socket(1)
+        second.hello()
+        await rig.answerShell(second, sessions: [sampleSession("s1")])
+        let resume = try #require(await rig.waitForRequest(second, "session.events"))
+        second.answer(id: resume.id, result: json(EventsPage(rows: [], moreBefore: false, moreAfter: false, reset: false, subscribed: true)))
+        // Rows 101...300 came before the drop: the load asks only for what is still missing.
+        let rest = try #require(await rig.waitForRequest(second, "session.events", count: 2))
+        #expect(rest.params["beforeSeq"] == .number(101))
+        second.answer(id: rest.id, result: json(EventsPage(rows: (1...100).map { textRow("s1", seq: $0) }, moreBefore: false, moreAfter: false, reset: false)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.rows.count == 600 && rig.client.threads["s1"]?.isLoadingHistory == false })
+        #expect(seqs(rig.client.threads["s1"]!.rows) == Array(1...600))
+        #expect(await rig.waitAsync { (try? await rig.cache.oldestSeq("env_test", sessionId: "s1")) == 1 })
+        await rig.client.stop()
+    }
+
+    @Test func `a reconnect whose resume fails leaves an empty thread loading`() async throws {
+        let rig = try ClientRig()
+        await rig.client.start()
+        let first = await rig.sockets.socket(0)
+        first.hello()
+        await rig.answerShell(first, sessions: [clientSession("s1")])
+        #expect(await rig.wait { rig.client.status.fresh })
+        await rig.client.openThread("s1")
+        let events = try #require(await rig.waitForRequest(first, "session.events"))
+        first.refuse(id: events.id, error: "replay failed")
+        first.serverClose(code: 1006)
+        #expect(await rig.wait { rig.client.status.transport == .reconnecting })
+        await rig.clock.advance(ms: 750)
+        let second = await rig.sockets.socket(1)
+        second.hello()
+        await rig.answerShell(second, sessions: [clientSession("s1")])
+        let resume = try #require(await rig.waitForRequest(second, "session.events"))
+        second.refuse(id: resume.id, error: "replay failed")
+        try await Task.sleep(for: .milliseconds(60))
+        // Ended here, an empty thread read as loaded and empty.
+        #expect(rig.client.threads["s1"]?.rows.isEmpty == true)
+        #expect(rig.client.threads["s1"]?.isLoading == true)
+        #expect(rig.client.threads["s1"]?.isLive == false)
+        await rig.client.stop()
+    }
+
     @Test func `a stalled history page leaves the board marked incomplete and keeps the tail`() async throws {
         let rig = try ClientRig()
         await rig.client.start()

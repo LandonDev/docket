@@ -305,6 +305,18 @@ private final class BatchRig {
         #expect(rig.client.board("m")?.status?.line == "second")
     }
 
+    @Test("a status lands at once inside the window, with the digests waiting for it") func statusAtOnce() async throws {
+        let rig = try BatchRig()
+        rig.client.changeBoard("m") { $0.status = status("first") }
+        await rig.clock.advance(ms: 100)
+        rig.client.changeBoard("m") { $0.digests["a"] = BoardDigest(state: "one") }
+        #expect(rig.client.board("m")?.digests["a"] == nil)
+        rig.client.changeBoard("m", now: true) { $0.status = status("second", at: 20) }
+        #expect(rig.client.board("m")?.status?.line == "second")
+        #expect(rig.client.board("m")?.digests["a"]?.state == "one")
+        #expect(rig.client.boardPending["m"] == nil)
+    }
+
     @Test("the pushes decode off the wire and reach the board") func pushesOffTheWire() async throws {
         let rig = try BatchRig()
         let fake = await rig.open()

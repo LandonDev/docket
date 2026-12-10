@@ -23,7 +23,9 @@ public enum KeyStoreError: Error, Hashable, Sendable, LocalizedError {
 }
 
 /// Generic-password items, one per environment id, readable after the first
-/// unlock and never backed up to another device.
+/// unlock and never backed up to another device. A key read once is held in
+/// memory for the process (`KeyMemo`), so a media request does not pay a
+/// Keychain round trip on the main actor each time.
 public struct KeychainKeyStore: KeyStore {
     public let service: String
 
@@ -40,6 +42,14 @@ public struct KeychainKeyStore: KeyStore {
     }
 
     public func key(for environmentId: String) throws -> String? {
+        try KeyMemo.shared.key(memoKey(environmentId)) { () throws in try read(environmentId) }
+    }
+
+    private func memoKey(_ environmentId: String) -> String {
+        "\(service)\n\(environmentId)"
+    }
+
+    private func read(_ environmentId: String) throws -> String? {
         var query = query(environmentId)
         query[kSecReturnData] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
@@ -57,6 +67,13 @@ public struct KeychainKeyStore: KeyStore {
     }
 
     public func set(_ key: String, for environmentId: String) throws {
+        // Forgotten first: a failed write leaves the next read to the Keychain.
+        KeyMemo.shared.set(nil, for: memoKey(environmentId))
+        try write(key, for: environmentId)
+        KeyMemo.shared.set(key, for: memoKey(environmentId))
+    }
+
+    private func write(_ key: String, for environmentId: String) throws {
         let data = Data(key.utf8)
         let update: [CFString: Any] = [kSecValueData: data]
         let status = SecItemUpdate(query(environmentId) as CFDictionary, update as CFDictionary)
@@ -70,8 +87,33 @@ public struct KeychainKeyStore: KeyStore {
     }
 
     public func remove(for environmentId: String) throws {
+        KeyMemo.shared.set(nil, for: memoKey(environmentId))
         let status = SecItemDelete(query(environmentId) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeyStoreError.keychain(status) }
+    }
+}
+
+/// Keys read from a slow store, held for the process and shared by every
+/// `KeychainKeyStore`, so one store's write is every other's next read. A
+/// missing key is not held: a key paired later is read when it lands.
+final class KeyMemo: Sendable {
+    static let shared = KeyMemo()
+    private let keys = Mutex<[String: String]>([:])
+
+    /// The held key, else `load`'s, held when found. The lock spans the load,
+    /// so a `set` cannot be overwritten by a read that started before it.
+    func key(_ account: String, load: () throws -> String?) throws -> String? {
+        try keys.withLock { (keys) throws -> String? in
+            if let held = keys[account] { return held }
+            let loaded = try load()
+            keys[account] = loaded
+            return loaded
+        }
+    }
+
+    /// Holds `key` for `account`; nil forgets it.
+    func set(_ key: String?, for account: String) {
+        keys.withLock { $0[account] = key }
     }
 }
 

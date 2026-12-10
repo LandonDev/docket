@@ -29,12 +29,12 @@ extension EnvironmentClient {
         // leave the thread with no doc and no error for the sheet to find.
         let fetch = Task { [weak self] () -> ThreadNotesDoc? in
             guard let self else { return nil }
-            defer { self.notes[sessionId]?.isLoading = false }
+            defer { if self.notes[sessionId]?.isLoading == true { self.notes[sessionId]?.isLoading = false } }
             do {
                 let doc = try await self.request(Methods.SessionNotesGet.self, .init(sessionId: sessionId))
                 // A thread removed during the fetch stays gone.
-                guard self.notes[sessionId] != nil else { return doc }
-                self.notes[sessionId] = NotesState(doc: doc)
+                guard let held = self.notes[sessionId] else { return doc }
+                if held != NotesState(doc: doc, isLoading: held.isLoading) { self.notes[sessionId] = NotesState(doc: doc) }
                 return doc
             } catch {
                 if self.notes[sessionId] != nil { self.notes[sessionId]?.error = ActionError.wrap(error) }
@@ -50,7 +50,7 @@ extension EnvironmentClient {
         if let block = operateBlock { throw ActionError.blocked(block) }
         do {
             let doc = try await request(Methods.SessionNotesSet.self, .init(sessionId: sessionId, text: text))
-            if session(sessionId) != nil { notes[sessionId] = NotesState(doc: doc) }
+            if session(sessionId) != nil, notes[sessionId] != NotesState(doc: doc) { notes[sessionId] = NotesState(doc: doc) }
             return doc
         } catch {
             throw ActionError.wrap(error)
