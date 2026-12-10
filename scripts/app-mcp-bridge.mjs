@@ -194,7 +194,7 @@ const CITE_TOOL_PARAMS = {
 const HOST_PARAM = {
   type: 'string',
   description:
-    "Which host runs it: omit for this machine; `mac` for this thread's Mac (or the only Mac linked), or a host's environment id. Use a Mac host for anything that needs Xcode, the iOS simulator, a Mac app, or files that live on the Mac: the thread runs there, as an ordinary thread the Mac app shows under This Mac, and its agent id comes back as `<host>:<id>` so every later call reaches it."
+    "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the default Mac, or a host's environment id. Use a Mac host for anything that needs Xcode, the iOS simulator, a Mac app, or files that live on the Mac: the thread runs there, as an ordinary thread the Mac app shows under This Mac, and its agent id comes back as `<host>:<id>` so every later call reaches it."
 }
 
 /** Fields a single spawn_agent and each batch entry share. */

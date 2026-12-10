@@ -195,6 +195,8 @@ Read the file a task touches before changing that subject.
   `<uuid>:call_…` frames make no rows (`isSubagentCall`).
   [docs/agents/antigravity.md](docs/agents/antigravity.md)
 - **The giver** — `give`, `device` (devices/). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
+- **Several computers** — `mac` names the thread's own Mac, else the default Mac, never a PC (`defaultMac`,
+  src/shared/hostOrder.ts; remote/macChoice.ts). [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)

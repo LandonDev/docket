@@ -194,7 +194,8 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   `addon_sign_in` runs the OAuth sign-in where a browser opens: on the Mac
   at once, from the box as the peer call `addons.signIn`
   (addons/signInPeer.ts, offer `ADDON_SIGN_IN_OFFER`) to the thread's
-  bridged Mac or the one Mac that offers; the Mac mints and hands the grant
+  bridged Mac, else the default Mac that offers (the rule `mac` follows,
+  remote/macChoice.ts), never a PC; the Mac mints and hands the grant
   back as Settings' Sign in… does. It waits up to three minutes
   (`ADDON_SIGN_IN_WAIT_MS`) and answers in words; a second call joins the
   running sign-in (no second tab, no second card), `cancel: true` ends only

@@ -53,6 +53,18 @@ describe('startOnHostOf', () => {
     // A host not heard from yet counts as not a Mac, as the settings home reads it.
     expect(startOnHostOf([{ environmentId: 'env_new' }], (id) => platforms[id], 'box')).toBe('env_new')
   })
+
+  it('`mac` is the asker\'s own Mac when it holds a copy, else the default Mac, never a PC', () => {
+    const fleet: Record<string, string> = { env_16: 'darwin', env_14: 'darwin', env_mini: 'darwin', env_000pc: 'win32' }
+    const all = Object.keys(fleet).map((environmentId) => ({ environmentId }))
+    const of = (id: string) => fleet[id]
+    expect(startOnHostOf(all, of, 'mac', { own: 'env_mini' })).toBe('env_mini')
+    expect(startOnHostOf(all, of, 'mac', { own: 'env_000pc' })).toBe('env_14')
+    expect(startOnHostOf(all, of, 'mac', { order: ['env_16'] })).toBe('env_16')
+    expect(startOnHostOf(all, of, 'mac', { giver: 'env_mini' })).toBe('env_mini')
+    expect(startOnHostOf(all, of, 'mac')).toBe('env_14')
+    expect(startOnHostOf([{ environmentId: 'env_000pc' }], of, 'mac', { own: 'env_000pc' })).toBeNull()
+  })
 })
 
 describe('Thread defaults carry it', () => {

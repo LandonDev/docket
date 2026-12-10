@@ -1,25 +1,27 @@
 import { PUBLISH_OFFER, type PublishRun, type PublishStartArgs } from '@shared/contract-publish'
+import { ANY_MAC, type MacChoice } from './macChoice'
 import { PeerCalls, PeerOfflineError } from './peerCalls'
 
 export interface PeerPublishDeps {
   environmentId: string
   calls: PeerCalls
   macPeerOf: (sessionId: string) => string | null
+  /** What `mac` means here (macChoice.ts); unset, every registered host is a Mac. */
+  macs?: MacChoice
 }
 
 /** The box half: one publish call carries the Mac job's output and final status. */
 export class PeerPublish {
   constructor(private readonly deps: PeerPublishDeps) {}
 
+  /** The Mac a thread's publish runs on: its own Mac when that one publishes, else the default Mac that does (macChoice.ts). */
   resolveMac(sessionId: string): string {
+    const macs = this.deps.macs ?? ANY_MAC
     const bridged = this.deps.macPeerOf(sessionId)
-    if (bridged && this.deps.calls.online(bridged, PUBLISH_OFFER)) return bridged
-    const registered = this.deps.calls.registeredIds(PUBLISH_OFFER)
-    if (registered.length === 1) return registered[0]
-    if (!registered.length) throw new Error('no Mac paired')
-    throw new Error(
-      `several Macs are linked (${registered.join(', ')}): pick one for this thread with macBridge.thread.set (the thread menu, "Mac bridge")`
-    )
+    if (bridged && macs.isMac(bridged) && this.deps.calls.online(bridged, PUBLISH_OFFER)) return bridged
+    const mac = macs.pick(this.deps.calls.registeredIds(PUBLISH_OFFER))
+    if (!mac) throw new Error('no Mac paired')
+    return mac
   }
 
   start(

@@ -12,6 +12,7 @@ import { HostLinks } from './remote/hostLinks'
 import { BatchTimeline } from './batchTimeline'
 import { openDb, Store } from './db'
 import { PeerCalls, handlePeerRequest, servePeerCall, type LinkRequest, type PeerCallHandler, type PeerSocket } from './remote/peerCalls'
+import { macChoice, type MacChoice } from './remote/macChoice'
 
 type Call = Extract<MacBridgePush, { push: 'peer.call' }>
 const MAC = `env_${'m'.repeat(22)}`
@@ -22,10 +23,10 @@ const BOX2 = `env_${'x'.repeat(22)}`
 const parent = { id: 'box-thread', title: 'Box thread', permission: 'auto', cwd: '/srv/agents/work/temp-code', status: 'running', archived: false, provider: 'claude' } as unknown as SessionMeta
 
 /** A fake Mac on an in-process link: serves thread.* calls through `handler`. */
-function mac(calls: PeerCalls, envId: string, handler: PeerCallHandler, connection: number, reach = true) {
+function mac(calls: PeerCalls, envId: string, handler: PeerCallHandler, connection: number, reach = true, as: { platform?: string; keyId?: string } = {}) {
   const socket: PeerSocket & { remote: boolean } = {
     connection,
-    keyId: 'k',
+    keyId: as.keyId ?? 'k',
     remote: true,
     send: (frame: ServerFrame) => {
       if (!('push' in frame) || frame.push !== 'peer.call') return
@@ -34,7 +35,8 @@ function mac(calls: PeerCalls, envId: string, handler: PeerCallHandler, connecti
   }
   const request = async (method: string, p?: unknown): Promise<unknown> =>
     handlePeerRequest(calls, socket, { method, params: p } as Parameters<typeof handlePeerRequest>[2])
-  handlePeerRequest(calls, socket, { method: 'peer.register', params: { from: envId, offers: ['mac-bridge', CROSS_HOST_OFFER, ...(reach ? [CROSS_HOST_REACH] : [])] } })
+  const build = as.platform ? { build: { release: 1, version: '1.0.1', sha: null, platform: as.platform } } : {}
+  handlePeerRequest(calls, socket, { method: 'peer.register', params: { from: envId, offers: ['mac-bridge', CROSS_HOST_OFFER, ...(reach ? [CROSS_HOST_REACH] : [])], ...build } })
   return socket
 }
 
@@ -50,6 +52,8 @@ function setup(
     rulesOf?: ConstructorParameters<typeof CrossHostAgents>[0]['rulesOf']
     /** The Mac says it asks the reach rule (CROSS_HOST_REACH): absent from an older Mac. */
     reach?: boolean
+    /** What `mac` means (remote/macChoice.ts), given the registry; unset, every host is a Mac. */
+    macs?: (calls: PeerCalls) => MacChoice
   } = {}
 ) {
   const calls = new PeerCalls(BOX, () => {})
@@ -111,6 +115,7 @@ function setup(
     links: new HostLinks({ calls, offer: CROSS_HOST_OFFER, link: (id) => linked[id] ?? null, linkIds: () => Object.keys(linked) }),
     link: (id) => linked[id] ?? null,
     macPeerOf: () => opts.bridged ?? null,
+    ...(opts.macs ? { macs: opts.macs(calls) } : {}),
     hostName: (id) => (id === MAC ? 'Landon Mac' : id === BOX2 ? 'The box' : null),
     workRoot: () => '/srv/agents/work',
     landing: opts.landing,
@@ -209,7 +214,7 @@ describe('CrossHostAgents: a reader inside the fence on an older source (A R8-O1
 })
 
 describe('CrossHostAgents: which Mac', () => {
-  it('an explicit id must be registered with the threads offer; `mac` and nothing mean the bridge peer, else the only Mac', () => {
+  it('an explicit id must be registered with the threads offer; `mac` and nothing mean the bridge peer, else the default Mac', () => {
     const { agents } = setup()
     expect(agents.resolveHost('box-thread', MAC)).toBe(MAC)
     expect(() => agents.resolveHost('box-thread', MAC2)).toThrow('offline')
@@ -227,9 +232,61 @@ describe('CrossHostAgents: which Mac', () => {
     const { agents, calls } = setup()
     mac(calls, MAC2, async () => ({}), 2)
     expect(() => agents.resolveHost('box-thread')).toThrow('macBridge.thread.set')
+    expect(agents.resolveHost('box-thread', 'mac')).toBe(MAC)
     calls.drop(1)
     calls.drop(2)
     expect(() => agents.resolveHost('box-thread')).toThrow('no Mac is linked')
+  })
+})
+
+describe('CrossHostAgents: `mac` means a Mac', () => {
+  const MINI = `env_${'a'.repeat(22)}`
+  const PC = `env_${'0'.repeat(22)}`
+  const GIVER_KEY = 'giver-key'
+  /** Three Macs and a PC registered: the first Mac (MAC) is the giver's, MINI sorts first of the Macs, the PC first of all. */
+  function fleet(opts: { bridged?: string; order?: string[] } = {}) {
+    const made = setup({ bridged: opts.bridged, macs: (calls) => macChoice({ calls, giverKey: () => GIVER_KEY, order: () => opts.order ?? [] }) })
+    const { calls } = made
+    calls.drop(1)
+    mac(calls, MAC, async () => ({}), 1, true, { platform: 'darwin', keyId: GIVER_KEY })
+    mac(calls, MAC2, async () => ({}), 2, true, { platform: 'darwin' })
+    mac(calls, MINI, async () => ({}), 3, true, { platform: 'darwin' })
+    mac(calls, PC, async () => ({}), 4, true, { platform: 'win32' })
+    return made
+  }
+
+  it("is the giver's Mac with no order, however many Macs and PCs are online", () => {
+    const { agents } = fleet()
+    expect(agents.resolveHost('box-thread', 'mac')).toBe(MAC)
+    expect(agents.hostsOnline().filter((h) => h.alias === 'mac').map((h) => h.id)).toEqual([MAC])
+  })
+
+  it('is the first of his order online', () => {
+    const { agents, calls } = fleet({ order: [MAC2, MINI] })
+    expect(agents.resolveHost('box-thread', 'mac')).toBe(MAC2)
+    calls.drop(2)
+    expect(agents.resolveHost('box-thread', 'mac')).toBe(MINI)
+  })
+
+  it("is the Mac whose id sorts first while the giver's sleeps, never the PC", () => {
+    const { agents, calls } = fleet()
+    calls.drop(1)
+    expect(agents.resolveHost('box-thread', 'mac')).toBe(MINI)
+    calls.drop(3)
+    calls.drop(2)
+    expect(() => agents.resolveHost('box-thread', 'mac')).toThrow('no Mac is linked')
+    expect(agents.resolveHost('box-thread', PC)).toBe(PC)
+  })
+
+  it("is the thread's own Mac when its bridge names one, and not when it names the PC", () => {
+    expect(fleet({ bridged: MINI }).agents.resolveHost('box-thread', 'mac')).toBe(MINI)
+    const onPc = fleet({ bridged: PC }).agents
+    expect(onPc.resolveHost('box-thread', 'mac')).toBe(MAC)
+    expect(onPc.resolveHost('box-thread')).toBe(PC)
+  })
+
+  it('nothing named still refuses among several hosts with no bridge', () => {
+    expect(() => fleet().agents.resolveHost('box-thread')).toThrow('several hosts are linked')
   })
 })
 

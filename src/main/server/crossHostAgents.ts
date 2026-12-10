@@ -53,6 +53,7 @@ import type { HostTransport } from './remote/hostLinks'
 import { nanoid } from 'nanoid'
 import { ARCHIVE_THREADS_TOOL_NAME } from '@shared/gate'
 import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from './remote/peerCalls'
+import { ANY_MAC, type MacChoice } from './remote/macChoice'
 import { WorkRefused } from './work/scope'
 
 /**
@@ -268,6 +269,8 @@ export interface CrossHostAgentsDeps {
   link?: (envId: string) => LinkRequest | null
   /** The Mac a thread's bridge names (macTools.ts macPeerOf), if any. */
   macPeerOf: (sessionId: string) => string | null
+  /** What `mac` means here (remote/macChoice.ts); unset, every registered host is a Mac. */
+  macs?: MacChoice
   /** Hosts this host knows by name, for the error text. */
   hostName?: (envId: string) => string | null
   /** Where this host's checkouts live (workRoot.ts): sent with the cwd so the other host can map `<root>/<name>`. */
@@ -349,6 +352,10 @@ export class CrossHostAgents {
     this.log = deps.log ?? ((line) => console.log(`[cross-host] ${line}`))
   }
 
+  private get macs(): MacChoice {
+    return this.deps.macs ?? ANY_MAC
+  }
+
   private now(): number {
     return this.deps.now?.() ?? Date.now()
   }
@@ -365,10 +372,10 @@ export class CrossHostAgents {
 
   /**
    * The host a thread means by `environmentId`: an id is itself; `mac` is
-   * the thread's Mac bridge peer, else the only host registered here; `box`
-   * the only host linked from here; nothing is the bridge peer, else the
-   * only host reachable either way. Throws the refusal that tells the model
-   * what to set.
+   * the thread's Mac bridge peer when that is a Mac, else the default Mac
+   * registered here (remote/macChoice.ts), never a PC; `box` the only host
+   * linked from here; nothing is the bridge peer, else the only host
+   * reachable either way. Throws the refusal that tells the model what to set.
    */
   resolveHost(sessionId: string, environmentId?: string | null): string {
     const reachable = this.deps.links.reachable()
@@ -386,17 +393,21 @@ export class CrossHostAgents {
       throw new Error(`several hosts are linked from here (${linked.map((r) => r.id).join(', ')}): pass environmentId`)
     }
     const bridged = this.deps.macPeerOf(sessionId)
-    if (bridged) {
+    if (bridged && (wanted !== MAC_HOST_ALIAS || this.macs.isMac(bridged))) {
       const refusal = this.deps.links.refusal(bridged)
       if (refusal) throw new Error(refusal.replace(/^host offline/, 'Mac offline'))
       return bridged
     }
-    const pool = wanted === MAC_HOST_ALIAS ? reachable.filter((r) => r.via === 'registered') : reachable
+    const noMac =
+      'no Mac is linked to this host right now: open the Mac app, or name the host with macBridge.thread.set (the thread menu, "Mac bridge")'
+    if (wanted === MAC_HOST_ALIAS) {
+      const mac = this.macs.pick(reachable.filter((r) => r.via === 'registered').map((r) => r.id))
+      if (mac) return mac
+      throw new Error(noMac)
+    }
+    const pool = reachable
     if (pool.length === 1) return pool[0].id
-    if (pool.length === 0)
-      throw new Error(
-        'no Mac is linked to this host right now: open the Mac app, or name the host with macBridge.thread.set (the thread menu, "Mac bridge")'
-      )
+    if (pool.length === 0) throw new Error(noMac)
     throw new Error(
       `several hosts are linked (${pool.map((r) => r.id).join(', ')}): pass environmentId, or pick one for this thread with macBridge.thread.set (the thread menu, "Mac bridge")`
     )
@@ -405,12 +416,12 @@ export class CrossHostAgents {
   /** The hosts a thread could start a thread on right now, for tool text: each with its name and the alias that names it. */
   hostsOnline(): { id: string; name: string; alias: typeof MAC_HOST_ALIAS | typeof BOX_HOST_ALIAS | null }[] {
     const reachable = this.deps.links.reachable()
-    const registered = reachable.filter((r) => r.via === 'registered')
+    const mac = this.macs.pick(reachable.filter((r) => r.via === 'registered').map((r) => r.id))
     const linked = reachable.filter((r) => r.via === 'link')
     return reachable.map((r) => ({
       id: r.id,
       name: this.deps.hostName?.(r.id) ?? r.id,
-      alias: r.via === 'registered' ? (registered.length === 1 ? MAC_HOST_ALIAS : null) : linked.length === 1 ? BOX_HOST_ALIAS : null
+      alias: r.via === 'registered' ? (r.id === mac ? MAC_HOST_ALIAS : null) : linked.length === 1 ? BOX_HOST_ALIAS : null
     }))
   }
 

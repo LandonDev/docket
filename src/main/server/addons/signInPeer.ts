@@ -11,6 +11,7 @@ import {
 } from '@shared/contract-addonSignIn'
 import { SIGNIN_NO_MAC, SIGNIN_NOT_SYNCED } from '@shared/addonGrantWords'
 import { PeerOfflineError, servePeerCall, type LinkRequest, type PeerCalls } from '../remote/peerCalls'
+import { ANY_MAC, type MacChoice } from '../remote/macChoice'
 import type { AddonGrants } from './addonGrants'
 
 /**
@@ -36,16 +37,18 @@ export interface AddonSignInRouteDeps {
   calls: Pick<PeerCalls, 'call' | 'online' | 'registeredIds'>
   /** The Mac a thread's bridge names (macTools.macPeerOf), if any. */
   macPeerOf: (sessionId: string) => string | null
+  /** What `mac` means here (remote/macChoice.ts); unset, every registered host is a Mac. */
+  macs?: MacChoice
 }
 
-/** The Mac for a thread's sign-in: its bridged Mac if that one offers, else the one Mac that does. */
+/** The Mac for a thread's sign-in: its own Mac if that one offers, else the default Mac that does (remote/macChoice.ts). */
 function macFor(deps: AddonSignInRouteDeps, sessionId: string): string {
+  const macs = deps.macs ?? ANY_MAC
   const bridged = deps.macPeerOf(sessionId)
-  if (bridged && deps.calls.online(bridged, ADDON_SIGN_IN_OFFER)) return bridged
-  const offering = deps.calls.registeredIds(ADDON_SIGN_IN_OFFER)
-  if (offering.length === 1) return offering[0]!
-  if (!offering.length) throw new Error(SIGNIN_NO_MAC)
-  throw new Error(`refused: several Macs are linked; pick one for this thread in the thread menu's "Mac bridge"`)
+  if (bridged && macs.isMac(bridged) && deps.calls.online(bridged, ADDON_SIGN_IN_OFFER)) return bridged
+  const mac = macs.pick(deps.calls.registeredIds(ADDON_SIGN_IN_OFFER))
+  if (!mac) throw new Error(SIGNIN_NO_MAC)
+  return mac
 }
 
 export function addonSignInRoute(deps: AddonSignInRouteDeps): AddonSignInRoute {

@@ -2,7 +2,7 @@ import type { EnsureLinkedArgs } from "@server/shared/projectLinks";
 import type { EnsureLinkedResult } from "@server/shared/wireSchemas";
 import { DEFAULT_START_ON, type StartOn } from "@server/shared/defaults";
 import { startOnHostOf } from "@server/shared/projectLinks";
-import { registry } from "./connection/registry";
+import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 import { platformOf } from "./hostPlatform";
 import { workspaceStore } from "./tcserver/workspaces";
 import type { ProjectMeta, WorkspaceMeta } from "./tcserver/types";
@@ -15,7 +15,8 @@ import type { ProjectMeta, WorkspaceMeta } from "./tcserver/types";
  *    project;
  * 2. else the host "New threads start on" names (the project's own setting,
  *    else Thread defaults', else the box: `startOnOf`), when it has a copy
- *    and its link is open;
+ *    and its link is open; for a Mac, this window's own Mac when it holds a
+ *    copy, else the default Mac (shared/hostOrder.ts), never a PC;
  * 3. else another connected host with a copy;
  * 4. else the named host's copy, offline as it is.
  *
@@ -59,13 +60,15 @@ export function chooseCopy<P extends Copy>(args: {
   startOn: StartOn;
   platformOf: (environmentId: string) => string | undefined;
   connected: (environmentId: string) => boolean;
+  /** This window's own host, taken for `mac` when it is a Mac with a copy. */
+  own?: string | null;
 }): P | undefined {
-  const { copies, active, startOn, platformOf, connected } = args;
+  const { copies, active, startOn, platformOf, connected, own } = args;
   const activeCopy = active?.projectId
     ? copies.find((c) => c.id === active.projectId && c.environmentId === active.environmentId)
     : undefined;
   if (activeCopy) return activeCopy;
-  const named = startOnHostOf(copies, platformOf, startOn);
+  const named = startOnHostOf(copies, platformOf, startOn, { own });
   const namedCopy = named ? copies.find((c) => c.environmentId === named) : undefined;
   if (namedCopy && connected(namedCopy.environmentId)) return namedCopy;
   return copies.find((c) => c !== namedCopy && connected(c.environmentId)) ?? namedCopy;
@@ -76,7 +79,7 @@ const linkOpen = (id: string) => registry.statusOf(id).transport === "open";
 /** The host a new thread of these copies starts on with nothing on screen to decide it. */
 export function preferredHost(copies: readonly ProjectMeta[]): string | null {
   if (copies.length === 0) return null;
-  const copy = chooseCopy({ copies, startOn: startOnOf(copies, globalStartOn()), platformOf, connected: linkOpen });
+  const copy = chooseCopy({ copies, startOn: startOnOf(copies, globalStartOn()), platformOf, connected: linkOpen, own: LOCAL_ENVIRONMENT_ID });
   return copy?.environmentId ?? null;
 }
 
@@ -96,6 +99,7 @@ export function newThreadContext<C extends { projectId: string | null; workspace
     startOn: startOnOf(copies, globalStartOn()),
     platformOf,
     connected: linkOpen,
+    own: LOCAL_ENVIRONMENT_ID,
   });
   return copy ? { ...ctx, projectId: copy.id, workspaceId: copy.workspaceId, cwd: copy.cwd } : ctx;
 }

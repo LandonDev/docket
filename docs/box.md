@@ -2877,8 +2877,14 @@ for a Work thread (docs/agents/work-scope.md "Across hosts").
 
 The app tools. `app_start_thread` and `spawn_agent` take `environmentId`:
 `mac` for the thread's own Mac (its Mac bridge peer, `macBridge.thread.
-<id>`, an ancestor's counts), else the only host registered here with the
-`threads` offer; `box` for the only saved host this process holds a link
+<id>`, an ancestor's counts) when that peer is a Mac, else the default Mac
+among the hosts registered here with the `threads` offer, never a PC
+(`MacChoice`, remote/macChoice.ts, over `defaultMac` in
+src/shared/hostOrder.ts: the first of his order online, an order that stays
+empty until he can set one, else the Mac registered under the giver's key,
+else the Mac whose id sorts first). A host is a Mac by the `build` it
+registered with; one that never said counts as a Mac. `hostsOnline` gives
+the alias `mac` to that one host. A PC is reached by its id; `box` for the only saved host this process holds a link
 to; or a host's environment id, reached either way. Nothing named is the
 bridge peer, else the only host reachable at all; several hosts and no name
 is a refusal that lists them. The tool description ends with the hosts
@@ -5166,9 +5172,9 @@ again would cut another release. The local button still cuts then
 publishes. The Publisher's dirty-tree, master-branch, feed-version and
 running-job checks still apply.
 
-The box picks the thread's bridge peer when it is online with the offer,
-else the only registered publisher. No choice says `no Mac paired`;
-several choices name the Macs. One call waits up to 90 minutes and streams
+The box picks the thread's bridge peer when it is a Mac online with the
+offer, else the default Mac among the registered publishers, by the rule
+`mac` follows ("Threads across hosts"). No Mac says `no Mac paired`. One call waits up to 90 minutes and streams
 log chunks as lines through `peer.progress`. Its result carries `ok`,
 `exit`, `version` and a one-line outcome (the last meaningful log line on
 failure). A refused start rejects with the Mac's error text; a dropped link

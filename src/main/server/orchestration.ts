@@ -1605,7 +1605,7 @@ const spawnSpecShape = () => ({
   title: z.string().optional().describe(AGENT_TITLE_DESCRIPTION)
 })
 /** The host field a single spawn (not a batch entry) and app_start_thread take. */
-export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine; `mac` for this thread's Mac (or the only Mac linked here), `box` for the one host linked from here, or a host's environment id. Use the Mac for anything that needs Xcode, the iOS simulator, a Mac app, computer use, or files that live on the Mac; use the box for its checkouts and services. The thread runs there as an ordinary thread of that host, and its agent id comes back as `<host>:<id>` so every later call reaches it. Work meant for the Mac is a child ON the Mac (`environmentId: \"mac\"`), never a child here that reaches the Mac through mac_* tools. If the Mac refuses at its thread cap, wait for one of its threads to finish and retry; never start the work on this host instead."
+export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the default Mac, `box` for the one host linked from here, or a host's environment id. Use the Mac for anything that needs Xcode, the iOS simulator, a Mac app, computer use, or files that live on the Mac; use the box for its checkouts and services. The thread runs there as an ordinary thread of that host, and its agent id comes back as `<host>:<id>` so every later call reaches it. Work meant for the Mac is a child ON the Mac (`environmentId: \"mac\"`), never a child here that reaches the Mac through mac_* tools. If the Mac refuses at its thread cap, wait for one of its threads to finish and retry; never start the work on this host instead."
 
 /** The description with the hosts reachable right now appended: "Reachable now: mac = Landon Mac (env_…)". */
 export function hostParamDescription(): string {
@@ -1747,7 +1747,7 @@ Agent types: ${AGENT_TYPES.join(', ')} — implementers write code, explorers
 read/investigate, reviewers judge, orchestrators sub-orchestrate.
 
 A host: spawn_agent (and app_start_thread) take \`environmentId\`: \`mac\`
-for this thread's Mac (or the only Mac linked), or a host's environment id.
+for this thread's Mac, else the default Mac, or a host's environment id.
 Use it for anything that needs Xcode, the iOS simulator, a Mac app, or files
 on the Mac — the agent runs there as an ordinary thread the Mac app shows
 under This Mac, its id comes back as \`<host>:<id>\`, and every supervision

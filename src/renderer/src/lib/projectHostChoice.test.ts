@@ -18,6 +18,7 @@ vi.mock("./tcserver/workspaces", () => ({
   },
 }));
 vi.mock("./connection/registry", () => ({
+  LOCAL_ENVIRONMENT_ID: "local",
   registry: {
     get primaryEnvironmentId() {
       return h.primary;
@@ -91,6 +92,15 @@ describe("chooseCopy", () => {
     expect(chooseCopy({ ...base, startOn: "mac" })?.id).toBe("p-mac");
     // Order of the copies does not matter.
     expect(chooseCopy({ ...base, copies: [box, mac], startOn: "mac" })?.id).toBe("p-mac");
+  });
+
+  it("`mac` is this window's own Mac when it holds a copy, else the default Mac", () => {
+    const copies = [box, mac, mini];
+    h.open = new Set(["local", "mini", "box"]);
+    expect(chooseCopy({ ...base, copies, startOn: "mac", own: "mini" })?.id).toBe("p-mini");
+    expect(chooseCopy({ ...base, copies, startOn: "mac", own: "local" })?.id).toBe("p-mac");
+    // A window on no Mac (the phone's, the box's) takes the default: here the id sorting first.
+    expect(chooseCopy({ ...base, copies, startOn: "mac", own: "box" })?.id).toBe("p-mac");
   });
 
   it("else the other host with a copy, when the named host has none", () => {

@@ -8,6 +8,7 @@ import { BuildConfigSchema } from './build'
 import { TurnPassSchema } from './turnpass'
 import { StartOnSchema, type StartOn } from './defaults'
 import { repoKey } from './repoKey'
+import { defaultMac } from './hostOrder'
 
 /**
  * One project across hosts (CLAUDE.md "One project across hosts").
@@ -194,17 +195,23 @@ export function settingsHomeOf(
 
 /**
  * The host among `copies` that a "New threads start on" value names: for
- * `box` a host that is not a Mac, for `mac` a Mac (a platform not heard yet
- * counts as not darwin, as above), the environment id sorting first among
- * several; null when no copy sits on such a host.
+ * `box` a host that is not a Mac, the environment id sorting first among
+ * several; for `mac` a Mac (a platform not heard yet counts as not darwin, as
+ * above): `own`, the asker's own Mac, when it holds a copy, else the default
+ * Mac among them (hostOrder.ts `defaultMac`), never a PC. Null when no copy
+ * sits on such a host.
  */
 export function startOnHostOf(
   copies: readonly { environmentId: string }[],
   platformOf: (environmentId: string) => string | undefined,
-  startOn: StartOn
+  startOn: StartOn,
+  mac: { own?: string | null; order?: readonly string[]; giver?: string | null } = {}
 ): string | null {
   const ids = [...new Set(copies.map((c) => c.environmentId))].sort()
-  return ids.find((id) => (platformOf(id) === 'darwin') === (startOn === 'mac')) ?? null
+  if (startOn === 'box') return ids.find((id) => platformOf(id) !== 'darwin') ?? null
+  const macs = ids.filter((id) => platformOf(id) === 'darwin')
+  if (mac.own && macs.includes(mac.own)) return mac.own
+  return defaultMac(mac.order ?? [], macs, mac.giver ?? null)
 }
 
 // ── the wire shapes the link rides on ───────────────────────────────────

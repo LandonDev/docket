@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest'
+import { macChoice } from './macChoice'
+
+/** A registry of who registered: platform (none for an older build) and the key each socket proved. */
+function calls(hosts: Record<string, { platform?: string; key: string | null }>) {
+  return {
+    info: (id: string) => (id in hosts ? ({ build: hosts[id].platform ? { platform: hosts[id].platform } : null } as never) : null),
+    registrantOf: (id: string) => hosts[id]?.key,
+    registeredIds: () => Object.keys(hosts)
+  }
+}
+
+describe('macChoice', () => {
+  const hosts = calls({
+    env_a: { platform: 'darwin', key: 'k_a' },
+    env_g: { platform: 'darwin', key: 'k_giver' },
+    env_0: { platform: 'win32', key: 'k_giver' },
+    env_old: { key: 'k_old' }
+  })
+
+  it('reads a Mac from its build; a host that never said is a Mac, a PC never', () => {
+    const macs = macChoice({ calls: hosts, giverKey: () => 'k_giver' })
+    expect(macs.isMac('env_a')).toBe(true)
+    expect(macs.isMac('env_old')).toBe(true)
+    expect(macs.isMac('env_0')).toBe(false)
+  })
+
+  it("picks the Mac the giver's key registered, even where a PC holds the same key", () => {
+    expect(macChoice({ calls: hosts, giverKey: () => 'k_giver' }).pick(['env_0', 'env_a', 'env_g'])).toBe('env_g')
+  })
+
+  it('picks the first of his order online before the giver', () => {
+    expect(macChoice({ calls: hosts, giverKey: () => 'k_giver', order: () => ['env_old', 'env_a'] }).pick(['env_a', 'env_g'])).toBe('env_a')
+  })
+
+  it('with no giver, picks the Mac whose id sorts first; with only a PC, none', () => {
+    const macs = macChoice({ calls: hosts, giverKey: () => null })
+    expect(macs.pick(['env_old', 'env_g', 'env_0'])).toBe('env_g')
+    expect(macs.pick(['env_0'])).toBeNull()
+  })
+})

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { ADDON_SIGN_IN_OFFER, type AddonSignInWait } from '@shared/contract-addonSignIn'
 import { SIGNIN_NO_MAC, SIGNIN_NOT_SYNCED } from '@shared/addonGrantWords'
 import { PeerOfflineError } from '../remote/peerCalls'
+import { defaultMac } from '@shared/hostOrder'
+import type { MacChoice } from '../remote/macChoice'
 import { AddonSignInMac, addonSignInOffers, addonSignInRoute, ADDON_SIGN_IN_REPLY_SLACK_MS } from './signInPeer'
 
 function grants(canSignIn: boolean) {
@@ -55,12 +57,23 @@ describe('addonSignInRoute', () => {
     const route = addonSignInRoute({ environmentId: 'env_box', grants: grants(false), calls: c as never, macPeerOf: (id) => (id === 's1' ? 'env_b' : null) })
     expect(await route.signIn({ id: 's1' }, args)).toEqual({ outcome: 'waiting', joined: false })
     expect(c.sent[0]).toEqual({ env: 'env_b', method: 'addons.signIn', params: { caller: { environmentId: 'env_box', sessionId: 's1' }, args }, timeoutMs: 1000 + ADDON_SIGN_IN_REPLY_SLACK_MS })
-    // Two Macs and no bridge: the thread is told to pick one.
-    expect(await route.signIn({ id: 's2' }, args)).toMatchObject({ outcome: 'failed', error: expect.stringMatching(/several Macs/) })
+    // Two Macs and no bridge: the default Mac, here the one whose id sorts first.
+    expect(await route.signIn({ id: 's2' }, args)).toEqual({ outcome: 'waiting', joined: false })
+    expect(c.sent[1]).toMatchObject({ env: 'env_a', method: 'addons.signIn' })
     const one = calls(['env_a'])
     const single = addonSignInRoute({ environmentId: 'env_box', grants: grants(false), calls: one as never, macPeerOf: () => 'env_gone' })
     expect(await single.cancel({ id: 's3' }, 'ad_s')).toBe('none')
     expect(one.sent[0]).toMatchObject({ env: 'env_a', method: 'addons.signInCancel', params: { caller: { environmentId: 'env_box', sessionId: 's3' }, args: { id: 'ad_s' } } })
+  })
+
+  it("asks the default Mac, the giver's, and never a PC, even when the thread's bridge names one", async () => {
+    const c = calls(['env_a', 'env_giver', 'env_pc'])
+    const macs: MacChoice = { isMac: (id) => id !== 'env_pc', pick: (online) => defaultMac([], online.filter((id) => id !== 'env_pc'), 'env_giver') }
+    const route = addonSignInRoute({ environmentId: 'env_box', grants: grants(false), calls: c as never, macPeerOf: () => 'env_pc', macs })
+    await route.signIn({ id: 's1' }, args)
+    expect(c.sent[0]).toMatchObject({ env: 'env_giver', method: 'addons.signIn' })
+    const pcOnly = addonSignInRoute({ environmentId: 'env_box', grants: grants(false), calls: calls(['env_pc']) as never, macPeerOf: () => null, macs })
+    expect(await pcOnly.signIn({ id: 's1' }, args)).toEqual({ outcome: 'failed', error: SIGNIN_NO_MAC })
   })
 
   it('answers no Mac, and a Mac that went offline, in plain words', async () => {

@@ -147,7 +147,9 @@ names the far child).
   connected host with a copy, else the named one offline; the draft
   rebuild's `preferredHost` reads the same). "New threads start on" is
   `box` (a host that is not a Mac, `startOnHostOf` in
-  src/shared/projectLinks.ts, still read by platform) or `mac`: the global
+  src/shared/projectLinks.ts, still read by platform) or `mac` (this
+  window's own Mac when it holds a copy, else the default Mac among the
+  copies, `defaultMac` in src/shared/hostOrder.ts, never a PC): the global
   value is `ThreadDefaults.startOn` (absent = the box; only the global set's
   counts; its row, "Linked projects start on" on Settings → New threads, shows
   with two or more hosts), a project's own is `ProjectMeta.startOn` (`projects.start_on`,

@@ -2,9 +2,17 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PublishRun } from '@shared/contract-publish'
 import { PeerCalls, PeerOfflineError } from './peerCalls'
 import { PeerPublish } from './peerPublish'
+import { defaultMac } from '@shared/hostOrder'
+import type { MacChoice } from './macChoice'
 
 const args = { sha: 'a'.repeat(40), branch: 'master', version: '1.0.277', notes: 'Ship the fixes' }
 const result: PublishRun = { ok: true, exit: 0, version: args.version, text: 'Published 1.0.277' }
+
+/** `giver` is the giver's Mac; an id starting `pc` is a PC. */
+const macs: MacChoice = {
+  isMac: (id) => !id.startsWith('pc'),
+  pick: (online) => defaultMac([], online.filter((id) => !id.startsWith('pc')), 'giver')
+}
 
 function setup(ids = ['mac'], bridge: string | null = null) {
   let resolve!: (value: PublishRun) => void
@@ -33,7 +41,8 @@ function setup(ids = ['mac'], bridge: string | null = null) {
   const peer = new PeerPublish({
     environmentId: 'box',
     calls: calls as unknown as PeerCalls,
-    macPeerOf: () => bridge
+    macPeerOf: () => bridge,
+    macs
   })
   return { peer, calls, resolve, reject, order }
 }
@@ -49,11 +58,15 @@ describe('PeerPublish', () => {
     expect(setup().peer.resolveMac('thread')).toBe('mac')
   })
 
-  it('refuses zero or several Macs and names the choices', () => {
+  it('with several Macs, runs on the default one, never a PC', () => {
+    expect(setup(['first', 'giver', 'pc1']).peer.resolveMac('thread')).toBe('giver')
+    expect(setup(['second', 'first', 'pc1']).peer.resolveMac('thread')).toBe('first')
+    expect(setup(['giver', 'pc1'], 'pc1').peer.resolveMac('thread')).toBe('giver')
+  })
+
+  it('refuses when no Mac publishes', () => {
     expect(() => setup([]).peer.resolveMac('thread')).toThrow('no Mac paired')
-    expect(() => setup(['first', 'second']).peer.resolveMac('thread')).toThrow(
-      'several Macs are linked (first, second)'
-    )
+    expect(() => setup(['pc1']).peer.resolveMac('thread')).toThrow('no Mac paired')
   })
 
   it('sends the caller, args, 90 minute deadline and call id; joins lines across progress frames', async () => {

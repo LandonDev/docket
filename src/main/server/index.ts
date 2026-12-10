@@ -345,6 +345,7 @@ import { BoardWatch } from './boardWatch'
 import { LocalPublish, MacPublish, macPublishOffers } from './remote/macPublish'
 import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
+import { macChoice } from './remote/macChoice'
 import { ReleaseAnnouncer } from './releaseAnnounce'
 import { CodeOffers } from './codeOffer'
 import { CodeUpdates } from './codeUpdates'
@@ -2260,6 +2261,8 @@ export async function startServer(
   // reached by the app tools (apptools.ts, orchestration.ts).
   // Notices name this host as the environment switcher does.
   registry.hostName = () => hostname()
+  // What `mac` means for a thread start, a publish and an add-on sign-in (remote/macChoice.ts): the default Mac is the giver's.
+  const macs = macChoice({ calls: peerCalls, giverKey: () => givers.giver()?.keyId ?? null })
   const crossHostAgents = new CrossHostAgents({
     environmentId,
     store,
@@ -2267,6 +2270,7 @@ export async function startServer(
     links: hostLinks,
     link: peerRequest,
     macPeerOf: (id) => macTools.macPeerOf(id).macPeer,
+    macs,
     hostName: hostNameOf,
     workRoot: () => workRoot(store).root,
     projectLink: (projectId) => registry.projectLinkFacts(projectId),
@@ -2302,7 +2306,7 @@ export async function startServer(
   // Mac's Publisher over the peer link and the local trigger; on the Mac its own
   // Publisher and the box's trigger over the Mac's link (remote/peerDeploy.ts).
   // A release landing is told to the installed app (releaseAnnounce.ts).
-  const peerPublish = new PeerPublish({ environmentId, calls: peerCalls, macPeerOf: (id) => macTools.macPeerOf(id).macPeer })
+  const peerPublish = new PeerPublish({ environmentId, calls: peerCalls, macPeerOf: (id) => macTools.macPeerOf(id).macPeer, macs })
   const localPublish = new LocalPublish(macPublish, { stop: () => hostJobs.publish.stop() })
   const peerDeploy = new PeerDeploy({
     links: () => listEnvironments(store).filter((e) => peers.get(e.id)?.connected).map((e) => ({ id: e.id, name: e.name })),
@@ -2918,7 +2922,7 @@ export async function startServer(
     environmentId,
     workspaceName: (id) => registry.listWorkspaces().find((w) => w.id === id)?.name ?? null,
     // A thread's sign-in opens the browser here on a Mac, else on the linked Mac (addons/signInPeer.ts).
-    signIn: addonSignInRoute({ environmentId, grants: addonGrants, calls: peerCalls, macPeerOf: (id) => macTools.macPeerOf(id).macPeer }),
+    signIn: addonSignInRoute({ environmentId, grants: addonGrants, calls: peerCalls, macPeerOf: (id) => macTools.macPeerOf(id).macPeer, macs }),
     grants: addonGrants
   }
   const addonExposure = new AddonExposure({
