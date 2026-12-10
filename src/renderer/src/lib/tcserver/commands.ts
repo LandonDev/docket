@@ -539,6 +539,8 @@ export class FocusSignal {
   private windowFocused = true;
   /** The person is at the machine (unlocked, awake, input in the last two minutes). */
   private personPresent = true;
+  /** Whether the first word on the person's attention has come (`awaitAttention`): until it does, no host is told. */
+  private attentionKnown = true;
   /** The document is visible (not minimised, not a hidden tab). */
   private documentVisible = true;
   /** What each link's socket was last told; absent: nothing since it opened. */
@@ -576,9 +578,16 @@ export class FocusSignal {
 
   /** The person left (locked, asleep, idle two minutes) or came back: away, no host is told a thread is on screen. */
   attention(present: boolean): void {
-    if (this.personPresent === present) return;
+    if (this.attentionKnown && this.personPresent === present) return;
+    this.attentionKnown = true;
     this.personPresent = present;
     this.schedule();
+  }
+
+  /** Tell no host anything until the first `attention`: at launch, a window whose person turns out away told
+   *  each host twice, a focus and then its clearing, in the asks before the window is usable. */
+  awaitAttention(): void {
+    this.attentionKnown = false;
   }
 
   /** The document was hidden (minimised, a background tab) or shown again. */
@@ -622,6 +631,7 @@ export class FocusSignal {
   }
 
   private flush(): void {
+    if (!this.attentionKnown) return;
     const want = this.windowFocused && this.personPresent ? this.active : null;
     const onScreen = this.documentVisible ? this.active : null;
     const attended = want?.sessionId ?? null;

@@ -395,15 +395,21 @@ the commit that mounts it.
 - **A sweep ends with its bone.** A sweep never ends on its own, and Skullet
   takes bars out of the page without ending theirs; a sweep left on a removed
   bar kept the window drawing a frame on every vsync, unseen, with nothing on
-  screen (166 main frames a second on his Mac, 2 once they were ended). The
-  document's own list cannot see such a sweep, only the bar can
-  (`bar.getAnimations()`), so the engine ends it where the bar leaves:
-  `endSweeps` (bonesBridge.ts) on whatever bones are taken away, a
-  `MutationObserver` on each drawing's layer and its shadow root for the bars
-  a remeasure drops, one on each region for a leaving pane and the bars a
-  reveal laid over images on their way, the region's own end when it is
-  unmounted whole, and the bridge's `done` for the bones it put back and the
-  copy it faded. Each observer goes with its drawing or region.
+  screen (166 main frames a second on his Mac, 2 once they were ended). Neither
+  the document's list nor the bar can see such a sweep once the bar is out of
+  the page: Chromium's `getAnimations()` answers none for an element out of
+  it, though its animations run on (the soak of 2026-12-10 found 30 such
+  sweeps, kept 60 frames a second, from an `endSweeps` that ran only after
+  the removal). So a sweep is found while its bar stands. `holdSweeps`
+  (bonesBridge.ts) holds every sweep under a drawing or a region, read again
+  at each change its observer hears (a drawing's layer and shadow root: bars
+  added, dropped by a remeasure or swept anew under a new `data-motion`; a
+  region's own children: a leaving pane, an image's cover), and ends each one
+  whose bar has left by then. As a drawing or region unmounts it reads once
+  more, before the commit takes the node, and ends in a microtask what did
+  not come back. The bridge ends the bones it put back and the copy it faded
+  with `endSweeps` before it removes them. Each observer goes with its
+  drawing or region.
   `components/bonesSweep.dom.test.tsx` holds every way bones leave to it, and
   the soak's idle scene counts any animation left running on a detached
   element (`ANIMATE_HOOK`, docs/agents/renderer-over-time.md).
@@ -458,7 +464,7 @@ settle under its pieces; the 150 ms hold of a region's first bones, and
 measuring them only then; the bridge for bones unmounted whole; ending a
 leaving bone once the text over it is half in (`sweepBones`); every wait
 capped by a timer; and ending each bar's sweep as it leaves the page
-(`endSweeps`), which Skullet does not.
+(`holdSweeps`, `endSweeps`), which Skullet does not.
 
 Not ported from the tracker: its kept shapes (a list's last shape kept in
 `localStorage` and a cookie for the server's first paint). The app has no

@@ -1,9 +1,10 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import { cloneElement, createContext, isValidElement, useContext, useId, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { Children, cloneElement, createContext, Fragment, isValidElement, useContext, useId, useLayoutEffect, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { defineChunk } from "@renderer/lib/lazyChunk";
 import { TOOLTIP } from "@renderer/lib/ease";
 import type * as Primitive from "./tooltip-primitive";
+import { Kbd, KbdGroup } from "./kbd";
 
 /** The hover delay before a label opens, and the grace after the pointer
  *  leaves during which a neighbour's label moves instead of reopening
@@ -34,6 +35,16 @@ export const TOOLTIP_CLOSE_DELAY = TOOLTIP.closeDelay;
  * context and a delay group, no floating stack), because a swap there would
  * remount everything it holds. A pane's More opened by its first press went
  * with its header's provider when the tooltips woke (J43).
+ *
+ * Awake, a plain Tooltip (triggers, one content of text, tags and key caps,
+ * `disabled` at most) builds no root of its own while a `TooltipHost` is
+ * mounted (first in App.tsx's tree): its trigger opens the host's one
+ * shared root with the content's props as its payload, so a window of rail
+ * rows holds one floating stack, not one per row. The trigger keeps its focus, its delay
+ * and its provider's delay group; the label renders under the host, which
+ * is why it must read no context (the pop-out's container rides in the
+ * payload). Any other Tooltip keeps a root of its own, as does every
+ * Tooltip with no host (a test, a preview).
  */
 export const tooltipChunk = defineChunk("tooltip", () => import("./tooltip-primitive"));
 
@@ -166,6 +177,13 @@ function warmSoon(): void {
   if (published) return;
   setTimeout(warmTooltips, 0);
 }
+/** Whether a `TooltipHost` is mounted. */
+let host = false;
+const hosted = (): boolean => host;
+function notify(): void {
+  for (const listener of listeners) listener();
+}
+
 /** The primitive the tooltips render with: set by `wake` alone, so a cold
  *  tooltip re-rendering after the chunk loaded does not swap on its own. */
 let published: typeof Primitive | null = null;
@@ -182,11 +200,65 @@ function TooltipProvider({ delay = TOOLTIP_DELAY, closeDelay = TOOLTIP_CLOSE_DEL
  *  swap keeps; the trigger under it is mounted again. */
 const TipId = createContext<string | null>(null);
 
+/** A plain Tooltip's part in the shared root: its label's props and whether it opens. */
+type Shared = { payload: Primitive.SharedTip; disabled?: boolean };
+const SharedOf = createContext<Shared | null>(null);
+
+/** The shared root, once, first in the app's tree: every plain Tooltip opens this root rather than one of its own. */
+export function TooltipHost() {
+  const P = usePrimitive();
+  // Marked in its render too, so the Tooltips after it in the tree mount shared at the first paint rather than
+  // with roots of their own dropped a moment later, which would mount each trigger again.
+  useState(() => (host = true));
+  useLayoutEffect(() => {
+    host = true;
+    notify();
+    return () => {
+      host = false;
+      notify();
+    };
+  }, []);
+  return P ? <P.SharedTooltip /> : null;
+}
+
+/** Whether a label reads nothing from where it is: text, tags, key caps. A component may read a context the host
+ *  is not under, so a label holding one keeps a root of its own. */
+function plain(node: ReactNode): boolean {
+  if (node == null || typeof node === "boolean" || typeof node === "string" || typeof node === "number") return true;
+  if (Array.isArray(node)) return node.every(plain);
+  if (!isValidElement(node)) return false;
+  const { type } = node;
+  if (typeof type !== "string" && type !== Fragment && type !== Kbd && type !== KbdGroup) return false;
+  return plain((node.props as { children?: ReactNode }).children);
+}
+
+/** A Tooltip's part in the shared root, or null when it needs a root of its own: a prop beyond `disabled`, a
+ *  payload function, a child other than its triggers and one content, or a label that is not `plain`. */
+function sharedOf(props: TooltipPrimitive.Root.Props<unknown>, container: HTMLElement | null): Shared | null {
+  const { children, disabled, ...rest } = props;
+  if (Object.keys(rest).length > 0 || typeof children === "function") return null;
+  let content: Primitive.SharedTip | null = null;
+  for (const child of Children.toArray(children as ReactNode)) {
+    if (!isValidElement(child)) return null;
+    if (child.type === TooltipTrigger) continue;
+    if (child.type !== TooltipContent || content || !plain((child.props as Primitive.SharedTip).children)) return null;
+    content = { container, ...(child.props as Primitive.SharedTip) };
+  }
+  return content ? { payload: content, disabled } : null;
+}
+
 function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
   const P = usePrimitive();
+  const shares = useSyncExternalStore(subscribe, hosted, hosted);
+  const container = useContext(TooltipContainer);
   const id = useId();
-  // Cold, its children are the trigger alone (a payload function is the primitive's to call).
-  return <TipId.Provider value={id}>{P ? <P.Tooltip {...props} /> : (props.children as ReactNode)}</TipId.Provider>;
+  const shared = P && shares ? sharedOf(props as TooltipPrimitive.Root.Props<unknown>, container) : null;
+  // Cold, or shared, its children are the triggers alone (a payload function is the primitive's to call).
+  return (
+    <TipId.Provider value={id}>
+      <SharedOf.Provider value={shared}>{P && !shared ? <P.Tooltip {...props} /> : (props.children as ReactNode)}</SharedOf.Provider>
+    </TipId.Provider>
+  );
 }
 
 type ColdTrigger = { render?: unknown; children?: ReactNode; className?: string };
@@ -197,6 +269,11 @@ function TooltipTrigger<Payload>(props: TooltipPrimitive.Trigger.Props<Payload>)
   // A trigger outside a Tooltip (one on a handle) names itself.
   const own = useId();
   const id = useContext(TipId) ?? own;
+  const shared = useContext(SharedOf);
+  if (P && shared) {
+    const trigger = props as TooltipPrimitive.Trigger.Props<Primitive.SharedTip>;
+    return <P.TooltipTrigger {...trigger} handle={P.sharedTip} payload={shared.payload} disabled={trigger.disabled ?? shared.disabled} data-tip-id={id} />;
+  }
   if (P) return <P.TooltipTrigger {...props} data-tip-id={id} />;
   const { render, children, className } = props as ColdTrigger;
   const warm = { onPointerEnter: warmSoon, onFocus: warmSoon, [TIP_ID]: id };
@@ -236,7 +313,9 @@ export const TooltipContainerProvider = TooltipContainer.Provider;
 function TooltipContent(props: Parameters<typeof Primitive.TooltipContent>[0]) {
   const P = usePrimitive();
   const container = useContext(TooltipContainer);
-  return P ? <P.TooltipContent container={container} {...props} /> : null;
+  // A shared Tooltip's label is drawn by the host, from the trigger's payload.
+  const shared = useContext(SharedOf);
+  return P && !shared ? <P.TooltipContent container={container} {...props} /> : null;
 }
 
 function TooltipArrow(props: TooltipPrimitive.Arrow.Props) {

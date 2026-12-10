@@ -4,6 +4,9 @@
  * opens a thread, and left. Read at the window's start and end: the heap after GC, and the transcripts the
  * store holds (STORE_CENSUS, off `window.__docket.sessionStore` in any build): how many are loaded against the
  * panes mounted, and the raw rows each loaded one keeps (the remote profile's `rows`, kept for a refold).
+ * A warm lap opens the same threads before the start, so the code a transcript runs is compiled by then (6.5 MB of
+ * bytecode and feedback on the box, once for the window's life) and the store's kept set is full: the window reads
+ * what a day adds once warm, and `heapColdMb` what it costs from cold.
  * Pure apart from the page script (scripts/soak-idle-long-day.test.ts).
  */
 import type { Verdict } from './soakJudge'
@@ -51,6 +54,8 @@ export function extraLoaded(c: StoreCensus): { id: string; why: string }[] {
 }
 
 export interface DayResult {
+  /** Before the warm lap (recordDay): the heap with no transcript code compiled and nothing kept. */
+  heapColdMb?: number
   heapStartMb: number
   heapEndMb: number
   opened: string[]

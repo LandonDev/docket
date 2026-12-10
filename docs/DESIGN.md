@@ -680,7 +680,7 @@ while bones show: the bones' sweep, one stream of soft highlights across the
 whole window on the document's clock, `background-position` on each bone,
 which the main thread paints (`--skullet-animation: shimmer`,
 components/bones.css), and which ends with its bone: a bar out of the page
-keeps no sweep (`endSweeps`; the measured cost and the `pulse` fallback are in
+keeps no sweep (`holdSweeps`; the measured cost and the `pulse` fallback are in
 docs/agents/loading-bones.md "Speed"). Its other values are `BONES` in
 lib/ease.ts: the 150ms hold before bones show, the 320ms a reveal spreads
 its rows across, the 60ms smaller text follows by, the 400ms after a key or

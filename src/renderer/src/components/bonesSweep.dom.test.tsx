@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { endSweeps } from "./bonesBridge";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BONES } from "../lib/ease";
@@ -9,7 +8,8 @@ import { Arrive, Bone, Bones, Region } from "./bones";
  * A sweep ends with its bone (docs/agents/loading-bones.md "Speed"). A sweep never ends on its own, and one left on a
  * bar taken out of the page keeps the window drawing a frame on every vsync, unseen. jsdom draws no bars, so these
  * lay a layer's bars by hand where Skullet lays them (its shadow root, each with an endless sweep), take them away
- * the ways the app does, and ask the fake `animate` what is still running.
+ * the ways the app does, and ask the fake `animate` what is still running. The fake `getAnimations` answers as
+ * Chromium does: nothing for an element out of the page, though its animations run on.
  */
 
 /** Every endless animation not yet cancelled. A finite one never finishes, as in a window that draws no frame: the caps end every wait. */
@@ -70,7 +70,7 @@ beforeEach(() => {
   watching.clear();
   proto.animate = fakeAnimate;
   proto.getAnimations = function (this: Element) {
-    return [...running].filter((animation) => animation.effect.target === this);
+    return this.isConnected ? [...running].filter((animation) => animation.effect.target === this) : [];
   };
   globalThis.MutationObserver = TrackedObserver;
   (globalThis as { KeyframeEffect?: unknown }).KeyframeEffect ??= FakeEffect;
@@ -122,7 +122,7 @@ describe("a sweep ends with its bone", () => {
     rerender(view(false));
     await drain();
     expect(container.querySelector("[skullet-loading]")).toBeNull();
-    expect(bars.every((bar) => bar.getAnimations().length === 0)).toBe(true);
+    expect([...running].some((animation) => bars.includes(animation.effect.target as HTMLElement))).toBe(false);
     expect(strays()).toEqual([]);
     expect(holders()).toEqual([]);
   });
@@ -130,12 +130,14 @@ describe("a sweep ends with its bone", () => {
   it("a remeasure: each bar Skullet's layer drops stops, and the bars it keeps sweep on", async () => {
     const { container, unmount } = render(<Bones hold={0}>{<Row name="Sample" />}</Bones>);
     const [first, second, third] = layBars(container, 3);
-    // Skullet's draw drops the bars past the count it needs from the end of its layer.
+    await act(async () => void (await Promise.resolve()));
+    // A later draw drops the bars past the count it needs from the end of its layer.
     third.remove();
     second.remove();
     await act(async () => void (await Promise.resolve()));
     expect(strays()).toEqual([]);
     expect(first.getAnimations()).toHaveLength(1);
+    expect([second, third].some((bar) => bar.isConnected)).toBe(false);
     // React's reorder takes a node out and puts it back in the same turn: that is no leaving.
     const layer = first.parentNode!;
     layer.append(first);
@@ -157,6 +159,8 @@ describe("a sweep ends with its bone", () => {
     cover.setAttribute("skullet-rect", "");
     region(container).append(cover);
     cover.animate([{ backgroundPosition: "0 0" }, { backgroundPosition: "100px 0" }], { duration: 1600, iterations: Infinity });
+    await act(async () => void (await Promise.resolve()));
+    // Once the image is in, its cover fades and Skullet removes it, its sweep still running.
     cover.remove();
     await act(async () => void (await Promise.resolve()));
     expect(strays()).toEqual([]);
@@ -183,7 +187,7 @@ describe("a sweep ends with its bone", () => {
       // The copy's bars keep the sweep in step as the fade begins; the bones they stand for are out of the page.
       expect(copy!.querySelectorAll("[skullet-rect]")).toHaveLength(4);
       expect([...running].filter((animation) => copy!.contains(animation.effect.target))).toHaveLength(4);
-      expect(bars.every((bar) => bar.getAnimations().length === 0)).toBe(true);
+      expect([...running].some((animation) => bars.includes(animation.effect.target as HTMLElement))).toBe(false);
       await drain();
       expect(copy!.isConnected).toBe(false);
       expect(strays()).toEqual([]);
@@ -216,14 +220,22 @@ describe("a sweep ends with its bone", () => {
     expect(strays()).toEqual([]);
   });
 
-  it("ending a region's sweeps reaches an image cover in the light DOM under it", () => {
-    const region = document.createElement("div");
-    const cover = document.createElement("div");
-    cover.setAttribute("skullet-rect", "");
-    region.append(cover);
-    const cancel = vi.fn();
-    Object.defineProperty(cover, "getAnimations", { value: () => [{ cancel }], configurable: true });
-    endSweeps(region);
-    expect(cancel).toHaveBeenCalledTimes(1);
+  it("bones taken out with the page around them stop sweeping", async () => {
+    const page = (open: boolean) => (
+      <main>
+        {open && (
+          <section>
+            <Bones hold={0}>{<Row name="Sample" />}</Bones>
+          </section>
+        )}
+      </main>
+    );
+    const { container, rerender } = render(page(true));
+    const bars = layBars(container, 5);
+    await act(async () => void (await Promise.resolve()));
+    rerender(page(false));
+    await drain();
+    expect(bars.some((bar) => bar.isConnected)).toBe(false);
+    expect(strays()).toEqual([]);
   });
 });

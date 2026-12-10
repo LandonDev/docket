@@ -20,6 +20,7 @@ import { draftKeyForSource, type DraftSource } from "./lib/sourceDraft";
 import { invoke, listen, getCurrentWindow, isWebMode, listenForReveal, message, tray } from "./lib/native";
 import { openFromTray } from "./lib/trayOpen";
 import { messageListFold } from "./lib/messageListFold";
+import { TooltipHost } from "./components/ui/tooltip";
 import {
   useCallback,
   useEffect,
@@ -3718,6 +3719,7 @@ export default function App() {
     <SessionActionsContext.Provider value={sessionActions}>
     <div
       className="app-shell flex h-full bg-background text-foreground">
+      <TooltipHost />
       <Sidebar
         onOpenFilesSearch={onFindInProject}
         onSelectSession={onSelectHistorySession}

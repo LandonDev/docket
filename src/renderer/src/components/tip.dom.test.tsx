@@ -28,6 +28,22 @@ describe("TruncateTip", () => {
     expect(trigger()).toBeNull();
   });
 
+  it("reads no layout as it mounts: the measure waits for the observer's first word", () => {
+    const reads = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(140);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    const observers = new Set<() => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private callback: () => void) { observers.add(callback); }
+      observe() {}
+      disconnect() { observers.delete(this.callback); }
+    });
+    const { container } = render(<TruncateTip text="a title"><span className="truncate">a title</span></TruncateTip>);
+    expect(reads).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-slot="tooltip-trigger"]')).toBeNull();
+    act(() => { [...observers].forEach((notify) => notify()); });
+    expect(container.querySelector('[data-slot="tooltip-trigger"]')).not.toBeNull();
+  });
+
   it("breaks a long word inside the tip, so a link never runs out of it", async () => {
     vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(900);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);

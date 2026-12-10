@@ -301,6 +301,29 @@ describe("remote profile: history", () => {
     expect(sessionStore.isComplete("s1")).toBe(true);
   });
 
+  it("keeps raw rows only while older history is left to refold: a whole log, and a busy thread's pushes, keep none", async () => {
+    const kept = (id: string) =>
+      (sessionStore as unknown as { entries: Map<string, { rows: EventRow[] | null }> }).entries.get(id)?.rows?.length;
+    link.pages = [[wireMeta({ id: "s1" }), wireMeta({ id: "s2" })]];
+    link.events.set("s1", turns("s1", 12));
+    link.events.set("s2", turns("s2", 2));
+    await boot(link);
+    await sessionStore.ensureLoaded("s1");
+    await sessionStore.ensureLoaded("s2");
+    // s1's tail waits for an older page to refold in front of it; s2's log is whole.
+    expect(kept("s1")).toBe(4);
+    expect(kept("s2")).toBe(0);
+    for (let seq = 5; seq < 205; seq++) link.push({ push: "event", row: row("s2", seq, { type: "user-text", text: `push ${seq}` }) });
+    expect(sessionStore.get("s2")?.blocks).toHaveLength(204);
+    expect(kept("s2")).toBe(0);
+    // Once the climb reaches the first row, s1 lets its rows go too.
+    while (await sessionStore.loadOlder("s1"));
+    expect(sessionStore.get("s1")?.blocks).toHaveLength(24);
+    expect(kept("s1")).toBe(0);
+    link.push({ push: "event", row: row("s1", 25, { type: "user-text", text: "prompt 13" }) });
+    expect(kept("s1")).toBe(0);
+  });
+
   it("a cold load stamps the open's clock: its ask leaving, its answer, its rows folded, once each and in order", async () => {
     const seen: string[] = [];
     const spies = (["asked", "answered", "folded"] as const).map((k) =>

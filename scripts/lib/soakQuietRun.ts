@@ -332,6 +332,17 @@ export async function recordDay(ctx: QuietCtx): Promise<boolean> {
   const { c, log } = ctx
   await c.send('HeapProfiler.enable')
   await sleep(DAY_TIMING.warmMs)
+  // The first lap of a day compiles the code every later one runs (bytecode and feedback, 6.5 MB on the box) and
+  // fills the store's kept set by design (KEEP_RECENT). A warm lap opens the window's own threads first, then the
+  // quiet one, and waits out their unloads, so the window reads what a day adds once warm; heapColdMb has it all.
+  const heapColdMb = await heapAfterGc(c)
+  for (const id of [...ctx.children.slice(0, DAY_TIMING.opens), ctx.quietId]) {
+    await c.eval(`window.__docket.open(${JSON.stringify(id)}).then(() => true)`)
+    await ctx.waitFor(c, `[...document.querySelectorAll('[data-session-drop=${JSON.stringify(id)}] [data-row]')].length > 0`, 20_000, `the rows of ${id}`)
+  }
+  const warmUntil = Date.now() + DAY_TIMING.settleMs
+  while (Date.now() < warmUntil && (await c.eval<boolean>('!!window.__docket.sessionStore.unloadTimer'))) await sleep(200)
+  await sleep(DAY_TIMING.warmMs)
   const heapStartMb = await heapAfterGc(c)
   const start = await c.eval<StoreCensus>(STORE_CENSUS)
   const cpu0 = ctx.cpuSeconds(ctx.rendererPid)
@@ -355,16 +366,16 @@ export async function recordDay(ctx: QuietCtx): Promise<boolean> {
   while (Date.now() < settleUntil && (await c.eval<boolean>('!!window.__docket.sessionStore.unloadTimer'))) await sleep(200)
   const heapEndMb = await heapAfterGc(c)
   const end = await c.eval<StoreCensus>(STORE_CENSUS)
-  const result: DayResult = { heapStartMb, heapEndMb, opened, start, end }
+  const result: DayResult = { heapColdMb, heapStartMb, heapEndMb, opened, start, end }
   const verdict = judgeDay(result)
   const raw = rawRows(end)
-  log(`heap after GC ${heapStartMb} → ${heapEndMb} MB; ${end.loaded.length} transcripts loaded, ${end.mounted} mounted (${end.closure ?? '–'} with their closure), raw rows ${raw.total} (the most ${raw.max}, ${raw.perLoaded} a loaded one); CPU ${cpuPct}%`)
+  log(`heap after GC ${heapStartMb} → ${heapEndMb} MB (${heapColdMb} before the warm lap); ${end.loaded.length} transcripts loaded, ${end.mounted} mounted (${end.closure ?? '–'} with their closure), raw rows ${raw.total} (the most ${raw.max}, ${raw.perLoaded} a loaded one); CPU ${cpuPct}%`)
   const extra = extraLoaded(end)
   if (extra.length) log(`past the kept set: ${extra.map((x) => `${x.id} (${x.why})`).join(', ')}`)
   const md = [
     `# ${ctx.label}: day scene, ${opened.length} threads opened and left inside ${DAY_TIMING.windowMs / 1000} s while ${ctx.children.length} stream (${process.platform})`,
     '',
-    `Heap after GC ${heapStartMb} MB at the start, ${heapEndMb} MB at the end. Renderer CPU ${cpuPct}% of one core over the window.`,
+    `Heap after GC ${heapStartMb} MB at the start, ${heapEndMb} MB at the end (${heapColdMb} MB before the warm lap). Renderer CPU ${cpuPct}% of one core over the window.`,
     '',
     ...(extra.length ? [`Loaded past the kept set: ${extra.map((x) => `${x.id}, ${x.why}`).join('; ')}.`, ''] : []),
     `At the end: ${end.loaded.length} transcripts loaded, ${end.mounted} mounted (${end.closure ?? '–'} with their subagents and batch), ${end.recent ?? '–'} kept as recently shown; raw rows kept ${raw.total} in all, the most ${raw.max}, ${raw.perLoaded} a loaded transcript.`,

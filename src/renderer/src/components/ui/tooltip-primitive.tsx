@@ -18,6 +18,21 @@ function TooltipTrigger<Payload>({ delay = TOOLTIP_DELAY, closeDelay = TOOLTIP_C
 
 const createTooltipHandle = TooltipPrimitive.createHandle;
 
+/** What a trigger of the shared root hands it: its label's props, where it mounts among them. */
+export type SharedTip = Parameters<typeof TooltipContent>[0];
+
+/** The one root every plain Tooltip's trigger opens while a `TooltipHost` is mounted (components/ui/tooltip.tsx). */
+const sharedTip = TooltipPrimitive.createHandle<SharedTip>();
+
+/** The shared root: the label of whichever trigger opened it. */
+function SharedTooltip() {
+  return (
+    <TooltipPrimitive.Root handle={sharedTip}>
+      {({ payload }) => (payload ? <TooltipContent {...payload} /> : null)}
+    </TooltipPrimitive.Root>
+  );
+}
+
 function TooltipContent({
   className,
   side = "top",
@@ -69,4 +84,4 @@ function TooltipArrow({ className, ...props }: TooltipPrimitive.Arrow.Props) {
   );
 }
 
-export { createTooltipHandle, Tooltip, TooltipArrow, TooltipTrigger, TooltipContent };
+export { createTooltipHandle, sharedTip, SharedTooltip, Tooltip, TooltipArrow, TooltipTrigger, TooltipContent };

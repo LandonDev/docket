@@ -209,7 +209,9 @@ type Entry = {
    *  tail landed waits in `since` so the refold includes it. */
   head: Head | null;
   /** Remote profile: the persisted rows folded so far, oldest first, so an
-   *  older page can refold the log in front of them; null on a local socket. */
+   *  older page can refold the log in front of them; null on a local socket.
+   *  Only a transcript with a head needs them: with none, the array stays
+   *  empty, as a busy thread's rows would otherwise double its blocks. */
   rows: EventRow[] | null;
 };
 
@@ -2003,7 +2005,7 @@ class SessionStore {
         if (!row.ephemeral && row.seq > seq) {
           seq = row.seq;
           ts = row.ts;
-          entry.rows?.push(row);
+          if (entry.head) entry.rows?.push(row);
         }
         if (performance.now() - sliceAt > FOLD_SLICE_MS) break;
       }
@@ -2410,6 +2412,8 @@ class SessionStore {
     const head = entry.head;
     if (!head) return;
     entry.head = null;
+    // Nothing older is left to refold in front of them.
+    if (entry.rows) entry.rows = [];
     for (const w of head.waiters) w();
   }
 
@@ -2617,7 +2621,7 @@ class SessionStore {
     const before = foldStateOf(entry);
     const after = foldEvent(before, row, entry.session.cwd);
     if (after === before) return false;
-    if (entry.rows && !row.ephemeral && row.seq >= 0) entry.rows.push(row);
+    if (entry.rows && entry.head && !row.ephemeral && row.seq >= 0) entry.rows.push(row);
     if (after.lastSeq !== entry.lastSeq) entry.lastTs = row.ts;
     entry.lastSeq = after.lastSeq;
     entry.nextId = after.nextId;

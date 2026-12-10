@@ -937,6 +937,27 @@ describe("FocusSignal", () => {
     expect(links.mac.pairs).toEqual(["a|a", "null|null", "null|a"]);
   });
 
+  it("waiting on the first word of attention, a launch whose person is away tells each host once", () => {
+    const { links, signal, settle } = setup();
+    signal.awaitAttention();
+    signal.pane("mac", "a");
+    settle();
+    expect(links.mac.pairs).toEqual([]);
+    signal.attention(false);
+    settle();
+    expect(links.mac.pairs).toEqual(["null|a"]);
+  });
+
+  it("waiting on the first word of attention, a present person's focus goes once it comes", () => {
+    const { links, signal, settle } = setup();
+    signal.awaitAttention();
+    signal.pane("mac", "a");
+    settle();
+    signal.attention(true);
+    settle();
+    expect(links.mac.pairs).toEqual(["a|a"]);
+  });
+
   it("sends the same pair once", () => {
     const { links, signal, settle } = setup();
     signal.pane("mac", "a");

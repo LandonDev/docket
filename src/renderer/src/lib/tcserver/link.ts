@@ -108,7 +108,11 @@ let leaving = false;
 function installFocusHooks(): void {
   focusSignal.window(document.hasFocus());
   // Away (locked, asleep, idle two minutes): no host is told a thread is on screen, so the phone still hears.
-  void nativeAttention.present().then((present) => focusSignal.attention(present), () => undefined);
+  focusSignal.awaitAttention();
+  void nativeAttention.present().then(
+    (present) => focusSignal.attention(present),
+    () => focusSignal.attention(true),
+  );
   nativeAttention.onChange((present) => focusSignal.attention(present));
   // A hidden document shows no thread: its rows may wait for the host's window.
   focusSignal.visible(document.visibilityState === "visible");

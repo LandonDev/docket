@@ -72,6 +72,8 @@ if (typeof Element.prototype.animate !== 'function') {
 }
 
 class NoopObserver {
+  /** Tells nothing, ever: a reader that waits for an observer's first word reads at once instead (components/tip.tsx). */
+  static readonly inert = true
   observe(): void {}
   unobserve(): void {}
   disconnect(): void {}

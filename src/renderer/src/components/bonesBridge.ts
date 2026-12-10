@@ -61,17 +61,64 @@ function keepSweep(copy: HTMLElement, bars: Bars) {
 }
 
 /**
- * Ends the sweep of an element taken out of the page and of every bar in its layers (in the shadow root, or a copy's
- * plain children). A sweep never ends on its own, and one left on a removed bar keeps the window drawing a frame on
- * every vsync, unseen: the document's own list no longer holds it, so only the element can answer for it.
+ * The animations on `root` and on every bar in its layers (in the shadow root, or a copy's plain children) and every
+ * image cover under it. Read while `root` is in the page: Chromium answers none for an element out of it, though its
+ * animations run on, so a sweep must be found before its bar goes (`holdSweeps`).
  */
-export function endSweeps(root: Element) {
+function sweepsIn(root: Element): Animation[] {
   const layers = [...root.querySelectorAll("[skullet-layer]")];
   // Skullet's image covers sit in the light DOM under the region, outside every layer.
   const covers = [...root.querySelectorAll("[skullet-rect]")];
-  for (const element of [root, ...covers, ...layers.flatMap((layer) => [...(layer.shadowRoot?.children ?? []), ...layer.children])]) {
-    for (const animation of element.getAnimations?.() ?? []) animation.cancel();
-  }
+  return [root, ...covers, ...layers.flatMap((layer) => [...(layer.shadowRoot?.children ?? []), ...layer.children])].flatMap(
+    (element) => element.getAnimations?.() ?? [],
+  );
+}
+
+/**
+ * Ends the sweeps of an element and its bars, called while it still stands. A sweep never ends on its own, and one
+ * left on a removed bar keeps the window drawing a frame on every vsync, unseen.
+ */
+export function endSweeps(root: Element) {
+  for (const animation of sweepsIn(root)) animation.cancel();
+}
+
+const gone = (animation: Animation) => !((animation.effect as KeyframeEffect | null)?.target?.isConnected ?? false);
+const over = (animation: Animation) => animation.playState === "idle" || animation.playState === "finished";
+
+/**
+ * Holds the sweeps under `root` from when they start, so each one whose bar leaves the page can still be ended: the
+ * bar itself no longer answers for it. Read again at every change `watch` hears (Skullet adds a bar, or sweeps one
+ * anew with a new `data-motion`, by a change it makes in the same task), and each held sweep whose bar is out of the
+ * page by then ends. Something only moved (React reorders a keyed list by taking a node out and putting it back) is
+ * in the page again by then, and keeps its sweep. `release` reads once more as the owner unmounts, while the
+ * commit has not yet taken the node, and ends in a microtask what did not come back (the bridge puts bones it
+ * bridges back first, and ends them itself).
+ */
+export function holdSweeps(root: Element, watch: [Node | null | undefined, MutationObserverInit][]) {
+  const held = new Set<Animation>();
+  const read = () => {
+    for (const animation of held) {
+      if (over(animation)) held.delete(animation);
+      else if (gone(animation)) {
+        animation.cancel();
+        held.delete(animation);
+      }
+    }
+    if (root.isConnected) for (const animation of sweepsIn(root)) if (!over(animation)) held.add(animation);
+  };
+  const observer = new MutationObserver(read);
+  for (const [node, options] of watch) if (node) observer.observe(node, options);
+  read();
+  return {
+    release() {
+      read();
+      observer.disconnect();
+      queueMicrotask(() => {
+        for (const animation of held) if (gone(animation)) animation.cancel();
+        held.clear();
+      });
+    },
+  };
 }
 
 const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -139,8 +186,8 @@ export function bridgeBones(node: HTMLElement, reveal: Reveal, stood?: DOMRect |
       const anchor = (node.offsetParent as HTMLElement | null) ?? document.documentElement;
       const origin = anchor.getBoundingClientRect();
       const done = () => {
-        node.remove();
         endSweeps(node);
+        node.remove();
       };
       // The content's own short fade gives way to the reveal.
       arrived.removeAttribute("data-arrive");
@@ -180,8 +227,8 @@ export function bridgeBones(node: HTMLElement, reveal: Reveal, stood?: DOMRect |
     windowLayer().append(copy);
     keepSweep(copy, bars);
     const done = () => {
-      copy.remove();
       endSweeps(copy);
+      copy.remove();
     };
     const fade = copy.animate(BONES.copyOut.keyframes, BONES.copyOut.timing);
     fade.finished.then(done, done);

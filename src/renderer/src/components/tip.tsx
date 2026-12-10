@@ -39,6 +39,9 @@ export function Tip({
  * Whether a truncating element cuts its text, measured on mount, on a new
  * text and on every resize. `ref` goes on the element; a callback, so an
  * element that mounts again (after an inline rename) is measured again.
+ * The measure waits for the observer's first word, which comes once the
+ * page is laid out: read in the layout effect, a list of rows mounting in a
+ * scroll laid the page out once per row.
  */
 export function useTruncated(text: string): { ref: (el: HTMLElement | null) => void; cut: boolean } {
   const [el, ref] = useState<HTMLElement | null>(null);
@@ -50,8 +53,12 @@ export function useTruncated(text: string): { ref: (el: HTMLElement | null) => v
     }
     const targets = [el, ...el.querySelectorAll<HTMLElement>(".truncate")];
     const measure = () => setCut(targets.some((target) => target.scrollWidth > target.clientWidth));
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
+    // With no observer to tell it (or the tests' stand-in, which tells nothing: test/domSetup.ts), it reads at once.
+    if (typeof ResizeObserver === "undefined" || "inert" in ResizeObserver) {
+      measure();
+      return;
+    }
+    // A new observer is told each target's size at once, so a new text is measured too.
     const observer = new ResizeObserver(measure);
     targets.forEach((target) => observer.observe(target));
     return () => observer.disconnect();

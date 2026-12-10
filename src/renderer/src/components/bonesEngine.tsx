@@ -4,7 +4,7 @@ import { boxOf, fadeIn, fadeOut, Ghost, INLINE_SCRIPT, Memory, shimmer, type Pan
 import { BONES } from "@renderer/lib/ease";
 import { reducedMotion } from "@renderer/lib/motion";
 import { InBones, InRegion, regionClass, type RegionProps } from "./bones";
-import { bridgeBones, endSweeps } from "./bonesBridge";
+import { bridgeBones, holdSweeps } from "./bonesBridge";
 
 /*
  * The one file that imports Skullet (docs/agents/loading-bones.md;
@@ -30,7 +30,7 @@ import { bridgeBones, endSweeps } from "./bonesBridge";
  *    counted from its own start.
  * 5. Bones unmounted whole still give way (bonesBridge.ts), no bone
  *    outlives its text (`sweepBones`), and no sweep outlives its bar
- *    (`endSweeps`, `watchRemoved`).
+ *    (`holdSweeps`, `endSweeps`).
  * 6. Nothing waits on a frame: a hidden window lands content at once, and a
  *    leaving pane is dropped after `BONES.leaveCapMs` whatever its fade says.
  */
@@ -148,22 +148,6 @@ function remember(content: HTMLElement, id: string) {
 }
 
 /**
- * Ends the sweep of each bar Skullet takes out of the page, which it never does itself: a layer drops the bars past
- * the count a remeasure needs, a region drops a leaving pane with its bars and the bars a reveal laid over images on
- * their way. Something only moved (React reorders a keyed list by taking a node out and putting it back) is in the
- * page again by now, and keeps its sweep.
- */
-const watchRemoved = (...targets: (Node | null | undefined)[]) => {
-  const watch = new MutationObserver((records) => {
-    for (const record of records) {
-      for (const node of record.removedNodes) if (node instanceof Element && !node.isConnected) endSweeps(node);
-    }
-  });
-  for (const target of targets) if (target) watch.observe(target, { childList: true });
-  return watch;
-};
-
-/**
  * The drawing the bones are measured from, in Skullet's own three boxes. Unseen from its first
  * commit (index.css brings Skullet's sheet), and measured once `measured`: until then it only
  * holds the room.
@@ -187,12 +171,16 @@ function Drawing({ id, measured, inline, children }: { id?: string; measured: bo
     if (!element || !measured) return;
     if (element.firstElementChild instanceof HTMLElement) markUnseen(element.firstElementChild);
     const ghost = new Ghost(element, { id });
-    // Skullet's first measure has made the layer's shadow root.
+    // Skullet's first measure has made the layer's shadow root. A layer drops the bars past the count a remeasure
+    // needs, and sweeps a kept bar anew under a new `data-motion`.
     const layer = element.querySelector(":scope > [skullet-layer]");
-    const bars = watchRemoved(layer, layer?.shadowRoot);
+    const sweeps = holdSweeps(element, [
+      [layer, { childList: true }],
+      [layer?.shadowRoot, { childList: true, subtree: true, attributeFilter: ["data-motion"] }],
+    ]);
     return () => {
+      sweeps.release();
       ghost.destroy();
-      bars.disconnect();
     };
   }, [id, measured]);
   return (
@@ -574,10 +562,10 @@ export function Region({ loading, bones, children, id, label = "Loading", hold =
   // A layout effect: its cleanup runs before the commit takes the node away, so bones that leave with their region can still be read.
   useLayoutEffect(() => {
     const element = root.current;
-    const panes = watchRemoved(element);
+    // A region drops a leaving pane with its bars, and the covers a reveal laid over images on their way.
+    const sweeps = element ? holdSweeps(element, [[element, { childList: true }]]) : null;
     return () => {
       settled = true;
-      panes.disconnect();
       if (!element) return;
       if (element.matches(SHOWN)) {
         bonesLeftAt = performance.now();
@@ -594,7 +582,7 @@ export function Region({ loading, bones, children, id, label = "Loading", hold =
         watchLeaving();
       }
       // Taken out whole and not put back to leave (the bridge's turn comes first, and it ends what it puts back): its bones' sweeps end with it.
-      queueMicrotask(() => void (element.isConnected || endSweeps(element)));
+      sweeps?.release();
     };
   }, [stood]);
 

@@ -1143,11 +1143,16 @@ html.is-resizing * {
   display: block;
 }
 
-::highlight(composer-skill) {
+/* Scoped to the composer, the only element that paints them: an unscoped
+   ::highlight() rule is matched by every element on every restyle, so each
+   scroll start and stop (data-scroll-quiet) restyled the whole transcript. */
+[data-composer-input]::highlight(composer-skill),
+[data-composer-input] *::highlight(composer-skill) {
   color: var(--color-skill);
 }
 
-::highlight(composer-mention) {
+[data-composer-input]::highlight(composer-mention),
+[data-composer-input] *::highlight(composer-mention) {
   color: var(--color-mention);
 }
 

@@ -188,7 +188,12 @@
     run on the Mac sizes the gate's.
   - day: every running thread streams with 400 rows of history; ten are
     opened one after another (`window.__docket.open`) and left inside one
-    50 s window. Heap after GC at the start and the end, and the store's
+    50 s window. A warm lap opens the same ten and the quiet thread first
+    and waits out their unloads: the first lap compiles the code every
+    later transcript runs (6.5 MB of bytecode and feedback on the box, once)
+    and fills the kept set by design, so the window reads what a day adds
+    once warm, and the report prints the heap before the lap beside it
+    (`heapColdMb`). Heap after GC at the start and the end, and the store's
     census (`STORE_CENSUS`): transcripts loaded against the panes mounted and
     the raw rows (`rows`, the remote profile's kept log) each loaded one
     keeps. The end census waits for the store's pending unload pass
@@ -197,7 +202,11 @@
     Each loaded transcript past the kept set is named with why it stays
     (`extraLoaded`: a load in flight, a send pending, no pass since it left).
     `DAY_RULE`: heap no more than 6 MB up, loaded no more than mounted plus
-    six.
+    six. A transcript keeps raw rows only while it has a head (older history
+    still to refold in front of them); a whole log, and every row a busy
+    thread pushes onto it, keeps none, as nine busy transcripts' 528 rows each
+    held as much again as their blocks (store.ts `foldRow`, `settleHead`;
+    store.remote.test.ts "keeps raw rows only while…").
 - A push re-renders only what it changed, and these keep it so: an equal
   `session` push schedules no flush (store `mergeMeta` returns whether it
   changed anything); a thread row keeps its object while it reads the same
