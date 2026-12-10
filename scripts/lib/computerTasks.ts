@@ -77,7 +77,7 @@ export interface TaskStart {
   /** save-dialog: the two scratch files and the source's bytes */
   saveDialog?: { source: string; target: string; sourceBytes: Buffer; home: string }
   /** devapp-form: the instance's database and its stop */
-  dev?: { database: string; stop(): Promise<void> }
+  dev?: { userData: string; stop(): Promise<void> }
 }
 
 export interface TaskReader {
@@ -315,13 +315,13 @@ export const COMPUTER_TASKS: ComputerTask[] = [
       const dev = await (ctx.devInstance?.() ?? Promise.resolve({ skip: 'no dev instance here' }))
       if ('skip' in dev) return dev
       // Its title is the page on screen ("New thread", then "Settings"), so the message names the app's window, not a title.
-      return { app: 'Electron', window: 'TempCode', nonce: ctx.nonce, seed: ctx.seed, dev: { database: devDatabase(dev.userData), stop: dev.stop } }
+      return { app: 'Electron', window: 'TempCode', nonce: ctx.nonce, seed: ctx.seed, dev: { userData: dev.userData, stop: dev.stop } }
     },
     prompt: (s) =>
       withRule(
         `In the Electron app's ${s.window} window, open Settings, then Add-ons, and add an add-on named ${devAddonName(s.nonce)}: an HTTP add-on at ${DEV_ADDON_URL}, for every workspace. Save it.`
       ),
-    check: async (s) => checkDevAddon(s.dev!.database, devAddonName(s.nonce)),
+    check: async (s) => checkDevAddon(devDatabase(s.dev!.userData), devAddonName(s.nonce)),
     teardown: async (s) => s.dev?.stop()
   },
   {

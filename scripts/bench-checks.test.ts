@@ -149,4 +149,13 @@ describe('devapp-form', () => {
     expect(checkDevAddon(instance(null), 'bench-k3v9q2').detail).toBe('no add-on named bench-k3v9q2')
     expect(checkDevAddon(join(scratch(), 'none.db'), 'bench-k3v9q2').ok).toBe(false)
   })
+
+  it('reads docket.db, or temp-code.db where the boot kept the old name alone', () => {
+    const userData = scratch()
+    expect(devDatabase(userData)).toBe(join(userData, 'docket.db'))
+    writeFileSync(join(userData, 'temp-code.db'), '')
+    expect(devDatabase(userData)).toBe(join(userData, 'temp-code.db'))
+    writeFileSync(join(userData, 'docket.db'), '')
+    expect(devDatabase(userData)).toBe(join(userData, 'docket.db'))
+  })
 })

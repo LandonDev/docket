@@ -7,9 +7,10 @@
  * tests run them over recorded facts on the box.
  */
 import { execFile } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { NEW_DB, OLD_DB } from '../../src/main/dataMove'
 
 export interface Check {
   ok: boolean
@@ -148,8 +149,9 @@ export async function checkSaveCopy(opts: {
 
 export const DEV_ADDON_URL = 'http://127.0.0.1:9/mcp'
 export const devAddonName = (nonce: string): string => `bench-${nonce}`
-/** The database a dev instance opens under its userData (src/main/index.ts). */
-export const devDatabase = (userData: string): string => join(userData, 'temp-code.db')
+/** The database a dev instance opens under its userData: docket.db, or temp-code.db where the boot keeps the old name (src/main/index.ts, dataMove.ts). */
+export const devDatabase = (userData: string): string =>
+  join(userData, existsSync(join(userData, OLD_DB)) && !existsSync(join(userData, NEW_DB)) ? OLD_DB : NEW_DB)
 
 /** The instance's add-on of that name, read straight from its database file, read only. */
 export function readAddonRows(dbPath: string, name: string): { workspaceId: string | null; spec: Record<string, unknown> }[] {
