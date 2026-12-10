@@ -92,7 +92,11 @@
     compression. The report includes peak `ws.bufferedAmount`, accepted
     connections, refused upgrades, and event and queue answer counts.
     Gap answers include empty gaps. The store must contain each row
-    appended during the cut or reload gap exactly once in seq order.
+    appended during the cut or reload gap exactly once in seq order, but
+    for the streamed pieces a remote page leaves out (`PageRows`,
+    src/main/server/wire.ts): a gap is allowed only inside one block,
+    after a piece of it and before another of its rows (`reconnectRows`,
+    scripts/lib/soakReconnect.ts).
     A new assistant block in the focused busy turn proves it advanced
     after the new socket opened. The full report in
     `/tmp/tc-soak/<label>.json` keeps individual long tasks and per-thread

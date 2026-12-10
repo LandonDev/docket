@@ -462,7 +462,9 @@ The service uses physical pixels for window geometry and input at every Windows 
   carries them had reached the Mac by 2026-12-08. The cover check (scripts/lib/windowCover.ts `noCover`)
   ignores the Dock and NotificationCenter's desktop widget layer, a window
   the size of the display that failed the bridge and preview as "covered,
-  100%" for 1.0.437 to 446; its banners still cover. The web leg's browser draws and builds its page while covered
+  100%" for 1.0.437 to 446 and again on 1.0.508 and 509, when macOS 27.2
+  named its owner "Notification Center" (both names match now); its banners
+  still cover. A cover is reported with its owner, size and layer. The web leg's browser draws and builds its page while covered
   (§25.11); a person's own covered Chrome may read as no page (§25.10 M2). Each proof's
   startup sweep (scripts/lib/computerProofProcesses.ts) ends leftover TC Probe
   copies and proof-owned services after taking its turn. Services carry

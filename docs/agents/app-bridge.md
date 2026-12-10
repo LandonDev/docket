@@ -175,7 +175,10 @@ sweep never forwards its port to another computer.
 endpoint on 127.0.0.1 for every Antigravity, Codex and Muse thread, and one
 loopback WebSocket to the app for all their calls. A child cost each thread
 60–67 MB RSS (27–30 MB PSS) and 0.7–0.85 s at start; the endpoint costs
-neither, and answers Codex's tool list in about 20 ms.
+neither, and answers Codex's tool list in about 20 ms. The script serves
+stdio only when node runs its own file (`runsAsBridge`): a proof's bundle
+that inlines it through appMcpHttp.ts has the bundle's URL as both
+`import.meta.url` and argv[1], and once ran the bridge in place of the proof.
 
 - **One thread per token.** `registerAppMcpThread(id, config)` builds a
   `bridgeFor` from the environment `bridgeMcpConfig` would hand a child, and
