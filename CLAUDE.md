@@ -198,8 +198,8 @@ Read the file a task touches before changing that subject.
   session (`AGY_FRESH_SESSION`); answers cut at 40 KB (`capToolResult`).
   [docs/agents/antigravity.md](docs/agents/antigravity.md)
 - **The giver** — `give`, `device` (devices/), setup's checklist (shared/setupRun.ts); from nothing: `scripts/install/`,
-  `--setup-link`, `docket://setup` (setup/launchLink.ts), over SSH (setup/overSsh.ts); tools and gh's sign-in from
-  afar (server/hostTools.ts). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
+  `--setup-link`, `docket://setup` (setup/launchLink.ts), over SSH (setup/overSsh.ts); tools,
+  gh sign-in (server/hostTools.ts). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
 - **Several computers** — his Macs, PCs and the box as hosts. The hardware stamp (src/main/hardwareId.ts, `peer.register`,
   `peers.hardware.<envId>`): reported; refused only behind the box's `peers.identity.enforce` (off):
   calls made as a computer its link is not (`BOUND_PEER_METHODS`, remote/peerBound.ts; `tc-local identity.*`). A copied Mac runs `scripts/mac/start-fresh.sh` before it opens. A copy asks before its data opens: its own
