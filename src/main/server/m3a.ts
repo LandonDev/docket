@@ -56,7 +56,7 @@ export async function handleM3a(
       await ctx.logos.remove(req.params.projectPath)
       return done()
     case 'accounts.list':
-      return done(await ctx.accounts.list())
+      return done(await ctx.accounts.answer())
     case 'accounts.refresh':
       await ctx.accountSync.refreshUsage(req.params.provider)
       return done(await ctx.accounts.list())

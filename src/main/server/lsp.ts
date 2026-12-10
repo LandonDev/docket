@@ -26,6 +26,7 @@ import { CRASH_WINDOW_MS, StderrTail, erroredEntryHolds, expiredBuildMessage } f
 import { execFileBudgeted as execFileP, spawnTracked as spawn, trackChild } from './spawnBudget'
 import { spawnLowered } from './childPriority'
 import { commandPathArgv, loginShell } from './loginShell'
+import { afterLaunch, readLaunchFact, writeLaunchFact } from './launchFacts'
 
 /**
  * The language-server pool (docs/PLAN-3.md M13). Servers run here as child
@@ -221,9 +222,28 @@ export function discoverJdks(): Promise<JavaRuntime[]> {
       if (runtimes.some((r) => r.path === home)) continue
       runtimes.push({ name: `JavaSE-${version}`, path: home, version })
     }
-    return runtimes.sort((a, b) => b.version - a.version)
+    runtimes.sort((a, b) => b.version - a.version)
+    jdksFound = runtimes
+    writeLaunchFact(JDKS_FACT, JDKS_FACT_VERSION, runtimes)
+    return runtimes
   })()
   return jdksP
+}
+
+/** The JDKs found this process, and the list the last launch found (launchFacts.ts), for the doctor alone. */
+let jdksFound: JavaRuntime[] | null = null
+let jdksKept: JavaRuntime[] | null | undefined
+const JDKS_FACT = 'jdks'
+const JDKS_FACT_VERSION = 1
+
+/** The doctor's JDKs: this process's, else the last launch's until the search (run once the launch settles) ends, else the search. */
+function doctorJdks(): Promise<JavaRuntime[]> | JavaRuntime[] {
+  if (jdksFound) return jdksFound
+  if (jdksKept === undefined) {
+    jdksKept = readLaunchFact<JavaRuntime[]>(JDKS_FACT, JDKS_FACT_VERSION)
+    if (jdksKept) afterLaunch(() => void discoverJdks())
+  }
+  return jdksKept ?? discoverJdks()
 }
 
 export interface JavaDoctor {
@@ -245,7 +265,7 @@ export async function javaDoctor(): Promise<JavaDoctor> {
     accepted: ideaEulaAccepted(),
     build: ideaCurrent().build
   }
-  const jdks = await discoverJdks()
+  const jdks = await doctorJdks()
   const best = jdks[0]
   if (!best)
     return { found: false, jdtls, ideaServer, error: 'no JDK found (JAVA_HOME, java_home, PATH)' }

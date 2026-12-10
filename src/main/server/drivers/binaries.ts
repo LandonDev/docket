@@ -10,6 +10,7 @@ import { setAntigravityHost } from '@shared/antigravity'
 import { hasAppBridge } from '../apptools'
 import { INSTALL_LIMIT_MS, whileInstalling } from './installGate'
 import { retireWarm } from './warm'
+import { afterLaunch, readLaunchFact, writeLaunchFact } from '../launchFacts'
 import { commandShell, gitBash, pathOf, shellLine, withPath } from '../loginShell'
 
 const execFileP = promisify(execFile)
@@ -477,22 +478,46 @@ function withBridgeNote(provider: ProviderId, report: DoctorReport): DoctorRepor
 type DoctorRows = Record<ProviderId, DoctorReport>
 const doctorCache: Partial<Record<'local' | 'updates', { at: number; report: Promise<DoctorRows> }>> = {}
 
+/** The local rows as the last launch found them (launchFacts.ts); read once a process, spent at first use. */
+const DOCTOR_FACT = 'doctor'
+const DOCTOR_FACT_VERSION = 1
+let doctorKept: DoctorRows | null | undefined
+
 /**
  * Every provider's row, kept a minute. The update facts (`updates`) read each vendor's newest version over the
  * network, so only a caller that shows them asks (the Agent apps page): the boot warm-up and the pickers stay on
- * this computer.
+ * this computer. A launch answers the last launch's local rows at once and runs each CLI's --version once it has
+ * settled (`afterLaunch`), so no --version child competes with the first paint; a forget (`forgetBinaries`) reads
+ * again at the next ask.
  */
 export function runDoctor({ updates = false }: { updates?: boolean } = {}): Promise<DoctorRows> {
   const key = updates ? 'updates' : 'local'
   const kept = doctorCache[key]
   if (kept && Date.now() - kept.at < 60_000) return kept.report
+  if (key === 'local' && !kept && doctorKept === undefined) {
+    doctorKept = readLaunchFact<DoctorRows>(DOCTOR_FACT, DOCTOR_FACT_VERSION)
+    if (doctorKept) {
+      const rows = doctorKept
+      doctorKept = null
+      if (rows.antigravity) setAntigravityHost({ installed: rows.antigravity.found })
+      const entry = { at: Date.now(), report: Promise.resolve(rows) }
+      doctorCache.local = entry
+      afterLaunch(() => {
+        if (doctorCache.local === entry) delete doctorCache.local
+        if (!doctorCache.local) void runDoctor()
+      })
+      return entry.report
+    }
+  }
   const report = (async () => {
     const ids = Object.keys(BIN_NAME) as ProviderId[]
     const rows = await Promise.all(ids.map(async (id) => {
       const row = await checkProvider(id)
       return updates ? withUpdate(id, row) : row
     }))
-    return Object.fromEntries(ids.map((id, i) => [id, rows[i]])) as DoctorRows
+    const all = Object.fromEntries(ids.map((id, i) => [id, rows[i]])) as DoctorRows
+    if (!updates) writeLaunchFact(DOCTOR_FACT, DOCTOR_FACT_VERSION, all)
+    return all
   })()
   doctorCache[key] = { at: Date.now(), report }
   return report
@@ -689,6 +714,7 @@ function forgetBinaries(): void {
   claudeChoiceP = null
   delete doctorCache.local
   delete doctorCache.updates
+  doctorKept = null
   launchVersions.clear()
 }
 
