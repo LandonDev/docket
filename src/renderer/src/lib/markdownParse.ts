@@ -22,7 +22,8 @@
  */
 import { useEffect, useMemo, useReducer, useRef } from "react";
 import { hasHast, keepHast } from "./markdownCache";
-import { digestOf, type ParsedBlock } from "./markdownPipeline";
+import { digestOf } from "./markdownDigest";
+import type { ParsedBlock } from "./markdownPipeline";
 
 interface Request {
   id: number;

@@ -44,7 +44,10 @@ import { entryChunk, groupOf, loadBundleMap, staticClosure, type BundleMap } fro
 // 2026-11-26: the entry stood at 5,128.5 kB of 5,136; the sound engine and the table of character names
 // left it (the performance sweep, .temp-code/plans/landed/PERF-docket.md). Later that day remark-gfm's writing
 // half left it too: 5,135.8 kB to 5,098.2 kB with the pass's rail and picker work in.
-export const BUDGET_BYTES = 5 * 1024 * 1024 + 16 * 1024
+// 2026-12-10: R2-3 took the markdown renderer (streamdown, unified, micromark, the hast and mdast trees) out of
+// it, with plain text painted without it, and made every chunk ASCII: 4,607 kB to 4,035 kB, budget 4 MiB.
+// The next lever is minifying the renderer (2,050 kB measured), which the badJsxTags scan would have to follow.
+export const BUDGET_BYTES = 4 * 1024 * 1024
 
 /** Module ids (suffixes, matched against the end of the id) that must never
  *  be in the entry chunk's static closure. */
@@ -187,6 +190,21 @@ export const NEVER_IN_ENTRY = [
  *  a schema. sonner: a first-paint module toasts through `loadToast` (components/ui/toaster.tsx). */
 export const PACKAGES_NEVER_IN_ENTRY = ['node_modules/zod', 'node_modules/sonner']
 
+/** The markdown renderer rides a chunk of its own (surfaces/markdownBody.ts): streamdown, marked, and the unified
+ *  stack, any package whose name starts with one of these. Plain prose draws without it (`plainParagraphs`). */
+export const MARKDOWN_NEVER_IN_ENTRY = [
+  'node_modules/streamdown',
+  'node_modules/marked',
+  'node_modules/unified',
+  'node_modules/micromark',
+  'node_modules/mdast-',
+  'node_modules/hast-',
+  'node_modules/remark-',
+  'node_modules/rehype-',
+  'src/renderer/src/lib/markdownPipeline.ts',
+  'src/renderer/src/surfaces/AgentMarkdownBody.tsx'
+]
+
 /**
  * Work stays out of the first paint whole (docs/agents/work.md "The first
  * paint"): any module whose id holds one of these. The renderer's Work
@@ -201,6 +219,7 @@ export function entryLeak(id: string): string | null {
   return (
     NEVER_IN_ENTRY.find((suffix) => id.endsWith(suffix)) ??
     PACKAGES_NEVER_IN_ENTRY.find((pkg) => id.includes('node_modules/') && groupOf(id) === pkg) ??
+    MARKDOWN_NEVER_IN_ENTRY.find((part) => (part.startsWith('node_modules/') ? groupOf(id).startsWith(part) : id.endsWith(part))) ??
     WORK_NEVER_IN_ENTRY.find((part) => id.includes(part)) ??
     null
   )
@@ -264,12 +283,16 @@ function vendorOnly(map: BundleMap, file: string): boolean {
   return ids.length > 0 && ids.every((id) => VENDOR_STRING_TAGS.some((vendor) => id.endsWith(vendor)))
 }
 
-/** Each renderer chunk under `dir` with the bad tags it renders. */
-export function scanAssets(dir = resolve('out/renderer/assets')): { file: string; tags: string[] }[] {
+/** Each renderer chunk under `dir` with the bad tags it renders, and whether a character in it is past ASCII. */
+export function scanAssets(dir = resolve('out/renderer/assets')): { file: string; tags: string[]; wide?: boolean }[] {
   return readdirSync(dir)
     .filter((f) => f.endsWith('.js'))
-    .map((file) => ({ file, tags: badJsxTags(readFileSync(join(dir, file), 'utf8')) }))
-    .filter((r) => r.tags.length > 0)
+    .map((file) => {
+      const code = readFileSync(join(dir, file), 'utf8')
+      // eslint-disable-next-line no-control-regex
+      return { file, tags: badJsxTags(code), wide: /[^\x00-\x7f]/.test(code) }
+    })
+    .filter((r) => r.tags.length > 0 || r.wide)
 }
 
 export type Verdict = { ok: boolean; closureBytes: number; chunks: string[]; leaked: string[]; badTags: string[]; lines: string[] }
@@ -301,7 +324,10 @@ export function checkBundle(map = loadBundleMap(), budget = BUDGET_BYTES, assets
       lines.push(`FAIL: ${file} renders "${tag}" as a DOM tag; a lowercase component binding was inlined into JSX (React Compiler)`)
     }
   }
-  const ok = closureBytes <= budget && leaked.length === 0 && badTags.length === 0
+  // V8 holds a script with one character past Latin-1 two bytes a character: every chunk is ASCII (asciiOutput).
+  const wide = assets.filter((a) => a.wide).map((a) => a.file)
+  for (const file of wide) lines.push(`FAIL: ${file} holds a character past ASCII; asciiOutput (scripts/lib/asciiOutput.ts) escapes them`)
+  const ok = closureBytes <= budget && leaked.length === 0 && badTags.length === 0 && wide.length === 0
   return { ok, closureBytes, chunks: closure, leaked, badTags, lines }
 }
 
