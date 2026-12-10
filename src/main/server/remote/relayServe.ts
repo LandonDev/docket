@@ -438,6 +438,14 @@ export class RelayServer {
     for (const envId of this.heartbeats.keys()) void this.send(envId, p)
   }
 
+  /** `envId`'s limits here moved (macBridge.limits.set): the slots free to it are worked out per link, so its link
+   *  alone hears the facts again, at once, and only when they moved. */
+  limitsMoved(envId: string): void {
+    if (!this.deps.facts || !this.heartbeats.has(envId)) return
+    if (!factsMoved(this.sentFacts.get(envId) ?? {}, this.deps.facts.snapshot(envId))) return
+    void this.send(envId, this.deps.presence.snapshot())
+  }
+
   private name(): string {
     return this.deps.hostname ?? hostLabel()
   }

@@ -20,15 +20,16 @@ const threads = (at: number, running: number): HostFacts => ({ threads: { at, ru
 
 function table(rows: HostPresence[], order: string | null = null) {
   const pushed: HostEntry[] = []
+  const orders: string[][] = []
   let own: HostFacts = threads(1, 2)
   const t = new HostsTable({
     rows: () => rows,
     self: () => row('box', { platform: 'linux' }),
     selfFacts: () => own,
     order: () => order,
-    push: (p) => pushed.push(p.host)
+    push: (p) => (p.push === 'hosts' ? pushed.push(p.host) : orders.push(p.order))
   })
-  return { t, pushed, setOwn: (f: HostFacts) => (own = f) }
+  return { t, pushed, orders, setOwn: (f: HostFacts) => (own = f), setOrder: (o: string | null) => (order = o) }
 }
 
 describe('HostsTable', () => {
@@ -111,6 +112,22 @@ describe('HostsTable', () => {
     setOwn(threads(3, 5))
     t.selfMoved()
     expect(pushed).toEqual([expect.objectContaining({ environmentId: 'box', own: true, facts: threads(3, 5) })])
+  })
+})
+
+describe('HostsTable.orderMoved', () => {
+  it('pushes his order whole when it moved, and nothing when a save kept it', () => {
+    const { t, orders, setOrder } = table([row('mac')], '["mac"]')
+    t.answer()
+    t.orderMoved()
+    expect(orders).toEqual([])
+    setOrder('["box","mac"]')
+    t.orderMoved()
+    t.orderMoved()
+    expect(orders).toEqual([['box', 'mac']])
+    setOrder(null)
+    t.orderMoved()
+    expect(orders).toEqual([['box', 'mac'], []])
   })
 })
 

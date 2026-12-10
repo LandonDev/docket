@@ -1816,6 +1816,8 @@ export type ServerPush =
   | { push: 'host-name'; name: string }
   /** One computer's presence or facts moved (hostFacts.ts): its whole entry as `hosts.facts` answers it. */
   | { push: 'hosts'; host: import('./hostFacts').HostEntry }
+  /** His order of computers moved (`hosts.set`): the whole order, as `hosts.facts` answers it. */
+  | { push: 'hosts-order'; order: string[] }
   | { push: 'workspaces'; workspaces: import('./domain').WorkspaceMeta[] }
   | { push: 'projects'; projects: import('./domain').ProjectMeta[] }
   | { push: 'event'; row: EventRow }

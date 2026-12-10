@@ -18,7 +18,7 @@ export interface HostsTableDeps {
   selfFacts: () => HostFacts
   /** His order of computers: the setting `hosts.order`, a JSON list of environment ids. */
   order: () => string | null
-  push: (push: { push: 'hosts'; host: HostEntry }) => void
+  push: (push: { push: 'hosts'; host: HostEntry } | { push: 'hosts-order'; order: string[] }) => void
 }
 
 /** Parts true only while the link is up. */
@@ -46,6 +46,8 @@ export class HostsTable {
   /** Computers whose facts moved and that are not pushed yet. */
   private readonly dirty = new Set<string>()
   private flushing = false
+  /** The order last answered or pushed, so a save that kept it says nothing. */
+  private saidOrder: string | null = null
 
   constructor(private readonly deps: HostsTableDeps) {}
 
@@ -77,11 +79,22 @@ export class HostsTable {
     this.deps.push({ push: 'hosts', host: this.selfEntry() })
   }
 
+  /** His order may have moved (`hosts.set`, or the home's copy taken): pushed whole when it did. */
+  orderMoved(): void {
+    const order = parseOrder(this.deps.order())
+    const key = JSON.stringify(order)
+    if (key === this.saidOrder) return
+    this.saidOrder = key
+    this.deps.push({ push: 'hosts-order', order })
+  }
+
   answer(): HostsAnswer {
     const rows = this.deps.rows()
     const known = new Set(rows.map((r) => r.environmentId))
     for (const id of this.facts.keys()) if (!known.has(id)) this.facts.delete(id)
-    return { hosts: [this.selfEntry(), ...rows.map((row) => this.entry(row))], order: parseOrder(this.deps.order()) }
+    const order = parseOrder(this.deps.order())
+    this.saidOrder = JSON.stringify(order)
+    return { hosts: [this.selfEntry(), ...rows.map((row) => this.entry(row))], order }
   }
 
   /** One push a computer per tick, after its presence and its facts have both landed. */

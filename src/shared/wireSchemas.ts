@@ -1171,6 +1171,8 @@ export const PresencePushSchema = push('presence', { hosts: z.array(HostPresence
 export const HostNamePushSchema = push('host-name', { name: z.string() })
 /** One computer's presence or facts moved: its `hosts.facts` entry (hostFacts.ts). */
 export const HostsPushSchema = push('hosts', { host: HostPresenceSchema.extend({ facts: HostFactsSchema, own: z.literal(true).optional() }) })
+/** His order of computers moved: the whole order (environment ids, first is first). */
+export const HostsOrderPushSchema = push('hosts-order', { order: z.array(z.string()) })
 export const WorkspacesPushSchema = push('workspaces', { workspaces: z.array(WorkspaceMetaSchema) })
 export const ProjectsPushSchema = push('projects', { projects: z.array(ProjectMetaSchema) })
 export const EventsPushSchema = push('events', {
@@ -2406,6 +2408,7 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   PresencePushSchema,
   HostNamePushSchema,
   HostsPushSchema,
+  HostsOrderPushSchema,
   WorkPushSchema,
   WorkOutboxPushSchema,
   WorkOutboxResultPushSchema,
@@ -2498,6 +2501,7 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof PresencePushSchema, PushOf<'presence'>>>,
   Expect<Mirror<typeof HostNamePushSchema, PushOf<'host-name'>>>,
   Expect<Mirror<typeof HostsPushSchema, PushOf<'hosts'>>>,
+  Expect<Mirror<typeof HostsOrderPushSchema, PushOf<'hosts-order'>>>,
   Expect<Mirror<typeof WorkspacesPushSchema, PushOf<'workspaces'>>>,
   Expect<Mirror<typeof ProjectsPushSchema, PushOf<'projects'>>>,
   Expect<

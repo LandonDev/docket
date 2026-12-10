@@ -355,6 +355,31 @@ describe('RelayServer', () => {
     server.close()
   })
 
+  it("sends one link its free slots again when that computer's limits moved, and only then", async () => {
+    vi.useFakeTimers()
+    let room = 2
+    const facts: HostFacts = { threads: { at: 1, running: 1, waiting: 0, cap: 8, free: 7 } }
+    const source = {
+      snapshot: (envId?: string) => (envId && facts.threads ? { ...facts, threads: { ...facts.threads, free: Math.min(room, 7) } } : facts),
+      onChange: () => () => {}
+    }
+    const { server, requests } = make({ heartbeatMs: 60_000, links: ['env_box', 'env_other'], facts: source })
+    server.registration('env_box')
+    server.registration('env_other')
+    server.linkUp('env_box')
+    server.linkUp('env_other')
+    const sent = (): unknown[] => requests.filter((r) => r.method === 'peer.presence').map((r) => [r.params && (r.params as { facts?: unknown }).facts])
+    const before = sent().length
+    server.limitsMoved('env_box')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent()).toHaveLength(before)
+    room = 4
+    server.limitsMoved('env_box')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent().slice(before)).toEqual([[{ threads: { at: 1, running: 1, waiting: 0, cap: 8, free: 4 } }]])
+    server.close()
+  })
+
   it('sends every part with the next presence when the register failed', async () => {
     vi.useFakeTimers()
     const facts: HostFacts = { docket: { at: 1, version: '1.0.300', sha: 'abc' } }

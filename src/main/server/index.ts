@@ -1459,6 +1459,7 @@ export async function startServer(
   // links to under its own policy; and as the box, asking a registered Mac.
   const macBridge = new MacBridge({
     environmentId,
+    onLimits: (envId) => relayServer.limitsMoved(envId),
     store,
     // While the person is away for the calling thread's kind, a call that would ask them here is decided at once.
     away: (kind) => away.on(kind),
@@ -1577,6 +1578,8 @@ export async function startServer(
   })
   hostFacts.onChange(() => hostsTable.selfMoved())
   presence.onChange(() => hostsTable.selfMoved())
+  // His order of computers moved (`hosts.set` saves it and says workspaces): the windows hear it whole.
+  registry.onCatalog((kind) => kind === 'workspaces' && hostsTable.orderMoved())
   // The relay, the carrier's side (remote/relay.ts): a phone or bot paired
   // with this host reaches a host that registered with the relay offer.
   const hostRelay = new HostRelay({

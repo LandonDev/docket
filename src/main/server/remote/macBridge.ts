@@ -156,6 +156,8 @@ const REPLY_MARGIN_MS = 3_000
 export interface MacBridgeDeps {
   /** This Mac's own environment id: what it registers as on a host. */
   environmentId: string
+  /** A host's caps moved (`setLimits`): its link hears this Mac's free slots again (relayServe.ts `limitsMoved`). */
+  onLimits?: (envId: string) => void
   store: {
     getSetting(key: string): string | null
     setSetting(key: string, value: string | null): void
@@ -587,6 +589,7 @@ export class MacBridge {
       `${this.nameOf(envId)} (${envId}): caps running ${this.maxRunningOf(envId)}, threads ${this.maxThreadsOf(envId)}, computer sessions ${this.maxComputerOf(envId)}`
     )
     this.guard.reconsider()
+    this.deps.onLimits?.(envId)
     return this.hosts()
   }
 

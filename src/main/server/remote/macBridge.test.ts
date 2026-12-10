@@ -171,7 +171,7 @@ describe('asText', () => {
   })
 })
 
-function bridge(opts: { managed?: string[]; load?: { load: number; cores: number }; away?: { on: boolean; kinds?: { code: boolean; work: boolean } }; run?: ConstructorParameters<typeof MacBridge>[0]['run'] } = {}) {
+function bridge(opts: { managed?: string[]; load?: { load: number; cores: number }; away?: { on: boolean; kinds?: { code: boolean; work: boolean } }; run?: ConstructorParameters<typeof MacBridge>[0]['run']; onLimits?: (envId: string) => void } = {}) {
   const settings = new Map<string, string>()
   const pushes: MacBridgePush[] = []
   const lines: string[] = []
@@ -191,7 +191,8 @@ function bridge(opts: { managed?: string[]; load?: { load: number; cores: number
     log: (l) => lines.push(l),
     load: { sample: () => ({ ...sample }), intervalMs: 0 },
     ...(opts.away ? { away: (kind: 'code' | 'work') => (opts.away!.kinds ? opts.away!.kinds[kind] : opts.away!.on) } : {}),
-    ...(opts.run ? { run: opts.run } : {})
+    ...(opts.run ? { run: opts.run } : {}),
+    ...(opts.onLimits ? { onLimits: opts.onLimits } : {})
   })
   mb.subscribe((p) => pushes.push(p))
   const requests = (): MacBridgeRequest[] =>
@@ -1199,6 +1200,15 @@ describe('MacBridge quiet commands', () => {
 describe('MacBridge load guard', () => {
   const ctx = () => ({ from: 'env_box', deadlineAt: Date.now() + 15 * 60_000 })
   const auto = (id: string) => ({ id, title: `auto ${id}`, permission: 'auto' })
+
+  it("tells the host's link when its caps moved, so its free slots go out again", () => {
+    const told: string[] = []
+    const b = bridge({ onLimits: (id) => told.push(id) })
+    b.mb.setLimits('env_box', { maxThreads: 3 })
+    expect(told).toEqual(['env_box'])
+    expect(() => b.mb.setLimits('env_box', { maxThreads: -1 })).toThrow()
+    expect(told).toEqual(['env_box'])
+  })
 
   it('the host row carries the caps and the counts; limits.set pins and clears them, refusing nonsense', () => {
     const b = bridge()
