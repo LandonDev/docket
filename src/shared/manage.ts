@@ -32,7 +32,10 @@ export const MANAGE_METHODS = {
   'macBridge.showRunning.set': 'manage',
   'macBridge.limits.set': 'manage',
   'macBridge.computer.set': 'manage',
-  'macBridge.loadLimit.set': 'manage'
+  'macBridge.loadLimit.set': 'manage',
+  // tools and the GitHub sign-in (M3)
+  'host.tools.install': 'manage',
+  'host.gh.login': 'manage'
 } as const satisfies Partial<Record<ClientRequest['method'], Verb>>
 
 export type ManageMethod = keyof typeof MANAGE_METHODS
@@ -52,6 +55,9 @@ export const BRIDGE_ROWS: ReadonlySet<ManageMethod> = new Set([
   'macBridge.loadLimit.set'
 ])
 
+/** Tools and the GitHub sign-in: the giver's and his own computers', never the box's, which keeps its own. */
+export const TOOL_ROWS: ReadonlySet<ManageMethod> = new Set(['host.tools.install', 'host.gh.login'])
+
 /**
  * The refusal of a manage row from `caller` on `target`, or null when it may run. `self`: the asking computer's env id
  * (an `own` caller's), so it never sets the bridge policy given to itself. `turnedOn`: he turned that caller on at the
@@ -70,6 +76,7 @@ export function manageRefusal(
     const named = (opts.params as { environmentId?: unknown } | undefined)?.environmentId
     if (caller === 'own' && opts.self && named === opts.self) return `forbidden: ${method} cannot widen what that computer lets this one do`
   }
+  if (TOOL_ROWS.has(method) && target === 'box') return `forbidden: ${method} is not for the box: it keeps its own tools`
   if (mayAct(caller, target, MANAGE_METHODS[method], { turnedOn: opts.turnedOn })) return null
   if (caller === 'own' && target === 'giver' && !opts.turnedOn) return `forbidden: ${method} from one of his own computers waits for his press on the giver`
   return `forbidden: ${method} is not for one of his own computers there`

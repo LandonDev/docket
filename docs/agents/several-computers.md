@@ -543,6 +543,7 @@ may send to another of his computers through the box, each a row of `mayAct`:
 | `name` | `host.name.set` | his own computers, a managed one | other `own` ones; the giver once turned on |
 | `manage` | `admission.set` (threads at once), `limits.settings.set`, `attachment.settings.set`, `power.settings.set` (keep awake), `keeper.set` (keep running), `userServers.set`, `antigravity.path.set` | his own computers | other `own` ones; the giver once turned on |
 | `manage`, agent apps (K2) | `providers.update`, `providers.install` | his own computers and the box | other `own` ones; the giver once turned on; never the box |
+| `manage`, tools and the GitHub sign-in | `host.tools.install`, `host.gh.login` (pc-setup.md "Tools and the GitHub sign-in") | his own computers, never the box | other `own` ones; the giver once turned on |
 | `manage`, the bridge | `macBridge.policy.set`, `.shared.set`, `.showRunning.set`, `.limits.set`, `.computer.set`, `.loadLimit.set` | his own computers, never the giver or the box | other `own` ones, never the giver, never the policy given to itself |
 
 A given computer, an old full key, an `mcp` key, a thread and the box's own socket set nothing; a given computer takes
@@ -1012,7 +1013,7 @@ are not rows: the page's Agent apps section and version row hold them.
 STANDBYIDLE`, the plugged-in index), Display (PowerShell's count of `System.Windows.Forms.Screen`), Computer use
 (`computerUnavailable`: tc-computer.exe in place), Git Bash (loginShell.ts `gitBash`; without it commands run in cmd.exe),
 Claude Code (the staged `claude.exe` asked `--version`, so Defender blocking it shows), then git, gh and its sign-in,
-node, bun and Checkouts. A missing tool's line names its `winget install`.
+node, bun and Checkouts. A missing tool has Install (winget at the user's scope) or names the command that needs an admin password (pc-setup.md "Tools and the GitHub sign-in").
 
 **The box** (`box`: a headless Linux host, index.ts): Service (its systemd unit from `/proc/self/cgroup`, `systemctl
 show` for `Restart`), Tunnel (`systemctl is-active cloudflared`), Disk (statfs of the data folder; under a tenth or
@@ -1039,7 +1040,7 @@ behind one row, "N checks ready", whose sheet lists it: the section shows what n
 Accessibility and Screen Recording, Checkouts, Kept running and Ready for work rows.
 
 **Fixes.** A fix names a method from `READY_FIX_METHODS` with its params, so setup (plan two M1, M3) can run it as a
-step: `keeper.set {on: true}` and `project.cloneAll` with each linked project the peers hold that has no copy here
+step: `keeper.set {on: true}`, `host.tools.install {tool}` on a missing tool with a user-level way, `host.gh.login` (its code on a card) and `project.cloneAll` with each linked project the peers hold that has no copy here
 (`ProjectLinker.uncopied`: a Work workspace's and an archived project left out). The page offers the press only where
 `host.may` allows it, then reads the rows again; on a far computer `keeper.set` is a row of the manage table.
 
@@ -1057,7 +1058,7 @@ Once, on a new Mac (the mini, the 16-inch after `start-fresh.sh`):
    nothing; a step that fails says where to do it by hand and the rest go on. It refuses as root and anywhere but a
    Mac. scripts/mac/firstSetup.test.ts runs it twice on a scratch home with stand-ins for the macOS tools.
 4. Install Docket and open it; paste a setup link made on the giver ("One of my own computers" on); press Allow there.
-5. Grant Accessibility and Screen Recording when Docket asks; allow its background item. Run `gh auth login` there.
+5. Grant Accessibility and Screen Recording when Docket asks; allow its background item. Sign GitHub in from Ready for work's Sign in, on any of his windows (the code shows there).
 6. Only if it builds for iOS: install Xcode and open it once.
 
 The computer's Ready for work section then says what is left.

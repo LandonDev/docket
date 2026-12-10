@@ -75,6 +75,9 @@ const LONG_WRITES: Readonly<Record<string, number>> = {
   // the installer runs up to 30 minutes (binaries.ts INSTALL_LIMIT_MS)
   "providers.update": 31 * 60_000,
   "providers.install": 31 * 60_000,
+  // a tool's installer runs up to 15 minutes there (hostTools.ts); gh's sign-in answers once gh printed its code
+  "host.tools.install": 16 * 60_000,
+  "host.gh.login": LONG_TIMEOUT_MS,
   "session.move": 600_000,
   "session.move.preview": LONG_TIMEOUT_MS,
   "session.create": LONG_TIMEOUT_MS,

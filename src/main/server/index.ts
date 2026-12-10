@@ -59,7 +59,7 @@ import { AccountSync, accountSyncHooks } from './remote/accountSync'
 import { Peers, openKeyProbe, type WorkspaceSnapshot } from './remote/peers'
 import { Givers, claimsGiver, giverMoveBytes } from './devices/giver'
 import { signBytes } from '@shared/devices/keys'
-import { fenceOpen, givenHost, givenHostRefusal, manageRule, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
+import { fenceOpen, givenHost, givenHostRefusal, hereTarget, manageRule, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
 import { FarAskBook, type FarWho } from './remote/farAskBook'
 import type { FarAskReport } from '@shared/farAsks'
 import { WORK_SETTING_KEY } from '@shared/work/scope'
@@ -252,12 +252,13 @@ import { localThreadOf, userTextByOf } from './userTextBy'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
-import { configureAgyPath, harnessEnv, installProvider, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
+import { configureAgyPath, forgetLoginPath, harnessEnv, installProvider, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
 import { HeldUpdates } from './drivers/heldUpdate'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
 import { agyPathState, antigravitySignIn } from './antigravitySignIn'
 import { KEEPER_KEY, keeperOn, type KeeperState } from '../keeper'
-import { ReadinessReader } from './readiness'
+import { brokerRun, ReadinessReader } from './readiness'
+import { HostTools } from './hostTools'
 import { agySlotOf } from './drivers/antigravity'
 import { antigravityUsage } from './antigravityUsage'
 import { probeCatalogOf, probeCatalogs } from './drivers/catalogProbe'
@@ -268,7 +269,7 @@ import { backfillMirrors, cappedThreadDigest, clearFencedMirrors, stopMirrors } 
 import { bootMark, bootNote } from './boot'
 import { setLimitMissLog } from './limitText'
 import { setCodexBootFailureLog } from './drivers/codex'
-import { setupCgroupSplit } from './childPriority'
+import { setupCgroupSplit, spawnClean } from './childPriority'
 import {
   BACKPRESSURE_BYTES,
   countPush,
@@ -3170,6 +3171,18 @@ export async function startServer(
     checkouts: () => projectLinker.uncopied()
   })
   readinessRef = readiness
+  // Tools and the GitHub sign-in (hostTools.ts, lane M3): rows of the manage table, for the giver and his own computers.
+  const hostTools = new HostTools({
+    platform: process.platform === 'linux' && isHeadless() ? 'box' : process.platform,
+    target: () => (isHeadless() ? 'box' : hereTarget()),
+    run: brokerRun,
+    spawn: (file, args, env) => spawnClean(file, args, { env, stdio: 'pipe' }),
+    env: harnessEnv,
+    onInstalled: () => {
+      forgetLoginPath()
+      readiness.forget()
+    }
+  })
   // The Computer section's reads (computer/historyRpc.ts): this desktop's own socket only.
   const computerHistoryRpc = computerHistory ? new ComputerHistoryRpc(computerHistory) : null
   // The box side: a thread here starting or spawning on a registered Mac,
@@ -6284,6 +6297,17 @@ export async function startServer(
           case 'host.readiness':
             sendFrame({ id: req.id, ok: true, result: await readiness.read() })
             break
+          case 'host.tools.install':
+            sendFrame({ id: req.id, ok: true, result: await hostTools.install(req.params.tool) })
+            break
+          case 'host.gh.login': {
+            const op = req.params.op ?? 'start'
+            const result = op === 'start' ? await hostTools.start() : op === 'cancel' ? hostTools.cancel() : hostTools.read()
+            // Signed in or not, Ready for work reads gh again.
+            if (result.state !== 'waiting') readiness.forget()
+            sendFrame({ id: req.id, ok: true, result })
+            break
+          }
           case 'appearance.get':
             sendFrame({ id: req.id, ok: true, result: { appearance: appearanceBook.get() } })
             break
@@ -7370,6 +7394,7 @@ export async function startServer(
       void computerHistory?.close()
       awaySync.close()
       agySignIn.close()
+      hostTools.close()
       agyUsage.close()
       uploads.close()
       sessionMover.close()

@@ -57,6 +57,8 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   'host.log',
   'host.name.set',
   'keeper.set',
+  'host.tools.install',
+  'host.gh.login',
   'admission.set',
   'power.settings.set',
   'limits.settings.set',

@@ -308,6 +308,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'keeper.set': 'admin',
   // Ready for work (contract-readiness.ts): his keys read it (FileVault, signing, sign-ins); a given computer's does not.
   'host.readiness': 'admin',
+  // Tools and the GitHub sign-in (contract-tools.ts): they install and sign in on that computer, so admin; from afar the manage table.
+  'host.tools.install': 'admin',
+  'host.gh.login': 'admin',
   // Away from computer (contract-away.ts): anyone may look; the switch answers every thread's approvals (allowed, a money act denied), so it needs approve; the peer leg is admin.
   'away.get': 'read',
   'away.set': 'approve',

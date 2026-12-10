@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { requiredCapability } from './capabilities'
 import { RELAY_METHODS } from './contract-relay'
-import { BRIDGE_ROWS, MANAGE_METHODS, manageMay, manageRefusal, type ManageMethod } from './manage'
+import { BRIDGE_ROWS, MANAGE_METHODS, manageMay, manageRefusal, TOOL_ROWS, type ManageMethod } from './manage'
 
 const METHODS = Object.keys(MANAGE_METHODS) as ManageMethod[]
 const SETTINGS = METHODS.filter((m) => !BRIDGE_ROWS.has(m) && m !== 'host.name.set')
@@ -67,6 +67,20 @@ describe("plan one's manage table (D1b)", () => {
     expect(manageMay(giver, undefined, 'admission.set')).toBe(false)
     // An old full key's computer acts as a given one.
     expect(manageMay(giver, 'admin', 'admission.set')).toBe(false)
+  })
+
+  it('tools and the GitHub sign-in (M3): the giver and his own computers, never the box, a given or a managed one', () => {
+    for (const m of TOOL_ROWS) {
+      expect(manageRefusal('giver', 'own', m), m).toBeNull()
+      expect(manageRefusal('phone', 'own', m), m).toBeNull()
+      expect(manageRefusal('own', 'own', m), m).toBeNull()
+      expect(manageRefusal('own', 'giver', m, { turnedOn: true }), m).toBeNull()
+      expect(manageRefusal('own', 'giver', m), m).toMatch(/waits for his press on the giver/)
+      expect(manageRefusal('giver', 'box', m)).toBe(`forbidden: ${m} is not for the box: it keeps its own tools`)
+      for (const target of ['given', 'managed'] as const) expect(manageRefusal('giver', target, m), `${m} ${target}`).toMatch(/^forbidden/)
+      expect(manageRefusal('admin', 'own', m)).toMatch(/^forbidden/)
+      expect(manageRefusal('thread', 'own', m)).toMatch(/^forbidden/)
+    }
   })
 })
 

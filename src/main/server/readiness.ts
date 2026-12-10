@@ -41,6 +41,8 @@ import {
 } from '@shared/readiness'
 import type { KeeperState } from '@shared/contract-keeper'
 import type { ManagedBy } from '@shared/computerKind'
+import type { ToolHave } from '@shared/tools'
+import { toolHave } from './hostTools'
 import { harnessEnv } from './drivers/binaries'
 import { computerUnavailable } from './computer/binary'
 import { gitBash } from './loginShell'
@@ -114,6 +116,11 @@ export class ReadinessReader {
   private kept: { at: number; value: Promise<Readiness> } | null = null
 
   constructor(private readonly deps: ReadinessDeps = {}) {}
+
+  /** Read again at the next ask: a tool just landed or a sign-in ended. */
+  forget(): void {
+    this.kept = null
+  }
 
   read(): Promise<Readiness> {
     const now = (this.deps.now ?? Date.now)()
@@ -196,7 +203,14 @@ export class ReadinessReader {
         if (want('simulators')) put(simulatorsRow(sims))
         if (want('signing')) put(signingRow(signing))
       })
-    for (const tool of ['bun', 'node', 'git', 'gh'] as const) if (want(tool)) job(async () => put(toolRow(tool, await run(tool, ['--version']), platform)))
+    // A missing tool's row offers Install where a user-level way exists here (shared/tools.ts), so Homebrew and winget are asked after once.
+    let have: Promise<ToolHave> | null = null
+    for (const tool of ['bun', 'node', 'git', 'gh'] as const)
+      if (want(tool))
+        job(async () => {
+          const ran = await run(tool, ['--version'])
+          put(toolRow(tool, ran, platform, ran.missing ? await (have ??= toolHave(platform, run)) : undefined))
+        })
     if (want('ghAuth'))
       job(async () => {
         const status = await run('gh', ['auth', 'status'])

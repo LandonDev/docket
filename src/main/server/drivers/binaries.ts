@@ -40,9 +40,19 @@ const EXTRA_BIN_DIRS = [
 
 /** win32's per-user install dirs: npm's global prefix and Programs (the Windows environment already holds the rest). */
 const WIN_BIN_DIRS = (env: NodeJS.ProcessEnv): string[] =>
-  [env.APPDATA && join(env.APPDATA, 'npm'), env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Programs', 'nodejs')].filter((d): d is string => !!d)
+  [
+    env.APPDATA && join(env.APPDATA, 'npm'),
+    env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Programs', 'nodejs'),
+    // winget's user-scope tools (bun, gh) and Git for Windows installed for the user (hostTools.ts)
+    env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'),
+    env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Programs', 'Git', 'cmd')
+  ].filter((d): d is string => !!d)
 
 let loginPathP: Promise<string> | null = null
+/** A tool just landed in a per-user dir (hostTools.ts): the next child reads the PATH again. */
+export function forgetLoginPath(): void {
+  loginPathP = null
+}
 /** The PATH a harness gets: the login shell's, or on win32 the Windows environment's (no login shell to ask), with the usual per-user dirs after it. */
 export function loginPath(): Promise<string> {
   const win = process.platform === 'win32'

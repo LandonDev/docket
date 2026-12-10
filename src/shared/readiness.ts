@@ -1,6 +1,7 @@
 import type { ManagedBy } from './computerKind'
 import type { WinvmState } from './contract-work-winvm'
 import { parseLockPolicy } from './screenState'
+import { toolWay, type Tool, type ToolHave } from './tools'
 
 /**
  * Ready for work (docs/agents/several-computers.md "Ready for work"): what a computer has and lacks to run threads
@@ -17,7 +18,7 @@ import { parseLockPolicy } from './screenState'
 export type ReadyState = 'ready' | 'needs' | 'none' | 'unknown'
 
 /** The methods a fix may name, each one a computer's own manage verb (plan one D1's table). Nothing else is sent. */
-export const READY_FIX_METHODS = ['keeper.set', 'project.cloneAll'] as const
+export const READY_FIX_METHODS = ['keeper.set', 'project.cloneAll', 'host.tools.install', 'host.gh.login'] as const
 export type ReadyFixMethod = (typeof READY_FIX_METHODS)[number]
 
 export interface ReadyFix {
@@ -238,37 +239,28 @@ export function signingRow(ran: Ran): ReadyRow {
   return n > 0 ? row('signing', 'ready', plural(n, 'identity', 'identities')) : row('signing', 'none', 'Only the Mac that publishes signs: Xcode › Settings › Accounts', { word: 'None' })
 }
 
-type Tool = 'bun' | 'node' | 'git' | 'gh'
-/** How each platform gets a tool it lacks: a Mac by first-setup.sh, Windows by winget, any other by its own way. */
-const TOOL_WAY: Record<string, Record<Tool, string>> = {
-  darwin: {
-    bun: 'Not installed: first-setup.sh installs it',
-    node: 'Not installed: first-setup.sh installs it',
-    git: 'Not installed: first-setup.sh installs the Command Line Tools',
-    gh: 'Not installed: first-setup.sh installs it',
-  },
-  win32: {
-    bun: 'Not installed: winget install Oven-sh.Bun',
-    node: 'Not installed: winget install OpenJS.NodeJS.LTS',
-    git: 'Not installed: winget install Git.Git',
-    gh: 'Not installed: winget install GitHub.cli',
-  },
-}
-
-/** `<tool> --version`: its first version-looking word. */
-export function toolRow(check: Tool, ran: Ran, platform = 'darwin'): ReadyRow {
-  if (!ran.ok) return row(check, 'needs', ran.missing ? (TOOL_WAY[platform]?.[check] ?? 'Not installed') : `It did not answer: ${firstLine(ran.out) || 'no output'}`)
+/**
+ * `<tool> --version`: its first version-looking word. A missing tool's row offers Install where a user-level way exists
+ * there (shared/tools.ts `toolWay`), else says what to run and why it is his.
+ */
+export function toolRow(check: Tool, ran: Ran, platform = 'darwin', have: ToolHave = { brew: false, winget: false }): ReadyRow {
+  if (!ran.ok) {
+    if (!ran.missing) return row(check, 'needs', `It did not answer: ${firstLine(ran.out) || 'no output'}`)
+    const way = toolWay(check, platform, have)
+    if (way.kind === 'user') return row(check, 'needs', 'Not installed', { fix: { method: 'host.tools.install', params: { tool: check }, label: 'Install' } })
+    return row(check, 'needs', platform === 'box' ? 'Not installed' : `Not installed. ${way.line}`)
+  }
   const version = /\d+\.\d+(?:\.\d+)?/.exec(ran.out)?.[0]
   return row(check, 'ready', version ?? 'Installed')
 }
 
-/** `gh auth status`: exit 0 with an account, else he runs `gh auth login` there (a code he types in any browser). */
+/** `gh auth status`: exit 0 with an account, else Sign in: `gh auth login` runs there and its code shows on his window. */
 export function ghAuthRow(ran: Ran): ReadyRow {
   if (ran.ok) {
     const account = /Logged in to \S+ (?:account|as) (\S+)/.exec(ran.out)?.[1]
     return row('ghAuth', 'ready', account ? `Signed in as ${account}` : 'Signed in')
   }
-  return row('ghAuth', 'needs', 'Run gh auth login there: it shows a code to type in any browser')
+  return row('ghAuth', 'needs', 'Not signed in', { fix: { method: 'host.gh.login', params: {}, label: 'Sign in' } })
 }
 
 /** The linked projects with no checkout here (D3), and the Clone all that makes them. Null when no link can tell. */
@@ -454,6 +446,8 @@ export function ageWords(ms: number): string {
 const FIX_THERE: Record<ReadyFixMethod, string> = {
   'keeper.set': 'turn it on in Settings on that computer',
   'project.cloneAll': 'clone them from Settings on that computer',
+  'host.tools.install': 'install it on that computer',
+  'host.gh.login': 'run gh auth login on that computer',
 }
 
 /**

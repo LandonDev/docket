@@ -38,6 +38,7 @@ import { DevServerRequestSchemas } from './contract-devservers'
 import { AdmissionRequestSchemas } from './contract-admission'
 import { KeeperRequestSchemas } from './contract-keeper'
 import { ReadinessRequestSchemas } from './contract-readiness'
+import { ToolsRequestSchemas } from './contract-tools'
 import { AppearanceRequestSchemas } from './contract-appearance'
 import { AwayRequestSchemas } from './contract-away'
 import { AntigravityRequestSchemas } from './contract-antigravity'
@@ -306,6 +307,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...KeeperRequestSchemas,
   // Ready for work (contract-readiness.ts): what a computer lacks to run threads with nobody at it.
   ...ReadinessRequestSchemas,
+  // Tools and the GitHub sign-in (contract-tools.ts): rows of the manage table.
+  ...ToolsRequestSchemas,
   // Away from computer (contract-away.ts): the switch, its tally and the peer leg.
   ...AwayRequestSchemas,
   // Themes and the composer's models on every computer (contract-appearance.ts): a window's choice and the peer leg.

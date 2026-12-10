@@ -9,6 +9,8 @@ import { STATE_LINE } from "../../../work/connections/FirstCheckBones";
 import type { Host } from "../parts/hostRpc";
 import { SettingRow, SettingSection } from "../parts/SettingRow";
 import { SectionRead, lacksMethod, useComputerRead } from "./read";
+import { GitHubSignIn } from "./GitHubSignIn";
+import type { ToolResult } from "@server/shared/tools";
 
 /** The mark a row's state takes, as Connections marks its rows: a fact that is neither ready nor his says its own word. */
 export function readyMark(row: Pick<ReadyRow, "state" | "word">): { state: ThreadState; word: string } {
@@ -25,7 +27,8 @@ export function readyMark(row: Pick<ReadyRow, "state" | "word">): { state: Threa
  * Ready for work (src/shared/readiness.ts, `host.readiness`): what this computer has and lacks to run threads with
  * nobody at it, a row a check in the order its platform names, each a mark and one line. A fix that works from afar
  * is the row's one press, offered where this key may send it; where macOS needs hands the line says where to click.
- * A row another section of the page holds (the keeper's switch) is not drawn twice. What is ready stands behind one
+ * The GitHub sign-in's press opens its code on this window (GitHubSignIn.tsx); a tool's Install answers with what it
+ * did, and one it could not install says why under the row. A row another section of the page holds (the keeper's switch) is not drawn twice. What is ready stands behind one
  * row, "N checks ready", whose sheet lists it, so the section shows what needs him. A key that may not read it, or a
  * computer on a Docket from before the read, has no section.
  */
@@ -73,14 +76,16 @@ export function Ready({ host, rows }: { host: Host; rows: "here" | "pc" }) {
 function ReadyLine({ host, row, onDone }: { host: Host; row: ReadyRow; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signIn, setSignIn] = useState(false);
   const mark = readyMark(row);
   const fix = row.fix && (READY_FIX_METHODS as readonly string[]).includes(row.fix.method) && host.may(row.fix.method, row.fix.params) ? row.fix : null;
   const run = async (): Promise<void> => {
     if (!fix) return;
+    if (fix.method === "host.gh.login") return setSignIn(true);
     setBusy(true);
     setError(null);
-    const failed = await host.request(fix.method, fix.params).then(
-      () => null,
+    const failed = await host.request<unknown>(fix.method, fix.params).then(
+      (answer) => (fix.method === "host.tools.install" && !installed(answer as ToolResult) ? (answer as ToolResult).line : null),
       (err: unknown) => refusalWords(err),
     );
     setBusy(false);
@@ -99,6 +104,18 @@ function ReadyLine({ host, row, onDone }: { host: Host; row: ReadyRow; onDone: (
           <BusyLabel busy={busy} label={fix.label} />
         </Button>
       ) : null}
+      {signIn ? (
+        <GitHubSignIn
+          host={host}
+          onClose={(signedIn) => {
+            setSignIn(false);
+            if (signedIn) onDone();
+          }}
+        />
+      ) : null}
     </PageRow>
   );
 }
+
+/** An install that left the tool there; one listed or failed says its line under the row. */
+const installed = (answer: ToolResult): boolean => answer.state === "installed" || answer.state === "present";

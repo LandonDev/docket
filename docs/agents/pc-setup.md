@@ -660,14 +660,50 @@ CX-KHTVYn5-u, "One-stop setup").
   done" with Pick up. Overview's sentence says "Setting up, 7 of 12" for that computer
   (`runLine`, lib/setupRuns.ts). The window's one local method is `devices.setup.run`
   (`read`, `list`, `leave`).
-- **Not yet.** The link carries the kind and the accounts tick; agent apps and tools
-  installed as steps are lanes K2 and M3, the GitHub sign-in by a code on the adder is
-  M3; the installers and setup over SSH are below ("From nothing"). A press on the giver that fixes a row
+- **Not yet.** The link carries the kind and the accounts tick; agent apps installed as
+  steps are lane K2. Tools and the GitHub sign-in are presses in Ready for work ("Tools
+  and the GitHub sign-in" below); the installers and setup over SSH are below ("From nothing"). A press on the giver that fixes a row
   on the computer goes through the manage table (`keeper.set` is one of its rows;
   Ready for work's `READY_FIX_METHODS` is the seam).
 - **Tests:** shared/setupRun.test.ts, devices/setup/run.test.ts (its own id only;
   dropped at Remove; picked up after a restart), devices/setup/useLink.test.ts,
   SetupRun.dom.test.tsx, UseSetupLink.dom.test.tsx, the Overview tests.
+
+## Tools and the GitHub sign-in (plan two, M3)
+
+For the giver and his own computers: bun, node, git and gh, and gh's sign-in, from his window or from afar
+(plan CX-KHTVYn5-u, "One-stop setup").
+
+- **The ways** (src/shared/tools.ts `toolWay`): only what needs no admin password runs. A Mac: bun by
+  `curl -fsSL https://bun.sh/install | bash`, node and gh by `brew install` where Homebrew is already there; git
+  (the Command Line Tools, `xcode-select --install`) and Homebrew itself ask for a password there, so they are listed.
+  Linux: bun the same, the rest by Homebrew where it is, else the `sudo apt-get install -y …` line, listed. Windows:
+  `winget install --id <id> --exact --scope user --silent …` for bun, git and gh (`Oven-sh.Bun`, `Git.Git`,
+  `GitHub.cli`'s portable zip); Node's installer is per machine only, so `winget install --id OpenJS.NodeJS.LTS -e`
+  is listed. The box keeps its own tools. Nothing runs under `sudo`.
+- **`host.tools.install {tool}`** (src/main/server/hostTools.ts): one tool at a time, stdin closed (`NONINTERACTIVE=1`,
+  winget's `--disable-interactivity`), up to 15 minutes; it answers `present` (already there), `installed` (its
+  version), `listed` (the command that is his) or `failed` (the installer's last words). After an install the PATH
+  children get is read again (`forgetLoginPath`; on Windows winget's `Links` and a per-user Git's `cmd` are on it) and
+  so is Ready for work.
+- **`host.gh.login {op}`**: `start` runs `gh auth login --hostname github.com --git-protocol https --web` there with
+  no browser (`GH_BROWSER` a command that does nothing) and answers once gh printed its one-time code (`waiting`,
+  with the code, github.com/login/device and when it runs out, 15 minutes); `read` says how it stands (`done` with the
+  account, `failed` with gh's reason); `cancel` stops gh. A computer signed in already answers `done` and runs nothing.
+  gh keeps its token in its own store; neither the code nor gh's output is logged or kept past the sign-in.
+- **Who.** Both are rows of the manage table (`manage`, src/shared/manage.ts `TOOL_ROWS`): the giver's window and his
+  phone on his own computers, an `own` computer on another `own` one and on the giver once he turned it on there;
+  never the box, a given or a managed computer. The computer refuses them itself when it is given, managed or the box.
+- **The screens.** Ready for work's rows carry them as fixes (`READY_FIX_METHODS`): a missing tool with a user-level way
+  has Install (a listed one says its command on its line, "Not installed. Asks for an admin password there: …"), and
+  GitHub sign-in has Sign in, which opens the code on this window as a card (`GitHubSignIn.tsx`): the code with the
+  time it has left, Open GitHub and Copy code; it asks every 2 s and closes itself once gh is signed in; a failure
+  takes the code's place with Retry; Cancel stops gh. The setup checklist's Tools and GitHub sign-in rows follow at
+  the next read.
+- **Tests:** shared/tools.test.ts (the command per platform; nothing under `sudo`), shared/readiness.test.ts,
+  shared/manage.test.ts, server/hostTools.test.ts (a stand-in gh and installer), GitHubSignIn.dom.test.tsx (the card
+  and both presses).
+- **Proof.** Never on any of his machines or the box: a scratch user or home, or the Windows rig.
 
 ## From nothing (plan two, M2)
 

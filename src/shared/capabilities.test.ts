@@ -239,6 +239,9 @@ describe('METHOD_CAPABILITY', () => {
         'keeper.set',
         // Ready for work (readiness.ts): FileVault, signing and sign-ins are his keys' to read, never a given computer's.
         'host.readiness',
+        // Tools and the GitHub sign-in (contract-tools.ts, M3): from afar the manage table's rows.
+        'host.tools.install',
+        'host.gh.login',
         // The add-on registry and the skills store (contract-addons.ts, contract-skills.ts): a stdio add-on runs as the person.
         'addons.set',
         'addons.remove',

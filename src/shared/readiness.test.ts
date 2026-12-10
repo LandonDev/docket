@@ -112,9 +112,9 @@ describe('readiness rows', () => {
 
   it('tools and the GitHub sign-in', () => {
     expect(toolRow('git', ok('git version 2.50.1 (Apple Git-155)'))).toMatchObject({ state: 'ready', line: '2.50.1' })
-    expect(toolRow('bun', { ok: false, out: '', missing: true })).toMatchObject({ state: 'needs', line: 'Not installed: first-setup.sh installs it' })
+    expect(toolRow('bun', { ok: false, out: '', missing: true })).toMatchObject({ state: 'needs', line: 'Not installed', fix: { method: 'host.tools.install', params: { tool: 'bun' }, label: 'Install' } })
     expect(ghAuthRow(ok('github.com\n  ✓ Logged in to github.com account LandonDev (keyring)\n')).line).toBe('Signed in as LandonDev')
-    expect(ghAuthRow(failed('You are not logged into any GitHub hosts.')).state).toBe('needs')
+    expect(ghAuthRow(failed('You are not logged into any GitHub hosts.'))).toMatchObject({ state: 'needs', fix: { method: 'host.gh.login', label: 'Sign in' } })
   })
 
   it('checkouts: Clone all with the projects to clone; none when no link can tell', () => {
@@ -170,9 +170,14 @@ describe('Windows rows', () => {
 
   it("says each platform's way to install a missing tool", () => {
     const missing: Ran = { ok: false, out: '', missing: true }
-    expect(toolRow('gh', missing, 'win32').line).toBe('Not installed: winget install GitHub.cli')
-    expect(toolRow('gh', missing).line).toBe('Not installed: first-setup.sh installs it')
-    expect(toolRow('gh', missing, 'box').line).toBe('Not installed')
+    const winget = { brew: false, winget: true }
+    expect(toolRow('gh', missing, 'win32', winget)).toMatchObject({ line: 'Not installed', fix: { method: 'host.tools.install' } })
+    expect(toolRow('node', missing, 'win32', winget)).toMatchObject({ line: 'Not installed. Asks for an admin password there: winget install --id OpenJS.NodeJS.LTS -e' })
+    expect(toolRow('node', missing, 'win32', winget).fix).toBeUndefined()
+    expect(toolRow('gh', missing).line).toMatch(/^Not installed\. Needs Homebrew/)
+    expect(toolRow('gh', missing, 'darwin', { brew: true, winget: false }).fix).toMatchObject({ method: 'host.tools.install', params: { tool: 'gh' } })
+    expect(toolRow('gh', missing, 'box')).toMatchObject({ line: 'Not installed' })
+    expect(toolRow('gh', missing, 'box').fix).toBeUndefined()
   })
 })
 
