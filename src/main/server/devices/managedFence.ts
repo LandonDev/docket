@@ -35,9 +35,6 @@ export function managedBound(envId: string | null | undefined): ManagedBy | null
 /** A setter that would turn harness config or memory sync on, on a managed computer. */
 export const MANAGED_SYNC_REFUSAL = 'refused: this computer is managed; harness config and memory do not sync to it'
 
-/** The verbs from afar a managed computer takes, as `mayAct` names them: everything else is refused there. */
-export const MANAGED_FROM_AFAR = ['name', 'update', 'restart', 'remove'] as const
-
 /** What the box's follower code reads on a link; refused on a managed computer's peer socket. */
 export const MANAGED_FOLLOWER_READS: ReadonlySet<string> = new Set([
   'skills.list',
@@ -53,43 +50,37 @@ export const MANAGED_FOLLOWER_READS: ReadonlySet<string> = new Set([
 /**
  * The admin-tier Work rows a device key lacks that a managed computer's window uses for its job, granted back:
  * `workspace` names a workspace in its params, which must be of the computer's sector; `routine` names a routine,
- * whose workspace must be; `sector` is one of that job's host-wide things (Teams files' roots and copies, the VM's
- * file sync, the box's browser picture), granted while the box holds a Work workspace of the sector.
- * `work.set` is not here: it turns Work on or off for every job on the box.
+ * whose workspace must be; `sector` is the VM's file sync (the VM is Purdue's job's, plan two decision 4), granted
+ * while the box holds a Work workspace of the sector. Not here, since each reaches every job on the box: `work.set`
+ * (Work on or off), `work.office.filesSetRoots` and `.filesCopyOut` (the box's Files roots and their copy switch;
+ * the roots' handler takes only his own desktop anyway) and `work.browser.video` (the box's one browser). Nor
+ * `work.mail.setWaiting`, whose handler takes only an admin key (mail/waiting.ts `mustBePerson`).
  */
 export const MANAGED_GRANTS = {
   'work.office.filesCopySet': 'workspace',
-  'work.mail.setWaiting': 'workspace',
-  'work.routines.save': 'workspace',
+  'work.routines.save': 'workspace',  // and, with an id, that routine's own workspace too
   'work.routines.remove': 'routine',
-  'work.office.filesSetRoots': 'sector',
-  'work.office.filesCopyOut': 'sector',
-  'work.office.vmSync': 'sector',
-  'work.browser.video': 'sector'
+  'work.office.vmSync': 'sector'
 } as const satisfies Record<string, 'workspace' | 'routine' | 'sector'>
 
 export type ManagedGrant = keyof typeof MANAGED_GRANTS
+
+/** The sector whose job holds the Windows VM (its Teams libraries are Purdue's: plan two decision 4). */
+export const VM_SECTOR = 'purdue'
 
 const managedWords = (managed: ManagedBy | null): string => (managed?.by ? `managed by ${managed.by}` : 'managed')
 
 /** Calls the box may send down to a managed computer whatever they carry: their picture, a pause, its own reads. */
 const MANAGED_CALLS_OPEN: ReadonlySet<string> = new Set([
-  // a thread there is never another computer's (no start reaches it), so these find nothing of theirs
-  'thread.send',
+  // reads and stops of a thread there a computer started before the mark; nothing that drives one or takes one over
   'thread.list',
   'thread.events',
   'thread.check',
   'thread.wait',
-  'thread.interrupt',
-  'thread.answer',
-  'thread.pause',
-  'thread.resume',
-  'thread.archive',
-  'thread.adopt',
   'thread.read',
-  'thread.rules',
-  'thread.join',
-  'thread.askRule',
+  'thread.interrupt',
+  'thread.pause',
+  'thread.archive',
   'mac.cancel',
   'mac.held',
   'relay.open',
@@ -111,19 +102,40 @@ const record = (v: unknown): Record<string, unknown> | null => (v && typeof v ==
 
 /**
  * Whether a `peer.call` may reach a managed computer, asked by the box before it sends and by the computer when it
- * arrives. Null when it may; otherwise the refusal's words.
+ * arrives. Null when it may; otherwise the refusal's words, which the calling tool says after its own "refused: ".
  */
 export function managedCallRefusal(method: string, params: unknown, managed: ManagedBy | null): string | null {
   const p = record(params)
   if (method === 'thread.start') {
     const work = record(record(p?.args)?.work)
     if (!record(p?.args)?.link && (work?.kind === 'probe' || work?.kind === 'call')) return null
-    return `refused: this computer is ${managedWords(managed)}, and no thread starts there at another computer's word`
+    return `this computer is ${managedWords(managed)}, and no thread starts there at another computer's word`
   }
   if (MANAGED_CALLS_OPEN.has(method)) return null
   if (method === 'mac.computer' && workComputerCall(p)) return null
+  return `this computer is ${managedWords(managed)}, and ${method} does not reach it from afar`
+}
+
+/**
+ * On a managed computer, a request from any remote caller (a lane the box carries from his phone or another window):
+ * only a read. A thread started, a message sent, a setting changed there is an order from afar, which the fence
+ * refuses; the person at that computer's own window is local and keeps everything.
+ */
+export function managedLaneRefusal(method: string, need: string, managed: ManagedBy | null): string | null {
+  if (MANAGED_ORDERS_FROM_AFAR.has(method)) return null
+  if (need === 'read' && !LANE_FILE_READ.test(method)) return null
   return `refused: this computer is ${managedWords(managed)}, and ${method} does not reach it from afar`
 }
+
+/**
+ * The orders from afar a managed computer takes (its name, Update Docket, Restart Docket, Remove: the `mayAct` rows
+ * `name`, `update`, `restart`). Today only the name has a method; the lanes that add update and restart add theirs
+ * here. Remove is the box's, never a request to the computer.
+ */
+export const MANAGED_ORDERS_FROM_AFAR: ReadonlySet<string> = new Set(['host.name.set'])
+
+/** Reads that would carry its files away (R:, J:, its checkouts): a read of them stays at its own window. */
+const LANE_FILE_READ = /^(fs|file|git|search|attachment|media)\.|^project\.files$|^page\.read$/
 
 export interface ManagedGrantDeps {
   /** A workspace's Work sector on the box, null for none or a code workspace. */
@@ -152,7 +164,12 @@ export function managedRequestRule(
   const sector = who.managed.sector
   const outside = { refused: `refused: ${req.method} is granted to this computer for ${sector || 'its own'} job only` }
   if (!sector) return outside
-  if (scope === 'sector') return deps.hasSector(sector) ? { grant: true } : outside
+  if (scope === 'sector') return sector === VM_SECTOR && deps.hasSector(sector) ? { grant: true } : outside
+  // A save that names a routine moves that routine: its own workspace must be of the sector as well.
+  if (req.method === 'work.routines.save' && typeof p?.id === 'string') {
+    const was = deps.workspaceOfRoutine(p.id)
+    if (!was || deps.sectorOfWorkspace(was) !== sector) return outside
+  }
   const workspaceId =
     scope === 'routine'
       ? typeof p?.id === 'string'
@@ -166,6 +183,8 @@ export function managedRequestRule(
 
 /** The setting a managed computer keeps its kind in, so the fence holds from boot before the box answers. */
 export const MANAGED_SELF_KEY = 'managed.self'
+/** Set once the purge of a managed computer's copies has run whole; a purge that threw runs again at the next word. */
+export const MANAGED_PURGED_KEY = 'managed.purged'
 
 export interface ManagedHereDeps {
   environmentId: string
@@ -196,16 +215,33 @@ export class ManagedHere {
     if (!me || !me.kind) return
     const next = me.kind === 'managed' ? { by: me.managed?.by ?? '', sector: me.managed?.sector ?? '' } : null
     const was = this.managed
-    if (JSON.stringify(was) === JSON.stringify(next)) return
+    if (JSON.stringify(was) === JSON.stringify(next)) return this.purgeOwed()
     this.managed = next
     this.deps.store.setSetting(MANAGED_SELF_KEY, next ? JSON.stringify(next) : null)
-    this.log(next ? `this computer is now ${managedWords(next)} (sector ${next.sector || 'none'})` : 'this computer is no longer managed')
-    if (next && !was) this.deps.purge()
+    if (!next) this.deps.store.setSetting(MANAGED_PURGED_KEY, null)
+    if (!was || !next) this.log(next ? `this computer is now ${managedWords(next)} (sector ${next.sector || 'none'})` : 'this computer is no longer managed')
+    this.purgeOwed()
+  }
+
+  /** The copies go once per time this computer becomes managed; one that threw is owed until it runs whole. */
+  purgeOwed(): void {
+    if (!this.managed || this.deps.store.getSetting(MANAGED_PURGED_KEY) === '1') return
+    try {
+      this.deps.purge()
+      this.deps.store.setSetting(MANAGED_PURGED_KEY, '1')
+    } catch (err) {
+      this.log(`the purge stopped (${(err as Error).message}); it runs again at the box's next word`)
+    }
   }
 
   /** A push from the box: its `presence` list. Never consumes it. */
   onPeerPush(push: ServerPush): void {
     if (push.push === 'presence') this.heard(push.hosts)
+  }
+
+  /** A remote caller's request here (devices/managedFence.ts `managedLaneRefusal`); null when not managed. */
+  laneRefusal(method: string, need: string): string | null {
+    return this.managed ? managedLaneRefusal(method, need, this.managed) : null
   }
 
   /** The refusal of a call that arrived from the box, null when it may run (or this computer is not managed). */

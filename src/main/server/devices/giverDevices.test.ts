@@ -240,6 +240,21 @@ describe('GiverDevices', () => {
     }
   })
 
+  it("hears the box mark a computer managed (its device-kind push) and sends it an empty manifest; the same word again sends nothing", async () => {
+    const r = rig()
+    await r.devices.activate('env_pc', { box: { envId: 'env_box', origin: 'https://box' } })
+    await r.devices.manifest('env_pc')
+    expect(await r.devices.heardKind('env_pc', 'managed', { by: 'Purdue', sector: 'purdue' })).toBe(true)
+    const last = r.posted.at(-1)!
+    expect(last.header.kind).toBe('manifest')
+    expect(last.header.grants).toEqual([])
+    expect(await r.devices.heardKind('env_pc', 'managed', { by: 'Purdue', sector: 'purdue' })).toBe(false)
+    expect(await r.devices.heardKind('env_nope', 'managed', { by: 'Purdue', sector: 'purdue' })).toBe(false)
+    // given again: the accounts go back
+    expect(await r.devices.heardKind('env_pc', 'given', null)).toBe(true)
+    expect(r.posted.at(-1)!.header.grants.length).toBeGreaterThan(0)
+  })
+
   it("a computer the box retired is handed on to leave this host's workspaces", () => {
     const settings = new Map<string, string>()
     const gone: string[] = []

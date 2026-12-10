@@ -252,6 +252,7 @@ export class ProjectSettingsSync {
   /** The home's bundle, written here under the local id with the home's stamp. */
   private async apply(link: Link, localId: string, peerProjectId: string): Promise<void> {
     const bundle = ProjectSettingsBundleSchema.parse(await link.request('project.settings.get', { projectId: peerProjectId }))
+    if (this.deps.fenced?.()) return // a pull under way when this computer became managed writes nothing
     this.deps.registry.setProjectSettings(localId, bundle, bundle.updatedAt ?? this.now())
     this.log(`${link.env.name}: followed ${bundle.name}`)
   }

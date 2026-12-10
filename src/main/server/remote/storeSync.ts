@@ -285,7 +285,8 @@ export class StoreSync {
       const scope = byPeer.get(row.workspaceId)
       if (!scope) continue // a workspace this host has no copy of
       listed.add(row.id)
-      if (stale()) return false
+      // a pull under way when this computer became managed lands nothing after its purge
+      if (stale() || this.deps.fenced?.()) return false
       if (await table.land(link, { ...row, workspaceId: scope.local }, stale)) this.log(`${link.env.name}: followed ${table.name} ${row.name} (${scope.key})`)
     }
     if (stale()) return false

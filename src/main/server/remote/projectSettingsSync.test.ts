@@ -102,6 +102,14 @@ afterEach(() => {
 })
 
 describe('the follower', () => {
+  it('on a managed computer (devices/managedFence.ts) pulls nothing', async () => {
+    w.box.setProjectSettings('p-box', bundle(w.box, { preamble: 'BOX RULES', review: null }), 5_000)
+    ;(w.sync as unknown as { deps: { fenced: () => boolean } }).deps.fenced = () => true
+    await w.sync.syncWith(BOX)
+    expect(w.link.calls).toEqual([])
+    expect(w.mac.getProjectSettings('p-mac').preamble).not.toBe('BOX RULES')
+  })
+
   it('a link-up pulls the home bundle under the local id, with the home stamp', async () => {
     vi.useFakeTimers()
     w.box.setProjectSettings('p-box', bundle(w.box, { preamble: 'BOX RULES', review: null }), 5_000)

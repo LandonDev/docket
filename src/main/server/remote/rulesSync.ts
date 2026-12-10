@@ -352,7 +352,8 @@ export class RulesSync {
   }
 
   private apply(link: Link, kind: Kind, scope: Scope, theirs: unknown): void {
-    if (JSON.stringify(theirs) === JSON.stringify(kind.read(scope.local))) return
+    // a pull under way when this computer became managed writes nothing after its purge
+    if (this.deps.fenced?.() || JSON.stringify(theirs) === JSON.stringify(kind.read(scope.local))) return
     kind.write(scope.local, theirs)
     this.log(`${link.env.name}: followed ${kind.get} for ${scope.key}`)
   }

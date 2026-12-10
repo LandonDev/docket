@@ -380,6 +380,15 @@ export class GiverDevices {
    * Mac keeps what it answered, and a manifest tells the computer. Leaving `own` closes the giver's fence to it
    * again. False when the computer is not this Mac's or the box is out of reach.
    */
+  /** The box changed a computer's kind (its `device-kind` push): kept here, and the whole truth goes again under it. */
+  heardKind(envId: string, kind: BoundKind, managed: ManagedBy | null): Promise<boolean> {
+    const c = this.list().find((x) => x.envId === envId)
+    if (!c) return Promise.resolve(false)
+    if (c.kind === kind && JSON.stringify(c.managed ?? null) === JSON.stringify(managed)) return Promise.resolve(false)
+    this.update(envId, { kind, managed })
+    return this.manifest(envId)
+  }
+
   async setKind(envId: string, kind: BoundKind, managed?: ManagedBy): Promise<boolean> {
     const box = this.deps.box()
     if (!box || !this.list().some((c) => c.envId === envId)) return false

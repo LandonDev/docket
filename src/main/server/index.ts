@@ -1058,6 +1058,7 @@ export async function startServer(
         // The giver hears its computers' news from the box: a setup link's claim, an ack (the first manifest after Allow).
         if (push.push === 'device-joined' && push.pairingId) return void setupLinksRef?.onJoined(push.pairingId).catch((err) => console.log(`[devices] setup claim not checked (${(err as Error).message})`))
         if (push.push === 'device-acked') void giverDevicesRef?.acked(push.envId)
+        if (push.push === 'device-kind') void giverDevicesRef?.heardKind(push.envId, push.kind, push.managed)
         // The host it registers with saw another machine take this computer's id (remote/peerIdentity.ts).
         if (push.push === PEER_IDENTITY_PUSH) return identityNotice.told(from, push.shared)
         managedHere.onPeerPush(push)
@@ -4102,6 +4103,9 @@ export async function startServer(
     /** What this caller may not ask, by its key (capabilities, a relayed lane, a given computer's socket, the managed fence); null when it may. */
     const callerRefusal = (req: ClientRequest): string | null => {
       if (principal.kind === 'local') return null
+      // On a computer the box marks managed: no order from afar, whatever lane carried it (devices/managedFence.ts).
+      const lane = managedHere.laneRefusal(req.method, requiredCapability(req))
+      if (lane) return lane
       const managed = managedRule(req)
       if (managed && 'refused' in managed) return managed.refused
       return (
@@ -4477,6 +4481,8 @@ export async function startServer(
           // what it watches now went by its old kind: its streams end, and the next open asks the watch rule again
           videoRelay.revoke(set.binding.keyId)
           videoRelay.endWhere((s) => s.tag === `published:${set.binding.envId}`, 'ended')
+          // The giver hears it, whoever set it: a managed computer's next manifest is empty (devices/managedFence.ts).
+          toGiver({ push: 'device-kind', envId: set.binding.envId, kind: set.binding.computerKind, managed: set.binding.managed })
           return sendFrame({ id: req.id, ok: true, result: { binding: set.binding } })
         }
         if (req.method === 'remote.ticket') return sendFrame({ id: req.id, ok: true, result: socketTicket(remoteAuth, principal) })

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HostDevicesPeerMethod, HostDevicesReport } from '@shared/contract-hostdevices'
 import type { ServerPush } from '@shared/contract'
-import { HostDevicesHub, MacDevices, attachHolders, handleHostDevices, hostDevicesOffers, type HolderRow, type Runner } from './hostDevices'
+import { HostDevicesHub, MacDevices, attachHolders, handleHostDevices, holdsBridgeCap, hostDevicesOffers, type HolderRow, type Runner } from './hostDevices'
 
 const fixture = (name: string): string => readFileSync(join(__dirname, 'fixtures', name), 'utf8')
 const BOOTED = 'DC72C36B-03C7-4A69-B999-8DC4750E7D0D'
@@ -329,5 +329,13 @@ describe('HostDevicesHub', () => {
     await ask({ id: '4', method: 'host.simulator.delete', params: { environmentId: MAC, udid: BOOTED } })
     expect(calls.at(-1)).toEqual({ envId: MAC, method: 'host.simulator.delete', udid: BOOTED })
     expect(await ask({ id: '5', method: 'catalog.get' })).toEqual({ handled: false })
+  })
+})
+
+describe('holdsBridgeCap', () => {
+  it('a Mac and a PC hold the per-caller thread cap; the box (Linux) keeps its own', () => {
+    expect(holdsBridgeCap('darwin')).toBe(true)
+    expect(holdsBridgeCap('win32')).toBe(true)
+    expect(holdsBridgeCap('linux')).toBe(false)
   })
 })

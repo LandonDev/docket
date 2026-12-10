@@ -1120,6 +1120,9 @@ describe('CrossHostThreads: the box serving the Mac', () => {
       svc.handle('thread.spawn', { caller, args: { provider: 'claude' as const, model: 'claude-sonnet-5-5', reasoning: 'medium' as const, context1m: false, agentType: 'explorer' as const, task: 'look', title: 'look', useWorktree: false, cwd: '/srv/agents/work/temp-code' } }, ctx)
     ).rejects.toThrow(refusal)
     expect(registry.list()).toEqual([])
+    // Work's probe starts nothing, so the cap of 0 leaves the desktop served (it answers whether Work is on here).
+    const probe = await svc.handle('thread.start', { caller, args: { threadType: 'chat' as const, provider: 'claude' as const, firstMessage: '', cwd: '/', work: { kind: 'probe' as const, sector: 'purdue', workspaceLinkId: null, workspaceName: null } } }, ctx)
+    expect(probe).toHaveProperty('work')
     managed = null
     expect(svc.capOf(BOX)).toBe(4)
   })

@@ -165,6 +165,24 @@ afterEach(() => {
   for (const db of w.dbs) db.close()
 })
 
+describe('a managed computer (devices/managedFence.ts)', () => {
+  it('follows nothing, and its purge puts every rule kind back to Docket\'s own but the order of computers', async () => {
+    const theirs = withModel(DEFAULT_RULES, 'muse:muse-spark-1.3', { approved: true })
+    w.box.setOrchestrationRules(null, theirs)
+    await w.sync.syncWith(BOX)
+    expect(w.mac.getOrchestrationRules(null)).toEqual(theirs)
+    ;(w.sync as unknown as { deps: { fenced: () => boolean } }).deps.fenced = () => true
+    w.link.calls = []
+    w.box.setOrchestrationRules(null, withModel(theirs, 'muse:muse-spark-1.3', { approved: false }))
+    await w.sync.syncWith(BOX)
+    expect(w.link.calls).toEqual([])
+    expect(w.mac.getOrchestrationRules(null)).toEqual(theirs)
+    w.sync.clearHere([null, `w-${MAC}`])
+    expect(w.mac.getOrchestrationRules(null)).toBeNull()
+    expect(w.mac.getThreadDefaults(null)).toBeNull()
+  })
+})
+
 describe('one copy on the box', () => {
   it('seeds each shared scope from the Mac once, then follows the box', async () => {
     const mine = withModel(DEFAULT_RULES, 'muse:muse-spark-1.3', { approved: false })

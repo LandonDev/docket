@@ -8,8 +8,10 @@ import type { EnvironmentStatus } from "./connection/types";
  * computer's kind.
  */
 export function everywhereEnvironment(primaryId: string, statuses: ReadonlyMap<string, EnvironmentStatus>): string {
+  // The window's own slot is "local"; the box keys its host list by the computer's real id, which its hello names.
+  const self = statuses.get(primaryId)?.lastHello?.environmentId ?? primaryId;
   for (const [id, status] of statuses) {
-    if (id !== primaryId && status.lastHello?.kinds?.[primaryId]?.kind === "managed") return id;
+    if (id !== primaryId && status.lastHello?.kinds?.[self]?.kind === "managed") return id;
   }
   return primaryId;
 }

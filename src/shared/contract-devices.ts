@@ -327,6 +327,8 @@ export const DEVICES_CAPS = {
 export type DevicesPush =
   | { push: 'device-mail'; seq: number }
   | { push: 'device-acked' | 'device-gone'; envId: string }
+  /** The box changed a computer's kind (devices.kind): the giver keeps it and sends that computer its whole truth again. */
+  | { push: 'device-kind'; envId: string; kind: import('./computerKind').BoundKind; managed: import('./computerKind').ManagedBy | null }
   /** A computer bound, or (with `pairingId`) a setup link's claim made: the giver fetches devices.setupProof. */
   | { push: 'device-joined'; envId: string; pairingId?: string }
   /** The giver's window (local): a checked claim waits for Allow. */

@@ -446,6 +446,21 @@ describe('HostRelay lanes', () => {
     expect(ctx.transport.frames).toHaveLength(1)
   })
 
+  it('carries to a managed computer only reads that give no file away (devices/managedFence.ts)', async () => {
+    const { ws, transport, relay } = lane({ caps: ['read', 'operate'] })
+    relay.setKindOf((envId) => (envId === 'env_mac' ? { kind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } } : null))
+    await tick()
+    ws.request('1', 'session.send', { sessionId: 's', text: 'hi' })
+    ws.request('2', 'fs.list', { projectId: 'p', dir: '' })
+    ws.request('3', 'session.list', {})
+    await tick()
+    expect(ws.answers()).toEqual([
+      { id: '1', ok: false, error: 'refused: this computer is managed by Purdue, and session.send does not reach it from afar' },
+      { id: '2', ok: false, error: 'refused: this computer is managed by Purdue, and fs.list does not reach it from afar' }
+    ])
+    expect(transport.frames.map((f) => (f.frame as { id: string }).id)).toEqual(['3'])
+  })
+
   it('answers the key\'s own remote.push.* rows on the box, and activity with null', async () => {
     const { ws, transport, pushLocal } = lane()
     await tick()

@@ -5,6 +5,8 @@ import type { HostPresence } from '@shared/contract-relay'
 import { deviceBindingsHook } from './binding'
 import {
   MANAGED_FOLLOWER_READS,
+  MANAGED_PURGED_KEY,
+  managedLaneRefusal,
   MANAGED_GRANTS,
   MANAGED_SELF_KEY,
   ManagedHere,
@@ -41,9 +43,27 @@ describe('managedCallRefusal: what reaches a managed computer from afar', () => 
     expect(managedCallRefusal('mac.computer', { thread: { id: 't', title: 't' }, args: {} }, PURDUE)).toMatch(/does not reach it from afar/)
     expect(managedCallRefusal('mac.computerEnd', { thread: { id: 't', title: 't' }, args: {} }, PURDUE)).toBeNull()
   })
-  it('leaves the supervision of threads there, a pause and the relay alone', () => {
-    for (const m of CROSS_HOST_PEER_METHODS.filter((m) => m !== 'thread.start' && m !== 'thread.spawn')) expect(managedCallRefusal(m, {}, PURDUE), m).toBeNull()
+  it('leaves the reads and stops of a thread there, a pause and the relay alone; nothing drives one or takes one over', () => {
+    const open = ['thread.list', 'thread.events', 'thread.check', 'thread.wait', 'thread.read', 'thread.interrupt', 'thread.pause', 'thread.archive']
+    for (const m of CROSS_HOST_PEER_METHODS) {
+      if (m === 'thread.start') continue
+      if (open.includes(m)) expect(managedCallRefusal(m, {}, PURDUE), m).toBeNull()
+      else expect(managedCallRefusal(m, {}, PURDUE), m).toMatch(/does not reach it from afar/)
+    }
+    for (const m of ['thread.adopt', 'thread.send', 'thread.resume', 'thread.answer']) expect(managedCallRefusal(m, {}, PURDUE), m).not.toBeNull()
     for (const m of ['mac.cancel', 'mac.held', 'relay.open', 'relay.frame', 'relay.close', 'host.devices', 'video.publish']) expect(managedCallRefusal(m, {}, PURDUE), m).toBeNull()
+  })
+})
+
+describe('managedLaneRefusal: a remote caller on a managed computer (a relayed lane)', () => {
+  it('takes a read and its name; refuses a thread, a message, a setting and a read of its files', () => {
+    expect(managedLaneRefusal('catalog.get', 'read', PURDUE)).toBeNull()
+    expect(managedLaneRefusal('session.list', 'read', PURDUE)).toBeNull()
+    expect(managedLaneRefusal('host.name.set', 'admin', PURDUE)).toBeNull()
+    for (const [m, need] of [['session.create', 'operate'], ['session.send', 'operate'], ['workspace.create', 'admin'], ['plans.set', 'admin'], ['hosts.set', 'admin']])
+      expect(managedLaneRefusal(m, need, PURDUE), m).toMatch(/managed by Purdue, and .* does not reach it from afar/)
+    for (const m of ['fs.read', 'fs.list', 'fs.readPreview', 'fs.projectFiles', 'fs.media', 'file.read', 'project.files', 'media.read', 'page.read'])
+      expect(managedLaneRefusal(m, 'read', PURDUE), m).not.toBeNull()
   })
 })
 
@@ -64,20 +84,26 @@ describe('managedRequestRule: a managed computer on the box', () => {
   it('grants back each Work row for a workspace of its sector, and refuses one of another', () => {
     expect(rule('work.office.filesCopySet', { workspaceId: 'ws_purdue', on: true })).toEqual({ grant: true })
     expect(rule('work.office.filesCopySet', { workspaceId: 'ws_cosmic', on: true })).toEqual({ refused: expect.stringMatching(/for purdue job only/) })
-    expect(rule('work.mail.setWaiting', { workspaceId: 'ws_purdue' })).toEqual({ grant: true })
-    expect(rule('work.mail.setWaiting', { workspaceId: 'ws_unknown' })).toHaveProperty('refused')
+    expect(rule('work.office.filesCopySet', { workspaceId: 'ws_unknown', on: true })).toHaveProperty('refused')
     expect(rule('work.routines.save', { workspaceId: 'ws_purdue', name: 'r', prompt: 'p' })).toEqual({ grant: true })
     expect(rule('work.routines.save', { workspaceId: 'ws_cosmic', name: 'r', prompt: 'p' })).toHaveProperty('refused')
+    // A save naming another job's routine would move it into Purdue's workspace.
+    expect(rule('work.routines.save', { id: 'r_cosmic', workspaceId: 'ws_purdue', name: 'r', prompt: 'p' })).toHaveProperty('refused')
+    expect(rule('work.routines.save', { id: 'r_none', workspaceId: 'ws_purdue', name: 'r', prompt: 'p' })).toHaveProperty('refused')
+    expect(rule('work.routines.save', { id: 'r_purdue', workspaceId: 'ws_purdue', name: 'r', prompt: 'p' })).toEqual({ grant: true })
     expect(rule('work.routines.remove', { id: 'r_purdue' })).toEqual({ grant: true })
     expect(rule('work.routines.remove', { id: 'r_cosmic' })).toHaveProperty('refused')
     expect(rule('work.routines.remove', { id: 'r_none' })).toHaveProperty('refused')
   })
-  it("grants the job's host-wide rows only while the box holds a Work workspace of its sector", () => {
-    for (const m of ['work.office.filesSetRoots', 'work.office.filesCopyOut', 'work.office.vmSync', 'work.browser.video']) {
-      expect(rule(m, {}), m).toEqual({ grant: true })
-      expect(rule(m, {}, false, { by: 'Elsewhere', sector: 'hypixel' }), m).toHaveProperty('refused')
-      expect(rule(m, {}, false, { by: 'Purdue', sector: '' }), m).toHaveProperty('refused')
-    }
+  it("grants the VM's file sync only to the VM's own job, while the box holds its workspace", () => {
+    expect(rule('work.office.vmSync', { libraries: [] })).toEqual({ grant: true })
+    // cosmic has a Work workspace on the box here, yet the VM is not its job's
+    expect(rule('work.office.vmSync', {}, false, { by: 'Cosmic', sector: 'cosmic' })).toHaveProperty('refused')
+    expect(rule('work.office.vmSync', {}, false, { by: 'Purdue', sector: '' })).toHaveProperty('refused')
+    expect(managedRequestRule({ method: 'work.office.vmSync' }, { managed: PURDUE, peerSocket: false }, { ...grantDeps, hasSector: () => false })).toHaveProperty('refused')
+  })
+  it("grants nothing that reaches every job on the box: the Files roots, their copy switch, the browser's picture, Work's switch", () => {
+    for (const m of ['work.office.filesSetRoots', 'work.office.filesCopyOut', 'work.browser.video', 'work.set', 'work.mail.setWaiting']) expect(rule(m, {}), m).toBeNull()
   })
   it("has no word on anything else: the key decides, so work.set stays refused to a device key", () => {
     expect(rule('work.set', { enabled: false })).toBeNull()
@@ -145,9 +171,32 @@ describe('ManagedHere: the computer learns its kind from the box', () => {
   it('refuses what its fence refuses only once managed', () => {
     const a = here()
     expect(a.managed.callRefusal('mac.run', {})).toBeNull()
+    expect(a.managed.laneRefusal('session.create', 'operate')).toBeNull()
     a.managed.heard([host(ME, 'managed', PURDUE)])
     expect(a.managed.callRefusal('mac.run', {})).toMatch(/does not reach it from afar/)
     expect(a.managed.callRefusal('thread.start', work('probe'))).toBeNull()
+    expect(a.managed.laneRefusal('session.create', 'operate')).toMatch(/does not reach it from afar/)
+  })
+})
+
+describe('the purge, owed until it runs whole', () => {
+  it('runs again at the next word after one that threw, and not after one that finished', () => {
+    const stored = new Map<string, string>()
+    let tries = 0
+    const store = { getSetting: (k: string) => stored.get(k) ?? null, setSetting: (k: string, v: string | null) => void (v === null ? stored.delete(k) : stored.set(k, v)) }
+    const m = new ManagedHere({ environmentId: ME, store, purge: () => { if (++tries === 1) throw new Error('disk busy') }, log: () => {} })
+    m.heard([host(ME, 'managed', PURDUE)])
+    expect(tries).toBe(1)
+    expect(stored.has(MANAGED_PURGED_KEY)).toBe(false)
+    m.heard([host(ME, 'managed', PURDUE)])
+    expect(tries).toBe(2)
+    expect(stored.get(MANAGED_PURGED_KEY)).toBe('1')
+    m.heard([host(ME, 'managed', PURDUE)])
+    expect(tries).toBe(2)
+    // no longer managed, then managed again: owed once more
+    m.heard([host(ME, 'given')])
+    m.heard([host(ME, 'managed', PURDUE)])
+    expect(tries).toBe(3)
   })
 })
 

@@ -96,6 +96,17 @@ describe('devices.post', () => {
     expect(box.mailbox.mail('env_pc')).toEqual({ letter: box.mailbox.newest('env_pc')!.letter, removal: null })
   })
 
+  it('a managed computer is given no account: a letter naming one is refused, and one kept from before is not handed out', async () => {
+    const box = await makeBox()
+    const pc = await box.computer()
+    box.mailbox.post(box.letter(pc, 1))
+    box.bindings.setKind({ envId: 'env_pc', kind: 'managed', by: 'Purdue', sector: 'purdue' })
+    expect(box.mailbox.mail('env_pc')).toEqual({ letter: null, removal: null })
+    expect(() => box.mailbox.post(box.letter(pc, 2))).toThrow(/env_pc is managed and is given no account/)
+    expect(box.mailbox.post(box.letter(pc, 3, 'manifest', { grants: [] }))).toMatchObject({ ok: true })
+    expect(box.mailbox.mail('env_pc').letter).toEqual(box.mailbox.newest('env_pc')!.letter)
+  })
+
   it('a stop makes the binding stopped and a manifest after it active again', async () => {
     const box = await makeBox()
     const pc = await box.computer()

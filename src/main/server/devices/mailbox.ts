@@ -104,6 +104,8 @@ export class DeviceMailbox {
     if (header.generation !== binding.generation) throw new Error(`refused: generation ${header.generation} is not ${binding.generation}`)
     if (binding.seq !== null && header.seq <= binding.seq) throw new Error(`refused: seq ${header.seq} is not above ${binding.seq}`)
     if (letterSize(letter) > LETTER_CAP) throw new Error(`refused: the letter is over ${LETTER_CAP} bytes`)
+    // A managed computer is given no account (devices/managedFence.ts): a letter that names one is not kept.
+    if (binding.computerKind === 'managed' && header.grants.length > 0) throw new Error(`refused: ${header.to} is managed and is given no account`)
     const at = this.now()
     const raw = JSON.stringify(letter)
     let superseded = 0
@@ -144,6 +146,8 @@ export class DeviceMailbox {
     if (binding.state === 'removing') {
       return { letter: newest?.kind === 'remove' ? newest.letter : null, removal: binding.removalId ? { removalId: binding.removalId } : null }
     }
+    // A letter kept from before the computer was marked managed hands it nothing; the giver's empty one replaces it.
+    if (binding.computerKind === 'managed' && newest && newest.header.grants.length > 0) return { letter: null, removal: null }
     return { letter: newest?.letter ?? null, removal: null }
   }
 
