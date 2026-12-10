@@ -26,6 +26,7 @@ import {
   PROVIDER_OF,
   SERVICE_OF,
   emptyAccounts,
+  wholeSnapshot,
   isHeldProvider,
   pickedProviderOf,
   isRoutedProvider,
@@ -44,6 +45,7 @@ import type { HeadroomStore } from './headroom'
 import type { UsageWindow } from 'aliax-core'
 import type { HeldRoute, HeldThread } from './gatewayWire'
 import { whenLoopIdle } from './stalls'
+import { afterLaunch, readLaunchFact, writeLaunchFact } from './launchFacts'
 import { observingLimit } from './usageSamples'
 import { noteWatchFailure } from './watchGuard'
 
@@ -210,6 +212,12 @@ export function accountsPusher(
   }
 }
 
+/** The picture the next launch answers from (`answer`), and its shape's version. */
+const KEPT_SNAPSHOT = 'accounts'
+const KEPT_VERSION = 1
+/** How long after start the first build waits, so a launch's first second runs no Keychain read. */
+const FIRST_BUILD_MS = 1_500
+
 const LIVE_TTL: Partial<Record<ServiceId, number>> = { 'claude-code': 10 * 60_000 }
 const liveCache = new Map<ServiceId, { at: number; value: { profile: ProfileView; report: UsageReport } | null }>()
 
@@ -303,6 +311,9 @@ export class AccountsService {
   private poll: NodeJS.Timeout | null = null
   private reset: NodeJS.Timeout | null = null
   private chain: Promise<unknown> = Promise.resolve()
+  /** The first build, shared by every ask before it lands; and the last launch's picture (undefined until read). */
+  private first: Promise<void> | null = null
+  private kept: AccountsSnapshot | null | undefined
   /** Each build's place in start order, and the newest that landed: an older picture never replaces a newer one. */
   private buildSeq = 0
   private landedSeq = 0
@@ -393,7 +404,11 @@ export class AccountsService {
     this.poll = setInterval(() => {
       if (this.deps.owner() !== 'aliax') whenLoopIdle(() => void this.rebuild(false))
     }, this.deps.pollMs)
-    void this.rebuild(false)
+    // The first build reads each provider's sign-in (the Keychain on a Mac) and polls its usage. With the last
+    // launch's picture to answer windows (`answer`), it waits out the launch's first second; a routing read
+    // (`list`) before then builds at once.
+    if (this.keptSnapshot()) afterLaunch(() => this.poll && void this.list().catch(() => {}), FIRST_BUILD_MS)
+    else void this.rebuild(false)
   }
 
   /** Something changed under us (a file, an observed window): rebuild soon, once. */
@@ -990,8 +1005,23 @@ export class AccountsService {
   }
 
   async list(): Promise<AccountsSnapshot> {
-    if (!this.built) await this.rebuild(false)
+    if (!this.built) await (this.first ??= this.rebuild(false).finally(() => (this.first = null)))
     return this.snap
+  }
+
+  /** A window's ask (`accounts.list`): the picture, or until the first build lands the one the last launch kept
+   *  (launchFacts.ts), the build going on behind it and pushed when it lands. Routing never reads the kept one. */
+  async answer(): Promise<AccountsSnapshot> {
+    if (this.built) return this.snap
+    const kept = this.keptSnapshot()
+    if (!kept) return this.list()
+    if (!this.poll) afterLaunch(() => void this.list().catch(() => {}), FIRST_BUILD_MS)
+    return wholeSnapshot(kept)
+  }
+
+  private keptSnapshot(): AccountsSnapshot | null {
+    if (this.kept === undefined) this.kept = readLaunchFact<AccountsSnapshot>(KEPT_SNAPSHOT, KEPT_VERSION)
+    return this.kept
   }
 
   /** Rebuild immediately after a profile is added or removed. */
@@ -1068,6 +1098,7 @@ export class AccountsService {
     this.digest = digest
     this.rateDigest = snapshotDigest(snap)
     this.ratesAt = this.deps.now()
+    writeLaunchFact(KEPT_SNAPSHOT, KEPT_VERSION, snap)
     for (const l of this.listeners) l(snap)
   }
 

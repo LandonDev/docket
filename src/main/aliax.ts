@@ -12,6 +12,7 @@ import { usageAnswers, usageSamples } from './server/usageSamples'
 import { accountSyncHooks } from './server/remote/accountSync'
 import { fakeProviderRewrite, Upstream } from './server/upstream'
 import { secretsModeFor } from './aliax/vaultMode'
+import { keepLaunchFactsIn } from './server/launchFacts'
 
 /** An isolated instance (TEMP_CODE_USER_DATA) may keep its own vault, so a test never reads the real one. */
 const ISOLATED_VAULT = process.env.TEMP_CODE_USER_DATA ? process.env.TEMP_CODE_ALIAX_DATA_DIR : undefined
@@ -77,6 +78,8 @@ export function upstream(): Upstream {
  * `environmentId` is what every profile's owner is compared to (sync.ts).
  */
 export function configureAliax(environmentId?: string): void {
+  // The accounts picture and the doctor's rows a launch answers before their reads come back (launchFacts.ts).
+  keepLaunchFactsIn(() => app.getPath('userData'))
   configure({
     dataDir: ALIAX_DATA_DIR,
     fetch: (input, init) => upstream().fetch(input, init),
