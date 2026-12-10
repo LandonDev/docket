@@ -1,0 +1,84 @@
+import { VIDEO_PUBLISH_MS, VideoDriveAnswerSchema, type VideoDriveArgs } from '@shared/contract-videopublish'
+import { screenEnvOf } from '@shared/video/screen'
+import { isPublishViewer } from '@shared/video/watchRule'
+import { unknownComputer, type ComputerDriver } from '../computer/drive'
+import type { VideoRelay } from './relay'
+import { askViewer, type AskViewer, type VideoAsk, type VideoOpening } from './rpc'
+import type { VideoPublishing } from './published'
+
+/**
+ * His Take over of a computer's whole screen, on the host his window reaches it through (the box; docs/agents/
+ * live-video.md "A whole screen"). `computer.drive { computer: 'screen:<envId>' }` on a lane relayed to that computer
+ * asks it (`video.drive`), and only once it says yes does the relay let his input down the screen's drive streams.
+ * The watched computer judges the Take over alone: the watch rule with its own switch, its lock, and whether he is
+ * using it now. Hand back lets go here first, so every key and button he holds goes up before the computer is told.
+ */
+
+export interface ScreenWheelDeps {
+  /** `video.drive` on the computer, over its peer link */
+  call(mac: string, args: VideoDriveArgs, deadlineMs: number): Promise<unknown>
+  relay: Pick<VideoRelay, 'setDriver'>
+  log?: (line: string) => void
+}
+
+export interface ScreenDriveAnswer {
+  computer: string
+  driver: ComputerDriver
+}
+
+export class ScreenWheel {
+  private readonly driven = new Set<string>()
+
+  constructor(private readonly deps: ScreenWheelDeps) {}
+
+  /** He drives `key` now, as far as this host knows. */
+  driving(key: string): boolean {
+    return this.driven.has(key)
+  }
+
+  /** The computer no longer takes his input there (it handed back by itself): the relay stops passing it. */
+  forget(key: string): void {
+    if (!this.driven.delete(key)) return
+    this.deps.relay.setDriver(key, false)
+  }
+
+  /**
+   * A lane relayed to `mac` asks for a picture: its whole screen by the screen's key, else a thread's window there. A
+   * screen's stream takes his input only while he drives it and the computer still says so; when it does not, this
+   * host stops passing his input too.
+   */
+  async open(mac: string, ask: VideoAsk, publishing: Pick<VideoPublishing, 'from'>): Promise<VideoOpening> {
+    const key = screenEnvOf(ask.computer) !== null ? ask.computer! : ask.thread
+    const drive = screenEnvOf(key) !== null && ask.drive && this.driven.has(key)
+    const opening = await publishing.from(mac, key, ask.maxEdge, askViewer(ask), drive)
+    if (drive && opening.ok && opening.scope !== 'drive') this.forget(key)
+    return opening
+  }
+
+  async drive(mac: string, key: string, driver: ComputerDriver, viewer: AskViewer): Promise<ScreenDriveAnswer> {
+    if (screenEnvOf(key) !== mac) throw new Error(unknownComputer(key))
+    if (!isPublishViewer(viewer.kind)) throw new Error('refused: this window may not drive that screen')
+    const args: VideoDriveArgs = { key, driver, viewer: viewer.kind, viewerName: viewer.name.slice(0, 120) || 'Another computer' }
+    if (driver === 'agent') {
+      this.forget(key)
+      try {
+        await this.deps.call(mac, args, VIDEO_PUBLISH_MS)
+      } catch (err) {
+        // the computer hands back by itself once its last screen stream is gone
+        this.deps.log?.(`video: ${mac} did not hear the Hand back (${err instanceof Error ? err.message : String(err)})`)
+      }
+      return { computer: key, driver }
+    }
+    let answer
+    try {
+      answer = VideoDriveAnswerSchema.parse(await this.deps.call(mac, args, VIDEO_PUBLISH_MS))
+    } catch (err) {
+      this.deps.log?.(`video: ${mac} did not answer the Take over (${err instanceof Error ? err.message : String(err)})`)
+      throw new Error('The computer did not answer. Try again once it is back.')
+    }
+    if (!answer.ok) throw new Error(answer.reason)
+    this.driven.add(key)
+    this.deps.relay.setDriver(key, true)
+    return { computer: key, driver }
+  }
+}

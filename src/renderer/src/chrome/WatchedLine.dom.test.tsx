@@ -25,6 +25,11 @@ describe("WatchedLineView", () => {
     expect((screen.getByRole("button", { name: /Mac mini/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("says who drives the screen while a Take over from there holds", () => {
+    render(<WatchedLineView names={["MacBook Pro", "iPhone"]} drivers={["MacBook Pro"]} onStop={() => {}} />);
+    expect(screen.getByRole("button", { name: "MacBook Pro is driving. Stop" })).toBeTruthy();
+  });
+
   it("draws nothing while nobody watches", () => {
     const { container } = render(<WatchedLineView names={[]} onStop={() => {}} />);
     expect(container.innerHTML).toBe("");

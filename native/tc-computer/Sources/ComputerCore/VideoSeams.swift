@@ -8,9 +8,12 @@ public protocol VideoCapturing {
     /// Starts a capture of the window at the display's own rate and at least `fps`, its pictures sized for
     /// a first stream of `maxEdge`. It delivers nothing until an encoder is added.
     func startVideo(windowID: UInt32, fps: Int, maxEdge: Int) async throws -> any WindowVideo
+    /// The same of the main display, whole, with the pointer drawn in (§30 "A whole screen"). It ends
+    /// `windowClosed` when the display goes away.
+    func startScreenVideo(fps: Int, maxEdge: Int) async throws -> any WindowVideo
 }
 
-/// One window's running capture.
+/// One window's (or the screen's) running capture.
 public protocol WindowVideo: AnyObject, Sendable {
     /// the window's own pixels when the capture started
     var pixels: PixelSize { get }

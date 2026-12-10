@@ -3,6 +3,8 @@ import type { CursorShape, InputEvent } from "@server/shared/video/nsl1";
 import { VIDEO_MIN_EDGE, type VideoCloseFace, type VideoCopyAnswer, type VideoOpenAnswer, type VideoSizeAnswer, type VideoSizeParams } from "@server/shared/contract-video";
 import { SIZE_REST_MS, sizeAskDue } from "@server/shared/video/guestSize";
 import { registry } from "../connection/registry";
+import { screenAskEdge } from "../screens";
+import { screenEnvOf } from "@server/shared/video/screen";
 import type { GuestSizeAsk } from "../guestSize";
 import { afterClose, streamUrl, type FromWorker, type StreamReading, type ToWorker } from "./messages";
 import { REGROW, SHRINK, SHRINK_QUIET_MS } from "./support";
@@ -157,6 +159,12 @@ export class VideoStreams {
    * A chord on the drive stream of a host's computer, from a control beside the picture (the Windows VM's keys
    * menu): each key down in order, then up in reverse. False when no drive stream of it is live here.
    */
+  /** Opens a live stream again at what its places want now: a whole screen's Sharper changed. */
+  reopen(host: string, key: string): void {
+    const entry = this.entries.get(keyOf(host, key));
+    if (entry?.wants.size && entry.view.status !== "over") this.open(entry);
+  }
+
   press(host: string, key: string, keys: readonly number[]): boolean {
     const entry = this.entries.get(keyOf(host, key));
     if (!entry?.opened?.drive || entry.view.status !== "live" || !this.worker) return false;
@@ -408,8 +416,15 @@ export class VideoStreams {
     if (entry.view.status === "over") this.set(entry, { status: "opening" });
     const want = this.want(entry);
     link
-      // a computer that outlives every thread (the Windows VM) is asked for by its name
-      .request<VideoOpenAnswer>("video.open", { threadId: entry.key, ...(entry.key.startsWith("vm:") ? { computer: entry.key } : {}), maxEdge: want.edge, ...(want.take ? { take: true } : {}), ...(want.drive ? { drive: true } : {}), accepts: want.drive ? ["cursor", "pong"] : ["pong"] })
+      // a computer that outlives every thread (the Windows VM, a whole screen) is asked for by its name; a screen at 1,920, or 2,560 with Sharper
+      .request<VideoOpenAnswer>("video.open", {
+        threadId: entry.key,
+        ...(entry.key.startsWith("vm:") || screenEnvOf(entry.key) ? { computer: entry.key } : {}),
+        maxEdge: Math.max(VIDEO_MIN_EDGE, screenAskEdge(entry.key, want.edge)),
+        ...(want.take ? { take: true } : {}),
+        ...(want.drive ? { drive: true } : {}),
+        accepts: want.drive ? ["cursor", "pong"] : ["pong"],
+      })
       .then((answer) => {
         if (entry.round !== round || !this.byId.has(entry.id)) {
           if (answer.ok) void link.request("video.close", { stream: answer.stream }).catch(() => undefined);

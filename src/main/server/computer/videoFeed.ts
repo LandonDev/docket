@@ -1,7 +1,7 @@
 import type { ComputerClickPush } from '@shared/contract-computer'
 import { VIDEO_FPS, VIDEO_LINK_EDGE, VIDEO_MAX_EDGE, type VideoCloseReason, type VideoRefusal } from '@shared/contract-video'
 import { VIDEO_STREAM, type ComputerNotification } from '@shared/computer/protocol'
-import { HEADER_SIZE, MESSAGE_TYPES, messageType } from '@shared/video/nsl1'
+import { HEADER_SIZE, MESSAGE_TYPES, encodeInput, messageType, parseInput } from '@shared/video/nsl1'
 import type { FeedSink, VideoFeed } from '../video/feed'
 import type { VideoAsk, VideoOpening, VideoSource } from '../video/rpc'
 import { ComputerRpcError, type ComputerConnection } from './connection'
@@ -86,7 +86,9 @@ export class ServiceVideoFeed implements VideoFeed {
     private readonly deps: ComputerVideoDeps,
     private readonly conn: ComputerConnection,
     private readonly thread: string,
-    private readonly ask: { maxEdge: number; mode: 'quality' | 'budget'; push?: (push: ComputerClickPush) => void }
+    private readonly ask: { maxEdge: number; mode: 'quality' | 'budget'; push?: (push: ComputerClickPush) => void },
+    /** a whole display (computer/screenVideo.ts) in place of a session's window: it follows no session, and while `driving` holds it takes his input */
+    private readonly screen?: { input: boolean; driving: () => boolean; gone?: () => void }
   ) {
     this.offs.push(
       conn.onBytes((stream, message) => this.bytes(stream, message)),
@@ -97,11 +99,11 @@ export class ServiceVideoFeed implements VideoFeed {
     void conn.exited.then(() => this.end('error'))
   }
 
-  /** Asks the service for the window's stream. What it sends before its answer is kept until the answer names it. */
-  async begin(target: PreviewTarget): Promise<Started> {
+  /** Asks the service for the window's stream, or the display's (no target). What it sends before its answer is kept until the answer names it. */
+  async begin(target: PreviewTarget | null): Promise<Started> {
     this.early = []
     try {
-      const started = await startVideo(this.conn, target, this.ask)
+      const started = target ? await startVideo(this.conn, target, this.ask) : await startScreen(this.conn, this.ask, this.screen?.input === true)
       const early = this.early
       this.early = null
       if (this.closed) {
@@ -125,6 +127,8 @@ export class ServiceVideoFeed implements VideoFeed {
     if (this.closed) return
     this.sink = sink
     for (const frame of this.held.splice(0)) sink.frame(frame)
+    // a whole display follows no session
+    if (this.screen) return
     const { sessions } = this.deps
     this.offs.push(
       sessions.onTarget((thread) => {
@@ -144,9 +148,25 @@ export class ServiceVideoFeed implements VideoFeed {
     this.conn.sendBytes(this.stream, renumbered(bytes, this.serviceGeneration))
   }
 
-  // a person's window takes no input through the picture: he uses the real one
-  input(): void {}
-  release(): void {}
+  /**
+   * His input, a whole display's alone and only while its Take over holds: the message goes down the bytes pipe as it
+   * came, once it reads as one input record. A person's window takes none: he uses the real one.
+   */
+  input(bytes: Uint8Array): void {
+    if (!this.screen?.input || this.closed || this.stream === null || !this.screen.driving()) return
+    try {
+      parseInput(bytes)
+    } catch {
+      return
+    }
+    this.conn.sendBytes(this.stream, bytes)
+  }
+
+  /** Every key and button he holds on the display goes up (his Hand back, a stop). */
+  release(): void {
+    if (!this.screen?.input || this.closed || this.stream === null) return
+    this.conn.sendBytes(this.stream, encodeInput({ type: 'releaseAll' }, Math.max(1, this.generation)))
+  }
 
   close(): void {
     if (this.closed) return
@@ -154,6 +174,7 @@ export class ServiceVideoFeed implements VideoFeed {
     this.sink = null
     for (const off of this.offs.splice(0)) off()
     this.stop()
+    this.screen?.gone?.()
   }
 
   private stop(): void {
@@ -227,6 +248,11 @@ function startVideo(conn: ComputerConnection, target: PreviewTarget, ask: { maxE
     fps: VIDEO_STREAM.defaultFps,
     mode: ask.mode
   })
+}
+
+/** The main display, whole (§30 "A whole screen"); `input` has the service post the stream's input records. */
+function startScreen(conn: ComputerConnection, ask: { maxEdge: number; mode: 'quality' | 'budget' }, input: boolean): Promise<Started> {
+  return conn.request('capture.screen.start', { maxEdge: ask.maxEdge, fps: VIDEO_STREAM.defaultFps, mode: ask.mode, ...(input ? { input: true } : {}) })
 }
 
 export class ComputerVideo implements VideoSource {

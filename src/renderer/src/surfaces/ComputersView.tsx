@@ -28,6 +28,7 @@ import { pixelRatioOf } from "../lib/video/support";
 import { usePageEscape } from "../lib/pageEscape";
 import { IS_MAC } from "../lib/platform";
 import { restingVm, restingVmTiles, useVmStates, vmPlate, wakeVm, type VmState } from "../lib/winvmWake";
+import { SCREEN_LOCKED, useScreenLocked } from "../lib/screens";
 import { useVmStill } from "../work/winvm/vmPresses";
 import { hostName } from "../lib/threadResources";
 import { EmptyState } from "./SurfaceSkeleton";
@@ -114,10 +115,12 @@ function LivePicture({ tile, place, focusOnDrive, readStage, onReading }: { tile
   const measure = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement>(null);
   const vm = tile.computer.startsWith("vm:");
+  // a whole screen at its lock screen shows the plate alone: nothing there can be unlocked from the picture
+  const locked = useScreenLocked(tile.screen ? tile.entry.host : "");
   // no stream is asked for while the host's link is down past its grace: it is asked for again, as a place shown again,
   // when the link is back
   const full = useFullWindow();
-  const stream = useLiveStream(tile.entry, seen && linked, box, measure, { take: place.stage, drive: place.stage, room: place.stage && !full ? place.room : undefined, read: place.stage });
+  const stream = useLiveStream(tile.entry, seen && linked && !locked, box, measure, { take: place.stage, drive: place.stage, room: place.stage && !full ? place.room : undefined, read: place.stage });
   // the stage's Hand back wears the leave chord: no toast says it again
   useDrivingInput(stream, box, drivenScreen(tile.computer), { chordShown: place.stage });
   useEffect(() => {
@@ -139,6 +142,7 @@ function LivePicture({ tile, place, focusOnDrive, readStage, onReading }: { tile
     const lost = lostPlate(hostName(tile.entry.host), link.attempts);
     return <PlatePicture place={place} frame={frame} kind={kind} label={label} plate={{ ...lost, still: still?.src, action: lost.retry ? <RetryButton onRetry={() => registry.retry(tile.entry.host)} /> : undefined }} />;
   }
+  if (locked) return <PlatePicture place={place} frame={frame} kind={kind} label={label} plate={{ title: SCREEN_LOCKED }} />;
   const dpr = pixelRatioOf(measure.current);
   const fit = place.stage && roomKnown(place.room) ? fitStage(place.room, frame, dpr, kind) : null;
   const face = over ? null : liveFace(stream, place.stage ? (from) => openFullWindow({ host: tile.entry.host, threadId: viewKey(tile), name: label, from: screenRectOf(from) }) : undefined);

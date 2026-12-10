@@ -8,10 +8,13 @@ import { Tip, TruncateTip } from "@renderer/components/tip";
 import { HeldTip } from "@renderer/components/heldTip";
 import { cn } from "@renderer/lib/cn";
 import { confirmAction } from "../../../chrome/ConfirmDialog";
-import { Desktop, Globe, Keyboard, Laptop, LogIn, Moon, MoreHorizontal, RefreshCw, RotateCcw, Settings, Square } from "../../../chrome/icons";
+import { Desktop, Globe, Keyboard, Laptop, LogIn, Moon, MoreHorizontal, RefreshCw, RotateCcw, Settings, Square, X } from "../../../chrome/icons";
 import { LazyPopover, RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { pressKeys } from "../../../lib/computerVideo";
 import { canTakeOver, handBack, takeOver, type ComputerTile } from "../../../lib/computers";
+import { hideScreen, setScreenSharp, useScreenLocked } from "../../../lib/screens";
+import { videoStreams } from "../../../lib/video/streams";
+import { Toggle } from "@renderer/components/ui/toggle";
 import { stopComputer } from "../../../lib/computerSessions";
 import { registry } from "../../../lib/connection/registry";
 import { useHostHeld } from "../../../lib/connection/degraded";
@@ -150,6 +153,8 @@ export function StageControls({ tile, onTookOver, small = false, held = null }: 
   const mayStop = useLinkMay(host, "computer.stop");
   // Take over on the Windows VM wakes it first
   const mayWake = useLinkMay(host, "work.winvm.wake");
+  // a whole screen at its lock screen cannot be driven: nothing there unlocks from the picture
+  const locked = useScreenLocked(tile.screen ? host : "");
   if (tile.driving)
     return !mayDrive ? null : (
       <HeldTip held={held}>
@@ -164,6 +169,7 @@ export function StageControls({ tile, onTookOver, small = false, held = null }: 
         </Button>
       </HeldTip>
     );
+  if (tile.screen) return <ScreenControls tile={tile} sharp={tile.screen.sharp} take={mayDrive && !locked} busy={busy} press={press} onTookOver={onTookOver} small={small} held={held} />;
   const stop = <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" aria-label={`Stop ${tile.title}`} disabled={!!busy || !!held} onClick={() => press("stop", () => stopComputer(tile.entry), "Couldn't stop it")} />;
   const square = <Square className="size-2.5 fill-current" />;
   return (
@@ -198,6 +204,56 @@ export function StageControls({ tile, onTookOver, small = false, held = null }: 
           <TooltipContent>Stop</TooltipContent>
         </Tooltip>
       )}
+    </>
+  );
+}
+
+/**
+ * A whole screen's presses (docs/DESIGN.md "Computers", "The bar"): Sharper, which sends it at 2,560 in place of 1,920
+ * and opens its stream again; Take over, which its computer judges (it refuses while he uses it there, unless he allowed
+ * that there); and Close, which takes the tile away. Nothing runs on it to stop.
+ */
+function ScreenControls({ tile, sharp, take, busy, press, onTookOver, small, held }: { tile: ComputerTile; sharp: boolean; take: boolean; busy: string | null; press: ReturnType<typeof usePress>["press"]; onTookOver?: () => void; small: boolean; held: string | null }) {
+  const env = tile.entry.host;
+  return (
+    <>
+      <Tip label="Send the screen at 2,560 pixels in place of 1,920">
+        <Toggle
+          size="sm"
+          className={cn("px-2", FOLD)}
+          pressed={sharp}
+          onPressedChange={(on) => {
+            setScreenSharp(env, on);
+            videoStreams.reopen(env, tile.computer);
+          }}
+        >
+          Sharper
+        </Toggle>
+      </Tip>
+      {take ? (
+        <HeldTip held={held}>
+          <Button
+            variant="secondary"
+            size={small ? "xs" : "sm"}
+            disabled={!!busy || !!held}
+            onClick={() =>
+              press(
+                "take",
+                async () => {
+                  onTookOver?.();
+                  await takeOver(tile);
+                },
+                "Couldn't take over",
+              )
+            }
+          >
+            <BusyLabel busy={busy === "take"} label="Take over" />
+          </Button>
+        </HeldTip>
+      ) : null}
+      <ViewButton label="Close" onClick={() => hideScreen(env)}>
+        <X className="size-4" />
+      </ViewButton>
     </>
   );
 }
@@ -528,7 +584,8 @@ export function ComputerBar({ tile, held: given, name, onOpenSession, onTookOver
   const mayResize = useLinkMay(tile?.entry.host ?? "", "work.winvm.settings");
   const line = tile ? tileLine(tile) : null;
   const asking = !!tile?.entry.row.asking && !tile.driving;
-  const thread = tile && !tile.entry.row.threadId.startsWith("vm:") ? tile.entry.row.threadId : null;
+  // the Windows VM and a whole screen are no thread's: their names are no link
+  const thread = tile && !tile.entry.row.threadId.startsWith("vm:") && !tile.screen ? tile.entry.row.threadId : null;
   const title = tile?.title ?? name ?? "";
   const vmHere = !!tile?.computer.startsWith("vm:");
   const state = vm?.state ?? (vmHere ? "awake" : null);

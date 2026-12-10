@@ -47,6 +47,7 @@ final class ServiceRig: @unchecked Sendable {
     let capture: FakeCapture
     let exits = ExitRecorder()
     let escapeTap = FakeEscapeTap()
+    let screenInput = FakeScreenInput()
     let dataDir: URL
     let stdin = Pipe()
     let service: ComputerService
@@ -91,7 +92,7 @@ final class ServiceRig: @unchecked Sendable {
         let appEvents = self.appEvents, windowEvents = self.windowEvents
         front.onActivate = { pid in appEvents.send(AppEvent(pid: pid, bundleId: nil, name: "", change: .activated)) }
         front.onFocus = { pid, window in windowEvents.send(WindowEvent(pid: pid, windowID: window, change: .focused)) }
-        let log = self.log, readers = self.readers, capture = self.capture, windows = self.windows, inputBox = self.inputBox, escapeTap = self.escapeTap
+        let log = self.log, readers = self.readers, capture = self.capture, windows = self.windows, inputBox = self.inputBox, escapeTap = self.escapeTap, screenInput = self.screenInput
         let modules = Modules(
             readers: { readers },
             input: { wiring in
@@ -101,7 +102,8 @@ final class ServiceRig: @unchecked Sendable {
             },
             capture: { _ in capture },
             windows: windows,
-            escapeTap: { escapeTap }
+            escapeTap: { escapeTap },
+            screenInput: { screenInput }
         )
         service = ComputerService(modules: modules, environment: env, build: BuildInfo(version: "1.0.9", build: "abc123"), trace: Trace(enabled: false, write: { _ in }), sink: lines)
         service.start(input: stdin.fileHandleForReading.fileDescriptor)

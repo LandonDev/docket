@@ -1503,8 +1503,9 @@ place, opened by a key many times a day: no motion on open or close.
   ("Asleep"), with no meters of its own (the box's already count it).
   A right-click on a computer (or the keyboard's menu key on its line) opens
   its menu (`surfaces/computers/ComputerMenu.tsx`, the rail's retired Hosts
-  row's submenu): Switch to <name> (not for the computer on screen), Add
-  workspace here…, Mark all read and the fleet switches over its threads,
+  row's submenu): Switch to <name> (not for the computer on screen), Show
+  screen (another Mac this window may watch: its whole screen joins
+  Screens and opens it), Add workspace here…, Mark all read and the fleet switches over its threads,
   then with two or more computers "Every computer", a submenu of the same
   switches over all of them, and last Settings, the page its name opens. A key that may only read gets Switch to and Settings;
   a computer away past its link's grace holds its own rows, its state their
@@ -1560,7 +1561,10 @@ place, opened by a key many times a day: no motion on open or close.
   (`surfaces/ComputersView.tsx`, `lib/computers.ts`): the stage and the
   strip, below. Its 40px header is the bar of the computer on the stage;
   the place's name stays as its heading for a screen reader, and shows,
-  with the `Desktop` glyph, only when nothing is driven. To keep one
+  with the `Desktop` glyph, only when nothing is driven. A Mac's whole
+  screen he asked for from Overview is a tile here too, until he closes it
+  (`lib/screens.ts`): its title is the Mac's name, its line "Whole screen",
+  no thread behind it. To keep one
   computer in view while he works he pops it out: the one thing in the app
   that floats, because he asked for it.
 - **The bar** (`ComputerBar`, surfaces/threads/computer/ComputerBar.tsx)
@@ -1614,6 +1618,11 @@ place, opened by a key many times a day: no motion on open or close.
     he drives, **Hand back** alone, the page's one primary button, with
     the chord that leaves the picture as a key cap inside it. A VM not set
     up has Open Settings in their place; after his own Sleep, Wake.
+  - **A whole screen's presses**: Sharper (a `Toggle`, 2,560 pixels in
+    place of 1,920; it gives way under 640px), Take over (none while the Mac
+    is locked; the Mac may refuse while he is using it, its words the
+    toast's), and Close, a quiet icon button, in Stop's place: nothing runs
+    on it to stop.
   - **The views**, 8px on: Pop out and Full screen, quiet icon buttons
     with tips.
   Under 640px of its own width the delay and Pop out give way, whole;
@@ -1633,8 +1642,8 @@ place, opened by a key many times a day: no motion on open or close.
 - **The stage.** One computer has the page (`ComputersPage`, the layout
   in `lib/stageLayout.ts`). Its picture has all the room under the bar,
   16px in, and sits in the middle of it both ways, in its own shape
-  (`fitStage`, the fill rule). A whole computer's screen (the Windows VM)
-  fills that room: it is the computer. A window's picture (a Mac's, a
+  (`fitStage`, the fill rule). A whole computer's screen (the Windows VM,
+  a Mac's whole screen) fills that room: it is the computer. A window's picture (a Mac's, a
   PC's, the box's page) is never drawn past twice the stream's own
   pixels, so a small window stays small instead of turning to blur, and
   grown past them it is drawn at a whole number of screen pixels to each
@@ -1675,7 +1684,8 @@ place, opened by a key many times a day: no motion on open or close.
   medium, a 12px muted line under it, a spinner where it waits, one press
   where it has one), over the last picture washed back (`Plate`,
   Viewport.tsx), or over the bare box where there is no picture to keep.
-  Asleep: the desk the VM slept on, "Asleep", "Since 1:14 PM". Waking:
+  A Mac's whole screen at its lock screen: "Locked", on the bare box, with
+  no stream asked. Asleep: the desk the VM slept on, "Asleep", "Since 1:14 PM". Waking:
   "Waking the Windows VM", "6 s of about 13", counted against the keeper's
   median of its last five wakes ("6 s" before it has one). The stage's
   picture fits the page's measured room; before it is measured the picture

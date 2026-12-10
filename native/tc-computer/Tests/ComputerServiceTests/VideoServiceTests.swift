@@ -167,7 +167,7 @@ import Testing
         #expect(await start(rig).error?.data?.kind == .windowNotFound)
         try? await Task.sleep(for: .milliseconds(30))
         #expect(rig.lines.notifications("capture/videoEnded").isEmpty)
-        #expect(rig.service.lock.withLock { rig.service.videos.isEmpty && rig.service.windowVideos.isEmpty })
+        #expect(rig.service.lock.withLock { rig.service.videos.isEmpty && rig.service.videoCaptures.isEmpty })
         // the next start makes a capture of its own
         rig.capture.videos.endOnAdd = false
         #expect(await start(rig).stream != nil)

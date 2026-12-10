@@ -7,6 +7,8 @@ import { BOX_BROWSER_BUNDLE, computerSessionsStore, entriesOf, previewContext, s
 import { threadRoot } from "./devServers";
 import { sessionStore, useSessionMetas } from "./tcserver/store";
 import { hostName } from "./threadResources";
+import { screenEnvOf } from "@server/shared/video/screen";
+import { screenTiles, setScreenDriving, useScreensState } from "./screens";
 import type { VmState } from "./winvmWake";
 
 /**
@@ -43,6 +45,8 @@ export interface ComputerTile {
   pictureOnly?: boolean;
   /** the Windows VM while it is not awake (or awake with no row yet): its tile is drawn from its state, with no stream */
   vm?: VmState;
+  /** a computer's whole screen he asked to see (lib/screens.ts), `screen:<envId>`: Sharper is his choice of its size */
+  screen?: { sharp: boolean };
 }
 
 export const tileId = (host: string, threadId: string): string => `${host}\n${threadId}`;
@@ -88,10 +92,11 @@ export function computerTiles(
   return tiles.sort((a, b) => b.entry.row.lastCallAt - a.entry.row.lastCallAt || a.id.localeCompare(b.id));
 }
 
-/** Every computer being driven now, live. */
+/** Every computer being driven now, and every whole screen he asked to see, live. */
 export function useComputers(): ComputerTile[] {
   useEffect(startComputerSessions, []);
   const byHost = useStore(computerSessionsStore, (s) => s.byHost);
+  const screens = useScreensState();
   const metas = useSessionMetas();
   // only the titles of threads that drive something matter: the same string while none of them changed
   const titles = useMemo(() => {
@@ -100,10 +105,12 @@ export function useComputers(): ComputerTile[] {
   }, [byHost, metas]);
   const key = [...titles].map(([id, title]) => `${id}\n${title ?? ""}`).join("\0");
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is the titles' content
-  return useMemo(
+  const driven = useMemo(
     () => computerTiles(byHost, (host, thread) => titles.get(tileId(host, thread)) ?? null, hostName, previewContext(), (id) => threadRoot(id, (t) => sessionStore.metaOf(t)?.parentId)),
     [byHost, key],
   );
+  // a screen is drawn where a picture may be (never at /ui)
+  return useMemo(() => (previewContext().desktop && Object.keys(screens.asked).length ? [...driven, ...screenTiles(screens, hostName)] : driven), [driven, screens]);
 }
 
 /**
@@ -113,13 +120,13 @@ export function useComputers(): ComputerTile[] {
  * is still looking at that page.
  */
 export function findComputer(tiles: readonly ComputerTile[], host: string, threadId: string, pane: string): ComputerTile | null {
-  // the Windows VM is opened by its own name: the thread its row is listed under changes as he takes it over
-  if (threadId.startsWith("vm:")) return tiles.find((t) => t.entry.host === host && t.computer === threadId) ?? null;
+  // the Windows VM and a whole screen are opened by their own names: the thread a VM's row is listed under changes as he takes it over
+  if (threadId.startsWith("vm:") || screenEnvOf(threadId)) return tiles.find((t) => t.entry.host === host && t.computer === threadId) ?? null;
   return tiles.find((t) => t.id === tileId(host, threadId)) ?? tiles.find((t) => t.browser && t.entry.host === host && t.pane === pane) ?? null;
 }
 
 /** What a full window or a pop-out names a tile by: the Windows VM by its own name, which outlives the threads listed for it; any other by its thread. */
-export const viewKey = (tile: Pick<ComputerTile, "computer" | "entry">): string => (tile.computer.startsWith("vm:") ? tile.computer : tile.entry.row.threadId);
+export const viewKey = (tile: Pick<ComputerTile, "computer" | "entry">): string => (tile.computer.startsWith("vm:") || screenEnvOf(tile.computer) ? tile.computer : tile.entry.row.threadId);
 
 /** One tile by its host and thread, or null once nothing drives it. */
 export function useComputer(host: string, threadId: string): ComputerTile | null {
@@ -135,16 +142,19 @@ export function useComputer(host: string, threadId: string): ComputerTile | null
  * picture the same element.
  */
 export function tileKey(tile: ComputerTile, all: readonly ComputerTile[]): string {
-  // the Windows VM is one machine whoever drives it: a thread's session, its idle row, his Take over
-  if (tile.computer.startsWith("vm:")) return `${tile.entry.host}\n${tile.computer}`;
+  // the Windows VM is one machine whoever drives it: a thread's session, its idle row, his Take over; a screen is its computer's
+  if (tile.computer.startsWith("vm:") || tile.screen) return `${tile.entry.host}\n${tile.computer}`;
   if (!tile.browser) return tile.id;
   const alone = all.every((t) => t === tile || !t.browser || t.entry.host !== tile.entry.host || t.pane !== tile.pane);
   return alone ? `${tile.entry.host}\n${tile.pane}\nbrowser` : tile.id;
 }
 
-/** He can take over this computer from its picture: the box's browser's page and the Windows VM while it has its window. A Mac's or a PC's own window takes no input. */
-export const canTakeOver = (tile: Pick<ComputerTile, "browser" | "computer" | "pictureOnly" | "vm">): boolean =>
-  !tile.pictureOnly && (tile.vm ? tile.vm.state !== "none" && tile.vm.state !== "setting-up" : tile.browser || tile.computer.startsWith("vm:"));
+/**
+ * He can take over this computer from its picture: the box's browser's page, the Windows VM while it has its window,
+ * and a whole screen (its computer judges it). A Mac's or a PC's own window takes no input.
+ */
+export const canTakeOver = (tile: Pick<ComputerTile, "browser" | "computer" | "pictureOnly" | "vm" | "screen">): boolean =>
+  !tile.pictureOnly && (tile.vm ? tile.vm.state !== "none" && tile.vm.state !== "setting-up" : tile.browser || tile.computer.startsWith("vm:") || !!tile.screen);
 
 /** The name the host knows a tile's computer by for its wheel (computer/drive.ts): a browser tile's pane's page. */
 export const driveName = (tile: ComputerTile): string => (tile.computer.startsWith("window:") ? `browser:${tile.pane}` : tile.computer);
@@ -161,11 +171,14 @@ export async function takeOver(tile: ComputerTile): Promise<void> {
   // a VM that is not awake is woken first: one press whatever its state (the host does it too since it learned how)
   if (tile.vm) await link.request("work.winvm.wake", {});
   await link.request("computer.drive", { computer: driveName(tile), driver: "owner" });
+  // a screen has no row to say he drives it: this window keeps it
+  if (tile.screen) setScreenDriving(tile.entry.host, true);
 }
 
 export async function handBack(tile: ComputerTile): Promise<void> {
   const link = registry.link(tile.entry.host);
   if (!link) throw new Error("the host is not connected");
+  if (tile.screen) setScreenDriving(tile.entry.host, false);
   await link.request("computer.drive", { computer: driveName(tile), driver: "agent" });
 }
 

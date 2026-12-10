@@ -315,9 +315,9 @@ Read the file a task touches before changing that subject.
   viewer (src/main/server/work/browser/box/); the Mac's windows from tc-computer (`capture.video.*`
   on descriptor 3: Capture/VideoCapture.swift, ComputerService/Video.swift, the flow in
   ComputerServiceKit/FlowControl.swift); a PC's from tc-computer.exe on a named pipe: Windows.Graphics.Capture and
-  Media Foundation's H.264 encoder, native/tc-computer-win/src/video and src/platform/video.rs, §30 "The Windows service"); the desktop's worker viewer
-  (lib/video: guest size, raw input, local hardware cursor, ping and draw times), the Computers place's
-  Screens (surfaces/ComputersView.tsx, in ComputersPlace.tsx beside Overview); the phone's viewer (ios/TempCodeClient Video/, `LivePicture`). [docs/agents/live-video.md](docs/agents/live-video.md)
+  Media Foundation's H.264 encoder, native/tc-computer-win/src/video, §30); a Mac's whole screen, `screen:<envId>`, watched or
+  taken over (screenVideo.ts, screenWheel.ts, lib/screens.ts); the desktop's worker viewer
+  (lib/video), the Computers place's Screens (surfaces/ComputersView.tsx, in ComputersPlace.tsx beside Overview); the phone's viewer (ios/TempCodeClient Video/, `LivePicture`). [docs/agents/live-video.md](docs/agents/live-video.md)
 - **Load** — each computer's CPU and memory, Docket's part: `load.get`, server/load/, drawn by surfaces/computers/; host facts sent only when moved, `hosts.facts`, the `hosts` push (shared/hostFacts.ts, server/hostFacts.ts, remote/hostsTable.ts). [docs/agents/host-load.md](docs/agents/host-load.md)
 - **Keep awake** — the Mac's display held awake while threads work (server/keepAwake.ts); a passwordless screen saver is not a lock (shared/screenState.ts). [docs/box.md](docs/box.md) "Keep awake"
 - **Background work and watching** — what a thread runs, in one line

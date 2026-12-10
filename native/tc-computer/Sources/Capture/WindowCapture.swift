@@ -14,7 +14,7 @@ import os
 /// the system's prompt, and prompting is the host's decision. Every entry point checks `granted`
 /// first and throws `permission_missing`.
 public final class ScreenCaptureKitCapture: WindowCapturing, PixelWatching, @unchecked Sendable {
-    private let granted: @Sendable () -> Bool
+    let granted: @Sendable () -> Bool
     private let windows: any ShareableWindowSource
     private let log: @Sendable (String) -> Void
     let trace: CaptureTraceHandler?

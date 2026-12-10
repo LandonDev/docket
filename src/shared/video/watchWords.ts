@@ -16,8 +16,13 @@ export function watchedLine(names: readonly string[]): string | null {
   return w ? `Being watched from ${w.list}` : null
 }
 
-/** The rail's row, its names first so a narrow rail cuts the verb and keeps who: "MacBook Pro is watching". */
-export function watchingLine(names: readonly string[]): string | null {
+/**
+ * The rail's row, its names first so a narrow rail cuts the verb and keeps who: "MacBook Pro is watching". One who
+ * drives this computer's screen says so instead: "MacBook Pro is driving" (docs/agents/live-video.md "A whole screen").
+ */
+export function watchingLine(names: readonly string[], drivers: readonly string[] = []): string | null {
+  const d = watcherList(drivers)
+  if (d) return `${d.list} ${d.n > 1 ? 'are' : 'is'} driving`
   const w = watcherList(names)
   return w ? `${w.list} ${w.n > 1 ? 'are' : 'is'} watching` : null
 }

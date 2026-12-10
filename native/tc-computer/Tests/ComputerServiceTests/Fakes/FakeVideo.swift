@@ -1,5 +1,6 @@
 import ComputerCore
 import ComputerProtocol
+import ComputerServiceKit
 import Foundation
 
 /// Capture's live video as the shell sees it: one fake capture per window, encoders the tests drive.
@@ -22,6 +23,15 @@ final class FakeVideos: @unchecked Sendable {
         if let failStart = lock.withLock({ failStart }) { throw failStart }
         let video = FakeWindowVideo(pixels: lock.withLock { pixels }, log: log, endOnAdd: lock.withLock { endOnAdd })
         lock.withLock { made[windowID, default: []].append(video) }
+        return video
+    }
+
+    /// The main display's: kept as window 0, which no window is.
+    func startScreen(fps: Int, maxEdge: Int) throws -> FakeWindowVideo {
+        log.add("startScreenVideo fps=\(fps) edge=\(maxEdge)")
+        if let failStart = lock.withLock({ failStart }) { throw failStart }
+        let video = FakeWindowVideo(pixels: lock.withLock { pixels }, log: log)
+        lock.withLock { made[0, default: []].append(video) }
         return video
     }
 
@@ -133,4 +143,16 @@ final class FakeEncoder: VideoEncoder, @unchecked Sendable {
             sinceKey = 0
         }
     }
+}
+
+/// Where a screen stream's input goes in the tests: each batch of events, in order.
+final class FakeScreenInput: ScreenEventPosting, @unchecked Sendable {
+    private let lock = NSLock()
+    private var batches: [[ScreenEvent]] = []
+    var bounds: ScreenBounds? = ScreenBounds(x: 0, y: 0, width: 1_600, height: 1_000)
+    let doubleClickSeconds = 0.5
+
+    func displayBounds() -> ScreenBounds? { lock.withLock { bounds } }
+    func post(_ events: [ScreenEvent]) { lock.withLock { batches.append(events) } }
+    var posted: [ScreenEvent] { lock.withLock { batches.flatMap { $0 } } }
 }

@@ -1,0 +1,29 @@
+/**
+ * A computer's whole display as video (docs/agents/live-video.md "A whole screen"): one key a machine, any platform,
+ * `screen:<envId>`, never a thread. A leaf with no imports: the renderer's tiles and the hosts read it alike.
+ */
+
+const PREFIX = 'screen:'
+
+export const screenKey = (envId: string): string => `${PREFIX}${envId}`
+
+/** The computer a screen key names, or null for any other key. */
+export const screenEnvOf = (key: string | null | undefined): string | null => (key?.startsWith(PREFIX) && key.length > PREFIX.length ? key.slice(PREFIX.length) : null)
+
+/**
+ * The long edge a whole screen crosses a link at: 1,920 unless he asks for 2,560 (Sharper). Both keep the picture
+ * under the H.264 hardware decode cap of 4096×2304, whatever the display.
+ */
+export const SCREEN_EDGE = 1_920
+export const SCREEN_SHARP_EDGE = 2_560
+
+/** The edge a screen's stream is asked at, never past Sharper's. */
+export const screenEdge = (asked: number): number => Math.min(asked, SCREEN_SHARP_EDGE)
+
+/** Why a Take over of a whole screen is refused, in words the picture shows (the watched computer says them). */
+export const screenDriveRefusal = {
+  locked: (name: string): string => `${name} is locked. Its screen can't be unlocked from the picture.`,
+  here: (name: string): string => `You're using ${name} right now. To take over anyway, allow it on ${name} in Settings → Computer use.`,
+  watch: (name: string): string => `${name} doesn't let this computer watch its screen.`,
+  unsupported: (name: string): string => `${name} can't be driven from the picture. Update Docket there.`
+} as const

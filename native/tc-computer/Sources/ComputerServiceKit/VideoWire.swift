@@ -4,7 +4,7 @@ import Foundation
 /// The bytes pipe between the host and the service (docs/computer-protocol.md §30): file descriptor 3,
 /// both ways. A record is the stream's number as four bytes, big-endian, then one whole NSL1 message:
 /// a 20-byte big-endian header (magic, version, type, flags, generation, sequence, payload length) and its
-/// payload. The service writes frames and reads acks. `src/shared/video/nsl1.ts` and
+/// payload. The service writes frames and reads acks and, for a screen stream, input. `src/shared/video/nsl1.ts` and
 /// `src/shared/computer/videoPipe.ts` are the same bytes on the host's side.
 public enum NSL1 {
     public static let magic: UInt32 = 0x4e53_4c31
@@ -19,6 +19,8 @@ public enum NSL1 {
 
     public static let frameType: UInt8 = 1
     public static let ackType: UInt8 = 2
+    /// the person's input on a screen stream, host to service (§30 "A whole screen", `ScreenInputRecord`)
+    public static let inputType: UInt8 = 3
     public static let keyframeFlag: UInt16 = 1
 }
 

@@ -7,7 +7,7 @@ import { MAC_RUN_BACKGROUND, type MacPeerMethod } from './contract-macjobs'
 import type { CrossHostCallParams } from './contract-crosshost'
 import type { HostDevicesCallParams } from './contract-hostdevices'
 import type { RelayCallParams } from './contract-relay'
-import type { VideoPublishCallParams } from './contract-videopublish'
+import type { VideoDriveCallParams, VideoPublishCallParams } from './contract-videopublish'
 import { MacPresenceSchema } from './macPresence'
 import { HostFactsSchema } from './hostFacts'
 import type { MacBridgeHeld } from './macBridgeHeld'
@@ -517,7 +517,7 @@ export type MacBridgePush =
       callId: string
       method: MacPeerMethod
       /** A mac.* call names its thread and args; a thread.* call (contract-crosshost.ts) its caller and args; a host.* call (contract-hostdevices.ts) its args; a publish.* call its caller and args; a relay.* call (contract-relay.ts) the box and its args. */
-      params: MacCallParams | CrossHostCallParams | HostDevicesCallParams | PublishCallParams | RelayCallParams | VideoPublishCallParams | AddonSignInCallParams
+      params: MacCallParams | CrossHostCallParams | HostDevicesCallParams | PublishCallParams | RelayCallParams | VideoPublishCallParams | VideoDriveCallParams | AddonSignInCallParams
       deadlineMs: number
     }
   | { push: 'macBridge.request'; request: MacBridgeRequest }

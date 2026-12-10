@@ -9,7 +9,8 @@ import { resetThreadBatchForTests, useBatchPending } from "../../lib/threadBatch
 import { shell } from "../../stores/shell";
 import { warmMenus } from "../../chrome/menuRows";
 import { menuChunk } from "../chunks";
-import { ComputerMenu, computerMenuRows, type ComputerMenuFacts } from "./ComputerMenu";
+import { ComputerMenu, computerMenuRows, pickComputerRow, type ComputerMenuFacts } from "./ComputerMenu";
+import { resetScreens, screensStore } from "../../lib/screens";
 
 /**
  * A computer's menu on Overview (ComputerMenu.tsx), the rail's retired Hosts submenu moved: Switch to, Add workspace
@@ -138,6 +139,30 @@ describe("a computer's menu", () => {
     };
     const ids = computerMenuRows(facts).flatMap((row) => ("id" in row ? [row.id] : []));
     expect(ids).toEqual(["add", "read", "batch-pause", "batch-resume", "batch-stop", "batch-archiveDone", "settings"]);
+  });
+
+  it("offers Show screen on another Mac this window may watch, after Switch to, and its pick puts the screen in Screens", () => {
+    const facts: ComputerMenuFacts = {
+      id: "env_mini",
+      name: "Mac mini",
+      current: "local",
+      computers: 2,
+      may: false,
+      counts: { pause: 0, resume: 0, stop: 0, archiveDone: 0 },
+      unread: 0,
+      everyCounts: { pause: 0, resume: 0, stop: 0, archiveDone: 0 },
+      everyUnread: 0,
+      held: null,
+      screen: true,
+    };
+    const ids = (f: ComputerMenuFacts) => computerMenuRows(f).flatMap((row) => ("id" in row ? [row.id] : []));
+    expect(ids(facts).slice(0, 2)).toEqual(["switch", "screen"]);
+    expect(ids({ ...facts, screen: false })).not.toContain("screen");
+    const open = vi.spyOn(shell, "openComputers").mockImplementation(() => undefined);
+    pickComputerRow("screen", "env_mini", () => undefined);
+    expect(screensStore.getState().asked.env_mini).toBeTruthy();
+    expect(open).toHaveBeenCalledWith("screens");
+    resetScreens();
   });
 
   // rail-05: every verb of its own goes to that computer, so a computer away holds them, its state the reason.

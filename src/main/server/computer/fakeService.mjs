@@ -173,6 +173,8 @@ function onVideoBytes(chunk) {
     const length = 24 + videoBuffer.readUInt32BE(20)
     if (videoBuffer.length < length) return
     const video = videos.get(videoBuffer.readUInt32BE(0))
+    // an input record, posted only on a screen stream that took input
+    if (video && videoBuffer[9] === 3 && video.input && process.env.FAKE_VIDEO_INPUT_LOG) appendFileSync(process.env.FAKE_VIDEO_INPUT_LOG, JSON.stringify({ stream: video.id, type: videoBuffer[24] }) + '\n')
     // an ack: its frame and every earlier one are covered
     if (video && videoBuffer[9] === 2 && videoBuffer.readUInt32BE(12) === video.generation) {
       const acked = videoBuffer.readUInt32BE(16)
@@ -709,7 +711,7 @@ function handle({ id, method, params = {} }) {
       dataDir = params.dataDir
       hostFeatures = new Set(params.features ?? [])
       // `video` only when there is a pipe for its bytes
-      const features = process.env.FAKE_NO_FEATURES === '1' ? [] : ['front', 'commit', 'save_as', ...(videoPipe ? ['video'] : []), 'ax-timeout', ...(process.env.FAKE_NO_WAIT_UNTIL === '1' ? [] : ['wait-until'])].filter((f) => hostFeatures.has(f))
+      const features = process.env.FAKE_NO_FEATURES === '1' ? [] : ['front', 'commit', 'save_as', ...(videoPipe ? ['video', ...(process.env.FAKE_NO_SCREEN === '1' ? [] : ['screen'])] : []), 'ax-timeout', ...(process.env.FAKE_NO_WAIT_UNTIL === '1' ? [] : ['wait-until'])].filter((f) => hostFeatures.has(f))
       reply(id, { ...initial, protocol: 1, epoch, permissions, ...(features.length ? { features } : {}) })
       if (exiting) return
       if (process.env.FAKE_GARBAGE === '1') process.stdout.write('this is not json\n')
@@ -756,6 +758,21 @@ function handle({ id, method, params = {} }) {
     case 'session.close': for (const key of lastClicks.keys()) if (key.startsWith(params.session + ':')) lastClicks.delete(key); for (const stream of streams.values()) if (stream.session === params.session) stopStream(stream.id); for (const video of videos.values()) if (video.session === params.session) stopVideo(video.id); sessions.delete(params.session); states.delete(params.session); shots.delete(params.session); return reply(id, {})
     case 'capture.stream.stop': stopStream(params.stream); return reply(id, {})
     case 'capture.video.stop': stopVideo(params.stream); return reply(id, {})
+    // §30 "A whole screen": a 1920 by 1080 point display at 2×, fitted to the long edge; its input records go to
+    // FAKE_VIDEO_INPUT_LOG, one line each, when the stream took input
+    case 'capture.screen.start': {
+      if (!videoPipe || !hostFeatures.has('screen')) return reply(id, { code: -32601, message: 'The method is unknown.' }, true)
+      if (!permissions.screenRecording) return refuse(id, shotFailure())
+      const scale = Math.min(1, params.maxEdge / 3840)
+      const video = { id: ++nextVideo, session: null, screen: true, input: params.input === true, generation: nextVideo, width: Math.round(3840 * scale), height: Math.round(2160 * scale), mode: params.mode, bitrate: params.bitrate ?? null, sequence: 0, unacked: 0, acked: 0, acks: 0 }
+      videos.set(video.id, video)
+      reply(id, { stream: video.id, width: video.width, height: video.height })
+      if (process.env.FAKE_NO_FRAMES !== '1') {
+        sendVideoFrame(video)
+        video.timer = setInterval(() => sendVideoFrame(video), 1000 / Number(process.env.FAKE_VIDEO_FPS ?? 30))
+      }
+      return
+    }
     case 'escape.watch': {
       if (process.env.FAKE_ESCAPE_UNSUPPORTED === '1') return reply(id, { code: -32601, message: 'The method is unknown.' }, true)
       escapeUntil = params.on ? Date.now() + (params.leaseMs ?? 30000) : 0

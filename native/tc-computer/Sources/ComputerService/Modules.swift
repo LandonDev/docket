@@ -1,6 +1,7 @@
 import ApplicationServices
 import ComputerCore
 import ComputerProtocol
+import ComputerServiceKit
 import struct ComputerProtocol.WindowRef
 import Foundation
 
@@ -119,15 +120,19 @@ public struct Modules: Sendable {
     public var prepare: @MainActor @Sendable () -> Void
     /// The person's Escape while `escape.watch` is on (P1): the binary's is the live event tap.
     public var escapeTap: @Sendable () -> any EscapeTapping
+    /// A screen stream's input as the person's own events (§30 "A whole screen"): the binary's posts at the HID tap.
+    public var screenInput: @Sendable () -> any ScreenEventPosting
 
     public init(readers: @escaping @Sendable () -> any ReaderPool, input: @escaping @Sendable (InputWiring) -> any InputPerforming,
                 capture: @escaping @Sendable (_ log: @escaping @Sendable (String) -> Void) -> any CaptureSource, windows: any WindowSource, prepare: @escaping @MainActor @Sendable () -> Void = {},
-                escapeTap: @escaping @Sendable () -> any EscapeTapping = { LiveEscapeTap() }) {
+                escapeTap: @escaping @Sendable () -> any EscapeTapping = { LiveEscapeTap() },
+                screenInput: @escaping @Sendable () -> any ScreenEventPosting = { LiveScreenInput() }) {
         self.readers = readers
         self.input = input
         self.capture = capture
         self.windows = windows
         self.prepare = prepare
         self.escapeTap = escapeTap
+        self.screenInput = screenInput
     }
 }

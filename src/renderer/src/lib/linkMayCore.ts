@@ -57,6 +57,7 @@ const NEEDS = {
   "session.start": "operate",
   "session.stopTask": "operate",
   "session.tune": "operate",
+  "video.open": "approve",
   "work.winvm.settings": "admin",
   "work.winvm.wake": "operate",
 } as const satisfies Record<string, Capability>;

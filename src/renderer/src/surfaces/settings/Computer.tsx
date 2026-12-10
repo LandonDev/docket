@@ -48,7 +48,8 @@ const ACTIVE_APP_CHOICES: { value: ActiveAppMode; label: string }[] = [
 /**
  * Settings › Computer use, on this Mac's own computer (`computer.*`): how threads use this Mac's apps. The helper's
  * row only while it is down; how long he must be away before a thread takes the pointer, what a step does about the
- * app in front, the pictures kept of each step and who may watch, each saved with the mark; who may use the apps
+ * app in front, the pictures kept of each step, who may watch and whether a Take over of the whole screen holds while he is
+ * here, each saved with the mark; who may use the apps
  * (threads here always, each linked computer as Sharing set it); the two macOS grants, the one place both are listed;
  * and every app it learned, with Forget.
  */
@@ -104,6 +105,7 @@ function SettingsRows({ link, value, onSaved }: { link: Link; value: ComputerSet
   const front = useSaved();
   const pictures = useSaved();
   const watch = useSaved();
+  const takeover = useSaved();
   const [activeApp, setActiveApp] = useState<ActiveAppMode | null>(null);
   const save = (saved: Saved, patch: Partial<Omit<ComputerSettings, "apps">>) => saved.run(async () => onSaved(await setComputerSettings(link, patch)));
 
@@ -158,6 +160,12 @@ function SettingsRows({ link, value, onSaved }: { link: Link; value: ComputerSet
       <SettingRow id="computer.watch" saved={watch}>
         <SettingSwitch label="Let my other devices watch" on={value.videoRemote} onChange={(on) => save(watch, { videoRemote: on })} />
       </SettingRow>
+      {/* his Take over of this whole screen from elsewhere, refused while he uses it here unless this is on; a host before it says nothing */}
+      {value.videoRemote && value.screenTakeover !== undefined ? (
+        <SettingRow id="computer.takeover" saved={takeover}>
+          <SettingSwitch label="Allow Take over while I'm using it" on={value.screenTakeover} onChange={(on) => save(takeover, { screenTakeover: on })} />
+        </SettingRow>
+      ) : null}
     </>
   );
 }

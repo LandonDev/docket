@@ -1,0 +1,293 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WebSocket } from 'ws'
+import type { Principal } from '@shared/capabilities'
+import type { VideoOpenAnswer } from '@shared/contract-video'
+import { VIDEO_PUBLISH_PATH, type VideoPublishArgs } from '@shared/contract-videopublish'
+import { encodeAck, encodeInput, parseFrame, parseInput, type Frame } from '@shared/video/nsl1'
+import { screenDriveRefusal } from '@shared/video/screen'
+import { computerHarness } from '../computer/runHarness'
+import { ScreenDrive, ScreenVideo } from '../computer/screenVideo'
+import { openDb } from '../db'
+import { RemoteAuth } from '../remote/auth'
+import { PublishedFeed, VideoPublishing } from './published'
+import { SCREEN_DRIVE_GRACE_MS, VideoPublisher } from './publisher'
+import { VideoRelay } from './relay'
+import { VideoRpc } from './rpc'
+import { ScreenWheel } from './screenWheel'
+import { VideoSockets, refuseVideoUpgrade } from './sockets'
+
+/**
+ * A Mac's whole screen from another of his computers (docs/agents/live-video.md "A whole screen"), between two hosts in
+ * one process: "the box" is a real listener with the real relay, tickets and upgrades; "the Mac" is the real publisher
+ * over the real screen source, its Take over judge and the fake computer service, which logs every input record it
+ * would post. The peer calls are function calls; the sockets are real.
+ */
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const until = async (what: () => boolean, ms = 5_000): Promise<void> => {
+  const end = Date.now() + ms
+  while (!what()) {
+    if (Date.now() > end) throw new Error('timed out')
+    await sleep(10)
+  }
+}
+
+const cleanups: (() => Promise<void> | void)[] = []
+afterEach(async () => {
+  for (const close of cleanups.splice(0).reverse()) await close()
+})
+
+const KEY = 'screen:mac-env'
+
+async function hosts() {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-screen-'))
+  const inputLog = join(dir, 'inputs.log')
+  // ── the Mac: its screen, its judge of a Take over, and the publisher ──
+  const h = computerHarness({ env: { FAKE_VIDEO_FPS: '100', FAKE_VIDEO_INPUT_LOG: inputLog } })
+  const mac = { remote: true, locked: false, idleS: 600 as number | null, allow: false, port: 0 }
+  const drive = new ScreenDrive({ name: () => 'Mac mini', locked: () => mac.locked, idleS: () => mac.idleS, allowWhileHere: () => mac.allow, watch: () => mac.remote })
+  const screen = new ScreenVideo({ service: h.service, sessions: h.sessions, remote: () => mac.remote, envId: 'mac-env', drive })
+  const publisher = new VideoPublisher({
+    remote: () => mac.remote,
+    watch: () => mac.remote,
+    source: screen,
+    drive,
+    urlOf: (envId) => (envId === 'box-env' ? `ws://127.0.0.1:${mac.port}/ws` : null),
+    link: () => null
+  })
+  // ── the box ──
+  const db = openDb(join(dir, 'app.db'))
+  const auth = new RemoteAuth(db, { resolveHost: async () => [] })
+  const relay = new VideoRelay()
+  const rpc = new VideoRpc(relay, auth, () => false, { kindOfKey: () => ({ kind: 'giver' }) })
+  const sockets = new VideoSockets(relay, auth)
+  const calls: VideoPublishArgs[] = []
+  const publishing = new VideoPublishing({
+    auth,
+    call: async (_mac, args) => {
+      calls.push(args)
+      return publisher.publish('box-env', args)
+    },
+    macOf: () => null,
+    kindOf: () => 'own',
+    joinMs: 1_000
+  })
+  const wheel = new ScreenWheel({ call: async (_mac, args) => publisher.drive(args), relay })
+  const server: Server = createServer((_req, res) => res.writeHead(404).end())
+  server.on('upgrade', (req, socket, head) => {
+    const path = (req.url ?? '').split('?')[0]
+    const refused = path.startsWith(VIDEO_PUBLISH_PATH) ? publishing.upgrade(req, socket, head) : sockets.upgrade(req, socket, head, 'remote')
+    if (refused !== null) refuseVideoUpgrade(socket, refused)
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+  mac.port = (server.address() as { port: number }).port
+  cleanups.push(
+    () => publisher.closeAll(),
+    () => publishing.close(),
+    () => sockets.close(),
+    () => relay.shutdown(),
+    () => new Promise<void>((r) => (server.closeAllConnections(), server.close(() => r()))),
+    () => h.close(),
+    () => {
+      db.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  )
+  // ── his other Mac's window: a key that may watch, on a lane relayed to the Mac ──
+  const desk = (await auth.verifyToken((await auth.createKey({ name: 'MacBook Pro', audience: 'client', caps: ['read', 'approve'], createdBy: 'local' })).token))! as Principal & { kind: 'remote' }
+  const me = { principal: desk, connection: {}, connectionId: 'c1' }
+  const open = (o: { drive?: boolean; maxEdge?: number; key?: string } = {}): Promise<VideoOpenAnswer> =>
+    rpc.open({ threadId: o.key ?? KEY, computer: o.key ?? KEY, maxEdge: o.maxEdge ?? 1920, ...(o.drive ? { drive: true } : {}) }, me, (ask) => wheel.open('mac-env', ask, publishing))
+  const takeOver = () => wheel.drive('mac-env', KEY, 'owner', rpc.viewerOf(desk))
+  const handBack = () => wheel.drive('mac-env', KEY, 'agent', rpc.viewerOf(desk))
+  const watch = (answer: VideoOpenAnswer & { ok: true }) => {
+    const frames: Frame[] = []
+    const ws = new WebSocket(`ws://127.0.0.1:${mac.port}/video/${answer.stream}?ticket=${answer.ticket}`, ['nsl1'])
+    ws.binaryType = 'arraybuffer'
+    ws.on('message', (data) => {
+      const frame = parseFrame(new Uint8Array(data as ArrayBuffer))
+      frames.push({ ...frame, data: frame.data.slice() })
+      ws.send(encodeAck(frame.generation, frame.sequence, 0))
+    })
+    ws.on('error', () => undefined)
+    cleanups.push(() => ws.terminate())
+    return { ws, frames }
+  }
+  const inputs = (): { stream: number; type: number }[] => {
+    try {
+      return readFileSync(inputLog, 'utf8')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    } catch {
+      return []
+    }
+  }
+  const starts = () => h.requests().filter((r) => r.method === 'capture.screen.start')
+  return { mac, drive, publisher, relay, calls, open, takeOver, handBack, watch, inputs, starts }
+}
+
+describe('a whole screen across a link', () => {
+  it('brings the Mac’s display to his other computer at 1,920, 2,560 at most, and takes none of his input while he watches', async () => {
+    const r = await hosts()
+    const answer = await r.open()
+    if (!answer.ok) throw new Error(`refused: ${answer.reason}`)
+    expect(r.calls[0]).toMatchObject({ key: KEY, maxEdge: 1920 })
+    expect(r.calls[0]!.drive).toBeUndefined()
+    expect(r.starts()[0]!.params).toEqual({ maxEdge: 1920, fps: 120, mode: 'budget' })
+    expect(answer).toMatchObject({ width: 1920, height: 1080 })
+    const viewer = r.watch(answer)
+    await until(() => viewer.frames.length >= 10)
+    // the sign on the Mac says it is the whole screen, watched and not driven
+    expect(r.publisher.watchers()).toEqual([expect.objectContaining({ name: 'MacBook Pro', screen: true })])
+    expect(r.publisher.watchers()[0]!.driving).toBeUndefined()
+    // a watch stream's input never reaches the Mac
+    viewer.ws.send(encodeInput({ type: 'pointerMove', x: 0.5, y: 0.5 }, viewer.frames[0]!.generation))
+    await sleep(100)
+    expect(r.inputs()).toEqual([])
+    // Sharper's 2,560 is the most it crosses at
+    const sharp = await r.open({ maxEdge: 3840 })
+    expect(sharp.ok).toBe(true)
+    expect(r.calls[1]).toMatchObject({ maxEdge: 2560 })
+  })
+
+  it('asks a screen only of the machine it is', async () => {
+    const r = await hosts()
+    expect(await r.open({ key: 'screen:other-env' })).toEqual({ ok: false, reason: 'refused' })
+    expect(r.calls).toEqual([])
+  })
+
+  it('takes his input once he takes over, and lets every key go at Hand back', async () => {
+    const r = await hosts()
+    expect(await r.takeOver()).toEqual({ computer: KEY, driver: 'owner' })
+    expect(r.drive.driving()).toBe(true)
+    const answer = await r.open({ drive: true })
+    if (!answer.ok) throw new Error(`refused: ${answer.reason}`)
+    expect(r.calls[0]).toMatchObject({ key: KEY, drive: true })
+    expect(r.starts()[0]!.params).toMatchObject({ input: true })
+    expect(r.relay.list()[0]).toMatchObject({ scope: 'drive', group: KEY })
+    const viewer = r.watch(answer)
+    await until(() => viewer.frames.length > 0)
+    expect(r.publisher.watchers()[0]).toMatchObject({ screen: true, driving: true })
+    viewer.ws.send(encodeInput({ type: 'pointerMove', x: 0.25, y: 0.75 }, viewer.frames[0]!.generation))
+    viewer.ws.send(encodeInput({ type: 'keyDown', key: 4 }, viewer.frames[0]!.generation))
+    await until(() => r.inputs().length >= 2)
+    expect(r.inputs().map((i) => i.type)).toEqual([3, 1])
+    await r.handBack()
+    expect(r.drive.driving()).toBe(false)
+    // every key and button he held goes up on the Mac
+    await until(() => r.inputs().some((i) => i.type === 7))
+    const after = r.inputs().length
+    viewer.ws.send(encodeInput({ type: 'keyDown', key: 5 }, viewer.frames[0]!.generation))
+    await sleep(100)
+    expect(r.inputs()).toHaveLength(after)
+  })
+
+  it('refuses a Take over while he uses the Mac, unless he allowed it there, and while it is locked', async () => {
+    const r = await hosts()
+    r.mac.idleS = 30
+    await expect(r.takeOver()).rejects.toThrow(screenDriveRefusal.here('Mac mini'))
+    expect(r.drive.driving()).toBe(false)
+    // a drive stream is not one until the Take over holds
+    const answer = await r.open({ drive: true })
+    expect(answer.ok && r.relay.list()[0]!.scope).toBe('watch')
+    r.mac.allow = true
+    await expect(r.takeOver()).resolves.toMatchObject({ driver: 'owner' })
+    await r.handBack()
+    r.mac.locked = true
+    await expect(r.takeOver()).rejects.toThrow(screenDriveRefusal.locked('Mac mini'))
+  })
+
+  it('ends his Take over with the switch: every stream closes and the Mac takes no more input', async () => {
+    const r = await hosts()
+    await r.takeOver()
+    const answer = await r.open({ drive: true })
+    if (!answer.ok) throw new Error()
+    r.mac.remote = false
+    r.publisher.closeAll()
+    expect(r.drive.driving()).toBe(false)
+    // the box hears no drive from the Mac at the next open, and stops passing his input too
+    r.mac.remote = true
+    const again = await r.open({ drive: true })
+    expect(again.ok && r.relay.list().at(-1)!.scope).toBe('watch')
+  })
+})
+
+describe('a Take over with no screen stream left', () => {
+  it('ends by itself after the grace: a window that closed never hands back', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const r = await hosts()
+      await r.takeOver()
+      const answer = await r.open({ drive: true })
+      if (!answer.ok) throw new Error()
+      r.publisher.stop()
+      expect(r.drive.driving()).toBe(false)
+      // a stream that ends by itself leaves the Take over for the grace
+      await r.takeOver()
+      const again = await r.open({ drive: true })
+      if (!again.ok) throw new Error()
+      ;[...(r.publisher as unknown as { live: Set<{ stop: () => void }> }).live][0]!.stop()
+      expect(r.drive.driving()).toBe(true)
+      vi.advanceTimersByTime(SCREEN_DRIVE_GRACE_MS)
+      expect(r.drive.driving()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('the Take over judge', () => {
+  const judge = (o: Partial<{ watch: boolean; locked: boolean; idleS: number | null; allow: boolean }> = {}) =>
+    new ScreenDrive({ name: () => 'Mac mini', watch: () => o.watch ?? true, locked: () => o.locked ?? false, idleS: () => (o.idleS === undefined ? 600 : o.idleS), allowWhileHere: () => o.allow ?? false })
+  const take = { key: KEY, driver: 'owner' as const, viewer: 'own' as const, viewerName: 'MacBook Pro' }
+
+  it('asks the watch rule first, then the lock, then whether he is here', () => {
+    expect(judge({ watch: false, locked: true }).drive(take)).toEqual({ ok: false, reason: screenDriveRefusal.watch('Mac mini') })
+    expect(judge({ locked: true, idleS: 1 }).drive(take)).toEqual({ ok: false, reason: screenDriveRefusal.locked('Mac mini') })
+    expect(judge({ idleS: 119 }).drive(take)).toEqual({ ok: false, reason: screenDriveRefusal.here('Mac mini') })
+    expect(judge({ idleS: 120 }).drive(take)).toEqual({ ok: true })
+    // nobody sits at a Mac with no idle reading
+    expect(judge({ idleS: null }).drive(take)).toEqual({ ok: true })
+    expect(judge({ idleS: 1, allow: true }).drive(take)).toEqual({ ok: true })
+  })
+
+  it('holds a Take over again without asking whether he is here, and tells each change once', () => {
+    const state = { idleS: 600 }
+    const d = new ScreenDrive({ name: () => 'Mac mini', watch: () => true, locked: () => false, idleS: () => state.idleS, allowWhileHere: () => false })
+    const told: boolean[] = []
+    d.onChange((on) => told.push(on))
+    expect(d.drive(take)).toEqual({ ok: true })
+    // the picture's own input reads as his here
+    state.idleS = 0
+    expect(d.drive(take)).toEqual({ ok: true })
+    d.drive({ ...take, driver: 'agent' })
+    d.handBack()
+    expect(told).toEqual([true, false])
+  })
+})
+
+describe('a published screen feed on the box', () => {
+  it('passes his input up only on a screen he drives, and lets every key go at release', () => {
+    const sent: Uint8Array[] = []
+    const socket = { send: (b: Uint8Array) => void sent.push(b), close: () => undefined, on: () => undefined }
+    const watching = new PublishedFeed('abcdefgh1234', () => undefined, 1_000)
+    watching.attach(socket)
+    watching.input(encodeInput({ type: 'keyDown', key: 4 }, 1))
+    watching.release()
+    expect(sent).toEqual([])
+    watching.close()
+    const driving = new PublishedFeed('abcdefgh5678', () => undefined, 1_000)
+    driving.drives = true
+    driving.attach(socket)
+    driving.input(encodeInput({ type: 'keyDown', key: 4 }, 1))
+    driving.release()
+    expect(sent.map((b) => parseInput(b).type)).toEqual(['keyDown', 'releaseAll'])
+    driving.close()
+  })
+})

@@ -2986,7 +2986,7 @@ An NSL1 message (`src/shared/video/nsl1.ts`, from screen-relay 0.1.2) is a
 |---|---|
 | 0..3 | magic `NSL1` (0x4e534c31) |
 | 4 | version, 1 |
-| 5 | type: 1 frame, 2 ack |
+| 5 | type: 1 frame, 2 ack, 3 input (a screen stream's, below) |
 | 6..7 | flags: 1 on a frame that is a keyframe, else 0 |
 | 8..11 | generation, 1 or more: one number for the life of a stream's encoder |
 | 12..15 | sequence: 1, 2, 3 … within a generation |
@@ -3021,6 +3021,57 @@ frame waited inside the viewer, in microseconds.
 - **Pacing.** The capture runs at the display's own rate and the service
   drops to the asked `fps`: a cap asked of the capture itself on a 144 Hz
   display gave 105 frames a second, not 120.
+
+### A whole screen
+
+`capture.screen.start` streams the Mac's main display, whole, for a person
+on another computer. A service that can says so with the feature `screen`
+beside `video`; both need the bytes pipe, and the call is registered with
+the video calls.
+
+| Method | Params | Result |
+|---|---|---|
+| `capture.screen.start` | `{ maxEdge: 256..3840, fps?: 10..120, bitrate?: 1M..20M, mode: 'quality' \| 'budget', input?: boolean }` | `{ stream, width, height }` |
+
+- **The picture.** The main display (`CGMainDisplayID`) at its points times
+  its scale, fitted to `maxEdge` on the long edge, at its own refresh rate.
+  The pointer is drawn in, since the person far away has no other. Only the
+  main display: a second display is not shown.
+- **The stream.** It is one of the same streams: the same numbers, encoder,
+  flow, pacing and still window, ended by `capture.video.stop`, with
+  `capture/videoEnded` when it ends on its own. Streams of the screen share
+  one capture. It belongs to no session, so `session.close` leaves it. The
+  display going away ends it `window-closed`. In `budget` the long edge is
+  the host's `maxEdge` up to `SCREEN_STREAM.sharpEdge` (2,560), not a
+  window's `linkMaxEdge`; the host sends `SCREEN_STREAM.defaultEdge` (1,920)
+  unless he asks for more. Both keep a 6400×3600 display under the H.264
+  decode cap of 4096×2304.
+- **The grants.** Screen Recording off answers `permission_missing`, as for a
+  window. With `input` the stream also needs Accessibility, and answers
+  `permission_missing` without it; the picture alone does not.
+- **Input.** The host writes NSL1 input messages (type 3, sequence 0) on the
+  bytes pipe under the stream's number, each a 16-byte payload as
+  `encodeInputRecord` in `src/shared/video/nsl1.ts` writes it: a type (key
+  down or up by HID usage code, pointer move, button down or up, wheel,
+  release all, text), the key, button or wheel axis, the wheel's delta or the
+  text's Unicode scalar, x and y as shares of the picture (0..65535), the
+  buttons held and the modifiers held. A stream started with `input: true`
+  posts each as the person's own event, from a private event source at the
+  HID tap; any other stream drops them, as it drops a record that does not
+  decode. The share maps to the display's global points. A HID code maps to
+  a Mac key code; a key a Mac has none for (PrintScreen, ScrollLock, Pause,
+  F21–F24) is dropped. The modifiers set the event's flags (Meta is ⌘, Alt
+  is ⌥). A move with a button held is a drag; a second press of the same
+  button within the double-click interval and 4 points counts as two. The
+  wheel moves the pointer to its point, then scrolls a line a notch. Text is
+  typed with the scalar on the key event. Release all, and the stream's
+  end, let go of every key and button the stream holds.
+- **A locked screen.** The stream shows what macOS draws, so a locked Mac
+  shows the lock screen. Input cannot type past it.
+- **Where.** The records, the key table, the flags and what a stream holds
+  are pure, in `ComputerServiceKit/ScreenInput.swift`; the posting is
+  `ComputerService/LiveScreenInput.swift`; the capture is the window's
+  (`WindowVideoCapture` over a `VideoTarget`) in `Capture/VideoCapture.swift`.
 
 ### The Mac service (tc-computer)
 

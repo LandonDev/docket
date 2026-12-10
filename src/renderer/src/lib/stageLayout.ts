@@ -50,7 +50,7 @@ export const roomKnown = (room: Size): boolean => room.width > 0 && room.height 
  */
 export type PictureKind = "screen" | "window";
 
-export const pictureKind = (computer: string): PictureKind => (computer.startsWith("vm:") ? "screen" : "window");
+export const pictureKind = (computer: string): PictureKind => (computer.startsWith("vm:") || computer.startsWith("screen:") ? "screen" : "window");
 
 /** The least of its width a picture keeps when it is drawn at a whole scale of its stream's pixels. */
 export const SNAP_KEEPS = 0.8;

@@ -11,8 +11,11 @@ import fixtures from "./ComputersView.fixtures";
 import type { BarReading } from "./threads/computer/ComputerBar";
 import { tile } from "./threads/computer/FullWindow.fixtures";
 import { restingVmTiles } from "../lib/winvmWake";
+import { resetScreens, screenTiles, screensStore, showScreen } from "../lib/screens";
 
 const h = vi.hoisted(() => ({ tiles: [] as ComputerTile[], desktop: true, streams: [] as { key: string; take: boolean | undefined; run: boolean }[], ended: null as string | null, retried: 0, readings: {} as Record<string, BarReading> }));
+const lock = vi.hoisted(() => ({ locked: false }));
+vi.mock("../lib/screens", async (original) => ({ ...(await original<typeof import("../lib/screens")>()), useScreenLocked: (env: string) => !!env && lock.locked }));
 vi.mock("../lib/computers", async (original) => ({ ...(await original<typeof import("../lib/computers")>()), useComputers: () => h.tiles }));
 vi.mock("../lib/computerSessions", async (original) => ({ ...(await original<typeof import("../lib/computerSessions")>()), previewContext: () => ({ desktop: h.desktop, localId: null }) }));
 vi.mock("./threads/computer/Viewport", async (original) => {
@@ -304,6 +307,24 @@ describe("the Computers page", () => {
     h.ended = "ended";
     render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("shows a whole screen he asked for as a screen, and a locked one as one Locked plate, asking no stream", () => {
+    showScreen("env_mini", 1);
+    h.tiles = screenTiles(screensStore.getState(), () => "Mac mini");
+    render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
+    expect(h.streams.at(-1)).toMatchObject({ run: true });
+    expect(document.querySelector('[data-slot="computer-plate"]')).toBeNull();
+    cleanup();
+    h.streams.length = 0;
+    lock.locked = true;
+    render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
+    const plate = document.querySelector<HTMLElement>('[data-slot="computer-plate"]')!;
+    expect(plate.textContent).toBe("Locked");
+    expect(h.streams.every((s) => !s.run)).toBe(true);
+    expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+    lock.locked = false;
+    resetScreens();
   });
 
   it("draws one muted line in place of a picture this desktop may not draw, naming the machine", () => {

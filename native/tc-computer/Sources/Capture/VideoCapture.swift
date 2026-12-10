@@ -17,13 +17,67 @@ extension ScreenCaptureKitCapture: VideoCapturing {
         let (window, bounds) = try await target(windowID)
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let refresh = await MainActor.run { WindowVideoCapture.refreshRate(of: bounds) }
-        let capture = WindowVideoCapture(windowID: windowID, filter: filter, points: bounds.size, rate: max(refresh, fps), maxEdge: maxEdge, videoRate: videoRate, trace: trace)
+        let capture = WindowVideoCapture(target: .window(windowID), filter: filter, points: bounds.size, rate: max(refresh, fps), maxEdge: maxEdge, videoRate: videoRate, trace: trace)
         do {
             try await capture.start()
         } catch {
             throw CaptureErrors.failure(error, windowID: windowID)
         }
         return capture
+    }
+
+    /// The main display, whole, as one SCStream of the same kind: the pointer drawn in, its points times its
+    /// scale fitted to `maxEdge`, at its own refresh rate (§30 "A whole screen").
+    public func startScreenVideo(fps: Int, maxEdge: Int) async throws -> any WindowVideo {
+        guard granted() else { throw ComputerFailure.screenRecordingMissing }
+        await CaptureRuntime.prepare()
+        let id = CGMainDisplayID()
+        let display: SCDisplay
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let found = content.displays.first(where: { $0.displayID == id }) else { throw VideoTarget.display(id).gone }
+            display = found
+        } catch {
+            throw CaptureErrors.failure(error, display: id)
+        }
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let bounds = CGDisplayBounds(id)
+        let refresh = await MainActor.run { WindowVideoCapture.refreshRate(of: bounds) }
+        let capture = WindowVideoCapture(target: .display(id), filter: filter, points: bounds.size, rate: max(refresh, fps), maxEdge: maxEdge, videoRate: videoRate, trace: trace)
+        do {
+            try await capture.start()
+        } catch {
+            throw CaptureErrors.failure(error, display: id)
+        }
+        return capture
+    }
+}
+
+/// What one video capture shows: a window, or a display whole with the pointer drawn in.
+enum VideoTarget: Sendable {
+    case window(UInt32)
+    case display(CGDirectDisplayID)
+
+    /// Its frame now in global top-left points; nil once it is gone (the window closed, the display unplugged).
+    var bounds: CGRect? {
+        switch self {
+        case .window(let id): LiveWindows.bounds(id)
+        case .display(let id): CGDisplayIsOnline(id) != 0 ? CGDisplayBounds(id) : nil
+        }
+    }
+
+    /// the window's or the display's number, for the trace and the queue's label
+    var id: UInt32 {
+        switch self {
+        case .window(let id), .display(let id): id
+        }
+    }
+
+    var gone: ComputerFailure {
+        switch self {
+        case .window(let id): .windowGone(id)
+        case .display(let id): .captureFailed("Display \(id) is gone.")
+        }
     }
 }
 
@@ -35,10 +89,10 @@ struct VideoPicture: @unchecked Sendable {
     let enteredMicros: UInt64
 }
 
-/// One window's capture for every video stream of it. Samples, encoders and the closed check all run on the
-/// window's serial queue; the lock guards the end against `ended()` readers.
+/// One window's (or display's) capture for every video stream of it. Samples, encoders and the closed check all
+/// run on its serial queue; the lock guards the end against `ended()` readers.
 final class WindowVideoCapture: NSObject, WindowVideo, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    let windowID: UInt32
+    let target: VideoTarget
     let queue: DispatchQueue
     /// the window's own pixels now: set on the queue as the window resizes, read by the shell
     private let current: OSAllocatedUnfairLock<PixelSize>
@@ -63,8 +117,8 @@ final class WindowVideoCapture: NSObject, WindowVideo, SCStreamOutput, SCStreamD
     }
     private let end = OSAllocatedUnfairLock(uncheckedState: End())
 
-    init(windowID: UInt32, filter: SCContentFilter, points: CGSize, rate: Int, maxEdge: Int, videoRate: @escaping @Sendable (VideoMode) -> VideoRate, trace: CaptureTraceHandler?) {
-        self.windowID = windowID
+    init(target: VideoTarget, filter: SCContentFilter, points: CGSize, rate: Int, maxEdge: Int, videoRate: @escaping @Sendable (VideoMode) -> VideoRate, trace: CaptureTraceHandler?) {
+        self.target = target
         self.videoRate = videoRate
         self.filter = filter
         self.points = points
@@ -74,7 +128,7 @@ final class WindowVideoCapture: NSObject, WindowVideo, SCStreamOutput, SCStreamD
         let pixels = Self.pixels(points, scale: Double(filter.pointPixelScale))
         current = OSAllocatedUnfairLock(initialState: pixels)
         size = VideoGeometry.picture(pixels, maxEdge: maxEdge)
-        queue = DispatchQueue(label: "tc.capture.video.\(windowID).\(UUID().uuidString.prefix(8))", qos: .userInteractive)
+        queue = DispatchQueue(label: "tc.capture.video.\(target.id).\(UUID().uuidString.prefix(8))", qos: .userInteractive)
         super.init()
     }
 
@@ -107,6 +161,8 @@ final class WindowVideoCapture: NSObject, WindowVideo, SCStreamOutput, SCStreamD
         configuration.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(rate))
         configuration.queueDepth = VideoTuning.queueDepth
+        // a whole screen is watched from afar, where the pointer is nowhere else to see
+        if case .display = target { configuration.showsCursor = true }
         return configuration
     }
 
@@ -116,15 +172,15 @@ final class WindowVideoCapture: NSObject, WindowVideo, SCStreamOutput, SCStreamD
         let encoder = VideoEncoderSession(spec: spec, rate: videoRate(spec.mode), output: output, queue: queue) { [weak self] in self?.last }
         let size = try queue.sync { () throws -> PixelSize in
             // on the queue, so the capture cannot end between this check and the encoder joining it
-            guard end.withLockUnchecked({ $0.finished == nil }) else { throw ComputerFailure.windowGone(windowID) }
-            // the window's pixels now, which a resize since the shell read them may have changed
+            guard end.withLockUnchecked({ $0.finished == nil }) else { throw target.gone }
+            // the pixels now, which a resize since the shell read them may have changed
             let size = VideoGeometry.picture(pixels, maxEdge: spec.maxEdge)
             try encoder.open(size: size)
             encoders.append(encoder)
             fitCapture()
             return size
         }
-        trace?(.videoEncoder(window: windowID, width: size.width, height: size.height, mode: spec.mode.rawValue))
+        trace?(.videoEncoder(window: target.id, width: size.width, height: size.height, mode: spec.mode.rawValue))
         return encoder
     }
 
@@ -166,7 +222,7 @@ final class WindowVideoCapture: NSObject, WindowVideo, SCStreamOutput, SCStreamD
         let entered = monotonicMicros()
         guard type == .screen, let info = FrameInfo(sampleBuffer), info.status == .complete, let buffer = sampleBuffer.imageBuffer else { return }
         let picture = VideoPicture(buffer: buffer, captureMicros: machMicros(info.displayTime), enteredMicros: entered)
-        trace?(.videoPicture(window: windowID, captureMicros: picture.captureMicros, dirty: info.dirtyRects))
+        trace?(.videoPicture(window: target.id, captureMicros: picture.captureMicros, dirty: info.dirtyRects))
         // ScreenCaptureKit marks all of the window dirty in every sample, so a sample after a rest is held
         // against the last: the same pixels are no change, and the still window stays at rest
         if let last, picture.captureMicros >= last.captureMicros + UInt64(ComputerDefaults.VideoStream.sharpenAfterMs) * 1_000,
@@ -178,7 +234,7 @@ final class WindowVideoCapture: NSObject, WindowVideo, SCStreamOutput, SCStreamD
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
         queue.async {
             var reason = CaptureErrors.endReason(error)
-            if case .error = reason, LiveWindows.bounds(self.windowID) == nil { reason = .windowClosed }
+            if case .error = reason, self.target.bounds == nil { reason = .windowClosed }
             self.finish(self.stopping ? .stopped : reason)
         }
     }
@@ -228,7 +284,7 @@ final class WindowVideoCapture: NSObject, WindowVideo, SCStreamOutput, SCStreamD
         current.withLock { $0 = now }
         for encoder in encoders { encoder.resize(to: now) }
         fitCapture()
-        trace?(.videoResized(window: windowID, width: now.width, height: now.height))
+        trace?(.videoResized(window: target.id, width: now.width, height: now.height))
     }
 
     // MARK: The end
@@ -240,7 +296,7 @@ final class WindowVideoCapture: NSObject, WindowVideo, SCStreamOutput, SCStreamD
         clock.schedule(deadline: .now() + every, repeating: every)
         clock.setEventHandler { [weak self] in
             guard let self else { return }
-            guard let bounds = LiveWindows.bounds(windowID) else {
+            guard let bounds = target.bounds else {
                 stream?.stopCapture { _ in }
                 return finish(.windowClosed)
             }
@@ -265,7 +321,7 @@ final class WindowVideoCapture: NSObject, WindowVideo, SCStreamOutput, SCStreamD
         encoders = []
         last = nil
         stream = nil
-        trace?(.videoEnded(window: windowID, reason: "\(reason)"))
+        trace?(.videoEnded(window: target.id, reason: "\(reason)"))
         for waiter in waiters { waiter.resume(returning: reason) }
     }
 }

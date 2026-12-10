@@ -147,6 +147,16 @@ export const VIDEO_STREAM = {
   pipeIdBytes: 4
 } as const
 
+/**
+ * A Mac's whole display as video (§30 "A whole screen", behind the `screen` feature): what crosses a link. The long
+ * edge is 1,920 unless he asks for 2,560, which also keeps the picture under the H.264 hardware decode cap of
+ * 4096×2304 on any display.
+ */
+export const SCREEN_STREAM = {
+  defaultEdge: 1_920,
+  sharpEdge: 2_560
+} as const
+
 /** The person's Escape while the session is held (§8, P1): the host renews the watch, and it ends on its own when the host stops. */
 export const ESCAPE_WATCH = {
   leaseMs: 30_000,
@@ -226,7 +236,7 @@ export const FRONT = {
 } as const
 
 /** What a host or a service can speak beyond protocol 1 (§3, `initialize`); each side sends a field only when the other listed it. */
-export const COMPUTER_FEATURES = ['front', 'commit', 'save_as', 'video', 'ax-timeout', 'wait-until'] as const
+export const COMPUTER_FEATURES = ['front', 'commit', 'save_as', 'video', 'ax-timeout', 'wait-until', 'screen'] as const
 export type ComputerFeature = (typeof COMPUTER_FEATURES)[number]
 
 /**
@@ -1179,6 +1189,20 @@ export const CaptureVideoStartParamsSchema = TargetSchema.extend({
   mode: VideoModeSchema
 })
 
+/**
+ * `capture.screen.start` (§30 "A whole screen"): the main display, whole, with the pointer drawn in. With `input` the
+ * service posts the NSL1 input records (type 3) the host writes on the bytes pipe under this stream's number as the
+ * person's own events at the HID tap, a share of the picture mapped to the display's points; without it they are
+ * dropped. The stream ends `stopped` on `capture.video.stop`, like a window's.
+ */
+export const CaptureScreenStartParamsSchema = z.object({
+  maxEdge: int().min(VIDEO_STREAM.minMaxEdge).max(VIDEO_STREAM.maxMaxEdge),
+  fps: int().min(VIDEO_STREAM.minFps).max(VIDEO_STREAM.maxFps).optional(),
+  bitrate: int().min(VIDEO_STREAM.minBitrate).max(VIDEO_STREAM.maxBitrate).optional(),
+  mode: VideoModeSchema,
+  input: z.boolean().optional()
+})
+
 /** `input.probe`: the classes to try at the process tier; `scroll`, `key` and `click` when left out. */
 export const InputProbeParamsSchema = TargetSchema.extend({
   classes: z.array(ActionClassSchema).min(1).optional()
@@ -1352,6 +1376,11 @@ export const COMPUTER_METHODS = {
     result: z.object({ stream: int().positive(), width: int().positive(), height: int().positive() })
   },
   'capture.video.stop': { params: z.object({ stream: int().positive() }), result: EmptySchema },
+  // §30 "A whole screen", behind the `screen` feature: one of the same streams, of the main display
+  'capture.screen.start': {
+    params: CaptureScreenStartParamsSchema,
+    result: z.object({ stream: int().positive(), width: int().positive(), height: int().positive() })
+  },
   'input.probe': { params: InputProbeParamsSchema, result: ProbeReportSchema },
   'input.restoreSession': { params: InputRestoreParamsSchema, result: SessionRestoreSchema },
   'clipboard.state': { params: EmptySchema, result: ClipboardActivitySchema },

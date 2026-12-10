@@ -20,6 +20,19 @@ public enum CaptureErrors {
         }
     }
 
+    /// The same for a display's capture (§30 "A whole screen").
+    public static func failure(_ error: any Error, display: UInt32) -> ComputerFailure {
+        if let failure = error as? ComputerFailure { return failure }
+        switch code(of: error) {
+        case .userDeclined?, .missingEntitlements?:
+            return .screenRecordingMissing
+        case .noCaptureSource?, .noDisplayList?:
+            return VideoTarget.display(display).gone
+        default:
+            return .captureFailed("ScreenCaptureKit refused the capture of display \(display): \(error.localizedDescription)")
+        }
+    }
+
     /// Why a running stream ended, from the error its delegate got.
     public static func endReason(_ error: any Error) -> StreamEndReason {
         switch code(of: error) {

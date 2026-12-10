@@ -838,6 +838,64 @@ revoked, the machine's own end (its close code carries the reason to the
 viewer), and the switch turned off, which closes every stream the machine
 is publishing at once (`closeAll`).
 
+## A whole screen
+
+A Mac's whole display, watched and driven from another of his computers
+(plan t4GVIlDpPqu2 lane F1; plan CX-KHTVYn5-u "See any machine"). One key a
+machine, `screen:<envId>` (`src/shared/video/screen.ts`), never a thread: the
+plumbing that started from a thread takes a machine's key for any platform,
+and the Mac is its first source (a PC's is lane S2).
+
+- **On his ask.** Overview's menu on another Mac has Show screen (only on a
+  desktop, never this window's own computer, for a key with `approve`). The
+  screen then stays a tile in the Computers place's Screens view until he
+  closes it (`lib/screens.ts`, kept in `docket.computers.screens`); no host
+  lists a row for it. Its bar is the Mac's name, "Whole screen", Sharper,
+  Take over and Close.
+- **The way it goes.** The window asks the box on the lane relayed to that
+  Mac, `video.open { threadId: key, computer: key }`. The box asks the Mac by
+  the publish leg (`video/screenWheel.ts` `open`, `VideoPublishing.from`), and
+  the Mac's `ScreenVideo` (`computer/screenVideo.ts`) starts
+  `capture.screen.start` on its service: the main display, the pointer drawn
+  in (docs/computer-protocol.md §30 "A whole screen"). A screen is asked only
+  of the machine it is, and only by the publish leg: a Mac never watches its
+  own screen.
+- **Who may.** S1's watch rule, as for a window: the box asks
+  `mayAskToWatch` with the Mac's kind, the Mac asks `mayWatchShown` with its
+  own switch. The sign on the Mac says "MacBook Pro is watching", and
+  "MacBook Pro is driving" while his Take over holds (`VideoWatcher.screen`,
+  `driving`). His Stop there ends every stream and the Take over with them.
+- **Size.** 1,920 on the long edge by default, 2,560 with Sharper
+  (`SCREEN_EDGE`, `SCREEN_SHARP_EDGE`; the window asks by `screenAskEdge`, the
+  box caps by `screenEdge`, the service honours it in `budget`). Both keep any
+  display under the 4096×2304 H.264 hardware decode cap. Sharper opens the
+  stream again (`videoStreams.reopen`).
+- **Take over.** `computer.drive { computer: 'screen:<envId>' }` on that lane
+  is the box's (`RelayServer`'s `video` hook takes it): the box asks the Mac
+  `video.drive` and only once it says yes lets his input through
+  (`ScreenWheel`, the relay's `setDriver` on the group `screen:<envId>`). The
+  Mac judges it alone (`ScreenDrive`): the watch rule, then its lock, then
+  whether he is using it now, the 120 s idle rule (`HERE_IDLE_MS`), unless he
+  turned on "Allow Take over while I'm using it" there
+  (`computer.screen.takeover`, `screenTakeover` in the computer settings). Its
+  refusal's words are the toast's (`screenDriveRefusal`). Once it holds, a
+  screen stream opened with `drive` takes input (`VideoPublishArgs.drive`,
+  the answer's `drive`); his input goes viewer → box relay →
+  `PublishedFeed.input` → the publish socket → `ServiceVideoFeed.input` → the
+  bytes pipe, where the service posts it at the HID tap. On a Mac's screen ⌘
+  is ⌘ (`drivenScreen` `mac`, `macKeyDown`): in the window ⌘C, ⌘X, ⌘A, ⌘Z
+  and ⌘V cross as ⌘ chords, in full screen every chord but the Mac's own.
+  ⌘V pastes the far Mac's own clipboard; his text is not carried.
+- **Hand back.** The box lets go first (every key and button he holds goes
+  up), then tells the Mac. The Take over also ends with the switch turned
+  off, his Stop on the Mac, and five seconds after the last screen stream
+  goes (`SCREEN_DRIVE_GRACE_MS`), so a window that closed never leaves the Mac
+  driven. While it holds the Mac says he is not at it (`here` false), since
+  the picture's input is his from elsewhere.
+- **Locked.** A Mac at its lock screen (the box's presence says `locked`)
+  is one "Locked" plate, no stream asked and no Take over: nothing there
+  unlocks from the picture.
+
 ## Driving
 
 Two computers take his input: the box's browser and the Windows VM ("The
@@ -1044,6 +1102,13 @@ The computer service streams one window as H.264 on its bytes pipe,
 descriptor 3 (docs/computer-protocol.md §30, "The Mac service"): one
 ScreenCaptureKit capture per window, one VideoToolbox encoder per stream,
 screen-relay's flow controller ported to Swift with every case of its test.
+
+It streams the main display whole too (`capture.screen.start`, the feature
+`screen`, §30 "A whole screen"): the same streams with the pointer drawn in,
+and, for a stream started with `input`, the host's NSL1 input records posted
+as his own events at the HID tap. A capture-only run on 2026-12-10 (the
+owner's Mac, `budget`, `maxEdge` 1920, every frame acked at once) gave 191
+frames of 1920×1080 in 3 s, the first a keyframe, and a clean stop.
 
 Measured 2026-11-19 on the M4 Max (the 144 Hz display at 2×, load 5 to 7,
 after more than an hour with no input) by `capture-proof` scene 20: an inert
@@ -1322,6 +1387,11 @@ The iPhone plays a stream as the desktop's viewer does, natively
   settings and is set through `computer.settings.set`, which is `local`: no
   key can turn it on. Settings → Computer use shows it as "Watch from my
   other devices". Off closes what is being published.
+- `computer.screen.takeover`, off unless turned on: his Take over of this
+  Mac's whole screen from another computer holds while he is using it here.
+  `screenTakeover` in the computer settings, set only here; Settings →
+  Computer use shows it as "Allow Take over while I'm using it", under the
+  watch switch while that is on.
 
 ## The proofs
 
@@ -1501,6 +1571,11 @@ is first seen in the owner's own use:
   Mac reached through the box. The failed re-read line in the browser item
   was built after the proof's shots and is covered by its model's test
   alone.
+- **A Mac's whole screen driven for real.** The leg is proven between two
+  hosts in one process with the fake service (`screen.test.ts`), the Swift
+  side by its tests, and the capture alone on the owner's Mac. No input was
+  posted on a real Mac, and no screen has crossed the real box to a real
+  window.
 - **Screen Recording turned off while a stream plays.** A stream that
   starts with the grant off is refused with `permission`. Whether macOS
   stops a running capture with the code the service reads as `permission`
@@ -1566,6 +1641,15 @@ is first seen in the owner's own use:
   the floor, the shape, the cap's steps, the 400 ms and 16-point rule
 - `src/main/server/remote/auth.test.ts` "stream tickets", and the key's
   client kind under "pairings"
+- A whole screen: `src/main/server/video/screen.test.ts` (the box and the Mac
+  in one process over real sockets and the fake service: the screen at 1,920
+  and 2,560 at most, no input on a watch stream, Take over and Hand back with
+  every key let go, the refusals while he is there, locked or the switch is
+  off, the grace after the last stream, the judge's order);
+  `src/renderer/src/lib/screens.test.ts`, `ScreenBar.dom.test.tsx`, the
+  Locked plate in `ComputersView.dom.test.tsx`, Show screen in
+  `ComputerMenu.dom.test.tsx`, ⌘ on a Mac's screen in `videoInput.test.ts`;
+  the Mac's `ScreenInputTests` and `ScreenServiceTests`
 - `src/main/server/video/relay.test.ts`: the relay and the RPC, with fakes;
   the stream his last input came on, `accepts`, and `video.size`'s gate
 - `src/main/server/video/video.server.test.ts`: two real servers, one with no

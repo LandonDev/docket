@@ -1,7 +1,7 @@
 import type { ComputerAppVerdict, ComputerServiceState, ComputerSettings, ComputerSettingsPatch, ComputerSettingsPush } from '@shared/contract-computer'
 import { PermissionsSchema, type Permissions } from '@shared/computer/protocol'
 import { ACTIVE_APP_SETTING, SESSION_IDLE_SETTING, activeApp, sessionIdleMs } from '@shared/computer/scheduleRules'
-import { VIDEO_REMOTE_SETTING, videoRemoteShown } from '@shared/video/settings'
+import { SCREEN_TAKEOVER_SETTING, VIDEO_REMOTE_SETTING, screenTakeoverWhileHere, videoRemoteShown } from '@shared/video/settings'
 import { execFileBudgeted, oneShotBudget, withBudget } from '../spawnBudget'
 import { computerBinaryPath } from './binary'
 import { KEEP_PICTURES_SETTING } from './history'
@@ -67,6 +67,8 @@ export class ComputerSettingsRpc {
       keepPictures: this.opts.store.getSetting(KEEP_PICTURES_SETTING) !== '0',
       // off unless turned on
       videoRemote: videoRemoteShown(this.opts.store.getSetting(VIDEO_REMOTE_SETTING), this.opts.given?.() ?? false),
+      // off unless turned on
+      screenTakeover: screenTakeoverWhileHere(this.opts.store.getSetting(SCREEN_TAKEOVER_SETTING)),
       apps
     }
   }
@@ -93,6 +95,8 @@ export class ComputerSettingsRpc {
       this.opts.videoRemoteChanged?.(patch.videoRemote)
       this.schedule()
     }
+    // read at each Take over: a Take over that holds already is not undone
+    if (patch.screenTakeover !== undefined) this.opts.store.setSetting(SCREEN_TAKEOVER_SETTING, patch.screenTakeover ? '1' : '0')
     return this.get()
   }
 

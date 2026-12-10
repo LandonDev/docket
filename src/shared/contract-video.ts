@@ -145,7 +145,11 @@ export const VideoWatcherSchema = z.object({
   viewer: z.enum(['giver', 'phone', 'own']),
   /** its computer or phone by name ("MacBook Pro") */
   name: z.string(),
-  since: z.number()
+  since: z.number(),
+  /** it watches this computer's whole screen, not one window */
+  screen: z.boolean().optional(),
+  /** and drives it now: his Take over from there holds */
+  driving: z.boolean().optional()
 })
 export type VideoWatcher = z.infer<typeof VideoWatcherSchema>
 export const VideoWatchersAnswerSchema = z.object({ watchers: z.array(VideoWatcherSchema) })

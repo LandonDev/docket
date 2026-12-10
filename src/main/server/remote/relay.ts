@@ -107,7 +107,8 @@ export interface HostRelayDeps {
   pushLocal: (req: ClientRequest, principal: Principal & { kind: 'remote' }) => Promise<unknown>
   /**
    * A relayed lane's `video.open` and `video.close`: the phone cannot reach the host it is relayed to, so this host
-   * answers and brings the stream here by the publish leg. Unhandled, the request is refused like any unrelayed one.
+   * answers and brings the stream here by the publish leg; and `computer.drive` of that host's whole screen, whose
+   * input goes down the streams this host holds. Unhandled, the request is refused like any unrelayed one.
    */
   video?: (req: ClientRequest, lane: { envId: string; principal: Principal & { kind: 'remote' }; connection: object; alive: () => boolean }) => Promise<{ handled: boolean; result?: unknown }>
   /** A lane closed: its streams end with it. */
@@ -498,7 +499,8 @@ export class HostRelay {
         return this.send(lane, { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) })
       }
     }
-    if (this.deps.video && (req.method === 'video.open' || req.method === 'video.close')) {
+    // a whole screen's Take over is the box's to carry too: it holds the streams his input goes down (video/screenWheel.ts)
+    if (this.deps.video && (req.method === 'video.open' || req.method === 'video.close' || req.method === 'computer.drive')) {
       try {
         const answer = await this.deps.video(req, { envId: lane.envId, principal: lane.principal, connection: lane, alive: () => !lane.closed })
         if (answer.handled) return this.send(lane, { id: req.id, ok: true, result: answer.result })

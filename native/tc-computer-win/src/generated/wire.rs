@@ -2528,6 +2528,26 @@ pub struct CaptureVideoStopParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct CaptureScreenStartParams {
+    #[serde(rename = "maxEdge")]
+    pub max_edge: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bitrate: Option<i64>,
+    pub mode: VideoMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct CaptureScreenStartResult {
+    pub stream: i64,
+    pub width: i64,
+    pub height: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct InputProbeParams {
     pub session: String,
     pub app: AppRef,
@@ -2627,6 +2647,8 @@ pub mod methods {
     pub type CaptureVideoStartResult = super::CaptureVideoStartResult;
     pub type CaptureVideoStopParams = super::CaptureVideoStopParams;
     pub type CaptureVideoStopResult = super::Empty;
+    pub type CaptureScreenStartParams = super::CaptureScreenStartParams;
+    pub type CaptureScreenStartResult = super::CaptureScreenStartResult;
     pub type InputProbeParams = super::InputProbeParams;
     pub type InputProbeResult = super::ProbeReport;
     pub type InputRestoreSessionParams = super::InputRestoreSessionParams;
@@ -2662,6 +2684,7 @@ pub mod methods {
             "capture.stream.stop" => serde_json::from_value::<CaptureStreamStopParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "capture.video.start" => serde_json::from_value::<CaptureVideoStartParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "capture.video.stop" => serde_json::from_value::<CaptureVideoStopParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
+            "capture.screen.start" => serde_json::from_value::<CaptureScreenStartParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "input.probe" => serde_json::from_value::<InputProbeParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "input.restoreSession" => serde_json::from_value::<InputRestoreSessionParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "clipboard.state" => serde_json::from_value::<ClipboardStateParams>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
@@ -2692,6 +2715,7 @@ pub mod methods {
             "capture.stream.stop" => serde_json::from_value::<CaptureStreamStopResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "capture.video.start" => serde_json::from_value::<CaptureVideoStartResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "capture.video.stop" => serde_json::from_value::<CaptureVideoStopResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
+            "capture.screen.start" => serde_json::from_value::<CaptureScreenStartResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "input.probe" => serde_json::from_value::<InputProbeResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "input.restoreSession" => serde_json::from_value::<InputRestoreSessionResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
             "clipboard.state" => serde_json::from_value::<ClipboardStateResult>(v).and_then(serde_json::to_value).map_err(|e| e.to_string()),
@@ -2704,5 +2728,5 @@ pub mod methods {
         }
     }
     /// The wire names, in COMPUTER_METHODS' order.
-    pub const NAMES: &[&str] = &["initialize", "shutdown", "permissions.get", "permissions.request", "apps.list", "apps.launch", "session.open", "session.close", "state.get", "action.run", "action.batch", "capture.screenshot", "capture.stream.start", "capture.stream.stop", "capture.video.start", "capture.video.stop", "input.probe", "input.restoreSession", "clipboard.state", "clipboard.read", "clipboard.write", "display.get", "display.set", "escape.watch"];
+    pub const NAMES: &[&str] = &["initialize", "shutdown", "permissions.get", "permissions.request", "apps.list", "apps.launch", "session.open", "session.close", "state.get", "action.run", "action.batch", "capture.screenshot", "capture.stream.start", "capture.stream.stop", "capture.video.start", "capture.video.stop", "capture.screen.start", "input.probe", "input.restoreSession", "clipboard.state", "clipboard.read", "clipboard.write", "display.get", "display.set", "escape.watch"];
 }

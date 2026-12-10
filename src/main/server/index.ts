@@ -157,18 +157,21 @@ import type { VmPreviews } from './work/winvm/picture'
 import { configureManagedKey, driveRefusal } from './video/managedKeys'
 import { ComputerPreviews, handleComputerPreview } from './computer/preview'
 import { VideoRelay } from './video/relay'
-import { VideoRpc, askViewer, handleVideo } from './video/rpc'
+import { VideoRpc, handleVideo } from './video/rpc'
 import { VideoWatchersRpc, handleVideoWatchers } from './video/watchers'
-import { mayWatchShown, watchSwitchOf, type KeyKind } from '@shared/video/watchRule'
+import { mayWatchShown, watchSwitchOf, type KeyKind, type PublishViewer } from '@shared/video/watchRule'
 import { VideoSockets, refuseVideoUpgrade } from './video/sockets'
 import { VIDEO_PATH } from '@shared/contract-video'
 import { VIDEO_PUBLISH_PATH } from '@shared/contract-videopublish'
-import { BROWSER_VIDEO_SETTING, VIDEO_REMOTE_SETTING, browserVideoOn, videoRemoteOn } from '@shared/video/settings'
+import { BROWSER_VIDEO_SETTING, SCREEN_TAKEOVER_SETTING, VIDEO_REMOTE_SETTING, browserVideoOn, screenTakeoverWhileHere, videoRemoteOn } from '@shared/video/settings'
 import { SessionHolds, computerBannerHooks, handleComputerProofHold } from './computer/hold'
 import { ComputerRpc } from './computer/rpc'
 import { ComputerSettingsRpc } from './computer/settingsRpc'
 import { ComputerVideo } from './computer/videoFeed'
 import { VideoPublishing } from './video/published'
+import { ScreenDrive, ScreenVideo } from './computer/screenVideo'
+import { ScreenWheel } from './video/screenWheel'
+import { screenEnvOf } from '@shared/video/screen'
 import { VideoPublisher, videoOffers } from './video/publisher'
 import { ComputerService } from './computer/service'
 import { ComputerSessions } from './computer/sessions'
@@ -1019,12 +1022,14 @@ export async function startServer(
   const presence = options.presence ?? new MacPresenceWatcher({ initial: { screen: 'unknown', power: 'awake' } })
   // This computer's facts (hostFacts.ts), sent with its presence when a part moved; read on the running cap's own
   // 15 s memory read, started below once the cap is up.
+  let screenDriveRef: ScreenDrive | null = null
   const hostFacts = new HostFactsCollector({
     admission: () => admission.state(),
     roomFor: (envId) =>
       crossHostThreads.capOf(envId) - crossHostThreads.liveThreadsOf(envId),
     ...(options.personIdle ? { idleS: () => options.personIdle!.getSystemIdleTime() } : {}),
-    away: () => presence.snapshot().screen === 'locked' || presence.snapshot().power === 'asleep',
+    // he is not at a computer he drives from another: the input the picture posts here is his, from there
+    away: () => presence.snapshot().screen === 'locked' || presence.snapshot().power === 'asleep' || screenDriveRef?.driving() === true,
     has: () => {
       const granted = computer?.service.state().permissions
       return { display: !isHeadless(), computer: !!granted?.accessibility && !!granted.screenRecording }
@@ -1911,11 +1916,13 @@ export async function startServer(
       if (!answer.handled) throw new Error(`${req.method} is not answered here`)
       return answer.result
     },
-    // A phone relayed to a Mac asks for one of that Mac's windows: the Mac publishes it here (video/published.ts).
+    // A phone or a window relayed to a Mac asks for one of that Mac's windows, or its whole screen: the Mac publishes it
+    // here (video/published.ts), and his Take over of the screen is asked of the Mac (video/screenWheel.ts).
     video: async (req, lane) => {
       const caller = { principal: lane.principal, connection: lane.connection, connectionId: 'relay', alive: lane.alive }
-      if (req.method === 'video.open') return { handled: true, result: await videoRpc.open(req.params, caller, (ask) => videoPublishing.from(lane.envId, ask.thread, ask.maxEdge, askViewer(ask))) }
+      if (req.method === 'video.open') return { handled: true, result: await videoRpc.open(req.params, caller, (ask) => screenWheel.open(lane.envId, ask, videoPublishing)) }
       if (req.method === 'video.close') return { handled: true, result: videoRpc.close(req.params.stream, caller) }
+      if (req.method === 'computer.drive' && screenEnvOf(req.params.computer)) return { handled: true, result: await screenWheel.drive(lane.envId, req.params.computer, req.params.driver, videoRpc.viewerOf(lane.principal)) }
       return { handled: false }
     },
     videoGone: (connection) => videoRelay.dropConnection(connection),
@@ -3047,14 +3054,28 @@ export async function startServer(
     kindOf: (mac) => kindHere(mac)?.kind ?? null
   })
   videoRpc.addSource(videoPublishing, 'last')
+  // His Take over of a computer's whole screen, asked of that computer, and the relay's gate for his input there.
+  const screenWheel = new ScreenWheel({ call: (mac, args, deadlineMs) => peerCalls.call(mac, 'video.drive', { from: environmentId, args }, deadlineMs), relay: videoRelay })
   // This machine by the watch rule: a given computer, else one of his own (the giver's manifest says which, B1). It
   // cannot tell the giver from another of his own; that cell (an own window watching the giver) the box refuses before it asks.
   const watchSelf = (): ComputerKind => (actsAsGiven() ? 'given' : 'own')
   configureManagedKey((keyId) => watchKindOfKey(keyId)?.kind === 'managed')
+  const watchHere = (viewer: PublishViewer): boolean => mayWatchShown(viewer, watchSelf(), { switch: watchSwitchOf(store.getSetting(VIDEO_REMOTE_SETTING), watchSelf()) })
+  // This computer's whole screen for his other computers, and his Take over of it, judged here (computer/screenVideo.ts).
+  const screenDrive = new ScreenDrive({
+    name: () => hostLabel(),
+    locked: () => presence.snapshot().screen === 'locked',
+    idleS: () => options.personIdle?.getSystemIdleTime() ?? null,
+    allowWhileHere: () => screenTakeoverWhileHere(store.getSetting(SCREEN_TAKEOVER_SETTING)),
+    watch: watchHere
+  })
+  screenDriveRef = screenDrive
+  const screenVideo = computer ? new ScreenVideo({ service: computer.service, sessions: computer.sessions, remote: videoRemote, envId: environmentId, drive: screenDrive }) : null
   const videoPublisher = new VideoPublisher({
     remote: videoRemote,
-    watch: (viewer) => mayWatchShown(viewer, watchSelf(), { switch: watchSwitchOf(store.getSetting(VIDEO_REMOTE_SETTING), watchSelf()) }),
-    source: computerVideo ?? { open: async () => null },
+    watch: watchHere,
+    source: { open: async (ask) => (await screenVideo?.open(ask)) ?? (await computerVideo?.open(ask)) ?? null },
+    drive: screenDrive,
     urlOf: (envId) => listEnvironments(store).find((e) => e.id === envId)?.routes[0]?.url ?? null,
     link: peerRequest
   })

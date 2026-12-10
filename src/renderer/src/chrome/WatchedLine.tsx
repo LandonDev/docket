@@ -6,11 +6,12 @@ import { RailRow } from "./RailRow";
 
 /**
  * The sign on a watched computer (docs/agents/live-video.md "The sign"): the rail foot's first row while a window or
- * phone elsewhere watches this computer's windows, "MacBook Pro is watching", its names first so a narrow rail keeps who (the menu bar says "Being watched from"). The row is his Stop: every
- * stream of this computer to elsewhere ends at once, and the row leaves with the last. It never animates.
+ * phone elsewhere watches this computer's windows, "MacBook Pro is watching", its names first so a narrow rail keeps who (the menu bar says "Being watched from"), or
+ * drives its whole screen, "MacBook Pro is driving". The row is his Stop: every stream of this computer to elsewhere ends at once, a Take over with them, and the row
+ * leaves with the last. It never animates.
  */
-export function WatchedLineView({ names, stopping = false, onStop }: { names: readonly string[]; stopping?: boolean; onStop: () => void }) {
-  const line = watchingLine(names);
+export function WatchedLineView({ names, drivers = [], stopping = false, onStop }: { names: readonly string[]; drivers?: readonly string[]; stopping?: boolean; onStop: () => void }) {
+  const line = watchingLine(names, drivers);
   if (!line) return null;
   return (
     <RailRow
@@ -35,5 +36,5 @@ export function WatchedLine() {
     // a Stop that failed leaves the row as it was: he presses it again
     void stopWatchers().catch(() => undefined).finally(() => setStopping(false));
   };
-  return <WatchedLineView names={watchers.map((w) => w.name)} stopping={stopping} onStop={stop} />;
+  return <WatchedLineView names={watchers.map((w) => w.name)} drivers={watchers.filter((w) => w.driving).map((w) => w.name)} stopping={stopping} onStop={stop} />;
 }

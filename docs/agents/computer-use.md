@@ -357,7 +357,9 @@ The service uses physical pixels for window geometry and input at every Windows 
   on the service session that only looks (`owner:<pane>`), closed when the
   ten minutes are out. Nothing drives an idle page: Stop does nothing on it,
   and the rail's mark (`computersMark`) and Activity leave it out. A Mac's
-  or a PC's own window leaves when its turn ends. One computer has the
+  or a PC's own window leaves when its turn ends. A Mac's whole screen,
+  asked for from Overview's Show screen, stays until he closes it
+  ([live-video.md](live-video.md) "A whole screen"). One computer has the
   stage and the rest sit in a strip (`stageLayout`, `fitStage`, `stageOf`
   in lib/stageLayout.ts): the stage's picture asks with `take` and is where
   he drives, its caption holds `StageControls` (Take over where

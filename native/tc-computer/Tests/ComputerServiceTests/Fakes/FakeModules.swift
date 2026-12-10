@@ -398,6 +398,10 @@ final class FakeCapture: CaptureSource, @unchecked Sendable {
         try videos.start(windowID: windowID, fps: fps, maxEdge: maxEdge)
     }
 
+    func startScreenVideo(fps: Int, maxEdge: Int) async throws -> any WindowVideo {
+        try videos.startScreen(fps: fps, maxEdge: maxEdge)
+    }
+
     func stream(_ windowID: UInt32) -> FakeStream? { lock.withLock { made["\(windowID)"] } }
 
     func invalidate() { log.add("invalidate") }

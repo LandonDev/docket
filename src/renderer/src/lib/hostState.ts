@@ -65,6 +65,12 @@ export function useHostStateWith(id: string | null | undefined, degraded: Degrad
   );
 }
 
+/** The box says this computer is at its lock screen (its presence's `screen`); false for none, or one it does not list. */
+export function useHostLocked(id: string): boolean {
+  useEffect(ensureHostFeed, []);
+  return useStore(hostFactsStore, (s) => !!id && presenceOf(s, id)?.screen === "locked");
+}
+
 /** A computer's state read once, outside React (a menu as it opens, a held control's reason). */
 export function hostStateNow(id: string): HostState | null {
   const environment = registry.environment(id);

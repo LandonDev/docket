@@ -6,7 +6,7 @@ import type { ComputerServiceState, ComputerSettingsPush } from '@shared/contrac
 import { ACTIVE_APP_SETTING, SCHEDULE, SESSION_IDLE_SETTING, sessionIdleMs } from '@shared/computer/scheduleRules'
 import { tierVerdictSetting } from '@shared/computer/tools'
 import { KEEP_PICTURES_SETTING } from './history'
-import { VIDEO_REMOTE_SETTING } from '@shared/video/settings'
+import { SCREEN_TAKEOVER_SETTING, VIDEO_REMOTE_SETTING } from '@shared/video/settings'
 import { ComputerSettingsRpc, SETTINGS_PUSH_MS, type ComputerSettingsHost } from './settingsRpc'
 import { TierVerdicts } from './verdicts'
 
@@ -73,7 +73,7 @@ afterEach(() => {
 
 describe('ComputerSettingsRpc', () => {
   it('answers the default threshold and no apps on a fresh host', () => {
-    expect(make().rpc.get()).toEqual({ sessionIdleMs: SCHEDULE.sessionIdleMsDefault, activeApp: 'brief', keepPictures: true, videoRemote: true, apps: [] })
+    expect(make().rpc.get()).toEqual({ sessionIdleMs: SCHEDULE.sessionIdleMsDefault, activeApp: 'brief', keepPictures: true, videoRemote: true, screenTakeover: false, apps: [] })
   })
 
   it('answers the threshold and every learned app with its name', () => {
@@ -123,6 +123,15 @@ describe('ComputerSettingsRpc', () => {
     expect(told).toEqual([true, false, true])
   })
 
+  it('"Allow Take over while I\'m using it" is off until he turns it on, and writes its setting', () => {
+    const m = make()
+    expect(m.rpc.get().screenTakeover).toBe(false)
+    expect(m.rpc.set({ screenTakeover: true }).screenTakeover).toBe(true)
+    expect(m.store.rows.get(SCREEN_TAKEOVER_SETTING)).toBe('1')
+    expect(m.rpc.set({ screenTakeover: false }).screenTakeover).toBe(false)
+    expect(m.store.rows.get(SCREEN_TAKEOVER_SETTING)).toBe('0')
+  })
+
   it('the pictures switch defaults on, reads and writes its setting, and going off removes the kept ones', async () => {
     let dropped = 0
     const m = make({ history: { dropPictures: async () => void dropped++ } })
@@ -160,7 +169,7 @@ describe('ComputerSettingsRpc', () => {
     expect(pushes).toHaveLength(0)
     vi.advanceTimersByTime(SETTINGS_PUSH_MS)
     expect(pushes).toHaveLength(1)
-    expect(pushes[0]).toEqual({ push: 'computer-settings', settings: { sessionIdleMs: SCHEDULE.sessionIdleMsDefault, activeApp: 'brief', keepPictures: true, videoRemote: true, apps: [] } })
+    expect(pushes[0]).toEqual({ push: 'computer-settings', settings: { sessionIdleMs: SCHEDULE.sessionIdleMsDefault, activeApp: 'brief', keepPictures: true, videoRemote: true, screenTakeover: false, apps: [] } })
   })
 
   it('coalesces changes to one push a second', () => {

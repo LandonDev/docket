@@ -94,6 +94,8 @@ export const ComputerSettingsSchema = z.object({
   keepPictures: z.boolean(),
   /** this machine's windows may be watched, as live video, from his other devices (video/settings.ts); off unless he turns it on */
   videoRemote: z.boolean(),
+  /** his Take over of this machine's whole screen from another of his holds even while he uses it here (video/settings.ts); absent from an older host */
+  screenTakeover: z.boolean().optional(),
   apps: z.array(ComputerAppVerdictSchema)
 })
 export type ComputerSettings = z.infer<typeof ComputerSettingsSchema>
@@ -105,7 +107,8 @@ export const ComputerSettingsPatchSchema = z.object({
   /** off stops new pictures and removes the kept ones; the steps stay */
   keepPictures: z.boolean().optional(),
   /** off also closes every stream of this machine's windows that another host is watching */
-  videoRemote: z.boolean().optional()
+  videoRemote: z.boolean().optional(),
+  screenTakeover: z.boolean().optional()
 })
 export type ComputerSettingsPatch = z.infer<typeof ComputerSettingsPatchSchema>
 

@@ -458,6 +458,38 @@ public enum Methods {
         public typealias Output = Empty
     }
 
+    public enum CaptureScreenStart: ContractMethod {
+        public static let name = "capture.screen.start"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let maxEdge: Int
+            public let fps: Int?
+            public let bitrate: Int?
+            public let mode: VideoMode
+            public let input: Bool?
+
+            public init(maxEdge: Int, fps: Int? = nil, bitrate: Int? = nil, mode: VideoMode, input: Bool? = nil) {
+                self.maxEdge = maxEdge
+                self.fps = fps
+                self.bitrate = bitrate
+                self.mode = mode
+                self.input = input
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let stream: Int
+            public let width: Int
+            public let height: Int
+
+            public init(stream: Int, width: Int, height: Int) {
+                self.stream = stream
+                self.width = width
+                self.height = height
+            }
+        }
+    }
+
     public enum InputProbe: ContractMethod {
         public static let name = "input.probe"
 

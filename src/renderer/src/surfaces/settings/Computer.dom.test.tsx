@@ -374,6 +374,29 @@ describe("Let my other devices watch", () => {
   });
 });
 
+describe("Allow Take over while I'm using it", () => {
+  const toggle = (): HTMLElement | null => screen.queryByRole("switch", { name: "Allow Take over while I'm using it" });
+
+  it("is a row under the watch switch while that is on, from a host that says it, and saves its flip", async () => {
+    host.handlers["computer.settings.get"] = answer({ ...SETTINGS, screenTakeover: false });
+    host.handlers["computer.settings.set"] = async (params) => ({ ...SETTINGS, screenTakeover: false, ...(params as object) });
+    render(<ComputerPage />);
+    await settle();
+    // only a computer that may be watched can be taken over
+    expect(toggle()).toBeNull();
+    act(() => host.pushes.forEach((fn) => fn({ push: "computer-settings", settings: { ...SETTINGS, videoRemote: true, screenTakeover: false } })));
+    const watch = screen.getByRole("switch", { name: "Let my other devices watch" }).closest("[data-slot=page-row]") as HTMLElement;
+    const row = toggle()!.closest("[data-slot=page-row]") as HTMLElement;
+    expect(watch.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toggle()!.getAttribute("aria-checked")).toBe("false");
+    await act(async () => fireEvent.click(toggle()!));
+    expect(calls("computer.settings.set").at(-1)![1]).toEqual({ screenTakeover: true });
+    // a host before it says nothing, and the row is not drawn
+    act(() => host.pushes.forEach((fn) => fn({ push: "computer-settings", settings: { ...SETTINGS, videoRemote: true } })));
+    expect(toggle()).toBeNull();
+  });
+});
+
 describe("Keep pictures of each step", () => {
   const toggle = (): HTMLElement => screen.getByRole("switch", { name: "Keep pictures of each step" });
 

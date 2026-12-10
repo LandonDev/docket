@@ -130,6 +130,7 @@ export const COMPUTER_DEADLINES = {
   'capture.stream.start': 5_000,
   'capture.stream.stop': 5_000,
   'capture.video.start': 5_000,
+  'capture.screen.start': 5_000,
   'capture.video.stop': 5_000,
   'input.probe': 10_000,
   'input.restoreSession': 10_000,

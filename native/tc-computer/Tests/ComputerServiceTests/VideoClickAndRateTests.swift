@@ -70,7 +70,7 @@ import Testing
     private func run(seconds: Double, ackDelayMs: Double, linkBitsPerSecond: Double? = nil) async -> (start: Int, end: Int, asked: [Int]) {
         let start = 8_000_000
         let spec = VideoEncoderSpec(maxEdge: 1_280, fps: 120, mode: .budget, bitrate: start, size: PixelSize(width: 1_280, height: 800))
-        let entry = WindowVideoEntry(windowID: 7, start: Task { FakeWindowVideo(pixels: PixelSize(width: 1_280, height: 800), log: CallLog()) })
+        let entry = WindowVideoEntry(source: .window(7), start: Task { FakeWindowVideo(pixels: PixelSize(width: 1_280, height: 800), log: CallLog()) })
         let written = Box<[Data]>()
         written.value = []
         let lock = NSLock()

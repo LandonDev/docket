@@ -11,4 +11,9 @@ describe('watchedLine', () => {
     expect(watchingLine(['MacBook Pro', 'iPhone', 'iPhone'])).toBe('MacBook Pro and iPhone are watching')
     expect(watchingLine([])).toBeNull()
   })
+
+  it('says who drives the screen in place of who watches', () => {
+    expect(watchingLine(['MacBook Pro', 'iPhone'], ['MacBook Pro'])).toBe('MacBook Pro is driving')
+    expect(watchingLine(['MacBook Pro'], [])).toBe('MacBook Pro is watching')
+  })
 })

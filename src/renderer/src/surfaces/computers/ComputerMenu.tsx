@@ -1,8 +1,8 @@
 import type { ReactElement } from "react";
-import { FolderPlus, Globe, LogIn, Settings } from "../../chrome/icons";
+import { Eye, FolderPlus, Globe, LogIn, Settings } from "../../chrome/icons";
 import { RowsContextMenu, tidy, type MenuRow } from "../../chrome/menuRows";
 import { heldRows, hostsHeld } from "../../chrome/hostOffline";
-import { registry } from "../../lib/connection/registry";
+import { LOCAL_ENVIRONMENT_ID, registry } from "../../lib/connection/registry";
 import { requestEnvironmentSwitch } from "../../lib/environmentSwitch";
 import { linkMay } from "../../lib/linkMayCore";
 import { threadsToMarkReadOnHost } from "../../lib/markRead";
@@ -16,10 +16,13 @@ import { selectionFor } from "../../lib/threadBatchSelection";
 import { environmentStore } from "../../stores/environment";
 import { shell } from "../../stores/shell";
 import { computerLoadPage } from "../../lib/computerPage";
+import { previewContext } from "../../lib/computerSessions";
+import { platformOf } from "../../lib/hostPlatform";
+import { showScreen } from "../../lib/screens";
 
 /**
  * A computer's menu (docs/DESIGN.md "Computers"): the context menu of its block on Overview, as the rail's retired
- * Hosts row's submenu was. Switch to it, Add workspace here…, its fleet switches (Mark all read, Pause all, Resume
+ * Hosts row's submenu was. Switch to it, Show screen (another Mac's whole screen in Screens), Add workspace here…, its fleet switches (Mark all read, Pause all, Resume
  * all, Stop all, Archive done) counted as the menu opens, with two or more computers the same switches over every
  * computer, and last Settings, its own page there. A key that may only read is offered Switch to and Settings; a
  * computer away past its link's grace holds its own rows, its state their reason.
@@ -48,12 +51,15 @@ export type ComputerMenuFacts = {
   everyUnread: number;
   /** Its link's words while it is away past the grace, else null. */
   held: string | null;
+  /** Another Mac whose whole screen this window may ask to watch (docs/agents/live-video.md "A whole screen"). */
+  screen?: boolean;
 };
 
 /** The rows, as data (DESIGN.md "Panels, modals, menus"). */
 export function computerMenuRows(facts: ComputerMenuFacts): MenuRow[] {
   const own = tidy([
     ...(facts.id !== facts.current ? [{ kind: "item", id: "switch", label: `Switch to ${facts.name}`, icon: LogIn } as const] : []),
+    ...(facts.screen ? [{ kind: "item", id: "screen", label: "Show screen", icon: Eye } as const] : []),
     ...(facts.may
       ? [{ kind: "item", id: "add", label: "Add workspace here…", icon: FolderPlus } as const, { kind: "sep" } as const, ...batchMenuRows(facts.counts, facts.unread)]
       : []),
@@ -93,6 +99,8 @@ function factsOf(id: string): ComputerMenuFacts {
     everyCounts: batchCounts(metas, { ...sel, scope: EVERYWHERE }),
     everyUnread: environments.reduce((n, e) => n + threadsToMarkReadOnHost(metas, e.id).ids.length, 0),
     held: hostsHeld([id]),
+    // a picture is drawn on a desktop alone, of a Mac that is not this one, for a key that may watch
+    screen: previewContext().desktop && id !== LOCAL_ENVIRONMENT_ID && platformOf(id) === "darwin" && linkMay(id, "video.open"),
   };
 }
 
@@ -109,6 +117,10 @@ export function pickComputerRow(pick: string, id: string, onAddWorkspace: (envir
   const verb = every ? pick.slice(EVERY.length) : pick;
   if (verb === "settings") shell.openSettings(computerLoadPage(id));
   else if (verb === "switch") requestEnvironmentSwitch(id);
+  else if (verb === "screen") {
+    showScreen(id);
+    shell.openComputers("screens");
+  }
   else if (verb === "add") onAddWorkspace(id);
   else if (verb === "read") markRead(every ? registry.environmentsSnapshot().map((e) => e.id) : [id]);
   else {

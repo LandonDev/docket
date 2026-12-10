@@ -57,10 +57,11 @@ export const NEVER_SENT: ReadonlySet<string> = new Set(["KeyW", "KeyQ", "KeyN", 
 /**
  * Whose screen he drives, which decides what is never sent: the box's browser every thread shares keeps its chords
  * (`NEVER_SENT`); the Windows VM is his, every chord the guest's (the host still keeps QEMU's own window's Ctrl+Alt
- * keys from it, box/engineFeed.ts).
+ * keys from it, box/engineFeed.ts); a Mac's whole screen is his too, where ⌘ is ⌘ (`macKeyDown`).
  */
-export type DrivenScreen = "browser" | "vm";
-export const drivenScreen = (computer: string): DrivenScreen => (computer.startsWith("vm:") ? "vm" : "browser");
+export type DrivenScreen = "browser" | "vm" | "mac";
+export const drivenScreen = (computer: string): DrivenScreen => (computer.startsWith("vm:") ? "vm" : computer.startsWith("screen:") ? "mac" : "browser");
+const META_LEFT = 227;
 /** In full screen ⌘ with these stays the Mac's: the app switcher and Spotlight. ⌘Q is main's (`closeWindow`), and the menu's Quit when main does not hold the keyboard. */
 export const MAC_KEEPS: ReadonlySet<string> = new Set(["Tab", "Space", "KeyQ"]);
 /** Held together and let go with no other key or button between: the keyboard goes back to the app (`leave`). The way a VM's window lets go. */
@@ -198,6 +199,7 @@ export class VideoInput {
     // any key between, even one the picture does not take, makes ⌘'s release no Windows key
     if (full && !(code && isMeta(code))) this.commandAlone = false;
     if (!code) return false;
+    if (this.opts.screen === "mac") return this.macKeyDown(e, code, leaving);
     if (isMeta(code)) {
       if (!full) return !this.opts.mac;
       // ⌘ alone is only ⌘ with nothing else held
@@ -242,6 +244,46 @@ export class VideoInput {
       return true;
     }
     if (this.opts.screen !== "vm" && control && (NEVER_SENT.has(e.code) || (e.code === "KeyI" && ((this.modifiers & SHIFT_BITS) !== 0 || !!e.shiftKey)))) return true;
+    return this.press(e, code, leaving, full && command);
+  }
+
+  /**
+   * A key down on a Mac's whole screen (docs/agents/live-video.md "A whole screen"), where ⌘ is ⌘. In the window only
+   * the chords that cross elsewhere (⌘C, ⌘X, ⌘A, ⌘Z) and ⌘V go, each as its ⌘ chord, and every other ⌘ chord stays the
+   * app's; in full screen every one goes but the Mac's own (`MAC_KEEPS`) and ⌃⌘F, the way out. ⌘V pastes the far Mac's
+   * own clipboard: his text is not carried there. Off a Mac, his Windows key is ⌘.
+   */
+  private macKeyDown(e: KeyLike, code: number, leaving: boolean): boolean {
+    const full = this.fullScreen && this.opts.mac;
+    if (isMeta(code)) return this.opts.mac && !full ? false : this.press(e, code, leaving, false);
+    const command = this.opts.mac && !!e.command;
+    if (!command) return this.press(e, code, leaving, false);
+    if (!full) {
+      if (!MAC_CHORDS.has(e.code) && e.code !== "KeyV") return false;
+      if (!e.repeat) {
+        this.setModifier(META_LEFT, true);
+        this.emit({ type: "keyDown", key: META_LEFT });
+        this.tap(code);
+        this.setModifier(META_LEFT, false);
+        this.emit({ type: "keyUp", key: META_LEFT });
+      }
+      return true;
+    }
+    if (MAC_KEEPS.has(e.code)) return false;
+    if ((!!e.ctrlKey || (this.modifiers & CONTROL_BITS) !== 0) && e.code === "KeyF") {
+      if (!e.repeat) {
+        this.release();
+        this.opts.leaveFullScreen?.();
+      }
+      return true;
+    }
+    if (!e.repeat) this.releaseCommandKeys();
+    return this.press(e, code, leaving, true);
+  }
+
+  /** The key goes down there and is held; `underCommand`: Chromium will not say when it goes up (`commandKeys`). */
+  private press(e: KeyLike, code: number, leaving: boolean, underCommand: boolean): boolean {
+    if (this.fullScreen && !e.repeat && !this.held.has(code)) this.sendWithheld();
     this.syncCaps(e);
     if (e.code === "CapsLock") return true;
     if (e.repeat || this.held.has(code)) {
@@ -251,7 +293,7 @@ export class VideoInput {
     }
     this.held.add(code);
     this.setModifier(code, true);
-    if (full && command && !isModifier(code)) this.commandKeys.add(code);
+    if (underCommand && !isModifier(code)) this.commandKeys.add(code);
     this.leaving = isModifier(code) && this.chordAlone();
     // in full screen the way out never reaches the guest: the second of the two waits for another key
     if (this.fullScreen && this.leaving && isCtrlOrAlt(code)) this.withheld = code;
@@ -307,7 +349,9 @@ export class VideoInput {
     const code = HID_KEYS[e.code];
     if (!code) return false;
     const full = this.fullScreen && this.opts.mac;
-    if (isMeta(code)) {
+    // on a Mac's screen ⌘ is a key like any other there, and the keys sent under it go up with it
+    if (isMeta(code) && this.opts.screen === "mac") this.releaseCommandKeys();
+    else if (isMeta(code)) {
       if (!full) return !this.opts.mac;
       this.releaseCommandKeys();
       this.dropCommandCtrl();

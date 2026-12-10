@@ -34,6 +34,21 @@ import Testing
         #expect(VideoGeometry.picture(PixelSize(width: 600, height: 2_000), maxEdge: 1_000) == PixelSize(width: 300, height: 1_000))
         #expect(VideoGeometry.picture(PixelSize(width: 3, height: 1), maxEdge: 256) == PixelSize(width: 2, height: 2))
     }
+
+    /// A whole screen (§30): a 3200×1800-point display at scale 2 is 6400×3600 pixels; either edge the host
+    /// asks keeps the picture under the H.264 decode cap of 4096×2304.
+    @Test func aWholeScreenFitsTheDecodeCap() {
+        let pixels = WindowVideoCapture.pixels(CGSize(width: 3_200, height: 1_800), scale: 2)
+        #expect(pixels == PixelSize(width: 6_400, height: 3_600))
+        #expect(VideoGeometry.picture(pixels, maxEdge: 1_920) == PixelSize(width: 1_920, height: 1_080))
+        #expect(VideoGeometry.picture(pixels, maxEdge: 2_560) == PixelSize(width: 2_560, height: 1_440))
+        for edge in [1_920, 2_560] {
+            let picture = VideoGeometry.picture(pixels, maxEdge: edge)
+            #expect(picture.width <= 4_096 && picture.height <= 2_304)
+        }
+        // a display smaller than the edge comes whole
+        #expect(VideoGeometry.picture(WindowVideoCapture.pixels(CGSize(width: 1_440, height: 900), scale: 1), maxEdge: 1_920) == PixelSize(width: 1_440, height: 900))
+    }
 }
 
 /// A stream's side as the encoder sees it: admits what it is told, keeps what comes back.

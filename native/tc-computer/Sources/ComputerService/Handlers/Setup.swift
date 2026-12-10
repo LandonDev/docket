@@ -93,7 +93,8 @@ extension ComputerService {
             os: .init(version: env.system.osVersion(), arch: env.system.arch()),
             permissions: read,
             displays: env.system.displays(),
-            features: env.videoPipe == nil ? computerFeatures.filter { $0 != "video" } : computerFeatures
+            // the whole screen (§30 "A whole screen") rides the same pipe
+            features: env.videoPipe == nil ? computerFeatures.filter { $0 != "video" && $0 != "screen" } : computerFeatures
         ), stale.count)
     }
 

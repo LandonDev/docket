@@ -4,7 +4,8 @@ import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { VIDEO_LINK_EDGE, videoCloseReason, type VideoCloseReason } from '@shared/contract-video'
 import { VIDEO_PUBLISH_MS, VIDEO_PUBLISH_PATH, VideoPublishAnswerSchema, type VideoPublishAnswer, type VideoPublishArgs } from '@shared/contract-videopublish'
-import { MAX_MESSAGE_BYTES, MESSAGE_TYPES, SUBPROTOCOL, messageType } from '@shared/video/nsl1'
+import { MAX_MESSAGE_BYTES, MESSAGE_TYPES, SUBPROTOCOL, encodeInput, messageType } from '@shared/video/nsl1'
+import { screenEdge, screenEnvOf } from '@shared/video/screen'
 import type { RemoteAuth } from '../remote/auth'
 import type { FeedSink, VideoFeed } from './feed'
 import { isPublishViewer, mayAskToWatch, shownKind } from '@shared/video/watchRule'
@@ -48,6 +49,8 @@ export class PublishedFeed implements VideoFeed {
   private readonly held: Uint8Array[] = []
   private closed = false
   private timer: NodeJS.Timeout | null
+  /** the machine takes his input on this stream: a whole screen he drives (`video.drive`) */
+  drives = false
 
   constructor(
     readonly id: string,
@@ -85,6 +88,20 @@ export class PublishedFeed implements VideoFeed {
   }
 
   ack(bytes: Uint8Array): void {
+    this.send(bytes)
+  }
+
+  /** His input, up to the machine as it came: only on a screen he drives, and the machine judges it again. A window takes none. */
+  input(bytes: Uint8Array): void {
+    if (this.drives) this.send(bytes)
+  }
+
+  /** Every key and button he holds goes up on the machine. */
+  release(): void {
+    if (this.drives) this.send(encodeInput({ type: 'releaseAll' }, 1))
+  }
+
+  private send(bytes: Uint8Array): void {
     if (this.closed) return
     try {
       this.socket?.send(bytes)
@@ -92,10 +109,6 @@ export class PublishedFeed implements VideoFeed {
       // the socket is going: its close ends the stream
     }
   }
-
-  // a person's window takes no input through the picture
-  input(): void {}
-  release(): void {}
 
   close(): void {
     if (this.closed) return
@@ -148,21 +161,32 @@ export class VideoPublishing implements VideoSource {
 
   /**
    * Asks `mac` to publish the session it knows as `key`, once the watch rule lets this viewer ask that machine at all;
-   * the machine asks the rule again with its own switch. Every such viewer is across a link: the picture is at most
-   * 1280 on its long edge.
+   * the machine asks the rule again with its own switch. Every such viewer is across a link: a window's picture is at
+   * most 1280 on its long edge, a whole screen's (`screen:<envId>`) 1,920 or, asked, 2,560. `drive` asks for a screen
+   * stream that takes his input, which the machine gives only while its Take over holds.
    */
-  async from(mac: string, key: string, maxEdge: number, viewer: AskViewer): Promise<VideoOpening> {
+  async from(mac: string, key: string, maxEdge: number, viewer: AskViewer, drive = false): Promise<VideoOpening> {
     const shown = shownKind(this.deps.kindOf?.(mac) ?? null)
     if (!isPublishViewer(viewer.kind) || !mayAskToWatch(viewer.kind, shown, { turnedOn: this.deps.turnedOn?.(mac, viewer) === true })) return { ok: false, reason: 'refused' }
     // a machine before S1 reads only `owner`: its unset switch admits his windows, never the phone
     const owner = viewer.kind !== 'phone'
+    const screen = screenEnvOf(key)
+    // a screen is asked of the machine it is, never of another
+    if (screen !== null && screen !== mac) return { ok: false, reason: 'refused' }
     const id = randomBytes(12).toString('base64url')
     const feed = new PublishedFeed(id, () => void this.feeds.delete(id), this.deps.joinMs)
     this.feeds.set(id, feed)
     const { ticket } = this.deps.auth.mintStreamTicket({ stream: id, scope: 'publish', holder: { local: `publish:${mac}` } })
     let answer: VideoPublishAnswer
     try {
-      answer = VideoPublishAnswerSchema.parse(await this.deps.call(mac, { key, publish: id, ticket, maxEdge: Math.min(maxEdge, VIDEO_LINK_EDGE), ...(owner ? { owner: true } : {}), viewer: viewer.kind, viewerName: viewer.name.slice(0, 120) || 'Another computer' }, VIDEO_PUBLISH_MS))
+      const edge = screen !== null ? screenEdge(maxEdge) : Math.min(maxEdge, VIDEO_LINK_EDGE)
+      answer = VideoPublishAnswerSchema.parse(
+        await this.deps.call(
+          mac,
+          { key, publish: id, ticket, maxEdge: edge, ...(owner ? { owner: true } : {}), viewer: viewer.kind, viewerName: viewer.name.slice(0, 120) || 'Another computer', ...(screen !== null && drive ? { drive: true } : {}) },
+          VIDEO_PUBLISH_MS
+        )
+      )
     } catch (err) {
       feed.close()
       // not connected, an older build that does not know the call, or no answer in time
@@ -173,7 +197,11 @@ export class VideoPublishing implements VideoSource {
       feed.close()
       return answer
     }
-    return { ok: true, feed, width: answer.width, height: answer.height, fps: answer.fps, scope: 'watch', tag: `published:${mac}` }
+    if (screen !== null && answer.drive === true) {
+      feed.drives = true
+      return { ok: true, feed, width: answer.width, height: answer.height, fps: answer.fps, scope: 'drive', group: key, tag: key }
+    }
+    return { ok: true, feed, width: answer.width, height: answer.height, fps: answer.fps, scope: 'watch', ...(screen !== null ? { group: key } : {}), tag: screen !== null ? key : `published:${mac}` }
   }
 
   /** Upgrades a publishing machine's request, or answers the status to refuse it with. The ticket is spent whatever the answer. */

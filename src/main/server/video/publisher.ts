@@ -2,8 +2,9 @@ import { WebSocket } from 'ws'
 import type { ServerPush } from '@shared/contract'
 import { LOCAL_PRINCIPAL } from '@shared/capabilities'
 import { VIDEO_CLOSE, type VideoCloseReason, type VideoWatcher } from '@shared/contract-video'
-import { VIDEO_PUBLISH_PATH, VideoPublishParamsSchema, isVideoPeerMethod, type VideoPublishAnswer, type VideoPublishArgs } from '@shared/contract-videopublish'
+import { VIDEO_PUBLISH_PATH, VideoDriveParamsSchema, VideoPublishParamsSchema, isVideoPeerMethod, type VideoDriveAnswer, type VideoDriveArgs, type VideoPublishAnswer, type VideoPublishArgs } from '@shared/contract-videopublish'
 import { MESSAGE_TYPES, SUBPROTOCOL, messageType } from '@shared/video/nsl1'
+import { screenEnvOf } from '@shared/video/screen'
 import type { PublishViewer } from '@shared/video/watchRule'
 import { servePeerCall, type LinkRequest } from '../remote/peerCalls'
 import type { VideoFeed } from './feed'
@@ -34,8 +35,10 @@ export interface VideoPublisherDeps {
   remote(owner?: boolean): boolean
   /** the watch rule on this machine, with its own switch and kind (shared/video/watchRule.ts); absent, the switch as `remote` reads it */
   watch?(viewer: PublishViewer): boolean
-  /** this machine's windows as a source (computer/videoFeed.ts) */
+  /** this machine's windows as a source (computer/videoFeed.ts), and its whole screen (computer/screenVideo.ts) */
   source: Pick<VideoSource, 'open'>
+  /** his Take over or Hand back of this machine's whole screen (computer/screenVideo.ts `ScreenDrive`); absent, refused */
+  drive?: { drive(args: VideoDriveArgs): VideoDriveAnswer; driving(): boolean; handBack(): void; onChange(fn: (driving: boolean) => void): () => void }
   /** where a saved host's listener is, as this machine dials it; null for a host it does not know */
   urlOf(envId: string): string | null
   link(envId: string): LinkRequest | null
@@ -53,20 +56,39 @@ export function publishUrl(rpcUrl: string, publish: string, ticket: string): str
   return url.toString()
 }
 
+/** How long a Take over outlives its last screen stream. */
+export const SCREEN_DRIVE_GRACE_MS = 5_000
+
 export class VideoPublisher {
   /** every stream being published now: its feed, the socket it goes up, and who watches it (the sign) */
-  private readonly live = new Set<{ feed: VideoFeed; socket: UpSocket; watcher: VideoWatcher; stop: () => void }>()
+  private readonly live = new Set<{ feed: VideoFeed; socket: UpSocket; watcher: VideoWatcher; screen: boolean; drives: boolean; stop: () => void }>()
   private readonly listeners = new Set<(watchers: VideoWatcher[]) => void>()
   private seq = 0
+  private handBackTimer: NodeJS.Timeout | null = null
 
-  constructor(private readonly deps: VideoPublisherDeps) {}
+  constructor(private readonly deps: VideoPublisherDeps) {
+    // the sign says who drives the screen as the Take over starts and ends
+    deps.drive?.onChange(() => this.told())
+  }
 
   onPeerPush(envId: string, push: ServerPush): boolean {
     if (push.push !== 'peer.call' || !isVideoPeerMethod(push.method)) return false
     const request = this.deps.link(envId)
     if (!request) return true
-    void servePeerCall(push, envId, (_method, params, ctx) => this.publish(ctx.from, VideoPublishParamsSchema.parse(params).args), request, this.deps.log)
+    void servePeerCall(
+      push,
+      envId,
+      async (method, params, ctx) => (method === 'video.drive' ? this.drive(VideoDriveParamsSchema.parse(params).args) : this.publish(ctx.from, VideoPublishParamsSchema.parse(params).args)),
+      request,
+      this.deps.log
+    )
     return true
+  }
+
+  /** `video.drive`: his Take over or Hand back of this machine's whole screen, judged by the screen's own rules. */
+  drive(args: VideoDriveArgs): VideoDriveAnswer {
+    if (!this.deps.drive || !screenEnvOf(args.key)) return { ok: false, reason: 'This computer takes no input from the picture.' }
+    return this.deps.drive.drive(args)
   }
 
   /** `video.publish` from a host this machine has saved. */
@@ -79,7 +101,8 @@ export class VideoPublisher {
     const base = this.deps.urlOf(from)
     if (!base) return { ok: false, reason: 'refused' }
     // the viewer is his, on a device that host answers for: the question here is only whether this machine publishes
-    const opening = await this.deps.source.open({ thread: args.key, maxEdge: args.maxEdge, take: false, drive: false, principal: LOCAL_PRINCIPAL, local: false, published: true, ...(owner ? { owner: true } : {}) })
+    const screen = screenEnvOf(args.key) !== null
+    const opening = await this.deps.source.open({ thread: args.key, maxEdge: args.maxEdge, take: false, drive: screen && args.drive === true, principal: LOCAL_PRINCIPAL, local: false, published: true, ...(owner ? { owner: true } : {}) })
     if (!opening) return { ok: false, reason: 'unsupported' }
     if (!opening.ok) return opening
     // he may have turned it off while the window's stream was starting
@@ -94,12 +117,14 @@ export class VideoPublisher {
       name: args.viewerName ?? 'Another computer',
       since: (this.deps.now ?? Date.now)()
     }
+    const drives = opening.scope === 'drive'
     let over = false
     const stop = (code?: number, reason?: string): void => {
       if (over) return
       over = true
       this.live.delete(entry)
       this.told()
+      if (screen) this.handBackSoon()
       opening.feed.close()
       try {
         socket.close(code, reason)
@@ -107,7 +132,7 @@ export class VideoPublisher {
         // closed already
       }
     }
-    const entry = { feed: opening.feed, socket, watcher, stop: () => stop(VIDEO_CLOSE.ended, 'ended') }
+    const entry = { feed: opening.feed, socket, watcher, screen, drives, stop: () => stop(VIDEO_CLOSE.ended, 'ended') }
     this.live.add(entry)
     this.told()
     socket.on('open', () => {
@@ -127,15 +152,30 @@ export class VideoPublisher {
     socket.on('message', (data, isBinary) => {
       if (!isBinary || over) return
       const bytes = Array.isArray(data) ? Buffer.concat(data) : data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-      // the host passes the viewer's acks down, and nothing else is taken
-      if (messageType(bytes) === MESSAGE_TYPES.ack) opening.feed.ack(bytes)
+      // the host passes the viewer's acks down, and his input on a screen he drives; nothing else is taken
+      const type = messageType(bytes)
+      if (type === MESSAGE_TYPES.ack) opening.feed.ack(bytes)
+      else if (type === MESSAGE_TYPES.input && drives) opening.feed.input(bytes)
     })
     socket.on('close', () => stop())
     socket.on('error', (err) => {
       this.deps.log?.(`video: the publish socket failed (${err.message})`)
       stop()
     })
-    return { ok: true, width: opening.width, height: opening.height, fps: opening.fps }
+    return { ok: true, width: opening.width, height: opening.height, fps: opening.fps, ...(drives ? { drive: true } : {}) }
+  }
+
+  /**
+   * A Take over ends with the last screen stream: a window that closed or crashed never hands back. Its own new stream
+   * after Take over comes within the grace, so the swap of a watch stream for a drive stream keeps it.
+   */
+  private handBackSoon(): void {
+    if (this.handBackTimer) clearTimeout(this.handBackTimer)
+    this.handBackTimer = setTimeout(() => {
+      this.handBackTimer = null
+      if (![...this.live].some((e) => e.screen)) this.deps.drive?.handBack()
+    }, SCREEN_DRIVE_GRACE_MS)
+    this.handBackTimer.unref?.()
   }
 
   /** How many streams this machine is publishing now. */
@@ -143,9 +183,10 @@ export class VideoPublisher {
     return this.live.size
   }
 
-  /** Who watches this machine now, one row a stream, oldest first: the sign on it (`video.watchers`). */
+  /** Who watches this machine now, one row a stream, oldest first: the sign on it (`video.watchers`). A screen's row says whether he drives it. */
   watchers(): VideoWatcher[] {
-    return [...this.live].map((e) => e.watcher)
+    const driving = this.deps.drive?.driving() === true
+    return [...this.live].map((e) => (e.screen ? { ...e.watcher, screen: true, ...(e.drives && driving ? { driving: true } : {}) } : e.watcher))
   }
 
   /** Told the watchers at each change; answers its own removal. */
@@ -154,9 +195,10 @@ export class VideoPublisher {
     return () => void this.listeners.delete(fn)
   }
 
-  /** His Stop on the watched machine: one watcher's stream, or every one. */
+  /** His Stop on the watched machine: one watcher's stream, or every one. A Take over ends with the last screen stream. */
   stop(id?: string): void {
     for (const e of [...this.live]) if (!id || e.watcher.id === id) e.stop()
+    if (![...this.live].some((e) => e.screen)) this.deps.drive?.handBack()
   }
 
   private told(): void {

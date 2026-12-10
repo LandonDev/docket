@@ -5,7 +5,7 @@
 public let computerProtocol: Int = 1
 
 /// What each side may speak beyond protocol 1 (COMPUTER_FEATURES); `initialize` names them both ways.
-public let computerFeatures: [String] = ["front", "commit", "save_as", "video", "ax-timeout", "wait-until"]
+public let computerFeatures: [String] = ["front", "commit", "save_as", "video", "ax-timeout", "wait-until", "screen"]
 
 /// Every number the service applies when the host leaves a field out, and its own limits.
 public enum ComputerDefaults {
@@ -90,6 +90,10 @@ public enum ComputerDefaults {
         public static let sharpenFrames = 4
         public static let pipeFd = 3
         public static let pipeIdBytes = 4
+    }
+    public enum ScreenStream {
+        public static let defaultEdge = 1920
+        public static let sharpEdge = 2560
     }
     public enum EscapeWatch {
         public static let leaseMs = 30000

@@ -590,3 +590,47 @@ describe("pointer delivery", () => {
     r.detach();
   });
 });
+
+describe("a Mac's whole screen", () => {
+  it("is driven as a Mac: its key is screen:<envId>", () => {
+    expect(drivenScreen("screen:env_mini")).toBe("mac");
+    expect(drivenScreen("vm:windows")).toBe("vm");
+    expect(drivenScreen("browser:p1")).toBe("browser");
+  });
+
+  it("in the window sends copy, cut, select all, undo and paste as their ⌘ chords, and leaves every other ⌘ chord to the app", () => {
+    const r = rig(true, "mac");
+    expect(r.input.keyDown({ code: "MetaLeft", command: true })).toBe(false);
+    expect(r.input.keyDown({ code: "KeyC", command: true })).toBe(true);
+    // ⌘V types the far Mac's own clipboard: his text is not carried there
+    expect(r.input.keyDown({ code: "KeyV", command: true })).toBe(true);
+    expect(r.pastes()).toBe(0);
+    expect(r.keys()).toEqual(["+227", "+6", "-6", "-227", "+227", "+25", "-25", "-227"]);
+    r.sent.length = 0;
+    expect(r.input.keyDown({ code: "KeyW", command: true })).toBe(false);
+    expect(r.input.keyUp({ code: "MetaLeft" })).toBe(false);
+    expect(r.sent).toEqual([]);
+    // a plain key, and Ctrl with it, are sent as they are: none is kept from his own Mac
+    r.input.keyDown({ code: "ControlLeft", ctrlKey: true });
+    r.input.keyDown({ code: "KeyW", ctrlKey: true });
+    expect(r.keys()).toEqual(["+224", "+26"]);
+  });
+
+  it("in full screen holds ⌘ as ⌘ for every chord but the Mac's own, and lets go of a key sent under it", () => {
+    const r = rig(true, "mac");
+    r.input.fullScreen = true;
+    expect(r.input.keyDown({ code: "MetaLeft", command: true })).toBe(true);
+    expect(r.input.keyDown({ code: "KeyW", command: true })).toBe(true);
+    expect(r.input.keyDown({ code: "Tab", command: true })).toBe(false);
+    expect(r.input.keyUp({ code: "MetaLeft" })).toBe(true);
+    expect(r.keys()).toEqual(["+227", "+26", "-26", "-227"]);
+    expect(r.sent.at(-2)!.modifiers).toBe(1 << 3);
+  });
+
+  it("off a Mac takes his Windows key for ⌘", () => {
+    const r = rig(false, "mac");
+    expect(r.input.keyDown({ code: "MetaLeft" })).toBe(true);
+    expect(r.input.keyDown({ code: "KeyC" })).toBe(true);
+    expect(r.keys()).toEqual(["+227", "+6"]);
+  });
+});

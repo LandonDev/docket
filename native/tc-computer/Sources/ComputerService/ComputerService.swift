@@ -29,6 +29,7 @@ public final class ComputerService: @unchecked Sendable {
     let capture: any CaptureSource
     let input: any InputPerforming
     let escape: EscapeWatch
+    let screenInput: any ScreenEventPosting
     /// a new one per process: every element index from another epoch is stale
     public let epoch = UUID().uuidString
 
@@ -45,9 +46,9 @@ public final class ComputerService: @unchecked Sendable {
     var permissions = Permissions(accessibility: false, screenRecording: false)
     var clipboard: ClipboardWatchRule?
     var streams: [String: StreamEntry] = [:]
-    /// live video (§30): the streams by number, each window's one capture, the flow's clock
+    /// live video (§30): the streams by number, each window's (and the screen's) one capture, the flow's clock
     var videos: [Int: VideoStream] = [:]
-    var windowVideos: [UInt32: WindowVideoEntry] = [:]
+    var videoCaptures: [VideoSource: WindowVideoEntry] = [:]
     var nextVideo = 0
     var videoClock: DispatchSourceTimer?
     /// the agent's last click per session × window, for a stream that starts after it (P2)
@@ -87,6 +88,7 @@ public final class ComputerService: @unchecked Sendable {
             onPersonInput: { pid, tokens in relay.service?.personInput(pid: pid, tokens: tokens) },
             onHeld: { event in relay.service?.held.handle(event) }
         ))
+        self.screenInput = modules.screenInput()
         self.escape = EscapeWatch(
             makeTap: modules.escapeTap,
             now: { [system = environment.system] in system.now() },

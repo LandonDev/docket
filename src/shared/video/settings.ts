@@ -18,3 +18,10 @@ export const videoRemoteOn = (value: string | null | undefined, o: { owner?: boo
   value === '1' || (value == null && !!o.owner && !o.given)
 /** What the switch shows: on when turned on, or unset on a machine that is not a given computer. */
 export const videoRemoteShown = (value: string | null | undefined, given = false): boolean => value === '1' || (value == null && !given)
+
+/**
+ * His Take over of this computer's whole screen from another of his (docs/agents/live-video.md "A whole screen") is
+ * refused while he uses it, unless he turned this on here. Only this computer's own desktop sets it.
+ */
+export const SCREEN_TAKEOVER_SETTING = 'computer.screen.takeover'
+export const screenTakeoverWhileHere = (value: string | null | undefined): boolean => value === '1'
