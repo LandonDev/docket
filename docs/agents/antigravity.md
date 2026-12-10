@@ -990,7 +990,7 @@ Antigravity is offered for Work where agy is installed and signed in. A
 Work thread's agy runs fenced: its own gemini dir and an empty root, put
 back before every start, every built-in plugin off by name, checked when
 the session opens and watched while it runs (src/main/server/antigravityWork.ts).
-The account, the sources table, the proof on the real agy offline and what
+The account, the sources table, the proof on the real agy offline (fence-antigravity.proof.test.ts) and what
 stands are in [work-scope.md](work-scope.md) "Antigravity".
 
 ## Live proof

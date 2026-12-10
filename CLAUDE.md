@@ -184,24 +184,15 @@ Read the file a task touches before changing that subject.
   and skills scope. [docs/agents/muse-code.md](docs/agents/muse-code.md)
 - **Antigravity** — provider `antigravity`: Google's unmodified `agy acp` per thread over ACP; agy holds the
   Google token and Docket never reads, syncs or logs it. Hidden until `agy` is installed and signed in on
-  that host (`antigravityOffered`, src/shared/antigravity.ts; `offeredProviders`, catalog.ts); aliax-core's
-  `antigravity` rows are host-local metadata with no secret (`<slot>@<host>`, `NoSecretError` refusals).
-  The driver (drivers/antigravity.ts, harness/antigravityEngine.ts) takes no gateway lane; fixtures per
-  pinned agy version under drivers/fixtures/antigravity, played by harness/antigravityFakeAcp.mjs.
-  Sign-in is agy's own `--login`, its link out and his code to its stdin alone (server/antigravitySignIn.ts,
-  `antigravity.signIn.*`, aliax/views/GoogleSignInDialog.tsx).
-  A thread holds its Google account: his pick moves it (`session.reroute {account}`), failover is a switch on
-  by default (`limits.agySwitch`), never off a pin (`hold` in `chooseAccount`).
-  Work threads run fenced: own config dir and empty root per start, built-ins off by name, watched
-  (antigravityWork.ts; offline proof fence-antigravity.proof.test.ts). agy's checklist (ACP `plan`,
-  `update_steps`) lands as `update_plan` calls the todo fold counts (antigravityProtocol.ts `planItems`,
-  toAgentEvent.ts), so the board's tally, percent and ETA steps move as on every provider. A host line goes
-  into an open prompt alone as a steer (`whisper`); a command agy runs in the background holds the thread in
-  `watching`, since agy keeps its prompt open until the command ends. agy's own
-  `invoke_subagent` and `ask_question` are refused by Docket's `hooks.json` in every profile (`agyHooksJson`); it asks
-  through the bridge's `ask_user_question`, a real card by the registry's `askQuestions`, 150 s a call under agy's 3-minute MCP cut; a subagent's
-  `<uuid>:call_…` frames make no rows (`isSubagentCall`). Google's mid-stream 400 goes on once in a fresh session from the
-  thread's history (`refused`, `AGY_FRESH_SESSION`); app tool answers are cut at 40 KB for agy (`capToolResult`).
+  that host (`antigravityOffered`, src/shared/antigravity.ts; `offeredProviders`); aliax-core's `antigravity`
+  rows hold no secret (`NoSecretError`). The driver (drivers/antigravity.ts, harness/antigravityEngine.ts) takes
+  no gateway lane; fixtures per agy version, played by harness/antigravityFakeAcp.mjs. Sign-in is agy's own
+  `--login` (server/antigravitySignIn.ts). A thread holds its Google account; failover (`limits.agySwitch`)
+  never moves a pin (`chooseAccount`). Work threads run fenced (antigravityWork.ts). Its checklist counts as
+  `update_plan` (`planItems`); a host line is a steer (`whisper`); a background command holds `watching`.
+  agy's `invoke_subagent` and `ask_question` are refused (`agyHooksJson`): it asks through the bridge's
+  `ask_user_question`; subagent frames make no rows (`isSubagentCall`); a mid-stream 400 goes on in a fresh
+  session (`AGY_FRESH_SESSION`); answers cut at 40 KB (`capToolResult`).
   [docs/agents/antigravity.md](docs/agents/antigravity.md)
 - **The giver** — `give`, `device` (devices/). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
 - **Several computers** — the box, his Macs and PCs as hosts. The hardware stamp (src/main/hardwareId.ts, `peer.register`,
@@ -257,14 +248,11 @@ Read the file a task touches before changing that subject.
   code is src/main/server/work/winvm/machine/.
   [docs/agents/windows-vm.md](docs/agents/windows-vm.md)
 - **The Windows VM's keeper** — the `standing` rig instance as Work threads' computer: the `winvm`
-  pillar's states, `work.winvm.*`, setup with tcuser's policies, wake, hibernate when idle and at a stop of the
-  box's service (stop signals blocked, a watcher), restore points taken asleep (disk, firmware, TPM, device);
-  live resize on his press (virtio-gpu by `run/machine.json`, the door's `display.set`, §29.9);
-  the `windows_*` tools on a third `ComputerService` via the guest's door (work/winvm/vm.ts), one
-  thread at a time; drags §29.4.3; a door for the Office helper as tcuser (`tc-office.exe`, built in the guest,
-  winvm/helperDoor.ts), under `conhost --headless`; QEMU's GTK window on a display of its own (`qemu-window`, winvm/window.ts), its
-  `vm:windows` video source and idle row (winvm/picture.ts), QMP's 4 fps picture else; `windows_put`/`windows_get` (files.ts) and his clipboard in and out
-  (clipboard.ts, §29.8); Take over (drive.ts), thread click rings (vm.ts), Settings → Windows VM, `e2e-winvm-work.ts`.
+  pillar's states, `work.winvm.*`, setup, wake, hibernate when idle and at a stop of the box's service,
+  restore points taken asleep; live resize on his press (`display.set`, §29.9); the `windows_*` tools on a
+  third `ComputerService` via the guest's door (work/winvm/vm.ts), one thread at a time; the Office helper's
+  door (winvm/helperDoor.ts); QEMU's window (winvm/window.ts) and `vm:windows` video (winvm/picture.ts);
+  `windows_put`/`windows_get` (files.ts), clipboard (clipboard.ts), Take over (drive.ts), `e2e-winvm-work.ts`.
   [docs/agents/work-winvm.md](docs/agents/work-winvm.md)
 - **Live Office in a Files tab** — a shared .docx/.xlsx/.pptx opens in TempCode's editor or live in Office for
   the web, per file (`work_office_live`), in a fenced `<webview>` (src/main/officeLive.ts: tickets, a session per
