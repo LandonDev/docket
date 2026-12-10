@@ -9,6 +9,7 @@ import { openLetter, type Grant, type Letter, type LetterAccount, type LetterHea
 import { canonicalJson, signBytes } from '@shared/devices/keys'
 import type { DeviceIdentities } from './identity'
 import { givenHost } from './hostRules'
+import { BOUND_KINDS, type BoundKind } from '@shared/computerKind'
 
 /**
  * A given computer's half of the mailbox (docs/agents/pc-setup.md "A given
@@ -100,6 +101,8 @@ export interface GivenState {
   /** The applied letter whose ack the box has not taken yet. */
   unacked?: { letterId: string; seq: number; digest: string }
   removalId?: string
+  /** Its kind as the giver's newest manifest says it (shared/computerKind.ts); none before one said. */
+  kind?: BoundKind
 }
 
 interface Wipe {
@@ -247,6 +250,11 @@ export class GivenComputer {
     return this.pins() !== null
   }
 
+  /** Whether the giver's newest manifest made this computer one of his own (hostRules.givenHost.own). */
+  isOwn(): boolean {
+    return this.current()?.state.kind === 'own'
+  }
+
   isBox(envId: string): boolean {
     return this.pins()?.box.envId === envId
   }
@@ -366,6 +374,7 @@ export class GivenComputer {
       )
       this.deps.sealEnvironmentKey?.(input.box.envId)
       givenHost.current = () => this.isGiven()
+      givenHost.own = () => this.isOwn()
       this.log(`pinned ${input.giver.name} through ${input.box.envId}, generation ${input.generation}`)
     })
     this.deps.changed?.()
@@ -393,6 +402,7 @@ export class GivenComputer {
   /** Boot: the host rule, an unfinished wipe resumed, deny-marked rows still in the vault dropped, the lease armed. */
   start(): void {
     givenHost.current = () => this.isGiven()
+    givenHost.own = () => this.isOwn()
     const wipe = this.wipeJournal()
     if (wipe) {
       void this.wipe(wipe.removalId)
@@ -570,7 +580,9 @@ export class GivenComputer {
       this.deps.crashAfter?.('reconcile')
       // 3. Commit.
       const grants = accepted.map(grantOf)
-      this.saveState({ ...cur.state, lastSeq: header.seq, leaseUntil: header.leaseUntil, since: header.issuedAt, rows, grants, unacked: ackRef(header) })
+      // A manifest says the computer's kind, signed by the giver: one of his own takes what an own computer takes here.
+      const said = header.kind === 'manifest' ? kindOf(body.extra?.kind) : undefined
+      this.saveState({ ...cur.state, lastSeq: header.seq, leaseUntil: header.leaseUntil, since: header.issuedAt, rows, grants, unacked: ackRef(header), ...(said ? { kind: said } : {}) })
       this.deps.crashAfter?.('commit')
       this.log(`letter ${seq}: ${header.kind} applied (${rows.length} held, ${dropped.length} dropped)`)
       this.armLease()
@@ -926,6 +938,18 @@ export class GivenComputer {
     this.leaseTimer = this.farewellRetry = null
   }
 }
+
+/** The kind the giver's newest manifest gave, read from the settings row alone: for what runs before the computer starts (keeper). */
+export function storedKind(store: { getSetting(key: string): string | null }): BoundKind | null {
+  try {
+    const raw = store.getSetting(GIVEN_SETTING)
+    return raw ? (kindOf((JSON.parse(raw) as { kind?: unknown }).kind) ?? null) : null
+  } catch {
+    return null
+  }
+}
+
+const kindOf = (raw: unknown): BoundKind | undefined => (BOUND_KINDS as readonly unknown[]).includes(raw) ? (raw as BoundKind) : undefined
 
 const grantOf = (a: LetterAccount): Grant => ({ service: a.service, account: a.account, kind: a.kind, ...(a.owner ? { owner: a.owner } : {}) })
 

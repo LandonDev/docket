@@ -257,6 +257,7 @@ public enum Capability: RawRepresentable, Codable, Hashable, Sendable {
     case give
     case device
     case pending
+    case own
     /// A value this build does not know; `rawValue` keeps it.
     case unknown(String)
 
@@ -269,6 +270,7 @@ public enum Capability: RawRepresentable, Codable, Hashable, Sendable {
         case "give": self = .give
         case "device": self = .device
         case "pending": self = .pending
+        case "own": self = .own
         default: self = .unknown(rawValue)
         }
     }
@@ -282,6 +284,7 @@ public enum Capability: RawRepresentable, Codable, Hashable, Sendable {
         case .give: "give"
         case .device: "device"
         case .pending: "pending"
+        case .own: "own"
         case .unknown(let value): value
         }
     }

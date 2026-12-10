@@ -341,6 +341,23 @@ describe("setting up a new computer", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
+  it("makes one of his own computers, or a managed one only with who manages it and its job", async () => {
+    workspaces.list = [
+      { id: "w1", name: "Purdue", kind: "work", sector: "purdue" },
+      { id: "w2", name: "Hypixel", kind: "work", sector: "hypixel" },
+    ];
+    answers["devices.setup.make"] = { link: LINK, expiresAt: Date.now() + 15 * 60_000, pairingId: "p1" };
+    render(<AddComputerDialog ask={{ way: "setup" }} onClose={() => {}} />);
+    name("Mac mini");
+    expect((screen.getByRole("radio", { name: "Given" }) as HTMLElement).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByText("Managed by someone else"));
+    // Managed waits for who manages it.
+    expect((screen.getByRole("button", { name: "Make the link" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText("One of my own computers"));
+    await press("Make the link");
+    expect(made("devices.setup.make")[0].params).toMatchObject({ name: "Mac mini", kind: { kind: "own" } });
+  });
+
   it("leaves LifeOS and its reader off while this Mac's Work is not signed in", () => {
     render(<AddComputerDialog ask={{ way: "setup" }} onClose={() => {}} />);
     expect(screen.getByRole("checkbox", { name: "LifeOS signed in" }).getAttribute("aria-checked")).toBe("false");

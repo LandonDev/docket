@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { HOST_FEATURES, type Principal } from '@shared/capabilities'
+import { HOST_FEATURES, type Capability, type Principal } from '@shared/capabilities'
 import { ClientRequestSchema, type ServerFrame, type ServerPush } from '@shared/contract'
 import { RELAY_HOSTS_MAX, relayRefusal, type HostPresence, type RelayFacadeResult, type RelayOpenResult, type RelayPrincipal } from '@shared/contract-relay'
 import { PeerOfflineError, type PeerInfo } from './peerCalls'
@@ -424,6 +424,26 @@ describe('HostRelay lanes', () => {
       { id: '5', ok: false, error: expect.stringMatching(/^bad request: /) }
     ])
     expect(transport.frames).toEqual([])
+  })
+
+  it("a lane from one of his own computers reaches nothing on a computer the box binds as given, and goes to an own one with `own` beside the caps", async () => {
+    const ctx = make()
+    ctx.calls.register('env_mac', { name: 'Studio', build, presence: { screen: 'unlocked', power: 'awake', at: T0 } })
+    const kinds = new Map<string, { kind: 'own' | 'given'; managed: null }>([['env_mac', { kind: 'given', managed: null }]])
+    ctx.relay.setKindOf((envId) => kinds.get(envId) ?? null)
+    const ws = new FakeWs()
+    const ownKey = { ...principal(['read', 'operate', 'approve']), caps: ['approve', 'device', 'operate', 'read', 'own'] as Capability[], provedEnv: 'env_mini' }
+    ctx.relay.attachRelayed(ws, ownKey, 'env_mac')
+    await tick()
+    expect(ctx.transport.opens[0].principal).toEqual({ keyId: 'k1', name: 'Phone', audience: 'client', caps: ['approve', 'device', 'operate', 'read'], own: 'env_mini' })
+    ws.request('1', 'session.list', {})
+    await tick()
+    expect(ws.answers()).toEqual([{ id: '1', ok: false, error: 'forbidden: session.list is not for one of his own computers there' }])
+    expect(ctx.transport.frames).toEqual([])
+    kinds.set('env_mac', { kind: 'own', managed: null })
+    ws.request('2', 'session.list', {})
+    await tick()
+    expect(ctx.transport.frames).toHaveLength(1)
   })
 
   it('answers the key\'s own remote.push.* rows on the box, and activity with null', async () => {

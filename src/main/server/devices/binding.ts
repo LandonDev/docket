@@ -231,16 +231,26 @@ export class DeviceBindings {
   }
 
   /**
-   * devices.kind (give, on the box): mark a live or pending computer given or managed. Only the giver's key reaches
-   * this (capabilities.ts), so no computer sets its own kind; `own` is lane B1's and is not set here.
+   * devices.kind (give, on the box): mark a live or pending computer given, one of his own, or managed. Only the
+   * giver's key reaches this (capabilities.ts), so no computer sets its own kind. The caller closes the key's
+   * sockets after, so each opens again holding `own` or not (`ownKey`).
    */
-  setKind(params: { envId: string; kind: 'given' } | { envId: string; kind: 'managed'; by: string; sector: string }): Result<{ binding: DeviceBinding }> {
+  setKind(params: { envId: string; kind: 'given' | 'own' } | { envId: string; kind: 'managed'; by: string; sector: string }): Result<{ binding: DeviceBinding }> {
     const prior = this.row(params.envId)
     if (!prior || prior.state === 'retired' || prior.state === 'removing') return { ok: false, error: `${params.envId} is no computer set up here` }
     const managed: ManagedBy | null = params.kind === 'managed' ? { by: params.by, sector: params.sector } : null
     this.db.prepare(`UPDATE device_bindings SET computer_kind = ?, managed_by = ?, managed_sector = ? WHERE env_id = ?`).run(params.kind, managed?.by ?? null, managed?.sector ?? null, params.envId)
     this.log(`${params.envId} is now ${params.kind}${managed ? ` (by ${managed.by}, sector ${managed.sector})` : ''}`)
     return { ok: true, binding: this.get(params.envId)! }
+  }
+
+  /**
+   * Whether a key is one of his own computers' now: its binding is live and of kind `own`. The box's auth adds
+   * `own` to the key's principal while this holds (remote/auth.ts `setOwnKey`); Remove ends it with the binding.
+   */
+  ownKey(keyId: string): boolean {
+    const b = this.byKey(keyId)
+    return !!b && b.computerKind === 'own' && this.live(b.envId)
   }
 
   /** The kind the box holds for an env id, null for a host it binds none for (the giver, an old full key, the box). */
@@ -330,12 +340,17 @@ export class DeviceBindings {
   /**
    * The gate ahead of every request on a remote socket: a key in farewell is
    * refused everything here; a device key's socket that has not proved is
-   * refused all but devices.challenge and peer.register.
+   * refused all but devices.challenge and peer.register. A lane the box
+   * relays for one of his own computers carries the box's proof (`provedEnv`,
+   * relayServe.ts): this host binds nothing to check it against, and the
+   * giver's fence (hostRules.ts `ownFenceRefusal`) rules what it may do.
+   * A given computer's relayed lane still proves nothing here.
    */
   socketRefusal(principal: Principal, connection: number, method: string): string | null {
     if (principal.kind !== 'remote') return null
     if (this.deps.inFarewell?.(principal.keyId)) return 'forbidden: farewell: this key reaches only /api/farewell'
     if (!principal.caps.includes('device') || BEFORE_PROOF.has(method)) return null
+    if (principal.via && principal.ownLane && principal.provedEnv) return null
     return this.proved.has(connection) ? null : `forbidden: ${method} needs this socket's proof (devices.challenge, then peer.register)`
   }
 

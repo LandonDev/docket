@@ -5,7 +5,7 @@ import type { Principal } from '@shared/capabilities'
 import type { SessionRegistry } from '../sessions'
 import type { RemoteAuth } from './auth'
 import { decodeAgentId, encodeAgentId } from '@shared/contract-crosshost'
-import { RELAY_FACADE_MS, relayState, type RelayPrincipal } from '@shared/contract-relay'
+import { RELAY_FACADE_MS, relayPrincipalOf, relayState, type RelayPrincipal } from '@shared/contract-relay'
 import { FACADE_TOOLS, FacadeError, callFacade, hostRowOf, selfHostRow, type FacadeContext, type HostRow, type SessionRow } from './facade'
 import { HttpError, type RequestContext } from './listener'
 import type { RelayFacadeHosts } from './relay'
@@ -419,7 +419,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
               environmentId: options.environmentId ?? 'local',
               hostName: options.hostName,
               relay: options.relay,
-              principal: { keyId: principal.keyId, name: principal.name, audience: principal.audience, caps: principal.caps },
+              principal: relayPrincipalOf(principal),
               local: (tool, args) => callFacade(facade, tool, args)
             },
             name,

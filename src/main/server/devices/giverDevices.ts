@@ -4,6 +4,7 @@ import type { StoredProfile } from 'aliax-core/vault'
 import { forTransfer, hasRefresh } from 'aliax-core/sync'
 import { LEASE_MS, type ComputerRow, type DeviceBinding, type DeviceIdentity } from '@shared/contract-devices'
 import type { BoundKind, ManagedBy } from '@shared/computerKind'
+import { bridgeOf } from '../remote/linkDefaults'
 import { sealLetter, type Grant, type Letter, type LetterAccount, type LetterHeader, type LetterKind } from '@shared/devices/envelope'
 import type { DeviceKeys } from '@shared/devices/keys'
 import { givenAccountsStatus, type SyncStatus } from '@shared/syncStatus'
@@ -52,6 +53,8 @@ export interface GivenComputer {
   unsent?: Letter
   /** Its kind as the box last answered devices.kind; the box's binding wins when the list reads it. */
   kind?: BoundKind
+  /** He turned this `own` computer on at the giver: it may start threads here (`opened`). */
+  open?: boolean
   managed?: ManagedBy | null
 }
 
@@ -266,10 +269,14 @@ export class GiverDevices {
     if (c.state === 'stopped') return Promise.resolve(false)
     const box = this.deps.box()
     if (!box) return Promise.resolve(false)
+    // Each manifest says the computer's kind too, so the computer knows it is one of his own on the giver's word;
+    // one of his own also takes what this Mac lets the box do (remote/linkDefaults.ts takeOwnBridge).
     return this.send(envId, 'manifest', (cur) => {
-      if (!cur.accounts) return { accounts: [], extra: { meta: {} } }
+      const kind = cur.kind ?? 'given'
+      const said = { kind, ...(kind === 'own' ? { bridge: bridgeOf(this.deps.store, box.envId) } : {}) }
+      if (!cur.accounts) return { accounts: [], extra: { meta: {}, ...said } }
       const g = grantsFor(this.deps.source, box.envId)
-      return { accounts: g.accounts, extra: { meta: g.meta } }
+      return { accounts: g.accounts, extra: { meta: g.meta, ...said } }
     })
   }
 
@@ -368,15 +375,34 @@ export class GiverDevices {
   }
 
   /**
-   * Mark a computer given or managed: the box holds it on the binding (devices.kind, give) and this Mac keeps
-   * what it answered. False when the computer is not this Mac's or the box is out of reach.
+   * Mark a computer given, one of his own, or managed: the box holds it on the binding (devices.kind, give), this
+   * Mac keeps what it answered, and a manifest tells the computer. Leaving `own` closes the giver's fence to it
+   * again. False when the computer is not this Mac's or the box is out of reach.
    */
-  async setKind(envId: string, kind: 'given' | 'managed', managed?: ManagedBy): Promise<boolean> {
+  async setKind(envId: string, kind: BoundKind, managed?: ManagedBy): Promise<boolean> {
     const box = this.deps.box()
     if (!box || !this.list().some((c) => c.envId === envId)) return false
     if (kind === 'managed' && !managed) throw new Error('a managed computer names who administers it')
     const { binding } = await box.request<{ binding: DeviceBinding }>('devices.kind', { envId, kind, ...(kind === 'managed' ? managed : {}) })
-    this.update(envId, { kind: binding.computerKind, managed: binding.managed })
+    this.update(envId, { kind: binding.computerKind, managed: binding.managed, ...(binding.computerKind === 'own' ? {} : { open: false }) })
+    await this.manifest(envId)
+    return true
+  }
+
+  /**
+   * The giver's fence (devices/hostRules.ts `ownFenceRefusal`): whether he turned this `own` computer on here, so it
+   * may start threads on this Mac. Off by default; only his press on this Mac sets it.
+   */
+  opened(envId: string): boolean {
+    const c = this.list().find((x) => x.envId === envId)
+    return !!c && c.state !== 'removing' && c.kind === 'own' && c.open === true
+  }
+
+  setOpen(envId: string, on: boolean): boolean {
+    const c = this.list().find((x) => x.envId === envId)
+    if (!c || c.kind !== 'own') return false
+    this.update(envId, { open: on })
+    this.log(`${c.name}: ${on ? 'may' : 'may not'} start threads here`)
     return true
   }
 
@@ -440,7 +466,8 @@ export class GiverDevices {
         lastError: c.lastError ?? null,
         // The box's binding says the kind; a box one release behind says none, and this Mac's last answer stands.
         kind: b?.computerKind ?? c.kind ?? 'given',
-        managed: b?.computerKind ? (b.managed ?? null) : (c.managed ?? null)
+        managed: b?.computerKind ? (b.managed ?? null) : (c.managed ?? null),
+        ...(c.open && (b?.computerKind ?? c.kind) === 'own' ? { open: true } : {})
       })
     }
     return out

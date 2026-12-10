@@ -41,9 +41,11 @@ describe('METHOD_CAPABILITY', () => {
         // The giver moves only by the box's own say (contract-devices.ts).
         'devices.setGiver',
         // Whose id a registration is, and the switch that refuses a second machine (contract-macbridge.ts).
-        ...methods.filter((m) => m.startsWith('identity.')),
+        ...methods.filter((m) => m.startsWith('identity.') && !m.startsWith('identity.replace.')),
         'devices.computers',
         'devices.computer',
+        'devices.setKind',
+        'devices.setOpen',
         // The setup link's windows: the giver's dialog and notice, the new computer's steps (docs/agents/pc-setup.md).
         ...methods.filter((m) => m.startsWith('devices.setup.')),
         // A proof's seam (isolated instances only): a computer given without the setup link.
@@ -221,6 +223,8 @@ describe('METHOD_CAPABILITY', () => {
         'addons.set',
         'addons.remove',
         'skills.set',
+        // Sync now on Settings → Sync: the keepers are nudged (remote/syncBook.ts).
+        'sync.now',
         'skills.remove',
         // Add-on grants (contract-addonGrants.ts): values, a removal and the owner's refresh.
         'addons.grant.setFields',
@@ -234,7 +238,12 @@ describe('METHOD_CAPABILITY', () => {
         'code.latest',
         'code.chunk',
         // A computer's own publish, told to the box (releaseAnnounce.ts).
-        'release.announce'
+        'release.announce',
+        // A copy's ask to replace a computer and his answer (lane A2): a full key's, never a given computer's.
+        'identity.replace.request',
+        'identity.replace.state',
+        'identity.replace.allow',
+        'identity.replace.decline'
       ].sort()
     )
   })

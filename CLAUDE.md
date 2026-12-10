@@ -216,7 +216,8 @@ Read the file a task touches before changing that subject.
   (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). Between Macs the box relays a workspace preamble (none to a managed computer), memory nudges and
   a Mac's publish (`release.announce`); backups carry `mac-<short id>` (`shortEnvId`). A computer's kind (giver, own, given,
   managed) is on the box's binding, set only by `devices.kind` (give); `mayAct` answers who may act on whom
-  (src/shared/computerKind.ts). A Mac keeps Docket open at login and after a crash through a login agent and a marker
+  (src/shared/computerKind.ts). `own` is admin less a deny list (src/shared/ownCaps.ts names every admin row; never on a key
+  row, held while the binding says so), and the giver's fence (`ownFenceRefusal`) waits for his switch (pc-setup.md). A Mac keeps Docket open at login and after a crash through a login agent and a marker
   (src/main/keeper.ts, `keeper.set`; never under the real app's label from a test). A computer's state is one fold and one
   wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`, lib/hostState.ts; the guard lib/hostWordsGuard.test.ts).
   One status a sync kind: each leg's `SyncStatus` rides the `sync` host-facts part, the box answers `sync.status`,

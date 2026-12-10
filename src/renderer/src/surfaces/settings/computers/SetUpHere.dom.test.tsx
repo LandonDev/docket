@@ -68,3 +68,30 @@ describe("Set up from this Mac", () => {
     expect(screen.getByText("Waiting for PURDUE-LT to be in touch")).toBeTruthy();
   });
 });
+
+describe("its kind and the giver's fence", () => {
+  it("says the kind once, with Change…; Save sets the one he picked", async () => {
+    const kinds: unknown[] = [];
+    render(<SetUpView row={row()} onAct={async () => {}} onKind={async (kind) => void kinds.push(kind)} />);
+    expect(document.querySelector("[data-setting='pc.setupKind']")?.textContent).toContain("Given");
+    // A given computer has no fence row: it may start nothing here.
+    expect(document.querySelector("[data-setting='pc.setupOpen']")).toBeNull();
+    fireEvent.click(screen.getByText("Change…"));
+    await flush();
+    fireEvent.click(screen.getByText("One of my own computers"));
+    fireEvent.click(screen.getByText("Save"));
+    await flush();
+    expect(kinds).toEqual([{ kind: "own" }]);
+  });
+
+  it("an own computer gets the fence's switch, off until he turns it on", async () => {
+    const opens: boolean[] = [];
+    render(<SetUpView row={row({ kind: "own" })} onAct={async () => {}} onOpen={async (on) => void opens.push(on)} />);
+    expect(document.querySelector("[data-setting='pc.setupKind']")?.textContent).toContain("Yours alone");
+    const fence = screen.getByRole("switch", { name: "Starts threads on this Mac" });
+    expect(fence.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(fence);
+    await flush();
+    expect(opens).toEqual([true]);
+  });
+});

@@ -60,6 +60,10 @@ describe('ownerReader', () => {
     expect(ownerReader(key(['read', 'admin'], 'mcp'))).toBe(false)
     expect(ownerReader(key(['read', 'admin', 'device']))).toBe(false)
     expect(ownerReader(key(['read', 'admin', 'pending']))).toBe(false)
+    // One of his own computers reads as his desktop does; a given one does not, nor its mcp key.
+    expect(ownerReader(key(['read', 'operate', 'approve', 'device', 'own']))).toBe(true)
+    expect(ownerReader(key(['read', 'operate', 'approve', 'device']))).toBe(false)
+    expect(ownerReader(key(['read', 'device', 'own'], 'mcp'))).toBe(false)
   })
 })
 

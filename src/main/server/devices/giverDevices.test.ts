@@ -70,8 +70,8 @@ describe('boxHolds', () => {
   })
 })
 
-function rig(opts: { failPosts?: { n: number }; bindings?: () => unknown[] } = {}) {
-  const settings = new Map<string, string>()
+function rig(opts: { failPosts?: { n: number }; bindings?: () => unknown[]; settings?: Record<string, string> } = {}) {
+  const settings = new Map<string, string>(Object.entries(opts.settings ?? {}))
   const giver = generateDeviceKeys()
   const pc = generateDeviceKeys()
   const posted: Letter[] = []
@@ -89,7 +89,7 @@ function rig(opts: { failPosts?: { n: number }; bindings?: () => unknown[] } = {
       if (method === 'devices.post') posted.push((params as { letter: Letter }).letter)
       if (method === 'devices.remove') return { removalId: `rm${++removals}` } as T
       if (method === 'devices.kind') {
-        const p = params as { kind: 'given' | 'managed'; by?: string; sector?: string }
+        const p = params as { kind: 'given' | 'own' | 'managed'; by?: string; sector?: string }
         return { binding: { computerKind: p.kind, managed: p.kind === 'managed' ? { by: p.by, sector: p.sector } : null } } as T
       }
       return { ok: true } as T
@@ -267,5 +267,36 @@ describe('GiverDevices', () => {
     await r.devices.manifest('env_pc')
     const opened = r.open(r.posted[0], 0)
     expect(opened.ok && opened.body.accounts).toEqual([])
+  })
+})
+
+describe('one of his own computers', () => {
+  it('each manifest says the kind; an own one carries the Mac-bridge choices this Mac made for the box', async () => {
+    const r = rig({ settings: { 'macBridge.policy.env_box': 'full', 'macBridge.maxThreads.env_box': '3', 'macBridge.shared.env_box': '["/Users/landon/x"]' } })
+    await r.devices.manifest('env_pc')
+    const first = r.open(r.posted[0], 0)
+    expect(first.ok && first.body.extra).toMatchObject({ kind: 'given' })
+    expect(first.ok && first.body.extra?.bridge).toBeUndefined()
+    expect(await r.devices.setKind('env_pc', 'own')).toBe(true)
+    expect(r.calls).toContain('devices.kind')
+    // setKind tells the computer at once.
+    const told = r.open(r.posted[1], 1)
+    expect(told.ok && told.body.extra).toMatchObject({ kind: 'own', bridge: { 'macBridge.policy.': 'full', 'macBridge.maxThreads.': '3' } })
+    // Shared folders are the giver's paths: never sent.
+    expect(told.ok && JSON.stringify(told.body.extra)).not.toContain('/Users/landon')
+  })
+
+  it("the giver's fence: closed by default, opened by his press, closed again when it is no longer own", async () => {
+    const r = rig()
+    expect(r.devices.setOpen('env_pc', true)).toBe(false)
+    expect(r.devices.opened('env_pc')).toBe(false)
+    await r.devices.setKind('env_pc', 'own')
+    expect(r.devices.opened('env_pc')).toBe(false)
+    expect(r.devices.setOpen('env_pc', true)).toBe(true)
+    expect(r.devices.opened('env_pc')).toBe(true)
+    expect(r.devices.rows([]).find((c) => c.envId === 'env_pc')).toMatchObject({ kind: 'own', open: true })
+    await r.devices.setKind('env_pc', 'given')
+    expect(r.devices.opened('env_pc')).toBe(false)
+    expect(r.devices.rows([]).find((c) => c.envId === 'env_pc')?.open).toBeUndefined()
   })
 })

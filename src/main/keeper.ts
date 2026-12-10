@@ -35,7 +35,7 @@ export type LeaveReason = 'quit' | 'shutdown' | 'install' | 'relaunch'
 export type { KeeperState } from '../shared/contract-keeper'
 import type { KeeperState } from '../shared/contract-keeper'
 
-/** What a computer joined as. `own` comes with plan one's B1; until then nothing is, and the setting starts off. */
+/** What a computer joined as: `own` once the giver's manifest says so (devices/given.ts `isOwn`); null on the giver and the box. */
 export type JoinKind = 'own' | 'given' | 'managed' | null
 
 /** On for one of his own computers joined by setup link, off everywhere else (the giver too) until he turns it on. */

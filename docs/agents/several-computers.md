@@ -392,8 +392,8 @@ The same section's "Releases run on" names the Mac a release builds on
   (remote/hostComputers.ts, kept in the setting `hosts.seen`). A follower asks
   its home and keeps the last answer for while the home is away.
 - "His own" is by kind ("Kinds of computer", `ownComputer(kind)`): the box,
-  the giver, an `own` computer, and one on an old full key (`admin`) until B1
-  makes him mark it `own`. A given or managed computer is never in the list.
+  the giver, an `own` computer, and one on an old full key (`admin`) until he
+  sets it up again by link and marks it `own`. A given or managed computer is never in the list.
 - `inOrder` lays the computers out: the placed in his order, the rest by
   name.
 - A save that moves the order is pushed whole to every window that asked
@@ -408,7 +408,7 @@ Every computer but the box has one kind (src/shared/computerKind.ts):
 | Kind | What it is | Words on its page |
 |---|---|---|
 | `giver` | his main Mac, the one key the box knows as the giver (pc-setup.md "The giver and the caps") | Gives accounts |
-| `own` | a computer that is his alone, any platform; in the table now, turned on by lane B1 | Yours alone |
+| `own` | a computer that is his alone, any platform; admin less a deny list (pc-setup.md "One of his own computers") | Yours alone |
 | `given` | set up by link: accounts lent, nothing more | Given |
 | `managed` | someone else administers it (his Purdue PC), with who and the one Work sector it serves | Managed by Purdue |
 
@@ -429,7 +429,7 @@ key that is not the giver's, with no binding, reads as `admin` ("Holds a full ke
 (`HostPresence.kind`, `.managed`; `HostRelay.setKindOf`), and says the list again when the giver sets a kind. A
 window keeps it on its hello (`Hello.kinds`, `kindsOf`; a `presence` push updates it) and a computer's page draws one
 read-only row, Kind (`pc.kind`, `useKindLine` in lib/settings/computerKind.ts), only once the box has said it. The
-kind is words, and since S1 also who may watch whom: the watch rule reads a viewer's key as its computer's kind on
+kind changes what a key may do only for `own` (B1, below), and the giver changes it on that page; since S1 it also says who may watch whom: the watch rule reads a viewer's key as its computer's kind on
 the box (live-video.md "Who may watch").
 
 ## Who may act on whom
@@ -444,9 +444,18 @@ Each verb is one row of `MAY_ACT`: `name`, `update`, `restart`, `manage`, `want`
 only for its name, update and restart, and a given computer for nothing it manages; an `own` computer reaches other
 `own` computers, the giver only once turned on there, and never the box's deploy, wants, the giver's sync policy or
 its asks; always-asks are the giver's window's or the phone's alone. A verb with no row throws, so a lane cannot
-forget one (computerKind.test.ts). G1 adds the rows; no method asks them yet, and B1 adds the switches. Watching is
+forget one (computerKind.test.ts). The first to ask them is B1's giver's fence: a request relayed from an `own`
+computer is `command` (operate), `answer` (approve) or `manage` (admin) on the host it reaches (`ownFenceRefusal`,
+devices/hostRules.ts), and "if turned on" is his switch on the giver for that computer (`devices.setOpen`). Watching is
 not a row: it has its own table, the watch rule (src/shared/video/watchRule.ts), since its cells read the watched
 computer's switch and a Work tile's sector.
+
+## One of his own computers
+
+B1 turns `own` on: the giver picks it in the setup link's dialog, or with Change… on the computer's page, and the box
+gives that computer's device key everything an admin key has less a deny list, at once and until Remove. The whole
+account, its deny list, the giver's fence and what a stolen one can do: [pc-setup.md "One of his own
+computers"](pc-setup.md#one-of-his-own-computers-b1).
 
 **Tests.** `src/shared/computerKind.test.ts` (every rule names every kind, `mayAct` as a table, a verb with no row),
 `devices/binding.test.ts`, `devices/giverDevices.test.ts`, `remote/relay.test.ts`, and
@@ -545,8 +554,8 @@ A Mac nobody sits at (his Mac mini) must have Docket open after a login and afte
 (src/main/keeper.ts).
 
 **The setting.** `keeper.on` in that computer's store; with none stored it is `keepsByDefault(kind)`, on only for a
-computer joined by setup link as one of his own (`own`, B1) and off on the giver. Until B1 hands the kind in, every
-computer starts off. `keeper.get` (read) answers `{offered, on}`; `keeper.set {on}` (admin) applies it, then stores it.
+computer joined by setup link as one of his own (`own`: the giver's manifest says so, `givenHost.own`) and off on the
+giver and every other computer. `keeper.get` (read) answers `{offered, on}`; `keeper.set {on}` (admin) applies it, then stores it.
 It is offered only in the packaged Mac app, not headless, and only when the bundle's own Info.plist names its id: a
 test copy can never write the installed app's agent.
 
@@ -577,20 +586,20 @@ nothing. Each row names the lane that changes it, where one still does.
 | Kind | Home | Any Mac to the others, today | State | Lane |
 |---|---|---|---|---|
 | Accounts | each row's owner; one giver | the giver's sign-ins reach all; a sign-in made elsewhere stays there | `accounts`, for a given computer: the box's letter seq against its signed ack, and the giver's failed post | D4 |
-| Add-on rows, skills, rules, plans, reviews, project settings | the box | yes | `skills` and `projects` (each follower's last round with the home); the rest L1b | B1 |
+| Add-on rows, skills, rules, plans, reviews, project settings | the box | yes, from the giver and every `own` computer | `skills` and `projects` (each follower's last round with the home); the rest L1b | |
 | Add-on grants | the box | yes; sign-in goes to the default Mac | | |
 | Thread defaults | the box | yes; `startOn: 'mac'` is the window's own Mac, else the default Mac | | |
 | Order of computers, release Mac | the box | yes | | |
 | Workspace preamble | the box (a linked code workspace) | yes; never to a managed computer | | |
-| Linked projects | the pair, the box's id wins | each Mac pairs with the box | | B1 |
+| Linked projects | the pair, the box's id wins | each Mac pairs with the box, an `own` one too | | |
 | Checkouts | each host | cloned on first use: a far start with no checkout clones the repo into the work root; `project.cloneAll` for Clone all; never from afar on a given or managed computer | | D3 |
 | Harness config | "the Mac" | no; two senders would delete each other's files on the box | `harness` (the sender's last round) | C3 |
-| Memory | none | yes, within seconds: the box nudges the others after it lands a file; conflict copies carry the computer's name and short id | `memory` (the driver's last round; conflict copies) | B1 |
-| Away | none, newest wins | yes | | B1 |
+| Memory | none | yes, within seconds: the box nudges the others after it lands a file; conflict copies carry the computer's name and short id; `own` computers too | `memory` (the driver's last round; conflict copies) | |
+| Away | none, newest wins | yes, `own` computers too | | |
 | Themes, composer models | none, newest wins | yes; a given or managed computer follows and writes none (appearance.md "On every computer") | | |
 | Rail, threads, search, read marks, Load | each thread's host | no: a window lists itself and the box | | C4 |
 | Backups | each host | no: one repo, a label per Mac (`mac-<short id>`), each forgets only its own; a PC has none | | |
-| Code-only updates | the box | every Mac with an admin key | | B1 |
+| Code-only updates | the box | every Mac with an admin key, and every `own` computer | | |
 | Release offers | the feed | yes: a Mac's own publish tells the box, which tells every host | | |
 | A computer's name | that computer | yes: every window, the box and the phone say it | | |
 

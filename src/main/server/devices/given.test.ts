@@ -12,7 +12,7 @@ import { admit } from './admission'
 import { letterFor, type GivenComputer as GiverRow } from './giverDevices'
 import { givenHost } from './hostRules'
 import { DeviceIdentities, memoryIdentityStore } from './identity'
-import { DENY_PREFIX, GIVEN_SETTING, GivenComputer, PINS_NAME, WIPE_SETTING, type GivenDeps } from './given'
+import { DENY_PREFIX, GIVEN_SETTING, GivenComputer, storedKind, PINS_NAME, WIPE_SETTING, type GivenDeps } from './given'
 import { AccountSync } from '../remote/accountSync'
 import { AccountsService } from '../accounts'
 import { environmentKey, listEnvironments, sealEnvironmentKey, sealedEnvironmentKeys, rememberName } from '../remote/environments'
@@ -57,6 +57,7 @@ beforeEach(() => {
   now = T0
   giver = generateDeviceKeys()
   givenHost.current = () => false
+  givenHost.own = () => false
 })
 afterEach(() => {
   rmSync(dataDir, { recursive: true, force: true })
@@ -692,5 +693,34 @@ describe('the link', () => {
     expect(r.given.state()).toMatchObject({ generation: 2, lastSeq: 0, rows: [] })
     expect(r.store.settingsWithPrefix(DENY_PREFIX).size).toBe(0)
     expect(await r.given.apply(letter(r, 1, 'manifest', [claude('u1')], { generation: 2 }))).toBe(true)
+  })
+})
+
+describe('one of his own computers', () => {
+  it("is own once the giver's manifest says so, given again when a newer one does; the host rule follows", async () => {
+    const r = rig()
+    await pin(r)
+    r.given.start()
+    expect(r.given.isOwn()).toBe(false)
+    expect(await r.given.apply(letter(r, 1, 'manifest', [], { extra: { meta: {}, kind: 'own' } }))).toBe(true)
+    expect(r.given.isOwn()).toBe(true)
+    expect(givenHost.own()).toBe(true)
+    // What runs before the computer starts (the keeper's default) reads the same word from the settings row.
+    expect(storedKind(r.store)).toBe('own')
+    // A stop says no kind: the kind stands.
+    expect(await r.given.apply(letter(r, 2, 'stop'))).toBe(true)
+    expect(r.given.isOwn()).toBe(true)
+    expect(await r.given.apply(letter(r, 3, 'manifest', [], { extra: { meta: {}, kind: 'given' } }))).toBe(true)
+    expect(r.given.isOwn()).toBe(false)
+    // A word that is no kind changes nothing.
+    expect(await r.given.apply(letter(r, 4, 'manifest', [], { extra: { meta: {}, kind: 'admin' } }))).toBe(true)
+    expect(r.given.state()?.kind).toBe('given')
+  })
+
+  it('a manifest signed by another key makes nothing own', async () => {
+    const r = rig()
+    await pin(r)
+    expect(await r.given.apply(letter(r, 1, 'manifest', [], { extra: { meta: {}, kind: 'own' }, giverKeys: generateDeviceKeys() }))).toBe(false)
+    expect(r.given.isOwn()).toBe(false)
   })
 })

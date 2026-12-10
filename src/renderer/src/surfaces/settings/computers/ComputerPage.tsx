@@ -38,7 +38,7 @@ import { AgentApps } from "./AgentApps";
 import { UserServers } from "./UserServers";
 import { ExpectedTimes } from "./ExpectedTimes";
 import { mayHereWords } from "./MaySheet";
-import { SetUpHere } from "./SetUpHere";
+import { SetUpHere, useSetUpHere } from "./SetUpHere";
 import { SignIns } from "./SignIns";
 import { ThreadsRows } from "./ThreadsRows";
 import { behindWords, useComputerUpdate } from "./update";
@@ -284,6 +284,7 @@ function VersionSection({ host }: { host: Host }) {
   const waiting = useReach(id) === "waiting";
   const said = up.notInstalled ?? behindWords(up.behind);
   const kind = useKindLine(id);
+  const setUpHere = useSetUpHere(id);
   const version = !!(up.version || up.notInstalled || up.offered || up.waiting);
   if (!version && !kind) return null;
   return (
@@ -318,7 +319,8 @@ function VersionSection({ host }: { host: Host }) {
         </SettingRow>
       ) : null}
       {version ? <JobLog environmentId={id} job="deploy" hostName={host.name.name} /> : null}
-      {kind ? <SettingRow id="pc.kind" description={kind} /> : null}
+      {/* Where this window set the computer up, its Kind is in that section with Change…: said once. */}
+      {kind && !setUpHere ? <SettingRow id="pc.kind" description={kind} /> : null}
     </PageSection>
   );
 }

@@ -22,7 +22,8 @@ import {
   type RelayFacadeResult,
   type RelayNotice,
   type RelayOpenResult,
-  type RelayPrincipal
+  type RelayPrincipal,
+  relayPrincipalOf
 } from '@shared/contract-relay'
 import { PeerCalls, PeerOfflineError } from './peerCalls'
 
@@ -180,6 +181,17 @@ export class HostRelay {
   }
 
   /** The box's say on each host's kind (devices/binding.ts, computerKind.ts `hostKind`), for words only. */
+  /**
+   * `mayAct` asked on the box as well as on the target (docs/agents/pc-setup.md "The giver's fence"): a lane from one
+   * of his own computers reaches nothing on a computer the box binds as given or managed, or holds on an old full key,
+   * whatever that computer still believes of itself. The giver's own switch is the giver's to judge.
+   */
+  private ownLaneRefusal(lane: Lane, method: string): string | null {
+    if (!lane.principal.caps.includes('own')) return null
+    const target = this.kindOf?.(lane.envId)?.kind
+    return target === 'given' || target === 'managed' || target === 'admin' ? `forbidden: ${method} is not for one of his own computers there` : null
+  }
+
   setKindOf(kindOf: (envId: string) => { kind: HostKind; managed: ManagedBy | null } | null): void {
     this.kindOf = kindOf
   }
@@ -370,7 +382,7 @@ export class HostRelay {
       return
     }
     this.transport
-      .open(envId, socketId, { keyId: principal.keyId, name: principal.name, audience: principal.audience, caps: principal.caps })
+      .open(envId, socketId, relayPrincipalOf(principal))
       .then((answer) => {
         if (lane.closed) return
         if (answer.contract !== this.deps.contract) {
@@ -440,7 +452,7 @@ export class HostRelay {
       return
     }
     const req = parsed.data
-    const refused = capabilityRefusal(lane.principal.caps, req)
+    const refused = capabilityRefusal(lane.principal.caps, req) ?? this.ownLaneRefusal(lane, req.method)
     if (refused) return this.send(lane, { id: req.id, ok: false, error: refused })
     if ((RELAY_BOX_LOCAL as readonly string[]).includes(req.method)) {
       if (req.method === 'remote.push.activity') return this.send(lane, { id: req.id, ok: true, result: null })

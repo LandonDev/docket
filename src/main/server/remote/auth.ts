@@ -461,7 +461,25 @@ export class RemoteAuth {
   }
 
   private principalOf(row: KeyRow, caps = capsFromText(row.caps)): Principal & { kind: 'remote' } {
-    return { kind: 'remote', keyId: row.id, name: row.name, audience: row.audience, caps, ...(row.client ? { client: row.client } : {}) }
+    // `own` is never stored: a device key holds it while its computer's binding says so (devices/binding.ts ownKey).
+    const own = caps.includes('device') && row.audience === 'client' && this.ownKey?.(row.id) === true
+    return { kind: 'remote', keyId: row.id, name: row.name, audience: row.audience, caps: own ? [...caps, 'own'] : caps, ...(row.client ? { client: row.client } : {}) }
+  }
+
+  private ownKey: ((keyId: string) => boolean) | null = null
+  /** Who holds `own` (the box: a live binding of kind own). */
+  setOwnKey(of: (keyId: string) => boolean): void {
+    this.ownKey = of
+  }
+
+  private readonly capsListeners = new Set<(keyId: string) => void>()
+  /** A key's derived caps moved (its computer's kind): its sockets close, to open again with the new ones. */
+  capsChanged(keyId: string): void {
+    for (const listener of this.capsListeners) listener(keyId)
+  }
+  onCapsChanged(listener: (keyId: string) => void): () => void {
+    this.capsListeners.add(listener)
+    return () => this.capsListeners.delete(listener)
   }
 
   /** `tc_<keyId>.<secret>` → the key's principal, or null. One scrypt per key per process. */

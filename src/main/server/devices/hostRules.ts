@@ -1,4 +1,5 @@
-import type { Principal } from '@shared/capabilities'
+import type { MethodCapability, Principal } from '@shared/capabilities'
+import { mayAct, type Target } from '@shared/computerKind'
 import { RELAY_METHODS } from '@shared/contract-relay'
 
 /**
@@ -36,10 +37,42 @@ export const GIVEN_HOST_LOCAL: ReadonlySet<string> = new Set([
   'linear.setToken'
 ])
 
-/** Whether this host is a given computer; set once its pinned giver is on file (devices/given.ts). */
-export const givenHost: { current: () => boolean } = { current: () => false }
+/** Whether this host is a given computer, set once its pinned giver is on file, and one of his own, once the giver's manifest says so (devices/given.ts). */
+export const givenHost: { current: () => boolean; own: () => boolean } = { current: () => false, own: () => false }
 
 export function givenHostRefusal(principal: Principal, method: string): string | null {
   if (principal.kind !== 'remote' || !givenHost.current()) return null
   return GIVEN_HOST_LOCAL.has(method) ? `forbidden: ${method} is this computer's own` : null
 }
+
+/** Whether he turned one of his own computers on at this Mac (devices/giverDevices.ts `opened`); set at boot on the giver. */
+export const fenceOpen: { of: (envId: string) => boolean } = { of: () => false }
+
+/**
+ * The giver's fence (docs/agents/pc-setup.md "One of his own computers"), asked of every relayed request from one
+ * of his own computers: what it may do here is `mayAct`'s row for its kind and this host's. On another `own`
+ * computer it reads, starts or steers threads (`command`), changes settings (`manage`) and answers (`answer`, every
+ * approve row); on the giver it reads, and commands and manages only once he turned it on here, and never answers;
+ * on a given or managed computer it does nothing. Mac-bridge policy is local-only already.
+ */
+export function ownFenceRefusal(principal: Principal, method: string, need: MethodCapability): string | null {
+  if (principal.kind !== 'remote' || !principal.via || !principal.ownLane) return null
+  const target: Target = givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver'
+  // A given or managed computer takes nothing from his own computers, reads included.
+  if (target === 'given') return `forbidden: ${method} is not for one of his own computers here`
+  if (need === 'read') return null
+  // An approve row answers an ask or acts in his name (a send, a decision): `answer`, never the giver's.
+  const verb = need === 'admin' ? 'manage' : need === 'approve' ? 'answer' : 'command'
+  const env = principal.provedEnv
+  if (mayAct('own', target, verb, { turnedOn: !!env && fenceOpen.of(env) })) return null
+  if (target === 'giver' && verb !== 'answer') return `forbidden: ${method} from one of his own computers waits for his press on this Mac`
+  return target === 'giver' ? `forbidden: ${method} is answered on this Mac or his phone` : `forbidden: ${method} is not for one of his own computers here`
+}
+
+/**
+ * Whether this host acts as a given (or managed) computer: set up from a giver and not one of his own. Its screen keeps
+ * the given watch default (off until turned on there; one of his own is watched from his other computers as his
+ * desktop is, until its switch is off: shared/video/settings.ts `videoRemoteOn`, the switch lane S1's rule reads), and
+ * it clones a checkout only when asked on it (projectLinks.ts `givenCloneRefusal`).
+ */
+export const actsAsGiven = (): boolean => givenHost.current() && !givenHost.own()

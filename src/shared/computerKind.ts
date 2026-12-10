@@ -18,11 +18,11 @@
 export type ComputerKind = 'giver' | 'own' | 'given' | 'managed'
 export const COMPUTER_KINDS: readonly ComputerKind[] = ['giver', 'own', 'given', 'managed']
 
-/** What the box's binding may hold: `given` or `managed` by `devices.kind`, `own` from lane B1 on. */
+/** What the box's binding may hold, each set by the giver's `devices.kind`. */
 export type BoundKind = Exclude<ComputerKind, 'giver'>
 export const BOUND_KINDS: readonly BoundKind[] = ['own', 'given', 'managed']
-/** What `devices.kind` sets today. */
-export const SETTABLE_KINDS: readonly BoundKind[] = ['given', 'managed']
+/** What `devices.kind` sets. */
+export const SETTABLE_KINDS: readonly BoundKind[] = ['own', 'given', 'managed']
 
 /** Who administers a managed computer, and the one Work sector it serves. */
 export interface ManagedBy {

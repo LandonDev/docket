@@ -44,10 +44,11 @@ The plan is .temp-code/plan-d9AVYMURpw9s.md. This page says what is built.
   `TEMP_CODE_BUILD_PLATFORM=darwin` claims as a Mac's desktop does.
 - **Upgrade order.** A box with the cut-over refuses pushes from a Mac
   without it; both sides ship in one release.
-- **A computer's kind** (G1): `devices.kind` (`give`) marks a bound computer
-  given or managed (`{by, sector}`) on the box's binding; the giver's
-  `ComputerRow.kind` mirrors the answer. No key sets its own kind. See
-  several-computers.md "Kinds of computer".
+- **A computer's kind** (G1, B1): `devices.kind` (`give`) marks a bound
+  computer given, one of his own (`own`) or managed (`{by, sector}`) on the
+  box's binding; the giver's `ComputerRow.kind` mirrors the answer. No key
+  sets its own kind. See several-computers.md "Kinds of computer" and "One of
+  his own computers" below.
 - `device` is a given computer's key. Its admin-tier calls are the
   `DEVICE_METHODS` allowlist; `DEVICE_REFUSED` is refused whatever else it
   holds; operate and approve work as on any key, so the PC's window runs box
@@ -58,6 +59,118 @@ The plan is .temp-code/plan-d9AVYMURpw9s.md. This page says what is built.
   to; src/shared/devices/keys.ts), made on first need and kept in its own
   vault as the bare secret `addon/~device-identity`, never synced
   (devices/identity.ts).
+
+## One of his own computers (B1)
+
+His own Macs and PCs (the 16-inch, the mini, the gaming PC) join by the setup
+link like any given computer, keep the device key and its binding, and the
+giver marks them `own`. Nothing tests the platform: a PC is made `own` the
+same way.
+
+**What `own` may do.** Everything an admin key may do on the box, less a deny
+list (src/shared/ownCaps.ts). `OWN_ALLOWED` names every admin row it may call
+and `OWN_DENIED` every one it may not; `ownCaps.test.ts` fails on an admin
+row in neither, so a lane that adds one decides. Denied, whatever cap the row
+needs:
+- every row of `DEVICE_REFUSED` (LifeOS tokens, the Linear token, add-on
+  grant writes, `accounts.refreshLocal`) and the sign-ins on the box
+  (Antigravity's, Frame.io's): a sign-in made on his own computer is the
+  giver's to give (lane D4);
+- every `remote.*` admin row: keys, pairings, sessions, the listener;
+- the box's deploy and its own machine: `host.deploy`, `host.log`, its name,
+  switches and caps, its profiler, public origins and Windows VM (`mayAct`
+  gives `own` nothing to manage on the box);
+- `devices.claimGiver`; every `give` row (`devices.kind`, `devices.remove`,
+  `devices.activate`, a pull that takes a grant over) and `devices.setGiver`
+  (local), since `own` never holds `give`;
+- harness config sends (`harness.manifest`, `.file`, `.commit`) until lane
+  C3 lets more than one computer send it;
+- the Work rows whose pillar asks for admin itself: the outbox's grants and
+  auto-approve (they send in his name with no press), a job's links, mail's
+  waiting rule.
+
+Rules, skills, add-on rows, defaults, plans, reviews, project settings, the
+order of computers (`hosts.set`, the release Mac with it), looks, memory,
+Away, linked projects, thread moves and code-only updates all pass. An `own`
+key reads the box's files as his own desktop does (`ownerReader`,
+remote/ownerReads.ts). The deny list is one list for every host, so a row
+`mayAct` would let one `own` computer do to another (its keeper, its name)
+waits for the manage lane (D1).
+
+**Where it lives.** Never on a key row: `normalizeCaps` drops it. The box
+adds `own` to a device key's principal while that key's binding is live and
+of kind `own` (`DeviceBindings.ownKey`, `RemoteAuth.setOwnKey`), as `give`
+is added to the giver's key. When `devices.kind` turns it on or off, the box
+closes that key's sockets with `KIND_CHANGED_CLOSE` (4020) and they open
+again under the new caps. Remove ends the binding's life, and with it `own`,
+at once. A relayed lane carries it to the far host as `own: <envId>` beside
+the caps, never in them (`relayPrincipalOf`), so a host from before B1 reads
+the lane as the given computer's it also is. The far host marks the lane
+(`ownLane`, its computer as `provedEnv`) and gives it `own` only where it is
+one of his own itself (relayServe.ts): on the giver the lane is the device key
+it is, never his desktop, so it reads no file outside the app's roots there.
+The box asks too: a lane from an `own` computer reaches nothing on a computer
+it binds as given or managed, or one on an old full key, whatever that
+computer believes of itself (`HostRelay.ownLaneRefusal`).
+
+**What the computer is told.** Each manifest the giver signs says the kind
+(`extra.kind`), and an `own` one carries the giver's Mac-bridge choices for
+the box (`extra.bridge`: policy, show running, the three caps, its apps; not
+the shared folders, whose paths are the giver's). The computer keeps the kind
+(`GivenComputer.isOwn`, `givenHost.own`) and takes each choice only where it
+stores none (`takeOwnBridge`, remote/linkDefaults.ts), so a change made there
+stands. A manifest that says given or managed takes back what it took, where it
+still holds the giver's value (`dropOwnBridge`). The keeper's default reads the
+same word (`storedKind`), and so does a far clone (`givenCloneRefusal`,
+projectLinks.ts: one of his own clones when asked from afar, a given one only
+on its own word). On that word it takes code-only updates from its box (code-only-updates.md),
+and its screen is watched from his other windows as his desktop's is, until
+its own switch is off: the watch rule (S1, shared/video/watchRule.ts) takes it
+as `own`, not given (`actsAsGiven`, index.ts `watchSelf`), and its
+`computer.video.remote` switch starts at "my computers". A Mac has no LifeOS install step; its setup is the
+same steps.
+
+**The giver's fence.** A request from an `own` computer relayed through the
+box to another host asks `mayAct('own', <this host's kind>, verb)`
+(`ownFenceRefusal`, devices/hostRules.ts): an operate row is `command`, an
+admin row `manage`, an approve row `answer` (an ask's answer, a send or a
+decision in his name, a full-access start). Another `own` computer takes all
+of them and reads; a given or managed one takes nothing, reads included; the
+giver reads and takes `command` only once he turned that computer on there ("Starts threads on this Mac" on its page,
+`devices.setOpen`, off by default, closed again when it stops being `own`),
+and never `answer`: his asks are answered on that Mac or his phone. An admin
+row never reaches the giver from an `own` computer: there its lane is the
+device key it is, refused every admin row but `DEVICE_METHODS`, so `manage`
+on the giver waits for the manage lane (D1). The Mac
+bridge's policy rows are local-only already. A box thread an
+`own` window started that reaches the giver through the bridge is lane E4's
+to fence by its asker.
+
+**The screens.** The setup link's dialog asks the kind: Given, One of my own
+computers, or Managed by someone else (who, and the Work job it serves);
+Allow sets it on the box. On the giver, the computer's page says its kind
+once, in its "Set up from this Mac" section, with Change…, and for an `own`
+one the fence's switch.
+
+**What a stolen `own` computer can do until Remove**: all a given computer
+can, plus write what every thread reads (skills, memory, rules, add-on rows),
+the giver's threads among them, and run threads on his other `own`
+computers. It cannot mint or revoke keys, take `give`, deploy the box, move
+its listener, read LifeOS tokens, sign anything in, or start anything on the
+giver he did not turn it on for, answer an ask there, or read the giver's
+files. Away is one state across his computers, so an `own` window can turn it
+on, and Away allows approvals on every computer, the giver's among them: a
+stolen `own` computer can do that until Remove. That is why `own` is for his
+own computers only. **Known limit:** a master on an `own` computer cannot deploy the box;
+masters that deploy run on the box or the giver.
+
+**Tests and proofs.** shared/ownCaps.test.ts (every admin row named, every
+denied row refused), devices/binding.test.ts, giverDevices.test.ts,
+given.test.ts, hostRules.test.ts, setup/setupLink.test.ts,
+remote/linkDefaults.test.ts, contract-relay.test.ts, the dialog's and page's
+dom tests; `bun run script:e2e-several-hosts` (scripts/e2e-several-hosts.ts,
+`--win` for a PC in the rig) joins a computer by the real link as `own` and
+checks every row, the fence and Remove.
 
 ## Accounts on many computers (M2)
 

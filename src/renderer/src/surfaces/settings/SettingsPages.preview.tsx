@@ -428,7 +428,7 @@ Object.assign(ANSWERS, {
     giver: null,
     box: null,
     computers: [
-      { envId: "env_pc", name: "PURDUE-LT", state: "active", holds: [{ service: "claude-code", account: "a" }, { service: "codex", account: "b" }], syncedAt: Date.now() - 60 * MINUTE, paused: false, waitingForContact: false, lastError: null },
+      { envId: "env_pc", name: "PURDUE-LT", state: "active", holds: [{ service: "claude-code", account: "a" }, { service: "codex", account: "b" }], syncedAt: Date.now() - 60 * MINUTE, paused: false, waitingForContact: false, lastError: null, kind: "own" },
     ],
   },
   "env_pc:admission.get": admission(2, 6, 0),
@@ -1057,7 +1057,8 @@ const PAGES: Record<
     title: "Mac mini",
     description: <ComputerLine environmentId="env_mini" />,
     environments: [...THREE_COMPUTERS, { id: "env_mini", name: "Mac mini", routes: [], credentialRef: "env_mini" }] as unknown as typeof THREE_COMPUTERS,
-    statuses: { env_mini: { lastHello: helloOf(["read", "operate", "approve", "admin"], 399, "b2", "darwin") } },
+    // The box's host list says the mini is one of his own, and this Mac did not set it up: the Kind row says so alone.
+    statuses: { env_mini: { lastHello: { ...helloOf(["read", "operate", "approve", "admin"], 399, "b2", "darwin")!, kinds: { env_mini: { kind: "own" } } } } },
     answers: {
       ...Object.fromEntries(Object.entries(ANSWERS).filter(([key]) => key.startsWith("env_box:")).map(([key, value]) => [`env_mini:${key.slice("env_box:".length)}`, value])),
       "env_mini:keeper.get": { offered: true, on: true },
@@ -1069,8 +1070,8 @@ const PAGES: Record<
     title: "PURDUE-LT",
     description: <ComputerLine environmentId="env_pc" />,
     environments: THREE_COMPUTERS,
-    // The box's host list says PURDUE-LT is managed (computerKind.ts): the Kind row.
-    statuses: { env_pc: { lastHello: helloOf(["read", "operate"], 399) }, env_box: { lastHello: { ...helloOf(["read", "operate", "approve", "admin"], 397)!, kinds: { env_pc: { kind: "managed", managed: { by: "Purdue", sector: "purdue" } } } } } },
+    // This Mac set PURDUE-LT up as one of his own: its Kind with Change… and the giver's fence, in that section alone.
+    statuses: { env_pc: { lastHello: helloOf(["read", "operate"], 399) }, env_box: { lastHello: { ...helloOf(["read", "operate", "approve", "admin"], 397)!, kinds: { env_pc: { kind: "own" } } } } },
     body: () => <AsMac><OtherComputerPage environmentId="env_pc" /></AsMac>,
   },
   general: { title: "General", body: () => <AsMac><GeneralPage /></AsMac> },

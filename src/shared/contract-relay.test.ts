@@ -7,6 +7,8 @@ import {
   RELAY_BOX_LOCAL,
   RELAY_METHODS,
   RELAY_NOT_CARRIED,
+  RelayPrincipalSchema,
+  relayPrincipalOf,
   linkDownText,
   relayForbidden,
   relayRefusal,
@@ -136,5 +138,19 @@ describe('read marks through the relay', () => {
   it('a Mac thread read on the phone is marked on the Mac', () => {
     expect(RELAY_METHODS['session.markRead']).toBe('link')
     expect(RELAY_METHODS['session.markUnread']).toBe('link')
+  })
+})
+
+describe('one of his own computers on a relayed lane', () => {
+  it('sends own beside the caps, never in them, and only with the computer the box proved', () => {
+    const lane = { keyId: 'k', name: 'Mac mini', audience: 'client' as const, caps: ['approve', 'device', 'operate', 'read', 'own'], provedEnv: 'env_mini' }
+    const sent = relayPrincipalOf(lane)
+    expect(sent).toEqual({ keyId: 'k', name: 'Mac mini', audience: 'client', caps: ['approve', 'device', 'operate', 'read'], own: 'env_mini' })
+    // A host from before B1 parses it, the field dropped: the lane reads as the given computer's.
+    const older = RelayPrincipalSchema.omit({ own: true }).parse(sent)
+    expect(older).not.toHaveProperty('own')
+    expect(RelayPrincipalSchema.parse(sent).own).toBe('env_mini')
+    expect(relayPrincipalOf({ ...lane, provedEnv: undefined })).not.toHaveProperty('own')
+    expect(relayPrincipalOf({ ...lane, caps: ['admin', 'read'] })).toEqual({ keyId: 'k', name: 'Mac mini', audience: 'client', caps: ['admin', 'read'] })
   })
 })

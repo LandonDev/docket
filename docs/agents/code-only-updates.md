@@ -195,6 +195,11 @@ socket the Mac already authenticated with its saved key.
   which his account can write, as it can write the bundle (`asar` is off and
   the app folder is his). boot's hashes catch a torn or half-written tree;
   they are not a defence against a process that already runs as him.
+- **One of his own computers** (pc-setup.md "One of his own computers")
+  holds a device key, not admin, so its box is an admin host for this choice
+  only once the giver's signed manifest says it is `own` (`GivenComputer.isOwn`,
+  the box being its pinned one); the box answers `code.latest` and
+  `code.chunk` to it by `OWN_ALLOWED`. A given computer takes no code.
 - **A proof's stand-in host** (`TEMP_CODE_CODE_HOST=self`) is honored only
   with `TEMP_CODE_USER_DATA` set to a folder that is not the app's own data
   (`isProdData`): the code it stages lands in that isolated userData and

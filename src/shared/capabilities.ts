@@ -1,6 +1,7 @@
 import type { ClientRequest } from './contract'
 import { WORK_CAPS } from './contract-work'
 import { DEVICES_CAPS } from './contract-devices'
+import { OWN_ALLOWED, OWN_DENIED } from './ownCaps'
 
 /**
  * What a remote caller may do. `read` is implied for every key; `admin`
@@ -14,6 +15,10 @@ import { DEVICES_CAPS } from './contract-devices'
  *   allowlist `DEVICE_METHODS` (its peer link, the sync followers' reads,
  *   its own letters), never more, and `DEVICE_REFUSED` is refused whatever
  *   else the key holds.
+ * - `own`: one of his own computers' device key (shared/ownCaps.ts). Never
+ *   stored on a key row: the box adds it while the key's live binding is of
+ *   kind `own` (devices/binding.ts `withKind`). Its admin-tier calls are
+ *   `OWN_ALLOWED`, and `OWN_DENIED` is refused whatever cap the row needs.
  * - `pending`: a key a setup link's claim minted (devices/setupPairings.ts),
  *   before the giver's Allow. It reaches `/api/setup/*` alone over HTTP, and
  *   on a socket only `devices.mail` and `devices.challenge`; it ends with the
@@ -22,9 +27,9 @@ import { DEVICES_CAPS } from './contract-devices'
  * loopback socket the desktop renderer uses is the only caller that gets it
  * (src/main/server/index.ts `LOCAL_PRINCIPAL`).
  */
-export type Capability = 'read' | 'operate' | 'approve' | 'admin' | 'give' | 'device' | 'pending'
-export const CAPABILITIES: readonly Capability[] = ['read', 'operate', 'approve', 'admin', 'give', 'device', 'pending']
-/** What the loopback socket holds: everything but `device` and `pending`, which only narrow. */
+export type Capability = 'read' | 'operate' | 'approve' | 'admin' | 'give' | 'device' | 'pending' | 'own'
+export const CAPABILITIES: readonly Capability[] = ['read', 'operate', 'approve', 'admin', 'give', 'device', 'pending', 'own']
+/** What the loopback socket holds: everything but `device`, `pending` and `own`, which only narrow or widen a key. */
 export const LOCAL_CAPS: readonly Capability[] = ['read', 'operate', 'approve', 'admin', 'give']
 export type MethodCapability = Capability | 'local'
 
@@ -696,10 +701,10 @@ export function requiredCapability(req: { method: ClientRequest['method']; param
   return METHOD_CAPABILITY[req.method]
 }
 
-/** `read` is implied; `admin` covers everything but `give`, `device` and `pending`. */
+/** `read` is implied; `admin` covers everything but `give`, `device`, `pending` and `own`. */
 export function allows(caps: Iterable<Capability>, need: Capability): boolean {
   if (need === 'read') return true
-  for (const cap of caps) if (cap === need || (cap === 'admin' && need !== 'give' && need !== 'device' && need !== 'pending')) return true
+  for (const cap of caps) if (cap === need || (cap === 'admin' && need !== 'give' && need !== 'device' && need !== 'pending' && need !== 'own')) return true
   return false
 }
 
@@ -767,6 +772,12 @@ export function capabilityRefusal(caps: readonly Capability[], req: { method: Cl
   const need = requiredCapability(req)
   if (need === 'local') return `forbidden: ${req.method} is local-only`
   if (caps.includes('pending')) return PENDING_METHODS.has(req.method) ? null : `forbidden: ${req.method} waits for Allow on the giver`
+  if (caps.includes('own')) {
+    if (OWN_DENIED.has(req.method)) return `forbidden: ${req.method} is not for one of his own computers`
+    if (need === 'admin') return OWN_ALLOWED.has(req.method) ? null : `forbidden: ${req.method} needs admin`
+    if (need === 'give') return `forbidden: ${req.method} needs give`
+    return allows(caps.filter((c) => c !== 'admin'), need) ? null : `forbidden: ${req.method} needs ${need}`
+  }
   if (caps.includes('device')) {
     if (DEVICE_REFUSED.has(req.method)) return `forbidden: ${req.method} is not for a given computer`
     if (need === 'admin') return DEVICE_METHODS.has(req.method) ? null : `forbidden: ${req.method} needs admin`
@@ -790,10 +801,10 @@ export function accessCeiling(caps: readonly Capability[]): 'edits' | undefined 
 /** Whether a saved environment's key opens a peer link: an admin key, or a given computer's device key. */
 export const opensPeerLink = (caps: readonly Capability[]): boolean => caps.includes('device') || allows(caps, 'admin')
 
-/** Parse a stored or requested cap list; unknown names are dropped, `read` is always present, sorted. */
+/** Parse a stored or requested cap list; unknown names and `own` (the box's word, never a key row's) are dropped, `read` is always present, sorted. */
 export function normalizeCaps(input: Iterable<string>): Capability[] {
   const set = new Set<Capability>(['read'])
-  for (const cap of input) if ((CAPABILITIES as readonly string[]).includes(cap)) set.add(cap as Capability)
+  for (const cap of input) if (cap !== 'own' && (CAPABILITIES as readonly string[]).includes(cap)) set.add(cap as Capability)
   return [...set].sort()
 }
 
@@ -818,6 +829,8 @@ export type Principal =
       via?: string
       /** A ticket a device key's proved socket minted (`devices.ticket`): the env id that proof bound, carried to the socket the ticket opens. */
       provedEnv?: string
+      /** A lane the box relays from one of his own computers (relayServe.ts): `provedEnv` is that computer, on the box's word. */
+      ownLane?: true
       /** A ticket minted over a socket (`remote.ticket`): its socket is a window's whatever its upgrade carries,
        *  never a peer endpoint, so it holds no more than the socket that asked for it. */
       windowTicket?: true

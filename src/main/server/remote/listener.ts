@@ -14,7 +14,7 @@ import type { BuildFacts } from '@shared/deployDrift'
 import { RELAY_HOST_QUERY, type HostPresence } from '@shared/contract-relay'
 import { VIDEO_PATH } from '@shared/contract-video'
 import { VIDEO_PUBLISH_PATH } from '@shared/contract-videopublish'
-import { FAREWELL_CLOSE } from '@shared/contract-devices'
+import { FAREWELL_CLOSE, KIND_CHANGED_CLOSE } from '@shared/contract-devices'
 import { refuseVideoUpgrade, type VideoSockets } from '../video/sockets'
 import { COOKIE_NAME, RemoteAuth, RemoteAuthError, SESSION_TTL_MS, type Verified } from './auth'
 import { isTempCodeBrowserHost, readLocalTempCodeOrigins } from './tempcodeOrigins'
@@ -556,6 +556,10 @@ export async function startRemoteListener(options: RemoteListenerOptions): Promi
   const offRevoke = auth.onRevoke((keyId) => {
     for (const ws of sockets.get(keyId) ?? []) ws.close(4001, 'key revoked')
   })
+  // Its computer's kind moved (`own` on or off): the sockets open again and hold what the box now says.
+  const offCaps = auth.onCapsChanged((keyId) => {
+    for (const ws of sockets.get(keyId) ?? []) ws.close(KIND_CHANGED_CLOSE, 'kind changed')
+  })
   // Not 4001: a computer in farewell retries, and finds its way to /api/farewell.
   const offFarewell = auth.onFarewell((keyId) => {
     for (const ws of sockets.get(keyId) ?? []) ws.close(FAREWELL_CLOSE, 'farewell')
@@ -565,6 +569,7 @@ export async function startRemoteListener(options: RemoteListenerOptions): Promi
 
   const close = async (): Promise<void> => {
     offRevoke()
+    offCaps()
     offFarewell()
     clearInterval(sweep)
     for (const set of sockets.values()) for (const ws of set) ws.terminate()

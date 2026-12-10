@@ -366,9 +366,20 @@ export const RelayPrincipalSchema = z.object({
   keyId: z.string().min(1).max(40),
   name: z.string().max(120),
   audience: z.enum(['client', 'mcp']),
-  caps: z.array(z.enum(['read', 'operate', 'approve', 'admin', 'give', 'device', 'pending']))
+  caps: z.array(z.enum(['read', 'operate', 'approve', 'admin', 'give', 'device', 'pending'])),
+  /**
+   * One of his own computers (shared/ownCaps.ts): its env id, the box's word. `own` itself never rides in `caps`, so
+   * a host from before it reads the lane as the given computer's it also is (zod drops this field there).
+   */
+  own: z.string().min(1).max(64).optional()
 })
 export type RelayPrincipal = z.infer<typeof RelayPrincipalSchema>
+
+/** A lane's caller as the box sends it to the far host: `own` out of the caps, its computer named beside them. */
+export function relayPrincipalOf(p: { keyId: string; name: string; audience: 'client' | 'mcp'; caps: readonly string[]; provedEnv?: string }): RelayPrincipal {
+  const own = p.caps.includes('own') && p.provedEnv ? p.provedEnv : undefined
+  return { keyId: p.keyId, name: p.name, audience: p.audience, caps: p.caps.filter((c): c is RelayPrincipal['caps'][number] => c !== 'own'), ...(own ? { own } : {}) }
+}
 
 const socketId = z.string().min(1).max(40)
 export const RelayOpenArgsSchema = z.object({ socketId, principal: RelayPrincipalSchema })

@@ -14,13 +14,14 @@ import { useWorkspaces } from "../../../lib/tcserver/workspaces";
 import { hostRequest } from "../parts/hostRpc";
 import { addErrorWords } from "./addWords";
 import { ChoiceField, Secret, useFrame } from "./frame";
+import { GIVEN, KindChoice, kindOfDraft, type KindDraft, type KindJob } from "./kind";
 
 /**
  * Set up a new computer (docs/agents/pc-setup.md "The setup link"): a name and the list of what it gets, then the
  * link with Copy and the time it ends. Cancel the link withdraws it. The link lives in the dialog's state alone.
  */
 
-type Workspace = { id: string; name: string };
+type Workspace = { id: string; name: string; sector?: string | null };
 
 /** Signed in to LifeOS: a token is here, whether or not LifeOS answered last. */
 const signedIn = (status: LifeosStatus | null): boolean =>
@@ -32,7 +33,7 @@ export function SetupWay({ onClose, onChanged }: { onClose: () => void; onChange
   useEffect(() => {
     void hostRequest<LifeosStatus>(LOCAL_ENVIRONMENT_ID, "work.lifeos.status").then(setLifeos, () => setLifeos(null));
   }, []);
-  return <SetupWayView onClose={onClose} onChanged={onChanged} workspaces={work.map(({ id, name }) => ({ id, name }))} lifeosSignedIn={signedIn(lifeos)} />;
+  return <SetupWayView onClose={onClose} onChanged={onChanged} workspaces={work.map(({ id, name, sector }) => ({ id, name, sector }))} lifeosSignedIn={signedIn(lifeos)} />;
 }
 
 export type SetupWayViewProps = {
@@ -117,6 +118,9 @@ function SetupForm({
   const [name, setName] = useState("");
   const [items, setItems] = useState<SetupItems>({ accounts: true, lifeos: lifeosSignedIn, reader: lifeosSignedIn, folders: workspaces.length > 0 });
   const [chosen, setChosen] = useState<string[]>(() => workspaces.map((w) => w.id));
+  const [kind, setKind] = useState<KindDraft>(GIVEN);
+  const jobs: KindJob[] = workspaces.flatMap((w) => (w.sector ? [{ sector: w.sector, name: w.name }] : []));
+  const setKindOf = kindOfDraft(kind);
   const [error, setError] = useState<string | null>(null);
   // The status answers after the dialog opens: LifeOS takes its tick once it is known signed in.
   useEffect(() => {
@@ -129,7 +133,7 @@ function SetupForm({
     setPending(true);
     setError(null);
     try {
-      onMade(await makeSetupLink({ name: name.trim(), items: { ...items, folders }, workspaces: folders ? chosen : [] }));
+      onMade(await makeSetupLink({ name: name.trim(), items: { ...items, folders }, workspaces: folders ? chosen : [], ...(setKindOf && setKindOf.kind !== "given" ? { kind: setKindOf } : {}) }));
     } catch (err) {
       setError(addErrorWords(err, thisDesktopInLine()));
     } finally {
@@ -142,7 +146,7 @@ function SetupForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (name.trim() && !pending) void make();
+        if (name.trim() && setKindOf && !pending) void make();
       }}
     >
       <ModalBody>
@@ -175,9 +179,10 @@ function SetupForm({
             ))}
           </div>
         </ChoiceField>
+        <KindChoice value={kind} onChange={setKind} jobs={jobs} />
         <ErrorLine error={error} />
       </ModalBody>
-      <DialogFooter onCancel={onClose} confirmLabel="Make the link" pending={pending} disabled={!name.trim()} />
+      <DialogFooter onCancel={onClose} confirmLabel="Make the link" pending={pending} disabled={!name.trim() || !setKindOf} />
     </form>
   );
 }

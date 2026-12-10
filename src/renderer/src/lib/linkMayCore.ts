@@ -1,4 +1,5 @@
 import type { Capability } from "@shared/capabilities";
+import { OWN_ALLOWED, OWN_DENIED } from "@shared/ownCaps";
 import { registry } from "./connection/registry";
 import { useEnvironmentStatus, useEnvironmentStatuses } from "./connection/status";
 import { nameInLine } from "./hostWords";
@@ -69,11 +70,18 @@ export const CORE_METHODS = Object.keys(NEEDS) as CoreMethod[];
  */
 export function capsAllow(caps: readonly Capability[], method: CoreMethod, params?: unknown): boolean {
   const auto = method === "session.create" && (params as { permission?: string } | undefined)?.permission === "auto";
-  return allowsNeed(caps, auto ? "approve" : NEEDS[method]);
+  // One of his own computers (shared/ownCaps.ts): its device key's admin rows are the named ones.
+  const need = auto ? "approve" : NEEDS[method];
+  if (caps.includes("own") && !caps.includes("pending")) {
+    if (OWN_DENIED.has(method)) return false;
+    return need === "admin" ? OWN_ALLOWED.has(method) : caps.includes(need);
+  }
+  return allowsNeed(caps, need);
 }
 
 /** `accessCeiling`'s question: may this key start a thread at full access (a new thread's `auto` needs approve)? */
-export const capsAllowFullAccess = (caps: readonly Capability[]): boolean => allowsNeed(caps, "approve");
+export const capsAllowFullAccess = (caps: readonly Capability[]): boolean =>
+  caps.includes("own") && !caps.includes("pending") ? caps.includes("approve") : allowsNeed(caps, "approve");
 
 function allowsNeed(caps: readonly Capability[], need: "operate" | "approve" | "admin"): boolean {
   if (caps.includes("pending")) return false;

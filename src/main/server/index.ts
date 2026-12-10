@@ -39,9 +39,11 @@ import {
   accessCeiling,
   allows,
   principalCaps,
+  requiredCapability,
   type Principal
 } from '@shared/capabilities'
 import { loadEnvironmentId } from './remote/environment'
+import { dropOwnBridge, takeOwnBridge } from './remote/linkDefaults'
 import { handleRemote, type RemoteContext } from './remote/handlers'
 import { buildFacts, hostPlatform } from '../buildInfo'
 import { HOST_NAME_KEY, hostLabel, loadSystemName, onHostLabel, setChosenHostName } from '../hostLabel'
@@ -56,7 +58,7 @@ import { AccountSync, accountSyncHooks } from './remote/accountSync'
 import { Peers, type WorkspaceSnapshot } from './remote/peers'
 import { Givers, claimsGiver, giverMoveBytes } from './devices/giver'
 import { signBytes } from '@shared/devices/keys'
-import { givenHost, givenHostRefusal, relayedRefusal } from './devices/hostRules'
+import { fenceOpen, givenHost, givenHostRefusal, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
 import { WORK_SETTING_KEY } from '@shared/work/scope'
 import { DeviceIdentities } from './devices/identity'
 import { GiverDevices, boxHolds, type ManifestSource } from './devices/giverDevices'
@@ -70,7 +72,7 @@ import { SetupThisPc, CODES_NAME } from './devices/setup/useLink'
 import type { DevicesPush as SetupPush } from '@shared/contract-devices'
 import type { DevicesPush } from '@shared/contract-devices'
 import type { Letter } from '@shared/devices/envelope'
-import { GivenComputer, givenComputerHooks, givenSetupHooks } from './devices/given'
+import { GivenComputer, givenComputerHooks, givenSetupHooks, storedKind } from './devices/given'
 import { HarnessSync, handleHarness, harnessSyncDefault } from './remote/harnessSync'
 import { DeployTrigger, Publisher, handleHost, scriptsEnv, type HostJobs } from './hostJobs'
 import { NightProofs, startNightGate, startTouchWatch } from './nightProofs'
@@ -379,7 +381,7 @@ import { DEFAULT_RULES, withProbedDefaults } from '@shared/rules'
 import { DEFAULT_THREAD_DEFAULTS } from '@shared/defaults'
 import { DEFAULT_PLAN_SETTINGS } from '@shared/plans'
 import type { PlanState, ReviewState } from '@shared/contract'
-import { cloneAll, ensureLinked, GIVEN_CLONE_REFUSAL, NO_GITHUB_SIGN_IN, type EnsureLinkedDeps } from './projectLinks'
+import { cloneAll, ensureLinked, givenCloneRefusal, NO_GITHUB_SIGN_IN, type EnsureLinkedDeps } from './projectLinks'
 import { ghRepoClone } from './github'
 import { githubRepoFromRemote, originRemoteUrl } from './gitRemote'
 import {
@@ -926,7 +928,8 @@ export async function startServer(
   configureAntigravityProfiles({ root: join(options.dataDir ?? dirname(dbPath), 'antigravity-accounts') })
   configureAgyPath(() => store.getSetting('antigravity.binaryPath'))
   // Open at login and keep running: the setting as stored is carried out at every start, so a moved app rewrites its agent.
-  const keeperSetting = (): boolean => keeperOn(store.getSetting(KEEPER_KEY), null)
+  // On by default only on one of his own computers joined by setup link (the giver's manifest says `own`).
+  const keeperSetting = (): boolean => keeperOn(store.getSetting(KEEPER_KEY), storedKind(store) === 'own' ? 'own' : null)
   try {
     options.keeper?.apply(keeperSetting())
   } catch (err) {
@@ -1523,7 +1526,7 @@ export async function startServer(
       const url = await originRemoteUrl(path)
       return url ? githubRepoFromRemote(url) : null
     },
-    cloneRefusal: () => (givenHost.current() ? GIVEN_CLONE_REFUSAL : null)
+    cloneRefusal: givenCloneRefusal
   }
   const crossHostThreads = new CrossHostThreads({
     environmentId,
@@ -2022,6 +2025,8 @@ export async function startServer(
       for (const l of computersListeners) l()
     }
   })
+  // The giver's fence (devices/hostRules.ts): one of his own computers starts threads here only once he turned it on.
+  fenceOpen.of = (envId) => giverDevices.opened(envId)
   /** This host's Work LifeOS session (work/lifeos/ctx.ts), once Work has started; loaded on first need. */
   const lifeosHost = async () => {
     const { lifeosHostOf } = await import('./work/lifeos/ctx')
@@ -2146,6 +2151,8 @@ export async function startServer(
   remoteAuth.setSetupHooks({ revoke: (id) => setupPairings.revoke(id), sweep: () => setupPairings.expire() })
   // A removed computer is off the bridge's routes (devices/binding.ts mayRoute).
   peerCalls.setRoutable((envId) => deviceBindings.mayRoute(envId))
+  // One of his own computers: its device key holds `own` while its live binding says so (shared/ownCaps.ts).
+  remoteAuth.setOwnKey((keyId) => deviceBindings.ownKey(keyId))
   // Each host's kind in the host list, for words (computerKind.ts): the binding's, else the giver's key, else a full key.
   const fullKey = (keyId: string): boolean => {
     const caps = remoteAuth.getKey(keyId)?.caps ?? []
@@ -2245,7 +2252,43 @@ export async function startServer(
       peers.refresh()
     },
     sealEnvironmentKey: (id) => void sealEnvironmentKey(store, id),
-    onApplied: (kind, extra) => setupThisPc.onApplied(kind, extra),
+    onApplied: (kind, extra) => {
+      // One of his own computers takes the giver's Mac-bridge choices for the box, where it holds none of its own.
+      const box = given?.state()?.box.envId
+      if (kind === 'manifest' && extra?.kind === 'own' && box) {
+        const taken = takeOwnBridge(store, box, extra.bridge)
+        if (taken.length) console.log(`[devices] one of his own computers: took the giver's ${taken.join(', ')} for ${box}`)
+      } else if (kind === 'manifest' && typeof extra?.kind === 'string' && box) {
+        // No longer his own: the giver's choices it took go, so the box keeps a given computer's reach here.
+        const dropped = dropOwnBridge(store, box)
+        if (dropped.length) {
+          console.log(`[devices] no longer one of his own computers: dropped ${dropped.join(', ')} for ${box}`)
+          // What the box already holds open here ends now, as his own switch off would end it (jobs, computer sessions).
+          // The two calls store 'off'; the rows go back to unset after, so a later `own` takes the giver's choices again.
+          try {
+            if (dropped.includes('macBridge.policy.')) {
+              macBridge.setPolicy(box, 'off')
+              store.setSetting(`macBridge.policy.${box}`, null)
+            }
+            if (dropped.includes('macBridge.computer.')) {
+              macBridge.setComputer(box, false)
+              store.setSetting(`macBridge.computer.${box}`, null)
+            }
+          } catch (err) {
+            console.warn(`[devices] the box's open work here not ended: ${(err as Error).message}`)
+          }
+        }
+      }
+      // Its kind moved the keeper's default: carry the setting out again (a stored choice of his stands).
+      if (kind === 'manifest' && store.getSetting(KEEPER_KEY) === null) {
+        try {
+          options.keeper?.apply(keeperSetting())
+        } catch (err) {
+          console.warn(`[keeper] not applied after the kind changed: ${(err as Error).message}`)
+        }
+      }
+      setupThisPc.onApplied(kind, extra)
+    },
     // A proof's fault (isolated only): TEMP_CODE_E2E_APPLY_CRASH=<step> ends the process after that apply step.
     ...(process.env.TEMP_CODE_USER_DATA && process.env.TEMP_CODE_E2E_APPLY_CRASH
       ? {
@@ -2364,7 +2407,8 @@ export async function startServer(
   // (the box's browser sets its own once it is wired, below)
   let previews = computer ? new ComputerPreviews(computer) : null
   // A window in this machine's own computer service plays as video for its desktop (computer/videoFeed.ts).
-  const videoRemote = (owner = false): boolean => videoRemoteOn(store.getSetting(VIDEO_REMOTE_SETTING), { owner, given: givenHost.current() })
+  // One of his own computers is watched from his other computers as his desktop is, until he turns its switch off there.
+  const videoRemote = (owner = false): boolean => videoRemoteOn(store.getSetting(VIDEO_REMOTE_SETTING), { owner, given: actsAsGiven() })
   const computerVideo = computer ? new ComputerVideo({ service: computer.service, sessions: computer.sessions, remote: videoRemote }) : null
   if (computerVideo) videoRpc.addSource(computerVideo)
   // The publish leg (video/published.ts, video/publisher.ts). A host asks a machine of his that holds a thread's
@@ -2379,9 +2423,9 @@ export async function startServer(
     kindOf: (mac) => kindHere(mac)?.kind ?? null
   })
   videoRpc.addSource(videoPublishing, 'last')
-  // This machine by the watch rule: a given computer, else one of his own. It cannot tell the giver from another of his
-  // own; that cell (an own window watching the giver) the box refuses before it asks.
-  const watchSelf = (): ComputerKind => (givenHost.current() ? 'given' : 'own')
+  // This machine by the watch rule: a given computer, else one of his own (the giver's manifest says which, B1). It
+  // cannot tell the giver from another of his own; that cell (an own window watching the giver) the box refuses before it asks.
+  const watchSelf = (): ComputerKind => (actsAsGiven() ? 'given' : 'own')
   configureManagedKey((keyId) => watchKindOfKey(keyId)?.kind === 'managed')
   const videoPublisher = new VideoPublisher({
     remote: videoRemote,
@@ -2488,7 +2532,7 @@ export async function startServer(
   const computerSettings = new ComputerSettingsRpc({
     host: computer ? { service: computer.service, verdicts: computer.sessions.verdicts } : null,
     store,
-    given: () => givenHost.current(),
+    given: actsAsGiven,
     unavailable: () => computerUnavailable(),
     history: computerHistory,
     // "Watch from my other devices" turned off: nothing of this machine's windows goes on leaving it
@@ -2604,7 +2648,8 @@ export async function startServer(
     getSetting: (key) => store.getSetting(key),
     setSetting: (key, value) => store.setSetting(key, value),
     adminHosts: () => [
-      ...listEnvironments(store).filter((e) => allows(e.caps, 'admin')).map((e) => ({ id: e.id, name: e.name })),
+      // One of his own computers takes code from its box as his desktop does, on the giver's signed word (given.ts isOwn).
+      ...listEnvironments(store).filter((e) => allows(e.caps, 'admin') || (!!given?.isOwn() && given.isBox(e.id))).map((e) => ({ id: e.id, name: e.name })),
       ...(harnessHost ? [{ id: harnessHost, name: 'This instance' }] : [])
     ],
     link: (id) => {
@@ -3815,6 +3860,7 @@ export async function startServer(
         : (capabilityRefusal(givers.withGive(principal), req) ??
           relayedRefusal(principal, req.method) ??
           givenHostRefusal(principal, req.method) ??
+          ownFenceRefusal(principal, req.method, requiredCapability(req)) ??
           deviceBindings.socketRefusal(principal, connection, req.method) ??
           null)
 
@@ -4035,6 +4081,12 @@ export async function startServer(
             : (await giverDevices.remove(envId, removeEnrollment)) !== null
           return sendFrame({ id: req.id, ok: true, result: { ok: done } })
         }
+        if (req.method === 'devices.setKind') {
+          const k = req.params.kind
+          const done = await giverDevices.setKind(req.params.envId, k.kind, k.kind === 'managed' ? { by: k.by, sector: k.sector } : undefined)
+          return sendFrame({ id: req.id, ok: true, result: { ok: done } })
+        }
+        if (req.method === 'devices.setOpen') return sendFrame({ id: req.id, ok: true, result: { ok: giverDevices.setOpen(req.params.envId, req.params.on) } })
         // The setup link (devices/setup/makeLink.ts on the giver, useLink.ts on the computer being set up): local only.
         if (req.method.startsWith('devices.setup.')) {
           const answer = await (async (): Promise<unknown> => {
@@ -4155,8 +4207,11 @@ export async function startServer(
         if (req.method === 'devices.list') return sendFrame({ id: req.id, ok: true, result: deviceMailbox.list() })
         if (req.method === 'devices.remove') return sendFrame({ id: req.id, ok: true, result: farewell.remove(req.params.envId) })
         if (req.method === 'devices.kind') {
+          const was = deviceBindings.get(req.params.envId)?.computerKind
           const set = deviceBindings.setKind(req.params)
           if (!set.ok) throw new Error(set.error)
+          // `own` on or off: the computer's sockets open again and hold what the binding now says.
+          if ((was === 'own') !== (set.binding.computerKind === 'own')) remoteAuth.capsChanged(set.binding.keyId)
           hostRelay.broadcast()
           // what it watches now went by its old kind: its streams end, and the next open asks the watch rule again
           videoRelay.revoke(set.binding.keyId)

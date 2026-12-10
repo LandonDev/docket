@@ -54,6 +54,11 @@ async function makeWorld(opts: { platform?: NodeJS.Platform; lifeos?: LifeosGran
           return box.mailbox.activate(params as never)
         }
         if (method === 'devices.post') return box.mailbox.post(p.letter)
+        if (method === 'devices.kind') {
+          const set = box.bindings.setKind(params as never)
+          if (!set.ok) throw new Error(set.error)
+          return { binding: set.binding }
+        }
         throw new Error(`no ${method}`)
       })()
       return answer as T
@@ -280,6 +285,25 @@ describe('the setup link', () => {
     expect(w.pc.state()!.steps.map((s) => s.step)).toEqual(['link', 'allow', 'accounts', 'work', 'folders'])
     expect(w.installs).toEqual([])
     expect(w.workSignIns).toHaveLength(1)
+  })
+
+  it('a Mac made one of his own in the dialog: the box binds it own at Allow, its key holds own, and its first manifest says so', async () => {
+    const w = await makeWorld({ platform: 'darwin', envId: 'env_mini' })
+    w.box.auth.setOwnKey((keyId) => w.box.bindings.ownKey(keyId))
+    const { link, pairingId } = await w.giver.make({ name: 'Mac mini', items: { ...ALL, lifeos: false, reader: false }, workspaces: [], kind: { kind: 'own' } })
+    await w.pc.start(link)
+    await w.joined()
+    await w.giver.allow(pairingId)
+    const binding = w.box.bindings.get('env_mini')!
+    expect(binding.computerKind).toBe('own')
+    expect(w.box.auth.getKey(binding.keyId)!.caps).not.toContain('own')
+    expect(w.box.bindings.ownKey(binding.keyId)).toBe(true)
+    // No manifest before the activate letter's ack; the first one says the kind.
+    expect(w.box.mailbox.newest('env_mini')!.kind).toBe('activate')
+    w.deliver()
+    await w.giverDevices.acked('env_mini')
+    expect(w.deliver(1).body.extra).toMatchObject({ kind: 'own' })
+    expect(w.pc.state()!.steps.map((s) => s.step)).toEqual(['link', 'allow', 'accounts', 'folders'])
   })
 
   it("says LifeOS did not prepare the sign-in when asking it failed, and that the Mac is not signed in only when it is not", async () => {

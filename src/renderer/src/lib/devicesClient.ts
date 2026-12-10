@@ -1,4 +1,4 @@
-import type { ComputersAnswer, SetupItems, SetupLinkRow, SetupPeek, SetupState, SetupStep, SetupStepRow } from "@server/shared/contract-devices";
+import type { ComputersAnswer, SetupItems, SetupKind, SetupLinkRow, SetupPeek, SetupState, SetupStep, SetupStepRow } from "@server/shared/contract-devices";
 import { registry } from "./connection";
 import type { ServerPush } from "./tcserver/types";
 
@@ -22,8 +22,11 @@ export const actOnComputer = (envId: string, action: "stop" | "start" | "remove"
 
 // The giver's side.
 export type MadeLink = { link: string; expiresAt: number; pairingId: string };
-export const makeSetupLink = (params: { name: string; items: SetupItems; workspaces: string[] }): Promise<MadeLink> =>
+export const makeSetupLink = (params: { name: string; items: SetupItems; workspaces: string[]; kind?: SetupKind }): Promise<MadeLink> =>
   call("devices.setup.make", params);
+/** The giver's own window: a computer's kind (the box's `devices.kind`, then a manifest tells it) and the fence here. */
+export const setComputerKind = (envId: string, kind: SetupKind): Promise<{ ok: boolean }> => call("devices.setKind", { envId, kind });
+export const setComputerOpen = (envId: string, on: boolean): Promise<{ ok: boolean }> => call("devices.setOpen", { envId, on });
 export const cancelSetupLink = (pairingId: string): Promise<unknown> => call("devices.setup.cancel", { pairingId });
 export const allowComputer = (pairingId: string): Promise<unknown> => call("devices.setup.allow", { pairingId });
 export const denyComputer = (pairingId: string): Promise<unknown> => call("devices.setup.deny", { pairingId });

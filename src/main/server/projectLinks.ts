@@ -6,6 +6,7 @@ import type { CloneAllResult, EnsureLinkedResult } from '@shared/wireSchemas'
 import type { ProjectMeta, ProjectMode, WorkspaceMeta } from '@shared/domain'
 import { stripSlash, type HistoryMapping } from './pathMap'
 import { hostPathFor } from './remote/crossHostThreads'
+import { actsAsGiven } from './devices/hostRules'
 
 /**
  * `project.ensureLinked` (docs/box.md "One project across hosts: a far
@@ -66,6 +67,9 @@ export interface EnsureLinkedFrom {
 
 /** A given or managed computer's checkouts are made on it alone (plan two, "Every kind of machine"). */
 export const GIVEN_CLONE_REFUSAL = 'refused: this computer clones a checkout only when asked on it'
+
+/** A far clone's refusal here: a given or managed computer's, never one of his own (devices/hostRules.ts `actsAsGiven`). */
+export const givenCloneRefusal = (): string | null => (actsAsGiven() ? GIVEN_CLONE_REFUSAL : null)
 /** The words when this host has no GitHub sign-in to clone with. */
 export const NO_GITHUB_SIGN_IN = 'no GitHub sign-in on this computer: run gh auth login there, then try again'
 

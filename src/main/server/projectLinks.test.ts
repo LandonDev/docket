@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { EnsureLinkedArgs } from '@shared/projectLinks'
 import type { ProjectMeta, ProjectMode, WorkspaceMeta } from '@shared/domain'
 import { openDb, Store } from './db'
-import { cloneAll, cloneDest, ensureLinked, GIVEN_CLONE_REFUSAL, NO_GITHUB_SIGN_IN, type EnsureLinkedDeps } from './projectLinks'
+import { cloneAll, cloneDest, ensureLinked, GIVEN_CLONE_REFUSAL, givenCloneRefusal, NO_GITHUB_SIGN_IN, type EnsureLinkedDeps } from './projectLinks'
+import { givenHost } from './devices/hostRules'
 import { SessionRegistry } from './sessions'
 
 const MAC_ROOT = '/Users/landon/IdeaProjects'
@@ -334,6 +335,32 @@ describe('ensureLinked {clone}: a checkout made on first use (D3)', () => {
     const r = await ensureLinked(deps, args({ clone: true }))
     expect(cloned).toEqual([])
     expect(r).toMatchObject({ cwd: null, note: 'no checkout of alpha on this host, and no GitHub repo to clone it from' })
+  })
+
+  it("one of his own computers takes a clone asked from afar; a given one refuses it (the kind, not the giver's pins)", async () => {
+    try {
+      givenHost.current = () => true
+      givenHost.own = () => true
+      const own = withClone()
+      own.deps.cloneRefusal = givenCloneRefusal
+      const took = await ensureLinked(own.deps, args({ clone: true, workspaceGithubRepo: REPO }))
+      expect(own.cloned).toHaveLength(1)
+      expect(took.project).toMatchObject({ linkId: 'pl_alpha' })
+
+      givenHost.own = () => false
+      const given = withClone()
+      given.deps.cloneRefusal = givenCloneRefusal
+      const refused = await ensureLinked(given.deps, args({ clone: true, workspaceGithubRepo: REPO }))
+      expect(refused).toMatchObject({ cwd: null, project: null, note: GIVEN_CLONE_REFUSAL })
+      expect(given.cloned).toEqual([])
+
+      // The giver and the box, set up from nobody: no refusal.
+      givenHost.current = () => false
+      expect(givenCloneRefusal()).toBeNull()
+    } finally {
+      givenHost.current = () => false
+      givenHost.own = () => false
+    }
   })
 
   it('a given or managed computer refuses a clone asked from afar, and clones on its own word', async () => {

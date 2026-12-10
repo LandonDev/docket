@@ -317,6 +317,7 @@ public extension Capability {
         case .give: "Set up other computers"
         case .device: "Set up from another computer"
         case .pending: "Waiting to be allowed"
+        case .own: "One of your own computers"
         case .unknown(let raw): raw.capitalized
         }
     }
@@ -331,6 +332,7 @@ public extension Capability {
         case .give: "Give accounts to computers and set them up"
         case .device: "Its accounts came from the computer that set it up"
         case .pending: "Set up, until the giver allows it"
+        case .own: "Changes what every thread reads and runs threads on your other computers"
         case .unknown: "Not known to this app"
         }
     }

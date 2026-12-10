@@ -239,6 +239,8 @@ function launch(i: Inst, extra: Record<string, string> = {}): void {
   }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.TEMP_CODE_DEBUG_PORT
+  // A thread's shell carries the service's hub and push keys and its own marks: none reaches a proof instance.
+  for (const key of Object.keys(env)) if (/^TEMP_CODE_(HUB|APNS)_/.test(key) || ['TEMP_CODE_THREAD', 'TEMP_CODE_INSTANCE', 'TEMP_CODE_CALL'].includes(key)) delete env[key]
   const electron = join(REPO, 'node_modules', '.bin', 'electron')
   const argv = process.platform === 'linux' ? ['xvfb-run', '-a', '-s', '-screen 0 1280x800x24 -nolisten tcp', 'dbus-run-session', '--', electron, '.'] : [electron, '.']
   rmSync(join(i.data, 'server.json'), { force: true })

@@ -14,6 +14,13 @@ export type DeviceIdentity = z.infer<typeof DeviceIdentitySchema>
 
 /** What a setup link gives (the setup dialog's rows; the link to the box is always given). */
 export const SetupItemsSchema = z.object({ accounts: z.boolean(), lifeos: z.boolean(), reader: z.boolean(), folders: z.boolean() })
+/** A computer's kind as his press names it (shared/computerKind.ts): given, one of his own, or managed by someone else. */
+export const SetupKindSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('given') }),
+  z.object({ kind: z.literal('own') }),
+  z.object({ kind: z.literal('managed'), by: z.string().trim().min(1).max(80), sector: z.string().trim().min(1).max(40) })
+])
+export type SetupKind = z.infer<typeof SetupKindSchema>
 export type SetupItems = z.infer<typeof SetupItemsSchema>
 
 export interface GiverRecord {
@@ -124,13 +131,15 @@ export const DevicesRequestSchemas = [
    */
   request('devices.remove', z.object({ envId: z.string().min(1).max(64) })),
   /**
-   * → { binding }: the giver marks a computer given or managed (give); managed names who administers it and the
-   * one Work sector it serves. No key sets its own kind; every rule on the box reads the binding.
+   * → { binding }: the giver marks a computer given, one of his own or managed (give); managed names who
+   * administers it and the one Work sector it serves. No key sets its own kind; every rule on the box reads the
+   * binding, and `own` holds while it says so (capabilities.ts, shared/ownCaps.ts).
    */
   request(
     'devices.kind',
     z.discriminatedUnion('kind', [
       z.object({ envId: z.string().min(1).max(64), kind: z.literal('given') }),
+      z.object({ envId: z.string().min(1).max(64), kind: z.literal('own') }),
       z.object({ envId: z.string().min(1).max(64), kind: z.literal('managed'), by: z.string().trim().min(1).max(80), sector: z.string().trim().min(1).max(40) })
     ])
   ),
@@ -141,6 +150,10 @@ export const DevicesRequestSchemas = [
   z.object({ id: z.string(), method: z.literal('devices.computers'), params: z.object({}).optional() }),
   /** → { ok }: Stop, Start again, Remove, Retry on one computer's row. */
   request('devices.computer', z.object({ envId: z.string().min(1).max(64), action: z.enum(['stop', 'start', 'remove', 'retry']) })),
+  /** → { ok }: his choice of a computer's kind on its page: the box's devices.kind, then a manifest tells the computer. */
+  request('devices.setKind', z.object({ envId: z.string().min(1).max(64), kind: SetupKindSchema })),
+  /** → { ok }: the giver's fence (devices/hostRules.ts): one of his own computers may start threads on this Mac. */
+  request('devices.setOpen', z.object({ envId: z.string().min(1).max(64), on: z.boolean() })),
   // The setup link (docs/agents/pc-setup.md "The setup link"), the giver's window (local).
   /** → { link, expiresAt, pairingId }: a link for one computer; the link is answered once and kept nowhere but the vault's secret. */
   request(
@@ -148,7 +161,9 @@ export const DevicesRequestSchemas = [
     z.object({
       name: z.string().trim().min(1).max(80),
       items: SetupItemsSchema,
-      workspaces: z.array(z.string().min(1).max(120)).max(200)
+      workspaces: z.array(z.string().min(1).max(120)).max(200),
+      /** Its kind, set on the box at Allow; given when absent. */
+      kind: SetupKindSchema.optional()
     })
   ),
   /** → { ok }: Cancel: the pairing, its pending key and any claim end on the box; the secret goes. */
@@ -249,6 +264,8 @@ export interface ComputerRow {
   /** Its kind as the box's binding holds it; absent from a box one release behind. */
   kind?: BoundKind
   managed?: ManagedBy | null
+  /** One of his own computers he turned on at this Mac (the giver's fence, devices/hostRules.ts): it may start threads here. */
+  open?: boolean
 }
 
 /** The box's row in the Computers group: what it holds and when this Mac last synced with it; no Stop or Remove. */
@@ -268,6 +285,8 @@ export interface ComputersAnswer {
 
 /** The close code a key in farewell gets: not 4001, so the computer retries, and from then reaches only /api/farewell. */
 export const FAREWELL_CLOSE = 4010
+/** A computer's kind moved (`own` on or off, devices.kind): its sockets close and open again under the new caps. */
+export const KIND_CHANGED_CLOSE = 4020
 /** A key in farewell with no receipt is revoked after this long. */
 export const FAREWELL_TTL_MS = 30 * 86_400_000
 /** A manifest's lease; the giver re-signs one a day while online. */
@@ -289,6 +308,8 @@ export const DEVICES_CAPS = {
   'devices.setupProof': 'give',
   'devices.computers': 'local',
   'devices.computer': 'local',
+  'devices.setKind': 'local',
+  'devices.setOpen': 'local',
   'devices.setup.make': 'local',
   'devices.setup.cancel': 'local',
   'devices.setup.allow': 'local',

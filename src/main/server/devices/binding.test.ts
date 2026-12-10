@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { generateDeviceKeys, signBytes } from '@shared/devices/keys'
-import { capabilityRefusal } from '@shared/capabilities'
+import { capabilityRefusal, type Capability } from '@shared/capabilities'
 import { PeerCalls, PeerOfflineError } from '../remote/peerCalls'
 import { PeerIdentities } from '../remote/peerIdentity'
 import { WorkSettingsStore } from '../work/settings'
@@ -237,5 +237,62 @@ describe("a computer's kind", () => {
     expect(capabilityRefusal(box.principalOf(pc).caps, req)).toMatch(/needs give/)
     expect(capabilityRefusal(['device', 'admin', 'read'], req)).toMatch(/needs give/)
     expect(capabilityRefusal(['admin', 'read'], req)).toMatch(/needs give/)
+  })
+})
+
+describe('one of his own computers', () => {
+  it('holds `own` on its key while its live binding is of kind own; given, Remove and a retired binding end it', async () => {
+    const box = await makeBox()
+    box.auth.setOwnKey((keyId) => box.bindings.ownKey(keyId))
+    const pc = await box.computer()
+    const caps = async () => (await box.auth.verifyToken(pc.token))!.caps
+    expect(await caps()).not.toContain('own')
+    expect(box.bindings.setKind({ envId: 'env_pc', kind: 'own' })).toMatchObject({ ok: true, binding: { computerKind: 'own', managed: null } })
+    expect(box.bindings.ownKey(pc.keyId)).toBe(true)
+    expect(await caps()).toContain('own')
+    // The key row never stores it: the box's binding is the one word.
+    expect(box.auth.getKey(pc.keyId)!.caps).not.toContain('own')
+    const p = (await box.auth.verifyToken(pc.token))!
+    expect(capabilityRefusal(p.caps, { method: 'rules.set' })).toBeNull()
+    expect(capabilityRefusal(p.caps, { method: 'remote.keys.create' })).toMatch(/not for one of his own computers/)
+    // A window's ticket carries it as the bearer does.
+    expect(box.auth.consumeTicket(box.auth.mintTicket(p, 'env_pc').ticket)!.caps).toContain('own')
+    box.bindings.setKind({ envId: 'env_pc', kind: 'given' })
+    expect(await caps()).not.toContain('own')
+    box.bindings.setKind({ envId: 'env_pc', kind: 'own' })
+    // Remove: the binding is no longer live, and the key holds nothing more than a given computer's.
+    box.farewell.remove('env_pc')
+    expect(box.bindings.ownKey(pc.keyId)).toBe(false)
+    box.bindings.retire('env_pc')
+    expect(box.bindings.ownKey(pc.keyId)).toBe(false)
+  })
+
+  it("an admin key is never `own`, whatever a binding names; the key's sockets hear the change", async () => {
+    const box = await makeBox()
+    box.auth.setOwnKey(() => true)
+    const heard: string[] = []
+    box.auth.onCapsChanged((keyId) => heard.push(keyId))
+    const giver = (await box.auth.verifyToken((await box.auth.createKey({ name: 'Mac 2', audience: 'client', caps: ['admin'], createdBy: 'test' })).token))!
+    expect(giver.caps).not.toContain('own')
+    // Nor an mcp key, a pending claim's key or a phone's plain key, whatever the hook answers: only a client device key.
+    for (const made of [{ audience: 'mcp' as const, caps: ['operate'] as const }, { audience: 'client' as const, caps: ['pending'] as const }, { audience: 'client' as const, caps: ['operate', 'approve'] as const }]) {
+      const key = await box.auth.createKey({ name: 'k', audience: made.audience, caps: [...made.caps], createdBy: 'test' })
+      expect((await box.auth.verifyToken(key.token))?.caps ?? [], made.audience + made.caps.join()).not.toContain('own')
+    }
+    box.auth.capsChanged('K1')
+    expect(heard).toEqual(['K1'])
+  })
+})
+
+describe("a lane the box relays to another host", () => {
+  it("one of his own computers' lane carries the box's proof; a given computer's proves nothing here", async () => {
+    const box = await makeBox()
+    const lane = { kind: 'remote' as const, keyId: 'k_far', name: 'Mac mini via box', audience: 'client' as const, caps: ['approve', 'device', 'operate', 'read'] as Capability[], via: 'env_box' }
+    expect(box.bindings.socketRefusal({ ...lane, ownLane: true, provedEnv: 'env_mini' }, 9, 'session.list')).toBeNull()
+    expect(box.bindings.socketRefusal(lane, 9, 'session.list')).toMatch(/needs this socket's proof/)
+    expect(box.bindings.socketRefusal({ ...lane, ownLane: true }, 9, 'session.list')).toMatch(/needs this socket's proof/)
+    expect(box.bindings.socketRefusal({ ...lane, caps: [...lane.caps, 'own'], provedEnv: 'env_mini' }, 9, 'session.list')).toMatch(/needs this socket's proof/)
+    // Not relayed: own or not, a device socket proves itself.
+    expect(box.bindings.socketRefusal({ ...lane, via: undefined, ownLane: true, caps: [...lane.caps, 'own'], provedEnv: 'env_mini' }, 9, 'session.list')).toMatch(/needs this socket's proof/)
   })
 })

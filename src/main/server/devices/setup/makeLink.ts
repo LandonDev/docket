@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import type { DeviceIdentity, DevicesPush, SetupClaimRecord, SetupItems, SetupLinkRow } from '@shared/contract-devices'
+import type { DeviceIdentity, DevicesPush, SetupClaimRecord, SetupItems, SetupKind, SetupLinkRow } from '@shared/contract-devices'
 import { deriveLinkKeys, sealWithKey, verifyBytes } from '@shared/devices/keys'
 import { bundleDigest, claimBytes, formatSetupLink, setupWords, SETUP_TTL_MS, type SetupBundle } from '@shared/devices/setupLink'
 import type { GiverDevices } from '../giverDevices'
@@ -29,6 +29,8 @@ export const secretName = (pairingId: string): string => `~setup-${pairingId}`
 
 interface LinkRecord extends SetupLinkRow {
   items: SetupItems
+  /** The kind he chose in the dialog, set on the box at Allow; given when absent. */
+  kind?: SetupKind
   workspaces: string[]
   origin: string
   bundleDigest: string
@@ -56,7 +58,7 @@ export interface MakeLinkDeps {
   /** This Mac's vault, a bare secret per link. */
   secrets: { read(name: string): string | null; write(name: string, raw: string): void; clear(name: string): void }
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
-  computers: Pick<GiverDevices, 'add' | 'activate' | 'list' | 'owe'> & { firstManifestAfterAck(envId: string): void }
+  computers: Pick<GiverDevices, 'add' | 'activate' | 'list' | 'owe' | 'setKind'> & { firstManifestAfterAck(envId: string): void }
   /** LifeOS's one-time codes for the computer, through this Mac's Work session; null while it holds none. */
   lifeos: (name: string) => Promise<LifeosGrant | null>
   /** The Work switch here, seeded to the computer. */
@@ -73,6 +75,7 @@ export interface MakeInput {
   name: string
   items: SetupItems
   workspaces: string[]
+  kind?: SetupKind
 }
 
 export class SetupLinks {
@@ -172,7 +175,7 @@ export class SetupLinks {
       throw new Error(`The vault did not take the link's secret (${(err as Error).message})`)
     }
     const expiresAt = made.pairing.expiresAt || this.now() + SETUP_TTL_MS
-    this.save([...this.records(), { pairingId, name, expiresAt, state: 'open', items: input.items, workspaces: bundle.workspaces, origin, bundleDigest: bundleDigest(sealed) }])
+    this.save([...this.records(), { pairingId, name, expiresAt, state: 'open', items: input.items, ...(input.kind && input.kind.kind !== 'given' ? { kind: input.kind } : {}), workspaces: bundle.workspaces, origin, bundleDigest: bundleDigest(sealed) }])
     this.log(`setup link ${pairingId} made for ${name}`)
     return { link: formatSetupLink(origin, made.code, secret), expiresAt, pairingId }
   }
@@ -291,6 +294,11 @@ export class SetupLinks {
       throw err
     }
     if (!kept) await this.keep(r, box.envId)
+    // His choice in the dialog: one of his own, or managed. The box holds it; the first manifest tells the computer.
+    if (r.kind && r.kind.kind !== 'given') {
+      const k = r.kind
+      await this.deps.computers.setKind(c.envId, k.kind, k.kind === 'managed' ? { by: k.by, sector: k.sector } : undefined).catch((err) => this.log(`setup link ${pairingId}: kind not set (${(err as Error).message}); set it on the computer's page`))
+    }
     for (const w of r.workspaces) {
       await this.deps.addDesktop(w, c.envId).catch((err) => this.log(`setup link ${pairingId}: workspace ${w} not given the computer (${(err as Error).message})`))
     }

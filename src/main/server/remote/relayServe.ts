@@ -1,4 +1,5 @@
 import { browserEndpointsFromReply, type BrowserEndpoints } from '@shared/browserEndpoints'
+import { givenHost } from '../devices/hostRules'
 import { EventEmitter } from 'node:events'
 import { hostLabel, onHostLabel } from '../../hostLabel'
 import { ZodError } from 'zod'
@@ -294,7 +295,11 @@ export class RelayServer {
           keyId: a.principal.keyId,
           name: `${a.principal.name} via ${env.name}`,
           audience: a.principal.audience,
-          caps: a.principal.caps,
+          // One of his own computers, on the box's word: its env id and the lane's mark for the fence here
+          // (devices/hostRules.ts). It holds `own` only where this host is one of his own too: on the giver it reads as
+          // the device key it is, never as his desktop (remote/ownerReads.ts).
+          caps: a.principal.own && givenHost.own() ? [...a.principal.caps, 'own'] : a.principal.caps,
+          ...(a.principal.own ? { provedEnv: a.principal.own, ownLane: true as const } : {}),
           via: env.id
         }
         this.deps.attach(socket, principal)

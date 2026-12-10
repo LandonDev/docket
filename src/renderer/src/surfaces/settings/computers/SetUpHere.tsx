@@ -1,4 +1,11 @@
 import { useEffect, useState } from "react";
+import { kindWords } from "@server/shared/computerKind";
+import { SettingSwitch } from "../../../components/setting-switch";
+import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
+import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
+import { useWorkspaces } from "../../../lib/tcserver/workspaces";
+import { useSaved } from "../parts/useSaved";
+import { GIVEN, KindChoice, kindOfDraft, type KindDraft, type KindJob } from "./kind";
 import type { ComputerRow, ComputersAnswer } from "@server/shared/contract-devices";
 import { PageRowsSkeleton } from "../../../components/page";
 import { BusyLabel, Button } from "../../../components/ui/button";
@@ -6,7 +13,7 @@ import { LOCAL_ENVIRONMENT_ID, registry } from "../../../lib/connection";
 import { useHostRead, type HostRead } from "../../../lib/connection/hostRead";
 import { ReadFailure } from "../parts/ReadFailure";
 import { confirmAction } from "../../../chrome/ConfirmDialog";
-import { actOnComputer, onDevicesPush, readComputers } from "../../../lib/devicesClient";
+import { actOnComputer, onDevicesPush, readComputers, setComputerKind, setComputerOpen } from "../../../lib/devicesClient";
 import { thisDesktopInLine } from "../../../lib/native";
 import { refusalWords } from "../../../lib/settingsHome";
 import { computerParts } from "../hosts/computersText";
@@ -56,11 +63,46 @@ export function SetUpHere({ environmentId }: { environmentId: string }) {
       </SettingSection>
     );
   const row = answer.computers.find((c) => c.envId === environmentId);
-  return row ? <SetUpView row={row} onAct={(action) => runComputerAction(row.envId, action, computers.refresh)} /> : null;
+  return row ? (
+    <SetUpView
+      row={row}
+      onAct={(action) => runComputerAction(row.envId, action, computers.refresh)}
+      onKind={async (kind) => {
+        const { ok } = await setComputerKind(row.envId, kind);
+        await computers.refresh();
+        if (!ok) throw new Error("The box is not connected");
+      }}
+      onOpen={async (on) => {
+        await setComputerOpen(row.envId, on);
+        await computers.refresh();
+      }}
+    />
+  ) : null;
+}
+
+/** Whether this window set the computer up (the giver's record): its Kind is drawn there, with Change…. */
+export function useSetUpHere(environmentId: string): boolean {
+  return !!useComputers().value?.computers.some((c) => c.envId === environmentId);
 }
 
 /** The section with its row passed in (the dom test and the preview draw this). */
-export function SetUpView({ row, onAct, now = Date.now() }: { row: ComputerRow; onAct: (action: ComputerAction) => Promise<void>; now?: number }) {
+export function SetUpView({
+  row,
+  onAct,
+  onKind = async () => {},
+  onOpen = async () => {},
+  now = Date.now(),
+}: {
+  row: ComputerRow;
+  onAct: (action: ComputerAction) => Promise<void>;
+  onKind?: (kind: NonNullable<ReturnType<typeof kindOfDraft>>) => Promise<void>;
+  onOpen?: (on: boolean) => Promise<void>;
+  now?: number;
+}) {
+  const [kindOpen, setKindOpen] = useState(false);
+  const saved = useSaved();
+  const mac = thisDesktopInLine();
+  const kind = row.kind ?? "given";
   const [busy, setBusy] = useState<ComputerAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const run = async (action: ComputerAction): Promise<void> => {
@@ -86,6 +128,20 @@ export function SetUpView({ row, onAct, now = Date.now() }: { row: ComputerRow; 
           </Button>
         )}
       </SettingRow>
+      <SettingRow id="pc.setupKind" description={kindWords(kind, row.managed)}>
+        {row.waitingForContact ? null : (
+          <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setKindOpen(true)}>
+            Change…
+          </Button>
+        )}
+      </SettingRow>
+      {/* The giver's fence: one of his own computers starts threads here only once he says so. */}
+      {kind === "own" ? (
+        <SettingRow id="pc.setupOpen" vars={{ mac }} saved={saved}>
+          <SettingSwitch label={`Starts threads on ${mac}`} on={!!row.open} onChange={(on) => saved.run(() => onOpen(on))} />
+        </SettingRow>
+      ) : null}
+      {kindOpen ? <KindDialog row={row} onKind={onKind} onClose={() => setKindOpen(false)} /> : null}
       {row.waitingForContact ? null : (
         <SettingRow id="pc.setupRemove">
           <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={busy !== null} onClick={() => void run("remove")}>
@@ -94,5 +150,51 @@ export function SetUpView({ row, onAct, now = Date.now() }: { row: ComputerRow; 
         </SettingRow>
       )}
     </SettingSection>
+  );
+}
+
+/** Change…: the kind the box holds for the computer; Save sets it there and a manifest tells the computer. */
+function KindDialog({ row, onKind, onClose }: { row: ComputerRow; onKind: (kind: NonNullable<ReturnType<typeof kindOfDraft>>) => Promise<void>; onClose: () => void }) {
+  const [pending, setPending] = useState(false);
+  return (
+    <Modal onClose={onClose} busy={pending} title={`Kind of ${row.name}`} size="sm">
+      <KindBody row={row} onKind={onKind} onClose={onClose} pending={pending} setPending={setPending} />
+    </Modal>
+  );
+}
+
+function KindBody({ row, onKind, onClose, pending, setPending }: { row: ComputerRow; onKind: (kind: NonNullable<ReturnType<typeof kindOfDraft>>) => Promise<void>; onClose: () => void; pending: boolean; setPending: (on: boolean) => void }) {
+  const close = useModalClose();
+  const jobs: KindJob[] = useWorkspaces().flatMap((w) => (w.kind === "work" && w.sector ? [{ sector: w.sector, name: w.name }] : []));
+  const [draft, setDraft] = useState<KindDraft>(() => (row.kind === "own" ? { kind: "own" } : row.kind === "managed" && row.managed ? { kind: "managed", ...row.managed } : GIVEN));
+  const [error, setError] = useState<string | null>(null);
+  const chosen = kindOfDraft(draft);
+  const save = async (): Promise<void> => {
+    if (!chosen) return;
+    setPending(true);
+    setError(null);
+    try {
+      await onKind(chosen);
+      setPending(false);
+      if (close) close(onClose);
+      else onClose();
+    } catch (err) {
+      setError(refusalWords(err));
+      setPending(false);
+    }
+  };
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!pending) void save();
+      }}
+    >
+      <ModalBody>
+        <KindChoice value={draft} onChange={setDraft} jobs={jobs} />
+        <ErrorLine error={error} />
+      </ModalBody>
+      <DialogFooter onCancel={onClose} confirmLabel="Save" pending={pending} disabled={!chosen} />
+    </form>
   );
 }

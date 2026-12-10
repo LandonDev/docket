@@ -34,7 +34,7 @@ export const OWNER_WIDE_METHODS: ReadonlySet<string> = new Set(Object.keys(FENCE
 /**
  * Whether this caller is his own desktop, for `OWNER_READ_METHODS` and every Work verb (remote/fence.ts
  * `ownerWorkPath`): the loopback socket, or a client key with `admin` that is no given computer's (`device`) and no
- * claim still waiting (`pending`). An `mcp` key never is, whatever it holds.
+ * claim still waiting (`pending`), or one of his own computers' (`own`). An `mcp` key never is, whatever it holds.
  */
 export function ownerReader(principal: Principal): boolean {
   if (principal.kind === 'local') return true
@@ -48,7 +48,7 @@ export function ownerCaller(by: { kind: string; caps: readonly string[]; audienc
 }
 
 const ownerKey = (audience: string | undefined, caps: readonly string[]): boolean =>
-  audience === 'client' && allows(caps as Capability[], 'admin') && !caps.includes('device') && !caps.includes('pending')
+  audience === 'client' && !caps.includes('pending') && ((allows(caps as Capability[], 'admin') && !caps.includes('device')) || caps.includes('own'))
 
 /** A file whose name alone marks a key or a sign-in, wherever it lies. */
 const KEY_NAMES = new Set(['.netrc', '.git-credentials', '.npmrc', '.pypirc', '.pgpass', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519'])

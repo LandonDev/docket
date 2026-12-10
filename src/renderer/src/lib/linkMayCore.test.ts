@@ -6,17 +6,17 @@ import { CORE_METHODS, capsAllow, capsAllowFullAccess, capsMay } from "./linkMay
 
 /**
  * The first-paint core (lib/linkMayCore.ts) is the host's rule for its few methods with none of its imports. It must
- * give, for every method in its table and every set of the seven capabilities, the answer `capabilityRefusal` gives;
+ * give, for every method in its table and every set of the eight capabilities, the answer `capabilityRefusal` gives;
  * and each row must be the host's own `METHOD_CAPABILITY` row.
  */
 
-/** Every subset of the seven capabilities: 128 sets. */
+/** Every subset of the eight capabilities: 256 sets. */
 const SETS: Capability[][] = Array.from({ length: 1 << CAPABILITIES.length }, (_, bits) => CAPABILITIES.filter((_, i) => bits & (1 << i)));
 
 describe("linkMayCore", () => {
-  it("covers 128 sets of the seven capabilities", () => {
-    expect(CAPABILITIES).toHaveLength(7);
-    expect(SETS).toHaveLength(128);
+  it("covers 256 sets of the eight capabilities", () => {
+    expect(CAPABILITIES).toHaveLength(8);
+    expect(SETS).toHaveLength(256);
   });
 
   it("answers as the host's own rule for every method, every set of caps and both new-thread permissions", () => {
@@ -50,9 +50,9 @@ describe("linkMayCore", () => {
     expect(capsMay({ caps: ["read"], key: { id: "k" } }, "session.send")).toBe(false);
   });
 
-  it("imports nothing at run time but the link's registry, its status hooks and the host's words", () => {
+  it("imports nothing at run time but the link's registry, its status hooks, the host's words and the own table", () => {
     const imports = [...readFileSync(join(import.meta.dirname, "linkMayCore.ts"), "utf8").matchAll(/^import (type )?.* from "([^"]+)";$/gm)];
     const runtime = imports.filter(([, type]) => !type).map(([, , from]) => from);
-    expect(runtime).toEqual(["./connection/registry", "./connection/status", "./hostWords"]);
+    expect(runtime).toEqual(["@shared/ownCaps", "./connection/registry", "./connection/status", "./hostWords"]);
   });
 });

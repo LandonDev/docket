@@ -3,6 +3,7 @@ import type { BrowserEndpoints } from '@shared/browserEndpoints'
 import type { Principal } from '@shared/capabilities'
 import type { MacBridgePush } from '@shared/contract-macbridge'
 import { CONTRACT_VERSION } from '@shared/capabilities'
+import { givenHost } from '../devices/hostRules'
 import { RelayNoticeSchema, type RelayCallParams } from '@shared/contract-relay'
 import { resetHostLabelForTests, setChosenHostName } from '../../hostLabel'
 import type { HostFacts } from '@shared/hostFacts'
@@ -242,6 +243,26 @@ describe('RelayServer', () => {
     expect(requests.filter((r) => r.method === 'relay.frames')).toEqual([])
     await expect(call('relay.open', { socketId: 's1', principal })).rejects.toThrow('socket s1 is already open')
     expect(server.laneCount()).toBe(1)
+  })
+
+  it("a lane from one of his own computers: its computer and mark always, `own` only where this host is one of his own too", async () => {
+    try {
+      const giver = make()
+      await giver.call('relay.open', { socketId: 's1', principal: { ...giver.principal, caps: ['approve', 'device', 'operate', 'read'], own: 'env_mini' } })
+      expect(giver.attached[0].principal).toMatchObject({ caps: ['approve', 'device', 'operate', 'read'], provedEnv: 'env_mini', ownLane: true })
+      givenHost.current = () => true
+      givenHost.own = () => true
+      const own = make()
+      await own.call('relay.open', { socketId: 's1', principal: { ...own.principal, caps: ['approve', 'device', 'operate', 'read'], own: 'env_mini' } })
+      expect(own.attached[0].principal).toMatchObject({ caps: ['approve', 'device', 'operate', 'read', 'own'], provedEnv: 'env_mini', ownLane: true })
+      // A plain lane carries neither.
+      const plain = make()
+      await plain.call('relay.open', { socketId: 's1', principal: plain.principal })
+      expect(plain.attached[0].principal).not.toHaveProperty('ownLane')
+    } finally {
+      givenHost.current = () => false
+      givenHost.own = () => false
+    }
   })
 
   it('relay.frame hands the frame to attach() and the answer comes back as relay.frames; a missing socket is refused', async () => {
