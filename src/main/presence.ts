@@ -1,4 +1,5 @@
 import { execFile as nodeExecFile } from 'node:child_process'
+import { afterLaunch, PAST_FIRST_SECOND_MS } from './server/launchFacts'
 import type { MacPresence, PowerState, ScreenState } from '@shared/contract-relay'
 import { classifyScreen, DISMISS_POLL_MS, DISMISS_WAIT_MS, IDLE_LAUNCH_MIN_S, parseLockPolicy, type LockPolicy, type ScreenCover } from '@shared/screenState'
 
@@ -185,9 +186,12 @@ export class MacPresenceWatcher implements PresenceSource {
     monitor.on('resume', () => this.set({ power: 'awake' }))
   }
 
-  /** Reads the session dictionary once at boot (macOS) through the old ioreg path when no reader is set; a failure leaves `unknown`. */
-  readInitialLock(exec: ExecFile = nodeExecFile as unknown as ExecFile): Promise<void> {
-    if (this.reader) return this.refresh().then(() => undefined)
+  /**
+   * Reads the session dictionary once at boot (macOS) through the old ioreg path when no reader is set; a failure
+   * leaves `unknown`. The reader's children run once the launch's first second is past (`later`).
+   */
+  readInitialLock(exec: ExecFile = nodeExecFile as unknown as ExecFile, later: (fn: () => void) => void = (fn) => afterLaunch(fn, PAST_FIRST_SECOND_MS)): Promise<void> {
+    if (this.reader) return new Promise<void>((done) => later(done)).then(() => this.refresh()).then(() => undefined)
     return new Promise((done) => {
       try {
         exec('ioreg', ['-n', 'Root', '-d1', '-a'], { timeout: 2_000, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => {

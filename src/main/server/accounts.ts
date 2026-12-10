@@ -45,7 +45,7 @@ import type { HeadroomStore } from './headroom'
 import type { UsageWindow } from 'aliax-core'
 import type { HeldRoute, HeldThread } from './gatewayWire'
 import { whenLoopIdle } from './stalls'
-import { afterLaunch, readLaunchFact, writeLaunchFact } from './launchFacts'
+import { afterLaunch, PAST_FIRST_SECOND_MS, readLaunchFact, writeLaunchFact } from './launchFacts'
 import { observingLimit } from './usageSamples'
 import { noteWatchFailure } from './watchGuard'
 
@@ -215,8 +215,6 @@ export function accountsPusher(
 /** The picture the next launch answers from (`answer`), and its shape's version. */
 const KEPT_SNAPSHOT = 'accounts'
 const KEPT_VERSION = 1
-/** How long after start the first build waits, so a launch's first second runs no Keychain read. */
-const FIRST_BUILD_MS = 1_500
 
 const LIVE_TTL: Partial<Record<ServiceId, number>> = { 'claude-code': 10 * 60_000 }
 const liveCache = new Map<ServiceId, { at: number; value: { profile: ProfileView; report: UsageReport } | null }>()
@@ -407,7 +405,7 @@ export class AccountsService {
     // The first build reads each provider's sign-in (the Keychain on a Mac) and polls its usage. With the last
     // launch's picture to answer windows (`answer`), it waits out the launch's first second; a routing read
     // (`list`) before then builds at once.
-    if (this.keptSnapshot()) afterLaunch(() => this.poll && void this.list().catch(() => {}), FIRST_BUILD_MS)
+    if (this.keptSnapshot()) afterLaunch(() => this.poll && void this.list().catch(() => {}), PAST_FIRST_SECOND_MS)
     else void this.rebuild(false)
   }
 
@@ -1015,7 +1013,7 @@ export class AccountsService {
     if (this.built) return this.snap
     const kept = this.keptSnapshot()
     if (!kept) return this.list()
-    if (!this.poll) afterLaunch(() => void this.list().catch(() => {}), FIRST_BUILD_MS)
+    if (!this.poll) afterLaunch(() => void this.list().catch(() => {}), PAST_FIRST_SECOND_MS)
     return wholeSnapshot(kept)
   }
 

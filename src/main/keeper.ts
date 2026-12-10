@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { afterLaunch } from './server/launchFacts'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -198,6 +199,27 @@ export function macSeam(opts: { paths: KeeperPaths; bundle: string; bundleId: st
   }
 }
 
+/**
+ * The start's apply waits until the launch has settled (launchFacts.ts `afterLaunch`), so launchctl never runs in a
+ * launch's first second; a later turn on or off runs at once, and the start's, if still waiting, is dropped.
+ */
+export function settledSeam(seam: KeeperSeam, later: (fn: () => void) => void = afterLaunch): KeeperSeam {
+  let calls = 0
+  const run = (work: () => void): void => {
+    const call = ++calls
+    if (call > 1) return work()
+    later(() => {
+      if (calls !== call) return
+      try {
+        work()
+      } catch (err) {
+        console.warn(`[keeper] the setting was not carried out: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    })
+  }
+  return { ...seam, install: () => run(() => seam.install()), remove: () => run(() => seam.remove()) }
+}
+
 /** A platform with no keeper yet: every turn on is refused in his words. */
 export const refusingSeam = (refusal: string): KeeperSeam => ({
   refusal,
@@ -230,7 +252,7 @@ export function seamFor(opts: {
     const bundle = bundleOf(opts.execPath)
     const bundleId = bundle && (opts.bundleIdOf ?? infoPlistId)(bundle)
     if (!bundle || !bundleId) return null
-    return macSeam({ paths: keeperPaths(opts.userData), bundle, bundleId, uid: opts.uid ?? process.getuid?.() ?? 501, home: opts.home ?? homedir() })
+    return settledSeam(macSeam({ paths: keeperPaths(opts.userData), bundle, bundleId, uid: opts.uid ?? process.getuid?.() ?? 501, home: opts.home ?? homedir() }))
   }
   // G4 (plan two) fills this in: a login item and a per-user scheduled task.
   if (opts.platform === 'win32') return refusingSeam('Docket cannot keep itself running on Windows yet.')

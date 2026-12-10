@@ -68,6 +68,9 @@ export function flushLaunchFacts(): void {
   pending.clear()
 }
 
+/** A read the launch needs soon, but not in its first second (the Keychain, ioreg). */
+export const PAST_FIRST_SECOND_MS = 1_500
+
 /** How long a launch is left alone before the reads behind its kept facts run. */
 export const LAUNCH_SETTLE_MS = 8_000
 
