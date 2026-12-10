@@ -58,9 +58,32 @@ describe('the reconnect scene', () => {
   it('detects missing, repeated and out-of-order cut rows by thread', () => {
     const before = { a: 41, b: 7, c: 13 }
     const through = { a: 43, b: 8, c: 13 }
-    expect(reconnectRows(before, through, { a: [42, 43], b: [8], c: [] })).toEqual({ exact: true, expected: 3, observed: 3 })
-    for (const a of [[], [43, 42], [42, 42], [42, 42, 43], [41, 43]]) {
-      expect(reconnectRows(before, through, { a, b: [8], c: [] }).exact).toBe(false)
+    const seqs = (...list: number[]) => list.map((seq) => ({ seq }))
+    expect(reconnectRows(before, through, { a: seqs(42, 43), b: seqs(8), c: [] })).toEqual({ exact: true, expected: 3, observed: 3 })
+    for (const a of [[], [43, 42], [42, 42], [42, 42, 43], [41, 43], [43]]) {
+      expect(reconnectRows(before, through, { a: seqs(...a), b: seqs(8), c: [] }).exact).toBe(false)
+    }
+  })
+
+  it('takes the streamed pieces a remote page leaves out, inside one block only', () => {
+    const piece = (seq: number, block = 'x') => ({ seq, block, piece: true })
+    const whole = (seq: number, block = 'x') => ({ seq, block, piece: false })
+    const before = { a: 10 }
+    const through = { a: 16 }
+    // The first piece, the whole row in place of 12–14, then a tool call and its result.
+    expect(reconnectRows(before, through, { a: [piece(11), whole(15), { seq: 16 }] })).toEqual({ exact: true, expected: 6, observed: 3 })
+    // A block still open at the cut: its whole row is past `through`.
+    expect(reconnectRows(before, through, { a: [{ seq: 11 }, piece(12), whole(19)] }).exact).toBe(true)
+    // A page edge keeps a later piece too.
+    expect(reconnectRows(before, through, { a: [piece(11), piece(13), whole(15), { seq: 16 }] }).exact).toBe(true)
+    for (const a of [
+      [whole(15), { seq: 16 }], // a gap with no piece before it
+      [piece(11), whole(15, 'y'), { seq: 16 }], // a gap across two blocks
+      [whole(11), whole(15), { seq: 16 }], // a whole row is no piece
+      [piece(11), { seq: 15 }, { seq: 16 }], // a tool row in a block's place
+      [{ seq: 11 }, piece(12)] // a cut-off end
+    ]) {
+      expect(reconnectRows(before, through, { a }).exact).toBe(false)
     }
   })
 

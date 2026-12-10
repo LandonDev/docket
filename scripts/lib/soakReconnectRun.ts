@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { sleep, type Cdp } from './packagedApp'
 import { judgeReconnect } from './soakJudge'
-import { RECONNECT_CUT_MS, RECONNECT_TIMEOUT_MS, reconnectRows, reconnectTasks, type ReconnectPhase, type ReconnectTask, type ReconnectWire } from './soakReconnect'
+import { RECONNECT_CUT_MS, RECONNECT_TIMEOUT_MS, reconnectRows, reconnectTasks, type ReconnectPhase, type ReconnectTask, type ReconnectWire, type SeenRow } from './soakReconnect'
 
 export type ReconnectSeed = Record<string, { rows: number; eventBytes: number }>
 
@@ -26,17 +26,22 @@ async function readWindow(c: Cdp, ids: string[], focus: string, wire: ReconnectW
   const [first, last] = [JSON.stringify(wire.before), JSON.stringify(wire.through)]
   const state = await c.eval<{
     tasks: ReconnectTask[]
-    rows: Record<string, number[]>
+    rows: Record<string, SeenRow[]>
     loaded: number
     focusedBusy: boolean
     focusedAdvanced: boolean
   }>(`(() => {
     const store = window.__docket.sessionStore
     const before = ${first}, through = ${last}, focus = ${JSON.stringify(focus)}
-    const rows = Object.fromEntries(${JSON.stringify(ids)}.map((id) => [
-      id, (store.entries.get(id)?.rows ?? [])
-        .filter((row) => row.seq > before[id] && row.seq <= through[id]).map((row) => row.seq)
-    ]))
+    // The rows after the cut and one past it, each with its block when it is a reply's or a thought's (reconnectRows).
+    const rows = Object.fromEntries(${JSON.stringify(ids)}.map((id) => {
+      const after = (store.entries.get(id)?.rows ?? []).filter((row) => row.seq > before[id])
+      const past = after.findIndex((row) => row.seq > through[id])
+      return [id, (past < 0 ? after : after.slice(0, past + 1)).map(({ seq, event: e }) =>
+        e.type === 'assistant-text' || e.type === 'thinking'
+          ? { seq, block: e.type + ':' + (e.parentCallId ?? '') + ':' + e.msgId + ':' + e.blockIndex, piece: !!e.delta }
+          : { seq })]
+    }))
     return {
       tasks: window.__reconnectTasks(),
       rows,
