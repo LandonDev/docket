@@ -1715,7 +1715,14 @@ export const ORCHESTRATOR_TOOLS = [
 // table), rendered to text — and enforced in code where possible (tool
 // denial in the driver, spawn caps above).
 
-const orchestratorMechanics = (rules: OrchestrationRules, role: PolicyRole, notes: string): string =>
+/** The harness's own subagent tool, named as it truly is and as Docket turns it off. */
+export function builtInSubagents(provider: SessionMeta['provider']): string {
+  if (provider === 'claude') return 'The built-in subagent tool (named Task or Agent depending on harness\nversion) is disabled here'
+  if (provider === 'antigravity') return 'agy\'s own invoke_subagent (and send_message, manage_subagents) is refused\nhere, every call failing'
+  return 'Any subagent tool of the harness\'s own stays unused here'
+}
+
+const orchestratorMechanics = (rules: OrchestrationRules, role: PolicyRole, notes: string, provider: SessionMeta['provider']): string =>
   `
 You can orchestrate subagents across providers with the orchestrator tools
 (spawn_agent, send_to_agent, check_agent, wait_for_agent, answer_agent,
@@ -1760,8 +1767,7 @@ each its own task and model) — not one call per agent.
 
 Subagents ALWAYS go through spawn_agent — spawned agents are visible,
 steerable sessions in the app's fleet panel with their own transcripts.
-The built-in subagent tool (named Task or Agent depending on harness
-version) is disabled here for exactly that reason: its lanes are
+${builtInSubagents(provider)} for exactly that reason: its lanes are
 invisible to the user. Anything you would have handed to it
 (exploration, a general-purpose errand), hand to spawn_agent instead.
 
@@ -1958,7 +1964,7 @@ export function mechanicsFor(session: SessionMeta): string {
   const role = policyRole(session)
   // His Routing table reaches every spawner, but only once he saved one: the built-in rows name older models.
   const routing = saved ? `\n\n${routingText(rules, role)}` : ''
-  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session))}\n\n${awayMechanics(awayNow(session), isMasterSession(session))}${computer ? `\n\n${computer}` : ''}${routing}`
+  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session), session.provider)}\n\n${awayMechanics(awayNow(session), isMasterSession(session))}${computer ? `\n\n${computer}` : ''}${routing}`
   return isMasterSession(session) ? `${base}\n\n${masterMechanicsFor(session)}` : base
 }
 

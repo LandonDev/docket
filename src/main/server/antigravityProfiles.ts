@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { linkEntry, linkTargetOf } from './skills/links'
 import { museAccountDirName } from '@shared/museSettings'
@@ -12,6 +12,7 @@ import { AGY_NO_UPDATE } from './drivers/binaries'
  *   <root>/<account>/                    the profile (0700)
  *   <root>/<account>/config/             agy's settings, MCP config, projects
  *   <root>/<account>/config/skills       a link to the store's skills for agy
+ *   <root>/<account>/config/hooks.json   Docket's: agy's own subagent tools refused
  *   <root>/<account>/antigravity-acp/    `--app-data-dir`: brain, conversations,
  *                                        logs, cache and, once signed in, agy's
  *                                        own token file
@@ -81,7 +82,43 @@ export function profileDir(account: string): string {
   chmodSync(root, 0o700)
   chmodSync(dir, 0o700)
   linkSkills(dir)
+  writeAgyHooks(join(dir, 'config'))
   return dir
+}
+
+/**
+ * agy's own subagent tools. Their agents run inside agy, out of the fleet
+ * panel, and their calls reach the thread on its own session id (live,
+ * 1.5.26). agy has no setting that turns them off and asks no permission
+ * for them, so a PreToolUse hook refuses each, and agy hands the model the
+ * reason. Subagents start with the app's spawn_agent, as on every provider.
+ */
+export const AGY_SUBAGENT_TOOLS: readonly string[] = ['invoke_subagent', 'define_subagent', 'send_message', 'manage_subagents']
+
+/** What the model reads when agy refuses one of them. A plain word list: it rides a shell line, so no quote or shell sign. */
+export const AGY_SUBAGENT_REFUSAL =
+  'Docket turns off invoke_subagent, define_subagent, send_message and manage_subagents. Start a subagent with spawn_agent, a tool of the MCP server named app, where this thread has it; else do the work in this thread.'
+
+/** `hooks.json` for a config dir: one hook, Docket's, whose command prints agy's deny decision (sh -c on Unix, cmd /c on Windows). */
+export function agyHooksJson(platform: NodeJS.Platform = process.platform): string {
+  const decision = JSON.stringify({ decision: 'deny', reason: AGY_SUBAGENT_REFUSAL })
+  const command = platform === 'win32' ? `echo ${decision}` : `printf '%s\\n' '${decision}'`
+  const hooks = { 'docket-subagents': { PreToolUse: [{ matcher: AGY_SUBAGENT_TOOLS.join('|'), hooks: [{ type: 'command', command, timeout: 10 }] }] } }
+  return `${JSON.stringify(hooks, null, 2)}\n`
+}
+
+/** Docket's `hooks.json` in an agy config dir, written when it says anything else. The file is Docket's whole. */
+export function writeAgyHooks(config: string): void {
+  mkdirSync(config, { recursive: true, mode: 0o700 })
+  const file = join(config, 'hooks.json')
+  const want = agyHooksJson()
+  let have: string | null = null
+  try {
+    have = readFileSync(file, 'utf8')
+  } catch {
+    // none yet
+  }
+  if (have !== want) writeFileSync(file, want, { mode: 0o600 })
 }
 
 /**

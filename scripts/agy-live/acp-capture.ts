@@ -6,9 +6,11 @@
  * session/new (the model list, configOptions); with `--models` it chooses each
  * model in turn for its thinking levels, as the catalog probe does; with `--prompt`, one short
  * turn that runs a shell command, the permission answered allow-once; with `--mcp`, one
- * short turn that calls `echo_back` on a loopback HTTP MCP server of its own (`echoServer`).
+ * short turn that calls `echo_back` on a loopback HTTP MCP server of its own (`echoServer`);
+ * with `--subagent`, one short turn that hands a shell command to agy's own
+ * `invoke_subagent` (on a profile holding Docket's hooks.json, agy refuses it).
  *
- *   bun scripts/agy-live/acp-capture.ts <proof root> <profile> [--models|--prompt|--mcp]
+ *   bun scripts/agy-live/acp-capture.ts <proof root> <profile> [--models|--prompt|--mcp|--subagent]
  *
  * Prints the models and their efforts; the tee log is cut into a fixture
  * with scripts/agy-live/fixture.ts.
@@ -116,6 +118,11 @@ async function main(): Promise<void> {
     if (flag === '--mcp') {
       const end = await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text: 'Call the echo_back tool of the "probe" MCP server with text "mcp-capture" and reply with what it answered.' }] })
       console.log('mcp:', JSON.stringify(end))
+    }
+    if (flag === '--subagent') {
+      const text = 'Use your invoke_subagent tool to start one subagent whose only task is to run the shell command `echo sub-capture` and report its output. Do not run the command yourself. Reply with what the subagent reported.'
+      const end = await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text }] })
+      console.log('subagent:', JSON.stringify(end))
     }
   } finally {
     child.kill('SIGTERM')

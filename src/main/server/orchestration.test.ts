@@ -5,6 +5,7 @@ import { setAntigravityHost } from '@shared/antigravity'
 import type { SessionMeta } from '@shared/events'
 import type { SessionRegistry } from './sessions'
 import {
+  builtInSubagents,
   extraWriteRoots,
   reportTldr,
   findingsContract,
@@ -984,4 +985,14 @@ it('pendingOf: a card whose turn ended with no resolved row (his Stop) is not pe
   ]
   expect(pendingOf(rows)).toBeNull()
   expect(pendingOf([...rows, at(4, { type: 'question-request', requestId: 'q2', questions: [] })])).toMatchObject({ requestId: 'q2' })
+})
+
+it("names each harness's own subagent tool as it truly stands: Claude's disabled, agy's refused, none claimed for the rest", () => {
+  expect(builtInSubagents('claude')).toContain('Task or Agent')
+  expect(builtInSubagents('claude')).toContain('disabled here')
+  expect(builtInSubagents('antigravity')).toContain('invoke_subagent')
+  expect(builtInSubagents('antigravity')).not.toContain('disabled')
+  for (const provider of ['codex', 'muse', 'cursor'] as const) {
+    expect(builtInSubagents(provider)).not.toMatch(/disabled|Task or Agent|invoke_subagent/)
+  }
 })

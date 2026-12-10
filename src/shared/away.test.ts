@@ -54,11 +54,31 @@ describe('awayVerdict', () => {
 })
 
 describe('decideAsk: Full access allows what Away allows, without Away', () => {
-  it('names who decides: Away first, then Full access, else nobody', () => {
+  it('names who decides: Full access for what Away allows, then Away, then Full access, else nobody', () => {
     expect(askDeciderOf(true, 'edits')).toBe('away')
+    expect(askDeciderOf(true, 'edits', 'allow')).toBe('away')
+    // Full access answers what it allows itself, away or not: its tools run unasked anyway, so Away writes no row for it.
+    expect(askDeciderOf(true, 'auto', 'allow')).toBe('full')
+    expect(askDeciderOf(true, 'auto', 'deny')).toBe('away')
+    expect(askDeciderOf(true, 'auto', 'hold')).toBe('away')
+    // A question passes no verdict: only Away answers it.
     expect(askDeciderOf(true, 'auto')).toBe('away')
     expect(askDeciderOf(false, 'auto')).toBe('full')
-    for (const permission of ['safe', 'edits', null, undefined]) expect(askDeciderOf(false, permission)).toBeNull()
+    expect(askDeciderOf(false, 'auto', 'deny')).toBe('full')
+    for (const permission of ['safe', 'edits', null, undefined]) {
+      expect(askDeciderOf(false, permission)).toBeNull()
+      expect(askDeciderOf(false, permission, 'allow')).toBeNull()
+    }
+  })
+
+  it('away at Full access: allowed with no row where Away allows, denied by Away where it denies, never a card', () => {
+    for (const scope of ['code', 'work'] as const)
+      for (const ask of [{ what: 'tool', tool: 'Bash' }, { what: 'tool', tool: 'addon_add' }, { what: 'computer', kind: 'pay' }, { what: 'computer', outward: true }] as const) {
+        const verdict = awayVerdict(ask, scope)
+        const decider = askDeciderOf(true, 'auto', verdict)
+        expect(decider).toBe(verdict === 'allow' ? 'full' : 'away')
+        expect(decideAsk(decider, verdict)).toBe(verdict === 'allow' ? 'allow' : 'deny')
+      }
   })
 
   it("allows under Full access every ask Away allows, for each kind of thread", () => {

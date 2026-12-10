@@ -13,6 +13,7 @@ import {
   editsAllow,
   eventsOfUpdate,
   isSessionLost,
+  isSubagentCall,
   isSignInLink,
   isSignedOut,
   limitWindowOf,
@@ -138,6 +139,23 @@ describe('session updates', () => {
     const chunk = { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } }
     expect(eventsOfUpdate(update(chunk, 'child'), state, 's1').events).toEqual([])
     expect(eventsOfUpdate(update(chunk), state, 's1').events).toEqual([{ type: 'message.delta', text: 'hi' }])
+  })
+
+  it("a call of agy's own subagent, on the thread's session id but led by the subagent's conversation id, makes no row and holds no turn open", () => {
+    const state = newUpdateState()
+    const sub = { sessionUpdate: 'tool_call', toolCallId: '40cc6ad1-4b12-4593-8ce0-bf090ef73283:call_5141248179619091577', kind: 'execute', status: 'pending', title: 'echo sub-capture', rawInput: { CommandLine: 'echo sub-capture' } }
+    expect(eventsOfUpdate(update(sub), state, 's1').events).toEqual([])
+    expect(state.openTools.size).toBe(0)
+    expect(eventsOfUpdate(update({ ...sub, toolCallId: 'call_5141248179619091577' }), state, 's1').events).toHaveLength(1)
+    expect(isSubagentCall('call_1')).toBe(false)
+    expect(isSubagentCall('interaction_1')).toBe(false)
+    expect(isSubagentCall(undefined)).toBe(false)
+  })
+
+  it("a subagent's ask is marked so the driver refuses it with no card", () => {
+    const ask = (toolCallId: string) => permissionOf({ sessionId: 's1', toolCall: { toolCallId, kind: 'execute', rawInput: { CommandLine: 'ls' } }, options: [] })
+    expect(ask('40cc6ad1-4b12-4593-8ce0-bf090ef73283:call_1').subagent).toBe(true)
+    expect(ask('call_1').subagent).toBe(false)
   })
 
   it('a usage_update is the context reading and the end of a reply', () => {

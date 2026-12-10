@@ -339,9 +339,17 @@ export function eventsOfUpdate(params: unknown, state: AgyUpdateState, sessionId
   }
 }
 
+/**
+ * A call of one of agy's own subagents. Their calls, and their asks, reach the
+ * thread on the thread's own session id, each call id led by the subagent's
+ * conversation id (`<uuid>:call_…`, live, 1.5.26); the thread's own are bare
+ * (`call_…`). A subagent's call is no row of the thread's.
+ */
+export const isSubagentCall = (callId: string | undefined): boolean => !!callId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:/i.test(callId)
+
 function toolEvents(kind: string, update: Record<string, unknown>, state: AgyUpdateState): HarnessEvent[] {
   const callId = stringOf(update.toolCallId)
-  if (!callId) return []
+  if (!callId || isSubagentCall(callId)) return []
   const status = stringOf(update.status)
   const ended = !!status && ENDED.has(status)
   if (ended) state.openTools.delete(callId)
@@ -504,6 +512,8 @@ export interface AgyPermission {
   options: AgyOption[]
   /** agy's own questions come through the permission method: their choices are answers, not approvals. */
   question: boolean
+  /** An ask of one of agy's own subagents (`isSubagentCall`): refused with no card and no row. */
+  subagent: boolean
 }
 
 export function permissionOf(params: unknown): AgyPermission {
@@ -524,7 +534,8 @@ export function permissionOf(params: unknown): AgyPermission {
     kind: stringOf(tool.kind) ?? (command ? 'execute' : undefined),
     input,
     options,
-    question: !!callId && callId.startsWith('interaction_')
+    question: !!callId && callId.startsWith('interaction_'),
+    subagent: isSubagentCall(callId)
   }
 }
 

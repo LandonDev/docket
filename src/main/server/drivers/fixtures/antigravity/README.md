@@ -66,6 +66,17 @@ logging agy (scripts/agy-live/tee.mjs), cut by scripts/agy-live/fixture.ts:
   (`allow_once`) and `deny` (`reject_once`). Played after `open.jsonl`, the session
   id is `open.jsonl`'s.
 
+**Recorded signed in**, 2026-12-10, the same way (`--subagent`), each played after
+`open.jsonl` with its session id, `available_commands_update` left out:
+
+- `turn-subagent.jsonl`: agy's own `invoke_subagent` (kind `other`, `completed` at
+  once, no ask), then the subagent's `run_command` on the thread's own session id
+  with call id `40cc6ad1-…:call_…`, and its permission ask (the capture allowed it;
+  the driver refuses it).
+- `turn-subagent-denied.jsonl`: the same prompt with Docket's `hooks.json` in the
+  profile's config: `invoke_subagent` ends `failed`, "tool call denied by pre-tool
+  hook: " and the reason; no subagent runs.
+
 | file | what it holds |
 |---|---|
 | `open.jsonl` | the opening the turn files include: `initialize`, `authenticate`, `session/new` |

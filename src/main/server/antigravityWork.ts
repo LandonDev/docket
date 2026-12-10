@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync, type FSWatcher, watch } from 'node:fs'
 import { join } from 'node:path'
-import { AGY_APP_DATA } from './antigravityProfiles'
+import { AGY_APP_DATA, agyHooksJson } from './antigravityProfiles'
 import { linkEntry } from './skills/links'
 
 /**
@@ -18,6 +18,7 @@ import { linkEntry } from './skills/links'
  *   <userData>/antigravity-work/<thread>/gemini/       `--gemini-dir`, `GEMINI_HOME`
  *     config/config.json        every built-in plugin off by name
  *     config/mcp_config.json    no server
+ *     config/hooks.json         Docket's one hook: agy's own subagent tools refused
  *     config/skills             a link to the store's skills for the thread's scope
  *     antigravity-acp           a link to the account's app-data dir: its
  *                               conversations and agy's own sign-in, never opened
@@ -36,8 +37,8 @@ export const AGY_WORK = 'antigravity-work'
 export const AGY_BUILTIN_PLUGINS: readonly string[] = ['swarm']
 /** The folders agy reads customizations from in a workspace. */
 export const AGY_CUSTOMIZATION_DIRS: readonly string[] = ['.agents', '.agent', '_agents', '_agent']
-/** What agy and the fence keep in the Work config dir. Anything else (hooks.json, plugins, plugins.json, skills.json, rules) is a breach. */
-const CONFIG_KEEP = new Set(['config.json', 'mcp_config.json', '.migrated', 'projects', 'skills'])
+/** What agy and the fence keep in the Work config dir. Anything else (plugins, plugins.json, skills.json, rules) is a breach, as is a hooks.json that is not Docket's own. */
+const CONFIG_KEEP = new Set(['config.json', 'mcp_config.json', 'hooks.json', '.migrated', 'projects', 'skills'])
 
 export interface AgyWorkDirs {
   /** `--gemini-dir` and `GEMINI_HOME`. */
@@ -86,6 +87,8 @@ export function agyWorkDirs(base: string, threadId: string, profile: string, ski
   // `wx`: a file planted since the sweep fails the start.
   writeFileSync(join(config, 'config.json'), JSON.stringify({ plugins }, null, 2), { flag: 'wx', mode: 0o600 })
   writeFileSync(join(config, 'mcp_config.json'), JSON.stringify({ mcpServers: {} }), { flag: 'wx', mode: 0o600 })
+  // Docket's one hook: agy's own subagent tools refused (antigravityProfiles.ts `agyHooksJson`).
+  writeFileSync(join(config, 'hooks.json'), agyHooksJson(), { flag: 'wx', mode: 0o600 })
   if (skills) linkEntry(join(skills, 'skills'), join(config, 'skills'))
   const env: NodeJS.ProcessEnv = { PATH: process.env.PATH }
   execFileSync('git', ['init', '-q', '--template=', root], { env, stdio: 'ignore' })
@@ -105,6 +108,7 @@ export function agyWorkBreach(dirs: AgyWorkDirs): string | null {
     const config = join(dirs.geminiDir, 'config')
     const stray = readdirSync(config).find((name) => !CONFIG_KEEP.has(name))
     if (stray) return `${stray} appeared in its config`
+    if (readFileSync(join(config, 'hooks.json'), 'utf8') !== agyHooksJson()) return 'hooks.json is no longer Docket\'s'
     const servers = Object.keys((readJson(join(config, 'mcp_config.json')) as { mcpServers?: object }).mcpServers ?? {})
     if (servers.length) return `mcp_config.json names ${servers.join(', ')}`
     const plugins = (readJson(join(config, 'config.json')) as { plugins?: Record<string, { enabled?: boolean }> }).plugins ?? {}

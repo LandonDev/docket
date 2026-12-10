@@ -122,6 +122,16 @@ describe('the registry over the real antigravity driver', () => {
     await waitFor(() => store.getSession(id)?.status === 'idle', 'idle')
   })
 
+  it('Full access with Away on (the box, 2026-12-10): still no card and no "Allowed while away" row per command', async () => {
+    away.enabled = true
+    const id = await thread('auto', ['1.5.26/turn-approval.jsonl'])
+    await registry.send(id, 'clean the build folder')
+    await waitFor(() => said(id).includes('Removed build.'), 'the turn')
+    expect(sent().find((f) => f.method === undefined)?.result).toEqual({ outcome: { outcome: 'selected', optionId: 'proceed_once' } })
+    expect(rows(id).some((e) => e.type === 'approval-request' || e.type === 'notice')).toBe(false)
+    expect(away.count).not.toHaveBeenCalled()
+  })
+
   it('Away answers it too, on a Supervised thread, with its one quiet row', async () => {
     away.enabled = true
     const id = await thread('safe', ['1.5.26/turn-approval.jsonl'])

@@ -201,14 +201,20 @@ export function awayVerdict(ask: AwayAsk, scope: 'code' | 'work' | null | undefi
 }
 
 /**
- * Who answers an approval in his place: Away, while the thread's kind is
- * away; Full access (`auto`), on a thread that has it; else nobody, and
- * the card asks him. Questions are not approvals: only Away answers those.
+ * Who answers an approval in his place: Full access (`auto`) for what Away
+ * would allow (`verdict`), away or not, with no row, since that thread's
+ * tools run unasked anyway; else Away, while the thread's kind is away, and
+ * its row says what it decided; else Full access, which leaves the rest to
+ * him; else nobody, and the card asks him. Questions are not approvals: they
+ * pass no verdict, and only Away answers those.
  */
 export type AskDecider = 'away' | 'full' | null
 
-export const askDeciderOf = (away: boolean, permission: string | null | undefined): AskDecider =>
-  away ? 'away' : permission === 'auto' ? 'full' : null
+export const askDeciderOf = (away: boolean, permission: string | null | undefined, verdict?: AwayVerdict): AskDecider => {
+  const full = permission === 'auto'
+  if (full && verdict === 'allow') return 'full'
+  return away ? 'away' : full ? 'full' : null
+}
 
 /**
  * What becomes of an approval, from Away's verdict (`awayVerdict`) and who

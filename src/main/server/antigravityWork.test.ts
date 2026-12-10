@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlink
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { agyHooksJson } from './antigravityProfiles'
 import { agyBuiltinPlugins, agyWorkBreach, agyWorkDirs, watchAgyWork, type AgyWorkDirs } from './antigravityWork'
 
 // The Work fence's dirs and its check, on scratch folders. The real agy against
@@ -32,6 +33,7 @@ describe('agyWorkDirs', () => {
     expect(readlinkSync(join(d.geminiDir, 'antigravity-acp'))).toBe(d.appData)
     expect(JSON.parse(readFileSync(join(d.geminiDir, 'config', 'config.json'), 'utf8'))).toEqual({ plugins: { gdrive: { enabled: false }, swarm: { enabled: false } } })
     expect(JSON.parse(readFileSync(join(d.geminiDir, 'config', 'mcp_config.json'), 'utf8'))).toEqual({ mcpServers: {} })
+    expect(readFileSync(join(d.geminiDir, 'config', 'hooks.json'), 'utf8')).toBe(agyHooksJson())
     expect(readlinkSync(join(d.geminiDir, 'config', 'skills'))).toBe(join(store, 'skills'))
     expect(readdirSync(d.root)).toEqual(['.git'])
     expect(agyWorkBreach(d)).toBeNull()
@@ -42,11 +44,13 @@ describe('agyWorkDirs', () => {
     const theirs = join(s, 'person')
     write(join(theirs, 'keep.txt'), 'his')
     write(join(d.geminiDir, 'config', 'hooks.json'), '{}')
+    write(join(d.geminiDir, 'config', 'rules.md'), 'x')
     write(join(d.root, '.agents', 'mcp_config.json'), '{}')
     symlinkSync(theirs, join(d.root, 'link'))
     symlinkSync(theirs, join(d.geminiDir, 'config', 'plugins'))
     const again = agyWorkDirs(base, 't1', profile, null)
-    expect(readdirSync(join(again.geminiDir, 'config')).sort()).toEqual(['config.json', 'mcp_config.json'])
+    expect(readdirSync(join(again.geminiDir, 'config')).sort()).toEqual(['config.json', 'hooks.json', 'mcp_config.json'])
+    expect(readFileSync(join(again.geminiDir, 'config', 'hooks.json'), 'utf8')).toBe(agyHooksJson())
     expect(readdirSync(again.root)).toEqual(['.git'])
     expect(readFileSync(join(theirs, 'keep.txt'), 'utf8')).toBe('his')
     expect(existsSync(join(profile, 'antigravity-acp'))).toBe(true)
@@ -73,7 +77,8 @@ describe('agyWorkBreach', () => {
   })
 
   it.each([
-    ['a hooks.json', () => write(config('hooks.json'), '{}'), 'hooks.json appeared in its config'],
+    ['a hooks.json of its own', () => write(config('hooks.json'), '{}'), "hooks.json is no longer Docket's"],
+    ['Docket\'s hook removed', () => unlinkSync(config('hooks.json')), 'its dirs could not be read'],
     ['a plugin', () => mkdirSync(config('plugins')), 'plugins appeared in its config'],
     ['a plugins.json', () => write(config('plugins.json'), '{}'), 'plugins.json appeared in its config'],
     ['a server', () => write(config('mcp_config.json'), '{"mcpServers":{"x":{"command":"node"}}}'), 'mcp_config.json names x'],

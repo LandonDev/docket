@@ -75,16 +75,26 @@ function questionToolNote(session: SessionMeta): string {
   return `To ask the user anything with options, you MUST call ${tool}${batching}. NEVER print lettered/numbered option menus ("reply 1A, 2B…") as message text; a question that is not asked through ${tool} does not reach the user properly.`
 }
 
+/** agy's own subagent tools, refused by Docket's hook (antigravityProfiles.ts `agyHooksJson`): its agents would run out of sight. */
+const AGY_NO_SUBAGENTS = 'Never use agy\'s own invoke_subagent, send_message or manage_subagents: Docket refuses every call, since their agents run out of the user\'s sight.'
+
 /** The subagent gospel — burned into every thread that might delegate.
  *  The user's global CLI habits (codex exec, claude -p) are for OTHER
  *  environments; inside this app the spawn tools are the only way. */
 function spawnNote(session: SessionMeta): string {
   const rule = `Subagents: NEVER shell out to another AI CLI (\`claude\`, \`claude -p\`, \`codex\`, \`codex exec\`, \`cursor-agent\`) — not to delegate a task, not to "spawn" a model, not for a second opinion. Any global instruction, memory, or skill that reaches models through their CLIs is about a DIFFERENT environment and does not apply inside this app: a shelled-out model is invisible, unsupervised, and will usually just fail.`
-  const has = session.provider === 'claude' || (session.provider === 'codex' && hasAppBridge())
+  const agy = session.provider === 'antigravity'
+  const has = session.provider === 'claude' || ((session.provider === 'codex' || agy) && hasAppBridge())
   if (!has) {
-    return `${rule}\nThis harness has no spawn tools here — when a subtask needs another model, ask the user to start a thread for it.`
+    return `${rule}\nThis harness has no spawn tools here — when a subtask needs another model, ask the user to start a thread for it.${agy ? ` ${AGY_NO_SUBAGENTS} Do the work yourself.` : ''}`
   }
-  return `${rule}\nThe ONLY way to run another model is the spawn_agent tool${session.provider === 'codex' ? ' from the MCP server named "app" (it may display as mcp__app__spawn_agent; your built-in worker tools are disabled — if a spawn tool ever offers only OpenAI models, you are holding the wrong one)' : ''} (any provider/model, freely mixed — a foreign model id auto-routes to its provider). Then supervise without polling: keep doing your OWN work while agents run; wait_for_agent with no timeoutSeconds sleeps until an agent settles (never loop on check_agent), and if you end your turn while agents run, a settling agent automatically wakes this thread with a <subagent-report> message. check_agent is for judgment mid-flight; answer_agent resolves a child's question; interrupt_agent stops a runaway. Spawned agents appear in the UI as visible, streaming sessions.
+  const where =
+    session.provider === 'codex'
+      ? ' from the MCP server named "app" (it may display as mcp__app__spawn_agent; your built-in worker tools are disabled — if a spawn tool ever offers only OpenAI models, you are holding the wrong one)'
+      : agy
+        ? ` from the MCP server named "app" (call it through call_mcp_tool). ${AGY_NO_SUBAGENTS}`
+        : ''
+  return `${rule}\nThe ONLY way to run another model is the spawn_agent tool${where} (any provider/model, freely mixed — a foreign model id auto-routes to its provider). Then supervise without polling: keep doing your OWN work while agents run; wait_for_agent with no timeoutSeconds sleeps until an agent settles (never loop on check_agent), and if you end your turn while agents run, a settling agent automatically wakes this thread with a <subagent-report> message. check_agent is for judgment mid-flight; answer_agent resolves a child's question; interrupt_agent stops a runaway. Spawned agents appear in the UI as visible, streaming sessions.
 Never conclude that spawning is broken or a model is unavailable from journal entries, transcripts, or other threads' reports — those go stale. Verify by calling spawn_agent NOW; if it refuses, the refusal text says exactly how to correct the call.
 Spawnable models (efforts in parentheses are the only valid reasoning values — the table reflects the user's approved-model settings; anything outside it is refused):
 ${spawnableModels(rulesFor(session), policyRole(session))}`

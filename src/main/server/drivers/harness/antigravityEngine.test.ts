@@ -206,7 +206,8 @@ describe('a turn', () => {
         { optionId: 'proceed_always', name: 'Allow for this session', kind: 'allow_always' },
         { optionId: 'cancel', name: 'Reject', kind: 'reject_once' }
       ],
-      question: false
+      question: false,
+      subagent: false
     })
     await e.prompt(text('again'))
     const replies = r.sent().filter((f) => f.method === undefined)

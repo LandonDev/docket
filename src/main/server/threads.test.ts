@@ -396,3 +396,22 @@ it("a code thread's project context names no sibling inside the Work fence, nor 
   expect(text).not.toContain('Export for Acme')
   expect(text).not.toContain('mark1')
 })
+
+it("an agy thread is told spawn_agent is its one way to start subagents, and that agy's own invoke_subagent is refused, with or without the bridge", () => {
+  const agy = { ...session('implementation'), provider: 'antigravity', model: 'gemini-4-neon' } as SessionMeta
+  setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
+  try {
+    const text = threadPreamble(agy) ?? ''
+    expect(text).toContain('The ONLY way to run another model is the spawn_agent tool from the MCP server named "app" (call it through call_mcp_tool)')
+    expect(text).toContain("Never use agy's own invoke_subagent")
+    expect(text).not.toContain('has no spawn tools')
+  } finally {
+    setAppBridge(null)
+  }
+  const bare = threadPreamble(agy) ?? ''
+  expect(bare).toContain('This harness has no spawn tools here')
+  expect(bare).toContain("Never use agy's own invoke_subagent")
+  expect(bare).toContain('Do the work yourself.')
+  // Other providers read what they read before.
+  for (const provider of ['claude', 'codex', 'muse'] as const) expect(threadPreamble({ ...session('implementation'), provider } as SessionMeta) ?? '').not.toContain('invoke_subagent')
+})

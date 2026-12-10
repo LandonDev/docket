@@ -54,8 +54,10 @@ Cursor `force` with no sandbox, Muse `:unrestricted`); FX has no access picker.
 
 ## Full access asks nothing Away would allow
 
-A thread or subagent at Full access raises no approval card: it allows exactly what Away allows, with
-Away off (`askDeciderOf` and `decideAsk` in src/shared/away.ts, over `awayVerdict`). That covers a
+A thread or subagent at Full access raises no approval card: it allows exactly what Away allows
+(`askDeciderOf` and `decideAsk` in src/shared/away.ts, over `awayVerdict`), with no row, whether Away
+is on or off. With Away on, Away answers only what Full access would have asked him, and only that
+gets a row: an agy thread, which asks for every command, no longer writes "Allowed while away" for each. That covers a
 harness's own prompts on every provider (Claude Code's safety checks call `canUseTool` even under
 `bypassPermissions`: `cd` into `.claude`, heredocs, `export`), the host's cards through
 `requestApproval` (computer confirm cards, the session tier's Run now, add-on and skill cards), the Mac

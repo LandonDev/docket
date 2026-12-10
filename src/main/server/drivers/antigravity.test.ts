@@ -245,6 +245,33 @@ describe('the antigravity driver over the fake agy', () => {
     expect(said(t.events)).toEqual(['The `echo_back` tool on the `probe` MCP server answered:\n\n`mcp-capture`'])
   })
 
+  it("agy's own subagent (recorded live): its calls make no row of the thread's, its ask is refused with no card; the thread's own call stays", async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-subagent.jsonl', { permission: 'auto' })
+    const h = await t.start()
+    await h.send('use invoke_subagent')
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    const ids = [...of(t.events, 'tool-call').map((c) => c.callId), ...of(t.events, 'tool-result').map((r) => r.callId)]
+    // The subagent's `echo sub-capture` came on the thread's own session id, its call id led by its conversation id.
+    expect(ids.filter((id) => id.includes(':'))).toEqual([])
+    expect(of(t.events, 'tool-call').map((c) => c.callId)).toContain('call_12651136679084713662')
+    expect(t.approvals).toEqual([])
+    expect(t.sent().filter((f) => f.method === undefined).map((f) => f.result)).toEqual([{ outcome: { outcome: 'selected', optionId: 'deny' } }])
+    expect(said(t.events).join('')).toContain('The subagent reported')
+  })
+
+  it("Docket's hook refuses invoke_subagent (recorded live): the call's row ends failed with the words that point at spawn_agent", async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-subagent-denied.jsonl')
+    const h = await t.start()
+    await h.send('use invoke_subagent')
+    await waitFor(() => turns(t.events) === 1, 'the turn')
+    expect(of(t.events, 'tool-result').at(-1)).toMatchObject({ callId: 'call_10208595750735371094', isError: true })
+    expect(of(t.events, 'tool-result').at(-1)?.output).toContain('tool call denied by pre-tool hook')
+    expect(of(t.events, 'tool-result').at(-1)?.output).toContain('spawn_agent')
+    expect(t.approvals).toEqual([])
+  })
+
   it('Auto-accept edits answers an edit itself and still asks for a command; Supervised asks for the edit too', async () => {
     profileDir('spare')
     const edits = ctxFor('1.5.26/turn-approval-edit.jsonl', { permission: 'edits' })

@@ -45,8 +45,12 @@ export const PROMPT_BUDGET = {
   'antigravity.implementation': 3_072,
   'antigravity.master': 6_144,
   'antigravity.implementation.away': 4_096,
-  /** An agy thread's first message (threads.ts threadPreamble): its type's words, the mechanics left to the append. Measured 2026-12-08. */
-  'firstMessage.antigravity.implementation': 6_144,
+  /**
+   * An agy thread's first message (threads.ts threadPreamble): its type's words, the mechanics left to the append.
+   * Measured 2026-12-08; raised 2026-12-10 (8,173) when it learnt spawn_agent and the spawnable models in place of
+   * "no spawn tools here", which sent Gemini to agy's own invoke_subagent (Gemini N1).
+   */
+  'firstMessage.antigravity.implementation': 9_216,
   /** What the host wraps around a codex thread's first message (threads.ts threadPreamble) and the house preamble (projectPreamble.ts). */
   'firstMessage.codex.implementation': 5_120,
   'firstMessage.codex.chat': 3_072,

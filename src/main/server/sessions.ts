@@ -47,7 +47,7 @@ import { CallsInFlight, STEER_MOVE_FLOOR_MS } from './steerMove'
 import { EndedRuns, RunsInFlight, detached } from './runItems'
 import type { Admission } from './admission'
 import type { AwayService } from './away'
-import { AWAY_KINDS, askDeciderOf, awayKindOfSession, awayVerdict, decideAsk, type AskDecider, type AwayKind } from '@shared/away'
+import { AWAY_KINDS, askDeciderOf, awayKindOfSession, awayVerdict, decideAsk, type AskDecider, type AwayKind, type AwayVerdict } from '@shared/away'
 import { AWAY_APPROVAL_REPLY, AWAY_MECHANICS, AWAY_QUESTION_REPLY, MESSAGE_QUESTION_REPLY, UNASKED_QUESTION_REPLY, awayBlock } from './awayPrompts'
 import { decidedLine, recommendedOf } from '@shared/questions'
 import { approvalLine } from '@shared/approvalLine'
@@ -6671,10 +6671,12 @@ export class SessionRegistry {
     // that spends money, and for what a Work thread may not do without the
     // owner: awayVerdict), one quiet row says what was decided. No card.
     // Only this thread's own kind's switch counts (awayFor). Full access
-    // allows what Away allows, with no row: its tools run unasked anyway;
-    // what Away would deny still asks him as a card (askDecider, decideAsk).
-    const decider = this.askDecider(sessionId)
-    const decided = decideAsk(decider, !req.awayDenies && this.awayAllows(sessionId, req.toolName) ? 'allow' : 'deny')
+    // allows what Away allows, with no row, away or not: its tools run
+    // unasked anyway; what Away would deny still asks him as a card, or is
+    // denied with a row while he is away (askDecider, decideAsk).
+    const verdict = !req.awayDenies && this.awayAllows(sessionId, req.toolName) ? 'allow' : 'deny'
+    const decider = this.askDecider(sessionId, verdict)
+    const decided = decideAsk(decider, verdict)
     if (decider === 'away') {
       const allow = decided === 'allow'
       this.awayNotice(sessionId, allow ? 'allowed' : 'approval', approvalLine(req.toolName, req.input, req.title))
@@ -10227,9 +10229,10 @@ export class SessionRegistry {
       this.pointAtSteer(sessionId, event)
       return true
     }
-    const decider = this.askDecider(sessionId)
-    // Away answers every request. Full access answers approvals alone, and only those Away allows: a card Away denies
-    // still asks him. A question is answered for him only by Away, or by his own rule that the thread asks nothing.
+    const decider = this.askDecider(sessionId, event.type === 'approval-request' ? (this.awayAllows(sessionId, event.toolName) ? 'allow' : 'deny') : undefined)
+    // Full access answers first, with no row, an approval Away allows; Away answers every other request. Full access
+    // answers approvals alone, and only those Away allows: a card Away denies still asks him, or Away denies it.
+    // A question is answered for him only by Away, or by his own rule that the thread asks nothing.
     const unasked = event.type !== 'question-request' ? null : decider === 'away' ? AWAY_QUESTION_REPLY : this.asksNothing(sessionId) ? UNASKED_QUESTION_REPLY : null
     const taken = event.type === 'question-request' ? unasked !== null : decider === 'away' || (decider === 'full' && this.awayAllows(sessionId, event.toolName))
     if (!taken) {
@@ -10535,9 +10538,9 @@ export class SessionRegistry {
     return awayKindOfSession(this.get(sessionId))
   }
 
-  /** Who answers this thread's approvals in his place: Away for its kind, else Full access, else nobody (@shared/away askDeciderOf). */
-  private askDecider(sessionId: string): AskDecider {
-    return askDeciderOf(this.awayFor(sessionId), this.get(sessionId)?.permission)
+  /** Who answers this thread's approvals in his place: Full access for what Away allows, else Away for its kind, else Full access, else nobody (@shared/away askDeciderOf). */
+  private askDecider(sessionId: string, verdict?: AwayVerdict): AskDecider {
+    return askDeciderOf(this.awayFor(sessionId), this.get(sessionId)?.permission, verdict)
   }
 
   /**

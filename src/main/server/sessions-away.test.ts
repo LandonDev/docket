@@ -785,12 +785,15 @@ describe('Full access decides as Away does, with Away off', () => {
     expect(cards(id)).toBe(before + 1)
   })
 
-  it('while Away is also on, Away decides and records, as before', async () => {
+  it('while Away is also on, Full access still allows what it allows with no row; Away rows only what Full access would have asked', async () => {
     const id = await startWith('auto')
     away.enabled = true
-    ctx(id).emit(approval('a1'))
-    await flush()
-    expect(rows(id).filter((e) => e.type === 'notice').map((e) => (e as { away?: { kind: string } }).away?.kind)).toEqual(['allowed'])
+    await expectAllowedUnasked(id)
+    await expect(ctx(id).requestApproval({ toolName: 'Bash', input: { command: 'ls' } })).resolves.toBe(true)
+    expect(rows(id).some((e) => e.type === 'notice')).toBe(false)
+    // A money act Full access would have asked him: Away denies it, and its row says so.
+    await expect(ctx(id).requestApproval({ toolName: 'mcp__app__computer_act', input: {}, title: 'Pay in Safari', awayDenies: true })).resolves.toBe(false)
+    expect(rows(id).filter((e) => e.type === 'notice').map((e) => (e as { away?: { kind: string } }).away?.kind)).toEqual(['approval'])
     expect(away.count).toHaveBeenCalledWith(id)
   })
 

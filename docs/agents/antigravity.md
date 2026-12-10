@@ -493,7 +493,9 @@ on one computer.
   `agent_thought_chunk` → thinking, `tool_call` and `tool_call_update` → a tool
   row and its result (agy's `CommandLine`/`Cwd` become `command`/`cwd`, its
   `combinedOutput` the result), `usage_update` → the context reading and the end
-  of a reply. An update for another session id (a subagent's) is dropped. The
+  of a reply. An update for another session id is dropped; so is a call of
+  one of agy's own subagents, which comes on the thread's own session id
+  ("agy's own subagents" below). The
   tokens of a turn come from the `session/prompt` answer's `usage` (input plus
   cached reads; output already holds the thinking).
 - **The task list.** agy's checklist — ACP `plan` updates and its own
@@ -522,10 +524,36 @@ on one computer.
   Every ask goes to `ctx.requestApproval`, where the registry decides for Away
   and for Full access by the rule every provider follows (`askDeciderOf`,
   `decideAsk`, src/shared/away.ts): no card, agy gets its `allow_once` option.
+  Full access answers what Away would allow first, with no row, so a thread at
+  Full access writes no "Allowed while away" row per command while he is away;
+  Away rows only what Full access would have asked him (a money act).
   Auto-accept edits answers what touches files itself (`editsAllow`: edit, read,
   search, delete, move) and asks for a command, a fetch and anything unnamed.
   Supervised asks for all of it. A Deny sends `reject_once`; an ask with no such
   option, and every ask open at a Stop, is answered `cancelled`.
+- **agy's own subagents.** agy 1.5.26 has `invoke_subagent` (and
+  `define_subagent`, `send_message`, `manage_subagents`): its agents run
+  inside agy, out of the fleet panel, and Gemini reached for it when told it
+  had no spawn tools (the box, 2026-12-10, seven hidden agents). agy has no
+  setting, flag or permission rule that turns these off (its settings'
+  `permissions` cover commands, files, URLs and MCP tools alone), and asks no
+  permission for them. So every profile's config, and every Work thread's,
+  holds Docket's `hooks.json` (`agyHooksJson`, `writeAgyHooks`,
+  antigravityProfiles.ts, written at each start when it says anything else):
+  one `PreToolUse` hook matching the four names, whose command prints
+  `{"decision":"deny","reason":…}`. agy fails the call ("tool call denied by
+  pre-tool hook: …") and the model reads the reason, which points at
+  `spawn_agent` (`AGY_SUBAGENT_REFUSAL`). The first message says the same
+  (threads.ts `spawnNote`): with the bridge, `spawn_agent` from the server
+  named `app` through `call_mcp_tool` and the spawnable models; without it,
+  no spawn tools and do the work itself. A subagent that runs anyway sends its
+  calls and asks on the thread's own session id, each call id led by the
+  subagent's conversation id (`<uuid>:call_…`; the thread's own are bare):
+  `isSubagentCall` drops those calls before they are rows or hold a turn open,
+  and the driver refuses their asks with no card (`subagent` in
+  `permissionOf`). Fixtures `turn-subagent.jsonl` (agy's subagent running
+  `echo sub-capture`, recorded) and `turn-subagent-denied.jsonl` (the hook's
+  refusal, recorded).
 - **Questions.** agy's own questions come through the permission method with a
   call id that starts `interaction_`; their choices are answers. They are
   question cards, never approvals.
@@ -724,9 +752,10 @@ disabled words came back.
   (`--models`, `--prompt`, `--mcp`) through the logging agy
   (`scripts/agy-live/tee.mjs`), cut into fixtures by `scripts/agy-live/fixture.ts`.
   Every line goes through `scripts/agy-live/scrub.ts`.
-- **Code Away was on** on the box the whole time (his switch). Away answers every
-  ask before Full access or a card does (away.ts), so each ask in these threads
-  was "Allowed while away", with no card.
+- **Code Away was on** on the box the whole time (his switch). Away then answered
+  every ask before Full access or a card did (away.ts), so each ask in these
+  threads was "Allowed while away", with no card. Since 2026-12-10 Full access
+  answers what it allows first, with no row.
 
 What a signed-in agy answered:
 
@@ -748,6 +777,7 @@ What a signed-in agy answered:
 | Skills | `available_commands_update` lists the skills store's skills through the profile's link (council, sol-loop, grill-me among them). |
 | A Work turn (G13) | A fenced chat in a Work workspace answered as asked. |
 | The checklist on the board | 2026-12-09, the `plan` check: a turn asked to keep a two-step list ran `update_steps` three times (and repeated the steps on each call's closing frame — the repeat makes no second row), each change reached the thread as an `update_plan` tool call, and the host's own tally — what the board, the master and the phone read — ended `{done: 2, total: 2}`. This check runs a scratch server from the working tree (`TEMP_CODE_AGY_LIVE`) with the box's signed-in profile linked in as a real directory of symlinks (`profileSlots` skips a symlinked slot), since a running host proves only its deployed code. Run file `<proof>/runs/plan.json`. |
+| agy's own subagent | 2026-12-10, `acp-capture.ts --subagent`: `invoke_subagent` is a `tool_call` of kind `other` that ends `completed` at once and asks nothing; the subagent's `run_command` came on the thread's own session id with call id `<subagent conversation id>:call_…`, and its permission ask too. With Docket's hook in the profile's `config/hooks.json` the call ended `failed` with "tool call denied by pre-tool hook: " and the reason, no subagent ran, and Gemini said so. Fixtures `1.5.26/turn-subagent.jsonl`, `turn-subagent-denied.jsonl`. |
 | A quota or auth failure | None happened. |
 
 Fixed from what it showed: the unused group's 1970 reset counted as a reset
@@ -758,7 +788,7 @@ antigravityProtocol.ts).
 Still unproven:
 
 - An approval card answered by his press, and Full access answering by itself, on
-  a live thread: Away answered first. The fake proves both (`turn-mcp.jsonl` holds
+  a live thread: Away answered first in the 2026-12-09 runs. The fake proves both (`turn-mcp.jsonl` holds
   the real ask).
 - A real 5-hour or weekly limit, a 503, and `agy usage`'s signed-out words
   (`SIGNED_OUT` and `usage-signed-out.json` are a guess).

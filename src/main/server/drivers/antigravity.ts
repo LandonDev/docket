@@ -214,6 +214,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const onPermission = async (ask: AgyPermission): Promise<string | null> => {
     if (disposed) return null
     sawFrame()
+    // A subagent of agy's own (refused at its start by Docket's hook, antigravityProfiles.ts): it gets no card, no row and no say.
+    if (ask.subagent) return optionFor(false, ask.options)
     if (ask.question) return onQuestion(ask)
     if (editsAllow(session.permission, ask.kind)) return optionFor(true, ask.options)
     const toolName = agyToolName(ask) ?? KIND_NAMES[(ask.kind ?? '').toLowerCase()] ?? 'tool'

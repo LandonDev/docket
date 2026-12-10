@@ -498,7 +498,9 @@ In code (`agyWorkDirs`, src/main/server/antigravityWork.ts), before every
 - `<userData>/antigravity-work/<thread>/` is removed (never through a link)
   and made again: `gemini/` is `--gemini-dir` and `GEMINI_HOME`;
   `gemini/config/config.json` names every built-in off and
-  `mcp_config.json` no server (both opened with `wx`); `config/skills`
+  `mcp_config.json` no server, and `hooks.json` holds Docket's one hook,
+  which refuses agy's own subagent tools (`agyHooksJson`,
+  antigravityProfiles.ts; all three opened with `wx`); `config/skills`
   links the store's skills for the thread's workspace (`agySkillsFor`);
   `gemini/antigravity-acp` is a link to the account's app-data dir, where
   agy keeps its conversations and its own sign-in (agy refuses an absolute
@@ -508,7 +510,8 @@ In code (`agyWorkDirs`, src/main/server/antigravityWork.ts), before every
   names the folder (`shellStartsElsewhere`, work/preamble.ts).
 - After the session opens, `agyWorkBreach` checks the dirs: the link still
   the account's, nothing in config but `config.json`, `mcp_config.json`,
-  `.migrated`, `projects` and `skills`, no server named, every plugin off,
+  `hooks.json`, `.migrated`, `projects` and `skills`, `hooks.json` still
+  Docket's byte for byte, no server named, every plugin off,
   no customization dir in the root, the root still a repo. Any breach, or a
   file it cannot read, fails the start in words.
 - While it runs, `watchAgyWork` watches the config dir, the root and the
