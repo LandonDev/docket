@@ -36,6 +36,26 @@
   (`fn.toString()` into a worker, server/work/winvm/shotWorker.ts) holds no
   inner named function, since keepNames wraps one in a `__name` the far side
   lacks.
+- A staged code-only update's main bundle is compiled into this cache before
+  his Restart (src/main/server/codeWarm.ts, called by codeUpdates.ts once the
+  tree is staged): a utility process at nice 19 compiles each `out/main` file
+  through Node's own loader with a `require` that throws at its first call, so
+  no module body runs, and flushes. The packaged app's runAsNode fuse is off;
+  a utility process shares the main process's V8 and flags, so the main
+  process accepts its entries. Best effort, one log line.
+- Nothing slow runs in a launch's first second for what a window asks first
+  (src/main/server/launchFacts.ts, `<userData>/launch-facts/`, nothing
+  secret): `accounts.list` answers the last launch's accounts picture
+  (`AccountsService.answer`) while the build behind it, held 1.5 s, reads the
+  Keychain and usage and pushes the real one; routing's `list()` never reads
+  the kept picture. `doctor.get` answers the kept rows and runs each CLI's
+  `--version` 8 s after launch; `javaDoctor` answers the kept JDKs until its
+  search ends. The computer's name (hostLabel.ts) is the kept one until
+  scutil answers after the launch settles; the lock read (presence.ts) waits
+  1.5 s and the keeper's install (keeper.ts) waits for the launch to settle,
+  his press running at once. A host with nothing kept waits as before.
+  2026-12-10 on the Mac bench: accounts.list 1.8 to 2.2 s, doctor.get 575 to
+  640 ms, before.
 - What starts a CLI waits for `listening` (server/index.ts `startProbes`: the
   Doctor's warm-up, agy's sign-in read, the catalogs, codex's tiers and
   version), and electron-updater loads with the first check, 5 s after boot
@@ -71,9 +91,9 @@
   checks literal renderer colours against the token layer and counted
   palette exceptions; the counts only shrink.
 - The renderer is split (docs/bundle-split.md): the index chunk carries
-  only the first paint (rail, transcript, composer, thread header; 4,891.7
-  kB on 2026-11-05, once Base UI's menu and popover left it, under the
-  5,136.0 kB budget)
+  only the first paint (rail, transcript, composer, thread header; 4,035.1
+  kB on 2026-12-10, once the markdown renderer left it, under the 4 MiB
+  budget)
   and every other surface is a
   lazy chunk behind
   `defineChunk` (src/renderer/src/lib/lazyChunk.tsx), listed in
@@ -151,7 +171,20 @@
   vite's count, and with that day's other perf tracks in `check:bundle`
   read the closure at 4,578.9 kB of 5,136.0; its
   `NEVER_IN_ENTRY` names hast-util-raw, parse5's parser and entities'
-  decoder); the checkpoint
+  decoder); the markdown renderer itself (streamdown, unified, micromark, the
+  mdast and hast trees, chips, mermaid, links and code) is
+  surfaces/AgentMarkdownBody.tsx, asked for as the window opens
+  (surfaces/markdownBody.ts); surfaces/AgentMarkdown.tsx paints a settled
+  message of plain paragraphs (`plainParagraphs`) at once in streamdown's own
+  markup, with no worker, and holds the rest invisible until the body has
+  loaded and the parse is ready (AgentMarkdown.plain.test.tsx holds the two
+  byte for byte; `MARKDOWN_NEVER_IN_ENTRY` in check-bundle-size.ts keeps
+  them out; 2026-12-10: 4,607 kB to 4,035 kB); every renderer and worker
+  chunk is ASCII (asciiOutput in the renderer's `plugins` and
+  `worker.plugins`, since the unminified renderer ignores esbuild's charset),
+  and `check:bundle` fails a chunk that is not. Minifying the renderer is the
+  next lever (2,050 kB measured; the badJsxTags scan reads `jsx(` calls by
+  name and would have to follow); the checkpoint
   strip on the composer's top edge is `sessionReviewChunk` (it draws nothing
   until its host has answered which files changed, so it lands with that
   answer; with lib/checkpoint.ts it was about 9 kB of the entry), and

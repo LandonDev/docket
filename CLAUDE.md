@@ -112,7 +112,7 @@ Read the file a task touches before changing that subject.
   bundle: release.ts packs it after the tag and the push (scripts/code-pack.ts, the base stamp
   `out/code-base.json`), the box offers it over the peer link (server/codeOffer.ts), the Mac takes it
   from the one host its setting names, over TLS, checks and stages it under `<userData>/code/`
-  (server/codeUpdates.ts); it runs only after his Restart, on one trial that boot.js itself judges,
+  (server/codeUpdates.ts) and warms its compile cache (codeWarm.ts); it runs only after his Restart, on one trial that boot.js itself judges,
   else the bundle's code (src/main/codeChoice.ts; boot.ts shares no module with index.ts). Paths go
   through `appRoot()`, never `app.getAppPath()`, and every `app.relaunch` names its arguments
   (codePaths.test.ts). A base that differs needs a full release.
@@ -155,7 +155,8 @@ Read the file a task touches before changing that subject.
   bone by hand. [docs/agents/loading-bones.md](docs/agents/loading-bones.md)
 - **Launch and bundle split** — boot.js migrates renderer preferences before
   paint. Compile caches, `tempcode-app://`, lazy chunks (`defineChunk`),
-  and the index budget (`bun run check:bundle`).
+  the markdown renderer's own chunk, ASCII chunks, and the index budget (`bun run check:bundle`);
+  a launch answers accounts and the doctor from the last one's (server/launchFacts.ts).
   [docs/agents/launch-code-caches.md](docs/agents/launch-code-caches.md)
 - **Launch mirror** — the rail paints from session summaries kept in the app
   database (src/main/server/launchMirror.ts) and reconciles with
