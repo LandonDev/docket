@@ -1,5 +1,5 @@
 import type { BackgroundWork, Busy } from "@shared/events";
-import { watchesPreview } from "@shared/looks";
+import { watchesPreview } from "@shared/lookWork";
 import { detailText, leadDetail, legacyDetail } from "@shared/statusWords";
 import { busyLine } from "@shared/watch";
 import { olderWatchLine } from "@shared/runWords";

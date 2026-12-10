@@ -16,6 +16,33 @@
   reaches Node's exit-time write. `TEMP_CODE_COMPILE_CACHE` points an
   isolated copy elsewhere. The first `[boot]` line of a launch reads
   `index <ms> start=<epoch> compile-cache=on|off`; dev runs say `off`.
+- The box's service runs `electron .` unpackaged, so the cache goes on there
+  too (`compileCacheWanted`, src/main/compileCache.ts: packaged, a named
+  directory, or headless with NODE_ENV=production and no dev server; a plain
+  dev run is none of these). scripts/box/85-temp-code.sh names
+  `/srv/agents/temp-code-data/compile-cache`. Every deploy is a new build
+  folder, so its entries add up: 60 s after the flush, index.ts drops files
+  untouched for 14 days and the folders left empty (compileCachePrune.ts).
+- out/main and out/preload are minified by esbuild with `keepNames` and
+  `charset: 'ascii'` (`MAIN_ESBUILD`, `MAIN_BUILD` in electron.vite.config.ts).
+  V8 keeps a script's source one byte a character only while every character
+  is Latin-1, so one `…` left the whole index.js two bytes a character.
+  esbuild leaves a regex literal as written (`/✗ (\S+)/`), so
+  scripts/lib/asciiOutput.ts escapes what is left after the minifier, as
+  `\uXXXX`. 2026-12-10: index.js 6.6 MB with 1,507 such lines before, 3.8 MB
+  with none after. Names
+  stay for stacks and `err.name`; the source maps sit beside the bundle, never
+  ship and are never turned on at run time. A function sent as text
+  (`fn.toString()` into a worker, server/work/winvm/shotWorker.ts) holds no
+  inner named function, since keepNames wraps one in a `__name` the far side
+  lacks.
+- What starts a CLI waits for `listening` (server/index.ts `startProbes`: the
+  Doctor's warm-up, agy's sign-in read, the catalogs, codex's tiers and
+  version), and electron-updater loads with the first check, 5 s after boot
+  (src/main/update.ts `autoUpdater()`); scripts/mainEntryGraph.test.ts
+  `NEVER_AT_BOOT` keeps it out of index.ts's static graph. The Claude Agent
+  SDK still loads at boot, through the drivers, apptools.ts and
+  orchestration.ts.
 - The packaged renderer loads from `tempcode-app://renderer/index.html`
   (src/main/appScheme.ts), a privileged scheme with `codeCache: true`, so
   Chromium keeps a V8 code cache for the index chunk and every lazy chunk
@@ -141,7 +168,19 @@
   takes its type and words from shared/macBridgeHeld.ts, which has no zod, so
   the wire contract (contract-macbridge.ts with hostFacts.ts and
   contract-macjobs.ts) stays out of the first paint (2026-12-10: 5,140.4 kB
-  with it, 5,120.7 kB without); and
+  with it, 5,120.7 kB without); zod and sonner stay out whole
+  (`PACKAGES_NEVER_IN_ENTRY`, matched by package): a first-paint module takes
+  a wire value from a zod-free leaf the contract re-exports (shared/awayKinds.ts,
+  hostOrderRules.ts, linkHomes.ts, lookWork.ts, threadDefaults.ts,
+  appshotDefaults.ts, attachmentSizes.ts, portUrl.ts) and only types from the
+  contract, and toasts through `loadToast` (components/ui/toaster.tsx); a
+  number glide (a sash, a dropped row, a count) runs on motion/tween.ts,
+  motion's value animation, not `animate`, whose sequences and element
+  subjects it never uses (2026-12-10, all three: 5,120.7 kB before, 4,860.3 kB
+  after); a lazy chunk that fails to load
+  (its file gone under an open `/ui` page after a deploy) reloads the window
+  once for that chunk, then lets a second failure reach the error boundary
+  (`vite:preloadError`, lib/preloadReload.ts, marked in sessionStorage); and
   `scripts/check-bundle-size.ts` (`bun run check:bundle`, in `bun run
   build` and the release gate) fails when the index chunk's static closure
   passes 5 MiB + 16 KiB or holds one of the lazy modules (the Base UI primitives

@@ -5,7 +5,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { animate } from "motion/react";
+import { tween } from "../motion/tween";
 import { SPRING_GLIDE } from "../lib/ease";
 import { pushSample, releaseVelocity, rubber, suppressTextSelection, type DragSample } from "../lib/drag";
 import { reducedMotion } from "../lib/motion";
@@ -86,7 +86,7 @@ export function useDragResize({
       return;
     }
     // Spring from the stretched (or previous) width to the committed one.
-    settle.current = animate(pane, { width: [from, value] }, { ...SPRING_GLIDE, velocity });
+    settle.current = tween(from, value, { ...SPRING_GLIDE, velocity, onUpdate: (width) => (pane.style.width = `${width}px`) });
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {

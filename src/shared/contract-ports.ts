@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import { macUrl } from './portUrl'
+
+export { macUrl } from './portUrl'
 
 // Dev servers forwarded to the Mac (docs/box.md "Dev servers on the box").
 // A host's live ports (a thread's `port` resource, or a dev run's listener)
@@ -117,9 +120,6 @@ export type PortsPush =
   | { push: 'ports.close'; streamId: string; seq: number; error?: string }
   /** To the Mac's own renderer sockets when a forward or a switch changes. */
   | { push: 'port-forwards'; hosts: ForwardHost[] }
-
-/** The Mac's URL for a forward. */
-export const macUrl = (macPort: number): string => `http://localhost:${macPort}`
 
 /** The line a thread reads in its command's result: "Forwarded to http://localhost:5174 on the Mac (5173 is taken there)". */
 export function forwardedLine(port: number, forwards: readonly PortForwardInfo[]): string | null {

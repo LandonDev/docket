@@ -43,6 +43,13 @@ describe('a PPM shot as a small bitmap', () => {
   })
 })
 
+describe('the text the worker runs', () => {
+  it('holds no inner function, which the minified main bundle would wrap in a __name call the worker lacks', () => {
+    const body = ppmToBgra.toString().replace(/^[^{]*\{/, '')
+    expect(body).not.toMatch(/=>|\bfunction\b/)
+  })
+})
+
 describe('the shot worker', () => {
   it('reads the shot in its own thread, removes the file and hands back the bitmap', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'shot-'))

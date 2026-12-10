@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import { ATTACHMENT_CHUNK_BYTES } from './attachmentSizes'
+
+export { ATTACHMENT_CHUNK_BYTES, DEFAULT_ATTACHMENT_MAX_BYTES } from './attachmentSizes'
 
 // Attachments on a remote thread (docs/box.md "Attachments on a remote
 // thread"). A file attached on one host (the Mac's disk, a pasted blob) is
@@ -10,12 +13,8 @@ import { z } from 'zod'
 // `attachment.readRange` are how the uploader reads a file on the host it
 // lives on without pulling all of it into one frame.
 
-/** Raw bytes per `attachment.chunk` / `attachment.readRange` frame. */
-export const ATTACHMENT_CHUNK_BYTES = 2 * 1024 * 1024
 /** base64 of the largest chunk, with room. */
 const MAX_CHUNK_B64 = Math.ceil(ATTACHMENT_CHUNK_BYTES / 3) * 4 + 16
-/** `attachment.maxBytes` when the host has no setting: 200 MB per file. */
-export const DEFAULT_ATTACHMENT_MAX_BYTES = 200 * 1024 * 1024
 /** An upload with no chunk for this long is dropped, its partial file removed. */
 export const ATTACHMENT_UPLOAD_TTL_MS = 10 * 60_000
 

@@ -1,5 +1,4 @@
 import { app, ipcMain } from 'electron'
-import electronUpdater from 'electron-updater'
 import { execFileSync } from 'child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
@@ -37,7 +36,24 @@ import type { CodeUpdateStatus } from '../shared/codeUpdate'
 import { codeBoot } from './codeBoot'
 import { noteLeaving } from './keeper'
 
-const { autoUpdater } = electronUpdater
+type AutoUpdater = (typeof import('electron-updater'))['autoUpdater']
+/** The updater once loaded: every path that reaches a download or an install has checked first. */
+let loaded: AutoUpdater | null = null
+let loading: Promise<AutoUpdater> | null = null
+
+/**
+ * electron-updater, loaded and wired at the first check: reading its `autoUpdater` builds the platform's updater,
+ * which the box (never packaged) and the first second of a Mac's boot have no use for.
+ */
+function autoUpdater(): Promise<AutoUpdater> {
+  loading ??= import('electron-updater').then((mod) => {
+    const updater = (mod.default ?? mod).autoUpdater
+    wire(updater)
+    loaded = updater
+    return updater
+  })
+  return loading
+}
 
 /**
  * Self-update through electron-updater's GitHub provider, the way Aliax
@@ -129,8 +145,8 @@ async function check(): Promise<UpdateStatus> {
   if (checking) return checking
   lastCheck = Date.now()
   setStatus({ phase: 'checking', error: undefined })
-  checking = autoUpdater
-    .checkForUpdates()
+  checking = autoUpdater()
+    .then((updater) => updater.checkForUpdates())
     .then((result) => {
       // `update-available` already filled in latest/notes; a result with no
       // newer version means the feed answered and we are current.
@@ -211,13 +227,13 @@ function restartToInstall(): void {
           quitStarted = true
         })
         noteLeaving('install')
-        autoUpdater.quitAndInstall()
+        loaded?.quitAndInstall()
         // The app's work is already stopped: an installer that never starts must not leave a window with nothing behind it.
         relaunchIfStillHere({ quitStarted: () => quitStarted, relaunch: () => (app.relaunch({ args: process.argv.slice(1) }), app.exit(0)) })
         return
       }
       noteLeaving('install')
-      autoUpdater.quitAndInstall()
+      loaded?.quitAndInstall()
     },
     () => forgetAttempt()
   )
@@ -259,7 +275,9 @@ function restartIntoCode(): void {
 
 function startDownload(): UpdateStatus {
   setStatus({ phase: 'downloading', percent: 0, error: undefined, installFailure: undefined })
-  autoUpdater.downloadUpdate().catch((err: Error) => setStatus({ phase: 'error', error: err.message }))
+  autoUpdater()
+    .then((updater) => updater.downloadUpdate())
+    .catch((err: Error) => setStatus({ phase: 'error', error: err.message }))
   return status
 }
 
@@ -284,7 +302,8 @@ async function apply(): Promise<UpdateStatus> {
   }
   if (status.installFailure || (status.phase === 'error' && status.latest)) {
     clearStaleUpdate()
-    autoUpdater.disableDifferentialDownload = true
+    const updater = await autoUpdater()
+    updater.disableDifferentialDownload = true
     setStatus({ installFailure: undefined, error: undefined })
     // downloadUpdate needs a check from this process behind it.
     if (!status.checked || !status.latest) await check()
@@ -500,13 +519,13 @@ export function harnessFeedConfig(feed: string): string {
   return `provider: generic\nurl: ${feed}\nupdaterCacheDirName: ${HARNESS_CACHE_DIR_NAME}\n`
 }
 
-function applyFeedOverride(): void {
+function applyFeedOverride(updater: AutoUpdater): void {
   const feed = process.env.TEMP_CODE_UPDATE_FEED!
   const dir = app.getPath('userData')
   mkdirSync(dir, { recursive: true })
   const file = join(dir, 'app-update.yml')
   writeFileSync(file, harnessFeedConfig(feed))
-  autoUpdater.updateConfigPath = file
+  updater.updateConfigPath = file
 }
 
 /**
@@ -515,38 +534,18 @@ function applyFeedOverride(): void {
  * hand, so no build is ever stranded whatever the packer did. The release
  * script refuses such a zip; this is the second line.
  */
-function applyFeedFallback(): void {
+function applyFeedFallback(updater: AutoUpdater): void {
   const feed = feedFallback(existsSync(join(process.resourcesPath, 'app-update.yml')))
   if (!feed) return
   console.log('[update] the bundle shipped without app-update.yml; using the github feed')
-  autoUpdater.setFeedURL(feed)
+  updater.setFeedURL(feed)
 }
 
 export function registerUpdates(hooks: { beforeInstall?: () => void } = {}): void {
   beforeInstall = hooks.beforeInstall ?? null
   if (app.isPackaged) {
-    if (process.env.TEMP_CODE_UPDATE_FEED && process.env.TEMP_CODE_USER_DATA) applyFeedOverride()
-    else applyFeedFallback()
     const failure = detectFailedInstall()
     if (failure) status = { ...status, installFailure: failure, latest: failure.version }
-    autoUpdater.autoDownload = false
-    autoUpdater.autoInstallOnAppQuit = installsWhenQuitting(process.platform)
-    autoUpdater.on('update-available', (info) =>
-      setStatus({ latest: info.version, notes: notesToText(info.releaseNotes) })
-    )
-    autoUpdater.on('update-not-available', () => setStatus({ latest: null, notes: '' }))
-    autoUpdater.on('download-progress', (p) => setStatus({ phase: 'downloading', percent: Math.round(p.percent) }))
-    autoUpdater.on('update-downloaded', (info) => setStatus({ phase: 'ready', latest: info.version, percent: 100 }))
-    autoUpdater.on('error', (err) => {
-      // A failed background check is not worth a banner; only surface errors
-      // after the user has asked for the update. In 'ready' the error comes
-      // from Squirrel (its own fetch, or a restart it could not start): the
-      // gate may already be open for a quit that is not going to happen.
-      if (status.phase === 'downloading' || status.phase === 'ready') {
-        cancelQuit()
-        setStatus({ phase: 'error', error: err.message })
-      }
-    })
     // Also look whenever a window comes forward: on the five-minute poll
     // alone a release published right after a check waits for the next one,
     // exactly when someone went looking for it. A publish this app ran, or
@@ -561,4 +560,28 @@ export function registerUpdates(hooks: { beforeInstall?: () => void } = {}): voi
   ipcMain.handle('update-check', () => check())
   ipcMain.handle('update-apply', () => apply())
   ipcMain.handle('update-bundled-release', () => release)
+}
+
+/** The feed and the events, once, as the updater loads (`autoUpdater`). */
+function wire(updater: AutoUpdater): void {
+  if (process.env.TEMP_CODE_UPDATE_FEED && process.env.TEMP_CODE_USER_DATA) applyFeedOverride(updater)
+  else applyFeedFallback(updater)
+  updater.autoDownload = false
+  updater.autoInstallOnAppQuit = installsWhenQuitting(process.platform)
+  updater.on('update-available', (info) =>
+    setStatus({ latest: info.version, notes: notesToText(info.releaseNotes) })
+  )
+  updater.on('update-not-available', () => setStatus({ latest: null, notes: '' }))
+  updater.on('download-progress', (p) => setStatus({ phase: 'downloading', percent: Math.round(p.percent) }))
+  updater.on('update-downloaded', (info) => setStatus({ phase: 'ready', latest: info.version, percent: 100 }))
+  updater.on('error', (err) => {
+    // A failed background check is not worth a banner; only surface errors
+    // after the user has asked for the update. In 'ready' the error comes
+    // from Squirrel (its own fetch, or a restart it could not start): the
+    // gate may already be open for a quit that is not going to happen.
+    if (status.phase === 'downloading' || status.phase === 'ready') {
+      cancelQuit()
+      setStatus({ phase: 'error', error: err.message })
+    }
+  })
 }

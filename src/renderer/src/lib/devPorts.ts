@@ -1,5 +1,6 @@
 import { useStore } from 'zustand'
-import { macUrl, type PortForwardInfo } from '@server/shared/contract-ports'
+import type { PortForwardInfo } from '@server/shared/contract-ports'
+import { macUrl } from '@server/shared/portUrl'
 import type { ThreadResource } from '@server/shared/contract-resources'
 import { LOCAL_ENVIRONMENT_ID } from './connection/registry'
 import { macBridgeStore } from './macBridge'

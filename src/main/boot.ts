@@ -30,11 +30,11 @@ import { constants, enableCompileCache } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BUNDLE_CODE_FLAG, bakedUserData, pickCode, sameProgramAlive, type CodeBoot } from './codeChoice'
-import { compileCacheDir, compileCacheLine } from './compileCache'
+import { compileCacheDir, compileCacheLine, compileCacheWanted } from './compileCache'
 import { OLD_DB, moveData, type DataMove } from './dataMove'
 
-// Packaged only: dev serves changing code, and the cache is a speedup, never a gate.
-if (app.isPackaged) {
+// Packaged, named, or the box's service (compileCacheWanted); never a plain dev run. A speedup, never a gate.
+if (compileCacheWanted(process.env, app.isPackaged)) {
   try {
     const result = enableCompileCache(compileCacheDir(process.env, tmpdir()))
     console.log(

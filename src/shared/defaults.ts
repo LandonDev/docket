@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { REASONING_LEVELS } from './catalog'
 
+export { DEFAULT_START_ON, DEFAULT_THREAD_DEFAULTS } from './threadDefaults'
+
 /**
  * "New threads start on": which copy of a project linked across hosts a new
  * thread starts in when nothing on screen decides it. `box` is a host that is
@@ -10,7 +12,6 @@ import { REASONING_LEVELS } from './catalog'
  */
 export const StartOnSchema = z.enum(['box', 'mac'])
 export type StartOn = z.infer<typeof StartOnSchema>
-export const DEFAULT_START_ON: StartOn = 'box'
 
 /**
  * Thread defaults — what a NEW thread starts with when the user doesn't
@@ -38,13 +39,6 @@ export const ThreadDefaultsSchema = z.object({
   reportTo: z.object({ environmentId: z.string(), sessionId: z.string() }).optional()
 })
 export type ThreadDefaults = z.infer<typeof ThreadDefaultsSchema>
-
-export const DEFAULT_THREAD_DEFAULTS: ThreadDefaults = {
-  provider: 'claude',
-  model: '',
-  reasoning: 'medium',
-  permission: 'edits'
-}
 
 /** Parse stored JSON; anything invalid falls back to null (scope unset). */
 export function parseDefaults(raw: string | null): ThreadDefaults | null {

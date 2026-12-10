@@ -33,6 +33,7 @@ import { updateStore } from "./lib/updateStore";
 import { initAppshots } from "./lib/appshots";
 import { recordCommit } from "./lib/renderProfile";
 import { reportRendererError } from "./lib/rendererErrors";
+import { installPreloadReload } from "./lib/preloadReload";
 import { RootBoundary } from "./chrome/RootBoundary";
 import "./index.css";
 
@@ -42,6 +43,8 @@ performance.mark("tc:launch-mirror:start");
 const mirrorRead = askLaunchMirror();
 // Before every other key listener: a picture that holds the keyboard in full screen hears its keys alone.
 installHeldKeys();
+// A lazy chunk that fails to load reloads the window once (lib/preloadReload.ts).
+installPreloadReload();
 // Before App mounts its own window listener: the editor claims its chords first.
 installEditorKeys();
 installScrollActivity();

@@ -1,7 +1,8 @@
 import type { EnsureLinkedArgs } from "@server/shared/projectLinks";
 import type { EnsureLinkedResult } from "@server/shared/wireSchemas";
-import { DEFAULT_START_ON, type StartOn } from "@server/shared/defaults";
-import { startOnHostOf } from "@server/shared/projectLinks";
+import type { StartOn } from "@server/shared/defaults"
+import { DEFAULT_START_ON } from "@server/shared/threadDefaults";
+import { startOnHostOf } from "@server/shared/linkHomes";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 import { platformOf } from "./hostPlatform";
 import { workspaceStore } from "./tcserver/workspaces";

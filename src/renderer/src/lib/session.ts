@@ -19,7 +19,7 @@ import type { AgentType, PermissionPolicy, SessionStatus, ThreadType } from "./t
 import type { BackgroundWork, Busy, Failure } from "@server/shared/events";
 import type { ThreadState } from "./tcserver/todos";
 import { modeForPolicy, policyForMode } from "./tcserver/access";
-import { DEFAULT_THREAD_DEFAULTS } from "@server/shared/defaults";
+import { DEFAULT_THREAD_DEFAULTS } from "@server/shared/threadDefaults";
 import { titleSeed } from "@server/shared/titleSeed";
 
 export type HarnessId =

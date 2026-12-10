@@ -138,6 +138,8 @@ TEMP_CODE_HEADLESS=1
 TEMP_CODE_CLAIM_SHIM=1
 AGENT_CLI_CREDENTIAL_STORE=file
 TEMP_CODE_REMOTE_PORT=7677
+# Node's compile cache for main (src/main/compileCache.ts); pruned by age after boot.
+TEMP_CODE_COMPILE_CACHE=/srv/agents/temp-code-data/compile-cache
 NODE_ENV=production
 SHELL=/bin/bash
 EOF

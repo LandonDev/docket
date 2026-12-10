@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { animate } from "motion/react";
+import { tween } from "./tween";
 import { useReducedMotion } from "../lib/motion";
 import { usePaneVisible } from "../hooks/paneVisibility";
 import { DUR, EASE_OUT } from "../lib/ease";
@@ -27,7 +27,7 @@ export function useCountUp(target: number, animateOn: boolean): number {
       setShownValue(target);
       return;
     }
-    const controls = animate(current.current, target, {
+    const controls = tween(current.current, target, {
       duration: DUR.slow,
       ease: EASE_OUT,
       onUpdate: (value) => {

@@ -3161,13 +3161,18 @@ export async function startServer(
     const session = registry.get(id)
     return session && work.tools.firstNotice ? work.tools.firstNotice(session) : null
   })
-  void runDoctor() // warm the cache so the new-session modal opens ready
-  void agySignIn.refresh() // whether each Google account is still signed in, for the provider's offered rule
-  // the probed harnesses ask their CLIs for models; the linked hosts hear the rows
-  void probeCatalogs().then(() => rulesSync.catalogChanged())
-  void startCodexTiers(store) // which service tiers the codex account has, per model
   startClaudeTiers(store) // which claude models serve fast mode, cached from the last probe
-  void installedCodexVersion() // hides catalog rows the installed codex cannot run
+  // The probes that start CLIs wait for `listening`: before it they ran agy, claude and codex
+  // children beside db-open, the registry and the services. Every reader of their answers asks for them itself,
+  // so a window that asks first only starts the same probe sooner.
+  const startProbes = (): void => {
+    void runDoctor() // warm the cache so the new-session modal opens ready
+    void agySignIn.refresh() // whether each Google account is still signed in, for the provider's offered rule
+    // the probed harnesses ask their CLIs for models; the linked hosts hear the rows
+    void probeCatalogs().then(() => rulesSync.catalogChanged())
+    void startCodexTiers(store) // which service tiers the codex account has, per model
+    void installedCodexVersion() // hides catalog rows the installed codex cannot run
+  }
 
   // Background IntelliJ index warming: shortly after startup, then every
   // 10 minutes (catches HEAD moves from commits/branch switches). Both
@@ -5807,6 +5812,7 @@ export async function startServer(
   await Promise.race([fencedCleared, new Promise((resolve) => setTimeout(resolve, 3_000).unref())])
   stampBoot('hello-ready')
   bootMark('listening')
+  startProbes()
   // The boot waits for the fixed port's listener, not for the endpoints' publish behind it: that waits for linked
   // hosts to take them (ownerBrowserEndpoints.ts) and until it lands the endpoints read undefined, as in any restart.
   const bootRemote = restartRemoteSteps()

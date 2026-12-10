@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { awayKindsOf, awayStateOf, AWAY_OFF_STATE, type AwayDecided, type AwayKind, type AwayKinds, type AwayState } from "@server/shared/away";
+import type { AwayDecided, AwayState } from "@server/shared/away"
+import { awayKindsOf, awayStateOf, AWAY_OFF_STATE, type AwayKind, type AwayKinds } from "@server/shared/awayKinds";
 import type { AwaySnapshot } from "@server/shared/contract-away";
 import { loadToast } from "../components/ui/toaster";
 import { registry } from "./connection/registry";

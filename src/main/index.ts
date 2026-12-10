@@ -5,6 +5,7 @@ import { homedir } from 'os'
 import { dirname, join } from 'path'
 import { mkdirSync, writeFileSync } from 'fs'
 import { flushCompileCache, getCompileCacheDir } from 'node:module'
+import { pruneCompileCache } from './compileCachePrune'
 import { REVEAL_NO_WINDOW } from '@shared/contract-work-reveal'
 import { bootMark } from './server/boot'
 import { installsOnQuit, noteInstallOnQuit, registerUpdates, selfUpdate, setCodeStatus } from './update'
@@ -98,6 +99,8 @@ let server: RunningServer | null = null
  *  Electron's quit never reaches: flush once boot has settled, and again in
  *  before-quit for modules required lazily since. No-ops when the cache is off. */
 const FLUSH_AFTER_MS = 10_000
+/** The compile cache's prune waits for a quiet minute after the flush. */
+const PRUNE_AFTER_MS = 60_000
 
 // Deliberately NOT raising the fd soft limit: Chromium's 8192 default is
 // the containment wall that keeps a runaway fd consumer an app problem
@@ -565,7 +568,12 @@ function onServerUp(running: RunningServer): void {
   } else {
     void import('./printOut').then((m) => m.registerPrintOut()).catch((err: unknown) => console.error('[print] not registered', err))
   }
-  setTimeout(() => flushCompileCache(), FLUSH_AFTER_MS).unref()
+  setTimeout(() => {
+    flushCompileCache()
+    // Builds that no longer run leave entries behind; the box gets a new build folder at every deploy.
+    const dir = getCompileCacheDir()
+    if (dir) setTimeout(() => console.log(`[boot] compile-cache pruned ${pruneCompileCache(dir)}`), PRUNE_AFTER_MS).unref()
+  }, FLUSH_AFTER_MS).unref()
 }
 
 /** Dev-only hooks so the CDP exit test can drive things a page cannot. */

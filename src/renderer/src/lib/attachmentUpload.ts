@@ -10,7 +10,7 @@ import type {
 import {
   ATTACHMENT_CHUNK_BYTES,
   DEFAULT_ATTACHMENT_MAX_BYTES,
-} from "@server/shared/contract-attachments";
+} from "@server/shared/attachmentSizes";
 
 /**
  * Attachments on a remote thread (docs/box.md "Attachments on a remote

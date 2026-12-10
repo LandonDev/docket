@@ -24,8 +24,11 @@ export interface Bitmap {
  */
 export function ppmToBgra(ppm: Uint8Array, maxEdge: number): Bitmap {
   // The header: "P6", width, height, maxval, each after whitespace or a `#` comment, then one whitespace byte.
+  // No inner named function: the main bundle keeps names (esbuild's keepNames), which would wrap one in a
+  // `__name` call this text cannot reach once it runs in the worker (shotWorker.test.ts holds it).
   let at = 0
-  const token = (): string => {
+  const head: string[] = []
+  while (head.length < 4) {
     for (;;) {
       while (at < ppm.length && (ppm[at] === 32 || ppm[at] === 10 || ppm[at] === 13 || ppm[at] === 9)) at++
       if (ppm[at] !== 35) break
@@ -33,12 +36,12 @@ export function ppmToBgra(ppm: Uint8Array, maxEdge: number): Bitmap {
     }
     let text = ''
     while (at < ppm.length && !(ppm[at] === 32 || ppm[at] === 10 || ppm[at] === 13 || ppm[at] === 9)) text += String.fromCharCode(ppm[at++]!)
-    return text
+    head.push(text)
   }
-  if (token() !== 'P6') throw new Error('not a PPM picture')
-  const width = Number(token())
-  const height = Number(token())
-  const max = Number(token())
+  if (head[0] !== 'P6') throw new Error('not a PPM picture')
+  const width = Number(head[1])
+  const height = Number(head[2])
+  const max = Number(head[3])
   at++
   if (!(width > 0 && height > 0) || max !== 255 || width > 16384 || height > 16384) throw new Error('not a PPM picture this reads')
   if (ppm.length - at < width * height * 3) throw new Error('the PPM picture is cut short')

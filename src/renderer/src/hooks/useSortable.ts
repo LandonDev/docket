@@ -6,7 +6,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { animate } from "motion/react";
+import { tween } from "../motion/tween";
 import { pushSample, releaseVelocity, setGrabbing, suppressTextSelection, type DragSample } from "../lib/drag";
 import { SPRING_GLIDE } from "../lib/ease";
 import { moveItem } from "../lib/reorder";
@@ -117,7 +117,7 @@ export function useSortable(
         return;
       }
       place(el, from);
-      const glide = animate(from, 0, {
+      const glide = tween(from, 0, {
         ...SPRING_GLIDE,
         velocity,
         onUpdate: (value) => place(el, value),

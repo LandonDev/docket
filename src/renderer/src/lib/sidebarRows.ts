@@ -1,4 +1,4 @@
-import { watchesPreview } from "@shared/looks";
+import { watchesPreview } from "@shared/lookWork";
 import type { SessionMeta } from "./tcserver/types";
 import type { LinkedGroup } from "./linkedThreads";
 import { threadStateOf, type ThreadState } from "../components/ui/status";

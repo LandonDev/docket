@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { animate } from "motion/react";
+import { tween as animate } from "../motion/tween";
 import { useDragResize } from "./useDragResize";
 
 const glide = vi.hoisted(() => ({ stop: vi.fn() }));
-vi.mock("motion/react", () => ({ animate: vi.fn(() => glide) }));
+vi.mock("../motion/tween", () => ({ tween: vi.fn(() => glide) }));
 
 afterEach(() => {
   cleanup();
@@ -113,9 +113,9 @@ describe("useDragResize released past a bound", () => {
       window.dispatchEvent(pointer("pointermove", { pointerId: 1, clientX: sign * 300 }, 1000));
       window.dispatchEvent(pointer("pointermove", { pointerId: 1, clientX: sign * 600 }, 1030));
       window.dispatchEvent(pointer("pointerup", { pointerId: 1 }, 1031));
-      const [, keyframes, options] = vi.mocked(animate).mock.calls.at(-1)! as unknown as [unknown, { width: number[] }, { velocity: number; stiffness: number }];
-      expect(keyframes.width[1]).toBe(500);
-      expect(keyframes.width[0]).toBeGreaterThan(500);
+      const [from, to, options] = vi.mocked(animate).mock.calls.at(-1)! as unknown as [number, number, { velocity: number; stiffness: number }];
+      expect(to).toBe(500);
+      expect(from).toBeGreaterThan(500);
       expect(options.velocity).toBeCloseTo(10000);
       expect(options.stiffness).toBe(700);
       cleanup();

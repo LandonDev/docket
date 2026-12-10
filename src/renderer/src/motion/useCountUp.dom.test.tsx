@@ -11,17 +11,13 @@ vi.mock("@renderer/lib/motion", async (importOriginal) => ({
   useReducedMotion: () => reduced.value,
   reducedMotion: () => reduced.value,
 }));
-vi.mock("motion/react", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("motion/react")>();
-  return {
-    ...actual,
-    animate: (from: number, to: number, options: Options) => {
-      const call = { from, to, options, stop: vi.fn() };
-      calls.push(call);
-      return { stop: call.stop };
-    },
-  };
-});
+vi.mock("./tween", () => ({
+  tween: (from: number, to: number, options: Options) => {
+    const call = { from, to, options, stop: vi.fn() };
+    calls.push(call);
+    return { stop: call.stop };
+  },
+}));
 
 import { useCountUp } from "./useCountUp";
 

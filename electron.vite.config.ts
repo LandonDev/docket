@@ -10,6 +10,7 @@ import { directIconImports } from './scripts/lib/iconImports'
 import { buildTcComputer } from './scripts/lib/tcComputerBuild'
 import { BUILD_HEAP_ENV, buildHeapHold } from './scripts/lib/buildHeap'
 import { codeBase } from './scripts/lib/codeBase'
+import { asciiOutput } from './scripts/lib/asciiOutput'
 
 /** Measurement builds (scripts/measure-react-compiler.ts): the profiling
  *  reconciler makes <Profiler> report in production mode and keeps the dev
@@ -144,6 +145,17 @@ export const MAIN_INPUTS = {
   sheetWorker: resolve('src/main/server/work/sheets/worker.ts')
 }
 
+/** Main and preload are minified to ASCII (T3 Code #50119). V8 holds a script's source for as long as it runs, as
+ *  one byte a character only when every character is Latin-1: one non-ASCII character anywhere (a curly quote in a
+ *  comment kept by a string, a `…` in a message) made the whole 6.6 MB index.js two bytes a character. Names are
+ *  kept, so stacks in stalls.log and `err.name` read as before; the source maps stay beside the bundle and never
+ *  ship (electron-builder.yml, codePack.ts), and nothing turns them on at run time, which would hold them in memory.
+ *  A function whose text is run elsewhere (`fn.toString()` into a worker, shotWorker.ts) must hold no inner named
+ *  function: keepNames wraps one in a `__name` call the other side lacks. esbuild leaves a regex literal as written,
+ *  so asciiOutput (scripts/lib/asciiOutput.ts) escapes what is left once the minifier is done. */
+export const MAIN_ESBUILD = { keepNames: true, charset: 'ascii' } as const
+export const MAIN_BUILD = { minify: 'esbuild', sourcemap: true } as const
+
 /** The hosted pages (src/hosted): what the Work service serves to a browser
  *  that is not the app, such as a guest's or the phone's web view. A closed
  *  list: each is `src/hosted/<name>/index.html`, `index` the folder's own. */
@@ -209,7 +221,7 @@ export function hostedPages(outDir?: string): Plugin {
 /** A build under node's default heap runs again with room for the renderer (scripts/lib/buildHeap.ts). */
 export default buildHeapHold(() => buildHosted()) ?? defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: ['aliax-core', '@muse-code/sdk', 'work-kit'] }), appshotHelper(), tcComputer(), codeBaseStamp()],
+    plugins: [externalizeDepsPlugin({ exclude: ['aliax-core', '@muse-code/sdk', 'work-kit'] }), appshotHelper(), tcComputer(), codeBaseStamp(), asciiOutput()],
     resolve: {
       alias: {
         '@shared': resolve('src/shared')
@@ -234,18 +246,21 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig({
     // sheetWorker.js is the sheet worker's utility process (work/sheets/spawnWorker.ts
     // forks it, found beside the main bundle at run time): an opened workbook is
     // read, patched and recalculated there, and IronCalc's native code loads only there.
+    esbuild: MAIN_ESBUILD,
     build: {
+      ...MAIN_BUILD,
       rollupOptions: {
         input: MAIN_INPUTS
       }
     }
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin(), asciiOutput()],
     // capture.js is the capture window's own bridge (src/main/capture.ts), nothing of the main window's.
     // livePasskey.js is a live Office guest's session preload (src/main/officeLive.ts): no bridge, a passkey ask refused.
     // lookLive.js is a live look's session preload (src/main/lookLive.ts): its scroll and what stands at a point, told to the view.
-    build: { rollupOptions: { input: { index: resolve('src/preload/index.ts'), capture: resolve('src/preload/capture.ts'), livePasskey: resolve('src/preload/livePasskey.ts'), lookLive: resolve('src/preload/lookLive.ts') } } }
+    esbuild: MAIN_ESBUILD,
+    build: { ...MAIN_BUILD, rollupOptions: { input: { index: resolve('src/preload/index.ts'), capture: resolve('src/preload/capture.ts'), livePasskey: resolve('src/preload/livePasskey.ts'), lookLive: resolve('src/preload/lookLive.ts') } } }
   },
   renderer: {
     resolve: {

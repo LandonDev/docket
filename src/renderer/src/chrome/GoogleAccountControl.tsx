@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { toast } from "sonner";
 import { Button } from "../components/ui/button";
+import { loadToast } from "../components/ui/toaster";
 import { controlLabel, scopeOf, shortName } from "../lib/accountScope";
 import { cn } from "../lib/cn";
 import { LOCAL_ENVIRONMENT_ID } from "../lib/connection/registry";
@@ -14,7 +14,8 @@ import { ROW_CONTROL } from "./composerRow";
 
 // Work's error table stays out of the rail's first paint (entryGraph.test.ts); outside the component, since the
 // React Compiler refuses an import().
-const sayError = (err: unknown): void => void import("../lib/errorLine").then(({ errorLine }) => toast.error(errorLine(err)));
+const sayError = (err: unknown): void =>
+  void Promise.all([import("../lib/errorLine"), loadToast()]).then(([{ errorLine }, toast]) => toast.error(errorLine(err)));
 
 /**
  * What a pick costs: each Google account is its own agy profile, so a thread moved to another one
@@ -51,7 +52,7 @@ export function GoogleAccountControl({ sessionId }: { sessionId: string }) {
         if (name === scope.shown) return;
         const profile = accounts.profiles.find((p) => p.name === name);
         void rerouteSession(sessionId, name).then(
-          () => toast.success(`Moves to ${profile ? shortName(profile) : name} at its next start`),
+          () => void loadToast().then((toast) => toast.success(`Moves to ${profile ? shortName(profile) : name} at its next start`)),
           sayError,
         );
       };

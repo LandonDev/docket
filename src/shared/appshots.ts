@@ -16,8 +16,4 @@ export const AppshotSettingsSchema = z.object({
 })
 export type AppshotSettings = z.infer<typeof AppshotSettingsSchema>
 
-export const DEFAULT_APPSHOT_SETTINGS: AppshotSettings = {
-  enabled: true,
-  destination: 'automatic',
-  sound: true
-}
+export { DEFAULT_APPSHOT_SETTINGS } from './appshotDefaults'

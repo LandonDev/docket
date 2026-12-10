@@ -1,4 +1,5 @@
-import { DEFAULT_THREAD_DEFAULTS, type StartOn } from "@server/shared/defaults";
+import type { StartOn } from "@server/shared/defaults"
+import { DEFAULT_THREAD_DEFAULTS } from "@server/shared/threadDefaults";
 import { REASONING_LEVELS as LEVELS } from "@server/shared/catalog";
 import { HARNESSES, HARNESS_TITLE, RUNTIME_MODE_HINT, RUNTIME_MODE_LABEL, type HarnessId, type ModelSeed, type RuntimeMode } from "../session";
 import { loadLastModelSettings, mergeModelSettings, modelsFor, offeredHarnesses, resolveModel, type AgentModel } from "../models";

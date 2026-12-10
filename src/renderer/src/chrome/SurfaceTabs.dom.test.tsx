@@ -2,13 +2,12 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FilePaneTab } from "../lib/layout";
-import { animate } from "motion/react";
+import { tween as animate } from "../motion/tween";
 import { SPRING_GLIDE } from "../lib/ease";
 import { SurfaceTabs, wheelSideways } from "./SurfaceTabs";
 
-vi.mock("motion/react", async (original) => ({
-  ...(await original<typeof import("motion/react")>()),
-  animate: vi.fn((_from: number, to: number, options: { onUpdate?: (v: number) => void; onComplete?: () => void }) => {
+vi.mock("../motion/tween", () => ({
+  tween: vi.fn((_from: number, to: number, options: { onUpdate?: (v: number) => void; onComplete?: () => void }) => {
     options.onUpdate?.(to);
     options.onComplete?.();
     return { stop: vi.fn() };

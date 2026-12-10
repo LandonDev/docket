@@ -2,13 +2,13 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { animate } from "motion/react";
+import { tween as animate } from "../motion/tween";
 import { SPRING_GLIDE } from "../lib/ease";
 import { useSortable } from "./useSortable";
 
 // A glide lands at once, so a test reads where it ends; the call is kept to read its spring.
-vi.mock("motion/react", () => ({
-  animate: vi.fn((_from: number, to: number, options: { onUpdate?: (v: number) => void; onComplete?: () => void }) => {
+vi.mock("../motion/tween", () => ({
+  tween: vi.fn((_from: number, to: number, options: { onUpdate?: (v: number) => void; onComplete?: () => void }) => {
     options.onUpdate?.(to);
     options.onComplete?.();
     return { stop: vi.fn() };

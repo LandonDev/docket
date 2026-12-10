@@ -6,11 +6,8 @@
  * drives the fly-in. Settings live in the server's settings table.
  */
 import { useSyncExternalStore } from 'react'
-import {
-  DEFAULT_APPSHOT_SETTINGS,
-  type AppshotDestination,
-  type AppshotSettings
-} from '@server/shared/appshots'
+import type { AppshotDestination, AppshotSettings } from '@server/shared/appshots'
+import { DEFAULT_APPSHOT_SETTINGS } from '@server/shared/appshotDefaults'
 import { appshots as bridge, type AppshotCapture, type AppshotPermissions } from './native'
 import { OPEN_SETTINGS_EVENT } from './monaco/debugTab'
 import { lastProjectPath } from './recents'

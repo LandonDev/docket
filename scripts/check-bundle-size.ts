@@ -26,7 +26,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { entryChunk, loadBundleMap, staticClosure, type BundleMap } from './bundle-map'
+import { entryChunk, groupOf, loadBundleMap, staticClosure, type BundleMap } from './bundle-map'
 
 /** Measured 2026-10-21 after the split: 4.56 MiB for the closure (8.07 MiB
  *  before). 5 MiB leaves room for ordinary growth of the surfaces that belong
@@ -177,6 +177,11 @@ export const NEVER_IN_ENTRY = [
   'node_modules/mdast-util-to-markdown/lib/index.js'
 ]
 
+/** Packages that must stay out of the entry whole, any file of theirs. zod: the first paint reads
+ *  the wire's types and its zod-free leaves (shared/awayKinds.ts, hostOrderRules.ts, linkHomes.ts …), never
+ *  a schema. sonner: a first-paint module toasts through `loadToast` (components/ui/toaster.tsx). */
+export const PACKAGES_NEVER_IN_ENTRY = ['node_modules/zod', 'node_modules/sonner']
+
 /**
  * Work stays out of the first paint whole (docs/agents/work.md "The first
  * paint"): any module whose id holds one of these. The renderer's Work
@@ -188,7 +193,12 @@ export const WORK_NEVER_IN_ENTRY = ['src/renderer/src/work/', 'src/shared/work/'
 
 /** The rule a module in the first paint breaks, or null: a lazy surface's own module, or anything of Work. */
 export function entryLeak(id: string): string | null {
-  return NEVER_IN_ENTRY.find((suffix) => id.endsWith(suffix)) ?? WORK_NEVER_IN_ENTRY.find((part) => id.includes(part)) ?? null
+  return (
+    NEVER_IN_ENTRY.find((suffix) => id.endsWith(suffix)) ??
+    PACKAGES_NEVER_IN_ENTRY.find((pkg) => id.includes('node_modules/') && groupOf(id) === pkg) ??
+    WORK_NEVER_IN_ENTRY.find((part) => id.includes(part)) ??
+    null
+  )
 }
 
 /** Every HTML and SVG element name, lower-cased (SVG is matched case-insensitively,

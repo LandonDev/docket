@@ -30,9 +30,8 @@ vi.mock("../../components/ui/toaster", () => ({
   loadToast: async () => Object.assign((m: string) => void holder.toasts.push(m), { error: (m: string) => void holder.toasts.push(`error: ${m}`) }),
 }));
 // A glide lands at once.
-vi.mock("motion/react", async (original) => ({
-  ...(await original<typeof import("motion/react")>()),
-  animate: (_from: number, to: number, options: { onUpdate?: (v: number) => void; onComplete?: () => void }) => {
+vi.mock("../../motion/tween", () => ({
+  tween: (_from: number, to: number, options: { onUpdate?: (v: number) => void; onComplete?: () => void }) => {
     options.onUpdate?.(to);
     options.onComplete?.();
     return { stop: () => undefined };

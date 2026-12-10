@@ -1,4 +1,4 @@
-import { watchesPreview } from "@shared/looks";
+import { watchesPreview } from "@shared/lookWork";
 import type { SessionMeta } from "./tcserver/types";
 import { unreadCanShow } from "./threadStripModel";
 

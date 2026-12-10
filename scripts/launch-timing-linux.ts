@@ -14,7 +14,7 @@
  * CDP on --port, then over Runtime.evaluate: `tc:ready` (main.tsx, the UI
  * on screen) as ms since the renderer's navigation and since the spawn,
  * the module scripts fetched before it (count, bytes) and the index chunk's
- * size. The result lands as one `TIMING {...}` line and under
+ * size, and the main process's RSS 3 s after the rail. The result lands as one `TIMING {...}` line and under
  * /tmp/tc-launch-linux/<label>.json. Nothing of the user's data is touched.
  *
  * `--copy <dir>` boots every launch on a scrubbed copy of real data (D01): the
@@ -29,7 +29,7 @@
  * scripts/perf/guarded.ts.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isolatedEnvironment } from './journeys/lib/shape'
@@ -117,6 +117,8 @@ type Launch = {
   /** the rail whole (`tc:rail-complete`), ms after the spawn; null when it never came in 60 s */
   railFromSpawnMs: number | null
   bootLine: string | null
+  /** the main process's resident memory 3 s after the rail, MB; null when it was not found */
+  mainRssMb: number | null
   /** with `--copy`: every `[boot]` mark, its time and label alone */
   bootMarks?: string[]
 }
@@ -236,6 +238,8 @@ async function launch(n: number): Promise<Launch> {
     }
     const timeOrigin = await cdp.evaluate<number>('performance.timeOrigin')
     cdp.close()
+    await sleep(3000)
+    const mainRssMb = mainRss(child.pid!)
     return {
       n,
       spawnToNavigationMs: Math.round(timeOrigin - spawnedAt),
@@ -243,6 +247,7 @@ async function launch(n: number): Promise<Launch> {
       readyFromSpawnMs: Math.round(timeOrigin - spawnedAt + ready),
       railFromSpawnMs: rail === null ? null : Math.round(timeOrigin - spawnedAt + rail),
       bootLine,
+      mainRssMb,
       ...(COPY ? { bootMarks: out.split('\n').map(bootMarkOf).filter((m): m is string => !!m) } : {})
     }
   } finally {
@@ -260,6 +265,23 @@ async function launch(n: number): Promise<Launch> {
     }
     await sleep(500)
   }
+}
+
+/** VmRSS of the launch's Electron main process: in the spawn's process group, the electron binary with no `--type=`. */
+function mainRss(group: number): number | null {
+  for (const pid of readdirSync('/proc').filter((d) => /^\d+$/.test(d))) {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+      if (Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[2]) !== group) continue
+      const argv = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')
+      if (!argv[0].endsWith('/electron') || argv.some((a) => a.startsWith('--type='))) continue
+      const kb = /VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1]
+      if (kb) return Math.round(Number(kb) / 1024)
+    } catch {
+      // gone
+    }
+  }
+  return null
 }
 
 function indexChunkBytes(): number {
@@ -293,7 +315,7 @@ async function main(): Promise<void> {
       const l = await launch(n)
       launches.push(l)
       console.log(
-        `launch ${n}: tc:ready ${l.readyMs} ms after navigation (${l.readyFromSpawnMs} ms after spawn); the rail whole ${l.railFromSpawnMs ?? 'never'} ms after spawn` +
+        `launch ${n}: tc:ready ${l.readyMs} ms after navigation (${l.readyFromSpawnMs} ms after spawn); the rail whole ${l.railFromSpawnMs ?? 'never'} ms after spawn; main RSS ${l.mainRssMb ?? '?'} MB` +
           (l.bootLine ? `; ${l.bootLine}` : '') +
           (l.bootMarks ? `; [boot] ${l.bootMarks.join(', ')}` : '')
       )
@@ -317,6 +339,7 @@ async function main(): Promise<void> {
     warmReadyMedianMs: median(warm.map((l) => l.readyMs)),
     warmReadyFromSpawnMedianMs: median(warm.map((l) => l.readyFromSpawnMs)),
     railFromSpawnMedianMs: median(launches.flatMap((l) => (l.railFromSpawnMs === null ? [] : [l.railFromSpawnMs]))),
+    warmMainRssMedianMb: median(warm.flatMap((l) => (l.mainRssMb === null ? [] : [l.mainRssMb]))),
     // The index chunk on disk: a custom scheme's fetches leave no resource timing entries to read it from.
     indexBytes: indexChunkBytes(),
     codeCacheBytes: dirBytes(join(USER_DATA, 'Code Cache'))

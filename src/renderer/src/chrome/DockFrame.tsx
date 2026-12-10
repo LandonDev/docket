@@ -6,7 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { animate } from "motion/react";
+import { tween } from "../motion/tween";
 import { clampDockSize, DOCK_SIZE_DEFAULT } from "../lib/projectTerminal";
 import { pushSample, releaseVelocity, rubber, suppressTextSelection, type DragSample } from "../lib/drag";
 import { SPRING_GLIDE } from "../lib/ease";
@@ -96,7 +96,7 @@ export function DockFrame({
       commit();
       return;
     }
-    settle.current = animate(from, to, {
+    settle.current = tween(from, to, {
       ...SPRING_GLIDE,
       velocity,
       onUpdate: (value) => {

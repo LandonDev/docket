@@ -28,6 +28,13 @@ const HOST_READS_OF_WORK = [
   'src/main/server/work/toolInput.ts'
 ]
 
+/**
+ * Packages main loads only where they are used, never at boot: electron-updater builds the platform's updater as it
+ * is read, which the box (never packaged) has no use for, so update.ts imports it at the first check (44 ms under node,
+ * 2026-12-10). The Claude Agent SDK (104 ms) still loads at boot through the drivers, apptools.ts and orchestration.ts.
+ */
+const NEVER_AT_BOOT = ['node_modules/electron-updater']
+
 describe('the main entry, read from source', () => {
   const graph = entryGraph(resolve(__dirname, '..'), MAIN_ENTRY)
 
@@ -42,5 +49,9 @@ describe('the main entry, read from source', () => {
     const strays = work.filter((id) => !HOST_READS_OF_WORK.includes(id))
     expect(strays.map((id) => chainTo(graph, id).join(' -> '))).toEqual([])
     for (const behind of ['src/main/server/work/ctx.ts', 'src/main/server/work/files/imports.ts', 'src/main/server/work/links/store.ts']) expect(graph.has(behind)).toBe(false)
+  })
+
+  it('loads the packages named NEVER_AT_BOOT only where they are used', () => {
+    expect(NEVER_AT_BOOT.filter((id) => graph.has(id)).map((id) => chainTo(graph, id).join(' -> '))).toEqual([])
   })
 })

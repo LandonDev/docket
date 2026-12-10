@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { settingsHomeOf, type HostBuild } from "@server/shared/projectLinks";
+import { settingsHomeOf, type HostBuild } from "@server/shared/linkHomes";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 import { thisDesktopInLine } from "./native";
 import { useEnvironmentStatuses } from "./connection/status";

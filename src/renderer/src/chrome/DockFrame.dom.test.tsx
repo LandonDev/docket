@@ -3,11 +3,11 @@ import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DOCK_SIZE_DEFAULT } from "../lib/projectTerminal";
-import { animate } from "motion/react";
+import { tween as animate } from "../motion/tween";
 import { DockFrame } from "./DockFrame";
 
-vi.mock("motion/react", () => ({
-  animate: vi.fn((_from: number, to: number, options: { onUpdate?: (v: number) => void; onComplete?: () => void }) => {
+vi.mock("../motion/tween", () => ({
+  tween: vi.fn((_from: number, to: number, options: { onUpdate?: (v: number) => void; onComplete?: () => void }) => {
     options.onUpdate?.(to);
     options.onComplete?.();
     return { stop: vi.fn() };
