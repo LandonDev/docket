@@ -363,10 +363,13 @@ function toolEvents(kind: string, update: Record<string, unknown>, state: AgyUpd
   const input = toolInput(update.rawInput)
   const command = stringOf(input?.command)
   const toolKind = stringOf(update.kind) ?? (command ? 'execute' : undefined)
+  if (toolKind === 'read' && isSchemaRead(input)) return []
   const face = { ...update, ...(input ? { rawInput: input } : {}), ...(toolKind ? { kind: toolKind } : {}) }
   const preview = extractToolPreview(face, face)
   const shown = command ?? title
-  const detail = toolOutput(update)
+  const out = toolOutput(update, toolKind)
+  const failed = status === 'completed' && out.exitCode !== undefined && out.exitCode !== 0
+  const detail = out.text ?? (ended ? writeWords(input, update.content) : undefined)
   return [
     {
       type: kind === 'tool_call' ? 'tool.started' : 'tool.updated',
@@ -374,7 +377,7 @@ function toolEvents(kind: string, update: Record<string, unknown>, state: AgyUpd
       // A first frame always carries a title on the wire; an update may name none and keeps the row's.
       title: (kind === 'tool_call' ? (shown ?? 'Tool') : shown) as string,
       ...(toolKind ? { kind: toolKind } : {}),
-      ...(status ? { status } : {}),
+      ...(status ? { status: failed ? 'failed' : status } : {}),
       ...(detail ? { detail } : {}),
       ...(preview ? { preview } : {}),
       ...(input ? { input } : {})
@@ -383,10 +386,27 @@ function toolEvents(kind: string, update: Record<string, unknown>, state: AgyUpd
 }
 
 /**
- * agy's `rawInput`, with its shell fields under the names the rows read (`command`, `cwd`).
- * An MCP call through agy's lazy loader comes as `{ServerName, ToolName, Arguments}`
- * (1.5.26, live): its arguments are lifted beside the two names, so a row reads them
- * as it reads any MCP call's.
+ * agy reads an app tool's schema from its profile before the tool's first call
+ * (`<profile>/antigravity-acp/mcp/<server>/<tool>.json`, live, 1.5.26): plumbing
+ * of the lazy loader, no row of the thread's. Matched on the path, never a loose substring.
+ */
+export const isSchemaRead = (input: Record<string, unknown> | undefined): boolean => {
+  const path = stringOf(input?.file_path)
+  return !!path && /(?:^|\/)antigravity-acp\/mcp\/(?:[^/]+\/)*[^/]+\.json$/.test(path)
+}
+
+/**
+ * agy's `rawInput` under the keys every row, Undo and the working line read
+ * (Claude's), agy's own kept beside them:
+ *
+ * - a shell call's `CommandLine`, `Cwd` and one-line `toolSummary` as `command`, `cwd`, `description`;
+ * - `Path` (or `TargetFile`) as `file_path`; a read's `StartLine`/`EndLine` as `offset`/`limit`;
+ * - an edit by its shape (live, 1.5.26): `{Target, Replacement}` as Edit's
+ *   `old_string`/`new_string`, `{Edits: [{Target, Replacement}]}` as MultiEdit's
+ *   `edits`, `{Content}` as Write's `content`, and `{Content, Append: true}` as an
+ *   Edit that adds at the end, never a whole-file rewrite (`agyToolName` names each);
+ * - an MCP call through agy's lazy loader, `{ServerName, ToolName, Arguments}`, with
+ *   its arguments lifted beside the two names, so a row reads them as it reads any MCP call's.
  */
 function toolInput(raw: unknown): Record<string, unknown> | undefined {
   const rec = asRecord(raw)
@@ -394,17 +414,75 @@ function toolInput(raw: unknown): Record<string, unknown> | undefined {
   if (agyMcpName(rec)) return { ...asRecord(rec.Arguments), ServerName: rec.ServerName, ToolName: rec.ToolName }
   const command = stringOf(rec.command) ?? stringOf(rec.CommandLine) ?? stringOf(rec.commandLine) ?? stringOf(rec.command_line)
   const cwd = stringOf(rec.cwd) ?? stringOf(rec.Cwd) ?? stringOf(rec.WorkingDirectory) ?? stringOf(rec.workingDir) ?? stringOf(rec.working_dir)
-  return { ...rec, ...(command ? { command } : {}), ...(cwd ? { cwd } : {}) }
+  const description = stringOf(rec.description) ?? stringOf(rec.toolSummary)
+  const path = stringOf(rec.file_path) ?? stringOf(rec.Path) ?? stringOf(rec.TargetFile)
+  return {
+    ...rec,
+    ...(command ? { command } : {}),
+    ...(cwd ? { cwd } : {}),
+    ...(description ? { description } : {}),
+    ...(path ? { file_path: path } : {}),
+    ...readRange(rec),
+    ...editOf(rec)
+  }
 }
 
-/** What a call printed: the shell's combined output, else the text of its content blocks. */
-function toolOutput(update: Record<string, unknown>): string | undefined {
+/** A read's 1-based `StartLine`/`EndLine` (both ends kept) as Read's `offset`/`limit`. */
+function readRange(rec: Record<string, unknown>): Record<string, number> {
+  const start = numberOf(rec.StartLine)
+  const end = numberOf(rec.EndLine)
+  if (start === undefined) return {}
+  return { offset: start, ...(end !== undefined && end >= start ? { limit: end - start + 1 } : {}) }
+}
+
+function editOf(rec: Record<string, unknown>): Record<string, unknown> {
+  if (typeof rec.Target === 'string' && typeof rec.Replacement === 'string') return { old_string: rec.Target, new_string: rec.Replacement }
+  if (Array.isArray(rec.Edits))
+    return {
+      edits: rec.Edits.flatMap((e) => {
+        const r = asRecord(e)
+        return r && typeof r.Target === 'string' && typeof r.Replacement === 'string' ? [{ ...r, old_string: r.Target, new_string: r.Replacement }] : []
+      })
+    }
+  if (typeof rec.Content === 'string') return rec.Append === true ? { old_string: '', new_string: rec.Content } : { content: rec.Content }
+  return {}
+}
+
+/**
+ * A whole-file write's result in Claude's words, which the row reads for its
+ * verb: agy's closing diff has no `oldText` for a file that was not there
+ * (Created), and one for a file it wrote over (Edited). agy itself says nothing.
+ */
+function writeWords(input: Record<string, unknown> | undefined, content: unknown): string | undefined {
+  const path = stringOf(input?.file_path)
+  if (!path || typeof input?.content !== 'string' || !Array.isArray(content)) return undefined
+  const diff = content.map(asRecord).find((c) => c?.type === 'diff')
+  if (!diff) return undefined
+  return typeof diff.oldText === 'string' ? `The file ${path} has been overwritten.` : `File created successfully at: ${path}`
+}
+
+// agy's header on a command's output: "Duration: 1m14s", "Command exited with code N.", "Command output:" (live, 1.5.26).
+const COMMAND_HEADER = /^(?:Duration: [^\n]*\n+)?(?:Command exited with code (-?\d+)\.\n+)?(?:Command output:\n)?/
+
+/**
+ * What a call printed: the shell's output, else the text of its content
+ * blocks; CRLF as LF and agy's command header cut, its exit code kept
+ * (`rawOutput.exit_code`, else the header's). A read keeps the file's head,
+ * where it starts; anything else its tail, where a command ends.
+ */
+function toolOutput(update: Record<string, unknown>, kind: string | undefined): { text?: string; exitCode?: number } {
   const out = asRecord(update.rawOutput)
-  const combined = stringOf(out?.combinedOutput) ?? stringOf(out?.combined_output) ?? (typeof update.rawOutput === 'string' ? update.rawOutput : undefined)
-  const text = combined ?? (Array.isArray(update.content) ? update.content.map((c) => (asRecord(c)?.type === 'content' ? contentText(asRecord(c)?.content) : '')).filter(Boolean).join('\n') : '')
-  const trimmed = text.trim()
-  if (!trimmed) return undefined
-  return trimmed.length > TOOL_TEXT_LIMIT ? `…\n${trimmed.slice(-TOOL_TEXT_LIMIT)}` : trimmed
+  const combined =
+    stringOf(out?.output) ?? stringOf(out?.combinedOutput) ?? stringOf(out?.combined_output) ?? (typeof update.rawOutput === 'string' ? update.rawOutput : undefined)
+  const raw = (combined ?? (Array.isArray(update.content) ? update.content.map((c) => (asRecord(c)?.type === 'content' ? contentText(asRecord(c)?.content) : '')).filter(Boolean).join('\n') : '')).replace(/\r\n/g, '\n')
+  const header = kind === 'execute' ? COMMAND_HEADER.exec(raw) : null
+  const said = header?.[1] === undefined ? undefined : Number(header[1])
+  const exitCode = numberOf(out?.exit_code) ?? numberOf(out?.exitCode) ?? said
+  const trimmed = (header ? raw.slice(header[0].length) : raw).trim()
+  const code = exitCode === undefined ? {} : { exitCode }
+  if (!trimmed) return code
+  if (trimmed.length <= TOOL_TEXT_LIMIT) return { ...code, text: trimmed }
+  return { ...code, text: kind === 'read' ? `${trimmed.slice(0, TOOL_TEXT_LIMIT)}\n…` : `…\n${trimmed.slice(-TOOL_TEXT_LIMIT)}` }
 }
 
 function stepsOf(rawInput: unknown): unknown[] | undefined {
@@ -468,15 +546,24 @@ function contentText(content: unknown): string {
  * or "Running <tool>", an MCP call "Run mcp_<server>_<tool>" (1.5.8+) or,
  * through agy's lazy loader, "MCP Tool <tool>". A call whose input names its
  * server and tool (agy 1.5.26's lazy loader, under kind `execute`) is
- * `mcp__<server>__<tool>`, as every other harness names one. Undefined leaves
- * the kind's own name (Bash, Read, Edit…).
+ * `mcp__<server>__<tool>`, as every other harness names one. An edit is named
+ * by its shape (MultiEdit, Write, else Edit). Undefined leaves the kind's own
+ * name (Bash, Read, Edit…).
  */
 export function agyToolName(tool: { title?: string; kind?: string; input?: unknown }): string | undefined {
   const mcp = agyMcpName(tool.input)
   if (mcp) return mcp
+  if (tool.kind === 'edit') return editName(tool.input)
   if (tool.kind && tool.kind !== 'other') return undefined
   const title = tool.title?.trim() ?? ''
   return /^Run(?:ning)? ([A-Za-z0-9_.-]+)\??$/.exec(title)?.[1] ?? /^MCP Tool ([A-Za-z0-9_.-]+)\??$/.exec(title)?.[1]
+}
+
+/** An edit's name by its shape (`toolInput`): MultiEdit for a list of edits, Write for a whole file, else the kind's Edit. */
+function editName(input: unknown): string | undefined {
+  const rec = asRecord(input)
+  if (Array.isArray(rec?.edits)) return 'MultiEdit'
+  return typeof rec?.content === 'string' ? 'Write' : undefined
 }
 
 /** The app bridge's tools the app itself renders from (the board's task
@@ -527,11 +614,13 @@ export function permissionOf(params: unknown): AgyPermission {
     const optionId = stringOf(o?.optionId)
     return optionId ? [{ optionId, name: stringOf(o?.name) ?? optionId, kind: stringOf(o?.kind) ?? '' }] : []
   })
-  const title = stringOf(tool.title)
+  const kind = stringOf(tool.kind) ?? (command ? 'execute' : undefined)
+  // A command's or an edit's title is the command itself or "File notes.txt": the card builds its own line ("Run git status…?").
+  const title = kind === 'execute' || kind === 'edit' ? undefined : stringOf(tool.title)
   return {
     ...(callId ? { callId } : {}),
     ...(title ? { title } : {}),
-    kind: stringOf(tool.kind) ?? (command ? 'execute' : undefined),
+    kind,
     input,
     options,
     question: !!callId && callId.startsWith('interaction_'),

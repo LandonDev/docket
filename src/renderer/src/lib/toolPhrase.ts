@@ -55,6 +55,9 @@ const NAME_KIND: Record<string, ToolKind> = {
   Edit: "edit",
   MultiEdit: "edit",
   NotebookEdit: "edit",
+  // ACP's delete and move kinds as a harness names them (Antigravity): edits with their path.
+  Delete: "edit",
+  Move: "edit",
   apply_patch: "patch",
   Grep: "search",
   Glob: "glob",
@@ -197,6 +200,7 @@ const PLAIN: Record<string, string> = {
   created: "create",
   edited: "edit",
   deleted: "delete",
+  moved: "move",
   searched: "search",
   listed: "list",
   fetched: "fetch",
@@ -640,7 +644,9 @@ export function toolPhraseParts(block: Block, cwd?: string, live = isLive(block)
 function settledParts(block: Block, cwd: string | undefined, live: boolean): PhraseParts {
   const name = block.tool?.name ?? "";
   const kind = kindOf(block);
-  const deleting = block.tool?.kind?.trim().toLowerCase() === "delete";
+  const toolKind = block.tool?.kind?.trim().toLowerCase();
+  const deleting = toolKind === "delete" || name === "Delete";
+  const moving = toolKind === "move" || name === "Move";
   switch (kind) {
     case "run":
       return runParts(block, cwd, live);
@@ -652,9 +658,9 @@ function settledParts(block: Block, cwd: string | undefined, live: boolean): Phr
         ? fileParts(live ? "Editing" : "Edited", pathOf(block), cwd)
         : fileParts(live ? "Creating" : "Created", pathOf(block), cwd);
     case "edit":
-      return deleting
-        ? fileParts(live ? "Deleting" : "Deleted", pathOf(block), cwd)
-        : fileParts(live ? "Editing" : "Edited", pathOf(block), cwd);
+      if (deleting) return fileParts(live ? "Deleting" : "Deleted", pathOf(block), cwd);
+      if (moving) return fileParts(live ? "Moving" : "Moved", pathOf(block), cwd);
+      return fileParts(live ? "Editing" : "Edited", pathOf(block), cwd);
     case "patch": {
       const files = patchFiles(block);
       if (files.length === 1) {

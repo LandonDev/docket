@@ -196,9 +196,9 @@ describe('a turn', () => {
     const r = rig('1.5.26/turn-approval.jsonl', {}, async () => answers.shift() ?? null)
     const e = await r.start()
     await e.prompt(text('clean'))
+    // A command's ask carries no title: the card builds its own line from the command.
     expect(r.asks[0]).toEqual({
       callId: 'tc-rm-1',
-      title: 'Run rm -rf build?',
       kind: 'execute',
       input: { CommandLine: 'rm -rf build', Cwd: '/work', command: 'rm -rf build', cwd: '/work' },
       options: [

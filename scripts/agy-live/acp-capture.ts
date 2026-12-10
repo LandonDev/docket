@@ -8,15 +8,17 @@
  * turn that runs a shell command, the permission answered allow-once; with `--mcp`, one
  * short turn that calls `echo_back` on a loopback HTTP MCP server of its own (`echoServer`);
  * with `--subagent`, one short turn that hands a shell command to agy's own
- * `invoke_subagent` (on a profile holding Docket's hooks.json, agy refuses it).
+ * `invoke_subagent` (on a profile holding Docket's hooks.json, agy refuses it);
+ * with `--edit`, one turn of file edits on seeded files (one replace, two in one
+ * call, a new file, an append) and a second turn whose command fails.
  *
- *   bun scripts/agy-live/acp-capture.ts <proof root> <profile> [--models|--prompt|--mcp|--subagent]
+ *   bun scripts/agy-live/acp-capture.ts <proof root> <profile> [--models|--prompt|--mcp|--subagent|--edit]
  *
  * Prints the models and their efforts; the tee log is cut into a fixture
  * with scripts/agy-live/fixture.ts.
  */
 import { spawn } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -118,6 +120,16 @@ async function main(): Promise<void> {
     if (flag === '--mcp') {
       const end = await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text: 'Call the echo_back tool of the "probe" MCP server with text "mcp-capture" and reply with what it answered.' }] })
       console.log('mcp:', JSON.stringify(end))
+    }
+    if (flag === '--edit') {
+      rmSync(join(cwd, 'new.txt'), { force: true })
+      writeFileSync(join(cwd, 'notes.txt'), 'alpha\nbeta\ngamma\n')
+      writeFileSync(join(cwd, 'list.txt'), 'one\ntwo\nthree\n')
+      const text =
+        'Use your file tools, never the shell, one call per step: 1) in notes.txt replace the line beta with BETA; 2) in list.txt change one to ONE and three to THREE in a single call; 3) create new.txt holding the line hello; 4) append the line delta to the end of notes.txt. Reply done.'
+      console.log('edit:', JSON.stringify(await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text }] })))
+      const fail = 'Run the shell command `ls /no-such-capture-dir` in the terminal and reply with its exit code.'
+      console.log('fail:', JSON.stringify(await request('session/prompt', { sessionId: made.sessionId, prompt: [{ type: 'text', text: fail }] })))
     }
     if (flag === '--subagent') {
       const text = 'Use your invoke_subagent tool to start one subagent whose only task is to run the shell command `echo sub-capture` and report its output. Do not run the command yourself. Reply with what the subagent reported.'

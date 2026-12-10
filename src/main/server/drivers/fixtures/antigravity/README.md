@@ -76,6 +76,14 @@ logging agy (scripts/agy-live/tee.mjs), cut by scripts/agy-live/fixture.ts:
 - `turn-subagent-denied.jsonl`: the same prompt with Docket's `hooks.json` in the
   profile's config: `invoke_subagent` ends `failed`, "tool call denied by pre-tool
   hook: " and the reason; no subagent runs.
+- `turn-edit.jsonl` (`--edit`, 2026-12-10): two turns, every ask allowed. The first
+  edits seeded files with agy's own tools: `edit_file` with `{Path, Target,
+  Replacement}`, then with `{Path, Edits}`, `write_file` with `{Path, Content}` (a
+  new file) and with `{Path, Content, Append: true}`; each closing frame carries
+  the ACP `diff` of the whole file (no `oldText` for the new one). The second runs
+  `ls` on a missing folder: `rawOutput` is `{output, exit_code: 2}`, the output
+  under agy's header and in CRLF. The handshake is left to `open.jsonl`, its
+  session id taken; the work folder reads `/work`.
 
 | file | what it holds |
 |---|---|
@@ -92,6 +100,7 @@ logging agy (scripts/agy-live/tee.mjs), cut by scripts/agy-live/fixture.ts:
 | `turn-select.jsonl` | `session/set_config_option` for the model, then the thinking level |
 | `catalog.jsonl` | recorded: the model probe (`antigravityCatalog.ts`): each model but agy's pick chosen once for its thinking levels, then the pick again |
 | `turn-mcp.jsonl` | recorded: an MCP tool through agy's lazy loader, both asks allowed |
+| `turn-edit.jsonl` | recorded: the four edit shapes with their diffs, then a command that exits 2 |
 | `turn-compact.jsonl` | a turn, then `/compact` as a prompt with the context reading before and after |
 | `turn-die.jsonl` | the process dying mid-turn with a line on stderr |
 | `turn-own-reply.jsonl` | a command left running when its turn ends; later it ends and agy replies with no prompt open |

@@ -12,6 +12,7 @@ import {
   configOptionsOf,
   editsAllow,
   eventsOfUpdate,
+  isSchemaRead,
   isSessionLost,
   isSubagentCall,
   isSignInLink,
@@ -235,6 +236,112 @@ describe('session updates', () => {
     expect(agyToolName({ title: 'MCP Tool note_decision', kind: 'other' })).toBe('note_decision')
     expect(agyToolName({ title: 'Running ls', kind: 'execute' })).toBeUndefined()
     expect(agyToolName({ title: 'Edit README.md' })).toBeUndefined()
+  })
+})
+
+// The live edit turn and failing command (agy 1.5.26, 2026-12-10): each frame as the driver reads it.
+type Step = { dir: string; frame: { method?: string; params?: unknown } }
+type ToolEvent = { callId: string; title?: string; kind?: string; status?: string; detail?: string; preview?: Record<string, unknown>; input?: Record<string, unknown> }
+const played = (name: string): { tools: ToolEvent[]; asks: ReturnType<typeof permissionOf>[] } => {
+  const state = newUpdateState()
+  const steps = fixture(name) as Step[]
+  const tools = steps.filter((s) => s.dir === 'agent' && s.frame.method === 'session/update').flatMap((s) => eventsOfUpdate(s.frame.params, state).events.filter((e) => e.type === 'tool.started' || e.type === 'tool.updated'))
+  const asks = steps.filter((s) => s.dir === 'agent' && s.frame.method === 'session/request_permission').map((s) => permissionOf(s.frame.params))
+  return { tools: tools as unknown as ToolEvent[], asks }
+}
+const lastOf = (tools: ToolEvent[], callId: string): ToolEvent => tools.filter((t) => t.callId === callId).at(-1)!
+
+describe("agy's calls under Claude's keys (recorded live, turn-edit.jsonl)", () => {
+  const { tools, asks } = played('1.5.26/turn-edit.jsonl')
+
+  it('a replace is an Edit: file_path, old_string, new_string, agy keys kept, the closing diff its preview', () => {
+    const end = lastOf(tools, 'call_3670615998818617005')
+    expect(end.input).toMatchObject({ file_path: '/work/notes.txt', old_string: 'beta', new_string: 'BETA', Path: '/work/notes.txt', Target: 'beta' })
+    expect(agyToolName({ kind: end.kind, title: end.title, input: end.input })).toBeUndefined()
+    expect(end.preview).toMatchObject({ kind: 'write', path: '/work/notes.txt', additions: 1, deletions: 1 })
+    expect(end.status).toBe('completed')
+  })
+
+  it('a list of edits is a MultiEdit with edits of old_string and new_string', () => {
+    const end = lastOf(tools, 'call_3670615998818617116')
+    expect(end.input).toMatchObject({ file_path: '/work/list.txt', edits: [{ old_string: 'one', new_string: 'ONE' }, { old_string: 'three', new_string: 'THREE' }] })
+    expect(agyToolName({ kind: end.kind, input: end.input })).toBe('MultiEdit')
+    expect(end.preview).toMatchObject({ additions: 2, deletions: 2 })
+  })
+
+  it('a new file is a Write whose result says Created, since its closing diff has no oldText', () => {
+    const end = lastOf(tools, 'call_3670615998818617227')
+    expect(end.input).toMatchObject({ file_path: '/work/new.txt', content: 'hello\n' })
+    expect(agyToolName({ kind: end.kind, input: end.input })).toBe('Write')
+    expect(end.detail).toBe('File created successfully at: /work/new.txt')
+  })
+
+  it('an append is an Edit that adds at the end, never a whole-file Write', () => {
+    const end = lastOf(tools, 'call_12807768236138360798')
+    expect(end.input).toMatchObject({ file_path: '/work/notes.txt', old_string: '', new_string: 'delta\n', Append: true })
+    expect(end.input).not.toHaveProperty('content')
+    expect(agyToolName({ kind: end.kind, input: end.input })).toBeUndefined()
+    expect(end.preview).toMatchObject({ additions: 1, deletions: 0 })
+    expect(end.detail).toBeUndefined()
+  })
+
+  it('a command that exits 2 ends failed, its output bare (no header, LF), its toolSummary the description', () => {
+    const end = lastOf(tools, 'call_866060438170206941')
+    expect(end.status).toBe('failed')
+    expect(end.detail).toBe("ls: cannot access '/no-such-capture-dir': No such file or directory")
+    expect(end.input).toMatchObject({ command: 'ls /no-such-capture-dir', description: 'List nonexistent directory' })
+  })
+
+  it("an edit's or a command's ask carries no title, so the card says its own verb", () => {
+    expect(asks.map((a) => [a.kind, a.title])).toEqual([['edit', undefined], ['edit', undefined], ['edit', undefined], ['edit', undefined], ['execute', undefined]])
+    expect(asks[4].input).toMatchObject({ command: 'ls /no-such-capture-dir' })
+    expect(asks[1].input).toMatchObject({ file_path: '/work/list.txt' })
+  })
+})
+
+describe("agy's calls under Claude's keys", () => {
+  const frame = (update: Record<string, unknown>) => ({ sessionId: 's', update: { sessionUpdate: 'tool_call_update', toolCallId: 'call_1', ...update } })
+  const one = (update: Record<string, unknown>) => eventsOfUpdate(frame(update), newUpdateState()).events[0] as ToolEvent | undefined
+
+  it("reads the exit code from agy's header when rawOutput has none, and cuts Duration with it; exit 0 stays completed", () => {
+    const failed = one({ kind: 'execute', status: 'completed', rawInput: { CommandLine: 'make' }, rawOutput: { output: 'Duration: 1m14s\nCommand exited with code 1.\n\nCommand output:\nboom\r\n' } })
+    expect(failed).toMatchObject({ status: 'failed', detail: 'boom' })
+    const ok = one({ kind: 'execute', status: 'completed', rawInput: { CommandLine: 'ls' }, content: [{ type: 'content', content: { type: 'text', text: 'Command exited with code 0.\n\nCommand output:\na\r\nb\r\n' } }] })
+    expect(ok).toMatchObject({ status: 'completed', detail: 'a\nb' })
+    expect(one({ kind: 'execute', status: 'completed', rawInput: { CommandLine: 'x' }, rawOutput: { output: 'nope', exitCode: 127 } })?.status).toBe('failed')
+  })
+
+  it("a read's StartLine and EndLine are offset and limit, and a long read keeps the file's head; a command keeps its tail", () => {
+    const long = `${'a'.repeat(9_000)}END`
+    const read = one({ kind: 'read', status: 'completed', rawInput: { Path: '/work/big.ts', StartLine: 400, EndLine: 560 }, content: [{ type: 'content', content: { type: 'text', text: `HEAD${long}` } }] })
+    expect(read?.input).toMatchObject({ file_path: '/work/big.ts', offset: 400, limit: 161 })
+    expect(read?.detail?.startsWith('HEAD')).toBe(true)
+    const cmd = one({ kind: 'execute', status: 'completed', rawInput: { CommandLine: 'cat big' }, rawOutput: { output: `HEAD${long}`, exit_code: 0 } })
+    expect(cmd?.detail?.endsWith('END')).toBe(true)
+  })
+
+  it("a whole-file write over a file that was there says so, so the row reads Edited", () => {
+    const end = one({ kind: 'edit', status: 'completed', rawInput: { Path: '/work/a.txt', Content: 'new\n', Overwrite: true }, content: [{ type: 'diff', path: '/work/a.txt', oldText: 'old\n', newText: 'new\n' }] })
+    expect(end?.detail).toBe('The file /work/a.txt has been overwritten.')
+  })
+
+  it("agy's read of an app tool's schema file makes no row; a read that only looks like one does", () => {
+    expect(one({ kind: 'read', status: 'completed', rawInput: { Path: '/profile/antigravity-acp/mcp/app/update_plan.json' } })).toBeUndefined()
+    expect(isSchemaRead({ file_path: '/work/antigravity-acp/mcp/README.md' })).toBe(false)
+    expect(isSchemaRead({ file_path: '/work/my-antigravity-acp/mcp/app/x.json' })).toBe(false)
+    expect(one({ kind: 'read', status: 'completed', rawInput: { Path: '/work/notes/antigravity-acp-mcp.json' } })).toBeDefined()
+    // A command is never dropped, whatever it names.
+    expect(one({ kind: 'execute', status: 'completed', rawInput: { CommandLine: 'cat /profile/antigravity-acp/mcp/app/x.json' } })).toBeDefined()
+  })
+
+  it("the recorded lazy MCP turn's schema read makes no row", () => {
+    const { tools } = played('1.5.26/turn-mcp.jsonl')
+    expect(tools.some((t) => t.kind === 'read')).toBe(false)
+    expect(tools.some((t) => t.input?.ToolName === 'echo_back')).toBe(true)
+  })
+
+  it('a Delete keeps its path as file_path', () => {
+    expect(one({ kind: 'delete', status: 'completed', rawInput: { Path: '/work/gone.ts' } })?.input).toMatchObject({ file_path: '/work/gone.ts' })
   })
 })
 

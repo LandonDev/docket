@@ -207,7 +207,8 @@ describe('the antigravity driver over the fake agy', () => {
     const h = await t.start()
     await h.send('clean the build folder')
     await waitFor(() => t.approvals.length === 1, 'the card')
-    expect(t.approvals[0]).toMatchObject({ toolName: 'Bash', title: 'Run rm -rf build?', callId: 'tc-rm-1', input: { command: 'rm -rf build' } })
+    // No title: agy's "Run rm -rf build?" gives way to the line the card builds from the command.
+    expect(t.approvals[0]).toMatchObject({ toolName: 'Bash', title: undefined, callId: 'tc-rm-1', input: { command: 'rm -rf build' } })
     t.decide(true)
     await waitFor(() => turns(t.events) === 1, 'the allowed turn')
     expect(said(t.events).at(-1)).toBe('Removed build.')
@@ -272,6 +273,34 @@ describe('the antigravity driver over the fake agy', () => {
     expect(t.approvals).toEqual([])
   })
 
+  it("agy's edits and a failed command (recorded live): Claude's names and keys, the diff, a red result", async () => {
+    profileDir('spare')
+    const t = ctxFor('1.5.26/turn-edit.jsonl', { permission: 'edits' })
+    const h = await t.start()
+    await h.send('edit the files')
+    await waitFor(() => turns(t.events) === 1, 'the edit turn')
+    // Auto-accept edits answers the four edits itself.
+    expect(t.approvals).toEqual([])
+    const last = (callId: string) => of(t.events, 'tool-call').filter((c) => c.callId === callId).at(-1)
+    expect(last('call_3670615998818617005')).toMatchObject({ name: 'Edit', input: { file_path: '/work/notes.txt', old_string: 'beta', new_string: 'BETA' }, preview: { additions: 1, deletions: 1 } })
+    expect(last('call_3670615998818617116')).toMatchObject({ name: 'MultiEdit', input: { edits: [{ old_string: 'one' }, { old_string: 'three' }] } })
+    expect(last('call_3670615998818617227')).toMatchObject({ name: 'Write', input: { file_path: '/work/new.txt', content: 'hello\n' } })
+    expect(last('call_12807768236138360798')).toMatchObject({ name: 'Edit', input: { old_string: '', new_string: 'delta\n' } })
+    expect(of(t.events, 'tool-result').find((r) => r.callId === 'call_3670615998818617227')).toMatchObject({ output: 'File created successfully at: /work/new.txt', isError: false })
+
+    await h.send('run the failing command')
+    await waitFor(() => t.approvals.length === 1, 'the card for the command')
+    expect(t.approvals[0]).toMatchObject({ toolName: 'Bash', title: undefined, input: { command: 'ls /no-such-capture-dir', description: 'List nonexistent directory' } })
+    t.decide(true)
+    await waitFor(() => turns(t.events) === 2, 'the command turn')
+    expect(of(t.events, 'tool-result').find((r) => r.callId === 'call_866060438170206941')).toEqual({
+      type: 'tool-result',
+      callId: 'call_866060438170206941',
+      output: "ls: cannot access '/no-such-capture-dir': No such file or directory",
+      isError: true
+    })
+  })
+
   it('Auto-accept edits answers an edit itself and still asks for a command; Supervised asks for the edit too', async () => {
     profileDir('spare')
     const edits = ctxFor('1.5.26/turn-approval-edit.jsonl', { permission: 'edits' })
@@ -287,7 +316,7 @@ describe('the antigravity driver over the fake agy', () => {
     const safe = ctxFor('1.5.26/turn-approval-edit.jsonl', { permission: 'safe' })
     await (await safe.start()).send('fix the typo')
     await waitFor(() => safe.approvals.length === 1, 'the card for the edit')
-    expect(safe.approvals[0]).toMatchObject({ toolName: 'Edit', title: 'Edit README.md?' })
+    expect(safe.approvals[0]).toMatchObject({ toolName: 'Edit', title: undefined, input: { file_path: '/work/README.md' } })
   })
 
   it("agy's own question is a question card: answered by its label, or dismissed", async () => {

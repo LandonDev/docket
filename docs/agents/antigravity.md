@@ -491,13 +491,38 @@ on one computer.
   account".
 - **Updates** (`eventsOfUpdate`): `agent_message_chunk` → text,
   `agent_thought_chunk` → thinking, `tool_call` and `tool_call_update` → a tool
-  row and its result (agy's `CommandLine`/`Cwd` become `command`/`cwd`, its
-  `combinedOutput` the result), `usage_update` → the context reading and the end
+  row and its result, `usage_update` → the context reading and the end
   of a reply. An update for another session id is dropped; so is a call of
   one of agy's own subagents, which comes on the thread's own session id
   ("agy's own subagents" below). The
   tokens of a turn come from the `session/prompt` answer's `usage` (input plus
   cached reads; output already holds the thinking).
+- **Rows under Claude's keys** (`toolInput`, `agyToolName`, Gemini A). The renderer,
+  the phone, Undo (checkpointTurns.ts `writtenPath`), the working line and Work's
+  `editPaths` read Claude's keys, so agy's are mapped on the host, its own kept
+  beside them. An edit is named by its shape (live, 1.5.26): `{Path, Target,
+  Replacement}` is an Edit (`file_path`, `old_string`, `new_string`); `{Path,
+  Edits: [{Target, Replacement}]}` a MultiEdit (`edits`); `{Path, Content}` a
+  Write (`content`), whose result says "File created successfully" when the
+  closing diff has no `oldText` (the row reads Created) and "has been
+  overwritten" when it has one (Edited); `{Path, Content, Append: true}` an Edit
+  that adds at the end (`old_string: ''`), never a whole-file Write. The closing
+  `tool_call_update` carries ACP `content: [{type: "diff", path, oldText,
+  newText}]`, the whole file before and after: it is the row's preview, so the
+  diff and +N −N draw even where the keys fall short. A read's `Path`,
+  `StartLine`, `EndLine` are `file_path`, `offset`, `limit`, and its result keeps
+  the file's head (8,000 characters); every other result keeps its tail. A
+  command's `CommandLine`, `Cwd` and `toolSummary` are `command`, `cwd` and
+  `description`; its output comes in `rawOutput.output` with `exit_code`, under
+  agy's header ("Duration: …", "Command exited with code N.", "Command
+  output:"), in CRLF. The header is cut, CRLF made LF, and an exit code other
+  than 0 (from `exit_code`, else the header) ends the call `failed`, so its
+  result is red. agy's read of an app tool's schema file (a path under
+  `antigravity-acp/mcp/` ending `.json`, `isSchemaRead`) makes no row. An ask
+  for a command or an edit carries no `title` (`permissionOf`): agy's is the
+  command itself or "File notes.txt", and the card's own line reads "Run git
+  status…?". `Delete` and `Move` are edits of their path in toolPhrase.ts
+  (Deleted, Moved). Fixture `1.5.26/turn-edit.jsonl`, recorded 2026-12-10.
 - **The task list.** agy's checklist — ACP `plan` updates and its own
   `update_steps` calls — carries its steps as structured items (`planItems`),
   and the translator turns each into an `update_plan` tool call with a result
@@ -796,9 +821,11 @@ Still unproven:
 - On a Mac: the Keychain left alone, no browser opened, and whether the fake
   `SSH_CONNECTION` is still needed.
 - Two accounts side by side. No proof may rotate between two real accounts.
-- A question (`interaction_` ids), an edit's diff, and the thinking level set
-  for a turn. (The `update_steps` checklist was proven 2026-12-09, "The
-  checklist on the board" above.)
+- A question (`interaction_` ids) and the thinking level set for a turn. (The
+  `update_steps` checklist was proven 2026-12-09, "The checklist on the board"
+  above; an edit's diff, all four edit shapes and a failed command 2026-12-10,
+  `acp-capture.ts --edit`, fixture `1.5.26/turn-edit.jsonl`.) No real delete or
+  move call has been seen.
 - `-32002` for a session agy does not have, and `session/load`'s replay.
 - `_meta.antigravity.systemPrompt.append` reaching the model.
 - Images and PDFs; the session log (`steps`, error type 17); a reply agy starts by

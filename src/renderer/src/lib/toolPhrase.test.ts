@@ -254,6 +254,16 @@ describe("toolPhraseParts", () => {
     expect(parts(b, true).verb).toBe("Deleting");
   });
 
+  it("a Delete or Move named so (Antigravity's kinds) reads as an edit of its path", () => {
+    const gone = call("Delete", { file_path: `${CWD}/gone.ts` });
+    expect(kindOf(gone)).toBe("edit");
+    expect(parts(gone)).toMatchObject({ verb: "Deleted", object: "gone.ts" });
+    const moved = call("Move", { file_path: `${CWD}/old.ts` });
+    expect(kindOf(moved)).toBe("edit");
+    expect(parts(moved)).toMatchObject({ verb: "Moved", object: "old.ts" });
+    expect(parts(moved, true).verb).toBe("Moving");
+  });
+
   it("a Write over a file that was there is an edit", () => {
     const b = call("Write", { file_path: file }, { detail: "The file /repo/src/lib/a.ts has been updated." });
     expect(parts(b)).toMatchObject({ verb: "Edited", object: "a.ts" });
