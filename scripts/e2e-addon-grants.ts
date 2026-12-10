@@ -324,12 +324,15 @@ try {
   if (!check('both headless instances published their local socket', up)) throw new Error(`no server.json; logs ${mac.log} ${box.log}`)
   const macId = (await rpc<{ environmentId: string }>(mac, 'remote.status')).environmentId
   const boxId = (await rpc<{ environmentId: string }>(box, 'remote.status')).environmentId
+  // A linked computer goes by the name its hello gives (hostLabel.ts), the machine's hostname unless chosen: the logs and refusals checked below name them so.
+  await rpc(mac, 'host.name.set', { name: 'mac' })
+  await rpc(box, 'host.name.set', { name: 'box' })
   const boxWs = await rpc<{ id: string }>(box, 'workspace.create', { path: boxProj, name: 'proj' })
   const boxProject = await rpc<{ id: string }>(box, 'project.create', { workspaceId: boxWs.id, name: 'proj', mode: 'local' })
   const macWs = await rpc<{ id: string }>(mac, 'workspace.create', { path: macProj, name: 'proj' })
   const macProject = await rpc<{ id: string }>(mac, 'project.create', { workspaceId: macWs.id, name: 'proj', mode: 'local' })
   const key = await rpc<{ id: string; token: string }>(box, 'remote.keys.create', { name: 'mac (e2e)', audience: 'client', caps: ['read', 'operate', 'approve', 'admin'] })
-  await rpc(mac, 'remote.environments.add', { url: `http://127.0.0.1:${box.remote}`, key: key.token, name: 'box' })
+  await rpc(mac, 'remote.environments.add', { url: `http://127.0.0.1:${box.remote}`, key: key.token })
   check("box logged mac's registration", await until('mac registers on box', 60_000, () => logOf(box).includes(`[peer-calls] ${macId} registered`)))
   check('the two workspaces are linked', await until('linked', 60_000, async () => {
     const [m, b] = await Promise.all([rpc<{ id: string; linkId?: string | null }[]>(mac, 'workspace.list'), rpc<{ id: string; linkId?: string | null }[]>(box, 'workspace.list')])
