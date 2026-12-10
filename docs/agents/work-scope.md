@@ -203,6 +203,13 @@ module's `handle` for `work.office.rangeWrite` (work/peer.ts). Two gates:
 A tool's `ctx.signal` stops the wait. The far side reads `WORK_MODULES`,
 the loaded list, as work/threads.ts does for the preamble parts.
 
+On a computer the giver marks managed (his Purdue PC), Work's asks that
+start nothing (`probe`, `call`) and a Work thread's computer use still go;
+no thread, Work's included, starts there from afar, and no workspace-link
+ask reaches it (devices/managedFence.ts, several-computers.md "A managed
+computer"). Its window's own Work rows that a device key lacks
+(`MANAGED_GRANTS`) are granted back for workspaces of its sector only.
+
 ### `ctx.threads`
 
 - `start({workspaceId, projectId?, text, model?, reasoning?, routineRunId?, about?})`

@@ -10,7 +10,8 @@ it. Each lane adds its section here as it lands; what has no section is not buil
 and `scripts/mac/start-fresh.sh` (lane A1a), the box's refusal of a second machine, landed off (lane A1b), the copy's
 choice in the app (lane A2), which Mac
 `mac` names (lane A4a), one name per computer (lane A3), kinds of computer with `mayAct` (lane G1 of plan two,
-plan-CX-KHTVYn5-u), host facts with `hosts.facts` (lane B2), and one state for a computer (lane H1a).
+plan-CX-KHTVYn5-u), host facts with `hosts.facts` (lane B2), one state for a computer (lane H1a), and the managed
+fence with a thread cap per caller on every PC (lane G2a).
 
 ## The shape
 
@@ -430,7 +431,7 @@ key that is not the giver's, with no binding, reads as `admin` ("Holds a full ke
 window keeps it on its hello (`Hello.kinds`, `kindsOf`; a `presence` push updates it) and a computer's page draws one
 read-only row, Kind (`pc.kind`, `useKindLine` in lib/settings/computerKind.ts), only once the box has said it. The
 kind changes what a key may do only for `own` (B1, below), and the giver changes it on that page; since S1 it also says who may watch whom: the watch rule reads a viewer's key as its computer's kind on
-the box (live-video.md "Who may watch").
+the box (live-video.md "Who may watch"). Since G2a a managed computer is fenced (see "A managed computer").
 
 ## Who may act on whom
 
@@ -491,6 +492,59 @@ homes and work roots alone; to or from the box the shipped map with its Mac side
 crossHostThreads.ts; `callerHome` on `project.ensureLinked`), so a Mac whose user is not `landon` still finds its
 checkouts. Tests: `remote/peerHomes.test.ts`, `crossHostThreads.test.ts` ("a Mac whose user is not the one the map
 was written for").
+
+## A managed computer
+
+A computer someone else administers (his Purdue PC) is fenced once the giver marks it managed with
+`devices.kind {envId, kind: 'managed', by, sector}`. Nothing changes for a computer until then; the Purdue PC holds
+an old admin key with no binding and is not marked (G2b swaps that key). The fence is one list,
+src/main/server/devices/managedFence.ts, read on the box (by the binding, `managedBound`) and again on the computer
+(by what the box's host list says of it, `ManagedHere`).
+
+**May never reach it.**
+1. A key that acts. Its key stays a device key; `own`, `give`, deploy and minting are not in it.
+2. His accounts. The giver's manifest for it is empty and goes again the moment the kind changes
+   (`GiverDevices.manifest`, `setKind`), and the box answers its `accounts.pull` with nothing (`admittedFor`).
+3. Copies at rest of what his threads read. The box refuses its peer socket the follower reads
+   (`MANAGED_FOLLOWER_READS`: `skills.list`, `skills.get`, `addons.list`, `rules.get`, `defaults.get`, `plans.get`,
+   `review.get`, `project.settings.get`). On the computer the store, rules and project-settings followers stop
+   (`fenced`), and the first time it hears it is managed it removes its skill and add-on rows (the skills
+   materializer then takes their folders out of `.claude`, `.codex` and Muse's config) and puts the synced rules
+   back to Docket's own (`purgeManagedCopies`, `RulesSync.clearHere`). Harness config and memory sync are off there
+   and their switches refuse (`MANAGED_SYNC_REFUSAL`). Its window's Settings → Skills and Add-ons read the box's
+   link instead (lib/everywhere.ts); its window socket may still read them live. This guards the disk; a changed
+   client holding the key could still read them live.
+4. Threads from afar. Every call the box sends down passes `managedCallRefusal` before it is sent
+   (`PeerCalls.setCallFence`) and again when it arrives (`ManagedHere.callRefusal`, ahead of every handler): no
+   `thread.start` but Work's `probe` and `call` asks, no `thread.spawn`, no workspace-link ask, no Mac-bridge
+   command, file or job, no publish, no add-on sign-in, no simulator. A Work thread's computer use there
+   (`mac.computer` marked `hold.work`) and its picture go as today. Its thread cap is 0 for every caller, fixed
+   (`CrossHostThreads.capOf`), whatever "Threads at once" says.
+5. An order from afar beyond its name, Update Docket, Restart Docket and Remove (`MANAGED_FROM_AFAR`, the `mayAct`
+   rows).
+
+**Kept for Purdue's job.** The Work rows its window uses that a device key lacks are granted back for its own
+sector only (`MANAGED_GRANTS`, `managedRequestRule`): `work.office.filesCopySet`, `work.mail.setWaiting` and
+`work.routines.save` for a Work workspace of that sector, `work.routines.remove` for a routine in one, and
+`work.office.filesSetRoots`, `.filesCopyOut`, `.vmSync` and `work.browser.video` while the box holds a Work
+workspace of that sector. `work.set` is not granted: it turns Work on or off for every job on the box. The list
+was read from the code: the box keeps no record of which methods a key has called.
+
+**Not widened, and said plainly.** Its key still holds `operate` and `approve`, so its window can start a
+full-access thread on the box. That is plan two's choice ("Purdue's fence"); G2b's dialog offers the narrower key.
+
+## Threads at once from another computer
+
+Every Mac and PC holds the Mac bridge's cap per caller, "Threads at once" (`macBridge.maxThreads.<envId>`, default
+2; `holdsBridgeCap` in devices/hostDevices.ts). A start past it is made and waits in line (lane E1); only a cap of 0
+refuses. A PC's cap for the box was the box-style `crossHost.maxThreads.<envId>` (4) until G2a; it is now 2, as a
+Mac's, and he can raise it in "What it may do on this PC". The box keeps its own `crossHost.maxThreads`.
+
+**Tests.** `devices/managedFence.test.ts` (each refusal on both sides, each grant and its sector check, the kind
+heard and kept, the purge), `remote/crossHostThreads.test.ts` (a PC at its cap, a managed one), `remote/peerCalls.test.ts`
+(a fenced call is never sent), `remote/storeSync.test.ts`, `remote/harnessSync.test.ts`, `remote/memorySync.test.ts`,
+`devices/giverDevices.test.ts` (the empty manifest), `lib/everywhere.test.ts`. The proof is
+`scripts/e2e-managed-computer.ts` (`--win` in the rig).
 
 ## Host facts and `hosts.facts`
 

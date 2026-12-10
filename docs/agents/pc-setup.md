@@ -49,6 +49,9 @@ The plan is .temp-code/plan-d9AVYMURpw9s.md. This page says what is built.
   box's binding; the giver's `ComputerRow.kind` mirrors the answer. No key
   sets its own kind. See several-computers.md "Kinds of computer" and "One of
   his own computers" below.
+  A managed one (G2a) is fenced: no accounts, nothing of his copied, no
+  thread started there from afar, its Work rows granted back for its
+  sector only (several-computers.md "A managed computer").
 - `device` is a given computer's key. Its admin-tier calls are the
   `DEVICE_METHODS` allowlist; `DEVICE_REFUSED` is refused whatever else it
   holds; operate and approve work as on any key, so the PC's window runs box
@@ -592,6 +595,7 @@ until the setup starts. Shapes: `SetupItems`, `SetupStep`, `SetupPeek`,
 | Rules, thread defaults, project settings, linked projects | Already sync | the box is home; a new computer never seeds over it |
 | Harness settings | Never on a given or managed computer; an `own` PC from lane G3 | POSIX paths; the box refuses a Windows home until G3 |
 | Memory | Off on Windows | POSIX path map; less Purdue exposure |
+| Anything above, on a managed computer | Nothing: no account, no copy of skills, add-ons, rules or project settings, no harness config or memory | someone else administers it (several-computers.md "A managed computer") |
 | Away | Already syncs | unchanged |
 | Themes, the composer's default and favourite models | Synced settings, newest wins (appearance.md "On every computer") | the same on every computer; a given or managed one follows and writes none |
 | The Work switch | Written once by the link | per host |
