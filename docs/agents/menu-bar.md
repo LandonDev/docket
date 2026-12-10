@@ -61,6 +61,9 @@ mounted: lib/filesKeys.ts), Close Tab, Next Tab, Previous Tab, Back, Forward
 and Type Hierarchy's ⌘T run the Files place's tab commands instead, from the
 native menu, the in-app bar and the keyboard alike (`filesOverlay` and guard 7
 in lib/appCommands.ts); the tree keeps its rows.
+Go → Computers (`open_computers`, no key) opens the Computers place on Overview; Go → Screens
+(`open_screens`, ⌘⇧L, the key the Computers page always had) opens it on Screens, the computers being driven now
+(docs/DESIGN.md "Computers"). Go → Load still opens the Load page until lane J1b retires it.
 Back (⌘[) and Forward (⌘]) walk the places he saw, the menu's, the rail's and
 the title bar's alike (App `onVisitBack`, `goBack` and `goForward` in
 stores/placeVisits.ts). A place is a tab, a Work view of a workspace with the

@@ -108,8 +108,10 @@ import { UsageMeter } from "./UsageMeter";
 import { RailWorking } from "./RailWorking";
 import { useGitDiffStats } from "../lib/gitIndexStore";
 import type { GitDiffStats } from "../lib/fs";
-import { shell, useShell, type AliaxPageId } from "../stores/shell";
+import { shell, shellStore, useShell, type AliaxPageId } from "../stores/shell";
 import { useComputersMark } from "../lib/computers";
+import { computersRailLabel, computersRailMark, railComputersView } from "../lib/computersPlace";
+import { useDownBox } from "../lib/hostState";
 import { useMastersMark } from "../lib/masters";
 import { CUSTOMIZE, groupMenuRows } from "./TabGroupMenu";
 import { RowsContextMenu, tidy, type MenuOpen, type MenuRow } from "./menuRows";
@@ -600,7 +602,8 @@ export function ProjectRail({
   const outboxWaiting = useOutboxWaiting();
   const outboxFailed = useOutboxFailed();
   const inboxUnseen = useInboxUnseen();
-  const computersMark = useComputersMark();
+  const computersBox = useDownBox();
+  const computersMark = computersRailMark(useComputersMark(), !!computersBox);
   const topIds = railTopRows({
     chats: onOpenChats !== undefined,
     notes: onOpenNotes !== undefined,
@@ -670,18 +673,18 @@ export function ProjectRail({
       case "masters":
         return <MastersRailRow key={id} selected={mastersActive} />;
       case "computers":
-        // No count: the still working dot while anything is driven, the amber mark while one needs him (docs/DESIGN.md "Computers").
+        // No count: amber while a driven screen needs him or the box is down, the still working dot while anything is
+        // driven; it opens the view its mark is about, else the one he last used (docs/DESIGN.md "Computers").
         return (
           <RailRow
             key={id}
             icon={Desktop}
             label="Computers"
-            ariaLabel={computersMark === "waiting" ? "Computers, one needs you" : computersMark === "working" ? "Computers, in use" : "Computers"}
-            trailing={computersMark ? <StatusMark state={computersMark} word={false} /> : null}
+            ariaLabel={computersRailLabel(computersMark, computersBox)}
+            trailing={computersMark ? <StatusMark state={computersMark.state} word={false} /> : null}
             selected={computersActive}
-            onClick={shell.openComputers}
+            onClick={() => shell.openComputers(railComputersView(computersMark, shellStore.getState().computersView))}
             intent={computersChunk.intent}
-            tooltip={<Kbd>{keyHint("mod+shift+L")}</Kbd>}
           />
         );
       case "load":

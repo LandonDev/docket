@@ -1454,21 +1454,56 @@ second board.
 
 #### Computers
 
-Every computer being driven now, on every connected host, in one place
-(`surfaces/ComputersView.tsx`, `lib/computers.ts`).
+One home for his machines: is everything up and in step, and what needs
+him (`surfaces/ComputersPlace.tsx`, `lib/computersPlace.ts`). An Operate
+place, opened by a key many times a day: no motion on open or close.
 
 - **The rail's row**, "Computers", in the navigation group after Inbox and
   the Outbox, in every workspace. It is always there. Its trailing mark is
-  the still working dot while anything is driven and the amber waiting mark
-  while a session's card needs him; it never carries a count. Go →
-  Computers, ⌘⇧L.
-- **The page** covers the thread area as the Inbox and the Outbox do.
-  Its 40px header is the bar of the computer on the stage (below); the
-  page's own name stays as its heading for a screen reader, and shows,
-  with the `Desktop` glyph, only when nothing is driven. Closing it
-  returns him to the thread he left. To keep one computer in view while he
-  works he pops it out: the one thing in the app that floats, because he
-  asked for it.
+  amber while a driven screen's card needs him or while the box cannot
+  take work (everything hangs on it), the still working dot while anything
+  is driven, else nothing; it never carries a count. A laptop asleep is
+  normal and marks nothing. A press opens the view its mark is about
+  (Screens for a screen, Overview for the box), else the view he last used
+  (kept in `docket.computers.view`). Go → Computers opens Overview; Go →
+  Screens, ⌘⇧L.
+- **The place** covers the thread area as the Inbox and Masters do. Its
+  40px header has the `Desktop` glyph and "Computers", then one
+  `ChoiceToggle`, View: Overview, Screens (Sync and Updates join it with
+  their lanes), and at its end one ghost verb, Add a computer…, which opens
+  the same dialog as Settings (none at `/ui`, where no pairing is made).
+  On Screens the header is the stage's bar, as below, with the choice kept
+  at its start. Escape and Back close it; closing returns him to the
+  thread he left.
+- **Overview** (`surfaces/computers/Overview.tsx`) is one 720px column,
+  40px between computers, this computer first and the rest in his order.
+  A computer is three things on one left edge; its glyph hangs in the
+  gutter, 8px before the name, as Load's key dot does:
+  1. its name, 13px semibold, the whole line a press to its page (for now
+     its page in Settings; this computer's is Settings itself), with
+     "Update ready" in muted 12px at the line's end only while one waits
+     on this computer. Nothing when all is well.
+  2. one 12px muted sentence whose facts drop whole from the end when
+     they do not fit (`overviewFacts`): "This Mac" on his own, its one
+     state when not plain online ("Offline since 9:14 AM", "Asleep",
+     "Signed out"), "In use" when he is at another computer, what it runs
+     ("3 of 8 threads running, 2 waiting"), on the box how far it is behind
+     master ("2 releases behind"), and "Did not answer" when a read failed
+     on an open link.
+  3. Load's two meters, CPU and Memory (`surfaces/computers/hostLoads.tsx`
+     `Meters`), read every 5 s while on screen. An offline computer keeps
+     its name and its sentence and draws no meters; nothing stands in as a
+     value. Before its first answer it waits in bones under its own name.
+  The Windows VM sits under the box that holds it, in by its glyph's width,
+  its name a press to Settings' Windows VM page, its sentence its state
+  ("Asleep"), with no meters of its own (the box's already count it).
+- **Screens** is the page every computer being driven now has always had
+  (`surfaces/ComputersView.tsx`, `lib/computers.ts`): the stage and the
+  strip, below. Its 40px header is the bar of the computer on the stage;
+  the place's name stays as its heading for a screen reader, and shows,
+  with the `Desktop` glyph, only when nothing is driven. To keep one
+  computer in view while he works he pops it out: the one thing in the app
+  that floats, because he asked for it.
 - **The bar** (`ComputerBar`, surfaces/threads/computer/ComputerBar.tsx)
   is one 40px row that says whose computer it is and holds every press it
   has. One grammar in three places: docked as the page's header, afloat in

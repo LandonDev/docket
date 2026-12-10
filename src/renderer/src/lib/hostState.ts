@@ -7,6 +7,7 @@ import { degradedNow, downSinceOf, ownLinkOf, useEnvironmentDegraded, useGraceEn
 import { useEnvironmentStatuses, useEnvironments } from "./connection/status";
 import { ensureHostFeed, hostFactsStore } from "./hostFacts";
 import { platformOf, useHostPlatform } from "./hostPlatform";
+import { downBox } from "./computersPlace";
 
 /**
  * A computer's one state in this window (src/shared/hostState.ts; plan-CX-KHTVYn5-u "Status: one state, every
@@ -154,4 +155,18 @@ export function useHostWord(id: string | null | undefined, time?: (at: number) =
 export function awayWordOf(id: string): string | null {
   const state = hostStateNow(id);
   return state && !takesWork(state.link) ? hostWords(state).word : null;
+}
+
+/** The box's id while it cannot take work past its link's grace (lib/computersPlace.ts `downBox`), else "". */
+function downBoxId(): string {
+  const states = registry.environmentsSnapshot().map((e) => hostStateNow(e.id)).filter((h): h is HostState => h !== null);
+  return downBox(states)?.id ?? "";
+}
+
+/** The box while it cannot take work, live: the rail's Computers row marks it. Re-renders only when that moves. */
+export function useDownBox(): HostState | null {
+  useEffect(ensureHostFeed, []);
+  const id = useSyncExternalStore(subscribeAll, downBoxId);
+  const key = useSyncExternalStore(subscribeAll, () => (id ? (hostStateNow(id)?.link.is ?? "") : ""));
+  return useMemo(() => (id && key ? hostStateNow(id) : null), [id, key]);
 }

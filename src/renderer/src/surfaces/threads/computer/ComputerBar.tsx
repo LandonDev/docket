@@ -454,7 +454,7 @@ export function barSentence(tile: ComputerTile | null, where?: string | null): s
  * a second line the box hides, its comma with it (the comma leads each later fact, so none is left hanging). Whatever
  * gave way reads in the line's tip. It stands 2px under the title, on the title's edge.
  */
-function BarSentence({ parts, words }: { parts: ReactNode[]; words: string[] }) {
+export function BarSentence({ parts, words }: { parts: ReactNode[]; words: string[] }) {
   const [el, ref] = useState<HTMLElement | null>(null);
   const [cut, setCut] = useState(false);
   const whole = words.join(", ");

@@ -8,10 +8,10 @@ export const VM_COMPUTER = "vm:windows";
 /** The VM may wake first: OneDrive's sign-in can take half a minute to come up. */
 const SIGN_IN_MS = 120_000;
 
-/** The Computers page with the Windows VM on its stage; opening it there wakes it and offers Take over. */
+/** Computers' Screens with the Windows VM on its stage; opening it there wakes it and offers Take over. */
 export function openVm(env: string): void {
   requestStage({ host: env, threadId: VM_COMPUTER });
-  shell.openComputers();
+  shell.openComputers("screens");
 }
 
 /**

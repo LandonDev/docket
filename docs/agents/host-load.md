@@ -128,8 +128,11 @@ in the unit's CPU clock, so in Docket's total, and in no part.
 src/renderer/src/surfaces/LoadView.tsx; the rail's Load row and View →
 Load (`open_load`), on the desktop and at `/ui`. One page over the thread
 area, like Masters. Its home is here and nowhere else: a computer's Settings
-page is where he changes that computer, and the Computers page is the
-screens agents drive.
+page is where he changes that computer, and the Computers place's Screens
+are the screens agents drive. Its meters and its read (`Meters`,
+`useHostLoads`) live in surfaces/computers/hostLoads.tsx, which the Computers
+place's Overview draws too (docs/DESIGN.md "Computers"); lane J1b retires
+this page into Overview and a computer's page.
 
 Every computer the window is linked to stands in one column, 40px of air
 between two. Under a computer's name: what is tight, in warning ink, a line

@@ -356,7 +356,7 @@ const OutboxView = workOutboxChunk.surface("OutboxView", <SurfaceSkeleton kind="
 const WorkPlacePage = workPlacesChunk.surface("WorkPlacePage", <SurfaceSkeleton kind="column" label="Loading the page" />);
 const SetupHost = setupHostChunk.surface("SetupHost");
 const ThreadBanners = threadBannersChunk.surface("ThreadBanners");
-const ComputersView = computersChunk.surface("ComputersView", <SurfaceSkeleton kind="page" label="Loading Computers" />);
+const ComputersPlace = computersChunk.surface("ComputersPlace", <SurfaceSkeleton kind="page" label="Loading Computers" />);
 const MastersView = mastersChunk.surface("MastersView", <SurfaceSkeleton kind="page" label="Loading Masters" />);
 const LoadView = loadChunk.surface("LoadView", <SurfaceSkeleton kind="page" label="Loading Load" />);
 const PrototypesView = prototypesChunk.surface("PrototypesView", <SurfaceSkeleton kind="page" label="Loading Prototypes" />);
@@ -3494,7 +3494,9 @@ export default function App() {
           if (focused && workSwitch.anyOn()) openBesidePicker(focused);
         });
         case "open_inbox": return go(a.onOpenInbox);
-        case "open_computers": return go(shell.openComputers);
+        // Go → Computers opens Overview; Go → Screens (⌘⇧L) the driven screens (docs/DESIGN.md "Computers").
+        case "open_computers": return go(() => shell.openComputers("overview"));
+        case "open_screens": return go(() => shell.openComputers("screens"));
         case "open_load": return go(shell.openLoad);
         // The key opens the page and closes it when it is the page on screen: it is pressed many times a day.
         case "open_masters": return go(() => void (isWebMode() || shell.toggleMasters()));
@@ -3917,7 +3919,7 @@ export default function App() {
           <WorkPlacePage place={workPlace} besideRail={projectRailOpen} onClose={closeWorkPlace} onToggleSidebar={onToggleSidebar} />
         ) : null}
         {computersViewOpen ? (
-          <ComputersView besideRail={projectRailOpen} onClose={shell.closeComputers} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenApprovalSession} />
+          <ComputersPlace besideRail={projectRailOpen} onClose={shell.closeComputers} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenApprovalSession} />
         ) : null}
         {mastersViewOpen ? <MastersView besideRail={projectRailOpen} onClose={shell.closeMasters} onToggleSidebar={onToggleSidebar} onOpenThread={onOpenHostThread} /> : null}
         {loadViewOpen ? <LoadView besideRail={projectRailOpen} onClose={shell.closeLoad} onToggleSidebar={onToggleSidebar} onOpenThread={onOpenHostThread} /> : null}
@@ -3928,7 +3930,7 @@ export default function App() {
             onBack={(computer) => {
               // back to the page with that computer on its stage, this window in front
               requestStage(computer);
-              shell.openComputers();
+              shell.openComputers("screens");
               window.focus();
             }}
           />

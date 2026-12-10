@@ -314,6 +314,8 @@ export function Tile({ tile, picture, stage = true, onStage }: TileProps) {
 /** The page's frame around its header: the way back and the window's own buttons; none in a fixture. */
 export interface PageFrame {
   besideRail?: boolean;
+  /** The Computers place's view choice, at the header's start (surfaces/ComputersPlace.tsx). */
+  lead?: ReactNode;
   onClose: () => void;
   onToggleSidebar: () => void;
 }
@@ -559,16 +561,19 @@ export function ComputersPage({ tiles, onOpenSession, pictureOf, size: given, fr
  * The page's 40px header. It IS the bar of the computer on the stage; the page's own name stays as its heading for a
  * screen reader, and shows when nothing is driven.
  */
-export function ComputersHeader({ besideRail = false, onClose, onToggleSidebar, bar }: Partial<PageFrame> & { bar?: ReactNode }) {
+export function ComputersHeader({ besideRail = false, onClose, onToggleSidebar, lead, bar, end }: Partial<PageFrame> & { bar?: ReactNode; end?: ReactNode }) {
   return (
     <div className="flex h-10 shrink-0 select-none items-center border-b border-border" data-tauri-drag-region="deep">
       {IS_MAC && !besideRail && onClose ? <div className="w-[78px] shrink-0" /> : null}
       {besideRail || !onClose || !onToggleSidebar ? null : <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />}
-      <h1 className={bar ? "sr-only" : "m-0 flex min-w-0 flex-1 items-center gap-2 px-3 text-[13px] font-medium"}>
+      <h1 className={bar ? "sr-only" : cn("m-0 flex min-w-0 items-center gap-2 ps-3 text-[13px] font-medium", lead ? "shrink-0 pe-3" : "flex-1 pe-3")}>
         {bar ? null : <Desktop aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
         <span className="min-w-0 truncate">Computers</span>
       </h1>
-      {bar}
+      {/* The place's view choice: after the name, or at the row's start where the stage's bar takes the row. */}
+      {lead ? <div className={cn("flex shrink-0 items-center", bar ? "ps-2" : "")}>{lead}</div> : null}
+      {bar ?? (lead ? <div className="min-w-0 flex-1" /> : null)}
+      {end ? <div className="flex shrink-0 items-center pe-2">{end}</div> : null}
       {IS_MAC || !onClose ? null : <WindowControls />}
     </div>
   );
@@ -579,9 +584,12 @@ interface Props {
   onClose: () => void;
   onToggleSidebar: () => void;
   onOpenSession: (threadId: string, host: string) => void;
+  /** The place's view choice, at the header's start. */
+  lead?: ReactNode;
 }
 
-export function ComputersView({ besideRail = false, onClose, onToggleSidebar, onOpenSession }: Props) {
+/** Screens, the Computers place's view of every computer being driven now (surfaces/ComputersPlace.tsx). */
+export function ComputersView({ besideRail = false, onClose, onToggleSidebar, onOpenSession, lead }: Props) {
   const live = useComputers();
   const vms = useVmStates();
   // the Windows VM is a tile in every state: drawn from its state while it has no row of its own
@@ -597,7 +605,7 @@ export function ComputersView({ besideRail = false, onClose, onToggleSidebar, on
         tiles={tiles}
         vms={vms}
         state={state}
-        frame={{ besideRail, onClose, onToggleSidebar }}
+        frame={{ besideRail, onClose, onToggleSidebar, lead }}
         // the browser /ui draws no picture of any machine: the same tiles, their captions alone
         {...(previewContext().desktop ? {} : { pictureOf: () => null })}
         onOpenSession={(threadId, host) => {

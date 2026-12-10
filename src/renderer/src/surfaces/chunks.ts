@@ -41,8 +41,8 @@ export const rightPanelChunk = defineChunk("rightPanel", () => import("./RightPa
 export const searchChunk = defineChunk("search", () => import("./SearchView"));
 /** The inbox view and the classic layout's detail pane (InboxView, InboxDetailPane). */
 export const inboxChunk = defineChunk("inbox", () => import("./InboxView"));
-/** Computers: every computer being driven now, live (ComputersView). */
-export const computersChunk = defineChunk("computers", () => import("./ComputersView"));
+/** Computers: the place, its Overview and its Screens (ComputersPlace). */
+export const computersChunk = defineChunk("computers", () => import("./ComputersPlace"));
 /** A thread's expected finish in the strip above its composer, with the words that say a time (ThreadFinish). */
 export const threadFinishChunk = defineChunk("threadFinish", () => import("./threads/ThreadFinish"));
 /** Masters: every live master on every linked host (MastersView). */

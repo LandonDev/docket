@@ -3,6 +3,7 @@ import { subscribeWithSelector } from "zustand/middleware";
 import { createStore } from "zustand/vanilla";
 import { perfMark } from "../lib/perfMarks";
 import { loadProjectRailOpen, saveProjectRailOpen } from "../lib/appearance";
+import { readComputersView, saveComputersView, type ComputersViewId } from "../lib/computersPlace";
 import {
   loadSettingsSection,
   saveSettingsSection,
@@ -42,8 +43,10 @@ export type ShellState = {
   inboxViewOpen: boolean;
   /** Work's Outbox (work/outbox), on the Inbox's frame. */
   outboxViewOpen: boolean;
-  /** Computers: every computer being driven now (surfaces/ComputersView), on the Inbox's frame. */
+  /** The Computers place (surfaces/ComputersPlace), on the Inbox's frame. */
   computersViewOpen: boolean;
+  /** Its view: Overview or Screens (lib/computersPlace.ts), the one he last used kept across launches. */
+  computersView: ComputersViewId;
   /** Masters: every live master on every linked host (surfaces/MastersView), on the Inbox's frame. */
   mastersViewOpen: boolean;
   /** Load: each computer's CPU and memory and Docket's part (surfaces/LoadView), on the Inbox's frame. */
@@ -79,6 +82,7 @@ export function initialShellState(
     inboxViewOpen: false,
     outboxViewOpen: false,
     computersViewOpen: false,
+    computersView: readComputersView(),
     mastersViewOpen: false,
     loadViewOpen: false,
     prototypesView: null,
@@ -198,9 +202,9 @@ export function openOutbox(state: ShellState): ShellState {
   return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, outboxViewOpen: true });
 }
 
-/** Computers covers the board, as the Inbox does, in any workspace. */
-export function openComputers(state: ShellState): ShellState {
-  return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, computersViewOpen: true });
+/** The Computers place covers the board, as the Inbox does, in any workspace: on `view`, else the view he last used. */
+export function openComputers(state: ShellState, view?: ComputersViewId): ShellState {
+  return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, computersViewOpen: true, computersView: view ?? state.computersView });
 }
 
 /** Masters covers the board, as the Inbox does, in any workspace. */
@@ -309,6 +313,7 @@ export function anyViewOpen(state: ShellState): boolean {
 // A fold is not his choice: the saved value is open while folded.
 shellStore.subscribe((state) => state.projectRailOpen || state.railFolded, (open) => saveProjectRailOpen(open));
 shellStore.subscribe((state) => state.settingsSection, (section) => saveSettingsSection(section));
+shellStore.subscribe((state) => state.computersView, (view) => saveComputersView(view));
 
 const update = (reducer: (state: ShellState) => ShellState) =>
   shellStore.setState(reducer);
@@ -340,10 +345,12 @@ export const shell = {
     update(openOutbox);
   },
   closeOutbox: () => update((s) => patch(s, { outboxViewOpen: false })),
-  openComputers: () => {
+  openComputers: (view?: ComputersViewId) => {
     perfMark("page-switch", "computers");
-    update(openComputers);
+    update((s) => openComputers(s, view));
   },
+  /** The place's own choice of view. */
+  showComputersView: (view: ComputersViewId) => update((s) => patch(s, { computersView: view })),
   closeComputers: () => update((s) => patch(s, { computersViewOpen: false })),
   openMasters: () => {
     perfMark("page-switch", "masters");

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { saveProjectRailOpen } from "../lib/appearance";
 import { saveSettingsSection } from "../lib/settings";
+import { saveComputersView } from "../lib/computersPlace";
 import {
   closeOverlays,
   closeViews,
@@ -34,6 +35,10 @@ vi.mock("../lib/appearance", async (importOriginal) => ({
 vi.mock("../lib/settings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/settings")>()),
   saveSettingsSection: vi.fn(),
+}));
+vi.mock("../lib/computersPlace", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/computersPlace")>()),
+  saveComputersView: vi.fn(),
 }));
 
 const base = () =>
@@ -236,6 +241,23 @@ describe("shell store", () => {
     expect(shellStore.getState().computersViewOpen).toBe(true);
     shell.closeComputers();
     expect(shellStore.getState().computersViewOpen).toBe(false);
+  });
+
+  it("the Computers place opens on the view asked for, else the one he last used, and keeps his choice", () => {
+    const state = { ...base(), computersView: "overview" as const };
+    expect(openComputers(state).computersView).toBe("overview");
+    expect(openComputers(state, "screens")).toMatchObject({ computersViewOpen: true, computersView: "screens" });
+    expect(openComputers({ ...state, computersView: "screens" }).computersView).toBe("screens");
+    shellStore.setState(state);
+    shell.openComputers();
+    shell.showComputersView("screens");
+    expect(shellStore.getState()).toMatchObject({ computersViewOpen: true, computersView: "screens" });
+    expect(saveComputersView).toHaveBeenLastCalledWith("screens");
+    shell.closeComputers();
+    shell.openComputers();
+    expect(shellStore.getState().computersView).toBe("screens");
+    shell.openComputers("overview");
+    expect(saveComputersView).toHaveBeenLastCalledWith("overview");
   });
 
   it("Load is a view like the rest", () => {

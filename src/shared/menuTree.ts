@@ -201,7 +201,10 @@ export const MENU_TREE: MenuSection[] = [
       cmd('open_inbox', 'Inbox'),
       // Masters, every live master on one page (docs/LAYOUT.md "Masters"): the key opens it, and closes it when it is on screen.
       { ...cmd('open_masters', 'Masters', 'CmdOrCtrl+Shift+B', { desktopOnly: true }), toggle: { show: 'Masters', hide: 'Close Masters' } },
-      cmd('open_computers', 'Computers', 'CmdOrCtrl+Shift+L'),
+      // The Computers place (docs/DESIGN.md "Computers"): Computers opens its Overview; Screens, the computers being
+      // driven now, keeps the key the page always had.
+      cmd('open_computers', 'Computers'),
+      cmd('open_screens', 'Screens', 'CmdOrCtrl+Shift+L'),
       // Load: each computer's CPU and memory and Docket's part (docs/agents/host-load.md).
       cmd('open_load', 'Load'),
       cmd('open_notes', 'Notes'),
