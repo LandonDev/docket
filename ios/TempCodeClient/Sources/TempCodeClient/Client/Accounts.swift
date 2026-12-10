@@ -59,6 +59,13 @@ public struct PickedProvider: RawRepresentable, Sendable, Hashable {
     /// The gateway's provider when it is one; nil for a harness with its own logins.
     public var routed: RoutedProvider? { RoutedProvider(rawValue: rawValue) }
 
+    /// A thread keeps its account and moves only by his pick (shared/accounts.ts
+    /// `isHeldProvider`): Antigravity, whose Google accounts nothing routes by itself.
+    public var held: Bool { Self.holds(ProviderId(rawValue: rawValue)) }
+
+    /// The same rule read off a thread's harness, before the host's accounts land.
+    public static func holds(_ harness: ProviderId) -> Bool { harness == .antigravity }
+
     /// Harnesses whose logins the host lists but no thread names (the
     /// desktop's PICKED_PROVIDERS leaves Cursor out).
     static let listedOnly: Set<ProviderId> = [.cursor]
@@ -380,8 +387,9 @@ public enum AccountMenuModel {
     /// snapshot's order, then one gone row when the checked name is not a
     /// profile. `checked` at .thread is the route's reading (`scope.shown`);
     /// at .project the project's pin for the provider (Automatic when none);
-    /// at .workspace the workspace's pin. At .thread no row is pressed (Route
-    /// automatically is), so Automatic shows only when it is the checked row:
+    /// at .workspace the workspace's pin. At .thread Automatic is never
+    /// pressed (Route automatically is, or a held thread's account rows are:
+    /// `picksAccount`), so it shows only when it is the checked row:
     /// otherwise it says again where the account comes from, under the
     /// sheet's own "From project" line.
     public static func rows(scope: AccountScope, kind: AccountScopeKind, session: SessionMeta, project: ProjectMeta?, workspace: WorkspaceMeta?, accounts: ProviderAccounts?, now: Int) -> [AccountRowModel] {
@@ -418,6 +426,20 @@ public enum AccountMenuModel {
             rows.append(AccountRowModel(kind: kind, checked: true))
         }
         return rows
+    }
+
+    /// Whether the rows at `kind` are his pick for this one thread: a held
+    /// provider's, on This thread, under no pin (a pinned thread never leaves
+    /// its pin, so its rows only read). `session.reroute` with the row's name
+    /// moves it from its next start.
+    public static func picksAccount(scope: AccountScope, kind: AccountScopeKind) -> Bool {
+        kind == .thread && scope.provider.held && scope.inherited == nil
+    }
+
+    /// Route automatically under This thread: only where the host routes by
+    /// itself. A held provider's thread stays where it is on a bare reroute.
+    public static func offersRoute(scope: AccountScope, kind: AccountScopeKind) -> Bool {
+        kind == .thread && scope.current != nil && !scope.provider.held
     }
 
     /// The scopes a thread has: .project with a project, .workspace with a
@@ -530,11 +552,13 @@ extension EnvironmentClient {
         }
     }
 
-    /// `session.reroute`: the host picks the thread's account fresh; true when it moved.
-    public func rerouteAccount(_ sessionId: String) async throws -> Bool {
+    /// `session.reroute`: the host picks the thread's account fresh, or with
+    /// `account` takes his pick (a held provider's alone, from its next
+    /// start); true when it moved.
+    public func rerouteAccount(_ sessionId: String, account: String? = nil) async throws -> Bool {
         if let block = operateBlock { throw ActionError.blocked(block) }
         do {
-            return try await request(Methods.SessionReroute.self, .init(sessionId: sessionId)).moved
+            return try await request(Methods.SessionReroute.self, .init(sessionId: sessionId, account: account)).moved
         } catch {
             throw ActionError.wrap(error)
         }

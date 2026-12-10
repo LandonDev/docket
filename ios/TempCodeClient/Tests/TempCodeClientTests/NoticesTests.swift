@@ -177,7 +177,34 @@ private func review(_ outcome: ReviewOutcome, blocking: Int = 0, minor: Int = 0,
         }
     }
 
+    @Test func `a held thread at a cap picks another account while one has room, else another model`() {
+        for kind in [FailureKind.rateLimited, .quota] {
+            #expect(FailureActions.actions(kind: kind, routed: nil, roomElsewhere: true, held: true).map(\.label) == ["Pick another account", "Continue on another model", "Retry"])
+            for room in [false, nil] as [Bool?] {
+                #expect(FailureActions.actions(kind: kind, routed: nil, roomElsewhere: room, held: true).map(\.id) == [.pickModel, .retry])
+            }
+        }
+        #expect(FailureActions.actions(kind: .accountUnknown, routed: nil, held: true).map(\.id) == [.pickAccount, .retry])
+        // Signed out, the way on is the desktop's sign-in: Retry under the note, never a route.
+        #expect(FailureActions.actions(kind: .oauthExpired, routed: nil, held: true).map(\.id) == [.retry])
+        #expect(FailureActions.actions(kind: .network, routed: nil, held: true).map(\.id) == [.retry])
+        #expect(FailureActions.actions(kind: .quota, routed: nil, roomElsewhere: true, treePaused: true, held: true).isEmpty)
+        for kind in FailureActionsTests.kinds {
+            #expect(!FailureActions.actions(kind: kind, routed: nil, roomElsewhere: true, held: true).contains { $0.id == .route })
+            #expect(!FailureActions.actions(kind: kind, routed: .claude, roomElsewhere: true).contains { $0.id == .pickAccount })
+        }
+    }
+
+    @Test func `a held thread signed out is told where to sign in`() {
+        #expect(FailureActions.note(kind: .oauthExpired, held: true, host: "the box") == "Sign in again on the box from the desktop, then retry.")
+        #expect(FailureActions.note(kind: .oauthExpired, held: true, host: " ") == "Sign in again on this thread's computer from the desktop, then retry.")
+        #expect(FailureActions.note(kind: .oauthExpired, held: false, host: "the box") == nil)
+        #expect(FailureActions.note(kind: .quota, held: true, host: "the box") == nil)
+    }
+
     @Test func `the pending labels`() {
+        #expect(FailureActions.pendingLabel(.pickAccount) == "Switching…")
+        #expect(FailureActions.label(.pickAccount) == "Pick another account")
         #expect(FailureActions.pendingLabel(.route) == "Routing…")
         #expect(FailureActions.pendingLabel(.retry) == "Retrying…")
         #expect(FailureActions.pendingLabel(.pickModel) == "Continuing…")

@@ -709,6 +709,36 @@ private func metaAccounts(expired: Bool? = nil, headroom: [String: AccountHeadro
         #expect(antigravity.accounts(in: held(), host: host).profiles.isEmpty)
     }
 
+    @Test func `an Antigravity thread holds its account: his pick moves it, Route automatically is gone`() {
+        #expect(antigravity.held)
+        #expect(PickedProvider.holds(.antigravity))
+        #expect(!muse.held && !PickedProvider.claude.held && !PickedProvider.holds(.codex))
+        let own = AccountScope(provider: antigravity, inherited: nil, current: here)
+        #expect(AccountMenuModel.picksAccount(scope: own, kind: .thread))
+        #expect(!AccountMenuModel.offersRoute(scope: own, kind: .thread))
+        // A pin holds the thread: its rows only read.
+        let pinned = AccountScope(provider: antigravity, inherited: .init(name: here, level: .project, from: "billing-page"), current: here)
+        #expect(!AccountMenuModel.picksAccount(scope: pinned, kind: .thread))
+        // Pins are picked at their own scope, never as this thread's move.
+        #expect(!AccountMenuModel.picksAccount(scope: own, kind: .project))
+        // A routed thread keeps Route automatically, once it has an account.
+        #expect(AccountMenuModel.offersRoute(scope: AccountScope(provider: .claude, inherited: nil, current: work), kind: .thread))
+        #expect(!AccountMenuModel.offersRoute(scope: AccountScope(provider: .claude, inherited: nil, current: nil), kind: .thread))
+        #expect(!AccountMenuModel.picksAccount(scope: AccountScope(provider: .claude, inherited: nil, current: work), kind: .thread))
+    }
+
+    @Test func `the failure card's choices are the host's other Google accounts, none under a pin`() {
+        let second = "agy-2@env_test"
+        let accounts = ProviderAccounts(pinned: nil, profiles: [google(here, host: host), google(second, host: host)], reports: [], note: nil, headroom: nil)
+        let own = AccountScope(provider: antigravity, inherited: nil, current: here)
+        #expect(FailureActions.accountChoices(scope: own, accounts: accounts).map(\.name) == [second])
+        #expect(FailureActions.accountChoices(scope: own, accounts: nil).isEmpty)
+        #expect(FailureActions.accountChoices(scope: nil, accounts: accounts).isEmpty)
+        let pinned = AccountScope(provider: antigravity, inherited: .init(name: here, level: .workspace, from: "cosmic-web"), current: here)
+        #expect(FailureActions.accountChoices(scope: pinned, accounts: accounts).isEmpty)
+        #expect(FailureActions.accountChoices(scope: AccountScope(provider: .claude, inherited: nil, current: work), accounts: claude()).isEmpty)
+    }
+
     @Test func `its bar reads every window the report has`() {
         #expect(HeadroomLook.tiers(provider: antigravity, model: "gemini-3-pro") == nil)
         let accounts = antigravity.accounts(in: held(["antigravity": agy()]), host: host)

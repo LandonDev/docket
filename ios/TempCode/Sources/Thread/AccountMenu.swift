@@ -3,9 +3,9 @@ import TempCodeClient
 import TempCodeContract
 
 /// The account menu: where the thread's account comes from, three scopes
-/// (This thread reads the route and offers Route automatically; Project and
-/// Workspace pin), and the provider's accounts as rows with a headroom bar
-/// each. Reads the host's live snapshot; pins show at once and revert with
+/// (This thread reads the route and offers Route automatically, or for a
+/// held provider takes his pick of an account; Project and Workspace pin),
+/// and the provider's accounts as rows with a headroom bar each. Reads the host's live snapshot; pins show at once and revert with
 /// the reason when the host refuses. docs/IOS-DESIGN.md "The account chip
 /// and menu".
 struct AccountMenu: View {
@@ -62,6 +62,7 @@ struct AccountMenu: View {
         let scopes = AccountMenuModel.scopes(session: session, project: project, workspace: workspace, provider: scope.provider)
         let accounts = client.providerAccounts(scope)
         let pinOnScreen = pinned(scopeKind, provider: scope.provider, project: project, workspace: workspace)
+        let picks = AccountMenuModel.picksAccount(scope: scope, kind: scopeKind)
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 if let source = scope.sourceLine {
@@ -83,7 +84,13 @@ struct AccountMenu: View {
                     ForEach(rows) { row in
                         let checked = pending.map { $0.kind == scopeKind ? row.name == $0.name : row.checked } ?? row.checked
                         Group {
-                            if scopeKind == .thread {
+                            if picks, case .account(let name, let shortName, _, _) = row.kind {
+                                // A held thread's pick: it moves from its next start.
+                                Button { pick(name, shortName: shortName, sessionId: session.id) } label: {
+                                    AccountRow(row: row, checked: checked, appeared: appeared)
+                                }
+                                .buttonStyle(.pressable)
+                            } else if scopeKind == .thread {
                                 AccountRow(row: row, checked: checked, appeared: appeared)
                             } else {
                                 Button { choose(row.name, provider: scope.provider, project: project, workspace: workspace) } label: {
@@ -98,7 +105,7 @@ struct AccountMenu: View {
                 }
                 .tcList()
             }
-            if scopeKind == .thread, scope.current != nil {
+            if AccountMenuModel.offersRoute(scope: scope, kind: scopeKind) {
                 HStack {
                     Spacer()
                     PillButton("Route automatically", icon: .arrowTriangle2Circlepath) { reroute(session.id) }
@@ -110,6 +117,10 @@ struct AccountMenu: View {
         .onChange(of: pinOnScreen) {
             // The host's push caught up with the optimistic check.
             if let pending, pending.kind == scopeKind, pinned(pending.kind, provider: scope.provider, project: project, workspace: workspace) == pending.name { self.pending = nil }
+        }
+        .onChange(of: session.account) {
+            // The host's push caught up with his pick for this thread.
+            if let pending, pending.kind == .thread, pending.name == session.account { self.pending = nil }
         }
         .onChange(of: scopeKind) { reason = nil }
     }
@@ -153,6 +164,29 @@ struct AccountMenu: View {
             } catch {
                 pending = nil
                 say((error as? ActionError)?.message ?? "Couldn't change the pin", tone: .destructive)
+            }
+        }
+    }
+
+    /// His pick for a held thread: `session.reroute` with the account. The
+    /// check moves at once and comes back with the reason if the host says
+    /// no; the thread takes the account at its next start, as the line says.
+    private func pick(_ name: String, shortName: String, sessionId: String) {
+        if let block = client.operateBlock {
+            say(block.text(now: Date().timeIntervalSince1970 * 1000), tone: .secondary)
+            return
+        }
+        guard name != (client.session(sessionId) ?? session).account else { return }
+        pending = PendingPin(kind: .thread, name: name)
+        reason = nil
+        Task {
+            do {
+                if try await client.rerouteAccount(sessionId, account: name) {
+                    say("Moves to \(shortName) at its next start", tone: .secondary)
+                }
+            } catch {
+                pending = nil
+                say((error as? ActionError)?.message ?? "Couldn't move the thread", tone: .destructive)
             }
         }
     }

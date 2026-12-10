@@ -157,7 +157,7 @@ public enum ReviewText {
 
 /// What the failure card offers on the phone: at most three, Retry last.
 public struct FailureAction: Sendable, Hashable, Identifiable {
-    public enum ID: String, Sendable, Hashable { case route, pickModel, retry }
+    public enum ID: String, Sendable, Hashable { case route, pickAccount, pickModel, retry }
 
     public let id: ID
     public let label: String
@@ -169,20 +169,25 @@ public struct FailureAction: Sendable, Hashable, Identifiable {
 }
 
 /// The desktop's failureActions within the phone's reach: Route
-/// automatically, Continue on another model (the composer's model menu,
-/// then `session.continue` on the pick) and Retry. The desktop's sign-in,
-/// key and account rows have no phone counterpart and leave the set; no line
-/// sends the person to the desktop. `routed` is the provider the thread's
-/// accounts come from (`RoutedProvider(provider:model:catalog:)`), nil for a
-/// thread no account routes. `roomElsewhere` is a cap's verdict
+/// automatically, Pick another account (a held thread's: the host's other
+/// Google accounts, `session.reroute` with the pick, then `session.continue`),
+/// Continue on another model (the composer's model menu, then
+/// `session.continue` on the pick) and Retry. The desktop's sign-in and key
+/// rows have no phone counterpart and leave the set; a held thread signed out
+/// gets `note`, which sends the person to the desktop. `routed` is the
+/// provider the thread's accounts come from
+/// (`RoutedProvider(provider:model:catalog:)`), nil for a thread no account
+/// routes; `held` is a thread whose account moves only by his pick
+/// (`PickedProvider.holds`, Antigravity). `roomElsewhere` is a cap's verdict
 /// (`Failure.roomElsewhere`): false means no other account has room for the
-/// model, so Route is left out and another model is the way on.
+/// model, so Route is left out and another model is the way on; a held
+/// thread is offered another account only when it is true.
 public enum FailureActions {
     public static let maxActions = 3
 
     /// `treePaused`: the thread's tree is paused, as its root last published it (`LimitResume.rootPaused`): every action
     /// here continues it, so none is offered; his Resume of the tree is the way on.
-    public static func actions(kind: FailureKind, routed: RoutedProvider?, roomElsewhere: Bool? = nil, treePaused: Bool = false) -> [FailureAction] {
+    public static func actions(kind: FailureKind, routed: RoutedProvider?, roomElsewhere: Bool? = nil, treePaused: Bool = false, held: Bool = false) -> [FailureAction] {
         if treePaused { return [] }
         let ids: [FailureAction.ID] = switch kind {
         case .accountUnknown where routed == .meta, .keyInvalid:
@@ -206,16 +211,48 @@ public enum FailureActions {
             [.retry]
         }
         // Retry closes every set, whatever the kind added before it; the cap leaves room for it.
+        let chosen = held ? heldIds(kind, roomElsewhere: roomElsewhere, otherwise: ids) : ids
         var ordered: [FailureAction.ID] = []
-        for id in ids where id != .retry && !ordered.contains(id) { ordered.append(id) }
+        for id in chosen where id != .retry && !ordered.contains(id) { ordered.append(id) }
         ordered = Array(ordered.prefix(maxActions - 1))
         ordered.append(.retry)
         return ordered.map { FailureAction(id: $0) }
     }
 
+    /// A held thread's (failureActions.ts `googleIds`): nothing routes a Google
+    /// account by itself, so at a cap he picks another of the host's accounts
+    /// while one has room; signed out, Retry under `note`.
+    private static func heldIds(_ kind: FailureKind, roomElsewhere: Bool?, otherwise: [FailureAction.ID]) -> [FailureAction.ID] {
+        switch kind {
+        case .rateLimited, .quota:
+            roomElsewhere == true ? [.pickAccount, .pickModel, .retry] : [.pickModel, .retry]
+        case .accountUnknown:
+            [.pickAccount, .retry]
+        default:
+            otherwise
+        }
+    }
+
+    /// The line over a held thread's actions when it is signed out: agy keeps
+    /// its own Google sign-in on the thread's computer, and only the desktop
+    /// signs in there. `host` is that computer's name ("the box", "Mac").
+    public static func note(kind: FailureKind, held: Bool, host: String?) -> String? {
+        guard held, kind == .oauthExpired else { return nil }
+        let host = host?.trimmingCharacters(in: .whitespaces)
+        return "Sign in again on \(host.flatMap { $0.isEmpty ? nil : $0 } ?? "this thread's computer") from the desktop, then retry."
+    }
+
+    /// The other accounts a held thread may move to: the host's, less the
+    /// one it is on; none under a pin, which the thread never leaves.
+    public static func accountChoices(scope: AccountScope?, accounts: ProviderAccounts?) -> [AccountProfile] {
+        guard let scope, scope.provider.held, scope.inherited == nil, let accounts else { return [] }
+        return accounts.profiles.filter { $0.name != scope.current }
+    }
+
     public static func label(_ id: FailureAction.ID) -> String {
         switch id {
         case .route: "Route automatically"
+        case .pickAccount: "Pick another account"
         case .pickModel: "Continue on another model"
         case .retry: "Retry"
         }
@@ -225,6 +262,7 @@ public enum FailureActions {
     public static func pendingLabel(_ id: FailureAction.ID) -> String {
         switch id {
         case .route: "Routing…"
+        case .pickAccount: "Switching…"
         case .pickModel: "Continuing…"
         case .retry: "Retrying…"
         }

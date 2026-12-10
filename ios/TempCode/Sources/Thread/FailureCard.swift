@@ -8,8 +8,11 @@ import TempCodeContract
 /// this key can take on the summary's text edge, each sized to its label:
 /// the first the `primary` chip, the rest `secondary` chips, Retry last. Continue on another model
 /// opens the composer's model menu and continues on the pick
-/// (`session.continue` with the model). The words are the host's
-/// (failureKind.ts); nothing here reads the error text.
+/// (`session.continue` with the model); a held thread's Pick another account
+/// lists the host's other accounts and continues on the pick
+/// (`session.reroute` with the account, then `session.continue`). The words
+/// are the host's (failureKind.ts), and a held thread signed out adds where
+/// to sign in (`FailureActions.note`); nothing here reads the error text.
 struct FailureCard: View {
     let line: SystemLine
     let failure: Failure
@@ -28,6 +31,15 @@ struct FailureCard: View {
     private var routed: RoutedProvider? {
         client.session(sessionId).flatMap { RoutedProvider(provider: $0.provider, model: $0.model, catalog: client.catalog) }
     }
+    /// A thread whose account moves only by his pick (Antigravity).
+    private var held: Bool {
+        client.session(sessionId).map { PickedProvider.holds($0.provider) } ?? false
+    }
+    /// A held thread's other accounts on its host; none before the snapshot lands or under a pin.
+    private var accountChoices: [AccountProfile] {
+        let scope = client.session(sessionId).flatMap { client.accountScope($0) }
+        return FailureActions.accountChoices(scope: scope, accounts: scope.flatMap { client.providerAccounts($0) })
+    }
     /// The thread is working again: the buttons rest.
     private var busy: Bool { Fleet.isLive(client.session(sessionId)?.status ?? .idle) }
     /// Its tree is paused, as its root last published it: no Retry, no Continue on another model, no Route and continue.
@@ -40,8 +52,13 @@ struct FailureCard: View {
         let busy = busy
         let block = client.operateBlock
         // Another model needs the thread's own model to start the menu from.
-        let actions = FailureActions.actions(kind: failure.kind, routed: routed, roomElsewhere: failure.roomElsewhere, treePaused: treePaused)
+        let held = held
+        let choices = accountChoices
+        // Another account shows once the host's accounts say there is one to pick.
+        let actions = FailureActions.actions(kind: failure.kind, routed: routed, roomElsewhere: failure.roomElsewhere, treePaused: treePaused, held: held)
             .filter { $0.id != .pickModel || client.session(sessionId) != nil }
+            .filter { $0.id != .pickAccount || !choices.isEmpty }
+        let note = FailureActions.note(kind: failure.kind, held: held, host: client.environment.name)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: TranscriptMetrics.glyphGap) {
                 TranscriptGlyph(.exclamationmarkCircle, side: TranscriptStyle.cardGlyph)
@@ -52,7 +69,8 @@ struct FailureCard: View {
             }
             // Everything under the summary hangs on its text edge, as the desktop's `pl-5.5`.
             VStack(alignment: .leading, spacing: 0) {
-                Text(failure.cause)
+                // Where to sign in reads on as the cause's next sentence.
+                Text([failure.cause, note].compactMap { $0 }.joined(separator: " "))
                     .textStep(.meta)
                     .padding(.top, Self.causeGap)
                 Group {
@@ -64,7 +82,7 @@ struct FailureCard: View {
                             .textStep(.meta)
                     } else {
                         // As many on a line as fit, 8 pt apart, the next line under it (the desktop's flex-wrap); each as wide as its label, a label longer than the line wrapping inside its button.
-                        FlowLayout(spacing: TranscriptMetrics.glyphGap) { actionButtons(actions) }
+                        FlowLayout(spacing: TranscriptMetrics.glyphGap) { actionButtons(actions, choices: choices) }
                         .disabled(busy || pending != nil || block != nil)
                         if let block {
                             Text(block.text(now: Date().timeIntervalSince1970 * 1000))
@@ -91,6 +109,8 @@ struct FailureCard: View {
             if now { pending = nil }
         }
         .task {
+            // A held thread's cap: the host's accounts say whether another can be picked.
+            if held { await client.loadAccounts() }
             guard actions.contains(where: { $0.id == .pickModel }) else { return }
             await choice.load(client)
             if let session = client.session(sessionId) { choice.follow(session) }
@@ -100,9 +120,20 @@ struct FailureCard: View {
     }
 
     @ViewBuilder
-    private func actionButtons(_ actions: [FailureAction]) -> some View {
+    private func actionButtons(_ actions: [FailureAction], choices: [AccountProfile]) -> some View {
         ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
-            if action.id == .pickModel {
+            if action.id == .pickAccount {
+                // The host's other accounts; the pick moves the thread and continues it there.
+                Menu {
+                    ForEach(choices, id: \.name) { profile in
+                        Button(AccountName.short(profile)) { moveTo(profile) }
+                    }
+                } label: {
+                    Text(label(action))
+                }
+                .menuStyle(.button)
+                .failureAction(solid: index == 0)
+            } else if action.id == .pickModel {
                 // The composer's model menu; the pick continues the thread on it.
                 ModelMenu(choice: choice, onPick: continueOn) {
                     Text(label(action))
@@ -124,7 +155,7 @@ struct FailureCard: View {
     }
 
     private func act(_ id: FailureAction.ID) {
-        guard pending == nil, id != .pickModel else { return }
+        guard pending == nil, id != .pickModel, id != .pickAccount else { return }
         pending = id
         outcome = nil
         outcomeIsError = false
@@ -143,9 +174,28 @@ struct FailureCard: View {
                     if let account = answer.account { say("Now on \(account)") }
                     pending = .retry
                     try await client.continueThread(sessionId)
-                case .pickModel:
-                    break // the menu's pick runs `continueOn`
+                case .pickModel, .pickAccount:
+                    break // the menus' picks run `continueOn` and `moveTo`
                 }
+            } catch {
+                settle(error)
+            }
+        }
+    }
+
+    /// Pick another account: the thread takes the account for its next start,
+    /// which the continue is.
+    private func moveTo(_ profile: AccountProfile) {
+        guard pending == nil else { return }
+        pending = .pickAccount
+        outcome = nil
+        outcomeIsError = false
+        Task {
+            do {
+                _ = try await client.rerouteAccount(sessionId, account: profile.name)
+                say("Now on \(AccountName.short(profile))")
+                pending = .retry
+                try await client.continueThread(sessionId)
             } catch {
                 settle(error)
             }
