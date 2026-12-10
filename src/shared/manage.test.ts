@@ -16,7 +16,7 @@ describe("plan one's manage table (D1b)", () => {
 
   it("lets the giver's window and his phone set his own computers' rows, and a managed computer's name alone", () => {
     for (const caller of ['giver', 'phone'] as const) {
-      for (const m of METHODS) expect(manageRefusal(caller, 'own', m), `${caller} ${m}`).toBeNull()
+      for (const m of METHODS) if (caller === 'giver' || m !== 'copy.piece') expect(manageRefusal(caller, 'own', m), `${caller} ${m}`).toBeNull()
       expect(manageRefusal(caller, 'managed', 'host.name.set')).toBeNull()
       for (const m of SETTINGS) expect(manageRefusal(caller, 'managed', m), m).toMatch(/^forbidden/)
       for (const m of METHODS) expect(manageRefusal(caller, 'given', m), m).toMatch(/^forbidden/)
@@ -81,6 +81,30 @@ describe("plan one's manage table (D1b)", () => {
       expect(manageRefusal('admin', 'own', m)).toMatch(/^forbidden/)
       expect(manageRefusal('thread', 'own', m)).toMatch(/^forbidden/)
     }
+  })
+
+  describe('Open on… and Copy to… (N6)', () => {
+    it('opens and copies onto his own computers and the box from the giver, never onto a managed or given one', () => {
+      for (const m of ['ui.open', 'copy.piece'] as const) {
+        expect(manageRefusal('giver', 'own', m)).toBeNull()
+        expect(manageRefusal('giver', 'box', m)).toBeNull()
+        expect(manageRefusal('giver', 'managed', m)).toBe(`forbidden: ${m} is not for one of his own computers there`)
+        expect(manageRefusal('giver', 'given', m)).toBe(`forbidden: ${m} is not for one of his own computers there`)
+        expect(manageRefusal('own', 'own', m)).toBeNull()
+        expect(manageRefusal('own', 'giver', m)).toBe(`forbidden: ${m} from one of his own computers waits for his press on the giver`)
+        expect(manageRefusal('own', 'giver', m, { turnedOn: true })).toBeNull()
+        for (const target of ['given', 'managed', 'box'] as const) expect(manageRefusal('own', target, m), `${target} ${m}`).toMatch(/^forbidden/)
+      }
+    })
+
+    it('takes a copy from a computer alone: his phone opens there but holds no file to send', () => {
+      expect(manageRefusal('phone', 'own', 'ui.open')).toBeNull()
+      expect(manageRefusal('phone', 'own', 'copy.piece')).toBe('forbidden: copy.piece comes from one of his computers')
+    })
+
+    it('reaches no computer the box does not list, such as the Windows VM', () => {
+      expect(manageRefusal('giver', null, 'copy.piece')).toBe('forbidden: copy.piece reaches only a computer the box knows')
+    })
   })
 })
 

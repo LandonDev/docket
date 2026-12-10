@@ -709,6 +709,8 @@ export const tray = {
   get: (): Promise<TrayState> => api().tray.get(),
   set: (on: boolean): Promise<TrayState> => api().tray.set(on),
   onOpen: (cb: (sessionId: string, hostId: string) => void): UnlistenFn => api().tray.onOpen(cb),
+  /** A copied file another of his computers asked this one to open (`ui.open`, lane N6). */
+  onOpenFile: (cb: (path: string) => void): UnlistenFn => api().tray.onOpenFile(cb),
 };
 
 /** Every linked host's masters as the main process holds them (src/main/mastersIpc.ts): the Masters page's feed. */

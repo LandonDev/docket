@@ -1536,6 +1536,8 @@ public final class EnvironmentClient {
             break
         case .hosts, .hostsOrder:
             break // host facts and his order go only to a socket that asked hosts.facts, and the phone does not ask
+        case .copiesHeld:
+            break // copies held for his press go to that computer's own windows alone
         }
     }
 

@@ -1,4 +1,6 @@
 import { homedir, hostname, loadavg } from 'node:os'
+import { ReceivedCopies, copyHeldHere, readPiece } from './copyThere'
+import { uiOpener, type UiOpener } from './uiOpen'
 import { dropAnswers, failAnswers, FAILED_ANSWER } from './answerSeams'
 import { antigravityRowName, vault, type ServiceId } from 'aliax-core'
 import { configureMuseDirs, configureMuseSkills, migrateMuseDirs, removeGivenMuseDirs } from './museConfigDirs'
@@ -542,6 +544,8 @@ function readAllowedFile(registry: SessionRegistry, path: string): string | null
 
 export interface RunningServer {
   port: number
+  /** What `ui.open` hands to this computer's windows (uiOpen.ts): set by the main process once a window can open things. */
+  uiOpen: { set(opener: UiOpener | null): void }
   /** This app's own window mounted its app shell (windows.ts): one of the two signs a code-only update started (codeUpdates.ts). */
   codeWindowMounted: () => void
   /** Continue a validated macOS activity as the local user through the same Work route. */
@@ -1872,6 +1876,8 @@ export async function startServer(
   // Every computer this host knows, its presence beside its newest facts: `hosts.facts`, and a `hosts` push when one
   // moved (remote/hostsTable.ts), to the sockets that asked `hosts.facts` alone.
   const hostsSinks = new Set<(push: ServerPush) => void>()
+  // Copies his other computers send here (lane N6): into ~/Docket/Received, or held on the giver for his press.
+  const receivedCopies = new ReceivedCopies({ home: homedir(), dataDir: options.dataDir ?? dirname(dbPath) })
   const bootAt = Date.now()
   const hostsTable = new HostsTable({
     rows: () => hostRelay.hosts(),
@@ -4381,6 +4387,8 @@ export async function startServer(
     })
     // A thread's notes changed: every client follows (the panel, the rows).
     const offNotes = registry.notes.onChange((sessionId, doc) => emitPush({ push: 'notes', sessionId, doc }))
+    // Copies held for his press (lane N6): this computer's own windows alone.
+    const offCopies = principal.kind === 'local' ? receivedCopies.onChange((held) => emitPush({ push: 'copies-held', held })) : () => undefined
     // A prototype's looks changed (a look pinned, his pick): every client follows, as with the notes.
     const offLooks = threadLooks.onChange((doc) => emitPush({ push: 'looks', sessionId: doc.sessionId, looks: doc }))
     // A master's batch moved a step, or one child's digest moved: the
@@ -6274,6 +6282,34 @@ export async function startServer(
           case 'antigravity.account.set':
             sendFrame({ id: req.id, ok: true, result: agySignIn.edit(req.params) })
             break
+          case 'ui.open': {
+            const opener = uiOpener.current
+            if (!opener) throw new Error('This computer has no window to open it in.')
+            if (req.params.thread) opener.thread(req.params.thread.id, req.params.thread.host)
+            else {
+              // A file opens from afar only where a copy put it, never by any path on his screen.
+              const path = req.params.received ? receivedCopies.openable(req.params.received) : null
+              if (!path) throw new Error('Only a file in Docket/Received opens from another computer.')
+              opener.file(path)
+            }
+            sendFrame({ id: req.id, ok: true, result: null })
+            break
+          }
+          case 'copy.read':
+            sendFrame({ id: req.id, ok: true, result: await readPiece(req.params.path, req.params.offset, req.params.length) })
+            break
+          case 'copy.piece': {
+            const hold = copyHeldHere({ remote: principal.kind === 'remote', relayed: principal.kind === 'remote' && !!principal.via, here: hereTarget() })
+            const from = principal.kind === 'remote' ? (principal.provedEnv ?? null) : null
+            sendFrame({ id: req.id, ok: true, result: receivedCopies.piece(req.params, { hold, from }) })
+            break
+          }
+          case 'copy.held':
+            sendFrame({ id: req.id, ok: true, result: receivedCopies.held() })
+            break
+          case 'copy.decide':
+            sendFrame({ id: req.id, ok: true, result: receivedCopies.decide(req.params.copy, req.params.keep) })
+            break
           case 'antigravity.path':
             sendFrame({ id: req.id, ok: true, result: await agyPathState(store.getSetting('antigravity.binaryPath')) })
             break
@@ -6979,6 +7015,7 @@ export async function startServer(
       workSocket.abort()
       offMeta()
       offNotes()
+      offCopies()
       offLooks()
       offBatch()
       offBoard()
@@ -7230,6 +7267,7 @@ export async function startServer(
   bootMark('server-ready')
   return {
     port,
+    uiOpen: { set: (opener) => void (uiOpener.current = opener) },
     codeWindowMounted: () => codeUpdates.windowMounted(),
     environmentId,
     accountSync,

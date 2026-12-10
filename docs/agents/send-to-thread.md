@@ -184,3 +184,6 @@ Docket's defaults" clears the set and this with it; the next report asks again.
 - A thread on another host is named, and opened only by a receiver that started it there: a master does not read a
   far thread it did not start.
 - The picker lists threads this window knows; one it has not loaded is found by opening it first.
+- Send to thread carries a message between threads, not a thread or a file between computers: Open on (the thread
+  menu) shows a thread in a window of another of his computers, and Copy to (the file tree) sends a file to that
+  computer's `~/Docket/Received` (several-computers.md "Open there, copy there").

@@ -41,6 +41,10 @@ describe('METHOD_CAPABILITY', () => {
         'devices.setGiver',
         // Whose id a registration is, and the switch that refuses a second machine (contract-macbridge.ts).
         ...methods.filter((m) => m.startsWith('identity.') && !m.startsWith('identity.replace.')),
+        // A copy's read on the sending computer and his press on a held copy (lane N6, shared/copyThere.ts).
+        'copy.read',
+        'copy.held',
+        'copy.decide',
         'devices.computers',
         'devices.computer',
         'devices.setKind',
@@ -235,6 +239,9 @@ describe('METHOD_CAPABILITY', () => {
         // An agent app's update or install there (K2): his own computers' and the box's, from afar through the manage table.
         'providers.update',
         'providers.install',
+        // Open on… and Copy to… another computer (lane N6): from afar the manage table judges them.
+        'ui.open',
+        'copy.piece',
         // Whether this Mac opens Docket at login and brings it back (keeper.ts): a login item the person owns.
         'keeper.set',
         // Ready for work (readiness.ts): FileVault, signing and sign-ins are his keys' to read, never a given computer's.

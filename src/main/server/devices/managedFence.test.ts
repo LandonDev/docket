@@ -66,6 +66,9 @@ describe('managedLaneRefusal: a remote caller on a managed computer (a relayed l
     for (const m of ['fs.read', 'fs.list', 'file.read', 'project.files', 'project.diff', 'project.show', 'project.blame', 'project.compare', 'github.prDiff', 'media.read', 'attachment.read', 'search.project', 'work.office.filesRead', 'work.files.read', 'work.files.export', 'work.history.compare', 'rules.get', 'accounts.list', 'a.method.added.later'])
       expect(managedLaneRefusal(m, PURDUE), m).not.toBeNull()
   })
+  it('takes no Open on… or Copy to… from afar (N6): nothing is copied onto it or opened on its screen', () => {
+    for (const m of ['copy.piece', 'ui.open', 'copy.held', 'copy.decide', 'copy.read']) expect(managedLaneRefusal(m, PURDUE), m).toMatch(/does not reach it from afar/)
+  })
   it('allows only reads the relay carries and a read key may make: no order slips in as a read', () => {
     for (const m of MANAGED_LANE_READS) {
       expect(Object.hasOwn(RELAY_METHODS, m), m).toBe(true)

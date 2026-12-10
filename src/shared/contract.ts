@@ -42,6 +42,7 @@ import { ToolsRequestSchemas } from './contract-tools'
 import { AppearanceRequestSchemas } from './contract-appearance'
 import { AwayRequestSchemas } from './contract-away'
 import { AntigravityRequestSchemas } from './contract-antigravity'
+import { CopyThereRequestSchemas } from './contract-copyThere'
 import { DevicesRequestSchemas } from './contract-devices'
 import {
   AddonAddArgsSchema,
@@ -315,6 +316,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...AppearanceRequestSchemas,
   // Antigravity's Google sign-in on a host (contract-antigravity.ts): the link out, the code back to that host's agy.
   ...AntigravityRequestSchemas,
+  // Open on… and Copy to… another computer (contract-copyThere.ts, lane N6).
+  ...CopyThereRequestSchemas,
   // Computers set up from the giver (contract-devices.ts): the giver's claim and its record.
   ...DevicesRequestSchemas,
   // The add-on registry and the skills store (contract-addons.ts, contract-skills.ts): one copy, on the box.
@@ -1852,6 +1855,8 @@ export type ServerPush =
   | { push: 'hosts'; host: import('./hostFacts').HostEntry }
   /** His order of computers moved (`hosts.set`): the whole order, as `hosts.facts` answers it. */
   | { push: 'hosts-order'; order: string[] }
+  /** Copies waiting on this computer for his press moved (copy.held): the whole list, to its own windows alone. */
+  | { push: 'copies-held'; held: import('./copyThere').HeldCopy[] }
   | { push: 'workspaces'; workspaces: import('./domain').WorkspaceMeta[] }
   | { push: 'projects'; projects: import('./domain').ProjectMeta[] }
   | { push: 'event'; row: EventRow }

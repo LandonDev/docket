@@ -216,13 +216,13 @@ Read the file a task touches before changing that subject.
   one is fenced on the box and on itself (devices/managedFence.ts: no thread from afar, no accounts or copies, Work rows
   granted back by sector); an old full key becomes a managed device key on his press (devices/rekey.ts); every Mac and PC caps threads per caller. A Mac keeps Docket open at login, after a crash
   (src/main/keeper.ts, `keeper.set`; never the real app's label in a test). A computer's state is one fold, one
-  wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`; the phone's `HostState`; the guard lib/hostWordsGuard.test.ts, ios/ too).
+  wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`; the phone's `HostState`; the guard lib/hostWordsGuard.test.ts).
   One status a sync kind: `SyncStatus` in the `sync` host-facts part; the box answers `sync.status`,
-  `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per platform and the box's VM
+  `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per platform
   (src/shared/readiness.ts); `scripts/mac/first-setup.sh`. A window sees his other computers through the box, each a relayed lane in
   its registry (lib/farHosts.ts, `mayOpenLane`).
   Threads see the fleet in their fence; branch claims on the box (fleet/). Settings of another: the manage
-  table (shared/manage.ts); Remove's hooks (farewell.ts); `revokeWithMade`. [docs/agents/several-computers.md](docs/agents/several-computers.md)
+  table (shared/manage.ts), Open on and Copy to in it (copyThere.ts); Remove's hooks (farewell.ts); `revokeWithMade`. [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)

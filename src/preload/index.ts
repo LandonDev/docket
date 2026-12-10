@@ -321,7 +321,9 @@ const api = {
       const off = on<[string, string]>('tray:open', (sessionId, hostId) => cb(sessionId, hostId))
       ipcRenderer.send('tray:ready')
       return off
-    }
+    },
+    /** A file another of his computers asked this one to open (`ui.open`, lane N6): in the app's own viewer. */
+    onOpenFile: (cb: (path: string) => void): (() => void) => on<[string]>('tray:open-file', (path) => cb(path))
   },
 
   /** Every linked host's masters as the main process holds them (src/main/mastersIpc.ts): the Masters page and the rail's mark. */

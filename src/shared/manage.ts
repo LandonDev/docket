@@ -26,6 +26,9 @@ export const MANAGE_METHODS = {
   // its agent apps (K2): an update, or the vendor's installer for one it lacks
   'providers.update': 'manage',
   'providers.install': 'manage',
+  // Open on… and Copy to… (lane N6, shared/copyThere.ts)
+  'ui.open': 'manage',
+  'copy.piece': 'manage',
   // the Mac bridge's policy and caps for each caller (BRIDGE_ROWS)
   'macBridge.policy.set': 'manage',
   'macBridge.shared.set': 'manage',
@@ -71,6 +74,8 @@ export function manageRefusal(
 ): string | null {
   if (!caller || !columnOf(caller)) return `forbidden: ${method} is set there from his own computers and his phone alone`
   if (!target) return `forbidden: ${method} reaches only a computer the box knows`
+  // A copy is a file of the sender's own computer: his phone holds none.
+  if (method === 'copy.piece' && caller === 'phone') return `forbidden: ${method} comes from one of his computers`
   if (BRIDGE_ROWS.has(method)) {
     if (target === 'giver' || target === 'box') return `forbidden: ${method} is set at that computer's own screen`
     const named = (opts.params as { environmentId?: unknown } | undefined)?.environmentId

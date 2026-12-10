@@ -63,8 +63,9 @@ export const CONTRACT_VERSION = 1
  *  call one of his computers makes to another through the box (shared/forwarding.ts `FORWARD_FEATURE`).
  *  `threads.startAgain`: it starts a thread from another's work kept on the box (contract-crosshost.ts `START_AGAIN`).
  *  `bridge.forward`: it carries (the box) or sends (an asker) a Mac bridge call between his computers (lane N3,
- *  `BRIDGE_FORWARD_FEATURE`). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move'] as const
+ *  `BRIDGE_FORWARD_FEATURE`).
+ *  `copy.there`: it takes `ui.open` and `copy.piece`, Open on… and Copy to… (lane N6, shared/copyThere.ts). */
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', 'copy.there'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without
@@ -328,6 +329,13 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'antigravity.account.set': 'admin',
   'antigravity.path': 'read',
   'antigravity.path.set': 'admin',
+  // Open on… and Copy to… (lane N6): from afar a manage row (shared/manage.ts); a key's own row is admin. A copy's read
+  // and his press on a held copy are this computer's own window's.
+  'ui.open': 'admin',
+  'copy.piece': 'admin',
+  'copy.read': 'local',
+  'copy.held': 'local',
+  'copy.decide': 'local',
   // The add-on registry and the skills store (contract-addons.ts, contract-skills.ts): anyone may
   // look; a write is admin, since a stdio add-on runs as the person on every host. The peer
   // leg is these same methods over the Mac's admin link.

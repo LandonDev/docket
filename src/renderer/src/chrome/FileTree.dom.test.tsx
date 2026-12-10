@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FsEntry } from "../lib/fs";
 
@@ -30,7 +30,16 @@ vi.mock("../lib/fs", () => ({
   renamePath: vi.fn(),
   revealPath: vi.fn(),
 }));
-vi.mock("../lib/connection", () => ({ registry: { primary: () => ({ environmentId: "local" }) } }));
+vi.mock("../lib/connection", () => ({ LOCAL_ENVIRONMENT_ID: "local", registry: { primary: () => ({ environmentId: "local" }), primaryEnvironmentId: "local" } }));
+const copies = vi.hoisted(() => ({ to: [] as unknown[] }));
+vi.mock("./CopyThere", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./CopyThere")>();
+  return {
+    ...real,
+    copyToSub: () => real.thereSub("copy-to", [{ environmentId: "env_mini", name: "Mac mini", ok: true }]),
+    copyTo: (...args: unknown[]) => copies.to.push(args),
+  };
+});
 const may = vi.hoisted(() => ({ write: true, held: null as string | null }));
 vi.mock("../lib/linkMayCore", () => ({ useLinkMay: () => may.write }));
 vi.mock("../lib/connection/degraded", () => ({ useHostHeld: () => may.held }));
@@ -146,6 +155,21 @@ describe("FileTree", () => {
     } finally {
       (window as { api?: unknown }).api = api;
     }
+  });
+
+  it("offers a file of this computer Copy to another of his computers, and a folder none (N6)", async () => {
+    await mount();
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: /README\.md/ }));
+    const actions = await screen.findByRole("menu", { name: "File actions" });
+    fireEvent.click(within(actions).getByRole("menuitem", { name: /Copy to/ }));
+    const mini = await screen.findByRole("menuitem", { name: "Mac mini" });
+    fireEvent.click(mini);
+    await waitFor(() => expect(copies.to).toEqual([["env_mini", `${ROOT}/README.md`]]));
+    cleanup();
+    await mount();
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: /src/ }));
+    const menu = await screen.findByRole("menu", { name: "File actions" });
+    expect(within(menu).queryByText("Copy to")).toBeNull();
   });
 
   it("a row's context menu targets that row", async () => {

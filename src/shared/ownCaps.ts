@@ -55,6 +55,9 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   // the box's deploy and its own machine
   'host.deploy',
   'host.log',
+  // Open on… and Copy to… the box: `mayAct` gives `own` nothing there (an `own` computer reaches another by its lane, lane N6)
+  'ui.open',
+  'copy.piece',
   'host.name.set',
   'keeper.set',
   'host.tools.install',

@@ -35,6 +35,8 @@ export interface TrayServer {
     onChange(listener: () => void): () => void
   }
   store: { getSetting(key: string): string | null | undefined; setSetting(key: string, value: string): void }
+  /** what `ui.open` hands to the windows (server/uiOpen.ts) */
+  uiOpen?: { set(opener: { thread(sessionId: string, hostId: string): void; file(path: string): void } | null): void }
   /** who watches this Mac's windows from elsewhere (video/watchers.ts): the mark shows while anyone does, whatever the masters' setting */
   watchers?: { watchers(): { name: string }[]; onWatchers(fn: () => void): () => void; stop(id?: string): void }
 }
@@ -77,8 +79,8 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
   let lit = false
   let settle: ReturnType<typeof setTimeout> | null = null
   let offChange: (() => void) | null = null
-  /** The master a press asked for, and its host, until a window that listens takes it. */
-  let pending: { sessionId: string; hostId: string } | null = null
+  /** The master a press asked for, and its host, or a file `ui.open` asked for (lane N6), until a window that listens takes it. */
+  let pending: { sessionId: string; hostId: string } | { path: string } | null = null
   const listening = new Map<number, WebContents>()
 
   const watchedFrom = (): string[] => server?.watchers?.watchers().map((w) => w.name) ?? []
@@ -94,7 +96,8 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
     const hears = (win: BrowserWindow): boolean => listening.has(win.webContents.id)
     const front = prefer && !prefer.isDestroyed() && hears(prefer) ? prefer : targetWindow(hears)
     if (!front) return
-    front.webContents.send('tray:open', pending.sessionId, pending.hostId)
+    if ('path' in pending) front.webContents.send('tray:open-file', pending.path)
+    else front.webContents.send('tray:open', pending.sessionId, pending.hostId)
     pending = null
   }
 
@@ -103,7 +106,7 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
    * windows opened. Never a helper's window (the full editor, a pop-out, the capture window): `targetWindow` with a
    * test takes only the app's own, which a Dock click's `activateWindows` does not.
    */
-  const openWindow = (ask: { sessionId: string; hostId: string } | null): void => {
+  const openWindow = (ask: { sessionId: string; hostId: string } | { path: string } | null): void => {
     pending = ask
     windowsGate.run(() => {
       const win = targetWindow(() => true)
@@ -226,6 +229,8 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
   void serverUp.then(
     (running) => {
       server = running
+      // Another of his computers asked this one to open a thread or a copied file (`ui.open`, lane N6): a window comes forward with it.
+      running.uiOpen?.set({ thread: (sessionId, hostId) => openWindow({ sessionId, hostId }), file: (path) => openWindow({ path }) })
       // the sign: the mark comes and goes with who watches, and says it at once
       running.watchers?.onWatchers(() => {
         apply()

@@ -722,6 +722,43 @@ public struct HostsOrderPush: Codable, Hashable, Sendable {
     }
 }
 
+public struct CopiesHeldPush: Codable, Hashable, Sendable {
+    public struct Held: Codable, Hashable, Sendable {
+        public let id: String
+        public let name: String
+        public let size: Double
+        public let from: String?
+        public let at: Double
+
+        public init(id: String, name: String, size: Double, from: String?, at: Double) {
+            self.id = id
+            self.name = name
+            self.size = size
+            self.from = from
+            self.at = at
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, name, size, from, at
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(name, forKey: .name)
+            try container.encode(size, forKey: .size)
+            try container.encode(from, forKey: .from)
+            try container.encode(at, forKey: .at)
+        }
+    }
+
+    public let held: [Held]
+
+    public init(held: [Held]) {
+        self.held = held
+    }
+}
+
 public struct MacBridgeFarPush: Codable, Hashable, Sendable {
     public let asks: [FarAsk]
 
@@ -1068,6 +1105,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
     case hostName(HostNamePush)
     case hosts(HostsPush)
     case hostsOrder(HostsOrderPush)
+    case copiesHeld(CopiesHeldPush)
     case macBridgeFar(MacBridgeFarPush)
     case work(WorkPush)
     case workOutbox(WorkOutboxPush)
@@ -1135,6 +1173,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case "host-name": self = .hostName(try HostNamePush(from: decoder))
         case "hosts": self = .hosts(try HostsPush(from: decoder))
         case "hosts-order": self = .hostsOrder(try HostsOrderPush(from: decoder))
+        case "copies-held": self = .copiesHeld(try CopiesHeldPush(from: decoder))
         case "macBridge.far": self = .macBridgeFar(try MacBridgeFarPush(from: decoder))
         case "work": self = .work(try WorkPush(from: decoder))
         case "work.outbox": self = .workOutbox(try WorkOutboxPush(from: decoder))
@@ -1198,6 +1237,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case .hostName(let value): try Self.encode(tag: "host-name", value, to: encoder)
         case .hosts(let value): try Self.encode(tag: "hosts", value, to: encoder)
         case .hostsOrder(let value): try Self.encode(tag: "hosts-order", value, to: encoder)
+        case .copiesHeld(let value): try Self.encode(tag: "copies-held", value, to: encoder)
         case .macBridgeFar(let value): try Self.encode(tag: "macBridge.far", value, to: encoder)
         case .work(let value): try Self.encode(tag: "work", value, to: encoder)
         case .workOutbox(let value): try Self.encode(tag: "work.outbox", value, to: encoder)

@@ -1,5 +1,5 @@
 import { modOrCtrl } from "../lib/keys";
-import { registry } from "../lib/connection";
+import { LOCAL_ENVIRONMENT_ID, registry } from "../lib/connection";
 import { useLinkMay } from "../lib/linkMayCore";
 import { useHostHeld } from "../lib/connection/degraded";
 import { HeldTip } from "../components/heldTip";
@@ -77,6 +77,7 @@ import { IS_MAC } from "../lib/platform";
 import type { GitStatusMap } from "../hooks/useGitFileStatuses";
 import { shortcutFor } from "../lib/settings";
 import { RowsContextMenu, tidy, type MenuRow } from "./menuRows";
+import { copyTo, copyToSub, pickedThere } from "./CopyThere";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { useConfirm } from "./ConfirmDialog";
 import { editorChunk, mediaChunk } from "../surfaces/chunks";
@@ -171,6 +172,7 @@ function explorerItems(
   editorLabel: string | null = null,
   writes = true,
   held: string | null = null,
+  copyTo: MenuRow | null = null,
 ): MenuRow[] {
   const pasteParent = target.isDir ? target.path : parentPath(target.path);
   const pasteBlocked =
@@ -195,6 +197,8 @@ function explorerItems(
   ];
   if (editorLabel && !target.isDir) rows.push({ kind: "item", id: "open-editor", label: editorLabel, icon: ExternalLink, shortcut: shortcutFor("Files", "Open in editor") });
   if (canOpenTerminal) rows.push({ kind: "item", id: "open-terminal", label: "Open in terminal", icon: Terminal });
+  // Copy to… another of his computers (lane N6): a file of this window's own computer.
+  if (copyTo && !target.isDir) rows.push(copyTo);
   if (!isWebMode()) rows.push({ kind: "item", id: "reveal", label: REVEAL_LABEL, icon: FolderOpen });
   // A key that may only read (D5, rightpanel-03): no verb that changes the host's files.
   if (!writes) return tidy(rows.filter((row) => row.kind !== "item" || !WRITE_VERBS.has(row.id)));
@@ -222,6 +226,8 @@ export function FileTree({
   const mayWrite = useLinkMay(environmentId, "fs.createPath");
   // Round 2: while the host is away its writes are held, the link's words their tooltip.
   const held = useHostHeld(environmentId);
+  // A file of this window's own computer is one it may copy to another (lane N6).
+  const ownFiles = environmentId === registry.primaryEnvironmentId || environmentId === LOCAL_ENVIRONMENT_ID;
   const editorConfig = useEditorConfig();
   const confirm = useConfirm();
   const [expanded, setExpanded] = useState(() => loadExpanded(cwd));
@@ -488,6 +494,8 @@ export function FileTree({
         onOpenTerminal?.(target.isDir ? target.path : parentPath(target.path));
         return;
     }
+    const to = pickedThere("copy-to", id);
+    if (to) copyTo(to, target.path);
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -686,7 +694,7 @@ export function FileTree({
         <RowsContextMenu
           label="File actions"
           lazyMount
-          rowsFor={(id) => explorerItems(targetOf(id), clip, !!onOpenTerminal, editorLabelFor(targetOf(id).path, editorConfig), mayWrite, held)}
+          rowsFor={(id) => explorerItems(targetOf(id), clip, !!onOpenTerminal, editorLabelFor(targetOf(id).path, editorConfig), mayWrite, held, ownFiles ? copyToSub() : null)}
           onPick={(pick, id) => void runAction(pick, targetOf(id))}
           onOpenChange={(open, id) => open && openMenu(targetOf(id))}
         >

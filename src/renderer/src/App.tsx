@@ -39,6 +39,7 @@ import { bringThreadForward, openWorkChild } from "./lib/openWorkChild";
 import { HiddenApprovalToasts } from "./chrome/ApprovalToasts";
 import { refreshToastAnchor } from "./lib/toastAnchor";
 import { MoveToasts } from "./chrome/ThreadHostChip";
+import { CopyToasts } from "./chrome/CopyThere";
 import { requestThreadBatch, useBatchPending, type BatchScope } from "./lib/threadBatch";
 import { selectionFor } from "./lib/threadBatchSelection";
 
@@ -2611,6 +2612,12 @@ export default function App() {
     [],
   );
 
+  // A copy another of his computers asked this one to open (`ui.open`, lane N6): a file of this computer, in the app's own viewer.
+  useEffect(
+    () => tray.onOpenFile((path) => onOpenFile(path, undefined, { environmentId: registry.primaryEnvironmentId })),
+    [onOpenFile],
+  );
+
   /** ⌘↩ on a search hit: the file in a new editor pane beside the focused one. */
   const onOpenFileBeside = useCallback<OpenFileFn>(
     (path, navigation, options) => {
@@ -4004,6 +4011,7 @@ export default function App() {
       ) : null}
 
       <MoveToasts />
+      <CopyToasts />
       <ThreadBatchToasts onOpen={onOpenApprovalSession} />
       <AwayReturn onOpen={onOpenApprovalSession} />
       <GoalDialogHost />

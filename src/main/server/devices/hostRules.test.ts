@@ -150,4 +150,24 @@ describe("plan one's manage table on the computer (D1b)", () => {
     expect(manageRule(lane({ farCaller: 'giver' }), 'host.name.set', { name: 'PC' })).toEqual({ refused: 'forbidden: host.name.set is not for one of his own computers there' })
     expect(manageRule(ownLane(), 'host.name.set', { name: 'PC' })).toEqual({ refused: 'forbidden: host.name.set is not for one of his own computers there' })
   })
+
+  it('Open on… and Copy to… (N6): his own computers and the giver once turned on; never a managed or given one; no copy from his phone', () => {
+    const piece = { copy: 'copy-0001', name: 'a.txt', size: 1, offset: 0, data: 'YQ==' }
+    givenHost.current = () => true
+    givenHost.own = () => true
+    expect(manageRule(lane({ farCaller: 'giver' }), 'copy.piece', piece)).toEqual({ ok: true })
+    expect(manageRule(ownLane(), 'ui.open', { thread: { id: 's1', host: 'env_box' } })).toEqual({ ok: true })
+    expect(manageRule(lane({ farCaller: 'phone' }), 'ui.open', { thread: { id: 's1', host: 'env_box' } })).toEqual({ ok: true })
+    expect(manageRule(lane({ farCaller: 'phone' }), 'copy.piece', piece)).toEqual({ refused: 'forbidden: copy.piece comes from one of his computers' })
+    givenHost.managed = () => true
+    for (const m of ['copy.piece', 'ui.open'])
+      expect(manageRule(lane({ farCaller: 'giver' }), m, piece)).toEqual({ refused: `forbidden: ${m} is not for one of his own computers there` })
+    givenHost.managed = () => false
+    givenHost.own = () => false
+    expect(manageRule(ownLane(), 'copy.piece', piece)).toEqual({ refused: 'forbidden: copy.piece is not for one of his own computers there' })
+    givenHost.current = () => false
+    expect(manageRule(ownLane(), 'copy.piece', piece)).toEqual({ refused: 'forbidden: copy.piece from one of his own computers waits for his press on the giver' })
+    fenceOpen.of = (env) => env === 'env_studio'
+    expect(manageRule(ownLane(), 'copy.piece', piece)).toEqual({ ok: true })
+  })
 })

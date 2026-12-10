@@ -30,6 +30,8 @@ import { hostStateNow } from "../lib/hostState";
 import type { MenuRow } from "./menuRows";
 import { useWorkSessionId } from "../lib/workRow";
 import { useLooks } from "../lib/looks";
+import { thereTargetsNow } from "../lib/copyThere";
+import { openThreadOn, pickedThere, thereSub } from "./CopyThere";
 
 /** The move's confirm rides the dialogs chunk, drawn only once Move is pressed (chrome/dialogs.ts). */
 const ConfirmDialog = dialogsChunk.surface("ConfirmDialog");
@@ -96,8 +98,15 @@ export function useThreadHost(sessionId: string | null): {
   );
   const nameOf = (id: string): string => registry.environment(id)?.name ?? targets.find((t) => t.environmentId === id)?.name ?? far.find((c) => c.environmentId === id)?.name ?? id;
   const movingName = movingTo ? nameOf(movingTo) : null;
-  const moves = moveRows(targets, movingName);
+  // Open on… another computer (lane N6): a thread the server has, in a window there.
+  const openOn = meta ? thereSub("open-on", thereTargetsNow("ui.open")) : null;
+  const moves = openOn ? [...moveRows(targets, movingName), openOn] : moveRows(targets, movingName);
   const pick = (id: string): boolean => {
+    const openTo = pickedThere("open-on", id);
+    if (openTo) {
+      openThreadOn(openTo, { id: sessionId, host: sessionStore.hostIdOf(session.environmentId) });
+      return true;
+    }
     if (!id.startsWith("move:")) return false;
     const to = id.slice("move:".length);
     if (!meta) {

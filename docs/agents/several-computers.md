@@ -585,6 +585,43 @@ computer's key (Remove ends that), naming both. His phone or `/ui` makes the pre
 `remote/auth.test.ts` ("revoke a key and every key it made"), `devices/giverDevices.test.ts`,
 `computers/ComputerPage.dom.test.tsx`, `computers/shared.dom.test.tsx`, `computers/SetUpHere.dom.test.tsx`.
 
+## Open there, copy there
+
+Lane N6 (plan two). Two more rows of the manage table (`MANAGE_METHODS`, row `manage`), sent on the window's lane to
+that computer through the box, judged by `mayAct` on the box (relay.ts `manageRefusal`) and again on the computer
+(`manageRule`): the giver's window to his own computers and the box; an `own` computer to the other `own` ones and the
+giver once he turned it on there. Never a given or managed computer (the managed fence refuses both on the box and on
+the computer, `managedLaneRefusal`), never the Windows VM or another computer the box does not list (`manageRefusal`'s
+"reaches only a computer the box knows"), never the box from an `own` key (`OWN_DENIED`). The shared rules are
+src/shared/copyThere.ts; the host's src/main/server/copyThere.ts; the window's lib/copyThere.ts and chrome/CopyThere.tsx.
+A host that takes them says `copy.there` in its features; an older one is not offered.
+
+- **Open on…** `ui.open {thread: {id, host}}` or `{received: path}`. That computer's Docket brings a window forward
+  and opens the thread by its host's id, as a press on a master in the menu bar does (tray.ts `openWindow`, the
+  `tray:open` channel), or the file in the app's own viewer (`tray:open-file`): never the system's opener. A file opens
+  from afar only inside that computer's `~/Docket/Received`, by its real path (`ReceivedCopies.openable`), so a far
+  caller never puts any other path on his screen. The box has no window: there it is refused in words
+  (server/uiOpen.ts, set by the main process), and the window offers no Open on the box. The thread menu's "Open on"
+  submenu (ThreadHostChip.tsx, beside Move to…) lists each computer, disabled with its state while it cannot take work.
+- **Copy to…** a file of this window's own computer, from the file tree's menu ("Copy to", files alone). The window
+  reads it in pieces of 512 KB (`copy.read`, local) and sends each as `copy.piece {copy, name, size, offset, data}` on
+  that computer's lane before reading the next, up to 64 MB (`COPY_LIMIT`). That computer writes them in order under
+  `<userData>/copies/incoming` and moves the whole into `~/Docket/Received` under a free name ("deck 2.pdf"); a piece
+  out of order, past its size or past the limit ends the copy, a copy quiet 10 minutes is dropped, and at most 8 run at
+  once. The name is the last part of what the sender said, so no path lands anywhere else. His phone sends none: it
+  holds no file of a computer. One toast counts the copy as it goes and says where it went, with Open there.
+- **Onto the giver** a copy from another computer's lane waits for his press (`copyHeldHere`): it is kept under
+  `<userData>/copies/held` across a restart, and his windows there hear `copy.held` and the `copies-held` push. Each is
+  a toast that stays, "Mac mini sent deck.pdf" with its size, Keep and Discard (`copy.decide`, local alone); Keep lands
+  it in Received. The giver's own window and his window onto the box land a copy at once.
+- **A managed computer's files** leave it only as Work's held copy-out, as before: its window opens no lane to his
+  other computers, and the box takes no `copy.piece` from its device key.
+
+**Tests.** `src/shared/manage.test.ts` ("Open on… and Copy to… (N6)"), `devices/hostRules.test.ts`,
+`devices/managedFence.test.ts`, `server/copyThere.test.ts` (pieces, names, refusals, the stale drop, the cap, the hold
+with Keep and Discard, what `ui.open` may show), `renderer/lib/copyThere.test.ts` (targets by key and kind, the pump),
+`chrome/CopyThere.dom.test.tsx` (the submenus, the toasts, Keep and Discard), `chrome/FileTree.dom.test.tsx`.
+
 ## One of his own computers
 
 B1 turns `own` on: the giver picks it in the setup link's dialog, or with Change… on the computer's page, and the box

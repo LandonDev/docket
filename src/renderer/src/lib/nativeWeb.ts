@@ -228,7 +228,7 @@ export const webApi: Api = {
     onAttention: () => noop,
   },
   // The menu bar item is the desktop app's (src/main/tray.ts).
-  tray: { get: () => Promise.resolve({ supported: false, on: false }), set: () => needsDesktop("The menu bar item"), onOpen: () => noop },
+  tray: { get: () => Promise.resolve({ supported: false, on: false }), set: () => needsDesktop("The menu bar item"), onOpen: () => noop, onOpenFile: () => noop },
   // The Masters page reads the desktop app's own links (src/main/mastersIpc.ts): at /ui its row is absent.
   masters: { watch: () => undefined, ack: () => undefined },
   debug: {
