@@ -567,7 +567,12 @@ computer), `remote/crossHostThreads.test.ts` (a PC at its cap, a managed one, Wo
 `devices/giverDevices.test.ts` (the empty manifest, the kind heard), `devices/mailbox.test.ts`, `rulesSync.test.ts`,
 `projectSettingsSync.test.ts`, `lib/everywhere.test.ts`. The proof is `bun scripts/e2e-managed-computer.ts`
 (after `electron-vite build`): three isolated headless instances, a giver, a stand-in box and a computer set up as
-given, then marked managed, each row above checked, then set back to given.
+given, then marked managed, each row above checked, then set back to given (49 checks, all passing on 2026-12-10).
+`--win` puts C in the Windows rig as tcuser: its first runs passed the start, spawn, Work call, Mac-bridge, account,
+grant and sync rows on a real install, then stopped on the script (a database copied while open; the peer half of
+row 5 needs a key Windows seals to tcuser) and on a slow copy into the guest. Until a whole run passes it refuses to
+start unless `TC_MC_WIN_TRY=1`. Seen there, outside the fence: a given Windows computer did not follow the box's
+skills within 90 s.
 
 ## Host facts and `hosts.facts`
 

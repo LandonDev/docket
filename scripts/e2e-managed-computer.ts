@@ -19,6 +19,9 @@
  *  5. (C stopped) on a socket proved as C's peer socket X refuses skills.list; a window socket of the same key reads it
  *  9. G sets C back to given: C hears it, and a thread start from X is admitted again
  * Run: bun scripts/e2e-managed-computer.ts   (build first: electron-vite build)
+ * --win: C is the app installed in the Windows rig as tcuser instead (the default instance; never `standing`): the rig
+ * comes up from a fresh overlay, the installer in dist/ (bun scripts/release-win.ts) is installed silently, C runs
+ * headless under its own userData and key-file vault, and the rig goes down at the end. Refused while the rig is up.
  * On Linux each instance runs under its own xvfb-run and dbus-run-session. Nothing here touches /Applications, a real
  * HOME or vault, or the box's live temp-code.service. TC_MC_KEEP=1 keeps the run's folder.
  */
@@ -36,6 +39,15 @@ import { E2E_APP_TOKEN_SEED, withAppToken } from './lib/appToken'
 
 const REPO = resolve(import.meta.dir, '..')
 const KEEP = process.env.TC_MC_KEEP === '1'
+/** C is the app installed in the Windows rig (the default instance, never `standing`). */
+const WIN = process.argv.includes('--win')
+let rigStarted = false
+// One rig run got through every check but the database read and C's identity (both since changed); the second, with
+// those fixed, stopped at the installer copy. Until a whole run passes, --win starts only when asked to try.
+if (WIN && process.env.TC_MC_WIN_TRY !== '1') {
+  console.error('--win is not proven yet (REPORT.md "--win"); set TC_MC_WIN_TRY=1 to try it in the rig')
+  process.exit(2)
+}
 const T0 = Date.now()
 const times: { name: string; ms: number; ok: boolean }[] = []
 let failures = 0
@@ -85,6 +97,8 @@ interface Inst {
   remote: number
   extra: Record<string, string>
   proc?: ChildProcess
+  /** --win: C's local socket, through an SSH tunnel into the guest */
+  port?: number
 }
 async function inst(name: string, extra: Record<string, string> = {}): Promise<Inst> {
   const base = join(root, name)
@@ -206,6 +220,94 @@ const soon = (label: string, ms: number, test: () => Promise<boolean> | boolean)
 const up = (i: Inst): Promise<void> => until(`${i.name} up`, 120_000, () => existsSync(join(i.data, 'server.json')))
 const exited = (i: Inst): boolean => i.proc?.exitCode !== null || i.proc?.signalCode !== null
 
+// ── --win: C is the app installed in the Windows rig as tcuser (docs/agents/windows-vm.md, scripts/lib/pcRig.ts) ──
+// Its data, vault, log and start file live under GDATA; the script reads its log, database and secrets by copying them
+// out over SSH, reaches its local socket through a tunnel, and C reaches X and the fake provider at 10.0.2.2.
+const GUEST_HOME = 'C:\\Users\\tcuser'
+const GDATA = `${GUEST_HOME}\\AppData\\Local\\tc-managed-e2e`
+const GDATA_REL = 'AppData/Local/tc-managed-e2e'
+let rigLib: typeof import('./lib/pcRig') | null = null
+const rigOf = async (): Promise<typeof import('./lib/pcRig')> => (rigLib ??= await import('./lib/pcRig'))
+let cTunnel: ChildProcess | null = null
+async function guestPs(script: string, ms = 120_000): Promise<string> {
+  const r = await (await rigOf()).ps(script, ms)
+  if (r.code !== 0) throw new Error(`guest: ${r.out.slice(-300)}`)
+  return r.out.trim()
+}
+async function guestCopy(from: string, to: string, ms = 300_000): Promise<boolean> {
+  return (await (await rigOf()).vm('scp', [from, to], ms)).code === 0
+}
+/** C's log: its stdout, which start.cmd sends to a file. */
+async function cLog(): Promise<string> {
+  if (WIN) await guestCopy(`guest:${GDATA_REL}/c.log`, C.log)
+  return logOf(C)
+}
+/** One setting from C's database (copied out with its WAL on --win). */
+async function cSetting(key: string): Promise<string | null> {
+  if (WIN) {
+    // A copy made in the guest first (SQLite holds the file open), named as this script reads it.
+    const names = await guestPs(
+      `$d='${GDATA}'; $s="$d\\snap"; Remove-Item -Recurse -Force -EA 0 $s; New-Item -ItemType Directory $s | Out-Null; $f = if (Test-Path "$d\\docket.db") {'docket'} else {'temp-code'}; foreach ($e in '','-wal','-shm') { if (Test-Path "$d\\$f.db$e") { Copy-Item "$d\\$f.db$e" "$s\\temp-code.db$e" } }; (Get-ChildItem $s).Name -join ','`
+    )
+    for (const end of ['', '-wal', '-shm']) rmSync(join(C.data, `temp-code.db${end}`), { force: true })
+    for (const name of names.split(',').filter(Boolean)) await guestCopy(`guest:${GDATA_REL}/snap/${name}`, join(C.data, name))
+  }
+  return settingOn(C, key)
+}
+async function cHas(file: string): Promise<boolean> {
+  return WIN ? (await guestPs(`Test-Path '${GDATA}\\aliax\\secrets\\${file}.bin'`)) === 'True' : hasSecret(C, file)
+}
+async function cBlob(file: string): Promise<Record<string, any> | null> {
+  if (WIN) await guestCopy(`guest:${GDATA_REL}/aliax/secrets/${file}.bin`, join(vaultDir(C), 'secrets', `${file}.bin`))
+  return readBlob(C, file)
+}
+function launchC(): Promise<void> | void {
+  if (!WIN) return launch(C)
+  return (async () => {
+    const app = await (await rigOf()).installedApp()
+    const env: Record<string, string> = {
+      TEMP_CODE_USER_DATA: GDATA,
+      TEMP_CODE_HEADLESS: '1',
+      TEMP_CODE_REMOTE_PORT: '47399',
+      TEMP_CODE_REMOTE_TRACE: '1',
+      TEMP_CODE_ALIAX_DATA_DIR: `${GDATA}\\aliax`,
+      TEMP_CODE_FAKE_PROVIDERS: `http://10.0.2.2:${providerPort}`,
+      TEMP_CODE_GATEWAY_ROLE: 'owner',
+      TEMP_CODE_E2E_DEVICES: '1',
+      TEMP_CODE_CLAIM_SHIM: '0',
+      TEMP_CODE_APP_TOKEN_SEED: E2E_APP_TOKEN_SEED,
+      TEMP_CODE_WORK_ROOT: `${GDATA}\\work`,
+      AGENT_CLI_CREDENTIAL_STORE: 'file'
+    }
+    const cmd = ['@echo off', ...Object.entries(env).map(([k, v]) => `set "${k}=${v}"`), `del "${GDATA}\\server.json" 2>nul`, `"${app.exe}" >> "${GDATA}\\c.log" 2>&1`, ''].join('\r\n')
+    writeFileSync(join(root, 'start.cmd'), cmd)
+    if (!(await guestCopy(join(root, 'start.cmd'), `guest:${GDATA_REL}/`))) throw new Error('start.cmd did not reach the guest')
+    await guestPs(`Remove-Item -Force -EA 0 '${GDATA}\\server.json'`)
+    const started = await (await rigOf()).inSession(['C:\\Windows\\System32\\cmd.exe', '/c', `${GDATA}\\start.cmd`])
+    if (started.code !== 0) throw new Error(`C did not start: ${started.out.slice(-200)}`)
+  })()
+}
+async function upC(): Promise<void> {
+  if (!WIN) return up(C)
+  let guestPort = 0
+  await until('C up in the guest', 180_000, async () => {
+    const raw = await guestPs(`Get-Content -Raw -EA 0 '${GDATA}\\server.json'`)
+    guestPort = raw ? (JSON.parse(raw) as { port: number }).port : 0
+    return guestPort > 0
+  })
+  cTunnel?.kill()
+  const local = await freePort()
+  cTunnel = (await rigOf()).tunnel([`${local}:127.0.0.1:${guestPort}`])
+  C.port = local
+  await until("C's socket through the tunnel", 30_000, async () => !!(await rpc(C, 'remote.status', {}, 3_000)))
+}
+async function stopC(): Promise<void> {
+  if (!WIN) return stop(C)
+  await guestPs('Get-Process Docket,TempCode -EA 0 | Stop-Process -Force -EA 0; Start-Sleep 2').catch(() => '')
+  cTunnel?.kill()
+  cTunnel = null
+}
+
 /** One request on a socket, and the socket kept for more (a peer socket's challenge, register and reads). */
 class Sock {
   private n = 0
@@ -240,7 +342,7 @@ class Sock {
     this.ws.close()
   }
 }
-const localUrl = (i: Inst): string => `ws://127.0.0.1:${(JSON.parse(readFileSync(join(i.data, 'server.json'), 'utf8')) as { port: number }).port}/`
+const localUrl = (i: Inst): string => `ws://127.0.0.1:${i.port ?? (JSON.parse(readFileSync(join(i.data, 'server.json'), 'utf8')) as { port: number }).port}/`
 async function rpc<T = any>(i: Inst, method: string, params: unknown = {}, ms = 120_000): Promise<T> {
   const s = await Sock.open(localUrl(i))
   try {
@@ -300,7 +402,12 @@ async function stop(i: Inst): Promise<void> {
   await sleep(500)
 }
 const cleanup = async (): Promise<void> => {
-  for (const i of [C, G, X]) await stop(i)
+  await stopC()
+  for (const i of [G, X]) await stop(i)
+  if (WIN && rigStarted) {
+    const down = await (await rigOf()).vm('down', [], 300_000)
+    log(`rig down: exit ${down.code}`)
+  }
   provider.close()
   if (!KEEP && failures === 0) rmSync(root, { recursive: true, force: true })
   else log(`left for inspection: ${root}`)
@@ -341,8 +448,35 @@ const sessionIdsOn = async (i: Inst): Promise<string[]> => (await rpc<{ id: stri
 
 const SKILL = 'managed-proof-skill'
 const ADDON = 'managedproofaddon'
-const FENCE_START = /refused: this computer is managed by Purdue, and no thread starts there at another computer's word/
-const fenceOf = (method: string): RegExp => new RegExp(`refused: this computer is managed by Purdue, and ${method.replace('.', '\\.')} does not reach it from afar`)
+// The fence's words; the calling tool says its own "refused: " ahead of them, never twice.
+const FENCE_START = /this computer is managed by Purdue, and no thread starts there at another computer's word/
+const fenceOf = (method: string): RegExp => new RegExp(`this computer is managed by Purdue, and ${method.replace('.', '\\.')} does not reach it from afar`)
+const once = (said: string): boolean => !said.includes('refused: refused:')
+
+/**
+ * --win: the rig up from a fresh overlay (refused while another run holds it), the installer from dist/ installed
+ * silently as tcuser, the guest let through to X and the fake provider, and C's data folder made with its vault.
+ */
+async function rigSetup(): Promise<void> {
+  const rig = await rigOf()
+  if (spawnSync('pgrep', ['-f', 'qemu-system.*-name tc-win11,']).status === 0) throw new Error('the rig is already up: another run holds it')
+  if (rig.anonGiB() >= 45) throw new Error(`the agents slice holds ${rig.anonGiB()} GiB; the rig waits for under 45`)
+  const installer = readdirSync(join(REPO, 'dist')).find((f) => /-setup\.exe$/.test(f))
+  if (!installer) throw new Error('no installer in dist/: bun scripts/release-win.ts first')
+  let t = Date.now()
+  const upped = await rig.vm('up', [], 900_000)
+  if (upped.code !== 0) throw new Error(`up.sh: ${upped.out.slice(-300)}`)
+  rigStarted = true
+  log(`rig up in ${Math.round((Date.now() - t) / 1000)} s`)
+  t = Date.now()
+  if (!(await guestCopy(join(REPO, 'dist', installer), 'guest:Downloads/', 1_200_000))) throw new Error('the installer did not reach the guest within 20 minutes')
+  const installed = await rig.vm('ssh', [`Downloads\\${installer} /S`], 1_800_000)
+  check(`rig: ${installer} installs silently as tcuser`, installed.code === 0, `${Math.round((Date.now() - t) / 1000)} s ${installed.out.slice(-200)}`)
+  const fw = await rig.openHostPorts([X.remote, providerPort])
+  check("rig: the guest may reach X and the fake provider, for this run", fw.code === 0, fw.out)
+  await guestPs(`Remove-Item -Recurse -Force -EA 0 '${GDATA}'; New-Item -ItemType Directory -Force '${GDATA}\\aliax\\secrets','${GDATA}\\work' | Out-Null`)
+  for (const f of ['vault.key', 'profiles.json']) if (!(await guestCopy(join(vaultDir(C), f), `guest:${GDATA_REL}/aliax/`))) throw new Error(`${f} did not reach the guest`)
+}
 
 let xEnv = ''
 let gEnv = ''
@@ -353,15 +487,19 @@ let caller = ''
 let purdue = { id: '', path: '' }
 let cosmic = { id: '', path: '' }
 let workThread = ''
-const folder = join(C.home, 'TempCode proof Purdue folder')
+const folder = WIN ? `${GUEST_HOME}\\TempCode proof Purdue folder` : join(C.home, 'TempCode proof Purdue folder')
+const cWork = WIN ? `${GDATA}\\work` : C.work
 try {
   launch(X)
   await up(X)
   xEnv = (await rpc<{ environmentId: string }>(X, 'remote.status')).environmentId
   const xOrigin = `http://127.0.0.1:${X.remote}`
+  // C reaches X as the guest does: 10.0.2.2 is the box's loopback.
+  const cBoxOrigin = WIN ? `http://10.0.2.2:${X.remote}` : xOrigin
   launch(G)
-  launch(C)
-  await Promise.all([up(G), up(C)])
+  if (WIN) await rigSetup()
+  await launchC()
+  await Promise.all([up(G), upC()])
   gEnv = (await rpc<{ environmentId: string }>(G, 'remote.status')).environmentId
   cEnv = (await rpc<{ environmentId: string }>(C, 'remote.status')).environmentId
   log(`G ${gEnv}, X ${xEnv}, C ${cEnv}; fake provider :${providerPort}; logs under ${root}`)
@@ -380,7 +518,7 @@ try {
     check('G: bound C on X and posted its activate letter and first manifest', given.activated && given.manifested, JSON.stringify(given))
     const pinned = await rpc<{ environment: { id: string; caps: string[] } | null }>(C, 'devices.proof', {
       op: 'pin',
-      args: { giver: { signPublic: gId.signPublic, name: 'giver (e2e)', envId: gEnv }, box: { envId: xEnv, origin: xOrigin }, boxKey: cKey, generation: 1, name: 'box' }
+      args: { giver: { signPublic: gId.signPublic, name: 'giver (e2e)', envId: gEnv }, box: { envId: xEnv, origin: cBoxOrigin }, boxKey: cKey, generation: 1, name: 'box' }
     })
     check('C: pinned the giver and saved the box with a device key', pinned.environment?.id === xEnv && pinned.environment.caps.includes('device'), JSON.stringify(pinned.environment))
     await until('C registers on X', 90_000, () => new RegExp(`\\[peer-calls\\] ${cEnv} registered \\(offers [^)]*threads`).test(logOf(X)))
@@ -401,8 +539,11 @@ try {
     check('X: holds the skill and the add-on', (await skillsOn(X)).includes(SKILL) && (await addonsOn(X)).includes(ADDON))
     // C: Work on, one folder he added, its bridge letting X read.
     await rpc(C, 'work.set', { enabled: true })
-    mkdirSync(folder, { recursive: true })
-    writeFileSync(join(folder, 'TempCode proof note.txt'), 'proof\n')
+    if (WIN) await guestPs(`New-Item -ItemType Directory -Force '${folder}' | Out-Null; Set-Content -Path '${folder}\\TempCode proof note.txt' -Value proof`)
+    else {
+      mkdirSync(folder, { recursive: true })
+      writeFileSync(join(folder, 'TempCode proof note.txt'), 'proof\n')
+    }
     await rpc(C, 'work.office.filesSetRoots', { roots: [{ folder }] })
     await rpc(C, 'macBridge.policy.set', { environmentId: xEnv, policy: 'read' })
     // A thread on X to call from, and its bridge pointed at C (for mac.*).
@@ -431,13 +572,13 @@ try {
   })
 
   await stage('1. C learns it is managed, and the rows it followed are gone', async () => {
-    const heard = await soon('C keeps managed.self', 60_000, () => settingOn(C, 'managed.self') !== null)
-    check('C: managed.self names Purdue and its sector', heard && JSON.stringify(JSON.parse(settingOn(C, 'managed.self') ?? 'null')) === JSON.stringify({ by: 'Purdue', sector: 'purdue' }), String(settingOn(C, 'managed.self')))
+    const heard = await soon('C keeps managed.self', 60_000, async () => (await cSetting('managed.self')) !== null)
+    check('C: managed.self names Purdue and its sector', heard && JSON.stringify(JSON.parse((await cSetting('managed.self')) ?? 'null')) === JSON.stringify({ by: 'Purdue', sector: 'purdue' }), String(await cSetting('managed.self')))
     // The setting is written before the line, and the line reaches the log through a pipe: wait for it.
-    await soon("C's log line", 15_000, () => /\[managed\] removed \d+ skills/.test(logOf(C)))
-    const line = logOf(C).match(/\[managed\] this computer is now managed[^\n]*/)?.[0]
+    await soon("C's log line", 15_000, async () => /\[managed\] removed \d+ skills/.test(await cLog()))
+    const line = (await cLog()).match(/\[managed\] this computer is now managed[^\n]*/)?.[0]
     check('C: logged that it is now managed', line === '[managed] this computer is now managed by Purdue (sector purdue)', String(line))
-    const purged = logOf(C).match(/\[managed\] removed \d+ skills, \d+ add-on rows and the synced rules/)?.[0]
+    const purged = (await cLog()).match(/\[managed\] removed \d+ skills, \d+ add-on rows and the synced rules/)?.[0]
     check('C: purged its copies once', !!purged, String(purged))
     const skills = await skillsOn(C)
     const addons = await addonsOn(C)
@@ -451,45 +592,58 @@ try {
   await stage('2. a thread start and a spawn from X to C are refused', async () => {
     const before = await sessionIdsOn(C)
     const start = await refusalOf(rpc(X, 'app.startThread', { sessionId: caller, environmentId: cEnv, threadType: 'chat', provider: 'claude', firstMessage: 'hello from the box', title: 'should not start' }))
-    check('X: app.startThread to C is refused in the fence\'s words', FENCE_START.test(start), start)
+    check('X: app.startThread to C is refused in the fence\'s words, "refused:" said once', FENCE_START.test(start) && once(start), start)
     const spawned = await refusalOf(rpc(X, 'app.spawnAgent', { sessionId: caller, environmentId: cEnv, task: 'should not spawn' }))
-    check('X: app.spawnAgent to C is refused in the fence\'s words', fenceOf('thread.spawn').test(spawned), spawned)
+    check('X: app.spawnAgent to C is refused in the fence\'s words, "refused:" said once', fenceOf('thread.spawn').test(spawned) && once(spawned), spawned)
     await sleep(2_000)
     const after = await sessionIdsOn(C)
     check('C: no thread was made', after.length === before.length && after.every((id) => before.includes(id)), `${before.length} → ${after.length}`)
-    check('C: nothing reached it to refuse (X stopped both before sending)', !/\[managed\] refused thread\.(start|spawn)/.test(logOf(C)))
+    check('C: nothing reached it to refuse (X stopped both before sending)', !/\[managed\] refused thread\.(start|spawn)/.test(await cLog()))
+    // A lane the box relays to C (his phone or another window reaching C through X): reads only.
+    const res = await fetch(`http://127.0.0.1:${X.remote}/api/ticket`, { method: 'POST', headers: { authorization: `Bearer ${gKey}` } })
+    const lane = await Sock.open(`ws://127.0.0.1:${X.remote}/ws?ticket=${encodeURIComponent(((await res.json()) as { ticket: string }).ticket)}&host=${encodeURIComponent(cEnv)}`)
+    try {
+      const made = await errorOf(lane.call('session.create', { provider: 'claude', cwd: cWork, title: 'should not start', threadType: 'chat' }))
+      check('X: a lane relayed to C refuses session.create in the fence\'s words', fenceOf('session.create').test(made), made)
+      const read = await errorOf(lane.call('session.list'))
+      check('X: the same lane still reads session.list', read.startsWith('(no error'), read.slice(0, 200))
+    } finally {
+      lane.close()
+    }
+    const afterLane = await sessionIdsOn(C)
+    check('C: still no new thread', afterLane.length === before.length, `${before.length} → ${afterLane.length}`)
   })
 
   await stage('3. a Work call from X to C still answers', async () => {
     const places = await workCall('files_places', {})
     const place = placeOnC(places)
     check("X: files_places on a Purdue Work thread names C's folder (a Work call answered by C)", !!place, JSON.stringify(places).slice(0, 400))
-    check('C: refused no Work ask', !/\[managed\] refused thread\.start/.test(logOf(C)))
+    check('C: refused no Work ask', !/\[managed\] refused thread\.start/.test(await cLog()))
   })
 
   await stage('4. mac.run and mac.readFile from X to C are refused before they are sent', async () => {
     const token = macToken(caller)
     const ran = await errorOf(rpc(X, 'mac.run', { sessionId: caller, token, command: 'touch /tmp/should-not-exist-managed-e2e', cwd: folder }))
-    check('X: mac.run to C is refused by the fence', fenceOf('mac.run').test(ran), ran)
-    const read = await errorOf(rpc(X, 'mac.readFile', { sessionId: caller, token, path: join(folder, 'TempCode proof note.txt') }))
-    check('X: mac.readFile to C is refused by the fence', fenceOf('mac.readFile').test(read), read)
-    check('C: neither call arrived', !/\[managed\] refused mac\./.test(logOf(C)) && !existsSync('/tmp/should-not-exist-managed-e2e'))
+    check('X: mac.run to C is refused by the fence', fenceOf('mac.run').test(ran) && once(ran), ran)
+    const read = await errorOf(rpc(X, 'mac.readFile', { sessionId: caller, token, path: WIN ? `${folder}\\TempCode proof note.txt` : join(folder, 'TempCode proof note.txt') }))
+    check('X: mac.readFile to C is refused by the fence', fenceOf('mac.readFile').test(read) && once(read), read)
+    check('C: neither call arrived', !/\[managed\] refused mac\./.test(await cLog()) && !existsSync('/tmp/should-not-exist-managed-e2e'))
   })
 
   await stage('6. no account reaches C', async () => {
     const seq = (await bindingOf(cEnv))?.seq ?? 0
-    // Nothing in G learns the kind from the box by itself (giverDevices.setKind has no caller), so G is asked to send again.
-    const moved = await soon('a newer manifest reaches X on its own', 20_000, async () => ((await bindingOf(cEnv))?.seq ?? 0) > seq)
-    if (!moved) {
-      log('no newer manifest within 20 s; G: devices.computer retry')
-      await rpc(G, 'devices.computer', { envId: cEnv, action: 'retry' })
-      await soon('a newer manifest reaches X', 30_000, async () => ((await bindingOf(cEnv))?.seq ?? 0) > seq)
-    }
+    // The box pushes the kind to the giver (device-kind), and the giver sends an empty manifest by itself: no nudge.
+    // The mark may already have moved the seq before this stage read it, so either a newer letter or the newest empty one.
+    const sent = await soon('an empty manifest reaches X by itself', 60_000, async () => {
+      const l = newestLetter(cEnv)
+      return l?.kind === 'manifest' && (l.letter.header.grants ?? []).length === 0
+    })
+    log(`seq ${seq} when the stage began; ${sent ? 'an empty manifest is the newest' : 'no empty manifest within 60 s'}`)
     const letter = newestLetter(cEnv)
     const grants = letter?.letter.header.grants ?? []
     check('X: the newest manifest for C grants no account', letter?.kind === 'manifest' && grants.length === 0, `seq ${letter?.seq} (was ${seq}), grants ${JSON.stringify(grants).slice(0, 200)}`)
     const gone = await soon('C drops the given account', 60_000, async () => !(await claudeNames(C)).includes(S1.name))
-    check('C: the given account is gone, its secret too', gone && !hasSecret(C, fileOf('claude-code', S1.name)), JSON.stringify(await claudeNames(C)))
+    check('C: the given account is gone, its secret too', gone && !(await cHas(fileOf('claude-code', S1.name))), JSON.stringify(await claudeNames(C)))
     const pulled = await rpc<{ transfers?: unknown[]; listed?: unknown[]; tombstones?: unknown[] }>(X, 'accounts.pull', { from: cEnv }).catch((err: Error) => ({ error: err.message }) as { error: string; transfers?: unknown[]; listed?: unknown[] })
     check("X: its pull answer to C carries nothing", (pulled.transfers ?? []).length === 0 && (pulled.listed ?? []).length === 0, JSON.stringify(pulled).slice(0, 300))
   })
@@ -501,11 +655,13 @@ try {
       const own = await errorOf(win.call('work.office.filesCopySet', { workspaceId: purdue.id, on: true }))
       check("C's window: work.office.filesCopySet for the Purdue job answers", own.startsWith('(no error'), own)
       const waiting = await errorOf(win.call('work.mail.setWaiting', { workspaceId: purdue.id, days: 3 }))
-      check("C's window: work.mail.setWaiting for the Purdue job passes the fence", !/^(refused|forbidden)/.test(waiting), waiting)
+      check("C's window: work.mail.setWaiting is no longer granted, even for the Purdue job", /^(refused|forbidden)/.test(waiting), waiting)
       const other = await errorOf(win.call('work.office.filesCopySet', { workspaceId: cosmic.id, on: true }))
       check("C's window: the same row for the Cosmic job is refused", /refused: work\.office\.filesCopySet is granted to this computer for purdue job only/.test(other), other)
-      const otherMail = await errorOf(win.call('work.mail.setWaiting', { workspaceId: cosmic.id, days: 3 }))
-      check("C's window: work.mail.setWaiting for the Cosmic job is refused", /granted to this computer for purdue job only/.test(otherMail), otherMail)
+      for (const method of ['work.office.filesSetRoots', 'work.office.filesCopyOut', 'work.browser.video'] as const) {
+        const said = await errorOf(win.call(method, method === 'work.office.filesSetRoots' ? { roots: [] } : method === 'work.office.filesCopyOut' ? { folder: '/tmp/none', on: true } : {}))
+        check(`C's window: ${method} is no longer granted`, /^(refused|forbidden)/.test(said), said)
+      }
       const sw = await errorOf(win.call('work.set', { enabled: false }))
       check("C's window: work.set stays refused", /^(forbidden|refused)/.test(sw), sw)
       check('X: Work is still on', (await rpc<{ enabled: boolean }>(X, 'work.get').catch(() => ({ enabled: true }))).enabled !== false)
@@ -532,9 +688,15 @@ try {
       win.close()
     }
     // C's peer socket: C stopped, a socket of its key proves itself as C (its identity from its vault) and registers.
-    const identity = readBlob(C, fileOf('addon', '~device-identity'))?.keys as { signPrivate: string } | undefined
+    // On Windows the vault's key is sealed for tcuser by DPAPI (aliax-core's wrap), so C's sign key cannot be read
+    // from outside the guest: the peer-socket half is not run there (the box's side is the same code either way).
+    const identity = (await cBlob(fileOf('addon', '~device-identity')).catch((err: Error) => (WIN ? (log(`C's identity unreadable from outside: ${err.message}`), null) : Promise.reject(err))))?.keys as { signPrivate: string } | undefined
+    if (!identity && WIN) {
+      console.log("SKIP  C's peer socket on --win: its sign key is sealed for tcuser in the guest (DPAPI), so no socket can prove itself as C")
+      return
+    }
     if (!identity) throw new Error("no device identity in C's vault")
-    await stop(C)
+    await stopC()
     await sleep(2_000)
     const peer = await remoteSock(cKey)
     try {
@@ -561,10 +723,10 @@ try {
     }
     await sleep(1_000)
     const registrations = (logOf(X).match(new RegExp(`\\[peer-calls\\] ${cEnv} registered`, 'g')) ?? []).length
-    launch(C)
-    await up(C)
+    await launchC()
+    await upC()
     await until('C registers on X again', 90_000, () => (logOf(X).match(new RegExp(`\\[peer-calls\\] ${cEnv} registered`, 'g')) ?? []).length > registrations)
-    check('C: back up and registered on X, still managed', settingOn(C, 'managed.self') !== null)
+    check('C: back up and registered on X, still managed', (await cSetting('managed.self')) !== null)
   })
 
   await stage('9. G sets C back to given: a thread start is admitted again', async () => {
@@ -575,14 +737,16 @@ try {
     } finally {
       s.close()
     }
-    const heard = await soon('C clears managed.self', 60_000, () => settingOn(C, 'managed.self') === null)
-    const said = await soon("C's log line", 15_000, () => logOf(C).includes('[managed] this computer is no longer managed'))
-    check('C: heard it (managed.self cleared, logged)', heard && said, String(settingOn(C, 'managed.self')))
+    const heard = await soon('C clears managed.self', 60_000, async () => (await cSetting('managed.self')) === null)
+    const said = await soon("C's log line", 15_000, async () => (await cLog()).includes('[managed] this computer is no longer managed'))
+    check('C: heard it (managed.self cleared, logged)', heard && said, String(await cSetting('managed.self')))
     const before = await sessionIdsOn(C)
     const started = await rpc<{ threadId: string; host: string } | string>(X, 'app.startThread', { sessionId: caller, environmentId: cEnv, threadType: 'chat', provider: 'claude', firstMessage: 'hello again from the box', title: 'admitted again' }).catch((err: Error) => err.message)
     check('X: app.startThread to C is admitted', typeof started === 'object' && started.host === cEnv, JSON.stringify(started))
     const made = await soon('the thread appears on C', 30_000, async () => (await sessionIdsOn(C)).some((id) => !before.includes(id)))
     check('C: the thread was made there (its cap is above 0 again)', made)
+    const back = await soon('the account comes back', 60_000, async () => (await claudeNames(C)).includes(S1.name))
+    check('C: the giver gives its account again, by itself', back, JSON.stringify(await claudeNames(C)))
   })
 } catch (err) {
   check('the run', false, err instanceof Error ? err.message : String(err))
