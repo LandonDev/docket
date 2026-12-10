@@ -7,7 +7,7 @@ import { hostWords } from "@shared/hostState";
 import type { HostEntry, HostsAnswer } from "@shared/hostFacts";
 import { registry } from "./connection/registry";
 import { IDLE_STATUS, type Environment, type EnvironmentStatus } from "./connection/types";
-import { resetHostFactsForTest, takeAnswer, takeRow } from "./hostFacts";
+import { ensureHostFeed, hostFactsStore, resetHostFactsForTest, takeAnswer, takeRow } from "./hostFacts";
 import { hostStateNow, useHostState } from "./hostState";
 
 const listeners = new Set<() => void>();
@@ -88,5 +88,36 @@ describe("useHostState", () => {
   it("says nothing of a computer the window does not hold", () => {
     render(<Probe id="env_gone" />);
     expect(screen.getByTestId("env_gone").textContent).toBe("none");
+  });
+
+});
+
+describe("the window's one feed", () => {
+  it("asks each open link once, takes his order's push, and forgets a closed link's view of other computers", async () => {
+    const pushes = new Set<(push: never) => void>();
+    const closes = new Set<() => void>();
+    const asked: string[] = [];
+    const link = {
+      connected: true,
+      request: async (method: string) => (asked.push(method), answer),
+      onPush: (fn: (push: never) => void) => (pushes.add(fn), () => pushes.delete(fn)),
+      onOpen: () => () => {},
+      onClose: (fn: () => void) => (closes.add(fn), () => closes.delete(fn)),
+    };
+    const links = vi.spyOn(registry, "link").mockImplementation((id) => (id === "env_box" ? (link as never) : undefined));
+    try {
+      ensureHostFeed();
+      ensureHostFeed();
+      await act(async () => {});
+      expect(asked).toEqual(["hosts.facts"]);
+      expect(hostFactsStore.getState().rows.env_box?.env_mini).toBeTruthy();
+      act(() => pushes.forEach((fn) => fn({ push: "hosts-order", order: ["env_mini", "env_box"] } as never)));
+      expect(hostFactsStore.getState().orders.env_box).toEqual(["env_mini", "env_box"]);
+      act(() => closes.forEach((fn) => fn()));
+      expect(hostFactsStore.getState().rows.env_box).toBeUndefined();
+    } finally {
+      links.mockRestore();
+      vi.spyOn(registry, "link").mockImplementation(() => undefined);
+    }
   });
 });
