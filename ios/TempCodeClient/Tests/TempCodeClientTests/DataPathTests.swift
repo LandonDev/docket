@@ -146,6 +146,19 @@ private final class Runs {
         #expect(client.threads["open"] != nil)
     }
 
+    @Test func `a thread let go while a screen still holds it reads on, and its reopen takes the same model back`() async throws {
+        let client = try idleClient()
+        await client.openThread("covered")
+        client.closeThread("covered")
+        let held = try #require(client.thread("covered"))
+        client.purgeClosedThreads()
+        #expect(client.threads.keys.isEmpty)
+        #expect(client.thread("covered") === held)
+        await client.openThread("covered")
+        #expect(client.threads.keys == ["covered"])
+        #expect(client.thread("covered") === held)
+    }
+
     @Test func `forgetting a thread with no notes or looks tells no reader of either`() throws {
         let client = try idleClient()
         client.adopt(meta("a"))

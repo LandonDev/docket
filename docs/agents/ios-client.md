@@ -2211,13 +2211,19 @@ most easily breaks:
   pruned at the next refresh. `agentsShown` hears a parent's answer turn, not a
   child's status line.
 - **Closed threads.** A thread closed is kept for a reopen in an LRU of 8
-  (`closedHeld`); older ones are released with their projections. A memory
-  warning (`AppModel.followMemoryWarnings`) purges every closed thread
-  (`purgeClosedThreads`); an open one is kept. A board's status lands at once,
-  never behind the list's 250 ms trail.
+  (`closedHeld`); older ones are let go with their projections. A memory
+  warning (`AppModel.followMemoryWarnings`) lets go of every closed thread
+  (`purgeClosedThreads`); an open one is kept. A thread let go is kept by weak
+  reference (`letGo`): a screen under a pushed one has closed its thread
+  (`onDisappear`) yet still holds the model, so it reads on and its reopen
+  takes the same model back, older pages and all; a model no screen holds is
+  freed. A board's status lands at once, never behind the list's 250 ms
+  trail.
 - **Keyed cache drains.** `CacheWriter.write(touching:)` tags a write with the
-  session it touches; `drained(for:)` waits only for writes to that session and
-  untagged ones, so one thread's history page never waits behind another's.
+  session it touches, or with `nil` for one that may touch any (the launch's
+  thread cap); `drained(for:)` waits only for writes to that session and the
+  `nil` ones, so one thread's history page never waits behind another's. A
+  plain `write {}` touches no session and is never waited for by a key.
 - **A board's history** folds what the cache holds before it asks the host,
   and writes each page it gets back to the cache while the thread holds at most
   1,000 rows. A drop mid-load goes on from the page it reached
@@ -2226,7 +2232,8 @@ most easily breaks:
 - **The cache's launch.** The database opens on first use, off the paint. The
   launch reads the list, its cursor, the read marks and the icons in one hop
   (`SessionCache.launch`). The cap of 200 threads a host kept on disk
-  (`trimThreads`) runs behind the paint through `cacheWrites`. A file is moved
+  (`trimThreads`) runs behind the paint through `cacheWrites`, tagged `nil`,
+  so a thread opened at launch reads the cache after it. A file is moved
   aside only on `SQLITE_CORRUPT` or `SQLITE_NOTADB`: one iOS keeps shut until
   the first unlock, or one busy or full, stays where it is. Keychain keys are
   read once a process (`KeyMemo`, cleared on set and remove; a miss is not
@@ -2239,16 +2246,18 @@ most easily breaks:
   app comes back inside the 10 s grace, or the network returns, the probe runs
   as before, and after 175 ms of silence (`probeHedgeMs`) a new socket opens
   beside it: whichever answers first wins, and a probe that reaches its 5 s
-  deadline hands over to the socket already opening. A stale replace holds
-  `reconnecting` off `statuses` for 1 s (`quietReplaceMs`), so a quick replace
-  never flashes; any other state shows at once. `socket.status` is always the
-  true state.
+  deadline hands over to the socket already opening; a probe's late answer
+  never touches a newer probe (`probeTurn`). `statuses` is the truth: a stale
+  replace shows `reconnecting` at once, since readers wait on its `open` for
+  the next socket. Keeping a quick replace from flashing "Reconnecting…" is
+  the status line's to do, not the socket's.
 - **Tests.** `DataPathTests` (the index, scoped refresh, pruning, the LRU, the
   purge, guarded writes, keyed drains), `SessionCacheLaunchTests`,
   `SocketHedgeTests`, `EnvironmentClientTests` (a board's history from the
   cache, resume after a drop, a failed resume), `BatchClientTests` (status at
-  once). The cache, socket and drain suites also run on the box in scratch
-  packages; the rest need the Mac.
+  once), `LiveVideoTests` (a frame that lands after its play ended reaches
+  neither the layer nor the count). The cache, socket, video and drain suites
+  also run on the box in scratch packages; the rest need the Mac.
 
 ## A thread's open is one ask (the perf sweep's M13, 2026-11-26)
 

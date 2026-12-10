@@ -42,6 +42,28 @@ private final class ScriptedSocket: VideoStreamSocket, @unchecked Sendable {
     var closeCode: Int? { code }
 }
 
+/// A stream's socket that hands out its messages until the last, which waits for `release` whatever the task says.
+private final class GatedSocket: VideoStreamSocket, @unchecked Sendable {
+    private let lock = NSLock()
+    private var queue: [Data]
+    private var gate: CheckedContinuation<Void, Never>?
+    let url = URL(string: "ws://h")!
+
+    init(messages: [Data]) { queue = messages }
+
+    var waiting: Bool { lock.withLock { gate != nil } }
+    func release() { lock.withLock { gate }?.resume() }
+
+    func receive() async throws -> Data {
+        if lock.withLock({ queue.count == 1 }) { await withCheckedContinuation { gate in lock.withLock { self.gate = gate } } }
+        return lock.withLock { queue.removeFirst() }
+    }
+
+    func send(_ data: Data) async throws {}
+    func cancel() {}
+    var closeCode: Int? { nil }
+}
+
 /// A value the socket factory (a `@Sendable` closure) writes, read by the test.
 private final class Held<T>: @unchecked Sendable {
     private let lock = NSLock()
@@ -162,6 +184,21 @@ private final class Layer: VideoSampleSink, @unchecked Sendable {
         probe.cancel()
         await probe.value
         video.stop()
+    }
+
+    @Test func `a frame that lands after its play ended reaches neither the layer nor the count`() async throws {
+        let messages = try BoxStream.messages()
+        let socket = GatedSocket(messages: Array(messages.prefix(3)))
+        let layer = Layer()
+        let count = FrameCount()
+        let pump = VideoPump(sink: layer, send: { _ in }, now: { 0 })
+        let run = Task { await pump.run(socket, counting: count) { _ in } }
+        await until { socket.waiting }
+        #expect(layer.enqueued == 2 && count.value == 2)
+        run.cancel()
+        socket.release()
+        _ = await run.value
+        #expect(layer.enqueued == 2 && count.value == 2)
     }
 
     @Test func `frames are taken, shown and acked while the main actor is busy`() async throws {

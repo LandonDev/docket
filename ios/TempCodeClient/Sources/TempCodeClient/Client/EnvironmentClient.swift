@@ -502,9 +502,13 @@ public final class EnvironmentClient {
     @ObservationIgnored private var pausedBatchOf: [String: SessionProjection<Int>] = [:]
     @ObservationIgnored private var shownOf: [String: SessionProjection<Bool>] = [:]
     /// Threads closed but still held for a quick reopen, the oldest first;
-    /// past `closedKept` the oldest is dropped.
+    /// past `closedKept` the oldest is let go (`letGo`).
     @ObservationIgnored private(set) var closedHeld: [String] = []
     static let closedKept = 8
+    /// Closed threads let go, by weak reference. A screen covered by a push has closed its thread yet still holds
+    /// the model, so it reads on and a reopen takes it back whole; a model no screen holds is freed.
+    @ObservationIgnored private var letGoOf: [String: LetGo] = [:]
+    private struct LetGo { weak var model: ThreadModel? }
     /// How a change nobody is looking at is published. The app sets this to
     /// `withTransaction(Transaction(animation: nil))`, so rows that landed
     /// while the person was elsewhere are simply there when they come back,
@@ -578,8 +582,9 @@ public final class EnvironmentClient {
         refreshSeen()
         icons = launch?.icons ?? [:]
         // The cap on threads kept on disk, behind the paint: it costs only disk, so it never holds the launch.
+        // It may touch any thread, so a thread's open waits for it before reading the cache (`drained(for:)`).
         let env = environment.id
-        cacheWrites.write { try? await $0.trimThreads(env) }
+        cacheWrites.write(touching: nil) { try? await $0.trimThreads(env) }
         let socket = self.socket
         loops = [
             Task { [weak self] in
@@ -635,6 +640,7 @@ public final class EnvironmentClient {
         reindexPlacing([], gone: Set(placingIndex.keys))
         models = [:]
         closedHeld = []
+        letGoOf = [:]
         heldStamp += 1
         listCursor = nil
         shellSource = .none
@@ -741,7 +747,7 @@ public final class EnvironmentClient {
         closedHeld = []
         for id in Array(models.keys) where opens[id] == nil {
             releaseProjections(id)
-            quietly { drop(id) }
+            quietly { letGo(id) }
         }
     }
 
@@ -758,7 +764,7 @@ public final class EnvironmentClient {
     /// that asked before the thread was held runs again when it is.
     public func thread(_ id: String) -> ThreadModel? {
         _ = heldStamp
-        return models[id]
+        return models[id] ?? letGoOf[id]?.model
     }
 
     /// The held threads by id, as values: `threads[id]` reads one thread's
@@ -808,7 +814,16 @@ public final class EnvironmentClient {
     }
 
     fileprivate func drop(_ id: String) {
+        letGoOf[id] = nil
         guard models.removeValue(forKey: id) != nil else { return }
+        heldStamp += 1
+    }
+
+    /// A closed thread leaves the held set, kept only while a screen still holds its model.
+    private func letGo(_ id: String) {
+        guard let model = models.removeValue(forKey: id) else { return }
+        letGoOf = letGoOf.filter { $0.value.model != nil }
+        letGoOf[id] = LetGo(model: model)
         heldStamp += 1
     }
 
@@ -938,6 +953,7 @@ public final class EnvironmentClient {
     public func openThread(_ id: String) async {
         opens[id, default: 0] += 1
         closedHeld.removeAll { $0 == id }
+        if models[id] == nil, let kept = letGoOf.removeValue(forKey: id)?.model { models[id] = kept }
         if models[id] == nil {
             var state = ThreadState()
             // What this client queued for this thread (a removal, rows pushed before a close) is on
@@ -1000,7 +1016,7 @@ public final class EnvironmentClient {
         closedHeld.append(id)
         while closedHeld.count > Self.closedKept {
             let oldest = closedHeld.removeFirst()
-            if opens[oldest] == nil { quietly { drop(oldest) } }
+            if opens[oldest] == nil { quietly { letGo(oldest) } }
         }
     }
 

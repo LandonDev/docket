@@ -358,6 +358,8 @@ actor VideoPump {
         do {
             while !Task.isCancelled {
                 let data = try await socket.receive()
+                // An ended play's frame never reaches the sink the next play shares, nor the next play's count.
+                guard !Task.isCancelled else { break }
                 if let failed = player.receive(data) {
                     fault = failed
                     socket.cancel()

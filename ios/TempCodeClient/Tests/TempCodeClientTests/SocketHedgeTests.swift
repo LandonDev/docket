@@ -166,45 +166,18 @@ private final class HedgeRig: Sendable {
         #expect(rig.log.mints.withLock { $0 } == 1)
     }
 
-    // MARK: - a stale replace holds "Reconnecting…" back
+    // MARK: - a stale replace says so at once
 
-    @Test func `a replacement that opens within the hold never shows reconnecting`() async throws {
-        let rig = HedgeRig { $0.quietReplaceMs = 1_000 }
+    @Test func `a stale replace shows reconnecting at once, so a reader waiting for open waits for the new socket`() async throws {
+        let rig = HedgeRig()
         let first = await rig.openFirst()
         let next = await rig.returnStale()
         #expect(await eventually { first.cancelledWith?.reason == "local" })
-        await rig.clock.advance(ms: 900)
-        next.hello()
-        #expect(await rig.wait { $0.transport == .open })
-        await rig.clock.advance(ms: 5_000)
-        // A marker after the hold, so the log has caught up before it is read.
-        await rig.socket.markFresh(true)
-        #expect(await rig.waitShown { $0.fresh })
-        #expect(rig.transports == [.connecting, .open, .open])
-    }
-
-    @Test func `a replacement slower than the hold shows reconnecting when the hold ends`() async throws {
-        let rig = HedgeRig { $0.quietReplaceMs = 1_000 }
-        _ = await rig.openFirst()
-        let next = await rig.returnStale()
-        await rig.clock.advance(ms: 999)
-        await rig.clock.settle()
-        #expect(rig.transports == [.connecting, .open])
-        await rig.clock.advance(ms: 1)
         #expect(await rig.waitShown { $0.transport == .reconnecting })
         #expect(rig.log.shown.withLock { $0.last?.lastError } == "stale after 300 s in the background")
         next.hello()
         #expect(await rig.waitShown { $0.transport == .open })
         #expect(rig.transports == [.connecting, .open, .reconnecting, .open])
-    }
-
-    @Test func `a refusal during the hold shows at once`() async throws {
-        let rig = HedgeRig { $0.quietReplaceMs = 1_000 }
-        _ = await rig.openFirst()
-        let next = await rig.returnStale()
-        next.refuseUpgrade(status: 401)
-        #expect(await rig.waitShown { $0.transport == .unauthorized })
-        #expect(rig.transports == [.connecting, .open, .unauthorized])
     }
 
     // MARK: - one decode per answer
