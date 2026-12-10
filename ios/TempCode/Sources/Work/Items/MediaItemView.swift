@@ -109,6 +109,8 @@ private struct VideoVersionView: View {
     @State private var comment = ""
     @State private var posting = false
     @State private var notes: [MediaPhoneNote] = []
+    /// The notes he posted here, kept while a read of the item has yet to carry them.
+    @State private var posted: Set<String> = []
     @State private var postError: String?
     @FocusState private var focused: Bool
 
@@ -125,7 +127,13 @@ private struct VideoVersionView: View {
                 comments
             }
         }
-        .onAppear { notes = view.notes.filter { $0.anchor.versionId == versionId && $0.kind == .comment } }
+        // Each read of the item brings its notes; one he posted here stays until a read carries it.
+        .onChange(of: view.notes, initial: true) { _, all in
+            let heard = all.filter { $0.anchor.versionId == versionId && $0.kind == .comment }
+            let ids = Set(heard.map(\.id))
+            let next = heard + notes.filter { !ids.contains($0.id) && posted.contains($0.id) }
+            if notes != next { notes = next }
+        }
         .task(id: round) { await load() }
         // The copy the player read from lasts as long as this view: nothing of the file stays on the phone.
         .onDisappear {
@@ -265,14 +273,7 @@ private struct VideoVersionView: View {
                 switch source {
                 case .segments(_, let count):
                     // Each segment goes to disk as it lands: a long recording never sits whole in memory.
-                    try await MediaFiles.write(to: file) { handle in
-                        try handle.write(contentsOf: try await client.work.canvas.mediaSegment(item.id, versionId: versionId, index: nil))
-                        loaded = 1
-                        for index in 0..<count {
-                            try handle.write(contentsOf: try await client.work.canvas.mediaSegment(item.id, versionId: versionId, index: index))
-                            loaded = index + 2
-                        }
-                    }
+                    try await client.work.canvas.mediaSegments(item.id, versionId: versionId, count: count, to: file) { loaded = $0 }
                 case .token(let token):
                     try await client.work.canvas.mediaFile(token: token, to: file)
                 }
@@ -300,6 +301,7 @@ private struct VideoVersionView: View {
         do {
             postError = nil
             let note = try await client.work.canvas.comment(item.id, versionId: versionId, frame: frame, body: comment.trimmingCharacters(in: .whitespacesAndNewlines))
+            posted.insert(note.id)
             notes.append(note)
             comment = ""
             focused = false
@@ -344,27 +346,50 @@ private struct PictureView: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task { await load() }
+        .task {
+            guard image == nil else { return }
+            await load()
+        }
     }
 
+    /// The tiles, four asked at a time, then drawn into one picture off the main actor.
     private func load() async {
-        let size = CGSize(width: grid.width, height: grid.height)
-        let renderer = UIGraphicsImageRenderer(size: size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
-        var tiles: [(CGPoint, UIImage)] = []
+        let canvas = client.work.canvas
+        let (itemId, versionId, level) = (itemId, versionId, grid.level)
+        let cells = (0..<grid.rows).flatMap { y in (0..<grid.columns).map { x in (x, y) } }
+        var tiles: [(x: Int, y: Int, data: Data)] = []
         do {
-            for y in 0..<grid.rows {
-                for x in 0..<grid.columns {
-                    let data = try await client.work.canvas.mediaTile(itemId, versionId: versionId, level: grid.level, x: x, y: y)
-                    if let piece = UIImage(data: data) { tiles.append((CGPoint(x: x * tile, y: y * tile), piece)) }
+            try await withThrowingTaskGroup(of: (Int, Int, Data).self) { group in
+                var next = 0
+                while next < cells.count || !group.isEmpty {
+                    // Four in flight: a fifth waits for one to land.
+                    if next < cells.count, next - tiles.count < 4 {
+                        let (x, y) = cells[next]
+                        next += 1
+                        group.addTask { (x, y, try await canvas.mediaTile(itemId, versionId: versionId, level: level, x: x, y: y)) }
+                    } else if let done = try await group.next() {
+                        tiles.append((done.0, done.1, done.2))
+                    }
                 }
             }
         } catch {
             failure = ActionError.wrap(error).message
             return
         }
-        // A tile past the first in its row or column starts `overlap` pixels before its cell.
-        image = renderer.image { _ in
-            for (origin, piece) in tiles {
+        let drawn = await Self.composite(tiles, size: CGSize(width: grid.width, height: grid.height), tile: tile, overlap: overlap)
+        guard !Task.isCancelled else { return }
+        image = drawn
+    }
+
+    /// The tiles decoded and drawn into one picture. A tile past the first in its row or column starts `overlap`
+    /// pixels before its cell.
+    @concurrent nonisolated private static func composite(_ tiles: [(x: Int, y: Int, data: Data)], size: CGSize, tile: Int, overlap: Int) async -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            for (x, y, data) in tiles {
+                guard let piece = UIImage(data: data) else { continue }
+                let origin = CGPoint(x: x * tile, y: y * tile)
                 piece.draw(at: CGPoint(x: origin.x - (origin.x > 0 ? CGFloat(overlap) : 0), y: origin.y - (origin.y > 0 ? CGFloat(overlap) : 0)))
             }
         }
@@ -458,21 +483,27 @@ private struct TokenPicture: View {
             }
         }
         .task {
+            guard image == nil else { return }
             do {
                 let file = MediaFiles.file(item: "picture", version: token, ext: "img")
                 // The picture is decoded from its copy, and the copy goes at once: what shows is in memory alone.
                 defer { MediaFiles.remove(file) }
                 if !FileManager.default.fileExists(atPath: file.path()) { try await client.work.canvas.mediaFile(token: token, to: file) }
-                // Decoded at the size a phone shows, never whole: a 40 MP picture is 160 MB as pixels.
-                let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2048] as CFDictionary
-                guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else {
+                guard let picture = await Self.thumbnail(file) else {
                     failure = "The picture could not be read."
                     return
                 }
-                image = UIImage(cgImage: picture)
+                image = picture
             } catch {
                 failure = ActionError.wrap(error).message
             }
         }
+    }
+
+    /// Decoded off the main actor at the size a phone shows, never whole: a 40 MP picture is 160 MB as pixels.
+    @concurrent nonisolated private static func thumbnail(_ file: URL) async -> UIImage? {
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2048] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+        return UIImage(cgImage: picture)
     }
 }

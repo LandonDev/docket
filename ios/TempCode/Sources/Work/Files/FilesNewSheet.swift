@@ -170,10 +170,7 @@ struct FilesNewSheet: View {
 
     /// Photos gives no name: the camera's own form, with the picked type's extension.
     private static func photoName(_ type: UTType?, now: Date = .now) -> String {
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.dateFormat = "yyyyMMdd_HHmmss"
-        return "IMG_\(format.string(from: now)).\(type?.preferredFilenameExtension ?? "jpg")"
+        "IMG_\(WorkFormatters.fixed("yyyyMMdd_HHmmss").string(from: now)).\(type?.preferredFilenameExtension ?? "jpg")"
     }
 }
 

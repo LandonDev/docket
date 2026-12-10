@@ -45,12 +45,22 @@ struct DigestScreen: View {
     static let glyph = Icon.newspaper.rawValue
 
     @Environment(AppModel.self) private var model
+    @State private var kept = KeptValue<Shown, [DigestModel.Section]>()
+
+    /// What the sections are made from: the tells, the days and the minute.
+    struct Shown: Equatable {
+        var entries: [DigestModel.Entry]
+        var days: [DigestModel.Day]
+        var now: Date
+    }
 
     var body: some View {
         let hosts = DigestHosts.of(model.registry.ordered)
         let screen = DigestModel.screen(DigestHosts.inputs(model.registry.ordered))
-        let now = Date.now
-        let sections = DigestModel.sections(screen.entries, days: screen.days, now: now)
+        let now = DigestModel.minute(.now)
+        let sections = kept.value(for: Shown(entries: screen.entries, days: screen.days, now: now)) {
+            DigestModel.sections(screen.entries, days: screen.days, now: now)
+        }
         // A host whose key was refused is read for nothing, but named: one muted line each, as Today names it.
         let refused = model.registry.ordered.filter { $0.work.isOn && $0.work.keyRevoked }.map(\.environment.name)
         List {

@@ -182,11 +182,24 @@ public enum PeopleRules {
 
     /// The people a search keeps, in the list's order: every word typed is in their name or an address of theirs.
     public static func find(_ rows: [DirectoryPerson], _ query: String) -> [DirectoryPerson] {
+        find(Searchable(rows), query)
+    }
+
+    /// The same search over a list whose folded words were made once, so a key pressed folds only the query.
+    public static func find(_ list: Searchable, _ query: String) -> [DirectoryPerson] {
         let words = fold(query).split(separator: " ").map(String.init)
-        guard !words.isEmpty else { return rows }
-        return rows.filter { person in
-            let hay = fold(([person.name] + person.emails).joined(separator: " "))
-            return words.allSatisfy(hay.contains)
+        guard !words.isEmpty else { return list.rows }
+        return zip(list.rows, list.hays).filter { _, hay in words.allSatisfy(hay.contains) }.map(\.0)
+    }
+
+    /// A directory with each person's name and addresses folded once, in the list's order.
+    public struct Searchable: Sendable {
+        public let rows: [DirectoryPerson]
+        let hays: [String]
+
+        public init(_ rows: [DirectoryPerson]) {
+            self.rows = rows
+            hays = rows.map { fold(([$0.name] + $0.emails).joined(separator: " ")) }
         }
     }
 

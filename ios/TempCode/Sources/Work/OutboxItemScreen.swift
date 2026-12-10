@@ -39,6 +39,8 @@ struct OutboxItemScreen: View {
     /// the state line's place until his next press.
     @State private var barLine: String?
     @ScaledMetric(relativeTo: .footnote) private var labelWidth: CGFloat = 64
+    /// What the page reads from the item, made off the main actor once per revision (`ItemDerived`).
+    @State private var made: ItemDerived?
 
     private var client: EnvironmentClient? { model.registry.client(environmentId) }
 
@@ -106,6 +108,8 @@ struct OutboxItemScreen: View {
         // Read whole again when the list's copy moves on, so the quote and the picture match what goes.
         // Read whole again when the host pushes a newer copy, or a new word from LifeOS on a sent one.
         .task(id: "\(refKey)-\(listed?.updatedAt ?? 0)-\(listed?.lifeos?.rawValue ?? "")") { await load() }
+        // A new revision's fields, title and picture are made off the main actor, then kept for every later draw.
+        .task(id: item.map(derivedKey)) { await derive() }
         #if DEBUG
         .task { await proofHooks() }
         #endif
@@ -151,8 +155,28 @@ struct OutboxItemScreen: View {
         }
     }
 
+    private func derivedKey(_ item: OutboxItem) -> ItemDerived.Key {
+        ItemDerived.Key(ref: refKey, item: item.updatedAt, whole: whole?.updatedAt)
+    }
+
+    /// The kept derivation when it is of this very item and whole read; else, for the draw or two before the task
+    /// lands, made here.
+    private func derivation(_ item: OutboxItem) -> ItemDerived {
+        if let made, made.item == item, made.whole == whole { return made }
+        return ItemDerived.make(item: item, whole: whole, prepare: false)
+    }
+
+    private func derive() async {
+        guard let item else { return }
+        let whole = whole
+        if let made, made.item == item, made.whole == whole { return }
+        let next = await Task.detached(priority: .userInitiated) { ItemDerived.make(item: item, whole: whole, prepare: true) }.value
+        if !Task.isCancelled { made = next }
+    }
+
     private func content(_ item: OutboxItem, client: EnvironmentClient) -> some View {
-        let view = OutboxModel.actView(item)
+        let derived = derivation(item)
+        let view = derived.view
         let place = client.workPlace(item.workspaceId)
         let verbs = barKind(item)
         return ScrollView {
@@ -271,7 +295,7 @@ struct OutboxItemScreen: View {
                         .accessibilityIdentifier("outbox-quote")
                 }
                 if item.kind == .computerAct {
-                    KeptPictureView(listed: item, whole: whole, failed: wholeError, retry: { await load() })
+                    KeptPictureView(listed: item, derived: derived, failed: wholeError, retry: { await load() })
                         .padding(.horizontal, Layout.textEdge)
                         .padding(.vertical, 16)
                 } else if let line = OutboxModel.wholeFailedLine(item.kind, whole: whole, error: wholeError) {
@@ -283,8 +307,8 @@ struct OutboxItemScreen: View {
         }
         .tcGround()
         // The act names the page in the bar's leading slot, after Back, drawn once.
-        .navigationTitle(OutboxModel.title(item))
-        .tcTitle(OutboxModel.title(item))
+        .navigationTitle(derived.title)
+        .tcTitle(derived.title)
         .tcBottomBar {
             // A press whose answer is out or lost offers nothing more until it is read back ("Checking…"); each bar is
             // drawn only for a key the host would let press it (KeyMay), only once this screen has read the item on
@@ -294,7 +318,7 @@ struct OutboxItemScreen: View {
                 switch verbs {
                 case .press where client.work.may(.outboxSend):
                     bar(item, client: client, editable: OutboxModel.editable(item.kind) && (!view.fields.filter({ $0.edit != nil }).isEmpty || view.body?.readOnly == false),
-                        ready: OutboxModel.detailReady(item.kind, whole: whole) && pictureDraws(whole))
+                        ready: OutboxModel.detailReady(item.kind, whole: whole) && derived.pictureDraws)
                 case .timed where client.work.may(.outboxSendNow) && client.work.may(.outboxCancelSend):
                     timedBar(item, client: client)
                 case .mailTimed(let id) where client.work.may(.mailSendNow) && client.work.may(.mailCancel) && client.work.may(.mailReschedule):
@@ -370,12 +394,6 @@ struct OutboxItemScreen: View {
     /// A read that did not come back: its reason in red, in the failed-read row of every Work place.
     private func readFailed(_ words: String) -> some View {
         FailedRead(words: words, retry: { await load() }, identifier: "outbox-item-read-failed", insets: nil, tint: Tint.destructiveText)
-    }
-
-    /// Send waits until what it approves is on screen: a kept picture's bytes must draw.
-    private func pictureDraws(_ whole: OutboxItem?) -> Bool {
-        guard let whole, case .bytes(let data, _, _) = OutboxModel.keptPicture(whole.payload) else { return true }
-        return UIImage(data: data) != nil
     }
 
     /// Send waits (`ready`) until the whole read and a computer act's picture have come; Discard and Edit do not.
@@ -834,32 +852,27 @@ private struct OutboxEditSheet: View {
 /// Retry, never "none kept"; an act that kept none draws nothing.
 private struct KeptPictureView: View {
     let listed: OutboxItem
-    let whole: OutboxItem?
+    /// The whole read's picture, decoded once (`ItemDerived`).
+    let derived: ItemDerived
     let failed: String?
     let retry: () async -> Void
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        let kept = OutboxModel.keptPicture(listed.payload)
-        let read = whole.map { OutboxModel.keptPicture($0.payload) }
-        switch read {
-        case .bytes(let data, let width, let height)?:
-            if let image = UIImage(data: data) {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(aspect(width, height) ?? image.size.width / max(1, image.size.height), contentMode: .fit)
-                    .clipShape(RoundedRectangle.fieldCorner)
-                    .overlay { RoundedRectangle.fieldCorner.stroke(Edge.border, lineWidth: Hairline.thickness(scale: displayScale)) }
-                    .accessibilityLabel("The window as it was read, \(listed.summary)")
-            } else {
-                failure
-            }
-        case .missing?:
+        switch derived.read {
+        case .image(let image, let aspect)?:
+            Image(uiImage: image)
+                .resizable()
+                .aspectRatio(aspect ?? image.size.width / max(1, image.size.height), contentMode: .fit)
+                .clipShape(RoundedRectangle.fieldCorner)
+                .overlay { RoundedRectangle.fieldCorner.stroke(Edge.border, lineWidth: Hairline.thickness(scale: displayScale)) }
+                .accessibilityLabel("The window as it was read, \(listed.summary)")
+        case .missing?, .undecodable?:
             failure
         case .notKept?:
             EmptyView()
         case nil:
-            if kept == .notKept {
+            if derived.listedKeepsNone {
                 EmptyView()
             } else if failed != nil {
                 failure
@@ -878,16 +891,65 @@ private struct KeptPictureView: View {
         FailedRead(words: "The picture did not load", retry: retry, identifier: "outbox-picture-failed", insets: nil, tint: Tint.destructiveText)
     }
 
-    private func aspect(_ width: Double?, _ height: Double?) -> CGFloat? {
-        guard let width, let height, width > 0, height > 0 else { return nil }
-        return width / height
-    }
-
     /// The kept picture's shape as the list carries it (its size, without the bytes).
     private var listedAspect: CGFloat? {
         guard case .object(let o)? = listed.payload, case .object(let p)? = o["picture"],
               case .number(let w)? = p["width"], case .number(let h)? = p["height"] else { return nil }
-        return aspect(w, h)
+        return ItemDerived.aspect(w, h)
+    }
+}
+
+/// What a held item's page reads from an item, made once per revision: the payload as fields and body (a mail's html
+/// turned to words), the act's title, and a computer act's kept picture decoded. The page makes it off the main actor
+/// and keeps it, so a push, a countdown or a bar change redraws without parsing or decoding again.
+nonisolated struct ItemDerived: Sendable {
+    struct Key: Hashable, Sendable {
+        let ref: String
+        let item: Int
+        let whole: Int?
+    }
+
+    /// The whole read's picture as it draws.
+    enum Picture: Sendable {
+        case notKept
+        case missing
+        case image(UIImage, aspect: CGFloat?)
+        /// Bytes that do not decode: a failure, and Send waits.
+        case undecodable
+    }
+
+    let item: OutboxItem
+    let whole: OutboxItem?
+    let view: OutboxModel.PayloadView
+    let title: String
+    /// Nil until the whole read comes.
+    let read: Picture?
+    /// The list's copy says the act kept no picture.
+    let listedKeepsNone: Bool
+
+    /// Send waits until what it approves is on screen: a kept picture's bytes must draw.
+    var pictureDraws: Bool {
+        if case .undecodable? = read { return false }
+        return true
+    }
+
+    static func make(item: OutboxItem, whole: OutboxItem?, prepare: Bool) -> ItemDerived {
+        let read: Picture? = whole.map { whole in
+            switch OutboxModel.keptPicture(whole.payload) {
+            case .notKept: return .notKept
+            case .missing: return .missing
+            case .bytes(let data, let width, let height):
+                guard let image = UIImage(data: data) else { return .undecodable }
+                return .image(prepare ? image.preparingForDisplay() ?? image : image, aspect: aspect(width, height))
+            }
+        }
+        let keepsNone = OutboxModel.keptPicture(item.payload) == .notKept
+        return ItemDerived(item: item, whole: whole, view: OutboxModel.actView(item), title: OutboxModel.title(item), read: read, listedKeepsNone: keepsNone)
+    }
+
+    static func aspect(_ width: Double?, _ height: Double?) -> CGFloat? {
+        guard let width, let height, width > 0, height > 0 else { return nil }
+        return width / height
     }
 }
 

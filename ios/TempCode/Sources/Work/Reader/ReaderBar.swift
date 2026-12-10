@@ -126,17 +126,35 @@ struct ReaderLoading: View {
 final class ReadProgress {
     var share: Double?
     var picture: UIImage?
+    /// The first picture being drawn off the main thread, cancelled by a read that starts again.
+    @ObservationIgnored private var drawing: Task<Void, Never>?
 
-    /// Draws the first picture once, as it lands: a PNG as it is, a slide's one-page PDF at the reader's width.
+    /// Draws the first picture once, as it lands, off the main thread: a PNG as it is, a slide's one-page PDF at the
+    /// reader's width.
     func show(_ first: FirstPicture) {
+        drawing?.cancel()
+        drawing = Task {
+            let drawn = await Task.detached(priority: .userInitiated) { Self.draw(first) }.value
+            if !Task.isCancelled, let drawn { picture = drawn }
+        }
+    }
+
+    /// No picture from a read before: the next read's own, or none.
+    func clear() {
+        drawing?.cancel()
+        drawing = nil
+        if picture != nil { picture = nil }
+    }
+
+    private nonisolated static func draw(_ first: FirstPicture) -> UIImage? {
         switch first.kind {
         case .png:
-            picture = UIImage(data: first.data)
+            return UIImage(data: first.data)?.preparingForDisplay()
         case .pdf:
-            guard let page = PDFDocument(data: first.data)?.page(at: 0) else { return }
+            guard let page = PDFDocument(data: first.data)?.page(at: 0) else { return nil }
             let box = page.bounds(for: .cropBox)
             let width = CGFloat(FirstPicture.widthMax) / 2
-            picture = page.thumbnail(of: CGSize(width: width, height: width * box.height / max(1, box.width)), for: .cropBox)
+            return page.thumbnail(of: CGSize(width: width, height: width * box.height / max(1, box.width)), for: .cropBox)
         }
     }
 }

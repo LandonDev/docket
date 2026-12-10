@@ -123,8 +123,9 @@ public final class WorkHost: CaptureHost {
         // The Digest's newest days with their rows, for a cold open while the host is away (Work/Digest/DigestKept.swift).
         digest.keeping = DigestKept(cache: DigestDiskCache.shared, key: WorkCache.digestKey(environment))
         // A key paired again starts a new generation (`addedAt`): what an older key kept goes, with any write of it
-        // still queued.
-        WorkCacheStore.purge(.keyReplaced(host: environment.id, generation: Int(environment.addedAt)), close: false)
+        // still queued. The statement runs off the main actor: every launch names its generation, and only the launch
+        // after a pairing finds rows to take.
+        WorkCacheStore.purge(.keyReplaced(host: environment.id, generation: Int(environment.addedAt)), close: false, later: true)
         #endif
         self.environment = environment
         self.defaults = defaults
@@ -322,8 +323,11 @@ public final class WorkHost: CaptureHost {
 
     /// One show as the host said it: kept while it runs, dropped once it ended; an older word never replaces a newer.
     func takeShow(showId: String, _ live: ShowLive?) {
-        guard let live, !live.ended else { return shows[showId] = nil }
-        if let held = shows[showId], held.rev > live.rev { return }
+        guard let live, !live.ended else {
+            if shows[showId] != nil { shows[showId] = nil }
+            return
+        }
+        if let held = shows[showId], held.rev > live.rev || held == live { return }
         shows[showId] = live
     }
 
@@ -498,16 +502,25 @@ public final class WorkHost: CaptureHost {
         guard !keyRevoked, isOn else { return }
         let key = OutboxModel.key(item.ref)
         let index = items.firstIndex { OutboxModel.key($0.ref) == key }
+        // A subscript write notifies every reader of the array or map even when the value is the same, so the
+        // answer that repeats what is held (a press's answer and its push) writes nothing and redraws nothing.
+        var changed = true
         if OutboxModel.listed(item) {
-            if let index { items[index] = item } else { items.insert(item, at: 0) }
-            heard[key] = nil
+            if let index {
+                if items[index] != item { items[index] = item } else { changed = false }
+            } else {
+                items.insert(item, at: 0)
+            }
+            if heard[key] != nil { heard[key] = nil }
         } else {
-            if let index { items.remove(at: index) }
-            // Kept for an open detail; a few dozen at most, the oldest let go.
-            if heard.count >= 64 { heard.removeAll(keepingCapacity: true) }
-            heard[key] = item
+            if let index { items.remove(at: index) } else { changed = false }
+            if heard[key] != item {
+                // Kept for an open detail; a few dozen at most, the oldest let go.
+                if heard.count >= 64 { heard.removeAll(keepingCapacity: true) }
+                heard[key] = item
+            }
         }
-        if listed { Self.itemsChanged?(self) }
+        if listed, changed { Self.itemsChanged?(self) }
     }
 
     /// Each change to the listed items once the list has answered on this link (its answer, a push, a press's
@@ -519,7 +532,12 @@ public final class WorkHost: CaptureHost {
         guard !keyRevoked, isOn else { return }
         let index = requests.firstIndex { $0.id == request.id }
         if request.state == .open {
-            if let index { requests[index] = request } else { requests.append(request); requests.sort { $0.createdAt < $1.createdAt } }
+            if let index {
+                if requests[index] != request { requests[index] = request }
+            } else {
+                requests.append(request)
+                requests.sort { $0.createdAt < $1.createdAt }
+            }
         } else if let index {
             requests.remove(at: index)
         }

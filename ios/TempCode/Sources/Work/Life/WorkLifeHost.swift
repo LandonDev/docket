@@ -375,6 +375,7 @@ final class WorkLifeHost: LifeActions {
     func open(document: LifeDocument) {
         guard offers(document: document), let workspaceId else { return }
         let item = LifeDocItem.item(document.kind == .sheet ? .sheet : .document, id: document.id, title: document.title, workspaceId: workspaceId)
+        HostedWebPool.shared.warm(now: true)
         client.work.canvas.warmTicket(item)
         openingDocument = item
     }

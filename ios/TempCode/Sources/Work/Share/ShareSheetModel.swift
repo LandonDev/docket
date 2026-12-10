@@ -15,8 +15,8 @@ struct SharePick: Identifiable, Hashable {
     var thumbnail: UIImage?
 }
 
-/// A photo's picture for its row, decoded small.
-enum SharePickThumbnail {
+/// A photo's picture for its row, decoded small, on any thread.
+nonisolated enum SharePickThumbnail {
     static func of(_ url: URL) -> UIImage? {
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 176] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }

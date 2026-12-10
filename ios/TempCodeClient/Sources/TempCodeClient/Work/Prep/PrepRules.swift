@@ -200,6 +200,26 @@ public enum PrepRules {
         return "“\(title)” was not added"
     }
 
+    /// A row and its stable id: the row's own value, with which repeat of it this is. A line added above keeps
+    /// every other row's id, so rows are not rebuilt and their state stays with them.
+    public struct Keyed<Value: Hashable>: Identifiable, Hashable {
+        public struct ID: Hashable {
+            public let value: Value
+            public let nth: Int
+        }
+        public let id: ID
+        public var value: Value { id.value }
+    }
+
+    public static func keyed<Value: Hashable>(_ rows: [Value]) -> [Keyed<Value>] {
+        var seen: [Value: Int] = [:]
+        return rows.map { row in
+            let nth = seen[row, default: 0]
+            seen[row] = nth + 1
+            return Keyed(id: .init(value: row, nth: nth))
+        }
+    }
+
     static func wrote(_ startedAt: Double?, _ writtenAt: Double?) -> Bool {
         guard let startedAt, let writtenAt else { return false }
         return writtenAt >= startedAt

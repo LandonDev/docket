@@ -80,7 +80,7 @@ private struct MeetingPage: View {
             guard plays, mayPlay else { return }
             await player.open(item.id, canvas: client.work.canvas, video: video, duration: shown.durationSec)
         }
-        .onDisappear { player.close() }
+        .onDisappear { player.pause() }
         .onChange(of: initial) { _, now in meeting = now }
         .alert("Couldn’t Do That", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
@@ -362,7 +362,9 @@ struct FormItemView: View {
                         Section { refresh.row(words, reload: reload, identifier: "form-refresh-failed").listRowSeparator(.hidden) }
                     }
                     Section {
-                        ForEach(Array(responses.rows.enumerated()), id: \.offset) { index, row in
+                        // Keyed by content: a response that comes in on top leaves the rows under it as they were.
+                        ForEach(Array(zip(RowKeys.of(responses.rows), responses.rows.indices)), id: \.0) { _, index in
+                            let row = responses.rows[index]
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(Array(responses.columns.enumerated()), id: \.offset) { column, question in
                                     if column < row.count, !row[column].isEmpty {

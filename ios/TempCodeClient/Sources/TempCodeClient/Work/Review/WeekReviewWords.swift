@@ -173,12 +173,7 @@ extension WeekReview {
     public static func weekWords(_ week: Week, tz: String) -> String { "\(weekLead)\(monthDay(week.from, tz))" }
 
     static func format(_ at: Double, _ pattern: String, _ tz: String) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = zone(tz)
-        f.dateFormat = pattern
-        return f.string(from: Date(timeIntervalSince1970: at / 1000))
+        WorkFormatters.fixed(pattern, timeZone: zone(tz)).string(from: Date(timeIntervalSince1970: at / 1000))
     }
 
     /// "2:00 PM".

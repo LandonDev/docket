@@ -11,7 +11,7 @@ struct FetchFirst<Content: View>: View {
     let item: CanvasItem
     @ViewBuilder let content: () -> Content
 
-    private enum Phase: Equatable { case fetching, ready, failed(String) }
+    private enum Phase: Equatable { case fetching, ready(String), failed(String) }
     @State private var phase: Phase = .fetching
 
     var body: some View {
@@ -32,13 +32,18 @@ struct FetchFirst<Content: View>: View {
     }
 
     private func fetch() async {
+        // A return to a file already fetched keeps the reader as it was: no loading flash, no scroll reset.
+        guard phase != .ready(item.id) else { return }
         // A key that may not read his mail's files is told so, not refused by the host.
         guard client.work.may(.canvasFetch) else { return phase = .failed("\(ThisDevice.Opening.thisDevice)’s key can’t read mail files.") }
         phase = .fetching
         do {
             try await client.work.canvas.fetch(item)
-            phase = .ready
+            phase = .ready(item.id)
+        } catch is CancellationError {
+            // Leaving the page mid-fetch is no failure; the next appearance fetches again.
         } catch {
+            if Task.isCancelled { return }
             phase = .failed(ActionError.wrap(error).message)
         }
     }

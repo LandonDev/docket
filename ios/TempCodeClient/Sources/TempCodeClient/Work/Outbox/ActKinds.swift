@@ -139,6 +139,10 @@ public extension OutboxModel {
     /// summary's words after the ": " (the desktop's row), never the first text of its payload (an
     /// account, an id).
     nonisolated static func rowWords(_ item: OutboxItem) -> (title: String, line: String?) {
+        RowWordsMemo.words(item) { freshRowWords(item) }
+    }
+
+    private nonisolated static func freshRowWords(_ item: OutboxItem) -> (title: String, line: String?) {
         // An agent's change to a shared file leads with the file, so a long verb never cuts its name off (the desktop's `rowWords`).
         let changed = item.kind == .officeEdit || item.kind == .googleEdit ? kindHeading(kind: item.kind, payload: item.payload, sent: item.state == .sent) : nil
         let (act, about) = changed.map { ($0, changeLine(item)) } ?? shareWords(item) ?? splitSummary(item.summary)
@@ -146,11 +150,20 @@ public extension OutboxModel {
         if let when = calendarWhen(kind: item.kind, payload: item.payload) { return (act, when) }
         switch item.kind {
         case .mailSend, .officeMailSend:
+            // The subject is read where the payload's own view would find it, so a list title never turns a whole
+            // html body into words; only a mail with no subject, no summary words and no plain text reads it whole.
+            switch mailSubject(item.payload) {
+            case .found(let subject): return (act, subject)
+            case .none:
+                if let line = about ?? plainFirstLine(item.payload) { return (act, line) }
+            case .unsure: break
+            }
             let view = payloadView(item.payload)
             let subject = view.fields.first { $0.key == "subject" }?.value
             return (act, subject ?? about ?? view.body.flatMap { $0.text.split(separator: "\n").first.map(String.init) })
         case .addonCall, .teamsPost, .chatReply:
             // What tells two alike apart: an add-on call's subject, else the first line of what it sends.
+            if let about { return (act, about) }
             let view = payloadView(item.payload)
             let subject = view.fields.first { $0.key == "subject" }?.value
             let first = (view.body?.text ?? view.fields.first { $0.key == "text" }?.value).flatMap { $0.split(separator: "\n").first.map(String.init) }
@@ -158,6 +171,37 @@ public extension OutboxModel {
         default:
             return (act, about)
         }
+    }
+
+    enum MailSubject: Equatable { case found(String), none, unsure }
+
+    /// A mail's subject as `payloadView` lists it, read without walking the body: the top level's, else its
+    /// `message`'s. `.unsure` for a shape whose fields only the whole walk orders (arguments, a non-string subject).
+    nonisolated static func mailSubject(_ payload: JSONValue?) -> MailSubject {
+        guard case .object(let o)? = payload else { return .none }
+        if o["arguments"] != nil || o["args"] != nil { return .unsure }
+        func read(_ value: JSONValue?) -> MailSubject {
+            switch value {
+            case nil, .null?: return .none
+            case .string(let s)?: return s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .none : .found(s)
+            default: return .unsure
+            }
+        }
+        let top = read(o["subject"])
+        guard top == .none else { return top }
+        guard case .object(let message)? = o["message"] else { return .none }
+        if case .string? = message["address"] { return .unsure }
+        return read(message["subject"])
+    }
+
+    /// The first line of a mail's plain `text` (top level, else its `message`'s), never its html.
+    nonisolated static func plainFirstLine(_ payload: JSONValue?) -> String? {
+        guard case .object(let o)? = payload else { return nil }
+        let message: [String: JSONValue]? = if case .object(let m)? = o["message"] { m } else { nil }
+        for case .string(let text)? in [o["text"], message?["text"]] {
+            if let first = text.split(separator: "\n").first { return String(first) }
+        }
+        return nil
     }
 
     private nonisolated static let shapeWords: [String: (one: String, many: String)] = [

@@ -106,13 +106,13 @@ struct FilesPlaceScreen: View {
             }
         }
         .onChange(of: query) { if !query.isEmpty { saved = nil } }
-        // Each job reads in its own task, as all of them did in one when the jobs shown change, and again when its
-        // host's link comes up: a read made at launch before the link was up failed with "Reconnecting…" and
+        // Each job reads in its own task when it comes into the jobs shown, and again when its host's link comes
+        // up (a job that stays shown through a filter pick reads nothing again): a read made at launch before the link was up failed with "Reconnecting…" and
         // stayed failed until a press (the pad set's second launch, 29 Nov). One job's link coming up cancels no
         // other job's read, and a read its own next one cancelled lands nothing.
         .background {
             ForEach(bands) { band in
-                Color.clear.task(id: JobRead(job: band.id, link: band.client.work.linkUps, shown: shown.map(\.id))) { await load([band]) }
+                Color.clear.task(id: JobRead(job: band.id, link: band.client.work.linkUps)) { await load([band]) }
             }
         }
         #if DEBUG
@@ -139,7 +139,8 @@ struct FilesPlaceScreen: View {
             for band in bands {
                 let files = band.client.work.files
                 let id = band.job.workspaceId
-                ShareRefused.shared.read(client: band.client, workspaceId: id)
+                let client = band.client
+                group.addTask { await ShareRefused.shared.read(client: client, workspaceId: id) }
                 group.addTask { await files.loadPlaces(id) }
                 group.addTask { await files.loadFar(id) }
             }
@@ -203,11 +204,10 @@ struct FilesPlaceScreen: View {
     }
 }
 
-/// What one job's read waits on: the job, its host's link generation (`WorkHost.linkUps`) and the jobs shown.
+/// What one job's read waits on: the job and its host's link generation (`WorkHost.linkUps`).
 nonisolated private struct JobRead: Equatable {
     let job: String
     let link: Int
-    let shown: [String]
 }
 
 /// The saved searches' asks, out of the view's observed state: a ticket taken redraws nothing.
@@ -431,6 +431,8 @@ struct FileRow: View {
     var through: String?
     /// The job's sector, for its dot where several jobs show.
     var sector: String?
+    /// This file's copy progress alone, so another file's progress does not redraw this row.
+    @State private var opening: FileBox<Double>?
 
     private var route: Route? {
         if let folder = entry.folder {
@@ -442,12 +444,14 @@ struct FileRow: View {
 
     var body: some View {
         let route = route
-        let opening = client.work.files.opening[FilesRules.openingTag(entry.key)]
         Button { if let route { navigator.open(route) } } label: {
-            FilesRowLabel(icon: FilesGlyph.of(entry.kind), tint: FilesGlyph.tint(entry.kind), title: ReaderVerbs.title(entry.name), fact: FilesRules.fact(entry, inLens: inLens), bold: entry.fresh == true, sector: sector, progress: opening)
+            FilesRowLabel(icon: FilesGlyph.of(entry.kind), tint: FilesGlyph.tint(entry.kind), title: ReaderVerbs.title(entry.name), fact: FilesRules.fact(entry, inLens: inLens), bold: entry.fresh == true, sector: sector, progress: opening?.value)
         }
         .buttonStyle(.pressable)
         .disabled(route == nil)
+        .task(id: entry.key) {
+            if entry.ref != nil { opening = client.work.files.openingBox(FilesRules.openingTag(entry.key)) }
+        }
         // `placeSelected` is the row's one `tcRow`: its insets, no rule, and the selected step in the split poses.
         .placeSelected(route != nil && navigator.detailRoot == route)
         .accessibilityAddTraits(route != nil && navigator.detailRoot == route ? .isSelected : [])

@@ -268,20 +268,20 @@ enum TodayLife {
             let eventsQuery = store.events
             if let value = eventsQuery.value {
                 if first { leadEvents = .answered } else { otherEvents = true }
-                for e in recode([TodaySources.Event].self, value) ?? [] where keeps(e.sector) && seen.events.insert(e.id).inserted { events.append(e) }
+                for e in recode([TodaySources.Event].self, value, at: eventsQuery.key, store) ?? [] where keeps(e.sector) && seen.events.insert(e.id).inserted { events.append(e) }
             } else if let failure = eventsQuery.failure {
                 if first { leadEvents = .failed(String(describing: failure)) } else { lost.append(TodaySources.Lost(environmentId: reader.environmentId, sector: reader.sectors?.first, error: String(describing: failure))) }
             } else if !first { eventsRead.pending = true }
             let tasksQuery = store.tasks
             if let value = tasksQuery.value {
                 if first { leadTasks = .answered } else { otherTasks = true }
-                for t in recode([TodaySources.Task].self, value) ?? [] where keeps(t.sector) && seen.tasks.insert(t.id).inserted { tasks.append(t) }
+                for t in recode([TodaySources.Task].self, value, at: tasksQuery.key, store) ?? [] where keeps(t.sector) && seen.tasks.insert(t.id).inserted { tasks.append(t) }
             } else if let failure = tasksQuery.failure {
                 if first { leadTasks = .failed(String(describing: failure)) } else { lost.append(TodaySources.Lost(environmentId: reader.environmentId, sector: reader.sectors?.first, error: String(describing: failure))) }
             } else if !first { tasksRead.pending = true }
             let projectsQuery = store.projects
             if let value = projectsQuery.value {
-                let read = (recode([TodaySources.Project].self, value) ?? []).filter { keeps($0.sector) }
+                let read = (recode([TodaySources.Project].self, value, at: projectsQuery.key, store) ?? []).filter { keeps($0.sector) }
                 projects = (projects ?? []) + read.filter { one in !(projects ?? []).contains { $0.id == one.id } }
                 if let sectors = reader.sectors { namesCame.formUnion(sectors) } else { wholeNames = true }
             } else {
@@ -336,7 +336,7 @@ enum TodayLife {
         needed += 1
         let args: Args = ["paginationOpts": .object(["numItems": .number(100), "cursor": .null])]
         let query = hold(store.live, store.live.query("mailWaits:list", args, as: WaitPage.self))
-        if let value = query.value { return ((recode([TodaySources.Wait].self, value.page) ?? [], !value.isDone), nil) }
+        if let value = query.value { return ((recode([TodaySources.Wait].self, value.page, at: query.key, store) ?? [], !value.isDone), nil) }
         return (nil, query.failure.map { String(describing: $0) })
     }
 
@@ -346,7 +346,7 @@ enum TodayLife {
         #endif
         needed += 1
         let query = hold(store.live, store.live.query("people:directory", ["sector": .string(sector)], as: [JSONValue].self))
-        return query.value.flatMap { recode([TodaySources.Person].self, $0) } ?? []
+        return query.value.flatMap { recode([TodaySources.Person].self, $0, at: query.key, store) } ?? []
     }
 
     /// Holds a query of Today's own while Today is on screen, once.
@@ -358,10 +358,21 @@ enum TodayLife {
         return query
     }
 
-    /// A LifeKit value read as the port's input (the same JSON the desktop reads).
-    private static func recode<Out: Decodable>(_ type: Out.Type, _ value: some Encodable) -> Out? {
-        guard let data = try? JSONEncoder().encode(value) else { return nil }
-        return try? JSONDecoder().decode(Out.self, from: data)
+    /// Each query's last value and what it read as, by session and query key.
+    private static var recoded: [String: (value: Any, out: Any?)] = [:]
+
+    /// A LifeKit value read as the port's input (the same JSON the desktop reads), recoded only when the query's
+    /// value changed: every change Today follows (any host's status, a push counter) asks for every list again, and
+    /// an unchanged list compares equal at once (the query keeps its array). The answer is the value's alone, so a
+    /// stale slot can only miss, never answer wrong.
+    private static func recode<In: Encodable & Equatable, Out: Decodable>(_ type: Out.Type, _ value: In, at key: String, _ store: LifeStore) -> Out? {
+        let slot = "\(ObjectIdentifier(store.live))|\(key)|\(Out.self)"
+        if let kept = recoded[slot], let was = kept.value as? In, was == value { return kept.out as? Out }
+        let out: Out? = (try? JSONEncoder().encode(value)).flatMap { try? JSONDecoder().decode(Out.self, from: $0) }
+        // A few lists a session, a few sessions: the bound only keeps a long run's dead sessions from piling up.
+        if recoded.count > 64 { recoded.removeAll() }
+        recoded[slot] = (value, out)
+        return out
     }
 }
 

@@ -88,14 +88,10 @@ public extension OutboxModel {
     /// period for both ends is said once; an event across days names both. Milliseconds in, as the
     /// host keeps them.
     nonisolated static func whenWords(_ startsAt: Double, _ endsAt: Double?, allDay: Bool = false, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
-        let day = DateFormatter()
-        day.locale = locale
-        day.timeZone = timeZone
-        day.setLocalizedDateFormatFromTemplate("EEEMMMd")
-        let time = DateFormatter()
-        time.locale = locale
-        time.timeZone = timeZone
-        time.setLocalizedDateFormatFromTemplate("jmm")
+        // Kept formatters (`WorkFormatters`): a list of calendar acts made two per row. The locale's own calendar, as a
+        // formatter made with that locale takes.
+        let day = WorkFormatters.template("EEEMMMd", locale: locale, timeZone: timeZone, calendar: locale.calendar)
+        let time = WorkFormatters.template("jmm", locale: locale, timeZone: timeZone, calendar: locale.calendar)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let start = Date(timeIntervalSince1970: startsAt / 1000)
@@ -144,9 +140,6 @@ public extension OutboxModel {
     /// An Outlook time ("2026-11-20T14:00:00-05:00", fractions or not) in milliseconds.
     private nonisolated static func iso(_ value: JSONValue?) -> Double? {
         guard let text = string(value) else { return nil }
-        let plain = ISO8601DateFormatter()
-        let fraction = ISO8601DateFormatter()
-        fraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return (plain.date(from: text) ?? fraction.date(from: text)).map { $0.timeIntervalSince1970 * 1000 }
+        return WorkFormatters.iso(text).map { $0.timeIntervalSince1970 * 1000 }
     }
 }

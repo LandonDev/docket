@@ -58,8 +58,11 @@ final class ReceiptFlow {
     /// The sheet opens either way: on the kept scan, or on the line that says it could not be kept.
     func took(_ scan: ReceiptScan) {
         let receipt = made
-        _ = try? receipt.add(file: scan.file, mime: scan.mime, pages: scan.pages)
-        shown = receipt
+        // The file is written off the main actor; the sheet opens once it is kept or held.
+        Task {
+            _ = try? await receipt.add(file: scan.file, mime: scan.mime, pages: scan.pages)
+            shown = receipt
+        }
     }
 
     #if DEBUG

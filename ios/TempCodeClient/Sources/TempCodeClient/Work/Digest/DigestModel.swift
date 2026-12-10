@@ -359,6 +359,12 @@ public enum DigestModel {
 
     private nonisolated static func date(_ ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
 
+    /// The clock the screen reads, to the minute: every time it shows is minutes, so redraws within one minute
+    /// share their sections.
+    public nonisolated static func minute(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 60).rounded(.down) * 60)
+    }
+
     /// "2026-11-23" on the calendar's own wall clock.
     nonisolated static func dayKey(_ date: Date, _ calendar: Calendar) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
@@ -366,12 +372,7 @@ public enum DigestModel {
     }
 
     private nonisolated static func format(_ date: Date, _ template: String, _ calendar: Calendar, _ locale: Locale) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.locale = locale
-        formatter.setLocalizedDateFormatFromTemplate(template)
-        return formatter.string(from: date)
+        WorkFormatters.template(template, locale: locale, timeZone: calendar.timeZone, calendar: calendar).string(from: date)
     }
 
     /// "2:00 PM": the phone's one clock time (`TimeFormat.clock`).

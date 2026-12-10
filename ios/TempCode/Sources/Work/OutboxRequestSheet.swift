@@ -120,6 +120,8 @@ struct OutboxRequestSheet: View {
 
     @State private var request: OutboxRequest?
     @State private var loadError: String?
+    /// Each read started (`load`): the one whose number is still the newest lands.
+    @State private var reads = 0
     /// His ticks, as receipt ids. Only those still drawn count (`reconcile`).
     @State private var ticks: Set<String> = []
     /// Rows he opened since the sheet loaded, with the fresh receipt the host gave each.
@@ -205,13 +207,19 @@ struct OutboxRequestSheet: View {
         .accessibilityIdentifier("outbox-request")
     }
 
+    /// Reads overlap (the open, a push, a press settling): only the newest one started lands, so an older answer that
+    /// comes back late never replaces a newer one.
     private func load() async {
+        reads &+= 1
+        let mine = reads
         do {
             let answer = try await client.work.request(requestId)
+            guard mine == reads else { return }
             if request == nil { ticks = RequestSheetModel.initialTicks(answer) }
             request = answer
             loadError = nil
         } catch {
+            guard mine == reads else { return }
             loadError = ActionError.wrap(error).message
         }
     }
@@ -219,6 +227,8 @@ struct OutboxRequestSheet: View {
     private func take(_ outcome: RequestPressWait.Outcome?) {
         switch outcome {
         case .answered(let after)?:
+            // The press's own answer is newer than any read still out.
+            reads &+= 1
             request = after
             fresh = [:]
             pressError = nil

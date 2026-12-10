@@ -222,6 +222,11 @@ struct HostedFormatRow: View {
 final class HostedWebPool {
     static let shared = HostedWebPool()
     private var ready: AskingWebView?
+
+    private init() {
+        // Every hosted ticket asked early makes the view ready too, with no wait: an open is coming.
+        WorkCanvas.warmsHosted = { HostedWebPool.shared.warm(now: true) }
+    }
     private var warming = false
     #if DEBUG
     /// Pages the hosted views were told to load in this launch (the Work fold check's `web.loads`).
@@ -238,12 +243,13 @@ final class HostedWebPool {
     })()
     """
 
-    /// A Work screen has shown: one view is made ready, off the frame that drew the screen.
-    func warm() {
-        guard ready == nil, !warming else { return }
+    /// A Work screen has shown: one view is made ready, off the frame that drew the screen. `now`: an open is
+    /// coming, so it is made on the next turn of the main loop, not after the screen's 600 ms.
+    func warm(now: Bool = false) {
+        guard ready == nil, now || !warming else { return }
         warming = true
         Task {
-            try? await Task.sleep(for: .milliseconds(600))
+            if !now { try? await Task.sleep(for: .milliseconds(600)) }
             if ready == nil {
                 let view = make()
                 view.loadHTMLString("", baseURL: nil)
@@ -253,9 +259,12 @@ final class HostedWebPool {
         }
     }
 
-    /// The ready view, else a new one.
+    /// The ready view, else a new one; the next is warmed behind it.
     func take() -> AskingWebView {
-        defer { ready = nil }
+        defer {
+            ready = nil
+            warm()
+        }
         return ready ?? make()
     }
 

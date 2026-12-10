@@ -37,8 +37,11 @@ struct FileItemScreen: View {
     @State private var error: String?
     @State private var round = 0
 
+    /// This file's copy progress alone, held before the open asks.
+    @State private var copying: FileBox<Double>?
+
     /// How far the host's copy of a file on another computer has got, while it is made.
-    private var copied: Double? { client.work.files.opening[FilesRules.openingTag(entry.key)] }
+    private var copied: Double? { copying?.value }
 
     var body: some View {
         Group {
@@ -73,6 +76,7 @@ struct FileItemScreen: View {
         .task(id: round) {
             // Seated once: back from a thread or Page Preview it asks nothing again (no second ticket, no tab reopened).
             guard item == nil else { return }
+            if copying == nil { copying = client.work.files.openingBox(FilesRules.openingTag(entry.key)) }
             // A document or sheet goes to the hosted editor: its web view is made ready while the file is seated.
             if [.document, .sheet].contains(entry.kind) { HostedWebPool.shared.warm() }
             do {
@@ -108,7 +112,10 @@ struct FileQuickLookScreen: View {
     let place: FilePlace?
     /// Drawn on its own page it names the file in the bar; inside the reader page, which draws the title, it does not.
     var ownsTitle = true
+    /// The pages decoded and kept: the one shown and `pagesNear` either side; a page further off is asked again.
     @State private var pages: [Int: UIImage] = [:]
+    /// The page shown.
+    @State private var current = 1
     /// A page that did not come, with why; Try Again asks for it once more (`tries`).
     @State private var pageFailures: [Int: String] = [:]
     @State private var tries: [Int: Int] = [:]
@@ -181,7 +188,7 @@ struct FileQuickLookScreen: View {
     // MARK: - the pager
 
     private var pager: some View {
-        TabView {
+        TabView(selection: $current) {
             ForEach(1 ... pageCount, id: \.self) { page in
                 Group {
                     if let image = pages[page] {
@@ -196,10 +203,14 @@ struct FileQuickLookScreen: View {
                         ProgressView()
                     }
                 }
-                .task(id: tries[page, default: 0]) { await load(page) }
+                .tag(page)
+                .task(id: PageAsk(tries: tries[page, default: 0], near: abs(page - current) <= Self.pagesNear)) {
+                    if abs(page - current) <= Self.pagesNear { await load(page) }
+                }
             }
         }
         .id(round)
+        .onChange(of: current) { pages = pages.filter { abs($0.key - current) <= Self.pagesNear } }
         .tabViewStyle(.page(indexDisplayMode: pageCount > 1 ? .automatic : .never))
         .indexViewStyle(.page(backgroundDisplayMode: .always))
         .accessibilityIdentifier("files-pager")
@@ -208,7 +219,7 @@ struct FileQuickLookScreen: View {
     private func firstPage() async {
         // A preview only where the bytes may come here: a shared library's files are facts alone on the phone.
         guard let ref = entry.ref, original == .allowed || original == .readOnly else { return }
-        guard let answer = try? await files.preview(workspaceId, ref, page: 1, width: previewWidth), let png = answer.png, let image = Self.image(png) else { return }
+        guard let answer = try? await files.preview(workspaceId, ref, page: 1, width: previewWidth), let png = answer.png, let image = await Self.image(png) else { return }
         pages[1] = image
         version = answer.version
         pageCount = max(1, Int(answer.pages ?? 1))
@@ -222,11 +233,12 @@ struct FileQuickLookScreen: View {
         defer { startingOver = false }
         do {
             let answer = try await files.preview(workspaceId, ref, page: 1, width: previewWidth)
-            guard let png = answer.png, let image = Self.image(png) else {
+            guard let png = answer.png, let image = await Self.image(png) else {
                 startFailed = answer.none ?? "There is no preview of this page."
                 return
             }
             pages = [1: image]
+            current = 1
             version = answer.version
             pageCount = max(1, Int(answer.pages ?? 1))
         } catch {
@@ -252,7 +264,9 @@ struct FileQuickLookScreen: View {
                 round += 1
                 return
             }
-            if let png = answer.png, let image = Self.image(png) { pages[page] = image } else { pageFailures[page] = answer.none ?? "There is no preview of this page." }
+            if let png = answer.png, let image = await Self.image(png) {
+                if !Task.isCancelled, mine == round { pages[page] = image }
+            } else { pageFailures[page] = answer.none ?? "There is no preview of this page." }
         } catch {
             if !Task.isCancelled, mine == round { pageFailures[page] = ActionError.wrap(error).message }
         }
@@ -261,7 +275,19 @@ struct FileQuickLookScreen: View {
     /// A phone's width at three pixels a point: the host makes it at most 2048 wide.
     private let previewWidth = 1290
 
-    private static func image(_ base64: String) -> UIImage? { Data(base64Encoded: base64).flatMap(UIImage.init(data:)) }
+    /// How many pages either side of the one shown stay decoded.
+    private static let pagesNear = 2
+
+    /// What a page's ask follows: Try Again, and whether the page is near enough the one shown to ask.
+    private struct PageAsk: Equatable {
+        let tries: Int
+        let near: Bool
+    }
+
+    /// A page's picture, its base64 and PNG decoded off the main actor and ready to draw.
+    private static func image(_ base64: String) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) { Data(base64Encoded: base64).flatMap(UIImage.init(data:))?.preparingForDisplay() }.value
+    }
 
     // MARK: - the facts
 

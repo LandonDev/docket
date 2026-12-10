@@ -89,7 +89,8 @@ final class MessagesPresses {
         wait.counting?.payload.key == key ? wait.counting : nil
     }
 
-    /// His Send. Nil: the words wait their five seconds. Else the line that says why nothing started.
+    /// His Send. Nil: the words wait their five seconds, or the owner's check is already up for this Send. Else the
+    /// line that says why nothing started.
     func send(key: String, client: EnvironmentClient, workspaceId: String, chatId: String, chatName: String) async -> String? {
         guard OutboxPresses.linked(client) else { return PendingPresses.notConnected(client.environment.name) }
         let ref = ChatPress.ref(workspaceId: workspaceId, chatId: chatId)
@@ -98,9 +99,11 @@ final class MessagesPresses {
         guard desks.desk(key).canSend else { return nil }
         // Frozen before the check: the host and its key. The check's pass holds only for them (`PressGates.allow`).
         let frozen = PressGates.key(client.environment, revoked: client.work.keyRevoked)
-        if let line = await PressGates.shared.pass(client, .messagesSend, ref: ref, rev: String(words.hashValue), reason: "Send to \(chatName)") {
-            return line
-        }
+        // A second press while the system's sheet is up for the first is no answer of his: it says nothing, and the
+        // first goes on.
+        let checked = await PressGates.shared.passUnlessBusy(client, .messagesSend, ref: ref, rev: String(words.hashValue), reason: "Send to \(chatName)")
+        if checked.busy { return nil }
+        if let line = checked.line { return line }
         // The words the check was asked for are the words that wait: a field changed meanwhile sends nothing, and keeps
         // what he typed.
         guard desks.desk(key).words == words else { return "Not sent: the words changed while you were asked. Press Send again." }

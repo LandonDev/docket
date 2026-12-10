@@ -71,10 +71,12 @@ public final class FilesHost {
     /// The folder slots whose next page is being asked for now: the foot's spinner, only while one runs.
     public private(set) var askingMore: Set<String> = []
     /// How far each copy of a file on another computer has got while it opens, by `FilesRules.openingTag` of
-    /// the row's key (0 to 1): the `work.files` push's `opening`. Gone once the open answers.
-    public private(set) var opening: [String: Double] = [:]
-    /// Small pictures the host made, by `thumbKey` (the row's key and when it changed); a file with none is absent.
-    public private(set) var thumbs: [String: Data] = [:]
+    /// the row's key (0 to 1): the `work.files` push's `opening`. Gone once the open answers. Not observed: a
+    /// row reads its own file's through `openingBox`.
+    @ObservationIgnored public private(set) var opening: [String: Double] = [:]
+    /// Small pictures the host made, by `thumbKey` (the row's key and when it changed); a file with none is
+    /// absent. The latest `thumbsKept` used stay. Not observed: a tile reads its own through `thumbBox`.
+    @ObservationIgnored public private(set) var thumbs: [String: Data] = [:]
     /// The computers each workspace may use that its host reaches for the phone (`work.files.across`).
     public private(set) var far: [String: WorkRead<[FarDesktop]>] = [:]
 
@@ -96,6 +98,19 @@ public final class FilesHost {
     @ObservationIgnored private var asked: Set<String> = []
     /// Kept folder pages for the cold paint (`FolderKept`); nil keeps nothing.
     @ObservationIgnored public var kept: FolderKept?
+    /// Each file's picture and copy progress as one box a view holds, so a write redraws that file alone.
+    @ObservationIgnored private var thumbBoxes: [String: FileBox<Data>] = [:]
+    @ObservationIgnored private var openingBoxes: [String: FileBox<Double>] = [:]
+    /// The pictures and folder slots used latest: what falls off the end is forgotten.
+    @ObservationIgnored private var thumbOrder = RecentKeys(cap: FilesHost.thumbsKept)
+    @ObservationIgnored private var folderOrder = RecentKeys(cap: FilesHost.foldersKept)
+    @ObservationIgnored private var openingOrder = RecentKeys(cap: FilesHost.thumbsKept)
+    /// How many screens show each folder slot now: a push lists again only a folder on screen.
+    @ObservationIgnored private var shown: [String: Int] = [:]
+
+    /// How many pictures and folder listings a run keeps.
+    public static let thumbsKept = 400
+    public static let foldersKept = 24
 
     public init(wire: any FilesWire, environmentId: String, caps: FilesRules.Caps) {
         self.wire = wire
@@ -120,7 +135,55 @@ public final class FilesHost {
         far = [:]
         thumbs = [:]
         opening = [:]
+        thumbBoxes.values.forEach { $0.set(nil) }
+        openingBoxes.values.forEach { $0.set(nil) }
+        thumbOrder.removeAll()
         askingMore = []
+    }
+
+    /// A listing written only when it differs, so an answer that changed nothing redraws nothing.
+    private func land(_ slot: String, _ read: WorkRead<Listing>) {
+        if listings[slot] != read { listings[slot] = read }
+    }
+
+    /// A folder screen came on screen (`on`) or left it: a `work.files` push lists again only a folder shown.
+    public func showing(_ workspaceId: String, _ folder: FolderRef, _ on: Bool) {
+        let slot = Self.slot(workspaceId, folder)
+        let count = max(0, shown[slot, default: 0] + (on ? 1 : -1))
+        shown[slot] = count == 0 ? nil : count
+    }
+
+    /// The box a tile draws its picture from; ask it in a task, never a body (it makes the box).
+    public func thumbBox(_ entry: FileEntry) -> FileBox<Data> {
+        let key = Self.thumbKey(entry)
+        keepThumb(key)
+        if let box = thumbBoxes[key] { return box }
+        let box = FileBox(thumbs[key])
+        thumbBoxes[key] = box
+        return box
+    }
+
+    /// The box a row draws its copy progress from, by `FilesRules.openingTag`; ask it in a task.
+    public func openingBox(_ tag: String) -> FileBox<Double> {
+        for gone in openingOrder.touch(tag) where opening[gone] == nil { openingBoxes[gone] = nil }
+        if let box = openingBoxes[tag] { return box }
+        let box = FileBox(opening[tag])
+        openingBoxes[tag] = box
+        return box
+    }
+
+    private func setOpening(_ tag: String, _ value: Double?) {
+        opening[tag] = value
+        openingBoxes[tag]?.set(value)
+    }
+
+    /// The picture used now; the oldest past `thumbsKept` is forgotten, to be asked again if it shows again.
+    private func keepThumb(_ key: String) {
+        for gone in thumbOrder.touch(key) {
+            thumbs[gone] = nil
+            thumbBoxes[gone] = nil
+            asked.remove(gone)
+        }
     }
 
     public static func slot(_ workspaceId: String, _ folder: FolderRef) -> String { "\(workspaceId)|\(FilesRules.key(folder))" }
@@ -146,9 +209,10 @@ public final class FilesHost {
         defer { placesAsks.finish(workspaceId, ticket) }
         let read = await WorkRead.of { try await self.wire.request(Methods.WorkFilesPlaces.self, .init(workspaceId: workspaceId)).places }
         guard !Task.isCancelled, asked == generation, placesAsks.isLatest(workspaceId, ticket) else { return }
-        placesFailed[workspaceId] = places[workspaceId]?.value == nil ? nil : read.failure
+        let failed = places[workspaceId]?.value == nil ? nil : read.failure
+        if placesFailed[workspaceId] != failed { placesFailed[workspaceId] = failed }
         if read.failure != nil, places[workspaceId]?.value != nil { return }
-        places[workspaceId] = read
+        if places[workspaceId] != read { places[workspaceId] = read }
     }
 
     /// A folder or lens from its first page. A folder that changed between pages answers `stale`: read it again
@@ -161,9 +225,11 @@ public final class FilesHost {
         let wake = press ?? !(listings[slot]?.value.map { !$0.cached } ?? false)
         folders[slot] = (workspaceId, folder)
         if let far { farHosts[slot] = far }
+        // The folders listed longest ago and not on screen are forgotten: their rows, pushes and searches.
+        for gone in folderOrder.touch(slot) where shown[gone] == nil { forget(slot: gone) }
         if listings[slot] == nil {
             // The cold paint: the names kept from the last read, until this one answers.
-            if let page = kept?.page(environmentId, workspaceId, folder) { listings[slot] = .loaded(Listing(entries: page.entries, next: nil, trail: [], asOf: nil, cached: true)) } else { listings[slot] = .reading }
+            if let page = kept?.page(environmentId, workspaceId, folder) { land(slot, .loaded(Listing(entries: page.entries, next: nil, trail: [], asOf: nil, cached: true))) } else { land(slot, .reading) }
         }
         let asked = generation
         var read = await WorkRead.of { try await self.page(workspaceId, folder, cursor: nil, wake: wake) }
@@ -172,11 +238,11 @@ public final class FilesHost {
         guard asked == generation else { return }
         switch read {
         case .loaded(let page):
-            listings[slot] = .loaded(Listing(entries: page.listing.entries, next: page.listing.next, trail: page.listing.trail?.map(\.name) ?? [], asOf: page.listing.asOf))
+            land(slot, .loaded(Listing(entries: page.listing.entries, next: page.listing.next, trail: page.listing.trail?.map(\.name) ?? [], asOf: page.listing.asOf)))
             kept?.keep(environmentId, workspaceId, folder, page.listing.entries)
         case .failed(let message):
             // Rows shown, kept or read live, stay under the failure's line; with nothing shown the failure is the screen.
-            if var shown = listings[slot]?.value { shown.failed = FilesRules.sentence(message); listings[slot] = .loaded(shown) } else { listings[slot] = .failed(message) }
+            if var shown = listings[slot]?.value { shown.failed = FilesRules.sentence(message); land(slot, .loaded(shown)) } else { land(slot, .failed(message)) }
         case .reading: break
         }
     }
@@ -198,7 +264,7 @@ public final class FilesHost {
         } catch {
             guard var now = listings[slot]?.value, now.next == cursor else { return }
             now.moreFailed = FilesRules.sentence(ActionError.wrap(error).message)
-            listings[slot] = .loaded(now)
+            land(slot, .loaded(now))
             return
         }
         // No press asked for this page: the list again from the top wakes nothing.
@@ -208,7 +274,7 @@ public final class FilesHost {
         now.entries += page.listing.entries.filter { row in !now.entries.contains { $0.key == row.key } }
         now.next = page.listing.next
         now.moreFailed = nil
-        listings[slot] = .loaded(now)
+        land(slot, .loaded(now))
     }
 
     private struct Page: Sendable {
@@ -244,7 +310,7 @@ public final class FilesHost {
     public func open(_ workspaceId: String, _ entry: FileEntry) async throws -> CanvasItem {
         guard let ref = entry.ref else { throw ActionError.refused(message: "A folder opens as a list.", forbidden: false) }
         let tag = FilesRules.openingTag(entry.key)
-        defer { opening[tag] = nil }
+        defer { setOpening(tag, nil) }
         let opened = try await wire.request(Methods.WorkFilesOpen.self, .init(workspaceId: workspaceId, ref: ref, name: entry.name, key: entry.key))
         if let item = opened.item { return item }
         if let held = opened.held {
@@ -322,7 +388,7 @@ public final class FilesHost {
         let slot = Self.slot(workspaceId, folder)
         if var shown = listings[slot]?.value {
             shown.entries.removeAll { gone.contains($0.key) }
-            listings[slot] = .loaded(shown)
+            land(slot, .loaded(shown))
         }
         return done.trashed ?? []
     }
@@ -406,7 +472,7 @@ public final class FilesHost {
         for (slot, read) in listings {
             guard var shown = read.value, let index = shown.entries.firstIndex(where: { $0.key == key }) else { continue }
             change(&shown.entries[index])
-            listings[slot] = .loaded(shown)
+            land(slot, .loaded(shown))
         }
     }
 
@@ -461,7 +527,11 @@ public final class FilesHost {
             chunk.forEach { asked.insert(Self.thumbKey($0)) }
             guard let answer = try? await wire.request(Methods.WorkFilesThumbs.self, .init(workspaceId: workspaceId, refs: chunk.compactMap(\.ref), size: .number(Double(size)))) else { continue }
             for (entry, picture) in zip(chunk.filter { $0.ref != nil }, answer.thumbs) {
-                if let picture, let data = Data(base64Encoded: picture) { thumbs[Self.thumbKey(entry)] = data }
+                guard let picture, let data = Data(base64Encoded: picture) else { continue }
+                let key = Self.thumbKey(entry)
+                thumbs[key] = data
+                keepThumb(key)
+                thumbBoxes[key]?.set(data)
             }
         }
     }
@@ -490,7 +560,7 @@ public final class FilesHost {
         }
         guard !Task.isCancelled, asked == generation, farAsks.isLatest(workspaceId, ticket) else { return }
         if case .failed = read, far[workspaceId]?.value != nil { return }
-        far[workspaceId] = read
+        if far[workspaceId] != read { far[workspaceId] = read }
     }
 
     /// What a far computer answers, as the place list reads it: its name as the host names it, and its places.
@@ -514,23 +584,28 @@ public final class FilesHost {
 
     func apply(_ push: ServerPush) {
         guard case .workFiles(let value) = push else { return }
-        if let open = value.opening, open.total > 0 { opening[open.of] = min(1, open.done / open.total) }
+        if let open = value.opening, open.total > 0 { setOpening(open.of, min(1, open.done / open.total)) }
         if value.places == true, places[value.workspaceId] != nil { Task { await self.loadPlaces(value.workspaceId) } }
         // No push crosses from a far computer: its places are asked again with the workspace's own.
         if value.places == true, far[value.workspaceId] != nil { Task { await self.loadFar(value.workspaceId) } }
         guard let at = value.at else { return }
         for (slot, folder) in folders where folder.workspaceId == value.workspaceId && FilesRules.key(folder.at) == at {
-            guard listings[slot] != nil else { continue }
+            // A folder off screen lists again when it shows again (its screen's task).
+            guard listings[slot] != nil, shown[slot] != nil else { continue }
             Task { await self.list(folder.workspaceId, folder.at, through: self.farHosts[slot], press: false) }
         }
     }
 
     /// A folder screen left: its rows are not kept current any longer.
     public func forget(_ workspaceId: String, _ folder: FolderRef) {
-        let slot = Self.slot(workspaceId, folder)
+        forget(slot: Self.slot(workspaceId, folder))
+    }
+
+    private func forget(slot: String) {
+        folderOrder.remove(slot)
         folders[slot] = nil
         farHosts[slot] = nil
-        listings[slot] = nil
+        if listings[slot] != nil { listings[slot] = nil }
     }
 }
 

@@ -29,16 +29,23 @@ final class MeetingPlayer {
     @ObservationIgnored private var loader: RecordingLoader?
     @ObservationIgnored private var ticks: Any?
     @ObservationIgnored private var rate: NSKeyValueObservation?
+    /// The item the player is open on: a return to it keeps the player and its place.
+    @ObservationIgnored private var openedId: String?
 
     /// How often the shown time follows the player.
     private static let tick = CMTime(value: 1, timescale: 2)
 
-    /// Reads the recording's name and size with its first byte, then hands the player a loader for the rest.
+    /// Reads the recording's name and size with its first byte, then hands the player a loader for the rest. The
+    /// item already open keeps its player, paused where he left it.
     func open(_ itemId: String, canvas: WorkCanvas, video: Bool, duration known: Double) async {
+        if openedId == itemId, player != nil { return }
+        if openedId != nil { close() }
+        openedId = itemId
         duration = known
         self.video = video
         do {
             let head = try await canvas.recording(itemId, offset: 0, length: 1)
+            guard !Task.isCancelled, openedId == itemId, player == nil else { return }
             guard let type = MeetingRecording.type(of: head.name), head.size > 0 else {
                 state = .notHere
                 return
@@ -84,7 +91,10 @@ final class MeetingPlayer {
         player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
     }
 
-    /// The view went: the player stops and its reads are cancelled.
+    /// The view went out of sight: the player stops where it is.
+    func pause() { player?.pause() }
+
+    /// Done with the item: the player stops, its reads are cancelled, and the next open reads afresh.
     func close() {
         player?.pause()
         if let ticks { player?.removeTimeObserver(ticks) }
@@ -93,6 +103,9 @@ final class MeetingPlayer {
         loader?.cancelAll()
         player = nil
         loader = nil
+        openedId = nil
+        time = 0
+        state = .reading
     }
 }
 

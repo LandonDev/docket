@@ -9,13 +9,10 @@ public enum TodayWords {
 
     // MARK: - formats
 
+    /// Through Work's kept formatters: a row's time makes no `DateFormatter` of its own.
     static func format(_ ms: Double, _ template: String, _ calendar: Calendar, locale: Locale? = nil) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.locale = locale ?? calendar.locale ?? .current
-        formatter.setLocalizedDateFormatFromTemplate(template)
-        return formatter.string(from: TodayModel.date(ms))
+        WorkFormatters.template(template, locale: locale ?? calendar.locale ?? .current, timeZone: calendar.timeZone, calendar: calendar)
+            .string(from: TodayModel.date(ms))
     }
 
     /// "2:00 PM": the app's one clock time.

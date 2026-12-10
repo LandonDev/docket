@@ -519,31 +519,27 @@ struct OutboxUndoInset: ViewModifier {
         // The tab's foot also keeps every other countdown's Undo in reach once its own page is off screen: one capsule
         // each, its Undo bound to its own press, through its whole wait.
         let elsewhere = (fallback || covering ? ElsewhereUndo.all : []).filter { $0.id != own.map { "request:\($0)" } }
+        let capsules = VStack(spacing: 0) {
+            ForEach(elsewhere) { other in
+                UndoCapsule(line: other.line, identifier: "elsewhere-undo") { other.undo() }
+            }
+            if enabled, let pending = presses.pending {
+                let id = pending.id
+                UndoCapsule(line: pending.line) { presses.undo(id) }
+            } else if enabled, !covering, elsewhere.isEmpty, let notice {
+                // What did not go and why, in the capsule's own line, until it has been seen.
+                UndoCapsule(line: notice, undo: nil)
+            }
+        }
+        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 12)))
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         content
             // A surface of its own counts while shown; the shell's copy steps back for it.
             .task(id: !fallback && !covering && enabled) {
                 guard !fallback, !covering, enabled else { return }
                 await presses.surfaceShown()
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 0) {
-                    ForEach(elsewhere) { other in
-                        UndoCapsule(line: other.line, identifier: "elsewhere-undo") { other.undo() }
-                    }
-                    if enabled, let pending = presses.pending {
-                        let id = pending.id
-                        UndoCapsule(line: pending.line) { presses.undo(id) }
-                    } else if enabled, !covering, elsewhere.isEmpty, let notice {
-                        // What did not go and why, in the capsule's own line, until it has been seen.
-                        UndoCapsule(line: notice, undo: nil)
-                    }
-                }
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 12)))
-                .ignoresSafeArea(.keyboard, edges: .bottom)
-            }
-            .animation(Motion.base, value: presses.pending)
-            .animation(Motion.base, value: elsewhere.map(\.id))
-            .animation(Motion.base, value: notice)
+            .modifier(UndoPlace(fallback: fallback, pending: presses.pending, elsewhere: elsewhere.map(\.id), notice: notice) { capsules })
             // Seen once it has shown for a toast's time, in front, with no countdown over it: a countdown hides it and
             // the clock starts again when it is back. Only that line goes (by its id); the next waiting one shows.
             // Keyed by `enabled` too: a copy that starts drawing when the capsule moves to another tab (the list's count
@@ -557,6 +553,35 @@ struct OutboxUndoInset: ViewModifier {
                 guard !Task.isCancelled else { return }
                 presses.clearNotice(shown.id)
             }
+    }
+}
+
+/// Where the capsules sit. On a list, a page or a sheet: an inset, so what is under it moves up, and the change
+/// animates with the page. At a tab's root (`fallback`): over the whole split, above the tab bar, so a capsule coming
+/// or going moves no page's bottom and its animation reaches only the capsules, not a push or a layout in the same
+/// transaction.
+private struct UndoPlace<Pending: Equatable, Capsules: View>: ViewModifier {
+    let fallback: Bool
+    let pending: Pending
+    let elsewhere: [String]
+    let notice: String?
+    @ViewBuilder let capsules: () -> Capsules
+
+    func body(content: Content) -> some View {
+        if fallback {
+            content.overlay(alignment: .bottom) {
+                capsules()
+                    .animation(Motion.base, value: pending)
+                    .animation(Motion.base, value: elsewhere)
+                    .animation(Motion.base, value: notice)
+            }
+        } else {
+            content
+                .safeAreaInset(edge: .bottom, spacing: 0) { capsules() }
+                .animation(Motion.base, value: pending)
+                .animation(Motion.base, value: elsewhere)
+                .animation(Motion.base, value: notice)
+        }
     }
 }
 

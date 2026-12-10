@@ -53,6 +53,14 @@ final class PdfLayerModel {
         try await run { try await self.canvas.reviewFields(self.view.itemId, keys: keys, accept: accept) }
     }
 
+    /// The host's view read again (a return to the page): highlights and values made elsewhere since. Never under a
+    /// press, whose answer is newer; the same view draws nothing again.
+    func take(_ next: PdfPhoneView) {
+        guard !busy, next != view else { return }
+        view = next
+        revision += 1
+    }
+
     private func run(_ press: @escaping () async throws -> PdfPhoneView) async throws {
         guard !busy else { return }
         busy = true

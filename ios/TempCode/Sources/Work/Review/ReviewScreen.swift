@@ -94,10 +94,11 @@ struct ReviewScreen: View {
             if !Task.isCancelled { capsule = nil }
         }
         // The week shown, the `work.review` push of any host, and the hosts as they stand (one linked again reads afresh).
+        // Coming back with nothing moved draws what the store holds; it is not asked again.
         .task(id: "\(store.week.from)|\(reviewRev)|\(hostsKey)") {
             ReviewFeed.start(model.registry)
             store.update(hosts: ReviewFeed.inputs(model.registry))
-            await store.load()
+            await store.load(for: "\(store.week.from)|\(reviewRev)|\(hostsKey)")
         }
         // He has seen the week once it has drawn: Today's row and the digest's line go.
         .onChange(of: merged != nil, initial: true) { _, drawn in if drawn { store.markSeen() } }

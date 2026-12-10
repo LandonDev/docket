@@ -80,7 +80,7 @@ struct TodayScreen: View {
         .onDisappear { TodayFeed.onScreen(false) }
         // Back in the foreground (the day's first open among them): the clock is said at once, not at the next minute.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { store.tick(now: Date().timeIntervalSince1970 * 1000) }
+            if phase == .active { store.tick(now: Date().timeIntervalSince1970 * 1000, ifMoved: true) }
         }
         #if DEBUG
         .task(id: store.cached) { await proofTick() }
@@ -192,7 +192,6 @@ struct TodayScreen: View {
         return TodayRowView(
             row: row,
             job: jobName(row),
-            selected: navigator.detailRoot != nil && navigator.detailRoot == row.route,
             mixed: mixed,
             tick: tick.map { press in { act(row, press) } },
             open: row.route.map { route in {
@@ -400,7 +399,7 @@ struct TodayScreen: View {
     /// minute, at the minute, while it is.
     private func minuteTicks() async {
         TickLedger.begin("today.minute"); defer { TickLedger.end("today.minute") }
-        store.tick(now: Date().timeIntervalSince1970 * 1000)
+        store.tick(now: Date().timeIntervalSince1970 * 1000, ifMoved: true)
         while !Task.isCancelled {
             let now = Date()
             let next = Calendar.current.nextDate(after: now, matching: DateComponents(second: 0), matchingPolicy: .nextTime) ?? now.addingTimeInterval(60)
@@ -432,9 +431,8 @@ struct TodayScreen: View {
 
     // MARK: - words and lookups
 
-    private var jobs: [TodayWorkspace] { store.jobs }
-
-    private func jobOf(_ sector: String) -> TodayWorkspace? { TodayJobs(jobs).of(sector) }
+    /// The store's sector lookup, made once per change of hosts, not once per row.
+    private func jobOf(_ sector: String) -> TodayWorkspace? { store.jobBySector[sector] }
 
     private func client(sector: String) -> EnvironmentClient? {
         jobOf(sector).flatMap { model.registry.client($0.environmentId) }
@@ -569,9 +567,10 @@ struct TodayUndo: Equatable {
 /// muted. VoiceOver reads the job first.
 struct TodayRowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Read here, not by the page: a new selection draws the rows again, not the whole page.
+    @Environment(ShellNavigator.self) private var navigator
     let row: TodayRow
     let job: String?
-    let selected: Bool
     /// Jobs mix on the page: the job's dot trails the time, the job's identity beside the fact, never in the mark column.
     var mixed = false
     /// The tick's press, for a fresh task row a key may complete; nil draws the tick as a plain mark.
@@ -589,7 +588,7 @@ struct TodayRowView: View {
             }
         }
         // The row's tcRow, with the selected step in the split poses.
-        .placeSelected(selected)
+        .placeSelected(navigator.detailRoot != nil && navigator.detailRoot == row.route)
         .rowInitProbe(work: row.key)
         .launchTodayRow(row)
         .accessibilityElement(children: .combine)

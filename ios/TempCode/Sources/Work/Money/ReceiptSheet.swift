@@ -32,7 +32,7 @@ struct ReceiptSheet: View {
                 // Recovery comes first: while a scan is held, nothing else shows, so nothing can take its place.
                 if receipt.unkept != nil {
                     Section {
-                        Button("Try Again", icon: .arrowClockwise) { _ = receipt.keepAgain() }
+                        Button("Try Again", icon: .arrowClockwise) { Task { _ = await receipt.keepAgain() } }
                             .tcRow(.ruled)
                             .accessibilityIdentifier("receipt-keep-again")
                         Button(role: .destructive) { receipt.dropUnkept() } label: {
@@ -184,7 +184,7 @@ struct ReceiptSheet: View {
     }
 
     private func add(_ scan: ReceiptScan) {
-        _ = try? receipt.add(file: scan.file, mime: scan.mime, pages: scan.pages)
+        Task { _ = try? await receipt.add(file: scan.file, mime: scan.mime, pages: scan.pages) }
     }
 
     private func save() async {
@@ -233,12 +233,24 @@ private struct ReceiptPicture: View {
         .task(id: draft.key) { image = await thumbnail() }
     }
 
+    /// The file is read, and a PDF's first page drawn, off the main actor.
     private func thumbnail() async -> UIImage? {
         let side = size * 3
-        if let page = receipt.pictures(draft).first ?? (draft.mime == "image/jpeg" ? receipt.scan(draft) : nil) {
-            return await UIImage(data: page)?.byPreparingThumbnail(ofSize: CGSize(width: side, height: side))
-        }
-        guard let data = receipt.scan(draft), let provider = CGDataProvider(data: data as CFData),
+        let page = receipt.pictures(draft).first
+        let data = page == nil ? await receipt.scan(draft) : nil
+        let pdf = page == nil && draft.mime != "image/jpeg"
+        return await Task.detached(priority: .userInitiated) {
+            if pdf { return data.flatMap { ReceiptThumbnail.firstPage($0, side: side) } }
+            guard let picture = page ?? data else { return nil }
+            return await UIImage(data: picture)?.byPreparingThumbnail(ofSize: CGSize(width: side, height: side))
+        }.value
+    }
+}
+
+/// A PDF scan's first page drawn white-backed at `side` points on its long edge.
+private nonisolated enum ReceiptThumbnail {
+    static func firstPage(_ data: Data, side: CGFloat) -> UIImage? {
+        guard let provider = CGDataProvider(data: data as CFData),
               let first = CGPDFDocument(provider)?.page(at: 1) else { return nil }
         let box = first.getBoxRect(.mediaBox)
         let scale = side / max(box.width, box.height, 1)

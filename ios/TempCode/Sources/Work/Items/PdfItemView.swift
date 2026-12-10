@@ -19,6 +19,8 @@ struct PdfItemView: View {
         var data: Data
         /// The host's view of the file, with his highlights and the form's fields; nil while painted from memory.
         var view: PdfPhoneView?
+        /// The bytes as PDFKit opened them off the main thread, for the viewer; nil: the viewer opens them itself.
+        var opened: OpenedPdf?
     }
 
     private var host: String { client.environment.id }
@@ -32,7 +34,7 @@ struct PdfItemView: View {
             host: client.environment.name,
             read: { try await load() }
         ) { loaded, _ in
-            PdfLayered(client: client, item: item, data: loaded.data, rev: loaded.rev, view: loaded.view, ask: ask)
+            PdfLayered(client: client, item: item, data: loaded.data, opened: loaded.opened, rev: loaded.rev, view: loaded.view, ask: ask)
                 // The same bytes read again keep their viewer; a file that changed gets a new one. A view the host
                 // answered after a paint from memory brings its layer in place.
                 .id(loaded.rev)
@@ -43,20 +45,21 @@ struct PdfItemView: View {
     private func load() async throws -> Loaded {
         let view = try await client.work.canvas.pdf(item.id)
         // A picture from a read before (another version, Try Again) never stands for this one.
-        progress.picture = nil
+        progress.clear()
+        // The same bytes as the viewer on screen: it keeps them, so they are not opened again.
         if let data = ReaderCache.shared.data(cacheKey, rev: view.rev) { return Loaded(rev: view.rev, data: data, view: view) }
         let canvas = client.work.canvas, key = cacheKey, progress = self.progress
         let width = FirstPicture.width(points: ReaderMetrics.measure, scale: scale)
         // One read of this version however many views open it; its first page drawn while the rest reads (M17).
-        let data = try await ReaderOpens.shared.open(key, rev: view.rev, show: { progress.show($0) }, first: { await canvas.pdfFirst(view, width: width) }) {
+        let read = try await ReaderOpens.shared.open(key, rev: view.rev, show: { progress.show($0) }, first: { await canvas.pdfFirst(view, width: width) }) {
             let data = try await canvas.pdfData(view) { progress.share = $0 }
             // Only bytes PDFKit opens with a page reach the viewer; anything else is the item's failure with Try Again,
-            // never a blank viewer saying "1 of 1" (as the deck does, `DeckRender.opens`).
-            guard DeckRender.opens(pageCount: PDFDocument(data: data)?.pageCount) else { throw PdfUnreadable() }
+            // never a blank viewer saying "1 of 1" (as the deck does, `DeckRender.opens`). Opened once, off main.
+            guard let opened = await PdfOffMain.open(data) else { throw PdfUnreadable() }
             ReaderCache.shared.keep(data, for: key, rev: view.rev)
-            return data
+            return PdfRead(data: data, opened: opened)
         }
-        return Loaded(rev: view.rev, data: data, view: view)
+        return Loaded(rev: view.rev, data: read.data, view: view, opened: read.opened)
     }
 }
 
@@ -67,6 +70,7 @@ private struct PdfLayered: View {
     let client: EnvironmentClient
     let item: CanvasItem
     let data: Data
+    let opened: OpenedPdf?
     let rev: String
     let view: PdfPhoneView?
     let ask: ((ContextChip) -> Void)?
@@ -88,6 +92,7 @@ private struct PdfLayered: View {
             }
             PdfPages(
                 data: data,
+                opened: opened,
                 filmstrip: false,
                 layer: layer,
                 start: { ReaderPlaces.shared.page(host: host, file: file, pages: $0) },
@@ -97,8 +102,10 @@ private struct PdfLayered: View {
             )
         }
         .onChange(of: view, initial: true) { _, now in
-            // The host's view, once it has answered for these bytes: a paint from memory has no layer until then.
-            guard let now, now.rev == rev, layer == nil else { return }
+            // The host's view, once it has answered for these bytes: a paint from memory has no layer until then. A view
+            // read again later (a return to the page) brings highlights and values made elsewhere since.
+            guard let now, now.rev == rev else { return }
+            if let layer { return layer.take(now) }
             layer = PdfLayerModel(view: now, canvas: client.work.canvas, acts: client.work.may(.pdfMark))
         }
         .sheet(item: $picked) { pick in
@@ -124,6 +131,40 @@ private struct PdfLayered: View {
         } catch {
             self.error = ActionError.wrap(error).message
         }
+    }
+}
+
+/// A PDF read whole, as PDFKit opened it off the main thread.
+struct PdfRead: Sendable {
+    var data: Data
+    var opened: OpenedPdf
+}
+
+/// A document PDFKit opened off the main thread, handed to the one viewer that claims it first; any other viewer of
+/// the same read opens its bytes itself. Only `claim` touches the document after the open, on the main thread.
+nonisolated final class OpenedPdf: @unchecked Sendable {
+    let pages: Int
+    private var document: PDFDocument?
+
+    init(_ document: PDFDocument) {
+        self.document = document
+        pages = document.pageCount
+    }
+
+    @MainActor func claim() -> PDFDocument? {
+        defer { document = nil }
+        return document
+    }
+}
+
+/// PDFKit's parse off the main thread: a large file opened there held the screen.
+nonisolated enum PdfOffMain {
+    /// The bytes as a document with a page, or nil when PDFKit cannot open them so (`DeckRender.opens`).
+    static func open(_ data: Data) async -> OpenedPdf? {
+        await Task.detached(priority: .userInitiated) {
+            guard let document = PDFDocument(data: data), DeckRender.opens(pageCount: document.pageCount) else { return nil }
+            return OpenedPdf(document)
+        }.value
     }
 }
 
@@ -154,6 +195,8 @@ struct SlidesItemView: View {
         var rev: String
         /// How many pages PDFKit opened.
         var pages: Int
+        /// The render as PDFKit opened it off the main thread, for the viewer; nil: the viewer opens it itself.
+        var opened: OpenedPdf?
         /// The host answered for this render just now. A render painted from memory is not live: it shows the
         /// slides and never the verdicts, which wait for the deck as the host has it.
         var live = true
@@ -161,10 +204,10 @@ struct SlidesItemView: View {
         var key: String { "\(rev):\(render == .proposed ? "proposed" : "file")" }
     }
 
-    /// A render read whole, with the pages PDFKit opened.
+    /// A render read whole, as PDFKit opened it.
     private struct DeckRead: Sendable {
         var data: Data
-        var pages: Int
+        var opened: OpenedPdf
     }
 
     /// What the cache keeps beside a render's bytes: the slides it draws, which render it is and its page count.
@@ -215,6 +258,7 @@ struct SlidesItemView: View {
         let pager = DeckPager(loaded.deck, render: loaded.render, count: loaded.pages)
         return PdfPages(
             data: loaded.data,
+            opened: loaded.opened,
             filmstrip: true,
             pager: pager,
             start: { ReaderPlaces.shared.page(host: host, file: file, pages: $0) { pager.page(for: $0) } },
@@ -226,7 +270,7 @@ struct SlidesItemView: View {
     private func load() async throws -> Loaded {
         let deck = try await client.work.canvas.deck(item.id)
         // A picture from a read before (the render before a decision, Try Again) never stands for this one.
-        progress.picture = nil
+        progress.clear()
         let waiting = !deck.changes.isEmpty
         // While changes wait only their proposed render shows; a missing one is the Try Again state, never the
         // file's render under live Reject and Accept. The two renders are distinct generated types; only the size is read.
@@ -245,13 +289,12 @@ struct SlidesItemView: View {
         let read = try await ReaderOpens.shared.open(key, rev: rev, show: { progress.show($0) }, first: { await canvas.slideFirst(deck, proposed: proposed, rev: rev) }) {
             // The bytes must be the render the view named: a read that meets another (the changes moved on) fails, for Try Again.
             let data = try await canvas.deckData(itemId, proposed: proposed, size: Int(size), rev: rev) { progress.share = $0 }
-            // The verdicts come only once PDFKit opens the bytes as a document with a page; a decode failure is Try Again.
-            let pages = PDFDocument(data: data)?.pageCount
-            guard DeckRender.opens(pageCount: pages), let pages else { throw DeckError.notRendered(DeckRender.unreadable) }
-            ReaderCache.shared.keep(data, for: key, rev: rev, note: Kept(deck: deck, render: render, pages: pages))
-            return DeckRead(data: data, pages: pages)
+            // The verdicts come only once PDFKit opens the bytes as a document with a page, off main; a failure is Try Again.
+            guard let opened = await PdfOffMain.open(data) else { throw DeckError.notRendered(DeckRender.unreadable) }
+            ReaderCache.shared.keep(data, for: key, rev: rev, note: Kept(deck: deck, render: render, pages: opened.pages))
+            return DeckRead(data: data, opened: opened)
         }
-        return Loaded(deck: deck, data: read.data, render: render, rev: rev, pages: read.pages)
+        return Loaded(deck: deck, data: read.data, render: render, rev: rev, pages: read.opened.pages, opened: read.opened)
     }
 
     /// Bound to the render he saw: the host refuses the press when the changes moved on since. Either way the deck
@@ -329,6 +372,8 @@ struct DeckReviewRow: View {
 /// this view's foot with them, and Ask is the page's own bar item.
 struct PdfPages: View {
     let data: Data
+    /// The bytes already opened off the main thread; nil: the viewer opens them as it is made.
+    var opened: OpenedPdf? = nil
     let filmstrip: Bool
     /// A deck's pages: the notes under the slide come from it.
     var pager: DeckPager?
@@ -428,13 +473,13 @@ struct PdfPages: View {
     }
 
     private var strip: some View {
-        DeckFilmstrip(view: view, page: page, pages: pages, aspect: aspect, hidden: Set((pager?.pages ?? []).filter(\.hidden).map(\.page)))
+        DeckFilmstrip(view: view, data: data, page: page, pages: pages, aspect: aspect, hidden: Set((pager?.pages ?? []).filter(\.hidden).map(\.page)))
             .frame(height: ReaderMetrics.filmstrip)
             .footHidden(immersive)
     }
 
     private var viewer: some View {
-        PdfKitView(view: view, data: data, filmstrip: filmstrip, start: start, onTap: tap, layer: layer?.view, revision: layer?.revision ?? -1, onPick: layer == nil ? nil : onPick) { page, pages, aspect in
+        PdfKitView(view: view, data: data, opened: opened, filmstrip: filmstrip, start: start, onTap: tap, layer: layer?.view, revision: layer?.revision ?? -1, onPick: layer == nil ? nil : onPick) { page, pages, aspect in
             if page != self.page { onPage(page) }
             self.page = page
             self.pages = pages
@@ -557,6 +602,7 @@ final class ReaderPDFView: PDFView {
 private struct PdfKitView: UIViewRepresentable {
     let view: PDFView
     let data: Data
+    let opened: OpenedPdf?
     let filmstrip: Bool
     let start: (_ pages: Int) -> Int?
     let onTap: (() -> Void)?
@@ -597,7 +643,8 @@ private struct PdfKitView: UIViewRepresentable {
             view.pageBreakMargins = margins
         }
         view.isFindInteractionEnabled = true
-        let document = PDFDocument(data: data)
+        // Parsed off main by the read when it can be; a paint from memory opens its bytes here.
+        let document = opened?.claim() ?? PDFDocument(data: data)
         view.document = document
         context.coordinator.onTap = onTap
         #if DEBUG
@@ -621,7 +668,7 @@ private struct PdfKitView: UIViewRepresentable {
         guard let layer, coordinator.drawn != revision else { return }
         coordinator.drawn = revision
         coordinator.fields = Set((layer.fields ?? []).map(\.key))
-        PdfLayerDraw.apply(layer, to: view)
+        PdfLayerDraw.apply(layer, to: view, drawn: coordinator.layerDrawn)
     }
 
     static func dismantleUIView(_ view: PDFView, coordinator: Coordinator) {
@@ -639,6 +686,8 @@ private struct PdfKitView: UIViewRepresentable {
         var drawn = Int.min
         /// The form's field keys, to know a widget of the file that is one.
         var fields: Set<String> = []
+        /// The pages the layer has drawn on, so a new revision touches those and its own, never every page.
+        let layerDrawn = PdfLayerDraw.Drawn()
         /// The page-change observer, removed when the viewer goes.
         private var watching: (any NSObjectProtocol)?
         #if DEBUG
@@ -729,14 +778,14 @@ private struct PdfKitView: UIViewRepresentable {
 /// view. A tap goes to a slide; a slide hidden in a show is dimmed and says so.
 private struct DeckFilmstrip: View {
     let view: PDFView
+    let data: Data
     let page: Int
     let pages: Int
     /// A slide's shape: every thumbnail is the strip's height and as wide as that makes it.
     let aspect: CGFloat
     /// The pages of slides hidden in a show.
     let hidden: Set<Int>
-    @State private var pictures: [Int: UIImage] = [:]
-    @Environment(\.displayScale) private var scale
+    @State private var thumbnails = PdfThumbnails()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -776,13 +825,7 @@ private struct DeckFilmstrip: View {
     }
 
     private func thumbnail(_ number: Int) -> some View {
-        Group {
-            if let picture = pictures[number] {
-                Image(uiImage: picture).resizable().scaledToFit()
-            } else {
-                Color.white
-            }
-        }
+        FilmstripPicture(thumbnails: thumbnails, data: data, number: number, size: size)
         .frame(width: size.width, height: size.height)
         .background(Color.white)
         .overlay(alignment: .bottomTrailing) {
@@ -806,16 +849,54 @@ private struct DeckFilmstrip: View {
             // The slide that shows: a ring in the accent, the same shape as the thumbnail.
             if number == page { RoundedRectangle.inlineCorner.strokeBorder(Tint.accent, lineWidth: 2) }
         }
-        .task(id: number) { draw(number) }
-    }
-
-    /// Each thumbnail is drawn once, at the strip's own size.
-    private func draw(_ number: Int) {
-        guard pictures[number] == nil, let page = view.document?.page(at: number - 1) else { return }
-        pictures[number] = page.thumbnail(of: CGSize(width: size.width * scale, height: size.height * scale), for: .mediaBox)
     }
 
     private func go(_ number: Int) {
         if let page = view.document?.page(at: number - 1) { view.go(to: page) }
+    }
+}
+
+/// One slide's picture in the strip, drawn off the main thread; its own state, so a slide that lands redraws only itself.
+private struct FilmstripPicture: View {
+    let thumbnails: PdfThumbnails
+    let data: Data
+    let number: Int
+    let size: CGSize
+    @State private var picture: UIImage?
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        Group {
+            if let picture {
+                Image(uiImage: picture).resizable().scaledToFit()
+            } else {
+                Color.white
+            }
+        }
+        .task(id: number) {
+            let drawn = await thumbnails.picture(of: data, page: number, size: CGSize(width: size.width * scale, height: size.height * scale))
+            if !Task.isCancelled, let drawn { picture = drawn }
+        }
+    }
+}
+
+/// A deck's thumbnails, each drawn once at the strip's size, from the deck's bytes opened once on this actor, never on
+/// the main thread. New bytes (another render) start again.
+actor PdfThumbnails {
+    private var data: Data?
+    private var document: PDFDocument?
+    private var drawn: [Int: UIImage] = [:]
+
+    func picture(of data: Data, page number: Int, size: CGSize) -> UIImage? {
+        if data != self.data {
+            self.data = data
+            document = PDFDocument(data: data)
+            drawn = [:]
+        }
+        if let picture = drawn[number] { return picture }
+        guard let page = document?.page(at: number - 1) else { return nil }
+        let picture = page.thumbnail(of: size, for: .mediaBox)
+        drawn[number] = picture
+        return picture
     }
 }

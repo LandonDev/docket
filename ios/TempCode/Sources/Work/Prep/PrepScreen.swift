@@ -39,7 +39,8 @@ private struct PrepPageView: View {
     @State private var lineRead = false
     @State private var starting = false
     @State private var ticks = PrepTicks()
-    @State private var desk: PrepNotesDesk?
+    /// His notes as he types, read only by the notes section and its quiet timer, so a key re-runs those alone.
+    @State private var notes = PrepNotes()
     @State private var writing = false
     @FocusState private var notesFocused: Bool
 
@@ -57,7 +58,7 @@ private struct PrepPageView: View {
             }
             .refreshable { await read() }
             .task(id: client.work.prepRev[workspaceId] ?? 0) { await read() }
-            .task(id: desk?.due) { await saveWhenQuiet() }
+            .background { PrepNotesQuiet(notes: notes) { await save(force: false) } }
             .onChange(of: phase) { _, now in if now != .active { Task { await save(force: true) } } }
             .onDisappear { Task { await save(force: true) } }
             .pageMeasure(.page)
@@ -152,7 +153,7 @@ private struct PrepPageView: View {
     @ViewBuilder private func facts(_ page: PrepPagePhone) -> some View {
         if let last = page.last {
             Section {
-                ForEach(Array((last.decided + last.open).enumerated()), id: \.offset) { _, line in Text(line.text).textStep(.title).padding(.vertical, Layout.rowVertical).tcRow() }
+                ForEach(PrepRules.keyed(last.decided + last.open), id: \.id) { line in Text(line.value.text).textStep(.title).padding(.vertical, Layout.rowVertical).tcRow() }
                 ForEach(last.tasks, id: \.id) { task in LineRow(title: task.title, line: PrepRules.taskLine(task), trail: nil, open: nil).padding(.vertical, Layout.rowVertical).tcRow() }
             } header: {
                 SectionHeader(PrepRules.lastLabel(last, calendar: .current))
@@ -189,7 +190,8 @@ private struct PrepPageView: View {
         let files = page.files + (page.doc.brief?.files ?? [])
         if !files.isEmpty {
             Section {
-                ForEach(Array(files.enumerated()), id: \.offset) { _, file in
+                ForEach(PrepRules.keyed(files), id: \.id) { keyed in
+                    let file = keyed.value
                     Group {
                         if let url = file.url.flatMap(URL.init(string:)) {
                             Link(destination: url) { LineRow(title: file.title, line: url.host(), trail: nil, open: nil) }
@@ -209,7 +211,7 @@ private struct PrepPageView: View {
     @ViewBuilder private func lines(_ title: String?, _ lines: [PrepLine]) -> some View {
         if !lines.isEmpty {
             Section {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in Text(line.text).textStep(.title).padding(.vertical, Layout.rowVertical).tcRow() }
+                ForEach(PrepRules.keyed(lines), id: \.id) { line in Text(line.value.text).textStep(.title).padding(.vertical, Layout.rowVertical).tcRow() }
             } header: {
                 if let title { SectionHeader(title) }
             }
@@ -217,43 +219,14 @@ private struct PrepPageView: View {
     }
 
     /// His notes, kept as he types (the house's draft rule).
-    @ViewBuilder private func notes(_ page: PrepPagePhone) -> some View {
-        let kept = page.doc.notes?.text ?? ""
-        Section {
-            if let file = page.notesFile {
-                LineRow(title: file.title, line: file.error, trail: nil, open: nil)
-                    .padding(.vertical, Layout.rowVertical)
-                    .tcRow()
-            }
-            TextField("Notes", text: Binding(
-                get: { desk?.text ?? kept },
-                set: { words in
-                    var next = desk ?? PrepNotesDesk(kept: kept)
-                    next.edit(words, at: Date().timeIntervalSince1970)
-                    desk = next
-                }
-            ), axis: .vertical)
-            .lineLimit(3...)
-            .focused($notesFocused)
-            .disabled(!client.work.may(.prepNotes))
-            .workFieldRow(focused: notesFocused)
-            .accessibilityIdentifier("prep-notes")
-        } header: {
-            SectionHeader("Notes")
-        } footer: {
-            // On the column's ground, never the system's footer band (`tcFooter`).
-            Group {
-                if let words = desk?.line {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(words).textStep(.meta)
-                        if words == PrepNotesDesk.changedLine {
-                            PillButton("Keep Mine") { Task { await save(force: true) } }
-                        }
-                    }
-                }
-            }
-            .tcFooter()
-        }
+    private func notes(_ page: PrepPagePhone) -> some View {
+        PrepNotesSection(
+            notes: notes,
+            kept: page.doc.notes?.text ?? "",
+            file: page.notesFile,
+            mayWrite: client.work.may(.prepNotes),
+            focused: $notesFocused
+        ) { await save(force: true) }
     }
 
     /// The suggested tasks: none ticked at first; Tick All, and Add N Tasks while any is ticked.
@@ -383,9 +356,9 @@ private struct PrepPageView: View {
             line = nil
             lineRead = false
             ticks.keep(PrepRules.shownTasks(fresh))
-            if var next = desk {
+            if var next = notes.desk {
                 next.heard(fresh.doc.notes?.text ?? "")
-                desk = next
+                notes.desk = next
             }
         } catch {
             if page == nil {
@@ -432,31 +405,94 @@ private struct PrepPageView: View {
         }
     }
 
-    private func saveWhenQuiet() async {
-        guard let due = desk?.due else { return }
-        let wait = due - Date().timeIntervalSince1970
-        if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-        if !Task.isCancelled { await save(force: false) }
-    }
-
     private func save(force: Bool) async {
-        guard var next = desk, let sent = next.take(now: Date().timeIntervalSince1970, force: force) else { return }
-        desk = next
+        guard var next = notes.desk, let sent = next.take(now: Date().timeIntervalSince1970, force: force) else { return }
+        notes.desk = next
         do {
             let answer = try await client.work.keepNotes(workspaceId: workspaceId, eventId: eventId, text: sent.text, base: sent.base)
-            next = desk ?? next
+            next = notes.desk ?? next
             next.answered(sent: sent.text, kept: answer.page.doc.notes?.text ?? "", conflict: answer.conflict == true, now: Date().timeIntervalSince1970)
-            desk = next
+            notes.desk = next
             page = answer.page
         } catch {
-            next = desk ?? next
+            next = notes.desk ?? next
             next.failed("Not saved: \(ActionError.wrap(error).message)")
-            desk = next
+            notes.desk = next
         }
     }
 
     /// Someone on the meeting opens their page when they are one of the job's people.
     private func route(_ person: PrepPagePhone.People) -> Route? {
         person.personId.map { .person(environmentId: client.environment.id, workspaceId: workspaceId, personId: $0) }
+    }
+}
+
+/// His notes as he types. Only the notes section and its quiet timer read it, so a key re-runs those, never the page.
+@MainActor @Observable private final class PrepNotes {
+    var desk: PrepNotesDesk?
+}
+
+/// The notes field and its footer: what was kept, his words over it, Keep Mine when another window changed them.
+private struct PrepNotesSection: View {
+    let notes: PrepNotes
+    let kept: String
+    let file: PrepPagePhone.NotesFile?
+    let mayWrite: Bool
+    var focused: FocusState<Bool>.Binding
+    let keepMine: () async -> Void
+
+    var body: some View {
+        Section {
+            if let file {
+                LineRow(title: file.title, line: file.error, trail: nil, open: nil)
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcRow()
+            }
+            TextField("Notes", text: Binding(
+                get: { notes.desk?.text ?? kept },
+                set: { words in
+                    var next = notes.desk ?? PrepNotesDesk(kept: kept)
+                    next.edit(words, at: Date().timeIntervalSince1970)
+                    notes.desk = next
+                }
+            ), axis: .vertical)
+            .lineLimit(3...)
+            .focused(focused)
+            .disabled(!mayWrite)
+            .workFieldRow(focused: focused.wrappedValue)
+            .accessibilityIdentifier("prep-notes")
+        } header: {
+            SectionHeader("Notes")
+        } footer: {
+            // On the column's ground, never the system's footer band (`tcFooter`).
+            Group {
+                if let words = notes.desk?.line {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(words).textStep(.meta)
+                        if words == PrepNotesDesk.changedLine {
+                            PillButton("Keep Mine") { Task { await keepMine() } }
+                        }
+                    }
+                }
+            }
+            .tcFooter()
+        }
+    }
+}
+
+/// Saves his words once he stops typing: the page's own timer, kept out of the page's body so a key does not re-run it.
+private struct PrepNotesQuiet: View {
+    let notes: PrepNotes
+    let save: () async -> Void
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .task(id: notes.desk?.due) {
+                guard let due = notes.desk?.due else { return }
+                let wait = due - Date().timeIntervalSince1970
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                if !Task.isCancelled { await save() }
+            }
     }
 }

@@ -42,13 +42,18 @@ public final class WorkCanvas {
     public func hasOpenItems(_ sessionId: String) -> Bool { withItems.contains(sessionId) }
 
     private func set(_ sessionId: String, _ list: [CanvasItem]) {
-        items[sessionId] = list
+        // An equal list notifies no one: a re-read on every return redraws nothing.
+        if items[sessionId] != list { items[sessionId] = list }
         if list.isEmpty { withItems.remove(sessionId) } else { withItems.insert(sessionId) }
     }
 
+    /// Whether a thread's items can be asked for: an item seated in no thread (a LifeOS document from a project or a
+    /// dashboard, `LifeDocItem`) has none, and an empty list heard for it would close its page's live verbs.
+    public nonisolated static func lists(_ sessionId: String) -> Bool { !sessionId.isEmpty }
+
     /// Reads a thread's items; a code thread or an older host answers nothing and keeps none.
     public func load(_ sessionId: String) async {
-        guard let answer = try? await socket.request(Methods.WorkCanvasList.self, .init(sessionId: sessionId)) else { return }
+        guard Self.lists(sessionId), let answer = try? await socket.request(Methods.WorkCanvasList.self, .init(sessionId: sessionId)) else { return }
         set(sessionId, answer.items)
     }
 
@@ -135,9 +140,13 @@ public final class WorkCanvas {
         try await socket.request(Methods.WorkGuestsTicket.self, .init(source: source, title: title)).url
     }
 
+    /// Told beside each hosted ticket asked early: the app makes its web view ready at once (`HostedWebPool`).
+    public static var warmsHosted: (() -> Void)?
+
     /// Asks for an item's ticket now, while its page is still being pushed (`HostedTickets`).
     public func warmTicket(_ item: CanvasItem) {
         guard case .hosted(let source) = ItemBody.of(item) else { return }
+        Self.warmsHosted?()
         tickets.warm(item.id) { try await self.ticket(source, title: item.title) }
     }
 
@@ -235,12 +244,42 @@ public final class WorkCanvas {
     }
 
     /// A proxy, an original or a picture by its media token, in ranges (`media.read`, admin), written
-    /// to `file` as they land. A read that fails leaves no file.
+    /// to `file` as they land, off the main actor. A read that fails leaves no file.
     public func mediaFile(token: String, to file: URL) async throws {
-        try await MediaFiles.write(to: file) { handle in
+        let writer = try MediaWriter(to: file)
+        do {
             try await ChunkedRead.media(read: { offset, length in
                 try await self.socket.request(Methods.MediaRead.self, .init(token: token, offset: offset, length: length))
-            }, write: { try handle.write(contentsOf: $0) })
+            }, write: { try await writer.append($0) })
+            try await writer.finish()
+        } catch {
+            await writer.discard()
+            throw error
+        }
+    }
+
+    /// A version's HLS proxy joined into `file`: the init segment, then each media segment, the next one asked
+    /// for while the last is decoded and written off the main actor. `progress` hears the segments written.
+    public func mediaSegments(_ itemId: String, versionId: String, count: Int, to file: URL, progress: (Int) -> Void) async throws {
+        let socket = socket
+        func fetch(_ index: Int?) -> Task<String, any Error> {
+            Task { try await socket.request(Methods.WorkMediaSegment.self, .init(itemId: itemId, versionId: versionId, index: index.map { .integer($0) } ?? .string("init"))).data }
+        }
+        let writer = try MediaWriter(to: file)
+        var next = fetch(nil)
+        defer { next.cancel() }
+        do {
+            for step in 0...count {
+                let current = next
+                if step < count { next = fetch(step) }
+                try Task.checkCancellation()
+                try await writer.append(base64: try await current.value)
+                progress(step + 1)
+            }
+            try await writer.finish()
+        } catch {
+            await writer.discard()
+            throw error
         }
     }
 

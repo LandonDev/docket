@@ -127,8 +127,7 @@ struct OutboxScreen: View {
         .modifier(SelectFoot(on: selecting.on && !pose.isSplit, count: selecting.selection.count, clear: { selecting.selection.clear() }, review: { summaryOpen = true }))
         .sheet(isPresented: $summaryOpen) { OutboxSummarySheet() }
         .outboxUndoInset()
-        .outboxDiscardPrompt(Binding(get: { confirmDiscard?.item }, set: { if $0 == nil { confirmDiscard = nil } })) { _, reason in
-            guard let entry = confirmDiscard else { return }
+        .outboxDiscardPrompt($confirmDiscard) { entry, reason in
             Task { await discard(entry, reason: reason) }
         }
         // The open Duo: the first waiting item fills an empty detail, and when the shown one leaves the list the
@@ -409,6 +408,9 @@ private struct OutboxRow: View {
 
     var body: some View {
         let side = OutboxModel.rowSide(item, in: section)
+        // The act as its title and one line under it (`OutboxModel.rowWords`, kept per item): the failure's reason,
+        // the When, a mail's subject, or the summary's words after its ": ".
+        let words = OutboxModel.rowWords(item)
         Button {
             switch tick {
             case .open(_)?: toggle()
@@ -502,9 +504,6 @@ private struct OutboxRow: View {
         }
     }
 
-    /// The act as its title and one line under it (`OutboxModel.rowWords`): the failure's reason, the
-    /// When, a mail's subject, or the summary's words after its ": ".
-    private var words: (title: String, line: String?) { OutboxModel.rowWords(item) }
 }
 
 extension OutboxRow {

@@ -17,15 +17,25 @@ enum PdfLayerDraw {
     private static let added = UIColor(TokenValues.addBg.light)
     private static let ink = UIColor(TokenValues.foreground.light)
 
-    static func apply(_ layer: PdfPhoneView, to view: PDFView) {
+    /// What one viewer has drawn so far: the pages that carry ours, and the pages holding the file's widgets, found once.
+    final class Drawn {
+        var pages: Set<Int> = []
+        var widgetPages: Set<Int>?
+    }
+
+    /// Touches only the pages the plan names (`PdfLayerPlan`), never every page of the file.
+    static func apply(_ layer: PdfPhoneView, to view: PDFView, drawn: Drawn) {
         guard let document = view.document else { return }
         let marks = layer.marks ?? []
         let fields = layer.fields ?? []
-        for index in 0..<document.pageCount {
-            guard let page = document.page(at: index) else { continue }
+        guard !PdfLayerPlan.idle(drawn: drawn.pages, marks: marks, fields: fields) else { return }
+        if PdfLayerPlan.needsWidgets(fields: fields), drawn.widgetPages == nil { drawn.widgetPages = widgetPages(in: document) }
+        var ours = Set<Int>()
+        for number in PdfLayerPlan.pages(drawn: drawn.pages, marks: marks, fields: fields, widgetPages: drawn.widgetPages ?? [], pageCount: document.pageCount) {
+            guard let page = document.page(at: number - 1) else { continue }
             for old in page.annotations where PdfLayerName.ours(old.userName) { page.removeAnnotation(old) }
             let box = page.bounds(for: .cropBox)
-            for mark in marks where mark.page == index + 1 { draw(mark, on: page, box: box) }
+            for mark in marks where mark.page == number { draw(mark, on: page, box: box) }
             var widgets = Set<String>()
             for widget in page.annotations where widget.type == "Widget" {
                 guard let name = widget.fieldName, let field = PdfFields.field(named: name, in: fields) else { continue }
@@ -33,12 +43,23 @@ enum PdfLayerDraw {
                 fill(widget, with: field)
                 if field.state == .proposed { tint(widget.bounds, key: field.key, on: page) }
             }
-            for field in fields where field.page == index + 1 && !widgets.contains(field.key) {
+            for field in fields where field.page == number && !widgets.contains(field.key) {
                 guard let rect = PdfBox.rect(field.bbox, page: box) else { continue }
                 if field.state == .proposed { tint(rect, key: field.key, on: page) }
                 overlay(field, in: rect, on: page)
             }
+            if page.annotations.contains(where: { PdfLayerName.ours($0.userName) }) { ours.insert(number) }
         }
+        drawn.pages = ours
+    }
+
+    /// The pages (from 1) that hold a form widget of the file: one walk, the first time a view has fields.
+    private static func widgetPages(in document: PDFDocument) -> Set<Int> {
+        var pages = Set<Int>()
+        for index in 0..<document.pageCount where document.page(at: index)?.annotations.contains(where: { $0.type == "Widget" }) == true {
+            pages.insert(index + 1)
+        }
+        return pages
     }
 
     private static func draw(_ mark: PdfMarkPhone, on page: PDFPage, box: CGRect) {

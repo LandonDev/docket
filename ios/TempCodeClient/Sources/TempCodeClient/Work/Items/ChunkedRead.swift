@@ -78,7 +78,7 @@ public enum ChunkedRead {
 
     /// A media file by its token (`media.read`), each range handed to `write` as it lands (a file
     /// handle, so a long recording never sits whole in memory); the first range says the whole size.
-    public static func media(frame: Int = 2 * 1024 * 1024, read: (_ offset: Int, _ length: Int) async throws -> MediaRange?, write: (Data) throws -> Void) async throws {
+    public static func media(frame: Int = 2 * 1024 * 1024, read: (_ offset: Int, _ length: Int) async throws -> MediaRange?, write: (Data) async throws -> Void) async throws {
         var done = 0
         var size = Int.max
         var mtime: Double?
@@ -87,10 +87,13 @@ public enum ChunkedRead {
             if let mtime, mtime != range.mtimeMs { throw Failure.changed }
             mtime = range.mtimeMs
             size = Int(range.size)
-            guard let bytes = Data(base64Encoded: range.dataBase64) else { throw Failure.notBase64 }
+            // A 2 MB frame decodes off the main actor.
+            guard let bytes = await decoded(range.dataBase64) else { throw Failure.notBase64 }
             guard !bytes.isEmpty || done >= size else { throw Failure.short }
-            try write(bytes)
+            try await write(bytes)
             done += bytes.count
         }
     }
+
+    @concurrent static func decoded(_ base64: String) async -> Data? { Data(base64Encoded: base64) }
 }

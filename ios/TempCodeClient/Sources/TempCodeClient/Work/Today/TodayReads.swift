@@ -155,7 +155,9 @@ public final class TodayStore {
     /// The hosts as given, a revoked one among them.
     @ObservationIgnored private var given: [TodayHostInput] = []
     /// The hosts Today reads: those given whose key stands.
-    @ObservationIgnored private var hosts: [TodayHostInput] = []
+    @ObservationIgnored private var hosts: [TodayHostInput] = [] {
+        didSet { jobs = Self.jobsOf(hosts); jobBySector = Self.bySector(jobs) }
+    }
     /// Each host's purges: a read that left before the last one answers into nothing.
     @ObservationIgnored private var epoch: [String: Int] = [:]
     /// How far he read each chat from Today, by a Mark read that went through (the desktop's `readTo`): a host that
@@ -190,6 +192,13 @@ public final class TodayStore {
     @ObservationIgnored private var saidCached = false
     @ObservationIgnored private var saidFresh = false
     @ObservationIgnored private var day: (from: Double, to: Double)
+    /// A build asked for by a read's answer, run once at the end of this turn for every answer that lands in it.
+    @ObservationIgnored private var buildSoon = false
+    /// Inside `together`: builds wait for its end, and run once.
+    @ObservationIgnored private var holding = 0
+    @ObservationIgnored private var heldBuild = false
+    /// Each page built, for a test: answers that land in one turn build once.
+    @ObservationIgnored public private(set) var builds = 0
 
     public init(cache: TodayRowsCache, calendar: Calendar = .autoupdatingCurrent, now: Double = Date().timeIntervalSince1970 * 1000) {
         self.cache = cache
@@ -390,6 +399,7 @@ public final class TodayStore {
         await withDiscardingTaskGroup { group in
             for read in reads() { group.addTask { await read() } }
         }
+        if buildSoon { rebuild() }
     }
 
     /// A failure's Retry: that host's reads alone, or each of several.
@@ -402,6 +412,7 @@ public final class TodayStore {
             await withDiscardingTaskGroup { group in
                 for read in reads(only: environmentId) { group.addTask { await read() } }
             }
+            if buildSoon { rebuild() }
         case .each(let all):
             for one in all { await self.retry(one) }
         case .lifeos, .lost:
@@ -454,12 +465,23 @@ public final class TodayStore {
 
     // MARK: - the page
 
-    /// The jobs: every Work workspace with a sector on a host with Work on.
-    public var jobs: [TodayWorkspace] {
+    /// The jobs: every Work workspace with a sector on a host with Work on, made once each time the hosts change.
+    @ObservationIgnored public private(set) var jobs: [TodayWorkspace] = []
+    /// Each sector's job (`TodayJobs.of` with no home), so a row's lookup is no scan of every job.
+    @ObservationIgnored public private(set) var jobBySector: [String: TodayWorkspace] = [:]
+
+    private static func jobsOf(_ hosts: [TodayHostInput]) -> [TodayWorkspace] {
         let catalog = hosts.flatMap { host in
             host.workspaces.map { TodayModel.CatalogRow(id: $0.id, environmentId: host.environmentId, name: $0.name, path: $0.path, kind: $0.kind?.rawValue, sector: $0.sector) }
         }
-        return TodayModel.jobsOf(catalog, workHosts: Set(hosts.filter(\.workOn).map(\.environmentId)), openHosts: openHosts)
+        return TodayModel.jobsOf(catalog, workHosts: Set(hosts.filter(\.workOn).map(\.environmentId)), openHosts: Set(hosts.filter(\.open).map(\.environmentId)))
+    }
+
+    static func bySector(_ jobs: [TodayWorkspace]) -> [String: TodayWorkspace] {
+        let byJobs = TodayJobs(jobs)
+        var out: [String: TodayWorkspace] = [:]
+        for sector in Set(jobs.map(\.sector)) { out[sector] = byJobs.of(sector) }
+        return out
     }
 
     /// The host the one LifeOS session reads through ("" while none): the page's connecting line names it.
@@ -468,8 +490,41 @@ public final class TodayStore {
     private var openHosts: Set<String> { Set(hosts.filter(\.open).map(\.environmentId)) }
     private var linkedHosts: Set<String> { Set(hosts.filter(\.linked).map(\.environmentId)) }
 
-    /// The page again from every source's answer now.
+    /// Several inputs given at once (the feed's hosts and LifeOS lists): the page is built once, at the end.
+    public func together(_ body: () -> Void) {
+        holding += 1
+        body()
+        holding -= 1
+        if holding == 0, heldBuild {
+            heldBuild = false
+            rebuild()
+        }
+    }
+
+    /// The page again now; inside `together`, at its end.
     private func rebuild() {
+        if holding > 0 {
+            heldBuild = true
+            return
+        }
+        buildSoon = false
+        build()
+    }
+
+    /// The page again at the end of this turn: a launch's or a foreground's dozen answers build it once, not once each.
+    private func rebuildSoon() {
+        guard !buildSoon else { return }
+        buildSoon = true
+        Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, self.buildSoon else { return }
+            self.rebuild()
+        }
+    }
+
+    /// The page from every source's answer now.
+    private func build() {
+        builds += 1
         let jobs = jobs
         var fed: [TodayFed] = []
         var keptNow = Set<String>()
@@ -816,7 +871,7 @@ public final class TodayStore {
             self[keyPath: path].seq[place] = seq + 1
             self[keyPath: path].failed[place] = Self.timedOut
             self[keyPath: path].out.remove(place)
-            self.rebuild()
+            self.rebuildSoon()
         }
         defer { timer.cancel() }
         let result: Result<V, any Error>
@@ -831,7 +886,7 @@ public final class TodayStore {
             self[keyPath: path].failed[place] = ActionError.wrap(error).message
         }
         self[keyPath: path].out.remove(place)
-        rebuild()
+        rebuildSoon()
     }
 }
 

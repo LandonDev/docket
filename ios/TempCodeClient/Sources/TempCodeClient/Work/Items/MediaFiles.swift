@@ -52,3 +52,41 @@ public enum MediaFiles {
         try manager.moveItem(at: part, to: file)
     }
 }
+
+/// One copy being written, off the main actor: each piece is decoded and written here, and the copy moves into
+/// place only on `finish`.
+public actor MediaWriter {
+    private let file: URL
+    private let part: URL
+    private let handle: FileHandle
+
+    public init(to file: URL) throws {
+        self.file = file
+        part = file.appendingPathExtension("part")
+        let manager = FileManager.default
+        try? manager.removeItem(at: part)
+        guard manager.createFile(atPath: part.path(), contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+        handle = try FileHandle(forWritingTo: part)
+    }
+
+    /// The bytes written.
+    @discardableResult
+    public func append(base64: String) throws -> Int {
+        guard let data = Data(base64Encoded: base64) else { throw ChunkedRead.Failure.notBase64 }
+        try handle.write(contentsOf: data)
+        return data.count
+    }
+
+    public func append(_ data: Data) throws { try handle.write(contentsOf: data) }
+
+    public func finish() throws {
+        try handle.close()
+        try? FileManager.default.removeItem(at: file)
+        try FileManager.default.moveItem(at: part, to: file)
+    }
+
+    public func discard() {
+        try? handle.close()
+        try? FileManager.default.removeItem(at: part)
+    }
+}

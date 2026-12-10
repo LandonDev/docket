@@ -233,6 +233,37 @@ private struct Down: Error {}
         #expect(ReviewDesk.hostLine("Work is off on The Mac. Turn it on in Settings, Work.", timedOut: false, name: "The Mac") == "Work is off on The Mac. Turn it on in Settings, Work.")
     }
 
+    @Test func aKeyAlreadyReadIsNotAskedAgain() async {
+        let box = StandInWeek("box")
+        box.body = Self.body(host: "box", jobs: [("b1", "purdue")])
+        let s = store([box])
+        s.update(hosts: [Self.input("box", platform: "linux", jobs: [("b1", "purdue")])])
+        await s.load(for: "w|0|box")
+        await s.load(for: "w|0|box") // came back to the place: nothing moved
+        #expect(box.weeksAsked == 1)
+        await s.load(for: "w|1|box") // a review push
+        #expect(box.weeksAsked == 2)
+        await s.load() // Try Again always asks
+        #expect(box.weeksAsked == 3)
+    }
+
+    @Test func theKeptViewFollowsWhatItIsMadeFrom() async {
+        let box = StandInWeek("box")
+        box.body = Self.body(host: "box", jobs: [("b1", "purdue")], slipped: [Self.task("t1")])
+        let s = store([box])
+        s.update(hosts: [Self.input("box", platform: "linux", jobs: [("b1", "purdue")])])
+        #expect(s.view.merged == nil)
+        await s.load()
+        #expect(s.view.merged?.slipped.map(\.key) == ["task:t1"])
+        // A host gone off is in the next view, with no read between.
+        s.update(hosts: [Self.input("box", platform: "linux", jobs: [("b1", "purdue")]), Self.input("mac", linked: false, jobs: [("m1", "ref")])])
+        #expect(s.view.off == ["The Mac is off. Its threads and held items are not counted."])
+        // Another week is its own view.
+        s.step(by: -1)
+        #expect(s.view.week == WeekReview.stepWeek(Self.week, by: -1, tz: Self.tz))
+        #expect(s.view.merged?.slipped.map(\.key) != ["task:t1"])
+    }
+
     @Test func weekNamesInThePicker() {
         let w = Self.week
         #expect(ReviewDesk.weekName(w, now: Self.now, tz: Self.tz) == "This Week")

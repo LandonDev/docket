@@ -29,11 +29,13 @@ public struct PagePreviewSource {
     }
 
     /// The pages whole. `opened` hears what the host said first (the page count for the loading line),
-    /// `progress` the share read after each frame.
+    /// `progress` the share read after each frame. `kept` names the file's bytes in `ReaderCache`: when it holds
+    /// them at the pages' rev they are the pages, with no read.
     @MainActor
-    public func data(opened: (PrintPages) -> Void = { _ in }, progress: ((Double) -> Void)? = nil) async throws -> Data {
+    public func data(kept: String? = nil, cache: ReaderCache = .shared, opened: (PrintPages) -> Void = { _ in }, progress: ((Double) -> Void)? = nil) async throws -> Data {
         let pages = try await open()
         opened(pages)
+        if let kept, let data = cache.data(kept, rev: pages.rev) { return data }
         do {
             return try await ChunkedRead.all(size: pages.size, expecting: pages.rev) { offset, length in
                 let frame = try await read(pages.rev, offset, length)

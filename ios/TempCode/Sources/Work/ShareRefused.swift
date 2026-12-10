@@ -19,12 +19,18 @@ final class ShareRefused {
         items.filter { $0.hostId == hostId && $0.workspaceId == workspaceId }
     }
 
-    /// Reads the queue again: when a Files screen shows, and after each press here.
-    func read(client: EnvironmentClient, workspaceId: String) {
+    /// Reads the queue again, its folder and manifests off the main actor: when a Files screen shows, and after
+    /// each press here. The same refusals read again redraw nothing.
+    func read(client: EnvironmentClient, workspaceId: String) async {
         #if DEBUG
         seedForProof(client: client, workspaceId: workspaceId)
         #endif
-        items = root.map { ShareInbox(root: $0).items().filter { $0.state == .refused } } ?? []
+        guard let root else { return set([]) }
+        set(await Task.detached(priority: .userInitiated) { ShareInbox(root: root).items().filter { $0.state == .refused } }.value)
+    }
+
+    private func set(_ read: [ShareItem]) {
+        if items != read { items = read }
     }
 
     /// Once more, on the file's own host; its row goes when the host takes it, else it stays with the new words.
@@ -37,7 +43,7 @@ final class ShareRefused {
         if inbox.retry(item.id), let queued = inbox.item(item.id) {
             _ = await ShareUploader(inbox: inbox, hostId: client.environment.id, hostName: client.environment.name, request: .client(client)).send(queued)
         }
-        read(client: client, workspaceId: item.workspaceId)
+        await read(client: client, workspaceId: item.workspaceId)
     }
 
     /// Drops the file, unless the extension is sending it this moment.

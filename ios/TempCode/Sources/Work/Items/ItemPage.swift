@@ -83,8 +83,12 @@ struct ItemPage: View {
         // viewer's failure or leaving clears it, and the page's leaving releases the note.
         .padOnly { $0.modifier(ItemPaintNote(item: item?.id)) }
         #endif
-        // The hosted editor's ticket is asked the moment an item is the one to show.
-        .onChange(of: item?.id, initial: true) { if let item { client.work.canvas.warmTicket(item) } }
+        // The hosted editor's ticket and its web view are made ready the moment an item is the one to show.
+        .onChange(of: item?.id, initial: true) {
+            guard let item else { return }
+            if case .hosted = ItemBody.of(item) { HostedWebPool.shared.warm(now: true) }
+            client.work.canvas.warmTicket(item)
+        }
         #if DEBUG
         // The work set's item, as the thread's selection, so the segment bar names it too.
         .onChange(of: items.map(\.id), initial: true) { if selected == nil, let pick = testItem { selected = pick.id } }

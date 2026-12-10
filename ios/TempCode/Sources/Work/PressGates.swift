@@ -77,6 +77,13 @@ final class PressGates {
 
     /// True: the press may go. `reason` says the act in plain words ("Send to Dana Whitfield").
     func allow(_ press: PressGate.Press, reason: String) async -> Bool {
+        await decide(press, reason: reason) == .go
+    }
+
+    /// What came of a press at the check: it may go, the system's sheet was already up for another, or no.
+    enum Outcome: Equatable { case go, busy, refused }
+
+    private func decide(_ press: PressGate.Press, reason: String) async -> Outcome {
         // Host by host, a group's members too: another key on any of them ends the pass (`PressGate.keys(after:)`).
         let noted = PressGate.keys(after: press, known: keys)
         if noted.changed { gate.end() }
@@ -84,12 +91,14 @@ final class PressGates {
         readDevice()
         switch gate.begin(press, on: on, device: device, now: Self.now) {
         case .go:
-            return true
-        case .unavailable, .busy:
-            return false
+            return .go
+        case .busy:
+            return .busy
+        case .unavailable:
+            return .refused
         case .ask(let asked):
             let passed = await Self.evaluate(reason)
-            return gate.answered(passed, for: asked, now: Self.now, live: live(asked))
+            return gate.answered(passed, for: asked, now: Self.now, live: live(asked)) ? .go : .refused
         }
     }
 
@@ -109,6 +118,17 @@ final class PressGates {
     func pass(_ client: EnvironmentClient, _ action: KeyMethod, ref: String, rev: String, reason: String) async -> String? {
         guard OutboxPresses.linked(client) else { return PendingPresses.notConnected(client.environment.name) }
         return await allow(Self.press(client, action, ref: ref, rev: rev), reason: reason) ? nil : line
+    }
+
+    /// `pass`, telling a second press made while the system's sheet is up (`.busy`) from a refusal: that press is not
+    /// his answer, so a site that already waits on the first says nothing of it.
+    func passUnlessBusy(_ client: EnvironmentClient, _ action: KeyMethod, ref: String, rev: String, reason: String) async -> (busy: Bool, line: String?) {
+        guard OutboxPresses.linked(client) else { return (false, PendingPresses.notConnected(client.environment.name)) }
+        switch await decide(Self.press(client, action, ref: ref, rev: rev), reason: reason) {
+        case .go: return (false, nil)
+        case .busy: return (true, nil)
+        case .refused: return (false, line)
+        }
     }
 
     /// The bar's words when `allow` said no.

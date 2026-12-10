@@ -71,6 +71,9 @@ struct ReaderFrame<Content: View>: View {
         .commentDraftResets(commentDraft, sheet: sheet, file: live.map(ReaderFile.Identity.init))
         .task(id: live.map(ReaderFile.Identity.init)) {
             guard let live else { return }
+            // A return to the same file keeps its comments and review on screen and reads them again under them: a
+            // fresh one started unloaded, so the review row and the comments column went and came back.
+            if let file, ReaderFile.Identity(file.item) == ReaderFile.Identity(live) { return await file.load() }
             let opened = ReaderFile(work: client.work, item: live)
             file = opened
             await opened.load()

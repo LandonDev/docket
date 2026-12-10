@@ -33,7 +33,12 @@ struct ReceiptScanner: UIViewControllerRepresentable {
         }
 
         func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
-            done(ReceiptPacking.pack((0..<scan.pageCount).map { scan.imageOfPage(at: $0) }))
+            // The redraws, encodes and PDF run off the main actor while the camera goes away.
+            let images = (0..<scan.pageCount).map { scan.imageOfPage(at: $0) }
+            let done = done
+            Task {
+                done(await Task.detached(priority: .userInitiated) { ReceiptPacking.pack(images) }.value)
+            }
         }
 
         func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
@@ -50,7 +55,7 @@ struct ReceiptScanner: UIViewControllerRepresentable {
 /// JPEG, its long edge 2000 px, re-encoded at falling quality until it fits
 /// one 2 MiB part; several pages are one PDF, each page drawn at the same
 /// bound. Every page is redrawn upright first, so the reader sees it as read.
-enum ReceiptPacking {
+nonisolated enum ReceiptPacking {
     static let longEdge: CGFloat = 2000
     /// US Letter in points: every page of a PDF is fitted into it.
     static let pdfBound = CGRect(x: 0, y: 0, width: 612, height: 792)

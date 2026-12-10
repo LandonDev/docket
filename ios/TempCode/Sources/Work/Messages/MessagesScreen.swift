@@ -89,11 +89,16 @@ private struct MessagesList: View {
     let filter: [PlaceJob]
     let pick: Binding<String?>
     let all: Bool
+    /// The pages' rows joined and ordered, kept until a page's rows change: a selection or a tick sorts nothing.
+    @State private var ordered = KeptValue<[[ChatRow]], [ChatRow]>()
 
     var body: some View {
         let store = host.store
         let pages = store.map { store in sectors.map { MessagesReads.list(store, sector: $0) } } ?? []
-        let rows = Self.rows(pages)
+        let rows = Self.rows(pages, kept: ordered)
+        // The conversation open in the detail, read once for every row.
+        let shown = navigator.detailRoot
+        let shownChat = shown.flatMap(rowId)
         let ids = rows.map(\.id)
         let failed = LifeosDownPress(host: host).row(Self.failure(host: host, pages: pages)) { await retry(pages) }
         WorkPlaceScreen(
@@ -115,7 +120,7 @@ private struct MessagesList: View {
             }
         ) {
             ForEach(rows) { row in
-                ChatRowView(row: row, job: showsJob ? row.sector : nil, jobName: showsJob ? jobName(row.sector) : nil, selected: navigator.detailRoot != nil && navigator.detailRoot == route(row)) {
+                ChatRowView(row: row, job: showsJob ? row.sector : nil, jobName: showsJob ? jobName(row.sector) : nil, selected: shownChat == row.id && shown == route(row)) {
                     if let route = route(row) { navigator.open(route) }
                 }
                 .onAppear { if row.id == rows.last?.id { pages.forEach { $0.loadMore() } } }
@@ -173,11 +178,13 @@ private struct MessagesList: View {
         }
     }
 
-    static func rows(_ pages: [PagedQuery<ChatRow>]) -> [ChatRow] {
+    static func rows(_ pages: [PagedQuery<ChatRow>], kept: KeptValue<[[ChatRow]], [ChatRow]>? = nil) -> [ChatRow] {
         #if DEBUG
         if MessagesFixtures.on { return MessagesRules.ordered(MessagesFixtures.rows) }
         #endif
-        return MessagesRules.ordered(pages.flatMap(\.rows))
+        let each = pages.map(\.rows)
+        guard let kept else { return MessagesRules.ordered(each.flatMap { $0 }) }
+        return kept.value(for: each) { MessagesRules.ordered(each.flatMap { $0 }) }
     }
 
     static func loading(host: WorkLifeHost, pages: [PagedQuery<ChatRow>], rows: [ChatRow]) -> Bool {

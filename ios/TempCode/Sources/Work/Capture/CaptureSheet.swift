@@ -211,10 +211,14 @@ struct CaptureSheet: View {
             reading += 1
             Task {
                 defer { reading -= 1 }
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                if let copy = PickedFile.copy(url) {
-                    picks.append(SharePick(url: copy, name: url.lastPathComponent, size: PickedFile.size(copy), kind: .file, thumbnail: nil))
+                // The copy runs off the main actor; the pick lands on it.
+                let copied = await Task.detached(priority: .userInitiated) { () -> (URL, Int)? in
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    return PickedFile.copy(url).map { ($0, PickedFile.size($0)) }
+                }.value
+                if case let (copy, size)? = copied {
+                    picks.append(SharePick(url: copy, name: url.lastPathComponent, size: size, kind: .file, thumbnail: nil))
                     // Picked again and copied: its earlier failure is over.
                     if let failed = unread.firstIndex(of: url.lastPathComponent) { unread.remove(at: failed) }
                 } else {
@@ -230,7 +234,11 @@ struct CaptureSheet: View {
             Task {
                 defer { reading -= 1 }
                 if let file = try? await item.loadTransferable(type: PickedFile.self) {
-                    picks.append(SharePick(url: file.url, name: file.url.lastPathComponent, size: PickedFile.size(file.url), kind: .photo, thumbnail: SharePickThumbnail.of(file.url)))
+                    let url = file.url
+                    let (size, thumbnail) = await Task.detached(priority: .userInitiated) {
+                        (PickedFile.size(url), SharePickThumbnail.of(url))
+                    }.value
+                    picks.append(SharePick(url: url, name: url.lastPathComponent, size: size, kind: .photo, thumbnail: thumbnail))
                 } else {
                     unread.append("a photo")
                 }
@@ -251,17 +259,24 @@ struct CaptureSheet: View {
                 filesError = "\(ThisDevice.Opening.thisPhone) could not keep the files."
                 return
             }
-            let inbox = ShareInbox(root: root)
             let destination = target.destination(.top(name: target.workspace.folderName))
-            var kept: [SharePick.ID] = []
-            for (index, pick) in picks.enumerated() {
-                let name = ShareSummary.name(pick.name, kind: pick.kind, at: Date().addingTimeInterval(Double(index)))
-                if (try? inbox.add(pick.url, to: destination, name: name)) != nil { kept.append(pick.id) }
-            }
-            if !kept.isEmpty {
+            let files = picks.map { ($0.id, $0.url, $0.name, $0.kind) }
+            let (hostId, workspaceId) = (target.host.id, target.workspace.id)
+            // The copies into the queue and the targets file are written off the main actor.
+            let kept = await Task.detached(priority: .userInitiated) { () -> [SharePick.ID] in
+                let inbox = ShareInbox(root: root)
+                var kept: [SharePick.ID] = []
+                for (index, (id, url, name, kind)) in files.enumerated() {
+                    let name = ShareSummary.name(name, kind: kind, at: Date().addingTimeInterval(Double(index)))
+                    if (try? inbox.add(url, to: destination, name: name)) != nil { kept.append(id) }
+                }
+                guard !kept.isEmpty else { return kept }
                 var known = ShareTargets.read(root: root)
-                known.used(hostId: target.host.id, workspaceId: target.workspace.id, folder: destination.folder, at: Date().timeIntervalSince1970 * 1000)
+                known.used(hostId: hostId, workspaceId: workspaceId, folder: destination.folder, at: Date().timeIntervalSince1970 * 1000)
                 try? known.write(root: root)
+                return kept
+            }.value
+            if !kept.isEmpty {
                 queued = CaptureRules.queuedLine(kept.count, job: target.workspace.name)
                 landed += 1
                 let registry = model.registry

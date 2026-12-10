@@ -14,10 +14,12 @@ struct WorkListView: View {
     @Environment(ShellNavigator.self) private var navigator
     /// New Work workspace, from the Jobs header's +.
     @State private var addingWork = false
+    /// The Work band as `followBand` last read it; nil before its first read, when the body reads it itself.
+    @State private var band: [HomeSections.Entry]?
 
     var body: some View {
         let clients = model.registry.ordered
-        let work = HomeSections.home(hosts: HomeRows.inputs(clients)).work
+        let work = band ?? Self.workBand(clients)
         // Computers while something is driven or a host keeps the Windows VM; Connections while one does not work or a check failed (M5b).
         let computers = !ComputerEntries.tiles(clients).isEmpty || clients.contains { $0.work.isOn && WinvmWords.shows($0.work.winvm) }
         let list = WorkList.sections(work: work, driving: computers, broken: ConnectionsFeed.shared.needsHim)
@@ -72,6 +74,7 @@ struct WorkListView: View {
         .listOnScreen("work")
         // Today's line on its row comes from Today's own store, fed from here before Today first opens.
         .task { TodayFeed.start(model.registry) }
+        .task { await followBand() }
         // Connections and the VM's state, read when the list shows (the feed waits a few minutes between reads).
         .task(id: clients.filter { $0.work.isOn && $0.work.linked }.map(\.environment.id)) {
             await ConnectionsFeed.shared.read(clients)
@@ -87,6 +90,31 @@ struct WorkListView: View {
 }
 
 extension WorkListView {
+    /// Home's Work band alone: each host with Work on, cut to its Work workspaces and Work threads before Home is
+    /// built, so its Code half is built from nothing. The same rows as `HomeSections.home(…).work` of every host.
+    static func workBand(_ clients: [EnvironmentClient]) -> [HomeSections.Entry] {
+        let hosts = HomeRows.inputs(clients.filter { $0.work.isOn }).map { host in
+            var host = host
+            host.workspaces.removeAll { $0.kind != .work }
+            host.sessions.removeAll { $0.scope != .work }
+            return host
+        }
+        return HomeSections.home(hosts: hosts).work
+    }
+
+    /// The band, read under Observation off the body and kept only when it changed: a Code thread's push reads it
+    /// again here, and the list draws again only when a Work row moved.
+    private func followBand() async {
+        while !Task.isCancelled {
+            await withCheckedContinuation { (moved: CheckedContinuation<Void, Never>) in
+                let next = withObservationTracking { Self.workBand(model.registry.ordered) } onChange: { moved.resume() }
+                if band != next { band = next }
+            }
+            // Pushes that land together are read once.
+            await Task.yield()
+        }
+    }
+
     /// Return on a marked row: what its tap opens.
     private func openKey(_ key: String) {
         if let place = Self.place(of: key) { navigator.open(.place(place)) } else { navigator.open(.workspace(key: key)) }

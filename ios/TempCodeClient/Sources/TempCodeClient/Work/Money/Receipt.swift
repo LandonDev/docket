@@ -250,8 +250,11 @@ public final class Receipt {
     /// The job a sector's receipts go to, by the name its host gives it.
     public func jobName(_ sector: String) -> String? { job(in: sector)?.name }
 
-    /// The scan's bytes, for the sheet's picture.
-    public func scan(_ draft: ReceiptDraft) -> Data? { try? Data(contentsOf: url(draft.file)) }
+    /// The scan's bytes, for the sheet's picture, read off the main actor.
+    public func scan(_ draft: ReceiptDraft) async -> Data? {
+        let at = url(draft.file)
+        return await Task.detached(priority: .userInitiated) { try? Data(contentsOf: at) }.value
+    }
     /// The pages the camera gave, while the app runs.
     public func pictures(_ draft: ReceiptDraft) -> [Data] { pages[draft.key] ?? [] }
 
@@ -259,21 +262,24 @@ public final class Receipt {
 
     /// A new scan: kept at once (the file, then the draft), shown by the sheet.
     /// When the file cannot be written the scan is held in memory (`unkept`)
-    /// and the error is thrown; `keepAgain` tries once more.
+    /// and the error is thrown; `keepAgain` tries once more. The file is written off the main actor.
     @discardableResult
-    public func add(file data: Data, mime: String, pages: [Data]) throws -> ReceiptDraft {
+    public func add(file data: Data, mime: String, pages: [Data]) async throws -> ReceiptDraft {
         // The held scan is the only copy: a second may never take its place.
         guard canScan else { throw ScanHeld() }
-        return try write(file: data, mime: mime, pages: pages)
+        return try await write(file: data, mime: mime, pages: pages)
     }
 
-    private func write(file data: Data, mime: String, pages: [Data]) throws -> ReceiptDraft {
+    private func write(file data: Data, mime: String, pages: [Data]) async throws -> ReceiptDraft {
         let key = makeKey()
         let ext = mime == "application/pdf" ? "pdf" : "jpg"
         let file = "\(key).\(ext)"
+        let folder = folder, at = url(file)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try data.write(to: url(file), options: .atomic)
+            try await Task.detached(priority: .userInitiated) {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try data.write(to: at, options: .atomic)
+            }.value
         } catch {
             unkept = ReceiptScanBytes(file: data, mime: mime, pages: pages)
             unkeptReason = error.localizedDescription
@@ -293,9 +299,9 @@ public final class Receipt {
 
     /// The held scan, written again; nil while it still cannot be.
     @discardableResult
-    public func keepAgain() -> ReceiptDraft? {
+    public func keepAgain() async -> ReceiptDraft? {
         guard let held = unkept else { return nil }
-        return try? write(file: held.file, mime: held.mime, pages: held.pages)
+        return try? await write(file: held.file, mime: held.mime, pages: held.pages)
     }
 
     /// He let the held scan go.
@@ -558,10 +564,7 @@ public final class Receipt {
     }
 
     static func stamp(_ date: Date) -> String {
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.dateFormat = "yyyy-MM-dd 'at' HH.mm"
-        return format.string(from: date)
+        WorkFormatters.fixed("yyyy-MM-dd 'at' HH.mm").string(from: date)
     }
 }
 

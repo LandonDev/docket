@@ -24,9 +24,9 @@ struct PagePreview: View {
             // Its failure in Work's words, naming the computer ("libreoffice is not installed on env_…" never shows).
             host: client.environment.name,
             read: { try await load() },
-            onRead: { pages = $0 }
-        ) { data, _ in
-            PdfPages(data: data, filmstrip: false, onAsk: nil)
+            onRead: { if pages != $0.data { pages = $0.data } }
+        ) { read, _ in
+            PdfPages(data: read.data, opened: read.opened, filmstrip: false, onAsk: nil)
         }
         .environment(commands)
         // The page's ground under the bar; the pages' own view draws the stage behind them.
@@ -44,10 +44,11 @@ struct PagePreview: View {
         .accessibilityIdentifier("page-preview")
     }
 
-    private func load() async throws -> Data {
+    private func load() async throws -> PdfRead {
         let data = try await source.data(opened: { words = PagePreviewSource.loadingWords(pages: $0.pages) }, progress: { progress.share = $0 })
-        guard DeckRender.opens(pageCount: PDFDocument(data: data)?.pageCount) else { throw Unreadable() }
-        return data
+        // Opened once, off main; the viewer takes the same document.
+        guard let opened = await PdfOffMain.open(data) else { throw Unreadable() }
+        return PdfRead(data: data, opened: opened)
     }
 
     /// The system's print sheet over the pages shown.
@@ -73,7 +74,8 @@ enum ReaderPrint {
     @MainActor
     static func run(client: EnvironmentClient, item: CanvasItem) async throws {
         guard let source = client.work.canvas.printPages(for: item) else { return }
-        let pages = try await source.data()
+        // The bytes the reader already holds at this rev print as they are, with no second read.
+        let pages = try await source.data(kept: ReaderCache.key(host: client.environment.id, file: ReaderPlaces.fileKey(item)))
         PagePreview.print(pages, name: ReaderVerbs.title(of: item))
     }
 }

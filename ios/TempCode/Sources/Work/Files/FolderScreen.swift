@@ -131,7 +131,11 @@ struct FolderScreen: View {
         .task(id: grid && gridOffered ? rows.map(\.key) : []) {
             if grid, gridOffered { await files.loadThumbs(workspaceId, rows, size: FilesRules.thumbSize) }
         }
-        .onDisappear { desk.undo = nil }
+        .onAppear { files.showing(workspaceId, at, true) }
+        .onDisappear {
+            desk.undo = nil
+            files.showing(workspaceId, at, false)
+        }
         .accessibilityIdentifier("files-folder")
     }
 
@@ -368,6 +372,8 @@ struct FilesGrid<Actions: View, Head: View, Foot: View>: View {
                             .onAppear { if entry.key == entries.last?.key { more() } }
                     }
                 }
+                // The tiles are the scroll's targets, so the place's top (`placeTop`) reads the tile at the top.
+                .scrollTargetLayout()
                 foot()
             }
             .padding(Layout.textEdge)
@@ -380,9 +386,18 @@ private struct FilesTile: View {
     let client: EnvironmentClient
     let entry: FileEntry
     let edge: CGFloat
+    /// This file's picture alone, so a picture landing for another tile does not redraw this one.
+    @State private var box: FileBox<Data>?
+    /// The picture decoded off the main actor, ready to draw.
+    @State private var picture: UIImage?
+
+    /// What the decode follows: the box, and whether it holds a picture yet.
+    private struct Decode: Equatable {
+        let box: ObjectIdentifier?
+        let has: Bool
+    }
 
     var body: some View {
-        let picture = client.work.files.thumbs[FilesHost.thumbKey(entry)].flatMap(UIImage.init(data:))
         VStack(spacing: Layout.rowVertical) {
             ZStack {
                 // One outline at the thumbnail's own bounds: a picture in its own colours with the image's hairline,
@@ -416,5 +431,14 @@ private struct FilesTile: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel([entry.name, FilesRules.fact(entry, inLens: false)].filter { !$0.isEmpty }.joined(separator: ", "))
+        .task(id: FilesHost.thumbKey(entry)) { box = client.work.files.thumbBox(entry) }
+        .task(id: Decode(box: box.map(ObjectIdentifier.init), has: box?.value != nil)) {
+            guard let data = box?.value else {
+                picture = nil
+                return
+            }
+            let image = await Task.detached(priority: .userInitiated) { UIImage(data: data)?.preparingForDisplay() }.value
+            if !Task.isCancelled { picture = image }
+        }
     }
 }

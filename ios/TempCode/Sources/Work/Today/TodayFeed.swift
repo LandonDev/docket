@@ -58,9 +58,12 @@ enum TodayFeed {
         forgetOutbox(hosts)
         // The clock, where the minute moved since the page was built: the Work list's line says it while Today is off
         // screen too (`TodayScreen` ticks it each minute while on).
-        store.tick(now: Date().timeIntervalSince1970 * 1000, ifMoved: true)
-        store.update(hosts: hosts)
-        if let life { store.update(life: life) }
+        // One page for the three, not one each.
+        store.together {
+            store.tick(now: Date().timeIntervalSince1970 * 1000, ifMoved: true)
+            store.update(hosts: hosts)
+            if let life { store.update(life: life) }
+        }
     }
 
     /// A host whose key was refused, whose Work went off or that left takes its Outbox rows with it, from memory and

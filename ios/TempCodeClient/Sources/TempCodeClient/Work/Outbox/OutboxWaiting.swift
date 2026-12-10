@@ -65,10 +65,7 @@ public extension OutboxModel {
         switch at {
         case .number(let n)?: return Int(n)
         case .string(let s)?:
-            let iso = ISO8601DateFormatter()
-            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            let date = iso.date(from: s) ?? ISO8601DateFormatter().date(from: s)
-            return date.map { Int(($0.timeIntervalSince1970 * 1000).rounded()) }
+            return WorkFormatters.iso(s).map { Int(($0.timeIntervalSince1970 * 1000).rounded()) }
         default: return nil
         }
     }
@@ -87,14 +84,15 @@ public extension OutboxModel {
         let asked = askedKeys(requests)
         let until = soonUntil(now, calendar: calendar)
         var failed: [Entry] = []
-        var soon: [Entry] = []
+        // Each with its start, read once: the sort below compares them.
+        var soon: [(entry: Entry, starts: Int)] = []
         var scheduled: [Entry] = []
         var bands: [String: (section: Section, order: Int, oldest: Int)] = [:]
         for entry in entries where !asked.contains(entry.id) {
             let item = entry.item
             if isScheduled(item) { scheduled.append(entry); continue }
             if item.state == .failed { failed.append(entry); continue }
-            if item.state != .stale, let starts = startsAt(item), starts < until { soon.append(entry); continue }
+            if item.state != .stale, let starts = startsAt(item), starts < until { soon.append((entry, starts)); continue }
             let workspace = item.workspaceId == workChatsKey ? nil : item.workspaceId
             let id = item.sessionId.map { "\(entry.environmentId):\($0)" } ?? "\(entry.environmentId):\(workspace ?? workChatsKey):none"
             if bands[id] == nil {
@@ -114,7 +112,7 @@ public extension OutboxModel {
             out.append(Section(id: "asked", kind: .asked, title: "Asked in threads", entries: [], requests: requests.sorted { ($0.request.createdAt, $0.id) < ($1.request.createdAt, $1.id) }))
         }
         if !failed.isEmpty { out.append(Section(id: "failed", kind: .failed, title: "Not sent", entries: failed.sorted(by: byHeld), requests: [])) }
-        if !soon.isEmpty { out.append(Section(id: "soon", kind: .soon, title: "Starts soon", entries: soon.sorted { (startsAt($0.item) ?? 0) < (startsAt($1.item) ?? 0) }, requests: [])) }
+        if !soon.isEmpty { out.append(Section(id: "soon", kind: .soon, title: "Starts soon", entries: soon.sorted { $0.starts < $1.starts }.map(\.entry), requests: [])) }
         for band in bands.values.sorted(by: { ($0.order, $0.oldest, $0.section.id) < ($1.order, $1.oldest, $1.section.id) }) {
             var section = band.section
             section.entries.sort(by: byHeld)

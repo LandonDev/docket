@@ -248,6 +248,10 @@ public final class ReviewStore {
     private var sumsFailed: [Double: Set<String>] = [:]
     private var away: [Double: Set<String>] = [:]
     @ObservationIgnored private var seenTold = Set<Double>()
+    /// Moves with every change the page's view is made from; the view is kept until it moves (or the week ends).
+    private var rev = 0
+    @ObservationIgnored private var built: (rev: Int, over: Bool, view: ReviewView)?
+    @ObservationIgnored private var lastLoad: String?
     @ObservationIgnored private var zoneAsked = false
     @ObservationIgnored private let link: @MainActor (String) -> WeekHost?
     @ObservationIgnored private let words: @MainActor (any Error) -> (words: String?, timedOut: Bool)
@@ -271,9 +275,13 @@ public final class ReviewStore {
     @discardableResult
     public func update(hosts next: [ReviewHostInput]) -> Bool {
         let before = Dictionary(hosts.map { ($0.id, $0.linked) }, uniquingKeysWith: { a, _ in a })
-        hosts = next
+        if hosts != next {
+            hosts = next
+            rev += 1
+        }
         let back = next.filter { $0.linked && before[$0.id] != true }
         for host in back { answers[week.from]?[host.id]?.loaded = false }
+        if !back.isEmpty { rev += 1 }
         return !back.isEmpty
     }
 
@@ -315,6 +323,14 @@ public final class ReviewStore {
         }
     }
 
+    /// Reads the week for the page's key (the week, the hosts' review pushes, the hosts): a key already read is not
+    /// asked again, so coming back to the place draws what it holds. Try Again and presses call `load` itself.
+    public func load(for key: String) async {
+        guard key != lastLoad else { return }
+        lastLoad = key
+        await load()
+    }
+
     /// Asks every linked host for its part of the shown week, and its Money sums. `after`: a read that starts after a
     /// press, never one already on its way.
     public func load() async {
@@ -332,6 +348,7 @@ public final class ReviewStore {
             entry.asked += 1
             let ask = entry.asked
             answers[week.from, default: [:]][id] = entry
+            rev += 1
             tasks.append(Task {
                 do {
                     let body = try await host.reviewWeek(from: Int(week.from), to: Int(week.to), tz: tz)
@@ -349,6 +366,7 @@ public final class ReviewStore {
                     sums[week.from]?[id] = nil
                     sumsFailed[week.from, default: []].insert(id)
                 }
+                rev += 1
             })
         }
         for task in tasks { await task.value }
@@ -362,6 +380,7 @@ public final class ReviewStore {
         if let keys = away[week.from], let merged = merged(week) {
             away[week.from] = ReviewDesk.stillAway(keys, merged.slipped)
         }
+        rev += 1
     }
 
     private func parts(_ week: WeekReview.Week) -> [WeekReview.Part] {
@@ -387,8 +406,16 @@ public final class ReviewStore {
         return WeekReview.merge(parts, now: now(), home: home, names: { TodayWords.sectorName($0) }, order: order, jobs: known, fresh: fresh, whole: live.count == on.count)
     }
 
-    /// The shown week, as the page draws it.
+    /// The shown week, as the page draws it: made again only when what it is made from moved, or the week ended.
     public var view: ReviewView {
+        let key = (rev: rev, over: now() >= week.to)
+        if let built, built.rev == key.rev, built.over == key.over, built.view.week == week, built.view.tz == tz { return built.view }
+        let made = makeView()
+        built = (key.rev, key.over, made)
+        return made
+    }
+
+    private func makeView() -> ReviewView {
         let got = answers[week.from] ?? [:]
         let on = hosts.filter(\.workOn)
         let live = on.filter(\.linked)
@@ -428,13 +455,17 @@ public final class ReviewStore {
         guard let host = link(environmentId) else { throw ReviewStoreError.noHost }
         defer { Task { await self.load() } }
         let done = try await host.settle(row.ref, how: how, tz: merged.tz, sector: row.sector)
-        if done.sessionId == nil { away[week.from, default: []].insert(row.key) }
+        if done.sessionId == nil {
+            away[week.from, default: []].insert(row.key)
+            rev += 1
+        }
         return ReviewSettledPress(undo: done.undo, sessionId: done.sessionId, environmentId: environmentId, key: row.key, week: week)
     }
 
     /// Takes a press back while its host holds the token; the row comes back and the week is read again.
     public func undo(_ press: ReviewSettledPress) async throws {
         away[press.week.from]?.remove(press.key)
+        rev += 1
         guard let token = press.undo, let host = link(press.environmentId) else { return }
         defer { Task { await self.load() } }
         try await host.undoSettle(token: token)

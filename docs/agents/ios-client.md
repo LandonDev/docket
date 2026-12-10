@@ -1789,8 +1789,8 @@ threads (a run by hand on the box).
   only past 40 megapixels, so with a key that has admin the phone also
   asks for the original where iOS decodes it (`h264`, `hevc`) and reads
   the proxy, the original or a picture by its media token (`media.read`,
-  2 MB ranges, `MediaFiles` writing a `.part` file then moving it into
-  place); without admin such a file says it opens on the computer. The
+  2 MB ranges, `MediaWriter`, an actor, decoding and writing a `.part` file
+  off the main thread then moving it into place); without admin such a file says it opens on the computer. The
   frame arithmetic is mediaFrames.ts's.
 - **The Item segment** (ThreadFrame.swift `segments(for:hasItems:)`): a
   Work thread that is its transcript alone and has an open item is Item
@@ -2612,3 +2612,45 @@ paints from the cache and then starts its socket only once the gate opens, and
 the gate opens at the first frame's mark (or after `FirstFrameGate.cap`, three
 seconds, when no frame comes, as in a background launch). The caller is not
 held: `registry.sync()` and `ready` come as before.
+
+## Work screens off the main thread (the iOS speed batch, 2026-12-10)
+
+The audit's Work findings (data-cache-work.md C, D, E): what a Work screen
+does now so a push, a scroll or an open costs the main thread little.
+
+- **One formatter per form.** `WorkFormatters` (client Work/) keeps a
+  `DateFormatter` per template, pattern, locale and zone behind a lock, and
+  `iso` reads ISO times; Today, the Outbox, the digest, the review, Prep and
+  Receipts use it in place of a formatter per row or per comparison.
+- **A write only when the value moved.** Observation notifies on every
+  `dict[k] = v`, equal or not, so WorkHost, WorkCanvas (`set`), FilesHost
+  (`land`) and the desks guard each write; bookkeeping is
+  `@ObservationIgnored`. An item seated in no thread asks no canvas list
+  (`WorkCanvas.lists`).
+- **Today** coalesces a burst of pushes into one rebuild (`together`,
+  `rebuildSoon`); `TodayLife.recode` keeps the last 64 recoded lists.
+- **The Outbox** keeps each row's words (`RowWordsMemo`), compiles
+  `HtmlWords`' patterns once and derives an item's page off main
+  (`ItemDerived`). `WorkCacheStore.purge(later:)` moves the fence at once
+  and drops the rows off main.
+- **Messages**: a desk's typed text is `@ObservationIgnored`, a message row
+  is Equatable, a press waits behind one in flight
+  (`PressGates.passUnlessBusy`), and a derived list is kept until its input
+  changes (`KeptValue`, `ShownWords`).
+- **Files**: each tile and row watches only its own box (`FileBox`,
+  `thumbBox`, `openingBox`); `RecentKeys` caps the kept thumbnails and
+  openings at 400 and the folders at 24, never one on screen (`showing`). A
+  `work.files` push lists again only a folder on screen. Quick Look loads the
+  pages within 2 of the one shown. Thumbnails, scans, receipts and picked
+  files are read, packed and drawn off main.
+- **Media**: a read's base64 is decoded off main (`ChunkedRead.decoded`)
+  and written by `MediaWriter`; HLS segments come two at a time, a
+  picture's tiles four at a time and are composited off main. Opening an
+  item warms the hosted web view at once (`HostedWebPool.warm(now:)`).
+- **The reader** opens a PDF off main (`PdfOffMain.open`, claimed on main),
+  draws thumbnails in an actor (`PdfThumbnails`) and plans a page's layers
+  once (`PdfLayerPlan`); a frame reuses its `ReaderFile`.
+
+Left open: a changed LifeOS list is still recoded on main, the Work cache
+still opens on main, a video is still copied whole before it plays, and the
+reader still parses on main when it paints from memory.

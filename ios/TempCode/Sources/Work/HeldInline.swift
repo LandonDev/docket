@@ -24,13 +24,25 @@ struct HeldInline: View {
     @State private var confirmDiscard: OutboxItem?
     /// Why his last press here did not start or did not go, under the act until his next press.
     @State private var line: String?
+    /// The opened act's fields and body, made off the main actor once per revision of the item: a push to any other
+    /// item, or a countdown's tick, redraws this line without parsing a mail's html again.
+    @State private var made: Made?
+    /// A Send on its way from here: a second tap before its answer starts nothing.
+    @State private var sending = false
 
-    /// The waiting item this line names (the host's number), while it waits.
-    private var item: OutboxItem? { client.work.items.first { $0.n == n && OutboxModel.needsHim($0) } }
-    private var entry: OutboxModel.Entry? { item.map { OutboxModel.Entry(environmentId: client.environment.id, item: $0) } }
+    struct Made {
+        let item: OutboxItem
+        let view: OutboxModel.PayloadView
+    }
+
+    /// The waiting item this line names (the host's number), while it waits. Read once per body: the list is every
+    /// host item.
+    private var waiting: OutboxItem? { client.work.items.first { $0.n == n && OutboxModel.needsHim($0) } }
 
     var body: some View {
         let presses = OutboxPresses.shared
+        let item = waiting
+        let entry = item.map { OutboxModel.Entry(environmentId: client.environment.id, item: $0) }
         // Counting (with Undo), waiting its turn behind another, or on its way: all are "Sending".
         let pending = entry.map(presses.hides) ?? false
         let counting = entry.map { presses.pending?.id == $0.id } ?? false
@@ -43,13 +55,13 @@ struct HeldInline: View {
             HStack(spacing: Layout.rowGap) {
                 // Sending, Checking and Was held open nothing: plain text, no button. Held opens the act in place.
                 if item == nil || pending || checking {
-                    lineLabel(pending: pending, checking: checking)
+                    lineLabel(item, pending: pending, checking: checking)
                         .accessibilityElement(children: .combine)
                 } else {
                     Button {
                         withAnimation(reduceMotion ? nil : Motion.expand) { open.toggle() }
                     } label: {
-                        lineLabel(pending: pending, checking: checking)
+                        lineLabel(item, pending: pending, checking: checking)
                     }
                     .buttonStyle(.pressable)
                     // The line stays 28 pt; the hit area reaches 44 above and below it.
@@ -79,8 +91,13 @@ struct HeldInline: View {
         }
         .padding(.horizontal, inTable ? TranscriptMetrics.tableInset : 0)
         .onChange(of: pending) { if pending { open = false } }
+        .task(id: open ? item : nil) {
+            guard open, let item, made?.item != item else { return }
+            let view = await Task.detached(priority: .userInitiated) { OutboxModel.actView(item) }.value
+            if !Task.isCancelled { made = Made(item: item, view: view) }
+        }
         #if DEBUG
-        .task { if TestHooks.open == "held", item != nil { open = true } }
+        .task { if TestHooks.open == "held", waiting != nil { open = true } }
         #endif
         .outboxDiscardPrompt($confirmDiscard) { item, reason in
             Task {
@@ -91,7 +108,7 @@ struct HeldInline: View {
     }
 
     /// The line itself: the Outbox glyph, where the act stands, and the act in his words.
-    private func lineLabel(pending: Bool, checking: Bool) -> some View {
+    private func lineLabel(_ item: OutboxItem?, pending: Bool, checking: Bool) -> some View {
         HStack(spacing: Layout.rowGap) {
             // A send that did not go shows the desktop's failure mark; else the Outbox's own glyph, muted.
             Group {
@@ -106,7 +123,7 @@ struct HeldInline: View {
             .frame(width: Layout.markWidth)
             // A failed send's mark says "Not sent" (and VoiceOver hears it), so the act stands alone beside it; else the
             // lead word ("Held", "Sending", "May have gone") before the act (`OutboxModel.inlineLead`).
-            (Text(markSays ? "" : OutboxModel.inlineLead(item, pending: pending, checking: checking) + " ").foregroundStyle(.secondary) + Text(act).foregroundStyle(.primary))
+            (Text(markSays(item) ? "" : OutboxModel.inlineLead(item, pending: pending, checking: checking) + " ").foregroundStyle(.secondary) + Text(act).foregroundStyle(.primary))
                 .font(.footnote)
                 .lineLimit(open ? nil : 1)
             Spacer(minLength: 0)
@@ -116,11 +133,12 @@ struct HeldInline: View {
     }
 
     /// The failure mark stands for the lead word: a send that did not go, and not one that may have gone.
-    private var markSays: Bool { item?.state == .failed && item?.outcomeUnknown != true }
+    private func markSays(_ item: OutboxItem?) -> Bool { item?.state == .failed && item?.outcomeUnknown != true }
 
     /// The act as it will go, in a hairline frame (radius 12, no fill), and its three buttons.
     private func frame(_ item: OutboxItem, entry: OutboxModel.Entry) -> some View {
-        let view = OutboxModel.actView(item)
+        // The kept view when it is of this very item; else, for the draw before the task lands, made here.
+        let view = made.flatMap { $0.item == item ? $0.view : nil } ?? OutboxModel.actView(item)
         return VStack(alignment: .leading, spacing: 8) {
             ForEach(view.fields) { field in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -157,7 +175,14 @@ struct HeldInline: View {
                         // The kit's pill in the primary: one line at its own width, so the verb never wraps beside Edit.
                         PillButton("\(verb)…", tint: Tint.primary) { Task { await navigator.openHeld(.outboxItem(environmentId: entry.environmentId, ref: OutboxModel.key(item.ref))) } }
                     } else {
-                        PillButton(verb, tint: Tint.primary) { Task { line = await OutboxPresses.shared.send(entry, quiet: true) } }
+                        PillButton(verb, tint: Tint.primary) {
+                            guard !sending else { return }
+                            sending = true
+                            Task {
+                                line = await OutboxPresses.shared.send(entry, quiet: true)
+                                sending = false
+                            }
+                        }
                     }
                 }
                 .padding(.top, 2)

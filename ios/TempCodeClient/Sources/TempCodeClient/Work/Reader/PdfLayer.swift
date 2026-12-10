@@ -149,3 +149,24 @@ public enum PdfFields {
         return fields.first { $0.key == name }
     }
 }
+
+/// Which pages a drawing of the layer touches (pages from 1): walking every page of a long file on each open and each
+/// press stalled the reader. The pages that carried ours before lose them; the pages the view's marks and fields name
+/// get theirs; while the view has fields, the pages holding the file's own widgets are filled too, found once.
+public enum PdfLayerPlan {
+    /// No marks, no fields and nothing drawn before: the drawing has nothing to do.
+    public static func idle(drawn: Set<Int>, marks: [PdfMarkPhone], fields: [PdfFieldPhone]) -> Bool {
+        drawn.isEmpty && marks.isEmpty && fields.isEmpty
+    }
+
+    /// The file's widget pages are asked for only once a view has fields.
+    public static func needsWidgets(fields: [PdfFieldPhone]) -> Bool { !fields.isEmpty }
+
+    public static func pages(drawn: Set<Int>, marks: [PdfMarkPhone], fields: [PdfFieldPhone], widgetPages: Set<Int>, pageCount: Int) -> [Int] {
+        var pages = drawn
+        pages.formUnion(marks.map(\.page))
+        pages.formUnion(fields.map(\.page))
+        if !fields.isEmpty { pages.formUnion(widgetPages) }
+        return pages.filter { $0 >= 1 && $0 <= pageCount }.sorted()
+    }
+}

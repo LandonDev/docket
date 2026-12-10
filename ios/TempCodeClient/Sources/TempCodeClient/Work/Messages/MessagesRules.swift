@@ -215,14 +215,17 @@ public enum MessagesRules {
     public static func fileMarkers(_ text: String, names: [String]) -> String {
         guard !names.isEmpty else { return text }
         var out = trimEnd(text)
-        var left = names.filter { !$0.isEmpty }
+        // Each name's two tails, made once rather than on every pass of the loop.
+        var left = names.filter { !$0.isEmpty }.map { name -> (NSRegularExpression?, NSRegularExpression?) in
+            let n = NSRegularExpression.escapedPattern(for: name)
+            return (try? NSRegularExpression(pattern: "(^|\\s)\\[file: \(n)\\]$"), try? NSRegularExpression(pattern: "(^|\\n)\(n) https?://\\S+$"))
+        }
         var cut = true
         while cut {
             cut = false
             var i = left.count - 1
             while i >= 0 {
-                let n = NSRegularExpression.escapedPattern(for: left[i])
-                let next = trimEnd(replace(replace(out, "(^|\\s)\\[file: \(n)\\]$"), "(^|\\n)\(n) https?://\\S+$"))
+                let next = trimEnd(replace(replace(out, left[i].0), left[i].1))
                 if next != out {
                     out = next
                     left.remove(at: i)
@@ -237,11 +240,22 @@ public enum MessagesRules {
         if out.hasPrefix(prefix), !out.contains("\n"), out.dropFirst(prefix.count).components(separatedBy: ", ").allSatisfy(listed.contains) {
             out = ""
         }
-        return replace(out, "\\n{3,}", with: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return replace(out, blankRun, with: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func replace(_ text: String, _ pattern: String, with template: String = "") -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+    /// A message's shown words (`fileMarkers` over its own files), worked out once per message and kept while its
+    /// words and files stay the same: a row runs again on every scroll and push, the regexes need not.
+    public static func shownWords(_ message: ChatMessage) -> String {
+        let names = message.files.map(\.name)
+        guard !names.isEmpty else { return message.text }
+        return ShownWords.kept(id: message.id, text: message.text, names: names) { fileMarkers(message.text, names: names) }
+    }
+
+    /// Three or more line breaks in a row.
+    nonisolated(unsafe) private static let blankRun = try? NSRegularExpression(pattern: "\\n{3,}")
+
+    private static func replace(_ text: String, _ regex: NSRegularExpression?, with template: String = "") -> String {
+        guard let regex else { return text }
         return regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
     }
 

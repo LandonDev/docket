@@ -69,19 +69,21 @@ private struct PeopleList: View {
     let filter: [PlaceJob]
     let pick: Binding<String?>
     @State private var query = ""
+    /// The query the list is filtered by: the typed words once keys stop for 100 ms.
+    @State private var searched = ""
+    @State private var everyone = KeptValue<Pages, PeopleRules.Searchable>()
 
     var body: some View {
         let store = host.store
         let pages = store.map { store in sectors.map { (sector: $0, query: PeopleReads.directory(store, sector: $0)) } } ?? []
-        let everyone = Self.people(pages)
-        let rows = PeopleRules.find(everyone, query)
+        let rows = PeopleRules.find(Self.people(pages, kept: everyone), searched)
         let failed = LifeosDownPress(host: host).row(Self.failure(host: host, pages: pages.map(\.query))) { await retry(pages.map(\.query)) }
         WorkPlaceScreen(
             place: .people,
             job: job,
             ids: rows.map(\.id),
             loading: Self.loading(host: host, pages: pages.map(\.query)),
-            empty: query.isEmpty ? PlaceEmpty(title: "No People") : PlaceEmpty(title: "No Results", line: "No one here is called “\(query)”."),
+            empty: searched.isEmpty ? PlaceEmpty(title: "No People") : PlaceEmpty(title: "No Results", line: "No one here is called “\(searched)”."),
             failure: failed.words,
             // Try Again only where asking again can help; a sign-in opens Connections on the job's computer, as Mail's does.
             retry: failed.retry,
@@ -101,6 +103,10 @@ private struct PeopleList: View {
         }
         .holdingChats(store, keys: pages.map(\.query.key))
         .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
+        .task(id: query) {
+            if !query.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+            if !Task.isCancelled, searched != query { searched = query }
+        }
     }
 
     /// A person opens in the job that holds their sector, the signer's own first.
@@ -114,11 +120,20 @@ private struct PeopleList: View {
         queries.forEach { $0.retryNow() }
     }
 
-    static func people(_ pages: [(sector: String, query: LiveQuery<[DirectoryPerson]>)]) -> [DirectoryPerson] {
+    /// The joined directory, made again only when a page's people change (sectors are stamped on the joined rows).
+    static func people(_ pages: [(sector: String, query: LiveQuery<[DirectoryPerson]>)],
+                       kept: KeptValue<Pages, PeopleRules.Searchable>) -> PeopleRules.Searchable {
         #if DEBUG
-        if PeopleFixtures.on { return PeopleRules.directory([("", PeopleFixtures.people)]) }
+        if PeopleFixtures.on { return kept.value(for: Pages(sectors: [""], people: [PeopleFixtures.people])) { PeopleRules.Searchable(PeopleRules.directory([("", PeopleFixtures.people)])) } }
         #endif
-        return PeopleRules.directory(pages.map { ($0.sector, $0.query.value ?? []) })
+        let key = Pages(sectors: pages.map(\.sector), people: pages.map { $0.query.value ?? [] })
+        return kept.value(for: key) { PeopleRules.Searchable(PeopleRules.directory(Array(zip(key.sectors, key.people)))) }
+    }
+
+    /// What the joined directory is made from; arrays compare by buffer first, so an unchanged page costs nothing.
+    struct Pages: Equatable {
+        var sectors: [String]
+        var people: [[DirectoryPerson]]
     }
 
     static func loading(host: WorkLifeHost, pages: [LiveQuery<[DirectoryPerson]>]) -> Bool {

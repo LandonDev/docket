@@ -279,5 +279,7 @@ private struct MoveFolderList: View {
             .padding(Layout.textEdge)
         }
         .task { await files.list(choosing.from.workspaceId, target.folder) }
+        .onAppear { files.showing(choosing.from.workspaceId, target.folder, true) }
+        .onDisappear { files.showing(choosing.from.workspaceId, target.folder, false) }
     }
 }

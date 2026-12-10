@@ -56,6 +56,8 @@ private struct ChatConversation: View {
     @State private var asked: Set<String> = []
     /// Messages whose files LifeOS was asked for and the ask failed: their rows stop spinning and ask again on a tap.
     @State private var askFailed: Set<String> = []
+    /// His Send waits on the owner's check: the button is off, so a second tap never reads as a cancel.
+    @State private var gating = false
     /// Which lost Try Agains wait for a fresh read of the rows (`RetryReadBack`).
     private let desks = MessagesDesks.shared
 
@@ -103,7 +105,8 @@ private struct ChatConversation: View {
                 if draft.text != field { draft.seed(field) }
             }
             .onAppear {
-                draft.onEdit = { [draft, key, desks] in desks.update(key) { $0.type(draft.text) } }
+                // Each key is kept on the desk outside observation (`MessagesDesks.type`): the field alone runs.
+                draft.onEdit = { [draft, key, desks] in desks.type(key, draft.text) }
             }
             .pageMeasure(.chat, in: .scrollView)
             .accessibilityIdentifier("chat")
@@ -145,21 +148,21 @@ private struct ChatConversation: View {
                         FailedRead(words: MessagesRules.olderFailed, retry: { page?.more.last?.retryNow() }, identifier: "chat-older-failed", insets: nil, tint: Tint.destructiveText)
                     case nil: EmptyView()
                     }
+                    let canUndo = client.work.may(.messagesUndo), canRetry = client.work.may(.messagesRetry), canOpen = client.work.may(.canvasOpen)
                     ForEach(Array(oldestFirst.enumerated()), id: \.element.id) { index, message in
+                        // Data alone, compared: a row whose message and state did not move is skipped.
                         ChatMessageView(
                             message: message,
                             head: Self.startsRun(oldestFirst, at: index),
-                            reply: { ReplyLine.of(message.reply, press: retryState(message.reply)) },
-                            canUndo: client.work.may(.messagesUndo),
-                            canRetry: client.work.may(.messagesRetry),
-                            opening: opening,
-                            canOpen: client.work.may(.canvasOpen),
-                            undo: { id in Task { await undo(outboxId: id) } },
-                            retry: { id in Task { await retry(outboxId: id) } },
-                            open: { file in Task { await open(file, in: message) } },
+                            reply: ReplyLine.of(message.reply, press: retryState(message.reply)),
+                            canUndo: canUndo,
+                            canRetry: canRetry,
+                            opening: opening.flatMap { id in message.files.contains { $0.id == id } ? id : nil },
+                            canOpen: canOpen,
                             fetchFailed: askFailed.contains(message.id),
-                            fetchAgain: { askFiles(message, again: true) }
+                            act: act
                         )
+                        .equatable()
                         .onAppear {
                             if index == 0 { page?.loadMore() }
                             askFiles(message)
@@ -172,6 +175,16 @@ private struct ChatConversation: View {
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .tcGround()
+        }
+    }
+
+    /// A row's press, by what it names: one handler for every row, so no row holds closures of its own.
+    private func act(_ action: ChatMessageAction) {
+        switch action {
+        case .undo(let id): Task { await undo(outboxId: id) }
+        case .retry(let id): Task { await retry(outboxId: id) }
+        case .open(let file, let messageId): Task { await open(file, messageId: messageId) }
+        case .fetchAgain(let message): askFiles(message, again: true)
         }
     }
 
@@ -282,27 +295,19 @@ private struct ChatConversation: View {
                 desks.update(key) { $0.type("") }
             }
         case .send?, nil:
-            ComposerButton(
-                intent: .send,
-                enabled: way == .send && desk.canSend && draft.hasContent,
-                offersQueue: false,
-                holding: .constant(false),
-                reduced: reduceMotion,
-                busy: desk.out?.phase == .sending,
-                onTap: { send(detail) },
-                onQueue: {}
-            )
-            .keyboardShortcut(.return, modifiers: .command)
+            ChatSendButton(draft: draft, ready: way == .send && desk.out == nil && !gating, reduced: reduceMotion, busy: desk.out?.phase == .sending) { send(detail) }
         }
     }
 
     // MARK: - presses
 
     private func send(_ detail: ChatDetail?) {
-        guard let chat = detail?.chat else { return }
+        guard let chat = detail?.chat, !gating else { return }
         desks.update(key) { $0.type(draft.text) }
+        gating = true
         Task {
             line = await MessagesPresses.shared.send(key: key, client: client, workspaceId: workspaceId, chatId: chatId, chatName: chat.name)
+            gating = false
         }
     }
 
@@ -415,12 +420,12 @@ private struct ChatConversation: View {
     }
 
     /// A stored file a reader kind shows: seated in the job's Messages pane on its host, then opened on its own page.
-    private func open(_ file: ChatFile, in message: ChatMessage) async {
+    private func open(_ file: ChatFile, messageId: String) async {
         guard let kind = ChatFiles.canvasKind(name: file.name, contentType: file.contentType), file.status == .stored, opening == nil else { return }
         opening = file.id
         defer { opening = nil }
         do {
-            let item = try await client.work.openChatFile(workspaceId: workspaceId, chatId: chatId, messageId: message.id, file: file, kind: kind)
+            let item = try await client.work.openChatFile(workspaceId: workspaceId, chatId: chatId, messageId: messageId, file: file, kind: kind)
             navigator.open(.file(environmentId: client.environment.id, item: item, sessionId: nil))
         } catch {
             line = Self.words(error, prefix: "Couldn’t open \(file.name)")
@@ -460,26 +465,39 @@ private struct ChatConversation: View {
     }
 }
 
+/// A press in a message's row, named by what it acts on.
+private enum ChatMessageAction {
+    case undo(outboxId: String)
+    case retry(outboxId: String)
+    case open(ChatFile, messageId: String)
+    /// Ask LifeOS for the message's files again, after an ask failed.
+    case fetchAgain(ChatMessage)
+}
+
 /// One message: at a run's start the writer ("You" for his own) and the time; what a Slack reply answers; the words
-/// less the file names a reader folded into them; its files; and, for his own reply, LifeOS's state of it.
-private struct ChatMessageView: View {
+/// less the file names a reader folded into them; its files; and, for his own reply, LifeOS's state of it. Equal by
+/// its data alone (`act` is the conversation's one handler), so a key or a push elsewhere skips it.
+private struct ChatMessageView: View, Equatable {
     @Environment(\.dynamicTypeSize) private var typeSize
     let message: ChatMessage
     let head: Bool
-    let reply: () -> ReplyLine?
+    let reply: ReplyLine?
     let canUndo: Bool
     let canRetry: Bool
+    /// The file of this message being opened, if one is.
     let opening: String?
     let canOpen: Bool
-    let undo: (String) -> Void
-    let retry: (String) -> Void
-    let open: (ChatFile) -> Void
     /// LifeOS was asked for this message's files and the ask failed.
     var fetchFailed = false
-    var fetchAgain: () -> Void = {}
+    var act: (ChatMessageAction) -> Void = { _ in }
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.message == b.message && a.head == b.head && a.reply == b.reply && a.canUndo == b.canUndo && a.canRetry == b.canRetry
+            && a.opening == b.opening && a.canOpen == b.canOpen && a.fetchFailed == b.fetchFailed
+    }
 
     var body: some View {
-        let words = MessagesRules.fileMarkers(message.text, names: message.files.map(\.name))
+        let words = MessagesRules.shownWords(message)
         VStack(alignment: .leading, spacing: 2) {
             if head {
                 HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
@@ -503,10 +521,10 @@ private struct ChatMessageView: View {
             ForEach(message.files) { file in
                 let stuck = fetchFailed && (file.status == .listed || file.status == .wanted)
                 ChatFileRow(file: file, opening: opening == file.id, opens: stuck || canOpen && file.status == .stored && ChatFiles.canvasKind(name: file.name, contentType: file.contentType) != nil, fetchFailed: stuck) {
-                    if stuck { fetchAgain() } else { open(file) }
+                    act(stuck ? .fetchAgain(message) : .open(file, messageId: message.id))
                 }
             }
-            if let state = reply(), let outboxId = message.reply?.outboxId {
+            if let state = reply, let outboxId = message.reply?.outboxId {
                 // At accessibility sizes the line reads whole and its press sits under it (the capsule's rule), never
                 // two narrow columns beside a large button.
                 let large = typeSize.isAccessibilitySize
@@ -539,8 +557,8 @@ private struct ChatMessageView: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    if state.undo, canUndo { PillButton("Undo") { undo(outboxId) } }
-                    if state.retry, canRetry { PillButton("Try Again") { retry(outboxId) } }
+                    if state.undo, canUndo { PillButton("Undo") { act(.undo(outboxId: outboxId)) } }
+                    if state.retry, canRetry { PillButton("Try Again") { act(.retry(outboxId: outboxId)) } }
                 }
             }
         }
@@ -642,6 +660,31 @@ private struct ThreadDraftLine: View {
     }
 }
 
+/// Send, the composer's button: on while the field holds words within LifeOS's limit (`ReplyDesk.fits`). It alone
+/// reads the field's words, so a key runs this button and not the conversation around it.
+private struct ChatSendButton: View {
+    let draft: ComposerDraft
+    /// Nothing else holds Send back: the way is Send, no press of his is out, the owner's check is not up.
+    let ready: Bool
+    let reduced: Bool
+    let busy: Bool
+    let send: () -> Void
+
+    var body: some View {
+        ComposerButton(
+            intent: .send,
+            enabled: ready && draft.hasContent && ReplyDesk.fits(draft.text),
+            offersQueue: false,
+            holding: .constant(false),
+            reduced: reduced,
+            busy: busy,
+            onTap: send,
+            onQueue: {}
+        )
+        .keyboardShortcut(.return, modifiers: .command)
+    }
+}
+
 /// Copy where nothing here can send: the composer button's drawing (`ComposerButton`), a solid `primary` circle with
 /// the copy glyph in `primaryInk`, the `muted` step with a muted glyph while off. Solid inside the box's glass, never
 /// glass on glass.
@@ -682,10 +725,7 @@ private struct ChatBones: View {
         Bones {
             VStack(alignment: .leading, spacing: Layout.rowGap) {
                 ForEach(Self.samples) { message in
-                    ChatMessageView(
-                        message: message, head: true, reply: { nil }, canUndo: false, canRetry: false,
-                        opening: nil, canOpen: false, undo: { _ in }, retry: { _ in }, open: { _ in }
-                    )
+                    ChatMessageView(message: message, head: true, reply: nil, canUndo: false, canRetry: false, opening: nil, canOpen: false)
                 }
             }
             .padding(.horizontal, Layout.textEdge)

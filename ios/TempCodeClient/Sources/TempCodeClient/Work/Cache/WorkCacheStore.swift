@@ -39,10 +39,18 @@ public final class WorkCacheStore: Sendable {
     /// Something of a host went (its key refused, Work off, the host removed, its key paired again): the fence moves
     /// (closed for a refused or removed host), then every row the reason names goes in one statement on the shared
     /// connection, now. A write queued before this, in any of the four caches, is refused by its stamp.
-    public static func purge(_ reason: WorkCacheDrop, close: Bool) {
+    /// `later`: the fence moves now and the statement runs off the main actor (a launch's `keyReplaced`, which finds
+    /// no rows on all but the launch after a pairing); a write the fence admits meanwhile is of the live generation,
+    /// which that purge never takes.
+    public static func purge(_ reason: WorkCacheDrop, close: Bool, later: Bool = false) {
         if let host = reason.host {
             if close { WorkCacheFence.close(host) } else { WorkCacheFence.purge(host) }
         }
+        guard later else { return dropOnFile(reason) }
+        Task.detached(priority: .utility) { dropOnFile(reason) }
+    }
+
+    private static func dropOnFile(_ reason: WorkCacheDrop) {
         if let shared {
             shared.retryPending()
             shared.drop(reason)

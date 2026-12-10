@@ -43,7 +43,13 @@ public struct ReplyDesk: Sendable, Hashable {
     public var words: String { field.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// Send can be pressed: words within LifeOS's limit, and no press of his on its way here.
-    public var canSend: Bool { !words.isEmpty && words.count <= MessagesRules.replyMax && out == nil }
+    public var canSend: Bool { Self.fits(field) && out == nil }
+
+    /// A field's words a press would send: some, and within LifeOS's limit.
+    public static func fits(_ field: String) -> Bool {
+        let words = field.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !words.isEmpty && words.count <= MessagesRules.replyMax
+    }
 
     /// The line under the field while a press is out or after one did not go.
     public var line: String? {
@@ -185,6 +191,9 @@ public final class MessagesDesks {
     public static let shared = MessagesDesks()
 
     public private(set) var desks: [String: ReplyDesk] = [:]
+    /// Words typed since a desk was last written, by key, kept outside observation: a key in the field runs no view
+    /// that reads the desks (`type`). Every write of a desk takes its typed words in first (`update`).
+    @ObservationIgnored private var typed: [String: String] = [:]
 
     public init() {}
 
@@ -193,13 +202,26 @@ public final class MessagesDesks {
         "\(environmentId)|\(workspaceId)|\(chatId)"
     }
 
-    public func desk(_ key: String) -> ReplyDesk { desks[key] ?? ReplyDesk() }
+    public func desk(_ key: String) -> ReplyDesk {
+        var desk = desks[key] ?? ReplyDesk()
+        if let words = typed[key] { desk.field = words }
+        return desk
+    }
+
+    /// He typed in a conversation's field: kept, telling no one, so the screen around the field does not run again on
+    /// each key. Only the first key after a refusal writes the desk, as the refusal goes then (`ReplyDesk.type`).
+    public func type(_ key: String, _ text: String) {
+        if desks[key]?.refusal != nil { return update(key) { $0.type(text) } }
+        typed[key] = text
+    }
 
     @discardableResult
     public func update<T>(_ key: String, _ change: (inout ReplyDesk) -> T) -> T {
         var desk = desks[key] ?? ReplyDesk()
+        if let words = typed.removeValue(forKey: key) { desk.field = words }
         let out = change(&desk)
-        desks[key] = desk
+        // A subscript write tells every reader even when nothing moved: only a changed desk is written.
+        if desks[key] != desk { desks[key] = desk }
         return out
     }
 
