@@ -74,10 +74,10 @@ import { SetupThisPc, CODES_NAME } from './devices/setup/useLink'
 import type { DevicesPush as SetupPush } from '@shared/contract-devices'
 import type { DevicesPush } from '@shared/contract-devices'
 import type { Letter } from '@shared/devices/envelope'
-import { GivenComputer, givenComputerHooks, givenSetupHooks, storedKind } from './devices/given'
+import { GivenComputer, givenComputerHooks, givenSetupHooks, storedKind, storedManaged } from './devices/given'
 import { HarnessSync, handleHarness, harnessSyncDefault } from './remote/harnessSync'
 import { PeerHomes } from './remote/peerHomes'
-import { DeployTrigger, Publisher, handleHost, scriptsEnv, type HostJobs } from './hostJobs'
+import { DeployTrigger, Publisher, enforcesCommit, handleHost, scriptsEnv, type HostJobs } from './hostJobs'
 import { NightProofs, startNightGate, startTouchWatch } from './nightProofs'
 import { loginShell } from './loginShell'
 import { MemorySync, handleMemory, takesMemoryNudge } from './remote/memorySync'
@@ -2722,6 +2722,12 @@ export async function startServer(
   })
   // Ready for work (readiness.ts): what this computer lacks to run threads with nobody at it.
   const readiness = new ReadinessReader({
+    // The box reads its own rows and its Windows VM's; a managed computer says who administers it (G5).
+    platform: process.platform === 'linux' && isHeadless() ? 'box' : process.platform,
+    managed: () => storedManaged(store),
+    deploy: () => ({ installed: hostJobs.deploy.installed(), unbound: enforcesCommit() }),
+    vm: () => import('./work/winvm/ready').then((m) => m.liveVmFacts()),
+    dataDir: options.dataDir ?? dirname(dbPath),
     keeper: () => options.keeper?.state(keeperSetting()) ?? null,
     grants: () => computerSettings.permissions(),
     checkouts: () => projectLinker.uncopied()

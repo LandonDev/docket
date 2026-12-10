@@ -270,6 +270,18 @@ describe('the states at start', () => {
   })
 })
 
+describe("Ready for work's reads", () => {
+  it('say the door and its token only while awake with the link up, and never wake it', async () => {
+    const r = make()
+    expect(r.keeper.doorUp()).toBeNull()
+    expect(r.keeper.doorToken()).toBeNull()
+    expect(r.keeper.state().state).toBe('asleep')
+    await r.keeper.wake()
+    expect(r.keeper.doorUp()).toBe(true)
+    expect(r.keeper.doorToken()).toBe('T'.repeat(64))
+  })
+})
+
 describe('wake', () => {
   it('goes asleep → waking (with the words) → awake: starts the machine, waits for Windows, starts the door and knocks', async () => {
     const r = make()

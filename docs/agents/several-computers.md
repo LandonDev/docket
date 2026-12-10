@@ -732,15 +732,37 @@ a given or managed computer's key does not (it says FileVault, signing and sign-
 through the exec broker on the one-shot budget, none under `sudo` (`fdesetup status`, `sysadminctl -screenLock
 status` and the loginwindow read need no password), and answers again for 5 s.
 
-**The rows are data per platform.** `READY_CHECKS` names each platform's checks in order; a platform with none reads
-the shared tools (bun, node, git, gh, the GitHub sign-in, checkouts). A row is `{check, title, state, word?, line,
-fix?, elsewhere?}`; `Ready.tsx` draws rows and knows no check, so a lane adds Windows, the box or the VM in
-readiness.ts alone. A Mac's rows: Kept running (the keeper; drawn by its own switch in Threads, so `elsewhere`),
+**The rows are data per platform.** `READY_CHECKS` names each platform's checks in order (`darwin`, `win32`, `box`);
+a platform with none reads the shared tools (bun, node, git, gh, the GitHub sign-in, checkouts). A row is `{check, title, state, word?, line,
+fix?, elsewhere?}`; `Ready.tsx` draws rows and knows no check: Windows, the box and the VM were added in
+readiness.ts alone (plan two, G5). A Mac's rows: Kept running (the keeper; drawn by its own switch in Threads, so `elsewhere`),
 Sleep (`pmset -g`), Screen lock, Automatic login, FileVault, Display (`system_profiler SPDisplaysDataType`),
 Accessibility and Screen Recording (tc-computer's grants), Xcode (`xcode-select -p`, `xcodebuild -version` and
 `-checkFirstLaunchStatus`) and, with Xcode, Simulators and Signing; bun, node, git, gh and its sign-in; Checkouts;
 Backups (the job's plist, `launchctl print`, the `tempcode-restic` Keychain item). Agent apps and Docket's version
 are not rows: the page's Agent apps section and version row hold them.
+
+**Windows** (`win32`): Kept running (where the keeper is offered), Sleep (`powercfg /query SCHEME_CURRENT SUB_SLEEP
+STANDBYIDLE`, the plugged-in index), Display (PowerShell's count of `System.Windows.Forms.Screen`), Computer use
+(`computerUnavailable`: tc-computer.exe in place), Git Bash (loginShell.ts `gitBash`; without it commands run in cmd.exe),
+Claude Code (the staged `claude.exe` asked `--version`, so Defender blocking it shows), then git, gh and its sign-in,
+node, bun and Checkouts. A missing tool's line names its `winget install`.
+
+**The box** (`box`: a headless Linux host, index.ts): Service (its systemd unit from `/proc/self/cgroup`, `systemctl
+show` for `Restart`), Tunnel (`systemctl is-active cloudflared`), Disk (statfs of the data folder; under a tenth or
+20 GB free needs him), Memory and processes (load/look.ts `groupLook`: the slice's memory and tasks against its
+limits, near past 85%), Backups (the newest `/srv/agents/backups/sqlite/manifest.json` and `box-backup.service`'s
+`Result`; stale past 36 hours), Deploy from the app (`DeployTrigger.installed`, and `enforcesCommit` naming a root
+helper too old to hold a deploy to its commit), the shared tools, then **the Windows VM** as a group under it
+(work/winvm/ready.ts, read without waking it, taking its lease or starting its helper): Windows VM (the keeper's
+state; Not set up, Asleep, a blocked wake or the last error), its service (the door's link, only while awake), its
+Office helper (a knock, only while awake once a call has readied it in this wake) and its restore points (how many,
+the newest's age). Set up, wake and points stay his presses in Settings → Work, so each line says where. No VM rows
+while Work is off or the host cannot have one.
+
+**A managed computer.** Its own state says so once the giver's manifest makes it managed and names who administers
+it (`extra.managed`, devices/given.ts `storedManaged`). Its first row is "Managed by Purdue", and every fix becomes
+words on its line (`managedRows`): nothing runs on it at another computer's press.
 
 **States.** `ready` (Ready), `needs` (Needs you), `none` (a fact that is neither, in its own word: FileVault On, Xcode
 Not installed, Signing None, Backups Off) and `unknown` (Not checked). Where macOS needs hands the line says where to

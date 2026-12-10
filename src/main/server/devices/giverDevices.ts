@@ -273,7 +273,8 @@ export class GiverDevices {
     // one of his own also takes what this Mac lets the box do (remote/linkDefaults.ts takeOwnBridge).
     return this.send(envId, 'manifest', (cur) => {
       const kind = cur.kind ?? 'given'
-      const said = { kind, ...(kind === 'own' ? { bridge: bridgeOf(this.deps.store, box.envId) } : {}) }
+      // A managed computer is told who administers it, which its Ready for work says (shared/readiness.ts managedRows).
+      const said = { kind, ...(kind === 'own' ? { bridge: bridgeOf(this.deps.store, box.envId) } : {}), ...(kind === 'managed' && cur.managed ? { managed: cur.managed } : {}) }
       // A managed computer is given no account (several-computers.md "A managed computer").
       if (!cur.accounts || kind === 'managed') return { accounts: [], extra: { meta: {}, ...said } }
       const g = grantsFor(this.deps.source, box.envId)

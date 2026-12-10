@@ -160,6 +160,8 @@ export interface HelperKeeper {
   /** copies `local` into the admin's profile as `name`, over scp */
   upload(local: string, name: string): Promise<void>
   touch(): void
+  /** the door's token while awake with its link up, never waking it (Keeper.doorToken) */
+  doorToken?(): string | null
 }
 
 export interface HelperDoorDeps {
@@ -209,6 +211,18 @@ export class HelperDoor {
     const keeper = this.d.keeper()
     if (!keeper || keeper.state().state !== 'awake') return null
     return this.open()
+  }
+
+  /**
+   * Whether the helper answers a knock now (Ready for work, ready.ts). Never wakes the machine or starts the helper:
+   * null while it is not awake or before a call made the helper ready in this wake.
+   */
+  async answers(): Promise<boolean | null> {
+    const keeper = this.d.keeper()
+    const state = keeper?.state()
+    if (!keeper || state?.state !== 'awake' || this.readyFor !== state.since) return null
+    const token = keeper.doorToken?.() ?? null
+    return token ? (this.d.knock ?? knockHelper)(this.d.socket, token) : null
   }
 
   /** Forget that the helper was ready: its connection failed, so the next call checks the guest again. */

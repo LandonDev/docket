@@ -511,3 +511,7 @@
   files) and repo `mac` from the launchd agent `dev.landon.tempcode.backup`
   (scripts/mac/backup.sh). Secrets are Keychain items `tempcode-restic` and
   `tempcode-r2-backups`, never files in this repo. docs/box.md "Backups".
+- Ready for work on the box's page (several-computers.md "Ready for work", the `box` rows of
+  src/shared/readiness.ts): the service and its restart rule, cloudflared, free disk, the slice's memory and tasks
+  against its limits, the newest backup's manifest, the deploy trigger, the shared tools, then the Windows VM as a
+  group under it (work-winvm.md "Ready for work"). All read as agents, none under sudo.

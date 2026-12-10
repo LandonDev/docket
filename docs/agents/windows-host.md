@@ -209,6 +209,12 @@ desktop it is, with that platform's rules. The tool names stay `mac_*`.
   When a sync push adds a profile, TempCode rebuilds its routing snapshot and sends the new
   profile list to the gateway before it answers. Threads can use the new account without a restart.
 
+## Ready for work
+
+A PC's rows in its Settings page (several-computers.md "Ready for work", src/shared/readiness.ts `win32`): sleep from
+`powercfg`, a display from PowerShell, tc-computer.exe in place, Git Bash, the staged `claude.exe` started with
+`--version`, git, gh and its sign-in, node, bun, checkouts. A missing tool's line names its `winget install`.
+
 ## Proof
 
 Unit tests beside each module, with platform and paths injected, run on Linux; the same files run

@@ -17,6 +17,8 @@ interface Over {
   compile: string | Error
   upload: Error
   state: WinvmState
+  /** the keeper reads the door's token without waking it (Keeper.doorToken) */
+  doorToken: boolean
 }
 
 function setup(over: Partial<Over> = {}) {
@@ -40,7 +42,8 @@ function setup(over: Partial<Over> = {}) {
       if (over.upload) throw over.upload
       k.uploads.push({ name, body: readFileSync(local, 'utf8') })
     },
-    touch: () => void k.touched++
+    touch: () => void k.touched++,
+    ...(over.doorToken ? { doorToken: () => (k.state.state === 'awake' ? 't'.repeat(40) : null) } : {})
   }
   const knocks = [...(over.knocks ?? [true])]
   const knock = vi.fn(async () => (knocks.length > 1 ? knocks.shift()! : knocks[0]!))
@@ -48,6 +51,28 @@ function setup(over: Partial<Over> = {}) {
   const door = new HelperDoor({ keeper: () => keeper, socket: '/run/office.sock', source: 'class X {}', log: (l) => log.push(l), knock, knockMs: 50, knockEvery: 1 })
   return { door, k, knock, log }
 }
+
+describe("Ready for work's knock", () => {
+  it('answers only while awake after a call made the helper ready this wake, and never wakes or readies it', async () => {
+    const asleep = setup({ state: state('asleep') })
+    expect(await asleep.door.answers()).toBeNull()
+    expect(asleep.k.wakes).toBe(0)
+    const { door, k } = setup()
+    // Awake, but no Office call has readied the helper in this wake.
+    expect(await door.answers()).toBeNull()
+    expect(k.scripts).toEqual([])
+    await door.open()
+    // A keeper with no token read (an older stand-in) says nothing.
+    expect(await door.answers()).toBeNull()
+    const read = setup({ doorToken: true, knocks: [true, true, false] })
+    await read.door.open()
+    const wakes = read.k.wakes
+    expect(await read.door.answers()).toBe(true)
+    expect(await read.door.answers()).toBe(false)
+    expect(read.k.wakes).toBe(wakes)
+    expect(read.knock).toHaveBeenLastCalledWith('/run/office.sock', 't'.repeat(40))
+  })
+})
 
 describe("the helper's scripts", () => {
   const check = helperCheckScript(want)

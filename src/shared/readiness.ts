@@ -1,3 +1,5 @@
+import type { ManagedBy } from './computerKind'
+import type { WinvmState } from './contract-work-winvm'
 import { parseLockPolicy } from './screenState'
 
 /**
@@ -44,6 +46,19 @@ export type ReadyCheck =
   | 'ghAuth'
   | 'checkouts'
   | 'backup'
+  | 'gitBash'
+  | 'claude'
+  | 'computer'
+  | 'service'
+  | 'tunnel'
+  | 'disk'
+  | 'limits'
+  | 'deploy'
+  | 'vm'
+  | 'vmDoor'
+  | 'vmHelper'
+  | 'vmPoints'
+  | 'managed'
 
 export interface ReadyRow {
   check: ReadyCheck
@@ -64,10 +79,16 @@ export interface Readiness {
   at: number
 }
 
-/** The checks a platform reads, in the order the page draws them. A platform with no list reads the shared tools. */
+/**
+ * The checks a platform reads, in the order the page draws them. A platform with no list reads the shared tools.
+ * `box` is the Linux agent host (headless): its own rows, then the Windows VM's as a group under it. A managed
+ * computer's row comes first wherever it is one.
+ */
 const TOOLS: readonly ReadyCheck[] = ['bun', 'node', 'git', 'gh', 'ghAuth', 'checkouts']
 export const READY_CHECKS: Readonly<Record<string, readonly ReadyCheck[]>> = {
   darwin: ['keeper', 'sleep', 'screenLock', 'autoLogin', 'fileVault', 'display', 'accessibility', 'screenRecording', 'xcode', 'simulators', 'signing', ...TOOLS, 'backup'],
+  win32: ['keeper', 'sleep', 'display', 'computer', 'gitBash', 'claude', 'git', 'gh', 'ghAuth', 'node', 'bun', 'checkouts'],
+  box: ['service', 'tunnel', 'disk', 'limits', 'backup', 'deploy', 'git', 'gh', 'ghAuth', 'node', 'bun', 'checkouts', 'vm', 'vmDoor', 'vmHelper', 'vmPoints'],
 }
 export const readyChecks = (platform: string): readonly ReadyCheck[] => READY_CHECKS[platform] ?? TOOLS
 
@@ -90,6 +111,19 @@ export const READY_TITLE: Record<ReadyCheck, string> = {
   ghAuth: 'GitHub sign-in',
   checkouts: 'Checkouts',
   backup: 'Backups',
+  gitBash: 'Git Bash',
+  claude: 'Claude Code',
+  computer: 'Computer use',
+  service: 'Service',
+  tunnel: 'Tunnel',
+  disk: 'Disk',
+  limits: 'Memory and processes',
+  deploy: 'Deploy from the app',
+  vm: 'Windows VM',
+  vmDoor: "Windows VM's service",
+  vmHelper: "Windows VM's Office helper",
+  vmPoints: "Windows VM's restore points",
+  managed: 'Managed',
 }
 
 /** One command's answer as the reader saw it: its output, and whether it ran and exited 0. */
@@ -204,16 +238,26 @@ export function signingRow(ran: Ran): ReadyRow {
   return n > 0 ? row('signing', 'ready', plural(n, 'identity', 'identities')) : row('signing', 'none', 'Only the Mac that publishes signs: Xcode › Settings › Accounts', { word: 'None' })
 }
 
-const TOOL_WAY: Record<'bun' | 'node' | 'git' | 'gh', string> = {
-  bun: 'Not installed: first-setup.sh installs it',
-  node: 'Not installed: first-setup.sh installs it',
-  git: 'Not installed: first-setup.sh installs the Command Line Tools',
-  gh: 'Not installed: first-setup.sh installs it',
+type Tool = 'bun' | 'node' | 'git' | 'gh'
+/** How each platform gets a tool it lacks: a Mac by first-setup.sh, Windows by winget, any other by its own way. */
+const TOOL_WAY: Record<string, Record<Tool, string>> = {
+  darwin: {
+    bun: 'Not installed: first-setup.sh installs it',
+    node: 'Not installed: first-setup.sh installs it',
+    git: 'Not installed: first-setup.sh installs the Command Line Tools',
+    gh: 'Not installed: first-setup.sh installs it',
+  },
+  win32: {
+    bun: 'Not installed: winget install Oven-sh.Bun',
+    node: 'Not installed: winget install OpenJS.NodeJS.LTS',
+    git: 'Not installed: winget install Git.Git',
+    gh: 'Not installed: winget install GitHub.cli',
+  },
 }
 
 /** `<tool> --version`: its first version-looking word. */
-export function toolRow(check: 'bun' | 'node' | 'git' | 'gh', ran: Ran): ReadyRow {
-  if (!ran.ok) return row(check, 'needs', ran.missing ? TOOL_WAY[check] : `It did not answer: ${firstLine(ran.out) || 'no output'}`)
+export function toolRow(check: Tool, ran: Ran, platform = 'darwin'): ReadyRow {
+  if (!ran.ok) return row(check, 'needs', ran.missing ? (TOOL_WAY[platform]?.[check] ?? 'Not installed') : `It did not answer: ${firstLine(ran.out) || 'no output'}`)
   const version = /\d+\.\d+(?:\.\d+)?/.exec(ran.out)?.[0]
   return row(check, 'ready', version ?? 'Installed')
 }
@@ -242,6 +286,187 @@ export function backupRow(job: { plist: boolean; loaded: boolean; password: bool
   if (!job.password) return row('backup', 'needs', 'Its repo password is not in the Keychain: add tempcode-restic once')
   if (!job.loaded) return row('backup', 'needs', 'The job is not loaded: run install-backup.sh again')
   return row('backup', 'ready', 'Runs every day')
+}
+
+// ── Windows ──────────────────────────────────────────────────────────
+
+/** `powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE`: the plugged-in index is the sleep in seconds, 0 never. */
+export function winSleepRow(ran: Ran): ReadyRow {
+  const m = ran.ok ? /Current AC Power Setting Index:\s*0x([0-9a-f]+)/i.exec(ran.out) : null
+  if (!m) return unknown('sleep')
+  const minutes = Math.round(parseInt(m[1]!, 16) / 60)
+  return minutes === 0 ? row('sleep', 'ready', 'Never sleeps') : row('sleep', 'needs', `Sleeps after ${plural(minutes, 'minute')}: Settings › System › Power`)
+}
+
+/** PowerShell's count of `[System.Windows.Forms.Screen]::AllScreens`. Screen capture and computer use need one. */
+export function winDisplayRow(ran: Ran): ReadyRow {
+  const n = ran.ok ? Number(ran.out.trim()) : NaN
+  if (!Number.isInteger(n)) return unknown('display')
+  return n > 0 ? row('display', 'ready', plural(n, 'display')) : row('display', 'needs', 'None: plug in a display or a dummy plug for screen work')
+}
+
+/** `computerUnavailable`'s answer: null when tc-computer.exe is in place and computer use may run. */
+export function computerRow(why: string | null): ReadyRow {
+  if (why === null) return row('computer', 'ready', 'tc-computer.exe is in place')
+  if (why === 'turned off') return row('computer', 'none', 'Turned off on this computer', { word: 'Off' })
+  if (why === 'tc-computer is not built') return row('computer', 'needs', 'tc-computer.exe is missing from this install: install Docket again')
+  return unknown('computer', why)
+}
+
+/** Git for Windows' bash.exe (loginShell.ts `gitBash`): threads run their commands in it, else in cmd.exe. */
+export function gitBashRow(path: string | null): ReadyRow {
+  return path ? row('gitBash', 'ready', path) : row('gitBash', 'needs', 'Not installed, so commands run in cmd.exe: winget install Git.Git')
+}
+
+/** The claude.exe Docket ships (scripts/win-stage.ts), asked its `--version`; null when this install has none. */
+export function claudeRow(ran: Ran | null): ReadyRow {
+  if (!ran) return row('claude', 'needs', 'claude.exe is missing from this install: install Docket again')
+  if (!ran.ok) return row('claude', 'needs', `claude.exe did not start: ${firstLine(ran.out) || 'no output'}`)
+  const version = /\d+\.\d+\.\d+/.exec(ran.out)?.[0]
+  return row('claude', 'ready', version ? `claude.exe ${version}` : 'claude.exe starts')
+}
+
+// ── The box ──────────────────────────────────────────────────────────
+
+/** `systemctl show <unit> -p ActiveState -p Restart`, Key=Value lines. */
+export function systemdProps(out: string): Record<string, string> {
+  const props: Record<string, string> = {}
+  for (const line of out.split('\n')) {
+    const at = line.indexOf('=')
+    if (at > 0) props[line.slice(0, at).trim()] = line.slice(at + 1).trim()
+  }
+  return props
+}
+
+/** Docket's own unit: running, and started again by systemd when it dies. Null `unit` when it runs under no unit. */
+export function serviceRow(unit: string | null, ran: Ran | null): ReadyRow {
+  if (!unit || !ran) return row('service', 'needs', 'Not running under systemd, so nothing starts it again')
+  if (!ran.ok) return unknown('service')
+  const p = systemdProps(ran.out)
+  if (p.Restart === 'always' || p.Restart === 'on-failure' || p.Restart === 'on-abnormal') return row('service', 'ready', `${unit} comes back after a crash`)
+  return row('service', 'needs', `${unit} does not come back after a crash: set Restart=always in its unit`)
+}
+
+/** `systemctl is-active cloudflared`: the tunnel windows and his phone reach the box by. */
+export function tunnelRow(ran: Ran): ReadyRow {
+  const state = firstLine(ran.out)
+  if (ran.missing) return row('tunnel', 'needs', 'systemctl is not on this computer')
+  if (state === 'active') return row('tunnel', 'ready', 'cloudflared is running')
+  return row('tunnel', 'needs', `cloudflared is ${state || 'not running'}: windows and the phone cannot reach the box`)
+}
+
+const GB = 1024 ** 3
+const gb = (bytes: number): string => `${Math.round(bytes / GB)} GB`
+/** Under a tenth free, or under 20 GB, a build or a backup may not fit. */
+const DISK_LOW = { share: 0.1, bytes: 20 * GB }
+
+/** The data folder's filesystem (statfs). */
+export function diskRow(space: { free: number; total: number } | null): ReadyRow {
+  if (!space || space.total <= 0) return unknown('disk')
+  const line = `${gb(space.free)} free of ${gb(space.total)}`
+  return space.free < DISK_LOW.bytes || space.free / space.total < DISK_LOW.share ? row('disk', 'needs', `Only ${line}`) : row('disk', 'ready', line)
+}
+
+/** Past this share of a limit, threads start to fail ("Resource temporarily unavailable", a slice at memory.high). */
+const LIMIT_NEAR = 0.85
+
+/** The limits above Docket's unit (load/look.ts `groupLook`): memory and process slots against what is in use. */
+export function limitsRow(limit: { name: string; memory: { used: number; max: number } | null; pids: { used: number; max: number } | null } | null): ReadyRow {
+  if (!limit) return row('limits', 'none', 'No limit above Docket: the machine is the whole', { word: 'None' })
+  const parts = [limit.memory ? `${gb(limit.memory.used)} of ${gb(limit.memory.max)}` : null, limit.pids ? `${limit.pids.used} of ${limit.pids.max} tasks` : null].filter(Boolean)
+  const line = `${parts.join(', ')} (${limit.name})`
+  const near = [limit.memory, limit.pids].some((l) => !!l && l.max > 0 && l.used / l.max >= LIMIT_NEAR)
+  return near ? row('limits', 'needs', `Near its limit: ${line}`) : row('limits', 'ready', line)
+}
+
+/** A day and a half: the daily run at 04:15 with its jitter, and room for one slow run. */
+const BACKUP_STALE_MS = 36 * 3_600_000
+
+/**
+ * The box's backup (box-backup.timer): the newest run's manifest (its time; null when none was written) and
+ * `systemctl show box-backup.service -p Result` (anything but success is a failed last run).
+ */
+export function boxBackupRow(newest: number | null, result: Ran, now: number): ReadyRow {
+  const said = result.ok ? systemdProps(result.out).Result : undefined
+  if (said && said !== 'success') return row('backup', 'needs', `The last run failed (${said}): journalctl -u box-backup.service`)
+  if (newest === null) return row('backup', 'needs', 'None yet: box-backup.timer runs it daily')
+  const line = `Newest ${ageWords(now - newest)}`
+  return now - newest > BACKUP_STALE_MS ? row('backup', 'needs', `${line}: the daily run has not finished since`) : row('backup', 'ready', line)
+}
+
+/** The root trigger behind Update… on the box (hostJobs.ts `DeployTrigger`, docs/box.md "Deploy from the app"). */
+export function deployRow(installed: boolean, unbound: string | null): ReadyRow {
+  if (!installed) return row('deploy', 'needs', 'Not installed: run bash scripts/box/apply.sh --from 87 --through 87 as root')
+  if (unbound) return row('deploy', 'needs', `Deploys are not held to the released commit while ${unbound} is older: run bash scripts/box/apply.sh --from 85 --through 87 as root`)
+  return row('deploy', 'ready', 'Installed')
+}
+
+// ── The Windows VM, a group under the box ───────────────────────────
+
+/** What the box reads of its Windows VM without waking it (work/winvm/ready.ts). Null: Work is off, or no VM here. */
+export interface VmFacts {
+  state: WinvmState
+  /** Its door answers: null while it is not awake. */
+  door: boolean | null
+  /** The Office helper answers its knock: null while it is not awake or no call has started it this wake. */
+  helper: boolean | null
+  /** Its restore points' times. */
+  points: number[]
+}
+
+/**
+ * The VM's rows, kept to its Work rules (docs/agents/work-winvm.md): a read never wakes it, set up and points are
+ * his presses in Settings → Work, so every line says where. Its service and helper are rows only while it is awake.
+ */
+export function vmRows(vm: VmFacts | null, now: number): ReadyRow[] {
+  if (!vm || vm.state.cannot) return []
+  const s = vm.state
+  if (s.state === 'none' || s.state === 'setting-up')
+    return [row('vm', 'none', s.state === 'none' ? 'Set it up in Settings → Work' : (s.step ?? 'Setting up'), { word: 'Not set up' })]
+  const rows: ReadyRow[] = []
+  if (s.blocked) rows.push(row('vm', 'needs', s.blocked))
+  else if (s.error) rows.push(row('vm', 'needs', `${s.error.replace(/\.$/, '')}: Settings → Work`))
+  else if (s.heldAsleep) rows.push(row('vm', 'none', 'Asleep until you wake it in Settings → Work', { word: 'Asleep' }))
+  else rows.push(row('vm', 'ready', s.state === 'awake' ? 'Awake' : s.state === 'asleep' ? 'Asleep: a Work thread wakes it' : (s.step ?? 'Changing')))
+  if (s.state === 'awake' && vm.door !== null) rows.push(vm.door ? row('vmDoor', 'ready', 'Answers') : row('vmDoor', 'needs', 'Did not answer: restart it in Settings → Work'))
+  if (s.state === 'awake' && vm.helper !== null) rows.push(vm.helper ? row('vmHelper', 'ready', 'Answers') : row('vmHelper', 'needs', 'Did not answer: the next Office call starts it again'))
+  const newest = vm.points.length ? Math.max(...vm.points) : null
+  rows.push(
+    newest === null
+      ? row('vmPoints', 'none', 'Save one while it sleeps: Settings → Work', { word: 'None' })
+      : row('vmPoints', 'ready', `${vm.points.length} kept, newest ${ageWords(now - newest)}`)
+  )
+  return rows
+}
+
+/** How long ago, in words: within the hour, hours, yesterday, days. */
+export function ageWords(ms: number): string {
+  const hours = Math.floor(Math.max(0, ms) / 3_600_000)
+  if (hours < 1) return 'within the hour'
+  if (hours < 24) return `${plural(hours, 'hour')} ago`
+  const days = Math.floor(hours / 24)
+  return days === 1 ? 'yesterday' : `${days} days ago`
+}
+
+// ── A managed computer ───────────────────────────────────────────────
+
+/** What a fix's press would do, said as words for a managed computer: its own window makes every change there. */
+const FIX_THERE: Record<ReadyFixMethod, string> = {
+  'keeper.set': 'turn it on in Settings on that computer',
+  'project.cloneAll': 'clone them from Settings on that computer',
+}
+
+/**
+ * A managed computer (src/shared/computerKind.ts): one row says who administers it, and every fix is words, since
+ * nothing runs on it at another computer's press. Any other computer's rows pass as they are.
+ */
+export function managedRows(rows: readonly ReadyRow[], managed: ManagedBy | null): ReadyRow[] {
+  if (!managed) return [...rows]
+  const head = row('managed', 'none', 'Its administrators set its policies, so each fix is made there', { title: `Managed by ${managed.by}`, word: 'Managed' })
+  return [
+    head,
+    ...rows.map(({ fix, ...rest }) => (fix ? { ...rest, line: `${rest.line}: ${FIX_THERE[fix.method]}` } : rest)),
+  ]
 }
 
 const firstLine = (text: string): string => text.trim().split('\n')[0]?.slice(0, 120) ?? ''

@@ -324,6 +324,14 @@ describe('one of his own computers', () => {
     expect(told.ok && JSON.stringify(told.body.extra)).not.toContain('/Users/landon')
   })
 
+  it('a managed one is told who administers it, for its Ready for work', async () => {
+    const r = rig()
+    expect(await r.devices.setKind('env_pc', 'managed', { by: 'Purdue', sector: 'purdue' })).toBe(true)
+    const told = r.open(r.posted[0], 0)
+    expect(told.ok && told.body.extra).toMatchObject({ kind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } })
+    expect(told.ok && told.body.extra?.bridge).toBeUndefined()
+  })
+
   it("the giver's fence: closed by default, opened by his press, closed again when it is no longer own", async () => {
     const r = rig()
     expect(r.devices.setOpen('env_pc', true)).toBe(false)

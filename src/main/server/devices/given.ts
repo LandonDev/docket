@@ -9,7 +9,7 @@ import { openLetter, type Grant, type Letter, type LetterAccount, type LetterHea
 import { canonicalJson, signBytes } from '@shared/devices/keys'
 import type { DeviceIdentities } from './identity'
 import { givenHost } from './hostRules'
-import { BOUND_KINDS, type BoundKind } from '@shared/computerKind'
+import { BOUND_KINDS, type BoundKind, type ManagedBy } from '@shared/computerKind'
 
 /**
  * A given computer's half of the mailbox (docs/agents/pc-setup.md "A given
@@ -103,6 +103,8 @@ export interface GivenState {
   removalId?: string
   /** Its kind as the giver's newest manifest says it (shared/computerKind.ts); none before one said. */
   kind?: BoundKind
+  /** Who administers it, where that manifest made it managed. */
+  managed?: ManagedBy
 }
 
 interface Wipe {
@@ -582,7 +584,8 @@ export class GivenComputer {
       const grants = accepted.map(grantOf)
       // A manifest says the computer's kind, signed by the giver: one of his own takes what an own computer takes here.
       const said = header.kind === 'manifest' ? kindOf(body.extra?.kind) : undefined
-      this.saveState({ ...cur.state, lastSeq: header.seq, leaseUntil: header.leaseUntil, since: header.issuedAt, rows, grants, unacked: ackRef(header), ...(said ? { kind: said } : {}) })
+      const managed = said === 'managed' ? managedOf(body.extra?.managed) : undefined
+      this.saveState({ ...cur.state, lastSeq: header.seq, leaseUntil: header.leaseUntil, since: header.issuedAt, rows, grants, unacked: ackRef(header), ...(said ? { kind: said, managed } : {}) })
       this.deps.crashAfter?.('commit')
       this.log(`letter ${seq}: ${header.kind} applied (${rows.length} held, ${dropped.length} dropped)`)
       this.armLease()
@@ -947,6 +950,22 @@ export function storedKind(store: { getSetting(key: string): string | null }): B
   } catch {
     return null
   }
+}
+
+/** Who administers this computer, where the giver's newest manifest made it managed (its Ready for work's first row). */
+export function storedManaged(store: { getSetting(key: string): string | null }): ManagedBy | null {
+  try {
+    const raw = store.getSetting(GIVEN_SETTING)
+    const state = raw ? (JSON.parse(raw) as { kind?: unknown; managed?: unknown }) : null
+    return state?.kind === 'managed' ? (managedOf(state.managed) ?? null) : null
+  } catch {
+    return null
+  }
+}
+
+const managedOf = (raw: unknown): ManagedBy | undefined => {
+  const m = raw as { by?: unknown; sector?: unknown } | null
+  return m && typeof m.by === 'string' && m.by && typeof m.sector === 'string' ? { by: m.by.slice(0, 80), sector: m.sector } : undefined
 }
 
 const kindOf = (raw: unknown): BoundKind | undefined => (BOUND_KINDS as readonly unknown[]).includes(raw) ? (raw as BoundKind) : undefined

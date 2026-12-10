@@ -614,6 +614,13 @@ TPM-bound sign-ins, and a hibernated guest's memory image is on the disk.
   wakes on std VGA whatever the machine runs on now, and a virtio point taken before a Turn off wakes on virtio.
   A point from before live resize has neither and is std VGA at 1280×800.
 
+## Ready for work
+
+The box's Ready for work lists the VM as a group under the box (work/winvm/ready.ts, shared/readiness.ts `vmRows`):
+the keeper's state, its service (the door's link) and Office helper (`HelperDoor.answers`, a knock) only while awake,
+and its restore points. A read never wakes it, takes the lease or starts the helper (`Keeper.doorUp`, `doorToken`);
+set up, wake and points stay his presses here, and no row shows while Work is off.
+
 ## Disk mode
 
 With QEMU's default (`cache=writeback`) each guest flush is a flush of the

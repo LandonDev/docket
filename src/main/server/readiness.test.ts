@@ -98,4 +98,105 @@ describe('ReadinessReader', () => {
     expect(read.rows.map((r) => r.check)).toEqual(['bun', 'node', 'git', 'gh'])
     expect(calls.every((c) => /^(bun|node|git|gh) /.test(c))).toBe(true)
   })
+
+  it("reads a Windows PC's rows from powercfg, PowerShell and its staged binaries, with winget's way for a missing tool", async () => {
+    const answers: Record<string, Ran> = {
+      'powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE': { ok: true, out: 'Current AC Power Setting Index: 0x00000000\n' },
+      'powershell -NoProfile -NonInteractive -Command Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens.Count': { ok: true, out: '1\r\n' },
+      'C:\\Docket\\claude.exe --version': { ok: true, out: '2.1.4 (Claude Code)' },
+      'git --version': { ok: true, out: 'git version 2.47.1.windows.1' },
+      'gh --version': { ok: false, out: '', missing: true },
+      'gh auth status': { ok: false, out: '', missing: true },
+      'node --version': { ok: true, out: 'v24.11.1' },
+      'bun --version': { ok: false, out: '', missing: true }
+    }
+    const calls: string[] = []
+    const run: Runner = async (file, args) => {
+      const line = [file, ...args].join(' ')
+      calls.push(line)
+      return answers[line] ?? { ok: false, out: `no answer for ${line}` }
+    }
+    const read = await new ReadinessReader({
+      platform: 'win32',
+      run,
+      keeper: () => ({ offered: true, on: true }),
+      computer: () => null,
+      gitBash: () => null,
+      claudeExe: () => 'C:\\Docket\\claude.exe',
+      checkouts: async () => null
+    }).read()
+    expect(read.rows.map((r) => [r.check, r.state])).toEqual([
+      ['keeper', 'ready'],
+      ['sleep', 'ready'],
+      ['display', 'ready'],
+      ['computer', 'ready'],
+      ['gitBash', 'needs'],
+      ['claude', 'ready'],
+      ['git', 'ready'],
+      ['gh', 'needs'],
+      ['node', 'ready'],
+      ['bun', 'needs']
+    ])
+    expect(read.rows.find((r) => r.check === 'bun')?.line).toBe('Not installed: winget install Oven-sh.Bun')
+    expect(calls.some((c) => c.startsWith('/usr/'))).toBe(false)
+  })
+
+  it("reads the box's own rows, then its Windows VM's as a group under it", async () => {
+    const answers: Record<string, Ran> = {
+      'systemctl show temp-code.service -p ActiveState -p Restart': { ok: true, out: 'ActiveState=active\nRestart=always\n' },
+      'systemctl is-active cloudflared': { ok: true, out: 'active\n' },
+      'systemctl show box-backup.service -p Result': { ok: true, out: 'Result=success\n' },
+      'git --version': { ok: true, out: 'git version 2.43.0' },
+      'gh --version': { ok: true, out: 'gh version 2.63.0' },
+      'gh auth status': { ok: true, out: 'Logged in to github.com account LandonDev' },
+      'node --version': { ok: true, out: 'v24.11.1' },
+      'bun --version': { ok: true, out: '1.3.4' }
+    }
+    const run: Runner = async (file, args) => answers[[file, ...args].join(' ')] ?? { ok: false, out: 'no answer' }
+    const G = 1024 ** 3
+    const now = 100 * 86_400_000
+    const read = await new ReadinessReader({
+      platform: 'box',
+      run,
+      now: () => now,
+      unit: async () => 'temp-code.service',
+      space: async () => ({ free: 500 * G, total: 1000 * G }),
+      limits: async () => ({ name: 'agents.slice', memory: { used: 70 * G, max: 80 * G }, pids: { used: 900, max: 16000 } }),
+      backupNewest: () => now - 6 * 3_600_000,
+      deploy: () => ({ installed: true, unbound: null }),
+      vm: async () => ({ state: { state: 'asleep', step: null, error: null, cannot: null, blocked: null, sleepAfter: '30m', since: 0 }, door: null, helper: null, points: [now - 86_400_000] }),
+      checkouts: async () => ({ projects: [], linked: 2 })
+    }).read()
+    expect(read.platform).toBe('box')
+    expect(read.rows.map((r) => [r.check, r.state])).toEqual([
+      ['service', 'ready'],
+      ['tunnel', 'ready'],
+      ['disk', 'ready'],
+      ['limits', 'needs'],
+      ['backup', 'ready'],
+      ['deploy', 'ready'],
+      ['git', 'ready'],
+      ['gh', 'ready'],
+      ['ghAuth', 'ready'],
+      ['node', 'ready'],
+      ['bun', 'ready'],
+      ['checkouts', 'ready'],
+      ['vm', 'ready'],
+      ['vmPoints', 'ready']
+    ])
+    expect(read.rows.find((r) => r.check === 'backup')?.line).toBe('Newest 6 hours ago')
+  })
+
+  it("puts a managed computer's administrator first and makes its fixes words", async () => {
+    const { run } = fake()
+    const read = await new ReadinessReader({
+      platform: 'linux',
+      run,
+      managed: () => ({ by: 'Purdue', sector: 'purdue' }),
+      checkouts: async () => ({ projects: [{ projectLinkId: 'pl_1' }], linked: 1 })
+    }).read()
+    expect(read.rows[0]).toMatchObject({ check: 'managed', title: 'Managed by Purdue' })
+    expect(read.rows.find((r) => r.check === 'checkouts')).toMatchObject({ state: 'needs', line: expect.stringMatching(/on that computer$/) })
+    expect(read.rows.some((r) => r.fix)).toBe(false)
+  })
 })

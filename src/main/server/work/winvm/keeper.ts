@@ -465,6 +465,16 @@ export class Keeper {
     }
   }
 
+  /** Whether its door's link is up, never waking it: null while it is not awake (Ready for work, ready.ts). */
+  doorUp(): boolean | null {
+    return this.name === 'awake' ? !!this.link : null
+  }
+
+  /** The door's token while awake with its link up, never waking it: null otherwise. */
+  doorToken(): string | null {
+    return this.name === 'awake' && this.link ? this.d.token.get() : null
+  }
+
   points(): WinvmPoint[] {
     return this.d.points.list()
   }

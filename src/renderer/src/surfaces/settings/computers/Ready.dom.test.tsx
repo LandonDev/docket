@@ -105,6 +105,37 @@ describe("Ready for work", () => {
     expect(second.container.textContent).toBe("");
   });
 
+  it("draws a managed computer's administrator first and its fixes as words, and the box's VM rows as its own, with no change to the page", async () => {
+    const managed: Readiness = {
+      platform: "win32",
+      at: 0,
+      rows: [
+        { check: "managed", title: "Managed by Purdue", state: "none", word: "Managed", line: "Its administrators set its policies, so each fix is made there" },
+        { check: "checkouts", title: "Checkouts", state: "needs", line: "2 linked projects with none here: clone them from Settings on that computer" },
+      ],
+    };
+    const pc = hostOf({ answer: async () => managed });
+    render(<Ready host={pc.host} rows="pc" />);
+    await flush();
+    expect([...document.querySelectorAll("[data-ready]")].map((el) => el.getAttribute("data-ready"))).toEqual(["managed", "checkouts"]);
+    expect((document.querySelector("[data-ready=managed]") as HTMLElement).textContent).toContain("Managed by Purdue");
+    expect(screen.queryByRole("button", { name: "Clone all" })).toBeNull();
+    cleanup();
+    const box: Readiness = {
+      platform: "box",
+      at: 0,
+      rows: [
+        { check: "service", title: "Service", state: "ready", line: "temp-code.service comes back after a crash" },
+        { check: "vm", title: "Windows VM", state: "ready", line: "Asleep: a Work thread wakes it" },
+        { check: "vmPoints", title: "Windows VM's restore points", state: "none", word: "None", line: "Save one while it sleeps: Settings → Work" },
+      ],
+    };
+    render(<Ready host={hostOf({ answer: async () => box }).host} rows="pc" />);
+    await flush();
+    expect((document.querySelector("[data-ready=vmPoints]") as HTMLElement).textContent).toContain("Save one while it sleeps");
+    expect((document.querySelector('[data-setting="pc.readyAll"]') as HTMLElement).textContent).toContain("2 checks ready");
+  });
+
   it("marks a fact with its own word and an unread check as not checked", () => {
     expect(readyMark({ state: "none", word: "Not installed" })).toEqual({ state: "idle", word: "Not installed" });
     expect(readyMark({ state: "unknown" })).toEqual({ state: "failed", word: "Not checked" });

@@ -195,27 +195,26 @@ Read the file a task touches before changing that subject.
   session (`AGY_FRESH_SESSION`); answers cut at 40 KB (`capToolResult`).
   [docs/agents/antigravity.md](docs/agents/antigravity.md)
 - **The giver** — `give`, `device` (devices/). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
-- **Several computers** — the box, his Macs and PCs as hosts. The hardware stamp (src/main/hardwareId.ts, `peer.register`,
-  `peers.hardware.<envId>`): reported; refused only behind the box setting `peers.identity.enforce`, off as landed, with the
-  calls made as a computer on a link not registered as it (`BOUND_PEER_METHODS`, remote/peerBound.ts: a new peer method adds a
-  line; `tc-local identity.check`, `.enforce`, `.clear`). A copied Mac is never opened: `scripts/mac/start-fresh.sh` first. A copy asks before its data opens: made its own
-  (everything copied set aside at boot, freshMove.ts) or Quit; a replace ask only his Allow moves (copyChoice.ts).
-  `mac` names the thread's own Mac, else the Mac placement picks, never a PC; placement (`pickHost`,
-  server/placement.ts) takes his own computers by `needs` (`mac`, `windows`, `linux` by platform), his order and a free slot, `any` this host too, never a given or managed one, and
-  says why (`placed`; `list_hosts`; a box thread's computer call with no Mac, computer/chooseMac.ts); a thread on one of his computers starts threads on another through the box (`thread.forward`, remote/threadForward.ts, shared/forwarding.ts); his order of computers and the Mac releases run on are `hosts.order`, `hosts.releaseMac`,
-  kept on the box (rulesSync kind `hosts`; remote/hostComputers.ts; "his own" is `ownComputer`). One name per computer, kept on it: `host.name`, else the Computer Name, else the hostname
-  (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). Between Macs the box relays a workspace preamble (none to a managed computer), memory nudges, harness
+- **Several computers** — his Macs, PCs and the box as hosts. The hardware stamp (src/main/hardwareId.ts, `peer.register`,
+  `peers.hardware.<envId>`): reported; refused only behind the box's `peers.identity.enforce` (off):
+  calls made as a computer its link is not (`BOUND_PEER_METHODS`, remote/peerBound.ts; `tc-local identity.*`). A copied Mac runs `scripts/mac/start-fresh.sh` before it opens. A copy asks before its data opens: its own
+  (the copy set aside, freshMove.ts) or Quit; a replace waits for his Allow (copyChoice.ts).
+  `mac` is the thread's own Mac, else placement's pick, never a PC; placement (`pickHost`,
+  server/placement.ts) takes his own computers by `needs` (`mac`, `windows`, `linux`), his order and a free slot, `any` this host too, never a given or managed one, and
+  says why (`placed`, `list_hosts`; computer/chooseMac.ts for a box thread with no Mac); a thread on one of his computers starts threads on another via the box (`thread.forward`, remote/threadForward.ts, shared/forwarding.ts); his order of computers and release Mac
+  (`hosts.order`, `hosts.releaseMac`, on the box: rulesSync kind `hosts`; remote/hostComputers.ts; "his own" is `ownComputer`). One name a computer, kept on it: `host.name`, else its Computer Name or hostname
+  (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). Between Macs the box relays a workspace preamble (never to a managed one), memory nudges, harness
   config newest file wins (harnessSync.ts, the giver's Take; a home each, peerHomes.ts) and a Mac's publish (`release.announce`); backups carry `mac-<short id>` (`shortEnvId`). A computer's kind (giver, own, given,
   managed) is on the box's binding, set only by `devices.kind` (give); `mayAct` answers who may act on whom
-  (src/shared/computerKind.ts). `own` is admin less a deny list (src/shared/ownCaps.ts names every admin row; never on a key
+  (src/shared/computerKind.ts). `own` is admin less a deny list (src/shared/ownCaps.ts; never on a key
   row, held while the binding says so), and the giver's fence (`ownFenceRefusal`) waits for his switch (pc-setup.md). A managed
   one is fenced on the box and on itself (devices/managedFence.ts: no thread from afar, no accounts or copies, Work rows
-  granted back by sector); every Mac and PC caps threads per caller. A Mac keeps Docket open at login and after a crash through a login agent and a marker
-  (src/main/keeper.ts, `keeper.set`; never under the real app's label from a test). A computer's state is one fold and one
-  wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`, lib/hostState.ts; the phone's `HostState`; the guard lib/hostWordsGuard.test.ts, ios/ too).
-  One status a sync kind: each leg's `SyncStatus` rides the `sync` host-facts part, the box answers `sync.status`,
-  `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per
-  platform (src/shared/readiness.ts), drawn by computers/Ready.tsx; `scripts/mac/first-setup.sh` the `sudo` part of a Mac's first setup. [docs/agents/several-computers.md](docs/agents/several-computers.md)
+  granted back by sector); every Mac and PC caps threads per caller. A Mac keeps Docket open at login, after a crash
+  (src/main/keeper.ts, `keeper.set`; never the real app's label in a test). A computer's state is one fold, one
+  wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`; the phone's `HostState`; the guard lib/hostWordsGuard.test.ts, ios/ too).
+  One status a sync kind: `SyncStatus` in the `sync` host-facts part; the box answers `sync.status`,
+  `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per platform and the box's VM
+  (src/shared/readiness.ts); `scripts/mac/first-setup.sh`. [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)

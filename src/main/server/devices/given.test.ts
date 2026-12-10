@@ -12,7 +12,7 @@ import { admit } from './admission'
 import { letterFor, type GivenComputer as GiverRow } from './giverDevices'
 import { givenHost } from './hostRules'
 import { DeviceIdentities, memoryIdentityStore } from './identity'
-import { DENY_PREFIX, GIVEN_SETTING, GivenComputer, storedKind, PINS_NAME, WIPE_SETTING, type GivenDeps } from './given'
+import { DENY_PREFIX, GIVEN_SETTING, GivenComputer, storedKind, storedManaged, PINS_NAME, WIPE_SETTING, type GivenDeps } from './given'
 import { AccountSync } from '../remote/accountSync'
 import { AccountsService } from '../accounts'
 import { environmentKey, listEnvironments, sealEnvironmentKey, sealedEnvironmentKeys, rememberName } from '../remote/environments'
@@ -715,6 +715,20 @@ describe('one of his own computers', () => {
     // A word that is no kind changes nothing.
     expect(await r.given.apply(letter(r, 4, 'manifest', [], { extra: { meta: {}, kind: 'admin' } }))).toBe(true)
     expect(r.given.state()?.kind).toBe('given')
+  })
+
+  it("keeps who administers it while the giver's manifest says managed, and drops it when a newer one does not", async () => {
+    const r = rig()
+    await pin(r)
+    r.given.start()
+    expect(storedManaged(r.store)).toBeNull()
+    expect(await r.given.apply(letter(r, 1, 'manifest', [], { extra: { meta: {}, kind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } } }))).toBe(true)
+    expect(storedManaged(r.store)).toEqual({ by: 'Purdue', sector: 'purdue' })
+    expect(await r.given.apply(letter(r, 2, 'manifest', [], { extra: { meta: {}, kind: 'given' } }))).toBe(true)
+    expect(storedManaged(r.store)).toBeNull()
+    // A managed word with no administrator keeps the kind and names no one.
+    expect(await r.given.apply(letter(r, 3, 'manifest', [], { extra: { meta: {}, kind: 'managed', managed: { by: 7 } } }))).toBe(true)
+    expect(storedManaged(r.store)).toBeNull()
   })
 
   it('a manifest signed by another key makes nothing own', async () => {
