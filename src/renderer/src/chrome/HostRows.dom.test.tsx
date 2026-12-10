@@ -214,11 +214,11 @@ describe("HostsRow", () => {
     const BOX2 = { ...BOX, id: "env_studio", name: "Studio" };
     hosts([LOCAL, BOX, BOX2], { local: { ...status("open", "darwin"), fresh: false }, env_box: status("unauthorized", "linux"), env_studio: { ...status("reconnecting", "linux"), nextRetryAt: Date.now() + 4200 } });
     render(<HostsRow onAddWorkspace={() => {}} />);
-    expect(screen.getByRole("button", { name: "Hosts: This Mac, catching up; box, no longer accepts this key; Studio, reconnecting…" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hosts: This Mac, catching up; box, signed out; Studio, reconnecting…" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Hosts:/ }));
     await act(flush);
     const facts = [...document.querySelectorAll('[data-menu-row^="host:"] [data-menu-trailing]')].map((t) => t.textContent);
-    expect(facts).toEqual(["Catching up", "No longer accepts this key", "Reconnecting…"]);
+    expect(facts).toEqual(["Catching up", "Signed out", "Reconnecting…"]);
     expect(document.body.textContent).not.toMatch(/key refused|next try/);
   });
 

@@ -1,0 +1,161 @@
+import type { HostPresence } from './contract-relay'
+import type { HostKind } from './computerKind'
+import type { DocketFact, HostFacts, LoadFact, ThreadsFact } from './hostFacts'
+import { clockWords } from './etaWords'
+
+// A computer's one state (plan-CX-KHTVYn5-u "Status: one state, every surface"; docs/DESIGN.md "A computer's state"):
+// the box's presence of it joined with its facts and this window's own link, folded by `hostState`, said by
+// `hostWords`. Every surface that names a computer's state reads these two and nothing else. Every part is optional:
+// a part no lane has built yet, or an older Docket does not send, is absent and draws nothing.
+
+/** This window's own link to the computer, as its registry says it, the 1.5 s grace already applied (a drop inside it
+ *  reads `open`). */
+export type OwnLink = {
+  transport: 'connecting' | 'open' | 'reconnecting' | 'offline' | 'unauthorized'
+  /** When the next try is, while reconnecting. */
+  retryAt?: number | null
+  /** When the link left open. */
+  downSince?: number | null
+  /** The host answered as another machine than the one this computer paired with. */
+  wrongHost?: boolean
+}
+
+export type HostLink =
+  | { is: 'online' }
+  /** `first`: no link has opened yet (connecting), else it dropped and is tried again. */
+  | { is: 'trying'; first: boolean; retryAt: number | null }
+  /** `why`: this computer has no network, or the host is not the one paired. */
+  | { is: 'offline'; since: number | null; why?: 'no-network' | 'wrong-host' }
+  | { is: 'asleep' }
+  | { is: 'locked' }
+  /** It no longer lets this computer in (its key was refused). */
+  | { is: 'refused' }
+
+export type HostState = {
+  id: string
+  name: string
+  /** This window's own computer. */
+  own: boolean
+  platform?: string
+  kind?: HostKind
+  link: HostLink
+  /** He is at it: awake, unlocked, touched in the last two minutes. Only while it is online. */
+  at?: boolean
+  docket?: DocketFact
+  load?: LoadFact
+  threads?: ThreadsFact
+}
+
+export type HostStateInput = {
+  id: string
+  name: string
+  own?: boolean
+  platform?: string
+  /** This window's own link; absent for this computer itself. */
+  link?: OwnLink
+  /** The box's presence of the computer, while the link that told it is open; absent for the box itself. */
+  presence?: Pick<HostPresence, 'link' | 'since' | 'screen' | 'power' | 'platform' | 'kind'>
+  facts?: HostFacts
+  /** This computer has a network (navigator.onLine). */
+  online?: boolean
+}
+
+function linkOf(input: HostStateInput): HostLink {
+  if (input.own) return { is: 'online' }
+  const { link, presence } = input
+  if (link?.transport === 'unauthorized') return { is: 'refused' }
+  if (input.online === false) return { is: 'offline', since: link?.downSince ?? null, why: 'no-network' }
+  if (link?.transport === 'offline' && link.wrongHost) return { is: 'offline', since: link.downSince ?? null, why: 'wrong-host' }
+  // The box sees the machine itself: gone, asleep or locked there is so whatever this window's link says.
+  if (presence?.link === 'down') return { is: 'offline', since: presence.since }
+  if (presence?.power === 'asleep') return { is: 'asleep' }
+  if (link?.transport === 'connecting' || link?.transport === 'reconnecting')
+    return { is: 'trying', first: link.transport === 'connecting', retryAt: link.retryAt ?? null }
+  if (link?.transport === 'offline') return { is: 'offline', since: link.downSince ?? null }
+  if (presence?.screen === 'locked') return { is: 'locked' }
+  return { is: 'online' }
+}
+
+/** The fold: one computer's state from what this window knows of it. */
+export function hostState(input: HostStateInput): HostState {
+  const link = linkOf(input)
+  const { facts = {} } = input
+  const platform = input.platform ?? (input.presence?.platform && input.presence.platform !== 'unknown' ? input.presence.platform : undefined)
+  const live = link.is === 'online' || link.is === 'locked'
+  return {
+    id: input.id,
+    name: input.name,
+    own: !!input.own,
+    ...(platform ? { platform } : {}),
+    ...(input.presence?.kind ? { kind: input.presence.kind } : {}),
+    link,
+    ...(live && facts.here ? { at: facts.here.here } : {}),
+    ...(facts.docket ? { docket: facts.docket } : {}),
+    ...(facts.load ? { load: facts.load } : {}),
+    ...(live && facts.threads ? { threads: facts.threads } : {})
+  }
+}
+
+/** One dot rule everywhere: quiet grey online, faint offline or asleep, amber while trying, red refused. */
+export type HostTone = 'quiet' | 'faint' | 'amber' | 'red'
+
+export type HostWords = {
+  /** The one word beside a name ("Offline", "Reconnecting…"); null where a quiet dot says it (online). */
+  word: string | null
+  /** The state as a sentence that names the computer: a tooltip, a held control's reason, the line over the composer. */
+  sentence: string
+  /** "Offline since 9:14 AM", where the time is known; else the word. */
+  detail: string | null
+  tone: HostTone
+}
+
+/** A computer's name as it reads mid-line (docs/DESIGN.md, one name a thing): "The box" is "the box" and "This Mac"
+ *  is "this Mac", a host's name and not a proper noun; "MacBook" and "The Purdue Office" stay. */
+export const nameInLine = (name: string): string => (/^(The [a-z]|This )/.test(name) ? `t${name.slice(1)}` : name)
+const atStart = (name: string): string => `${name.charAt(0).toUpperCase()}${name.slice(1)}`
+
+/** What this window's own computer is called where a word stands for it. */
+export const ownWord = (platform?: string): string => (platform === 'win32' ? 'This PC' : platform === 'darwin' || !platform ? 'This Mac' : 'This computer')
+
+/**
+ * The one set of words for a computer's state. `now` adds the retry countdown to a trying sentence and lets a time
+ * be said ("since 9:14 AM"); without it the words hold still (a tooltip, a held control). `zone` for a test.
+ */
+export function hostWords(state: Pick<HostState, 'name' | 'own' | 'platform' | 'link' | 'at'>, now?: number, zone?: string): HostWords {
+  const name = state.name
+  const { link } = state
+  const since = (word: string, at: number | null): string | null => (at !== null && now !== undefined ? `${word} since ${clockWords(at, now, zone)}` : null)
+  switch (link.is) {
+    case 'online': {
+      const word = state.own ? ownWord(state.platform) : state.at ? 'In use' : null
+      return { word, sentence: state.at && !state.own ? `${atStart(name)} is in use` : 'Online', detail: word, tone: 'quiet' }
+    }
+    case 'trying': {
+      if (link.first) return { word: 'Connecting…', sentence: `Connecting to ${nameInLine(name)}…`, detail: null, tone: 'amber' }
+      const wait = now !== undefined && link.retryAt ? Math.max(0, Math.ceil((link.retryAt - now) / 1000)) : 0
+      const sentence = wait > 0 ? `Reconnecting to ${nameInLine(name)} in ${wait} s` : `Reconnecting to ${nameInLine(name)}…`
+      return { word: 'Reconnecting…', sentence, detail: null, tone: 'amber' }
+    }
+    case 'offline': {
+      const sentence =
+        link.why === 'no-network'
+          ? 'This computer is offline'
+          : link.why === 'wrong-host'
+            ? `${atStart(name)} is not the host this computer paired with`
+            : `${atStart(name)} is offline`
+      return { word: 'Offline', sentence, detail: link.why ? null : since('Offline', link.since), tone: 'faint' }
+    }
+    case 'asleep':
+      return { word: 'Asleep', sentence: `${atStart(name)} is asleep`, detail: null, tone: 'faint' }
+    case 'locked':
+      return { word: 'Locked', sentence: `${atStart(name)} is locked`, detail: null, tone: 'quiet' }
+    case 'refused':
+      return { word: 'Signed out', sentence: `${atStart(name)} no longer lets this computer in`, detail: null, tone: 'red' }
+  }
+}
+
+/** Whether a computer can take work now: a thread started or moved there would run. */
+export const takesWork = (link: HostLink): boolean => link.is === 'online' || link.is === 'locked'
+
+/** Retired wordings for a computer's state (lib/hostWordsGuard.test.ts refuses them where a surface has moved). */
+export const RETIRED_HOST_WORDS: readonly RegExp[] = [/Out of reach/, /Not connected to/, /No link to/, /unreachable since/i, /no longer accepts this key/i]

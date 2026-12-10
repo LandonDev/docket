@@ -46,7 +46,7 @@ export function toneOf(status: EnvironmentStatus, slow = false): string {
   }
 }
 
-/** One host's state, the trailing fact of its row in the menu: "Connected", "No longer accepts this key". */
+/** One host's state, the trailing fact of its row in the menu: "Connected", "Signed out". */
 const hostState = (status: EnvironmentStatus | undefined, slow: boolean): string => (status ? statusText(status, slow) : "Not connected");
 
 /** "This Mac, connected", one host's words for the row's aria-label. */

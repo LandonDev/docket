@@ -26,7 +26,7 @@ describe("degraded", () => {
     expect(words("offline", { lastError: "connect ECONNREFUSED 10.0.0.2:8443" })).toBe("The box is offline");
     expect(words("offline", { lastError: "network down" }, undefined, false)).toBe("This computer is offline");
     expect(words("offline", { lastError: "host identity changed: expected env_a, got env_b" })).toBe("The box is not the host this computer paired with");
-    expect(words("unauthorized")).toBe("The box no longer accepts this key");
+    expect(words("unauthorized")).toBe("The box no longer lets this computer in");
     expect(linkWords("studio", { kind: "offline", status: at("offline") })).toBe("Studio is offline");
     expect(linkWords("MacBook", { kind: "connecting", status: at("connecting") })).toBe("Connecting to MacBook…");
   });

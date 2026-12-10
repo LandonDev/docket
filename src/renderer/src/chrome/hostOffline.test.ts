@@ -34,7 +34,7 @@ describe("a workspace row's verbs while its host is away (rail-05)", () => {
   it("holds a stopped host or a refused key at once, and counts a new drop's grace afresh after the link came back", () => {
     vi.useFakeTimers();
     statuses.env_box = { ...IDLE_STATUS, transport: "unauthorized" };
-    expect(hostsHeld(["env_box"])).toBe("The box no longer accepts this key");
+    expect(hostsHeld(["env_box"])).toBe("The box no longer lets this computer in");
     statuses.env_box = { ...IDLE_STATUS, transport: "open" };
     expect(hostsHeld(["env_box"])).toBeNull();
     vi.advanceTimersByTime(60_000);

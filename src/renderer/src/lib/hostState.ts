@@ -1,0 +1,85 @@
+import { useEffect, useMemo } from "react";
+import { useStore } from "zustand";
+import { hostState, type HostState } from "@shared/hostState";
+import type { HostEntry, HostFacts } from "@shared/hostFacts";
+import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
+import { degradedNow, downSinceOf, ownLinkOf, useEnvironmentDegraded, useGraceEnd } from "./connection/degraded";
+import { useEnvironmentStatuses, useEnvironments } from "./connection/status";
+import { ensureHostFeed, hostFactsStore } from "./hostFacts";
+import { platformOf, useHostPlatform } from "./hostPlatform";
+
+/**
+ * A computer's one state in this window (src/shared/hostState.ts; plan-CX-KHTVYn5-u "Status: one state, every
+ * surface"): the box's presence and facts for every computer it lists, this window's own link for the box (and for
+ * any computer it links to itself). Read by id, the registry's id for the computer. A `hosts` push re-renders the rows
+ * of the computer it names and nothing else: a reader selects that computer's entry and facts alone.
+ */
+
+type Store = ReturnType<typeof hostFactsStore.getState>;
+
+/** The box's entry for a computer: the first other link that lists it. Never the computer's own link's (that one is
+ *  its own row, whose link is up by definition). */
+function presenceOf(s: Store, id: string): HostEntry | undefined {
+  const envId = s.ids[id] ?? id;
+  for (const [linkId, rows] of Object.entries(s.rows)) if (linkId !== id && rows[envId]) return rows[envId];
+  return undefined;
+}
+
+/** What the computer said of itself over its own link, else what the box passed on. */
+const factsOf = (s: Store, id: string): HostFacts | undefined => s.facts[id] ?? presenceOf(s, id)?.facts;
+
+const online = (): boolean => typeof navigator === "undefined" || navigator.onLine !== false;
+
+function fold(id: string, name: string, platform: string | undefined, own: ReturnType<typeof ownLinkOf>, entry: HostEntry | undefined, facts: HostFacts | undefined): HostState {
+  return hostState({
+    id,
+    name,
+    own: id === LOCAL_ENVIRONMENT_ID,
+    ...(platform ? { platform } : {}),
+    link: own,
+    ...(entry ? { presence: entry } : {}),
+    ...(facts ? { facts } : {}),
+    online: online(),
+  });
+}
+
+/** One computer's state, live. Null for a computer this window does not hold. */
+export function useHostState(id: string | null | undefined): HostState | null {
+  useEffect(ensureHostFeed, []);
+  const key = id ?? "";
+  const environment = useEnvironments().find((e) => e.id === key);
+  const platform = useHostPlatform(key || undefined);
+  const degraded = useEnvironmentDegraded(key);
+  const entry = useStore(hostFactsStore, (s) => presenceOf(s, key));
+  const facts = useStore(hostFactsStore, (s) => factsOf(s, key));
+  const since = degraded ? downSinceOf(key) : null;
+  return useMemo(
+    () => (environment ? fold(key, environment.name, platform, ownLinkOf(degraded, since), entry, facts) : null),
+    [key, environment, platform, degraded?.kind, degraded?.status, since, entry, facts],
+  );
+}
+
+/** A computer's state read once, outside React (a menu as it opens, a held control's reason). */
+export function hostStateNow(id: string): HostState | null {
+  const environment = registry.environment(id);
+  if (!environment) return null;
+  const s = hostFactsStore.getState();
+  const degraded = degradedNow(id);
+  return fold(id, environment.name, platformOf(id), ownLinkOf(degraded, degraded ? downSinceOf(id) : null), presenceOf(s, id), factsOf(s, id));
+}
+
+/** Every computer the window holds, in registry order; re-read when any link, entry or fact moves. For a list that
+ *  shows them all at once (the composer's picker). */
+export function useHostStates(): HostState[] {
+  useEffect(ensureHostFeed, []);
+  const environments = useEnvironments();
+  const store = useStore(hostFactsStore);
+  const statuses = useEnvironmentStatuses();
+  // A link still inside its grace is read again when it leaves it.
+  const graceEnded = useGraceEnd(environments.map((e) => e.id));
+  return useMemo(
+    () => environments.map((e) => hostStateNow(e.id)).filter((h): h is HostState => h !== null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the store, the statuses and the grace are what hostStateNow reads
+    [environments, store, statuses, graceEnded],
+  );
+}

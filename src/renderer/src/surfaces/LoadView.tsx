@@ -432,7 +432,7 @@ type Props = { besideRail?: boolean; onClose: () => void; onToggleSidebar: () =>
 
 export function LoadView({ besideRail = false, onClose, onToggleSidebar, onOpenThread }: Props) {
   const loads = useHostLoads();
-  useHostFactsFeed(loads.map((host) => host.id));
+  useHostFactsFeed();
   const hosts = useInHisOrder(loads);
   const [show, setShow] = useState<LoadShow>(readShow);
   usePageEscape(onClose, { fields: "blur" });

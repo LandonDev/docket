@@ -5,9 +5,11 @@ import { inHisOrder, mergeFacts, type HostEntry, type HostFacts, type HostsAnswe
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 
 /**
- * Each linked computer's own facts (docs/agents/host-load.md "Host facts"), under the window's id for its link: asked
- * once with `hosts.facts` when its link opens, then kept by its `hosts` push, which comes only when a part moved. No
- * timer. A reader selects one computer's one part, so a push re-renders the line it changed and nothing else.
+ * Each linked computer's own facts (docs/agents/host-load.md "Host facts"), under the window's id for its link, and
+ * every other computer a link lists (the box's view of his Macs and PCs, their presence beside their facts): asked
+ * once with `hosts.facts` when the link opens, then kept by its `hosts` push, which comes only when one moved, and its
+ * `hosts-order` push when his order did. No timer. A reader selects one computer's one part, so a push re-renders the
+ * rows it changed and nothing else. One feed for the window (`ensureHostFeed`), started by the first reader.
  */
 type State = {
   facts: Readonly<Record<string, HostFacts>>;
@@ -15,9 +17,11 @@ type State = {
   ids: Readonly<Record<string, string>>;
   /** His order of computers, by environment id, as each link's last answer had it. */
   orders: Readonly<Record<string, readonly string[]>>;
+  /** Under each link id, every other computer it lists, by environment id, while that link is open. */
+  rows: Readonly<Record<string, Readonly<Record<string, HostEntry>>>>;
 };
 
-export const hostFactsStore = createStore<State>(() => ({ facts: {}, ids: {}, orders: {} }));
+export const hostFactsStore = createStore<State>(() => ({ facts: {}, ids: {}, orders: {}, rows: {} }));
 
 const NO_ORDER: readonly string[] = [];
 
@@ -39,33 +43,75 @@ export function takeOwn(linkId: string, entry: Pick<HostEntry, "environmentId" |
   }));
 }
 
+/** Another computer a link lists: its entry whole, as the push or the answer gave it. */
+export function takeRow(linkId: string, entry: HostEntry): void {
+  hostFactsStore.setState((s) => ({ rows: { ...s.rows, [linkId]: { ...s.rows[linkId], [entry.environmentId]: entry } } }));
+}
+
+export function takeOrder(linkId: string, order: readonly string[]): void {
+  const had = hostFactsStore.getState().orders[linkId] ?? NO_ORDER;
+  if (order.join("\0") !== had.join("\0")) hostFactsStore.setState((s) => ({ orders: { ...s.orders, [linkId]: order } }));
+}
+
 export function takeAnswer(linkId: string, answer: HostsAnswer): void {
   const own = answer.hosts.find((h) => h.own);
   if (own) takeOwn(linkId, own, true);
-  const had = hostFactsStore.getState().orders[linkId] ?? NO_ORDER;
-  if (answer.order.join("\0") !== had.join("\0")) hostFactsStore.setState((s) => ({ orders: { ...s.orders, [linkId]: answer.order } }));
+  const rows = Object.fromEntries(answer.hosts.filter((h) => !h.own).map((h) => [h.environmentId, h]));
+  hostFactsStore.setState((s) => ({ rows: { ...s.rows, [linkId]: rows } }));
+  takeOrder(linkId, answer.order);
 }
 
-/** Listens to every listed link while the page that reads the facts is open. */
-export function useHostFactsFeed(linkIds: readonly string[]): void {
-  const key = linkIds.join("\0");
-  useEffect(() => {
-    const offs: (() => void)[] = [];
-    for (const id of key ? key.split("\0") : []) {
-      const link = registry.link(id);
-      if (!link) continue;
-      // An older Docket does not know the read: it has no line.
-      const ask = (): void => void link.request<HostsAnswer>("hosts.facts", {}).then((answer) => takeAnswer(id, answer), () => {});
-      offs.push(
-        link.onPush((push) => {
-          if (push.push === "hosts" && push.host.own) takeOwn(id, push.host);
-        }),
-        link.onOpen(ask),
-      );
-      if (link.connected) ask();
+/** A link that closed: what it said of other computers is no longer known (its own facts stay, as on the Load page). */
+export function dropRows(linkId: string): void {
+  if (!hostFactsStore.getState().rows[linkId]) return;
+  hostFactsStore.setState((s) => {
+    const { [linkId]: _gone, ...rows } = s.rows;
+    return { rows };
+  });
+}
+
+/** The links the feed listens to, each wired once for the window's life. */
+const fed = new Map<string, () => void>();
+
+function feed(id: string): void {
+  const link = registry.link(id);
+  if (!link || fed.has(id)) return;
+  // An older Docket does not know the read: it has no line.
+  const ask = (): void => void link.request<HostsAnswer>("hosts.facts", {}).then((answer) => takeAnswer(id, answer), () => {});
+  const offs = [
+    link.onPush((push) => {
+      if (push.push === "hosts") (push.host.own ? takeOwn(id, push.host) : takeRow(id, push.host));
+      else if (push.push === "hosts-order") takeOrder(id, push.order);
+    }),
+    link.onOpen(ask),
+    link.onClose(() => dropRows(id)),
+  ];
+  fed.set(id, () => offs.forEach((off) => off()));
+  if (link.connected) ask();
+}
+
+let feeding: (() => void) | null = null;
+
+/** Listens to every link the window holds, and to each added later. Idempotent. */
+export function ensureHostFeed(): void {
+  if (feeding || typeof registry.subscribe !== "function") return;
+  const each = (): void => {
+    const ids = new Set(registry.environmentsSnapshot().map((e) => e.id));
+    for (const e of ids) feed(e);
+    for (const [id, off] of fed) {
+      if (ids.has(id)) continue;
+      off();
+      fed.delete(id);
+      dropRows(id);
     }
-    return () => offs.forEach((off) => off());
-  }, [key]);
+  };
+  feeding = registry.subscribe(each);
+  each();
+}
+
+/** The Load page reads the facts: the window's one feed is on. */
+export function useHostFactsFeed(): void {
+  useEffect(ensureHostFeed, []);
 }
 
 export function useThreadsFact(linkId: string): ThreadsFact | undefined {
@@ -81,5 +127,9 @@ export function useInHisOrder<T extends { id: string }>(hosts: readonly T[]): T[
 
 /** Tests: start empty. */
 export function resetHostFactsForTest(): void {
-  hostFactsStore.setState({ facts: {}, ids: {}, orders: {} });
+  feeding?.();
+  feeding = null;
+  for (const off of fed.values()) off();
+  fed.clear();
+  hostFactsStore.setState({ facts: {}, ids: {}, orders: {}, rows: {} });
 }

@@ -12,9 +12,9 @@ describe("host connection words", () => {
     expect(statusText(at("connecting"))).toBe("Connecting…");
     expect(statusText(at("reconnecting", { nextRetryAt: now + 4200 }))).toBe("Reconnecting…");
     expect(statusText(at("offline"), false, true)).toBe("Offline");
-    expect(statusText(at("offline"), false, false)).toBe("This computer is offline");
-    expect(statusText(at("offline", { lastError: "host identity changed: x" }), false, true)).toBe("Not the host this computer paired with");
-    expect(statusText(at("unauthorized"))).toBe("No longer accepts this key");
+    expect(statusText(at("offline"), false, false)).toBe("Offline");
+    expect(statusText(at("offline", { lastError: "host identity changed: x" }), false, true)).toBe("Offline");
+    expect(statusText(at("unauthorized"))).toBe("Signed out");
   });
   it("says a connected host is slow to answer, and leaves the other states as they were", () => {
     expect(statusText(at("open", { fresh: true }), true)).toBe("Slow to answer");

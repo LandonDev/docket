@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { nameInLine } from "../hostWords";
+import { hostState, hostWords, type OwnLink } from "@shared/hostState";
 import { registry } from "./registry";
 import { useEnvironmentStatus, useEnvironments } from "./status";
 import type { EnvironmentStatus, TransportState } from "./types";
@@ -30,52 +30,37 @@ export function degradedFor(status: EnvironmentStatus, sinceMs: number): Degrade
 /** The host answered as another machine than the one this computer paired with (supervisor.ts `adopt`). */
 export const identityChanged = (status: EnvironmentStatus): boolean => status.transport === "offline" && !!status.lastError?.startsWith("host identity changed");
 
-const atStart = (name: string): string => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 const computerOffline = (): boolean => typeof navigator !== "undefined" && navigator.onLine === false;
 
+/** This window's link as the one state reads it (src/shared/hostState.ts `OwnLink`): the grace already applied. */
+export function ownLinkOf(degraded: Degraded | null, since: number | null = null): OwnLink {
+  if (!degraded) return { transport: "open" };
+  const { status } = degraded;
+  return { transport: degraded.kind, retryAt: status.nextRetryAt, downSince: since, wrongHost: identityChanged(status) };
+}
+
+const wordsOf = (name: string, degraded: Degraded, online: boolean, now?: number) =>
+  hostWords(hostState({ id: "", name, link: ownLinkOf(degraded), online }), now);
+
 /**
- * The one wording of a host's link that is not open: the connection line, the tooltip of every control held
- * while the host is away and the Hosts row read it. `now` adds the retry countdown to the line; without it the
- * words hold still (a tooltip, the composer's field). The transport's own text never shows.
+ * The one wording of a host's link that is not open (src/shared/hostState.ts `hostWords`): the connection line, the
+ * tooltip of every control held while the host is away and the Hosts row read it. `now` adds the retry countdown to
+ * the line; without it the words hold still (a tooltip, the composer's field). The transport's own text never shows.
  */
 export function linkWords(name: string, degraded: Degraded, now?: number, online = !computerOffline()): string {
-  const { status } = degraded;
-  switch (degraded.kind) {
-    case "unauthorized":
-      return `${atStart(name)} no longer accepts this key`;
-    case "offline":
-      if (!online) return "This computer is offline";
-      if (identityChanged(status)) return `${atStart(name)} is not the host this computer paired with`;
-      return `${atStart(name)} is offline`;
-    case "connecting":
-      return `Connecting to ${nameInLine(name)}…`;
-    case "reconnecting": {
-      const wait = retryWait(status, now);
-      return wait > 0 ? `Reconnecting to ${nameInLine(name)} in ${wait} s` : `Reconnecting to ${nameInLine(name)}…`;
-    }
-  }
+  return wordsOf(name, degraded, online, now).sentence;
 }
-
-const retryWait = (status: EnvironmentStatus, now?: number): number =>
-  now !== undefined && status.nextRetryAt ? Math.max(0, Math.ceil((status.nextRetryAt - now) / 1000)) : 0;
 
 /**
- * `linkWords` as a row's trailing fact, where the row already names the host (the Hosts menu): the same states
- * in the same words, the host's name left out. No countdown: only the line over the composer ticks.
+ * `linkWords` as a row's trailing fact, where the row already names the host (the Hosts menu): the state's one word
+ * ("Offline", "Signed out"), the host's name left out. No countdown: only the line over the composer ticks.
  */
 export function linkFact(degraded: Degraded, online = !computerOffline()): string {
-  switch (degraded.kind) {
-    case "unauthorized":
-      return "No longer accepts this key";
-    case "offline":
-      if (!online) return "This computer is offline";
-      return identityChanged(degraded.status) ? "Not the host this computer paired with" : "Offline";
-    case "connecting":
-      return "Connecting…";
-    case "reconnecting":
-      return "Reconnecting…";
-  }
+  return wordsOf("", degraded, online).word ?? "Online";
 }
+
+/** When this window's link to `id` left open, null while it is open or was never seen down. */
+export const downSinceOf = (id: string): number | null => downSince.get(id) ?? null;
 
 /** When each environment's link left open, kept from the registry itself so a control that mounts late reads it. */
 const downSince = new Map<string, number>();
