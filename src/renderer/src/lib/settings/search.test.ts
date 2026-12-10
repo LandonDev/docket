@@ -29,7 +29,7 @@ describe("the Settings list", () => {
       ["This Mac", ["General", "Appearance", "Editor", "Shortcuts", "Updates", "Appshots", "Computer use", "Threads", "Sharing", "Publish"]],
       ["Everywhere", ["New threads", "Reviews", "Subagents", "Away", "Add-ons", "Skills", "Sync", "AI accounts"]],
       // The Windows VM stands right under the computer that holds it.
-      ["Other computers", ["The box", "Windows VM", "PURDUE-LT"]],
+      ["Computers", ["The box", "Windows VM", "PURDUE-LT"]],
       // The Work group's first page is Setup, not Work under Work.
       ["Work", ["Setup", "Digest", "Mail", "Files", "Connections"]],
       ["Jobs", ["Purdue Esports"]],
@@ -69,10 +69,9 @@ describe("the Settings list", () => {
     expect(rows.at(-1)).toEqual(["Windows VM", undefined]);
   });
 
-  it("calls the shared set Everywhere in every window, has no Sync with nothing to keep in step, and keeps the group for Add a computer…", () => {
+  it("calls the shared set Everywhere in every window, has no Sync with nothing to keep in step, and no Computers group with no other computer", () => {
     const alone = settingsList({ ...MAC, computers: [], has: {}, work: false, jobs: [] });
-    expect(alone.map((group) => group.label)).toEqual(["This Mac", "Everywhere", "Other computers", "Work", "Code workspaces", ""]);
-    expect(alone.find((group) => group.id === "others")?.rows).toEqual([]);
+    expect(alone.map((group) => group.label)).toEqual(["This Mac", "Everywhere", "Work", "Code workspaces", ""]);
     expect(alone.find((group) => group.id === "every")?.rows.map((row) => row.label)).toEqual(["New threads", "Reviews", "Subagents", "Away", "Add-ons", "Skills", "AI accounts"]);
   });
 

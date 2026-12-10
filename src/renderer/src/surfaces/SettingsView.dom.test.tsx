@@ -16,9 +16,8 @@ vi.mock("./settings/computers/SyncPage", () => ({ SyncPage: stub("sync"), SyncLi
 vi.mock("./settings/computers/PublishPage", () => ({ PublishPage: stub("publish"), usePublishKnown: () => {} }));
 vi.mock("./settings/computers/Winvm", () => ({ WinvmPage: stub("winvm"), useWinvmKnown: () => {} }));
 vi.mock("./settings/computers/ComputerPage", () => ({
-  OtherComputerPage: stub("computer-page"),
-  ComputerLine: () => "Connected at docket.landonhale.com.",
   IdentityLine: () => <span data-identity-shared="">Another computer is using this computer's identity.</span>,
+  ReplaceAskLine: () => null,
 }));
 // What this Mac's own server says of its id (lib/settings/identityShared.ts), and for which page it was asked.
 const identity = vi.hoisted(() => ({ shared: false, asked: [] as [string, boolean][] }));
@@ -183,8 +182,10 @@ describe("SettingsView", () => {
     expect(document.querySelector("[data-page=sharing]")).toBeTruthy();
   });
 
-  it("routes each of this Mac's machine pages to its own page, the Windows VM off the Work page", () => {
-    for (const page of ["here", "sharing", "sync", "publish", "winvm"] as const) {
+  it("routes each of this Mac's machine pages to its own page, and the Windows VM's to the Computers place", () => {
+    act(() => shell.openSettings("winvm"));
+    expect(shellStore.getState()).toMatchObject({ settingsOpen: false, computersViewOpen: true, computerPage: "winvm" });
+    for (const page of ["here", "sharing", "sync", "publish"] as const) {
       act(() => shell.openSettings(page));
       render(view());
       expect(document.querySelector(`[data-page=${page}]`), page).toBeTruthy();

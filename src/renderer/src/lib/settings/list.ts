@@ -13,7 +13,8 @@ import {
 /**
  * The Settings list as one window draws it (docs/agents/settings.md "By place"): its groups in order, each a heading
  * and rows. The rail draws it (chrome/SettingsRail.tsx) and search reads it (lib/settings/search.ts), so a page the
- * list lacks is never a result.
+ * list lacks is never a result. `others` holds the pages of the Computers place, each computer's and the Windows VM's:
+ * search reads them, the rail does not draw them.
  */
 export type ListWindow = {
   /** The box's web page; else the desktop app. */
@@ -82,7 +83,7 @@ export function settingsList(window: ListWindow): ListGroup[] {
   if (window.work && window.jobs.length) groups.push({ id: "jobs", label: settingsGroupLabel("jobs", words), rows: own(window.jobs, "job") });
   if (window.workspaces.length) groups.push({ id: "workspaces", label: settingsGroupLabel("workspaces", words), rows: own(window.workspaces, "workspace") });
   groups.push(last);
-  return groups.filter((group) => group.rows.length > 0 || group.id === "others");
+  return groups.filter((group) => group.rows.length > 0);
 }
 
 /** Every page of the list, in order, with its group's heading. */

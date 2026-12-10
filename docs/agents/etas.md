@@ -1747,8 +1747,8 @@ a clock time he can read off the board. Read this before changing
   the fixes are unread.
 
 - **The report** (thread-estimates.md §8). How good the times are, in
-  lines he can read, on each computer's page in Settings (Settings →
-  Computers → a computer, "Expected times": that host's own record, asked
+  lines he can read, on each computer's page in the Computers place (Computers → a
+  computer, "Expected times": that host's own record, asked
   when the page opens). The host answers numbers alone (`eta.report {}` →
   `{ reports }`, the last 7 days then the last 30: `Etas.report`,
   `eta/report.ts` `etaReport`, `EtaReport` in contract-eta.ts; a read,

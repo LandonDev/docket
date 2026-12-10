@@ -128,9 +128,9 @@ in the unit's CPU clock, so in Docket's total, and in no part.
 The Load page is gone (plan-CX-KHTVYn5-u, lane J1b): its meters are
 Overview's in the Computers place (docs/DESIGN.md "Computers"), and its
 lists are the Load section of each computer's own page
-(src/renderer/src/surfaces/computers/LoadSection.tsx), for now in Settings:
-Threads on {mac} for this computer (`here.load`), another computer's page
-for the rest (`pc.load`), until J1c moves those pages into the place. A
+(src/renderer/src/surfaces/computers/LoadSection.tsx): Threads on {mac} in
+Settings for this computer (`here.load`), and for the rest that computer's
+page in the Computers place (`pc.load`; J1c, ComputerDetail.tsx). A
 press on a computer's name in Overview opens that page
 (`computerLoadPage`, lib/computerPage.ts). Its command, `open_load`, stays
 for a stored key or a script and opens Overview; the menu has no Load row.

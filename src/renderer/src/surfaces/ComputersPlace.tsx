@@ -8,14 +8,16 @@ import { tellAddComputerChanged } from "../lib/settings/addComputer";
 import { computerLoadPage } from "../lib/computerPage";
 import { shell, useShell } from "../stores/shell";
 import { ComputersHeader, ComputersView } from "./ComputersView";
+import { ComputerDetail } from "./computers/ComputerDetail";
 import { OverviewPage, useOverview, type OverviewHost } from "./computers/Overview";
 import { AddComputerDialog } from "./settings/computers/AddComputer";
 
 /**
  * The Computers place (docs/DESIGN.md "Computers"): one home for his machines, a page over the thread area as Masters
  * and Load are. Its 40px header says "Computers", then the view choice, then at its end the one verb, Add a computer….
- * On Screens the header is the stage's bar, as it always was, with the choice kept at its start. No motion on open or
- * close: a key opens it many times a day. In the browser's /ui it draws no picture of any machine and adds none.
+ * On Screens the header is the stage's bar, as it always was, with the choice kept at its start. A computer's page
+ * (`ComputerDetail`) stands over the view while one is open. No motion on open or close: a key opens it many times a
+ * day. In the browser's /ui it draws no picture of any machine and adds none.
  */
 
 type Props = {
@@ -32,8 +34,8 @@ export function ViewChoice({ value, onChange }: { value: ComputersViewId; onChan
   return <ChoiceToggle label="View" value={value} options={COMPUTERS_VIEWS} onChange={onChange} />;
 }
 
-/** A computer's line: its page in Settings until the place has its own (plan-CX-KHTVYn5-u J1c); this window's own
- *  computer's is Threads on {mac}, where its Load section is (`computerLoadPage`). */
+/** A computer's line: its page here; this window's own computer's is Threads on {mac} in Settings, where its Load
+ *  section is (`computerLoadPage`; Settings opens a computer's page in this place). */
 function openComputer(host: OverviewHost): void {
   shell.openSettings(computerLoadPage(host.id));
 }
@@ -58,7 +60,7 @@ function Overview({ besideRail, onClose, onToggleSidebar, onAddWorkspace, lead }
           )
         }
       />
-      <OverviewPage hosts={hosts} onOpen={openComputer} onOpenVm={() => shell.openSettings("winvm")} onAddWorkspace={onAddWorkspace} />
+      <OverviewPage hosts={hosts} onOpen={openComputer} onOpenVm={() => shell.openComputerPage("winvm")} onAddWorkspace={onAddWorkspace} />
       {adding ? <AddComputerDialog key={adding} onClose={() => setAdding(0)} onChanged={tellAddComputerChanged} /> : null}
     </div>
   );
@@ -66,6 +68,8 @@ function Overview({ besideRail, onClose, onToggleSidebar, onAddWorkspace, lead }
 
 export function ComputersPlace({ besideRail = false, onClose, onToggleSidebar, onOpenSession, onAddWorkspace }: Props) {
   const view = useShell((s) => s.computersView);
+  const page = useShell((s) => s.computerPage);
+  if (page) return <ComputerDetail page={page} besideRail={besideRail} onBack={shell.closeComputerPage} onClose={onClose} onToggleSidebar={onToggleSidebar} />;
   const lead = <ViewChoice value={view} onChange={shell.showComputersView} />;
   if (view === "screens") return <ComputersView besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenSession} lead={lead} />;
   return <Overview besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} onAddWorkspace={onAddWorkspace} lead={lead} />;

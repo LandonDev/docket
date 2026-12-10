@@ -134,29 +134,19 @@ describe("SettingsNav", () => {
 
   const headings = (container: HTMLElement) => [...container.querySelectorAll('[role="group"]')].map((group) => group.getAttribute("aria-label") ?? document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent);
 
-  it("groups the list by place: this Mac, every computer, each other computer, with Archive last and alone", () => {
+  it("groups the list by place: this Mac, every computer, Work and the workspaces, with Archive last and alone; a computer's page is the Computers place's", () => {
     hosts([env("local", "This Mac"), env("env_box", "The box")]);
     workspaces.list = [ws("w1", "temp-code", "env_box")];
     const { container } = render(<SettingsNav section="general" onSelect={() => {}} onClose={() => {}} />);
-    expect(headings(container)).toEqual(["This Mac", "Everywhere", "Other computers", "Work", "Code workspaces"]);
+    expect(headings(container)).toEqual(["This Mac", "Everywhere", "Work", "Code workspaces"]);
     const rows = (group: string) => [...container.querySelectorAll(`[aria-labelledby="settings-group-${group}"] [data-rail-row]`)].map((row) => row.textContent);
     expect(rows("mac")).toEqual(["General", "Appearance", "Editor", "Shortcuts", "Updates", "Threads", "Sharing"]);
     expect(rows("every")).toEqual(["New threads", "Reviews", "Subagents", "Away", "Add-ons", "Skills", "Sync", "AI accounts"]);
-    expect(rows("others")).toEqual(["The box"]);
+    expect(screen.queryByRole("button", { name: "The box" })).toBeNull();
     // Archive stands alone in the foot, over Back, under the one hairline: no workspace's neighbour.
     const foot = screen.getByRole("button", { name: "Back" }).closest("div.border-t")!;
     expect([...foot.querySelectorAll("[data-rail-row]")].map((row) => row.textContent)).toEqual(["Archive", "Back"]);
     expect(container.querySelector('[aria-label="Settings"]')?.textContent).not.toContain("Archive");
-  });
-
-  it("opens another computer's own page from its row", () => {
-    hosts([env("local", "This Mac"), env("env_box", "The box")]);
-    workspaces.list = [];
-    const onSelect = vi.fn();
-    render(<SettingsNav section="computer:env_box" onSelect={onSelect} onClose={() => {}} />);
-    expect(screen.getByRole("button", { name: "The box" }).getAttribute("aria-current")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Sharing" }));
-    expect(onSelect).toHaveBeenCalledWith("sharing");
   });
 
   it("marks the page an old id became: a link to Hosts lands on Sharing", () => {
@@ -170,35 +160,34 @@ describe("SettingsNav", () => {
     hosts([env("local", "This Mac")]);
     workspaces.list = [];
     const { container } = render(<SettingsNav section="general" onSelect={() => {}} onClose={() => {}} />);
-    expect(headings(container)).toEqual(["This Mac", "Everywhere", "Other computers", "Work"]);
+    expect(headings(container)).toEqual(["This Mac", "Everywhere", "Work"]);
     expect(screen.queryByRole("button", { name: "Sync" })).toBeNull();
   });
 
-  it("heads the box's web page This browser and Computers", () => {
+  it("heads the box's web page This browser, with the box's own page in the Computers place", () => {
     hosts([env("web", "The box")]);
     vi.spyOn(registry, "primaryEnvironmentId", "get").mockReturnValue("web");
     workspaces.list = [];
     const restore = asWebPage();
     try {
       const { container } = render(<SettingsNav section="general" onSelect={() => {}} onClose={() => {}} />);
-      expect(headings(container)).toEqual(["This browser", "Everywhere", "Computers", "Work"]);
-      expect(container.querySelector('[aria-labelledby="settings-group-others"] [data-rail-row]')?.textContent).toBe("The box");
+      expect(headings(container)).toEqual(["This browser", "Everywhere", "Work"]);
+      expect(screen.queryByRole("button", { name: "The box" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Sharing" })).toBeNull();
     } finally {
       restore();
     }
   });
 
-  it("offers Add a computer… at the foot of the other computers once its dialog is there, and Publish and the Windows VM where there is one", () => {
+  it("offers neither Add a computer… nor the Windows VM, though one is there: they are the Computers place's", () => {
     hosts([env("local", "This Mac"), env("env_box", "The box")]);
     workspaces.list = [];
     render(<SettingsNav section="general" onSelect={() => {}} onClose={() => {}} />);
     expect(screen.queryByRole("button", { name: "Add a computer…" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
-    const add = vi.fn();
-    act(() => tellSettingsList({ addComputer: add, has: { publish: true } }));
-    fireEvent.click(screen.getByRole("button", { name: "Add a computer…" }));
-    expect(add).toHaveBeenCalledOnce();
+    act(() => tellSettingsList({ addComputer: vi.fn(), has: { publish: true, winvm: true }, vmOn: "env_box" }));
+    expect(screen.queryByRole("button", { name: "Add a computer…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Windows VM" })).toBeNull();
   });
 
   it("has a search field over the list; while something is typed no row is the current one", () => {

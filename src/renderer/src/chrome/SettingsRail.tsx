@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import {
   Activity,
-  AppWindow,
   Archive,
   ArrowDownLong,
   ArrowLeft,
@@ -10,8 +9,6 @@ import {
   BookOpen,
   Briefcase,
   Camera,
-  CloudServer,
-  Desktop,
   FileCode,
   FileText,
   Folder,
@@ -20,13 +17,11 @@ import {
   Globe,
   Inbox,
   Keyboard,
-  Laptop,
   MessageMultiple,
   MessageSquarePlus,
   Moon,
   Palette,
   Plug,
-  Plus,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -38,17 +33,17 @@ import {
 import { Button } from "../components/ui/button";
 import { GroupInput, InputGroup } from "../components/ui/input";
 import { useLockOverscroll } from "../hooks/useLockOverscroll";
-import { hostKind, type HostKind } from "../lib/hostPlatform";
 import { settingsPageOf, type SettingsPageId, type SettingsSectionId, type StaticSettingsSectionId } from "../lib/settings";
 import { settingsList, type ListGroup, type ListRow } from "../lib/settings/list";
 import { FOCUS_SEARCH_EVENT, settingsSearch, useSettingsSearch } from "../lib/settings/searchStore";
-import { useListWindow, useSettingsKnown } from "../lib/settings/useListWindow";
+import { useListWindow } from "../lib/settings/useListWindow";
 import { RailHeading, RailRow } from "./RailRow";
 import { SectorDot } from "./WorkspaceGlyph";
 
 export { workspaceHint } from "../lib/settings/useListWindow";
 
-const SECTION_ICONS: Record<StaticSettingsSectionId, IconComponent> = {
+/** The Windows VM's page is the Computers place's, never a row here. */
+const SECTION_ICONS: Record<Exclude<StaticSettingsSectionId, "winvm">, IconComponent> = {
   general: SlidersHorizontal,
   appearance: Palette,
   editor: FileCode,
@@ -67,7 +62,6 @@ const SECTION_ICONS: Record<StaticSettingsSectionId, IconComponent> = {
   skills: BookOpen,
   sync: RefreshCw,
   accounts: Users,
-  winvm: AppWindow,
   work: Briefcase,
   digest: FileText,
   mail: Inbox,
@@ -76,8 +70,6 @@ const SECTION_ICONS: Record<StaticSettingsSectionId, IconComponent> = {
   archive: Archive,
 };
 
-/** A computer's glyph, as the rail's own rows draw it: a laptop for a Mac, a desktop for a PC, a server for the rest. */
-const COMPUTER_ICONS: Record<HostKind, IconComponent> = { mac: Laptop, pc: Desktop, server: CloudServer };
 
 type Props = {
   section: SettingsSectionId;
@@ -92,13 +84,11 @@ type Props = {
  */
 export function SettingsNav({ section, onSelect, onClose }: Props) {
   const groups = settingsList(useListWindow());
-  const { addComputer } = useSettingsKnown();
   const { query } = useSettingsSearch();
   return (
     <SettingsListView
       groups={groups}
       current={query.trim() ? null : settingsPageOf(section)}
-      addComputer={addComputer}
       onClose={onClose}
       onSelect={(id) => {
         settingsSearch.clear();
@@ -112,13 +102,11 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
 export function SettingsListView({
   groups,
   current,
-  addComputer,
   onSelect,
   onClose,
 }: {
   groups: readonly ListGroup[];
   current: SettingsPageId | null;
-  addComputer: (() => void) | null;
   onSelect: (section: SettingsPageId) => void;
   onClose: () => void;
 }) {
@@ -134,14 +122,14 @@ export function SettingsListView({
         className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-none px-2 pb-2"
       >
         {groups
-          .filter((group) => group !== last)
+          // A computer's page and the Windows VM's are the Computers place's: search finds them, the list draws none.
+          .filter((group) => group !== last && group.id !== "others")
           .map((group, index) => (
             <div key={group.id} role="group" aria-labelledby={`settings-group-${group.id}`} className={`flex flex-col ${index === 0 ? "" : "pt-4"}`}>
               <RailHeading id={`settings-group-${group.id}`}>{group.label}</RailHeading>
               {group.rows.map((row) => (
                 <ListRowView key={row.id} row={row} selected={row.id === current} onSelect={onSelect} />
               ))}
-              {group.id === "others" && addComputer ? <RailRow label="Add a computer…" icon={Plus} onClick={addComputer} /> : null}
             </div>
           ))}
       </div>
@@ -159,8 +147,7 @@ function ListRowView({ row, selected, onSelect }: { row: ListRow; selected: bool
   const shared = { label: row.label, trailing: row.end ?? null, selected, onClick: () => onSelect(row.id) };
   if (row.kind === "job") return <RailRow {...shared} glyph={<SectorDot sector={row.sector} />} />;
   if (row.kind === "workspace") return <RailRow {...shared} icon={Folder} />;
-  if (row.kind === "computer") return <RailRow {...shared} icon={COMPUTER_ICONS[hostKind(row.platform)]} />;
-  return <RailRow {...shared} icon={SECTION_ICONS[row.id as StaticSettingsSectionId]} />;
+  return <RailRow {...shared} icon={SECTION_ICONS[row.id as keyof typeof SECTION_ICONS]} />;
 }
 
 /**

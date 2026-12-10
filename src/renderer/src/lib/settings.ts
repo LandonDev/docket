@@ -44,8 +44,9 @@ export type SettingsSectionId = SettingsPageId | RetiredSettingsSectionId;
 
 /**
  * The list's groups, in order (docs/agents/settings.md "By place"): a group is named for what a row in it changes.
- * `mac` is this app and this computer; `every` one set kept on the box ("Everywhere"); `others` a page per machine; then Work's own
- * pages. Jobs and Workspaces follow them (chrome/SettingsRail.tsx), and Archive stands last, alone.
+ * `mac` is this app and this computer; `every` one set kept on the box ("Everywhere"); `others` a page per machine and
+ * the Windows VM's, which live in the Computers place (`inComputersPlace`): search lists them, the rail draws them not;
+ * then Work's own pages. Jobs and Workspaces follow them (chrome/SettingsRail.tsx), and Archive stands last, alone.
  */
 export const SETTINGS_GROUPS = [{ id: "mac" }, { id: "every" }, { id: "others" }, { id: "work" }, { id: "last" }] as const;
 
@@ -55,8 +56,9 @@ export type SettingsGroupId = (typeof SETTINGS_GROUPS)[number]["id"];
 export type SettingsWindow = { web: boolean; platform: string };
 
 /** A group's heading as this window says it: "This PC" on Windows and "This browser" at /ui; "Everywhere" for the one
- *  set every computer reads, in every window (a word for a scope, so it never reads as a list of machines beside
- *  "Other computers"); none for the last group, which is Archive alone. */
+ *  set every computer reads, in every window (a word for a scope, so it never reads as a list of machines); "Computers",
+ *  the place the machines' pages are in, as a search result's path says it; none for the last group, which is Archive
+ *  alone. */
 export function settingsGroupLabel(id: SettingsGroupId | "jobs" | "workspaces", window: SettingsWindow): string {
   switch (id) {
     case "mac":
@@ -64,7 +66,7 @@ export function settingsGroupLabel(id: SettingsGroupId | "jobs" | "workspaces", 
     case "every":
       return "Everywhere";
     case "others":
-      return window.web ? "Computers" : "Other computers";
+      return "Computers";
     case "work":
       return "Work";
     case "jobs":
@@ -184,6 +186,15 @@ export function workspaceOfSection(id: SettingsSectionId): string | null {
 
 export const computerSettingsSection = (environmentId: string): SettingsPageId => `computer:${environmentId}`;
 
+/** A page of the Computers place: another computer's (`computer:<environment id>`) or the Windows VM's. */
+export type ComputerPageId = `computer:${string}` | "winvm";
+
+/**
+ * Whether a page lives in the Computers place (surfaces/computers/ComputerDetail.tsx, plan-CX-KHTVYn5-u J1c): Settings
+ * is asked for it by its old id (a link, a search hit, a fix a computer sends) and opens it there (stores/shell.ts).
+ */
+export const inComputersPlace = (id: unknown): id is ComputerPageId => id === "winvm" || (typeof id === "string" && prefixed(id, "computer:"));
+
 /** The computer a section is the page of (its environment id), or null. */
 export function computerOfSection(id: SettingsSectionId): string | null {
   return id.startsWith("computer:") ? id.slice("computer:".length) : null;
@@ -219,7 +230,8 @@ export function settingsSectionDescription(id: SettingsSectionId, platform = "")
 export function loadSettingsSection(): SettingsPageId {
   try {
     const raw = normalizeSettingsSection(localStorage.getItem(SECTION_KEY));
-    return isSettingsSectionId(raw) ? settingsPageOf(raw) : SETTINGS_SECTION_DEFAULT;
+    // A computer's page, kept from before it moved to the Computers place, opens there and not as Settings' page.
+    return isSettingsSectionId(raw) && !inComputersPlace(raw) ? settingsPageOf(raw) : SETTINGS_SECTION_DEFAULT;
   } catch {
     return SETTINGS_SECTION_DEFAULT;
   }

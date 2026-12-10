@@ -1,7 +1,7 @@
 /**
- * The one dialog behind "Add a computer…" (the foot of Other computers) and "Add…" (a computer's sign-in list): the
+ * The one dialog behind "Add a computer…" (the Computers place's header) and "Add…" (a computer's sign-in list): the
  * same dialog, opened one step earlier or later (docs/agents/settings.md "Add a computer"). A page asks for it here;
- * the dialog's host (surfaces/settings/computers/AddComputerHost.tsx, mounted by SettingsView) hears the ask.
+ * the dialog's host (surfaces/settings/computers/AddComputerHost.tsx, mounted by SettingsView and by a computer's page in the Computers place) hears the ask.
  */
 export type AddComputerAsk = {
   /** The way to start on; none starts at the choice of four. `device` signs a phone, a browser or a computer that

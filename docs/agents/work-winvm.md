@@ -49,7 +49,7 @@ and opens the door at the next call.
 | `work.winvm.point.restore` | admin | `{ id }`: back to a point; the machine stays asleep |
 | `work.winvm.point.delete` | admin | `{ id }` |
 
-The Windows VM's page in Settings (under Other computers, beside the computer that keeps it) draws a press only where this window's key may make it (`linkMay`, docs/agents/work.md
+The Windows VM's page in the Computers place (opened from its line under the computer that keeps it) draws a press only where this window's key may make it (`linkMay`, docs/agents/work.md
 "The switch"): a given computer's key wakes, sleeps and saves a point; Set up, Go back and Delete are not
 drawn, Sleeps after stands as words and the screen size is not read. A read key gets no press.
 
@@ -669,7 +669,7 @@ In order, once the box runs a build with all of Track B:
    the keeper copies that service into the guest at each wake. `box-update v1.0.N` builds it too, from the
    commit's own crate (the release asset carries none); with no service, setup and wake refuse with
    `NO_SERVICE`.
-2. **Set it up**: Settings → Windows VM (under Other computers) → Set up. About ten minutes: the disk from the base image,
+2. **Set it up**: Computers → Windows VM (its line under the box on Overview) → Set up. About ten minutes: the disk from the base image,
    Windows' admin steps, one restart. The row says each step; it ends Awake.
 3. **Per workspace**: a job's page → Computers its threads may use → "Windows VM". On for a workspace made since
    2026-11-22 (an older one keeps what it had); only those workspaces' threads get the `windows_*` tools.

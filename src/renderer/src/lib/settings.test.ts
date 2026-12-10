@@ -18,6 +18,7 @@ import {
   settingsPageOf,
   computerOfSection,
   computerSettingsSection,
+  inComputersPlace,
   type SettingsSectionId,
   loadMidTurnDefault,
   MID_TURN_DEFAULT,
@@ -64,14 +65,28 @@ describe("settings sections", () => {
 
   it("names a group for what a row in it changes, in this window's words", () => {
     const mac = { web: false, platform: "darwin" };
-    expect((["mac", "every", "others", "work"] as const).map((id) => settingsGroupLabel(id, mac))).toEqual(["This Mac", "Everywhere", "Other computers", "Work"]);
+    expect((["mac", "every", "others", "work"] as const).map((id) => settingsGroupLabel(id, mac))).toEqual(["This Mac", "Everywhere", "Computers", "Work"]);
     expect(settingsGroupLabel("mac", { ...mac, platform: "win32" })).toBe("This PC");
     // The box's web page: the window is a browser, and the one computer is the one that serves it.
     expect(settingsGroupLabel("mac", { web: true, platform: "" })).toBe("This browser");
+    // The machines' pages are the Computers place's, in every window: a search result's path says so.
     expect(settingsGroupLabel("others", { web: true, platform: "" })).toBe("Computers");
     // One word for the shared set in every window: a scope, never a list of machines.
     expect(settingsGroupLabel("every", { web: true, platform: "" })).toBe("Everywhere");
     expect(settingsGroupLabel("last", mac)).toBe("");
+  });
+
+  it("knows the pages of the Computers place, and opens Settings on General where one was kept", () => {
+    expect(inComputersPlace("computer:env_box")).toBe(true);
+    expect(inComputersPlace("winvm")).toBe(true);
+    for (const id of ["computer:", "here", "sharing", "ws:w1", null]) expect(inComputersPlace(id), String(id)).toBe(false);
+    mockLocalStorage();
+    for (const kept of ["computer:env_box", "winvm"]) {
+      localStorage.setItem("docket.settingsSection", kept);
+      expect(loadSettingsSection(), kept).toBe("general");
+    }
+    localStorage.setItem("docket.settingsSection", "updates");
+    expect(loadSettingsSection()).toBe("updates");
   });
 
   it("lists Add-ons then Skills among the shared pages, on every surface", () => {

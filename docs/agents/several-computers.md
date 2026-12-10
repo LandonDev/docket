@@ -609,9 +609,9 @@ chip's host line, Move to… and its reasons (lib/threadMove.ts `moveTargets` ta
 picker (every computer, one that cannot take the thread disabled with its word), and the line over the composer.
 Lane H1b moved the rest of the desktop: the master board's rows, held presses and link waits (`rowHost`, `hostSaid`,
 `causeWords`), the Masters page, search's footer and its empty line (`awaySentence`, beside `hostWords`: several
-computers away in one sentence), Overview and a computer's Load section, the Computers page's empty state, Settings → Updates' rows (`awayWord`), the
-line under a computer's page title ("Offline since 9:14 AM", "Signed out") and the settings list's row ends
-(`awayWordOf`). The right panel's subagent rows, the Inbox, dev servers, the Away review and Work's
+computers away in one sentence), Overview and a computer's Load section, the Computers page's empty state, the line under a computer's page title
+("Offline since 9:14 AM", "Signed out") and the settings list's row ends (`awayWordOf`; J1c took Settings → Updates'
+rows and the list's computer rows into the Computers place). The right panel's subagent rows, the Inbox, dev servers, the Away review and Work's
 links and column draw `HostGlyph`, whose label is the one state's. Readers that fold states themselves re-read on
 `useHostStatesKey`, which moves only when a computer's state does, never on its load; `useHostWord(id)` is the word a
 row that names the computer says. `linkMarkOf`, a second wording no surface read, is gone, and

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SETTINGS_SECTIONS } from "../settings";
-import { SETTINGS_MAP, hasSetting, settingEntry, settingTitle, settingWords, settingsOnPage, type SettingPage } from "./map";
+import { SETTINGS_MAP, hasSetting, settingEntry, settingPlace, settingTitle, settingWords, settingsOnPage, type SettingPage } from "./map";
 
 describe("the settings map", () => {
   it("gives every row one id", () => {
@@ -11,6 +11,16 @@ describe("the settings map", () => {
   it("puts every row on a page that exists", () => {
     const pages = new Set<SettingPage>([...SETTINGS_SECTIONS.map((section) => section.id), "computer:*", "job", "workspace"]);
     for (const entry of SETTINGS_MAP) expect(pages.has(entry.page), entry.id).toBe(true);
+  });
+
+  it("names the Computers place for a computer's rows and the Windows VM's, keeping their ids, and Settings for the rest", () => {
+    expect(settingPlace("computer:*")).toBe("computers");
+    expect(settingPlace("winvm")).toBe("computers");
+    for (const page of ["here", "sharing", "updates", "job", "workspace"] as const) expect(settingPlace(page), page).toBe("settings");
+    expect(settingEntry("pc.version").page).toBe("computer:*");
+    expect(settingEntry("winvm.screen").page).toBe("winvm");
+    // Updates' other computers are one row that opens the place.
+    expect(settingEntry("updates.others")).toMatchObject({ page: "updates", kind: "open", section: "" });
   });
 
   it("lists rows for every page of the list", () => {

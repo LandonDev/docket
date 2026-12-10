@@ -7,7 +7,7 @@ import { innerLayerOwnsEscape, usePageEscape } from "../lib/pageEscape";
 import { prettyCwd } from "../lib/paths";
 import { IS_MAC } from "../lib/platform";
 import { modOrCtrl } from "../lib/keys";
-import { computerOfSection, settingsPageOf, settingsSectionDescription, settingsSectionTitle, workspaceOfSection } from "../lib/settings";
+import { settingsPageOf, settingsSectionDescription, settingsSectionTitle, workspaceOfSection } from "../lib/settings";
 import { useFoundRow } from "../lib/settings/reveal";
 import { isHomePage } from "../lib/settings/pageHome";
 import { HomeLine } from "./settings/parts/HomeLine";
@@ -24,7 +24,7 @@ import { cn } from "../lib/cn";
 import { DESKTOP_ONLY_LINE, isWebMode } from "../lib/nativeWeb";
 import { nativePlatform } from "../lib/native";
 import { Empty, EmptyTitle } from "../components/ui/empty";
-import { LOCAL_ENVIRONMENT_ID, registry, useEnvironments } from "../lib/connection";
+import { LOCAL_ENVIRONMENT_ID, registry } from "../lib/connection";
 import { GeneralPage } from "./settings/General";
 import { UpdatesPage } from "./settings/Updates";
 import { ThreadDefaultsPage } from "./settings/ThreadDefaults";
@@ -34,12 +34,12 @@ import { KeybindingsPage } from "./settings/Keybindings";
 import { ThreadsPage } from "./settings/computers/ThreadsPage";
 import { SharingPage } from "./settings/computers/SharingPage";
 import { MaySheetHost } from "./settings/computers/MaySheet";
-import { ComputerLine, IdentityLine, OtherComputerPage, ReplaceAskLine } from "./settings/computers/ComputerPage";
+import { IdentityLine, ReplaceAskLine } from "./settings/computers/ComputerPage";
 import { useReplaceAsk } from "../lib/settings/replaceRequest";
 import { useIdentityShared } from "../lib/settings/identityShared";
 import { SyncLine, SyncPage } from "./settings/computers/SyncPage";
 import { PublishPage, usePublishKnown } from "./settings/computers/PublishPage";
-import { WinvmPage, useWinvmKnown } from "./settings/computers/Winvm";
+import { useWinvmKnown } from "./settings/computers/Winvm";
 import { WorkspacePage } from "./settings/Workspace";
 import { OrchestrationPage } from "./settings/Orchestration";
 import { ArchivePage } from "./settings/Archive";
@@ -158,9 +158,7 @@ export function SettingsView({
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const section = settingsPageOf(useShell((s) => s.settingsSection));
   const workspaceId = workspaceOfSection(section);
-  const computerId = computerOfSection(section);
   const workspace = useWorkspaces().find((w) => w.id === workspaceId);
-  const computer = useEnvironments().find((environment) => environment.id === computerId);
   const workspaceComputer = computerInLine(useComputerName(workspace?.environmentId ?? ""));
   const platform = nativePlatform();
   const workOn = useWorkOn();
@@ -168,7 +166,8 @@ export function SettingsView({
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
 
   useSearchKeys();
-  // What only a computer knows, told to the list: where Publish can run and which computer holds the Windows VM.
+  // What only a computer knows, told to the list: where Publish can run and which computer holds the Windows VM (its
+  // page is in the Computers place; search still finds it).
   usePublishKnown();
   useWinvmKnown();
   usePageEscape(() => shell.closeSettings(), { fields: "undo" });
@@ -178,16 +177,12 @@ export function SettingsView({
   const sharedHere = useIdentityShared(LOCAL_ENVIRONMENT_ID, section === "here" && !isWebMode());
   // A copy's ask to take this Mac's identity (src/main/copyChoice.ts), held by a host this window reaches.
   const replaceHere = useReplaceAsk(registry.primaryEnvironmentId, section === "here" && !isWebMode());
-  const title = searching ? RESULTS_TITLE : workspaceId ? (workspace?.name ?? "Workspace") : computerId ? (computer?.name ?? "Computer") : settingsSectionTitle(section, platform);
+  const title = searching ? RESULTS_TITLE : workspaceId ? (workspace?.name ?? "Workspace") : settingsSectionTitle(section, platform);
   const description = searching
     ? undefined
     : workspaceId
       ? workspaceLine(workspace, workspace ? workspaceComputer : undefined)
-      : computerId
-        ? computer
-          ? <ComputerLine environmentId={computer.id} />
-          : "This window is no longer linked to that computer."
-        : section === "sync"
+      : section === "sync"
           ? <SyncLine />
           : section === "here"
             ? // This Mac's own page: the same amber line a computer's page draws, and nothing while its id is its own.
@@ -257,7 +252,6 @@ export function SettingsView({
               <WorkspacePage key={workspace.id} workspaceId={workspace.id} job={workOn ? <CodeWorkspaceSector workspaceId={workspace.id} /> : null} />
             ) : null}
             {section === "work" ? <WorkPage /> : null}
-            {section === "winvm" ? <WinvmPage /> : null}
             {section === "digest" ? workOn ? <DigestPage /> : <PageEmpty>Work is off</PageEmpty> : null}
             {section === "mail" ? workOn ? <MailPage /> : <PageEmpty>Work is off</PageEmpty> : null}
             {section === "files" ? workOn ? <FilesPage /> : <PageEmpty>Work is off</PageEmpty> : null}
@@ -276,7 +270,6 @@ export function SettingsView({
             {section === "computer" ? web ? <DesktopOnly /> : platform && platform !== "darwin" ? <MacOnly /> : <ComputerPage /> : null}
             {section === "sync" ? web ? <DesktopOnly /> : <SyncPage /> : null}
             {section === "publish" ? web ? <DesktopOnly /> : <PublishPage /> : null}
-            {computer && computerId ? <OtherComputerPage key={computer.id} environmentId={computer.id} /> : null}
             {section === "archive" ? (
               <ArchivePage
                 onOpenSession={onOpenSession}

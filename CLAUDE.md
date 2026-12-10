@@ -133,7 +133,8 @@ Read the file a task touches before changing that subject.
 - **Docket's data names** — folders and databases renamed at boot, a link at each
   old name (src/main/dataMove.ts). [docs/agents/docket-data-move.md](docs/agents/docket-data-move.md)
 - **Settings** — one home per setting. `lib/settings/map.ts` names rows for search, reveal and map tests.
-  `useSaved` handles feedback and `parts/hostRpc.ts` sends requests to the named computer.
+  `useSaved` handles feedback and `parts/hostRpc.ts` sends requests to the named computer. Another computer's page and
+  the VM's open in the Computers place (`inComputersPlace`, surfaces/computers/ComputerDetail.tsx).
   Run the two-instance proof with `bun run journeys --only J-computers`. [docs/agents/settings.md](docs/agents/settings.md)
 - **UI standard** — docs/DESIGN.md wins every conflict; Kobra on Base UI under
   src/renderer/src/components/ui, mapped in components/README.md; guards in

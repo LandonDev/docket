@@ -3,7 +3,7 @@ import { Button } from "@renderer/components/ui/button";
 import { Tip, useTruncated } from "@renderer/components/tip";
 import { FADE_IN } from "@renderer/components/ui/reveal";
 import { StatusMark } from "@renderer/components/ui/status";
-import { Desktop, Maximize2, PictureInPicture } from "../chrome/icons";
+import { ChevronLeft, Desktop, Maximize2, PictureInPicture } from "../chrome/icons";
 import { OverlayNav } from "../chrome/TitleBar";
 import { WindowControls } from "../chrome/WindowControls";
 import { useDocumentVisible } from "../hooks/paneVisibility";
@@ -559,17 +559,28 @@ export function ComputersPage({ tiles, onOpenSession, pictureOf, size: given, fr
 
 /**
  * The page's 40px header. It IS the bar of the computer on the stage; the page's own name stays as its heading for a
- * screen reader, and shows when nothing is driven.
+ * screen reader, and shows when nothing is driven. On a computer's page (`onBack`) the name is the press back to the
+ * view under it, its glyph a chevron: the computer's own name is the page's title, said once.
  */
-export function ComputersHeader({ besideRail = false, onClose, onToggleSidebar, lead, bar, end }: Partial<PageFrame> & { bar?: ReactNode; end?: ReactNode }) {
+export function ComputersHeader({ besideRail = false, onClose, onToggleSidebar, lead, bar, end, onBack }: Partial<PageFrame> & { bar?: ReactNode; end?: ReactNode; onBack?: () => void }) {
   return (
     <div className="flex h-10 shrink-0 select-none items-center border-b border-border" data-tauri-drag-region="deep">
       {IS_MAC && !besideRail && onClose ? <div className="w-[78px] shrink-0" /> : null}
       {besideRail || !onClose || !onToggleSidebar ? null : <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />}
-      <h1 className={bar ? "sr-only" : cn("m-0 flex min-w-0 items-center gap-2 ps-3 text-[13px] font-medium", lead ? "shrink-0 pe-3" : "flex-1 pe-3")}>
-        {bar ? null : <Desktop aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
-        <span className="min-w-0 truncate">Computers</span>
-      </h1>
+      {onBack ? (
+        <h1 className="m-0 flex min-w-0 flex-1 items-center ps-1.5 pe-3 text-[13px] font-medium">
+          {/* The chevron stands where the glyph does, so "Computers" keeps its place from the view under it. */}
+          <Button variant="ghost" size="sm" aria-label="Back to Computers" className="gap-2 px-1.5 text-[13px] font-medium" onClick={onBack}>
+            <ChevronLeft aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            Computers
+          </Button>
+        </h1>
+      ) : (
+        <h1 className={bar ? "sr-only" : cn("m-0 flex min-w-0 items-center gap-2 ps-3 text-[13px] font-medium", lead ? "shrink-0 pe-3" : "flex-1 pe-3")}>
+          {bar ? null : <Desktop aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
+          <span className="min-w-0 truncate">Computers</span>
+        </h1>
+      )}
       {/* The place's view choice: after the name, or at the row's start where the stage's bar takes the row. */}
       {lead ? <div className={cn("flex shrink-0 items-center", bar ? "ps-2" : "")}>{lead}</div> : null}
       {bar ?? (lead ? <div className="min-w-0 flex-1" /> : null)}

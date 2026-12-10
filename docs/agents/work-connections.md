@@ -86,7 +86,7 @@ Work is on for some computer).
 host's LifeOS sign-in, the conversion tools (ToolchainRow, removed) and the
 Office add-in's pairings are on Connections now, so no fact is said on both
 pages. So are the Windows VM's Office and OneDrive sign-ins and its edition's
-end: the Windows VM's own page under Other computers holds none of them. A
+end: the Windows VM's own page in the Computers place holds none of them. A
 sign-out asks first, naming what stops working until the next sign-in
 (`signOutAsk`), as does a paired add-in's Remove…. What he sets lives on the
 other Work pages (docs/agents/settings.md "The pages: Work"). With Work off,

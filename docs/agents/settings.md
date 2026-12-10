@@ -15,15 +15,17 @@ The list is grouped by what a row in the group changes (`SETTINGS_GROUPS` and `S
   Appshots, Computer use, Threads (`here`), Sharing, Publish.
 - **Everywhere**: one set, kept on the box, read by every computer, the same heading in every window. New threads
   (`defaults`), Reviews, Subagents (`orchestration`), Away, Add-ons, Skills, Sync, AI accounts.
-- **Other computers** ("Computers" at `/ui`): one page per machine (`computer:<environmentId>`), then the Windows VM
-  where a computer can hold one, then "Add a computer…", a dialog. Every row on a machine's page changes that
-  machine, but for its last section, "On this Mac", which is this Mac's own record of it.
+- **Computers**, which the list does not draw: one page per other machine (`computer:<environmentId>`) and the
+  Windows VM's (`winvm`), which live in the Computers place (`surfaces/computers/ComputerDetail.tsx`, "The pages:
+  computers" below). The group stays in `lib/settings/list.ts` so search finds their rows, with "Computers" as their
+  path; `inComputersPlace` names them and `openSettings` in `stores/shell.ts` opens any ask for one (a link, a search
+  hit, a fix a computer sends as `settings:<id>`) in the place. Add a computer… is the place's header verb.
 - **Work**, then **Jobs**: Setup (the Work page, `work`, titled Work), Digest, Mail, Files, Connections; then each
   job (`ws:<id>`).
 - **Code workspaces**: each code workspace (`ws:<id>`). **Archive** stands last, alone, under no heading.
 
-At `/ui` This browser holds General, Appearance, Editor and Shortcuts, and Computers holds the one computer serving
-the page; the pages marked `desktopOnly` are absent. A page id outlives its page's name: `defaults` is New threads,
+At `/ui` This browser holds General, Appearance, Editor and Shortcuts, and the one computer serving the page has its
+page in the Computers place; the pages marked `desktopOnly` are absent. A page id outlives its page's name: `defaults` is New threads,
 `orchestration` Subagents, `keybindings` Shortcuts, `here` Threads on this Mac. An id a page once had (`remote`,
 `environments`, `providers`) is still taken wherever a page is asked for and read as the page that holds its settings
 now (`settingsPageOf`; `lib/settings.test.ts` holds every stored id, every inbound link and every page a computer can
@@ -88,7 +90,9 @@ Three things hold it true:
   so a new row must come with a fixture that answers its read, or it stays a skeleton and the guard fails.
 - `lib/settings/map.test.ts`: one id a row, a page that exists, no two settings of one name in a section, an old
   home for every setting that moved.
-- `bun scripts/settings-map.ts` prints "where each old setting went" from the map, for the landing note.
+- `bun scripts/settings-map.ts` prints "where each old setting went" from the map, for the landing note. A row of
+  `computer:*` or `winvm` is the Computers place's (`settingPlace`), and the table says "Computers › …" for it; its id
+  is the same as when its page was Settings'.
 
 ## Two-instance proof
 
@@ -96,7 +100,7 @@ On the box, run `.temp-code/bin/heavy bun run build` from the proof worktree, us
 `heavy` script if it is outside the worktree. Then run `heavy bun run journeys --only J-computers`.
 The journey opens the built app with two fresh profiles under Xvfb. It reads each instance directly
 after changing the box's Threads fields and making a device sign-in link. It then swaps the desktop's
-key to check the read-only page, restores admin, checks Away against the rail and the box, and confirms
+key to check the read-only page (the box's page, opened in the Computers place by the ask Settings takes), restores admin, checks Away against the rail and the box, and confirms
 that turning Work off affects only the desktop. The runner logs each result and checks that both
 instances and their listeners stop before removing their profiles.
 
@@ -111,7 +115,8 @@ scrolled to the row, Escape clears the field and a second Escape closes Settings
 
 `requestSettings(page, row)` (`lib/monaco/debugTab.ts`) opens a page at a row from anywhere: the page scrolls to
 `[data-setting=<row>]`, opens the `Fold` it sits in and holds a `muted` fill on it for 900 ms
-(`lib/settings/reveal.ts`).
+(`lib/settings/reveal.ts`). A computer's page and the VM's open in the Computers place, which reveals the row the same
+way (`useFoundRow` in `ComputerDetail`).
 
 ## The parts
 
@@ -157,10 +162,9 @@ back on a refusal, its reason under the row.
   file", "New thread about result"; Work and Quick Look keep their capitals); the menu bar keeps its own words
   (src/shared/menuTree.ts), and `shortcutFor(group, name)` reads a row by this name.
 - **Updates** (`Updates.tsx`, page `updates`, desktop only). Docket and its version with the updater's one button;
-  Release notes; Quick updates from (`code.settings.*`, docs/agents/code-only-updates.md). Other computers: one open
-  row per linked computer with its version and how far behind master (`useDeployDrift`), opening its page at
-  `pc.version`; a computer that is behind ends its row in Update…, the same confirm as its page's
-  (`useComputerUpdate`, computers/update.ts), in place of the chevron.
+  Release notes; Quick updates from (`code.settings.*`, docs/agents/code-only-updates.md). Then, while this window
+  reaches another computer, one open row, Other computers (`updates.others`), which opens the Computers place: each
+  computer's version, how far behind and its Update… (`useComputerUpdate`, computers/update.ts) are on its page.
 - **Appshots** (`surfaces/AppshotsSettings.tsx`, Mac desktop). Appshots, Add the window to, Shutter sound (`appshots.*`
   through lib/appshots.ts); a macOS grant only while it is missing (`Permissions missingOnly`).
 - **Computer use** (`Computer.tsx`, Mac desktop; "Available on a Mac" in a window elsewhere). See docs/LAYOUT.md
@@ -194,8 +198,11 @@ back on a refusal, its reason under the row.
 
 ## The pages: computers
 
-One page per other computer and the Windows VM, under `surfaces/settings/computers/`; this Mac's Threads and
-Sharing are drawn from the same sections. Each section asks the computer it is about over that computer's own link
+One page per other computer and the Windows VM, under `surfaces/settings/computers/`, drawn in the Computers place by
+`surfaces/computers/ComputerDetail.tsx` (plan-CX-KHTVYn5-u J1c): a 672px `Page` under the place's header, which reads
+"‹ Computers" (the press back to the view, as Escape is), the computer's name said once as the page's title, and the
+same hosts Settings mounts for its dialogs (`AddComputerHost`, `MaySheetHost`). This Mac's Threads and Sharing stay in
+Settings and are drawn from the same sections. Each section asks the computer it is about over that computer's own link
 (`useHost(environmentId)`, `useComputerRead` in `read.tsx`) and reads on its own, so one read a key may not make never
 fails the page: a key that may only read sees the values it may read as words and one `ManagedLine`. Every change runs
 through `useSaved`.
@@ -260,7 +267,7 @@ through `useSaved`.
   said once with Retry on a failure ("This Mac did not answer."), and "This Mac's link to the box" with Forget… (asks first; this Mac drops its link and the
   computer still lets it in until removed there). At /ui the one computer is the one serving the page: no version and
   no On this Mac.
-- **Windows VM** (`winvm`, `Winvm.tsx`): the computer the list names (`useWinvmKnown`, mounted by SettingsView, asks
+- **Windows VM** (`winvm`, `Winvm.tsx`): the computer the list names (`useWinvmKnown`, mounted by SettingsView and by the VM's page, asks
   each computer with Work on and tells the list `vmOn`, so the row sits under that computer). Windows with its one
   press; Sleeps after; Screen size (Fits my window, or a size; Fits my window where live resize is off asks first and
   turns it on, saving first and asking for the restart only once the save landed); Picture quality; Restore points, a

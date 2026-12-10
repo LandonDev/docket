@@ -13,7 +13,9 @@ import type { Window } from '../lib/window'
 const WAIT = 15_000
 const DEVICE = 'Settings journey device'
 const MANAGER = 'Changed from a computer that manages box.'
-const COMPUTER = '[data-app-settings] [data-computer-line="open"]'
+// A computer's page is the Computers place's (surfaces/computers/ComputerDetail.tsx), no longer a page of Settings.
+const PAGE = '[data-computers-place="computer"]'
+const COMPUTER = PAGE + ' [data-computer-line="open"]'
 const CODE = DIALOG + ' [data-pairing-code]'
 const AWAY = '[data-setting="away.work"] [role="switch"]'
 const RAIL_AWAY = '[data-menu-id="away"]'
@@ -23,8 +25,10 @@ const workSwitch = (id: string) => '[data-setting="work.on"] [data-work-on=' + J
 const pairingList = (pair: Pair, inst: Instance) => pair.rpc<RemotePairing[]>(inst, 'remote.pairings.list')
 const workOn = async (pair: Pair, inst: Instance) => (await pair.rpc<{ enabled: boolean }>(inst, 'work.get')).enabled
 
-async function openBox(page: Window): Promise<void> {
-  await settings(page, 'box')
+/** The box's page, by the way every old link to it goes: Settings asked for `computer:<id>` opens it in the place. */
+async function openBox(page: Window, host: string): Promise<void> {
+  await page.dismissPopups()
+  await page.eval(`window.dispatchEvent(new CustomEvent('docket:open-settings', { detail: ${JSON.stringify('computer:' + host)} }))`)
   await page.until('the box Settings page to show its connection', WAIT, () => page.eval(
     '!!document.querySelector(' + JSON.stringify(COMPUTER) + ')'
   ))
@@ -84,7 +88,7 @@ export default journey({
       const [desktopCap, desktopMinutes, boxCap, boxMinutes] = await Promise.all([cap(win), stuck(win), cap(box), stuck(box)])
       const threads = boxCap.cap === 7 ? 8 : 7
       const minutes = boxMinutes === 17 ? 18 : 17
-      await openBox(page)
+      await openBox(page, pair.box.host)
       await commit(page, 'pc.atOnce', threads)
       await expectRead(page, 'box admission.get cap', async () => (await cap(box)).cap, threads)
       await commit(page, 'pc.stuck', minutes)
@@ -108,7 +112,7 @@ export default journey({
       assert.ok(hello.ok, 'the device link address did not reach the box')
       assert.equal((await hello.json() as { environmentId: string }).environmentId, box.host)
       assert.deepEqual(await pairingList(pair, box), [], 'the fresh box already had a pairing')
-      await openBox(page)
+      await openBox(page, pair.box.host)
       await page.clickOn(row('pc.signIns') + ' ' + row('pc.add'), 'Add…')
       await enterField(page, DIALOG + ' input[placeholder="iPhone"]', DEVICE)
       await page.press('button', 'Make the link')
@@ -135,11 +139,11 @@ export default journey({
       })
       try {
         await openWithKey(pair, operator, false)
-        await openBox(page)
+        await openBox(page, pair.box.host)
         await page.until('the read-only Threads at once row', WAIT, () => page.eval('!!document.querySelector(' + JSON.stringify(row('pc.atOnce')) + ')'))
         await page.shot(join(folder, 'operate-only.png'))
         const view = await page.eval<{ managed: string[]; rows: { words: string; editable: boolean }[] }>(`(() => {
-          const page = document.querySelector('[data-app-settings]');
+          const page = document.querySelector(${JSON.stringify(PAGE)});
           return {
             managed: [...page.querySelectorAll('[data-managed]')].map(line => line.innerText.trim()),
             rows: ['pc.atOnce', 'pc.stuck'].map(id => {

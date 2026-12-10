@@ -20,6 +20,13 @@ export type SettingNeed = "desktop" | "mac" | "work" | "workHere" | "workMany" |
 
 export type SettingPage = StaticSettingsSectionId | "computer:*" | "job" | "workspace";
 
+/**
+ * Where a page is drawn: Settings, or the Computers place for another computer's page and the Windows VM's
+ * (surfaces/computers/ComputerDetail.tsx, plan-CX-KHTVYn5-u J1c). A row keeps its id in either; Settings' search finds
+ * it and opens it where it is.
+ */
+export const settingPlace = (page: SettingPage): "settings" | "computers" => (page === "computer:*" || page === "winvm" ? "computers" : "settings");
+
 /** What a change reaches. */
 export type SettingScope =
   /** This app on this computer (a window's own preference). */
@@ -106,7 +113,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("updates.version", "updates", "", "Docket {version}", "here", "none", ["General › About"], "act"),
   e("updates.notes", "updates", "", "Release notes", "here", "none", ["General › About › Release notes"], "act"),
   e("updates.quick", "updates", "", "Quick updates from", "app", "host", ["Hosts › Release › Code updates"]),
-  e("updates.others", "updates", "Other computers", "Other computers", "computer", "none", [], "list"),
+  // Each other computer's version is on its own page in the Computers place: this row opens the place.
+  e("updates.others", "updates", "", "Other computers", "computer", "none", ["Updates › Other computers"], "open"),
 
   e("appshots.on", "appshots", "", "Appshots", "here", "host", [`Appshots › Double-${MAC_COMMAND} capture`]),
   e("appshots.into", "appshots", "", "Add the window to", "here", "host", ["Appshots › Destination"]),

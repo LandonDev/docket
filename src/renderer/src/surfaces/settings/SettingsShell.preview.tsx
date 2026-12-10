@@ -77,7 +77,7 @@ export function SettingsShellPreview({
   const list = (
     // A narrow window shows the list or the page, never both: with something typed, the results.
     <nav className={cn("w-64 shrink-0 flex-col bg-sidebar pt-2 text-muted-foreground", show === "window" && searching ? "hidden @[40rem]:flex" : "flex")}>
-      <SettingsListView groups={groups} current={searching ? null : current} addComputer={kind === "web" ? null : noop} onSelect={noop} onClose={noop} />
+      <SettingsListView groups={groups} current={searching ? null : current} onSelect={noop} onClose={noop} />
     </nav>
   );
   const page: ReactNode = searching ? (

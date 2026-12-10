@@ -72,7 +72,8 @@ export function computerMenuRows(facts: ComputerMenuFacts): MenuRow[] {
           },
         ]
       : [];
-  // Its own page in Settings, the one its name opens (`computerLoadPage`); a key that may only read sees it as words.
+  // Its own page, the one its name opens (`computerLoadPage`: here, or Threads on {mac} in Settings); a key that may
+  // only read sees it as words.
   return tidy([...heldRows(own, facts.held), ...every, { kind: "sep" }, { kind: "item", id: "settings", label: "Settings", icon: Settings }]);
 }
 

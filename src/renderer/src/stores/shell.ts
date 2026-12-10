@@ -5,8 +5,10 @@ import { perfMark } from "../lib/perfMarks";
 import { loadProjectRailOpen, saveProjectRailOpen } from "../lib/appearance";
 import { readComputersView, saveComputersView, type ComputersViewId } from "../lib/computersPlace";
 import {
+  inComputersPlace,
   loadSettingsSection,
   saveSettingsSection,
+  type ComputerPageId,
   type SettingsSectionId,
 } from "../lib/settings";
 import type { InstalledUpdate } from "../lib/updateNotice";
@@ -47,6 +49,8 @@ export type ShellState = {
   computersViewOpen: boolean;
   /** Its view: Overview or Screens (lib/computersPlace.ts), the one he last used kept across launches. */
   computersView: ComputersViewId;
+  /** A computer's page in it (surfaces/computers/ComputerDetail.tsx), over its view; null shows the view. */
+  computerPage: ComputerPageId | null;
   /** Masters: every live master on every linked host (surfaces/MastersView), on the Inbox's frame. */
   mastersViewOpen: boolean;
   /** Prototypes: every prototype thread of one project and its looks (surfaces/PrototypesView), on the Inbox's frame; null while shut. */
@@ -81,6 +85,7 @@ export function initialShellState(
     outboxViewOpen: false,
     computersViewOpen: false,
     computersView: readComputersView(),
+    computerPage: null,
     mastersViewOpen: false,
     prototypesView: null,
     workPlace: null,
@@ -198,7 +203,12 @@ export function openOutbox(state: ShellState): ShellState {
 
 /** The Computers place covers the board, as the Inbox does, in any workspace: on `view`, else the view he last used. */
 export function openComputers(state: ShellState, view?: ComputersViewId): ShellState {
-  return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, computersViewOpen: true, computersView: view ?? state.computersView });
+  return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, computersViewOpen: true, computersView: view ?? state.computersView, computerPage: null });
+}
+
+/** A computer's page in the Computers place; Back and Escape there return to Overview. */
+export function openComputerPage(state: ShellState, page: ComputerPageId): ShellState {
+  return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, computersViewOpen: true, computersView: "overview", computerPage: page });
 }
 
 /** Masters covers the board, as the Inbox does, in any workspace. */
@@ -243,6 +253,8 @@ export function openAccountsPage(state: ShellState, page: AliaxPageId): ShellSta
 }
 
 export function openSettings(state: ShellState, section?: SettingsSectionId): ShellState {
+  // A computer's page and the Windows VM's live in the Computers place: every old way to them opens it there.
+  if (inComputersPlace(section)) return openComputerPage(state, section);
   return patch(state, {
     ...VIEWS_CLOSED,
     filePickerOpen: false,
@@ -337,7 +349,13 @@ export const shell = {
     update((s) => openComputers(s, view));
   },
   /** The place's own choice of view. */
-  showComputersView: (view: ComputersViewId) => update((s) => patch(s, { computersView: view })),
+  showComputersView: (view: ComputersViewId) => update((s) => patch(s, { computersView: view, computerPage: null })),
+  openComputerPage: (page: ComputerPageId) => {
+    perfMark("page-switch", "computers");
+    update((s) => openComputerPage(s, page));
+  },
+  /** Back from a computer's page to the view under it. */
+  closeComputerPage: () => update((s) => patch(s, { computerPage: null })),
   closeComputers: () => update((s) => patch(s, { computersViewOpen: false })),
   openMasters: () => {
     perfMark("page-switch", "masters");

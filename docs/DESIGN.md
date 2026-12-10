@@ -1479,9 +1479,9 @@ place, opened by a key many times a day: no motion on open or close.
   40px between computers, this computer first and the rest in his order.
   A computer is three things on one left edge; its glyph hangs in the
   gutter, 8px before the name, as Load's key dot does:
-  1. its name, 13px semibold, the whole line a press to its page (for now
-     its page in Settings; this computer's is Threads on {mac}, where its
-     Load section is: `computerLoadPage`), with
+  1. its name, 13px semibold, the whole line a press to its page (below;
+     this computer's is Threads on {mac} in Settings, where its Load section
+     is: `computerLoadPage`), with
      "Update ready" in muted 12px at the line's end only while one waits
      on this computer. Nothing when all is well.
   2. one 12px muted sentence whose facts drop whole from the end when
@@ -1497,7 +1497,7 @@ place, opened by a key many times a day: no motion on open or close.
      its name and its sentence and draws no meters; nothing stands in as a
      value. Before its first answer it waits in bones under its own name.
   The Windows VM sits under the box that holds it, in by its glyph's width,
-  its name a press to Settings' Windows VM page, its sentence its state
+  its name a press to the Windows VM's page, its sentence its state
   ("Asleep"), with no meters of its own (the box's already count it).
   A right-click on a computer (or the keyboard's menu key on its line) opens
   its menu (`surfaces/computers/ComputerMenu.tsx`, the rail's retired Hosts
@@ -1507,6 +1507,17 @@ place, opened by a key many times a day: no motion on open or close.
   switches over all of them, and last Settings, the page its name opens. A key that may only read gets Switch to and Settings;
   a computer away past its link's grace holds its own rows, its state their
   reason. The VM's line has no menu; `/ui` offers none.
+- **A computer's page** (`surfaces/computers/ComputerDetail.tsx`) stands
+  over the view in the same place: the header's name becomes the press back,
+  a ghost button "‹ Computers" whose chevron stands where the `Desktop`
+  glyph was, with no view choice and no verb; Escape goes back too. Under
+  it, a 672px `Page` titled with the computer's name, said once, its line
+  under the title (`ComputerLine`), then the sections Settings' Other
+  computers page held, moved whole (`OtherComputerPage`; docs/agents/settings.md
+  "The pages: computers"). The Windows VM's page is `WinvmPage` under the
+  title "Windows VM". Settings has no Other computers group: any ask for a
+  computer's page (a link, a search hit, `settings:winvm`) opens it here, at
+  the row asked for. No motion in or out.
 - **A computer's Load section** (`surfaces/computers/LoadSection.tsx`) is
   where the Load page's lists went: on its page, under the heading "Load",
   the two meters, then 24px under them the choice Costs, Threads, Batches
@@ -1720,9 +1731,9 @@ place, opened by a key many times a day: no motion on open or close.
   computer on the stage. Full screen (or ⌃⌘F) takes it over its own
   display, its picture on `matte`. The main window draws it, on the
   stream it already plays: it is never a second stream.
-- **The Windows VM in Settings** (`computers/Winvm.tsx`, page `winvm`): a
-  page of its own under Other computers, listed under the computer that
-  keeps the VM and only while one does. Its first row, "Windows", says what
+- **The Windows VM's page** (`computers/Winvm.tsx`, page `winvm`): a page
+  of its own in the Computers place, opened from its line under the
+  computer that keeps the VM, and only while one does. Its first row, "Windows", says what
   the machine is doing in a few words ("Not set up", "Asleep", "Awake", the
   keeper's step while it works) with the one press that fits, secondary:
   Set up, Wake or Sleep, spinning while the keeper works; a failure is the

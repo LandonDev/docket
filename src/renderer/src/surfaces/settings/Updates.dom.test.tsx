@@ -86,7 +86,9 @@ vi.mock("../../lib/settings/computerName", async (original) => ({
 const asked = vi.hoisted(() => ({ settings: [] as unknown[][] }));
 vi.mock("../../lib/monaco/debugTab", () => ({ requestSettings: (...args: unknown[]) => asked.settings.push(args) }));
 
-const { UpdatesPage, awayWord, updateActionLabel, versionWords } = await import("./Updates");
+const { UpdatesPage, updateActionLabel } = await import("./Updates");
+const { useComputerUpdate } = await import("./computers/update");
+const { shellStore } = await import("../../stores/shell");
 const real = await import("../../lib/hostJobs");
 const { resetDeployDriftForTest } = await import("../../lib/deployDrift");
 
@@ -265,35 +267,49 @@ describe("Updates", () => {
   });
 
   describe("Other computers", () => {
-    it("lists each linked computer with its version, and opens its page at its version", async () => {
-      resetDeployDriftForTest({ release: 399, version: "1.0.399" } as never);
+    it("is one row that opens the Computers place, where each computer's page has its version", async () => {
       computers.list = [
         { id: "env_box", name: "The box" },
         { id: "env_pc", name: "PURDUE-LT" },
       ];
-      computers.hello = { env_box: { build: { release: 397, version: "1.0.397" } } };
+      shellStore.setState({ computersViewOpen: false, computerPage: null });
       page();
       await flush();
-      const section = screen.getByRole("region", { name: "Other computers" });
-      expect(section.textContent).toContain("1.0.397, 2 releases behind");
-      expect(section.textContent).toContain("PURDUE-LT");
-      expect(section.textContent).toContain("Offline");
-      expect(section.querySelectorAll("[data-slot=open-cue]")).toHaveLength(2);
-      fireEvent.click(screen.getByRole("button", { name: "The box" }));
-      expect(asked.settings).toContainEqual(["computer:env_box", "pc.version"]);
+      const row = document.querySelector('[data-setting="updates.others"]') as HTMLElement;
+      expect(row.textContent).toBe("Other computers");
+      expect(row.textContent).not.toContain("PURDUE-LT");
+      expect(row.querySelectorAll("[data-slot=open-cue]")).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Other computers" }));
+      expect(shellStore.getState()).toMatchObject({ computersViewOpen: true, computersView: "overview", computerPage: null });
     });
 
-    it("ends a behind computer's row in Update…, with its page's one confirm", async () => {
+    it("is absent with no other computer", async () => {
+      page();
+      await flush();
+      expect(document.querySelector('[data-setting="updates.others"]')).toBeNull();
+    });
+  });
+
+  // A computer's Update… is on its own page now (ComputerPage's version row): the one hook and its one confirm.
+  describe("a computer's Update…", () => {
+    function UpdatePress({ id }: { id: string }) {
+      const up = useComputerUpdate(id);
+      return up.offered ? (
+        <button type="button" onClick={() => void up.update()}>
+          Update…
+        </button>
+      ) : null;
+    }
+    const press = () => render(<UpdatePress id="env_box" />);
+
+    it("asks first, by the computer's name, then starts the update", async () => {
       resetDeployDriftForTest({ release: 399, version: "1.0.399" } as never);
       computers.list = [{ id: "env_box", name: "The box" }];
       computers.hello = { env_box: { build: { release: 397, version: "1.0.397" } } };
       host.deploy = { job: "deploy", phase: "idle", installed: true, installHint: "", version: "1.0.397", target: null, startedAt: null, finishedAt: null, exit: null, stoppable: false };
       try {
-        page();
+        press();
         for (let i = 0; i < 6; i++) await flush();
-        const section = screen.getByRole("region", { name: "Other computers" });
-        // The row's press is Update…, not the chevron.
-        expect(section.querySelectorAll("[data-slot=open-cue]")).toHaveLength(0);
         fireEvent.click(screen.getByRole("button", { name: "Update…" }));
         await flush();
         expect(confirms.asked.at(-1)).toEqual(expect.objectContaining({ title: "Update The box?" }));
@@ -310,7 +326,7 @@ describe("Updates", () => {
       host.deploy = { job: "deploy", phase: "idle", installed: true, installHint: "", version: "1.0.397", target: null, startedAt: null, finishedAt: null, exit: null, stoppable: false };
       confirms.answer = false;
       try {
-        page();
+        press();
         for (let i = 0; i < 6; i++) await flush();
         host.admission = { running: 3 };
         fireEvent.click(screen.getByRole("button", { name: "Update…" }));
@@ -326,46 +342,6 @@ describe("Updates", () => {
         host.admission = null;
         confirms.answer = true;
       }
-    });
-
-    it("ends the row in a button's bone while its update status is read, never a chevron", async () => {
-      real.hostJobsStore.setState({ deploy: {} });
-      resetDeployDriftForTest({ release: 399, version: "1.0.399" } as never);
-      computers.list = [{ id: "env_box", name: "The box" }];
-      computers.hello = { env_box: { build: { release: 397, version: "1.0.397" } } };
-      host.deployPending = true;
-      try {
-        page();
-        for (let i = 0; i < 4; i++) await flush();
-        const row = screen.getByRole("region", { name: "Other computers" }).querySelector("[data-computer=env_box]")!;
-        expect(row.querySelector("[data-skeleton-control]")).not.toBeNull();
-        // Drawn as one block at the button's box, never a bar of its label.
-        expect(row.querySelector("[data-skeleton-control]")!.hasAttribute("skullet-block")).toBe(true);
-        expect(row.querySelector("[data-slot=open-cue]")).toBeNull();
-      } finally {
-        host.deployPending = false;
-      }
-    });
-
-    it("is absent with no other computer", async () => {
-      page();
-      await flush();
-      expect(screen.queryByRole("region", { name: "Other computers" })).toBeNull();
-    });
-
-    it("says how far behind in words", () => {
-      expect(versionWords("1.0.399", 0, null)).toBe("1.0.399, up to date");
-      expect(versionWords("1.0.398", 1, null)).toBe("1.0.398, 1 release behind");
-      expect(versionWords(null, null, "Offline")).toBe("Offline");
-      expect(versionWords("1.0.398", null, "Offline")).toBe("1.0.398, offline");
-      // A computer's one state (src/shared/hostState.ts), not always "offline".
-      expect(versionWords("1.0.398", 2, "Asleep")).toBe("1.0.398, 2 releases behind, asleep");
-      expect(versionWords(null, null, "Signed out")).toBe("Signed out");
-      expect(awayWord(true, null)).toBeNull();
-      expect(awayWord(true, "Locked")).toBeNull();
-      expect(awayWord(true, "Asleep")).toBe("Asleep");
-      expect(awayWord(false, null)).toBe("Offline");
-      expect(awayWord(false, "Reconnecting…")).toBe("Reconnecting…");
     });
   });
 });

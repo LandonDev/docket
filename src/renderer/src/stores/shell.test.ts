@@ -259,6 +259,25 @@ describe("shell store", () => {
     expect(saveComputersView).toHaveBeenLastCalledWith("overview");
   });
 
+  it("opens a computer's page and the Windows VM's in the Computers place, by any old way to Settings, and Back leaves it for Overview", () => {
+    const state = { ...base(), settingsOpen: true, computersView: "screens" as const };
+    expect(openSettings(state, "computer:env_box")).toMatchObject({ settingsOpen: false, computersViewOpen: true, computersView: "overview", computerPage: "computer:env_box" });
+    expect(openSettings(state, "winvm")).toMatchObject({ settingsOpen: false, computersViewOpen: true, computerPage: "winvm" });
+    // Settings' own pages stay Settings', and its page is never a computer's.
+    expect(openSettings(state, "updates")).toMatchObject({ settingsOpen: true, settingsSection: "updates", computersViewOpen: false });
+    expect(openSettings(state, "computer:env_box").settingsSection).toBe("general");
+    // The place opened by its row, its key or a view's choice shows the view, not a page left open.
+    expect(openComputers(openSettings(state, "winvm")).computerPage).toBeNull();
+    shellStore.setState(state);
+    shell.openSettings("computer:env_mini");
+    expect(shellStore.getState()).toMatchObject({ computersViewOpen: true, computerPage: "computer:env_mini" });
+    shell.closeComputerPage();
+    expect(shellStore.getState()).toMatchObject({ computersViewOpen: true, computersView: "overview", computerPage: null });
+    shell.openComputerPage("winvm");
+    shell.showComputersView("screens");
+    expect(shellStore.getState()).toMatchObject({ computersView: "screens", computerPage: null });
+  });
+
   it("Masters is a view like the rest, and its key closes the page it opened", () => {
     const state = { ...base(), inboxViewOpen: true, filePickerOpen: true, settingsOpen: true };
     const masters = openMasters(state);

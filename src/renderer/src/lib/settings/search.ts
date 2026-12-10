@@ -59,8 +59,8 @@ export type SearchExtra = {
   act?: "add-computer";
 };
 
-/** "Add a computer…", the press at the foot of Other computers, found by its own name and by Hosts' "Add host". */
-export const ADD_COMPUTER_RESULT: SearchExtra = { title: "Add a computer…", page: "sharing", path: "Other computers", was: ["Hosts › Add host"], act: "add-computer" };
+/** "Add a computer…", the Computers place's one verb, found by its own name and by Hosts' "Add host": it opens the same dialog. */
+export const ADD_COMPUTER_RESULT: SearchExtra = { title: "Add a computer…", page: "sharing", path: "Computers", was: ["Hosts › Add host"], act: "add-computer" };
 
 /** Connections' sign-ins by name, each opening that page: its rows are per computer and per service, read live. */
 export const SIGN_IN_NAMES: readonly SearchExtra[] = ["LifeOS", "Office", "Google"].map((service) => ({
