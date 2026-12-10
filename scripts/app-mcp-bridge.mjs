@@ -1560,8 +1560,15 @@ export function bridgeFor(env, send) {
 
 const out = (msg) => process.stdout.write(JSON.stringify(msg) + '\n')
 
-// Only a spawned process serves; a test imports the tool table.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** True only when node runs this file itself. A test imports the tool table, and a proof's bundle inlines this file
+ *  (appMcpHttp.ts imports it), where import.meta.url is the bundle's own and matches its argv[1]: the bench died there
+ *  on the missing env (the after-release proofs of 1.0.508 and 509). */
+export function runsAsBridge(moduleUrl, entry) {
+  return !!entry && moduleUrl === pathToFileURL(entry).href && moduleUrl.endsWith('/app-mcp-bridge.mjs')
+}
+
+// Only a spawned process serves.
+if (runsAsBridge(import.meta.url, process.argv[1])) {
   if (!PORT || !SESSION || !APP_TOKEN) {
     console.error('app-mcp-bridge: TEMP_CODE_PORT, TEMP_CODE_SESSION and TEMP_CODE_APP_TOKEN are required')
     process.exit(1)

@@ -1,5 +1,6 @@
 import { SKILL_VIEWS } from '../../shared/skills'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
@@ -80,6 +81,7 @@ const bridge = (await import(bridgePath)) as {
   METHOD_FOR: Record<string, string>
   clientTimeoutMs: (name: string, args?: unknown) => number
   toolContent: (name: string, result: unknown) => Array<Record<string, unknown>>
+  runsAsBridge: (moduleUrl: string, entry: string | undefined) => boolean
 }
 
 describe('app-mcp-bridge cite_source and thread types', () => {
@@ -242,6 +244,16 @@ describe('app-mcp-bridge computer tools over stdio', () => {
     }
     // An older app sends no list: the field is left free and the app refuses a name it does not run.
     expect(await enums({ TEMP_CODE_PROVIDERS: '' })).toEqual([undefined, undefined])
+  })
+
+  it('serves only when node runs the bridge itself, never from a bundle that inlines it', () => {
+    const url = pathToFileURL(bridgePath).href
+    expect(bridge.runsAsBridge(url, bridgePath)).toBe(true)
+    expect(bridge.runsAsBridge(url, undefined)).toBe(false)
+    expect(bridge.runsAsBridge(url, '/repo/scripts/.out/e2e-computer-bench.mjs')).toBe(false)
+    // a proof's bundle: this file's code under the bundle's own url, run as the bundle
+    const bundle = '/repo/scripts/.out/e2e-computer-bench.mjs'
+    expect(bridge.runsAsBridge(pathToFileURL(bundle).href, bundle)).toBe(false)
   })
 
   it('will not start without its thread and token', async () => {
