@@ -17,7 +17,7 @@ private func meta(_ id: String, projectId: String? = nil, workspaceId: String? =
 
 /// `WorkspaceIndex` places a session as the old per-session scans did, in
 /// one lookup: its project's workspace, else its own, else its cwd's.
-@Suite struct ThreadGroupsTests {
+@Suite struct ThreadGroupsPassTests {
     private let workspaces = [ws("wa", "/repo/a"), ws("wb", "/repo/b/"), ws("wa2", "/repo/a")]
     private let projects = [project("p1", "wb"), project("p1", "wa")]
 
