@@ -2723,7 +2723,9 @@ does now so a push, a scroll or an open costs the main thread little.
 - **Media**: a read's base64 is decoded off main (`ChunkedRead.decoded`)
   and written by `MediaWriter`; HLS segments come two at a time, a
   picture's tiles four at a time and are composited off main. Opening an
-  item warms the hosted web view at once (`HostedWebPool.warm(now:)`).
+  item warms the hosted web view at once (`HostedWebPool.warm(now:)`); one
+  warm runs at a time, a waiting delayed one cancelled, and `take()` warms no
+  spare behind the open editor, so one document is one web process.
 - **The reader** opens a PDF off main (`PdfOffMain.open`, claimed on main),
   draws thumbnails in an actor (`PdfThumbnails`) and plans a page's layers
   once (`PdfLayerPlan`); a frame reuses its `ReaderFile`.

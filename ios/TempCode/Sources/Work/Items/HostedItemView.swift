@@ -228,6 +228,8 @@ final class HostedWebPool {
         WorkCanvas.warmsHosted = { HostedWebPool.shared.warm(now: true) }
     }
     private var warming = false
+    /// The one warm under way: a second never runs beside it, so at most one spare web process is ever made.
+    private var warmTask: Task<Void, Never>?
     #if DEBUG
     /// Pages the hosted views were told to load in this launch (the Work fold check's `web.loads`).
     static var loads = 0
@@ -244,32 +246,39 @@ final class HostedWebPool {
     """
 
     /// A Work screen has shown: one view is made ready, off the frame that drew the screen. `now`: an open is
-    /// coming, so it is made on the next turn of the main loop, not after the screen's 600 ms.
+    /// coming, so it is made on the next turn of the main loop, not after the screen's 600 ms; a delayed warm
+    /// still waiting is cancelled first, so the two never make a view each.
     func warm(now: Bool = false) {
         guard ready == nil, now || !warming else { return }
+        warmTask?.cancel()
         warming = true
-        Task {
+        warmTask = Task {
             if !now { try? await Task.sleep(for: .milliseconds(600)) }
+            guard !Task.isCancelled else { return }
             if ready == nil {
                 let view = make()
                 view.loadHTMLString("", baseURL: nil)
                 ready = view
             }
             warming = false
+            warmTask = nil
         }
     }
 
-    /// The ready view, else a new one; the next is warmed behind it.
+    /// The ready view, else a new one. No spare is warmed behind it: a live editor and a spare were two
+    /// web processes for one open document; the next Work screen or hosted ticket warms one again.
     func take() -> AskingWebView {
-        defer {
-            ready = nil
-            warm()
-        }
+        defer { ready = nil }
         return ready ?? make()
     }
 
-    /// A memory warning: the spare goes.
-    func drop() { ready = nil }
+    /// A memory warning: the spare goes, and a warm under way with it.
+    func drop() {
+        warmTask?.cancel()
+        warmTask = nil
+        warming = false
+        ready = nil
+    }
 
     /// How long a loaded page has to say it drew before it is shown anyway (a page from before the frame's bridge).
     static let drawnWait = Duration.seconds(2)

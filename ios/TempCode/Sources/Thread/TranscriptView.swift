@@ -1143,7 +1143,8 @@ final class ListScroll: NSObject {
            let frame = list.layoutAttributesForItem(at: IndexPath(item: item, section: 0))?.frame {
             top = Double(frame.minY)
         }
-        let moving = scroll.isTracking || scroll.isDragging || scroll.isDecelerating
+        // A glide the app drives (the perf run's ScrollDriver) moves the list with UIKit's flags all false: the reader's motion counts too.
+        let moving = scroll.isTracking || scroll.isDragging || scroll.isDecelerating || (state?.readerMoving ?? false)
         let pass = held.readings.laidOut(top: top, offset: Double(scroll.bounds.origin.y), grown: grown, moving: moving, at: TranscriptView.now)
         join = pass.over ? nil : held
         if let shift = pass.shift {
@@ -1156,7 +1157,8 @@ final class ListScroll: NSObject {
     }
 
     /// The content's end at the list's bottom edge, for a reader at the
-    /// bottom with no finger on the list and nothing decelerating. The
+    /// bottom with no finger on the list and nothing decelerating, when that
+    /// end moved down; a shrink is left to the list's own settle. The
     /// bounds are written, never `setContentOffset`: the pass under way
     /// lays the rows out at the new origin.
     private func pinEnd(_ scroll: UIScrollView) {
@@ -1164,6 +1166,8 @@ final class ListScroll: NSObject {
         let inset = scroll.adjustedContentInset
         guard let y = FollowRule.bottomOffset(contentHeight: Double(scroll.contentSize.height), viewHeight: Double(scroll.bounds.height),
                                               insetTop: Double(inset.top), insetBottom: Double(inset.bottom), offset: Double(scroll.bounds.origin.y)) else { return }
+        // Forward only: the list re-estimates its height down for a moment mid-diff, and following that shrink snapped the reader thousands of points back.
+        guard y > Double(scroll.bounds.origin.y) + 0.5 else { return }
         TranscriptTrace.write("pinSize", moving: false)
         var bounds = scroll.bounds
         bounds.origin.y = CGFloat(y)

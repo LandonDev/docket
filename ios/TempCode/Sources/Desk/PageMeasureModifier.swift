@@ -3,8 +3,8 @@ import TempCodeClient
 
 // The measure's kit (docs/IOS-DESIGN.md "iPad"): a screen in the desk's detail column reads at the width its
 // kind reads at, centred, never stretched. The screen asks for its own measure on its outermost view; the
-// modifier reads the screen's own width as it is laid out, insets its scroll content to the column and publishes
-// the measure for `tcBottomBar` and the rows. Outside the desk, and for `.column`, nothing changes: no margin is set and
+// modifier measures the screen's own width, insets its scroll content to the column and publishes the measure
+// for `tcBottomBar` and the rows. Outside the desk, and for `.column`, nothing changes: no margin is set and
 // the extra is 0.
 
 extension EnvironmentValues {
@@ -30,54 +30,23 @@ extension View {
     }
 }
 
-/// The measure on an iPad, mounted through every size so crossing 1,000 pt keeps the screen's views. The screen's
-/// width and side safe insets come from the layout pass that places it (a `GeometryReader`), so its margin is right
-/// in the first frame it is drawn at a width: a column that moves (the sidebar shown or hidden, the panel, a turn)
-/// carries the rows with it, and a pushed page never draws at the system's margin first. Read after layout into
-/// state, the margin came a frame late and the rows stepped sideways once the column had moved. Off the desk the
-/// reader hands on a width of 0 and no insets, so the page below is never built again there.
+/// The measure on an iPad, mounted through every size so crossing 1,000 pt keeps the screen's views. Off the desk it
+/// does no work and changes nothing: the margin is nil (the system's own, which is what the screen had: the shell's
+/// columns set no horizontal scroll-content margin above a screen), the two environment values are left as they
+/// came, and the geometry transform answers 0 without reading the proxy, so the width is not tracked.
 private struct DeskPageMeasure: ViewModifier {
     let measure: PageMeasure
     let holder: PageMeasureInsets.Holder
     @Environment(\.shellFrame) private var frame
-
-    func body(content: Content) -> some View {
-        let desk = frame.isDesk
-        let lists = desk && holder == .list
-        // A phone never reaches the desk: it keeps its screens as they were, with no reader round them. The idiom never
-        // changes while the app runs, so neither branch swaps for the other.
-        if !DeskDevice.pad {
-            content.modifier(MeasuredPage(measure: measure, holder: holder, frame: frame, width: 0, safe: SideInsets()))
-        } else {
-            GeometryReader { proxy in
-                content
-                    .modifier(MeasuredPage(
-                        measure: measure, holder: holder, frame: frame,
-                        width: desk ? proxy.size.width : 0,
-                        safe: lists ? SideInsets(leading: proxy.safeAreaInsets.leading, trailing: proxy.safeAreaInsets.trailing) : SideInsets()
-                    ))
-                    // The reader places what it holds at its top leading corner: the screen keeps the whole of it, centred,
-                    // as it stood with no reader round it.
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-    }
-}
-
-/// The measured screen at a width. Plain values alone, so the reader's other news (the keyboard's inset, the
-/// screen's height, where it stands) runs none of this again. Off the desk it does no work and changes nothing: the
-/// margin is nil (the system's own, which is what the screen had: the shell's columns set no horizontal
-/// scroll-content margin above a screen) and the two environment values are left as they came.
-private struct MeasuredPage: ViewModifier {
-    let measure: PageMeasure
-    let holder: PageMeasureInsets.Holder
-    let frame: ShellFrame
-    /// The screen's own width and side safe insets in the desk; 0 off it.
-    let width: CGFloat
-    let safe: SideInsets
     #if DEBUG
     /// Where the page holding this screen starts in the detail (`DiffBeside`): the notes are in the detail's space.
     @Environment(\.pageMeasureOrigin) private var origin
+    #endif
+    /// The screen's own width and side safe insets in the desk, measured once per change (never per frame of a
+    /// scroll); 0 off it.
+    @State private var width: CGFloat = 0
+    @State private var safe = SideInsets()
+    #if DEBUG
     /// The proof's notes are this screen's while it is on screen (`PadOwnedNotes`), never carried to the next.
     @State private var owner = UUID()
     private static let notes = ["measure.kind", "measure.left", "measure.right"]
@@ -95,6 +64,10 @@ private struct MeasuredPage: ViewModifier {
             .contentMargins(.trailing, PageMeasureInsets.side(margin, safe: safe.trailing, holder: holder), for: .scrollContent)
             .transformEnvironment(\.pageMeasure) { if desk { $0 = measure } }
             .transformEnvironment(\.pageMeasureExtra) { if desk { $0 = margin ?? 0 } }
+            .onGeometryChange(for: CGFloat.self) { proxy in desk ? proxy.size.width : 0 } action: { width = $0 }
+            .onGeometryChange(for: SideInsets.self) { proxy in
+                desk && holder == .list ? SideInsets(leading: proxy.safeAreaInsets.leading, trailing: proxy.safeAreaInsets.trailing) : SideInsets()
+            } action: { safe = $0 }
             #if DEBUG
             // The proof's notes (pad_check.py --explain), in the screen's own space, which is the detail's when the
             // screen fills it: the rows' leading and trailing edges, an edge in from the column.
