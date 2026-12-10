@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { capabilityRefusal, requiredCapability, type Principal } from '@shared/capabilities'
+import { capabilityRefusal, type Principal } from '@shared/capabilities'
 import { ClientRequestSchema, type ClientRequest, type ServerFrame, type ServerPush } from '@shared/contract'
 import { REVEAL_INVALID } from '@shared/contract-work-reveal'
 import type { HostKind, ManagedBy } from '@shared/computerKind'
@@ -475,7 +475,7 @@ export class HostRelay {
     if (!relayNeed) return this.send(lane, { id: req.id, ok: false, error: relayForbidden(req.method) })
     // A managed computer takes no order from afar and gives no file away (devices/managedFence.ts); it says so again itself.
     const kind = this.kindOf?.(lane.envId)
-    const fenced = kind?.kind === 'managed' ? managedLaneRefusal(req.method, requiredCapability(req), kind.managed) : null
+    const fenced = kind?.kind === 'managed' ? managedLaneRefusal(req.method, kind.managed) : null
     if (fenced) return this.send(lane, { id: req.id, ok: false, error: fenced })
     const row = this.presenceOf(lane.envId)
     const refusal = row ? relayRefusal(row, relayNeed, this.now(), this.deps.timeZone) : `unavailable: the Mac is unreachable`

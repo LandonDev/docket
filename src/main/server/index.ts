@@ -40,7 +40,6 @@ import {
   accessCeiling,
   allows,
   principalCaps,
-  requiredCapability,
   type Principal
 } from '@shared/capabilities'
 import { loadEnvironmentId } from './remote/environment'
@@ -4104,7 +4103,7 @@ export async function startServer(
     const callerRefusal = (req: ClientRequest): string | null => {
       if (principal.kind === 'local') return null
       // On a computer the box marks managed: no order from afar, whatever lane carried it (devices/managedFence.ts).
-      const lane = managedHere.laneRefusal(req.method, requiredCapability(req))
+      const lane = managedHere.laneRefusal(req.method)
       if (lane) return lane
       const managed = managedRule(req)
       if (managed && 'refused' in managed) return managed.refused

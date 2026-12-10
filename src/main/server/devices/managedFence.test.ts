@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { METHOD_CAPABILITY, capabilityRefusal } from '@shared/capabilities'
+import { METHOD_CAPABILITY, capabilityRefusal, requiredCapability } from '@shared/capabilities'
 import { CROSS_HOST_PEER_METHODS } from '@shared/contract-crosshost'
-import type { HostPresence } from '@shared/contract-relay'
 import { deviceBindingsHook } from './binding'
+import { RELAY_METHODS, type HostPresence } from '@shared/contract-relay'
 import {
   MANAGED_FOLLOWER_READS,
+  MANAGED_LANE_READS,
   MANAGED_PURGED_KEY,
   managedLaneRefusal,
   MANAGED_GRANTS,
@@ -57,14 +58,19 @@ describe('managedCallRefusal: what reaches a managed computer from afar', () => 
 })
 
 describe('managedLaneRefusal: a remote caller on a managed computer (a relayed lane)', () => {
-  it('takes a read and its name; refuses a thread, a message, a setting and a read of its files', () => {
-    expect(managedLaneRefusal('catalog.get', 'read', PURDUE)).toBeNull()
-    expect(managedLaneRefusal('session.list', 'read', PURDUE)).toBeNull()
-    expect(managedLaneRefusal('host.name.set', 'admin', PURDUE)).toBeNull()
-    for (const [m, need] of [['session.create', 'operate'], ['session.send', 'operate'], ['workspace.create', 'admin'], ['plans.set', 'admin'], ['hosts.set', 'admin']])
-      expect(managedLaneRefusal(m, need, PURDUE), m).toMatch(/managed by Purdue, and .* does not reach it from afar/)
-    for (const m of ['fs.read', 'fs.list', 'fs.readPreview', 'fs.projectFiles', 'fs.media', 'file.read', 'project.files', 'project.diff', 'project.log', 'project.show', 'project.blame', 'project.changes', 'project.compare', 'github.prDiff', 'media.read', 'page.read', 'work.office.filesRead', 'work.office.filesFetch', 'work.office.filesList', 'work.office.filesLibraries', 'work.office.read'])
-      expect(managedLaneRefusal(m, 'read', PURDUE), m).not.toBeNull()
+  it('takes the reads of its threads and its name; refuses a thread, a message, a setting and every other read', () => {
+    for (const m of MANAGED_LANE_READS) expect(managedLaneRefusal(m, PURDUE), m).toBeNull()
+    expect(managedLaneRefusal('host.name.set', PURDUE)).toBeNull()
+    for (const m of ['session.create', 'session.send', 'workspace.create', 'plans.set', 'hosts.set'])
+      expect(managedLaneRefusal(m, PURDUE), m).toMatch(/managed by Purdue, and .* does not reach it from afar/)
+    for (const m of ['fs.read', 'fs.list', 'file.read', 'project.files', 'project.diff', 'project.show', 'project.blame', 'project.compare', 'github.prDiff', 'media.read', 'attachment.read', 'search.project', 'work.office.filesRead', 'work.files.read', 'work.files.export', 'work.history.compare', 'rules.get', 'accounts.list', 'a.method.added.later'])
+      expect(managedLaneRefusal(m, PURDUE), m).not.toBeNull()
+  })
+  it('allows only reads the relay carries and a read key may make: no order slips in as a read', () => {
+    for (const m of MANAGED_LANE_READS) {
+      expect(Object.hasOwn(RELAY_METHODS, m), m).toBe(true)
+      expect(requiredCapability({ method: m } as never), m).toBe('read')
+    }
   })
 })
 
@@ -172,11 +178,11 @@ describe('ManagedHere: the computer learns its kind from the box', () => {
   it('refuses what its fence refuses only once managed', () => {
     const a = here()
     expect(a.managed.callRefusal('mac.run', {})).toBeNull()
-    expect(a.managed.laneRefusal('session.create', 'operate')).toBeNull()
+    expect(a.managed.laneRefusal('session.create')).toBeNull()
     a.managed.heard([host(ME, 'managed', PURDUE)])
     expect(a.managed.callRefusal('mac.run', {})).toMatch(/does not reach it from afar/)
     expect(a.managed.callRefusal('thread.start', work('probe'))).toBeNull()
-    expect(a.managed.laneRefusal('session.create', 'operate')).toMatch(/does not reach it from afar/)
+    expect(a.managed.laneRefusal('session.create')).toMatch(/does not reach it from afar/)
   })
 })
 

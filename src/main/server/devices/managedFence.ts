@@ -116,12 +116,12 @@ export function managedCallRefusal(method: string, params: unknown, managed: Man
 
 /**
  * On a managed computer, a request from any remote caller (a lane the box carries from his phone or another window):
- * only a read. A thread started, a message sent, a setting changed there is an order from afar, which the fence
- * refuses; the person at that computer's own window is local and keeps everything.
+ * only the reads of its threads and its state (`MANAGED_LANE_READS`) and its orders from afar. A thread started, a
+ * message sent, a setting changed, and any read of its files, checkouts or Work there are refused; a method added
+ * later is refused until it is named here. The person at that computer's own window is local and keeps everything.
  */
-export function managedLaneRefusal(method: string, need: string, managed: ManagedBy | null): string | null {
-  if (MANAGED_ORDERS_FROM_AFAR.has(method)) return null
-  if (need === 'read' && !LANE_FILE_READ.test(method)) return null
+export function managedLaneRefusal(method: string, managed: ManagedBy | null): string | null {
+  if (MANAGED_ORDERS_FROM_AFAR.has(method) || MANAGED_LANE_READS.has(method)) return null
   return `refused: this computer is ${managedWords(managed)}, and ${method} does not reach it from afar`
 }
 
@@ -132,8 +132,33 @@ export function managedLaneRefusal(method: string, need: string, managed: Manage
  */
 export const MANAGED_ORDERS_FROM_AFAR: ReadonlySet<string> = new Set(['host.name.set'])
 
-/** Reads that would carry its files away (R:, J:, its checkouts): a read of them stays at its own window. */
-const LANE_FILE_READ = /^(fs|file|git|github|search|attachment|media|work)\.|^project\.(files|diff|log|show|blame|changes|compare)$|^page\.read$/
+/** The reads a lane may make of a managed computer: its threads, their rows and notes, its masters and their times. */
+export const MANAGED_LANE_READS: ReadonlySet<string> = new Set([
+  'catalog.get',
+  'computer.sessions',
+  'workspace.list',
+  'project.list',
+  'session.list',
+  'session.changes',
+  'session.events',
+  'session.rowBody',
+  'session.taskLog',
+  'session.subscribe',
+  'session.unsubscribe',
+  'session.context',
+  'session.notes.get',
+  'queue.list',
+  'batch.get',
+  'batch.board',
+  'batch.done',
+  'batch.children',
+  'batch.masters',
+  'batch.timeline',
+  'eta.get',
+  'eta.board',
+  'eta.usual',
+  'eta.report'
+])
 
 export interface ManagedGrantDeps {
   /** A workspace's Work sector on the box, null for none or a code workspace. */
@@ -238,8 +263,8 @@ export class ManagedHere {
   }
 
   /** A remote caller's request here (devices/managedFence.ts `managedLaneRefusal`); null when not managed. */
-  laneRefusal(method: string, need: string): string | null {
-    return this.managed ? managedLaneRefusal(method, need, this.managed) : null
+  laneRefusal(method: string): string | null {
+    return this.managed ? managedLaneRefusal(method, this.managed) : null
   }
 
   /** The refusal of a call that arrived from the box, null when it may run (or this computer is not managed). */

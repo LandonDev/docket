@@ -530,13 +530,16 @@ src/main/server/devices/managedFence.ts, read on the box (by the binding, `manag
    (`mac.computer` marked `hold.work`) and its picture go as today. Its thread cap is 0 for every caller, fixed
    (`CrossHostThreads.capOf`), whatever "Threads at once" says.
 5. An order from afar beyond its name, Update Docket, Restart Docket and Remove. A lane the box carries to it (his
-   phone, another window) takes only reads, and no read of its files or its Work (`fs.*`, `file.*`, `git.*`,
-   `github.*`, `work.*`, `project.files`, `.diff`, `.log`, `.show`, `.blame`, `.changes`, `.compare`, media, pages): `managedLaneRefusal`, asked by the box's relay (`HostRelay`) and again on the computer for every remote
-   caller. `MANAGED_ORDERS_FROM_AFAR` lets `host.name.set` through; the lanes that add update and restart add their
-   methods there. Its own window is local and keeps everything.
+   phone, another window) takes only the reads of its threads and its state (`MANAGED_LANE_READS`: the catalog,
+   threads, their rows and notes, the queue, masters and times); every other method, any read of its files,
+   checkouts or Work among them, is refused, and so is a method added later until it is named there
+   (`managedLaneRefusal`, asked by the box's relay, `HostRelay`, and again on the computer for every remote caller).
+   `MANAGED_ORDERS_FROM_AFAR` lets `host.name.set` through; the lanes that add update and restart add their methods
+   there. Its own window is local and keeps everything.
 
 **Kept for Purdue's job.** The Work rows its window uses that a device key lacks are granted back for its own
-sector only (`MANAGED_GRANTS`, `managedRequestRule`): `work.office.filesCopySet` and `work.routines.save` for a Work workspace of that sector (a save that names a routine, only one already in such a
+sector only (`MANAGED_GRANTS`, `managedRequestRule`): `work.office.filesCopySet` and `work.routines.save` for a
+Work workspace of that sector (a save that names a routine, only one already in such a
 workspace), `work.routines.remove` for a routine in one, and `work.office.vmSync` for the VM's own job
 (`VM_SECTOR`, purdue) while the box holds its workspace. Not granted, since each reaches every job on the box:
 `work.set`, `work.office.filesSetRoots` (whose handler takes only his own desktop anyway), `.filesCopyOut` and
