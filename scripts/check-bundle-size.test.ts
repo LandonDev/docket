@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { badJsxTags, checkBundle, scanAssets } from './check-bundle-size'
-import type { BundleMap } from './bundle-map'
+import { build } from 'vite'
+import { loadBundleMap, type BundleMap } from './bundle-map'
+import { RENDERER_BUILD, RENDERER_ESBUILD, bundleMap } from '../electron.vite.config'
 
 describe('badJsxTags', () => {
   it('names a lowercase component binding inlined into a JSX tag', () => {
@@ -80,6 +82,40 @@ describe('checkBundle', () => {
       expect(mixed.ok).toBe(false)
       expect(mixed.badTags).toContain('pdf-c.js: current')
     })
+  })
+
+  it("reads a chunk's tags from the map, which the minifier cannot hide", () => {
+    const tagged: BundleMap = { chunks: { 'assets/index-a.js': { ...map.chunks['assets/index-a.js'], badTags: ['current'] } as BundleMap['chunks'][string] } }
+    // The built file is minified: `jsx` is `n`, and a scan finds nothing.
+    expect(checkBundle(tagged, 4096, [{ file: 'index-a.js', tags: badJsxTags('n("current",{})') }]).badTags).toEqual(['index-a.js: current'])
+    // A map that read the chunk clean wins over the scan of the built file.
+    const clean: BundleMap = { chunks: { 'assets/index-a.js': { ...map.chunks['assets/index-a.js'], badTags: [] } as BundleMap['chunks'][string] } }
+    expect(checkBundle(clean, 4096, [{ file: 'index-a.js', tags: ['current'] }]).ok).toBe(true)
+  })
+
+  it('fails a minified renderer build that renders a bad tag', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-bundle-min-'))
+    try {
+      writeFileSync(join(dir, 'index.js'), 'function jsx(type, props) { return { type, props } }\nglobalThis.view = jsx("current", {})\n')
+      const mapPath = join(dir, 'bundle-map.json')
+      await build({
+        configFile: false,
+        root: dir,
+        logLevel: 'silent',
+        esbuild: RENDERER_ESBUILD,
+        plugins: [bundleMap(mapPath)],
+        build: { ...RENDERER_BUILD, outDir: join(dir, 'out'), rollupOptions: { input: { index: join(dir, 'index.js') } } },
+      })
+      const assets = join(dir, 'out/assets')
+      const [file] = readdirSync(assets)
+      expect(readFileSync(join(assets, file), 'utf8')).not.toContain('jsx(')
+      expect(scanAssets(assets)).toEqual([])
+      const verdict = checkBundle(loadBundleMap(mapPath), 4096, scanAssets(assets))
+      expect(verdict.ok).toBe(false)
+      expect(verdict.badTags).toEqual([`${file}: current`])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('passes a clean bundle', () => {

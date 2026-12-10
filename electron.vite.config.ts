@@ -1,4 +1,4 @@
-import { resolve } from 'path'
+import { dirname, resolve } from 'path'
 import { lifeosAddress, withLifeosConnect } from './src/shared/pagePolicy'
 import { execFileSync, spawn } from 'child_process'
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'fs'
@@ -11,6 +11,7 @@ import { buildTcComputer } from './scripts/lib/tcComputerBuild'
 import { BUILD_HEAP_ENV, buildHeapHold } from './scripts/lib/buildHeap'
 import { codeBase } from './scripts/lib/codeBase'
 import { asciiOutput } from './scripts/lib/asciiOutput'
+import { badJsxTags } from './scripts/lib/badJsxTags'
 
 /** Measurement builds (scripts/measure-react-compiler.ts): the profiling
  *  reconciler makes <Profiler> report in production mode and keeps the dev
@@ -86,11 +87,25 @@ function buildHead(): { sha: string | null; clean: boolean } {
  *  size, what it imports statically and dynamically, and the rendered size of
  *  every module in it. scripts/bundle-map.ts reads it (the report), and
  *  scripts/check-bundle-size.ts gates on it. Not under out/renderer, so the
- *  packaged app never ships it. */
-function bundleMap(): Plugin {
+ *  packaged app never ships it. `bytes` is the minified chunk's; a module's
+ *  size and `badTags` are read before the minifier, whose renames would hide
+ *  `jsx("current")` from the React Compiler guard (scripts/lib/badJsxTags.ts). */
+export function bundleMap(path = resolve('out/bundle-map.json')): Plugin {
+  const tags = new Map<string, string[]>()
   return {
     name: 'temp-code-bundle-map',
     apply: 'build',
+    renderStart() {
+      tags.clear()
+    },
+    renderChunk: {
+      order: 'pre',
+      handler(code, chunk) {
+        // fileName still holds its hash placeholder here; generateBundle finds it as preliminaryFileName.
+        tags.set(chunk.fileName, badJsxTags(code))
+        return null
+      }
+    },
     generateBundle(_options, bundle) {
       const chunks: Record<string, unknown> = {}
       for (const [file, out] of Object.entries(bundle)) {
@@ -106,11 +121,12 @@ function bundleMap(): Plugin {
           bytes: Buffer.byteLength(out.code),
           imports: out.imports,
           dynamicImports: out.dynamicImports,
-          modules
+          modules,
+          badTags: tags.get(out.preliminaryFileName) ?? []
         }
       }
-      mkdirSync(resolve('out'), { recursive: true })
-      writeFileSync(resolve('out/bundle-map.json'), JSON.stringify({ chunks, head: buildHead() }, null, 1))
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, JSON.stringify({ chunks, head: buildHead() }, null, 1))
     }
   }
 }
@@ -155,6 +171,13 @@ export const MAIN_INPUTS = {
  *  so asciiOutput (scripts/lib/asciiOutput.ts) escapes what is left once the minifier is done. */
 export const MAIN_ESBUILD = { keepNames: true, charset: 'ascii' } as const
 export const MAIN_BUILD = { minify: 'esbuild', sourcemap: true } as const
+
+/** The renderer is minified to ASCII as main is (electron-vite leaves it unminified unless told): 2026-12-10 its entry
+ *  closure went from 4,046 to 1,912 kB and its assets from 104.7 to 70.7 MB, and V8's parse and compile of a launch, /ui's
+ *  transfer and app.asar shrink with them. No names kept: they cost 144 kB of the entry, and nothing in the renderer
+ *  reads a function's name (its errors set `name` by hand). The bundleMap plugin reads the JSX tags before the minifier. */
+export const RENDERER_ESBUILD = { keepNames: false, charset: 'ascii' } as const
+export const RENDERER_BUILD = { minify: 'esbuild' } as const
 
 /** The hosted pages (src/hosted): what the Work service serves to a browser
  *  that is not the app, such as a guest's or the phone's web view. A closed
@@ -300,7 +323,8 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig({
     // Monaco's editor worker is a lazy chunk; iife workers cannot code-split. A worker's chunks are ASCII as the window's.
     worker: { format: 'es', plugins: () => [asciiOutput()] },
     // capture.html is the capture window's own small page (src/main/capture.ts): nothing of it is in index's first paint.
-    build: { rollupOptions: { input: { index: resolve('src/renderer/index.html'), capture: resolve('src/renderer/capture.html') } } },
+    esbuild: RENDERER_ESBUILD,
+    build: { ...RENDERER_BUILD, rollupOptions: { input: { index: resolve('src/renderer/index.html'), capture: resolve('src/renderer/capture.html') } } },
     plugins: [
       directIconImports(),
       react({ babel: { plugins: [reactCompiler] } }),

@@ -18,7 +18,9 @@
  *      element only the built bundle shows.
  *
  * Reads out/bundle-map.json (the bundleMap plugin in electron.vite.config.ts)
- * and out/renderer/assets/*.js.
+ * and out/renderer/assets/*.js. The renderer is minified, which renames `jsx`:
+ * the tags of 3. are the map's, read from each chunk before the minifier, and
+ * a scan of the built file only for a chunk the map has none for (a worker's).
  * `bun scripts/bundle-map.ts` prints the map when this fails.
  *
  *   bun scripts/check-bundle-size.ts            # check
@@ -27,6 +29,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { entryChunk, groupOf, loadBundleMap, staticClosure, type BundleMap } from './bundle-map'
+import { badJsxTags } from './lib/badJsxTags'
 
 /** Measured 2026-10-21 after the split: 4.56 MiB for the closure (8.07 MiB
  *  before). 5 MiB leaves room for ordinary growth of the surfaces that belong
@@ -46,8 +49,9 @@ import { entryChunk, groupOf, loadBundleMap, staticClosure, type BundleMap } fro
 // half left it too: 5,135.8 kB to 5,098.2 kB with the pass's rail and picker work in.
 // 2026-12-10: R2-3 took the markdown renderer (streamdown, unified, micromark, the hast and mdast trees) out of
 // it, with plain text painted without it, and made every chunk ASCII: 4,607 kB to 4,035 kB, budget 4 MiB.
-// The next lever is minifying the renderer (2,050 kB measured), which the badJsxTags scan would have to follow.
-export const BUDGET_BYTES = 4 * 1024 * 1024
+// 2026-12-10: R2-6 minified the renderer (RENDERER_ESBUILD in electron.vite.config.ts), the tag scan reading each
+// chunk before the minifier: 4,046 kB to 1,912 kB, budget 2,112 kB.
+export const BUDGET_BYTES = 2112 * 1024
 
 /** Module ids (suffixes, matched against the end of the id) that must never
  *  be in the entry chunk's static closure. */
@@ -225,46 +229,7 @@ export function entryLeak(id: string): string | null {
   )
 }
 
-/** Every HTML and SVG element name, lower-cased (SVG is matched case-insensitively,
- *  so `foreignObject` and `linearGradient` pass). */
-export const KNOWN_TAGS = new Set(
-  (
-    // HTML
-    'a abbr address area article aside audio b base bdi bdo blockquote body br button canvas caption cite code col ' +
-    'colgroup data datalist dd del details dfn dialog div dl dt em embed fieldset figcaption figure footer form h1 h2 ' +
-    'h3 h4 h5 h6 head header hgroup hr html i iframe img input ins kbd label legend li link main map mark menu meta ' +
-    'meter nav noscript object ol optgroup option output p param picture pre progress q rp rt ruby s samp script search ' +
-    'section select slot small source span strong style sub summary sup table tbody td template textarea tfoot th thead ' +
-    'time title tr track u ul var video wbr ' +
-    // SVG
-    'svg animate animatemotion animatetransform circle clippath defs desc ellipse feblend fecolormatrix ' +
-    'fecomponenttransfer fecomposite feconvolvematrix fediffuselighting fedisplacementmap fedistantlight fedropshadow ' +
-    'feflood fefunca fefuncb fefuncg fefuncr fegaussianblur feimage femerge femergenode femorphology feoffset ' +
-    'fepointlight fespecularlighting fespotlight fetile feturbulence filter foreignobject g image line lineargradient ' +
-    'marker mask metadata mpath path pattern polygon polyline radialgradient rect set stop switch symbol text textpath ' +
-    'tspan use view ' +
-    // MathML roots KaTeX renders
-    'math semantics mrow mi mn mo ms mtext annotation ' +
-    // Vendor: parse5's fragment parser makes a placeholder node with createElement("documentmock").
-    'documentmock ' +
-    // Electron's guest page: a live Office file's `<webview>`, made by document.createElement (work/office/live/layer.ts).
-    'webview'
-  ).split(' ')
-)
-
-const TAG_CALL = /\b(?:jsxs?|createElement)\("([^"]+)"/g
-
-/** The string tags in `source` that are neither a known element nor a custom
- *  element (a name with a dash). A name with a namespace prefix (pdf.js's own
- *  `svgFactory.createElement("svg:line")`) is a DOM call, never JSX: a
- *  component binding cannot hold a colon. */
-export function badJsxTags(source: string): string[] {
-  const bad = new Set<string>()
-  for (const [, tag] of source.matchAll(TAG_CALL)) {
-    if (!tag.includes('-') && !tag.includes(':') && !KNOWN_TAGS.has(tag.toLowerCase())) bad.add(tag)
-  }
-  return [...bad]
-}
+export { KNOWN_TAGS, badJsxTags } from './lib/badJsxTags'
 
 /**
  * Vendor builds whose own code passes "svg:rect" and the like to their own
@@ -295,6 +260,16 @@ export function scanAssets(dir = resolve('out/renderer/assets')): { file: string
     .filter((r) => r.tags.length > 0 || r.wide)
 }
 
+/** Each chunk's bad tags: the map's, read before the minifier renamed `jsx`, else the built file's scan. */
+function tagsOf(map: BundleMap, assets: { file: string; tags: string[] }[]): { file: string; tags: string[] }[] {
+  const tags = new Map<string, string[]>()
+  for (const [key, row] of Object.entries(map.chunks)) {
+    if (row.type === 'chunk' && row.badTags && key.startsWith('assets/')) tags.set(key.slice('assets/'.length), row.badTags)
+  }
+  for (const { file, tags: scanned } of assets) if (!tags.has(file)) tags.set(file, scanned)
+  return [...tags].map(([file, found]) => ({ file, tags: found }))
+}
+
 export type Verdict = { ok: boolean; closureBytes: number; chunks: string[]; leaked: string[]; badTags: string[]; lines: string[] }
 
 export function checkBundle(map = loadBundleMap(), budget = BUDGET_BYTES, assets = scanAssets()): Verdict {
@@ -317,7 +292,7 @@ export function checkBundle(map = loadBundleMap(), budget = BUDGET_BYTES, assets
   if (closureBytes > budget) lines.push(`FAIL: the first-paint closure is over budget by ${((closureBytes - budget) / 1024).toFixed(1)} kB`)
   for (const l of leaked) lines.push(`FAIL: ${l} is in the entry chunk; a static import pulled a lazy surface or a part of Work back in`)
   const badTags: string[] = []
-  for (const { file, tags } of assets) {
+  for (const { file, tags } of tagsOf(map, assets)) {
     if (vendorOnly(map, file)) continue
     for (const tag of tags) {
       badTags.push(`${file}: ${tag}`)

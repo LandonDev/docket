@@ -114,11 +114,13 @@ and fetched once.
 
 `electron-vite build` writes `out/bundle-map.json` (the `bundleMap` plugin in
 electron.vite.config.ts: every chunk's size, imports, dynamic imports and
-module sizes; excluded from the packaged app in electron-builder.yml).
+module sizes, and the string JSX tags each chunk renders, read before the
+minifier; excluded from the packaged app in electron-builder.yml).
 `bun run bundle:map` prints the entry chunk, its static closure, the biggest
 lazy chunks and the top contributors. `bun run check:bundle`
 (scripts/check-bundle-size.ts) fails when the index chunk's static closure
-passes 5 MiB + 16 KiB, 5,136.0 kB (measured 5,000.1 kB after A26's sweep, from
+passes 2,112 kB since the renderer is minified (2026-12-10: 1,912 kB; it was
+5 MiB + 16 KiB, 5,136.0 kB, unminified: measured 5,000.1 kB after A26's sweep, from
 5,287.9 kB over budget before it; UI-13's build took it to 5,140.8 kB, and
 the select leaving the first paint brought it to 5,062.2 kB; the Away row
 and master's growth took it to 5,136.9 kB until the return from Away took a chunk of its own, 5,134.4 kB, and Base UI's menu

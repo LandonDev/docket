@@ -185,10 +185,16 @@
   byte for byte; `MARKDOWN_NEVER_IN_ENTRY` in check-bundle-size.ts keeps
   them out; 2026-12-10: 4,607 kB to 4,035 kB); every renderer and worker
   chunk is ASCII (asciiOutput in the renderer's `plugins` and
-  `worker.plugins`, since the unminified renderer ignores esbuild's charset),
-  and `check:bundle` fails a chunk that is not. Minifying the renderer is the
-  next lever (2,050 kB measured; the badJsxTags scan reads `jsx(` calls by
-  name and would have to follow); the checkpoint
+  `worker.plugins`), and `check:bundle` fails a chunk that is not. The
+  renderer is minified by esbuild with `charset: 'ascii'` and no names kept
+  (`RENDERER_ESBUILD`, `RENDERER_BUILD` in electron.vite.config.ts;
+  2026-12-10: the entry closure 4,046 kB to 1,912 kB, the assets 104.7 MB to
+  70.7 MB; names would add 144 kB, and no renderer code reads one). The
+  minifier renames `jsx`, so the bundleMap plugin reads each chunk's string
+  tags (scripts/lib/badJsxTags.ts) in a `renderChunk` that runs first and
+  writes them to out/bundle-map.json as `badTags`; `check:bundle` takes the
+  map's and scans the built file only for a chunk the map has none for (a
+  worker's); the checkpoint
   strip on the composer's top edge is `sessionReviewChunk` (it draws nothing
   until its host has answered which files changed, so it lands with that
   answer; with lib/checkpoint.ts it was about 9 kB of the entry), and
@@ -235,7 +241,7 @@
   (`vite:preloadError`, lib/preloadReload.ts, marked in sessionStorage); and
   `scripts/check-bundle-size.ts` (`bun run check:bundle`, in `bun run
   build` and the release gate) fails when the index chunk's static closure
-  passes 5 MiB + 16 KiB or holds one of the lazy modules (the Base UI primitives
+  passes 2,112 kB (`BUDGET_BYTES`) or holds one of the lazy modules (the Base UI primitives
   stay out of the entry: the tooltip defers its primitive to a trigger's first hover or focus (its provider, a context and a delay group, is drawn from the first paint), the menus and
   popovers ride menuChunk (a first-paint surface that draws a menu or a
   popover by its parts imports them from components/ui/lazy-menus.tsx: a cold

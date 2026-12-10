@@ -17,6 +17,8 @@ export type ChunkRow = {
   imports: string[]
   dynamicImports: string[]
   modules: Record<string, number>
+  /** The string tags no element has, read before the minifier (scripts/lib/badJsxTags.ts); absent in an older map. */
+  badTags?: string[]
 }
 export type BundleMap = { chunks: Record<string, ChunkRow | { type: 'asset'; bytes: number }> }
 
