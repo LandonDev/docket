@@ -102,14 +102,11 @@ function SwapBody({ envId, jobs, onClose, preview = previewManaged, start = star
           </Region>
         )}
         {refused ? null : <FactList label="It loses" items={MANAGED_LOSES} />}
-        {waiting !== null ? (
-          <p className="text-xs text-muted-foreground">It has until {clockTime(waiting)} to finish. Until then its key is unchanged.</p>
-        ) : (
-          <ErrorLine error={error ?? (refused ? `Not now: ${refused.charAt(0).toLowerCase()}${refused.slice(1).replace(/\.$/, "")}.` : null)} />
-        )}
+        {waiting !== null ? null : <ErrorLine error={error ?? (refused ? `Not now: ${refused.charAt(0).toLowerCase()}${refused.slice(1).replace(/\.$/, "")}.` : null)} />}
       </ModalBody>
       {waiting !== null ? (
-        <DialogFooter>
+        // Not finished in the minute: when it ends by itself, its key unchanged until then.
+        <DialogFooter note={`It has until ${clockTime(waiting)} to finish`}>
           <Button type="button" onClick={done}>
             Done
           </Button>

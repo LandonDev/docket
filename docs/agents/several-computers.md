@@ -632,8 +632,8 @@ the box's `devices.rekey` `preview`) and lists, before he presses, the keys that
 it made) and what the computer loses (`MANAGED_LOSES`, src/shared/computerKind.ts: making keys and setup links,
 deploying the box, changing skills, rules and add-ons, the Work rows not granted back, its copies of what his threads
 read, threads started on it from afar). Managed by is filled from the Work job; one switch, Its threads stop at edits,
-gives the narrower key (no `approve`). Change waits up to a minute for the swap; past that the dialog says the time it
-has until, and that its key is unchanged until then. The box says why it cannot run when it cannot (not linked now, a
+gives the narrower key (no `approve`). Change waits up to a minute for the swap; past that the dialog's footer says the time
+it has until. The box says why it cannot run when it cannot (not linked now, a
 device key already, the giver's own key, the box's own socket, a swap under way).
 
 **The steps.**

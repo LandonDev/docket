@@ -63,7 +63,7 @@ describe("Change to a managed computer", () => {
     await flush();
     fireEvent.click(screen.getByText("Change"));
     await flush();
-    expect(screen.getByText(/to finish\. Until then its key is unchanged\./)).toBeTruthy();
+    expect(screen.getByText(/^It has until .+ to finish$/)).toBeTruthy();
     expect(screen.getByText("Done")).toBeTruthy();
     cleanup();
     render(<ManagedSwapDialog envId="env_pc" name="PC" jobs={jobs} onClose={() => {}} preview={preview()} start={async () => ({ state: "ended", why: "The PC did not finish within 15 minutes. Its key is unchanged." })} />);
