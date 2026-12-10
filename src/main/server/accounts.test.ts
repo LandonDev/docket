@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { configure, pinProfile, pinnedProfile, vault, type ServiceView, type UsageReport } from 'aliax-core'
 import { HeadroomStore } from './headroom'
-import { AccountsService, accountsPusher, ACCOUNTS_PUSH_MS, OUT_RETRY_MS, RESET_GRACE_MS, type AccountsDeps, pickableChange, type PickableChange } from './accounts'
+import { AccountsService, accountsPusher, ACCOUNTS_PUSH_MS, OUT_RETRY_MS, RATE_REFRESH_MS, RESET_GRACE_MS, type AccountsDeps, pickableChange, type PickableChange } from './accounts'
 import type { AccountHeadroom, AccountsSnapshot } from '@shared/accounts'
 
 /**
@@ -470,6 +470,46 @@ describe('AccountsService', () => {
     // A mark on one account names that account alone, on its provider alone.
     expect(moved.at(-1)).toEqual({ codex: new Set(['c@x.com']) })
     expect(usage).toHaveBeenCalled()
+  })
+  it('answer rates and last-seen times alone reach the listeners once a minute; room and windows at once', async () => {
+    ;({ cleanup } = fixture())
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let now = 1_800_000_000_000
+      let room = 0.9
+      let rate = 1
+      const summary = (_id: string, names: string[]): Record<string, AccountHeadroom> =>
+        Object.fromEntries(names.map((n) => [n, { room, ratePerMin: rate, seenAt: now }]))
+      const { svc } = service({ now: () => now, headroom: () => ({ summary }) as never })
+      const heard: AccountsSnapshot[] = []
+      svc.onChange((s) => heard.push(s))
+      await svc.rebuildNow()
+      expect(heard).toHaveLength(1)
+      // A busy minute: an answer every second moves the rate and the last-seen time.
+      for (let i = 0; i < 58; i++) {
+        now += 1_000
+        rate++
+        await svc.rebuildNow()
+        await vi.advanceTimersByTimeAsync(1_000)
+      }
+      expect(heard).toHaveLength(1)
+      now += 1_000
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(heard).toHaveLength(2)
+      expect(heard[1].providers.claude.headroom?.['a@x.com']?.ratePerMin).toBe(rate)
+      // Room is what the bar draws: it goes out at once, rates and all.
+      room = 0.5
+      rate++
+      await svc.rebuildNow()
+      expect(heard).toHaveLength(3)
+      expect(heard[2].providers.claude.headroom?.['a@x.com']).toMatchObject({ room: 0.5, ratePerMin: rate })
+      // Nothing pending after that: the timer sends nothing more.
+      await vi.advanceTimersByTimeAsync(RATE_REFRESH_MS * 2)
+      expect(heard).toHaveLength(3)
+      svc.stop()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

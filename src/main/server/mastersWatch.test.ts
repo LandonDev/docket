@@ -488,6 +488,26 @@ describe('mastersBrief', () => {
     expect(briefs.masters[0].blocked).toEqual({ id: 'a', title: 'Settings sheet', why: 'stopped', host: 'box' })
     expect(MasterBriefSchema.safeParse(briefs.masters[0]).success).toBe(true)
   })
+  it('asks every master\'s line at once, and keeps each master\'s own line and threads', async () => {
+    const metas = [meta({ id: 'm1' }), meta({ id: 'm2' }), meta({ id: 'a', isMaster: false, masterId: 'm2', title: 'A', status: 'running' })]
+    const waiting: ((v: { line: string; at: number }) => void)[] = []
+    const asked: string[] = []
+    const answer = mastersBrief({
+      hostId: 'box',
+      listRaw: () => metas,
+      failure: () => null,
+      batch: () => ({ steps: [], needs: [] }),
+      farThreads: () => [],
+      line: (id) => (asked.push(id), new Promise((resolve) => waiting.push(resolve))),
+      now: () => NOW
+    })
+    await Promise.resolve()
+    expect(asked).toEqual(['m1', 'm2'])
+    waiting[1]({ line: 'Two', at: 2 })
+    waiting[0]({ line: 'One', at: 1 })
+    const briefs = await answer
+    expect(briefs.masters.map((m) => [m.id, m.line, m.threads.map((t) => t.id)])).toEqual([['m1', 'One', []], ['m2', 'Two', ['a']]])
+  })
 })
 
 describe('MastersWatch: the order two hosts answer in at a start (R1-S3)', () => {

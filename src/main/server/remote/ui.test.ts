@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
-import { assetRequestFor, createUiHandler, fencedUnder, mimeFor, rewriteCsp } from './ui'
+import { gunzipSync, zstdDecompressSync } from 'node:zlib'
+import { assetRequestFor, codingFor, createUiHandler, etagMatches, fencedUnder, mimeFor, rewriteCsp, UiFileCache } from './ui'
 
 const INDEX = `<!doctype html><html><head><meta charset="UTF-8" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; media-src 'self' tempcode-asset:; frame-src tempcode-asset:" />
@@ -78,6 +79,7 @@ class FakeRes extends Writable {
   status = 0
   headers: Record<string, string | number> = {}
   body = ''
+  raw = Buffer.alloc(0)
   writeHead(status: number, headers: Record<string, string | number>): this {
     this.status = status
     this.headers = headers
@@ -85,16 +87,23 @@ class FakeRes extends Writable {
   }
   _write(chunk: Buffer, _enc: string, cb: () => void): void {
     this.body += chunk.toString()
+    this.raw = Buffer.concat([this.raw, chunk])
     cb()
   }
 }
 
-async function serve(path: string, rendererDir: string, signedIn: boolean | 'refused' = true, assets?: (r: Request) => Promise<Response>): Promise<FakeRes> {
-  const handler = createUiHandler({ rendererDir, assets })
+async function serve(
+  path: string,
+  rendererDir: string,
+  signedIn: boolean | 'refused' = true,
+  assets?: (r: Request) => Promise<Response>,
+  headers: Record<string, string> = {},
+  handler = createUiHandler({ rendererDir, assets })
+): Promise<FakeRes> {
   const res = new FakeRes()
   const done = new Promise<void>((resolve) => res.on('finish', resolve))
   const answered = await handler({
-    req: { method: 'GET', headers: {}, url: path } as never,
+    req: { method: 'GET', headers, url: path } as never,
     res: res as never,
     path,
     query: new URLSearchParams(),
@@ -173,5 +182,87 @@ describe('createUiHandler: the lazy chunks over /ui', () => {
   it('a chunk that is not on disk is 404', async () => {
     const res = await serve('/ui/assets/Nope-000.js', dir)
     expect(res.status).toBe(404)
+  })
+})
+
+describe('createUiHandler: compression and revalidation', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-ui-z-'))
+  mkdirSync(join(dir, 'assets'))
+  writeFileSync(join(dir, 'index.html'), '<!doctype html>')
+  const chunk = 'export const x = "' + 'abc'.repeat(4000) + '"'
+  writeFileSync(join(dir, 'assets', 'big-abc.js'), chunk)
+  writeFileSync(join(dir, 'boot.js'), 'boot()')
+  writeFileSync(join(dir, 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+
+  it('reads Accept-Encoding: zstd first, q=0 refused, * taken as gzip', () => {
+    expect(codingFor('gzip, deflate, br, zstd')).toBe('zstd')
+    expect(codingFor('gzip, deflate, br, zstd', false)).toBe('gzip')
+    expect(codingFor('zstd;q=0, gzip;q=0.5')).toBe('gzip')
+    expect(codingFor('gzip;q=0')).toBeNull()
+    expect(codingFor('*')).toBe('gzip')
+    expect(codingFor(undefined)).toBeNull()
+    expect(etagMatches('"a", W/"b"', '"b"')).toBe(true)
+    expect(etagMatches('*', '"b"')).toBe(true)
+    expect(etagMatches('"a"', '"b"')).toBe(false)
+  })
+
+  it('sends a chunk gzipped or as zstd, its own tag per coding, and as it is to a client that takes neither', async () => {
+    const handler = createUiHandler({ rendererDir: dir })
+    const gz = await serve('/ui/assets/big-abc.js', dir, true, undefined, { 'accept-encoding': 'gzip' }, handler)
+    expect(gz.headers['Content-Encoding']).toBe('gzip')
+    expect(gz.headers.Vary).toBe('Accept-Encoding')
+    expect(Number(gz.headers['Content-Length'])).toBe(gz.raw.length)
+    expect(gz.raw.length).toBeLessThan(chunk.length / 10)
+    expect(gunzipSync(gz.raw).toString()).toBe(chunk)
+    const zs = await serve('/ui/assets/big-abc.js', dir, true, undefined, { 'accept-encoding': 'gzip, zstd' }, handler)
+    expect(zs.headers['Content-Encoding']).toBe('zstd')
+    expect(zstdDecompressSync(zs.raw).toString()).toBe(chunk)
+    const plain = await serve('/ui/assets/big-abc.js', dir, true, undefined, {}, handler)
+    expect(plain.headers['Content-Encoding']).toBeUndefined()
+    expect(plain.body).toBe(chunk)
+    expect(new Set([gz.headers.ETag, zs.headers.ETag, plain.headers.ETag]).size).toBe(3)
+  })
+
+  it('a file not hashed is revalidated: its tag answers 304, a changed file a new tag', async () => {
+    const handler = createUiHandler({ rendererDir: dir })
+    const first = await serve('/ui/boot.js', dir, true, undefined, {}, handler)
+    expect(first.headers['Cache-Control']).toBe('no-cache')
+    const tag = String(first.headers.ETag)
+    const again = await serve('/ui/boot.js', dir, true, undefined, { 'if-none-match': tag }, handler)
+    expect(again.status).toBe(304)
+    expect(again.raw.length).toBe(0)
+    expect(again.headers.ETag).toBe(tag)
+    writeFileSync(join(dir, 'boot.js'), 'boot(2)')
+    utimesSync(join(dir, 'boot.js'), new Date(), new Date(Date.now() + 5_000))
+    const changed = await serve('/ui/boot.js', dir, true, undefined, { 'if-none-match': tag }, handler)
+    expect(changed.status).toBe(200)
+    expect(changed.body).toBe('boot(2)')
+    expect(changed.headers.ETag).not.toBe(tag)
+  })
+
+  it('a picture goes as it is, with no Vary', async () => {
+    const png = await serve('/ui/logo.png', dir, true, undefined, { 'accept-encoding': 'gzip' })
+    expect(png.headers['Content-Encoding']).toBeUndefined()
+    expect(png.headers.Vary).toBeUndefined()
+    expect(png.raw.length).toBe(4)
+  })
+
+  it('the cache holds no more than its bound, the least recently used out first', async () => {
+    const cache = new UiFileCache(chunk.length * 2 + 10)
+    const files = ['a', 'b', 'c'].map((n) => {
+      const file = join(dir, `lru-${n}.js`)
+      writeFileSync(file, chunk)
+      return file
+    })
+    const st = (i: number) => ({ ino: i, size: chunk.length, mtimeMs: 1 })
+    await cache.read(files[0], st(0))
+    await cache.read(files[1], st(1))
+    await cache.read(files[0], st(0))
+    await cache.read(files[2], st(2))
+    expect(cache.bytes).toBeLessThanOrEqual(chunk.length * 2 + 10)
+    // b was the oldest: it goes, a stays.
+    const a = await cache.read(files[0], st(0))
+    expect(cache.bytes).toBe(chunk.length * 2)
+    expect(a.raw.length).toBe(chunk.length)
   })
 })

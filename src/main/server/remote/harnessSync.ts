@@ -16,6 +16,7 @@ import {
 } from '@shared/contract-harness'
 import historyMap from '../../../../scripts/box/history-map.json'
 import { parseMapping, remapper, stripSlash, type HistoryMapping } from '../pathMap'
+import { PersistedHashCache } from './hashCacheFile'
 import { hostPressure, once, PRESSURE_MARK, realSpellingOf, slicer, type Probe } from './offLoop'
 import {
   CLAUDE_JSON,
@@ -31,8 +32,8 @@ import {
   ruleRoot,
   setCounts,
   sha256,
+  sha256Off,
   translatable,
-  type HashCache,
   type SetRule
 } from './harnessSet'
 import type { Peers } from './peers'
@@ -203,8 +204,12 @@ export function stripHostBoundToml(text: string): { text: string; dropped: strin
   return dropped.length ? { text: kept.join('\n'), dropped } : { text, dropped }
 }
 
+/** How many landed files a manifest checks at once. */
+const INTACT_BATCH = 32
+
 export class HarnessSync {
-  private readonly cache = new Map<string, { size: number; mtimeMs: number; ino: number; sha: string }>()
+  /** The sender's hashes by real path, kept on disk across restarts (hashCacheFile.ts). */
+  private readonly cache: PersistedHashCache
   private readonly syncing = new Map<string, Promise<void>>()
   private readonly again = new Set<string>()
   /** Per host, the digest of the last manifest it committed: a watch event with nothing new sends nothing. */
@@ -217,7 +222,9 @@ export class HarnessSync {
   private queue: Promise<unknown> = Promise.resolve()
   private closed = false
 
-  constructor(private readonly deps: HarnessSyncDeps) {}
+  constructor(private readonly deps: HarnessSyncDeps) {
+    this.cache = new PersistedHashCache(join(deps.dataDir, 'harness-sync', 'hash-cache.json'))
+  }
 
   private get rules(): readonly SetRule[] {
     return this.deps.rules ?? HARNESS_SET
@@ -397,7 +404,10 @@ export class HarnessSync {
     const link = this.deps.peers.get(environmentId)
     if (!link?.connected) return
     const home = this.home()
-    const manifest = await buildManifest(home, { rules: this.rules, cache: this.cache as HashCache })
+    await this.cache.load()
+    const walk = this.cache.walking()
+    const manifest = await buildManifest(home, { rules: this.rules, cache: walk.cache })
+    walk.done()
     this.skipped = manifest.skipped.length
     const digest = sha256(JSON.stringify([manifest.entries, manifest.claudeJson ?? null]))
     // A watch event that changed nothing in the set (a write the set filters out) sends nothing.
@@ -505,6 +515,8 @@ export class HarnessSync {
 
   /** A manifest under way here: one at a time, and a second is asked to come back later. */
   private receiving = false
+  /** A ledger entry took a touched file's new time during this manifest. */
+  private restamped = false
 
   async handleManifest(params: HarnessManifestParams): Promise<HarnessManifestAnswer> {
     if (params.entries.length > HARNESS_MAX_ENTRIES) throw new Error(`harness.manifest: ${params.entries.length} files is over the ${HARNESS_MAX_ENTRIES} one sync takes`)
@@ -559,12 +571,22 @@ export class HarnessSync {
       }
       entries.set(entry.relPath, entry)
     }
+    // Each landed file's lstat in batches: one at a time, 3,000 of them held a manifest over a second on the box.
     const need: string[] = []
-    for (const [relPath, entry] of entries) {
+    const listed = [...entries]
+    for (let i = 0; i < listed.length; i += INTACT_BATCH) {
       await slice()
-      const had = ledger.files[relPath]
-      const wantTx = translatable(relPath, entry.size) ? tx : ''
-      if (!had || had.src !== entry.sha256 || had.mode !== (entry.mode & 0o777) || (wantTx && had.tx !== wantTx) || !(await this.intact(relPath, had))) need.push(relPath)
+      const batch = listed.slice(i, i + INTACT_BATCH)
+      const needed = await Promise.all(batch.map(async ([relPath, entry]) => {
+        const had = ledger.files[relPath]
+        const wantTx = translatable(relPath, entry.size) ? tx : ''
+        return !had || had.src !== entry.sha256 || had.mode !== (entry.mode & 0o777) || (wantTx && had.tx !== wantTx) || !(await this.intact(relPath, had))
+      }))
+      batch.forEach(([relPath], k) => needed[k] && need.push(relPath))
+    }
+    if (this.restamped) {
+      this.restamped = false
+      await this.saveLedger(ledger)
     }
     if (retired) this.log(`${retired} files under retired skill roots ignored (skills come from the store)`)
     const remove = Object.keys(ledger.files).filter((relPath) => !entries.has(relPath))
@@ -584,7 +606,12 @@ export class HarnessSync {
     if (!st.isFile()) return false
     if (st.size === had.size && Math.floor(st.mtimeMs) === Math.floor(had.mtimeMs)) return true
     try {
-      return sha256(await readFile(join(this.home(), relPath))) === had.landed
+      if ((await sha256Off(await readFile(join(this.home(), relPath)))) !== had.landed) return false
+      // Touched, not changed: the entry takes the file's new time, so the next manifest reads it no more.
+      had.size = st.size
+      had.mtimeMs = st.mtimeMs
+      this.restamped = true
+      return true
     } catch {
       return false
     }
@@ -768,6 +795,7 @@ export class HarnessSync {
   close(): void {
     this.closed = true
     this.stopWatching()
+    void this.cache.close()
   }
 }
 

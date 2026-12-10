@@ -508,19 +508,84 @@ export class BatchTimeline {
   }
 }
 
+/** Masters whose timeline rows a host holds in memory (`TimelineRows`), the least lately read let go first. */
+export const TIMELINE_HELD_MASTERS = 32
+
+/**
+ * A master's TIMELINE_ROWS_SQL rows, held from its newest row down as far as a page has needed. The read they
+ * stand for walks the log newest first through json_extract until a page is full: 0.6 to 1.8 s on the reader worker
+ * for a master of 100k to 234k rows that holds 84 to 342 timeline rows, and the whole log for one with fewer than a
+ * page. Held, a page reads only the rows appended since (by seq, from the index) and, going back, only the part of
+ * the log no page has walked yet. Answers are the read's own: newest first by seq, `before` and `since` on the
+ * row's time. A row's time is settled before the first read (`settleStatusTimes` in `page`), and rows are never
+ * rewritten after; a log that shrank below what is held (its thread deleted) is read again from its end.
+ */
+export class TimelineRows {
+  /** `rows` oldest first, every timeline row with seq in [low, top]; `whole` once low reached the log's start. */
+  private readonly held = new Map<string, { top: number; low: number; whole: boolean; rows: EventRow[] }>()
+  private readonly busy = new Map<string, Promise<unknown>>()
+
+  constructor(
+    private readonly store: Pick<Store, 'readRows' | 'lastSeq'>,
+    private readonly max = TIMELINE_HELD_MASTERS
+  ) {}
+
+  /** The master's timeline rows older than `before` and not before `since`, newest first, `limit` at most. One read a master at a time. */
+  read(masterId: string, before: number, limit: number, since = 0): Promise<EventRow[]> {
+    const prior = this.busy.get(masterId) ?? Promise.resolve()
+    const next = prior.then(
+      () => this.answer(masterId, before, limit, since),
+      () => this.answer(masterId, before, limit, since)
+    )
+    this.busy.set(masterId, next)
+    void next.finally(() => this.busy.get(masterId) === next && this.busy.delete(masterId)).catch(() => {})
+    return next
+  }
+
+  private async answer(masterId: string, before: number, limit: number, since: number): Promise<EventRow[]> {
+    const last = this.store.lastSeq(masterId)
+    let held = this.held.get(masterId)
+    if (!held || held.top > last) held = { top: last, low: last + 1, whole: last === 0, rows: [] }
+    if (last > held.top) {
+      const fresh = await this.store.readRows(masterId, { afterSeq: held.top, throughSeq: last, limit: -1, whereSql: TIMELINE_ROWS_SQL })
+      held.rows = held.rows.concat(fresh)
+      held.top = last
+    }
+    this.held.delete(masterId)
+    this.held.set(masterId, held)
+    while (this.held.size > this.max) this.held.delete(this.held.keys().next().value!)
+    const out: EventRow[] = []
+    let i = held.rows.length - 1
+    for (;;) {
+      for (; i >= 0 && out.length < limit; i--) {
+        const row = held.rows[i]
+        if (row.ts < before && row.ts >= since) out.push(row)
+      }
+      if (out.length >= limit || held.whole) return out
+      // Further back than anything held: the next stretch of the log, as many rows as the page still lacks.
+      const want = Math.max(limit - out.length, TIMELINE_PAGE)
+      const older = await this.store.readRows(masterId, { afterSeq: 0, throughSeq: held.low - 1, limit: want, newest: true, whereSql: TIMELINE_ROWS_SQL })
+      if (older.length < want) held.whole = true
+      if (older.length) held.low = older[older.length - 1].seq
+      held.rows = older.reverse().concat(held.rows)
+      i = older.length - 1
+    }
+  }
+}
+
 /** The timeline over this host's registry and store, as server/index.ts wires it. Call `attach()` to follow. */
 export function hostBatchTimeline(
   registry: { get(id: string): SessionMeta | null; onMeta(listener: (meta: SessionMeta) => void): () => void; onEvent?(listener: (row: EventRow) => void): () => void },
-  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock' | 'settleStatusTimes' | 'setStatusFloor'>>,
+  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows' | 'lastSeq'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock' | 'settleStatusTimes' | 'setStatusFloor'>>,
   farWork?: BatchTimelineDeps['farWork']
 ): BatchTimeline {
+  const rows = new TimelineRows(store)
   return new BatchTimeline({
     store,
     ...(farWork ? { farWork } : {}),
     meta: (id) => registry.get(id),
     onEvent: registry.onEvent ? (listener) => registry.onEvent!(listener) : undefined,
-    readMasterRows: (masterId, before, limit, since = 0) =>
-      store.readRows(masterId, { afterSeq: 0, limit, newest: true, whereSql: `ts < ${Math.floor(before)} AND ts >= ${Math.floor(since)} AND (${TIMELINE_ROWS_SQL})` }),
+    readMasterRows: (masterId, before, limit, since = 0) => rows.read(masterId, before, limit, since),
     onMeta: (listener) => registry.onMeta(listener)
   })
 }

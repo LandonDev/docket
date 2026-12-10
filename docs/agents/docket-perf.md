@@ -87,6 +87,37 @@ settled= recalcs= awaited=` line for the place switch's caller. It stamps two fr
 or nav mutation and records the last mutation before 500 ms of quiet. The app has no trace or wait signal at
 that call, so `recalcs` and `awaited` read `unknown`. `bun scripts/perf/stall-report.ts` reads these lines.
 
+## The host's background work
+
+What a host does with no one asking: syncs, pushes, git polls and the answers a master's board waits on.
+
+- **Sync hashes survive a restart.** memorySync.ts and harnessSync.ts keep each file's sha256 in
+  `<userData>/memory-sync/hash-cache.json` and `<userData>/harness-sync/hash-cache.json`
+  (remote/hashCacheFile.ts `PersistedHashCache`). A hash counts only while the file's dev, inode, size and mtime
+  all match; a file changed in the 2 s before a save is left out of it, and past 50,000 entries nothing is written.
+  Hashing reads off the loop; harness walks `lstat` 32 files at a time. 2,500 files: 336 ms cold, 98 ms after a
+  restart with none hashed again (the box paid 3.2 s for 2,491 before), the loop never held over 2.6 ms.
+- **Rates wait a minute.** accounts.ts's push digest leaves out each window's `ratePerMin` and `seenAt`
+  (`snapshotDigest(snap, false)`); a change in those alone goes out at most every 60 s (`RATE_REFRESH_MS`), any
+  other change at once. The wire is the same. A busy minute with four sockets: 52 pushes and 68.6 kB before,
+  8 and 10.5 kB after.
+- **git status reads a fresh index.** Status runs with `GIT_OPTIONAL_LOCKS=0`, so it never writes the index, and a
+  stat-dirty index made it hash every file each poll. After a status whose diff took 250 ms, at most once a minute
+  a repo, gitops.ts `saveIndexRefresh` runs `update-index --refresh` on a hard-linked copy (`GIT_INDEX_FILE`) and
+  renames it over the real one only if the index is unchanged and unlocked (else `raced`). Never in a linked
+  worktree, a folder it cannot write, or on Windows. 5k files: status 21 → 4 ms; 20k: 91 → 27 ms.
+- **The board's answers.** `batch.timeline` holds each master's timeline rows (`TimelineRows`, batchTimeline.ts;
+  32 masters, least lately read let go): a page reads only rows appended since by seq, and going back only log no
+  page has walked. The read it replaces walked the whole log through `json_extract`: 4 to 37 ms a page on the
+  box's largest masters warm, 0.6 to 1.8 s cold, now 0.1 to 0.3 ms. `batch.board` lists the batch, each thread
+  decorated, once (twice on a first open) where it listed it three times: 150 → 50 ms with a 50 ms list.
+  `batch.masters` asks every master's line at once (mastersBrief.ts): 24 masters with a 20 ms read each,
+  489 → 23 ms.
+- **/ui is compressed and cached.** remote/ui.ts sends zstd (level 9) where the browser takes it, else gzip, with
+  an ETag per coding, `Vary: Accept-Encoding` and 304 on a match; compressed files live in a 64 MB LRU, and a
+  file over 8 MB streams with a weak ETag. A first load: 5.8 MB → 1.15 MB (zstd) or 1.30 MB (gzip); a reload
+  answers 304s.
+
 ## Rules a change keeps
 
 - **Rows once, in order.** A transcript's rows fold by seq; pushes are held while a page folds; a held row belongs

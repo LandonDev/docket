@@ -35,8 +35,9 @@ function world(opts: { lastStatus?: EventRow | null; tails?: Record<string, Even
   let readerUp = true
   let readFails = false
   let watched = true
+  let childLists = 0
   const digests = new BoardDigests({
-    children: (masterId) => [...sessions.values()].filter((s) => s.masterId === masterId),
+    children: (masterId) => (childLists++, [...sessions.values()].filter((s) => s.masterId === masterId)),
     meta: (id) => sessions.get(id) ?? null,
     masterOf: (id) => sessions.get(id)?.masterId ?? null,
     todos: () => null,
@@ -107,7 +108,10 @@ function world(opts: { lastStatus?: EventRow | null; tails?: Record<string, Even
     get now() {
       return now
     },
-    unwatch: () => (watched = false)
+    unwatch: () => (watched = false),
+    get childLists() {
+      return childLists
+    }
   }
 }
 
@@ -133,6 +137,16 @@ describe("a master's status on its board", () => {
     await w.digests.board('m', () => state)
     // Read once each: the master's for the head, and each child's for when its row's line was said.
     expect([...w.lastStatusReads].sort()).toEqual(['a', 'b', 'm'])
+  })
+
+  it('lists the batch, each thread decorated, once a board once the head is read', async () => {
+    const w = world({ lastStatus: { sessionId: 'm', seq: 9, ts: 95 * MIN, event: { type: 'status-update', line: 'Two building.' } } })
+    await w.digests.board('m', () => state)
+    // The first: once to start the threads' reads before the wait for the head, once for the answer.
+    expect(w.childLists).toBe(2)
+    const board = await w.digests.board('m', () => state)
+    expect(w.childLists).toBe(3)
+    expect(board.status).toMatchObject({ line: 'Two building.', movedAt: 90 * MIN })
   })
 
   it("a head read that cannot be made now (the reader down) keeps no \"none\": the next ask reads it (G R3-O3)", async () => {

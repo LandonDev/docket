@@ -1,8 +1,11 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { lifeosAddress, withLifeosConnect } from '@shared/pagePolicy'
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, statSync, type Stats } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
+import { promisify } from 'node:util'
+import * as zlib from 'node:zlib'
 import { ASSET_SCHEME } from '@shared/assets'
 import type { RequestContext, UiHandler } from './listener'
 import { notFound } from './listener'
@@ -39,6 +42,118 @@ const MIME: Record<string, string> = {
 
 export function mimeFor(path: string): string | undefined {
   return MIME[extname(path).toLowerCase()]
+}
+
+/** Text the wire shrinks; pictures and woff fonts are packed already. */
+const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.html', '.json', '.map', '.svg', '.wasm', '.ttf', '.ico'])
+
+export type Coding = 'zstd' | 'gzip'
+
+const gzip = promisify(zlib.gzip)
+const zstd = typeof zlib.zstdCompress === 'function' ? promisify(zlib.zstdCompress) : null
+
+/** The coding a request's Accept-Encoding takes, zstd first where this Node has it; null sends the file as it is. */
+export function codingFor(accept: string | string[] | undefined, withZstd = zstd !== null): Coding | null {
+  const taken = new Set<string>()
+  for (const part of (Array.isArray(accept) ? accept.join(',') : (accept ?? '')).split(',')) {
+    const [name, ...params] = part.trim().toLowerCase().split(';')
+    const q = params.map((x) => /^\s*q=([\d.]+)\s*$/.exec(x)?.[1]).find((x) => x !== undefined)
+    if (name && (q === undefined || Number(q) > 0)) taken.add(name)
+  }
+  if (withZstd && taken.has('zstd')) return 'zstd'
+  return taken.has('gzip') || taken.has('*') ? 'gzip' : null
+}
+
+/** An If-None-Match that names this ETag, or is `*`. */
+export function etagMatches(header: string | string[] | undefined, etag: string): boolean {
+  if (!header) return false
+  const bare = etag.replace(/^W\//, '')
+  return (Array.isArray(header) ? header.join(',') : header).split(',').some((t) => {
+    const tag = t.trim()
+    return tag === '*' || tag.replace(/^W\//, '') === bare
+  })
+}
+
+/** A file past this is streamed as before: no copy in memory, a weak ETag from its size and time. */
+const PACK_MAX_FILE = 8 * 1024 * 1024
+
+interface Packed {
+  etag: string
+  raw: Buffer
+  coded: Partial<Record<Coding, Promise<Buffer>>>
+  bytes: number
+}
+
+/**
+ * The renderer's files as served over /ui: each read once, its ETag a hash of
+ * its bytes, and its gzip or zstd made once per coding off the loop (zlib's
+ * pool). Keyed by path, inode, size and mtime, so a rebuilt file is a new
+ * entry; least recently used first out past `maxBytes`.
+ */
+export class UiFileCache {
+  private entries = new Map<string, Promise<Packed>>()
+  private sizes = new Map<string, number>()
+  private total = 0
+
+  constructor(private readonly maxBytes = 64 * 1024 * 1024) {}
+
+  get bytes(): number {
+    return this.total
+  }
+
+  async read(file: string, st: Pick<Stats, 'ino' | 'size' | 'mtimeMs'>): Promise<Packed> {
+    const key = `${file}\0${st.ino}\0${st.size}\0${st.mtimeMs}`
+    let entry = this.entries.get(key)
+    if (entry) {
+      this.entries.delete(key)
+      this.entries.set(key, entry)
+      return entry
+    }
+    entry = readFile(file).then((raw) => ({
+      etag: `"${createHash('sha256').update(raw).digest('base64url').slice(0, 27)}"`,
+      raw,
+      coded: {},
+      bytes: raw.length
+    }))
+    this.entries.set(key, entry)
+    entry.then((packed) => this.grew(key, packed.bytes), () => this.drop(key))
+    return entry
+  }
+
+  async coded(file: string, st: Pick<Stats, 'ino' | 'size' | 'mtimeMs'>, coding: Coding): Promise<Buffer> {
+    const packed = await this.read(file, st)
+    const key = `${file}\0${st.ino}\0${st.size}\0${st.mtimeMs}`
+    let body = packed.coded[coding]
+    if (!body) {
+      // Made once a file: zstd at 9 is 14% under gzip on the first load's 5.8 MB, in 90 ms off the loop.
+      body = coding === 'zstd' && zstd ? zstd(packed.raw, { params: { [zlib.constants.ZSTD_c_compressionLevel]: 9 } }) : gzip(packed.raw)
+      packed.coded[coding] = body
+      body.then(
+        (out) => {
+          packed.bytes += out.length
+          this.grew(key, packed.bytes)
+        },
+        () => delete packed.coded[coding]
+      )
+    }
+    return body
+  }
+
+  private grew(key: string, bytes: number): void {
+    if (!this.entries.has(key)) return
+    this.total += bytes - (this.sizes.get(key) ?? 0)
+    this.sizes.set(key, bytes)
+    for (const old of this.entries.keys()) {
+      if (this.total <= this.maxBytes || old === key) break
+      this.drop(old)
+    }
+  }
+
+  private drop(key: string): void {
+    this.entries.delete(key)
+    this.total -= this.sizes.get(key) ?? 0
+    this.sizes.delete(key)
+  }
 }
 
 /** A path under `root`, or null when `pathname` escapes it (same rule as assets.ts's fenced). */
@@ -103,6 +218,7 @@ function send(res: RequestContext['res'], status: number, body: string, type: st
 export function createUiHandler(options: UiOptions): UiHandler {
   const root = resolve(options.rendererDir)
   const indexPath = join(root, 'index.html')
+  const files = new UiFileCache()
   return async (ctx) => {
     const { req, res, path } = ctx
     if (req.method !== 'GET' && req.method !== 'HEAD') return false
@@ -186,13 +302,34 @@ export function createUiHandler(options: UiOptions): UiHandler {
     if (!st.isFile()) return void notFound(res), true
     const headers: Record<string, string> = {
       'Content-Type': mimeFor(file) ?? 'application/octet-stream',
-      'Content-Length': String(st.size),
-      // Vite hashes everything under assets/; the rest (boot.js, the logo) is revalidated.
+      // Vite hashes everything under assets/; the rest (boot.js, the logo) is revalidated by its ETag.
       'Cache-Control': path.startsWith('/ui/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
     }
-    res.writeHead(200, headers)
-    if (req.method === 'HEAD') return void res.end(), true
-    createReadStream(file).pipe(res)
+    if (st.size > PACK_MAX_FILE) {
+      headers.ETag = `W/"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`
+      if (etagMatches(req.headers['if-none-match'], headers.ETag)) return void notModified(res, headers), true
+      res.writeHead(200, { ...headers, 'Content-Length': String(st.size) })
+      if (req.method === 'HEAD') return void res.end(), true
+      createReadStream(file).pipe(res)
+      return true
+    }
+    const packed = await files.read(file, st)
+    const compressible = COMPRESSIBLE.has(extname(file).toLowerCase())
+    const coding = compressible ? codingFor(req.headers['accept-encoding']) : null
+    if (compressible) headers.Vary = 'Accept-Encoding'
+    // Each coding is its own body, so its own tag.
+    headers.ETag = coding ? packed.etag.replace(/"$/, `-${coding}"`) : packed.etag
+    if (etagMatches(req.headers['if-none-match'], headers.ETag)) return void notModified(res, headers), true
+    const body = coding ? await files.coded(file, st, coding) : packed.raw
+    if (coding) headers['Content-Encoding'] = coding
+    res.writeHead(200, { ...headers, 'Content-Length': String(body.length) })
+    res.end(req.method === 'HEAD' ? undefined : body)
     return true
   }
+}
+
+function notModified(res: RequestContext['res'], headers: Record<string, string>): void {
+  const { 'Content-Type': _type, ...rest } = headers
+  res.writeHead(304, rest)
+  res.end()
 }

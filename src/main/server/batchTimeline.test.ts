@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BatchTimelineSchema, fitLine, type BatchStep, type TimelineEntry } from '@shared/contract-batch'
 import type { AgentEvent, SessionMeta } from '@shared/events'
-import { BatchTimeline, hostBatchTimeline, mergePage, messageLine, rowEntry } from './batchTimeline'
+import { BatchTimeline, TIMELINE_ROWS_SQL, TimelineRows, hostBatchTimeline, mergePage, messageLine, rowEntry } from './batchTimeline'
 import { openDb, Store } from './db'
 import { summaryOrder } from './statusSummary'
 
@@ -386,5 +386,93 @@ describe('the name is a word too (A R9-S4)', () => {
     expect(within).toContain('Export Acme 40k invoice total is done and merged')
     const page = await t.page('m')
     expect(page.entries.find((e) => e.kind === 'landed' && e.sessionId === 'b')?.title).toBe('Export Acme 40k invoice total')
+  })
+})
+
+describe('TimelineRows', () => {
+  /** The read it stands for, straight from the store each time. */
+  const direct = (id: string, before: number, limit: number, since = 0) =>
+    store.readRows(id, { afterSeq: 0, limit, newest: true, whereSql: `ts < ${before} AND ts >= ${since} AND (${TIMELINE_ROWS_SQL})` })
+  const counted = () => {
+    const reads: { afterSeq: number; throughSeq?: number; limit: number }[] = []
+    const rows = new TimelineRows({ lastSeq: (id) => store.lastSeq(id), readRows: (id, opts) => (reads.push(opts), store.readRows(id, opts)) }, 2)
+    return { rows, reads }
+  }
+  const append = (id: string, event: AgentEvent, at: number): void => {
+    const saved = Date.now
+    Date.now = () => at
+    try {
+      store.appendEvent(id, event)
+    } finally {
+      Date.now = saved
+    }
+  }
+  const seqs = (rows: { seq: number }[]) => rows.map((r) => r.seq)
+
+  it('answers as the direct read does, over times out of order, while rows are appended', async () => {
+    const { rows } = counted()
+    let seed = 7
+    const rand = () => ((seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31) / 2 ** 31)
+    const fill = (n: number, from: number) => {
+      for (let i = 0; i < n; i++) {
+        const at = from + i * 10 + Math.floor(rand() * 40) - 20
+        const pick = rand()
+        const event =
+          pick < 0.2
+            ? { type: 'status-update', line: `s${i}` }
+            : pick < 0.3
+              ? { type: 'user-text', text: `m${i}`, by: { kind: 'owner' } }
+              : pick < 0.35
+                ? { type: 'status-update', line: '' }
+                : { type: 'assistant-text', text: `a${i}`, delta: false }
+        append('m', event as AgentEvent, at)
+      }
+    }
+    fill(600, 1_000)
+    for (const [before, limit, since] of [
+      [Number.MAX_SAFE_INTEGER, 50, 0],
+      [3_000, 50, 0],
+      [Number.MAX_SAFE_INTEGER, 1_000, 0],
+      [4_000, 3, 2_000],
+      [1_500, 50, 1_200]
+    ])
+      expect(seqs(await rows.read('m', before, limit, since))).toEqual(seqs(await direct('m', before, limit, since)))
+    fill(200, 7_000)
+    for (const [before, limit] of [[Number.MAX_SAFE_INTEGER, 50], [7_500, 20], [2_000, 1_000]])
+      expect(seqs(await rows.read('m', before, limit))).toEqual(seqs(await direct('m', before, limit)))
+  })
+
+  it('reads only the rows appended since, and walks back only once', async () => {
+    const { rows, reads } = counted()
+    for (let i = 0; i < 300; i++) append('m', { type: 'status-update', line: `s${i}` } as AgentEvent, 1_000 + i)
+    expect(await rows.read('m', Number.MAX_SAFE_INTEGER, 50)).toHaveLength(50)
+    expect(reads).toHaveLength(1)
+    reads.length = 0
+    expect(await rows.read('m', Number.MAX_SAFE_INTEGER, 50)).toHaveLength(50)
+    expect(reads).toEqual([])
+    append('m', { type: 'status-update', line: 'new' } as AgentEvent, 2_000)
+    const first = await rows.read('m', Number.MAX_SAFE_INTEGER, 50)
+    expect(first[0].event).toMatchObject({ line: 'new' })
+    expect(reads).toEqual([expect.objectContaining({ afterSeq: 300, throughSeq: 301, limit: -1 })])
+    reads.length = 0
+    // The whole log once, then never again.
+    expect(await rows.read('m', Number.MAX_SAFE_INTEGER, 1_000)).toHaveLength(301)
+    expect(await rows.read('m', 1_100, 1_000)).toHaveLength(100)
+    expect(reads.map((r) => r.throughSeq)).toEqual([250])
+  })
+
+  it('reads a log that shrank again from its end, and holds no more masters than it may', async () => {
+    const { rows, reads } = counted()
+    for (const id of ['a', 'b', 'c']) append(id, { type: 'status-update', line: id } as AgentEvent, 1_000)
+    for (const id of ['a', 'b', 'c']) await rows.read(id, Number.MAX_SAFE_INTEGER, 50)
+    reads.length = 0
+    // 'a' was let go for 'c'; 'c' is held.
+    await rows.read('c', Number.MAX_SAFE_INTEGER, 50)
+    expect(reads).toEqual([])
+    await rows.read('a', Number.MAX_SAFE_INTEGER, 50)
+    expect(reads).toHaveLength(1)
+    store.deleteSessionTree('c')
+    ;(store as unknown as { nextSeq: Map<string, number> }).nextSeq.delete('c')
+    expect(await rows.read('c', Number.MAX_SAFE_INTEGER, 50)).toEqual([])
   })
 })

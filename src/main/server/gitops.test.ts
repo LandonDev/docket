@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -332,6 +332,60 @@ describe('the app folder', () => {
     const staged = await git.gitStagedContext(cwd)
     expect(staged.summary).toContain('file.txt')
     expect(staged.summary + staged.patch).not.toContain('.temp-code')
+  })
+})
+
+describe('saveIndexRefresh', () => {
+  const leftovers = async (): Promise<string[]> => (await readdir(join(cwd, '.git'))).filter((n) => n.startsWith('index.') && n !== 'index')
+  // An hour back: a touch git can trust (a time at or past the index's own is racy and checked again each run).
+  const touch = async (name: string): Promise<void> => {
+    const earlier = new Date(Date.now() - 3_600_000)
+    await utimes(join(cwd, name), earlier, earlier)
+  }
+  const touchAll = (): Promise<void> => touch('file.txt')
+
+  it('writes the stat data status could not, leaves real changes alone, and then has nothing to write', async () => {
+    // Committed with an old time: an entry stamped in the same second as the index is racy, and git writes it again each run.
+    await write('other.txt', 'o\n')
+    await touch('other.txt')
+    await commit('other')
+    await touchAll()
+    await write('other.txt', 'changed\n')
+    await touch('other.txt')
+    const before = await stat(join(cwd, '.git', 'index'))
+    expect(await git.saveIndexRefresh(join(cwd))).toBe('saved')
+    expect((await stat(join(cwd, '.git', 'index'))).ino).not.toBe(before.ino)
+    expect(await leftovers()).toEqual([])
+    // The touched file is clean in the index's own eyes now: diff-files reads stat data alone.
+    expect(command(cwd, 'diff-files', '--name-only')).toBe('other.txt')
+    expect((await git.gitDiffIndex(cwd)).files.map((f) => f.relative)).toEqual(['other.txt'])
+    expect(await git.saveIndexRefresh(cwd)).toBe('clean')
+    expect(await leftovers()).toEqual([])
+  })
+
+  it('never writes while his git holds index.lock, and never over an index that changed under it', async () => {
+    await touchAll()
+    await writeFile(join(cwd, '.git', 'index.lock'), '')
+    expect(await git.saveIndexRefresh(cwd)).toBe('skipped')
+    await rm(join(cwd, '.git', 'index.lock'))
+    const raced = await git.saveIndexRefresh(cwd, async () => {
+      await write('staged.txt', 's\n')
+      command(cwd, 'add', 'staged.txt')
+    })
+    expect(raced).toBe('raced')
+    expect(command(cwd, 'diff', '--cached', '--name-only')).toBe('staged.txt')
+    // The lock taken in the window is refused too.
+    expect(await git.saveIndexRefresh(cwd, async () => void (await writeFile(join(cwd, '.git', 'index.lock'), '')))).toBe('raced')
+    await rm(join(cwd, '.git', 'index.lock'))
+    expect(await leftovers()).toEqual([])
+  })
+
+  it('leaves a linked worktree and a folder outside git alone', async () => {
+    const tree = join(root, 'tree')
+    command(cwd, 'worktree', 'add', '-q', '-b', 'side', tree)
+    await utimes(join(tree, 'file.txt'), new Date(Date.now() + 60_000), new Date(Date.now() + 60_000))
+    expect(await git.saveIndexRefresh(tree)).toBe('skipped')
+    expect(await git.saveIndexRefresh(join(root))).toBe('skipped')
   })
 })
 

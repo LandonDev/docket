@@ -1,7 +1,8 @@
-import { createHash } from 'node:crypto'
+import { createHash, webcrypto } from 'node:crypto'
 import { accessSync, constants, readdirSync, statSync, type Stats } from 'node:fs'
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { untilLoopIdle } from '../stalls'
+import { slicer } from './offLoop'
 import { delimiter, dirname, join, posix, sep } from 'node:path'
 import type { HarnessClaudeJson, HarnessEntry } from '@shared/contract-harness'
 import { isSecretPath, validRelPath } from '@shared/secretPaths'
@@ -122,6 +123,10 @@ export function decodeText(buf: Buffer): string | null {
 
 export const sha256 = (buf: Buffer | string): string => createHash('sha256').update(buf).digest('hex')
 
+/** A file's hash off the loop once it is large enough to hold it (WebCrypto digests on a worker thread). */
+export const sha256Off = async (buf: Buffer): Promise<string> =>
+  buf.length < 256 * 1024 ? sha256(buf) : Buffer.from(await webcrypto.subtle.digest('SHA-256', buf)).toString('hex')
+
 /**
  * A Mach-O file (thin, either byte order, or a universal binary): a macOS
  * executable that no other host can run. Never sent, never landed, whatever
@@ -145,14 +150,20 @@ export interface HashEntry {
   size: number
   mtimeMs: number
   ino: number
+  dev: number
   sha: string
   /** The bytes are a Mach-O file: remembered so the file is not read again. */
   native?: boolean
 }
 
 export function manifestHash(st: Stats, data: Buffer, sha: string): HashEntry {
-  return { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino, sha, ...(isMachO(data) ? { native: true } : {}) }
+  return { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino, dev: st.dev, sha, ...(isMachO(data) ? { native: true } : {}) }
 }
+
+/** The same file as when its hash was taken: its device, inode, size and time (a file put in its place by a rename
+ *  is another file, whatever its time says). */
+export const sameFile = (hit: HashEntry | undefined, st: Pick<Stats, 'dev' | 'ino' | 'size' | 'mtimeMs'>): hit is HashEntry =>
+  !!hit && hit.dev === st.dev && hit.ino === st.ino && hit.size === st.size && hit.mtimeMs === st.mtimeMs
 
 export interface HashCache {
   get(key: string): HashEntry | undefined
@@ -201,6 +212,8 @@ export async function buildManifest(
   const rules = opts.rules ?? HARNESS_SET
   const maxBytes = opts.maxBytes ?? MAX_FILE_BYTES
   const between = opts.between ?? (() => untilLoopIdle())
+  // Hashing between directories gives the loop a turn too: one skills dir can hold hundreds of files.
+  const slice = slicer()
   const entries: HarnessEntry[] = []
   const skipped: Skipped[] = []
   const files: ManifestFile[] = []
@@ -231,7 +244,8 @@ export async function buildManifest(
       return
     }
     let hit = opts.cache?.get(real)
-    if (!(hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs && hit.ino === st.ino)) {
+    if (!sameFile(hit, st)) {
+      await slice()
       let data: Buffer
       try {
         data = await readFile(abs)
@@ -239,7 +253,7 @@ export async function buildManifest(
         recordFile(file, undefined)
         return
       }
-      hit = manifestHash(st, data, sha256(data))
+      hit = manifestHash(st, data, await sha256Off(data))
       opts.cache?.set(real, hit)
     }
     recordFile(file, hit)

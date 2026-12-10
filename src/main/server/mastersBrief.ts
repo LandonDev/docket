@@ -48,11 +48,20 @@ export async function mastersBrief(deps: MastersBriefDeps): Promise<MasterBriefs
   const out = raw
     .filter((s) => s.masterId && !mine.has(s.masterId) && !s.parentId && !s.archived && threadOut(s.status))
     .map((s) => ({ id: s.id, title: s.title, status: s.status as string, masterId: s.masterId! }))
-  for (const meta of raw) {
-    if (!meta.isMaster || meta.archived || meta.parentId) continue
-    const line = await deps.line(meta.id).catch(() => null)
+  const metas = raw.filter((s) => mine.has(s.id))
+  // Every line asked at once: each may wait on the reader worker, and one after another they added up to seconds.
+  const lines = await Promise.all(metas.map((meta) => deps.line(meta.id).catch(() => null)))
+  const own = new Map<string, { id: string; title: string; status: string; host: string }[]>()
+  for (const s of raw) {
+    if (!s.masterId || !mine.has(s.masterId) || s.parentId || s.archived) continue
+    let list = own.get(s.masterId)
+    if (!list) own.set(s.masterId, (list = []))
+    list.push({ id: s.id, title: s.title, status: s.status as string, host: deps.hostId })
+  }
+  metas.forEach((meta, i) => {
+    const line = lines[i]
     const all = [
-      ...raw.filter((s) => s.masterId === meta.id && !s.parentId && !s.archived).map((s) => ({ id: s.id, title: s.title, status: s.status as string, host: deps.hostId })),
+      ...(own.get(meta.id) ?? []),
       ...deps.farThreads(meta.id).map((r) => ({ id: r.sessionId, title: r.title, status: r.status, host: r.environmentId }))
     ]
     const threads = all.filter((t) => threadOut(t.status))
@@ -62,9 +71,9 @@ export async function mastersBrief(deps: MastersBriefDeps): Promise<MasterBriefs
     const landed = landedOf(batch.landed, named, batch.finishedAt, batch.landedCount)
     const blocked = blockedOf(batch.blocked, named)
     const finish = deps.finish?.(meta.id) ?? null
-    const { seen: _seen, ...own } = briefOfMeta({ ...meta, failure: deps.failure(meta.id) })
-    masters.push({ ...own, needs, failedStep, ...(runningStep ? { runningStep } : {}), threads, line: line?.line ?? null, lineAt: line?.at ?? null, ...(landed ? { landed } : {}), ...(blocked ? { blocked } : {}), ...(finish ? { eta: finish } : {}) })
-  }
+    const { seen: _seen, ...brief } = briefOfMeta({ ...meta, failure: deps.failure(meta.id) })
+    masters.push({ ...brief, needs, failedStep, ...(runningStep ? { runningStep } : {}), threads, line: line?.line ?? null, lineAt: line?.at ?? null, ...(landed ? { landed } : {}), ...(blocked ? { blocked } : {}), ...(finish ? { eta: finish } : {}) })
+  })
   // With a finish to give, this host also pushes its moves (`master-eta`, index.ts): a reader may show it as current.
   return { masters, out, ...(deps.finish ? { etaLive: true as const } : {}) }
 }

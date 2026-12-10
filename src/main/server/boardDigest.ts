@@ -288,12 +288,16 @@ export class BoardDigests {
         })
       }
     }
-    read(this.deps.children(masterId))
-    // The one wait comes before anything is captured: the answer is one moment's batch, so it never lays an older
-    // list (a need he has since dismissed) over a push that went out while it waited.
-    const status = await this.status(masterId)
+    // The one wait, for the master's own row when this host has not read it yet, comes before anything is captured:
+    // the answer is one moment's batch, so it never lays an older list (a need he has since dismissed) over a push
+    // that went out while it waited. The children are listed, each decorated, once for the answer and its status.
+    if (!this.masterLines.has(masterId)) {
+      read(this.deps.children(masterId))
+      await this.ensureMaster(masterId)
+    }
     const children = this.deps.children(masterId)
     read(children)
+    const status = this.statusNow(masterId, this.now(), children) ?? null
     const digests: Record<string, BoardDigest> = {}
     for (const child of children) digests[child.id] = this.digest(child)
     const eta = this.deps.batchEta?.(masterId)
@@ -324,8 +328,8 @@ export class BoardDigests {
     return line && at !== null ? { line, at, ...(own?.summary ? { summary: true as const } : {}) } : null
   }
 
-  /** The master's status from what is held; undefined before its row was read. */
-  statusNow(masterId: string, now = this.now()): MasterStatus | null | undefined {
+  /** The master's status from what is held; undefined before its row was read. `children`: the list the caller holds. */
+  statusNow(masterId: string, now = this.now(), children?: readonly SessionMeta[]): MasterStatus | null | undefined {
     const own = this.ownLine(masterId)
     if (!own) return own
     const { line, at, summary } = own
@@ -333,7 +337,7 @@ export class BoardDigests {
     const later = (t: number | null | undefined): void => {
       if (t && (movedAt === null || t > movedAt)) movedAt = t
     }
-    for (const child of this.deps.children(masterId)) later(this.lines.get(child.id)?.status?.at ?? this.sinceOf(child))
+    for (const child of children ?? this.deps.children(masterId)) later(this.lines.get(child.id)?.status?.at ?? this.sinceOf(child))
     for (const step of this.deps.steps?.(masterId) ?? []) later(step.at)
     return { line, at, movedAt, stale: statusStale(at, movedAt, now), ...(summary ? { summary } : {}) }
   }

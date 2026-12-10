@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -555,6 +555,19 @@ describe('the receiver', () => {
     await expect(receiver.handleCommit({ generation: 'g3' })).rejects.toThrow(/does not match its hash/)
     expect(has(box, e.relPath)).toBe(false)
     expect(existsSync(join(root, 'box-data/harness-sync/staging'))).toBe(false)
+  })
+
+  it('a landed file touched but unchanged is not needed, and the ledger takes its new time', async () => {
+    const { receiver } = pair()
+    const e = entry('.claude/commands/a.md', 'same')
+    await receiver.handleManifest({ from: 'env_mac', home: '/Users/landon', generation: 'g1', entries: [e] })
+    await receiver.handleFile({ generation: 'g1', relPath: e.relPath, chunkIndex: 0, chunks: 1, dataBase64: b64('same') })
+    await receiver.handleCommit({ generation: 'g1' })
+    const later = new Date(Date.now() + 120_000)
+    utimesSync(join(box, e.relPath), later, later)
+    expect((await receiver.handleManifest({ from: 'env_mac', home: '/Users/landon', generation: 'g2', entries: [e] })).need).toEqual([])
+    const ledger = JSON.parse(readFileSync(join(root, 'box-data/harness-sync/ledger.json'), 'utf8'))
+    expect(Math.floor(ledger.files[e.relPath].mtimeMs)).toBe(Math.floor(statSync(join(box, e.relPath)).mtimeMs))
   })
 
   it('an older sender\'s skill files are neither needed nor refused, said in one line per manifest', async () => {

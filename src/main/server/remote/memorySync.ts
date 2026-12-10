@@ -20,7 +20,8 @@ import type { SessionMeta } from '@shared/events'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
 import { noteRequest } from '../stalls'
-import { decodeText, manifestHash, type HashEntry } from './harnessSet'
+import { decodeText, manifestHash, sameFile, type HashEntry } from './harnessSet'
+import { PersistedHashCache } from './hashCacheFile'
 import { exists, hostPressure, once, PRESSURE_MARK, realSpellingOf, slicer, type Probe } from './offLoop'
 import { decide, pruneTombstones, unionIndex, type Decision, type LedgerRow } from './memoryMerge'
 import {
@@ -293,10 +294,12 @@ export async function readWalked(path: string, walked: Walked | undefined): Prom
 }
 
 export class MemorySync {
-  private cache = new Map<string, HashEntry>()
+  /** Hashes by real path, kept on disk across restarts (hashCacheFile.ts). */
+  private readonly cache: PersistedHashCache
   /** Each walk's files by relPath, kept with the manifest it made: a round's transfer reads by its own walk. */
   private readonly walkOf = new WeakMap<object, Map<string, Walked>>()
-  private cacheVersion = 0
+  /** The paths a landing dropped while a walk ran: only they lose the walk's hashes. */
+  private droppedInScan: Set<string> | null = null
   private scanQueue: Promise<unknown> = Promise.resolve()
   // Reads and digests share two slots across all peers and scans on this host.
   private readonly contentSlots = [Promise.resolve(), Promise.resolve()]
@@ -316,7 +319,9 @@ export class MemorySync {
   private peerHomeMap: Record<string, { home: string; workRoot?: string }> | null = null
   private readonly peerHomeListeners = new Set<() => void>()
 
-  constructor(private readonly deps: MemorySyncDeps) {}
+  constructor(private readonly deps: MemorySyncDeps) {
+    this.cache = new PersistedHashCache(join(deps.dataDir, 'memory-sync', 'hash-cache.json'))
+  }
 
   // ── the peers' homes ───────────────────────────────────────────────────
 
@@ -678,8 +683,9 @@ export class MemorySync {
   }
 
   private async dropHash(path: string): Promise<void> {
-    this.cacheVersion++
-    this.cache.delete(await realSpellingOf(path))
+    const real = await realSpellingOf(path)
+    this.droppedInScan?.add(real)
+    this.cache.delete(real)
   }
 
   private content<T>(run: () => Promise<T>): Promise<T> {
@@ -723,7 +729,8 @@ export class MemorySync {
     const scan = this.scanQueue.then(async () => {
       const started = performance.now()
       const hashBefore = timings?.hashMs ?? 0
-      const version = this.cacheVersion
+      await this.cache.load()
+      const dropped = (this.droppedInScan = new Set<string>())
       const next = new Map<string, HashEntry>()
       const walked = new Map<string, Walked>()
       const manifest = await listMemory(home, async (files) => {
@@ -731,9 +738,7 @@ export class MemorySync {
         const needsHash: number[] = []
         for (const [index, file] of files.entries()) {
           const hit = this.cache.get(file.real)
-          // The same file as when its hash was taken: its size, its time and its inode (a file put in its place by a
-          // rename is another file, whatever its time says).
-          if (hit && hit.size === file.stat.size && hit.mtimeMs === file.stat.mtimeMs && hit.ino === file.stat.ino) hashes[index] = hit
+          if (sameFile(hit, file.stat)) hashes[index] = hit
           else needsHash.push(index)
         }
         for (let i = 0; i < needsHash.length; i += 2) {
@@ -755,9 +760,11 @@ export class MemorySync {
         }
         return hashes
       })
-      // A landing during the scan can preserve an old mtime. Never publish
-      // hashes read before that write. The next scan rebuilds the table.
-      if (version === this.cacheVersion) this.cache = next
+      // A landing during the scan can preserve an old mtime: the hash read before that write is not kept for its
+      // path. Every other file's hash stands.
+      this.droppedInScan = null
+      for (const real of dropped) next.delete(real)
+      this.cache.replace(next)
       this.walkOf.set(manifest, walked)
       if (timings) {
         timings.statMs += performance.now() - started - (timings.hashMs - hashBefore)
@@ -1173,6 +1180,7 @@ export class MemorySync {
   close(): void {
     this.closed = true
     this.stop()
+    void this.cache.close()
   }
 }
 

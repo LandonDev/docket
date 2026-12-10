@@ -225,7 +225,8 @@
   the same second), two fell in the Mac's dark wakes, and the rest were the
   cold HTTPS setup through the tunnel on Wi-Fi.
 - `/ui` serves the BUILT renderer (out/renderer, so `electron-vite build`
-  first in a dev tree) behind the cookie; the bundle detects a missing
+  first in a dev tree) behind the cookie, zstd or gzip with an ETag per
+  coding and 304s (remote/ui.ts; docket-perf.md "The host's background work"); the bundle detects a missing
   `window.api` and runs in web mode (src/renderer/src/lib/nativeWeb.ts: no
   terminal, no Aliax pages, its own `web` workspace slot). A desktop-only
   control goes through `desktopOnly(handler)` (undefined at /ui, so its row

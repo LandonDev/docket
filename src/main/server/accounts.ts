@@ -157,9 +157,18 @@ export function pickableChange(prev: string | null, next: string): PickableChang
   return Object.keys(changed).length ? changed : null
 }
 
-/** What a snapshot shows, less the build's own clock: equal digests are the same picture. */
-export function snapshotDigest(snap: AccountsSnapshot): string {
-  return JSON.stringify({ ...snap, updatedAt: 0 })
+/** How often a change in headroom's answer rate or last-seen time alone reaches the listeners. */
+export const RATE_REFRESH_MS = 60_000
+
+/**
+ * What a snapshot shows, less the build's own clock: equal digests are the same
+ * picture. `rates: false` also leaves out each account's `ratePerMin` and
+ * `seenAt`, which move on every routed answer: with threads working they once
+ * sent the whole snapshot to every socket every 5 s.
+ */
+export function snapshotDigest(snap: AccountsSnapshot, rates = true): string {
+  if (rates) return JSON.stringify({ ...snap, updatedAt: 0 })
+  return JSON.stringify({ ...snap, updatedAt: 0 }, (key, value) => (key === 'ratePerMin' || key === 'seenAt' ? undefined : value))
 }
 
 /**
@@ -284,6 +293,10 @@ export class AccountsService {
   private pickableListeners = new Set<(snapshot: AccountsSnapshot, changed: PickableChange | null) => void>()
   /** The last picture the listeners heard, and the last pickable set. */
   private digest: string | null = null
+  /** The same with rates and last-seen times, when they were last sent, and the send waiting on RATE_REFRESH_MS. */
+  private rateDigest: string | null = null
+  private ratesAt = 0
+  private rateTimer: NodeJS.Timeout | null = null
   private pickable: string | null = null
   private watcher: FSWatcher | null = null
   private debounce: NodeJS.Timeout | null = null
@@ -398,6 +411,8 @@ export class AccountsService {
     this.poll = null
     if (this.reset) clearTimeout(this.reset)
     this.reset = null
+    if (this.rateTimer) clearTimeout(this.rateTimer)
+    this.rateTimer = null
   }
 
   /** When the earliest full window resets, from the reports we hold. */
@@ -1027,10 +1042,15 @@ export class AccountsService {
     this.built = true
     this.armReset()
     // Every routed answer nudges a rebuild; only a changed picture is news.
-    const digest = snapshotDigest(snap)
-    if (digest !== this.digest) {
-      this.digest = digest
-      for (const l of this.listeners) l(snap)
+    // Rates and last-seen times alone are news once a minute.
+    const digest = snapshotDigest(snap, false)
+    if (digest !== this.digest) this.tell(snap, digest)
+    else if (snapshotDigest(snap) !== this.rateDigest && !this.rateTimer) {
+      this.rateTimer = setTimeout(() => {
+        this.rateTimer = null
+        if (snapshotDigest(this.snap) !== this.rateDigest) this.tell(this.snap, snapshotDigest(this.snap, false))
+      }, Math.max(0, this.ratesAt + RATE_REFRESH_MS - this.deps.now()))
+      this.rateTimer.unref?.()
     }
     const pickable = this.pickableDigest(snap)
     if (pickable !== this.pickable) {
@@ -1040,6 +1060,15 @@ export class AccountsService {
       this.pickable = pickable
       for (const l of this.pickableListeners) l(snap, changed)
     }
+  }
+
+  private tell(snap: AccountsSnapshot, digest: string): void {
+    if (this.rateTimer) clearTimeout(this.rateTimer)
+    this.rateTimer = null
+    this.digest = digest
+    this.rateDigest = snapshotDigest(snap)
+    this.ratesAt = this.deps.now()
+    for (const l of this.listeners) l(snap)
   }
 
   private async build(force: boolean, only?: AccountProvider, keptUsage = false): Promise<AccountsSnapshot> {

@@ -1,5 +1,6 @@
 import { execFileChildBudgeted } from './spawnBudget'
-import { lstat, mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { constants as fsConstants } from 'node:fs'
+import { access, link, lstat, mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { extname, isAbsolute, join, resolve } from 'node:path'
 import { APP_DIR_PATHSPEC } from './appDir'
@@ -103,11 +104,11 @@ async function cached<T>(cache: Map<string, CacheEntry<T>>, cwd: string, run: ()
 /** No shell; stdin stays separate from arguments for index-only hunk staging.
  *  Paths after `--` are literal, except in a call that carries the app
  *  folder's exclusion (its only other pathspec is `.`). */
-function run(cwd: string, args: string[], input?: string): Promise<Buffer> {
+function run(cwd: string, args: string[], input?: string, extraEnv: Record<string, string> = {}): Promise<Buffer> {
   return new Promise((resolveOutput, reject) => {
     void execFileChildBudgeted('git', ['--no-pager', '-C', rootPath(cwd), ...args], {
       encoding: 'buffer', maxBuffer: 32 * 1024 * 1024, timeout: 120_000,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', ...(args.includes('--') && !args.includes(APP_DIR_PATHSPEC) ? { GIT_LITERAL_PATHSPECS: '1' } : {}) }
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', ...(args.includes('--') && !args.includes(APP_DIR_PATHSPEC) ? { GIT_LITERAL_PATHSPECS: '1' } : {}), ...extraEnv }
     }, (error, stdout, stderr) => {
       if (error) reject(new Error(stderr.toString().trim() || stdout.toString().trim() || error.message))
       else resolveOutput(stdout as Buffer)
@@ -272,7 +273,67 @@ async function sideCounts(cwd: string, partly: string[]): Promise<{ staged: Map<
 }
 const countsOf = (acc: FileAcc | undefined): { additions: number; deletions: number } => ({ additions: acc?.additions ?? 0, deletions: acc?.deletions ?? 0 })
 export function gitDiffIndexCached(cwd: string): Promise<GitDiffIndex> {
-  return cached(diffIndexCache, cwd, () => gitDiffIndex(cwd))
+  return cached(diffIndexCache, cwd, async () => {
+    const started = Date.now()
+    const out = await gitDiffIndex(cwd)
+    if (Date.now() - started >= indexRefresh.slowMs) refreshIndexLater(cwd)
+    return out
+  })
+}
+
+/**
+ * Our reads run with GIT_OPTIONAL_LOCKS=0, so `git status` never writes back
+ * the stat data it refreshed: a file touched but unchanged (a rewrite with the
+ * same bytes, a checkout elsewhere) is read and hashed again on every poll,
+ * until his own git writes the index. After a slow status, at most once a
+ * minute a repository, `saveIndexRefresh` writes it for him, without ever
+ * holding index.lock: `git update-index -q --refresh` runs on a hard link of
+ * the index (GIT_INDEX_FILE), which git replaces with a new file, and that file
+ * is renamed over the index only if no index.lock exists and the index is still
+ * the file linked. Skipped in a linked worktree, on Windows and where the git
+ * dir is not writable.
+ */
+export const indexRefresh = { slowMs: 250, everyMs: 60_000 }
+const indexRefreshAt = new Map<string, number>()
+let indexRefreshSeq = 0
+
+function refreshIndexLater(cwd: string): void {
+  const now = Date.now()
+  if (now - (indexRefreshAt.get(cwd) ?? -Infinity) < indexRefresh.everyMs) return
+  indexRefreshAt.set(cwd, now)
+  if (indexRefreshAt.size > 1_000) indexRefreshAt.delete(indexRefreshAt.keys().next().value!)
+  void saveIndexRefresh(cwd).catch(() => {})
+}
+
+const sameStat = (a: { ino: number; size: number; mtimeMs: number }, b: { ino: number; size: number; mtimeMs: number }): boolean =>
+  a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs
+
+/** `beforeSwap` is a test's way into the window between the refresh and the rename. */
+export async function saveIndexRefresh(cwd: string, beforeSwap?: () => Promise<void>): Promise<'saved' | 'clean' | 'skipped' | 'raced'> {
+  if (process.platform === 'win32') return 'skipped'
+  const dirs = await gitDirs(rootPath(cwd))
+  if (!dirs || dirs.gitDir !== dirs.commonDir) return 'skipped'
+  const index = join(dirs.gitDir, 'index')
+  const lock = `${index}.lock`
+  const linked = await stat(index).catch(() => null)
+  if (!linked?.isFile() || (await stat(lock).catch(() => null))) return 'skipped'
+  if (!(await access(dirs.gitDir, fsConstants.W_OK).then(() => true, () => false))) return 'skipped'
+  const temp = join(dirs.gitDir, `index.docket-refresh-${process.pid}-${++indexRefreshSeq}`)
+  try {
+    await link(index, temp)
+    // -q: files changed for real are left as they are; only stat data is written.
+    await run(cwd, ['update-index', '-q', '--refresh'], undefined, { GIT_INDEX_FILE: temp })
+    const fresh = await stat(temp)
+    if (fresh.ino === linked.ino) return 'clean'
+    await beforeSwap?.()
+    const now = await stat(index).catch(() => null)
+    if (!now || !sameStat(now, linked) || (await stat(lock).catch(() => null))) return 'raced'
+    await rename(temp, index)
+    return 'saved'
+  } finally {
+    await unlink(temp).catch(() => {})
+    await unlink(`${temp}.lock`).catch(() => {})
+  }
 }
 export async function gitDiffIndex(cwd: string): Promise<GitDiffIndex> {
   const { files, statuses, info } = await changes(cwd)

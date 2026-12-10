@@ -1257,6 +1257,9 @@ it will delete (only files an earlier sync landed: a file made on the box
 stays); the files come over as 2 MiB chunks staged under
 `<userData>/harness-sync`, and the commit checks every hash, then renames each
 file into place. `<userData>/harness-sync/ledger.json` records what landed.
+The manifest's hashes are kept in `<userData>/harness-sync/hash-cache.json`,
+so a walk after a restart reads only files that changed
+(docs/agents/docket-perf.md "The host's background work").
 
 Path translation, for `.md`, `.json`, `.toml`, `.sh` and `.mjs` files under
 1 MB (anything else is copied byte for byte): the Mac's
@@ -1404,7 +1407,10 @@ Each exchange checks every memory file's size and mtime, since harnesses
 write these files directly. The host keeps one digest per scanned path
 in memory. It reuses the digest when size and mtime match and drops paths
 the scan no longer finds. File reads and SHA-256 run asynchronously, two
-at a time. A transfer still hashes the bytes it sends or verifies.
+at a time. A transfer still hashes the bytes it sends or verifies. The
+digests also live in `<userData>/memory-sync/hash-cache.json`
+(`PersistedHashCache`, remote/hashCacheFile.ts), so the first exchange after
+a restart hashes only files whose dev, inode, size or mtime moved.
 
 - unchanged on both sides since the last sync: nothing; same bytes once
   translated: nothing, remembered as synced
