@@ -43,7 +43,7 @@ const link = (box: AwayService, boxId: string) => {
 const mac = (macId: string, box: AwayService, clock: { t: number }) => {
   const away = host(macId, clock)
   const l = link(box, 'env_box')
-  const sync = new AwaySync({ away, peers: { get: () => l as never, all: () => [l as never] }, log: () => {} })
+  const sync = new AwaySync({ environmentId: macId, away, peers: { get: () => l as never, all: () => [l as never] }, now: () => clock.t, log: () => {} })
   sync.start()
   box.onChange((snapshot) => {
     if (l.connected) sync.onPeerPush('env_box', { push: 'away', ...snapshot })
@@ -160,5 +160,37 @@ describe('AwaySync', () => {
     await m.sync.linkUp('env_box')
     expect(box.kinds()).toEqual({ code: false, work: false })
     expect(m.away.kinds()).toEqual({ code: false, work: false })
+  })
+
+  it("keeps Away's sync record with each link: behind from a flip until it reaches the box, in step after", async () => {
+    const clock = { t: 1_000 }
+    const box = host('env_box', clock)
+    const m = mac('env_mac', box, clock)
+    const record = () => m.sync.syncRecords()[0]
+    expect(record()).toMatchObject({ kind: 'away', host: 'env_mac', state: 'behind', at: null })
+    await m.sync.linkUp('env_box')
+    expect(record().state).toBe('in-step')
+    // A flip with the box down: offline, then behind on reconnect until the link-up exchange.
+    m.link.connected = false
+    clock.t = 2_000
+    m.away.set({ enabled: true })
+    expect(record().state).toBe('offline')
+    m.link.connected = true
+    expect(record().state).toBe('behind')
+    clock.t = 3_000
+    await m.sync.linkUp('env_box')
+    expect(record()).toMatchObject({ state: 'in-step', at: 3_000 })
+    // A send the box refuses fails.
+    m.link.request.mockImplementationOnce(async () => {
+      throw new Error('forbidden: away.apply needs admin')
+    })
+    clock.t = 4_000
+    m.away.set({ enabled: false })
+    await flush()
+    expect(record()).toMatchObject({ state: 'not-allowed', detail: 'forbidden: away.apply needs admin' })
+    // The box's own flip (it still holds the flip of 2_000), pushed: in step again.
+    clock.t = 5_000
+    box.set({ enabled: false })
+    expect(record().state).toBe('in-step')
   })
 })

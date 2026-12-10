@@ -1120,6 +1120,8 @@ export async function startServer(
   // Each registered computer's kind (computerKind.ts), set once the device bindings exist below.
   let kindOfRef: ((envId: string) => HostKind | null) | null = null
   let syncBookRef: SyncBook | null = null
+  // Code-only updates (codeUpdates.ts), built after the sync book: its leg reaches them through this.
+  let codeUpdatesRef: CodeUpdates | null = null
   const accountSync: AccountSync = new AccountSync({
     // A Mac one release behind names no handoff id; the box takes that only until a giver claims (devices/giver.ts).
     handoffIdRequired: () => !givers.legacy(),
@@ -1230,7 +1232,8 @@ export async function startServer(
     registry,
     peers,
     ensureLinked: (args) => ensureLinked(linkedCopies, args),
-    workRoot: () => workRoot(store).root
+    workRoot: () => workRoot(store).root,
+    store
   })
   projectLinker.start()
   // A linked project's settings live on its home, the box
@@ -1403,7 +1406,7 @@ export async function startServer(
   })
   addonGrantHook.current = (addonId) => addonHost.grantsChanged(addonId)
   // Away from computer: one state on every host, newest wins (remote/awaySync.ts).
-  const awaySync = new AwaySync({ away, peers })
+  const awaySync = new AwaySync({ environmentId, away, peers, store })
   awaySync.start()
   // Themes and the composer's models: one record on every computer, newest wins (remote/appearanceSync.ts).
   const appearanceBook = new AppearanceBook(store)
@@ -2172,8 +2175,15 @@ export async function startServer(
     legs: [
       { kind: 'harness', records: () => harnessSync.syncRecords(), run: () => harnessSync.syncAll('manual') },
       { kind: 'memory', records: () => memorySync.syncRecords(), run: () => memorySync.syncAll('manual') },
+      // Add-on rows and skills: one round with the home follows both tables.
       { kind: 'skills', records: () => storeSync.syncRecords(), run: () => storeSync.syncNow() },
       { kind: 'projects', records: () => projectSettings.syncRecords(), run: () => projectSettings.syncNow() },
+      { kind: 'rules', records: () => rulesSync.syncRecords(), run: () => rulesSync.syncNow() },
+      { kind: 'links', records: () => projectLinker.syncRecords(), run: () => projectLinker.syncNow() },
+      { kind: 'away', records: () => awaySync.syncRecords(), run: () => awaySync.syncNow() },
+      { kind: 'code', records: () => codeUpdatesRef?.syncRecords() ?? [], run: async () => codeUpdatesRef?.syncNow() },
+      // This computer's own accounts with each host it links to.
+      { kind: 'accounts', records: () => accountSync.syncRecords(), run: () => accountSync.syncAll() },
       // The giver's record of each computer it gives accounts, and Retry; the box's from its bindings, with nothing to run.
       {
         kind: 'accounts',
@@ -2644,6 +2654,7 @@ export async function startServer(
   const harnessHost = harnessHostWanted() && !options.prodData ? HARNESS_HOST : null
   let ownPort = 0
   const codeUpdates = new CodeUpdates({
+    environmentId,
     boot: options.code?.boot ?? null,
     getSetting: (key) => store.getSetting(key),
     setSetting: (key, value) => store.setSetting(key, value),
@@ -2662,6 +2673,7 @@ export async function startServer(
     log: (line) => console.log(line)
   })
   codeUpdates.start()
+  codeUpdatesRef = codeUpdates
   // The Mac's display stays awake while a thread here or on a linked host is live (keepAwake.ts); a host with peers tells them its own word.
   const keepAwake = new KeepAwake({
     environmentId,

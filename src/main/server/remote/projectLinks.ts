@@ -1,4 +1,6 @@
 import type { WorkspaceSnapshot } from './peers'
+import { legStatus, type SyncStatus } from '@shared/syncStatus'
+import { memoryStore, SyncLedger } from './syncLedger'
 import type { ServerPush } from '@shared/contract'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { EnsureLinkedResult } from '@shared/wireSchemas'
@@ -47,6 +49,8 @@ import {
 
 export const LINK_DEBOUNCE_MS = 2_000
 export const LINK_PERIOD_MS = 5 * 60_000
+/** Each peer's last run (syncLedger.ts): the links' sync record. */
+export const LINKS_STATUS_KEY = 'project-links.status'
 
 /** The part of a PeerLink the linker uses. */
 export interface LinkerLink {
@@ -76,6 +80,8 @@ export interface ProjectLinkerDeps {
   /** Where this host's checkouts live, for the peer's path mapping. */
   workRoot?: () => string
   mint?: { workspace: () => string; project: () => string }
+  /** Where the ledger of runs is kept; in memory without one. */
+  store?: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
   now?: () => number
   log?: (line: string) => void
 }
@@ -147,7 +153,11 @@ export class ProjectLinker {
   private stamping = false
   private closed = false
 
-  constructor(private readonly deps: ProjectLinkerDeps) {}
+  private readonly ledger: SyncLedger
+
+  constructor(private readonly deps: ProjectLinkerDeps) {
+    this.ledger = new SyncLedger(deps.store ?? memoryStore(), LINKS_STATUS_KEY, () => this.now())
+  }
 
   private log(line: string): void {
     ;(this.deps.log ?? ((l: string) => console.log(`[project-links] ${l}`)))(line)
@@ -215,9 +225,27 @@ export class ProjectLinker {
     return Object.fromEntries(this.statuses)
   }
 
+  /** Sync now (`sync.now`): one run against every peer. */
+  async syncNow(): Promise<void> {
+    await Promise.all(this.deps.peers.all().map((link) => this.run(link.id)))
+  }
+
+  /**
+   * The links' sync record with each peer (shared/syncStatus.ts): behind while a project here holds the reason its
+   * copy could not be made (`linkNote`), the first reason its detail.
+   */
+  syncRecords(): SyncStatus[] {
+    const notes = this.deps.registry.listProjects().flatMap((p) => (p.linkNote && !p.archived ? [p.linkNote] : []))
+    return this.deps.peers.all().map((link) => {
+      const r = legStatus({ host: this.deps.environmentId, kind: 'links', on: true, connected: link.connected, running: this.running.has(link.id), ...this.ledger.get(link.id), pending: notes.length })
+      return r.state === 'behind' && notes.length ? { ...r, detail: notes[0] } : r
+    })
+  }
+
   private async link(id: string, workspaces?: WorkspaceSnapshot): Promise<void> {
     const link = this.deps.peers.get(id)
     if (!link?.connected) return
+    this.ledger.tried(id)
     try {
       const [peerWs, peerPr] = await Promise.all([workspaces?.() ?? link.request<WorkspaceMeta[]>('workspace.list'), link.request<ProjectMeta[]>('project.list')])
       // A Work workspace is never linked (shared/projectLinks.ts): a link one carries from before is cleared here first.
@@ -250,12 +278,14 @@ export class ProjectLinker {
       if (stamped) this.log(`${id}: stamped ${ws.local.length + pr.local.length} here, ${ws.peer.length + pr.peer.length} there`)
       await this.makeCopies(link, wsPairs, ws, prPairs, localPr, peerPr, mint.project)
       this.statuses.set(id, { lastRunAt: this.now(), pairs: { workspaces: wsPairs.length, projects: prPairs.length } })
+      this.ledger.done(id)
     } catch (err) {
       // The link dropped under the run: quiet, the next link-up runs again.
       if (!this.deps.peers.get(id)?.connected) return
       const error = err instanceof Error ? err.message : String(err)
       const was = this.statuses.get(id)
       this.statuses.set(id, { lastRunAt: this.now(), pairs: was?.pairs ?? { workspaces: 0, projects: 0 }, error })
+      this.ledger.failed(id, error)
       this.log(`${id}: ${error}`)
     }
   }

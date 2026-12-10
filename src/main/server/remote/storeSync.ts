@@ -43,6 +43,8 @@ export const STORE_SYNC_DEBOUNCE_MS = 500
 export const STORE_SEEDED_KEY = 'store-sync:seeded:'
 /** The skills' last round with each home (syncLedger.ts): their sync record. */
 export const SKILLS_STATUS_KEY = 'store-sync.skills.status'
+/** The add-on rows' last round with each home: their sync record. */
+export const ADDONS_STATUS_KEY = 'store-sync.addons.status'
 
 type Link = NonNullable<ReturnType<Peers['get']>>
 
@@ -90,10 +92,11 @@ export class StoreSync {
   private closed = false
   /** Forwards started: a follow whose read began before one never writes. */
   private writes = 0
-  private readonly ledger: SyncLedger
+  /** Each table's ledger, in `tables` order: add-on rows, skills. */
+  private readonly ledgers: SyncLedger[]
 
   constructor(private readonly deps: StoreSyncDeps) {
-    this.ledger = new SyncLedger(deps.store, SKILLS_STATUS_KEY, deps.now)
+    this.ledgers = [new SyncLedger(deps.store, ADDONS_STATUS_KEY, deps.now), new SyncLedger(deps.store, SKILLS_STATUS_KEY, deps.now)]
     const { addons, skills } = deps
     this.tables = [
       {
@@ -215,9 +218,7 @@ export class StoreSync {
           workspaces = this.again.get(id)
         } while (this.again.has(id) && !this.closed)
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err)
-        if (this.deps.home.homeOf() === id) this.ledger.failed(id, message)
-        this.log(`${this.deps.peers.get(id)?.env.name ?? id}: ${message}`)
+        this.log(`${this.deps.peers.get(id)?.env.name ?? id}: ${err instanceof Error ? err.message : String(err)}`)
       } finally {
         this.running.delete(id)
       }
@@ -231,10 +232,20 @@ export class StoreSync {
     await this.deps.home.syncWith(id, workspaces)
     const link = this.deps.peers.get(id)
     if (!link?.connected || this.deps.home.homeOf() !== id) return
-    this.ledger.tried(id)
-    await this.follow(link, this.tables[0])
-    // A round a write cut short is behind until the next one goes through.
-    if (await this.follow(link, this.tables[1])) this.ledger.done(id)
+    for (const ledger of this.ledgers) ledger.tried(id)
+    await this.followTable(id, 0, () => this.follow(link, this.tables[0]))
+    await this.followTable(id, 1, () => this.follow(link, this.tables[1]))
+  }
+
+  /** One table's part of a round, kept in its ledger; a failure stops the round, so the tables after it failed too. */
+  private async followTable(id: string, i: number, follow: () => Promise<boolean>): Promise<void> {
+    try {
+      // A round a write cut short is behind until the next one goes through.
+      if (await follow()) this.ledgers[i].done(id)
+    } catch (err) {
+      for (const ledger of this.ledgers.slice(i)) ledger.failed(id, err instanceof Error ? err.message : String(err))
+      throw err
+    }
   }
 
   /** Sync now (`sync.now`): one round with the home, when it is a peer. */
@@ -243,13 +254,14 @@ export class StoreSync {
     return this.deps.peers.get(home) ? this.syncWith(home) : Promise.resolve()
   }
 
-  /** The skills' sync record with the home (shared/syncStatus.ts): rides this host's facts. Add-on rows are L1b's. */
+  /** The add-on rows' and the skills' sync records with the home (shared/syncStatus.ts): ride this host's facts. */
   syncRecords(): SyncStatus[] {
     const home = this.deps.home.homeOf()
     const link = this.deps.peers.all().find((l) => l.id === home)
     if (!link) return []
-    const r = this.ledger.get(home)
-    return [legStatus({ host: this.deps.environmentId, kind: 'skills', on: true, connected: link.connected, running: this.running.has(home), ...r })]
+    return this.tables.map((table, i) =>
+      legStatus({ host: this.deps.environmentId, kind: table.name, on: true, connected: link.connected, running: this.running.has(home), ...this.ledgers[i].get(home) })
+    )
   }
 
   /** One table against the home: seed what is new to it, then write its rows here and drop what it no longer lists.

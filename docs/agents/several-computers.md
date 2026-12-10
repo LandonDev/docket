@@ -596,21 +596,21 @@ nothing. Each row names the lane that changes it, where one still does.
 
 | Kind | Home | Any Mac to the others, today | State | Lane |
 |---|---|---|---|---|
-| Accounts | each row's owner; one giver | the giver's sign-ins reach all; a sign-in made elsewhere stays there | `accounts`, for a given computer: the box's letter seq against its signed ack, and the giver's failed post | D4 |
-| Add-on rows, skills, rules, plans, reviews, project settings | the box | yes, from the giver and every `own` computer | `skills` and `projects` (each follower's last round with the home); the rest L1b | |
+| Accounts | each row's owner; one giver | the giver's sign-ins reach all; a sign-in made elsewhere stays there | `accounts`: for a given computer, the box's letter seq against its signed ack and the giver's failed post; for a computer with an admin key, its last round with each host it links to (`accounts.sync.status`), behind while a withdrawal is owed there | D4 |
+| Add-on rows, skills, rules, plans, reviews, project settings | the box | yes, from the giver and every `own` computer | `addons`, `skills`, `rules` (rules, defaults, global Plans and Reviews, his order of computers) and `projects`: each follower's last round with the home | |
 | Add-on grants | the box | yes; sign-in goes to the default Mac | | |
-| Thread defaults | the box | yes; `startOn: 'mac'` is the window's own Mac, else the default Mac | | |
-| Order of computers, release Mac | the box | yes | | |
+| Thread defaults | the box | yes; `startOn: 'mac'` is the window's own Mac, else the default Mac | `rules` | |
+| Order of computers, release Mac | the box | yes | `rules` | |
 | Workspace preamble | the box (a linked code workspace) | yes; never to a managed computer | | |
-| Linked projects | the pair, the box's id wins | each Mac pairs with the box, an `own` one too | | |
+| Linked projects | the pair, the box's id wins | each Mac pairs with the box, an `own` one too | `links` (the linker's last run with each host; behind while a project here holds the reason its copy could not be made) | |
 | Checkouts | each host | cloned on first use: a far start with no checkout clones the repo into the work root; `project.cloneAll` for Clone all; never from afar on a given or managed computer | | D3 |
 | Harness config | "the Mac" | no; two senders would delete each other's files on the box | `harness` (the sender's last round) | C3 |
 | Memory | none | yes, within seconds: the box nudges the others after it lands a file; conflict copies carry the computer's name and short id; `own` computers too | `memory` (the driver's last round; conflict copies) | |
-| Away | none, newest wins | yes, `own` computers too | | |
+| Away | none, newest wins | yes, `own` computers too | `away` (behind from a flip until it reached that host or the link-up exchange went through; never off) | |
 | Themes, composer models | none, newest wins | yes; a given or managed computer follows and writes none (appearance.md "On every computer") | | |
 | Rail, threads, search, read marks, Load | each thread's host | no: a window lists itself and the box | | C4 |
 | Backups | each host | no: one repo, a label per Mac (`mac-<short id>`), each forgets only its own; a PC has none | | |
-| Code-only updates | the box | every Mac with an admin key, and every `own` computer | | |
+| Code-only updates | the box | every Mac with an admin key, and every `own` computer | `code` (the last ask of the chosen host; behind while an update waits for the restart or the newest needs a full release; off with no host chosen; none in a dev build) | |
 | Release offers | the feed | yes: a Mac's own publish tells the box, which tells every host | | |
 | A computer's name | that computer | yes: every window, the box and the phone say it | | |
 
@@ -626,9 +626,13 @@ memorySync.test.ts, releaseAnnounce.test.ts, scripts/mac/backupScripts.test.ts.
 ### One status a kind: `sync.status` and `sync.now`
 
 Each leg that keeps a record fills one `SyncStatus {kind, host, state, at, tried, pending, detail}` where it runs
-(src/shared/syncStatus.ts), from what it already keeps in a setting: harness and memory their status, skills and
-project settings a ledger of each round with the home (remote/syncLedger.ts: `store-sync.skills.status`,
-`project-settings-sync.status`), the giver its record of each computer it gives accounts, the box its bindings. The
+(src/shared/syncStatus.ts), from what it already keeps in a setting: harness and memory their status; add-on rows,
+skills, rules and project settings a ledger of each round with the home (remote/syncLedger.ts:
+`store-sync.addons.status`, `store-sync.skills.status`, `rules-sync.status`, `project-settings-sync.status`); the
+owner's accounts, links, Away and code-only updates a ledger of each round with each host (`accounts.sync.status`,
+`project-links.status`, `away-sync.status`, `code-updates.status`); the giver its record of each computer it gives
+accounts, the box its bindings. A record is read from these and never from the vault: a read signs nothing out and
+refreshes no grant. The
 states: in step, behind (never synced, a try that did not go through, letters not applied), syncing, conflict, failed,
 off, offline, not allowed (the box refused the key). Each computer folds its records, worst first, into the `sync` part of
 its host facts, read with the quick parts every 15 s and at once after a Sync now (remote/syncBook.ts).
@@ -640,12 +644,14 @@ computer's own is down. A computer with a box asks it; one without (or an older 
 link of each other computer that keeps a matching record, as `memory.nudge` does; it skips the computer that asked and
 any `mayAct(caller, target, 'syncNow')` refuses (src/shared/computerKind.ts: the giver may ask any computer but a
 managed one; an `own` computer may ask the giver, own computers and the box). Each leg has a public run call:
-`harness.syncAll`, `memory.syncAll`, `StoreSync.syncNow`, `ProjectSettingsSync.syncNow`, and the giver's Retry.
+`harness.syncAll`, `memory.syncAll`, `StoreSync.syncNow` (add-on rows and skills in one round), `RulesSync.syncNow`,
+`ProjectSettingsSync.syncNow`, `ProjectLinker.syncNow`, `AwaySync.syncNow` (the link-up exchange), `CodeUpdates.syncNow`
+(asks the chosen host), `AccountSync.syncAll`, and the giver's Retry.
 A computer's one state (`hostState`, src/shared/hostState.ts) carries `sync`, the worst of the records it keeps of
 itself (`ownSyncState`, src/shared/syncState.ts, zod-free for the first paint). Settings › Sync's Last synced lists each computer that keeps a record, from the box's answer, with one line (the
-worst state leads; a failure is the red line) and Sync now. L1b adds rules, links, Away, code-only updates and add-on
-rows; B1's `scripts/e2e-several-hosts.ts` prints each row's state from `sync.status`. Tests: syncStatus.test.ts,
-syncBook.test.ts, hostFacts.test.ts, and each leg's own (harnessSync, memorySync, storeSync, projectSettingsSync,
+worst state leads; a failure is the red line) and Sync now. B1's `scripts/e2e-several-hosts.ts` prints each row's
+state from `sync.status`. Tests: syncStatus.test.ts, syncBook.test.ts, hostFacts.test.ts, and each leg's own
+(harnessSync, memorySync, storeSync, rulesSync, projectSettingsSync, projectLinks, awaySync, codeUpdates, accountSync,
 giverDevices), SyncPublish.dom.test.tsx.
 
 Not synced on purpose: per-computer settings (threads at once, the listener, Mac-bridge policy and caps, Work's

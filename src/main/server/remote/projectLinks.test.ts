@@ -435,6 +435,10 @@ describe('ProjectLinker: making the copies that are missing', () => {
     expect(peer.projects[0].linkId).toBeUndefined()
     expect(lines.filter((l) => l.includes('no copy of'))).toHaveLength(2)
     expect(linker.status(BOX)?.error).toBeUndefined()
+    // The links' record: behind while a copy here could not be made, its reason the detail.
+    expect(linker.syncRecords()).toEqual([
+      expect.objectContaining({ kind: 'links', host: MAC, state: 'behind', pending: 1, detail: "Couldn't make a copy: git worktree add failed" })
+    ])
 
     await linker.run(BOX)
     expect(lines.filter((l) => l.includes('no copy of'))).toHaveLength(2)
@@ -444,6 +448,31 @@ describe('ProjectLinker: making the copies that are missing', () => {
     await linker.run(BOX)
     expect(local.projects.find((p) => p.id === 'pm')).toEqual(expect.objectContaining({ linkId: expect.any(String), linkNote: null }))
     expect(peer.projects.find((p) => p.id === 'pb')).toEqual(expect.objectContaining({ linkId: expect.any(String), linkNote: null }))
+    expect(linker.syncRecords()[0]).toMatchObject({ state: 'in-step', pending: 0, detail: null })
+  })
+
+  it("keeps each run as the links' sync record in the store it is given: failed, offline, in step again", async () => {
+    const { local, link } = linkedPair()
+    const rows = new Map<string, string>()
+    const store = { getSetting: (k: string) => rows.get(k) ?? null, setSetting: (k: string, v: string | null) => void (v === null ? rows.delete(k) : rows.set(k, v)) }
+    const make = () =>
+      new ProjectLinker({ environmentId: MAC, platform: 'darwin', registry: local, peers: { get: () => link, all: () => [link] }, ensureLinked: (args) => local.ensureLinked(args), store, log: () => {} })
+    const linker = make()
+    expect(linker.syncRecords()[0]).toMatchObject({ state: 'behind', at: null })
+    await linker.run(BOX)
+    expect(make().syncRecords()[0].state).toBe('in-step')
+    const request = link.request.bind(link)
+    link.request = (async (method: string, params?: unknown) => {
+      if (method === 'project.list') throw new Error('forbidden: project.list needs read')
+      return request(method, params)
+    }) as typeof link.request
+    await linker.run(BOX)
+    expect(linker.syncRecords()[0]).toMatchObject({ state: 'not-allowed', detail: 'forbidden: project.list needs read' })
+    link.request = request
+    await linker.run(BOX)
+    expect(linker.syncRecords()[0].state).toBe('in-step')
+    link.connected = false
+    expect(linker.syncRecords()[0].state).toBe('offline')
   })
 
   it('a copy refused over the link is a note too', async () => {

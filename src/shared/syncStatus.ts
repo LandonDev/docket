@@ -11,9 +11,9 @@ import { SYNC_STATES, syncRank, type SyncState } from './syncState'
  * computers that keep the named records to run those legs.
  */
 
-/** The kinds that keep a record. L1b adds the rest (rules, links, away, code-only updates, add-on rows); a reader
- *  keeps a kind it does not know and names it as it came. */
-export const SYNC_KINDS = ['harness', 'memory', 'accounts', 'skills', 'projects'] as const
+/** The kinds that keep a record, in the order a computer's records are listed; a reader keeps a kind it does not know
+ *  and names it as it came. */
+export const SYNC_KINDS = ['harness', 'memory', 'accounts', 'skills', 'addons', 'rules', 'projects', 'links', 'away', 'code'] as const
 export type KnownSyncKind = (typeof SYNC_KINDS)[number]
 export type SyncKind = KnownSyncKind | (string & {})
 
@@ -229,8 +229,18 @@ export function syncKindWords(kind: SyncKind): string {
       return 'Accounts'
     case 'skills':
       return 'Skills'
+    case 'addons':
+      return 'Add-ons'
+    case 'rules':
+      return 'Rules and defaults'
     case 'projects':
       return 'Project settings'
+    case 'links':
+      return 'Linked projects'
+    case 'away':
+      return 'Away'
+    case 'code':
+      return 'Code updates'
     default:
       return kind.charAt(0).toUpperCase() + kind.slice(1)
   }

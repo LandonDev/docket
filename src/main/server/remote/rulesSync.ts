@@ -7,7 +7,9 @@ import { HostSettingsSchema, type HostSettings } from '@shared/hostOrder'
 import { headlessOf, settingsHomeOf, type HostBuild } from '@shared/projectLinks'
 import { ReviewSettingsSchema, type ReviewSettings } from '@shared/review'
 import { OrchestrationRulesSchema, type OrchestrationRules } from '@shared/rules'
+import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { Peers, WorkspaceSnapshot } from './peers'
+import { SyncLedger } from './syncLedger'
 
 /**
  * Rules, thread defaults, global Plans and global Reviews live on the box
@@ -43,6 +45,8 @@ export const RULES_SYNC_DEBOUNCE_MS = 500
 const RULE_READ_WINDOW = 4
 export const PEER_KEY = 'rules-sync:peer:'
 export const SEEDED_KEY = 'rules-sync:seeded:'
+/** The last round with the home (syncLedger.ts): the rules' sync record. */
+export const RULES_STATUS_KEY = 'rules-sync.status'
 
 interface PeerRecord {
   platform: string | null
@@ -79,6 +83,7 @@ export interface RulesSyncDeps {
   catalog?: () => unknown
   peerCatalogs?: { set(environmentId: string, catalog: unknown): boolean }
   log?: (line: string) => void
+  now?: () => number
 }
 
 /** One synced setting: its RPCs, the field it rides in and this host's store. */
@@ -114,8 +119,10 @@ export class RulesSync {
   private readonly unexchanged = new Set<string>()
   /** A fresh hello can restore a feature a previous socket refused. */
   private readonly unsupported = new WeakMap<readonly string[], Set<string>>()
+  private readonly ledger: SyncLedger
 
   constructor(private readonly deps: RulesSyncDeps) {
+    this.ledger = new SyncLedger(deps.store, RULES_STATUS_KEY, deps.now)
     const r = deps.registry
     this.kinds = [
       {
@@ -243,7 +250,9 @@ export class RulesSync {
           workspaces = this.again.get(id)
         } while (this.again.has(id) && !this.closed)
       } catch (err) {
-        this.log(`${this.deps.peers.get(id)?.env.name ?? id}: ${err instanceof Error ? err.message : String(err)}`)
+        const message = err instanceof Error ? err.message : String(err)
+        if (this.homeOf() === id) this.ledger.failed(id, message)
+        this.log(`${this.deps.peers.get(id)?.env.name ?? id}: ${message}`)
       } finally {
         this.running.delete(id)
       }
@@ -252,12 +261,28 @@ export class RulesSync {
     return run
   }
 
+  /** Sync now (`sync.now`): one round with the home, when it is a peer. */
+  syncNow(): Promise<void> {
+    const home = this.homeOf()
+    return this.deps.peers.get(home) ? this.syncWith(home) : Promise.resolve()
+  }
+
+  /** The rules' sync record with the home (shared/syncStatus.ts): rules, defaults, global Plans and Reviews, his
+   *  order of computers. Rides this host's facts; none on the home itself. */
+  syncRecords(): SyncStatus[] {
+    const home = this.homeOf()
+    const link = this.deps.peers.all().find((l) => l.id === home)
+    if (!link) return []
+    return [legStatus({ host: this.deps.environmentId, kind: 'rules', on: true, connected: link.connected, running: this.running.has(home), ...this.ledger.get(home) })]
+  }
+
   private async pull(id: string, workspaces?: WorkspaceSnapshot): Promise<void> {
     const link = this.deps.peers.get(id)
     if (!link?.connected) return
     this.remember(link, await (workspaces?.() ?? link.request<WorkspaceMeta[]>('workspace.list')))
     await this.exchangeCatalogs(link)
     if (this.homeOf() !== id) return
+    this.ledger.tried(id)
 
     const seededScopes = new Set(this.seeded(id))
     const jobs = this.sharedScopes(id).flatMap((scope) => {
@@ -292,6 +317,8 @@ export class RulesSync {
         if (last && !seededScopes.has(scope.key) && !incomplete.has(scope.key)) this.markSeeded(link, scope.key)
       }
     }
+    // A round a write cut short is behind until the next one goes through.
+    if (incomplete.size === 0) this.ledger.done(id)
   }
 
   private params(kind: Kind, scope: Scope): Record<string, string | null> {

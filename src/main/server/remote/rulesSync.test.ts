@@ -7,7 +7,7 @@ import { DEFAULT_PLAN_SETTINGS } from '@shared/plans'
 import { DEFAULT_REVIEW_SETTINGS } from '@shared/review'
 import { NO_HOST_SETTINGS } from '@shared/hostOrder'
 import { DEFAULT_RULES, type OrchestrationRules } from '@shared/rules'
-import { RulesSync, SEEDED_KEY, refusal } from './rulesSync'
+import { RULES_STATUS_KEY, RulesSync, SEEDED_KEY, refusal } from './rulesSync'
 
 // Two real registries: the Mac (this host, the follower) and the box (the
 // settings home), joined by a fake peer link that answers the box's RPCs the
@@ -230,6 +230,22 @@ describe('one copy on the box', () => {
     await pull
     expect(w.mac.getOrchestrationRules(null)).toEqual(r2)
     expect(w.box.getOrchestrationRules(null)).toEqual(r2)
+  })
+
+  it("keeps the round with the box as the rules' sync record", async () => {
+    // No record until a round has learned which host is the home.
+    expect(w.sync.syncRecords()).toEqual([])
+    await w.sync.syncWith(BOX)
+    expect(w.sync.syncRecords()).toEqual([expect.objectContaining({ kind: 'rules', host: MAC, state: 'in-step' })])
+    expect(JSON.parse(w.macStore.getSetting(RULES_STATUS_KEY)!)[BOX].at).toBeGreaterThan(0)
+    w.link.unknown.add('rules.get')
+    await w.sync.syncWith(BOX)
+    expect(w.sync.syncRecords()[0]).toMatchObject({ state: 'failed', detail: 'unknown method rules.get' })
+    w.link.unknown.clear()
+    await w.sync.syncWith(BOX)
+    expect(w.sync.syncRecords()[0].state).toBe('in-step')
+    w.link.connected = false
+    expect(w.sync.syncRecords()[0].state).toBe('offline')
   })
 
   it('a write while the box is out of reach is refused and nothing changes here', async () => {

@@ -340,6 +340,32 @@ describe('AccountSync as a host', () => {
 })
 
 describe('AccountSync as a client', () => {
+  it("keeps each link's round as its accounts sync record, across a restart, behind while a withdrawal is owed", async () => {
+    const box = fakeLink('env_box', 'box')
+    const { sync, store } = host('env_mac', [box])
+    expect(sync.syncRecords()).toEqual([expect.objectContaining({ kind: 'accounts', host: 'env_mac', state: 'behind', at: null })])
+    await sync.syncWith('env_box')
+    expect(sync.syncRecords()[0]).toMatchObject({ state: 'in-step', pending: 0 })
+    expect(sync.syncRecords()[0].at).toBeGreaterThan(0)
+    // Saved: a new sync on the same store reads the same record.
+    expect(host('env_mac', [box], { store }).sync.syncRecords()[0].state).toBe('in-step')
+    store.setSetting('accounts.withdrawals', JSON.stringify([{ to: 'env_box', removal: { service: 'codex', accountId: 'acct', at: 1 } }]))
+    expect(sync.syncRecords()[0]).toMatchObject({ state: 'behind', pending: 1 })
+    store.setSetting('accounts.withdrawals', null)
+    box.request.mockImplementation(async () => {
+      throw new Error('forbidden: accounts.pull needs admin')
+    })
+    await sync.syncWith('env_box')
+    expect(sync.syncRecords()[0]).toMatchObject({ state: 'not-allowed', detail: 'forbidden: accounts.pull needs admin' })
+    box.request.mockImplementation(async () => {
+      throw new Error('timed out')
+    })
+    await sync.syncWith('env_box')
+    expect(sync.syncRecords()[0]).toMatchObject({ state: 'failed', detail: 'timed out' })
+    box.connected = false
+    expect(sync.syncRecords()[0].state).toBe('offline')
+  })
+
   it("a given computer's link to its box (a device key) pulls but never pushes its own sign-ins", async () => {
     const box = fakeLink('env_box', 'box')
     ;(box.env as { caps?: string[] }).caps = ['approve', 'device', 'operate', 'read']

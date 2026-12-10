@@ -71,6 +71,7 @@ function mac(
   const settings = settingsOf()
   const hosts = patch.hosts ?? [THE_BOX]
   const updates = new CodeUpdates({
+    environmentId: 'env-mac',
     boot,
     getSetting: settings.get,
     setSetting: settings.set,
@@ -605,6 +606,45 @@ describe('the Mac', () => {
     await m.updates.idle()
     expect(h.calls.filter((c) => c === 'code.latest').length).toBe(2)
     expect(m.boot.staged()?.commit).toBe(A)
+  })
+})
+
+describe("the code-only updates' sync record", () => {
+  it('behind before an ask and while an offer waits for the restart, in step once it runs, behind on a refusal', async () => {
+    build('two')
+    const h = host()
+    h.offers.announce(packCode({ root: source, commit: A, release: 11, subject: 's', to: packs, trustOut: true }).dir)
+    const m = mac(h.request)
+    expect(m.updates.syncRecords()).toEqual([expect.objectContaining({ kind: 'code', host: 'env-mac', state: 'behind', at: null })])
+    // A read pins no host.
+    expect(m.settings.map.has(CODE_UPDATES_SETTING)).toBe(false)
+    await m.updates.syncNow()
+    expect(m.updates.syncRecords()[0]).toMatchObject({ state: 'behind', pending: 1, detail: 'Waits for a restart' })
+
+    m.boot.arm()
+    const next = pickCode({ packaged: true, platform: 'darwin', bundleRoot: bundle, userData, pid: 200, alive: () => false, later: () => {} })
+    const again = mac(h.request, { boot: next.boot })
+    again.updates.start()
+    await again.updates.syncNow()
+    expect(again.updates.syncRecords()[0]).toMatchObject({ state: 'in-step', detail: null })
+
+    build('three', { ...BASE, lock: 'x'.repeat(64) })
+    h.offers.announce(packCode({ root: source, commit: B, release: 12, subject: 's', to: packs, trustOut: true }).dir)
+    await again.updates.syncNow()
+    expect(again.updates.syncRecords()[0]).toMatchObject({ state: 'behind', detail: 'This update needs a full release.' })
+  })
+
+  it('off when turned off or no host is chosen, offline with no link, failed over a link the network can read, none in a dev build', () => {
+    const m = mac(async () => null)
+    m.updates.setHost(null)
+    expect(m.updates.syncRecords()[0]).toMatchObject({ kind: 'code', state: 'off', detail: null })
+    expect(mac(async () => null, { hosts: [THE_BOX, { id: 'env-mini', name: 'Mini' }] }).updates.syncRecords()[0]).toMatchObject({
+      state: 'off',
+      detail: 'No computer chosen to take them from'
+    })
+    expect(mac(null).updates.syncRecords()[0].state).toBe('offline')
+    expect(mac(async () => null, { secure: false }).updates.syncRecords()[0]).toMatchObject({ state: 'failed', detail: 'Code updates need an encrypted link to The box.' })
+    expect(mac(async () => null, { boot: null }).updates.syncRecords()).toEqual([])
   })
 })
 

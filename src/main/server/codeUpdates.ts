@@ -20,9 +20,11 @@ import {
   type CodeHost,
   type CodeUpdateStatus
 } from '@shared/codeUpdate'
+import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { CodeBoot } from '../codeChoice'
 import { PACK_MANIFEST, offerHead, type CodeOfferHead } from './codeOffer'
 import type { LinkRequest } from './remote/peerCalls'
+import { SyncLedger } from './remote/syncLedger'
 
 /**
  * The Mac's side of a code-only update (docs/agents/code-only-updates.md).
@@ -49,10 +51,14 @@ import type { LinkRequest } from './remote/peerCalls'
  */
 
 export const INCOMING_DIR = 'incoming'
+/** Each host's last ask (remote/syncLedger.ts): the code-only updates' sync record. */
+export const CODE_STATUS_KEY = 'code-updates.status'
 const CODE_CHUNK_WINDOW = 2
 const CHUNK_TIMEOUT_MS = 120_000
 
 export interface CodeUpdatesDeps {
+  /** This computer's id: the host of its sync record; none without it. */
+  environmentId?: string
   /** What boot.ts picked (codeBoot.ts); null where boot.js did not start the process. */
   boot: CodeBoot | null
   getSetting: (key: string) => string | null
@@ -147,8 +153,45 @@ export class CodeUpdates {
   private mounted = false
   /** Packs that failed their checks, by commit: the tarball's sha256. Not fetched again until the host has another. */
   private readonly bad = new Map<string, string>()
+  /** Why the newest offer was refused (a base that differs needs a full release), until one is taken. */
+  private refused: string | null = null
+  private readonly ledger: SyncLedger
 
-  constructor(private readonly deps: CodeUpdatesDeps) {}
+  constructor(private readonly deps: CodeUpdatesDeps) {
+    this.ledger = new SyncLedger({ getSetting: deps.getSetting, setSetting: (key, value) => deps.setSetting(key, value ?? '') }, CODE_STATUS_KEY)
+  }
+
+  /**
+   * The code-only updates' sync record (shared/syncStatus.ts): off when the setting is or no host is chosen, behind
+   * while an offer waits for the restart or the newest was refused, else as the last ask went. Read only: it never
+   * pins a host. None where boot did not start the process (a dev build).
+   */
+  syncRecords(): SyncStatus[] {
+    const host = this.deps.environmentId
+    if (!host || !this.deps.boot?.dir) return []
+    const setting = this.deps.getSetting(CODE_UPDATES_SETTING)
+    const from = chosenHost(setting, this.deps.adminHosts()).host
+    const base = { kind: 'code', host, connected: false, running: false, ...(from ? this.ledger.get(from) : { at: null, tried: null, error: null }) }
+    if (!from) return [{ ...legStatus({ ...base, on: false }), ...(setting === CODE_UPDATES_OFF ? {} : { detail: 'No computer chosen to take them from' }) }]
+    const connected = this.deps.link(from) !== null
+    if (connected && !this.deps.secure(from)) {
+      const name = this.deps.adminHosts().find((h) => h.id === from)?.name ?? from
+      return [{ ...legStatus({ ...base, on: true, connected }), state: 'failed', detail: insecureLine(name) }]
+    }
+    const r = legStatus({ ...base, on: true, connected, running: this.busy !== null || this.status.offer?.phase === 'downloading' })
+    if (r.state !== 'in-step' && r.state !== 'behind') return [r]
+    if (this.refused) return [{ ...r, state: 'behind', detail: this.refused }]
+    if (this.status.offer?.phase === 'ready') return [{ ...r, state: 'behind', pending: 1, detail: 'Waits for a restart' }]
+    return [r]
+  }
+
+  /** Sync now (`sync.now`): ask the chosen host for its newest pack. */
+  async syncNow(): Promise<void> {
+    const from = this.chosen()
+    if (!from) return
+    this.consider(from)
+    await this.idle()
+  }
 
   /** The one host code is taken from, or null. The only admin host is chosen here once and written down. */
   private chosen(): string | null {
@@ -208,6 +251,7 @@ export class CodeUpdates {
     if (host === null || host !== this.chosen()) {
       // Off, or another host: what the last one staged is forgotten.
       this.deps.setSetting(CODE_UPDATES_SETTING, host ?? CODE_UPDATES_OFF)
+      this.refused = null
       this.deps.boot?.forget()
       this.set({ offer: undefined })
       this.deps.boot?.sweep([INCOMING_DIR])
@@ -242,9 +286,13 @@ export class CodeUpdates {
       this.again = envId
       return
     }
+    this.ledger.tried(envId)
     this.busy = this.run(envId, boot)
+      .then(() => this.ledger.done(envId))
       .catch((err: unknown) => {
-        this.log(`from ${envId}: ${err instanceof Error ? err.message : String(err)}`)
+        const message = err instanceof Error ? err.message : String(err)
+        this.ledger.failed(envId, message)
+        this.log(`from ${envId}: ${message}`)
         if (this.status.offer?.phase === 'downloading') this.set({ offer: undefined })
       })
       .finally(() => {
@@ -279,9 +327,13 @@ export class CodeUpdates {
       staged,
       failed: boot.failed()
     })
-    if (decision.kind === 'skip') return this.log(`${head.commit.slice(0, 7)} from ${envId} skipped: ${decision.why}`)
+    if (decision.kind === 'skip') {
+      this.refused = null
+      return this.log(`${head.commit.slice(0, 7)} from ${envId} skipped: ${decision.why}`)
+    }
     if (decision.kind === 'refuse') {
       this.log(`${head.commit.slice(0, 7)} from ${envId} refused: ${decision.line}`)
+      this.refused = refusedLine(decision.line)
       this.set({ notice: refusedLine(decision.line) })
       return
     }
@@ -302,10 +354,12 @@ export class CodeUpdates {
       remove(home)
       if (typeof sha256 === 'string') this.bad.set(head.commit, sha256)
       const line = err instanceof Error ? err.message : String(err)
+      this.refused = refusedLine(line)
       this.set({ offer: undefined, notice: refusedLine(line) })
       return this.log(`${head.commit.slice(0, 7)} refused by boot: ${line}`)
     }
     boot.sweep([INCOMING_DIR])
+    this.refused = null
     this.set({ offer: { commit: head.commit, release: head.release, subject: head.subject, phase: 'ready' }, notice: undefined })
     this.log(`${head.commit.slice(0, 7)} (1.0.${head.release}) from ${envId} staged in ${Date.now() - started} ms`)
   }

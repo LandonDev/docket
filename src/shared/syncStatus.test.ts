@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HostEntry } from './hostFacts'
 import { HostFactsSchema } from './hostFacts'
-import { bindingsStatus, foldRecords, givenAccountsStatus, keepersFor, legStatus, recordsOf, syncAnswer, type LegRead, type SyncStatus } from './syncStatus'
+import { bindingsStatus, foldRecords, givenAccountsStatus, keepersFor, legStatus, recordsOf, syncAnswer, syncKindWords, type LegRead, type SyncStatus } from './syncStatus'
 
 const leg = (over: Partial<LegRead> = {}): LegRead => ({ host: 'mac', kind: 'memory', on: true, connected: true, running: false, at: 10, tried: 10, error: null, ...over })
 const rec = (over: Partial<SyncStatus> = {}): SyncStatus => ({ kind: 'memory', host: 'mac', state: 'in-step', at: 10, tried: 10, pending: null, detail: null, ...over })
@@ -94,6 +94,14 @@ describe('syncAnswer', () => {
     const mac = entry('mac', [])
     mac.facts = { sync: { at: 1, records: [rec({ kind: 'projects' }), { kind: 'memory', host: 'mac', state: 'new-state' }, rec({ kind: 'harness' })] } }
     expect(syncAnswer({ hosts: [mac], order: [] }).computers[0].records.map((r) => r.kind)).toEqual(['harness', 'projects'])
+  })
+
+  it("orders L1b's kinds among the rest and names each in his words, a kind it does not know after them as it came", () => {
+    const mac = entry('mac', [])
+    mac.facts = { sync: { at: 1, records: ['later', 'code', 'away', 'links', 'projects', 'rules', 'addons', 'skills', 'accounts'].map((kind) => rec({ kind })) } }
+    const kinds = syncAnswer({ hosts: [mac], order: [] }).computers[0].records.map((r) => r.kind)
+    expect(kinds).toEqual(['accounts', 'skills', 'addons', 'rules', 'projects', 'links', 'away', 'code', 'later'])
+    expect(kinds.map(syncKindWords)).toEqual(['Accounts', 'Skills', 'Add-ons', 'Rules and defaults', 'Project settings', 'Linked projects', 'Away', 'Code updates', 'Later'])
   })
 })
 

@@ -240,20 +240,35 @@ describe('forward', () => {
     expect(mac.addons.get(first.id)?.description).toBe('two')
   })
 
-  it("keeps the skills' sync record with the home: behind, in step, failed, offline, and none where this host is the home (L1a)", async () => {
-    expect(sync.syncRecords()).toEqual([expect.objectContaining({ kind: 'skills', host: MAC, state: 'behind', at: null })])
+  it("keeps the add-on rows' and the skills' sync records with the home: behind, in step, refused, offline, and none where this host is the home", async () => {
+    const of = (kind: string) => sync.syncRecords().find((r) => r.kind === kind)
+    expect(sync.syncRecords()).toEqual([
+      expect.objectContaining({ kind: 'addons', host: MAC, state: 'behind', at: null }),
+      expect.objectContaining({ kind: 'skills', host: MAC, state: 'behind', at: null })
+    ])
     await sync.syncWith(BOX)
-    expect(sync.syncRecords()[0].state).toBe('in-step')
+    expect(sync.syncRecords().map((r) => r.state)).toEqual(['in-step', 'in-step'])
     const request = link.request
-    link.request = async <T,>(method: string, params?: unknown): Promise<T> => {
-      if (method === 'skills.list') throw new Error('forbidden: skills.list needs read')
-      return request<T>(method, params)
-    }
+    const refuse = (table: string) =>
+      (link.request = async <T,>(method: string, params?: unknown): Promise<T> => {
+        if (method === `${table}.list`) throw new Error(`forbidden: ${table}.list needs read`)
+        return request<T>(method, params)
+      })
+    // The skills refused: the add-on rows before them went through.
+    refuse('skills')
     await sync.syncWith(BOX)
-    expect(sync.syncRecords()[0]).toMatchObject({ state: 'not-allowed', detail: 'forbidden: skills.list needs read' })
+    expect(of('addons')?.state).toBe('in-step')
+    expect(of('skills')).toMatchObject({ state: 'not-allowed', detail: 'forbidden: skills.list needs read' })
+    // The add-on rows refused: the skills after them never ran.
+    refuse('addons')
+    await sync.syncWith(BOX)
+    expect(of('addons')).toMatchObject({ state: 'not-allowed', detail: 'forbidden: addons.list needs read' })
+    expect(of('skills')?.state).toBe('not-allowed')
     link.request = request
+    await sync.syncWith(BOX)
+    expect(sync.syncRecords().map((r) => r.state)).toEqual(['in-step', 'in-step'])
     link.connected = false
-    expect(sync.syncRecords()[0].state).toBe('offline')
+    expect(of('skills')?.state).toBe('offline')
     home = MAC
     expect(sync.syncRecords()).toEqual([])
   })

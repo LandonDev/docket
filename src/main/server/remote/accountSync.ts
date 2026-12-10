@@ -23,7 +23,9 @@ import {
 } from 'aliax-core/sync'
 import { ACCOUNT_PROVIDERS, PROVIDER_OF, SERVICE_OF, type AccountProvider, type AccountRemoval, type ListedAccount } from '@shared/accounts'
 import type { ServerPush } from '@shared/contract'
+import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { PeerLink, Peers } from './peers'
+import { SyncLedger } from './syncLedger'
 import type { HeadroomSnapshot, HeadroomStore } from '../headroom'
 import { admit, type ReceivePath } from '../devices/admission'
 import type { Grant } from '@shared/devices/envelope'
@@ -119,6 +121,8 @@ interface HandoffRecord {
   fingerprint: string
 }
 const newHandoffId = (): string => randomBytes(12).toString('base64url')
+/** Each peer's last round (syncLedger.ts), kept across restarts: the owner's accounts' sync record. */
+export const ACCOUNTS_STATUS_KEY = 'accounts.sync.status'
 /** How long a tombstone is kept and sent. */
 export const TOMBSTONE_TTL_MS = 30 * 86_400_000
 
@@ -230,8 +234,10 @@ export class AccountSync {
   private readonly pending = new Map<string, PendingRelease>()
   private headroomTimer: NodeJS.Timeout | null = null
   private headroomSoon: NodeJS.Timeout | null = null
+  private readonly ledger: SyncLedger
 
   constructor(private readonly deps: AccountSyncDeps) {
+    this.ledger = new SyncLedger(deps.store, ACCOUNTS_STATUS_KEY, () => this.now())
     if (deps.headroom) {
       this.headroomTimer = setInterval(() => void this.pushHeadroom(), deps.headroomPushMs ?? HEADROOM_PUSH_MS)
       this.headroomTimer.unref()
@@ -830,6 +836,26 @@ export class AccountSync {
     await Promise.all(this.deps.peers.all().map((l) => this.syncWith(l.id)))
   }
 
+  /**
+   * This computer's accounts with each host it links to (shared/syncStatus.ts): read from the saved ledger and the
+   * withdrawals still owed, never from the vault, so a read signs nothing out and refreshes nothing. Behind while a
+   * withdrawal waits for that host.
+   */
+  syncRecords(): SyncStatus[] {
+    const owed = this.withdrawals()
+    return this.deps.peers.all().map((link) =>
+      legStatus({
+        host: this.me,
+        kind: 'accounts',
+        on: true,
+        connected: link.connected,
+        running: this.syncing.has(link.id),
+        ...this.ledger.get(link.id),
+        pending: owed.filter((w) => w.to === link.id).length
+      })
+    )
+  }
+
   /** Sync with the peer now, or once more after the run in flight (a pull that started before what it needed arrived). */
   resyncWith(environmentId: string): void {
     const running = this.syncing.get(environmentId)
@@ -853,6 +879,7 @@ export class AccountSync {
   private async runSync(environmentId: string): Promise<void> {
     const link = this.deps.peers.get(environmentId)
     if (!link?.connected) return
+    this.ledger.tried(link.id)
     try {
       // A withdrawal owed first, so the pull does not bring the account back (F12).
       await this.sendWithdrawals(link.id)
@@ -875,9 +902,11 @@ export class AccountSync {
       }
       link.lastSyncAt = this.now()
       link.lastError = null
+      this.ledger.done(link.id)
       if (landed || sent || dropped) this.log(`${link.env.name}: ${landed} landed, ${sent} sent, ${dropped} dropped`)
     } catch (err) {
       link.lastError = (err as Error).message
+      this.ledger.failed(link.id, link.lastError)
       this.log(`${link.env.name}: sync failed (${link.lastError})`)
     }
     this.deps.nudge()
