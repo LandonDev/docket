@@ -7,8 +7,8 @@ after its first setup.
 
 That is 23 lanes of work in six phases, planned on 2026-12-10 (plan-t4GVIlDpPqu2). This file is the one account of
 it. Each lane adds its section here as it lands; what has no section is not built. Built so far: the hardware stamp
-and `scripts/mac/start-fresh.sh` (lane A1a), which Mac `mac` names (lane A4a), one name per computer (lane A3), and
-kinds of computer with `mayAct` (lane G1 of plan two, plan-CX-KHTVYn5-u).
+and `scripts/mac/start-fresh.sh` (lane A1a), which Mac `mac` names (lane A4a), one name per computer (lane A3),
+kinds of computer with `mayAct` (lane G1 of plan two, plan-CX-KHTVYn5-u), and host facts with `hosts.facts` (lane B2).
 
 ## The shape
 
@@ -278,6 +278,16 @@ forget one (computerKind.test.ts). G1 adds the rows; no method asks them yet, an
 **Tests.** `src/shared/computerKind.test.ts` (every rule names every kind, `mayAct` as a table, a verb with no row),
 `devices/binding.test.ts`, `devices/giverDevices.test.ts`, `remote/relay.test.ts`, and
 `computers/ComputerPage.dom.test.tsx` ("its kind").
+
+## Host facts and `hosts.facts`
+
+Each computer pushes a small stamped record of itself with its presence: load, threads (running, waiting, the cap,
+the slots free to the computer it tells), whether he is at it, what it has, its Docket. Only the parts that moved
+ride a presence; peer.register carries them all and replaces what the box kept. The box keeps the newest of each
+part per computer, only the slow ones while a link is down, and answers
+`hosts.facts`: every computer with its presence (link, since, screen, power) and facts, its own first, and his order
+(`hosts.order`). A `hosts` push says when one moved. The Load page's threads line reads it. The whole account:
+[host-load.md "Host facts"](host-load.md#host-facts).
 
 ## What syncs today
 

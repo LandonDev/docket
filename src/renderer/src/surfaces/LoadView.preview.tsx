@@ -4,6 +4,11 @@
 // width. Rendered by nothing in the app.
 import { LoadHeader, LoadPage } from "./LoadView";
 import fixtures from "./LoadView.fixtures";
+import { takeOwn } from "../lib/hostFacts";
+
+// Each computer's threads line, as its own facts would say it.
+takeOwn("local", { environmentId: "env_mac", facts: { threads: { at: 1, running: 2, waiting: 0, cap: 6, free: 4 } } });
+takeOwn("box", { environmentId: "env_box", facts: { threads: { at: 1, running: 8, waiting: 3, cap: 8, free: 0 } } });
 
 export function LoadStates({ only }: { only?: number[] }) {
   const shown = only ? only.map((i) => fixtures[i]).filter(Boolean) : fixtures;

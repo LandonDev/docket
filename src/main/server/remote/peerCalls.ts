@@ -5,6 +5,7 @@ import type { MacPeerMethod } from '@shared/contract-macjobs'
 import type { MacPresence } from '@shared/contract-relay'
 import type { BuildFacts } from '@shared/deployDrift'
 import type { IdentityShared } from '@shared/hardware'
+import type { HostFacts } from '@shared/hostFacts'
 import type { PeerIdentities } from './peerIdentity'
 import { ProgressOrder, progressSender, type ProgressFrame } from './peerStreams'
 
@@ -80,6 +81,8 @@ export interface PeerRegisterParams {
   model?: string
   /** The signed bundle's version, which a code-only update never changes (`build` is the code that runs). */
   bundle?: string
+  /** Every part of its facts (hostFacts.ts); peer.presence then carries the parts that moved. */
+  facts?: HostFacts
 }
 
 /** peer.register's answer: this host's id, and the other computer under the caller's id while there is one. */

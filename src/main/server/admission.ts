@@ -64,6 +64,8 @@ export interface AdmissionDeps {
   counts(): { running: number; queued: number }
   /** The cap or the memory floor moved: the scheduler looks again. */
   onChange?(): void
+  /** After each 15 s memory read: the host's quick facts read along with it (hostFacts.ts), on no timer of their own. */
+  onRead?(): void
   io?: AdmissionIo
   log?(line: string): void
 }
@@ -187,6 +189,7 @@ export class Admission {
       this.freeBytes = this.syncFree()
     }
     this.changed()
+    this.deps.onRead?.()
   }
 
   private syncFree(): number {

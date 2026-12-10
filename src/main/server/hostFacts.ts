@@ -1,0 +1,136 @@
+import os from 'node:os'
+import type { AdmissionState } from '@shared/contract-admission'
+import { factsMoved, HERE_IDLE_MS, partMoved, QUICK_FACTS_MS, SLOW_FACTS_MS, TIGHT_CPU, type HasFact, type HostFacts } from '@shared/hostFacts'
+
+/**
+ * This computer's facts (docs/agents/host-load.md "Host facts"). The quick parts (load, threads, here) are read on
+ * the running cap's own 15 s memory read (admission.ts `onRead`), the slow parts (has, docket) at boot, when a window
+ * comes forward and every 40th quick read (10 minutes): no timer of its own. A read that moved nothing past its step
+ * says nothing; one that did calls `onChange`, and the relay sends the moved parts with the next presence
+ * (relayServe.ts). Every read is in memory or a single cheap system call: no child process.
+ */
+export interface HostFactsDeps {
+  admission: () => AdmissionState
+  /** Threads a host may still start here (its cross-host cap less its live threads), before the running cap. */
+  roomFor: (envId: string) => number
+  /** Seconds since his last input, or null where no one sits at this computer (the box). */
+  idleS?: () => number | null
+  /** The screen locked or the machine asleep (presence.ts). */
+  away?: () => boolean
+  has: () => Omit<HasFact, 'at'>
+  docket: { version: string; sha: string | null }
+  cpus?: () => Pick<os.CpuInfo, 'times'>[]
+  now?: () => number
+}
+
+const SLOW_EVERY = SLOW_FACTS_MS / QUICK_FACTS_MS
+
+type CpuTotals = { busy: number; all: number }
+function cpuTotals(cpus: Pick<os.CpuInfo, 'times'>[]): CpuTotals {
+  let busy = 0
+  let all = 0
+  for (const { times } of cpus) {
+    const sum = times.user + times.nice + times.sys + times.idle + times.irq
+    all += sum
+    busy += sum - times.idle
+  }
+  return { busy, all }
+}
+
+export class HostFactsCollector {
+  private facts: HostFacts = {}
+  /** What `onChange` last said: a read moved when it differs from this past its step. */
+  private told: HostFacts = {}
+  private lastCpu: CpuTotals | null = null
+  /** What is tight, as said, and as the last read found it: a change is said once two reads in a row agree, so a
+   *  computer that sits at the line does not send it every 15 s. */
+  private tight: ('cpu' | 'memory')[] | null = null
+  private tightRead = ''
+  private quickReads = 0
+  private started = false
+  private readonly listeners = new Set<() => void>()
+  private readonly now: () => number
+  private readonly cpus: () => Pick<os.CpuInfo, 'times'>[]
+
+  constructor(private readonly deps: HostFactsDeps) {
+    this.now = deps.now ?? Date.now
+    this.cpus = deps.cpus ?? os.cpus
+  }
+
+  /** The first read, once the running cap is up; nothing is said of it (peer.register carries it). */
+  start(): void {
+    this.readSlow()
+    this.readQuick()
+    this.told = { ...this.facts }
+    this.started = true
+  }
+
+  /** Every part, with `threads.free` as the computer `forEnv` may take; this computer's own without one. */
+  snapshot(forEnv?: string): HostFacts {
+    const t = this.facts.threads
+    if (!t || forEnv === undefined) return { ...this.facts }
+    return { ...this.facts, threads: { ...t, free: Math.max(0, Math.min(this.deps.roomFor(forEnv), t.free)) } }
+  }
+
+  onChange(fn: () => void): () => void {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+
+  /** The running cap's 15 s read: the quick parts, and every 40th time the slow ones. */
+  tick(): void {
+    if (!this.started) return
+    if (++this.quickReads % SLOW_EVERY === 0) this.readSlow()
+    this.readQuick()
+    this.tell()
+  }
+
+  /** A window came forward, or the computer service's grants changed: the slow parts again. */
+  focus(): void {
+    if (!this.started) return
+    this.readSlow()
+    this.tell()
+  }
+
+  private tell(): void {
+    const moved = factsMoved(this.told, this.facts)
+    if (!moved) return
+    this.told = { ...this.told, ...moved }
+    for (const fn of this.listeners) fn()
+  }
+
+  /** A read that did not move its part keeps the old one, stamp and all: a stamp is when the part last moved. */
+  private set<K extends 'load' | 'threads' | 'here' | 'has' | 'docket'>(name: K, now: NonNullable<HostFacts[K]>): void {
+    const had = this.facts[name]
+    if (!had || partMoved(name, had, now)) this.facts[name] = now
+  }
+
+  private readQuick(): void {
+    const at = this.now()
+    const a = this.deps.admission()
+    const cpus = this.cpus()
+    const totals = cpuTotals(cpus)
+    const last = this.lastCpu
+    this.lastCpu = totals
+    const cores = cpus.length
+    const cpu = last && totals.all > last.all ? ((totals.busy - last.busy) / (totals.all - last.all)) * cores : null
+    const memTotal = a.memory.budgetMB * 2 ** 20
+    const memUsed = Math.max(0, memTotal - a.memory.freeMB * 2 ** 20)
+    const read: ('cpu' | 'memory')[] = []
+    if (cpu !== null && cpu > cores * TIGHT_CPU) read.push('cpu')
+    if (a.memory.freeMB < a.memory.floorMB) read.push('memory')
+    if (this.tight === null || read.join() === this.tightRead) this.tight = read
+    this.tightRead = read.join()
+    const tight = this.tight
+    this.set('load', { at, cores, cpu: cpu === null ? null : Math.round(cpu * 10) / 10, memUsed, memTotal, tight })
+    this.set('threads', { at, running: a.running, waiting: a.queued, cap: a.cap, free: Math.max(0, a.cap - a.running) })
+    const idle = this.deps.idleS?.() ?? null
+    if (idle !== null) this.set('here', { at, here: !this.deps.away?.() && idle * 1000 < HERE_IDLE_MS })
+  }
+
+  private readSlow(): void {
+    const at = this.now()
+    this.set('has', { at, ...this.deps.has() })
+    this.set('docket', { at, version: this.deps.docket.version, sha: this.deps.docket.sha ?? '' })
+  }
+}

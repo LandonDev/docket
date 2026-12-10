@@ -181,7 +181,9 @@ export interface MacBridgeDeps {
   /** The person is away from the computer for threads of this kind (away.ts): a call from a box thread of that kind that would ask them is allowed at once, quiet and remembered nowhere, and its reply marked (`ctx.markAway`). */
   away?: (kind: AwayKind) => boolean
   /** The host details sent with peer.register: RelayServer.registration, and the machine this install runs on (peerIdentity.ts `machineSaid`). */
-  registration?: () => import('./relayServe').RelayRegistration & import('./peerIdentity').MachineSaid
+  registration?: (envId: string) => import('./relayServe').RelayRegistration & import('./peerIdentity').MachineSaid
+  /** peer.register to `envId` failed: what `registration` gave was not taken (RelayServer.registerFailed). */
+  registerFailed?: (envId: string) => void
   /** What a host answered of this computer's id in peer.register: another machine under it, or nothing (peerIdentity.ts IdentityNotice). */
   onIdentity?: (envId: string, identity: unknown) => void
   onBrowserEndpoints?: (id: string, endpoints: BrowserEndpoints) => void
@@ -678,7 +680,7 @@ export class MacBridge {
           ...(this.deps.offers?.() ?? [])
         ],
         home: this.home,
-        ...(this.deps.registration?.() ?? {})
+        ...(this.deps.registration?.(envId) ?? {})
       })
       const endpoints = browserEndpointsFromReply(reply)
       if (endpoints) this.deps.onBrowserEndpoints?.(envId, endpoints)
@@ -686,6 +688,7 @@ export class MacBridge {
       this.registered.add(envId)
     } catch (err) {
       // An older host has no peer.register: no bridge there, nothing else changes.
+      this.deps.registerFailed?.(envId)
       this.log(
         `${this.nameOf(envId)}: not registered (${err instanceof Error ? err.message : String(err)})`
       )

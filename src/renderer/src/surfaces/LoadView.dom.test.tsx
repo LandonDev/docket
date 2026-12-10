@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { resetHostFactsForTest, takeAnswer, takeOwn, useInHisOrder } from "../lib/hostFacts";
 import { LOAD_SHOWN, LoadPage, limitWords, linesOf, type LoadHost } from "./LoadView";
 import fixtures, { BOX_CALM, BOX_TIGHT, MAC_CALM, PC } from "./LoadView.fixtures";
 
@@ -9,7 +10,10 @@ import fixtures, { BOX_CALM, BOX_TIGHT, MAC_CALM, PC } from "./LoadView.fixtures
  * biggest costs worst first, a press on a thread's row, and what a computer with no reading says.
  */
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetHostFactsForTest();
+});
 
 const box = (load = BOX_TIGHT): LoadHost => ({ id: "env_box", name: { name: "The box", own: false }, state: "ok", load });
 const draw = (hosts: LoadHost[], show: "costs" | "threads" | "batches" = "costs") => {
@@ -173,6 +177,52 @@ describe("a computer whose processes could not be read", () => {
     expect(container.querySelector("[data-load-line]")).toBeNull();
     // The page names machines, not this window: no "this Mac" beside the name.
     expect(container.querySelector("h2")?.textContent).toBe("MacBook Pro");
+  });
+});
+
+describe("a computer's threads", () => {
+  const threads = { at: 1, running: 3, waiting: 2, cap: 8, free: 5 };
+
+  it("are one line under its name, from the facts it pushed", () => {
+    const { container } = draw([box()]);
+    expect(container.querySelector("[data-load-threads]")).toBeNull();
+    act(() => takeOwn("env_box", { environmentId: "env_box", facts: { threads } }));
+    const line = container.querySelector("[data-load-threads]");
+    expect(line?.textContent).toBe("3 of 8 threads running, 2 waiting");
+    expect(line?.previousElementSibling?.tagName).toBe("H2");
+  });
+
+  it("take an answer in place of what was kept, and a push part by part", () => {
+    const own = (facts: object) => ({ hosts: [{ environmentId: "env_box", name: "The box", platform: "linux" as const, link: "up" as const, since: 1, screen: "unlocked" as const, power: "awake" as const, lastSeenAt: 1, build: null, own: true as const, facts }], order: [] });
+    const { container } = draw([box()]);
+    act(() => takeOwn("env_box", { environmentId: "env_box", facts: { threads } }));
+    act(() => takeAnswer("env_box", own({ threads: { ...threads, at: 0, running: 1 } })));
+    expect(container.querySelector("[data-load-threads]")?.textContent).toBe("1 of 8 threads running, 2 waiting");
+    act(() => takeAnswer("env_box", own({})));
+    expect(container.querySelector("[data-load-threads]")).toBeNull();
+  });
+
+  it("say nothing for a computer out of reach", () => {
+    takeOwn("env_box", { environmentId: "env_box", facts: { threads } });
+    const { container } = draw([{ id: "env_box", name: { name: "The box", own: false }, state: "out" }]);
+    expect(container.querySelector("[data-load-threads]")).toBeNull();
+  });
+
+  it("put the computers in his order, by each link's own id, the ones he has not placed last", () => {
+    const hosts = [{ id: "local" }, { id: "box" }, { id: "pc" }];
+    const { result } = renderHook(() => useInHisOrder(hosts));
+    expect(result.current.map((h) => h.id)).toEqual(["local", "box", "pc"]);
+    act(() => {
+      takeOwn("local", { environmentId: "env_mac", facts: {} });
+      takeAnswer("box", { hosts: [{ environmentId: "env_box", name: "The box", platform: "linux", link: "up", since: 1, screen: "unlocked", power: "awake", lastSeenAt: 1, build: null, own: true, facts: {} }], order: ["env_box", "env_mac"] });
+    });
+    expect(result.current.map((h) => h.id)).toEqual(["box", "local", "pc"]);
+    // This Mac's own answer comes after: the box's order still wins, so it never flips with which link spoke last.
+    act(() => takeAnswer("local", { hosts: [], order: ["env_mac", "env_box"] }));
+    expect(result.current.map((h) => h.id)).toEqual(["box", "local", "pc"]);
+    // Two linked computers with an order: the first by link id, whichever answered first.
+    act(() => takeAnswer("a-pc", { hosts: [], order: ["env_mac"] }));
+    expect(result.current.map((h) => h.id)).toEqual(["local", "box", "pc"]);
   });
 });
 

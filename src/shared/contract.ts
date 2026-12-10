@@ -13,6 +13,7 @@ import { PowerRequestSchemas } from './contract-power'
 import { LimitRequestSchemas } from './contract-limits'
 import { UserServerRequestSchemas } from './userServers'
 import { HostLoadRequestSchemas } from './hostLoad'
+import { HostFactsRequestSchemas } from './hostFacts'
 import { CodeRequestSchemas } from './contract-code'
 import { SessionMoveRequestSchemas } from './contract-session-move'
 import { MacBridgeRequestSchemas } from './contract-macbridge'
@@ -262,6 +263,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...LimitRequestSchemas,
   ...UserServerRequestSchemas,
   ...HostLoadRequestSchemas,
+  ...HostFactsRequestSchemas,
   ...CodeRequestSchemas,
   ...SessionMoveRequestSchemas,
   ...MacBridgeRequestSchemas,
@@ -1794,6 +1796,8 @@ export type ServerPush =
   | { push: 'presence'; hosts: import('./contract-relay').HostPresence[] }
   // The computer's name changed (host.name.set from any window): the hello's `name`, said again.
   | { push: 'host-name'; name: string }
+  /** One computer's presence or facts moved (hostFacts.ts): its whole entry as `hosts.facts` answers it. */
+  | { push: 'hosts'; host: import('./hostFacts').HostEntry }
   | { push: 'workspaces'; workspaces: import('./domain').WorkspaceMeta[] }
   | { push: 'projects'; projects: import('./domain').ProjectMeta[] }
   | { push: 'event'; row: EventRow }

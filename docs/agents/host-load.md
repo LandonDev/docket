@@ -179,6 +179,71 @@ one out of reach, three computers, by thread and by batch, the window at its
 least), `bun run ui:preview
 src/renderer/src/surfaces/LoadView.preview.tsx#LoadStates --shot`.
 
+## Host facts
+
+Each computer also says a little about itself all the time, beside its
+presence, so the box and every window know it without asking (plan
+t4GVIlDpPqu2, lane B2). The record is open: named parts, each stamped with
+the host's clock when it was read (src/shared/hostFacts.ts). A reader keeps
+a part it does not know, so later lanes add parts without a new message.
+
+| Part | What | Read |
+|---|---|---|
+| `load` | cores, CPU busy, memory used of the whole (the limit where there is one), what is tight | 15 s |
+| `threads` | running, waiting, the cap, and `free`: as sent to a computer, the slots that computer may take here (the lower of its cross-host room and the cap's); on a computer's own row, the cap's alone | 15 s |
+| `here` | he is at it: awake, unlocked, touched in the last 2 minutes; absent on the box | 15 s |
+| `has` | a screen, the computer-use service with both grants | boot, a window forward, 10 min |
+| `docket` | version and sha | the same |
+
+The keeper is src/main/server/hostFacts.ts (`HostFactsCollector`). It has
+no timer of its own: the quick parts are read on the running cap's own
+15 s memory read (admission.ts `onRead`), the slow ones every 40th of those,
+at boot and when a window comes forward. Every read is in memory or one
+cheap system call (`os.cpus()`); no child process. A read that moved
+nothing says nothing and keeps the part as it was, stamp and all, so a
+part's stamp is when it last moved. `load` moves only past steps worth
+acting on (`loadMoved`: a tenth of the cores, at least one; a twentieth of
+the memory; what is tight); every other part moves on any change but its
+stamp. `has` is read again when the computer-use service's grants change.
+
+On the wire the facts ride what already goes (relayServe.ts):
+peer.register carries every part, and each peer.presence after it only the
+parts that moved since that link last took them (`factsMoved`, kept per
+link, reset when the link drops or a register fails). A part that does not
+read is dropped alone; it never refuses the message it rides on. The box
+keeps each computer's facts in memory (remote/hostsTable.ts): a register
+takes the place of what it had, a presence's parts merge in (`mergeFacts`,
+the newer stamp wins), and a computer whose link goes down keeps only its
+slow parts, since its load, threads and here are no longer true.
+
+`hosts.facts` (read) answers every computer the host knows: its own row first
+(`own`, link up), then each relay row with its presence (link, since,
+screen, power) and its newest facts, and his order of computers, the
+setting `hosts.order` (a JSON list of environment ids; empty until he sets
+one). A `hosts` push, to the sockets that asked `hosts.facts` alone, carries
+one computer's entry when its presence moved
+(a row that only changed its last-seen time has not) or its facts did, once
+for both when they move together.
+The host's own entry is pushed when its own facts or presence moved, so
+facts reach the windows on every platform and for the box itself.
+
+What one idle computer sends: nothing more than before. Its one
+peer.presence a minute per link (the heartbeat that was there) carries no
+facts while nothing moved; a part that moves adds that part to the next
+presence, sent at once. A busy computer whose load or threads move past
+their step sends at most one presence per 15 s read. A window asks
+`hosts.facts` once per link when the Load page opens or the link comes back,
+takes the answer in place of what it kept, then merges the pushes: no poll.
+
+The Load page reads it (lib/hostFacts.ts): under each computer's name one
+quiet line, "3 of 8 threads running, 2 waiting" (`threadsWords`), from that
+computer's own `threads` part, built in `HostBlock` and re-rendered alone
+when it moves; none for a computer out of reach or one too old to say. The
+computers stand in his order (`inHisOrder`: those he placed first, the
+rest after, as they came), as the linked computer first by link id gives
+it (the box keeps his settings), else this one's own: the order does not
+hang on which link answered first.
+
 ## Proof
 
 Unit: load/rollup.test.ts (a small box of 21 processes: every kind, the
@@ -189,7 +254,14 @@ young answer given again, an environment read once, nothing between reads,
 the tight words), src/shared/hostLoad.test.ts (the figures in words),
 LoadView.dom.test.tsx (the page's states and a press on a thread),
 LoadView.poll.dom.test.tsx (one read out per computer, a quiet reading
-expiring, a dropped link).
+expiring, a dropped link). Host facts: src/shared/hostFacts.test.ts (what
+moved, the merge, the words, the order), server/hostFacts.test.ts (quiet
+within a step, the free slots per caller, here, focus),
+remote/hostsTable.test.ts (the answer, the pushes), relayServe.test.ts
+(every part with register, the moved ones with presence, all again after a
+drop), peerCalls.test.ts (both schemas carry facts and keep an unknown
+part), admission.test.ts (`onRead`), and LoadView.dom.test.tsx (the line, none
+out of reach, his order).
 
 Live, on the box, 2026-12-08, the real sampler beside the cgroup's files
 and `ps` over the unit's pids: the slice 59 of 90 GB and 6,760 of 16,000

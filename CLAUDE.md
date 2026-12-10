@@ -304,7 +304,7 @@ Read the file a task touches before changing that subject.
   Media Foundation's H.264 encoder, native/tc-computer-win/src/video and src/platform/video.rs, §30 "The Windows service"); the desktop's worker viewer
   (lib/video: guest size, raw input, local hardware cursor, ping and draw times), Computers page
   (surfaces/ComputersView.tsx); the phone's viewer (ios/TempCodeClient Video/, `LivePicture`). [docs/agents/live-video.md](docs/agents/live-video.md)
-- **Load** — each computer's CPU and memory, Docket's part: `load.get`, server/load/. [docs/agents/host-load.md](docs/agents/host-load.md)
+- **Load** — each computer's CPU and memory, Docket's part: `load.get`, server/load/; host facts, stamped parts sent with presence only when moved, `hosts.facts` and the `hosts` push (shared/hostFacts.ts, server/hostFacts.ts, remote/hostsTable.ts). [docs/agents/host-load.md](docs/agents/host-load.md)
 - **Keep awake** — the Mac's display held awake while threads work (server/keepAwake.ts); a passwordless screen saver is not a lock (shared/screenState.ts). [docs/box.md](docs/box.md) "Keep awake"
 - **Background work and watching** — what a thread runs, in one line
   (`busyWith`, runWords.ts); a steer backgrounds the command

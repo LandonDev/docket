@@ -475,6 +475,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'userServers.set': 'admin',
   // A computer's CPU and memory and Docket's part of it (hostLoad.ts): the Load page reads it while it shows.
   'load.get': 'read',
+  // Every computer this host knows with its presence and facts (remote/hostsTable.ts).
+  'hosts.facts': 'read',
   // Code-only updates (contract-code.ts): the pack script's word and This Mac's switch stay on the loopback socket; a Mac asks a host for the pack as admin.
   'code.announce': 'local',
   'code.latest': 'admin',

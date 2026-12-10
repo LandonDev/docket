@@ -9,6 +9,7 @@ import type { HostDevicesCallParams } from './contract-hostdevices'
 import type { RelayCallParams } from './contract-relay'
 import type { VideoPublishCallParams } from './contract-videopublish'
 import { MacPresenceSchema } from './macPresence'
+import { HostFactsSchema } from './hostFacts'
 import { CODE_MAX, type CodeCardInput } from './computer/codeCard'
 import { ordinal } from './statusWords'
 
@@ -660,7 +661,9 @@ export const MacBridgeRequestSchemas = [
       hardwareUnverified: z.literal(true).optional(),
       model: z.string().max(120).optional(),
       /** The signed bundle's version (`build` is the code that runs, which a code-only update changes). */
-      bundle: z.string().max(40).optional()
+      bundle: z.string().max(40).optional(),
+      /** The host's facts, every part (hostFacts.ts); peer.presence then carries only the parts that moved. */
+      facts: HostFactsSchema.optional()
     })
   ),
   request(

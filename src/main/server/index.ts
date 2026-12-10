@@ -424,6 +424,8 @@ import { closeAllLiveWatchers, onLiveEdit } from './livediff'
 import { AnswerParts, carriesBytes, eventsWindowMs, frameJson, profileFor, PushCoalescer, SocketBudget, remoteDeflateOptions, sessionEvents, sessionPage } from './wire'
 import { PARTS_HELLO, readAck } from '@shared/answerParts'
 import { FocusSet } from './focus'
+import { HostFactsCollector } from './hostFacts'
+import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
 import { bulkKey, CANCEL_REFUSED, LaneCancelled, LaneGate, laneOf, type Lane } from './lane'
 import { withRequestSignal } from './requestSignal'
 import { ListChangeLog } from './listChanges'
@@ -530,6 +532,8 @@ export interface RunningServer {
   build: BuildFacts
   /** Master's release number from GitHub (deployDrift.ts); `focus()` when a window comes forward. */
   masterRelease: MasterReleaseWatcher
+  /** This computer's facts (hostFacts.ts); `focus()` when a window comes forward. */
+  hostFacts: HostFactsCollector
   /** The Mac bridge (remote/macBridge.ts); a proof seeds calls through it (TEMP_CODE_E2E_SEED). */
   macBridge: MacBridge
   /** What the desktop paints at boot before any socket is up (launchMirror.ts). */
@@ -926,6 +930,20 @@ export async function startServer(
   // lanes a carrier (the box) opens for its phones and bots, served by this
   // host's own attach(), and this host's presence published on every link.
   const presence = options.presence ?? new MacPresenceWatcher({ initial: { screen: 'unknown', power: 'awake' } })
+  // This computer's facts (hostFacts.ts), sent with its presence when a part moved; read on the running cap's own
+  // 15 s memory read, started below once the cap is up.
+  const hostFacts = new HostFactsCollector({
+    admission: () => admission.state(),
+    roomFor: (envId) =>
+      (isMacHost() ? macBridge.maxThreadsOf(envId) : crossHostThreads.maxThreadsOf(envId)) - crossHostThreads.liveThreadsOf(envId),
+    ...(options.personIdle ? { idleS: () => options.personIdle!.getSystemIdleTime() } : {}),
+    away: () => presence.snapshot().screen === 'locked' || presence.snapshot().power === 'asleep',
+    has: () => {
+      const granted = computer?.service.state().permissions
+      return { display: !isHeadless(), computer: !!granted?.accessibility && !!granted.screenRecording }
+    },
+    docket: { version: build.version, sha: build.sha }
+  })
   const relayServer = new RelayServer({
     environmentId,
     attach: (ws, principal) => attach(ws as unknown as WebSocket, principal, 'remote'),
@@ -942,7 +960,8 @@ export async function startServer(
     onBrowserEndpoints: (id, endpoints) => peerBrowserEndpoints.receive('outbound', id, endpoints),
     build,
     // What this host takes, published with its presence: a carrier says them in a relayed lane's hello.
-    features: HOST_FEATURES
+    features: HOST_FEATURES,
+    facts: hostFacts
   })
   // Away from computer (away.ts): the person's state, mirrored with the peers
   // (remote/awaySync.ts); while on, threads decide without asking.
@@ -1409,7 +1428,8 @@ export async function startServer(
     // The thread cap counts the threads a host started here that are live (crossHostThreads below).
     liveThreads: (envId) => crossHostThreads.liveThreadsOf(envId),
     // The relay's host row on the carrier: this host's name, presence and build.
-    registration: () => ({ ...relayServer.registration(), ...machineSaid(options.machine) }),
+    registration: (envId) => ({ ...relayServer.registration(envId), ...machineSaid(options.machine) }),
+    registerFailed: (envId) => relayServer.registerFailed(envId),
     onBrowserEndpoints: (id, endpoints) => peerBrowserEndpoints.receive('outbound', id, endpoints),
     onIdentity: (id, identity) => identityNotice.told(id, identity),
     // A given computer's box link: peer.register carries the device key's proof (devices/given.ts).
@@ -1488,6 +1508,24 @@ export async function startServer(
   })
   // Every remote client socket of this host, for the relay's presence push.
   const remoteSinks = new Set<(push: ServerPush) => void>()
+  // Every computer this host knows, its presence beside its newest facts: `hosts.facts`, and a `hosts` push when one
+  // moved (remote/hostsTable.ts), to the sockets that asked `hosts.facts` alone.
+  const hostsSinks = new Set<(push: ServerPush) => void>()
+  const bootAt = Date.now()
+  const hostsTable = new HostsTable({
+    rows: () => hostRelay.hosts(),
+    self: () => {
+      const p = presence.snapshot()
+      return { environmentId, name: hostLabel(), platform: build.platform, link: 'up', since: bootAt, screen: p.screen, power: p.power, ...(p.saver ? { saver: true } : {}), lastSeenAt: Date.now(), build, features: [...HOST_FEATURES] }
+    },
+    selfFacts: () => hostFacts.snapshot(),
+    order: () => store.getSetting(HOSTS_ORDER_KEY),
+    push: (push) => {
+      for (const sink of hostsSinks) sink(push)
+    }
+  })
+  hostFacts.onChange(() => hostsTable.selfMoved())
+  presence.onChange(() => hostsTable.selfMoved())
   // The relay, the carrier's side (remote/relay.ts): a phone or bot paired
   // with this host reaches a host that registered with the relay offer.
   const hostRelay = new HostRelay({
@@ -1496,6 +1534,7 @@ export async function startServer(
     calls: peerCalls,
     store,
     broadcast: (push) => {
+      if (push.push === 'presence') hostsTable.presenceMoved(push.hosts)
       for (const sink of remoteSinks) sink(push)
     },
     pushLocal: async (req, principal) => {
@@ -1849,6 +1888,8 @@ export async function startServer(
       history
     })
     computer = { available: () => computerUnavailable() === null, sessions, service, tokens: MacThreadTokens.fromEnv(process.env, 'computer') }
+    // `has.computer` is the service's grants, known once it answers: said when they change, not at the next focus.
+    service.onState(() => hostFacts.focus())
     // A Work thread's held act is carried out from its row after a restart (work/outbox/ctx.ts): on this host's own screen.
     configureHeldComputer('host', {
       unavailable: () => {
@@ -2904,6 +2945,7 @@ export async function startServer(
     setSetting: (key, value) => store.setSetting(key, value),
     pids: () => registry.harnessPids(),
     counts: () => registry.scheduler.counts(),
+    onRead: () => hostFacts.tick(),
     // The cap moved, or memory fell under the floor or came back: the scheduler admits more, fewer or none, and
     // every forecast that counts on a slot here is looked at again.
     onChange: () => {
@@ -2935,6 +2977,7 @@ export async function startServer(
   // TEMP_CODE_E2E_MEMORY_LOW=1 on an isolated instance holds the floor for the warm-start proof.
   const lowSeam = process.env.TEMP_CODE_E2E_MEMORY_LOW === '1' && !!process.env.TEMP_CODE_USER_DATA
   setWarmMemoryFloor(() => lowSeam || admission.memoryLow())
+  hostFacts.start()
   admission.start()
   // Threads the last shutdown cut mid-turn come back once everything
   // listens (run() below); the renderer hears the count once per boot.
@@ -3267,6 +3310,8 @@ export async function startServer(
     // The relay's presence push: every remote client socket (a relayed lane's are the relay's own).
     const remoteSink = principal.kind === 'remote' ? (push: ServerPush): void => sendFrame(push) : null
     if (remoteSink) remoteSinks.add(remoteSink)
+    // The `hosts` push, once this socket asked `hosts.facts`.
+    const hostsSink = (push: ServerPush): void => sendFrame(push)
     if (principal.kind === 'remote') deviceSockets.set(connection, { keyId: principal.keyId, send: (push) => sendFrame(push) })
     // A given computer's window: its ticket came from the main process's proved socket, so this one is proved too.
     if (principal.kind === 'remote') deviceBindings.adoptProof(connection, principal)
@@ -3653,6 +3698,7 @@ export async function startServer(
           const peerSocket = { connection, keyId: principal.kind === 'remote' ? principal.keyId : null, keyName: principal.kind === 'remote' ? principal.name : null, remote: principal.kind === 'remote', send: sendFrame, buffered: () => ws.bufferedAmount }
           const result = handlePeerRequest(peerCalls, peerSocket, req)
           if (req.method === 'peer.register') {
+            hostsTable.take(req.params.from, req.params.facts ?? {}, true)
             if (req.params.browserEndpoints) {
               peerBrowserEndpoints.receive('inbound', req.params.from, req.params.browserEndpoints)
               return sendFrame({ id: req.id, ok: true, result: { ...(result as PeerRegisterResult), browserEndpoints: localBrowserEndpoints() } })
@@ -3706,6 +3752,7 @@ export async function startServer(
               if (req.params.browserEndpoints && !peerEndpointSocket) throw new Error('forbidden: browser endpoints require a peer socket')
               peerCalls.touch(connection, req.params.presence)
               const result = hostRelay.onPeerPresence(req.params.from, req.params.presence)
+              hostsTable.take(req.params.from, req.params.facts)
               if (!req.params.browserEndpoints) return sendFrame({ id: req.id, ok: true, result })
               peerBrowserEndpoints.receive('inbound', req.params.from, req.params.browserEndpoints)
               return sendFrame({ id: req.id, ok: true, result: { ...result, browserEndpoints: localBrowserEndpoints() } })
@@ -5474,6 +5521,10 @@ export async function startServer(
           case 'load.get':
             sendFrame({ id: req.id, ok: true, result: await hostLoad.read() })
             break
+          case 'hosts.facts':
+            hostsSinks.add(hostsSink)
+            sendFrame({ id: req.id, ok: true, result: hostsTable.answer() })
+            break
           case 'userServers.get':
             sendFrame({ id: req.id, ok: true, result: userServers.list() })
             break
@@ -5581,6 +5632,7 @@ export async function startServer(
       offMacBridge?.()
       if (localSink) localSinks.delete(localSink)
       if (remoteSink) remoteSinks.delete(remoteSink)
+      hostsSinks.delete(hostsSink)
       for (const off of offHostLogs) off()
       offResources()
       heldListeners.delete(onHeld)
@@ -5838,6 +5890,7 @@ export async function startServer(
     notes: m3a.notes,
     build,
     masterRelease,
+    hostFacts,
     batches: batchRuns,
     masters: mastersWatch,
     resources,

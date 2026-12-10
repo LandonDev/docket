@@ -7,6 +7,7 @@ import { WorkSettingsSchema } from './work/scope'
 import { PillarIdSchema } from './work/ids'
 import { ThreadOutcomeSchema } from './work/threadRecord'
 import { WorkingOnSchema } from './work/working'
+import { HostFactsSchema } from './hostFacts'
 import { TellGroupSchema, type TellHow, type TellOpen, type TellRow } from './work/tell'
 import { DigestLevelsSchema, type DigestDay, type DigestList, type DigestSettings } from './contract-work-digest'
 import { ActKindSchema, HeldRefSchema } from './work/acts'
@@ -1162,6 +1163,8 @@ export const ResyncPushSchema = push('resync', {})
 export const PresencePushSchema = push('presence', { hosts: z.array(HostPresenceSchema) })
 /** The computer's one name moved (src/main/hostLabel.ts). */
 export const HostNamePushSchema = push('host-name', { name: z.string() })
+/** One computer's presence or facts moved: its `hosts.facts` entry (hostFacts.ts). */
+export const HostsPushSchema = push('hosts', { host: HostPresenceSchema.extend({ facts: HostFactsSchema, own: z.literal(true).optional() }) })
 export const WorkspacesPushSchema = push('workspaces', { workspaces: z.array(WorkspaceMetaSchema) })
 export const ProjectsPushSchema = push('projects', { projects: z.array(ProjectMetaSchema) })
 export const EventsPushSchema = push('events', {
@@ -2396,6 +2399,7 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   MacBridgeHeldPushSchema,
   PresencePushSchema,
   HostNamePushSchema,
+  HostsPushSchema,
   WorkPushSchema,
   WorkOutboxPushSchema,
   WorkOutboxResultPushSchema,
@@ -2487,6 +2491,7 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof ResyncPushSchema, PushOf<'resync'>>>,
   Expect<Mirror<typeof PresencePushSchema, PushOf<'presence'>>>,
   Expect<Mirror<typeof HostNamePushSchema, PushOf<'host-name'>>>,
+  Expect<Mirror<typeof HostsPushSchema, PushOf<'hosts'>>>,
   Expect<Mirror<typeof WorkspacesPushSchema, PushOf<'workspaces'>>>,
   Expect<Mirror<typeof ProjectsPushSchema, PushOf<'projects'>>>,
   Expect<

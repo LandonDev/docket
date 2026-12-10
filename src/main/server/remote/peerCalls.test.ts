@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ServerFrame } from '@shared/contract'
-import { PEER_CHUNK_CHARS, type MacBridgePush, type MacCallParams } from '@shared/contract-macbridge'
+import { MacBridgeRequestSchemas, PEER_CHUNK_CHARS, type MacBridgePush, type MacCallParams } from '@shared/contract-macbridge'
+import { RelayRequestSchemas } from '@shared/contract-relay'
 import {
   PEER_CHUNK_WINDOW,
   PeerCalls,
@@ -503,5 +504,21 @@ describe('peer.progress (mac_run streaming)', () => {
     expect(requests.map((r) => r.method)).toEqual(['peer.progress', 'peer.progress', 'peer.reply'])
     expect(requests[0].params).toEqual({ callId: 'c1', seq: 0, chunk: 'one\n' })
     expect(requests[1].params).toEqual({ callId: 'c1', seq: 1, chunk: 'two\n', skipped: 512 })
+  })
+})
+
+describe('host facts on the wire (hostFacts.ts)', () => {
+  const schemaOf = <T extends { shape: { method: { value: string } } }>(list: readonly T[], method: string): T => list.find((s) => s.shape.method.value === method)!
+  const facts = { threads: { at: 1, running: 3, waiting: 2, cap: 8, free: 5 }, kind: { at: 1, kind: 'own' } }
+
+  it('peer.register and peer.presence carry the facts, a part a later lane adds kept', () => {
+    const register = schemaOf(MacBridgeRequestSchemas, 'peer.register').parse({ id: '1', method: 'peer.register', params: { from: 'env_mac', offers: [], facts } })
+    expect(register.params).toMatchObject({ facts })
+    const presence = schemaOf(RelayRequestSchemas, 'peer.presence').parse({
+      id: '2',
+      method: 'peer.presence',
+      params: { from: 'env_mac', presence: { screen: 'unlocked', power: 'awake', at: 1 }, facts: { kind: facts.kind } }
+    })
+    expect(presence.params).toMatchObject({ facts: { kind: facts.kind } })
   })
 })

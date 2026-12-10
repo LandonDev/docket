@@ -419,6 +419,25 @@ describe('MacBridge policy', () => {
     ])
   })
 
+  it('a register that failed is said, so the facts it carried go again', async () => {
+    const failed: string[] = []
+    const mb = new MacBridge({
+      environmentId: 'env_mac',
+      store: { getSetting: () => null, setSetting: () => {} },
+      managedRoots: () => [],
+      environments: () => [{ id: 'env_box', name: 'box' }],
+      link: () => async () => {
+        throw new Error('unknown method')
+      },
+      home,
+      registration: () => ({ name: 'Studio', presence: { screen: 'unlocked' as const, power: 'awake' as const, at: 5 } }),
+      registerFailed: (id) => failed.push(id),
+      log: () => {}
+    })
+    await mb.linkUp('env_box')
+    expect(failed).toEqual(['env_box'])
+  })
+
   it('a path that does not exist is decided before anything is read: off refuses, read asks, a denial never says ENOENT', async () => {
     const ghost = join(root, 'Users', 'someone-else', 'Desktop')
     const b = bridge()

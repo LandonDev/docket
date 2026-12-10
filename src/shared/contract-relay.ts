@@ -6,6 +6,7 @@ import type { ClientRequest } from './contract'
 import { WORK_NOT_CARRIED, WORK_RELAY } from './contract-work'
 import type { HostKind, ManagedBy } from './computerKind'
 import type { BuildFacts } from './deployDrift'
+import { HostFactsSchema } from './hostFacts'
 import { MacPresenceSchema, PowerStateSchema, ScreenStateSchema, type MacPresence, type PowerState, type ScreenState } from './macPresence'
 
 /**
@@ -430,8 +431,9 @@ export const RelayNoticeSchema = z.object({
 export type RelayNotice = z.infer<typeof RelayNoticeSchema>
 export const RelayRequestSchemas = [
   request('relay.browserEndpoints', z.object({ from, args: RelayBrowserEndpointsArgsSchema })),
-  /** The host's presence changed, or its heartbeat. The reply includes endpoints when the peer sent its own. */
-  request('peer.presence', z.object({ from, presence: MacPresenceSchema, browserEndpoints: BrowserEndpointsSchema.optional() })),
+  /** The host's presence changed, or its heartbeat, with the facts that moved since the last it sent (hostFacts.ts).
+   *  The reply includes endpoints when the peer sent its own. */
+  request('peer.presence', z.object({ from, presence: MacPresenceSchema, browserEndpoints: BrowserEndpointsSchema.optional(), facts: HostFactsSchema.optional() })),
   /** Frames the host's attach() sent on a relayed lane, in order. → { ok: true }, or an error naming an unknown socket. */
   request('relay.frames', z.object({ from, socketId, frames: z.array(z.unknown()).min(1).max(500), batchSeq: z.number().int().positive().optional() })),
   /** The host closed its end of a lane. → { ok: true } */

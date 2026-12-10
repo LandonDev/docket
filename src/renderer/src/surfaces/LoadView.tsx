@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { threadsWords } from "@shared/hostFacts";
 import { coresColumn, coresFigure, coresWords, memoryWhole, ofWords, sizeWords, tightFacts, type HostLoad } from "@shared/hostLoad";
 import { Activity } from "../chrome/icons";
 import { OverlayNav } from "../chrome/TitleBar";
@@ -12,6 +13,7 @@ import { useDocumentVisible } from "../hooks/paneVisibility";
 import { cn } from "../lib/cn";
 import { registry } from "../lib/connection/registry";
 import { useEnvironmentStatuses, useEnvironments } from "../lib/connection/status";
+import { useHostFactsFeed, useInHisOrder, useThreadsFact } from "../lib/hostFacts";
 import { usePageEscape } from "../lib/pageEscape";
 import { computerInLine, useComputerNames, type ComputerName as Name } from "../lib/settings/computerName";
 import { IS_MAC } from "../lib/platform";
@@ -205,6 +207,18 @@ function Lines({ host, load, show, onOpenThread }: { host: LoadHost; load: HostL
   );
 }
 
+/** Docket's threads on the computer, the one line under its name: its own `threads` fact (lib/hostFacts.ts), apart
+ *  from its load, so a thread starting re-renders this line alone. None until the computer has said. */
+function ThreadsLine({ hostId }: { hostId: string }) {
+  const threads = useThreadsFact(hostId);
+  if (!threads) return null;
+  return (
+    <p data-load-threads className="m-0 text-xs leading-4 text-muted-foreground tabular-nums">
+      {threadsWords(threads)}
+    </p>
+  );
+}
+
 /** Why a computer has no reading, in one line under its name (which says whose it is). */
 function awayWords(host: LoadHost): string {
   if (host.state === "out") return "Out of reach";
@@ -224,6 +238,7 @@ function HostBlock({ host, show, onOpenThread }: { host: LoadHost; show: LoadSho
       {/* The computer's own name alone: this page is about machines, not this window. Known before its load, so its
           wait draws it as it is (`skullet-own`). */}
       <h2 skullet-own="" className="m-0 truncate text-[13px] leading-5 font-semibold">{host.name.name}</h2>
+      {host.state === "out" ? null : <ThreadsLine hostId={host.id} />}
       {host.state !== "ok" || !load || !memory ? (
         <p data-load-away className="m-0 text-xs leading-4 text-muted-foreground">
           {awayWords(host)}
@@ -416,7 +431,9 @@ const readShow = (): LoadShow => {
 type Props = { besideRail?: boolean; onClose: () => void; onToggleSidebar: () => void; onOpenThread: (threadId: string, hostId: string) => void };
 
 export function LoadView({ besideRail = false, onClose, onToggleSidebar, onOpenThread }: Props) {
-  const hosts = useHostLoads();
+  const loads = useHostLoads();
+  useHostFactsFeed(loads.map((host) => host.id));
+  const hosts = useInHisOrder(loads);
   const [show, setShow] = useState<LoadShow>(readShow);
   usePageEscape(onClose, { fields: "blur" });
   return (

@@ -526,7 +526,10 @@ function onServerUp(running: RunningServer): void {
   if (bootRead.snapshot) forgetUnsavedHosts(running.launchMirror, () => ['local', ...listEnvironments(running.store).map((row) => row.id)])
   if (!headless) {
     // Master's release.json again when a window comes forward after fifteen idle minutes (deployDrift.ts).
-    app.on('browser-window-focus', () => running.masterRelease.focus())
+    app.on('browser-window-focus', () => {
+      running.masterRelease.focus()
+      running.hostFacts.focus()
+    })
   }
   setRemotePages({ environmentId: running.environmentId, read: running.remotePage })
   setRemoteMedia({ environmentId: running.environmentId, read: running.remoteMedia })

@@ -131,6 +131,16 @@ describe('the memory floor', () => {
   })
 })
 
+describe('the free memory read', () => {
+  it('tells its reader after each read (host facts ride it, hostFacts.ts)', async () => {
+    const onRead = vi.fn()
+    const a = new Admission({ io: fakeIo({ files: BOX_FILES }), getSetting: () => null, setSetting: () => {}, pids: () => [], counts: () => ({ running: 0, queued: 0 }), onRead })
+    await a.refreshFree()
+    await a.refreshFree()
+    expect(onRead).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('the pinned cap', () => {
   it('wins over the default, and null goes back', () => {
     const settings = new Map<string, string>()

@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest'
+import type { AdmissionState } from '@shared/contract-admission'
+import { HostFactsCollector, type HostFactsDeps } from './hostFacts'
+
+const state = (over: Partial<AdmissionState> = {}): AdmissionState =>
+  ({
+    cap: 8,
+    pinned: false,
+    default: 8,
+    running: 3,
+    queued: 2,
+    memory: { budgetMB: 16_384, reserveMB: 2_048, perProcessMB: 600, freeMB: 8_192, floorMB: 1_024 },
+    ...over
+  }) as AdmissionState
+
+/** Two cores; each read adds `busy` of 100 ticks per core. */
+function cpus() {
+  let total = 0
+  let busy = 0
+  return {
+    step: (share: number) => {
+      total += 100
+      busy += share * 100
+    },
+    read: () => [0, 1].map(() => ({ times: { user: busy, nice: 0, sys: 0, idle: total - busy, irq: 0 } }))
+  }
+}
+
+function make(over: Partial<HostFactsDeps> = {}) {
+  let admission = state()
+  let now = 1_000
+  const cpu = cpus()
+  const facts = new HostFactsCollector({
+    admission: () => admission,
+    roomFor: () => 2,
+    has: () => ({ display: true, computer: false }),
+    docket: { version: '1.0.9', sha: 'abc' },
+    cpus: cpu.read,
+    now: () => now,
+    ...over
+  })
+  let told = 0
+  facts.onChange(() => told++)
+  facts.start()
+  return { facts, cpu, told: () => told, set: (a: Partial<AdmissionState>) => (admission = state(a)), later: () => (now += 15_000) }
+}
+
+describe('HostFactsCollector', () => {
+  it('reads every part at start and says nothing of it', () => {
+    const { facts, told } = make()
+    expect(facts.snapshot()).toEqual({
+      has: { at: 1_000, display: true, computer: false },
+      docket: { at: 1_000, version: '1.0.9', sha: 'abc' },
+      load: { at: 1_000, cores: 2, cpu: null, memUsed: 8_192 * 2 ** 20, memTotal: 16_384 * 2 ** 20, tight: [] },
+      threads: { at: 1_000, running: 3, waiting: 2, cap: 8, free: 5 }
+    })
+    expect(told()).toBe(0)
+  })
+
+  it('stays quiet while nothing moved past its step, and speaks when a thread starts', () => {
+    const { facts, cpu, told, set, later } = make()
+    cpu.step(0.2)
+    later()
+    facts.tick()
+    expect(told()).toBe(1) // the first CPU figure
+    cpu.step(0.25)
+    later()
+    facts.tick()
+    expect(told()).toBe(1)
+    set({ running: 4 })
+    later()
+    facts.tick()
+    expect(told()).toBe(2)
+    expect(facts.snapshot().threads).toMatchObject({ running: 4, free: 4 })
+  })
+
+  it('says CPU is tight past nine tenths of the cores, and memory below the floor, once two reads agree', () => {
+    const { facts, cpu, set } = make()
+    cpu.step(0.95)
+    set({ memory: { budgetMB: 16_384, reserveMB: 2_048, perProcessMB: 600, freeMB: 512, floorMB: 1_024 } })
+    facts.tick()
+    expect(facts.snapshot().load).toMatchObject({ cpu: 1.9, tight: [] })
+    cpu.step(0.95)
+    facts.tick()
+    expect(facts.snapshot().load).toMatchObject({ cpu: 1.9, tight: ['cpu', 'memory'] })
+  })
+
+  it('does not flap a computer that sits at the line', () => {
+    const { facts, cpu, told, later } = make()
+    cpu.step(0.5)
+    later()
+    facts.tick()
+    const before = told()
+    for (const share of [0.92, 0.88, 0.92, 0.88, 0.92]) {
+      cpu.step(share)
+      later()
+      facts.tick()
+    }
+    expect(facts.snapshot().load?.tight).toEqual([])
+    expect(told()).toBe(before) // the CPU figure stays inside its step of a core, and the tight flag never moves
+  })
+
+  it('gives the slots a caller may take: the lower of its room and the cap', () => {
+    const { facts } = make()
+    expect(facts.snapshot('env_mac').threads?.free).toBe(2)
+    expect(facts.snapshot().threads?.free).toBe(5)
+  })
+
+  it('says whether he is here only where someone sits at the computer', () => {
+    expect(make().facts.snapshot().here).toBeUndefined()
+    let idle = 30
+    let away = false
+    const { facts, later } = make({ idleS: () => idle, away: () => away })
+    expect(facts.snapshot().here?.here).toBe(true)
+    idle = 300
+    later()
+    facts.tick()
+    expect(facts.snapshot().here?.here).toBe(false)
+    idle = 0
+    away = true
+    facts.tick()
+    expect(facts.snapshot().here?.here).toBe(false)
+  })
+
+  it('keeps a part that did not move, stamp and all', () => {
+    const { facts, set, later } = make()
+    const before = facts.snapshot().threads
+    later()
+    facts.tick()
+    expect(facts.snapshot().threads).toBe(before)
+    set({ running: 4 })
+    later()
+    facts.tick()
+    expect(facts.snapshot().threads?.at).toBe(31_000)
+  })
+
+  it('reads nothing before it starts', () => {
+    let reads = 0
+    const facts = new HostFactsCollector({ admission: () => state(), roomFor: () => 0, has: () => (reads++, { display: true, computer: false }), docket: { version: '1', sha: null } })
+    facts.focus()
+    facts.tick()
+    expect(reads).toBe(0)
+    expect(facts.snapshot()).toEqual({})
+  })
+
+  it('reads the slow parts again on focus', () => {
+    let computer = false
+    const { facts, told } = make({ has: () => ({ display: true, computer }) })
+    computer = true
+    facts.focus()
+    expect(facts.snapshot().has?.computer).toBe(true)
+    expect(told()).toBe(1)
+  })
+})

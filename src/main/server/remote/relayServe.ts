@@ -26,6 +26,7 @@ import {
 } from '@shared/contract-relay'
 import type { BuildFacts } from '@shared/deployDrift'
 import type { PresenceSource } from '../../presence'
+import { factsMoved, type HostFacts } from '@shared/hostFacts'
 import { FacadeError, callFacade, type FacadeContext } from './facade'
 import { servePeerCall, type LinkRequest } from './peerCalls'
 import type { Notice } from './notifier'
@@ -183,6 +184,8 @@ export interface RelayServerDeps {
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   presence: PresenceSource
+  /** This host's facts (hostFacts.ts): all of them with peer.register, then the parts that moved with peer.presence. */
+  facts?: { snapshot(forEnv?: string): HostFacts; onChange(fn: () => void): () => void }
   /** The facade's context without the caller (registry, origin null): a relayed tool runs here. */
   facade: () => Omit<FacadeContext, 'principal'>
   /** The host has its own delivery (APNs key or hub): notices stay here. */
@@ -207,6 +210,7 @@ export interface RelayRegistration {
   name: string
   presence: MacPresence
   build?: BuildFacts
+  facts?: HostFacts
 }
 
 export class RelayServer {
@@ -214,6 +218,9 @@ export class RelayServer {
   private readonly heartbeats = new Map<string, NodeJS.Timeout>()
   private readonly offPresence: () => void
   private readonly offName: () => void
+  private readonly offFacts: () => void
+  /** The facts each link last took: a presence carries only the parts that moved since. */
+  private readonly sentFacts = new Map<string, HostFacts>()
   private readonly log: (line: string) => void
   private closed = false
 
@@ -222,14 +229,18 @@ export class RelayServer {
     this.offPresence = deps.presence.onChange((p) => this.publish(p))
     // A rename (host.name.set) goes out at once with the presence, not at the next heartbeat.
     this.offName = onHostLabel(() => this.publish(deps.presence.snapshot()))
+    this.offFacts = deps.facts?.onChange(() => this.publish(deps.presence.snapshot())) ?? (() => {})
   }
 
-  /** peer.register's extra fields for macBridge.linkUp. */
-  registration(): RelayRegistration {
+  /** peer.register's extra fields for macBridge.linkUp to `envId`. */
+  registration(envId?: string): RelayRegistration {
+    const facts = this.deps.facts?.snapshot(envId)
+    if (facts && envId !== undefined) this.sentFacts.set(envId, facts)
     return {
       name: this.name(),
       presence: this.published(this.deps.presence.snapshot()),
       ...(this.deps.build ? { build: this.deps.build } : {}),
+      ...(facts ? { facts } : {}),
       ...(this.deps.browserEndpoints ? { browserEndpoints: this.deps.browserEndpoints() } : {})
     }
   }
@@ -351,9 +362,15 @@ export class RelayServer {
     this.heartbeats.set(envId, timer)
   }
 
+  /** peer.register to `envId` failed: what it carried was never taken, so the next presence carries every part. */
+  registerFailed(envId: string): void {
+    this.sentFacts.delete(envId)
+  }
+
   /** A link closed: its heartbeat stops and its lanes close (the box closes the phones' sockets itself). */
   linkDown(envId: string): void {
     this.clearHeartbeat(envId)
+    this.sentFacts.delete(envId)
     for (const [key, socket] of [...this.sockets]) {
       if (!key.startsWith(`${envId}\u0000`)) continue
       this.sockets.delete(key)
@@ -401,6 +418,7 @@ export class RelayServer {
     this.closed = true
     this.offPresence()
     this.offName()
+    this.offFacts()
     for (const envId of [...this.heartbeats.keys()]) this.clearHeartbeat(envId)
     for (const socket of [...this.sockets.values()]) socket.close('host closing')
     this.sockets.clear()
@@ -433,12 +451,19 @@ export class RelayServer {
   private async send(envId: string, presence: MacPresence): Promise<void> {
     const request = this.deps.link(envId)
     if (!request) return
+    const moved = this.deps.facts ? factsMoved(this.sentFacts.get(envId) ?? {}, this.deps.facts.snapshot(envId)) : null
     try {
       const reply = await request(
         'peer.presence',
-        { from: this.deps.environmentId, presence: this.published(presence), ...(this.deps.browserEndpoints ? { browserEndpoints: this.deps.browserEndpoints() } : {}) },
+        {
+          from: this.deps.environmentId,
+          presence: this.published(presence),
+          ...(this.deps.browserEndpoints ? { browserEndpoints: this.deps.browserEndpoints() } : {}),
+          ...(moved ? { facts: moved } : {})
+        },
         { timeoutMs: RELAY_CALL_MS }
       )
+      if (moved && this.heartbeats.has(envId)) this.sentFacts.set(envId, { ...this.sentFacts.get(envId), ...moved })
       const endpoints = browserEndpointsFromReply(reply)
       if (endpoints) this.deps.onBrowserEndpoints?.(envId, endpoints)
       this.warned.delete(envId)

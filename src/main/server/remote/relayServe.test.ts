@@ -5,6 +5,7 @@ import type { MacBridgePush } from '@shared/contract-macbridge'
 import { CONTRACT_VERSION } from '@shared/capabilities'
 import { RelayNoticeSchema, type RelayCallParams } from '@shared/contract-relay'
 import { resetHostLabelForTests, setChosenHostName } from '../../hostLabel'
+import type { HostFacts } from '@shared/hostFacts'
 import { MacPresenceWatcher } from '../../presence'
 import type { FacadeContext } from './facade'
 import { RelaySocket, RelayServer, relayOffers, type RelayServerDeps } from './relayServe'
@@ -169,6 +170,7 @@ describe('RelayServer', () => {
     onBrowserEndpoints?: (id: string, endpoints: BrowserEndpoints) => void
     exchangeBrowserEndpoints?: RelayServerDeps['exchangeBrowserEndpoints']
     features?: readonly string[]
+    facts?: RelayServerDeps['facts']
   } = {}) {
     const presence = new MacPresenceWatcher({ initial: { screen: 'unlocked' }, now: () => 500 })
     const requests: { to: string; method: string; params: unknown }[] = []
@@ -210,6 +212,7 @@ describe('RelayServer', () => {
       onBrowserEndpoints: opts.onBrowserEndpoints,
       exchangeBrowserEndpoints: opts.exchangeBrowserEndpoints,
       features: opts.features,
+      facts: opts.facts,
       retryMs: 0,
       log: () => {}
     })
@@ -325,6 +328,56 @@ describe('RelayServer', () => {
     setChosenHostName(null)
     await tick()
     expect(requests.filter((r) => r.method === 'peer.presence')).toHaveLength(1)
+  })
+
+  // Host facts (hostFacts.ts): peer.register carries every part, peer.presence only the parts that moved since.
+  it('sends its facts whole in the registration and then only the parts that moved', async () => {
+    vi.useFakeTimers()
+    let facts: HostFacts = { threads: { at: 1, running: 1, waiting: 0, cap: 8, free: 7 }, docket: { at: 1, version: '1.0.300', sha: 'abc' } }
+    const listeners = new Set<() => void>()
+    const source = {
+      snapshot: (envId?: string) => (envId === 'env_box' && facts.threads ? { ...facts, threads: { ...facts.threads, free: 2 } } : facts),
+      onChange: (fn: () => void) => (listeners.add(fn), () => listeners.delete(fn))
+    }
+    const { server, requests } = make({ heartbeatMs: 1_000, facts: source })
+    expect(server.registration('env_box').facts?.threads?.free).toBe(2)
+    server.linkUp('env_box')
+    const sent = (): unknown[] => requests.filter((r) => r.method === 'peer.presence').map((r) => (r.params as { facts?: unknown }).facts)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(sent()).toEqual([undefined])
+    facts = { ...facts, threads: { at: 2, running: 3, waiting: 1, cap: 8, free: 5 } }
+    for (const fn of listeners) fn()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent()).toEqual([undefined, { threads: { at: 2, running: 3, waiting: 1, cap: 8, free: 2 } }])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(sent()).toHaveLength(3)
+    expect(sent()[2]).toBeUndefined()
+    server.close()
+  })
+
+  it('sends every part with the next presence when the register failed', async () => {
+    vi.useFakeTimers()
+    const facts: HostFacts = { docket: { at: 1, version: '1.0.300', sha: 'abc' } }
+    const { server, requests } = make({ heartbeatMs: 1_000, facts: { snapshot: () => facts, onChange: () => () => {} } })
+    server.registration('env_box')
+    server.registerFailed('env_box')
+    server.linkUp('env_box')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(requests.filter((r) => r.method === 'peer.presence').map((r) => (r.params as { facts?: unknown }).facts)).toEqual([facts])
+    server.close()
+  })
+
+  it('sends a link that came back every part again', async () => {
+    vi.useFakeTimers()
+    const facts: HostFacts = { docket: { at: 1, version: '1.0.300', sha: 'abc' } }
+    const { server, requests } = make({ heartbeatMs: 1_000, facts: { snapshot: () => facts, onChange: () => () => {} } })
+    server.registration('env_box')
+    server.linkUp('env_box')
+    server.linkDown('env_box')
+    server.linkUp('env_box')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(requests.filter((r) => r.method === 'peer.presence').map((r) => (r.params as { facts?: unknown }).facts)).toEqual([facts])
+    server.close()
   })
 
   it('publishes presence on change and every heartbeat to each link that is up', async () => {

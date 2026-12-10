@@ -454,6 +454,255 @@ public struct HostNamePush: Codable, Hashable, Sendable {
     }
 }
 
+public struct HostsPush: Codable, Hashable, Sendable {
+    public struct Host: Codable, Hashable, Sendable {
+        public enum Link: RawRepresentable, Codable, Hashable, Sendable {
+            case up
+            case down
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "up": self = .up
+                case "down": self = .down
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .up: "up"
+                case .down: "down"
+                case .unknown(let value): value
+                }
+            }
+        }
+        public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+            case giver
+            case own
+            case given
+            case managed
+            case admin
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "giver": self = .giver
+                case "own": self = .own
+                case "given": self = .given
+                case "managed": self = .managed
+                case "admin": self = .admin
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .giver: "giver"
+                case .own: "own"
+                case .given: "given"
+                case .managed: "managed"
+                case .admin: "admin"
+                case .unknown(let value): value
+                }
+            }
+        }
+        public struct Managed: Codable, Hashable, Sendable {
+            public let by: String
+            public let sector: String
+
+            public init(by: String, sector: String) {
+                self.by = by
+                self.sector = sector
+            }
+        }
+        public struct Facts: Codable, Hashable, Sendable {
+            public struct Load: Codable, Hashable, Sendable {
+                public enum Tight: RawRepresentable, Codable, Hashable, Sendable {
+                    case cpu
+                    case memory
+                    /// A value this build does not know; `rawValue` keeps it.
+                    case unknown(String)
+
+                    public init(rawValue: String) {
+                        switch rawValue {
+                        case "cpu": self = .cpu
+                        case "memory": self = .memory
+                        default: self = .unknown(rawValue)
+                        }
+                    }
+
+                    public var rawValue: String {
+                        switch self {
+                        case .cpu: "cpu"
+                        case .memory: "memory"
+                        case .unknown(let value): value
+                        }
+                    }
+                }
+
+                public let at: Double
+                public let cores: Int
+                public let cpu: Double?
+                public let memUsed: Double
+                public let memTotal: Double
+                public let tight: [Tight]
+
+                public init(at: Double, cores: Int, cpu: Double?, memUsed: Double, memTotal: Double, tight: [Tight]) {
+                    self.at = at
+                    self.cores = cores
+                    self.cpu = cpu
+                    self.memUsed = memUsed
+                    self.memTotal = memTotal
+                    self.tight = tight
+                }
+
+                private enum CodingKeys: String, CodingKey {
+                    case at, cores, cpu, memUsed, memTotal, tight
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(at, forKey: .at)
+                    try container.encode(cores, forKey: .cores)
+                    try container.encode(cpu, forKey: .cpu)
+                    try container.encode(memUsed, forKey: .memUsed)
+                    try container.encode(memTotal, forKey: .memTotal)
+                    try container.encode(tight, forKey: .tight)
+                }
+            }
+            public struct Threads: Codable, Hashable, Sendable {
+                public let at: Double
+                public let running: Int
+                public let waiting: Int
+                public let cap: Int
+                public let free: Int
+
+                public init(at: Double, running: Int, waiting: Int, cap: Int, free: Int) {
+                    self.at = at
+                    self.running = running
+                    self.waiting = waiting
+                    self.cap = cap
+                    self.free = free
+                }
+            }
+            public struct Here: Codable, Hashable, Sendable {
+                public let at: Double
+                public let here: Bool
+
+                public init(at: Double, here: Bool) {
+                    self.at = at
+                    self.here = here
+                }
+            }
+            public struct Has: Codable, Hashable, Sendable {
+                public let at: Double
+                public let display: Bool
+                public let computer: Bool
+
+                public init(at: Double, display: Bool, computer: Bool) {
+                    self.at = at
+                    self.display = display
+                    self.computer = computer
+                }
+            }
+            public struct Docket: Codable, Hashable, Sendable {
+                public let at: Double
+                public let version: String
+                public let sha: String
+
+                public init(at: Double, version: String, sha: String) {
+                    self.at = at
+                    self.version = version
+                    self.sha = sha
+                }
+            }
+
+            public let load: Load?
+            public let threads: Threads?
+            public let here: Here?
+            public let has: Has?
+            public let docket: Docket?
+
+            public init(load: Load? = nil, threads: Threads? = nil, here: Here? = nil, has: Has? = nil, docket: Docket? = nil) {
+                self.load = load
+                self.threads = threads
+                self.here = here
+                self.has = has
+                self.docket = docket
+            }
+        }
+
+        public let environmentId: String
+        public let name: String
+        public let hardware: String?
+        public let platform: String
+        public let link: Link
+        public let since: Int
+        public let screen: ScreenState
+        public let power: PowerState
+        public let saver: Bool?
+        public let lastSeenAt: Int?
+        public let build: BuildFacts?
+        public let features: [String]?
+        public let kind: Kind?
+        public let managed: Managed?
+        public let facts: Facts
+        public let own: Bool?
+
+        public init(environmentId: String, name: String, hardware: String? = nil, platform: String, link: Link, since: Int, screen: ScreenState, power: PowerState, saver: Bool? = nil, lastSeenAt: Int?, build: BuildFacts?, features: [String]? = nil, kind: Kind? = nil, managed: Managed? = nil, facts: Facts, own: Bool? = nil) {
+            self.environmentId = environmentId
+            self.name = name
+            self.hardware = hardware
+            self.platform = platform
+            self.link = link
+            self.since = since
+            self.screen = screen
+            self.power = power
+            self.saver = saver
+            self.lastSeenAt = lastSeenAt
+            self.build = build
+            self.features = features
+            self.kind = kind
+            self.managed = managed
+            self.facts = facts
+            self.own = own
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case environmentId, name, hardware, platform, link, since, screen, power, saver, lastSeenAt, build, features, kind, managed, facts, own
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(environmentId, forKey: .environmentId)
+            try container.encode(name, forKey: .name)
+            try container.encodeIfPresent(hardware, forKey: .hardware)
+            try container.encode(platform, forKey: .platform)
+            try container.encode(link, forKey: .link)
+            try container.encode(since, forKey: .since)
+            try container.encode(screen, forKey: .screen)
+            try container.encode(power, forKey: .power)
+            try container.encodeIfPresent(saver, forKey: .saver)
+            try container.encode(lastSeenAt, forKey: .lastSeenAt)
+            try container.encode(build, forKey: .build)
+            try container.encodeIfPresent(features, forKey: .features)
+            try container.encodeIfPresent(kind, forKey: .kind)
+            try container.encodeIfPresent(managed, forKey: .managed)
+            try container.encode(facts, forKey: .facts)
+            try container.encodeIfPresent(own, forKey: .own)
+        }
+    }
+
+    public let host: Host
+
+    public init(host: Host) {
+        self.host = host
+    }
+}
+
 public struct WorkPush: Codable, Hashable, Sendable {
     public let settings: WorkSettings
 
@@ -790,6 +1039,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
     case macBridgeHeld(MacBridgeHeldPush)
     case presence(PresencePush)
     case hostName(HostNamePush)
+    case hosts(HostsPush)
     case work(WorkPush)
     case workOutbox(WorkOutboxPush)
     case workOutboxResult(WorkOutboxResultPush)
@@ -854,6 +1104,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case "macBridge.held": self = .macBridgeHeld(try MacBridgeHeldPush(from: decoder))
         case "presence": self = .presence(try PresencePush(from: decoder))
         case "host-name": self = .hostName(try HostNamePush(from: decoder))
+        case "hosts": self = .hosts(try HostsPush(from: decoder))
         case "work": self = .work(try WorkPush(from: decoder))
         case "work.outbox": self = .workOutbox(try WorkOutboxPush(from: decoder))
         case "work.outbox.result": self = .workOutboxResult(try WorkOutboxResultPush(from: decoder))
@@ -914,6 +1165,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case .macBridgeHeld(let value): try Self.encode(tag: "macBridge.held", value, to: encoder)
         case .presence(let value): try Self.encode(tag: "presence", value, to: encoder)
         case .hostName(let value): try Self.encode(tag: "host-name", value, to: encoder)
+        case .hosts(let value): try Self.encode(tag: "hosts", value, to: encoder)
         case .work(let value): try Self.encode(tag: "work", value, to: encoder)
         case .workOutbox(let value): try Self.encode(tag: "work.outbox", value, to: encoder)
         case .workOutboxResult(let value): try Self.encode(tag: "work.outbox.result", value, to: encoder)
