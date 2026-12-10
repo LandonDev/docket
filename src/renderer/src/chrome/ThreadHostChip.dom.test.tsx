@@ -90,7 +90,7 @@ describe("the move confirm's verb", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Move thread" }));
     });
-    expect(moves.move).toHaveBeenCalledWith("s1", "env_box", { toastRefusal: false });
+    expect(moves.move).toHaveBeenCalledWith("s1", "env_box", { toastRefusal: false, toName: "box" });
     expect(within(screen.getByRole("alertdialog")).getByText("Box is offline")).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
   });

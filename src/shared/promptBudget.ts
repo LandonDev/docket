@@ -14,7 +14,8 @@ export const PROMPT_BUDGET = {
   'claude.orchestration': 11_264,
   'claude.research': 10_240,
   'claude.prototype': 9_216,
-  'claude.master': 12_288,
+  // Raised from 12,288 on 2026-12-10: with a saved Routing table a master read 12,364 once restart_elsewhere's words landed (N8).
+  'claude.master': 12_800,
   'claude.subagent': 9_216,
   'claude.implementation.away': 11_264,
   /**
@@ -31,15 +32,18 @@ export const PROMPT_BUDGET = {
    * Raised by 1 KiB each on 2026-12-10 for ask_user_question (793 bytes), listed to agy's threads alone (Gemini G).
    */
   'bridge.tools': 30_208,
-  'bridge.tools.macAndAddons': 37_888,
+  // Raised from 37,888 on 2026-12-10: the Mac bridge tools' `host` (lane N3) read 38,695.
+  'bridge.tools.macAndAddons': 38_912,
   /**
    * The same for a master (its batch's tools, needs_you, plan_threads) and a chat that may pin itself. These are the old
    * caps of every thread's list, held as they stood: deploy_watch, batch_rules' `standing`, app_start_thread's `role` and
    * `from` raised them through 2026-12-07 while every thread carried the master's tools. Raised by 1 KiB each on
-   * 2026-12-10 for agy's ask_user_question.
+   * 2026-12-10 for agy's ask_user_question, and by 1.5 KiB each the same day for restart_elsewhere and move_thread
+   * (lanes N8 and N5, 964 and 393 bytes).
    */
-  'bridge.tools.master': 35_328,
-  'bridge.tools.master.macAndAddons': 43_008,
+  'bridge.tools.master': 36_864,
+  // And with N3's `host` too: 45,410.
+  'bridge.tools.master.macAndAddons': 45_568,
   /**
    * agy's system-prompt append per thread (`_meta.antigravity.systemPrompt.append`, threads.ts systemPromptMechanics):
    * the notes, steer, away and computer mechanics and a master's block. Measured 2026-12-08.

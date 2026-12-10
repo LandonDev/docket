@@ -39,7 +39,7 @@ import type { SessionMeta } from '@shared/events'
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
 import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
-import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, NEEDS_YOU_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, logTail } from '@shared/gate'
+import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, MOVE_THREAD_TOOL_NAME, NEEDS_YOU_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, logTail } from '@shared/gate'
 import { startAgainNow } from './startAgain'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
 import { gateQueue, Kept, LeftQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
@@ -239,6 +239,8 @@ export interface RemoteBatchLike {
   ): Promise<{ succeeded: string[]; failed: { sessionId: string; error: string }[]; away?: string[]; unknown?: string[] }>
   /** roots of other hosts, as `<envId>:<sessionId>`, into the batch */
   adopt(master: SessionMeta, ids: readonly string[]): Promise<{ adopted: string[]; refused: { sessionId: string; why: string }[] }>
+  /** a far thread of the batch moved off its host (move_thread): its record there goes, so the batch reads it where it went */
+  movedAway?(masterId: string, environmentId: string, sessionId: string): void
   hostName?(id: string): string | null
   /** the archives owed to hosts that were out of reach, made on those that answer now (the minute watch) */
   retry?(): void | Promise<void>
@@ -483,6 +485,8 @@ export interface BatchesDeps {
   treeMoved?: typeof treeMoved
   /** the batch's children on other hosts; absent where there are none */
   remote?: RemoteBatchLike
+  /** a thread moved between two computers, on this host's own word (remote/sessionMover.ts `move`): move_thread's */
+  move?: (p: { sessionId: string; from: string; to: string }) => Promise<{ sessionId: string; to: string }>
   /** where a thread's landing stands while merge_branch still runs for it, else null (mergeReview.ts `landing`): such a child is not done */
   landing?: (sessionId: string) => string | null
   /** the Mac's publish job over the peer link; absent where there is no peer link */
@@ -1348,6 +1352,36 @@ export class Batches {
     if (result.failed.length) lines.push(`Failed: ${result.failed.map((f) => `${titleOf(f.sessionId)} (${f.error})`).join(', ')}.`)
     if (refused.length) lines.push(`Refused: ${refused.join(', ')}.`)
     return lines.join(' ')
+  }
+
+  /**
+   * The `move_thread` tool (lane N5): a thread of the batch, at rest, moved to another of his computers, and adopted
+   * into the batch where it lands. Both ends judge the move (shared/moving.ts); this host is the asker. Never throws.
+   */
+  async moveTool(master: SessionMeta, args: { threadId: string; to: string }): Promise<string> {
+    const refusal = this.refusal(master, MOVE_THREAD_TOOL_NAME)
+    if (refusal) return refusal
+    if (!this.deps.move) return 'refused: moving threads is not available here'
+    const m = this.members(master.id).find((x) => x.id === args.threadId)
+    if (!m) return `refused: ${args.threadId} (${this.notMember(args.threadId)})`
+    const here = this.deps.environmentId ?? 'local'
+    const from = m.environmentId ?? here
+    if (from === args.to) return `refused: "${m.title}" is already on that computer`
+    if (m.status !== 'idle' && m.status !== 'done' && m.status !== 'error') return `refused: "${m.title}" is ${m.status}; a thread moves only at rest`
+    let moved: { sessionId: string; to: string }
+    try {
+      moved = await this.deps.move({ sessionId: m.sessionId, from, to: args.to })
+    } catch (err) {
+      return `refused: "${m.title}" stays where it is (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`
+    }
+    // The batch follows it: its record on the old host goes, and it is adopted where it landed.
+    if (m.environmentId) this.deps.remote?.movedAway?.(master.id, m.environmentId, m.sessionId)
+    const at = moved.to === here ? moved.sessionId : encodeAgentId(moved.to, moved.sessionId)
+    const adopted = await this.adoptAll(master.id, [at])
+    this.schedule(master.id)
+    const name = this.deps.remote?.hostName?.(moved.to) ?? moved.to
+    if (adopted.refused.length) return `Moved "${m.title}" to ${name} (${at}), but it did not rejoin your batch there: ${adopted.refused[0].why}. adopt_thread brings it back.`
+    return `Moved "${m.title}" to ${name}; it is ${at} in your batch now.`
   }
 
   /**

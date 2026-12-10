@@ -9152,3 +9152,40 @@ function matrixFile(): string | null {
     return null
   }
 }
+
+describe('Batches: move_thread (lane N5)', () => {
+  const PC = `env_${'p'.repeat(22)}`
+  it('moves a thread of the batch at rest and adopts it where it landed; a far one\'s old record goes; refuses one at work, one of no batch, and a move that failed', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', title: 'Cart fix' }), meta('busy', { masterId: 'm', status: 'running', title: 'Busy' }), meta('loose')] })
+    const remote = { ...fakeRemote([far('x1', { status: 'idle' })]), movedAway: (masterId: string, envId: string, sessionId: string) => gone.push([masterId, envId, sessionId]) }
+    const gone: string[][] = []
+    const moves: { sessionId: string; from: string; to: string }[] = []
+    let fail: string | null = null
+    const b = w.make({
+      environmentId: 'env_here',
+      remote: { ...remote, adopt: async (_m, ids) => ({ adopted: [...ids], refused: [] }) },
+      move: async (p) => {
+        moves.push(p)
+        if (fail) throw new Error(fail)
+        // It lands on that host; here when this host is the one named.
+        if (p.to === 'env_here') w.sessions.set(p.sessionId, meta(p.sessionId, { title: 'Far x1' }))
+        return { sessionId: p.sessionId, to: p.to }
+      }
+    })
+    const master = w.sessions.get('m')!
+    expect(await b.moveTool(master, { threadId: 'a', to: PC })).toBe(`Moved "Cart fix" to ${PC}; it is ${PC}:a in your batch now.`)
+    expect(moves).toEqual([{ sessionId: 'a', from: 'env_here', to: PC }])
+    // A far one moves from its host, and its record there goes.
+    expect(await b.moveTool(master, { threadId: `${MACID}:x1`, to: PC })).toMatch(/^Moved "Far x1"/)
+    expect(moves.at(-1)).toEqual({ sessionId: 'x1', from: MACID, to: PC })
+    expect(gone).toEqual([['m', MACID, 'x1']])
+    // Back to this host: adopted here by its own id.
+    expect(await b.moveTool(master, { threadId: `${MACID}:x1`, to: 'env_here' })).toMatch(/it is x1 in your batch now/)
+    expect(await b.moveTool(master, { threadId: 'busy', to: PC })).toBe('refused: "Busy" is running; a thread moves only at rest')
+    expect(await b.moveTool(master, { threadId: 'loose', to: PC })).toBe('refused: loose (not in your batch)')
+    expect(await b.moveTool(master, { threadId: 'a', to: 'env_here' })).toBe('refused: "Cart fix" is already on that computer')
+    fail = 'forbidden: a managed computer neither gives nor takes threads'
+    expect(await b.moveTool(master, { threadId: 'a', to: PC })).toBe('refused: "Cart fix" stays where it is (forbidden: a managed computer neither gives nor takes threads)')
+    expect(await b.moveTool(w.sessions.get('loose')!, { threadId: 'a', to: PC })).toMatch(/^refused: move_thread is for a master thread/)
+  })
+})

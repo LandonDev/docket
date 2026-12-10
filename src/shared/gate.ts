@@ -194,6 +194,14 @@ export const NEEDS_YOU_PARAMS = {
   clear: 'The id of an item to clear, as the raise answered it.'
 }
 
+export const MOVE_THREAD_TOOL_NAME = 'move_thread'
+export const MOVE_THREAD_TOOL_DESCRIPTION =
+  'Move a thread of your batch, at rest, with its branch and changes to another of his computers; it stays in your batch.'
+export const MOVE_THREAD_PARAMS = {
+  threadId: 'Its id; `<host>:<id>` on another host.',
+  to: "The computer's id, from list_hosts."
+}
+
 export const ARCHIVE_THREADS_TOOL_NAME = 'archive_threads'
 export const ARCHIVE_THREADS_TOOL_DESCRIPTION =
   "Archive threads of your batch: they leave the board and the batch (a running one stops first, a queued one never starts) and stay restorable from the archive. Only a master thread may call it. Pass `which` (done: the finished ones; all: every one) or `threadIds` (batch threads by id, `<host>:<id>` on another host), not both. You cannot delete a thread: deleting is the person's, from the board or the rail; archive instead."

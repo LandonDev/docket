@@ -83,6 +83,9 @@ import {
   ADOPT_THREAD_TOOL_DESCRIPTION,
   ADOPT_THREAD_TOOL_NAME,
   ARCHIVE_THREADS_PARAMS,
+  MOVE_THREAD_PARAMS,
+  MOVE_THREAD_TOOL_DESCRIPTION,
+  MOVE_THREAD_TOOL_NAME,
   ARCHIVE_THREADS_TOOL_DESCRIPTION,
   ARCHIVE_THREADS_TOOL_NAME,
   RESTART_ELSEWHERE_PARAMS,
@@ -406,7 +409,7 @@ export function computerMechanicsFor(session: SessionMeta, host: ComputerHost | 
 }
 
 /** The code tools' methods: merge, a merge review's findings, a batch's gate and landing rules. A Work thread is listed none of them, by any harness, but a Work master its `batch_rules`. A Work plan completes as a code plan does (`plan_complete` is not among them). */
-export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.mergeBranch', 'app.reportFindings', 'app.batchGate', 'app.deployWatch', 'app.batchRules'])
+export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.mergeBranch', 'app.reportFindings', 'app.batchGate', 'app.deployWatch', 'app.batchRules', 'app.moveThread'])
 
 /**
  * Why a Work thread's app.* call is refused, or null: the code tools are not a Work thread's, whichever harness asks
@@ -419,7 +422,7 @@ export function workBridgeRefusal(method: string, params: unknown, get: (session
   const { sessionId } = (params ?? {}) as { sessionId?: unknown }
   const caller = typeof sessionId === 'string' ? get(sessionId) : undefined
   // The gate early, and the box's deploy, are no fenced master's, a marked code master's neither (batch.ts `refusal` says why).
-  if (caller && (method === 'app.batchGate' || method === 'app.deployWatch') && fencedSession(caller) && !codeToolsHidden(caller)) return `refused: ${method} is not offered to a thread a job's thread started; its batch's steps run when its threads are done`
+  if (caller && (method === 'app.batchGate' || method === 'app.deployWatch' || method === 'app.moveThread') && fencedSession(caller) && !codeToolsHidden(caller)) return `refused: ${method} is not offered to a thread a job's thread started; its batch's steps run when its threads are done`
   if (!caller || !codeToolsHidden(caller)) return null
   if (method === 'app.batchRules' && caller.isMaster && !caller.parentId) return null
   return `refused: ${method} is not a Work thread's tool`
@@ -1623,6 +1626,11 @@ export const NEEDS_YOU_SHAPE = {
   clear: z.string().optional().describe(NEEDS_YOU_PARAMS.clear)
 }
 
+export const MOVE_THREAD_SHAPE = {
+  threadId: z.string().max(400).describe(MOVE_THREAD_PARAMS.threadId),
+  to: z.string().max(200).describe(MOVE_THREAD_PARAMS.to)
+}
+
 export const ARCHIVE_THREADS_SHAPE = {
   which: z.enum(['done', 'all']).optional().describe(ARCHIVE_THREADS_PARAMS.which),
   threadIds: z.array(z.string()).max(100).optional().describe(ARCHIVE_THREADS_PARAMS.threadIds)
@@ -1634,7 +1642,7 @@ export const ARCHIVE_THREADS_SHAPE = {
  *  that may yet pin itself, which lists them deferred (appToolsMcp). */
 export function batchToolsFor(t: { master: boolean; fenced: boolean; mayPin: boolean }): string[] {
   if (!t.master && !t.mayPin) return []
-  return [BATCH_RULES_TOOL_NAME, ...(t.master && t.fenced ? [] : [BATCH_GATE_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME]), ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, NEEDS_YOU_TOOL_NAME]
+  return [BATCH_RULES_TOOL_NAME, ...(t.master && t.fenced ? [] : [BATCH_GATE_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME]), ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, ...(t.fenced ? [] : [MOVE_THREAD_TOOL_NAME]), NEEDS_YOU_TOOL_NAME]
 }
 
 /** A master thread (the pin on its row), which alone gets the batch tools. */
@@ -1932,6 +1940,18 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
                 return text(b ? await b.restartElsewhereTool(live, args) : 'refused: batches are not available here')
               })
             ),
+            // move_thread: a thread of the batch, at rest, to another of his computers (lane N5); never a job's batch.
+            ...(batchTools.includes(MOVE_THREAD_TOOL_NAME)
+              ? [
+                  batchTool(
+                    tool(MOVE_THREAD_TOOL_NAME, MOVE_THREAD_TOOL_DESCRIPTION, MOVE_THREAD_SHAPE, async (args) => {
+                      const b = batches()
+                      const live = registry?.get(session.id) ?? session
+                      return text(b ? await b.moveTool(live, args) : 'refused: batches are not available here')
+                    })
+                  )
+                ]
+              : []),
             batchTool(
               tool(NEEDS_YOU_TOOL_NAME, NEEDS_YOU_TOOL_DESCRIPTION, NEEDS_YOU_SHAPE, async (args) => {
                 const b = batches()

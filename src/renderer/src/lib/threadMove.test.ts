@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Environment } from "./connection/types";
 import type { SessionMoveResult } from "@server/shared/contract-session-move";
-import { moveNoticeException, movePreviewParts, moveTargets, threadBlocker, type MovableThread } from "./threadMove";
+import { farComputers, moveNoticeException, movePreviewParts, moveTargets, threadBlocker, type FarComputer, type MovableThread } from "./threadMove";
+import type { HostEntry } from "@shared/hostFacts";
 
 const env = (id: string, name: string): Environment => ({ id, name, routes: [], credentialRef: null });
 const ENVS = [env("local", "This Mac"), env("env_box", "box"), env("env_b2", "box two")];
@@ -40,6 +41,38 @@ describe("moveTargets", () => {
 
   it("offers nothing where there is no desktop server (the /ui page)", () => {
     expect(moveTargets({ ...idle, environmentId: "web" }, [env("web", "This host")], () => open(), false)).toEqual([]);
+  });
+});
+
+describe("moveTargets: every computer of his the box lists (lane N5)", () => {
+  const far = (over: Partial<FarComputer> & { environmentId: string; name: string }): FarComputer => ({ kind: "own", up: true, features: ["threads.move"], via: "env_box", ...over });
+  const TWO = [env("local", "This Mac"), env("env_box", "box")];
+  it("a thread on this Mac or the box goes to his own computers and the giving Mac; a managed or given one is not drawn", () => {
+    const list = [far({ environmentId: "pc", name: "Gaming PC" }), far({ environmentId: "giver", name: "MacBook Pro", kind: "giver" }), far({ environmentId: "purdue", name: "Purdue PC", kind: "managed" }), far({ environmentId: "lent", name: "Lent", kind: "given" })];
+    expect(moveTargets(idle, TWO, () => open(), false, () => null, list).map((t) => [t.name, t.ok])).toEqual([["box", true], ["Gaming PC", true], ["MacBook Pro", true]]);
+    expect(moveTargets({ ...idle, environmentId: "env_box" }, TWO, () => open(), false, () => null, list).map((t) => t.name)).toEqual(["This Mac", "Gaming PC", "MacBook Pro"]);
+  });
+
+  it("holds one with why: offline, an older Docket, the box's link down, the thread at work", () => {
+    const list = [far({ environmentId: "mini", name: "Mac mini", up: false }), far({ environmentId: "pc", name: "Gaming PC", features: [] })];
+    expect(moveTargets(idle, TWO, () => open(), false, () => null, list).slice(1)).toEqual([
+      { environmentId: "mini", name: "Mac mini", ok: false, reason: "Mac mini is offline" },
+      { environmentId: "pc", name: "Gaming PC", ok: false, reason: "Gaming PC runs a Docket that takes no moved threads; update it" }
+    ]);
+    const boxDown = (id: string): Status => (id === "env_box" ? { transport: "reconnecting", lastHello: null } : open());
+    expect(moveTargets(idle, TWO, boxDown, false, () => null, [far({ environmentId: "pc", name: "Gaming PC" })])[1]).toMatchObject({ ok: false, reason: "the box is not connected" });
+    expect(moveTargets({ ...idle, status: "running" }, TWO, () => open(), false, () => null, [far({ environmentId: "pc", name: "Gaming PC" })])[1]).toMatchObject({ ok: false, reason: expect.stringMatching(/working/) });
+    // Over a box key that is not admin: not drawn.
+    expect(moveTargets(idle, TWO, (id) => (id === "env_box" ? open(["read"]) : open()), false, () => null, [far({ environmentId: "pc", name: "Gaming PC" })])).toEqual([]);
+  });
+
+  it("farComputers: the box's rows less this window's own hosts, each once", () => {
+    const row = (environmentId: string, name: string, extra: Partial<HostEntry> = {}): HostEntry => ({ environmentId, name, link: "up", kind: "own", features: ["threads.move"], facts: {}, ...extra }) as unknown as HostEntry;
+    const rows = { env_box: { mac: row("mac", "This Mac"), pc: row("pc", "Gaming PC"), mini: row("mini", "Mac mini", { link: "down" } as Partial<HostEntry>) } };
+    expect(farComputers(rows, { local: "mac", env_box: "box" })).toEqual([
+      { environmentId: "pc", name: "Gaming PC", kind: "own", up: true, features: ["threads.move"], via: "env_box" },
+      { environmentId: "mini", name: "Mac mini", kind: "own", up: false, features: ["threads.move"], via: "env_box" }
+    ]);
   });
 });
 

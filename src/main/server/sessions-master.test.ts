@@ -2353,10 +2353,10 @@ describe('a chat pins itself (docs/master-threads.md)', () => {
   })
 
   it('the batch tools a harness lists: a master\'s own, every one deferred for a chat that may pin itself, none for any other thread', () => {
-    const all = ['batch_rules', 'batch_gate', 'deploy_watch', 'adopt_thread', 'archive_threads', 'needs_you']
+    const all = ['batch_rules', 'batch_gate', 'deploy_watch', 'adopt_thread', 'archive_threads', 'restart_elsewhere', 'move_thread', 'needs_you']
     expect(batchToolsFor({ master: true, fenced: false, mayPin: false })).toEqual(all)
-    // A master whose batch came from a job has no early gate and no deploy watch.
-    expect(batchToolsFor({ master: true, fenced: true, mayPin: false })).toEqual(['batch_rules', 'adopt_thread', 'archive_threads', 'needs_you'])
+    // A master whose batch came from a job has no early gate, no deploy watch and no move.
+    expect(batchToolsFor({ master: true, fenced: true, mayPin: false })).toEqual(['batch_rules', 'adopt_thread', 'archive_threads', 'restart_elsewhere', 'needs_you'])
     expect(batchToolsFor({ master: false, fenced: false, mayPin: true })).toEqual(all)
     expect(batchToolsFor({ master: false, fenced: false, mayPin: false })).toEqual([])
     // The notice names every one of them for tool search.

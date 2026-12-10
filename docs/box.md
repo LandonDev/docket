@@ -1834,10 +1834,13 @@ the whisper cases in `codex.test.ts` and `muse.test.ts`, `session-search.test.ts
 
 ### Moving a thread between hosts
 
-One thread (with its subagents) moves Mac ↔ box from the desktop: the chip at
-the right of the thread header names the host it runs on (status dot), and
-its menu has **Move to box…** on a Mac thread or **Move to This Mac…** on a
-box thread. The item is disabled with its reason while the thread (or any
+One thread (with its subagents) moves between any two of his computers (lane
+N5): the chip at the right of the thread header names the host it runs on
+(status dot), and its menu has **Move to box…** on a Mac thread, **Move to
+This Mac…** on a box thread, and a row for every other computer of his the
+box lists, his own and the giving Mac (a managed or given computer is not
+drawn; one offline, or on a Docket that takes no moved threads, is held with
+why). The item is disabled with its reason while the thread (or any
 subagent) is working, paused, waiting on an approval or has queued messages,
 or while either link is down; where the saved key is not admin there is no
 item at all (a control the key may not use is not drawn). Rows in the
@@ -1854,9 +1857,11 @@ it a Work thread (Work on there, and a Work workspace for the job): the
 source asks before any row leaves, and a host from before Work cannot
 answer, so the thread stays (docs/agents/work-scope.md "Across hosts").
 
-Only the Mac starts a move, because only the Mac dials (the peer link of
-`remote/peers.ts`). `session.move {sessionId, to, from?}` is local-only on the
-Mac's own socket; it then speaks admin RPCs to the box
+`session.move {sessionId, to, from?}` goes to the window's own server. When
+that host is one end and reaches the other (the Mac and the box over the Mac's
+peer link, `remote/peers.ts`) it runs the move itself, as below; otherwise it
+asks the box (see "Between any two computers" below). The ends speak admin
+RPCs
 (`src/shared/contract-session-move.ts`; `src/main/server/sessionMove.ts` is the
 data, `src/main/server/remote/sessionMover.ts` the protocol):
 
@@ -1870,6 +1875,40 @@ data, `src/main/server/remote/sessionMover.ts` the protocol):
   answers the manifest; the Mac pulls every `session.export.part`, lands it,
   and sends the digest to `session.export.commit`, on which the box keeps the
   tombstone; the Mac then claims its landing.
+
+**Between any two computers.** The box runs a move it is asked for when it
+reaches the ends: a computer by the socket it registered (`peer.call`, the
+`threads.move` offer and hello feature; served on the computer by
+`onMovePeerPush`, only from the box it links to). With the box as one end it is
+the push or the pull above; between two other computers it is a relay
+(`SessionMover.relay`): `session.export.begin` on the source, the manifest to
+`session.import.begin` on the receiver, the branch's blobs passed through, each
+part pulled from one and pushed to the other with the digest chained by the box
+itself, `session.import.commit` and `session.export.commit` held to that digest,
+then the release. The box keeps no row, event or file of the thread, only
+`session.move.relay.<moveId>` until the release is answered; a lost answer is
+settled when either end registers and both are in reach (`settleRelays`, the
+same rule as two linked hosts, `settleStep`).
+
+Who may: `session.move` is an admin row. The box takes the asker from the
+socket's registration, else the key's computer, the giver's key, or his phone
+(a key the phone paired, or a /ui session); any other key is refused, and a
+full key acts as his only while the box has no giver. It asks `mayAct`'s
+`move` row for both ends (`moveRefusal`, src/shared/moving.ts) and puts the
+asker it vouches for on each `session.import.begin` and `session.export.begin`
+it sends, overriding any the caller named. Each end judges that asker of
+itself (`moveTermsHere`): the giver takes or gives a thread for an `own`
+computer only once he turned it on there (Settings → Computers), and a managed
+computer neither gives nor takes. A host's own window, and a master's
+`move_thread` on it, ask as his. A begin from the box with no asker is
+refused. A master moves a thread of its batch at rest with `move_thread
+{threadId, to}` (batch.ts `moveTool`): the thread is adopted into the batch
+where it lands and its record on the old host goes (`movedAway`).
+
+A PC's paths land through the home and work root its manifest names: paths
+match with forward slashes and an upper-case drive (`matchForm`,
+sessionMove.ts), so `C:\Users\landon\Docket\shop` lands at the box's
+`<work root>/shop`.
 
 What crosses: the sessions rows of the root and every descendant by
 `parent_id`, their event rows from both tiers (they land hot; seqs are kept,
@@ -1990,7 +2029,10 @@ bundle, the bundle against what the receiver holds, the patch round trip,
 checkout vs worktree vs reuse, the detached fallback, a kept patch, undo),
 `src/main/server/sessionMove.test.ts` (both directions on temp databases and
 temp repos, remap, tombstones, refusals, a corrupted part after the branch
-step, the origin-to-bundle fallback, the settle rules) and the renderer's
+step, the origin-to-bundle fallback, the settle rules),
+`src/main/server/sessionMoveAnywhere.test.ts` (Mac to Mac through the box, a
+third computer's ask, the giver's switch, managed refused, a thread at work,
+lost answers settled, a PC's paths) and the renderer's
 `lib/tcserver/store.test.ts` and `lib/threadMove.test.ts`.
 ### The Mac bridge: what a box thread may touch on the Mac
 

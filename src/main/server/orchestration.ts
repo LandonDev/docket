@@ -2010,7 +2010,7 @@ export function masterMechanicsFor(session: Pick<SessionMeta, 'id' | 'parentId' 
 
 /** Where a chat that pinned itself mid-turn finds its batch tools until its next turn boots a master's harness (claude: they are listed deferred on an unpinned root, apptools.ts). */
 export const MASTER_TOOLS_DEFERRED =
-  'Your batch tools are behind tool search until your next turn: load them with ToolSearch (select:mcp__app__batch_rules,mcp__app__batch_gate,mcp__app__deploy_watch,mcp__app__adopt_thread,mcp__app__archive_threads,mcp__app__restart_elsewhere,mcp__app__needs_you).'
+  'Your batch tools are behind tool search until your next turn: load them with ToolSearch (select:mcp__app__batch_rules,mcp__app__batch_gate,mcp__app__deploy_watch,mcp__app__adopt_thread,mcp__app__archive_threads,mcp__app__restart_elsewhere,mcp__app__move_thread,mcp__app__needs_you).'
 
 /** What a thread hears when it is pinned as a master, or unpinned, while
  *  its harness is up: the harness's prompt was built at its spawn

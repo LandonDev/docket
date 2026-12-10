@@ -462,8 +462,9 @@ describe("Docket's asks", () => {
     expect(missing).toEqual([]);
   });
 
-  // The thread menu's Move to …: `session.move` goes to this machine's own server (`local`), which asks the other
-  // host as admin, so the key it needs is the other host's admin key, not a row of the core table above.
+  // The thread menu's Move to …: `session.move` goes to this machine's own server, which asks the other host (or the
+  // box, for another of his computers) as admin, so the key it needs is the other host's admin key. Asked of a host by
+  // another it is an admin row, judged there by mayAct's move row (shared/moving.ts).
   it("draws no Move to … for a key that is not admin on the other host, and holds it while that host's link is down", () => {
     const env = (id: string, name: string) => ({ id, name, routes: [], credentialRef: null });
     const envs = [env("local", "This Mac"), env("env_box", "box")];
@@ -473,7 +474,7 @@ describe("Docket's asks", () => {
     expect(moveTargets(thread, envs, (id) => (id === "env_box" ? { transport: "reconnecting" as const, lastHello: null } : hello(["admin"])), false)).toEqual([
       { environmentId: "local", name: "This Mac", ok: false, reason: "Reconnecting to box…" },
     ]);
-    expect(requiredCapability({ method: "session.move" })).toBe("local");
+    expect(requiredCapability({ method: "session.move" })).toBe("admin");
   });
 
   it("draws none of the thread menu's host verbs for a key that may only read", () => {

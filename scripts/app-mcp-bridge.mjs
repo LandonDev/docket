@@ -1009,12 +1009,12 @@ export const ADDON_CALL_TOOLS = [
 ]
 
 /** The code tools a Work thread is not listed (apptools.ts WORK_HIDDEN_METHODS on the app's side). */
-export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'batch_gate', 'deploy_watch', 'batch_rules'])
+export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'batch_gate', 'deploy_watch', 'batch_rules', 'move_thread'])
 
 /** Whether a Work thread is not listed a tool: the code tools, but for a Work master its batch's rules. */
 const workHides = (name, master = MASTER) => WORK_HIDDEN.has(name) && !(master && name === 'batch_rules')
 /** What a marked code thread is not listed of a code thread's tools: the gate early and the box's deploy (apptools.ts workBridgeRefusal). */
-const MARKED_HIDDEN = new Set(['batch_gate', 'deploy_watch'])
+const MARKED_HIDDEN = new Set(['batch_gate', 'deploy_watch', 'move_thread'])
 
 /**
  * A batch's tools (apptools.ts batchToolsFor): listed to a master (TEMP_CODE_MASTER) and to a code chat that may pin
@@ -1099,6 +1099,20 @@ export const BATCH_TOOLS = [
         environmentId: { type: 'string', description: 'Where: a host id, or `any` (default) for placement by need, his order and what is open.' }
       },
       required: ['threadId']
+    }
+  },
+  {
+    // A copy of src/shared/gate.ts's MOVE_THREAD_TOOL_DESCRIPTION and MOVE_THREAD_PARAMS; app-bridge.test.ts keeps them equal.
+    name: 'move_thread',
+    description:
+      'Move a thread of your batch, at rest, with its branch and changes to another of his computers; it stays in your batch.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        threadId: { type: 'string', description: 'Its id; `<host>:<id>` on another host.' },
+        to: { type: 'string', description: "The computer's id, from list_hosts." }
+      },
+      required: ['threadId', 'to']
     }
   },
   {
@@ -1300,6 +1314,7 @@ export const METHOD_FOR = {
   adopt_thread: 'app.adoptThread',
   archive_threads: 'app.archiveThreads',
   restart_elsewhere: 'app.restartElsewhere',
+  move_thread: 'app.moveThread',
   needs_you: 'app.needsYou',
   pin_look: 'app.pinLook',
   build_look: 'app.buildLook',

@@ -1,12 +1,15 @@
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useMemo, useState, type JSX } from "react";
+import { useStore } from "zustand";
 import type { SessionMovePreview } from "@server/shared/contract-session-move";
 import { registry, useEnvironments, useEnvironmentStatuses } from "../lib/connection";
 import { copiesOf, ensureLinkedArgs, ensureLinkedOn } from "../lib/projectHostChoice";
 import { sessionStore, useQueue, useSessionChrome, useSessionMeta } from "../lib/tcserver/store";
 import type { ProjectMeta, WorkspaceMeta } from "../lib/tcserver/types";
 import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
+import { ensureHostFeed, hostFactsStore } from "../lib/hostFacts";
 import {
   dismissMoveNotice,
+  farComputers,
   moveNoticeException,
   movePreviewParts,
   moveTargets,
@@ -61,6 +64,11 @@ export function useThreadHost(sessionId: string | null): {
   const prototype = session?.threadType === "prototype" && !session.parentId;
   const looks = useLooks(prototype ? session.environmentId : null, prototype ? session.id : null);
   const [confirm, setConfirm] = useState<{ to: string; name: string } | null>(null);
+  // Every other computer of his the box lists: a target too, the box carrying the move (lane N5).
+  useEffect(ensureHostFeed, []);
+  const rows = useStore(hostFactsStore, (s) => s.rows);
+  const ids = useStore(hostFactsStore, (s) => s.ids);
+  const far = useMemo(() => farComputers(rows, ids), [rows, ids]);
   const env = session ? environments.find((e) => e.id === session.environmentId) : undefined;
   // A window with one host has nothing to say here.
   if (!session || !sessionId || !env || environments.length < 2) {
@@ -84,8 +92,10 @@ export function useThreadHost(sessionId: string | null): {
     (id) => statuses.get(id) ?? { transport: "offline", lastHello: null },
     !!movingTo,
     heldSentence,
+    far,
   );
-  const movingName = movingTo ? (registry.environment(movingTo)?.name ?? movingTo) : null;
+  const nameOf = (id: string): string => registry.environment(id)?.name ?? targets.find((t) => t.environmentId === id)?.name ?? far.find((c) => c.environmentId === id)?.name ?? id;
+  const movingName = movingTo ? nameOf(movingTo) : null;
   const moves = moveRows(targets, movingName);
   const pick = (id: string): boolean => {
     if (!id.startsWith("move:")) return false;
@@ -94,9 +104,9 @@ export function useThreadHost(sessionId: string | null): {
       void retargetDraftTo(sessionId, to, projects, workspaces).catch(() => undefined);
     } else if (session.loaded && !session.blocks.some((b) => b.role === "user")) {
       // Nothing written yet: nothing to carry, nothing to confirm.
-      void moveThread(sessionId, to).catch(() => undefined);
+      void moveThread(sessionId, to, { toName: nameOf(to) }).catch(() => undefined);
     } else {
-      setConfirm({ to, name: registry.environment(to)?.name ?? to });
+      setConfirm({ to, name: nameOf(to) });
     }
     return true;
   };
@@ -165,7 +175,7 @@ export function MoveThreadConfirm({
       onCancel={onClose}
       // The move runs inside the confirm: a refusal is its red line, not a toast.
       onConfirm={async () => {
-        await moveThread(sessionId, to, { toastRefusal: false });
+        await moveThread(sessionId, to, { toastRefusal: false, toName });
       }}
       onDone={onClose}
     />

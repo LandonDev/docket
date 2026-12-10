@@ -14,7 +14,7 @@ import {
 } from 'node:fs'
 import type { DatabaseSync } from 'node:sqlite'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, normalize, sep } from 'node:path'
+import { dirname, isAbsolute, join, normalize, posix, sep } from 'node:path'
 import {
   SESSION_MOVE_FILE_CHUNK,
   SESSION_MOVE_PART_BYTES,
@@ -652,18 +652,21 @@ export class MoveExport {
  * either direction (it is written Mac → box), the sender's work root and
  * IdeaProjects / Desktop/Websites against this host's, and the sender's home
  * against this one. The first candidate that exists wins; with no rule at
- * all the path stays as it is.
+ * all the path stays as it is. A PC's paths (`C:\Users\name\…`) match in
+ * one form, forward slashes and the drive upper-cased, so a thread moves
+ * between a PC and a Mac or the box by the homes and work roots each names
+ * (lane N5); a candidate is written in this host's own form.
  */
 export function landingCandidates(
   path: string,
   ctx: { map: HistoryMapping; senderHome: string; senderWork: string; home: string; work: string }
 ): string[] {
-  if (!isAbsolute(path)) return [path]
-  const p = stripSlash(path)
+  if (!isAbsolute(path) && !DRIVE.test(path)) return [path]
+  const p = matchForm(path)
   const rules: [string, string][] = []
   const add = (from: string, to: string): void => {
-    const f = stripSlash(from)
-    const t = stripSlash(to)
+    const f = matchForm(from)
+    const t = matchForm(to)
     if (f !== t && f !== '/') rules.push([f, t])
   }
   for (const [f, t] of Object.entries(ctx.map.roots)) {
@@ -690,13 +693,23 @@ export function landingCandidates(
     .map((r, order) => ({ r, order }))
     .filter(({ r }) => under(r[0]))
     .sort((a, b) => b.r[0].length - a.r[0].length || a.order - b.order)
-  if (matching.length === 0) return [p]
+  if (matching.length === 0) return [DRIVE.test(path) ? path : stripSlash(path)]
   const out: string[] = []
   for (const { r } of matching) {
     const c = normalize(r[1] + p.slice(r[0].length))
     if (!out.includes(c)) out.push(c)
   }
   return out
+}
+
+const DRIVE = /^[A-Za-z]:[\\/]/
+
+/** A path as `landingCandidates` matches it: forward slashes, an upper-case drive, no trailing slash. */
+export function matchForm(path: string): string {
+  const windows = DRIVE.test(path) || sep === '\\'
+  const slashed = windows ? path.replace(/\\/g, '/') : path
+  const p = DRIVE.test(slashed) ? slashed[0].toUpperCase() + slashed.slice(1) : slashed
+  return posix.normalize(p).replace(/\/+$/, '') || '/'
 }
 
 // ── import ──────────────────────────────────────────────────────────────
@@ -851,7 +864,7 @@ export class MoveImports {
     }
     if (!workspaceId) {
       const holding = workspaces
-        .filter((w) => rootCwd === stripSlash(w.path) || rootCwd.startsWith(stripSlash(w.path) + '/'))
+        .filter((w) => rootCwd === stripSlash(w.path) || rootCwd.startsWith(stripSlash(w.path) + sep))
         .sort((a, b) => b.path.length - a.path.length)
       workspaceId = holding[0]?.id ?? null
     }

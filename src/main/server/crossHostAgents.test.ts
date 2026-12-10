@@ -1641,3 +1641,22 @@ describe('placingWords (D3)', () => {
     expect(placingWords('the box', 'cloning LandonDev/alpha into /srv/agents/work/alpha')).toContain('placing the thread (cloning LandonDev/alpha into /srv/agents/work/alpha).')
   })
 })
+
+describe('CrossHostAgents: a batch thread moved off its host (move_thread, lane N5)', () => {
+  const brief = { threadType: 'implementation' as const, provider: 'codex' as const, firstMessage: 'build it', cwd: '/Users/landon/IdeaProjects/temp-code' }
+  it('its record and pointer go, so the batch reads it where it went; another thread of the batch stays', async () => {
+    // Each start is kept in the batch under its own id while its answer is out (R12-S2).
+    const slow: LinkRequest = async (method) => {
+      if (method === 'thread.start') throw new Error('thread.start on The box timed out')
+      return []
+    }
+    const { agents } = setup({ linked: { [BOX2]: slow }, parent: master })
+    await agents.startThread(master, BOX2, brief)
+    await agents.startThread(master, BOX2, brief)
+    const [first, second] = agents.batchChildren('master-1').map((c) => c.sessionId)
+    agents.movedAway('master-1', BOX2, first)
+    expect(agents.batchChildren('master-1').map((c) => c.sessionId)).toEqual([second])
+    agents.movedAway('master-1', BOX2, second)
+    expect(agents.batchChildren('master-1')).toEqual([])
+  })
+})

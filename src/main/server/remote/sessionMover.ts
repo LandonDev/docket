@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import type { ClientRequest } from '@shared/contract'
+import type { ClientRequest, ServerPush } from '@shared/contract'
 import type {
   SessionExportBranchAnswer,
   SessionImportBeginAnswer,
@@ -13,10 +13,15 @@ import type {
   SessionMoveResult,
   SessionMoveRowState
 } from '@shared/contract-session-move'
+import { SessionMoveRequestSchemas, isMovePeerMethod } from '@shared/contract-session-move'
 import type { AgentEvent } from '@shared/events'
+import { moveRoute, type MoveAsker } from '@shared/moving'
 import {
   MoveExport,
   MoveImports,
+  chainNext,
+  chainStart,
+  finalDigest,
   claimLanding,
   dropLanding,
   frozenIds,
@@ -28,7 +33,8 @@ import {
   type MoveHost
 } from '../sessionMove'
 import { BranchFetchFailed, prepareBranch, previewBranch, runGit, type PreparedBranch } from '../sessionMoveBranch'
-import type { PeerLink, Peers } from './peers'
+import type { Peers } from './peers'
+import { servePeerCall, type LinkRequest, type LinkRequestOptions } from './peerCalls'
 
 /**
  * Moving one thread between hosts, the protocol half (docs/box.md "Moving a
@@ -75,10 +81,34 @@ export interface SessionMoverRegistry {
   append?(sessionId: string, event: AgentEvent): void
 }
 
+/** How the mover speaks to another host: its link (the box, from a Mac), or the socket it registered here (a Mac or PC, on the box). */
+export interface MoveLink {
+  env: { name: string }
+  request<T = unknown>(method: string, params?: unknown, opts?: LinkRequestOptions): Promise<T>
+}
+
+/** What the box keeps of a move it carries between two computers until both ends agree it is done. */
+export interface RelayRecord {
+  moveId: string
+  sessionId: string
+  from: string
+  to: string
+  at: number
+}
+export const RELAY_PREFIX = 'session.move.relay.'
+
 export interface SessionMoverDeps {
   host: MoveHost
   registry: SessionMoverRegistry
   peers: Pick<Peers, 'get' | 'all'>
+  /** Another host, reached any way this one can (lane N5); absent: only the saved hosts' links (`peers`). */
+  reach?: (id: string) => MoveLink | null
+  /** The box this host links to that carries moves between computers; null on the box itself or with none. */
+  hub?: () => MoveLink | null
+  /** Where the box keeps the moves it carries (`RELAY_PREFIX`), so a restart or a lost answer settles later. */
+  store?: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void; settingsWithPrefix?(prefix: string): Map<string, string> }
+  /** This host's own judgement of who asked for a move it is an end of (shared/moving.ts `moveTermsHere`): null when it may. */
+  terms?: (asker: MoveAsker) => string | null
   /** Flush buffered event rows before an export reads the log. */
   flush?: () => void
   log?: (line: string) => void
@@ -117,24 +147,51 @@ export class SessionMover {
     ;(this.deps.log ?? ((l: string) => console.log(`[session-move] ${l}`)))(line)
   }
 
-  private link(id: string): PeerLink {
+  /** A host reached now, either way, or null. */
+  private reach(id: string): MoveLink | null {
+    if (this.deps.reach) return this.deps.reach(id)
     const link = this.deps.peers.get(id)
-    if (!link) throw new Error(`${id} is not a host this one holds an admin key for`)
-    if (!link.connected) throw new Error(`${link.env.name} is not connected`)
-    return link
+    return link?.connected ? link : null
   }
 
-  // ── the desktop's call ────────────────────────────────────────────────
+  private link(id: string): MoveLink {
+    const link = this.reach(id)
+    if (link) return link
+    const saved = this.deps.peers.get(id)
+    if (saved) throw new Error(`${saved.env.name} is not connected`)
+    throw new Error(`${id} is not a host this one reaches`)
+  }
 
-  async move(params: { sessionId: string; to: string; from?: string }): Promise<SessionMoveResult> {
+  // ── the call that starts a move ────────────────────────────────────────
+
+  /**
+   * Move a thread from `from` (this host when absent) to `to`. Run here when this host is one end and reaches the
+   * other, or (on the box) when it reaches both; otherwise the box this host links to runs it and judges this host as
+   * the asker. `asker`: who the box vouched for, passed to each end it calls; absent for this host's own window.
+   */
+  async move(params: { sessionId: string; to: string; from?: string }, asker?: MoveAsker): Promise<SessionMoveResult> {
     const from = params.from ?? this.me
     if (from === params.to) throw new Error('the thread is already on that host')
-    if (from === this.me) return this.push(params.sessionId, params.to)
-    if (params.to === this.me) return this.pull(params.sessionId, from)
+    // Another's ask is judged here of this host when it is an end, as on every end the box calls.
+    if (asker && (from === this.me || params.to === this.me)) this.judge(asker)
+    const hub = this.deps.hub?.() ?? null
+    const route = moveRoute({ me: this.me, from, to: params.to, reach: (id) => !!this.reach(id), hub: !!hub })
+    // This host's own ask (its window, or a master's move_thread here) is his; the box judges a Mac's by its socket.
+    const by: MoveAsker = asker ?? { environmentId: this.me, kind: 'giver' }
+    if (route === 'push') return this.push(params.sessionId, params.to, by)
+    if (route === 'pull') return this.pull(params.sessionId, from, by)
+    if (route === 'relay') return this.relay(params.sessionId, from, params.to, by)
+    // Another's ask goes no further from here: he asks the box, which judges him; this host's own ask goes to the box,
+    // which judges this host.
+    if (route === 'hub' && asker) throw new Error('forbidden: ask the box to move a thread between other computers')
+    if (route === 'hub' && hub)
+      return hub.request<SessionMoveResult>('session.move', { sessionId: params.sessionId, from, to: params.to }, { timeoutMs: 30 * STEP_TIMEOUT_MS })
+    const gone = [from, params.to].find((id) => id !== this.me && !this.reach(id))
+    if (gone) this.link(gone)
     throw new Error('a thread moves between this host and another; move it here first')
   }
 
-  private async push(sessionId: string, to: string): Promise<SessionMoveResult> {
+  private async push(sessionId: string, to: string, asker?: MoveAsker): Promise<SessionMoveResult> {
     const { host, registry } = this.deps
     const link = this.link(to)
     const rootId = registry.rootSessionOf(sessionId)
@@ -152,7 +209,7 @@ export class SessionMover {
         this.deps.flush?.()
         const branch = await this.prepare(rootId, moveId)
         exp = await MoveExport.build(host, rootId, moveId, to, branch)
-        landed = await link.request<SessionImportBeginAnswer>('session.import.begin', { manifest: exp.manifest }, { timeoutMs: STEP_TIMEOUT_MS })
+        landed = await link.request<SessionImportBeginAnswer>('session.import.begin', { manifest: exp.manifest, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
         if (branch && landed.branchPlan) branchLanding = await this.sendBranch(link, exp, branch, landed.branchPlan.have)
         for (let i = 0; i < exp.manifest.parts; i++) await link.request('session.import.part', exp.part(i), { timeoutMs: STEP_TIMEOUT_MS })
         const answer = await link.request<{ digest: string }>('session.import.commit', { moveId, digest: exp.digest() }, { timeoutMs: STEP_TIMEOUT_MS })
@@ -194,7 +251,7 @@ export class SessionMover {
   }
 
   /** Send the blobs and run the branch step on the receiver; a fetch from origin that fails there is retried as a bundle. */
-  private async sendBranch(link: PeerLink, exp: MoveExport, branch: PreparedBranch, have: readonly string[]): Promise<SessionMoveBranchLanding> {
+  private async sendBranch(link: MoveLink, exp: MoveExport, branch: PreparedBranch, have: readonly string[]): Promise<SessionMoveBranchLanding> {
     const moveId = exp.manifest.moveId
     const sendBlob = async (blob: 'bundle' | 'patch'): Promise<void> => {
       const meta = blob === 'bundle' ? branch.bundle : branch.descriptor.patch
@@ -223,11 +280,11 @@ export class SessionMover {
     }
   }
 
-  private async pull(sessionId: string, from: string): Promise<SessionMoveResult> {
+  private async pull(sessionId: string, from: string, asker?: MoveAsker): Promise<SessionMoveResult> {
     const { host, registry } = this.deps
     const link = this.link(from)
     const moveId = randomUUID()
-    const manifest = await link.request<SessionMoveManifest>('session.export.begin', { sessionId, moveId, to: this.me }, { timeoutMs: STEP_TIMEOUT_MS })
+    const manifest = await link.request<SessionMoveManifest>('session.export.begin', { sessionId, moveId, to: this.me, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
     const ids = manifest.sessions.map((s) => String(s.id))
     for (const id of ids) this.busy.add(id)
     try {
@@ -277,7 +334,7 @@ export class SessionMover {
   }
 
   /** The puller's branch step: the source makes the bundle against what this host holds, the blobs cross, the step runs here. */
-  private async pullBranch(link: PeerLink, moveId: string, have: readonly string[]): Promise<SessionMoveBranchLanding> {
+  private async pullBranch(link: MoveLink, moveId: string, have: readonly string[]): Promise<SessionMoveBranchLanding> {
     const answer = await link.request<SessionExportBranchAnswer>('session.export.branch.begin', { moveId, have }, { timeoutMs: 10 * STEP_TIMEOUT_MS })
     const pullBlob = async (blob: 'bundle' | 'patch'): Promise<void> => {
       const meta = blob === 'bundle' ? answer.bundle : answer.patch
@@ -311,9 +368,177 @@ export class SessionMover {
     if (note) this.deps.registry.append?.(rootId, { type: 'status', status: 'idle', detail: note })
   }
 
+  // ── the box's call: a move between two other computers ─────────────────
+
+  /**
+   * Carry a thread from one computer to another, neither of them this host (lane N5): the pull's half against `from`
+   * and the push's half against `to`, each frame passed on as it came and none kept here. The digest is this host's
+   * own reading of the chain, so both ends are held to what passed through. A record of the move stays until the
+   * landing is released, so a lost answer or a restart here settles when both ends are next in reach.
+   */
+  private async relay(sessionId: string, from: string, to: string, asker?: MoveAsker): Promise<SessionMoveResult> {
+    const src = this.link(from)
+    const dst = this.link(to)
+    const moveId = randomUUID()
+    const manifest = await src.request<SessionMoveManifest>('session.export.begin', { sessionId, moveId, to, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
+    if (manifest.from !== from || manifest.to !== to || manifest.moveId !== moveId) {
+      await src.request('session.export.abort', { moveId, sessionId: manifest.rootId }).catch(() => undefined)
+      throw new Error(`${src.env.name} answered a move it was not asked for`)
+    }
+    const record: RelayRecord = { moveId, sessionId: manifest.rootId, from, to, at: Date.now() }
+    this.keepRelay(record)
+    this.busy.add(manifest.rootId)
+    try {
+      return await this.carry(src, dst, manifest, asker)
+    } finally {
+      this.busy.delete(manifest.rootId)
+    }
+  }
+
+  private async carry(src: MoveLink, dst: MoveLink, manifest: SessionMoveManifest, asker?: MoveAsker): Promise<SessionMoveResult> {
+    const { moveId, to } = manifest
+    let landed: SessionImportBeginAnswer
+    let landing: SessionMoveBranchLanding | null = null
+    let digest: string
+    try {
+      landed = await dst.request<SessionImportBeginAnswer>('session.import.begin', { manifest, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
+      if (manifest.branch && landed.branchPlan) landing = await this.relayBranch(src, dst, moveId, landed.branchPlan.have)
+      let chain = chainStart(moveId, manifest.rootId)
+      for (let i = 0; i < manifest.parts; i++) {
+        const frame = await src.request<SessionMoveFrame>('session.export.part', { moveId, index: i }, { timeoutMs: STEP_TIMEOUT_MS })
+        chain = chainNext(chain, frame.part)
+        if (frame.index !== i || frame.sha !== chain) throw new Error(`${src.env.name} sent a part that does not match its digest`)
+        await dst.request('session.import.part', frame, { timeoutMs: STEP_TIMEOUT_MS })
+      }
+      digest = finalDigest(chain, manifest)
+      const held = await dst.request<{ digest: string }>('session.import.commit', { moveId, digest }, { timeoutMs: STEP_TIMEOUT_MS })
+      if (held.digest !== digest) throw new Error(`${dst.env.name} holds something else than what was sent`)
+    } catch (err) {
+      // Neither end gave anything up yet: the landing goes, the freeze lifts.
+      await dst.request('session.import.abort', { moveId, sessionId: manifest.rootId }).catch(() => undefined)
+      await src.request('session.export.abort', { moveId, sessionId: manifest.rootId }).catch(() => undefined)
+      this.dropRelay(moveId)
+      throw err
+    }
+    try {
+      const answer = await src.request<{ digest: string }>('session.export.commit', { moveId, digest }, { timeoutMs: STEP_TIMEOUT_MS })
+      if (answer.digest !== digest) throw new Error(`${src.env.name} sent something else than what landed`)
+    } catch (err) {
+      // Did the source keep its tombstone before the answer went missing? If it is whole still, the landing goes.
+      const rows = await src.request<{ rows: SessionMoveRowState[] }>('session.move.status', { environmentId: to, ids: [manifest.rootId] }, { timeoutMs: STEP_TIMEOUT_MS }).catch(() => null)
+      const root = rows?.rows.find((r) => r.id === manifest.rootId)
+      if (root && !(root.state === 'tombstone' && root.peer === to)) {
+        await dst.request('session.import.abort', { moveId, sessionId: manifest.rootId }).catch(() => undefined)
+        await src.request('session.export.abort', { moveId, sessionId: manifest.rootId }).catch(() => undefined)
+        this.dropRelay(moveId)
+        throw err
+      }
+      if (!root) throw new Error(`the move did not finish (${(err as Error).message}); it settles when ${src.env.name} answers again`)
+    }
+    let pendingRelease = false
+    try {
+      await dst.request('session.import.release', { moveId, sessionId: manifest.rootId }, { timeoutMs: STEP_TIMEOUT_MS })
+      this.dropRelay(moveId)
+    } catch (err) {
+      pendingRelease = true
+      this.log(`${manifest.rootId}: release on ${dst.env.name} did not answer (${(err as Error).message}); it settles when both are in reach`)
+    }
+    this.log(`${manifest.rootId} carried from ${src.env.name} to ${dst.env.name}: ${manifest.sessions.length} session(s), ${manifest.parts} part(s)`)
+    return this.result(manifest, landing?.cwd ?? landed.cwd, pendingRelease, manifest.branch ? { descriptor: manifest.branch } : null, landing)
+  }
+
+  /** The branch step between two other computers: the source makes the bundle against what the receiver holds, the blobs pass through. */
+  private async relayBranch(src: MoveLink, dst: MoveLink, moveId: string, have: readonly string[]): Promise<SessionMoveBranchLanding> {
+    const pass = async (answer: SessionExportBranchAnswer, blobs: readonly ('bundle' | 'patch')[]): Promise<void> => {
+      for (const blob of blobs) {
+        const meta = blob === 'bundle' ? answer.bundle : answer.patch
+        for (let c = 0; c < (meta?.chunks ?? 0); c++) {
+          const frame = await src.request<SessionMoveBlobFrame>('session.export.branch.chunk', { moveId, blob, chunk: c }, { timeoutMs: STEP_TIMEOUT_MS })
+          await dst.request('session.import.branch.chunk', frame, { timeoutMs: STEP_TIMEOUT_MS })
+        }
+      }
+    }
+    const commit = (a: SessionExportBranchAnswer): Promise<SessionMoveBranchLanding> =>
+      dst.request<SessionMoveBranchLanding>('session.import.branch.commit', { moveId, transport: a.transport, bundle: a.bundle, patch: a.patch }, { timeoutMs: 10 * STEP_TIMEOUT_MS })
+    const answer = await src.request<SessionExportBranchAnswer>('session.export.branch.begin', { moveId, have }, { timeoutMs: 10 * STEP_TIMEOUT_MS })
+    await pass(answer, ['patch', 'bundle'])
+    try {
+      return await commit(answer)
+    } catch (err) {
+      if (answer.transport !== 'origin' || !FETCH_FAILED.test((err as Error).message)) throw err
+      // The receiver could not reach origin: asked again, the source sends the commits as a bundle.
+      this.log(`${dst.env.name} could not fetch from origin (${(err as Error).message}); asking ${src.env.name} for a bundle`)
+      const again = await src.request<SessionExportBranchAnswer>('session.export.branch.begin', { moveId, have }, { timeoutMs: 10 * STEP_TIMEOUT_MS })
+      await pass(again, ['bundle'])
+      return commit(again)
+    }
+  }
+
+  private keepRelay(r: RelayRecord): void {
+    this.deps.store?.setSetting(`${RELAY_PREFIX}${r.moveId}`, JSON.stringify(r))
+  }
+
+  private dropRelay(moveId: string): void {
+    this.deps.store?.setSetting(`${RELAY_PREFIX}${moveId}`, null)
+  }
+
+  /** The moves this host carried that are not known to be done. */
+  relays(): RelayRecord[] {
+    const rows = this.deps.store?.settingsWithPrefix?.(RELAY_PREFIX) ?? new Map<string, string>()
+    const out: RelayRecord[] = []
+    for (const value of rows.values()) {
+      try {
+        const r = JSON.parse(value) as RelayRecord
+        if (r && typeof r.moveId === 'string' && typeof r.from === 'string' && typeof r.to === 'string') out.push(r)
+      } catch {
+        /* a bad record is no record */
+      }
+    }
+    return out
+  }
+
+  /**
+   * Finish the moves this host carried with `envId` as an end, once both ends are in reach (on every registration):
+   * each end's rows about the other, read and settled by the same rule as two linked hosts', every step asked of the
+   * ends. A record goes when neither end holds anything of the move.
+   */
+  async settleRelays(envId?: string): Promise<void> {
+    for (const r of this.relays()) {
+      if (envId && r.from !== envId && r.to !== envId) continue
+      if (this.busy.has(r.sessionId)) continue
+      const a = this.reach(r.from)
+      const b = this.reach(r.to)
+      if (!a || !b) continue
+      try {
+        const [ra, rb] = await Promise.all([
+          a.request<{ rows: SessionMoveRowState[] }>('session.move.status', { environmentId: r.to, ids: [r.sessionId] }, { timeoutMs: STEP_TIMEOUT_MS }),
+          b.request<{ rows: SessionMoveRowState[] }>('session.move.status', { environmentId: r.from, ids: [r.sessionId] }, { timeoutMs: STEP_TIMEOUT_MS })
+        ])
+        const l = ra.rows.find((x) => x.id === r.sessionId) ?? { id: r.sessionId, state: 'absent' as const }
+        const rr = rb.rows.find((x) => x.id === r.sessionId) ?? { id: r.sessionId, state: 'absent' as const }
+        const step = settleStep(l, rr, r.to, r.from)
+        if (step.local) await a.request(LOCAL_AS_CALL[step.local], { sessionId: r.sessionId }, { timeoutMs: STEP_TIMEOUT_MS })
+        if (step.remote) await b.request(step.remote, { sessionId: r.sessionId }, { timeoutMs: STEP_TIMEOUT_MS })
+        // A's side is the source's: a landing there (`provisional`) is another move's, never this record's to hold.
+        const open = (x: SessionMoveRowState): boolean => x.state === 'exporting' || x.state === 'provisional'
+        if (step.local || step.remote || (!open(l) && !open(rr))) {
+          this.dropRelay(r.moveId)
+          this.log(`settled the move of ${r.sessionId} from ${a.env.name} to ${b.env.name}${step.local || step.remote ? `: ${[step.local, step.remote].filter(Boolean).join(', ')}` : ''}`)
+        }
+      } catch (err) {
+        this.log(`settle the move of ${r.sessionId} from ${r.from} to ${r.to}: ${(err as Error).message}`)
+      }
+    }
+  }
+
   /** What the move confirm says about a thread's branch: this host's own, or asked of the host that holds it. */
   async preview(params: { sessionId: string; from?: string }): Promise<SessionMovePreview> {
-    if (params.from && params.from !== this.me) return this.link(params.from).request<SessionMovePreview>('session.move.preview', { sessionId: params.sessionId }, { timeoutMs: STEP_TIMEOUT_MS })
+    if (params.from && params.from !== this.me) {
+      // A computer this host does not reach is asked through the box, which reaches it.
+      const hub = this.reach(params.from) ? null : (this.deps.hub?.() ?? null)
+      if (hub) return hub.request<SessionMovePreview>('session.move.preview', { sessionId: params.sessionId, from: params.from }, { timeoutMs: STEP_TIMEOUT_MS })
+      return this.link(params.from).request<SessionMovePreview>('session.move.preview', { sessionId: params.sessionId }, { timeoutMs: STEP_TIMEOUT_MS })
+    }
     const row = this.deps.host.db.prepare(`SELECT cwd FROM sessions WHERE id = ?`).get(params.sessionId) as { cwd: string } | undefined
     if (!row) throw new Error(`unknown session: ${params.sessionId}`)
     return previewBranch(row.cwd, this.deps.host.git ?? runGit)
@@ -366,7 +591,14 @@ export class SessionMover {
     this.importTimers.delete(moveId)
   }
 
-  async importBegin(manifest: SessionMoveManifest): Promise<SessionImportBeginAnswer> {
+  /** Whoever the box vouched for, judged here of this host (a call with no asker is this host's own or its link's). */
+  private judge(asker: MoveAsker | undefined): void {
+    const why = asker && this.deps.terms ? this.deps.terms(asker) : null
+    if (why) throw new Error(`forbidden: ${why}`)
+  }
+
+  async importBegin(manifest: SessionMoveManifest, asker?: MoveAsker): Promise<SessionImportBeginAnswer> {
+    this.judge(asker)
     const answer = await this.imports.begin(manifest)
     this.touchImport(manifest.moveId)
     return answer
@@ -426,8 +658,9 @@ export class SessionMover {
     state.timer.unref()
   }
 
-  async exportBegin(params: { sessionId: string; moveId: string; to: string }): Promise<SessionMoveManifest> {
+  async exportBegin(params: { sessionId: string; moveId: string; to: string; asker?: MoveAsker }): Promise<SessionMoveManifest> {
     const { host, registry } = this.deps
+    this.judge(params.asker)
     // The caller is another host's main process (the box never dials the Mac, so `to` need not be a peer here).
     if (params.to === this.me) throw new Error('the thread is already on this host')
     const rootId = registry.rootSessionOf(params.sessionId)
@@ -540,24 +773,11 @@ export class SessionMover {
       if (this.busy.has(id)) continue
       const l = moveStatus(db, peerId, [id]).find((r) => r.id === id) ?? { id, state: 'absent' as const }
       const r = remoteById.get(id) ?? { id, state: 'absent' as const }
-      const rPeerIsMe = 'peer' in r && r.peer === this.me
-      const lPeerIsIt = 'peer' in l && l.peer === peerId
-      if (l.state === 'exporting' && lPeerIsIt) {
-        if (r.state === 'provisional' && rPeerIsMe) remoteCalls.push(['session.import.abort', { sessionId: id }])
-        thaw.push(id)
-      } else if (l.state === 'tombstone' && lPeerIsIt) {
-        if (r.state === 'provisional' && rPeerIsMe) remoteCalls.push(['session.import.release', { sessionId: id }])
-      } else if (l.state === 'provisional' && lPeerIsIt) {
-        if ((r.state === 'tombstone' && rPeerIsMe) || r.state === 'absent') claim.push(id)
-        else {
-          drop.push(id)
-          if (r.state === 'exporting' && rPeerIsMe) remoteCalls.push(['session.export.abort', { sessionId: id }])
-        }
-      } else if (r.state === 'provisional' && rPeerIsMe) {
-        remoteCalls.push([l.state === 'absent' ? 'session.import.release' : 'session.import.abort', { sessionId: id }])
-      } else if (r.state === 'exporting' && rPeerIsMe) {
-        remoteCalls.push(['session.export.abort', { sessionId: id }])
-      }
+      const step = settleStep(l, r, peerId, this.me)
+      if (step.local === 'thaw') thaw.push(id)
+      else if (step.local === 'claim') claim.push(id)
+      else if (step.local === 'drop') drop.push(id)
+      if (step.remote) remoteCalls.push([step.remote, { sessionId: id }])
     }
     for (const [method, params] of remoteCalls) await link.request(method, params, { timeoutMs: STEP_TIMEOUT_MS }).catch((err: Error) => this.log(`settle ${method} ${params.sessionId} on ${link.env.name}: ${err.message}`))
     if (thaw.length) {
@@ -600,13 +820,41 @@ export class SessionMover {
   }
 }
 
+type SettleCall = 'session.import.abort' | 'session.import.release' | 'session.export.abort'
+
+/**
+ * What a half-done move between two hosts needs, from one side's rows (`l`, about `other`) and the other's (`r`,
+ * about `self`): the local side thaws a freeze, claims a landing or drops one; the other side is asked one call.
+ * Two linked hosts settle by it (`settleWith`), and so does the box for a move it carried (`settleRelays`).
+ */
+export function settleStep(l: SessionMoveRowState, r: SessionMoveRowState, other: string, self: string): { local: 'thaw' | 'claim' | 'drop' | null; remote: SettleCall | null } {
+  const rPeerIsMe = 'peer' in r && r.peer === self
+  const lPeerIsIt = 'peer' in l && l.peer === other
+  if (l.state === 'exporting' && lPeerIsIt) return { local: 'thaw', remote: r.state === 'provisional' && rPeerIsMe ? 'session.import.abort' : null }
+  if (l.state === 'tombstone' && lPeerIsIt) return { local: null, remote: r.state === 'provisional' && rPeerIsMe ? 'session.import.release' : null }
+  if (l.state === 'provisional' && lPeerIsIt) {
+    if ((r.state === 'tombstone' && rPeerIsMe) || r.state === 'absent') return { local: 'claim', remote: null }
+    return { local: 'drop', remote: r.state === 'exporting' && rPeerIsMe ? 'session.export.abort' : null }
+  }
+  if (r.state === 'provisional' && rPeerIsMe) return { local: null, remote: l.state === 'absent' ? 'session.import.release' : 'session.import.abort' }
+  if (r.state === 'exporting' && rPeerIsMe) return { local: null, remote: 'session.export.abort' }
+  return { local: null, remote: null }
+}
+
+/** A side's local step, asked of it as a call when the box settles for two others. */
+const LOCAL_AS_CALL: Record<'thaw' | 'claim' | 'drop', SettleCall> = {
+  thaw: 'session.export.abort',
+  claim: 'session.import.release',
+  drop: 'session.import.abort'
+}
+
 /** The `session.move*`, `session.import.*` and `session.export.*` requests, for the server's dispatch. */
-export async function handleSessionMove(req: ClientRequest, mover: SessionMover): Promise<{ handled: true; result: unknown } | { handled: false }> {
+export async function handleSessionMove(req: ClientRequest, mover: SessionMover, asker?: MoveAsker): Promise<{ handled: true; result: unknown } | { handled: false }> {
   switch (req.method) {
     case 'session.move':
-      return { handled: true, result: await mover.move(req.params) }
+      return { handled: true, result: await mover.move(req.params, asker) }
     case 'session.import.begin':
-      return { handled: true, result: await mover.importBegin(req.params.manifest) }
+      return { handled: true, result: await mover.importBegin(req.params.manifest, req.params.asker) }
     case 'session.import.branch.chunk':
       return { handled: true, result: mover.importBranchChunk(req.params) }
     case 'session.import.branch.commit':
@@ -638,4 +886,40 @@ export async function handleSessionMove(req: ClientRequest, mover: SessionMover)
     default:
       return { handled: false }
   }
+}
+
+const MOVE_REQUESTS = new Map<string, (typeof SessionMoveRequestSchemas)[number]>(SessionMoveRequestSchemas.map((schema) => [schema.shape.method.value, schema]))
+/** The calls that start a move on this computer: the box must name who asked, and this computer judges that one. */
+const BEGINS: ReadonlySet<string> = new Set(['session.import.begin', 'session.export.begin'])
+
+/**
+ * The box's move calls on this computer (`peer.call`, lane N5): a thread moved to or from it on another's ask, the box
+ * carrying the parts. Served only for the box this computer links to and that carries moves (`carrier`); a call that
+ * starts a move must name its asker, whom this computer judges of itself (`SessionMover.judge`).
+ */
+export function onMovePeerPush(
+  push: ServerPush,
+  from: string,
+  deps: { mover: SessionMover; carrier: (id: string) => boolean; link: (id: string) => LinkRequest | null; log?: (line: string) => void }
+): boolean {
+  if (push.push !== 'peer.call' || !isMovePeerMethod(push.method)) return false
+  const request = deps.link(from)
+  if (!request) return true
+  void servePeerCall(
+    push,
+    from,
+    async (method, params) => {
+      if (!deps.carrier(from)) throw new Error('forbidden: this computer moves threads only for the box it links to')
+      const schema = MOVE_REQUESTS.get(method)
+      if (!schema) throw new Error(`unknown method ${method}`)
+      const req = schema.parse({ id: push.callId, method, params }) as ClientRequest
+      if (BEGINS.has(method) && !(params as { asker?: unknown } | null)?.asker) throw new Error('forbidden: the box named nobody for this move')
+      const answer = await handleSessionMove(req, deps.mover)
+      if (!answer.handled) throw new Error(`unknown method ${method}`)
+      return answer.result
+    },
+    request,
+    deps.log
+  )
+  return true
 }

@@ -64,7 +64,7 @@ export const CONTRACT_VERSION = 1
  *  `threads.startAgain`: it starts a thread from another's work kept on the box (contract-crosshost.ts `START_AGAIN`).
  *  `bridge.forward`: it carries (the box) or sends (an asker) a Mac bridge call between his computers (lane N3,
  *  `BRIDGE_FORWARD_FEATURE`). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward'] as const
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without
@@ -102,6 +102,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.adoptThread': 'local',
   'app.archiveThreads': 'local',
   'app.restartElsewhere': 'local',
+  'app.moveThread': 'local',
   'app.needsYou': 'local',
   'app.pinLook': 'local',
   'app.buildLook': 'local',
@@ -517,8 +518,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'code.settings.set': 'local',
   // A computer's own publish, told to the box, which tells every host (releaseAnnounce.ts).
   'release.announce': 'admin',
-  // Moving a thread between hosts (contract-session-move.ts): the desktop starts it; peers answer as admin.
-  'session.move': 'local',
+  // Moving a thread between hosts (contract-session-move.ts, shared/moving.ts): asked of a host by its window, the phone or
+  // a computer, judged by mayAct's move row for both ends; peers answer as admin.
+  'session.move': 'admin',
   'session.import.begin': 'admin',
   'session.import.part': 'admin',
   'session.import.branch.chunk': 'admin',

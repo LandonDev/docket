@@ -4,6 +4,7 @@ import type { CrossHostPeerMethod } from './contract-crosshost'
 import type { PublishPeerMethod } from './contract-publish'
 import type { HostDevicesPeerMethod } from './contract-hostdevices'
 import type { RelayPeerMethod } from './contract-relay'
+import type { MovePeerMethod } from './contract-session-move'
 import type { VideoPeerMethod } from './contract-videopublish'
 import type { MacComputerPeerMethod } from './contract-maccomputer'
 import type { AddonSignInPeerMethod } from './contract-addonSignIn'
@@ -54,7 +55,7 @@ export const isMacPausePeerMethod = (m: string): m is MacPausePeerMethod =>
 export const MAC_FAR_PEER_METHODS = ['mac.farDecide'] as const
 export type MacFarPeerMethod = (typeof MAC_FAR_PEER_METHODS)[number]
 export const isMacFarPeerMethod = (m: string): m is MacFarPeerMethod => (MAC_FAR_PEER_METHODS as readonly string[]).includes(m)
-/** Every method a `peer.call` may name: the Mac bridge's, the jobs', the pause's, the far answer's, the threads offer's (contract-crosshost.ts), the devices offer's, the publish offer's, the relay offer's (contract-relay.ts), the computer offer's (contract-maccomputer.ts) and the add-on sign-in offer's (contract-addonSignIn.ts). */
+/** Every method a `peer.call` may name: the Mac bridge's, the jobs', the pause's, the far answer's, the threads offer's (contract-crosshost.ts), the devices offer's, the publish offer's, the relay offer's (contract-relay.ts), the move's (contract-session-move.ts), the computer offer's (contract-maccomputer.ts) and the add-on sign-in offer's (contract-addonSignIn.ts). */
 export type MacPeerMethod =
   | MacMethod
   | MacJobPeerMethod
@@ -65,6 +66,7 @@ export type MacPeerMethod =
   | HostDevicesPeerMethod
   | PublishPeerMethod
   | RelayPeerMethod
+  | MovePeerMethod
   | VideoPeerMethod
   | AddonSignInPeerMethod
 

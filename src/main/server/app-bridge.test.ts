@@ -23,6 +23,9 @@ import {
   ARCHIVE_THREADS_PARAMS,
   ARCHIVE_THREADS_TOOL_DESCRIPTION,
   ARCHIVE_THREADS_TOOL_NAME,
+  MOVE_THREAD_PARAMS,
+  MOVE_THREAD_TOOL_DESCRIPTION,
+  MOVE_THREAD_TOOL_NAME,
   BATCH_GATE_PARAMS,
   BATCH_GATE_TOOL_DESCRIPTION,
   BATCH_GATE_TOOL_NAME,
@@ -38,7 +41,7 @@ import {
   RESTART_ELSEWHERE_TOOL_DESCRIPTION,
   RESTART_ELSEWHERE_TOOL_NAME
 } from '@shared/gate'
-import { PLAN_THREADS_SHAPE, NOTE_DECISION_SHAPE, POST_STATUS_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, NEEDS_YOU_SHAPE, RESTART_ELSEWHERE_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
+import { PLAN_THREADS_SHAPE, NOTE_DECISION_SHAPE, POST_STATUS_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, MOVE_THREAD_SHAPE, NEEDS_YOU_SHAPE, RESTART_ELSEWHERE_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
 import * as addons from '@shared/addons'
 import { offeredProviders } from '@shared/catalog'
 import { setAntigravityHost } from '@shared/antigravity'
@@ -879,5 +882,17 @@ describe('app-mcp-bridge placement (E2)', () => {
       expect(needs.type).toBe('array')
       expect(needs.description).toBe(NEEDS_PARAM_DESCRIPTION)
     }
+  })
+})
+
+describe('app-mcp-bridge move_thread', () => {
+  it("the bridge's move_thread matches the shared description and params, maps to app.moveThread, and a Work thread is listed none", () => {
+    const t = bridge.BATCH_TOOLS.find((x) => x.name === MOVE_THREAD_TOOL_NAME)!
+    expect(t.description).toBe(MOVE_THREAD_TOOL_DESCRIPTION)
+    expect(Object.keys(t.inputSchema.properties)).toEqual(Object.keys(MOVE_THREAD_SHAPE))
+    for (const [name, schema] of Object.entries(t.inputSchema.properties)) expect(schema.description).toBe(MOVE_THREAD_PARAMS[name as keyof typeof MOVE_THREAD_PARAMS])
+    expect(bridge.listedTools('', false, false, false, true).some((x) => x.name === MOVE_THREAD_TOOL_NAME)).toBe(true)
+    expect(bridge.listedTools('', false, true, false, true).some((x) => x.name === MOVE_THREAD_TOOL_NAME)).toBe(false)
+    expect(bridge.METHOD_FOR.move_thread).toBe('app.moveThread')
   })
 })

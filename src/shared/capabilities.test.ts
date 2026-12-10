@@ -53,8 +53,6 @@ describe('METHOD_CAPABILITY', () => {
         'devices.proof',
         'accounts.setHome',
         'accounts.delete',
-        // Only the desktop starts a thread's move between hosts (contract-session-move.ts).
-        'session.move',
         // A proof's seam (isolated instances only): a status with no harness, for the e2e's pause step.
         'session.markStatus',
         // The same, for a shell call's rows (the port forward's proof).
@@ -195,8 +193,9 @@ describe('METHOD_CAPABILITY', () => {
         'media.read',
         // A forwarded dev server's binding and streams, from the Mac's main process (contract-ports.ts).
         ...methods.filter((m) => m.startsWith('ports.') && m !== 'ports.forwards' && m !== 'ports.setForwarding'),
-        // A thread crosses between hosts only under an admin key; the desktop's session.move drives these.
+        // A thread crosses between hosts only under an admin key, judged by mayAct's move row for both ends (shared/moving.ts).
         ...methods.filter((m) => m.startsWith('session.import.') || m.startsWith('session.export.')),
+        'session.move',
         'session.move.status',
         'session.move.preview',
         // The reverse RPC a Mac's main process speaks on its link to this host, and its settle report (contract-crosshost.ts).

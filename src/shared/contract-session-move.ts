@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { WorkHomeSchema } from './contract-crosshost'
+import { MoveAskerSchema } from './moving'
 import { ProjectLinkFactsSchema } from './projectLinks'
 
 // Moving one thread between hosts (docs/box.md "Moving a thread between
@@ -228,6 +229,27 @@ export interface SessionMovePreview {
   origin: boolean
 }
 
+/** The calls the box makes of a computer's main process over `peer.call` to move a thread to or from it (lane N5). */
+export const MOVE_PEER_METHODS = [
+  'session.import.begin',
+  'session.import.part',
+  'session.import.branch.chunk',
+  'session.import.branch.commit',
+  'session.import.commit',
+  'session.import.release',
+  'session.import.abort',
+  'session.export.begin',
+  'session.export.branch.begin',
+  'session.export.branch.chunk',
+  'session.export.part',
+  'session.export.commit',
+  'session.export.abort',
+  'session.move.status',
+  'session.move.preview'
+] as const
+export type MovePeerMethod = (typeof MOVE_PEER_METHODS)[number]
+export const isMovePeerMethod = (m: string): m is MovePeerMethod => (MOVE_PEER_METHODS as readonly string[]).includes(m)
+
 /** What `session.move` answers once the destination owns the thread. */
 export interface SessionMoveResult {
   sessionId: string
@@ -257,10 +279,11 @@ const request = <M extends string, P extends z.ZodType>(
 ): z.ZodObject<{ id: z.ZodString; method: z.ZodLiteral<M>; params: P }> => z.object({ id: z.string(), method: z.literal(method), params })
 
 export const SessionMoveRequestSchemas = [
-  /** The desktop's own server: move a thread from `from` (default this host) to `to`. → SessionMoveResult. */
+  /** Move a thread from `from` (default this host) to `to`: run here when this host is an end that reaches the other, else carried by the box (shared/moving.ts). → SessionMoveResult. */
   request('session.move', z.object({ sessionId: ID, to: ID, from: ID.optional() })),
   /** Peer RPCs, admin. The receiver of a push. → SessionImportBeginAnswer. */
-  request('session.import.begin', z.object({ manifest: SessionMoveManifestSchema })),
+  /** `asker`: the box carried this move for another (shared/moving.ts); the receiver judges it again of itself. */
+  request('session.import.begin', z.object({ manifest: SessionMoveManifestSchema, asker: MoveAskerSchema.optional() })),
   request('session.import.part', SessionMoveFrameSchema),
   /** → { digest }: the receiver's own digest of what it holds; the rows stay provisional. */
   /** After begin, before any part: the branch's blobs, then the step that fetches, checks out and applies. → SessionMoveBranchLanding. */
@@ -271,7 +294,7 @@ export const SessionMoveRequestSchemas = [
   request('session.import.release', z.object({ moveId: ID.optional(), sessionId: ID })),
   request('session.import.abort', z.object({ moveId: ID.optional(), sessionId: ID.optional() })),
   /** The source of a pull. → SessionMoveManifest (the thread is frozen here from now). */
-  request('session.export.begin', z.object({ sessionId: ID, moveId: ID, to: ID })),
+  request('session.export.begin', z.object({ sessionId: ID, moveId: ID, to: ID, asker: MoveAskerSchema.optional() })),
   /** The puller names the commits it holds; the source makes the bundle (when it needs one). → SessionExportBranchAnswer. */
   request('session.export.branch.begin', z.object({ moveId: ID, have: z.array(COMMIT).max(16) })),
   /** → SessionMoveBlobFrame. */

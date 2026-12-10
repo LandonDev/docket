@@ -710,6 +710,14 @@ export class CrossHostAgents {
     this.deps.store.setSetting(`${BATCH_PREFIX}${masterId}`, JSON.stringify([...list, p].slice(-CROSS_HOST_MAX_PER_THREAD * 4)))
   }
 
+  /** A far thread of a master's batch moved off its host (move_thread, lane N5): its record and pointer go here. */
+  movedAway(masterId: string, envId: string, sessionId: string): void {
+    for (const p of this.pointers(masterId).filter((x) => x.environmentId === envId && x.sessionId === sessionId))
+      this.saveChildren(p.parentId, this.children(p.parentId).filter((r) => !(r.environmentId === envId && r.sessionId === sessionId)))
+    const rest = this.pointers(masterId).filter((x) => !(x.environmentId === envId && x.sessionId === sessionId))
+    this.deps.store.setSetting(`${BATCH_PREFIX}${masterId}`, rest.length ? JSON.stringify(rest) : null)
+  }
+
   /** The threads of a master's batch on other hosts, with the state this host last saw, oldest first. */
   batchChildren(masterId: string): RemoteChildRecord[] {
     const out: RemoteChildRecord[] = []

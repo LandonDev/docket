@@ -467,7 +467,7 @@ refuses a given or managed asker or target, the asker itself and the box, carrie
 thread it started (`crossHost.forwarded.<target>.<sessionId>`), so the asker reaches only those and their reports go back
 only to it; a settle for an asker out of reach waits on the box. The target judges again (`forwardTerms`): its kind,
 the giver's switch for that asker, the Mac bridge policy it gives the asker (never the box's), and the asker's cap.
-`ForwardAsker` and the record are the shape N3's `bridge.forward` and N5's move reuse. The account: docs/box.md
+`ForwardAsker` and the record are the shape N3's `bridge.forward` reuses; N5's move carries its own asker, `MoveAsker`. The account: docs/box.md
 "Through the box". Tests: `src/shared/forwarding.test.ts`, `remote/threadForward.test.ts`, `remote/hostLinks.test.ts`,
 `remote/crossHostThreads.test.ts` and `crossHostAgents.test.ts` ("lane E4", "E4").
 
@@ -518,6 +518,20 @@ that asker, off until he sets it there, on that computer's "What <computer> may 
 cuts the threads E4 starts from the asker; "not set" leaves those at the asker's access. A given or managed computer
 neither sends nor takes one. The account: docs/box.md "Between his own computers: the bridge through the
 box". Tests: `remote/bridgeForward.test.ts`, `remote/macBridge.test.ts` and `macTools.test.ts` ("lane N3").
+
+## Moving a thread between any two of his computers
+
+Lane N5. A thread moves between any two of his computers, a PC included, from any window, the phone or a master
+(`move_thread`). The host asked runs it itself when it is one end and reaches the other (the Mac and the box);
+otherwise the box runs it: a push or pull with a computer by the socket that computer registered, or, between two
+other computers, a relay that pulls each part from one and passes it to the other, checks the digest itself and keeps
+nothing but a record until the landing is released (`relay`, `settleRelays`, remote/sessionMover.ts; `moveRoute`,
+src/shared/moving.ts). `session.move` is an admin row now, not `local`: the box judges the asker by its socket, its
+key, the giver's key or the phone's pairing (`moveAskerOf`, server/index.ts), asks `mayAct`'s `move` row for both ends
+(`moveRefusal`), and passes the asker to each end, which judges it of itself (`moveTermsHere`): the giver is an end for
+an `own` caller only once he turned that caller on, and a managed computer is never an end. A PC's paths land through
+the home and work root its manifest names (`matchForm`, sessionMove.ts). The account: docs/box.md "Moving a thread
+between hosts". Tests: `sessionMoveAnywhere.test.ts`, `batch.test.ts` ("move_thread"), `lib/threadMove.test.ts`.
 
 ## One of his own computers
 

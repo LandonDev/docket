@@ -118,7 +118,8 @@ import type { SpawnAddonHost } from './addons/addonWire'
 import { approverOf, assertMayAnswer } from '@shared/addons'
 import { AwaySync } from './remote/awaySync'
 import { APPEARANCE_REFUSAL, AppearanceBook, AppearanceSync, writesAppearance } from './remote/appearanceSync'
-import { SessionMover, handleSessionMove } from './remote/sessionMover'
+import { SessionMover, handleSessionMove, onMovePeerPush, type MoveLink } from './remote/sessionMover'
+import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
 import { claudeConfigDir, codexHomeDir, registerMoveModule } from './sessionMove'
 import { limitMoveModule } from './limitMove'
 import { firstRulesMoveModule } from './firstRulesMove'
@@ -200,7 +201,8 @@ import { forwardKey, lookPortsSource, setLookPorts, withdrawLookEndpoint } from 
 import { PORTS_OFFER, type ForwardedPort } from '@shared/contract-ports'
 import { runMacCommand } from './remote/macRunner'
 import { MAC_APPROVAL_WAIT_MS, MAC_BRIDGE_OFFER, type MacRunResult } from '@shared/contract-macbridge'
-import type { MacHeldPush } from '@shared/contract-macbridge'
+import type { MacBridgePush, MacHeldPush } from '@shared/contract-macbridge'
+import type { MacPeerMethod } from '@shared/contract-macjobs'
 import { MacRunCalls, MacRunLive } from './macRunLive'
 import { macBridgeLandingRoot } from './macBridgeLanding'
 import { addEnvironment, environmentKey, listEnvironments, removeEnvironment, sealEnvironmentKey, sealedEnvironmentKeys } from './remote/environments'
@@ -1109,6 +1111,8 @@ export async function startServer(
         if (crossHostThreads.onPeerPush(from, push)) return
         if (crossHostAgents.onPeerPush(from, push)) return
         if (macPublish.onPeerPush(from, push)) return
+        // The box moving a thread to or from this computer on another's ask (remote/sessionMover.ts, lane N5).
+        if (onMovePeerPush(push, from, { mover: sessionMover, carrier: (id) => !!peers.get(id)?.features?.includes(MOVE_FEATURE), link: peerRequest })) return
         if (addonSignInMac.onPeerPush(from, push)) return
         if (videoPublisher.onPeerPush(from, push)) return
         if (memorySync.onPeerPush(from, push)) return
@@ -1191,6 +1195,8 @@ export async function startServer(
   let kindOfRef: ((envId: string) => HostKind | null) | null = null
   let farAsksRef: FarAskBook | null = null
   let farWhoRef: ((principal: Principal) => FarWho) | null = null
+  // A move request's asker as this host vouches for it (set below, beside sync.now's caller).
+  let moveAsk: (req: ClientRequest, principal: Principal, connection: number) => MoveAsker | undefined = () => undefined
   let syncBookRef: SyncBook | null = null
   let syncPolicyBookRef: SyncPolicyBook | null = null
   let policyCallerRef: ((principal: Principal, connection: number) => Caller) | null = null
@@ -1558,6 +1564,30 @@ export async function startServer(
     },
     registry,
     peers,
+    // Lane N5: a host reached either way (its link, or the socket it registered here), the box that carries moves
+    // between computers, the box's record of each move it carried, and this host's own judgement of who asked.
+    reach: (id): MoveLink | null => {
+      const link = peers.get(id)
+      if (link?.connected) return link
+      if (!peerCalls.online(id, MOVE_FEATURE)) return null
+      return {
+        env: { name: peerCalls.nameOf(id) ?? id },
+        request: <T,>(method: string, params?: unknown, opts?: { timeoutMs?: number }) =>
+          peerCalls.call<T>(id, method as MacPeerMethod, params as Extract<MacBridgePush, { push: 'peer.call' }>['params'], opts?.timeoutMs ?? 120_000)
+      }
+    },
+    hub: () => {
+      if (isHeadless()) return null
+      const box = peers.all().find((l) => l.connected && l.features?.includes(MOVE_FEATURE))
+      return box ?? null
+    },
+    store,
+    terms: (asker) =>
+      moveTermsHere({
+        asker,
+        self: isHeadless() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver',
+        turnedOn: !!asker.environmentId && fenceOpen.of(asker.environmentId)
+      }),
     flush: () => store.flushEvents()
   })
   sessionMover.thawStale()
@@ -1645,7 +1675,7 @@ export async function startServer(
       const link = peers.get(id)
       return link?.connected ? (method, params, opts) => link.request(method, params, opts) : null
     },
-    offers: () => [...crossHostOffers(), ...hostDevicesOffers(), ...macPublishOffers(), ...addonSignInOffers(addonGrants.canSignIn), ...relayOffers(), ...videoOffers(computer !== null), PORTS_OFFER],
+    offers: () => [...crossHostOffers(), ...hostDevicesOffers(), ...macPublishOffers(), ...addonSignInOffers(addonGrants.canSignIn), ...relayOffers(), ...videoOffers(computer !== null), PORTS_OFFER, MOVE_FEATURE],
     // The thread cap counts the threads a host started here that are live (crossHostThreads below).
     liveThreads: (envId) => crossHostThreads.liveThreadsOf(envId),
     // The relay's host row on the carrier: this host's name, presence and build.
@@ -2048,6 +2078,8 @@ export async function startServer(
   })
   peerCalls.onRegister((id, offers) => {
     if (offers.has(PORTS_OFFER)) portHost.macRegistered(id)
+    // A move the box carried that a lost answer left half done, with this computer as an end (lane N5).
+    if (offers.has(MOVE_FEATURE)) void sessionMover.settleRelays(id)
   })
   peerCalls.onDrop((id) => portHost.macDropped(id))
   bootMark('services-b')
@@ -2611,6 +2643,39 @@ export async function startServer(
   }
   farAsksRef = farAsks
   farWhoRef = farWho
+  // Who asks for a move (lane N5), as MAY_ACT reads callers: a lane the box relays from one of his own computers, the
+  // computer behind the socket or its key, the giver's key, his phone or browser; any other key may not. A box with no
+  // giver yet takes a full key as his. This host's own socket is no asker (its own word); null refuses.
+  const moveAskerOf = (principal: Principal, connection: number): MoveAsker | null | undefined => {
+    if (principal.kind === 'local') return undefined
+    if (principal.ownLane && principal.provedEnv) return { environmentId: principal.provedEnv, kind: 'own' }
+    // As a sync option's set reads callers (strict), but a /ui browser session is his too.
+    const seen = callerSeen(principal, connection, true)
+    const caller = seen.caller === 'admin' && !seen.env && principal.sessionId ? 'phone' : seen.caller
+    if (caller === null || caller === 'thread' || caller === 'box') return null
+    return { environmentId: seen.env, kind: moveCallerOf(caller, !!givers.giver()) }
+  }
+  // A move's ends as the box knows them: itself, a computer by its kind, or one it does not know.
+  const moveEnd = (id: string): MoveEnd => (id === environmentId ? 'box' : (kindOfRef?.(id) ?? null))
+  /**
+   * The asker of a move request from another (lane N5): a move's start is judged by mayAct for both ends on the box,
+   * and a call that begins one here carries the asker as this host vouches for it, never as the caller says.
+   */
+  moveAsk = (req: ClientRequest, principal: Principal, connection: number): MoveAsker | undefined => {
+    if (req.method !== 'session.move' && req.method !== 'session.import.begin' && req.method !== 'session.export.begin') return undefined
+    const asker = moveAskerOf(principal, connection)
+    if (asker === undefined) return undefined
+    if (asker === null) throw new Error('forbidden: only his own computers, the giving Mac and his phone move threads')
+    if (req.method === 'session.move') {
+      if (isHeadless()) {
+        const why = moveRefusal({ caller: asker.kind, from: moveEnd(req.params.from ?? environmentId), to: moveEnd(req.params.to) })
+        if (why) throw new Error(`forbidden: ${why}`)
+      }
+      return asker
+    }
+    req.params.asker = asker
+    return undefined
+  }
   const syncMay = (caller: Caller | null) => (envId: string): boolean => {
     if (caller === null) return true
     const kind = kindOfRef?.(envId)
@@ -3205,9 +3270,12 @@ export async function startServer(
       peek: (masterId, ids) => crossHostAgents.peekBatch(masterId, ids),
       act: (masterId, action, ids, opts) => crossHostAgents.batchAction(masterId, action, ids, opts),
       adopt: (master, ids) => crossHostAgents.adopt(master, ids),
+      movedAway: (masterId, envId, sessionId) => crossHostAgents.movedAway(masterId, envId, sessionId),
       hostName: hostNameOf,
       retry: () => crossHostAgents.retryArchives()
-    }
+    },
+    // move_thread (lane N5): this host's own ask, run here or carried by the box (remote/sessionMover.ts).
+    move: (p) => sessionMover.move(p)
   })
 
   batchRuns.attach()
@@ -4969,7 +5037,7 @@ export async function startServer(
         if (memory.handled) return sendFrame({ id: req.id, ok: true, result: memory.result })
         const upload = await handleAttachmentUploads(req, uploads, principal.kind === 'remote' ? `key:${principal.keyId}` : principal.kind)
         if (upload.handled) return sendFrame({ id: req.id, ok: true, result: upload.result })
-        const moved = await handleSessionMove(req, sessionMover)
+        const moved = await handleSessionMove(req, sessionMover, moveAsk(req, principal, connection))
         if (moved.handled) return sendFrame({ id: req.id, ok: true, result: moved.result })
         // A given computer's headroom lands under the env id its socket proved, never the giver's or the box's (L1).
         if (req.method === 'accounts.headroom') {
@@ -6397,6 +6465,11 @@ export async function startServer(
           }
           case 'app.adoptThread': {
             sendFrame({ id: req.id, ok: true, result: await batchRuns.adoptTool(callerOf(registry, req.params.sessionId), { threadId: req.params.threadId }) })
+            break
+          }
+          case 'app.moveThread': {
+            const master = callerOf(registry, req.params.sessionId)
+            sendFrame({ id: req.id, ok: true, result: await batchRuns.moveTool(master, { threadId: req.params.threadId, to: req.params.to }) })
             break
           }
           case 'app.archiveThreads': {
