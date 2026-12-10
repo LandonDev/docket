@@ -61,8 +61,8 @@ env -u ELECTRON_RUN_AS_NODE \
   and the window would load it in the renderer's place), set
   `TEMP_CODE_RENDERER_PORT=5177` (electron.vite.config.ts: that port,
   strict) and check `document.title` over CDP before trusting the window.
-- Kill your dev instance when the pass is done.
-- Updater end to end: `bun run script:e2e-updater` (scripts/e2e-updater.ts)
+- Kill your dev instance when done.
+- Updater end to end: `bun run script:e2e-updater`
   builds two signed, un-notarized copies of the tree (1.0.N-1 and 1.0.N) with
   their own bundle id and product name, serves the newer one from a local
   feed, and drives the older copy under /private/tmp/tc-updater-e2e through
@@ -219,12 +219,11 @@ Read the file a task touches before changing that subject.
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)
 - **The Linux agent host (the box)** — headless mode, `box-update`, deploy
   drift, harness and memory sync, his own MCP servers started per workspace (userServers.ts), the Mac bridge, dev servers, process guard,
-  threads across hosts, the relay, devices, his own computers' dev servers through the box (portSource.ts), restart resume, backups, a batch thread's work in progress as `refs/docket/wip/<thread>` in a mirror per project (remote/wipRefs.ts, box.md "Work in progress on the box"); children
+  threads across hosts, the relay, devices, restart resume, backups, a batch thread's work in progress as `refs/docket/wip/<thread>` (remote/wipRefs.ts); children
   start below the server through `spawnLowered` (childPriority.ts); what a
-  window asks on connect and focus waits on no child or queue (heldAnswer.ts,
-  box.md "Answers under load"); file trees cost a watch per folder, under a
+  window asks on connect and focus waits on no child or queue (heldAnswer.ts); file trees cost a watch per folder, under a
   ceiling (treewatch.ts, `watches` in doctor.get); a loop stopped 5 s gets its stack in stalls.log, 120 s a
-  restart (loopWatch.ts `watchdogFor`, box.md "A loop that never comes back").
+  restart (loopWatch.ts `watchdogFor`).
   [docs/agents/linux-agent-host.md](docs/agents/linux-agent-host.md)
 - **The Windows build** — an NSIS installer and a zip for x64, unsigned, per user with no admin
   (`%LOCALAPPDATA%\Programs\Docket`, an old install `TempCode`; data in `%LOCALAPPDATA%\Docket`); every Windows build
@@ -303,7 +302,7 @@ Read the file a task touches before changing that subject.
   `/video/<stream>` socket and `VideoRelay` (src/main/server/video/), who may watch (`mayWatch`, then the watch rule by kind,
   shared/video/watchRule.ts, asked by every source and again on the watched machine), the sign there with Stop (`video.watchers`,
   chrome/WatchedLine.tsx, the menu bar); the
-  box's browser headed on a private display at twice the page's pixels (2560×1600, scale 2) under our own window manager, one `relay-engine` per
+  box's browser headed on a private display at 2560×1600, scale 2, under our own window manager, one `relay-engine` per
   viewer (src/main/server/work/browser/box/); the Mac's windows from tc-computer (`capture.video.*`
   on descriptor 3: Capture/VideoCapture.swift, ComputerService/Video.swift, the flow in
   ComputerServiceKit/FlowControl.swift); a PC's from tc-computer.exe on a named pipe: Windows.Graphics.Capture and
@@ -317,7 +316,7 @@ Read the file a task touches before changing that subject.
   (steerMove.ts); his Stop with a steer waiting answers it once, a press is
   one press, `/compact` queues as the command (the composer's Compact / Queue compact / Compact queued, first in the queue,
   run at the turn's end, a watch's too), ⌥⏎ compacts then sends
-  (stopSteer.ts; docs/box.md "Stop with a steer waiting, and /compact").
+  (stopSteer.ts; box.md "Stop with a steer waiting").
   [docs/agents/background-work-and-watching.md](docs/agents/background-work-and-watching.md)
 - **Review before merge** — `merge_branch`: review and gate in the app's own checkouts of the commit (`treeAt`), steer, `cancel`, a ref-bound fast-forward; the gate queue keeps a line per repo (`lineOf`) and a waiting landing's place across a restart. The box keeps global Reviews. [docs/agents/review-before-merge.md](docs/agents/review-before-merge.md)
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx), a
@@ -331,7 +330,7 @@ Read the file a task touches before changing that subject.
 - **The renderer over time** — React 19.3.1, the renderer soak and its gate
   rows, the rules that keep a push re-rendering only what it changed.
   [docs/agents/renderer-over-time.md](docs/agents/renderer-over-time.md)
-- **The shape that scales** — profiling, checkpoints, the running cap (the cgroup's room) and the
+- **The shape that scales** — profiling, checkpoints, the running cap (the cgroup's room), the
   stats worker; a thread's cost: no inherited fds (`spawnLowered`), quiet watches parked (`WATCH_PARK_MS`). [docs/agents/shape-that-scales.md](docs/agents/shape-that-scales.md)
 - **The iOS contract** — `bun run gen:swift` makes `ios/TempCodeContract` from zod; never edit Generated/.
   [docs/agents/ios-contract.md](docs/agents/ios-contract.md)
