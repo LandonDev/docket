@@ -259,6 +259,58 @@ describe("AgentTranscript viewport window", () => {
     expect(el.scrollTop).toBeGreaterThan(total / 2 + total * 0.9);
   });
 
+  it("a page landing above mounts none of its rows, at the tail or up the thread", async () => {
+    /** Every row element the transcript adds from here on. */
+    const watchAdded = (container: HTMLElement) => {
+      const added: string[] = [];
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            const key = (node as HTMLElement).dataset?.row;
+            if (key !== undefined) added.push(key);
+          }
+        }
+      });
+      observer.observe(boxOf(container), { childList: true });
+      return { added, stop: () => observer.disconnect() };
+    };
+    for (const up of [false, true]) {
+      const id = up ? "s4c" : "s4b";
+      const { container, rerender, unmount } = render(<AgentTranscript sessionId={id} blocks={chat(100, 100)} busy={false} visible />);
+      const el = scrollerOf(container);
+      if (up) scrollTo(el, parseFloat(boxOf(container).style.height) / 2);
+      const before = rowKeys(container);
+      const watch = watchAdded(container);
+      await act(async () => {
+        rerender(<AgentTranscript sessionId={id} blocks={[...chat(100), ...chat(100, 100)]} busy={false} visible />);
+      });
+      watch.stop();
+      expect(watch.added).toEqual([]);
+      expect(rowKeys(container)).toEqual(before);
+      unmount();
+    }
+  });
+
+  it("a thread whose rows land after it mounted mounts its last screens, never all of them", async () => {
+    const { container, rerender } = render(<AgentTranscript sessionId="s4d" blocks={[]} busy={false} visible />);
+    // Every row element added, the ones a later commit took out again too.
+    let added = 0;
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) if ((node as HTMLElement).dataset?.row !== undefined) added++;
+      }
+    });
+    observer.observe(boxOf(container), { childList: true });
+    await act(async () => {
+      rerender(<AgentTranscript sessionId="s4d" blocks={chat(500)} busy={false} visible />);
+    });
+    observer.disconnect();
+    expect(added).toBeGreaterThan(0);
+    expect(added).toBeLessThan(60);
+    expect(rowKeys(container).at(-1)).toBe("u499:end");
+    expect(scrollerOf(container).scrollTop).toBe(parseFloat(boxOf(container).style.height));
+  });
+
   it("a search hit inside the window glides to its row; one outside mounts it and lands exactly", () => {
     const { container } = render(
       <AgentTranscript sessionId="s5" blocks={chat(500)} busy={false} visible />,
@@ -1011,5 +1063,112 @@ describe("AgentTranscript scrolled up while the thread works", () => {
     measureRows(() => 48);
     settle();
     expect(states.at(-1)).toBe("new");
+  });
+});
+
+describe("AgentTranscript window on a reader's scroll", () => {
+  let queue: FrameRequestCallback[] = [];
+  beforeEach(() => {
+    queue = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => queue.push(cb));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const frame = () =>
+    act(() => {
+      const due = queue;
+      queue = [];
+      for (const cb of due) cb(performance.now());
+    });
+  /** How many row elements each of `moves` added, a commit at a time. */
+  const addedBy = (container: HTMLElement, moves: (() => void)[]): number[] => {
+    const counts: number[] = [];
+    let added = 0;
+    const observer = new MutationObserver((records) => {
+      for (const record of records) for (const node of record.addedNodes) if ((node as HTMLElement).dataset?.row !== undefined) added++;
+    });
+    observer.observe(boxOf(container), { childList: true });
+    for (const move of moves) {
+      move();
+      for (const record of observer.takeRecords()) for (const node of record.addedNodes) if ((node as HTMLElement).dataset?.row !== undefined) added++;
+      counts.push(added);
+      added = 0;
+    }
+    observer.disconnect();
+    return counts;
+  };
+  /** Every row that meets the viewport is mounted. */
+  const covered = (container: HTMLElement): boolean => {
+    const el = scrollerOf(container);
+    const tops = [...container.querySelectorAll<HTMLElement>("[data-row]")].map(topOf);
+    return Math.min(...tops) <= el.scrollTop && Math.max(...tops) >= el.scrollTop + VIEWPORT;
+  };
+
+  it("mounts a few rows a commit while the rows on screen stay mounted, never a screen of them at once", () => {
+    const { container } = render(<AgentTranscript sessionId="w1" blocks={chat(500)} busy={false} visible />);
+    const el = scrollerOf(container);
+    const mid = parseFloat(boxOf(container).style.height) / 2;
+    // A far move (a scrollbar drag, a jump) shows rows that were not mounted: all of them at once.
+    const [far] = addedBy(container, [() => scrollTo(el, mid)]);
+    expect(far).toBeGreaterThan(12);
+    // A wheel up, 120px an event: the window follows a few rows at a time.
+    const wheel = addedBy(
+      container,
+      Array.from({ length: 12 }, (_, i) => () => scrollTo(el, mid - 120 * (i + 1))),
+    );
+    expect(Math.max(...wheel)).toBeLessThanOrEqual(4);
+    expect(wheel.reduce((a, b) => a + b, 0)).toBeGreaterThan(8);
+    expect(covered(container)).toBe(true);
+  });
+
+  it("a move that outruns one step finishes over the next frames, a few rows each", () => {
+    const { container } = render(<AgentTranscript sessionId="w2" blocks={chat(500)} busy={false} visible />);
+    const el = scrollerOf(container);
+    const mid = parseFloat(boxOf(container).style.height) / 2;
+    scrollTo(el, mid);
+    queue = [];
+    // Most of a screen in one event: the rows on screen are still mounted, the half screen past them is not.
+    const [first, ...frames] = addedBy(container, [() => scrollTo(el, mid - 520), frame, frame, frame, frame, frame, frame]);
+    expect(first).toBeLessThanOrEqual(4);
+    expect(first).toBeGreaterThan(0);
+    expect(Math.max(...frames)).toBeLessThanOrEqual(4);
+    expect(frames[0]).toBeGreaterThan(0);
+    // It ends once the half screen above the viewport is mounted, and asks for no more frames.
+    const first$ = container.querySelector<HTMLElement>("[data-row]")!;
+    expect(topOf(first$)).toBeLessThanOrEqual(el.scrollTop - VIEWPORT / 2);
+    expect(frames[frames.length - 1]).toBe(0);
+    expect(queue).toHaveLength(0);
+  });
+});
+
+describe("AgentTranscript row heights across a remount", () => {
+  it("a thread shown again at the same width lays out at the heights it measured, on its first commit", () => {
+    paneWidth = 800;
+    const blocks = chat(200);
+    const firstMount = render(<AgentTranscript sessionId="h1" blocks={blocks} busy={false} visible />);
+    const estimated = parseFloat(boxOf(firstMount.container).style.height);
+    const mountedThen = rowKeys(firstMount.container);
+    measureRows(() => 90);
+    const measured = parseFloat(boxOf(firstMount.container).style.height);
+    expect(measured).not.toBe(estimated);
+    firstMount.unmount();
+    observers.clear();
+
+    const again = render(<AgentTranscript sessionId="h1" blocks={blocks} busy={false} visible />);
+    expect(parseFloat(boxOf(again.container).style.height)).toBe(measured);
+    expect(scrollerOf(again.container).scrollTop).toBe(measured);
+    // The rows it mounts are fewer than the estimates' (each is taller), and measuring them moves none.
+    const tops = [...again.container.querySelectorAll<HTMLElement>("[data-row]")].map((row) => row.style.top);
+    expect(rowKeys(again.container).every((key) => mountedThen.includes(key))).toBe(true);
+    measureRows(() => 90);
+    expect([...again.container.querySelectorAll<HTMLElement>("[data-row]")].map((row) => row.style.top)).toEqual(tops);
+    expect(parseFloat(boxOf(again.container).style.height)).toBe(measured);
+    again.unmount();
+    observers.clear();
+
+    // Another width: the heights were not measured there, so the estimates stand.
+    paneWidth = 1000;
+    const wider = render(<AgentTranscript sessionId="h1" blocks={blocks} busy={false} visible />);
+    expect(parseFloat(boxOf(wider.container).style.height)).toBe(estimated);
   });
 });

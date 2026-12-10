@@ -20,6 +20,8 @@ export type RowAnchor = { key: string; offset: number };
 /** Below this many pixels a measurement is the estimate it replaces. */
 const MEASURE_EPSILON = 0.5;
 
+const ownEstimate = (row: { estimate?: number }): number => row.estimate ?? 0;
+
 export class RowLayout {
   private keys: string[] = [];
   private index = new Map<string, number>();
@@ -27,6 +29,8 @@ export class RowLayout {
   private offsets: number[] = [0];
   private measured = new Map<string, number>();
   private dirtyFrom = 0;
+  /** The list last given, to know an unchanged row by identity. */
+  private last: readonly unknown[] = [];
 
   get length(): number {
     return this.keys.length;
@@ -40,17 +44,26 @@ export class RowLayout {
     return this.index.get(key) ?? -1;
   }
 
-  /** The rows, in order, each with the height to assume until measured. */
-  setRows(rows: readonly { key: string; estimate: number }[]): void {
-    // From the first row that moved: a delta into the live turn changes the
-    // tail, and the rows above it keep their index and offsets. Keys are
-    // unique (they are React keys).
-    const { keys, sizes, index } = this;
+  /**
+   * The rows, in order, each with the height to assume until measured
+   * (`estimate`, else the row's own). A row object is never changed once
+   * given: the same object at the same index keeps its key and size, so a
+   * delta into the live turn walks the settled rows by identity alone and
+   * rebuilds from the first row that is new.
+   */
+  setRows(rows: readonly { key: string; estimate: number }[]): void;
+  setRows<T extends { key: string }>(rows: readonly T[], estimate: (row: T) => number): void;
+  setRows(rows: readonly { key: string; estimate?: number }[], estimate?: (row: never) => number): void {
+    const sizeOf = (estimate ?? ownEstimate) as (row: { key: string }) => number;
+    const { keys, sizes, index, last } = this;
     let p = 0;
     for (const n = Math.min(keys.length, rows.length); p < n; p++) {
       const row = rows[p];
-      if (row.key !== keys[p] || (this.measured.get(row.key) ?? row.estimate) !== sizes[p]) break;
+      if (row === last[p]) continue;
+      if (row.key !== keys[p] || (this.measured.get(row.key) ?? sizeOf(row)) !== sizes[p]) break;
     }
+    this.last = rows;
+    if (p === keys.length && p === rows.length) return;
     for (let i = p; i < keys.length; i++) if (index.get(keys[i]) === i) index.delete(keys[i]);
     keys.length = p;
     sizes.length = p;
@@ -58,7 +71,7 @@ export class RowLayout {
       const row = rows[i];
       keys.push(row.key);
       index.set(row.key, i);
-      sizes.push(this.measured.get(row.key) ?? row.estimate);
+      sizes.push(this.measured.get(row.key) ?? sizeOf(row));
     }
     this.offsets.length = sizes.length + 1;
     this.dirtyFrom = Math.min(this.dirtyFrom, p);
@@ -78,6 +91,27 @@ export class RowLayout {
     this.sizes[index] = height;
     this.dirtyFrom = Math.min(this.dirtyFrom, index);
     return { index, delta };
+  }
+
+  /** Every measured height, by row key: what a later mount of the same
+   *  thread at the same width starts from (lib/transcriptScrollMemory.ts). */
+  heights(): ReadonlyMap<string, number> {
+    return this.measured;
+  }
+
+  /** Heights measured by an earlier mount. A row measured since keeps its
+   *  own; the rest take these, so the rows lay out as they were drawn. */
+  seed(heights: ReadonlyMap<string, number>): void {
+    let from = Infinity;
+    for (const [key, height] of heights) {
+      if (this.measured.has(key)) continue;
+      this.measured.set(key, height);
+      const index = this.index.get(key);
+      if (index === undefined || Math.abs(height - this.sizes[index]) < MEASURE_EPSILON) continue;
+      this.sizes[index] = height;
+      if (index < from) from = index;
+    }
+    if (from < this.dirtyFrom) this.dirtyFrom = from;
   }
 
   hasMeasured(key: string): boolean {
@@ -154,6 +188,41 @@ export class RowLayout {
 /** Whether a range covers another (the viewport's need inside what is mounted). */
 export function rangeCovers(outer: RowRange, inner: RowRange): boolean {
   return outer.start <= inner.start && outer.end >= inner.end;
+}
+
+/**
+ * The mounted window after the list changed length. The window is by index,
+ * so it moves with its rows: `headWas` is where its first row sat and
+ * `headNow` where that row sits in the new list (-1 when it is gone). A page
+ * of history landing above shifts the window and mounts nothing; only rows
+ * appended to a window that reached the end grow it, so the live turn's
+ * line never drops out for a commit. An empty window stays empty: the first
+ * placement picks its rows from the scroll offset.
+ */
+export function carryWindow(mounted: RowRange, before: number, after: number, headWas: number, headNow: number): RowRange {
+  const size = mounted.end - mounted.start;
+  if (size <= 0) return mounted;
+  const grown = after > before && mounted.end >= before;
+  if (headNow < 0) return grown ? { start: Math.max(0, after - size), end: after } : mounted;
+  const above = headNow - headWas;
+  const start = Math.max(0, mounted.start + above);
+  const end = grown ? after : Math.max(start, Math.min(after, mounted.end + above));
+  return start === mounted.start && end === mounted.end ? mounted : { start, end };
+}
+
+/** A scroll that keeps the viewport covered mounts at most this many rows a commit. */
+export const MOUNT_STEP = 4;
+
+/**
+ * The window to commit on the way to `target`: at most `step` rows more at
+ * each end, so a reader's scroll mounts a few rows a frame and never a
+ * screen of them in one. Rows the target drops go at once (unmounting is
+ * cheap). Answers `target` itself once it is reached.
+ */
+export function stepWindow(current: RowRange, target: RowRange, step: number): RowRange {
+  const start = target.start < current.start ? Math.max(target.start, current.start - step) : target.start;
+  const end = target.end > current.end ? Math.min(target.end, current.end + step) : target.end;
+  return start === target.start && end === target.end ? target : { start, end };
 }
 
 /**

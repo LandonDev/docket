@@ -26,10 +26,13 @@ import {
 } from "./transcriptOutlineModel";
 import type { JumpHow } from "../chrome/JumpList";
 import {
+  MOUNT_STEP,
   OlderPager,
   RowLayout,
   anchorShift,
+  carryWindow,
   rangeCovers,
+  stepWindow,
   type RowAnchor,
   type RowRange,
 } from "../lib/transcriptWindow";
@@ -47,7 +50,7 @@ import { isTurnHeld } from "../lib/turnClock";
 import { useLockOverscroll } from "../hooks/useLockOverscroll";
 import { restoreScrollTop } from "../lib/scrollActivity";
 import { usePaneVisible } from "../hooks/paneVisibility";
-import { saveTranscriptScroll, takeTranscriptScroll, type TranscriptScrollMemory } from "../lib/transcriptScrollMemory";
+import { keepRowHeights, keptRowHeights, saveTranscriptScroll, takeTranscriptScroll, type TranscriptScrollMemory } from "../lib/transcriptScrollMemory";
 import { blockForSeq, pageTowardJump, pendingTranscriptJump, subscribeTranscriptJump, takeTranscriptJump } from "../lib/transcriptJump";
 import { useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import { useTranscriptSelection } from "../hooks/useTranscriptSelection";
@@ -101,6 +104,9 @@ const RUNWAY = { ms: DUR.base * 1000, curve: cubicBezier(EASE_OUT) };
  */
 /** Overscan on each side, in px: a screen, or this when the screen is small. */
 const MIN_OVERSCAN = 400;
+
+/** Kept row heights outlive a pane, not the thread's rows: a thread the store unloaded or dropped loses them. */
+const stillLoaded = (id: string): boolean => sessionStore.get(id)?.loaded === true;
 
 type ScrollMode = "follow" | "parked" | "free";
 
@@ -233,12 +239,17 @@ export const AgentTranscript = memo(function AgentTranscript({
   const sessionRef = useRef(sessionId);
   sessionRef.current = sessionId;
   /** The reader is up the thread, not following its end: ask for older rows when the top is near. */
-  const askOlder = useCallback((el: HTMLElement) => {
+  const askOlder = useCallback((el: HTMLElement, top = el.scrollTop, height = el.clientHeight) => {
     const id = sessionRef.current;
-    if (id && mode.current !== "follow") pagerRef.current!.near(id, el.scrollTop, el.clientHeight);
+    if (id && mode.current !== "follow") pagerRef.current!.near(id, top, height);
   }, []);
   const [mounted, setMounted] = useState<RowRange>({ start: 0, end: 0 });
   const mountedRef = useRef(mounted);
+  /** The frame that finishes a stepped window move, and the move it calls. */
+  const windowRaf = useRef(0);
+  const reconcileRef = useRef<(el: HTMLElement) => void>(() => {});
+  /** The window's first row as last committed: its key, and the index it had. */
+  const mountedHead = useRef<{ key: string; index: number } | null>(null);
   const rowEls = useRef(new Map<string, HTMLElement>());
   const rowObserver = useRef<ResizeObserver | null>(null);
   const anchorRef = useRef<RowAnchor | null>(null);
@@ -314,24 +325,36 @@ export const AgentTranscript = memo(function AgentTranscript({
    * Mount what the viewport needs. The rows mounted stretch a screen past
    * the viewport each way; a render is due only when the viewport comes
    * within half a screen of their edge, or they reach more than two screens
-   * past it. A scroller with no layout (a parked tab) keeps what it has.
+   * past it. While the rows on screen are all mounted the window moves a few
+   * rows a commit (`stepWindow`): a wheel mounts as it goes, each scroll
+   * event its few rows, and a frame finishes the step when the events stop
+   * short of the half screen. A viewport the window does not cover (a jump,
+   * a scrollbar drag) takes its rows at once. A scroller with no layout (a
+   * parked tab) keeps what it has.
    */
   const reconcileWindow = useCallback(
-    (el: HTMLElement) => {
-      const height = el.clientHeight;
+    (el: HTMLElement, top = el.scrollTop, height = el.clientHeight) => {
       if (height === 0) return;
       const overscan = Math.max(MIN_OVERSCAN, height);
-      const need = rowLayout.range(el.scrollTop, height, overscan / 2);
-      const far = rowLayout.range(el.scrollTop, height, overscan * 2);
+      const need = rowLayout.range(top, height, overscan / 2);
+      const far = rowLayout.range(top, height, overscan * 2);
       const current = mountedRef.current;
       if (rangeCovers(current, need) && current.start >= far.start && current.end <= far.end) return;
-      const next = rowLayout.range(el.scrollTop, height, overscan);
+      const target = rowLayout.range(top, height, overscan);
+      const next = rangeCovers(current, rowLayout.range(top, height, 0)) ? stepWindow(current, target, MOUNT_STEP) : target;
       if (next.start === current.start && next.end === current.end) return;
       mountedRef.current = next;
       setMounted(next);
+      if (next === target || rangeCovers(next, need) || windowRaf.current) return;
+      windowRaf.current = requestAnimationFrame(() => {
+        windowRaf.current = 0;
+        const sc = scroller.current;
+        if (sc && visibleRef.current) reconcileRef.current(sc);
+      });
     },
     [rowLayout],
   );
+  reconcileRef.current = reconcileWindow;
 
   /** The container's height and the offsets of the mounted rows from `from`
    *  on, written straight to the DOM; React writes the same values next
@@ -379,11 +402,12 @@ export const AgentTranscript = memo(function AgentTranscript({
     if (Math.abs(top - el.scrollTop) > 1) scrollTo(el, top);
   };
 
-  /** Heights read once at the top of a frame, before that frame writes. */
-  type Extent = { readonly scrollHeight: number; readonly clientHeight: number };
+  /** Heights read once at the top of a frame, before that frame writes;
+   *  the offset too, where the frame does not move it. */
+  type Extent = { readonly scrollHeight: number; readonly clientHeight: number; readonly scrollTop?: number };
 
   const fromBottomOf = (el: HTMLElement, ext: Extent = el) =>
-    ext.scrollHeight - el.scrollTop - ext.clientHeight;
+    ext.scrollHeight - (ext.scrollTop ?? el.scrollTop) - ext.clientHeight;
 
   /** The reader's turn for the message list: the row a third of the way
    *  down the viewport; the first turn at the top of the thread and the last
@@ -397,7 +421,8 @@ export const AgentTranscript = memo(function AgentTranscript({
         return;
       }
       const clientHeight = ext?.clientHeight ?? el.clientHeight;
-      const y = el.scrollTop < 1 ? 0 : el.scrollTop + clientHeight / 3;
+      const top = ext?.scrollTop ?? el.scrollTop;
+      const y = top < 1 ? 0 : top + clientHeight / 3;
       const row = rowsRef.current[rowLayout.indexAt(y)];
       reader.set(row && row.kind !== "more" ? row.turn.index : 0);
     },
@@ -653,22 +678,25 @@ export const AgentTranscript = memo(function AgentTranscript({
       const from = seenTop.current;
       seenTop.current = top;
       if (top === expectedTop.current) return;
+      // One read of each height for the whole handler, before the runway's
+      // write: a read after it would lay the transcript out again.
+      const clientHeight = el.clientHeight;
       anchorRef.current = rowLayout.anchorAt(top);
-      reconcileWindow(el);
-      trimRunway(el);
+      reconcileWindow(el, top, clientHeight);
+      const ext = { scrollHeight: trimRunway(el, el.scrollHeight, clientHeight), clientHeight, scrollTop: top };
       // The reader's own move is not activity below.
-      belowAt.current = fromBottomOf(el) - spacerH.current;
+      belowAt.current = fromBottomOf(el, ext) - spacerH.current;
       // Up by the reader's means, not the wheel's (a selection or find
       // carrying the view, a key the handler below did not see): released
       // the same. The browser pulling the offset in to a shorter end, or a
       // parked pane with no layout, is no move of theirs.
-      const shown = visibleRef.current && el.clientHeight > 0;
-      if (dragging.current || (shown && mode.current !== "free" && top < from - 1 && fromBottomOf(el) > AT_END)) release();
+      const shown = visibleRef.current && clientHeight > 0;
+      if (dragging.current || (shown && mode.current !== "free" && top < from - 1 && fromBottomOf(el, ext) > AT_END)) release();
       // Only down to the very end follows again: a move up that ends near
       // it, or rows landing, never does.
-      if (mode.current === "free" && top > from && fromBottomOf(el) <= AT_END) rejoin();
-      syncPill(el);
-      askOlder(el);
+      if (mode.current === "free" && top > from && fromBottomOf(el, ext) <= AT_END) rejoin();
+      syncPill(el, ext);
+      askOlder(el, top, clientHeight);
     };
     const onWheel = (e: WheelEvent) => {
       if (e.deltaY === 0) return;
@@ -759,29 +787,35 @@ export const AgentTranscript = memo(function AgentTranscript({
   turnsRef.current = turns;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  // The window is by index: rows landing before the tail would push the last
-  // row (the live turn's line) past a window that reached it, and it would
-  // drop out for a commit and mount again. A window that reached the tail
-  // grows with it in the same render.
+  // The layout takes the rows before they render, so each mounted row's
+  // offset below is read from the list it belongs to.
+  useMemo(() => {
+    rowLayout.setRows(rows, estimateRowHeight);
+  }, [rows, rowLayout]);
+  // The window is by index, so it moves with its rows in the same render
+  // (`carryWindow`): rows appended to a window that reached the tail grow
+  // it, or the last row (the live turn's line) would drop out for a commit
+  // and mount again; a page of history landing above only shifts it, or
+  // every row of the page would mount for one commit.
   const [tailLength, setTailLength] = useState(rows.length);
   if (tailLength !== rows.length) {
     setTailLength(rows.length);
-    if (rows.length > tailLength && mounted.end >= tailLength) setMounted({ start: mounted.start, end: mounted.end + rows.length - tailLength });
+    const head = mountedHead.current;
+    const next = carryWindow(mounted, tailLength, rows.length, head?.index ?? -1, head ? rowLayout.indexOf(head.key) : -1);
+    if (next !== mounted) setMounted(next);
   }
   useLayoutEffect(() => {
     mountedRef.current = mounted;
-  }, [mounted]);
+    // The Load earlier row stays first whatever lands under it: the window's head is the row after it.
+    const at = rows[mounted.start]?.kind === "more" ? mounted.start + 1 : mounted.start;
+    mountedHead.current = at < Math.min(mounted.end, rows.length) ? { key: rows[at].key, index: at } : null;
+  }, [mounted, rows]);
   // A master thread draws no message list: the board's timeline beside it already lists his messages with their
   // times (docs/LAYOUT.md "Chat"), so the list has nothing to count there and stays hidden at every width.
   const entryCount = useMemo(() => (master ? 0 : outlineEntries(turns).length), [master, turns]);
   const entryCountRef = useRef(entryCount);
   entryCountRef.current = entryCount;
   const rowOf = useCallback((blockId: string) => rowOfBlock().get(blockId), [rowOfBlock]);
-  // The layout takes the rows before they render, so each mounted row's
-  // offset below is read from the list it belongs to.
-  useMemo(() => {
-    rowLayout.setRows(rows.map((row) => ({ key: row.key, estimate: estimateRowHeight(row) })));
-  }, [rows, rowLayout]);
   // Turns born after mount fade in, as rows past the reader's mark (below);
   // the ones the transcript opened with, the ones that ran while its pane
   // was parked and the pages loaded above are history. A row fades once, on
@@ -877,6 +911,21 @@ export const AgentTranscript = memo(function AgentTranscript({
     },
     [],
   );
+
+  // A thread shown before, at this width: its rows start at the heights
+  // they were measured at (lib/transcriptScrollMemory.ts), so the first
+  // frame lays out as the last one did and no row's measurement moves the
+  // rest. Once, at the first showing, before any row is mounted.
+  const seeded = useRef(false);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (seeded.current || !el || !visible || !sessionId) return;
+    seeded.current = true;
+    const kept = keptRowHeights(sessionId, el.clientWidth);
+    if (!kept) return;
+    rowLayout.seed(kept);
+    writeOffsets(0);
+  }, [visible, sessionId, rowLayout, writeOffsets]);
 
   // The rows changed under the reader: put their anchor row back where it
   // was (a page landed above, a turn regrouped) unless the transcript is
@@ -1064,6 +1113,7 @@ export const AgentTranscript = memo(function AgentTranscript({
       if (!everVisible.current) return;
       const anchor = mode.current === "follow" ? null : rowLayout.anchorAt(el.scrollTop);
       saveTranscriptScroll(sessionId ?? "", anchor ? { anchor } : null);
+      keepRowHeights(sessionId ?? "", paneWidth.current, rowLayout.heights(), stillLoaded);
     };
   }, [scrollerEl, sessionId, rowLayout]);
 
@@ -1092,16 +1142,11 @@ export const AgentTranscript = memo(function AgentTranscript({
         return;
       }
       resizeMissed.current = false;
-      if (el.clientWidth !== paneWidth.current) {
-        paneWidth.current = el.clientWidth;
-        setPlacement(outlinePlacement(el.clientWidth, entryCountRef.current));
-      }
-      // The message list's height cap, without a render. A custom property
-      // restyles the whole transcript under it: written only when it moves.
+      const width = el.clientWidth;
       const next = `${el.clientHeight}px`;
-      if (next !== viewport) {
-        viewport = next;
-        el.style.setProperty("--transcript-viewport", next);
+      if (width !== paneWidth.current) {
+        paneWidth.current = width;
+        setPlacement(outlinePlacement(width, entryCountRef.current));
       }
       if (mode.current === "parked") layoutRunway();
       else if (mode.current === "follow" && pinBottom.current) {
@@ -1109,6 +1154,13 @@ export const AgentTranscript = memo(function AgentTranscript({
       } else schedule();
       reconcileWindow(el);
       syncPill(el);
+      // The message list's height cap, without a render. A custom property
+      // restyles the whole transcript under it: written only when it moves,
+      // and last, after every read here, so no read pays for that restyle.
+      if (next !== viewport) {
+        viewport = next;
+        el.style.setProperty("--transcript-viewport", next);
+      }
     };
     resizeNow.current = onResize;
     const observer = new ResizeObserver(onResize);
@@ -1126,6 +1178,8 @@ export const AgentTranscript = memo(function AgentTranscript({
     () => () => {
       if (raf.current) cancelAnimationFrame(raf.current);
       raf.current = 0;
+      if (windowRaf.current) cancelAnimationFrame(windowRaf.current);
+      windowRaf.current = 0;
     },
     [],
   );

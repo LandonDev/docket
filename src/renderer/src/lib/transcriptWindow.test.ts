@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OLDER_WITHIN_SCREENS, OlderPager, RowLayout, anchorShift, rangeCovers, type OlderSource } from "./transcriptWindow";
+import { MOUNT_STEP, OLDER_WITHIN_SCREENS, OlderPager, RowLayout, anchorShift, carryWindow, rangeCovers, stepWindow, type OlderSource } from "./transcriptWindow";
 
 const rows = (n: number, estimate = 40, prefix = "r") =>
   Array.from({ length: n }, (_, i) => ({ key: `${prefix}${i}`, estimate }));
@@ -68,6 +68,73 @@ describe("RowLayout", () => {
     expect(layout.scrollTopFor({ key: "nope", offset: 0 })).toBeNull();
   });
 
+  it("walks unchanged rows by identity: a delta into the last row sizes that row alone", () => {
+    const layout = new RowLayout();
+    const settled = Array.from({ length: 1000 }, (_, i) => ({ key: `r${i}` }));
+    let asked: string[] = [];
+    const estimate = (row: { key: string }) => {
+      asked.push(row.key);
+      return 40;
+    };
+    layout.setRows([...settled, { key: "live" }], estimate);
+    expect(asked).toHaveLength(1001);
+    layout.measure("r3", 90);
+    // A measurement under half a pixel off its estimate is kept, not laid out.
+    layout.measure("r5", 40.2);
+    asked = [];
+    // The live row is a new object at each delta; the settled ones are the same.
+    layout.setRows([...settled, { key: "live" }], estimate);
+    expect(asked).toEqual(["live"]);
+    expect(layout.total()).toBe(1001 * 40 + 50);
+    asked = [];
+    layout.setRows([...settled, { key: "live" }, { key: "next" }], estimate);
+    expect(asked).toEqual(["live", "next"]);
+    expect(layout.indexOf("next")).toBe(1001);
+    expect(layout.offsetOf(1001)).toBe(1001 * 40 + 50);
+  });
+
+  it("rebuilds from the first row that is new: a row swapped in the middle, and a list cut short", () => {
+    const layout = new RowLayout();
+    const list = Array.from({ length: 6 }, (_, i) => ({ key: `r${i}`, estimate: 40 }));
+    layout.setRows(list);
+    const swapped = [...list.slice(0, 2), { key: "x", estimate: 100 }, ...list.slice(3)];
+    layout.setRows(swapped);
+    expect(layout.indexOf("r2")).toBe(-1);
+    expect(layout.indexOf("x")).toBe(2);
+    expect(layout.indexOf("r5")).toBe(5);
+    expect(layout.offsetOf(3)).toBe(180);
+    expect(layout.total()).toBe(300);
+    layout.setRows(swapped.slice(0, 3));
+    expect(layout.length).toBe(3);
+    expect(layout.indexOf("r5")).toBe(-1);
+    expect(layout.total()).toBe(180);
+    // The same key under a new object with another estimate takes the new one.
+    layout.setRows([{ key: "r0", estimate: 70 }, ...swapped.slice(1, 3)]);
+    expect(layout.total()).toBe(210);
+  });
+
+  it("starts from heights an earlier mount measured, and keeps what it measured itself", () => {
+    const first = new RowLayout();
+    first.setRows(rows(5));
+    first.measure("r1", 100);
+    first.measure("r3", 64);
+    const next = new RowLayout();
+    next.setRows(rows(5));
+    next.measure("r3", 70);
+    next.seed(first.heights());
+    expect(next.sizeOf(1)).toBe(100);
+    expect(next.sizeOf(3)).toBe(70);
+    expect(next.offsetOf(4)).toBe(40 + 100 + 40 + 70);
+    expect(next.hasMeasured("r1")).toBe(true);
+    // A row that is not in the list yet takes its height when it lands.
+    const later = new RowLayout();
+    later.seed(first.heights());
+    later.setRows(rows(5));
+    expect(later.total()).toBe(40 + 100 + 40 + 64 + 40);
+    // Measuring the seeded height again changes nothing: no row moves.
+    expect(later.measure("r1", 100)).toBeNull();
+  });
+
   it("knows when a mounted range still covers what the viewport needs", () => {
     expect(rangeCovers({ start: 10, end: 40 }, { start: 12, end: 38 })).toBe(true);
     expect(rangeCovers({ start: 10, end: 40 }, { start: 9, end: 38 })).toBe(false);
@@ -88,6 +155,63 @@ describe("a page of older rows landing above the reader", () => {
     // Measured heights of the old rows move it by what they measured.
     layout.measure("old0", 100);
     expect(layout.scrollTopFor(anchor)).toBe(1_200 + 30 * 60 + 40);
+  });
+});
+
+describe("carryWindow", () => {
+  it("shifts with a page landing above and mounts none of it, even at the tail", () => {
+    // Rows 80..100 of 100 mounted; 400 rows land above: the same 20 rows, 400 further down.
+    expect(carryWindow({ start: 80, end: 100 }, 100, 500, 80, 480)).toEqual({ start: 480, end: 500 });
+    // Up the thread, away from the tail.
+    expect(carryWindow({ start: 20, end: 50 }, 100, 500, 20, 420)).toEqual({ start: 420, end: 450 });
+  });
+
+  it("grows by the rows appended to a window that reached the tail, and by none below one that did not", () => {
+    const tail = { start: 80, end: 100 };
+    expect(carryWindow(tail, 100, 103, 80, 80)).toEqual({ start: 80, end: 103 });
+    const up = { start: 20, end: 50 };
+    expect(carryWindow(up, 100, 103, 20, 20)).toBe(up);
+    // A page above and a row at the tail in one change.
+    expect(carryWindow(tail, 100, 501, 80, 480)).toEqual({ start: 480, end: 501 });
+  });
+
+  it("leaves an empty window empty, whatever lands", () => {
+    const empty = { start: 0, end: 0 };
+    expect(carryWindow(empty, 0, 3000, -1, -1)).toBe(empty);
+  });
+
+  it("follows rows removed above, and never reaches past the list", () => {
+    expect(carryWindow({ start: 20, end: 50 }, 100, 90, 20, 10)).toEqual({ start: 10, end: 40 });
+    expect(carryWindow({ start: 80, end: 100 }, 100, 90, 80, 80)).toEqual({ start: 80, end: 90 });
+  });
+
+  it("keeps its size at the tail when its first row is gone", () => {
+    expect(carryWindow({ start: 80, end: 100 }, 100, 500, 80, -1)).toEqual({ start: 480, end: 500 });
+    const up = { start: 20, end: 50 };
+    expect(carryWindow(up, 100, 500, 20, -1)).toBe(up);
+  });
+});
+
+describe("stepWindow", () => {
+  it("mounts a few rows more at each end, a commit at a time, until the target", () => {
+    const target = { start: 10, end: 40 };
+    let w = { start: 20, end: 30 };
+    const steps: number[] = [];
+    for (let i = 0; i < 10 && w !== target; i++) {
+      const next = stepWindow(w, target, MOUNT_STEP);
+      steps.push(w.start - next.start + (next.end - w.end));
+      w = next;
+    }
+    expect(w).toBe(target);
+    expect(Math.max(...steps)).toBeLessThanOrEqual(MOUNT_STEP * 2);
+    expect(steps).toEqual([8, 8, 4]);
+  });
+
+  it("drops rows the target leaves at once, and answers the target when one step reaches it", () => {
+    expect(stepWindow({ start: 0, end: 30 }, { start: 12, end: 44 }, 4)).toEqual({ start: 12, end: 34 });
+    const target = { start: 12, end: 33 };
+    expect(stepWindow({ start: 12, end: 30 }, target, 4)).toBe(target);
+    expect(stepWindow({ start: 0, end: 0 }, { start: 0, end: 9 }, 4)).toEqual({ start: 0, end: 4 });
   });
 });
 
