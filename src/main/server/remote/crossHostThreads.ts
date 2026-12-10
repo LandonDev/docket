@@ -93,6 +93,7 @@ import { batches } from '../batch'
 import { NO_MERGE_PREFIX } from '../landsNothing'
 import { pushBranch as pushBranchToOrigin } from '../mergeBranch'
 import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
+import { macHomeOf, rebaseMacHome, type PeerHomes } from './peerHomes'
 import type { SessionRegistry } from '../sessions'
 import type { CallerCap } from '../scheduler'
 import type { HostTransport } from './hostLinks'
@@ -229,6 +230,9 @@ export interface CrossHostThreadsDeps {
   pathMap: () => HistoryMapping
   /** Where this Mac's checkouts live (workRoot.ts). */
   workRoot: () => string
+  /** Each computer's home as it named it (peerHomes.ts), and this host's own: a caller's paths map from its home. */
+  homes?: Pick<PeerHomes, 'of'>
+  home?: () => string
   exists?: (path: string) => boolean
   worktree?: typeof worktreeFor
   log?: (line: string) => void
@@ -347,8 +351,11 @@ export function hostPathFor(
   mapping: HistoryMapping,
   myWorkRoot: string,
   callerWorkRoot: string | undefined,
-  exists: (path: string) => boolean
+  exists: (path: string) => boolean,
+  homes?: { caller?: string | null; mine?: string | null }
 ): { path: string; exists: boolean } | null {
+  // A Mac whose user is not the one the map was written for: its Mac side moved onto that home (peerHomes.ts).
+  if (homes) mapping = rebaseMacHome(mapping, macHomeOf(homes.mine, homes.caller))
   const candidates = [
     macPathFor(callerPath, mapping, myWorkRoot, callerWorkRoot),
     boxPathFor(callerPath, mapping, myWorkRoot, callerWorkRoot)
@@ -1094,9 +1101,15 @@ export class CrossHostThreads {
   }
 
   /** The caller's path on this host, when a mapping names one (whether or not it exists). */
-  private mapPath(callerPath: string, callerWorkRoot?: string): string | null {
+  private mapPath(callerPath: string, callerWorkRoot?: string, callerEnv?: string): string | null {
     const exists = this.deps.exists ?? isDir
-    return hostPathFor(callerPath, this.deps.pathMap(), stripSlash(this.deps.workRoot()), callerWorkRoot, exists)?.path ?? null
+    return hostPathFor(callerPath, this.deps.pathMap(), stripSlash(this.deps.workRoot()), callerWorkRoot, exists, this.homesOf(callerEnv))?.path ?? null
+  }
+
+  /** This host's home and the caller's, for the map (peerHomes.ts). */
+  private homesOf(callerEnv?: string): { caller?: string | null; mine?: string | null } | undefined {
+    if (!this.deps.homes && !this.deps.home) return undefined
+    return { caller: callerEnv ? (this.deps.homes?.of(callerEnv)?.home ?? null) : null, mine: this.deps.home?.() ?? null }
   }
 
   /**
@@ -1111,7 +1124,8 @@ export class CrossHostThreads {
     callerCwd: string,
     callerWorkRoot: string | undefined,
     project: ProjectLinkFacts | undefined,
-    id?: string
+    id?: string,
+    callerEnv?: string
   ): Promise<{ cwd: string; projectId: string | null; cwdNote?: string }> {
     if (project && this.deps.ensureLinked) {
       const cloning = (words: string): void => {
@@ -1129,25 +1143,26 @@ export class CrossHostThreads {
           callerWorkspacePath: project.workspacePath,
           callerProjectCwd: project.cwd,
           ...(callerWorkRoot ? { callerWorkRoot } : {}),
+          ...(this.homesOf(callerEnv)?.caller ? { callerHome: this.homesOf(callerEnv)!.caller! } : {}),
           ...(project.workspaceGithubRepo ? { workspaceGithubRepo: project.workspaceGithubRepo } : {})
         }, { cloning })
         if (copy.cwd && copy.project) return { cwd: copy.cwd, projectId: copy.project.id, ...(copy.note ? { cwdNote: copy.note } : {}) }
         if (copy.note) {
-          const byPath = this.placeByPath(callerCwd, callerWorkRoot)
+          const byPath = this.placeByPath(callerCwd, callerWorkRoot, callerEnv)
           return byPath.cwdNote ? { ...byPath, cwdNote: `${copy.note}; ${byPath.cwdNote}` } : byPath
         }
       } catch (err) {
         this.deps.log?.(`[crossHost] no linked copy of ${project.name}: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
-    return this.placeByPath(callerCwd, callerWorkRoot)
+    return this.placeByPath(callerCwd, callerWorkRoot, callerEnv)
   }
 
   /** Where a thread for a caller's path works here, and the project that is, if any. */
-  private placeByPath(callerCwd: string, callerWorkRoot?: string): { cwd: string; projectId: string | null; cwdNote?: string } {
+  private placeByPath(callerCwd: string, callerWorkRoot?: string, callerEnv?: string): { cwd: string; projectId: string | null; cwdNote?: string } {
     const exists = this.deps.exists ?? isDir
     const root = stripSlash(this.deps.workRoot())
-    const mapped = hostPathFor(callerCwd, this.deps.pathMap(), root, callerWorkRoot, exists)
+    const mapped = hostPathFor(callerCwd, this.deps.pathMap(), root, callerWorkRoot, exists, this.homesOf(callerEnv))
     const cwd = mapped?.exists ? mapped.path : null
     const projectOf = (path: string): string | null =>
       this.deps.registry.listProjects().find((p) => stripSlash(p.cwd) === path)?.id ?? null
@@ -1344,10 +1359,10 @@ export class CrossHostThreads {
     // Admission first: a refused start creates no copy of the project here.
     const refused = this.admitThread(caller.environmentId)
     if (!refused.ok) throw new Error(refused.reason)
-    const placed = await this.place(args.cwd, args.workRoot, args.project, id)
+    const placed = await this.place(args.cwd, args.workRoot, args.project, id, caller.environmentId)
     const planPath =
       args.planPath && (args.threadType === 'implementation' || args.threadType === 'orchestration')
-        ? (this.mapPath(args.planPath, args.workRoot) ?? undefined)
+        ? (this.mapPath(args.planPath, args.workRoot, caller.environmentId) ?? undefined)
         : undefined
     // The thread and its first message are one step: a refused message
     // leaves no thread here, and the caller's tool hears why.
@@ -1614,7 +1629,7 @@ export class CrossHostThreads {
   private async spawn(caller: CrossHostCaller, args: ThreadSpawnArgs): Promise<ThreadStartResult> {
     const refused = this.admitThread(caller.environmentId)
     if (!refused.ok) throw new Error(refused.reason)
-    const placed = await this.place(args.cwd, args.workRoot, args.project)
+    const placed = await this.place(args.cwd, args.workRoot, args.project, undefined, caller.environmentId)
     const writer = args.agentType === 'implementer'
     const cwd =
       (writer && args.useWorktree

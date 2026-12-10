@@ -213,8 +213,8 @@ Read the file a task touches before changing that subject.
   server/placement.ts) takes his own computers by `needs` (`mac`, `windows`, `linux` by platform), his order and a free slot, `any` this host too, never a given or managed one, and
   says why (`placed`; `list_hosts`; a box thread's computer call with no Mac, computer/chooseMac.ts); a thread on one of his computers starts threads on another through the box (`thread.forward`, remote/threadForward.ts, shared/forwarding.ts); his order of computers and the Mac releases run on are `hosts.order`, `hosts.releaseMac`,
   kept on the box (rulesSync kind `hosts`; remote/hostComputers.ts; "his own" is `ownComputer`). One name per computer, kept on it: `host.name`, else the Computer Name, else the hostname
-  (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). Between Macs the box relays a workspace preamble (none to a managed computer), memory nudges and
-  a Mac's publish (`release.announce`); backups carry `mac-<short id>` (`shortEnvId`). A computer's kind (giver, own, given,
+  (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). Between Macs the box relays a workspace preamble (none to a managed computer), memory nudges, harness
+  config newest file wins (harnessSync.ts, the giver's Take; a home each, peerHomes.ts) and a Mac's publish (`release.announce`); backups carry `mac-<short id>` (`shortEnvId`). A computer's kind (giver, own, given,
   managed) is on the box's binding, set only by `devices.kind` (give); `mayAct` answers who may act on whom
   (src/shared/computerKind.ts). `own` is admin less a deny list (src/shared/ownCaps.ts names every admin row; never on a key
   row, held while the binding says so), and the giver's fence (`ownFenceRefusal`) waits for his switch (pc-setup.md). A Mac keeps Docket open at login and after a crash through a login agent and a marker

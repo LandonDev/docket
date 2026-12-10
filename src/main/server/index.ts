@@ -75,6 +75,7 @@ import type { DevicesPush } from '@shared/contract-devices'
 import type { Letter } from '@shared/devices/envelope'
 import { GivenComputer, givenComputerHooks, givenSetupHooks, storedKind } from './devices/given'
 import { HarnessSync, handleHarness, harnessSyncDefault } from './remote/harnessSync'
+import { PeerHomes } from './remote/peerHomes'
 import { DeployTrigger, Publisher, handleHost, scriptsEnv, type HostJobs } from './hostJobs'
 import { NightProofs, startNightGate, startTouchWatch } from './nightProofs'
 import { loginShell } from './loginShell'
@@ -1062,6 +1063,7 @@ export async function startServer(
         if (addonSignInMac.onPeerPush(from, push)) return
         if (videoPublisher.onPeerPush(from, push)) return
         if (memorySync.onPeerPush(from, push)) return
+        if (harnessSync.onPeerPush(from, push)) return
         if (syncBookRef?.onPeerPush(from, push)) return
         if (releaseAnnouncer.onPeerPush(from, push)) return
         if (codeUpdates.onPeerPush(from, push)) return
@@ -1189,12 +1191,24 @@ export async function startServer(
   accountSyncHooks.current = accountSync
   // The user's Claude Code and Codex config, mirrored onto the same hosts
   // (remote/harnessSync.ts). A headless host (the box) receives and does not send; nor does a Windows host by default.
+  // A home per computer (remote/peerHomes.ts): heard at registration, in memory exchanges and in harness manifests.
+  const peerHomes = new PeerHomes(store)
   const harnessSync = new HarnessSync({
     environmentId,
     store,
     peers,
     dataDir: options.dataDir ?? dirname(dbPath),
-    defaultEnabled: harnessSyncDefault(isHeadless()),
+    // The giver and his own computers send and take; the box relays; a given or managed one does neither (decision 12).
+    defaultEnabled: harnessSyncDefault(isHeadless(), process.platform, storedKind(store)),
+    kind: () => storedKind(store),
+    // On the giver, files another computer wrote wait for his press (Settings → Sync).
+    holds: (id) => givesOn(id),
+    homes: peerHomes,
+    nameOf: (id) => hostNameOf(id),
+    // A change landed here reaches every other computer registered here that sends harness config.
+    nudgePeers: (frame, except) => {
+      for (const id of peerCalls.registeredIds()) if (id !== except && takesMemoryNudge(kindOfRef?.(id) ?? null)) peerCalls.push(id, frame)
+    },
     workRoot: () => workRoot(store).root
   })
   harnessSync.start()
@@ -1225,6 +1239,7 @@ export async function startServer(
   const memorySync = new MemorySync({
     environmentId,
     store,
+    homes: peerHomes,
     peers,
     dataDir: options.dataDir ?? dirname(dbPath),
     pathMap: () => harnessSync.pathMap(),
@@ -1554,6 +1569,7 @@ export async function startServer(
     linkCatalog: (args) => registry.linkCatalog(args),
     pathMap: () => harnessSync.pathMap(),
     workRoot: () => workRoot(store).root,
+    home: () => homedir(),
     // D3: a host with no checkout clones the workspace's repo first; a given or managed computer only on its own word.
     cloneRepo: (repo, dest) => ghRepoClone(repo, dest, NO_GITHUB_SIGN_IN),
     repoAt: async (path) => {
@@ -1575,6 +1591,8 @@ export async function startServer(
     links: hostLinks,
     pathMap: () => harnessSync.pathMap(),
     workRoot: () => workRoot(store).root,
+    homes: peerHomes,
+    home: () => homedir(),
     ...(isMacHost() ? { maxThreads: (envId: string) => macBridge.maxThreadsOf(envId) } : {}),
     // thread.read: a reference from another host gets the digest a local one would.
     digest: (meta) => ({
@@ -2454,11 +2472,17 @@ export async function startServer(
    * answer ok, a refusal is logged and the sync runs either way. Only a Mac's
    * desktop claims, so a PC that still holds an old admin key never becomes the giver.
    */
-  const claimGiverOn = async (id: string): Promise<void> => {
+  /** Whether this computer is the giver on a box link: a Mac's desktop holding a full key there. */
+  function givesOn(id: string): boolean {
     const isolated = !!process.env.TEMP_CODE_USER_DATA
-    if (!claimsGiver({ platform: process.platform, desktop: hasDesktop(), isolated, played: hostPlatform(), oldWire: process.env.TEMP_CODE_E2E_OLD_WIRE === '1' })) return
+    if (!claimsGiver({ platform: process.platform, desktop: hasDesktop(), isolated, played: hostPlatform(), oldWire: process.env.TEMP_CODE_E2E_OLD_WIRE === '1' })) return false
     const link = peers.get(id)
-    if (!link?.connected || !link.env.caps.includes('admin') || link.env.caps.includes('device')) return
+    return !!link?.connected && link.env.caps.includes('admin') && !link.env.caps.includes('device')
+  }
+  const claimGiverOn = async (id: string): Promise<void> => {
+    if (!givesOn(id)) return
+    const link = peers.get(id)
+    if (!link) return
     try {
       // The proof lets this Mac's identity move the giver record to a new box key after a re-pair (the old key revoked).
       const keyId = /^tc_([A-Za-z0-9_-]+)\./.exec(environmentKey(store, id) ?? '')?.[1]
@@ -2790,6 +2814,11 @@ export async function startServer(
     log: (line) => console.log(line)
   })
   peerCalls.onRegister(() => keepAwake.peerUp())
+  // The home it registered with (peer.register's `home`), kept by id for the maps (remote/peerHomes.ts).
+  peerCalls.onRegister((id) => {
+    const home = peerCalls.homeOf(id)
+    if (home) peerHomes.note(id, home)
+  })
   // A host registering here (the Mac on the box) may hold the master of a thread here that asked while it was away.
   peerCalls.onRegister(() => registry.recheckWaiting())
   keepAwake.start()

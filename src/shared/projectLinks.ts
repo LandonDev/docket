@@ -192,6 +192,8 @@ export const EnsureLinkedArgsSchema = z.object({
   callerProjectCwd: z.string().max(2_000),
   /** the caller's work root, so `<root>/<name>` maps onto this host's */
   callerWorkRoot: z.string().max(2_000).optional(),
+  /** the caller's home, so a Mac with another user name still maps (remote/peerHomes.ts) */
+  callerHome: z.string().max(2_000).optional(),
   /** the caller's workspace repo (owner/name): the last way to find the workspace here */
   workspaceGithubRepo: z.string().max(300).optional(),
   /** answer what would happen without creating anything */

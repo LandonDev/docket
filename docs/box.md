@@ -1200,14 +1200,22 @@ A pinned account is routed regardless.
   dropped.
 - Proof from either host: `bun run script:e2e-quota-routing`.
 
-### Harness config: synced from the Mac
+### Harness config: newest file wins, through the box
 
 The slash commands, agents, hooks, settings and plugins the user set up for
-Claude Code and Codex live on the Mac, and the Mac's main process mirrors
-them onto the box over the same admin link the accounts use
-(`src/main/server/remote/{harnessSet,harnessSync}.ts`). The Mac's copy wins;
-the box never sends back. Nothing to do on the box: a headless host only
-receives (`harness.sync.enabled` defaults to off there, on for a desktop).
+Claude Code, Codex and Muse are kept the same on the giver and every one of
+his own (`own`) computers, through the box (decision 12 of plan
+t4GVIlDpPqu2, lane C3; `src/main/server/remote/{harnessSet,harnessSync,peerHomes}.ts`).
+Each of those computers sends its set to the box over the same admin link
+the accounts use and takes from the box what another computer wrote. The
+box keeps who wrote each file and when, and the newest file wins. An edit
+made on the box itself is still overwritten. Who sends is read from the
+computer's kind, not its platform: the giver (or an old full key) and an
+`own` computer send and take (`sendsHarness`, `harnessSyncDefault`); a given
+or managed computer does neither, whatever its switch says; the box relays
+and sends nothing (`harness.sync.enabled` defaults to off there). A Windows
+computer's home maps nowhere yet, so its sending stays off and the box
+refuses a drive-path home; Windows joins in lane G3.
 
 Skills are not in the set any more: they are the skills store's ("Skills: one store,
 materialized per host" below), which every CLI on every host reads, and
@@ -1263,29 +1271,77 @@ never the link. A link that points outside HOME (`/opt/homebrew/…`) is
 skipped and counted.
 
 When: on link-up, about two seconds after a change under the set (a watch on
-each rule root), and every 15 minutes. The Mac sends a manifest (path, size,
-sha256, mode, mtime); the box answers what it needs (new, changed on the Mac,
-edited on the box since it landed, or landed under an older path map) and what
-it will delete (only files an earlier sync landed: a file made on the box
-stays); the files come over as 2 MiB chunks staged under
-`<userData>/harness-sync`, and the commit checks every hash, then renames each
-file into place. `<userData>/harness-sync/ledger.json` records what landed.
+each rule root), on the box's nudge (`harness.nudge`, pushed to every other
+computer that sends after a change lands) and every 15 minutes. A round sends
+then takes:
+
+- **Sending.** The computer sends a manifest (path, size, sha256, mode,
+  mtime), each entry with the box's hash it was last in step with (`base`)
+  and whether it is unchanged since (`same`), and the files it took or sent
+  and has since deleted (`gone`). Its record of what it is in step with is
+  `<userData>/harness-sync/links/<box id>.json`. The box judges each entry
+  (`judge`): it takes a new file, the writer's own change, and a change made
+  on top of the box's last version; when two computers changed a file apart,
+  the newer file (by its time) wins and the box keeps its replaced copy as
+  the loser; an entry older than what another computer wrote is `behind`, and
+  the sender takes the newer one on its pull. A file is deleted only by the
+  computer that wrote it last, or by one that deleted the box's last version:
+  two senders never delete each other's files. The files come over as 2 MiB
+  chunks staged under `<userData>/harness-sync`, and the commit checks every
+  hash, then renames each file into place.
+- **The box's ledger** (`<userData>/harness-sync/ledger.json`, version 2) has
+  a row per file and per key of ~/.claude.json: the writer's hash, what
+  landed here, who wrote it, from which home and work root, its time, a
+  deletion mark and a sequence number. Each file is kept as sent under
+  `harness-sync/store/<sha256>`: another computer takes the writer's bytes,
+  and a box edit or a new path map is put back from it without asking anyone.
+  A ledger from before C3 (one sender, no home) is read as that sender's rows;
+  its next round sends them once more, and only then are they offered to the
+  others.
+- **Taking.** After sending, the computer asks for the rows changed since it
+  last asked (`harness.pull {since, epoch}`; a new epoch means read it whole)
+  and fetches each file as the writer sent it (`harness.pull.file`), then
+  translates it from the writer's home onto its own. A file it changed itself
+  and has not sent yet wins when its time is newer (its next round sends it);
+  else the box's version lands and its own is kept. A computer's first round
+  takes what the box holds before it sends, its own differing files kept, so a
+  new Mac's fresh defaults never replace his settings everywhere.
+- **The loser of a clash** is kept where it lost, under
+  `<userData>/harness-sync/conflicts/<yyyymmddThhmmss>-<short id>/<relPath>`
+  (a key of ~/.claude.json as `.claude.json#<key>.json`).
+- **The giver's hold.** On the giver, a file another computer wrote (or
+  deleted) waits for his press: Settings → Sync has a row "3 files from Mac
+  mini" with Take (`harness.take`, the giver's own window only; `own` keys
+  are refused it). The giver's rounds meanwhile neither send those files back
+  nor remove them on the box.
+- **~/.claude.json** crosses key by key: `enabledPlugins` and `mcpServers`
+  each a row of its own, newest wins, merged into each computer's own file;
+  every other key (`oauthAccount`, `projects`, …) stays as that computer has
+  it.
+
 The manifest's hashes are kept in `<userData>/harness-sync/hash-cache.json`,
 so a walk after a restart reads only files that changed
 (docs/agents/docket-perf.md "The host's background work").
 
 Path translation, for `.md`, `.json`, `.toml`, `.sh` and `.mjs` files under
-1 MB (anything else is copied byte for byte): the Mac's
+1 MB (anything else is copied byte for byte), from the writer's home onto the
+taker's (`translationBetween`, remote/peerHomes.ts). Between two Macs the
+homes and work roots are the whole map (`/Users/a/…` → `/Users/b/…`). To the
+box: the Mac's
 `~/IdeaProjects/<X>` and `~/Desktop/Websites/<X>` become
 `/srv/agents/work/<X>` (the box's work root), the Mac's home becomes
 `/srv/agents/home`, and the box's `harness.sync.pathMap` setting (default:
 `scripts/box/history-map.json`, set with `tc-local harness.settings.set
 '{"pathMap":{…}}'`, `null` for the default) adds its roots and prefixes. The
-Mac's home comes from its manifest. Hooks in `settings.json` that call
+Mac's home comes from its manifest, and is kept per computer with the one it
+registered with (`PeerHomes`, remote/peerHomes.ts): a Mac whose user is not
+the one the shipped map names (`/Users/landon`) has the map's Mac side moved
+onto its own home (`rebaseMacHome`), here and for a far start's paths
+(`hostPathFor`). Hooks in `settings.json` that call
 macOS-only tools just fail here; each landing of `settings.json` logs one
 `[harness-sync]` line naming the hook executables not on the box's PATH.
 
-Status: Settings → Sync on the Mac. Its Agent settings switch has how many
+Status: Settings → Sync on the Mac (and the giver's Take row). Its Agent settings switch has how many
 files stay on the Mac (over 16 MiB, a symlink out of reach, or a macOS
 binary) under it; each paired computer's row under Last synced has an Agent
 settings line, `143 files  synced 2m ago` (every set with files, in

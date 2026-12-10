@@ -25,6 +25,8 @@ export const BOUND_PEER_METHODS: readonly string[] = [
   'harness.manifest',
   'harness.file',
   'harness.commit',
+  'harness.pull',
+  'harness.pull.file',
   'memory.exchange',
   'memory.files',
   'catalog.link',

@@ -80,9 +80,12 @@
   hello feature leaves that setting local. See [One copy on the box](../box.md#orchestration-rules-and-thread-defaults-one-copy-on-the-box).
 - Harness config (commands, agents, `~/.claude/hooks`, settings.json,
   plugins, Codex prompts, config and `~/.codex/hooks.json`, Muse settings and
-  hooks, two keys of ~/.claude.json) is mirrored Mac → box by the Mac's main
-  process over the peer link (`src/main/server/remote/harnessSync.ts`,
-  `harness.*` RPCs, admin; paths translated through `pathMap.ts`, so Codex's
+  hooks, two keys of ~/.claude.json) is kept the same on the giver and his
+  `own` computers through the box, newest file wins: each sends its set to
+  the box and pulls what another wrote; the box keeps who wrote each file,
+  each file as sent and the loser of a clash, and nudges the others
+  (`src/main/server/remote/harnessSync.ts`, `harness.*` RPCs, admin; paths
+  translated from the writer's home, remote/peerHomes.ts, so Codex's
   `[hooks.state."<home>/.codex/hooks.json:…"]` trust rows name the box's
   copy). Skills are the skills store's, not harness sync's: the four skill
   rules retired (`RETIRED_ROOTS`), the sender walks them no more, the
@@ -92,8 +95,8 @@
   never crosses. The Sync row's tooltip names only the sets still carried
   (`HARNESS_SET_LABELS`, src/shared/harnessSets.ts). The set with its labels
   (`HARNESS_SET` in `harnessSet.ts`), the exclusions and the status line
-  (each set with its file count) are in docs/box.md "Harness config: synced
-  from the Mac". Proof: `bun run script:e2e-harness-sync`.
+  (each set with its file count) are in docs/box.md "Harness config: newest
+  file wins, through the box". Proof: `bun run script:e2e-harness-sync`.
 - His own stdio MCP servers (`mcpServers` of ~/.claude.json, `[mcp_servers.*]`
   of ~/.codex/config.toml, both synced from the Mac) start per workspace:
   a rule per server on each computer, none on a headless host until he

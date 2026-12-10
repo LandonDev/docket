@@ -458,10 +458,13 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'accounts.removed': 'give',
   'accounts.headroom': 'admin',
   'accounts.refreshLocal': 'admin',
-  // Harness config sync (remote/harnessSync.ts): another host's main process mirrors its config here; the pane's status and Sync now.
+  // Harness config sync (remote/harnessSync.ts): a computer sends its config to the box and pulls what another wrote; the pane's status, Sync now and Take.
   'harness.manifest': 'admin',
   'harness.file': 'admin',
   'harness.commit': 'admin',
+  'harness.pull': 'admin',
+  'harness.pull.file': 'admin',
+  'harness.take': 'admin',
   'harness.status': 'admin',
   'harness.sync': 'admin',
   'harness.settings.set': 'admin',

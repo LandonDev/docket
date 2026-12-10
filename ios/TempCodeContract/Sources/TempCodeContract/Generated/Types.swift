@@ -5594,6 +5594,16 @@ public struct OrchestrationRules: Codable, Hashable, Sendable {
 }
 
 public struct HarnessEnvironmentStatus: Codable, Hashable, Sendable {
+    public struct Held: Codable, Hashable, Sendable {
+        public let files: Int
+        public let from: [String]
+
+        public init(files: Int, from: [String]) {
+            self.files = files
+            self.from = from
+        }
+    }
+
     public let id: String
     public let name: String
     public let connected: Bool
@@ -5603,8 +5613,9 @@ public struct HarnessEnvironmentStatus: Codable, Hashable, Sendable {
     public let syncedAt: Int?
     public let lastAttemptAt: Int?
     public let error: String?
+    public let held: Held?
 
-    public init(id: String, name: String, connected: Bool, running: Bool, files: Int?, sets: [String: Int]?, syncedAt: Int?, lastAttemptAt: Int?, error: String?) {
+    public init(id: String, name: String, connected: Bool, running: Bool, files: Int?, sets: [String: Int]?, syncedAt: Int?, lastAttemptAt: Int?, error: String?, held: Held? = nil) {
         self.id = id
         self.name = name
         self.connected = connected
@@ -5614,10 +5625,11 @@ public struct HarnessEnvironmentStatus: Codable, Hashable, Sendable {
         self.syncedAt = syncedAt
         self.lastAttemptAt = lastAttemptAt
         self.error = error
+        self.held = held
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, connected, running, files, sets, syncedAt, lastAttemptAt, error
+        case id, name, connected, running, files, sets, syncedAt, lastAttemptAt, error, held
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -5631,6 +5643,7 @@ public struct HarnessEnvironmentStatus: Codable, Hashable, Sendable {
         try container.encode(syncedAt, forKey: .syncedAt)
         try container.encode(lastAttemptAt, forKey: .lastAttemptAt)
         try container.encode(error, forKey: .error)
+        try container.encodeIfPresent(held, forKey: .held)
     }
 }
 

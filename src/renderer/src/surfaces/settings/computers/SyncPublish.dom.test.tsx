@@ -88,12 +88,27 @@ describe("Sync", () => {
     await flush();
     expect(screen.getByText("This Mac keeps the box and PURDUE-LT the same as itself.")).toBeTruthy();
     // The page's line names the computers; the row does not say them again.
-    expect(screen.getByText("This Mac's Claude Code and Codex settings. 2 files stay here.")).toBeTruthy();
-    // no conflict copies: no row for them
+    expect(screen.getByText("This Mac's Claude Code, Codex and Muse settings, the newest of each file. 2 files stay here.")).toBeTruthy();
+    // no conflict copies and nothing held: no row for them
     expect(document.querySelector("[data-setting='sync.conflicts']")).toBeNull();
+    expect(document.querySelector("[data-setting='sync.held']")).toBeNull();
     expect(document.querySelectorAll("[data-synced]")).toHaveLength(2);
   });
 
+
+  it("on the giver, says what another computer changed and lands it on Take", async () => {
+    const held = { ...(answers["harness.status"] as { environments: object[] }) };
+    answers["harness.status"] = { ...held, environments: [{ ...env("env_box", "The box"), held: { files: 3, from: ["Mac mini"] } }] };
+    answers["harness.take"] = { ...held, environments: [{ ...env("env_box", "The box"), held: { files: 0, from: [] } }] };
+    render(<SyncPage />);
+    await flush();
+    const row = document.querySelector("[data-setting='sync.held']")!;
+    expect(row.textContent).toContain("3 files from Mac mini");
+    await act(async () => fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Take" })));
+    await flush();
+    expect(requests.filter((r) => r.method === "harness.take")).toHaveLength(1);
+    expect(document.querySelector("[data-setting='sync.held']")).toBeNull();
+  });
 
   it("asks before sending the agent settings, naming every computer that receives them", async () => {
     answer = false;
@@ -101,7 +116,7 @@ describe("Sync", () => {
     await flush();
     fireEvent.click(screen.getByLabelText("Agent settings"));
     await flush();
-    expect(confirms[0]).toEqual(expect.objectContaining({ title: "Send this Mac's agent settings to the box and PURDUE-LT?" }));
+    expect(confirms[0]).toEqual(expect.objectContaining({ title: "Keep agent settings the same as the box and PURDUE-LT?" }));
     expect(requests.some((r) => r.method === "harness.settings.set")).toBe(false);
     answer = true;
     fireEvent.click(screen.getByLabelText("Agent settings"));

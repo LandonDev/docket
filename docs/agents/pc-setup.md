@@ -83,8 +83,10 @@ needs:
 - `devices.claimGiver`; every `give` row (`devices.kind`, `devices.remove`,
   `devices.activate`, a pull that takes a grant over) and `devices.setGiver`
   (local), since `own` never holds `give`;
-- harness config sends (`harness.manifest`, `.file`, `.commit`) until lane
-  C3 lets more than one computer send it;
+- the giver's hold on harness config (`harness.take`): his press at the giver
+  alone. Since lane C3 an `own` computer sends and takes harness config
+  (`harness.manifest`, `.file`, `.commit`, `.pull`, `.pull.file`; docs/box.md
+  "Harness config: newest file wins, through the box");
 - the Work rows whose pillar asks for admin itself: the outbox's grants and
   auto-approve (they send in his name with no press), a job's links, mail's
   waiting rule.
@@ -588,7 +590,7 @@ until the setup starts. Shapes: `SetupItems`, `SetupStep`, `SetupPeek`,
 | Cursor | Never | its IDE keeps its own tokens |
 | Add-ons (registry), skills | Already sync from the box's store | unchanged |
 | Rules, thread defaults, project settings, linked projects | Already sync | the box is home; a new computer never seeds over it |
-| Harness settings | Never | POSIX paths; the box refuses a Windows home |
+| Harness settings | Never on a given or managed computer; an `own` PC from lane G3 | POSIX paths; the box refuses a Windows home until G3 |
 | Memory | Off on Windows | POSIX path map; less Purdue exposure |
 | Away | Already syncs | unchanged |
 | Themes, the composer's default and favourite models | Synced settings, newest wins (appearance.md "On every computer") | the same on every computer; a given or managed one follows and writes none |

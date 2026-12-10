@@ -1047,6 +1047,14 @@ describe('boxPathFor and hostPathFor', () => {
     expect(hostPathFor('/Users/landon/IdeaProjects/missing', MAP, '/srv/agents/work', '/Users/landon/IdeaProjects', exists)).toEqual({ path: '/srv/agents/work/missing', exists: false })
     expect(hostPathFor('/elsewhere', MAP, '/srv/agents/work', '/Users/landon/IdeaProjects', exists)).toBeNull()
   })
+  it('hostPathFor maps a Mac whose user is not the one the map was written for, by the home it registered (C3)', () => {
+    const exists = (p: string): boolean => p === '/srv/agents/work/temp-code' || p === '/Users/lj/IdeaProjects/temp-code'
+    // A Mac path on the box, from the mini's home: no work root named, the home alone finds the map's root.
+    expect(hostPathFor('/Users/lj/IdeaProjects/temp-code', MAP, '/srv/agents/work', undefined, exists)).toBeNull()
+    expect(hostPathFor('/Users/lj/IdeaProjects/temp-code', MAP, '/srv/agents/work', undefined, exists, { caller: '/Users/lj', mine: '/srv/agents/home' })).toEqual({ path: '/srv/agents/work/temp-code', exists: true })
+    // A box path on that Mac: its own home is the map's Mac side.
+    expect(hostPathFor('/srv/agents/work/temp-code', MAP, '/Users/lj/IdeaProjects', undefined, exists, { caller: '/srv/agents/home', mine: '/Users/lj' })).toEqual({ path: '/Users/lj/IdeaProjects/temp-code', exists: true })
+  })
   it('listAttachments walks the directories, skips dotfiles, and caps', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tc-att-'))
     try {

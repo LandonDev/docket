@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ClientRequestSchema } from '@shared/contract'
 import { HARNESS_CHUNK_BYTES } from '@shared/contract-harness'
 import { requiredCapability } from '@shared/capabilities'
-import { HarnessSync, handleHarness, harnessSyncDefault, PATH_MAP_KEY, stripHostBoundEnv } from './harnessSync'
+import { HarnessSync, handleHarness, harnessSyncDefault, judge, PATH_MAP_KEY, stripHostBoundEnv } from './harnessSync'
 import { setLagForTests } from '../stalls'
 import { HARNESS_SET_LABELS } from '@shared/harnessSets'
 import { HARNESS_SET, RETIRED_ROOTS, SKILL_BINARY_CACHE, buildManifest, commandExecutable, inSet, isMachO, isRetired, isSecretPath, missingHookExecutables, ruleFor, ruleRoot, setCounts, validRelPath, type SetRule } from './harnessSet'
@@ -330,8 +330,10 @@ describe('mac → box', () => {
     seed()
     const { sender, macStore, boxLog, methods } = pair()
     await sender.syncWith('env_box')
-    expect(methods()[0]).toBe('harness.manifest')
-    expect(methods().at(-1)).toBe('harness.commit')
+    // The first round takes what the box holds, then sends, then reads what another computer changed.
+    expect(methods()[0]).toBe('harness.pull')
+    expect(methods().slice(1, 2)).toEqual(['harness.manifest'])
+    expect(methods().slice(-2)).toEqual(['harness.commit', 'harness.pull'])
     expect(read(box, '.claude/commands/deploy/run.md')).toBe(`Run ${work}/shop/bin/deploy and ${work}/site/x, see /srv/agents/work/temp-code/CLAUDE.md`)
     expect(read(box, '.claude/commands/deploy/go.sh')).toBe(`#!/bin/sh\ncd ${work}/shop\n`)
     expect(statSync(join(box, '.claude/commands/deploy/go.sh')).mode & 0o777).toBe(0o755)
@@ -432,7 +434,8 @@ describe('mac → box', () => {
     put(box, '.claude/commands/own.md', 'made on the box')
     mark = sent.length
     await sender.syncWith('env_box')
-    expect(files(mark).sort()).toEqual(['.claude/agents/rev.md', '.claude/commands/ship.md'])
+    // The box's edit is put back from the Mac's file as the box keeps it: nothing is sent again for it.
+    expect(files(mark).sort()).toEqual(['.claude/commands/ship.md'])
     expect(read(box, '.claude/commands/ship.md')).toBe('ship it now')
     expect(read(box, '.claude/agents/rev.md')).toBe('review')
 
@@ -478,7 +481,8 @@ describe('mac → box', () => {
     receiver.setSettings({ pathMap: { roots: { [`${mac}/Special/proj`]: '/opt/proj' }, prefixes: {} } })
     const mark = sent.length
     await sender.syncWith('env_box')
-    expect(sent.slice(mark).filter((s) => s.method === 'harness.file').map((s) => (s.params as { relPath: string }).relPath)).toEqual(['.claude/commands/a.md'])
+    // Landed again from the Mac's bytes as the box keeps them, under the new map: nothing sent.
+    expect(sent.slice(mark).filter((s) => s.method === 'harness.file')).toEqual([])
     expect(read(box, '.claude/commands/a.md')).toBe('/opt/proj/run')
     expect(() => receiver.setSettings({ pathMap: { roots: { relative: '/x' } } })).toThrow(/absolute/)
   })
@@ -505,7 +509,7 @@ describe('mac → box', () => {
     await p.sender.syncWith('env_box', 'watch')
     expect(p.sent.length).toBe(n)
     await p.sender.syncWith('env_box', 'periodic')
-    expect(p.sent.length).toBe(n + 2) // manifest + commit, no files
+    expect(p.sent.length).toBe(n + 3) // manifest, commit and pull, no files
     const off = pair({ macEnabled: false })
     await off.sender.syncWith('env_box')
     expect(off.sent).toEqual([])
@@ -548,7 +552,7 @@ describe('the receiver', () => {
       entry('.claude/commands/ok.md', 'ok')
     ]
     const answer = await receiver.handleManifest({ from: 'env_mac', home: '/Users/landon', generation: 'g1', entries })
-    expect(answer).toEqual({ need: ['.claude/commands/ok.md'], remove: [], refused: 6 })
+    expect(answer).toEqual({ need: ['.claude/commands/ok.md'], remove: [], refused: 6, behind: [] })
     expect(boxLog.filter((l) => l.startsWith('refused')).length).toBe(6)
     await expect(receiver.handleFile({ generation: 'g1', relPath: '.claude/.credentials.json', chunkIndex: 0, chunks: 1, dataBase64: b64('x') })).rejects.toThrow(/not a file this generation needs/)
     await receiver.handleFile({ generation: 'g1', relPath: '.claude/commands/ok.md', chunkIndex: 0, chunks: 1, dataBase64: b64('ok') })
@@ -591,7 +595,7 @@ describe('the receiver', () => {
     const { receiver, boxLog } = pair()
     const entries = [entry('.claude/skills/a/SKILL.md', 'a'), entry('.agents/skills/b/SKILL.md', 'b'), entry('.config/muse/skills/c/SKILL.md', 'c'), entry('.claude/commands/ok.md', 'ok')]
     const answer = await receiver.handleManifest({ from: 'env_mac', home: '/Users/landon', generation: 'g1', entries })
-    expect(answer).toEqual({ need: ['.claude/commands/ok.md'], remove: [], refused: 0 })
+    expect(answer).toEqual({ need: ['.claude/commands/ok.md'], remove: [], refused: 0, behind: [] })
     expect(boxLog.filter((l) => l.includes('retired skill roots ignored'))).toEqual(['3 files under retired skill roots ignored (skills come from the store)'])
     expect(boxLog.some((l) => l.startsWith('refused'))).toBe(false)
   })
@@ -615,7 +619,7 @@ describe('the receiver', () => {
       })
     )
     receiver.start()
-    await new Promise((r) => setTimeout(r, 0))
+    for (let i = 0; i < 100 && !boxLog.some((l) => l.startsWith('forgot')); i++) await new Promise((r) => setTimeout(r, 5))
     expect(Object.keys(JSON.parse(readFileSync(ledgerPath, 'utf8')).files)).toEqual(['.claude/commands/kept.md'])
     expect(boxLog).toContain('forgot 2 landed files under the retired skill roots; they stay on disk (skills come from the store)')
     // A new manifest lists no skill: nothing is removed under the retired roots, the files stay.
@@ -676,5 +680,294 @@ describe('harnessSyncDefault', () => {
     expect(harnessSyncDefault(false, 'darwin')).toBe(true)
     expect(harnessSyncDefault(true, 'linux')).toBe(false)
     expect(harnessSyncDefault(false, 'win32')).toBe(false)
+  })
+})
+
+/**
+ * The box and several computers (lane C3): each computer's link round-trips every request through JSON and the
+ * contract's schema to the box's dispatch, as the socket does; the box's nudges are recorded. Homes are scratch dirs.
+ */
+function fleet() {
+  const boxLog: string[] = []
+  const nudged: { frame: unknown; except: string }[] = []
+  const boxData = join(root, 'box-data')
+  const names: Record<string, string> = { env_giver: 'MacBook Pro', env_mini: 'Mac mini', env_given: 'PURDUE-LT' }
+  const hub = new HarnessSync({
+    environmentId: 'env_box',
+    store: store(),
+    peers: { get: () => undefined, all: () => [] },
+    dataDir: boxData,
+    defaultEnabled: false,
+    home: () => box,
+    workRoot: () => work,
+    log: (l) => boxLog.push(l),
+    nameOf: (id) => names[id] ?? null,
+    nudgePeers: (frame, except) => nudged.push({ frame, except }),
+    pathEnv: () => '/usr/bin:/bin'
+  })
+  let seq = 0
+  const computer = (id: string, opts: { holds?: boolean; kind?: 'own' | 'given' | 'managed' | null } = {}) => {
+    const home = join(root, `${id}-home`)
+    mkdirSync(home, { recursive: true })
+    const log: string[] = []
+    const sent: string[] = []
+    const link = {
+      id: 'env_box',
+      env: { name: 'The box' },
+      connected: true,
+      request: async <T,>(method: string, params?: unknown): Promise<T> => {
+        sent.push(method)
+        const req = ClientRequestSchema.parse(JSON.parse(JSON.stringify({ id: `r${++seq}`, method, params })))
+        const out = await handleHarness(req, hub)
+        if (!out.handled) throw new Error(`unhandled ${method}`)
+        return JSON.parse(JSON.stringify(out.result ?? null)) as T
+      }
+    }
+    const sync = new HarnessSync({
+      environmentId: id,
+      store: store(),
+      peers: { get: (e: string) => (e === 'env_box' ? (link as never) : undefined), all: () => [link as never] },
+      dataDir: join(root, `${id}-data`),
+      defaultEnabled: true,
+      kind: () => opts.kind ?? null,
+      holds: () => opts.holds ?? false,
+      home: () => home,
+      log: (l) => log.push(l)
+    })
+    return { id, home, sync, log, sent, round: () => sync.syncWith('env_box') }
+  }
+  return { hub, boxLog, nudged, boxData, computer }
+}
+
+/** A file written at a given time, so "newest" is decided by the test, not the clock. */
+const putAt = (home: string, rel: string, body: string, at: number): void => {
+  put(home, rel, body)
+  utimesSync(join(home, rel), new Date(at), new Date(at))
+}
+const NOW = Date.now()
+const conflictsUnder = (dataDir: string): string[] => {
+  const dir = join(dataDir, 'harness-sync', 'conflicts')
+  if (!existsSync(dir)) return []
+  const out: string[] = []
+  const walk = (d: string, rel: string): void => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name)
+      if (statSync(p).isDirectory()) walk(p, rel ? `${rel}/${name}` : name)
+      else out.push(`${rel}/${name}`.replace(/^[^/]+\//, ''))
+    }
+  }
+  walk(dir, '')
+  return out.map((p) => p).sort()
+}
+
+describe('judge (the box, per file)', () => {
+  const row = (over: Record<string, unknown> = {}) => ({ src: 'a'.repeat(64), landed: 'a'.repeat(64), size: 1, mtimeMs: 0, mode: 0o644, tx: '', from: 'env_giver', home: '/h', at: 1_000, seq: 1, ...over })
+  const e = (over: Record<string, unknown> = {}) => ({ sha256: 'b'.repeat(64), mtime: 2_000, ...over })
+  it('takes a new file, the writer\'s own change and a change on top of the box\'s version; a clash goes to the newer', () => {
+    expect(judge(e(), undefined, 'env_mini')).toBe('need')
+    expect(judge(e(), row({ from: 'env_mini' }), 'env_mini')).toBe('need')
+    expect(judge(e({ base: 'a'.repeat(64) }), row(), 'env_mini')).toBe('need')
+    expect(judge(e({ base: 'c'.repeat(64), mtime: 2_000 }), row(), 'env_mini')).toBe('win')
+    expect(judge(e({ base: 'c'.repeat(64), mtime: 500 }), row(), 'env_mini')).toBe('behind')
+  })
+  it('a file unchanged since an older version is behind; the same bytes are in step', () => {
+    expect(judge(e({ base: 'c'.repeat(64), same: true }), row(), 'env_mini')).toBe('behind')
+    expect(judge(e({ base: 'a'.repeat(64), same: true }), row(), 'env_mini')).toBe('same')
+    expect(judge(e({ sha256: 'a'.repeat(64) }), row(), 'env_mini')).toBe('same')
+  })
+  it('a deletion stands against a file left as it was, and gives way to a newer edit', () => {
+    expect(judge(e({ same: true, base: 'a'.repeat(64) }), row({ deleted: true }), 'env_mini')).toBe('behind')
+    expect(judge(e({ mtime: 2_000 }), row({ deleted: true }), 'env_mini')).toBe('need')
+    expect(judge(e({ mtime: 500 }), row({ deleted: true }), 'env_mini')).toBe('behind')
+  })
+})
+
+describe('his computers through the box (C3)', () => {
+  it('a file one computer writes reaches the other, its paths moved onto that computer\'s home; the box nudges the others', async () => {
+    const f = fleet()
+    const giver = f.computer('env_giver')
+    const mini = f.computer('env_mini', { kind: 'own' })
+    put(giver.home, '.claude/commands/ship.md', `run ${giver.home}/bin/ship`)
+    await giver.round()
+    expect(read(box, '.claude/commands/ship.md')).toBe(`run ${box}/bin/ship`)
+    expect(f.nudged.at(-1)).toEqual({ frame: { push: 'harness.nudge', from: 'env_box' }, except: 'env_giver' })
+    await mini.round()
+    expect(read(mini.home, '.claude/commands/ship.md')).toBe(`run ${mini.home}/bin/ship`)
+    // Taken, then in step: the next round sends nothing for it and takes nothing.
+    const mark = mini.sent.length
+    await mini.round()
+    expect(mini.sent.slice(mark)).toEqual(['harness.manifest', 'harness.commit', 'harness.pull'])
+  })
+
+  it('newest wins: a later edit on one computer replaces the file on the box and on the other', async () => {
+    const f = fleet()
+    const giver = f.computer('env_giver')
+    const mini = f.computer('env_mini', { kind: 'own' })
+    putAt(giver.home, '.claude/agents/rev.md', 'v1', NOW - 60_000)
+    await giver.round()
+    await mini.round()
+    putAt(mini.home, '.claude/agents/rev.md', 'v2 from the mini', NOW)
+    await mini.round()
+    expect(read(box, '.claude/agents/rev.md')).toBe('v2 from the mini')
+    await giver.round()
+    expect(read(giver.home, '.claude/agents/rev.md')).toBe('v2 from the mini')
+    expect(conflictsUnder(join(root, 'env_giver-data'))).toEqual([])
+  })
+
+  it('a deletion crosses: the computer that deleted the box\'s last version removes it everywhere', async () => {
+    const f = fleet()
+    const giver = f.computer('env_giver')
+    const mini = f.computer('env_mini', { kind: 'own' })
+    put(giver.home, '.codex/prompts/p.md', 'prompt')
+    await giver.round()
+    await mini.round()
+    expect(read(mini.home, '.codex/prompts/p.md')).toBe('prompt')
+    // The mini deletes a file the giver wrote.
+    unlinkSync(join(mini.home, '.codex/prompts/p.md'))
+    await mini.round()
+    expect(has(box, '.codex/prompts/p.md')).toBe(false)
+    await giver.round()
+    expect(has(giver.home, '.codex/prompts/p.md')).toBe(false)
+    // And it stays gone: the giver's next round brings nothing back.
+    await giver.round()
+    expect(has(box, '.codex/prompts/p.md')).toBe(false)
+  })
+
+  it('two senders never delete each other\'s files: a file only the mini has stays on the box after the giver\'s round', async () => {
+    const f = fleet()
+    const giver = f.computer('env_giver')
+    const mini = f.computer('env_mini', { kind: 'own' })
+    put(giver.home, '.claude/commands/a.md', 'a')
+    await giver.round()
+    put(mini.home, '.claude/commands/b.md', 'b')
+    await mini.round()
+    // The giver has never seen b.md: its manifest leaves it out, and the box keeps it.
+    put(giver.home, '.claude/commands/a.md', 'a2')
+    const giverHold = f.computer('env_giver', { holds: true })
+    await giverHold.round()
+    expect(read(box, '.claude/commands/b.md')).toBe('b')
+    expect(read(box, '.claude/commands/a.md')).toBe('a2')
+  })
+
+  it('a clash goes to the newer file; the loser is kept under harness-sync/conflicts where it lost', async () => {
+    const f = fleet()
+    const giver = f.computer('env_giver')
+    const mini = f.computer('env_mini', { kind: 'own' })
+    putAt(giver.home, '.claude/settings.json', '{"v":1}', NOW - 120_000)
+    await giver.round()
+    await mini.round()
+    // Both change it apart: the giver first and older, the mini later and newer.
+    putAt(giver.home, '.claude/settings.json', '{"v":"giver"}', NOW - 60_000)
+    putAt(mini.home, '.claude/settings.json', '{"v":"mini"}', NOW)
+    await giver.round()
+    expect(read(box, '.claude/settings.json')).toBe('{"v":"giver"}')
+    await mini.round()
+    expect(read(box, '.claude/settings.json')).toBe('{"v":"mini"}')
+    // The box kept the giver's version it replaced.
+    expect(conflictsUnder(f.boxData)).toEqual(['.claude/settings.json'])
+    // The giver takes the newer one; its own was already the box's loser, and nothing of its own differs now.
+    await giver.round()
+    expect(read(giver.home, '.claude/settings.json')).toBe('{"v":"mini"}')
+    // The other way round: an edit older than the box's loses on its own computer and is kept there.
+    putAt(mini.home, '.claude/settings.json', '{"v":"mini again"}', NOW + 60_000)
+    putAt(giver.home, '.claude/settings.json', '{"v":"giver older"}', NOW + 30_000)
+    await mini.round()
+    await giver.round()
+    expect(read(giver.home, '.claude/settings.json')).toBe('{"v":"mini again"}')
+    expect(conflictsUnder(join(root, 'env_giver-data'))).toEqual(['.claude/settings.json'])
+    expect(readFileSync(join(root, 'env_giver-data', 'harness-sync', 'conflicts', readdirSync(join(root, 'env_giver-data', 'harness-sync', 'conflicts'))[0], '.claude/settings.json'), 'utf8')).toBe('{"v":"giver older"}')
+  })
+
+  it('a new computer\'s first round takes what the box holds; its own differing file loses and is kept', async () => {
+    const f = fleet()
+    const giver = f.computer('env_giver')
+    putAt(giver.home, '.claude/settings.json', '{"his":true}', NOW - 3_600_000)
+    await giver.round()
+    const mini = f.computer('env_mini', { kind: 'own' })
+    // A fresh install's default, newer by the clock than his.
+    putAt(mini.home, '.claude/settings.json', '{"fresh":true}', NOW)
+    await mini.round()
+    expect(read(mini.home, '.claude/settings.json')).toBe('{"his":true}')
+    expect(read(box, '.claude/settings.json')).toBe('{"his":true}')
+    expect(conflictsUnder(join(root, 'env_mini-data'))).toEqual(['.claude/settings.json'])
+  })
+
+  it('the keys of ~/.claude.json cross key by key; every other key stays as each computer has it', async () => {
+    const f = fleet()
+    const giver = f.computer('env_giver')
+    const mini = f.computer('env_mini', { kind: 'own' })
+    put(giver.home, '.claude.json', JSON.stringify({ oauthAccount: 'giver', mcpServers: { a: { command: `${giver.home}/bin/a` } } }))
+    put(mini.home, '.claude.json', JSON.stringify({ oauthAccount: 'mini' }))
+    await giver.round()
+    await mini.round()
+    expect(JSON.parse(read(mini.home, '.claude.json'))).toEqual({ oauthAccount: 'mini', mcpServers: { a: { command: `${mini.home}/bin/a` } } })
+    // The mini adds a key of its own; the giver takes it, keeps its own mcpServers and its account.
+    const later = new Date(Date.now() + 60_000)
+    writeFileSync(join(mini.home, '.claude.json'), JSON.stringify({ ...JSON.parse(read(mini.home, '.claude.json')), enabledPlugins: { 'p@m': true } }))
+    utimesSync(join(mini.home, '.claude.json'), later, later)
+    await mini.round()
+    await giver.round()
+    expect(JSON.parse(read(giver.home, '.claude.json'))).toEqual({ oauthAccount: 'giver', mcpServers: { a: { command: `${giver.home}/bin/a` } }, enabledPlugins: { 'p@m': true } })
+  })
+
+  it('on the giver, files another computer wrote wait for his press; Take lands them', async () => {
+    const f = fleet()
+    const giver = f.computer('env_giver', { holds: true })
+    const mini = f.computer('env_mini', { kind: 'own' })
+    put(giver.home, '.claude/commands/his.md', 'his')
+    await giver.round()
+    await mini.round()
+    put(mini.home, '.claude/commands/new.md', 'from the mini')
+    put(mini.home, '.claude/agents/x.md', 'x')
+    unlinkSync(join(mini.home, '.claude/commands/his.md'))
+    await mini.round()
+    await giver.round()
+    // Nothing moved on the giver yet, and its round never sends his.md back or removes the mini's files.
+    expect(has(giver.home, '.claude/commands/new.md')).toBe(false)
+    expect(read(giver.home, '.claude/commands/his.md')).toBe('his')
+    expect(has(box, '.claude/commands/his.md')).toBe(false)
+    expect(giver.sync.status().environments[0].held).toEqual({ files: 3, from: ['Mac mini'] })
+    await giver.sync.take()
+    expect(read(giver.home, '.claude/commands/new.md')).toBe('from the mini')
+    expect(read(giver.home, '.claude/agents/x.md')).toBe('x')
+    expect(has(giver.home, '.claude/commands/his.md')).toBe(false)
+    expect(giver.sync.status().environments[0].held).toEqual({ files: 0, from: [] })
+  })
+
+  it('a given or managed computer sends nothing and takes nothing, whatever its setting says', async () => {
+    const f = fleet()
+    for (const kind of ['given', 'managed'] as const) {
+      const c = f.computer(`env_${kind}`, { kind })
+      put(c.home, '.claude/commands/x.md', 'x')
+      c.sync.setSettings({ enabled: true })
+      await c.round()
+      expect(c.sent).toEqual([])
+      expect(c.sync.enabled()).toBe(false)
+      c.sync.close()
+    }
+    expect(harnessSyncDefault(false, 'darwin', 'given')).toBe(false)
+    expect(harnessSyncDefault(false, 'darwin', 'own')).toBe(true)
+    expect(harnessSyncDefault(false, 'darwin', null)).toBe(true)
+  })
+
+  it('a box from before C3 is read again: its one sender\'s rows are taken once more, then offered to the others', async () => {
+    put(mac, '.claude/commands/a.md', `${mac}/x`)
+    const { sender, receiver, sent } = pair()
+    await sender.syncWith('env_box')
+    // The box's ledger as an older build wrote it: one sender, no home, nothing kept as sent.
+    const ledgerPath = join(root, 'box-data/harness-sync/ledger.json')
+    const v2 = JSON.parse(readFileSync(ledgerPath, 'utf8')) as { files: Record<string, Record<string, unknown>> }
+    const files = Object.fromEntries(Object.entries(v2.files).map(([k, r]) => [k, { src: r.src, landed: r.landed, size: r.size, mtimeMs: r.mtimeMs, mode: r.mode, tx: r.tx }]))
+    writeFileSync(ledgerPath, JSON.stringify({ version: 1, from: 'env_mac', files, claudeKeys: [] }))
+    rmSync(join(root, 'box-data/harness-sync/store'), { recursive: true, force: true })
+    const pull = () => receiver.handlePull({ from: 'env_other', since: 0 })
+    // A row with no home is not offered: another computer could not translate it.
+    expect((await pull()).rows).toEqual([])
+    const mark = sent.length
+    await sender.syncWith('env_box')
+    expect(sent.slice(mark).filter((s) => s.method === 'harness.file').map((s) => (s.params as { relPath: string }).relPath)).toEqual(['.claude/commands/a.md'])
+    const rows = (await pull()).rows
+    expect(rows.map((r) => [r.relPath, r.from, r.home])).toEqual([['.claude/commands/a.md', 'env_mac', mac]])
+    expect(Buffer.from((await receiver.handlePullFile({ src: rows[0].src, chunkIndex: 0 })).dataBase64, 'base64').toString()).toBe(`${mac}/x`)
   })
 })

@@ -48,6 +48,8 @@ export interface EnsureLinkedDeps {
   pathMap(): HistoryMapping
   /** Where this host's checkouts live (workRoot.ts). */
   workRoot(): string
+  /** This host's home: with the caller's, the map's Mac side follows the Mac's user (remote/peerHomes.ts). */
+  home?(): string
   /** Whether a folder is there; tests pass their own. */
   exists?(path: string): boolean
   /** Clone `owner/name` into `dest` with this host's GitHub sign-in (github.ts ghRepoClone); throws the words to show. */
@@ -101,7 +103,7 @@ function findWorkspace(deps: EnsureLinkedDeps, args: EnsureLinkedArgs): Workspac
   if (byLink) return { row: byLink, createAt: null, lookedFor: null }
   if (args.workspaceMustExist) return { row: null, createAt: null, lookedFor: null }
   const exists = deps.exists ?? isDir
-  const mapped = hostPathFor(args.callerWorkspacePath, deps.pathMap(), stripSlash(deps.workRoot()), args.callerWorkRoot, exists)
+  const mapped = hostPathFor(args.callerWorkspacePath, deps.pathMap(), stripSlash(deps.workRoot()), args.callerWorkRoot, exists, { caller: args.callerHome ?? null, mine: deps.home?.() ?? null })
   if (mapped?.exists) {
     const row = oldest(workspaces.filter((w) => stripSlash(w.path) === mapped.path))
     return { row, createAt: row ? null : mapped.path, lookedFor: mapped.path }

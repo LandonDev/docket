@@ -14,7 +14,7 @@
  * - the box's deploy and its own machine: its name, switches, caps, profiler,
  *   public origins and Windows VM (`mayAct` gives `own` nothing to manage on the box);
  * - the giver's claim; `give` rows are never `own`'s (it holds no `give`);
- * - harness config, until lane C3 lets more than one computer send it;
+ * - the giver's hold on harness config (`harness.take`): pressed at the giver alone;
  * - the Work rows whose pillar asks for admin itself: the outbox's grants, a job's links, mail's waiting rule.
  */
 
@@ -94,10 +94,8 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   // a copy's request to replace a computer is allowed or declined from the giver or the phone alone (lane A2)
   'identity.replace.allow',
   'identity.replace.decline',
-  // harness config: one sender until lane C3
-  'harness.manifest',
-  'harness.file',
-  'harness.commit'
+  // harness config: the files held on the giver wait for his press there (lane C3)
+  'harness.take'
 ])
 
 /** Every other admin row: what his own computer may call on the box, as his desktop does. */
@@ -105,7 +103,8 @@ export const OWN_ALLOWED: ReadonlySet<string> = new Set([
   'accounts.headroom', 'accounts.pull', 'addons.remove', 'addons.set', 'appearance.set', 'appshots.set', 'away.apply', 'build.set',
   'catalog.exchange', 'catalog.link', 'code.chunk', 'code.latest', 'crossHost.child', 'crossHost.landing',
   'crossHost.settled', 'crossHost.status', 'defaults.set', 'devices.ack', 'devices.challenge', 'devices.giver',
-  'devices.list', 'devices.mail', 'devices.ticket', 'harness.status', 'harness.sync', 'harness.warm',
+  'devices.list', 'devices.mail', 'devices.ticket', 'harness.commit', 'harness.file', 'harness.manifest', 'harness.pull',
+  'harness.pull.file', 'harness.status', 'harness.sync', 'harness.warm',
   'host.deployStatus', 'host.readiness', 'hosts.set', 'identity.replace.request', 'identity.replace.state', 'media.read', 'memory.exchange', 'memory.files', 'memory.status', 'memory.sync',
   'page.read', 'peer.chunk', 'peer.presence', 'peer.progress', 'peer.pull', 'peer.register', 'peer.reply',
   'plans.set', 'ports.bound', 'ports.close', 'ports.data', 'ports.offer', 'ports.open', 'project.setAccounts',

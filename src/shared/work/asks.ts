@@ -49,6 +49,7 @@ export const WORK_ASKS: readonly Ask[] = [
   ["eta.report", "read", ok, ok, ok, ok],
   ["harness.settings.set", "admin", ok, hidden("surfaces/settings/computers/SyncPage.tsx"), hidden("surfaces/settings/computers/SyncPage.tsx"), hidden("surfaces/settings/computers/SyncPage.tsx")],
   ["harness.status", "admin", ok, hidden("surfaces/settings/hosts/rpc.ts"), hidden("surfaces/settings/hosts/rpc.ts"), refused],
+  ["harness.take", "admin", ok, hidden("surfaces/settings/computers/SyncPage.tsx"), hidden("surfaces/settings/computers/SyncPage.tsx"), hidden("surfaces/settings/computers/SyncPage.tsx")],
   ["host.name.get", "read", ok, ok, ok, ok],
   ["host.name.set", "admin", ok, hidden("surfaces/settings/computers/Advanced.tsx"), hidden("surfaces/settings/computers/Advanced.tsx"), hidden("surfaces/settings/computers/Advanced.tsx")],
   ["host.publishStatus", "local", hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx"), hidden("surfaces/settings/computers/PublishPage.tsx")],

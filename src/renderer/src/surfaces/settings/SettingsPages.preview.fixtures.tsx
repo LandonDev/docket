@@ -66,6 +66,7 @@ const PAGES = [
   "computer-pc",
   "sync-memory",
   "sync",
+  "sync-held",
   "sync-conflicts",
   "publish",
   "publish-running",

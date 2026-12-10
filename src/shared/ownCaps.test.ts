@@ -26,7 +26,9 @@ describe('own: every admin row named, allowed or denied', () => {
   it('holds the device deny list, every remote.* admin row, the deploy and the giver inside the deny list', () => {
     for (const m of DEVICE_REFUSED) expect(OWN_DENIED.has(m), m).toBe(true)
     for (const m of adminRows.filter((m) => m.startsWith('remote.'))) expect(OWN_DENIED.has(m), m).toBe(true)
-    for (const m of ['host.deploy', 'host.log', 'devices.claimGiver', 'harness.commit']) expect(OWN_DENIED.has(m), m).toBe(true)
+    for (const m of ['host.deploy', 'host.log', 'devices.claimGiver', 'harness.take']) expect(OWN_DENIED.has(m), m).toBe(true)
+    // Lane C3: his own computers send and take harness config through the box.
+    for (const m of ['harness.manifest', 'harness.file', 'harness.commit', 'harness.pull', 'harness.pull.file']) expect(OWN_ALLOWED.has(m), m).toBe(true)
   })
 })
 

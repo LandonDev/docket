@@ -7,7 +7,7 @@ import { HARNESS_LATER, HARNESS_MAX_ENTRIES, HarnessSync, type HarnessSyncDeps }
 import { sha256 } from './harnessSet'
 
 /**
- * A harness sync never holds the host's loop (docs/box.md "Harness config: synced from the Mac"). The receiver
+ * A harness sync never holds the host's loop (docs/box.md "Harness config: newest file wins, through the box"). The receiver
  * checked every file the Mac listed with synchronous file calls (its real path twice, whether it is still as it
  * landed), as the memory exchange did before it held the box's loop 27.5 s on 2026-12-07. Here every synchronous
  * file call costs a millisecond of the thread, as on a loaded disk, and a manifest of 20,000 files must leave no
@@ -55,6 +55,7 @@ beforeAll(() => {
   home = join(root, 'home')
   // A plugin marketplace of 20,000 files, every one landed before and still as it landed.
   const files: Record<string, unknown> = {}
+  const store: [string, Buffer][] = []
   const tx = sha256(JSON.stringify(receiver().translationFor(SENDER_HOME)))
   for (let d = 0; d < FILES / 20; d++) {
     const dir = join(home, '.claude/plugins/marketplaces', `m${d}`)
@@ -65,12 +66,15 @@ beforeAll(() => {
       writeFileSync(join(home, relPath), data, { mode: 0o644 })
       const st = statSync(join(home, relPath))
       const sha = sha256(data)
-      files[relPath] = { src: sha, landed: sha, size: st.size, mtimeMs: st.mtimeMs, mode: 0o644, tx }
+      files[relPath] = { src: sha, landed: sha, size: st.size, mtimeMs: st.mtimeMs, mode: 0o644, tx, from: 'env_mac', home: SENDER_HOME, at: Math.floor(st.mtimeMs), seq: 1 }
+      store.push([sha, data])
       entries.push({ relPath, size: st.size, sha256: sha, mode: 0o644, mtime: Math.floor(st.mtimeMs) })
     }
   }
-  mkdirSync(join(root, 'data', 'harness-sync'), { recursive: true })
-  writeFileSync(join(root, 'data', 'harness-sync', 'ledger.json'), JSON.stringify({ version: 1, from: 'env_mac', files, claudeKeys: [] }))
+  // Each file as the Mac sent it, kept by the box (C3), so none is asked for again.
+  mkdirSync(join(root, 'data', 'harness-sync', 'store'), { recursive: true })
+  for (const [sha, data] of store) writeFileSync(join(root, 'data', 'harness-sync', 'store', sha), data)
+  writeFileSync(join(root, 'data', 'harness-sync', 'ledger.json'), JSON.stringify({ version: 2, epoch: 'e1', seq: 1, files, claude: {} }))
 }, 300_000)
 
 afterAll(() => rmSync(root, { recursive: true, force: true }))

@@ -420,7 +420,9 @@ the set the computer last confirmed on a refusal.
   computer that keeps a sync record, every one the box knows, with one line (`syncRowWords`: the worst state leads,
   "Agents' memory behind", "Syncing…", "Offline", else "In step, synced 2m ago"; a failure or a refusal is the red line
   by its kind) and Sync now (`sync.now {host}`, then the answer read again at 5 s and 15 s, since the others report
-  through their facts); Conflict copies, "1 note differs. Both copies are kept.", an open row to a dialog only while
+  through their facts); on the giver, "3 files from Mac mini" with Take (`sync.held`, `harness.take`) only while
+  another computer's agent settings wait for his press (docs/box.md "Harness config: newest file wins, through the
+  box"); Conflict copies, "1 note differs. Both copies are kept.", an open row to a dialog only while
   there are any. While a read is out its part stands in its shape; a failed Last synced read says so with Retry.
   several-computers.md "One status a kind".
 - **AI accounts** (page `accounts`). The Accounts page (`@aliax/pages`, DOCKET's) in its own chunk, changed in nothing,

@@ -136,9 +136,10 @@ const STILL = () => {};
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
- * Settings › Sync (docs/agents/settings.md "The pages: computers"): this Mac's agent settings going out to the
- * computers it manages and the agents' memory kept the same both ways, each a switch on this Mac's own server; when
- * each computer last synced, with Sync now; the conflict copies in a dialog, only while there are any. Turning the
+ * Settings › Sync (docs/agents/settings.md "The pages: computers"): this Mac's agent settings kept the same as his
+ * other computers' through the box and the agents' memory kept the same both ways, each a switch on this Mac's own
+ * server; on the giver, what another computer changed waiting for his Take; when each computer last synced, with
+ * Sync now; the conflict copies in a dialog, only while there are any. Turning the
  * agent settings on asks first, naming every computer that receives them.
  */
 export function SyncPage() {
@@ -189,9 +190,9 @@ function SyncBody({
   const setHarness = async (enabled: boolean): Promise<boolean> => {
     if (enabled && names.length > 0) {
       const ok = await confirmAction({
-        title: `Send ${thisDesktopInLine()}'s agent settings to ${to}?`,
-        body: `${names.length === 1 ? "It gets" : "Each gets"} ${thisDesktopInLine()}'s Claude Code and Codex settings, and again each time they change.`,
-        action: "Send",
+        title: `Keep agent settings the same as ${to}?`,
+        body: `Claude Code, Codex and Muse settings go both ways, each time one changes. The newest file wins.`,
+        action: "Keep the same",
       });
       if (!ok) return false;
     }
@@ -201,7 +202,7 @@ function SyncBody({
   return (
     <>
       <PageSection>
-        <SettingRow id="sync.settings" saved={settings} description={`${mac}'s Claude Code and Codex settings.${stay}`}>
+        <SettingRow id="sync.settings" saved={settings} description={`${mac}'s Claude Code, Codex and Muse settings, the newest of each file.${stay}`}>
           <SettingSwitch label="Agent settings" on={harness.enabled} onChange={setHarness} />
         </SettingRow>
         {memoryRead.value === null ? null : memoryRead.error && !memory ? (
@@ -231,6 +232,7 @@ function SyncBody({
             </Region>
           </SettingRow>
         )}
+        <HeldRow harness={harness} onHarness={onHarness} />
         {count > 0 ? (
           <SettingRow id="sync.conflicts" description={conflictWords(count)} onOpen={() => setConflicts(true)} openLabel="Conflict copies" />
         ) : null}
@@ -238,6 +240,29 @@ function SyncBody({
       <LastSynced />
       {conflicts && memory ? <ConflictsDialog memory={memory} onClose={() => setConflicts(false)} /> : null}
     </>
+  );
+}
+
+/**
+ * On the giver: agent settings another computer changed wait for his press, one row for every link that holds some
+ * ("3 files from Mac mini", Take). Anything of his own that differs is kept under the sync's conflicts.
+ */
+function HeldRow({ harness, onHarness }: { harness: HarnessSyncStatus; onHarness: (s: HarnessSyncStatus) => void }) {
+  const taken = useSaved();
+  const [busy, setBusy] = useState(false);
+  const files = harness.environments.reduce((n, e) => n + (e.held?.files ?? 0), 0);
+  if (files === 0) return null;
+  const from = [...new Set(harness.environments.flatMap((e) => e.held?.from ?? []))];
+  const take = (): void => {
+    setBusy(true);
+    void taken.run(async () => onHarness(await registry.primary().request<HarnessSyncStatus>("harness.take", {}))).finally(() => setBusy(false));
+  };
+  return (
+    <SettingRow id="sync.held" vars={{ n: files, computer: namesWords(from) }} saved={taken}>
+      <Button variant="ghost" size="sm" disabled={busy} onClick={take}>
+        <BusyLabel busy={busy} label="Take" />
+      </Button>
+    </SettingRow>
   );
 }
 

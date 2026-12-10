@@ -1055,7 +1055,8 @@ export const HarnessEnvironmentStatusSchema = z.object({
   sets: z.record(z.string(), z.number().int()).nullable(),
   syncedAt: z.number().int().nullable(),
   lastAttemptAt: z.number().int().nullable(),
-  error: z.string().nullable()
+  error: z.string().nullable(),
+  held: z.object({ files: z.number().int(), from: z.array(z.string()) }).optional()
 })
 export const HarnessSyncStatusSchema = z.object({
   enabled: z.boolean(),
@@ -2374,7 +2375,7 @@ export const ComputerHistoryPushSchema = push('computer-history', {
 /**
  * Every push a remote connection can receive. Out by rule: the singular
  * `event`, `session`, `live-edit` and `build` frames (local sockets), the
- * peer-link pushes (`account`, `accounts-removed`, `memory.nudge`,
+ * peer-link pushes (`account`, `accounts-removed`, `memory.nudge`, `harness.nudge`,
  * `release-available`, `live-work`, `peer.call`, `peer.identity`), the Mac's own renderer's
  * (`macBridge.request`, `macBridge.resolved`), `deploy-master`,
  * `file-event` and `sync`; a client that meets one keeps it as unknown.

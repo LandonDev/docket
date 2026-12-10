@@ -21,7 +21,7 @@ import type { SessionMeta } from '@shared/events'
 import { KIND_RULES, type HostKind } from '@shared/computerKind'
 import { shortEnvId } from '@shared/hostNames'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
-import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
+import { remapper, type HistoryMapping } from '../pathMap'
 import { noteRequest } from '../stalls'
 import { decodeText, manifestHash, sameFile, type HashEntry } from './harnessSet'
 import { PersistedHashCache } from './hashCacheFile'
@@ -30,10 +30,8 @@ import { decide, pruneTombstones, unionIndex, type Decision, type LedgerRow } fr
 import {
   MEMORY_INDEX,
   conflictName,
-  invertMapping,
   listMemory,
   MEMORY_MAX_BYTES,
-  mappingReadsForward,
   memoryRoot,
   memoryTranslatable,
   parseConflictName,
@@ -41,6 +39,7 @@ import {
   translateMemoryPath
 } from './memorySet'
 import type { Peers } from './peers'
+import { PeerHomes, translationBetween, type PeerHome } from './peerHomes'
 
 /**
  * Memory sync (docs/box.md "Memory: synced both ways"). The notes the
@@ -173,13 +172,7 @@ interface EnvRecord {
   conflicts: number
 }
 
-/** The last home and work root each peer named in an exchange, by environment id: the skills store's text map reads them (skills/skillText.ts). */
-export const PEER_HOMES_KEY = 'memory-sync:peer-homes'
-export interface PeerHome {
-  environmentId: string
-  home: string
-  workRoot?: string
-}
+export { PEER_HOMES_KEY, type PeerHome } from './peerHomes'
 
 export interface MemorySyncDeps {
   environmentId: string
@@ -193,6 +186,8 @@ export interface MemorySyncDeps {
   workRoot?: () => string
   /** This host's one name (hostLabel.ts); a conflict copy carries it with the short id. */
   hostName?: () => string
+  /** The record of each computer's home (peerHomes.ts); one of its own otherwise. */
+  homes?: PeerHomes
   /** Push a frame down every link another host's main process holds to this one (a receiver's nudge), but `except`'s. */
   nudgePeers?: (frame: ServerPush, except?: string) => void
   log?: (line: string) => void
@@ -330,55 +325,28 @@ export class MemorySync {
   private queue: Promise<unknown> = Promise.resolve()
   private closed = false
 
-  private peerHomeMap: Record<string, { home: string; workRoot?: string }> | null = null
-  private readonly peerHomeListeners = new Set<() => void>()
+  /** A home per computer (peerHomes.ts), shared with harness sync and a far start's paths. */
+  private readonly homes: PeerHomes
 
   constructor(private readonly deps: MemorySyncDeps) {
     this.cache = new PersistedHashCache(join(deps.dataDir, 'memory-sync', 'hash-cache.json'))
+    this.homes = deps.homes ?? new PeerHomes(deps.store)
   }
 
   // ── the peers' homes ───────────────────────────────────────────────────
 
-  private loadPeerHomes(): Record<string, { home: string; workRoot?: string }> {
-    if (this.peerHomeMap) return this.peerHomeMap
-    let map: Record<string, { home: string; workRoot?: string }> = {}
-    try {
-      const raw = JSON.parse(this.deps.store.getSetting(PEER_HOMES_KEY) ?? '{}') as unknown
-      if (raw && typeof raw === 'object') map = raw as typeof map
-    } catch {
-      /* a bad value reads as none heard */
-    }
-    this.peerHomeMap = map
-    return map
-  }
-
-  /** Every peer heard from in an exchange, either leg, with the home and work root it named last. */
+  /** Every peer heard with a POSIX home: the skills store's text map reads them (skills/skillText.ts). */
   peerHomes(): PeerHome[] {
-    return Object.entries(this.loadPeerHomes())
-      .filter(([, v]) => typeof v?.home === 'string' && v.home.startsWith('/'))
-      .map(([environmentId, v]) => ({ environmentId, home: v.home, ...(typeof v.workRoot === 'string' ? { workRoot: v.workRoot } : {}) }))
-      .sort((a, b) => (a.environmentId < b.environmentId ? -1 : 1))
+    return this.homes.list()
   }
 
   /** Called when a peer names a home or work root other than the one kept. */
   onPeerHome(fn: () => void): () => void {
-    this.peerHomeListeners.add(fn)
-    return () => this.peerHomeListeners.delete(fn)
+    return this.homes.onChange(fn)
   }
 
   private notePeerHome(environmentId: string, home: string, workRoot: string | undefined): void {
-    const map = this.loadPeerHomes()
-    const was = map[environmentId]
-    if (was && was.home === home && was.workRoot === workRoot) return
-    map[environmentId] = { home, ...(workRoot ? { workRoot } : {}) }
-    this.deps.store.setSetting(PEER_HOMES_KEY, JSON.stringify(map))
-    for (const fn of this.peerHomeListeners) {
-      try {
-        fn()
-      } catch (err) {
-        this.log(`peer home listener: ${(err as Error).message}`)
-      }
-    }
+    this.homes.note(environmentId, home, workRoot)
   }
 
   private home(): string {
@@ -629,29 +597,13 @@ export class MemorySync {
     for (const relPath of Object.keys(state.tombstones)) if (present.has(relPath)) delete state.tombstones[relPath]
   }
 
-  /** The map a sender's paths land under: the harness map read forward or backward, plus the two homes and work roots. */
+  /** The map a sender's paths land under (peerHomes.ts translationBetween). */
   translationFor(senderHome: string, senderWorkRoot?: string): HistoryMapping {
-    const base = this.deps.pathMap()
-    const home = stripSlash(this.home())
-    const from = stripSlash(senderHome)
-    const forward = mappingReadsForward(base, from, home)
-    const mapped = forward ? base : invertMapping(base)
-    const prefixes = { ...mapped.prefixes }
-    const add = (src: string, dst: string): void => {
-      if (src !== dst && !(src in prefixes) && !(src in mapped.roots)) prefixes[src] = dst
-    }
-    const work = this.deps.workRoot?.()
-    if (forward) {
-      if (work && stripSlash(work) !== home) {
-        add(`${from}/IdeaProjects`, stripSlash(work))
-        add(`${from}/Desktop/Websites`, stripSlash(work))
-      }
-    } else if (senderWorkRoot && stripSlash(senderWorkRoot) !== from) {
-      // The other way round is ambiguous (IdeaProjects or Desktop/Websites); the map's roots name the known ones, IdeaProjects is the guess.
-      add(stripSlash(senderWorkRoot), `${home}/IdeaProjects`)
-    }
-    add(from, home)
-    return { roots: { ...mapped.roots }, prefixes }
+    return translationBetween(
+      this.deps.pathMap(),
+      { home: senderHome, ...(senderWorkRoot ? { workRoot: senderWorkRoot } : {}) },
+      { home: this.home(), ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) }
+    )
   }
 
   /** The destination of a relPath here, or why it may not land. */

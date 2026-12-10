@@ -210,6 +210,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("sync.memory", "sync", "", "Agents' memory", "every", "host", ["Hosts › Sync › Memory"]),
   e("sync.last", "sync", "Last synced", "Last synced", "every", "none", ["Hosts › Sync now"], "list"),
   e("sync.conflicts", "sync", "", "Conflict copies", "every", "none", ["Hosts › Sync › Conflict copies"], "open"),
+  e("sync.held", "sync", "", "{n} files from {computer}", "every", "host", [], "act"),
 
   e("accounts.list", "accounts", "", "AI accounts", "every", "host", ["The rail's Accounts page"], "list"),
   e("accounts.connections", "accounts", "", "LifeOS, Office and Google sign-ins", "work", "none", [], "open"),

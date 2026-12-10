@@ -479,6 +479,19 @@ computers"](pc-setup.md#one-of-his-own-computers-b1).
 `devices/binding.test.ts`, `devices/giverDevices.test.ts`, `remote/relay.test.ts`, and
 `computers/ComputerPage.dom.test.tsx` ("its kind").
 
+## A home per computer
+
+Each computer names its home directory when it registers with the box (`peer.register`'s `home`), and its home and
+work root in every memory exchange and harness manifest. The last one heard is kept by environment id
+(`PeerHomes`, src/main/server/remote/peerHomes.ts, under the setting memory sync started, `memory-sync:peer-homes`).
+Any home is kept, a Windows drive path too; only a POSIX one makes a map today (lane G3 maps Windows). Three readers:
+memory sync and harness sync translate a writer's paths onto this host's (`translationBetween`: between two Macs the
+homes and work roots alone; to or from the box the shipped map with its Mac side moved onto the Mac's own home,
+`rebaseMacHome`), and a far start maps the caller's folder with its home (`hostPathFor`'s `homes`,
+crossHostThreads.ts; `callerHome` on `project.ensureLinked`), so a Mac whose user is not `landon` still finds its
+checkouts. Tests: `remote/peerHomes.test.ts`, `crossHostThreads.test.ts` ("a Mac whose user is not the one the map
+was written for").
+
 ## Host facts and `hosts.facts`
 
 Each computer pushes a small stamped record of itself with its presence: load, threads (running, waiting, the cap,
@@ -683,7 +696,7 @@ nothing. Each row names the lane that changes it, where one still does.
 | Workspace preamble | the box (a linked code workspace) | yes; never to a managed computer | | |
 | Linked projects | the pair, the box's id wins | each Mac pairs with the box, an `own` one too | `links` (the linker's last run with each host; behind while a project here holds the reason its copy could not be made) | |
 | Checkouts | each host; his pick of projects per computer on the box | cloned on first use: a far start with no checkout clones the repo into the work root; `project.cloneAll` for Clone all; fetched every 30 minutes where gh is signed in; Clone and Pull (fast-forward only) on his press; never from afar on a given or managed computer | `checkouts` (picked projects not here or behind; a failed fetch) | L4 |
-| Harness config | "the Mac" | no; two senders would delete each other's files on the box | `harness` (the sender's last round) | C3 |
+| Harness config | the box relays and keeps who wrote each file | yes: the giver and every `own` computer send and take, newest file wins, the loser kept; on the giver another computer's files wait for Take; never a given or managed computer, nor Windows until G3 (box.md "Harness config: newest file wins, through the box") | `harness` (the sender's last round) | |
 | Memory | none | yes, within seconds: the box nudges the others after it lands a file; conflict copies carry the computer's name and short id; `own` computers too | `memory` (the driver's last round; conflict copies) | |
 | Away | none, newest wins | yes, `own` computers too | `away` (behind from a flip until it reached that host or the link-up exchange went through; never off) | |
 | Themes, composer models | none, newest wins | yes; a given or managed computer follows and writes none (appearance.md "On every computer") | | |

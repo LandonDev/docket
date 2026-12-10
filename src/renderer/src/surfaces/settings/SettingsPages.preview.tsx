@@ -1143,6 +1143,19 @@ const PAGES: Record<
     answers: { "limits.settings": { resume: true, fableFallback: true, agySwitch: false } },
   },
   sync: { title: "Sync", description: <SyncLine />, environments: THREE_COMPUTERS, body: () => <AsMac><SyncPage /></AsMac> },
+  // On the giver: files the Mac mini changed wait for his Take.
+  "sync-held": {
+    title: "Sync",
+    description: <SyncLine />,
+    environments: THREE_COMPUTERS,
+    body: () => <AsMac><SyncPage /></AsMac>,
+    answers: {
+      "harness.status": {
+        ...(ANSWERS["harness.status"] as object),
+        environments: [{ id: "env_box", name: "The box", connected: true, running: false, files: 212, sets: null, syncedAt: Date.now() - 2 * MINUTE, lastAttemptAt: null, error: null, held: { files: 3, from: ["Mac mini"] } }],
+      },
+    },
+  },
   // The conflict copies' dialog open over the page: each named as its note, with Reveal.
   "sync-conflicts": { title: "Sync", description: <SyncLine />, environments: THREE_COMPUTERS, body: () => <AsMac><Pressing press="Conflict copies"><SyncPage /></Pressing></AsMac> },
   // The agent settings answered, the agents' memory's own read did not: its row stays, saying so with Retry.
@@ -1567,7 +1580,7 @@ export const GUARDED_PAGES: Partial<Record<SettingPage, { previews: (keyof typeo
   appshots: { previews: ["appshots"] },
   computer: { previews: ["computer", "computer-down"] },
   here: { previews: ["here", "here-antigravity"] },
-  sync: { previews: ["sync"] },
+  sync: { previews: ["sync", "sync-held"] },
   publish: { previews: ["publish"] },
   winvm: { previews: ["winvm"] },
   // Set up from this Mac is the PC's; the box's version, the Work row and the rest are the box's.
