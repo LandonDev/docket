@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
-import {
-  query,
-  type CanUseTool,
-  type HookInput,
-  type HookJSONOutput,
-  type Options,
-  type PermissionMode,
-  type SDKMessage,
-  type SDKUserMessage,
-  type SpawnedProcess
+import type {
+  CanUseTool,
+  HookInput,
+  HookJSONOutput,
+  Options,
+  PermissionMode,
+  SDKMessage,
+  SDKUserMessage,
+  SpawnedProcess,
+  query
 } from '@anthropic-ai/claude-agent-sdk'
 import { readFileSync } from 'node:fs'
 import { access, open, readdir, stat } from 'node:fs/promises'
@@ -44,6 +44,7 @@ import {
   rulesFor
 } from '../orchestration'
 import { APP_TOOLS, appToolsMcp, computerMechanicsFor, releaseAppTools, withWorkTools } from '../apptools'
+import { loadClaudeSdk } from '../claudeSdk'
 import { masterEditRefusal } from '../batch'
 import { macToolsHooks, withMacTools } from '../macTools'
 import { computerHooks } from '../computer/mcp'
@@ -1989,7 +1990,8 @@ export const claudeDriver: HarnessDriver = {
     // CLIs too old for newly launched models. When a standalone `claude`
     // install is newer, spawn that one instead (Settings → provider row
     // updates it in place); the bundled CLI stays the fallback.
-    const claudeCli = await resolveClaude()
+    // The SDK loads at the first Claude start, not at boot (claudeSdk.ts): its servers below build from it sync.
+    const [claudeCli, sdk] = await Promise.all([resolveClaude(), loadClaudeSdk()])
     // Provider traffic goes through Aliax's shim or our own gateway, which
     // swap in this thread's account's token and read the limit headers.
     const { url: endpoint } = await routedEndpointFor('claude', { thread: session.id, route: ctx.route ?? null, model: session.model })
@@ -2196,7 +2198,7 @@ export const claudeDriver: HarnessDriver = {
     const releaseApp = (): void => releaseAppTools(options.mcpServers?.app)
     let q: ReturnType<typeof query>
     try {
-      q = query({ prompt: input, options })
+      q = sdk.query({ prompt: input, options })
     } catch (err) {
       releaseApp()
       throw err

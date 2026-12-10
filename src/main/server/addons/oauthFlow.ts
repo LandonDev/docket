@@ -1,13 +1,4 @@
 import { randomBytes } from 'node:crypto'
-import {
-  discoverAuthorizationServerMetadata,
-  discoverOAuthProtectedResourceMetadata,
-  exchangeAuthorization,
-  extractWWWAuthenticateParams,
-  registerClient,
-  startAuthorization
-} from '@modelcontextprotocol/sdk/client/auth.js'
-import { checkResourceAllowed } from '@modelcontextprotocol/sdk/shared/auth-utils.js'
 import { AddonGrantBlobSchema, addonRedirectUri, presetRedirectUri, type AddonGrantBlob } from '@shared/addonGrant'
 import {
   GRANT_NOT_OAUTH,
@@ -27,7 +18,7 @@ import {
   type SignInServerStep
 } from '@shared/addonGrantWords'
 import type { AddonSpec } from '@shared/contract-addons'
-import { redact } from './downstream'
+import { redact } from './addonWire'
 import { oauthCallback, type CallbackServer } from './oauthCallback'
 
 /**
@@ -179,6 +170,10 @@ export function oauthFlow(deps: OAuthFlowDeps): AddonSignIn {
       const checkAbort = (): void => {
         if (signal.aborted) throw abortError()
       }
+
+      // The MCP SDK's OAuth half loads at a sign-in, never at boot (scripts/mainEntryGraph.test.ts).
+      const [{ discoverAuthorizationServerMetadata, discoverOAuthProtectedResourceMetadata, exchangeAuthorization, extractWWWAuthenticateParams, registerClient, startAuthorization }, { checkResourceAllowed }] =
+        await Promise.all([import('@modelcontextprotocol/sdk/client/auth.js'), import('@modelcontextprotocol/sdk/shared/auth-utils.js')])
 
       // 1. Discover: an unauthenticated initialize; the 401's challenge names the resource's metadata.
       hooks.step({ step: 'discovering' })

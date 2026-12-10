@@ -16,6 +16,7 @@ import { systemPromptMechanics, threadPreamble } from './threads'
 import { HOUSE_PREAMBLE } from './projectPreamble'
 import { cancelMirrors } from './mirror'
 import { listedTools } from '../../../scripts/app-mcp-bridge.mjs'
+import { loadClaudeSdk } from './claudeSdk'
 
 vi.mock('./drivers', () => ({ BUILT_IN_DRIVERS: {} }))
 
@@ -63,6 +64,7 @@ const DESIGN: DesignSystem = {
 const bytes = (text: string): number => Buffer.byteLength(text)
 
 beforeAll(async () => {
+  await loadClaudeSdk()
   root = await mkdtemp(join(tmpdir(), 'tc-prompt-budget-'))
   db = openDb(join(root, 'test.db'))
   registry = new SessionRegistry(new Store(db))

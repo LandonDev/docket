@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { WORK_SETTING_KEY } from '@shared/work'
 import { AFTER_HERE_ONLY, appStartThread, appToolsMcp, MASTER_HERE_ONLY, MASTER_PARAM_DESCRIPTION, setAppCrossHost, setAppToolsRegistry } from '../../apptools'
@@ -13,6 +13,10 @@ import { setOrchestrationRegistry } from '../../orchestration'
 import { SessionRegistry } from '../../sessions'
 import { marked, setLinkSource } from '../scope'
 import { addLink, allLinks, ensureLinksRows } from './store'
+import { loadClaudeSdk } from '../../claudeSdk'
+
+// The in-process servers build from the SDK a Claude start loads (claudeSdk.ts).
+beforeAll(() => loadClaudeSdk())
 
 /**
  * `app_start_thread {master: true}` (docs/agents/master-threads.md): a thread starts a master, in its own workspace

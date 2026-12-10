@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type { Capability } from '@shared/capabilities'
 import { START_ONCE, ThreadSpawnArgsSchema, ThreadStartArgsSchema, workAskArgs, type CrossHostCallParams, type CrossHostPeerMethod } from '@shared/contract-crosshost'
@@ -28,6 +28,10 @@ import { addLink, allLinks, dropLink, ensureLinksRows } from './links/store'
 import { codeHostsOf, links, pullLinks, setLink, tellCodeHost } from './links'
 import { unaskedWords } from './links/rule'
 import { OpLost } from './files/write'
+import { loadClaudeSdk } from '../claudeSdk'
+
+// The in-process servers build from the SDK a Claude start loads (claudeSdk.ts).
+beforeAll(() => loadClaudeSdk())
 
 /**
  * Work across two hosts, each a real registry on its own database, joined by

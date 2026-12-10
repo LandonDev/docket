@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
-import { tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
+import type { SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
+import { tool } from '../claudeSdk'
 import type { z } from 'zod'
 import { COMPUTER_ACTION_NAMES } from '@shared/computer/protocol'
 import {

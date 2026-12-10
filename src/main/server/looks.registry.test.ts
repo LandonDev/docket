@@ -4,7 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PROTOTYPE_NO_MERGE } from '@shared/review'
 import { showingCount, showingWords } from '@shared/looks'
 import type { AgentEvent, SessionMeta } from '../../shared/events'
@@ -18,6 +18,10 @@ import { MergeReviews } from './mergeReview'
 import { cancelMirrors } from './mirror'
 import { batchMembershipOf, setOrchestrationRegistry } from './orchestration'
 import { SessionRegistry } from './sessions'
+import { loadClaudeSdk } from './claudeSdk'
+
+// The in-process servers build from the SDK a Claude start loads (claudeSdk.ts).
+beforeAll(() => loadClaudeSdk())
 
 /** His press names the picture on his screen: the look's present revision, as a window sends it. */
 const saw = (looks: { get(id: string): { looks: { id: string; title: string; rev?: string }[] }; find(doc: never, named: string): { rev?: string } | null }, proto: { id: string }, args: { look: string; notes?: string; rev?: string }) =>

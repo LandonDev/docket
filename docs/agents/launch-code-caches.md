@@ -40,9 +40,14 @@
   Doctor's warm-up, agy's sign-in read, the catalogs, codex's tiers and
   version), and electron-updater loads with the first check, 5 s after boot
   (src/main/update.ts `autoUpdater()`); scripts/mainEntryGraph.test.ts
-  `NEVER_AT_BOOT` keeps it out of index.ts's static graph. The Claude Agent
-  SDK still loads at boot, through the drivers, apptools.ts and
-  orchestration.ts.
+  `NEVER_AT_BOOT` keeps it out of index.ts's static graph. So does the Claude
+  Agent SDK: every value of it comes through src/main/server/claudeSdk.ts,
+  elsewhere `import type` alone. `tool` is a copy (claudeSdk.test.ts holds it
+  to the SDK's own), so tool lists build with nothing loaded; a Claude start,
+  a title or a completion awaits `loadClaudeSdk()` before it builds a server
+  or a query. The MCP SDK waits too: addons/oauthFlow.ts imports
+  downstream.ts at a sign-in, and addonWire.ts keeps its own `redact` and
+  `errorResult`. node-pty stays at boot (src/main/pty.ts).
 - The packaged renderer loads from `tempcode-app://renderer/index.html`
   (src/main/appScheme.ts), a privileged scheme with `codeCache: true`, so
   Chromium keeps a V8 code cache for the index chunk and every lazy chunk

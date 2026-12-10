@@ -89,6 +89,19 @@ settled= recalcs= awaited=` line for the place switch's caller. It stamps two fr
 or nav mutation and records the last mutation before 500 ms of quiet. The app has no trace or wait signal at
 that call, so `recalcs` and `awaited` read `unknown`. `bun scripts/perf/stall-report.ts` reads these lines.
 
+## A launch's asks and main's boot
+
+- **15 asks to usable, none twice** (launch-code, 2026-12-10: 19, 22 and 21 before; 15, 15 and 15 after). The
+  window used to send `session.focus {shown: null}` as it unloaded, which counted toward the next document; hidden is
+  now told a task later (lib/tcserver/link.ts), and the closing socket clears focus anyway. The two warm tabs
+  asked beside the shown thread's first page; they now wait for it to load and draw (`whenLoaded`, `whenDrawn` in
+  lib/perfMarks.ts). A host's second phase (inbox, doctor, Away…) waits for the shown thread's rows too
+  (`holdSecondPhase`, launch-mirror.md). The row now waits for usable inside the page, so it counts what was sent
+  before usable, not what was sent up to a 200 ms poll later.
+- **The Agent SDK and the MCP SDK load at first use** (launch-code-caches.md). Five Linux launches, median:
+  spawn to navigation 650 → 582 ms, tc:ready from spawn 1461 → 1389 ms, main RSS 440 → 435 MB. index.js keeps
+  its size, since the Agent SDK was always external; what boot no longer does is read and compile sdk.mjs.
+
 ## The host's background work
 
 What a host does with no one asking: syncs, pushes, git polls and the answers a master's board waits on.

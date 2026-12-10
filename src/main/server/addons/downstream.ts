@@ -26,6 +26,9 @@ import {
   type DownstreamTool,
   type ResolvedGrant
 } from './addonWire'
+import { errorResult, redact } from './addonWire'
+
+export { errorResult, redact }
 
 /**
  * One downstream MCP server, as the add-on host's utility process holds it
@@ -35,15 +38,6 @@ import {
  * work, and no grant value leaves it except toward the server: every text
  * toward main or a log goes through `redact` first.
  */
-
-/** Each value of 4 characters or more of `secrets` replaced by `…`, longest first. */
-export function redact(text: string, secrets: Iterable<string>): string {
-  let out = text
-  for (const s of [...secrets].filter((s) => s.length >= 4).sort((a, b) => b.length - a.length)) out = out.split(s).join('…')
-  return out
-}
-
-export const errorResult = (text: string): AddonCallResult => ({ content: [{ type: 'text', text }], isError: true })
 
 export interface ProcessExit {
   code: number | null

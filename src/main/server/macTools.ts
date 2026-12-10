@@ -5,12 +5,8 @@ import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { z } from 'zod'
-import {
-  createSdkMcpServer,
-  tool,
-  type McpSdkServerConfigWithInstance,
-  type Options
-} from '@anthropic-ai/claude-agent-sdk'
+import type { McpSdkServerConfigWithInstance, Options } from '@anthropic-ai/claude-agent-sdk'
+import { createSdkMcpServer, tool } from './claudeSdk'
 import type { ClientRequest } from '@shared/contract'
 import {
   MAC_APPROVAL_WAIT_MS,

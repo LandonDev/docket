@@ -30,7 +30,7 @@ import type { z } from 'zod'
 import type { ApprovalRequest } from '../drivers/types'
 import type { StoreRequest } from '../storeRpc'
 import { GRANT_REFUSED_LINE, type AddonCallResult } from './addonWire'
-import { errorResult } from './downstream'
+import { errorResult } from './addonWire'
 import { hasAddons, visibleAddons, visibleTools, workspaceIdOf } from './scope'
 import type { AddonSignInRoute } from './signInPeer'
 

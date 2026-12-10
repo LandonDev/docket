@@ -12,11 +12,8 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import {
-  createSdkMcpServer,
-  tool,
-  type McpSdkServerConfigWithInstance
-} from '@anthropic-ai/claude-agent-sdk'
+import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
+import { createSdkMcpServer, tool } from './claudeSdk'
 import {
   AGENT_TYPES,
   CATALOG,

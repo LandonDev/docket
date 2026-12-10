@@ -8,6 +8,7 @@ import { Prefetcher, bootWarmTabs, whenIdle } from "./hoverPrefetch";
 import { registry } from "./connection";
 import { sessionStore } from "./tcserver/store";
 import { workspaceTabsStore } from "../stores/workspace";
+import { whenDrawn } from "./perfMarks";
 
 export const sessionPrefetch = new Prefetcher({
   load: (id) => sessionStore.ensureLoaded(id, "prefetch"),
@@ -21,8 +22,15 @@ export function tabSessionIds(tabId: string): string[] {
   return tab ? leafIds(tab.layout) : [];
 }
 
-/** Boot: once the active tab's sessions are in and painted, warm the two
- *  most recently used tabs in an idle slice. */
+/** How long the warm tabs wait for the shown ones' loads, then for their first rows, at most: an empty thread draws none. */
+const BOOT_WARM_WAIT_MS = 10_000;
+const BOOT_DRAW_WAIT_MS = 2_000;
+
+/** Boot: once the active tab's sessions are in and their rows drawn, warm
+ *  the two most recently used tabs in an idle slice. Their host may still be
+ *  connecting, so the wait is on the loads themselves (`whenLoaded`), then on
+ *  the rows (`whenDrawn`): the warm tabs once asked beside the shown
+ *  thread's first page, before the window was usable. */
 export function warmRecentTabsAtBoot(): void {
   const { tabs, activeTabId, visits } = workspaceTabsStore.getState();
   const warm = bootWarmTabs(
@@ -37,8 +45,11 @@ export function warmRecentTabsAtBoot(): void {
   if (warm.length === 0) return;
   void sessionStore
     .ready()
-    .then(() => Promise.all(tabSessionIds(activeTabId).map((id) => sessionStore.ensureLoaded(id, "boot"))))
-    .catch(() => undefined)
+    .then(() => {
+      const shown = tabSessionIds(activeTabId);
+      for (const id of shown) void sessionStore.ensureLoaded(id, "boot").catch(() => undefined);
+      return sessionStore.whenLoaded(shown, BOOT_WARM_WAIT_MS).then(() => whenDrawn(shown, BOOT_DRAW_WAIT_MS));
+    })
     .then(() => {
       requestAnimationFrame(() =>
         requestAnimationFrame(() =>

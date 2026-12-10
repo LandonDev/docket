@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { codeToolsHidden, fencedSession, WORK_SETTING_KEY } from '@shared/work'
 import { appStartThread, appToolsMcp, setAppToolsRegistry, workBridgeRefusal, workScopeEnv } from '../../apptools'
@@ -19,6 +19,10 @@ import { linkPreambleHead } from '../preamble'
 import { batchMayHold, marked, scopeFactsOf, setLinkSource } from '../scope'
 import { harnessConfigFiles, landsNoHarnessFiles, linkBranch, MARKED_LANDS_AT_FULL_ACCESS } from './rule'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './store'
+import { loadClaudeSdk } from '../../claudeSdk'
+
+// The in-process servers build from the SDK a Claude start loads (claudeSdk.ts).
+beforeAll(() => loadClaudeSdk())
 
 /**
  * A Work master runs code threads in a linked code workspace (docs/agents/workspace-links.md "What a marked thread

@@ -225,6 +225,13 @@ export const WIRE_TAP = `(() => {
   });
 })()`
 
+/** True once the launch watch has stamped usable, false after a second without it. */
+const USABLE_SOON = `new Promise((resolve) => {
+  const end = performance.now() + 1000;
+  const look = () => window.__perfBoot?.usable > 0 ? resolve(true) : performance.now() > end ? resolve(false) : requestAnimationFrame(look);
+  look();
+})`
+
 /** D01, D03: the window's document from its start to the rail whole and the shown long thread's rows drawn. */
 const launchCode: Row = {
   id: 'launch-code',
@@ -260,10 +267,11 @@ const launchCode: Row = {
         ctx.pair.windowLink?.reset()
         await ctx.page.reload()
         let error: string | undefined
-        await ctx.page.until('the window usable again', 60_000, () => ctx.page.eval('window.__perfBoot?.usable > 0')).catch((cause) => { error = String(cause?.message ?? cause) })
-        const boot = await ctx.page.eval<{ usable: number; painted: number; longest: number }>('window.__perfBoot')
+        // Waited for in the page, a frame at a time, so the asks are taken at usable and not up to a poll later.
+        await ctx.page.until('the window usable again', 60_000, () => ctx.page.eval(USABLE_SOON)).catch((cause) => { error = String(cause?.message ?? cause) })
         const counts = ctx.counter.take()
         const twice = ctx.counter.twice()
+        const boot = await ctx.page.eval<{ usable: number; painted: number; longest: number }>('window.__perfBoot')
         const wire = ctx.pair.windowLink?.reset()
         await sleep(1000)
         samples.push({

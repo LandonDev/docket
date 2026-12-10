@@ -1,0 +1,42 @@
+import type * as Sdk from '@anthropic-ai/claude-agent-sdk'
+
+/**
+ * The Claude Agent SDK, loaded at its first use and never at boot: sdk.mjs is 1.6 MB that main parsed in about 100 ms
+ * before the first window, for a box or a desktop that may start no Claude thread for minutes. Every value of the SDK
+ * main uses comes through here; elsewhere it is `import type` only (scripts/mainEntryGraph.test.ts keeps it out of the
+ * boot graph). `tool` is pure and copied, so the tool lists build with nothing loaded; a server (`createSdkMcpServer`)
+ * and a query need the module, which a Claude start awaits first (`loadClaudeSdk`) and the builders then read sync.
+ */
+export type ClaudeSdk = typeof Sdk
+
+let loading: Promise<ClaudeSdk> | null = null
+let loaded: ClaudeSdk | null = null
+
+/** The SDK, imported once: every caller shares the one load, and a failed one is tried again at the next call. */
+export function loadClaudeSdk(): Promise<ClaudeSdk> {
+  loading ??= import('@anthropic-ai/claude-agent-sdk').then(
+    (sdk) => (loaded = sdk),
+    (err: unknown) => {
+      loading = null
+      throw err
+    }
+  )
+  return loading
+}
+
+/** The SDK a Claude start loaded; throws before `loadClaudeSdk` has resolved, so a builder run too early says so. */
+export function claudeSdk(): ClaudeSdk {
+  if (!loaded) throw new Error('The Claude Agent SDK is not loaded yet: await loadClaudeSdk() first')
+  return loaded
+}
+
+/** An in-process MCP server; the SDK must be loaded (`loadClaudeSdk`). */
+export const createSdkMcpServer: ClaudeSdk['createSdkMcpServer'] = (options) => claudeSdk().createSdkMcpServer(options)
+
+/** The SDK's `tool`, which builds a plain definition and loads nothing (claudeSdk.test.ts holds it to the SDK's own). */
+export const tool: ClaudeSdk['tool'] = (name, description, inputSchema, handler, extras) => {
+  const meta: Record<string, unknown> = {}
+  if (extras?.searchHint) meta['anthropic/searchHint'] = extras.searchHint
+  if (extras?.alwaysLoad) meta['anthropic/alwaysLoad'] = true
+  return { name, description, inputSchema, handler, annotations: extras?.annotations, _meta: Object.keys(meta).length > 0 ? meta : undefined }
+}

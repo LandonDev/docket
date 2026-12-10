@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest'
 import type { ServerFrame } from '@shared/contract'
 import {
   MAC_TOOL_DESCRIPTIONS,
@@ -32,6 +32,10 @@ import {
   handlePeerRequest,
   type PeerCallHandler
 } from './remote/peerCalls'
+import { loadClaudeSdk } from './claudeSdk'
+
+// The in-process servers build from the SDK a Claude start loads (claudeSdk.ts).
+beforeAll(() => loadClaudeSdk())
 
 /** Set: the Work thread's workspace may use the Mac (its Work settings name it). */
 const farDesktop = vi.hoisted(() => ({ allow: false }))

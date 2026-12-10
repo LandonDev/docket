@@ -36,3 +36,24 @@ export function onPerfMark(listener: (name: string, id: string | undefined) => v
     listeners.delete(listener);
   };
 }
+
+/** Resolves once each thread's transcript has drawn its first rows (`tc:transcript-blocks`, AgentTranscript.tsx), or after `ms`. */
+export function whenDrawn(ids: readonly string[], ms: number): Promise<void> {
+  const drawn = (id: string): boolean =>
+    performance.getEntriesByName("tc:transcript-blocks").some((mark) => (mark as PerformanceMark).detail?.sessionId === id);
+  const left = new Set(ids.filter((id) => !drawn(id)));
+  if (left.size === 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      off();
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    const off = onPerfMark((name, id) => {
+      if (name !== "transcript-blocks" || id === undefined) return;
+      left.delete(id);
+      if (left.size === 0) done();
+    });
+  });
+}

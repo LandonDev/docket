@@ -116,7 +116,12 @@ function installFocusHooks(): void {
   nativeAttention.onChange((present) => focusSignal.attention(present));
   // A hidden document shows no thread: its rows may wait for the host's window.
   focusSignal.visible(document.visibilityState === "visible");
-  document.addEventListener("visibilitychange", () => focusSignal.visible(document.visibilityState === "visible"));
+  // Hidden is told a task later: a document unloading (a reload, a close) goes hidden first and never runs that task,
+  // so no host hears what the closing socket clears anyway (src/main/server/focus.ts `drop`).
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") focusSignal.visible(true);
+    else setTimeout(() => focusSignal.visible(document.visibilityState === "visible"), 0);
+  });
   window.addEventListener("focus", () => focusSignal.window(true));
   window.addEventListener("blur", () => {
     setTimeout(() => focusSignal.window(document.hasFocus()), 0);

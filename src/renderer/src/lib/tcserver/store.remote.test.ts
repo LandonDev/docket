@@ -237,6 +237,24 @@ describe("remote profile: the list", () => {
   });
 });
 
+describe("remote profile: waiting on a first load", () => {
+  it("waits through a socket not yet open, where ensureLoaded settles at once", async () => {
+    link.pages = [[wireMeta({ id: "s1" })]];
+    link.events.set("s1", turns("s1", 1));
+    await boot(link);
+    link.connected = false;
+    await expect(sessionStore.ensureLoaded("s1", "boot")).rejects.toThrow(/not connected/);
+    let settled = false;
+    const waited = sessionStore.whenLoaded(["s1", "never-heard-of"], 60_000).then(() => (settled = true));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settled).toBe(false);
+    link.connected = true;
+    await sessionStore.ensureLoaded("s1", "boot");
+    await waited;
+    expect(sessionStore.get("s1")?.loaded).toBe(true);
+  });
+});
+
 describe("remote profile: pushes", () => {
   it("folds a coalesced events frame and merges a sessions frame", async () => {
     link.pages = [[wireMeta({ id: "s1" })]];

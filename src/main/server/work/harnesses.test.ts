@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { McpSdkServerConfigWithInstance, Options } from '@anthropic-ai/claude-agent-sdk'
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { beforeAll, afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import type { SessionMeta } from '@shared/events'
@@ -15,6 +15,10 @@ import { bridgeMcpConfig, setAppBridge, setAppToolsRegistry, setAppWork, withWor
 import type { SessionRegistry } from '../sessions'
 import type { WorkToolMount } from './ctx'
 import type { WorkTool } from './modules'
+import { loadClaudeSdk } from '../claudeSdk'
+
+// The in-process servers build from the SDK a Claude start loads (claudeSdk.ts).
+beforeAll(() => loadClaudeSdk())
 
 vi.mock('electron', () => ({ nativeImage: {} }))
 

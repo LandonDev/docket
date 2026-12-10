@@ -24,6 +24,8 @@ import { HISTORY_PAGE_ROWS } from "@server/shared/wireBudgets";
 import type { ContextUsage } from "../contextUsage";
 import { emptyThread } from "./todos";
 import { CatchUpLane } from "./catchUp";
+import { holdSecondPhase } from "./openPhase";
+import { whenDrawn } from "../perfMarks";
 import { openStamps } from "../openStamps";
 import type { EventRow, QueuedMessage, ServerPush, SessionMeta, SessionStatus, WireSessionMeta } from "./types";
 
@@ -1739,7 +1741,33 @@ class SessionStore {
         if (entry.loading === tracked) entry.loading = null;
       });
     entry.loading = tracked;
+    // A thread on the page is what the window waits for: the open's second phase asks once its rows are drawn
+    // (openPhase.ts), or 2 s after they came if they never draw (an empty thread).
+    if (this.onScreen(id) || this.mounted?.has(id)) holdSecondPhase(tracked.then(() => whenDrawn([id], 2_000)));
     return tracked;
+  }
+
+  /**
+   * Resolves once each of these threads has loaded, failed or gone, or after `ms`; starts no load. A host still
+   * connecting keeps a load waiting (`startLoad`), where `ensureLoaded` would have settled at once.
+   */
+  whenLoaded(ids: readonly string[], ms: number): Promise<void> {
+    const settled = (): boolean => ids.every((id) => {
+      const phase = this.entries.get(id)?.load.phase;
+      return phase === undefined || phase === "loaded" || phase === "failed" || phase === "gone";
+    });
+    if (settled()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        off();
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      const off = this.subscribe(() => {
+        if (settled()) done();
+      });
+    });
   }
 
   /** Loading from now (`fresh`) or still (keeping when it began), slow at SLOW_MS. */

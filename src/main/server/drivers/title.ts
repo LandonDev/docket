@@ -1,7 +1,7 @@
 import { tmpdir } from 'node:os'
-import { query } from '@anthropic-ai/claude-agent-sdk'
 import { harnessEnv, resolveClaude } from './binaries'
 import { oneShotBudget } from '../spawnBudget'
+import { loadClaudeSdk } from '../claudeSdk'
 
 /**
  * One-shot, tool-less text from the Claude SDK: thread titles, commit
@@ -23,7 +23,7 @@ async function generateNow(
   opts: { cwd?: string; model?: string }
 ): Promise<string | null> {
   try {
-    const cli = await resolveClaude()
+    const [cli, { query }] = await Promise.all([resolveClaude(), loadClaudeSdk()])
     const q = query({
       prompt,
       options: {

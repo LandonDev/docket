@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { afterOpen, markUsable, RELEASE_AFTER_MS, resetOpenPhase } from "./openPhase";
+import { afterOpen, holdSecondPhase, IDLE_TIMEOUT_MS, markUsable, RELEASE_AFTER_MS, resetOpenPhase } from "./openPhase";
 
 /** A link as afterOpen reads it: its id, whether its socket is up, and its closes. */
 function fakeLink(environmentId: string) {
@@ -34,6 +34,33 @@ describe("the second phase of a host's open", () => {
     markUsable();
     await flush();
     expect(ran).toEqual(["inbox", "dev servers"]);
+  });
+
+  it("waits for the first load of a thread on the page, and no longer than the release wait", async () => {
+    markUsable();
+    const link = fakeLink("box");
+    let answer!: () => void;
+    holdSecondPhase(new Promise<void>((resolve) => (answer = resolve)));
+    const ran: string[] = [];
+    afterOpen(link, () => void ran.push("inbox"));
+    await flush();
+    expect(ran).toEqual([]);
+    answer();
+    await flush();
+    expect(ran).toEqual(["inbox"]);
+
+    vi.useFakeTimers();
+    try {
+      holdSecondPhase(new Promise(() => {}));
+      afterOpen(link, () => void ran.push("doctor"));
+      await vi.advanceTimersByTimeAsync(RELEASE_AFTER_MS - 1);
+      expect(ran).toEqual(["inbox"]);
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS); // then its idle slot
+      expect(ran).toEqual(["inbox", "doctor"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("runs one task at a time on a remote host", async () => {

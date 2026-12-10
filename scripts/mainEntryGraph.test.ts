@@ -31,9 +31,12 @@ const HOST_READS_OF_WORK = [
 /**
  * Packages main loads only where they are used, never at boot: electron-updater builds the platform's updater as it
  * is read, which the box (never packaged) has no use for, so update.ts imports it at the first check (44 ms under node,
- * 2026-12-10). The Claude Agent SDK (104 ms) still loads at boot through the drivers, apptools.ts and orchestration.ts.
+ * 2026-12-10). The Claude Agent SDK (1.6 MB, 104 ms) loads at the first Claude start, title, completion or in-process
+ * server through src/main/server/claudeSdk.ts; everywhere else it is `import type`. The MCP SDK (bundled, 273 kB with
+ * the add-on client, 64 ms under node) loads in the add-on host's process and at an add-on's sign-in (oauthFlow.ts).
+ * A package names every module under it.
  */
-const NEVER_AT_BOOT = ['node_modules/electron-updater']
+const NEVER_AT_BOOT = ['node_modules/electron-updater', 'node_modules/@anthropic-ai/claude-agent-sdk', 'node_modules/@modelcontextprotocol/sdk']
 
 describe('the main entry, read from source', () => {
   const graph = entryGraph(resolve(__dirname, '..'), MAIN_ENTRY)
@@ -52,6 +55,7 @@ describe('the main entry, read from source', () => {
   })
 
   it('loads the packages named NEVER_AT_BOOT only where they are used', () => {
-    expect(NEVER_AT_BOOT.filter((id) => graph.has(id)).map((id) => chainTo(graph, id).join(' -> '))).toEqual([])
+    const banned = [...graph.keys()].filter((id) => NEVER_AT_BOOT.some((pkg) => id === pkg || id.startsWith(`${pkg}/`)))
+    expect(banned.map((id) => chainTo(graph, id).join(' -> '))).toEqual([])
   })
 })

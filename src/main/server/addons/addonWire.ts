@@ -122,3 +122,13 @@ export interface AddonHostLink {
   onExit(fn: (code: number | null) => void): void
 }
 export type SpawnAddonHost = () => AddonHostLink
+
+/** Each value of 4 characters or more of `secrets` replaced by `…`, longest first. */
+export function redact(text: string, secrets: Iterable<string>): string {
+  let out = text
+  for (const s of [...secrets].filter((s) => s.length >= 4).sort((a, b) => b.length - a.length)) out = out.split(s).join('…')
+  return out
+}
+
+/** A tool call's failure, worded for the agent. */
+export const errorResult = (text: string): AddonCallResult => ({ content: [{ type: 'text', text }], isError: true })

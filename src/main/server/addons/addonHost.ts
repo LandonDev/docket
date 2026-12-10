@@ -20,7 +20,7 @@ import {
   type AddonWireMessage,
   type SpawnAddonHost
 } from './addonWire'
-import { errorResult } from './downstream'
+import { errorResult } from './addonWire'
 import { resolveGrant, type AddonGrantSource } from './grants'
 
 /**

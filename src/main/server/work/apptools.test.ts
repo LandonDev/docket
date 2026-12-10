@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { WORK_SETTING_KEY } from '@shared/work'
 import { configureAddonScope, visibleAddons, WORK_UNSCOPED, workspaceIdOf } from '../addons/scope'
@@ -11,6 +11,10 @@ import { openDb, Store } from '../db'
 import { cancelMirrors } from '../mirror'
 import { setCrossHostAgents, setOrchestrationRegistry } from '../orchestration'
 import { SessionRegistry } from '../sessions'
+import { loadClaudeSdk } from '../claudeSdk'
+
+// The in-process servers build from the SDK a Claude start loads (claudeSdk.ts).
+beforeAll(() => loadClaudeSdk())
 
 vi.mock('electron', () => ({ nativeImage: {} }))
 vi.mock('../drivers', () => ({ BUILT_IN_DRIVERS: {} }))

@@ -6,7 +6,9 @@
  * `afterOpen`: an idle slot once the window's shell has painted from its primary host (`markUsable` at tc:ready)
  * or `RELEASE_AFTER_MS` after the first such task, whichever is first, so no saved host that never answers holds
  * it; one at a time on a remote host; and only while the transport that opened is still the live one, so nothing
- * is asked twice for one open, a route swapped with no close between included.
+ * is asked twice for one open, a route swapped with no close between included. A first load of a thread on the
+ * page holds it too until its rows are drawn (`holdSecondPhase`, store.ts): the inbox and the doctor never share the
+ * socket or the main thread with the rows the window is waiting for.
  */
 
 import { LOCAL_ENVIRONMENT_ID } from "../connection/registry";
@@ -46,6 +48,24 @@ function whenUsable(): Promise<void> {
   return new Promise((resolve) => usableWaiters.push(resolve));
 }
 
+/** First loads of the threads on the page, each settled: the second phase waits for them (at most RELEASE_AFTER_MS). */
+const holds = new Set<Promise<void>>();
+
+/** The second phase waits for this load of a thread on the page (store.ts `startLoad`). */
+export function holdSecondPhase(load: Promise<unknown>): void {
+  const settled = load.then(
+    () => undefined,
+    () => undefined,
+  );
+  holds.add(settled);
+  void settled.then(() => holds.delete(settled));
+}
+
+function whenHeld(): Promise<void> {
+  if (holds.size === 0) return Promise.resolve();
+  return Promise.race([Promise.all(holds).then(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, RELEASE_AFTER_MS))]);
+}
+
 function idleSlot(): Promise<void> {
   return new Promise((resolve) => {
     if (typeof requestIdleCallback === "function") requestIdleCallback(() => resolve(), { timeout: IDLE_TIMEOUT_MS });
@@ -83,10 +103,10 @@ export function afterOpen(link: OpenLink, task: Task): void {
     }
   };
   if (link.environmentId === LOCAL_ENVIRONMENT_ID) {
-    void whenUsable().then(idleSlot).then(run);
+    void whenUsable().then(whenHeld).then(idleSlot).then(run);
     return;
   }
-  const chain = (remoteChains.get(link.environmentId) ?? Promise.resolve()).then(whenUsable).then(idleSlot).then(run);
+  const chain = (remoteChains.get(link.environmentId) ?? Promise.resolve()).then(whenUsable).then(whenHeld).then(idleSlot).then(run);
   remoteChains.set(link.environmentId, chain);
 }
 
@@ -97,4 +117,5 @@ export function resetOpenPhase(): void {
   if (releaseTimer !== null) clearTimeout(releaseTimer);
   releaseTimer = null;
   remoteChains.clear();
+  holds.clear();
 }

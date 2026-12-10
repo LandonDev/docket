@@ -62,7 +62,12 @@
   providers' doctor run in an idle slot (at most `IDLE_TIMEOUT_MS`, 1 s)
   once the shell has painted from the primary host (`markUsable` at
   `tc:ready`) or `RELEASE_AFTER_MS` (3 s) after the first such task,
-  whichever is first, so a saved host that never answers holds nothing; a
+  whichever is first, so a saved host that never answers holds nothing;
+  then after the first load of every thread on the page has drawn its rows
+  (`holdSecondPhase` from store.ts `startLoad`, `whenDrawn` in
+  lib/perfMarks.ts; at most `RELEASE_AFTER_MS`) and one more idle slot, so the
+  inbox and the doctor never share the socket with the rows the window waits
+  for; a
   hidden window runs them at once; one at a time on a remote host; and only
   on the transport that queued them, with no close since (a route swapped
   with no close between asks once). One `doctor.get` answers both the

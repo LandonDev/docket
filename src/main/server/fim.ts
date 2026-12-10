@@ -1,4 +1,4 @@
-import { query } from '@anthropic-ai/claude-agent-sdk'
+import { loadClaudeSdk } from './claudeSdk'
 
 /**
  * AI ghost text (docs/PLAN-3.md M14): fill-in-the-middle through the Claude
@@ -41,6 +41,7 @@ ${tail(prefix, 2000)}<CURSOR>${head(suffix, 1000)}
 \`\`\``
   let text = ''
   try {
+    const { query } = await loadClaudeSdk()
     const q = query({
       prompt,
       options: {
