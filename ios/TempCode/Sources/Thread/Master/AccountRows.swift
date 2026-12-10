@@ -13,30 +13,35 @@ import TempCodeContract
 /// quieter line: the thread's name, then its words; what happened to a
 /// thread is a sentence with its glyph. His own message reads "You …" and
 /// lands on it in the chat.
-struct BoardAccountRow: View {
+///
+/// The row is drawn again only when what it draws from changed (`==`): its presses go through one reference
+/// (`BoardPresses`), never closures, which no two passes of the board could find equal.
+struct BoardAccountRow: View, Equatable {
     let item: BoardAccount.Item
     let feed: BoardFeed
     let now: Int
     /// The update the head held a moment ago, joining Updates as a newer one arrives while he looks.
     var rising = false
     /// Where a thread line's thread opens, at the row of its post or its decision where the host names one; nil
-    /// when the board no longer lists it.
-    let link: (String, Int?) -> Route?
+    /// when the board no longer lists it, and on a row that is no thread line.
+    var route: Route?
     let block: ActionBlock?
-    /// His message's row in the master's chat.
-    let onJump: (Int?) -> Void
-    /// A tap on one of the master's updates: the chat goes to where it was posted (its time, its row).
-    let onUpdate: (Int, Int) -> Void
-    let onMarkSeen: (Int) -> Void
-    /// His order to the master to sum its past updates up in one; nil on a host that has no such order.
-    var onSummarize: (() -> Void)?
+    /// The host has the order to sum the master's past updates up in one (it says so in each timeline answer):
+    /// the rule may offer Summarize.
+    var summarizes = false
     /// Why Summarize is off (`EnvironmentClient.summarizeBlock`): the host takes the order from his own key
     /// alone, so a key that may not approve has no such press.
     var summarizeBlock: ActionBlock?
-    let onOlder: (_ retry: Bool) -> Void
-    let onRetry: () -> Void
+    /// His presses on the row: an update or his own message (the chat goes there), Mark seen, Summarize, the
+    /// press for older pages and Retry.
+    let presses: BoardPresses
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .caption) private var timeColumn = MasterLayout.timeColumn
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.item == rhs.item && lhs.feed === rhs.feed && lhs.now == rhs.now && lhs.rising == rhs.rising && lhs.route == rhs.route
+            && lhs.block == rhs.block && lhs.summarizes == rhs.summarizes && lhs.summarizeBlock == rhs.summarizeBlock && lhs.presses === rhs.presses
+    }
 
     var body: some View {
         switch item {
@@ -57,7 +62,7 @@ struct BoardAccountRow: View {
             // jump the transcript to then"); from a host that names no row the update is plain.
             Group {
                 if let seq {
-                    Button { onUpdate(at, seq) } label: { row }
+                    Button { presses.send(.update(at: at, seq: seq)) } label: { row }
                         .buttonStyle(.pressableStatic)
                         .accessibilityHint(BoardAccount.updateHint)
                 } else {
@@ -68,7 +73,7 @@ struct BoardAccountRow: View {
             .modifier(ArrivalRise(active: rising))
             .modifier(SeenWatch(at: unseen ? at : nil, feed: feed))
             .accessibilityIdentifier(unseen ? "board-update-unseen" : "board-update")
-        case .said(_, let at, let who, let text, let mark, let sessionId, let seq):
+        case .said(_, let at, let who, let text, let mark, _, _):
             let line = timed(at, quiet: true) {
                 HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
                     saidMark(mark)
@@ -86,13 +91,13 @@ struct BoardAccountRow: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            if let route = sessionId.flatMap({ link($0, seq) }) {
+            if let route {
                 line.background(NavigationLink(value: route) { EmptyView() }.opacity(0))
             } else {
                 line
             }
         case .you(_, let at, let text, let seq):
-            Button { onJump(seq) } label: {
+            Button { presses.send(.jump(seq)) } label: {
                 timed(at, quiet: true) {
                     // "You" on its own line over his words, on their edge.
                     VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
@@ -142,7 +147,7 @@ struct BoardAccountRow: View {
                 Text(BoardAccount.failedWords)
                     .textStep(.meta, tint: Tint.destructiveText)
                 Spacer(minLength: Layout.rowGap)
-                PillButton(BoardAccount.retryWords, icon: .arrowClockwise, action: onRetry)
+                PillButton(BoardAccount.retryWords, icon: .arrowClockwise) { presses.send(.retryFeed) }
             }
             .padding(.horizontal, Layout.textEdge)
             .frame(minHeight: Layout.rowHeight)
@@ -228,7 +233,7 @@ struct BoardAccountRow: View {
         // A key that may only read takes the split as any other and has neither press; a host out of reach keeps
         // them, off, until it is back.
         let readOnly = block.map { !$0.isTransient } ?? false
-        let press = Button(BoardAccount.markSeenWords) { onMarkSeen(newest) }
+        let press = Button(BoardAccount.markSeenWords) { presses.send(.markSeen(newest)) }
             .tcButton(.ghost, size: .small)
             // Its two words stay on one line at every text size: the hairline is what gives way.
             .fixedSize()
@@ -241,7 +246,7 @@ struct BoardAccountRow: View {
         // twice, and a refusal leaves it to press again.
         // The account's word (`BoardAccount.Input.ordering`): the rule and its busy press read one thing.
         let busy = summarizing
-        let sum = onSummarize.flatMap { summarize && (summarizeBlock?.isTransient ?? true) ? $0 : nil }
+        let sum: (() -> Void)? = summarizes && summarize && (summarizeBlock?.isTransient ?? true) ? { presses.send(.summarize) } : nil
         let summarizePress = sum.map { sum in
             Button(action: sum) {
                 // The word keeps its place while the spinner shows, so nothing beside it moves.
@@ -316,7 +321,7 @@ struct BoardAccountRow: View {
 
     /// The press that reads on: older pages of the history, or what is new to him still on the host.
     private func older(busy: Bool, unseen: Bool) -> some View {
-        Button { onOlder(feed.reader.olderFailed) } label: {
+        Button { presses.send(.older(retry: feed.reader.olderFailed)) } label: {
             HStack(spacing: Layout.rowGap) {
                 ZStack {
                     if busy {
@@ -431,15 +436,32 @@ private struct RuleWatch: ViewModifier {
 struct SeenWatch: ViewModifier {
     let at: Int?
     let feed: BoardFeed
+    /// Where the row last said it is: told to the feed again if the row turns unseen without moving.
+    @State private var place = Place()
 
+    /// One row's frame, kept outside what the row is drawn from: writing it draws nothing again.
+    private final class Place {
+        var frame: CGRect?
+    }
+
+    /// One shape whether or not the row is watched. A row that turns seen (its dwell ends, Mark seen, a summary
+    /// lands) keeps its identity: its press, its entrance and its measured height stay, where two shapes made
+    /// every such row a new view and the list measured each again in one pass.
     func body(content: Content) -> some View {
-        if let at {
-            content
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { feed.rowFrame(at, $0) }
-                .onDisappear { feed.rowFrame(at, nil) }
-        } else {
-            content
-        }
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                place.frame = frame
+                if let at { feed.rowFrame(at, frame) }
+            }
+            .onChange(of: at) { was, now in
+                // Seen: the row is no longer one whose place counts. Unseen again: it is where it last said.
+                if let was { feed.rowFrame(was, nil) }
+                if let now { feed.rowFrame(now, place.frame) }
+            }
+            .onDisappear {
+                place.frame = nil
+                if let at { feed.rowFrame(at, nil) }
+            }
     }
 
     /// The list's frame below the top bar. The thread screen measures the dock itself: the pager can already

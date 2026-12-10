@@ -6,8 +6,10 @@ import TempCodeContract
 /// (This thread reads the route and offers Route automatically, or for a
 /// held provider takes his pick of an account; Project and Workspace pin),
 /// and the provider's accounts as rows with a headroom bar each. Reads the host's live snapshot; pins show at once and revert with
-/// the reason when the host refuses. docs/IOS-DESIGN.md "The account chip
-/// and menu".
+/// the reason when the host refuses. A held thread's rows take his pick only
+/// between turns (`AccountPick`): while its turn is live the host refuses a
+/// move, so the rows read and the line under the scope says when they open.
+/// docs/IOS-DESIGN.md "The account chip and menu".
 struct AccountMenu: View {
     let client: EnvironmentClient
     let session: SessionMeta
@@ -62,7 +64,10 @@ struct AccountMenu: View {
         let scopes = AccountMenuModel.scopes(session: session, project: project, workspace: workspace, provider: scope.provider)
         let accounts = client.providerAccounts(scope)
         let pinOnScreen = pinned(scopeKind, provider: scope.provider, project: project, workspace: workspace)
-        let picks = AccountMenuModel.picksAccount(scope: scope, kind: scopeKind)
+        let held = AccountMenuModel.picksAccount(scope: scope, kind: scopeKind)
+        // The host refuses a held thread's move while its turn is live: the rows read until it ends.
+        let picks = held && AccountPick.open(status: session.status)
+        let closed: String? = held && !picks ? AccountPick.closedLine : nil
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 if let source = scope.sourceLine {
@@ -73,7 +78,7 @@ struct AccountMenu: View {
                 if scopes.count > 1 {
                     TCSegmented("Scope", selection: $scopeKind, options: scopes.map { ($0, $0.title) })
                 }
-                ReasonLine(text: reason ?? blockLine, tone: reason == nil ? .secondary : reasonTone)
+                ReasonLine(text: reason ?? closed ?? blockLine, tone: reason == nil ? .secondary : reasonTone)
             }
             .padding(.horizontal, Layout.textEdge)
             .padding(.top, 8)
@@ -85,7 +90,7 @@ struct AccountMenu: View {
                         let checked = pending.map { $0.kind == scopeKind ? row.name == $0.name : row.checked } ?? row.checked
                         Group {
                             if picks, case .account(let name, let shortName, _, _) = row.kind {
-                                // A held thread's pick: it moves from its next start.
+                                // A held thread's pick, between turns: it moves from its next start.
                                 Button { pick(name, shortName: shortName, sessionId: session.id) } label: {
                                     AccountRow(row: row, checked: checked, appeared: appeared)
                                 }
@@ -176,7 +181,13 @@ struct AccountMenu: View {
             say(block.text(now: Date().timeIntervalSince1970 * 1000), tone: .secondary)
             return
         }
-        guard name != (client.session(sessionId) ?? session).account else { return }
+        let live = client.currentSession(sessionId) ?? session
+        // A turn that began after the rows were drawn: the host would refuse, so the line says when instead.
+        guard AccountPick.open(status: live.status) else {
+            say(AccountPick.closedLine, tone: .secondary)
+            return
+        }
+        guard name != live.account else { return }
         pending = PendingPin(kind: .thread, name: name)
         reason = nil
         Task {
@@ -212,6 +223,62 @@ struct AccountMenu: View {
     private func say(_ text: String, tone: ReasonLine.Tone) {
         reasonTone = tone
         reason = text
+    }
+}
+
+/// The account chip with its tap handed up: what the thread header's line draws, in the chip's own look
+/// (AccountChip.swift). The sheet it asks for hangs off the header, outside the forms the line is fitted in, so
+/// the line fitting again never closes it. It loads the host's accounts and catalog as the chip does. Nothing
+/// renders for a provider whose threads name no account.
+struct AccountChipButton: View {
+    let client: EnvironmentClient
+    let session: SessionMeta
+    let open: () -> Void
+
+    var body: some View {
+        Group {
+            if let scope = client.accountScope(session) {
+                chip(scope)
+            }
+        }
+        .task(id: client.status.transport) {
+            guard client.status.transport == .open else { return }
+            // The catalog names a Meta row, whose accounts are Meta's keys; the
+            // snapshot names the harnesses with logins of their own.
+            async let catalog = client.loadCatalog()
+            await client.loadAccounts()
+            _ = await catalog
+        }
+    }
+
+    private func chip(_ scope: AccountScope) -> some View {
+        let accounts = client.providerAccounts(scope)
+        let label = AccountName.chipLabel(scope: scope, accounts: accounts)
+        return Button(action: open) {
+            HStack(spacing: TranscriptMetrics.wordGap) {
+                if let label {
+                    Circle()
+                        .fill(AccountColor.of(scope.shown, in: accounts))
+                        .frame(width: Layout.dotSize, height: Layout.dotSize)
+                }
+                Text(label ?? "Auto")
+                    .transcriptType(TranscriptType.detail, weight: label == nil ? .regular : .medium)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            // The header's bar sets the height; the touch reaches 44 pt both ways around the words.
+            .padding(.horizontal, TranscriptMetrics.wordGap)
+            .frame(minWidth: Layout.rowHeight)
+            .touchOutset(top: AccountChip.hitOutset, bottom: AccountChip.hitOutset)
+        }
+        .buttonStyle(.pressableStatic)
+        .accessibilityLabel("Account: \(label ?? "Auto")")
+        .accessibilityHint(scope.sourceLine ?? "")
+        .onAppear {
+            #if DEBUG
+            if TestHooks.open == "account" { open() }
+            #endif
+        }
     }
 }
 

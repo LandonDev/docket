@@ -12,9 +12,12 @@ import TempCodeContract
 /// leaves on a fade, the box gliding down after it. The photos of the next
 /// turn and a picked model sit above the box while there are any. The soft
 /// edge under the bar (`BottomEdgeFade`) is the dock's own background, so in
-/// two-pane it spans the chat column the dock sits under and nothing else.
-/// The screen owns the composer's focus (`focused`) for the segment bar
-/// rule, and `seed` is the proof's `draft:` text, typed into the field once.
+/// two-pane it spans the chat column the dock sits under and nothing else;
+/// it is the dock's one material, and the band that keeps the box's lower
+/// half and the row on the column's ground is flat colour (`DockGround`).
+/// The screen owns the composer's focus (`focused`, a plain flag the field's
+/// text view follows and writes) for the segment bar rule, and `seed` is the
+/// proof's `draft:` text, typed into the field once.
 /// Of its session it holds the chrome alone (`ComposerChrome`), and it is
 /// drawn again only when one of the things it compares changed: a meta that
 /// moves none of them (the activity line, the time) leaves the dock as it is.
@@ -23,7 +26,7 @@ struct BottomDock: View, Equatable {
     let sessionId: String
     let chrome: ComposerChrome
     let dock: DockState
-    let focused: FocusState<Bool>.Binding
+    let focused: Binding<Bool>
     /// The screen's width class: regular keeps the slot's room reserved.
     var regularWidth = false
     var seed: String?
@@ -91,11 +94,13 @@ struct BottomDock: View, Equatable {
         }
         // The soft edge alone ramps over the dock's whole height, and with the keyboard up
         // that height runs down behind the keys, so the row under the box stood on a
-        // see-through band. The solid band from the box's middle down keeps the box's lower
-        // half and the row under it on the column's ground; its ramp sits behind the box.
+        // see-through band. The band from the box's middle down keeps the box's lower half
+        // and the row under it on the column's ground; its ramp sits behind the box. It is
+        // flat colour: a second material here was one more blur to redraw under every
+        // scrolled frame and to resize on every line the field wraps.
         .background(alignment: .bottom) {
             if backing != .solid {
-                BottomEdgeFade(solid: true)
+                DockGround()
                     .frame(height: Self.groundBand)
             }
         }
@@ -107,6 +112,27 @@ struct BottomDock: View, Equatable {
         .onChange(of: occupies, initial: true) { if !occupies { LayoutProbe.note("slot.frame", "none") } }
         #endif
         .animation(reduceMotion ? (occupies ? Motion.fast : nil) : (occupies ? Motion.layout : Motion.fast), value: occupies)
+    }
+}
+
+/// The column's ground under the lower half of the dock, as flat colour: clear at its top, the ground itself
+/// `BottomEdgeFade.lead` further down, and from there to the screen's edge (behind the keys while the keyboard is up).
+/// On an iPad it spans the column past a capped dock's sides, as the fade does (`bottomFadeReach`).
+private struct DockGround: View {
+    @Environment(\.columnGround) private var ground
+    @Environment(\.bottomFadeReach) private var reach
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [ground.color.opacity(0), ground.color], startPoint: .top, endPoint: .bottom)
+                .frame(height: BottomEdgeFade.lead)
+            ground.color
+        }
+        .padOnly { $0.padding(.horizontal, -reach) }
+        .padding(.top, -BottomEdgeFade.lead)
+        .ignoresSafeArea(edges: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -128,17 +154,19 @@ struct BottomDock: View, Equatable {
 /// cannot act, the field carries the reason in place of its placeholder,
 /// `+` and the button leave and nothing sends. A light tap on send and on a
 /// queue, a selection tick when the hold turns into a queue, never on typing.
-/// The typed text lives in a `ComposerDraft` the bar owns: the field alone
-/// reads it (`ComposerField`), and the bar reads whether the box has content,
-/// so a key that leaves the box neither newly empty nor newly filled runs
-/// the field's body and no other.
+/// The typed text lives in a `ComposerDraft` the bar owns, and the field is
+/// a text view that keeps its own copy (`ComposerTextField`): a key runs no
+/// body at all. Whether the box has words is read by the button's own view
+/// and by one small watcher (`ComposerSendButton`, `ContentWatch`), never by
+/// this body, so the first key and the last one deleted run those two and
+/// leave the bar, the box and the row as they were.
 struct ComposerBar: View {
     let client: EnvironmentClient
     let sessionId: String
     let chrome: ComposerChrome
     let dock: DockState
-    /// The screen's focus state: it reads it for the segment bar rule in compact height.
-    let focused: FocusState<Bool>.Binding
+    /// The screen's flag for the field's focus: it reads it for the segment bar rule in compact height.
+    let focused: Binding<Bool>
     /// DEBUG proof: text to type into the field and focus, once, without sending.
     var seed: String?
     /// What is typed. Owned here, above every pose branch, so a fold keeps it.
@@ -155,7 +183,7 @@ struct ComposerBar: View {
     @State private var sentCount = 0
     /// The thread's model until the person picks another; the pick rides
     /// on the next send and the choice follows the thread again.
-    @State private var choice = CatalogChoice(provider: .claude, model: "", reasoning: nil)
+    @State private var choice: CatalogChoice
     /// The photos of the next turn, each uploading as soon as it is picked.
     @State private var uploads: [PhotoUpload] = []
     @State private var picking = false
@@ -175,8 +203,20 @@ struct ComposerBar: View {
     /// Photos per turn.
     static let maxPhotos = 4
 
-    /// A chip is words a send carries: alone in the box it sends, as on the desktop.
-    private var hasText: Bool { draft.hasContent || hasChips }
+    /// The first frame draws what is already known: the thread's own model with the catalog this host last gave
+    /// (no spinner that then fades into the name), and a key that cannot act or a halted host as the flat box
+    /// (never the glass one first). A dropped link still waits out its grace (`settleBlock`).
+    init(client: EnvironmentClient, sessionId: String, chrome: ComposerChrome, dock: DockState, focused: Binding<Bool>, seed: String? = nil) {
+        self.client = client
+        self.sessionId = sessionId
+        self.chrome = chrome
+        self.dock = dock
+        self.focused = focused
+        self.seed = seed
+        _choice = State(initialValue: CatalogChoice(provider: chrome.provider ?? .claude, model: chrome.model ?? "", reasoning: chrome.reasoning, catalog: client.catalog))
+        _block = State(initialValue: client.operateBlock.flatMap { $0.isTransient ? nil : $0 })
+    }
+
     /// This thread's chips, waiting for the send (a Work thread's only: a code thread's box holds none).
     private var chipBox: ChipBox { ComposerChips.shared.box(environmentId: client.environment.id, sessionId: sessionId) }
     private var hasChips: Bool { chrome.work && !chipBox.chips.isEmpty }
@@ -188,17 +228,17 @@ struct ComposerBar: View {
     /// A turn is open (a watching master's is not): the button pauses or steers.
     private var turnOpen: Bool { ComposerRules.busy(status: chrome.status, sending: dock.sending) }
 
-    /// What the button does now.
-    private var intent: ComposerIntent {
-        ComposerRules.intent(status: chrome.status, sending: dock.sending, hasText: hasText, hasPhotos: hasPhotos, holding: holding)
-    }
-
-    private var offersQueue: Bool { ComposerRules.offersQueue(status: chrome.status, sending: dock.sending, hasText: hasText, hasPhotos: hasPhotos) }
-
     /// Every photo is on the host; one still going up or failed holds the send (never Pause).
     private var photosSettled: Bool { uploads.allSatisfy { $0.committed != nil } }
 
-    private var enabled: Bool { block == nil && ComposerRules.enabled(intent, hasText: hasText, hasPhotos: hasPhotos, photosSettled: photosSettled, inFlight: busy) }
+    /// What the button reads besides the typed words (`ComposerSend`): built here without the draft, joined with it
+    /// in the button's own view.
+    private var sendFacts: ComposerSend {
+        ComposerSend(status: chrome.status, sending: dock.sending, hasChips: hasChips, hasPhotos: hasPhotos, photosSettled: photosSettled, inFlight: busy, blocked: block != nil)
+    }
+
+    /// What the button does now: read at a tap or a key, never in the body.
+    private var intent: ComposerIntent { sendFacts.intent(words: draft.hasContent, holding: holding) }
 
     /// `+`: the key operates and the host is reachable.
     private var canAttach: Bool { block == nil && client.environment.allows(.operate) }
@@ -231,10 +271,16 @@ struct ComposerBar: View {
                     .transition(Motion.appear(reduced: reduceMotion))
             }
             VStack(spacing: ComposerMetrics.rowGap) {
-                TCGlassContainer {
-                    box
-                }
+                // One glass shape needs no container: that is for siblings that merge.
+                box
                 ComposerRowView(client: client, sessionId: sessionId, chrome: chrome, dock: dock, choice: choice)
+            }
+        }
+        // A hold whose text went (or whose turn ended) is no hold, and an unsent draft holds the Work tab's first
+        // place of the day (WorkTab.holdsDraft): both turn on whether the box has words, read in a view of its own.
+        .background {
+            ContentWatch(draft: draft, send: sendFacts, holding: $holding) { unsent in
+                UnsentThreads.shared.set(environmentId: client.environment.id, sessionId: sessionId, unsent: unsent)
             }
         }
         .animation(reduceMotion ? nil : Motion.collapse, value: uploads.isEmpty)
@@ -253,10 +299,6 @@ struct ComposerBar: View {
         }
         // The note says what happened to the last message; the turn ending says the rest.
         .onChange(of: turnOpen) { _, open in if !open { queuedNote = false } }
-        // A hold whose text went (or whose turn ended) is no hold.
-        .onChange(of: offersQueue) { _, offers in if !offers { holding = false } }
-        // An unsent draft holds the Work tab's first place of the day (WorkTab.holdsDraft).
-        .onChange(of: hasText || hasPhotos, initial: true) { _, unsent in UnsentThreads.shared.set(environmentId: client.environment.id, sessionId: sessionId, unsent: unsent) }
         .task(id: client.operateBlock) { await settleBlock() }
         // The `@` asker, once the thread is known to be Work's: it asks this thread's host and words what it could not search.
         .onChange(of: chrome.work, initial: true) {
@@ -312,16 +354,16 @@ struct ComposerBar: View {
     /// (`ChipDrag`: a file, a person, a held item), exactly as an `@` pick does.
     private var box: some View {
         ComposerBox(placeholder: placeholder, draft: draft, focused: focused, blocked: block.map { $0.sendText(now: Date().timeIntervalSince1970 * 1000, host: client.environment.name) }, canAttach: canAttach, attachEnabled: uploads.count < Self.maxPhotos, also: also, onAttach: { picking = true }) {
-            ComposerButton(intent: intent, enabled: enabled, offersQueue: offersQueue, holding: $holding, reduced: reduceMotion, onTap: act, onQueue: queue)
+            ComposerSendButton(draft: draft, send: sendFacts, holding: $holding, reduced: reduceMotion, onTap: act, onQueue: queue)
         }
         .dropDestination(for: ChipDrag.self) { drags, _ in
             guard chrome.work, block == nil else { return false }
             return drags.reduce(false) { added, drag in chipBox.add(drag.chip) || added }
         }
         // A hardware Return (⌘Return under the spike's flag) is the button's tap, Send or Steer with its checks; never
-        // Pause (Desk/DeskCommands.swift `ComposerReturnKeys`, on the field). Read at the key, never in this body. On the
-        // iPad alone; Escape there shuts the mention list.
-        .composerReturn(ComposerReturnAction(canSend: { enabled && intent != .pause }, mentionListOpen: { offersMentions && MentionShut.open(draft) }, send: act, shutMention: { MentionShut.shut(draft) }))
+        // Pause (the field's own presses, ComposerTextView.swift). Read at the key, never in this body. On the iPad
+        // alone; Escape there shuts the mention list.
+        .composerReturn(ComposerReturnAction(canSend: { sendFacts.returnSends(words: draft.hasContent, holding: holding) }, mentionListOpen: { offersMentions && MentionShut.open(draft) }, send: act, shutMention: { MentionShut.shut(draft) }))
     }
 
     /// A master's picks for the box; nil on any other thread.
@@ -461,13 +503,15 @@ struct ComposerBar: View {
         alsoTo = []
         let registry = app.registry
         Task {
+            // The box takes the next message as soon as his own went: the copies below are not waited for.
             defer { busy = false }
             do {
                 try await deliver(body, settings, attachments)
                 // The pick went with the turn; the chips follow the thread's model again once its push lands.
                 choice.release()
-                // His own send went: the same words to each picked master, each through its own host.
-                if !also.isEmpty { await AlsoSendRun.run(also, text: body, registry: registry) }
+                // His own send went: the same words to each picked master, each through its own host, in a task
+                // of their own. A far host that is slow to answer holds its copy and nothing here.
+                if !also.isEmpty { Task { await AlsoSendRun.run(also, text: body, registry: registry) } }
             } catch {
                 if !typed.isEmpty { draft.restore(typed) }
                 chipBox.restore(chips)
@@ -489,6 +533,42 @@ struct ComposerBar: View {
                 failure = ActionError.wrap(error).message
             }
         }
+    }
+}
+
+/// The thread's button with what it reads: the one view outside the field that reads whether the box has words
+/// (`ComposerDraft.hasContent`, assigned only when it flips). The first key turns Send on here and the bar around
+/// it stays as it was; every other fact comes from the bar already joined (`ComposerSend`).
+private struct ComposerSendButton: View {
+    let draft: ComposerDraft
+    let send: ComposerSend
+    @Binding var holding: Bool
+    let reduced: Bool
+    let onTap: () -> Void
+    let onQueue: () -> Void
+
+    var body: some View {
+        let words = draft.hasContent
+        ComposerButton(intent: send.intent(words: words, holding: holding), enabled: send.enabled(words: words, holding: holding), offersQueue: send.offersQueue(words: words), holding: $holding, reduced: reduced, onTap: onTap, onQueue: onQueue)
+    }
+}
+
+/// What the bar does when the box's content flips, in a view that draws nothing: the long press's hold ends once a
+/// tap would no longer steer, and the thread is marked as holding an unsent draft or not. It reads the draft so
+/// the bar's body does not.
+private struct ContentWatch: View {
+    let draft: ComposerDraft
+    let send: ComposerSend
+    @Binding var holding: Bool
+    let unsent: (Bool) -> Void
+
+    var body: some View {
+        let words = draft.hasContent
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: send.offersQueue(words: words)) { _, offers in if !offers { holding = false } }
+            .onChange(of: send.unsent(words: words), initial: true) { _, unsent in self.unsent(unsent) }
     }
 }
 
@@ -617,22 +697,48 @@ struct ComposerButton: View {
 /// the bottom line as the field grows. `blocked` is the reason the key or
 /// the link cannot act: it takes the placeholder's place, the field is
 /// off, and `+` and the button leave. A tap on the padding focuses the field.
-/// The box holds the draft and never reads its text: the field inside does
-/// (`ComposerField`), so a key runs that one body.
+/// The box holds the draft and never reads its text. Its field is one of
+/// two, by who holds the focus (`ComposerFocus`): a thread's is the text view
+/// (`ComposerTextField`), where a key runs no body; a project's draft and a
+/// chat's reply keep the system's field (`ComposerField`), where a key runs
+/// that one body.
 struct ComposerBox<Trailing: View>: View {
     let placeholder: String
     let draft: ComposerDraft
-    let focused: FocusState<Bool>.Binding
-    var blocked: String?
-    var canAttach = true
-    var attachEnabled = true
+    private let focus: ComposerFocus
+    let blocked: String?
+    let canAttach: Bool
+    let attachEnabled: Bool
     /// A master's: `+` is a menu that ends in Also send to, and the picks show as one line over the field.
-    var also: AlsoPicks?
+    let also: AlsoPicks?
     let onAttach: () -> Void
-    @ViewBuilder let button: Trailing
+    let button: Trailing
     /// `+` at the text size in use: 28 pt at the default, never past the touch's 44.
     @ScaledMetric(relativeTo: .subheadline) private var scaledSide = ComposerMetrics.control
     private var side: CGFloat { ComposerMetrics.side(scaledSide) }
+
+    /// The box over the system's field, its focus the caller's `@FocusState` (a project's draft, a chat's reply).
+    init(placeholder: String, draft: ComposerDraft, focused: FocusState<Bool>.Binding, blocked: String? = nil, canAttach: Bool = true, attachEnabled: Bool = true, also: AlsoPicks? = nil, onAttach: @escaping () -> Void, @ViewBuilder button: () -> Trailing) {
+        self.init(placeholder: placeholder, draft: draft, focus: .system(focused), blocked: blocked, canAttach: canAttach, attachEnabled: attachEnabled, also: also, onAttach: onAttach, button: button())
+    }
+
+    /// The box over the text view, its focus a plain flag of the caller's: true makes the field take the keys,
+    /// false lets them go, and the field writes it when it takes or loses them by itself (a thread's composer).
+    init(placeholder: String, draft: ComposerDraft, focused: Binding<Bool>, blocked: String? = nil, canAttach: Bool = true, attachEnabled: Bool = true, also: AlsoPicks? = nil, onAttach: @escaping () -> Void, @ViewBuilder button: () -> Trailing) {
+        self.init(placeholder: placeholder, draft: draft, focus: .flag(focused), blocked: blocked, canAttach: canAttach, attachEnabled: attachEnabled, also: also, onAttach: onAttach, button: button())
+    }
+
+    private init(placeholder: String, draft: ComposerDraft, focus: ComposerFocus, blocked: String?, canAttach: Bool, attachEnabled: Bool, also: AlsoPicks?, onAttach: @escaping () -> Void, button: Trailing) {
+        self.placeholder = placeholder
+        self.draft = draft
+        self.focus = focus
+        self.blocked = blocked
+        self.canAttach = canAttach
+        self.attachEnabled = attachEnabled
+        self.also = also
+        self.onAttach = onAttach
+        self.button = button
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -649,7 +755,7 @@ struct ComposerBox<Trailing: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(ComposerSurface(off: blocked != nil))
         .contentShape(RoundedRectangle.corner(ComposerMetrics.radius))
-        .onTapGesture { if blocked == nil { focused.wrappedValue = true } }
+        .onTapGesture { if blocked == nil { focus.take() } }
         .animation(Motion.crossFade, value: also?.picked.isEmpty ?? true)
     }
 
@@ -694,7 +800,12 @@ struct ComposerBox<Trailing: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    ComposerField(draft: draft, prompt: placeholder, label: "Message", focused: focused, off: false)
+                    switch focus {
+                    case .system(let focused):
+                        ComposerField(draft: draft, prompt: placeholder, label: "Message", focused: focused, off: false)
+                    case .flag(let focused):
+                        ComposerTextField(draft: draft, prompt: placeholder, label: "Message", focused: focused)
+                    }
                 }
             }
             .padding(.vertical, ComposerMetrics.fieldPad)
@@ -704,6 +815,22 @@ struct ComposerBox<Trailing: View>: View {
                 button
                     .transition(.opacity)
             }
+        }
+    }
+}
+
+/// Who holds a composer field's focus. SwiftUI's focus state reaches its own fields and not a text view's first
+/// responder, so the two fields are told apart by the binding the caller has: `system` is a `@FocusState`'s, over the
+/// system's field; `flag` is a plain flag the text view follows and writes.
+private enum ComposerFocus {
+    case system(FocusState<Bool>.Binding)
+    case flag(Binding<Bool>)
+
+    /// A tap on the box's padding: the field takes the keys.
+    func take() {
+        switch self {
+        case .system(let focused): focused.wrappedValue = true
+        case .flag(let focused): focused.wrappedValue = true
         }
     }
 }
@@ -727,8 +854,9 @@ private struct ComposerSurface: ViewModifier {
     }
 }
 
-/// The field alone: the one view that reads the draft's text, so a key runs
-/// this body and nothing around it. The setter hands the draft what the
+/// The system's field, for a project's draft and a chat's reply (a thread's
+/// is `ComposerTextField`): the one view that reads the draft's text, so a
+/// key runs this body and nothing around it. The setter hands the draft what the
 /// system gave it, at once and as it is (`ComposerDraft.type`); a paste of
 /// more than one line eases the height and a keystroke snaps it
 /// (`ComposerHeight.eases`).

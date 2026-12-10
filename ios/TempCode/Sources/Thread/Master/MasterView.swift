@@ -19,34 +19,41 @@ import TempCodeContract
 /// (`batch.seen`): the split is drawn from the mark as it stood when the
 /// board came on screen, and an update is seen once it has been before him.
 /// Nothing animates on the first paint.
-struct MasterView: View {
+///
+/// What it costs. This view reads the host (`readBoard`) and holds the
+/// board's own state, its sheets and its alerts; what is drawn is `BoardBody`,
+/// from one value (`BoardSnapshot`). While its page is off screen the view
+/// reads nothing that moves and draws the value it last read (`BoardGate`),
+/// so the host's session list, published several times a second, costs the
+/// page nothing. On screen a pass whose value is the one before draws
+/// nothing again, and a row is drawn again only when its own part changed.
+struct MasterView: View, Equatable {
     let client: EnvironmentClient
     let sessionId: String
-    let session: SessionMeta?
-    /// The page is in view. Off screen (the pager's other page) the board asks nothing.
-    var onScreen = true
-    /// The answer to what the master asked goes in its chat: the thread screen brings it forward.
-    var onReply: () -> Void = {}
-    /// A notice opened the board at a row: the thread screen brings the board forward.
-    var onShow: () -> Void = {}
-    /// He began or ended selecting: the select foot takes the dock's place, so the thread screen puts the dock away.
-    var onSelecting: (Bool) -> Void = { _ in }
-    /// His own message in the account: the thread screen brings the chat forward at that row.
-    var onJump: (Int) -> Void = { _ in }
+    /// The page is in view. Off screen (the pager's other page) the board asks nothing and reads nothing that
+    /// moves: it stays as it was last drawn.
+    let onScreen: Bool
     /// The board is the page shown and the pager is at rest on it (`ThreadPose.pageAtRest`): part way through a
     /// swipe, nothing on it counts as read.
-    var atRest = true
-    /// Where the dock starts, or the safe foot of the board's column when Chat is beside it.
-    let boardBottom: CGFloat
+    let atRest: Bool
+    /// The dock that lies under the board's list, whose top the thread screen keeps; nil where none does (Chat
+    /// beside the board on an iPad), and the list is then readable to its own foot. Sampled by the feed when
+    /// it judges what he can read (`BoardFeed.under`): no body reads it, so a line wrap in the composer or a
+    /// frame of the keyboard draws nothing here.
+    let dockEdge: DockEdge?
+    /// What the board asks of the thread screen: the chat brought forward to answer or at a row, the board
+    /// brought forward for a notice, the dock put away while he selects.
+    let actions: MasterActions
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    /// The page's ground: a pinned heading stands on it, so rows pass under cleanly.
-    @Environment(\.columnGround) private var ground
     @State private var opened: MasterBoard.Opened
     /// The master's account: its pages, its seen and unseen split, its folds.
     @State private var feed: BoardFeed
+    /// What the board last read of its host, held while its page is off screen.
+    @State private var gate = BoardGate()
+    /// His presses on the board's rows and head, which come back to `took`.
+    @State private var presses = BoardPresses()
     /// The steps whose console he opened.
     @State private var openSteps: Set<String> = []
     @State private var sheet: MasterSheet?
@@ -62,26 +69,27 @@ struct MasterView: View {
     @State private var reveal: Reveal?
     /// The limit rows with a press out.
     @State private var pressing: Set<String> = []
-    /// His finger is on the list: Working is not ordered again under it.
-    @State private var fingerDown = false
     /// The threads he ticked while he selects; nil at rest.
     @State private var selection: MasterBoard.Selection?
     /// The reviews "End reviews and land" asked to end, waiting for his confirm.
     @State private var ending: [MasterBoard.OrderThread] = []
 
-    init(client: EnvironmentClient, sessionId: String, session: SessionMeta?, onScreen: Bool = true, atRest: Bool = true, boardBottom: CGFloat, onReply: @escaping () -> Void = {}, onShow: @escaping () -> Void = {}, onSelecting: @escaping (Bool) -> Void = { _ in }, onJump: @escaping (Int) -> Void = { _ in }) {
+    init(client: EnvironmentClient, sessionId: String, onScreen: Bool, atRest: Bool, dockEdge: DockEdge?, actions: MasterActions) {
         self.client = client
         self.sessionId = sessionId
-        self.session = session
         self.onScreen = onScreen
         self.atRest = atRest
-        self.boardBottom = boardBottom
-        self.onReply = onReply
-        self.onShow = onShow
-        self.onSelecting = onSelecting
-        self.onJump = onJump
+        self.dockEdge = dockEdge
+        self.actions = actions
         _opened = State(initialValue: BoardMemory.view(client.environment.id, sessionId).opened)
         _feed = State(initialValue: BoardFeeds.of(client, sessionId))
+    }
+
+    /// What the thread screen hands the board, and nothing of what the board keeps: with one `MasterActions` and
+    /// one `DockEdge` for the screen's life, a pass of the screen that moves neither flag finds the board equal.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.client === rhs.client && lhs.sessionId == rhs.sessionId && lhs.onScreen == rhs.onScreen && lhs.atRest == rhs.atRest
+            && lhs.dockEdge === rhs.dockEdge && lhs.actions === rhs.actions
     }
 
     private static var nowMs: Int { Int(Date.now.timeIntervalSince1970 * 1000) }
@@ -102,81 +110,30 @@ struct MasterView: View {
     }
 
     var body: some View {
-        let batch = client.batchState(sessionId)
-        let state = batch ?? .empty(masterId: sessionId)
-        let board = client.board(sessionId)
-        let hostNames = Dictionary(app.registry.ordered.map { ($0.environment.id, $0.environment.name) }, uniquingKeysWith: { first, _ in first })
-        let paired = farMetas(state)
-        let remote = MasterBoard.remoteChildren(state, localHost: client.environment.id) { env, id in paired["\(env):\(id)"] }
-        let metas = MasterBoard.metas(listed: client.listedSessions, answered: board?.children ?? [])
-        let rows = MasterBoard.foldRows(children: MasterBoard.children(of: sessionId, in: metas), all: metas, masterId: sessionId, remote: remote)
-        let placed = MasterBoard.place(rows, state: state, digestOf: { digest($0, board) }, hostName: { hostNames[$0] })
-        let far = Array(Set(rows.compactMap(\.environmentId))).sorted()
-        // A far host that connects after the master's own is read then, not at the next renewal.
-        let farOpen = far.filter { app.registry.client($0)?.status.transport == .open }
+        // What the board is drawn from: read now while its page shows, else what it last read. Off screen
+        // nothing below reads what moves (the host's session list, the batch, the board, the timeline's pages).
+        let read = gate.read(onScreen: onScreen, masterId: sessionId) { readBoard() }
+        let snap = read.snap
+        // A tapped notice is heard on any page, so the link and the notice are read on every pass; both are still
+        // for minutes at a time.
+        let open = client.status.transport == .open
         let pending = app.router.need(for: ThreadKey(environmentId: client.environment.id, sessionId: sessionId))
-        // The split is drawn from the visit's mark, held still while he reads.
-        let seen = feed.seen
-        // The head's update: the board's own, or a newer one the timeline already holds (`BoardAccount.head`);
-        // none while the newest known is one a summary has archived and the summary itself is being read.
-        let (status, reading) = headStatus(board)
-        // A status is posted when something happens, so an old one is no call on him; he may still ask.
-        let stale = status.map { MasterBoard.isStale($0, now: Self.nowMs) } == true
-        let headAt = status.flatMap { $0.line.isEmpty ? nil : $0.at }
-        // Not one a summary has archived: the timeline can say the edge a moment before the board says the
-        // summary that took the head.
-        let headUnseen = BoardAccount.headUnseen(at: headAt, seen: seen, summary: feed.reader.summary)
-        let input = accountInput(status, headAt: headAt, seen: seen)
-        let account = BoardAccount.items(input, moveWords: BoardFeed.moveWords)
-        let hidden = hiddenUnseen(account)
-        let orderAsks = MasterView.asks(state: batch, placed: placed, digestsLoaded: board?.loaded == true, stale: status.map { MasterBoard.isStale($0, now: Self.nowMs) })
-        // At an accessibility text size the head would take the screen from the list: it scrolls with the rows.
-        let large = typeSize.isAccessibilitySize
-        let head = BoardHead(
-                status: status,
-                // Bones while the board's first answer is out and the timeline has brought no update either, and
-                // while the summary that archived the newest known update is read.
-                loading: reading || (status == nil && board?.loaded != true && board?.failed != true && client.status.transport == .open),
-                failed: board?.failed == true && client.batchState(sessionId) == nil,
-                unseen: headUnseen,
-                // The master's host out of reach: its times are from when it was last heard, so none is drawn.
-                eta: client.status.transport == .open ? board?.eta : nil,
-                onShowUnseen: hidden.map { target in { showUnseen(target) } },
-                // As the list's first row the update is before him only while its sentence is in the list's window.
-                onSentence: large ? { feed.headFrame($0) } : nil,
-                onRetry: { Task { if await client.loadBoard(sessionId) { feed.boardRead() } } }
-            ) {
-                BoardMenu(
-                    block: client.operateBlock,
-                    rows: rows,
-                    done: client.batchState(sessionId)?.done,
-                    candidates: session.map { BoardActions.adoptCandidates(client.listedSessions, master: $0) } ?? [],
-                    onAdd: { sheet = .add },
-                    onAdopt: { sheet = .adopt },
-                    onSelect: !rows.contains(where: MasterBoard.ticks) ? nil : { selection = MasterBoard.Selection() },
-                    onPause: { pausing = true },
-                    onResume: { switchRows(.resume, BoardActions.pausedRows(rows)) },
-                    onArchive: { sheet = .archive($0) },
-                    // The sheet edits the batch's own rules: before they are read it would save the defaults over them.
-                    onRules: client.batchState(sessionId) == nil ? nil : { sheet = .rules },
-                    // A status is posted when something happens, so an old one is no call on him; he may still ask.
-                    onAsk: stale ? { pressOrder(.status, MasterBoard.askStatus) } : nil,
-                    askLook: client.orders.look(key(.status), asked: stale, now: Self.nowMs),
-                    onOpen: { feed.menu($0) }
-                )
-            }
-        VStack(spacing: 0) {
-            if !large {
-                head
-                    #if DEBUG
-                    .padRowFoot("board.bottom") // the desk's probe: the head is a row of chrome under the segment bar
-                    #endif
-            }
-            // The rows' clocks ("14m"), a finish that has passed and an item's expiry move with the minute.
-            Tick(every: MasterLayout.tick, ticking: onScreen) { tick in
-                threads(rows: rows, placed: placed, state: state, board: board, account: account, input: input, hostNames: hostNames, now: Int(tick.timeIntervalSince1970 * 1000), head: large ? AnyView(head) : nil)
-            }
-        }
+        let showing = onScreen && scenePhase == .active
+        let _ = presses.bind(
+            send: { took($0) },
+            // The alert stays on the board if the thread starts and moves to another section.
+            onUnqueue: { id in act { try await client.unqueue(id) } }
+        )
+        BoardBody(
+            snap: snap,
+            look: BoardLook(onScreen: onScreen, atRest: atRest, selection: selection, opened: opened, openSteps: openSteps, pressing: pressing, marked: marked, reveal: reveal),
+            presses: presses,
+            feed: feed,
+            client: client
+        )
+        // Drawn again only for another value: a pass that read the same board (the host listed a thread that is
+        // none of this batch's) leaves the head, the list and every row as they are.
+        .equatable()
         // A change that arrives by itself while he looks may move; nothing else does (`BoardLive`).
         .environment(\.boardMotion, feed)
         .onChange(of: scenePhase) { _, phase in
@@ -184,23 +141,23 @@ struct MasterView: View {
         }
         .tcGround()
         // Both reads run while the board is on screen in an app in front; coming forward again reads both anew.
-        .task(id: BoardAsk(open: client.status.transport == .open, onScreen: onScreen && scenePhase == .active, far: farOpen)) {
+        .task(id: BoardAsk(open: open, onScreen: showing, far: read.farOpen)) {
             // The host back in reach, the board back on screen or the app back in front: what the next read
             // brings is catching up, not news, and nothing moves until it has answered.
             feed.boardOwed()
-            guard onScreen, scenePhase == .active else { return }
+            guard showing else { return }
             while !Task.isCancelled {
                 if await client.loadBoard(sessionId) { feed.boardRead() }
-                for env in far { await app.registry.client(env)?.loadBoard(sessionId, far: true) }
+                for env in read.far { await app.registry.client(env)?.loadBoard(sessionId, far: true) }
                 try? await Task.sleep(for: .seconds(EnvironmentClient.boardRenewSeconds))
             }
         }
         // The account's newest page at once, again a moment after the batch moves (a new status, a landing, a step
         // changing state; never a log line), and at the board's own renewal.
-        .task(id: FeedAsk(open: client.status.transport == .open, onScreen: onScreen && scenePhase == .active, moved: MasterView.movedKey(state: state, status: board?.status))) {
+        .task(id: FeedAsk(open: open, onScreen: showing, moved: read.moved)) {
             // A read under a new reach is catching up; one because the batch moved is the news itself.
-            feed.timelineOwed(reach: "\(client.status.transport == .open)|\(onScreen && scenePhase == .active)")
-            guard onScreen, scenePhase == .active, client.status.transport == .open else {
+            feed.timelineOwed(reach: "\(open)|\(showing)")
+            guard showing, open else {
                 // The board left the screen: a read that is out ends, and no page is asked for after it.
                 feed.reader.rest()
                 return
@@ -217,51 +174,54 @@ struct MasterView: View {
         // still open. A notice with no id is one only if its words are an open item's title: any other `waiting`
         // notice of this thread is the chat's and stays there. The master's own post brings the board forward
         // with no row named: its update is the head.
-        .task(id: PendingAsk(need: pending, open: client.status.transport == .open)) {
+        .task(id: PendingAsk(need: pending, open: open)) {
             guard let pending else { return }
             // The master's own post names no row: the board comes forward at once, and its own read brings the update.
             if pending.board {
                 app.router.took(pending)
-                onShow()
+                actions.show()
                 return
             }
-            guard client.status.transport == .open else { return }
+            guard open else { return }
             // No answer (the link dropped): the notice waits for the next socket.
             guard await client.loadBoard(sessionId), !Task.isCancelled else { return }
             let needs = MasterBoard.openNeeds(client.batchState(sessionId)?.needs, now: Self.nowMs)
             let target = MasterBoard.needRow(needs, id: pending.id, words: pending.words)
             app.router.took(pending)
             guard pending.id != nil || target != nil else { return }
-            onShow()
+            actions.show()
             marked = target
         }
         // A visit begins when the rows come before him and ends when they leave (the app going to the background is
         // a leaving too). A new visit with anything unseen opens at the list's top, where Needs you and Updates are.
         .onChange(of: visiting, initial: true) { _, on in
             let fresh = feed.attend(on)
-            if fresh, feed.seen != nil { reveal = Reveal(id: MasterView.topId, anchor: .top) }
+            if fresh, feed.seen != nil { reveal = Reveal(id: BoardBody.topId, anchor: .top) }
         }
         // Pinned over the list the head is before him whenever the board is; as the list's first row (a large text
         // size) only while it is in the list's window.
         .onChange(of: typeSize.isAccessibilitySize, initial: true) { _, inList in feed.headInList(inList) }
-        .onChange(of: boardBottom, initial: true) { _, bottom in feed.listBottom(bottom) }
+        // The dock under the list, by reference: the feed reads where it stands when it judges a row.
+        .onChange(of: dockEdge.map { ObjectIdentifier($0) }, initial: true) { feed.under(dockEdge) }
         // His key may move the mark only while it may operate here: a visit that began before the host answered
         // starts telling once it does.
-        .onChange(of: client.operateBlock == nil, initial: true) { _, may in feed.allow(may) }
+        .onChange(of: snap.block == nil, initial: true) { _, may in feed.allow(may) }
         .onDisappear {
             feed.attend(false)
             feed.headReadable(nil)
             // Backing out of the thread: a read that is out ends, and no page is asked for after it.
             feed.reader.rest()
         }
-        .onChange(of: board?.seen) { feed.hostMoved() }
+        .onChange(of: read.hostSeen) { feed.hostMoved() }
         // An ask that is gone (the step no longer failed, the thread out of review) lets its order's receipt go.
-        .onChange(of: orderAsks, initial: true) { _, asks in
+        .onChange(of: read.asks, initial: true) { _, asks in
             client.settleOrders(masterId: sessionId, steps: asks.steps, reviews: asks.reviews, stale: asks.stale)
         }
-        // A read whose entries carry the id of an order not confirmed settles it for every screen (`confirmOrders`).
-        .onChange(of: feed.reader.pages, initial: true) { _, pages in
-            client.confirmOrders(masterId: sessionId, ids: Self.orderIds(pages))
+        // A read whose entries carry the id of an order not confirmed settles it for every screen
+        // (`confirmOrders`). By the pages' revision: one number says they changed, where comparing the pages was
+        // every entry held, at every pass.
+        .onChange(of: read.revision, initial: true) {
+            client.confirmOrders(masterId: sessionId, ids: Self.orderIds(feed.reader.pages))
         }
         // A press on Summarize that came to nothing is said once, here, with the board before him and nothing
         // over it (a sheet, a dialog, another alert: it waits for that to go): the host's refusal at once, a
@@ -272,12 +232,12 @@ struct MasterView: View {
             failure = words
             feed.saidSummarizeFailure()
         }
-        .onChange(of: feed.reader.pages) { feed.pagesMoved() }
-        .onChange(of: feed.reader.confirmedThrough) { feed.pagesMoved() }
+        .onChange(of: read.revision) { feed.pagesMoved() }
+        .onChange(of: read.confirmedThrough) { feed.pagesMoved() }
         // The head is outside the list: once its sentence is drawn, its update is before him whenever the board is.
-        .onChange(of: headShown(board, at: headAt, unseen: headUnseen), initial: true) { _, at in feed.headReadable(at) }
-        .onChange(of: selection != nil, initial: true) { _, on in onSelecting(on) }
-        .onDisappear { onSelecting(false) }
+        .onChange(of: read.headShown, initial: true) { _, at in feed.headReadable(at) }
+        .onChange(of: selection != nil, initial: true) { _, on in actions.selecting(on) }
+        .onDisappear { actions.selecting(false) }
         .confirmationDialog(MasterBoard.endReviewsTitle(ending.count), isPresented: Binding(get: { !ending.isEmpty }, set: { if !$0 { ending = [] } }), titleVisibility: .visible) {
             Button("End \(ending.count)") { pressOrder(.review(ending.map(\.id)), MasterBoard.endReviewWords(ending), say: true) }
         } message: {
@@ -285,27 +245,32 @@ struct MasterView: View {
         }
         .onChange(of: opened) { BoardMemory.keep(client.environment.id, sessionId) { $0.opened = opened } }
         .sheet(item: $sheet) { which in
-            sheetView(which, state: state, rows: rows)
+            sheetView(which, read: read)
         }
-        .confirmationDialog(pauseCopy(rows).title, isPresented: $pausing, titleVisibility: .visible) {
-            Button(pauseCopy(rows).confirmLabel) { switchRows(.pause, BoardActions.pausableRows(rows)) }
+        .confirmationDialog(pauseCopy(snap.rows).title, isPresented: $pausing, titleVisibility: .visible) {
+            Button(pauseCopy(snap.rows).confirmLabel) { switchRows(.pause, BoardActions.pausableRows(snap.rows)) }
         } message: {
-            Text(pauseCopy(rows).body)
+            Text(pauseCopy(snap.rows).body)
         }
         .alert(failureTitle, isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil; failureTitle = "Couldn't do that" } })) {
             let showQuestion = failure.map(OrderReceipts.opensMaster) ?? false
-            Button("OK", role: .cancel) { if showQuestion { onReply() } }
+            Button("OK", role: .cancel) { if showQuestion { actions.reply() } }
         } message: {
             Text(failure ?? "")
         }
         #if DEBUG
-        .task(id: proofSeenAnchor(account)) {
-            guard let target = proofSeenAnchor(account) else { return }
+        .task(id: proofSeenAnchor(snap.account)) {
+            guard let target = proofSeenAnchor(snap.account) else { return }
             await Task.yield()
             if !Task.isCancelled { reveal = Reveal(id: target, anchor: .top) }
         }
+        // A proof reads when the head kept a sentence a summary had archived, and for which update.
+        .onChange(of: snap.holding, initial: true) { _, holding in
+            LayoutProbe.note("board.headHolding", holding ? "holding \(snap.headAt ?? 0)" : "clear")
+        }
         #endif
-        .onChange(of: client.batchState(sessionId) != nil, initial: true) {
+        // A proof's hook reads the batch itself, on whichever page: no proof waits for the board to be shown.
+        .onChange(of: TestHooks.open == nil ? snap.batchLoaded : client.batchState(sessionId) != nil, initial: true) {
             // DEBUG proof: open one sheet once the batch has landed.
             guard !debugOpened, client.batchState(sessionId) != nil, let open = TestHooks.open else { return }
             debugOpened = true
@@ -325,7 +290,7 @@ struct MasterView: View {
             case "select":
                 // The proof's select mode: the first two threads ticked.
                 var picked = MasterBoard.Selection()
-                for id in rows.filter(MasterBoard.ticks).map(\.sessionId).prefix(2) { picked.toggle(id) }
+                for id in snap.rows.filter(MasterBoard.ticks).map(\.sessionId).prefix(2) { picked.toggle(id) }
                 selection = picked
             default: break
             }
@@ -342,6 +307,99 @@ struct MasterView: View {
     }
     #endif
 
+    // MARK: what the board is drawn from
+
+    /// The board as the host has it now: every read of the client, the registry and the feed that a pass of the
+    /// board needs, in one place, so the gate can leave all of them out while the page is off screen. What it
+    /// folds (the rows, where each sits, the master's account) is what a pass costs; `BoardBody` draws from the
+    /// value and reads none of this again.
+    private func readBoard() -> BoardRead {
+        let batch = client.batchState(sessionId)
+        let state = batch ?? .empty(masterId: sessionId)
+        let board = client.board(sessionId)
+        let open = client.status.transport == .open
+        let home = client.environment.id
+        let hosts = app.registry.ordered.map { (id: $0.environment.id, name: $0.environment.name) }
+        let hostNames = Dictionary(hosts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let paired = farMetas(state)
+        let remote = MasterBoard.remoteChildren(state, localHost: home) { env, id in paired["\(env):\(id)"] }
+        let listed = client.listedSessions
+        let metas = MasterBoard.metas(listed: listed, answered: board?.children ?? [])
+        let rows = MasterBoard.foldRows(children: MasterBoard.children(of: sessionId, in: metas), all: metas, masterId: sessionId, remote: remote)
+        let placed = MasterBoard.place(rows, state: state, digestOf: { digest($0, board) }, hostName: { hostNames[$0] })
+        let far = Array(Set(rows.compactMap(\.environmentId))).sorted()
+        // A far host that connects after the master's own is read then, not at the next renewal.
+        let farOpen = far.filter { app.registry.client($0)?.status.transport == .open }
+        // The split is drawn from the visit's mark, held still while he reads.
+        let seen = feed.seen
+        let summary = feed.reader.summary
+        // The head's update: the board's own, or a newer one the timeline already holds (`BoardAccount.head`).
+        let (status, holding) = headStatus(board)
+        // A status is posted when something happens, so an old one is no call on him; he may still ask.
+        let stale = status.map { MasterBoard.isStale($0, now: Self.nowMs) } == true
+        let headAt = status.flatMap { $0.line.isEmpty ? nil : $0.at }
+        // Not one a summary has archived: the timeline can say the edge a moment before the board says the
+        // summary that took the head.
+        let headUnseen = BoardAccount.headUnseen(at: headAt, seen: seen, summary: summary)
+        let input = accountInput(status, headAt: headAt, seen: seen)
+        let account = BoardAccount.items(input, moveWords: BoardFeed.moveWords)
+        let session = client.session(sessionId)
+        let failed = board?.failed == true && batch == nil
+        // Each host a row runs on, named where another linked host draws the same glyph. A row with no host of
+        // its own runs on the master's. A host that has said no platform yet is of no known kind, and names none.
+        var named: [String: String] = [:]
+        for env in Set(rows.map { $0.environmentId ?? home }) {
+            let name = MasterBoard.namedHost(env, hosts: hosts) { MasterBoard.hostKind(platform: app.registry.platform($0)) }
+            if !name.isEmpty { named[env] = name }
+        }
+        let block = client.operateBlock
+        let snap = BoardSnapshot(
+            masterId: sessionId,
+            batchLoaded: batch != nil,
+            state: state,
+            eta: board?.eta,
+            // Bones while the board's first answer is out and the timeline has brought no update either.
+            loading: status == nil && board?.loaded != true && board?.failed != true && open,
+            failed: failed,
+            open: open,
+            hostNames: hostNames,
+            named: named,
+            rows: rows,
+            placed: placed,
+            // The subagents that wait on him, from each row's own host's list: read here, never in the list.
+            agents: MasterBoard.waitingAgents(rows) { env in env.map { app.registry.client($0)?.listedSessions ?? [] } ?? listed },
+            seen: seen,
+            status: status,
+            holding: holding,
+            stale: stale,
+            headAt: headAt,
+            headUnseen: headUnseen,
+            account: account,
+            heldUpdates: Set(input.entries.filter { $0.kind == .status }.map(\.at)),
+            hidden: BoardAccount.showUnseen(account, ruleShown: feed.ruleShown),
+            canAdopt: session.map { !BoardActions.adoptCandidates(listed, master: $0).isEmpty } ?? false,
+            askLook: client.orders.look(key(.status), asked: stale, now: Self.nowMs),
+            block: block,
+            // Offered on a host that knows the order (it says so in each timeline answer).
+            summarizes: summary != nil,
+            summarizeBlock: client.summarizeBlock
+        )
+        return BoardRead(
+            snap: snap,
+            session: session,
+            input: input,
+            far: far,
+            farOpen: farOpen,
+            moved: MasterView.movedKey(state: state, status: board?.status),
+            hostSeen: board?.seen,
+            asks: MasterView.asks(state: batch, placed: placed, digestsLoaded: board?.loaded == true, stale: status.map { MasterBoard.isStale($0, now: Self.nowMs) }),
+            revision: feed.reader.revision,
+            confirmedThrough: feed.reader.confirmedThrough,
+            // The unseen update the head shows where it can be read: its sentence is drawn (not bones, not a failure).
+            headShown: headUnseen && board?.loaded == true && !failed ? headAt : nil
+        )
+    }
+
     /// What the timeline can have a new line for (the desktop's `movedSig`): a status written, the batch moved (a
     /// thread failed or hit a limit), a landing, a step's turn.
     static func movedKey(state: BatchState, status: MasterStatus?) -> String {
@@ -349,25 +407,18 @@ struct MasterView: View {
         return "\(status?.at ?? 0)|\(status?.movedAt ?? 0)|\(state.landed.count)|\(steps)"
     }
 
-    /// The unseen update the head shows where it can be read: its sentence is drawn (not bones, not a failure).
-    private func headShown(_ board: BoardHeld?, at: Int?, unseen: Bool) -> Int? {
-        guard unseen, board?.loaded == true, !(board?.failed == true && client.batchState(sessionId) == nil) else { return nil }
-        return at
-    }
-
     /// The update the head shows: the board's own status, or a newer update the timeline already holds.
-    /// `reading`: the newest known is one a summary has archived, so the summary's own update is on its way (the
-    /// reader asks for it, `chase`): the head shows bones for that moment, never a sentence the summary covers,
-    /// and the account lists that update in its history. With the host out of reach nothing is on its way, and
-    /// the head keeps what it has.
-    private func headStatus(_ board: BoardHeld?) -> (status: MasterStatus?, reading: Bool) {
+    /// `holding`: that update is one a summary has archived, so the summary's own update is on its way (the
+    /// reader asks for it, `chase`). The head keeps the sentence it showed, still and read as seen, for that
+    /// moment: bones in its place stood blank through their first 150 ms, which read as the head going empty.
+    /// The reader gives the archive's edge out with the summary that moved it (`BoardTimeline.shownSummary`),
+    /// so this is rare: the host's first word on a board just opened, or a summary too far back for the pages.
+    /// With the host out of reach nothing is on its way.
+    private func headStatus(_ board: BoardHeld?) -> (status: MasterStatus?, holding: Bool) {
         let known = BoardAccount.head(board?.status, entries: feed.reader.pages.entries)
-        let reading = BoardAccount.headCovered(known, summary: feed.reader.summary) && client.status.transport == .open
-        return (reading ? nil : known, reading)
+        let holding = BoardAccount.headCovered(known, summary: feed.reader.summary) && client.status.transport == .open
+        return (known, holding)
     }
-
-    /// The list's first row, for a new visit's scroll to the top.
-    private static let topId = "board-top"
 
     /// What the account is drawn from: the timeline's pages, the head's update, the visit's mark and his folds.
     private func accountInput(_ status: MasterStatus?, headAt: Int?, seen: FeedSeen?) -> BoardAccount.Input {
@@ -394,9 +445,91 @@ struct MasterView: View {
         )
     }
 
-    /// Where Show unseen lands, while the rule cannot be read (`BoardAccount.showUnseen`).
-    private func hiddenUnseen(_ account: [BoardAccount.Item]) -> String? {
-        BoardAccount.showUnseen(account, ruleShown: feed.ruleShown)
+    // MARK: his presses
+
+    /// One press of his on the board, from the row or the head that took it (`BoardPresses`).
+    private func took(_ press: BoardPress) {
+        switch press {
+        case .retryBoard:
+            Task { if await client.loadBoard(sessionId) { feed.boardRead() } }
+        case .showUnseen(let target):
+            showUnseen(target)
+        case .add:
+            sheet = .add
+        case .adopt:
+            sheet = .adopt
+        case .select:
+            selection = MasterBoard.Selection()
+        case .pause:
+            pausing = true
+        case .resume:
+            switchRows(.resume, BoardActions.pausedRows(gate.kept?.snap.rows ?? []))
+        case .archive(let which):
+            sheet = .archive(which)
+        case .rules:
+            sheet = .rules
+        case .askStatus:
+            // A status is posted when something happens, so an old one is no call on him; he may still ask.
+            pressOrder(.status, MasterBoard.askStatus)
+        case .toggleLines:
+            if let input = gate.kept?.input { feed.toggleLines(input) }
+        case .fold(let fold):
+            switch fold {
+            case .queue: opened.queue.toggle()
+            case .landed: opened.landed.toggle()
+            }
+        case .tick(let id):
+            selection?.toggle(id)
+        case .tell(let batchKey, let words):
+            pressOrder(.review([batchKey]), words, say: true)
+        case .reply:
+            actions.reply()
+        case .dismiss(let need):
+            dismiss(need)
+        case .limit(let limit, let which):
+            pressLimit(limit, which)
+        case .toggleStep(let id):
+            toggle(id)
+        case .stopStep(let id):
+            stop(id)
+        case .runAgain(let name):
+            pressOrder(.step(name), MasterBoard.runAgainWords(name))
+        case .jump(let seq):
+            if let seq { actions.jump(seq) } else { actions.reply() }
+        case .update(let at, let seq):
+            // An update he pressed has been before him: seen, as one that dwelt.
+            feed.see(at)
+            actions.jump(seq)
+        case .markSeen(let newest):
+            markSeen(newest)
+        case .summarize:
+            feed.summarize()
+        case .older(let retry):
+            // The pages he asked for come in still, however long the read takes.
+            Task {
+                feed.asking()
+                await feed.reader.older(client, masterId: sessionId, retry: retry)
+                feed.answered()
+            }
+        case .retryFeed:
+            Task {
+                feed.asking()
+                await feed.reader.refresh(client, masterId: sessionId)
+                feed.answered()
+            }
+        case .selectAll(let tickable):
+            selection?.toggleAll(tickable)
+        case .endReviews:
+            endReviews()
+        case .doneSelecting:
+            selection = nil
+        case .prune(let shown):
+            selection?.prune(shown)
+        case .unmark:
+            marked = nil
+        case .revealed:
+            reveal = nil
+        }
     }
 
     /// Show unseen: what "N more" folds is opened, and the oldest unseen update comes to the list's foot with the
@@ -414,13 +547,430 @@ struct MasterView: View {
         }
     }
 
+    /// End reviews and land, from the select foot: one thread's order goes as its row's would; several ask
+    /// first, naming them. An order that holds any of them rests the press, or opens the chat while not confirmed.
+    private func endReviews() {
+        guard let selection else { return }
+        let threads = MasterBoard.reviewing(gate.kept?.snap.placed ?? [], in: selection)
+        let held = client.orders.look(key(.review(threads.map(\.id))), asked: true, now: Self.nowMs)
+        if held.line != nil { return actions.reply() }
+        if held.rests { return }
+        if threads.count == 1 { pressOrder(.review(threads.map(\.id)), MasterBoard.endReviewWords(threads), say: true) } else { ending = threads }
+    }
+
+    /// Mark seen: everything up to the newest update known at the press. The press is busy until the host answers;
+    /// a refusal says so and leaves the split.
+    private func markSeen(_ newest: Int) {
+        Task {
+            do {
+                try await feed.markSeen(newest)
+                // What he has seen folds away; while his summary is being written the rule stays, busy, and is kept
+                // in view (the least scroll that shows it, none when it already shows).
+                if feed.reader.summary?.asking != nil || feed.reader.ordering || feed.reader.unconfirmed {
+                    await Task.yield()
+                    reveal = Reveal(id: BoardAccount.ruleId, anchor: nil)
+                }
+            } catch {
+                failure = ActionError.wrap(error).message
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sheetView(_ which: MasterSheet, read: BoardRead) -> some View {
+        if let session = read.session {
+            switch which {
+            case .rules:
+                RulesSheet(client: client, master: session, rules: read.snap.state.rules)
+            case .add:
+                AddThreadSheet(client: client, master: session, rows: read.snap.rows)
+            case .adopt:
+                AdoptThreadSheet(client: client, master: session)
+            case .archive(let which):
+                // WHAT HE CONFIRMS IS WHAT IS DONE: the sheet counts the host's eligibility list and sends the ids
+                // he saw; the host archives only their intersection with what is still eligible.
+                let done = BoardActions.doneRows(read.snap.rows, listed: read.snap.state.done)
+                ArchiveBatchSheet(client: client, master: session, which: which, count: which == .done ? done.count : read.snap.rows.count, ids: which == .done ? done.map(BoardActions.batchId) : nil)
+            }
+        }
+    }
+
+    /// A row's digest from its own host's board: this client's for a local row, the paired host's for a far one.
+    private func digest(_ row: MasterBoard.Row, _ board: BoardHeld?) -> BoardDigest? {
+        guard let env = row.environmentId else { return board?.digests[row.sessionId] }
+        return app.registry.client(env)?.board(sessionId)?.digests[row.sessionId]
+    }
+
+    /// The far children's metas from their own hosts' clients, keyed `<env>:<id>`, read on the main actor.
+    private func farMetas(_ state: BatchState) -> [String: SessionMeta] {
+        var out: [String: SessionMeta] = [:]
+        for far in state.children ?? [] where far.environmentId != client.environment.id {
+            if let meta = app.registry.client(far.environmentId)?.session(far.sessionId) { out["\(far.environmentId):\(far.sessionId)"] = meta }
+        }
+        return out
+    }
+
+    private func pauseCopy(_ rows: [MasterBoard.Row]) -> BoardActions.ConfirmCopy {
+        BoardActions.pauseCopy(count: BoardActions.pausableRows(rows).count)
+    }
+
+    private func toggle(_ stepId: String) {
+        withAnimation(openSteps.contains(stepId) ? Motion.collapse : Motion.expand) {
+            if openSteps.contains(stepId) { openSteps.remove(stepId) } else { openSteps.insert(stepId) }
+        }
+    }
+
+    private func act(_ body: @escaping () async throws -> Void) {
+        Task {
+            // What the answer changes is his own act: nothing moves for it.
+            feed.asking()
+            defer { feed.answered() }
+            do {
+                try await body()
+            } catch {
+                failure = ActionError.wrap(error).message
+            }
+        }
+    }
+
+    private func key(_ ask: OrderReceipts.Ask) -> OrderReceipts.Key { OrderReceipts.Key(masterId: sessionId, ask: ask) }
+
+    /// The ids of the orders the master's account as read shows (a host that carries none: none).
+    private static func orderIds(_ pages: BoardTimeline.Pages) -> Set<String> {
+        Set(pages.entries.compactMap { $0.kind == .message ? $0.orderId : nil })
+    }
+
+    /// A press that words the master: an order on its receipt. Not confirmed, it sends nothing and the chat comes
+    /// forward, where he can see whether it went; while it is out or taken, nothing.
+    private func pressOrder(_ ask: OrderReceipts.Ask, _ words: String, say: Bool = false) {
+        if case .unconfirmed? = client.orders.state(key(ask)) { return actions.reply() }
+        order(ask, words, say: say)
+    }
+
+    /// An order to the master from a press (Run again, End review and land, Ask for a status), on its one receipt in
+    /// the client (`EnvironmentClient.order`, `OrderReceipts`): the Masters page reads the same one, and it outlives
+    /// this view. A refusal is said, and the host's "answer the question first", or a host that takes no orders, brings
+    /// the chat forward on OK; no answer leaves it not confirmed, with no retry. `say`: a press with no word of its own
+    /// (a menu row) says it went.
+    private func order(_ ask: OrderReceipts.Ask, _ words: String, say: Bool = false) {
+        // What the answer changes is his own act: nothing moves for it while it is out, as with Stop.
+        feed.asking()
+        Task {
+            defer { feed.answered() }
+            switch await client.order(key(ask), text: words, asked: true) {
+            case .taken?:
+                if say { FleetToastCenter.shared.post(note: ForwardSend.sentWords(.sent, title: client.currentSession(sessionId)?.title ?? "the master", report: false)) }
+            case .refused(let words)?:
+                failure = words
+            case .unconfirmed?:
+                FleetToastCenter.shared.post(message: OrderReceipts.unconfirmedLine)
+            case nil:
+                break
+            }
+        }
+    }
+
+    private static func asks(state: BatchState?, placed: [MasterBoard.Placed], digestsLoaded: Bool, stale: Bool?) -> BoardAsks {
+        let steps = OrderReceipts.failedBoardSteps(state)
+        guard digestsLoaded else { return BoardAsks(steps: steps, reviews: nil, stale: stale) }
+        let reviewing = placed.filter { MasterBoard.inReview($0.digest?.state) }.map(\.row.batchKey)
+        return BoardAsks(steps: steps, reviews: Set(reviewing), stale: stale)
+    }
+
+    private func dismiss(_ need: NeedsYou) {
+        act { try await client.clearNeed(sessionId, id: need.id) }
+    }
+
+    private func stop(_ stepId: String) {
+        // The reply only says the signal went: the step's row moves when its process ends, and that is his act
+        // too. Nothing moves until the step has left its running state, the host refused, or a minute has passed.
+        feed.asking()
+        Task {
+            defer { feed.answered() }
+            do {
+                // false: the host had nothing to stop, and no row will move for this press.
+                guard try await client.stopBatchStep(sessionId, stepId: stepId) else { return }
+            } catch {
+                failure = ActionError.wrap(error).message
+                return
+            }
+            let until = ContinuousClock.now + MasterLayout.stopGrace
+            while ContinuousClock.now < until, MasterBoard.stepRows(BatchSteps.liveSteps(client.batchState(sessionId) ?? .empty(masterId: sessionId))).working.contains(where: { $0.id == stepId }) {
+                try? await Task.sleep(for: MasterLayout.orderSettle)
+            }
+        }
+    }
+
+    /// A limit's press, the limits strip's own (Shell/LimitStripRows.swift `LimitPresses`): the threads the press
+    /// moves, each on its own host, and one line at the foot for how it went.
+    private func pressLimit(_ limit: MasterBoard.LimitRow, _ press: MasterBoard.LimitRow.Press) {
+        guard !pressing.contains(limit.id) else { return }
+        pressing.insert(limit.id)
+        let targets = press.rows.map { LimitStrip.Target(environmentId: $0.environmentId, sessionId: $0.sessionId, title: $0.title) }
+        Task {
+            feed.asking()
+            await LimitPresses.run(press.press, targets, stamped: limit.targets != nil, home: client, registry: app.registry)
+            pressing.remove(limit.id)
+            feed.answered()
+        }
+    }
+
+    /// Pause all or Resume all: `session.batch` over the qualifying local
+    /// rows, never the master's own pause (that would pause its turn too).
+    private func switchRows(_ action: Methods.SessionBatch.Params.Action, _ rows: [MasterBoard.Row]) {
+        let ids = BoardActions.localIds(rows)
+        guard !ids.isEmpty else { return }
+        Task {
+            feed.asking()
+            defer { feed.answered() }
+            do {
+                let result = try await client.sessionBatch(action, ids: ids)
+                if let first = result.failed.first {
+                    let title = rows.first { $0.sessionId == first.sessionId }?.title ?? "A thread"
+                    let words = BoardActions.failureWords(action, failed: result.failed.count, firstTitle: title, firstError: first.error)
+                    failureTitle = words.title
+                    failure = words.message
+                }
+            } catch {
+                failure = ActionError.wrap(error).message
+            }
+        }
+    }
+}
+
+// MARK: - what the board is drawn from
+
+/// The board as one value: every fold of the host's state that its head, its list and its rows are drawn
+/// from. Two passes of `MasterView` that read the same board make two values that compare equal, and
+/// `BoardBody` is then not drawn again; off screen the last one is held (`BoardGate`).
+private struct BoardSnapshot: Equatable {
+    var masterId: String
+    /// The batch has been read: its rules are known (the rules sheet would else save the defaults over them).
+    var batchLoaded = false
+    var state: BatchState
+    /// When the batch is done and what has not started, as the host says; its times are drawn only while the
+    /// host is in reach (`open`).
+    var eta: BatchEta?
+    /// The board's first answer is out and nothing says the master's status yet: the head draws bones.
+    var loading = false
+    /// No read of the batch answered.
+    var failed = false
+    /// The master's host is in reach.
+    var open = false
+    var hostNames: [String: String] = [:]
+    /// By host: its name, where another linked host draws the same glyph (`MasterBoard.namedHost`).
+    var named: [String: String] = [:]
+    var rows: [MasterBoard.Row] = []
+    var placed: [MasterBoard.Placed] = []
+    /// By row key: the thread's subagents that wait on him.
+    var agents: [String: [MasterBoard.AgentLine]] = [:]
+    /// The mark the split is drawn from: the visit's, held still while he reads.
+    var seen: FeedSeen?
+    /// The update the head shows.
+    var status: MasterStatus?
+    /// That update is one a summary has archived, kept in place while the summary's own update is read.
+    var holding = false
+    var stale = false
+    var headAt: Int?
+    var headUnseen = false
+    /// The master's account, as the list's Updates section draws it.
+    var account: [BoardAccount.Item] = []
+    /// The times of the master's updates the timeline holds.
+    var heldUpdates: Set<Int> = []
+    /// Where Show unseen lands, while the rule cannot be read (`BoardAccount.showUnseen`).
+    var hidden: String?
+    /// The project has a thread the batch could take in.
+    var canAdopt = false
+    /// The receipt of his order for a fresh status.
+    var askLook = OrderReceipts.Look()
+    /// Why his key cannot operate here now; nil when it can.
+    var block: ActionBlock?
+    /// The host has the order to sum the master's updates up.
+    var summarizes = false
+    var summarizeBlock: ActionBlock?
+}
+
+/// A read of the board: the value it is drawn from, and beside it what only the view's own tasks, watches and
+/// sheets follow. Those are kept out of the value, so a change of one (the master's own meta moves at every
+/// line it writes) draws nothing again.
+private struct BoardRead {
+    var snap: BoardSnapshot
+    /// The master's own meta, for the sheets.
+    var session: SessionMeta?
+    /// What the account was drawn from: Show thread lines reads it at the press.
+    var input: BoardAccount.Input
+    /// The far hosts that hold rows, and those of them in reach.
+    var far: [String] = []
+    var farOpen: [String] = []
+    /// What the timeline can have a new line for (`MasterView.movedKey`).
+    var moved: String
+    /// What he has seen, as the host keeps it.
+    var hostSeen: FeedSeen?
+    var asks = BoardAsks(steps: nil, reviews: nil, stale: nil)
+    /// The timeline's pages, by how many times they have changed (`BoardTimelineReader.revision`).
+    var revision = 0
+    var confirmedThrough = 0
+    /// The unseen update the head shows where it can be read.
+    var headShown: Int?
+
+    /// Before the board has been on screen once: nothing read, an empty board.
+    static func none(masterId: String) -> BoardRead {
+        let state = BatchState.empty(masterId: masterId)
+        return BoardRead(
+            snap: BoardSnapshot(masterId: masterId, state: state),
+            input: BoardAccount.Input(entries: [], headAt: nil, seen: nil, now: 0),
+            moved: MasterView.movedKey(state: state, status: nil)
+        )
+    }
+}
+
+/// What the board last read, kept through the time its page is off screen (`HeroGate`'s rule, for a board that
+/// reads a whole host rather than one thread). On screen every pass reads anew. Off screen (the pager's other
+/// page, or under a pane on an iPad) the read is not made at all: the board is drawn from what it last read,
+/// and a pass that reads nothing is asked for by nothing. A board that has never been on screen draws empty.
+@MainActor
+private final class BoardGate {
+    private(set) var kept: BoardRead?
+
+    func read(onScreen: Bool, masterId: String, _ make: () -> BoardRead) -> BoardRead {
+        guard onScreen else { return kept ?? .none(masterId: masterId) }
+        let now = make()
+        kept = now
+        return now
+    }
+}
+
+/// What the board's own view holds that its list is drawn from: where its page is, what he selected, opened and
+/// pressed, and the row it was asked to wash or bring into view.
+private struct BoardLook: Equatable {
+    var onScreen: Bool
+    var atRest: Bool
+    /// The threads he ticked while he selects; nil at rest.
+    var selection: MasterBoard.Selection?
+    var opened: MasterBoard.Opened
+    var openSteps: Set<String>
+    /// The limit rows with a press out.
+    var pressing: Set<String>
+    var marked: String?
+    var reveal: Reveal?
+}
+
+/// What the master's orders may still ask for: its failed steps by name, its threads in review by id, and whether
+/// its status is stale (nil: not known yet).
+private struct BoardAsks: Equatable {
+    let steps: Set<String>?
+    let reviews: Set<String>?
+    let stale: Bool?
+}
+
+// MARK: - the board as drawn
+
+/// The board as drawn: the head, then the one list. It is drawn from `snap` and `look` alone and compares by
+/// them, so a pass of `MasterView` that changes neither stops here. What his presses change lives in
+/// `MasterView`; they go there through `presses`.
+private struct BoardBody: View, Equatable {
+    let snap: BoardSnapshot
+    let look: BoardLook
+    let presses: BoardPresses
+    let feed: BoardFeed
+    let client: EnvironmentClient
+    @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    /// The page's ground: a pinned heading stands on it, so rows pass under cleanly.
+    @Environment(\.columnGround) private var ground
+    /// The list moves, under his finger or after it: Working is not ordered again under rows in motion.
+    @State private var fingerDown = false
+
+    /// The list's top, for a new visit's scroll there: its first row, whichever that is (`target`).
+    static let topId = "board-top"
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.snap == rhs.snap && lhs.look == rhs.look && lhs.presses === rhs.presses && lhs.feed === rhs.feed && lhs.client === rhs.client
+    }
+
+    var body: some View {
+        // At an accessibility text size the head would take the screen from the list: it scrolls with the rows.
+        let large = typeSize.isAccessibilitySize
+        let head = boardHead(large: large)
+        VStack(spacing: 0) {
+            if !large {
+                head
+                    #if DEBUG
+                    .padRowFoot("board.bottom") // the desk's probe: the head is a row of chrome under the segment bar
+                    #endif
+            }
+            // The rows' clocks ("14m"), a finish that has passed and an item's expiry move with the minute.
+            Tick(every: MasterLayout.tick, ticking: look.onScreen) { tick in
+                list(now: Int(tick.timeIntervalSince1970 * 1000), head: large ? AnyView(head) : nil)
+            }
+        }
+    }
+
+    private func boardHead(large: Bool) -> some View {
+        BoardHead(
+            status: snap.status,
+            loading: snap.loading,
+            failed: snap.failed,
+            unseen: snap.headUnseen,
+            holding: snap.holding,
+            // The master's host out of reach: its times are from when it was last heard, so none is drawn.
+            eta: snap.open ? snap.eta : nil,
+            onShowUnseen: snap.hidden.map { target in { presses.send(.showUnseen(target)) } },
+            // As the list's first row the update is before him only while its sentence is in the list's window.
+            onSentence: large ? { feed.headFrame($0) } : nil,
+            onScreen: look.onScreen,
+            onRetry: { presses.send(.retryBoard) }
+        ) {
+            BoardMenu(
+                block: snap.block,
+                rows: snap.rows,
+                done: snap.batchLoaded ? snap.state.done : nil,
+                canAdopt: snap.canAdopt,
+                onAdd: { presses.send(.add) },
+                onAdopt: { presses.send(.adopt) },
+                onSelect: !snap.rows.contains(where: MasterBoard.ticks) ? nil : { presses.send(.select) },
+                onPause: { presses.send(.pause) },
+                onResume: { presses.send(.resume) },
+                onArchive: { presses.send(.archive($0)) },
+                // The sheet edits the batch's own rules: before they are read it would save the defaults over them.
+                onRules: snap.batchLoaded ? { presses.send(.rules) } : nil,
+                // A status is posted when something happens, so an old one is no call on him; he may still ask.
+                onAsk: snap.stale ? { presses.send(.askStatus) } : nil,
+                askLook: snap.askLook,
+                onOpen: { feed.menu($0) }
+            )
+        }
+    }
+
+    private func key(_ ask: OrderReceipts.Ask) -> OrderReceipts.Key { OrderReceipts.Key(masterId: snap.masterId, ask: ask) }
+
+    /// The row's own host's client: this one for a local row, the paired host's for a remote one, else nil.
+    private func clientFor(_ row: MasterBoard.Row) -> EnvironmentClient? {
+        guard let env = row.environmentId else { return client }
+        return app.registry.client(env)
+    }
+
+    /// The row the list scrolls to for `id`. The list's top is its first row: the head at a large text size, else
+    /// the first section's heading, found as the scroll is made. A heading so keeps its own name whatever stands
+    /// over it: one that took the top's name changed identity as Needs you came and went, and the pinned heading
+    /// flickered and was measured again. (No row of this list can be shorter than its minimum row height, so a
+    /// row of no height to carry the name would stand as a blank band over the first heading.)
+    private func target(_ id: String, head: Bool, first: String?) -> String {
+        guard id == BoardBody.topId, !head, let first else { return id }
+        return "h:\(first)"
+    }
+
     /// The one list: the groups and the master's account between them, or the empty board's way in.
     @ViewBuilder
-    private func threads(rows: [MasterBoard.Row], placed: [MasterBoard.Placed], state: BatchState, board: BoardHeld?, account: [BoardAccount.Item], input: BoardAccount.Input, hostNames: [String: String], now: Int, head: AnyView? = nil) -> some View {
+    private func list(now: Int, head: AnyView?) -> some View {
+        let rows = snap.rows
+        let placed = snap.placed
+        let state = snap.state
         let needs = MasterBoard.openNeeds(state.needs, now: now)
         let steps = BatchSteps.liveSteps(state)
-        let untimed = client.status.transport != .open
-        let lookedAt = MasterBoard.lookedAt(feed.seen)
+        let untimed = !snap.open
+        let lookedAt = MasterBoard.lookedAt(snap.seen)
         let away = { (row: MasterBoard.Row) in row.environmentId.map { app.registry.client($0)?.status.transport != .open } ?? false }
         // Working as he sorted it: by each row's finish in view, or by its percent done on this clock (the
         // figures tick between pushes, so the order is read again at each of the board's ticks); nil is the
@@ -428,17 +978,17 @@ struct MasterView: View {
         let valueOf = { (row: MasterBoard.Placed) in MasterBoard.sortValue(row, sort: feed.sort, untimed: untimed, away: away(row.row), now: now) }
         let wanted = MasterBoard.workingOrder(placed, sort: feed.sort, valueOf: valueOf)
         // What the settle waits on: the sort, every Working row's value under it, and whether the page is at rest.
-        let orderKey = feed.sort == .board ? "board" : "\(feed.sort.rawValue)|\(onScreen && atRest)|" + placed.filter { $0.group == .working }.map { "\($0.id)=\(valueOf($0) ?? -1)" }.joined(separator: "\u{1f}")
+        let orderKey = feed.sort == .board ? "board" : "\(feed.sort.rawValue)|\(look.onScreen && look.atRest)|" + placed.filter { $0.group == .working }.map { "\($0.id)=\(valueOf($0) ?? -1)" }.joined(separator: "\u{1f}")
         let sections = MasterBoard.sections(
             threads: placed,
             needs: needs,
             limits: MasterBoard.limitRows(placed, time: { MasterBoard.clockTime($0) }, clock: { LimitStrip.resetClock($0, now: now) }, now: now),
             steps: MasterBoard.stepRows(steps),
-            open: opened,
+            open: look.opened,
             // A landing is new to him when it came after his last look; on a host that keeps no mark nothing is.
             lookedAt: lookedAt ?? .max,
-            account: account,
-            eta: board?.eta,
+            account: snap.account,
+            eta: snap.eta,
             settled: MasterBoard.settledSteps(steps),
             untimed: untimed,
             away: away,
@@ -452,14 +1002,13 @@ struct MasterView: View {
         let arrival = feed.travels(to: places)
         let travels = !reducedMotion && arrival && !BoardLive.inPlace(old: feed.drawnPlaces, new: places)
         // The update the head held, as a newer one arrives while he looks: its row comes in on the head's entrance.
-        let rising = arrival ? feed.rising(headAt: input.headAt) : []
-        let heldUpdates = Set(input.entries.filter { $0.kind == .status }.map(\.at))
-        let agents = MasterBoard.waitingAgents(rows) { env in env.map { app.registry.client($0)?.listedSessions ?? [] } ?? client.listedSessions }
+        let rising = arrival ? feed.rising(headAt: snap.headAt) : []
         // The threads a tick can reach are the rows drawn: none folded away.
         let tickable = MasterBoard.tickable(sections)
-        let scope = selection.map { MasterBoard.scope(of: $0, rows: rows, masterId: sessionId) }
+        let scope = look.selection.map { MasterBoard.scope(of: $0, rows: rows, masterId: snap.masterId) }
         // A step's finish is its coming entry's, by its id.
-        let stepDue = Dictionary((untimed ? [] : board?.eta?.coming ?? []).filter { $0.kind == .step }.map { ($0.id, $0.eta?.at) }, uniquingKeysWith: { first, _ in first })
+        let stepDue = Dictionary((untimed ? [] : snap.eta?.coming ?? []).filter { $0.kind == .step }.map { ($0.id, $0.eta?.at) }, uniquingKeysWith: { first, _ in first })
+        let first = sections.first?.id
         ScrollViewReader { proxy in
             List {
                 if let head {
@@ -467,12 +1016,12 @@ struct MasterView: View {
                         .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
-                        .id(MasterView.topId)
+                        .id(BoardBody.topId)
                 }
                 if sections.isEmpty {
                     EmptyState("No threads yet", icon: .bubbleLeft) {
-                        PillButton("New thread", icon: .plus) { sheet = .add }
-                            .disabled(client.operateBlock != nil)
+                        PillButton("New thread", icon: .plus) { presses.send(.add) }
+                            .disabled(snap.block != nil)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Layout.emptyPadding)
@@ -489,17 +1038,18 @@ struct MasterView: View {
                                 .listRowBackground(Color.clear)
                         }
                         ForEach(section.items) { item in
-                            row(item, in: section, agents: agents, hostNames: hostNames, rows: rows, lookedAt: lookedAt, stepDue: stepDue, now: now, rising: rising)
+                            row(item, in: section, lookedAt: lookedAt, stepDue: stepDue, now: now, rising: rising)
                                 // Rows of navigation have no rules between them; the one fill is the row a notice opened, neutral and brief.
                                 .listRowInsets(EdgeInsets())
                                 .listRowSeparator(.hidden)
-                                .listRowBackground(marked == item.id ? Surface.muted : Color.clear)
+                                .listRowBackground(look.marked == item.id ? Surface.muted : Color.clear)
                                 .id(item.id)
                         }
                     } header: {
-                        header(section, input: input)
+                        header(section)
                             .listRowInsets(EdgeInsets())
-                            .id(head == nil && section.id == sections.first?.id ? MasterView.topId : "h:\(section.id)")
+                            // Its own name, whatever stands over it (`target`).
+                            .id("h:\(section.id)")
                     }
                 }
             }
@@ -514,9 +1064,12 @@ struct MasterView: View {
             .onGeometryChange(for: CGRect.self) { SeenWatch.window($0) } action: { feed.listWindow($0) }
             // A drag that goes on is his finger on the board still; a scroll the code made is no touch.
             .onScrollPhaseChange { _, phase in
-                if phase == .interacting || phase == .tracking { TouchClock.shared.touched() }
-                fingerDown = phase == .interacting || phase == .tracking
-                feed.scrolled(finger: phase == .interacting || phase == .tracking)
+                let finger = phase == .interacting || phase == .tracking
+                if finger { TouchClock.shared.touched() }
+                // After his finger lifts the list still glides, and a scroll of the board's own carries it too:
+                // Working is ordered again only once the list is at rest, never under rows in motion.
+                fingerDown = phase != .idle
+                feed.scrolled(finger: finger)
             }
             // A row that changes group or place travels there, its neighbours closing the gap, as the list's own
             // animation and one motion for a burst; a fold he opens keeps its own. Reduce Motion drops the travel.
@@ -525,16 +1078,16 @@ struct MasterView: View {
             }
             .onChange(of: places, initial: true) { feed.drew(places) }
             // An entrance owed to a displaced update is spent once the timeline holds its row, drawn or folded.
-            .onChange(of: heldUpdates, initial: true) { feed.rose(heldUpdates) }
-            .onChange(of: input.headAt, initial: true) { feed.headDrew(input.headAt, held: heldUpdates) }
+            .onChange(of: snap.heldUpdates, initial: true) { feed.rose(snap.heldUpdates) }
+            .onChange(of: snap.headAt, initial: true) { feed.headDrew(snap.headAt, held: snap.heldUpdates) }
             // His own press on "Done by" or "Done", and the board's first draw, are ordered at once. A time or a
             // percent that moved re-orders Working once it has held still, and never under his finger.
             .task(id: orderKey) {
                 if feed.orderSettled {
                     // With the board away (the Chat in front, a swipe under way) nothing is ordered and nothing
                     // wakes: its return changes the key and starts this wait again.
-                    guard onScreen, atRest else { return }
-                    // 400 ms after the last finish moved, and never under his finger.
+                    guard look.onScreen, look.atRest else { return }
+                    // 400 ms after the last finish moved, and never while the list moves.
                     repeat {
                         try? await Task.sleep(for: MasterLayout.orderSettle)
                         if Task.isCancelled { return }
@@ -543,53 +1096,45 @@ struct MasterView: View {
                 feed.settle(wanted)
             }
             // A thread that leaves the list, or folds away, leaves the selection.
-            .onChange(of: tickable) { _, shown in selection?.prune(shown) }
+            .onChange(of: tickable) { _, shown in presses.send(.prune(shown)) }
             .modifier(SelectFoot(
-                selection: selection,
+                selection: look.selection,
                 tickable: tickable,
-                counts: scope.map { ThreadBatch.counts(client.listedSessions, client.batchSelection($0, now: Date(timeIntervalSince1970: Double(now) / 1000))) } ?? [:],
-                reviews: selection.map { MasterBoard.reviewing(placed, in: $0).count } ?? 0,
+                // Counted only while the board shows: the count reads the host's whole session list.
+                counts: look.onScreen ? scope.map { ThreadBatch.counts(client.listedSessions, client.batchSelection($0, now: Date(timeIntervalSince1970: Double(now) / 1000))) } ?? [:] : [:],
+                reviews: look.selection.map { MasterBoard.reviewing(placed, in: $0).count } ?? 0,
                 // The order that holds any selected thread, as its rows' menus say it too.
-                reviewLook: selection.map { client.orders.look(key(.review(MasterBoard.reviewing(placed, in: $0).map(\.id))), asked: true, now: now) } ?? OrderReceipts.Look(),
-                block: client.operateBlock,
-                onAll: { selection?.toggleAll(tickable) },
+                reviewLook: look.selection.map { client.orders.look(key(.review(MasterBoard.reviewing(placed, in: $0).map(\.id))), asked: true, now: now) } ?? OrderReceipts.Look(),
+                block: snap.block,
+                onAll: { presses.send(.selectAll(tickable)) },
                 onSwitch: { action in
                     guard let scope else { return }
                     FleetSwitches.shared.request(action, client: client, scope: scope)
                 },
-                onEndReviews: {
-                    guard let selection else { return }
-                    let threads = MasterBoard.reviewing(placed, in: selection)
-                    // One thread's order goes as its row's would; several ask first, naming them.
-                    // An order that holds any of them rests the press, or opens the chat while not confirmed.
-                    let held = client.orders.look(key(.review(threads.map(\.id))), asked: true, now: Self.nowMs)
-                    if held.line != nil { return onReply() }
-                    if held.rests { return }
-                    if threads.count == 1 { pressOrder(.review(threads.map(\.id)), MasterBoard.endReviewWords(threads), say: true) } else { ending = threads }
-                },
-                onDone: { selection = nil }
+                onEndReviews: { presses.send(.endReviews) },
+                onDone: { presses.send(.doneSelecting) }
             ))
-            .animation(Motion.base, value: marked)
+            .animation(Motion.base, value: look.marked)
             // The wash says "here" and then lets go.
-            .task(id: marked) {
-                guard marked != nil else { return }
+            .task(id: look.marked) {
+                guard look.marked != nil else { return }
                 #if DEBUG
                 // The proof's tapped notice keeps its fill for the screenshot.
                 if TestHooks.notification != nil { return }
                 #endif
                 try? await Task.sleep(for: MasterLayout.markHold)
-                marked = nil
+                presses.send(.unmark)
             }
             // The row a notice opened the board at comes into view.
-            .onChange(of: marked, initial: true) {
-                guard let marked else { return }
+            .onChange(of: look.marked, initial: true) {
+                guard let marked = look.marked else { return }
                 Motion.withoutAnimation { proxy.scrollTo(marked, anchor: .center) }
             }
             // A new visit's top, and Show unseen's landing.
-            .onChange(of: reveal) {
-                guard let reveal else { return }
-                Motion.withoutAnimation { proxy.scrollTo(reveal.id, anchor: reveal.anchor) }
-                self.reveal = nil
+            .onChange(of: look.reveal) {
+                guard let reveal = look.reveal else { return }
+                Motion.withoutAnimation { proxy.scrollTo(target(reveal.id, head: head != nil, first: first), anchor: reveal.anchor) }
+                presses.send(.revealed)
             }
             .accessibilityIdentifier("board-list")
         }
@@ -598,12 +1143,12 @@ struct MasterView: View {
     /// A section's heading: the group's name, with "Done by" over the clock column once its rows show finish
     /// times; Updates with its two presses, Show thread lines and Show my messages.
     @ViewBuilder
-    private func header(_ section: MasterBoard.Section, input: BoardAccount.Input) -> some View {
+    private func header(_ section: MasterBoard.Section) -> some View {
         switch section.kind {
         case .updates(let lines):
             let large = typeSize.isAccessibilitySize
             let lines = HeadingToggle(words: lines ? BoardAccount.hideLinesWords : BoardAccount.linesWords, changed: lines, id: "board-thread-lines", wraps: large) {
-                withAnimation(lines ? Motion.collapse : Motion.expand) { feed.toggleLines(input) }
+                withAnimation(lines ? Motion.collapse : Motion.expand) { presses.send(.toggleLines) }
             }
             // Beside it, the same control for his own messages: listed is how a board starts.
             let mine = HeadingToggle(words: feed.messages ? BoardAccount.hideMyMessagesWords : BoardAccount.myMessagesWords, changed: !feed.messages, id: "board-my-messages", wraps: large) {
@@ -612,8 +1157,8 @@ struct MasterView: View {
             // The two presses stand under the heading on its edge where they do not fit beside it (a phone).
             let under = VStack(alignment: .leading, spacing: 0) {
                 SectionHeader(section.label) { EmptyView() }
-                let presses = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: Layout.rowGap)) : AnyLayout(HStackLayout(spacing: Layout.sectionGap))
-                presses {
+                let stack = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: Layout.rowGap)) : AnyLayout(HStackLayout(spacing: Layout.sectionGap))
+                stack {
                     lines
                     mine
                 }
@@ -656,58 +1201,65 @@ struct MasterView: View {
         }
     }
 
+    /// Where a thread line's thread opens, at the row of its post or its decision where the host names one; nil
+    /// when the board no longer lists the thread, and for a row that is no thread line.
+    private func route(of line: BoardAccount.Item) -> Route? {
+        guard case .said(_, _, _, _, _, let id?, let seq) = line,
+              let row = snap.rows.first(where: { $0.sessionId == id || $0.batchKey == id })
+        else { return nil }
+        return .thread(environmentId: row.environmentId ?? client.environment.id, sessionId: row.sessionId, seq: seq)
+    }
+
+    /// One row of the list. A row that takes presses is handed values it can compare and the one `presses`
+    /// reference, and is marked `equatable`: a pass that changes nothing it draws leaves it as it is.
     @ViewBuilder
-    private func row(_ item: MasterBoard.Item, in section: MasterBoard.Section, agents: [String: [MasterBoard.AgentLine]], hostNames: [String: String], rows: [MasterBoard.Row], lookedAt: Int?, stepDue: [String: Int?], now: Int, rising: Set<Int> = []) -> some View {
+    private func row(_ item: MasterBoard.Item, in section: MasterBoard.Section, lookedAt: Int?, stepDue: [String: Int?], now: Int, rising: Set<Int>) -> some View {
         switch item {
         case .thread(let placed, let dense, let fresh, let times):
+            let reviewLook = client.orders.look(key(.review([placed.row.batchKey])), asked: true, now: now)
             BoardThreadRow(
                 placed: placed,
                 dense: dense,
                 fresh: fresh,
                 client: clientFor(placed.row),
-                hostName: placed.row.environmentId.flatMap { hostNames[$0] },
+                hostName: placed.row.environmentId.flatMap { snap.hostNames[$0] },
                 // A row with no host of its own runs on the master's.
-                named: MasterBoard.namedHost(placed.row.environmentId ?? client.environment.id, hosts: app.registry.ordered.map { (id: $0.environment.id, name: $0.environment.name) }) { HostKind(platform: app.registry.platform($0)) },
-                agents: agents[placed.row.key] ?? [],
+                named: snap.named[placed.row.environmentId ?? client.environment.id] ?? "",
+                agents: snap.agents[placed.row.key] ?? [],
                 now: now,
-                tick: selection.flatMap { MasterBoard.ticks(placed.row) ? $0.contains(placed.row.sessionId) : nil },
-                onTick: { selection?.toggle(placed.row.sessionId) },
+                tick: look.selection.flatMap { MasterBoard.ticks(placed.row) ? $0.contains(placed.row.sessionId) : nil },
                 // With the link down the row keeps its press only while its order is not confirmed: that opens the chat.
-                onTell: client.operateBlock == nil || client.orders.look(key(.review([placed.row.batchKey])), asked: true, now: now).line != nil ? { pressOrder(.review([placed.row.batchKey]), $0, say: true) } : nil,
-                reviewLook: client.orders.look(key(.review([placed.row.batchKey])), asked: true, now: now),
+                tells: snap.block == nil || reviewLook.line != nil,
+                reviewLook: reviewLook,
                 // A row of a host out of reach says no finish.
                 times: times && placed.row.environmentId.map { app.registry.client($0)?.status.transport == .open } != false,
                 lookedAt: lookedAt,
-                // The alert stays on the board if the thread starts and moves to another section.
-                onUnqueue: { id in act { try await client.unqueue(id) } }
+                presses: presses
             )
+            .equatable()
         case .need(let need):
-            BoardNeedRow(need: need, block: client.operateBlock, onReply: onReply) { dismiss(need) }
+            BoardNeedRow(need: need, block: snap.block, onReply: { presses.send(.reply) }) { presses.send(.dismiss(need)) }
         case .limit(let limit, _):
-            BoardLimitRow(limit: limit, able: { clientFor($0)?.operateBlock == nil }, busy: pressing.contains(limit.id)) { press(limit, $0) }
+            // A press names and moves only the threads this phone can reach.
+            BoardLimitRow(limit: limit, offered: limit.presses(able: { clientFor($0)?.operateBlock == nil }), busy: look.pressing.contains(limit.id), presses: presses)
+                .equatable()
         case .step(let step, let times):
             BoardStepRow(
                 step: step,
                 failed: section.group == .needs,
-                open: openSteps.contains(step.id),
-                block: client.operateBlock,
-                onToggle: { toggle(step.id) },
-                onStop: { stop(step.id) },
-                onRunAgain: { pressOrder(.step(step.name), MasterBoard.runAgainWords(step.name)) },
+                open: look.openSteps.contains(step.id),
+                block: snap.block,
                 press: client.orders.look(key(.step(step.name)), asked: true, now: now),
                 due: times ? MasterBoard.due(stepDue[step.id] ?? nil, now: now) : nil,
-                dueAt: stepDue[step.id] ?? nil
+                dueAt: stepDue[step.id] ?? nil,
+                presses: presses
             )
+            .equatable()
         case .coming(let coming):
             BoardComingRow(coming: coming, now: now)
         case .fold(let fold, let count, let open):
             BoardFoldRow(words: fold.words(count), open: open) {
-                withAnimation(open ? Motion.collapse : Motion.expand) {
-                    switch fold {
-                    case .queue: opened.queue.toggle()
-                    case .landed: opened.landed.toggle()
-                    }
-                }
+                withAnimation(open ? Motion.collapse : Motion.expand) { presses.send(.fold(fold)) }
             }
         case .account(let line):
             BoardAccountRow(
@@ -715,232 +1267,13 @@ struct MasterView: View {
                 feed: feed,
                 now: now,
                 rising: line.at.map(rising.contains) ?? false,
-                link: { id, seq in
-                    guard let row = rows.first(where: { $0.sessionId == id || $0.batchKey == id }) else { return nil }
-                    return .thread(environmentId: row.environmentId ?? client.environment.id, sessionId: row.sessionId, seq: seq)
-                },
-                block: client.operateBlock,
-                onJump: { seq in
-                    if let seq { onJump(seq) } else { onReply() }
-                },
-                onUpdate: { at, seq in
-                    // An update he pressed has been before him: seen, as one that dwelt.
-                    feed.see(at)
-                    onJump(seq)
-                },
-                onMarkSeen: { markSeen($0) },
-                // Offered on a host that knows the order (it says so in each timeline answer).
-                onSummarize: feed.reader.summary == nil ? nil : { feed.summarize() },
-                summarizeBlock: client.summarizeBlock,
-                onOlder: { retry in
-                    // The pages he asked for come in still, however long the read takes.
-                    Task {
-                        feed.asking()
-                        await feed.reader.older(client, masterId: sessionId, retry: retry)
-                        feed.answered()
-                    }
-                },
-                onRetry: {
-                    Task {
-                        feed.asking()
-                        await feed.reader.refresh(client, masterId: sessionId)
-                        feed.answered()
-                    }
-                }
+                route: route(of: line),
+                block: snap.block,
+                summarizes: snap.summarizes,
+                summarizeBlock: snap.summarizeBlock,
+                presses: presses
             )
-        }
-    }
-
-    /// Mark seen: everything up to the newest update known at the press. The press is busy until the host answers;
-    /// a refusal says so and leaves the split.
-    private func markSeen(_ newest: Int) {
-        Task {
-            do {
-                try await feed.markSeen(newest)
-                // What he has seen folds away; while his summary is being written the rule stays, busy, and is kept
-                // in view (the least scroll that shows it, none when it already shows).
-                if feed.reader.summary?.asking != nil || feed.reader.ordering || feed.reader.unconfirmed {
-                    await Task.yield()
-                    reveal = Reveal(id: BoardAccount.ruleId, anchor: nil)
-                }
-            } catch {
-                failure = ActionError.wrap(error).message
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func sheetView(_ which: MasterSheet, state: BatchState, rows: [MasterBoard.Row]) -> some View {
-        if let session {
-            switch which {
-            case .rules:
-                RulesSheet(client: client, master: session, rules: state.rules)
-            case .add:
-                AddThreadSheet(client: client, master: session, rows: rows)
-            case .adopt:
-                AdoptThreadSheet(client: client, master: session)
-            case .archive(let which):
-                // WHAT HE CONFIRMS IS WHAT IS DONE: the sheet counts the host's eligibility list and sends the ids
-                // he saw; the host archives only their intersection with what is still eligible.
-                let done = BoardActions.doneRows(rows, listed: state.done)
-                ArchiveBatchSheet(client: client, master: session, which: which, count: which == .done ? done.count : rows.count, ids: which == .done ? done.map(BoardActions.batchId) : nil)
-            }
-        }
-    }
-
-    /// A row's digest from its own host's board: this client's for a local row, the paired host's for a far one.
-    private func digest(_ row: MasterBoard.Row, _ board: BoardHeld?) -> BoardDigest? {
-        guard let env = row.environmentId else { return board?.digests[row.sessionId] }
-        return app.registry.client(env)?.board(sessionId)?.digests[row.sessionId]
-    }
-
-    /// The far children's metas from their own hosts' clients, keyed `<env>:<id>`, read on the main actor.
-    private func farMetas(_ state: BatchState) -> [String: SessionMeta] {
-        var out: [String: SessionMeta] = [:]
-        for far in state.children ?? [] where far.environmentId != client.environment.id {
-            if let meta = app.registry.client(far.environmentId)?.session(far.sessionId) { out["\(far.environmentId):\(far.sessionId)"] = meta }
-        }
-        return out
-    }
-
-    private func pauseCopy(_ rows: [MasterBoard.Row]) -> BoardActions.ConfirmCopy {
-        BoardActions.pauseCopy(count: BoardActions.pausableRows(rows).count)
-    }
-
-    /// The row's own host's client: this one for a local row, the paired host's for a remote one, else nil.
-    private func clientFor(_ row: MasterBoard.Row) -> EnvironmentClient? {
-        guard let env = row.environmentId else { return client }
-        return app.registry.client(env)
-    }
-
-    private func toggle(_ stepId: String) {
-        withAnimation(openSteps.contains(stepId) ? Motion.collapse : Motion.expand) {
-            if openSteps.contains(stepId) { openSteps.remove(stepId) } else { openSteps.insert(stepId) }
-        }
-    }
-
-    private func act(_ body: @escaping () async throws -> Void) {
-        Task {
-            // What the answer changes is his own act: nothing moves for it.
-            feed.asking()
-            defer { feed.answered() }
-            do {
-                try await body()
-            } catch {
-                failure = ActionError.wrap(error).message
-            }
-        }
-    }
-
-    private func key(_ ask: OrderReceipts.Ask) -> OrderReceipts.Key { OrderReceipts.Key(masterId: sessionId, ask: ask) }
-
-    /// The ids of the orders the master's account as read shows (a host that carries none: none).
-    private static func orderIds(_ pages: BoardTimeline.Pages) -> Set<String> {
-        Set(pages.entries.compactMap { $0.kind == .message ? $0.orderId : nil })
-    }
-
-    /// A press that words the master: an order on its receipt. Not confirmed, it sends nothing and the chat comes
-    /// forward, where he can see whether it went; while it is out or taken, nothing.
-    private func pressOrder(_ ask: OrderReceipts.Ask, _ words: String, say: Bool = false) {
-        if case .unconfirmed? = client.orders.state(key(ask)) { return onReply() }
-        order(ask, words, say: say)
-    }
-
-    /// An order to the master from a press (Run again, End review and land, Ask for a status), on its one receipt in
-    /// the client (`EnvironmentClient.order`, `OrderReceipts`): the Masters page reads the same one, and it outlives
-    /// this view. A refusal is said, and the host's "answer the question first", or a host that takes no orders, brings
-    /// the chat forward on OK; no answer leaves it not confirmed, with no retry. `say`: a press with no word of its own
-    /// (a menu row) says it went.
-    private func order(_ ask: OrderReceipts.Ask, _ words: String, say: Bool = false) {
-        // What the answer changes is his own act: nothing moves for it while it is out, as with Stop.
-        feed.asking()
-        Task {
-            defer { feed.answered() }
-            switch await client.order(key(ask), text: words, asked: true) {
-            case .taken?:
-                if say { FleetToastCenter.shared.post(note: ForwardSend.sentWords(.sent, title: session?.title ?? "the master", report: false)) }
-            case .refused(let words)?:
-                failure = words
-            case .unconfirmed?:
-                FleetToastCenter.shared.post(message: OrderReceipts.unconfirmedLine)
-            case nil:
-                break
-            }
-        }
-    }
-
-    /// What the master's orders may still ask for: its failed steps by name, its threads in review by id, and whether
-    /// its status is stale (nil: not known yet).
-    private struct Asks: Equatable {
-        let steps: Set<String>?
-        let reviews: Set<String>?
-        let stale: Bool?
-    }
-
-    private static func asks(state: BatchState?, placed: [MasterBoard.Placed], digestsLoaded: Bool, stale: Bool?) -> Asks {
-        let steps = OrderReceipts.failedBoardSteps(state)
-        guard digestsLoaded else { return Asks(steps: steps, reviews: nil, stale: stale) }
-        let reviewing = placed.filter { MasterBoard.inReview($0.digest?.state) }.map(\.row.batchKey)
-        return Asks(steps: steps, reviews: Set(reviewing), stale: stale)
-    }
-
-    private func dismiss(_ need: NeedsYou) {
-        act { try await client.clearNeed(sessionId, id: need.id) }
-    }
-
-    private func stop(_ stepId: String) {
-        // The reply only says the signal went: the step's row moves when its process ends, and that is his act
-        // too. Nothing moves until the step has left its running state, the host refused, or a minute has passed.
-        feed.asking()
-        Task {
-            defer { feed.answered() }
-            do {
-                // false: the host had nothing to stop, and no row will move for this press.
-                guard try await client.stopBatchStep(sessionId, stepId: stepId) else { return }
-            } catch {
-                failure = ActionError.wrap(error).message
-                return
-            }
-            let until = ContinuousClock.now + MasterLayout.stopGrace
-            while ContinuousClock.now < until, MasterBoard.stepRows(BatchSteps.liveSteps(client.batchState(sessionId) ?? .empty(masterId: sessionId))).working.contains(where: { $0.id == stepId }) {
-                try? await Task.sleep(for: MasterLayout.orderSettle)
-            }
-        }
-    }
-
-    /// A limit's press, the limits strip's own (Shell/LimitStripRows.swift `LimitPresses`): the threads the press
-    /// moves, each on its own host, and one line at the foot for how it went.
-    private func press(_ limit: MasterBoard.LimitRow, _ press: MasterBoard.LimitRow.Press) {
-        guard !pressing.contains(limit.id) else { return }
-        pressing.insert(limit.id)
-        let targets = press.rows.map { LimitStrip.Target(environmentId: $0.environmentId, sessionId: $0.sessionId, title: $0.title) }
-        Task {
-            feed.asking()
-            await LimitPresses.run(press.press, targets, stamped: limit.targets != nil, home: client, registry: app.registry)
-            pressing.remove(limit.id)
-            feed.answered()
-        }
-    }
-
-    /// Pause all or Resume all: `session.batch` over the qualifying local
-    /// rows, never the master's own pause (that would pause its turn too).
-    private func switchRows(_ action: Methods.SessionBatch.Params.Action, _ rows: [MasterBoard.Row]) {
-        let ids = BoardActions.localIds(rows)
-        guard !ids.isEmpty else { return }
-        Task {
-            feed.asking()
-            defer { feed.answered() }
-            do {
-                let result = try await client.sessionBatch(action, ids: ids)
-                if let first = result.failed.first {
-                    let title = rows.first { $0.sessionId == first.sessionId }?.title ?? "A thread"
-                    let words = BoardActions.failureWords(action, failed: result.failed.count, firstTitle: title, firstError: first.error)
-                    failureTitle = words.title
-                    failure = words.message
-                }
-            } catch {
-                failure = ActionError.wrap(error).message
-            }
+            .equatable()
         }
     }
 }
@@ -1099,7 +1432,8 @@ private struct BoardMenu: View {
     /// The host's Archive done eligibility list (`BatchState.done`): an explicit empty list keeps Archive done
     /// disabled; nil (an older host) falls back to the rows' statuses.
     let done: [String]?
-    let candidates: [SessionMeta]
+    /// The project has a thread the batch could take in: Add existing thread… has something to offer.
+    let canAdopt: Bool
     let onAdd: () -> Void
     let onAdopt: () -> Void
     /// nil while the board lists no thread this phone can act on.
@@ -1123,7 +1457,7 @@ private struct BoardMenu: View {
         let groups: [[MenuPress.Row]] = [
             [
                 .init(title: "New thread…", icon: .plusBubble, disabled: block != nil, action: onAdd),
-                .init(title: "Add existing thread…", icon: .trayAndArrowDown, disabled: block != nil || candidates.isEmpty, action: onAdopt)
+                .init(title: "Add existing thread…", icon: .trayAndArrowDown, disabled: block != nil || !canAdopt, action: onAdopt)
             ],
             [
                 .init(title: "Select threads", icon: .checkmarkCircle, disabled: onSelect == nil, action: { onSelect?() }),

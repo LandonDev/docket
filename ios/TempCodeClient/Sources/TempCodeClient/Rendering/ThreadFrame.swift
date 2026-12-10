@@ -7,6 +7,15 @@ import TempCodeContract
 // a dot, where the segmented control's pill sits at a pager offset, and the
 // one line under the title. No SwiftUI here; the views in the app target's
 // Sources/Thread/Frame/ draw these.
+//
+// Also here, the narrow values the screen keeps so its body runs only when
+// one moves: what it reads of its session (`SessionFacts`) and of its polled
+// file (`DocumentFacts`), the dot as kept state (`SegmentDot`), the two facts
+// its pages read of the pager's offset (`PagerPages`), and the segment a
+// screen opened on a row shows, once (`LandingChoice`). Two rules of screens
+// the thread pushes stand with them until their own files are free to take
+// them: when a held thread's account rows take a pick (`AccountPick`, the
+// account menu's) and the part of a long diff line a row draws (`LineWindow`).
 
 /// What the thread screen is framing: the type, or the two roles that win over it.
 public enum ThreadKind: Hashable, Sendable {
@@ -159,6 +168,54 @@ public struct UndecidedTracker: Sendable {
     }
 }
 
+/// What the thread screen itself reads of its session: the facts that decide its frame (the kind, the scope,
+/// the status, the plan's file) and nothing that moves while a turn works (the activity line, the context
+/// meter, the time). The screen keeps one and assigns it only when it changes, so a meta push that moves none
+/// of these runs the header, the menu, the hero page and the dock (each reads the meta itself) and never the
+/// screen's own body.
+public struct SessionFacts: Equatable, Sendable {
+    /// The host lists the thread.
+    public var exists = false
+    public var kind: ThreadKind = .chat
+    /// A Work thread (`scope: work`): an open item can be its hero.
+    public var work = false
+    public var status: SessionStatus?
+    /// The plan or report file the screen polls.
+    public var planPath: String?
+    /// A root (no parent): it has Notes and a Live Activity.
+    public var root = true
+    /// The project whose plan chip the bar draws inside a shell.
+    public var projectId: String?
+
+    public init() {}
+
+    public init(_ session: SessionMeta?) {
+        exists = session != nil
+        kind = ThreadKind(session)
+        work = session?.scope == .work
+        status = session?.status
+        planPath = session?.planPath
+        root = session?.parentId == nil
+        projectId = session?.projectId
+    }
+}
+
+/// What the frame reads of the polled plan or report file: whether it has words, and whether the report says
+/// it is complete. Worked out once as the file lands (`ThreadScreenModel.poll`), since the second is a parse
+/// of the whole file and the screen asked it on every pass.
+public struct DocumentFacts: Equatable, Sendable {
+    public var hasContent = false
+    public var reportComplete = false
+
+    public init() {}
+
+    public init(_ document: String?) {
+        let text = document?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        hasContent = !text.isEmpty
+        reportComplete = hasContent && PlanDoc.report(document ?? "").isComplete
+    }
+}
+
 /// What the thread is up to, as the segment rules read it.
 public struct ThreadPhase: Equatable, Sendable {
     public let kind: ThreadKind
@@ -183,15 +240,20 @@ public struct ThreadPhase: Equatable, Sendable {
 
     /// From what the thread's model keeps of it (`ThreadModel.frame`): no row is read.
     public init(session: SessionMeta?, facts: FrameFacts, document: String?, hasLooks: Bool = false) {
+        self.init(kind: ThreadKind(session), status: session?.status, facts: facts, document: DocumentFacts(document), hasLooks: hasLooks)
+    }
+
+    /// From facts alone, as the thread screen holds them (`SessionFacts`, `ThreadModel.frame`, `DocumentFacts`):
+    /// no meta is held, no row is read and no file is parsed.
+    public init(kind: ThreadKind, status: SessionStatus?, facts: FrameFacts, document: DocumentFacts, hasLooks: Bool = false) {
         self.hasLooks = hasLooks
-        kind = ThreadKind(session)
-        status = session?.status
+        self.kind = kind
+        self.status = status
         running = status == .running || status == .starting
         hasAgents = facts.hasAgents
         hasBoard = facts.hasBoard
-        let text = document?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        planHasContent = !text.isEmpty
-        reportComplete = !text.isEmpty && PlanDoc.report(document ?? "").isComplete
+        planHasContent = document.hasContent
+        reportComplete = document.reportComplete
         hasSources = facts.hasSources || hasAgents || planHasContent
         undecidedSeq = facts.undecidedSeq
     }
@@ -228,7 +290,12 @@ public enum SegmentRules {
     /// and nil in two-pane (both segments are on screen, so nothing is
     /// inactive). `seen` is the last seq the user saw on each segment.
     public static func dot(in segments: [ThreadSegment], phase: ThreadPhase, shown: ThreadSegment, seen: [ThreadSegment: Int], mode: ThreadLayoutMode = .pager) -> ThreadSegment? {
-        guard mode != .twoPane, let card = phase.undecidedSeq, !segments.contains(.board) else { return nil }
+        dot(in: segments, undecidedSeq: phase.undecidedSeq, shown: shown, seen: seen, mode: mode)
+    }
+
+    /// The same rule from the one fact of the phase it reads: the newest undecided card.
+    public static func dot(in segments: [ThreadSegment], undecidedSeq: Int?, shown: ThreadSegment, seen: [ThreadSegment: Int], mode: ThreadLayoutMode = .pager) -> ThreadSegment? {
+        guard mode != .twoPane, let card = undecidedSeq, !segments.contains(.board) else { return nil }
         let home: ThreadSegment = segments.contains(.log) ? .log : .chat
         guard segments.contains(home), shown != home else { return nil }
         return card > (seen[home] ?? 0) ? home : nil
@@ -255,6 +322,157 @@ public enum SegmentRules {
 
     private static func clamp(_ progress: CGFloat, count: Int) -> CGFloat {
         min(max(progress, 0), CGFloat(max(1, count) - 1))
+    }
+}
+
+/// The dot as the thread screen keeps it: the last seq he saw on each segment, and the frame the dot is judged
+/// in. The screen's model holds one outside observation and publishes only `segment`, written when it
+/// differs: a row landing on the segment in view moves what was seen and nothing he can see, so it runs no body.
+public struct SegmentDot: Equatable, Sendable {
+    /// Where the dot is judged: the segments, the newest undecided card, the segment shown and the layout.
+    public struct Frame: Equatable, Sendable {
+        public var segments: [ThreadSegment]
+        public var undecidedSeq: Int?
+        public var shown: ThreadSegment
+        public var mode: ThreadLayoutMode
+
+        public init(segments: [ThreadSegment], undecidedSeq: Int?, shown: ThreadSegment, mode: ThreadLayoutMode) {
+            self.segments = segments
+            self.undecidedSeq = undecidedSeq
+            self.shown = shown
+            self.mode = mode
+        }
+    }
+
+    private var seen: [ThreadSegment: Int] = [:]
+    private var frame: Frame?
+
+    public init() {}
+
+    /// Everything on `segment` up to `lastSeq` is seen.
+    public mutating func saw(_ segment: ThreadSegment, lastSeq: Int) {
+        seen[segment] = lastSeq
+    }
+
+    /// The frame moved: another segment shows, a card landed or was decided, the layout changed.
+    public mutating func place(_ frame: Frame) {
+        self.frame = frame
+    }
+
+    /// The segment that carries the dot now (`SegmentRules.dot`); nil before the first frame.
+    public var segment: ThreadSegment? {
+        guard let frame else { return nil }
+        return SegmentRules.dot(in: frame.segments, undecidedSeq: frame.undecidedSeq, shown: frame.shown, seen: seen, mode: frame.mode)
+    }
+}
+
+/// A pager's pages as the two facts they read of its offset: which pages a swipe has any part of on screen,
+/// and which page it rests on. The thread screen works both out in the scroll's own callback and keeps them as
+/// state it writes only when they flip, twice a swipe; the offset, which moves every frame, goes to the segment
+/// bar's pill alone. The answers are `ThreadPose.pageInView` and `ThreadPose.pageAtRest`, asked without the offset.
+public enum PagerPages {
+    /// Past any pager's page count: an offset beyond it is no page.
+    static let farthest = 1_000_000.0
+
+    /// The pages with any part in view at `progress`, the pager's offset in pages: the two it lies between,
+    /// less one a hair from wholly out. Empty before the first layout (no offset yet).
+    public static func inView(progress: Double) -> Set<Int> {
+        guard progress.isFinite, abs(progress) < farthest else { return [] }
+        let below = Int(progress.rounded(.down))
+        return Set([below, below + 1].filter { $0 >= 0 && abs(progress - Double($0)) < 1 - ThreadPose.pageHair })
+    }
+
+    /// The page the pager rests on at `progress`, give or take a hair; nil part way through a swipe.
+    public static func atRest(progress: Double) -> Int? {
+        guard progress.isFinite, abs(progress) < farthest else { return nil }
+        let nearest = progress.rounded()
+        guard nearest >= 0, abs(progress - nearest) < ThreadPose.pageHair else { return nil }
+        return Int(nearest)
+    }
+
+    /// `page` is on screen: it is the one shown, or a swipe has part of it in view.
+    public static func onScreen(_ page: Int, shown: Int?, inView: Set<Int>) -> Bool {
+        shown == page || inView.contains(page)
+    }
+
+    /// `page` is the one shown and the pager rests on it. With no page in view the pager has not been laid
+    /// out (an offset always lies within a page of one), and the page shown is at rest.
+    public static func atRest(_ page: Int, shown: Int?, inView: Set<Int>, rest: Int?) -> Bool {
+        guard shown == page else { return false }
+        return inView.isEmpty || rest == page
+    }
+}
+
+/// A screen opened on a row (a search hit, a notice with a seq) shows the segment that holds the row, once.
+/// It asked again at every change of the segment list for as long as the screen lived, so a Work item opening
+/// later, or the window crossing the desk's width, put Chat back over the segment he had since chosen.
+public struct LandingChoice: Equatable, Sendable {
+    public private(set) var pending: Bool
+
+    /// `landing`: the screen opens on a row.
+    public init(landing: Bool) {
+        pending = landing
+    }
+
+    /// The segment to choose now, nil once the choice is made. `known`: the host has named the thread, so
+    /// the list is its own; before that a chat's list stands in for it, and the choice is asked again.
+    public mutating func take(in segments: [ThreadSegment], known: Bool) -> ThreadSegment? {
+        guard pending else { return nil }
+        if known { pending = false }
+        return segments.contains(.log) ? .log : .chat
+    }
+}
+
+/// A held thread's account rows (Antigravity's Google accounts) take his pick only between turns: the host
+/// refuses `session.reroute` while the thread is starting, running or waiting on him (sessions.ts `reroute`).
+/// A watching thread takes it for its next turn.
+public enum AccountPick {
+    public static func open(status: SessionStatus) -> Bool {
+        switch status {
+        case .starting, .running, .waiting: false
+        default: true
+        }
+    }
+
+    /// Why the rows only read while the turn is live.
+    public static let closedLine = "Pick once this turn ends"
+}
+
+/// The part of a long diff line its row draws. A diff line has no length cap, and a minified bundle's line
+/// laid out whole is one text hundreds of thousands of points wide. A line past `whole` is cut to the
+/// columns in view and a margin either side, counted as the hunk's reach counts them (`DiffHunk.widestChars`:
+/// an ASCII scalar one column, any other two); a shorter line is drawn whole, as it always was.
+public enum LineWindow {
+    /// A line of at most this many UTF-8 bytes (so at most this many columns) is drawn whole.
+    public static let whole = 512
+    /// Columns kept past each side of the column in view, so a rubber band or a part column shows no gap.
+    public static let margin = 16
+
+    public struct Slice: Equatable, Sendable {
+        public let text: String
+        /// How far the slice's start lies left of the text column's leading edge, in points.
+        public let shift: CGFloat
+    }
+
+    /// `offset` is the hunk's sideways offset in points, `width` the text column's, `charWidth` one column's.
+    public static func slice(_ text: String, offset: CGFloat, width: CGFloat, charWidth: CGFloat) -> Slice {
+        guard text.utf8.count > whole, charWidth > 0, offset.isFinite, width.isFinite else { return Slice(text: text, shift: offset) }
+        let first = max(0, Int((offset / charWidth).rounded(.down)) - margin)
+        let count = max(0, Int((width / charWidth).rounded(.up))) + 2 * margin
+        let scalars = text.unicodeScalars
+        var index = scalars.startIndex
+        var column = 0
+        while index < scalars.endIndex, column < first {
+            column += scalars[index].isASCII ? 1 : 2
+            index = scalars.index(after: index)
+        }
+        let start = index
+        let startColumn = column
+        while index < scalars.endIndex, column < startColumn + count {
+            column += scalars[index].isASCII ? 1 : 2
+            index = scalars.index(after: index)
+        }
+        return Slice(text: String(scalars[start..<index]), shift: offset - CGFloat(startColumn) * charWidth)
     }
 }
 

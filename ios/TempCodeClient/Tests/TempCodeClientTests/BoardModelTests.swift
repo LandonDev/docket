@@ -456,7 +456,7 @@ private let evening = 1_796_614_260_000
 
     @Test("a host is named only where another linked host draws the same glyph") func hostNaming() {
         let hosts = [(id: "studio", name: "Mac Studio"), (id: "mini", name: "Mac mini"), (id: "box", name: "box")]
-        let kind = { (id: String) in id == "box" ? HostKind.server : .mac }
+        let kind = { (id: String) -> HostKind? in id == "box" ? .server : .mac }
         #expect(MasterBoard.namedHost("mini", hosts: hosts, kindOf: kind) == "Mac mini")
         #expect(MasterBoard.namedHost("studio", hosts: hosts, kindOf: kind) == "Mac Studio")
         #expect(MasterBoard.namedHost("box", hosts: hosts, kindOf: kind) == "")

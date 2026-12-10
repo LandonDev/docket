@@ -8,7 +8,8 @@ import TempCodeContract
 /// row's (its title, its line, its figures) and the caption's. Under Needs
 /// you and Working: the type glyph and the title, and under the title on its
 /// edge the row's line (the question, the failure, its own status, else what
-/// it runs in the host's words), then when that status was said, then how
+/// it runs in the host's words), then on one quiet line when that status was
+/// said, or what the command it runs last counted or printed, then how
 /// far along it is (the percent, its bar, the tally of its tasks). On the
 /// row's trailing edge, down one column: the model's mark and the finish
 /// (under a heading that says "Done by"; `times`), under the finish how
@@ -25,7 +26,11 @@ import TempCodeContract
 /// press for a thread a limit holds. While he selects (`tick`), a row on
 /// this host wears a tick in its type's place and a tap ticks it; its menu
 /// and its verb rest.
-struct BoardThreadRow: View {
+///
+/// The row is drawn again only when what it draws from changed (`==`): the board passes while a batch works
+/// come several a second, and most change nothing of most rows. Its presses go through one reference
+/// (`BoardPresses`), never closures, which no two passes could find equal.
+struct BoardThreadRow: View, Equatable {
     let placed: MasterBoard.Placed
     let dense: Bool
     /// Landed since his last look.
@@ -40,9 +45,9 @@ struct BoardThreadRow: View {
     let now: Int
     /// He is selecting and this row takes a tick: whether it is ticked. nil at rest, and on a row with no tick.
     var tick: Bool?
-    var onTick: () -> Void = {}
-    /// His message to the master, as if typed (End review and land); nil for a key that cannot send it.
-    var onTell: ((String) -> Void)?
+    /// His key can word the master for this thread (End review and land), or an order for it is not confirmed
+    /// and the press opens the chat; false for a key that cannot send it.
+    var tells = false
     /// End review and land's receipt for this row (`EnvironmentClient.orders`), whichever order holds it: it rests
     /// while one goes out or was taken, and opens the chat while one is not confirmed.
     var reviewLook = OrderReceipts.Look()
@@ -50,9 +55,16 @@ struct BoardThreadRow: View {
     var times = false
     /// When he last looked at the board (the drawn mark's); nil on a host that keeps no mark.
     var lookedAt: Int?
-    let onUnqueue: (String) -> Void
+    /// His presses on the row: its tick while he selects, End review and land, Remove from queue.
+    let presses: BoardPresses
     @State private var failure: String?
     @Environment(\.boardMotion) private var board
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.placed == rhs.placed && lhs.dense == rhs.dense && lhs.fresh == rhs.fresh && lhs.client === rhs.client && lhs.hostName == rhs.hostName
+            && lhs.named == rhs.named && lhs.agents == rhs.agents && lhs.now == rhs.now && lhs.tick == rhs.tick && lhs.tells == rhs.tells
+            && lhs.reviewLook == rhs.reviewLook && lhs.times == rhs.times && lhs.lookedAt == rhs.lookedAt && lhs.presses === rhs.presses
+    }
 
     var body: some View {
         let row = placed.row
@@ -67,8 +79,14 @@ struct BoardThreadRow: View {
         // A stopped thread under Needs you shows its one verb at rest; every other verb is in the row's menu.
         let verb = tick == nil && placed.group == .needs && row.environmentId == nil ? MasterBoard.verb(row.status) : nil
         let press: (title: String, action: () -> Void)? = verb.map { verb in (title: verb.rawValue, action: { act(verb) }) }
+        let tally = MasterBoard.tally(placed)
+        // The tally is a press where the host sent the thread's own list: one from its count alone has no names
+        // to show (`MasterBoard.taskLines`).
+        let listed = !dense && placed.group == .working && tally != nil && !(placed.digest?.todos ?? []).isEmpty
+        // The list is read only while he has it open: every task's name is searched for the estimate it ends
+        // with, and a closed row draws none of them. While he selects, the row is one press and the list rests.
         // A host out of reach draws no time (`times`), so no percent and no task time either: they are made of it.
-        let tasks = dense ? [] : MasterBoard.taskLines(placed, now: times ? now : nil)
+        let tasks = listed && tick == nil && board?.openTasks.contains(row.key) == true ? MasterBoard.taskLines(placed, now: times ? now : nil) : []
         let label = Group {
             if dense {
                 DenseRowLabel(row: row, group: placed.group, cause: MasterBoard.withHost(line.detail, line.place), clock: clock, due: due != nil, dueAt: placed.digest?.eta?.at ?? 0, late: facts.late, quiet: facts.quiet, fresh: fresh)
@@ -88,10 +106,11 @@ struct BoardThreadRow: View {
                     ruled: placed.group == .working,
                     when: when,
                     newLine: MasterBoard.newLine(placed, line: line, lookedAt: lookedAt),
-                    bare: line.restates(placed.group) && facts.run.isEmpty,
-                    tally: MasterBoard.tally(placed),
+                    bare: line.restates(placed.group),
+                    tally: tally,
+                    tasks: tasks,
                     // The tally opens the task list in place; while he selects, the row is one press and it rests.
-                    tasks: tick == nil ? tasks : [],
+                    tasksPress: listed && tick == nil,
                     agents: agents,
                     agentsLinked: row.environmentId == nil || client != nil,
                     verb: press,
@@ -100,7 +119,7 @@ struct BoardThreadRow: View {
             }
         }
         if let tick {
-            Button(action: onTick) { label }
+            Button(action: { presses.send(.tick(row.sessionId)) }) { label }
                 .buttonStyle(.pressableStatic)
                 .environment(\.boardTick, tick)
                 .accessibilityElement(children: .combine)
@@ -108,14 +127,20 @@ struct BoardThreadRow: View {
                 .accessibilityIdentifier("master-row-\(row.key)")
         } else {
             linked(label)
-                .modifier(RowActions(row: row, client: client, review: MasterBoard.inReview(placed.digest?.state) ? onTell : nil, reviewLook: reviewLook, onUnqueue: onUnqueue))
+                .modifier(RowActions(
+                    row: row,
+                    client: client,
+                    review: MasterBoard.inReview(placed.digest?.state) && tells ? { presses.send(.tell(batchKey: row.batchKey, words: $0)) } : nil,
+                    reviewLook: reviewLook,
+                    onUnqueue: { presses.onUnqueue($0) }
+                ))
                 .alert("Couldn't do that", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                     Button("OK", role: .cancel) {}
                 } message: {
                     Text(failure ?? "")
                 }
                 // A row with a button of its own keeps it reachable; a plain row reads as one element.
-                .accessibilityElement(children: verb == nil && agents.isEmpty && tasks.isEmpty ? .combine : .contain)
+                .accessibilityElement(children: verb == nil && agents.isEmpty && !listed ? .combine : .contain)
                 .accessibilityIdentifier("master-row-\(row.key)")
         }
     }
@@ -284,6 +309,29 @@ private struct UnderWords: ViewModifier {
     }
 }
 
+/// Words whose number ticks ("9m", "no output for 11m") in a box that keeps its width while it does: they are
+/// drawn over their own widest form (`MasterBoard.steady`), which is laid out and never shown, on the box's
+/// `edge`. The column that holds them then changes width only when a fact comes or goes, never at a tick, so
+/// the sentence beside it never wraps again with nobody acting, and a row off screen has the height it will
+/// have when it comes back. `steady` false (a large text size, where the words wrap and take the row's own
+/// width; a time the host said, which no tick changes): the words alone.
+private struct TickingWords<Words: View>: View {
+    let words: String
+    var steady = true
+    var edge: Alignment = .trailing
+    @ViewBuilder let draw: (String) -> Words
+
+    var body: some View {
+        if steady {
+            draw(MasterBoard.steady(words))
+                .hidden()
+                .overlay(alignment: edge) { draw(words) }
+        } else {
+            draw(words)
+        }
+    }
+}
+
 /// The phases of a status line's fade: at rest, clear for an instant, whole again.
 private enum WordsPhase: CaseIterable {
     case rest, clear, whole
@@ -325,8 +373,10 @@ private struct LiveRowLabel: View {
     /// The line would only say what the heading over the row says ("Needs you" under Needs you): the mark alone.
     var bare = false
     let tally: MasterBoard.Tally?
-    /// The thread's tasks, which the tally opens in place; none where the tally is no press.
+    /// The thread's tasks while he has their list open; none while it is closed.
     var tasks: [MasterBoard.TaskLine] = []
+    /// The tally is the press that opens the task list in place (the host sent the list, and he is not selecting).
+    var tasksPress = false
     let agents: [MasterBoard.AgentLine]
     let agentsLinked: Bool
     let verb: (title: String, action: () -> Void)?
@@ -381,6 +431,14 @@ private struct LiveRowLabel: View {
                                         .monospacedDigit()
                                         .lineLimit(1)
                                         .accessibilityLabel("Said \(when)")
+                                } else if !facts.run.isEmpty {
+                                    // What the command it runs last counted or printed ("428 of 1471", "last
+                                    // output 4m ago"), on this line of its own: one line whatever it says, so a
+                                    // count or a minute that moves never wraps the sentence over it again.
+                                    Text(facts.run)
+                                        .textStep(.stamp)
+                                        .monospacedDigit()
+                                        .lineLimit(large ? nil : 1)
                                 }
                                 done
                             }
@@ -391,7 +449,7 @@ private struct LiveRowLabel: View {
                 }
                 // The open task list, on the row's own edges: each task's mark in the lead column, its words on
                 // the title's edge.
-                if !tasks.isEmpty, board?.openTasks.contains(row.key) == true {
+                if !tasks.isEmpty {
                     VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
                         ForEach(tasks) { task in
                             HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
@@ -477,6 +535,11 @@ private struct LiveRowLabel: View {
     /// command the finish and its lateness read muted: two signals on a row do not disagree. Where the model's
     /// name stands with its mark (an iPad) the two take the column's last line, in their own step: a caption
     /// beside the larger finish would float at whatever x the finish's width left it.
+    ///
+    /// The column is as wide as its words ask and no wider, and no tick changes what they ask: a finish and its
+    /// lateness are times the host said, and the two that count minutes (an elapsed clock, gone quiet) keep the
+    /// width of their widest minute (`TickingWords`). So the column takes its own height and leaves its width
+    /// to the row, which gives it all it asks beside a sentence that takes the rest.
     private func finish(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: MasterLayout.lineGap) {
             HStack(alignment: .center, spacing: Layout.tagGap) {
@@ -493,17 +556,20 @@ private struct LiveRowLabel: View {
                     .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
             }
             if !facts.quiet.isEmpty {
-                // Whole at a large size: "no output for 1…" would hide the one number that matters.
-                Text(facts.quiet)
-                    .textStep(.stamp, tint: Tint.warningText)
-                    .monospacedDigit()
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                    // Its whole height at a large size: a squeezed fact would end in an ellipsis.
-                    .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+                // Its minutes tick: in the trailing column it keeps the width of its widest minute.
+                TickingWords(words: facts.quiet, steady: alignment == .trailing) { words in
+                    // Whole at a large size: "no output for 1…" would hide the one number that matters.
+                    Text(words)
+                        .textStep(.stamp, tint: Tint.warningText)
+                        .monospacedDigit()
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                        // Its whole height at a large size: a squeezed fact would end in an ellipsis.
+                        .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+                }
             }
             if modelNamed { model }
         }
-        .fixedSize(horizontal: alignment == .trailing, vertical: false)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The model's name stands with its mark: where the board is wide (an iPad), at the usual sizes.
@@ -528,21 +594,24 @@ private struct LiveRowLabel: View {
     private func clockText(alignment: HorizontalAlignment) -> some View {
         let column: CGFloat? = timed && alignment == .trailing ? clockColumn : nil
         if !clock.isEmpty {
-            Group {
-                if timed {
-                    // The finish: the row's own size in semibold, muted beside a command gone quiet.
-                    Text(clock).textStep(.title, weight: .semibold, tint: due ? Ink.foreground : Ink.muted)
-                } else {
-                    Text(clock).textStep(.stamp)
+            // A clock that counts ("9m") keeps one width through its minutes; a finish is a time the host said.
+            TickingWords(words: clock, steady: !timed && alignment == .trailing) { words in
+                Group {
+                    if timed {
+                        // The finish: the row's own size in semibold, muted beside a command gone quiet.
+                        Text(words).textStep(.title, weight: .semibold, tint: due ? Ink.foreground : Ink.muted)
+                    } else {
+                        Text(words).textStep(.stamp)
+                    }
                 }
+                .monospacedDigit()
+                .lineLimit(1)
+                .accessibilityLabel(timed ? "\(MasterBoard.doneBy) \(clock)" : clock)
             }
-            .monospacedDigit()
-            .lineLimit(1)
             // A finish that moved fades in place, by the host's time for it; a tick that only rounds it again,
             // and an elapsed clock, never do.
             .liveFade(dueAt)
             .frame(minWidth: column, alignment: .trailing)
-            .accessibilityLabel(timed ? "\(MasterBoard.doneBy) \(clock)" : clock)
         } else if let column {
             // No finish: the column stays, empty.
             Color.clear.frame(width: column, height: .zero)
@@ -554,16 +623,15 @@ private struct LiveRowLabel: View {
     /// (`bare`, `BoardLine.restates`). In the row's own size, whole (a thread's
     /// status of the cap's hundred characters fits four lines beside the trailing column). What he must answer
     /// reads in `foreground`, a failure in `destructive`, a status new to him in `foreground`, everything else
-    /// muted. A count or a sign of life belongs to the line of what the thread runs and is one comma sentence
-    /// with it.
+    /// muted. A count or a sign of life of what the thread runs stands on the quiet line under the sentence
+    /// (`facts.run`), never inside it: it moves at every tick, and inside the sentence it wrapped the row anew.
     private func statusWords(opacity: Double) -> some View {
         let ink: Color = line.toned ? (line.state == .failed ? Tint.destructiveText : Ink.foreground) : newLine ? Ink.foreground : Ink.muted
         let detail = Text(line.detail).font(TextStep.title.font).foregroundStyle(ink)
         let lead = Text(line.word ?? line.state.word).font(TextStep.title.font.weight(.medium)).foregroundStyle(line.state == .failed ? Tint.destructiveText : Ink.muted)
         let stated: Text = line.word != nil ? (line.detail.isEmpty ? lead : Text("\(lead) \(detail)")) : (line.detail.isEmpty ? lead : detail)
-        // What it runs and its count are two facts of a kind: one sentence.
         // The host, where its glyph alone is ambiguous, ends the sentence (`BoardLine.place`).
-        let after = [facts.run, line.place].filter { !$0.isEmpty }.joined(separator: ", ")
+        let after = line.place
         let sentence: Text = after.isEmpty ? stated : Text("\(stated)\(Text(", \(after)").font(TextStep.title.font).foregroundStyle(Ink.muted))")
         let said = [line.detail.isEmpty ? (line.word ?? line.state.word) : line.plain, after].filter { !$0.isEmpty }.joined(separator: ", ")
         // A line that changed while he looks fades in place: its words alone.
@@ -599,7 +667,7 @@ private struct LiveRowLabel: View {
                         .textStep(.stamp)
                         .monospacedDigit()
                         .lineLimit(1)
-                    if tasks.isEmpty {
+                    if !tasksPress {
                         words.accessibilityLabel("\(tally.done) of \(tally.total) tasks done")
                     } else {
                         // The tally is the press that opens the task list in place.
@@ -730,17 +798,21 @@ private struct DenseRowLabel: View {
     /// The clock, and under it on its edge how late the finish is.
     private func clockStack(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: MasterLayout.lineGap) {
-            Group {
-                if due {
-                    Text(clock).textStep(.title, weight: .semibold)
-                } else {
-                    Text(clock).textStep(.stamp)
+            // How long it has waited counts minutes: it keeps the width of its widest minute, so the title beside
+            // it never wraps again at a tick. A finish, and when a row landed, are times: drawn as they are.
+            TickingWords(words: clock, steady: !due && group != .landed && alignment == .trailing) { words in
+                Group {
+                    if due {
+                        Text(words).textStep(.title, weight: .semibold)
+                    } else {
+                        Text(words).textStep(.stamp)
+                    }
                 }
+                .monospacedDigit()
+                .lineLimit(1)
+                .accessibilityLabel(due && !clock.isEmpty ? "\(MasterBoard.doneBy) \(clock)" : clock)
             }
-            .monospacedDigit()
-            .lineLimit(1)
             .liveFade(dueAt)
-            .accessibilityLabel(due && !clock.isEmpty ? "\(MasterBoard.doneBy) \(clock)" : clock)
             if !late.isEmpty {
                 Text(late)
                     .textStep(.stamp, weight: .medium, tint: quiet.isEmpty ? Ink.foreground : Ink.muted)
@@ -750,12 +822,14 @@ private struct DenseRowLabel: View {
                     .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
             }
             if !quiet.isEmpty {
-                Text(quiet)
-                    .textStep(.stamp, tint: Tint.warningText)
-                    .monospacedDigit()
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                    // Its whole height at a large size: a squeezed fact would end in an ellipsis.
-                    .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+                TickingWords(words: quiet, steady: alignment == .trailing) { words in
+                    Text(words)
+                        .textStep(.stamp, tint: Tint.warningText)
+                        .monospacedDigit()
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                        // Its whole height at a large size: a squeezed fact would end in an ellipsis.
+                        .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+                }
             }
         }
         .fixedSize(horizontal: alignment == .trailing, vertical: false)
@@ -933,25 +1007,28 @@ struct BoardNeedRow: View {
 /// threads it stopped, and its presses ("Resume all", "Resume as Opus"). A
 /// limit its host clears by itself asks nothing: the queue's muted mark and
 /// no press. The threads themselves sit under Waiting.
-struct BoardLimitRow: View {
+struct BoardLimitRow: View, Equatable {
     let limit: MasterBoard.LimitRow
-    /// Whether a thread's own host takes a press from this phone now.
-    let able: (MasterBoard.Row) -> Bool
+    /// The row's presses as this phone can send them now (`LimitRow.presses(able:)`): each names and moves only
+    /// the threads whose own host takes a press from here.
+    let offered: [MasterBoard.LimitRow.Press]
     /// A press of this row is out: both wait for its answer.
     let busy: Bool
-    let onPress: (MasterBoard.LimitRow.Press) -> Void
+    let presses: BoardPresses
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.limit == rhs.limit && lhs.offered == rhs.offered && lhs.busy == rhs.busy && lhs.presses === rhs.presses
+    }
 
     var body: some View {
-        // A press names and moves only the threads this phone can reach.
-        let presses = limit.presses(able: able)
         LimitRowLabel(
             title: limit.title,
             detail: limit.detail,
             quiet: limit.quiet,
-            presses: presses.map { LimitRowPress(id: $0.press, label: $0.label, off: $0.off) },
+            presses: offered.map { LimitRowPress(id: $0.press, label: $0.label, off: $0.off) },
             busy: busy
         ) { picked in
-            if let press = presses.first(where: { $0.press == picked }) { onPress(press) }
+            if let press = offered.first(where: { $0.press == picked }) { presses.send(.limit(limit, press)) }
         }
         .padding(.horizontal, Layout.textEdge)
         .padding(.vertical, Layout.rowVertical)
@@ -965,23 +1042,27 @@ struct BoardLimitRow: View {
 /// shell step or a publish), under Needs you once it failed (what failed in
 /// red, and Run again). A tap opens its console under it; the chevron after
 /// its name says so and turns.
-struct BoardStepRow: View {
+struct BoardStepRow: View, Equatable {
     let step: BatchSteps.LiveStep
     let failed: Bool
     let open: Bool
     let block: ActionBlock?
-    let onToggle: () -> Void
-    let onStop: () -> Void
-    let onRunAgain: () -> Void
     /// Run again's press as its receipt stands (`OrderReceipts`): Sending, Sent or Not confirmed.
     var press = OrderReceipts.Look()
     /// Under a heading that says "Done by": the step's finish ("" with none), in place of how long it has run.
     var due: String?
     /// The host's time for that finish: what a fade of it answers to.
     var dueAt: Int?
+    /// His presses on the row: its console opened or closed, Stop, Run again.
+    let presses: BoardPresses
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var markHeight = Layout.markWidth
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.step == rhs.step && lhs.failed == rhs.failed && lhs.open == rhs.open && lhs.block == rhs.block && lhs.press == rhs.press
+            && lhs.due == rhs.due && lhs.dueAt == rhs.dueAt && lhs.presses === rhs.presses
+    }
 
     var body: some View {
         let large = typeSize.isAccessibilitySize
@@ -991,7 +1072,7 @@ struct BoardStepRow: View {
         VStack(alignment: .leading, spacing: 0) {
             layout {
                 VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
-                    Button(action: onToggle) {
+                    Button(action: { presses.send(.toggleStep(step.id)) }) {
                         HStack(alignment: large ? .top : .center, spacing: Layout.rowGap) {
                             Lead {
                                 Glyph(.terminal, weight: .medium, label: "Step")
@@ -1032,7 +1113,7 @@ struct BoardStepRow: View {
                         if !failed, BatchSteps.stoppable(step) {
                             // Let out the pad and any spare height from the button's minimum, so Stop ends at
                             // the clock's edge and the mark and words set the line's height.
-                            Button("Stop", action: onStop)
+                            Button("Stop") { presses.send(.stopStep(step.id)) }
                                 .tcButton(.ghost, size: .small)
                                 .padding(.vertical, -stopVertical)
                                 .padding(.trailing, -ButtonMetrics.smallPadding)
@@ -1041,9 +1122,9 @@ struct BoardStepRow: View {
                     }
                 }
                 if failed {
-                    // Not confirmed, the press opens the chat to check (`onRunAgain` knows): never a second order.
+                    // Not confirmed, the press opens the chat to check (the board's answer to `runAgain` knows): never a second order.
                     // Not confirmed it is live, link or no link: opening the chat needs no host.
-                    PillButton(press.title ?? "Run again", action: onRunAgain)
+                    PillButton(press.title ?? "Run again") { presses.send(.runAgain(step.name)) }
                         .disabled(press.line == nil && (block != nil || press.rests))
                         .modifier(UnderWords())
                 }

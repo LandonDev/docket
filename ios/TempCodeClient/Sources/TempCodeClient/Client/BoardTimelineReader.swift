@@ -13,10 +13,18 @@ import TempCodeContract
 /// asked for while another is out (a head's or an older page's) runs once it
 /// ends. Each page's word on what he has seen goes to `onSeen` (the client's
 /// board keeps it), and its word on Summarize is held here (`summary`): what
-/// a summary has archived, and whether one is being written.
+/// a summary has archived, and whether one is being written. The archive's
+/// edge is given out with the summary that moved it (`show`): an answer that
+/// says the edge before its row leaves the edge the board had, for the one
+/// read that brings the row.
 @MainActor @Observable
 public final class BoardTimelineReader {
-    public private(set) var pages = BoardTimeline.Pages()
+    /// The pages held and how many times they have changed. Written only when a page changes them (`lay`).
+    private var held = BoardTimeline.Held()
+    public var pages: BoardTimeline.Pages { held.pages }
+    /// Moves when, and only when, the pages change: what a view follows, in place of comparing every entry
+    /// held at each of its passes.
+    public var revision: Int { held.revision }
     /// A read is out. A press for older pages waits for it to end.
     public private(set) var busy = false
     /// No read has answered, and the last one failed.
@@ -27,7 +35,9 @@ public final class BoardTimelineReader {
     /// page that answered was asked. The head shows an update the moment it is posted, ahead of any read.
     public private(set) var confirmedThrough = 0
     /// What Summarize has archived and whether a summary is being written, as the host last said; nil before it
-    /// said, and on a host that has no Summarize (`SummaryHold`).
+    /// said, and on a host that has no Summarize (`SummaryHold`). Its edge stays where it was while the summary
+    /// that moved it is still being read (`BoardTimeline.shownSummary`); whether one is being written is as
+    /// the host last said, at once.
     public private(set) var summary: FeedSummary?
     /// The order for a summary is with the host, not yet answered: the press is busy from his touch.
     public private(set) var ordering = false
@@ -40,6 +50,9 @@ public final class BoardTimelineReader {
     @ObservationIgnored private var askTask: Task<Void, Never>?
     /// The archive's edge whose summary a read of the newest page has been asked for (`chase`): once an edge.
     @ObservationIgnored private var chased = 0
+    /// The newest edge that a read of the newest page, asked after the edge was heard, has answered for: an
+    /// edge at or before it is given out whether or not the pages hold its summary.
+    @ObservationIgnored private var settled = 0
     /// How the read after the host's wait waits its milliseconds out: the clock's own sleep; a test's own.
     @ObservationIgnored var askWait: (Int) async -> Void = { try? await Task.sleep(for: .milliseconds($0)) }
     /// The presses waiting to hear what became of them.
@@ -91,7 +104,7 @@ public final class BoardTimelineReader {
     /// answer stands, the read after the host's wait is set or dropped, and a press that is decided hears so.
     private func took(_ next: FeedSummary?, stale: Bool = false, _ client: EnvironmentClient, _ masterId: String) {
         let wake = hold.take(next, stale: stale, armed: askTask != nil, now: Int(Date().timeIntervalSince1970 * 1000))
-        if summary != hold.summary { summary = hold.summary }
+        show()
         // The host has said where Summarize stands: an order whose answer was lost is settled by it.
         if unconfirmed { unconfirmed = false }
         switch wake {
@@ -118,11 +131,29 @@ public final class BoardTimelineReader {
     }
 
     /// The edge moved and the summary that moved it is not among the pages held (`BoardTimeline.lacksSummary`):
-    /// the newest page is read again, by the read that is running, once an edge.
+    /// the newest page is read again, by the read that is running, once an edge. By the edge the host said,
+    /// not the one given out: that one waits for this read.
     private func chase() {
-        guard let through = summary?.through, through > chased else { return }
+        guard let through = hold.summary?.through, through > chased else { return }
         chased = through
         if BoardTimeline.lacksSummary(pages, through: through) { again = true }
+    }
+
+    /// The host's word on Summarize, given out as far as the pages bear it (`BoardTimeline.shownSummary`).
+    private func show() {
+        let next = BoardTimeline.shownSummary(hold.summary, shown: summary, pages: pages, settled: settled)
+        if summary != next { summary = next }
+    }
+
+    /// A page laid in: the pages are written, and their revision moved, only when it changed them. Then the
+    /// summary it may lack is asked for, and the edge it may have brought the summary of is given out.
+    /// `settling`: the edge the host had said when this read of the newest page was sent; nil for an older page.
+    private func lay(_ next: BoardTimeline.Pages, settling edge: Int? = nil) {
+        let laid = held.laying(next)
+        if laid.revision != held.revision { held = laid }
+        chase()
+        if let edge, edge > settled { settled = edge }
+        show()
     }
 
     /// His press on Summarize (useTimeline.ts `summarize`). Throws the host's refusal in his words. Else true
@@ -132,9 +163,9 @@ public final class BoardTimelineReader {
     public func summarize(_ client: EnvironmentClient, masterId: String) async throws -> Bool? {
         guard !ordering, !unconfirmed else { return nil }
         ordering = true
-        // The edge as it stands at the press: a read that lands while the order is out may move it, and that
-        // landing is then this press's to hear of.
-        let held = summary?.through ?? 0
+        // The edge as the host last said it at the press (not the one given out, which may wait for its row): a
+        // read that lands while the order is out may move it, and that landing is then this press's to hear of.
+        let edge = hold.summary?.through ?? 0
         let answer: FeedSummary
         do {
             answer = try await client.summarize(masterId)
@@ -149,7 +180,7 @@ public final class BoardTimelineReader {
         }
         ordering = false
         // Judged against the order the host took, not against whatever edge this phone happened to hold.
-        let press = hold.press(held: held, answer: answer)
+        let press = hold.press(held: edge, answer: answer)
         hold.pressed()
         took(answer, client, masterId)
         if let written = hold.outcome(of: press) { return written }
@@ -196,12 +227,13 @@ public final class BoardTimelineReader {
         let first = !pages.read
         let head = headAt(client, masterId) ?? 0
         let owed = debt
+        // The edge the host had said as this read is sent: its answer is asked after that edge was heard.
+        let edge = hold.summary?.through ?? 0
         // One read counts its lines one way throughout, whatever he chooses while it is out.
         let messages = self.messages
         do {
-            pages = BoardTimeline.withHead(pages, try await page(client, masterId))
-            chase()
-            failed = false
+            lay(BoardTimeline.withHead(pages, try await page(client, masterId)), settling: edge)
+            if failed { failed = false }
             if head > confirmedThrough { confirmedThrough = head }
         } catch {
             // A read that fails after one answered keeps what is held: the next one settles it.
@@ -215,8 +247,7 @@ public final class BoardTimelineReader {
                 || (first && BoardTimeline.wantsMore(pages, lines: BoardTimeline.accountLines(pages.entries, messages: messages), asked: asked)),
               let before = pages.before {
             guard let older = try? await page(client, masterId, before: before) else { break }
-            pages = BoardTimeline.withOlder(pages, older)
-            chase()
+            lay(BoardTimeline.withOlder(pages, older))
             asked += 1
         }
         // Caught up: the newest page and every older one this read went on to are laid in. A debt made while it
@@ -241,8 +272,7 @@ public final class BoardTimelineReader {
               BoardTimeline.wantsReach(pages, mark: mark(client.board(masterId)?.seen?.at), asked: asked)
                 || BoardTimeline.wantsMore(pages, lines: BoardTimeline.accountLines(pages.entries, messages: messages) - from, asked: asked, fill: BoardTimeline.earlierLines) {
             do {
-                pages = BoardTimeline.withOlder(pages, try await page(client, masterId, before: before))
-                chase()
+                lay(BoardTimeline.withOlder(pages, try await page(client, masterId, before: before)))
             } catch {
                 // What arrived stays; with none of it the press failed.
                 if asked == 0 { olderFailed = true }

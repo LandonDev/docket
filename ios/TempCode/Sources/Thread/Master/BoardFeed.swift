@@ -69,8 +69,11 @@ final class BoardFeed {
     @ObservationIgnored private var frames: [Int: CGRect] = [:]
     /// The list's window on screen.
     @ObservationIgnored private var window = CGRect.zero
-    /// Where the dock or the column's safe foot starts, in the same screen coordinates as the list.
-    @ObservationIgnored private var bottom: CGFloat = 0
+    /// The dock under the board, which the thread screen keeps the top of (`DockEdge`); nil where none lies
+    /// under it (the chat beside the board on an iPad), and once that screen has gone. Read when a row is
+    /// judged, never by a body: the dock moves at every line wrap and every frame of the keyboard, and no row
+    /// of the board is drawn from where it stands.
+    @ObservationIgnored private weak var dock: DockEdge?
     /// The rows that can be read in that window, as last judged.
     @ObservationIgnored private var reads = Set<Int>()
     /// Where the rule is on screen, as the view that draws it now says (`SeenRules.RuleSight`).
@@ -92,6 +95,8 @@ final class BoardFeed {
     @ObservationIgnored private var may = true
     @ObservationIgnored private var touches: UUID?
     @ObservationIgnored private var dueTask: Task<Void, Never>?
+    /// The judging owed to a dock that moved.
+    @ObservationIgnored private var dockTask: Task<Void, Never>?
     @ObservationIgnored private var stillTask: Task<Void, Never>?
 
     private static var nowMs: Int { Int(Date.now.timeIntervalSince1970 * 1000) }
@@ -218,11 +223,32 @@ final class BoardFeed {
         judge()
     }
 
-    func listBottom(_ end: CGFloat) {
-        guard end != bottom else { return }
-        bottom = end
+    /// The dock that lies under this board's list, as the screen that draws both says; nil for none. The feed
+    /// asks to be told when its top moves: a dock first measured after the rows were, or one that grew over a
+    /// row, changes what he can read though no row moved.
+    func under(_ edge: DockEdge?) {
+        guard edge !== dock else { return }
+        dock?.moved = nil
+        dock = edge
+        edge?.moved = { [weak self] in self?.dockMoved() }
         judge()
     }
+
+    /// The dock's top moved. One judging for however many moves a turn of the main actor holds (the keyboard
+    /// moves it at every frame).
+    private func dockMoved() {
+        guard dockTask == nil else { return }
+        dockTask = Task { [weak self] in
+            await Task.yield()
+            guard let self else { return }
+            self.dockTask = nil
+            self.judge()
+        }
+    }
+
+    /// Where the list stops being readable, in the same screen coordinates as the list: the dock's top as it
+    /// stands now, or the list's own foot with no dock under it.
+    private var foot: CGFloat { min(window.maxY, dock?.top ?? .greatestFiniteMagnitude) }
 
     /// Where the rule under the unseen updates is on screen, as the rule's view `view` says; nil as that view goes. A
     /// view that goes after its successor has reported takes nothing away.
@@ -263,13 +289,16 @@ final class BoardFeed {
     /// `covered`: the points of the window's top a heading stands over. An update's row and the rule sit under
     /// the Updates heading; the head, as the list's first row, has no heading over it.
     private func canRead(_ frame: CGRect, covered: CGFloat) -> Bool {
-        SeenRules.readable(top: frame.minY, bottom: frame.maxY, windowTop: window.minY, windowBottom: min(window.maxY, bottom), covered: covered)
+        SeenRules.readable(top: frame.minY, bottom: frame.maxY, windowTop: window.minY, windowBottom: foot, covered: covered)
     }
 
     /// What can be read now, told to the sight: rows that came into the window start their dwell, rows that left
-    /// stop, and the head's update the same.
+    /// stop, and the head's update the same. The dock's top is sampled here (`foot`): asked whenever a row, the
+    /// list's window or a heading moves, and again as a dwell ends (`armDue`), so a dock that grew over a row
+    /// since takes the row out before it can count as read.
     private func judge() {
         let now = Self.nowMs
+        let foot = self.foot
         let seen = Set(frames.filter { canRead($0.value, covered: cover) }.keys)
         for at in reads.subtracting(seen) { sight.row(at, false, now: now) }
         let came = seen.subtracting(reads)
@@ -283,11 +312,11 @@ final class BoardFeed {
         }
         // The rule counts as shown while its words are in the pane's visible area (`SeenRules.visible`), not by the
         // dwell's four fifths: its presses at the pane's foot do not hide it.
-        let rule = ruleSight.frame.map { SeenRules.visible(top: $0.minY, bottom: $0.maxY, windowTop: window.minY, windowBottom: min(window.maxY, bottom), covered: cover) } ?? false
+        let rule = ruleSight.frame.map { SeenRules.visible(top: $0.minY, bottom: $0.maxY, windowTop: window.minY, windowBottom: foot, covered: cover) } ?? false
         if rule != ruleShown { ruleShown = rule }
         #if DEBUG
         // The proof reads what the rule was judged against (R3-S6 on the iPad).
-        LayoutProbe.note("board.ruleSight", ruleSight.frame.map { "rule \(Int($0.minY))-\(Int($0.maxY)) window \(Int(window.minY))-\(Int(window.maxY)) foot \(Int(min(window.maxY, bottom))) cover \(Int(cover)) shown \(rule)" } ?? "no rule")
+        LayoutProbe.note("board.ruleSight", ruleSight.frame.map { "rule \(Int($0.minY))-\(Int($0.maxY)) window \(Int(window.minY))-\(Int(window.maxY)) foot \(Int(foot)) cover \(Int(cover)) shown \(rule)" } ?? "no rule")
         #endif
         // A new dwell began: one wake at its end. A scroll that changes nothing readable arms nothing.
         if !came.isEmpty || headMoved { armDue() }
@@ -307,6 +336,8 @@ final class BoardFeed {
             guard let self, !Task.isCancelled, self.visiting else { return }
             // Nobody at the glass: the rows wait, and his next touch starts each over (`stirred`).
             guard self.active else { return }
+            // The dock is where it is now, not where it was when the row came into view.
+            self.judge()
             let read = self.sight.due(now: Self.nowMs, active: true)
             for at in read { self.visit.shown(at) }
             if !read.isEmpty { self.visit.advance() }

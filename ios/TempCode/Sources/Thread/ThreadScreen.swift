@@ -60,8 +60,13 @@ struct ThreadScreen: View {
     /// The proof's `TC_TEST_OPEN=new-master` opened the sheet once.
     @State private var newMasterOpened = false
     @State private var acted = false
-    /// The pager's offset in pages, for the segment bar's pill; nil before the first layout.
-    @State private var pageProgress: CGFloat?
+    /// The pager's offset in pages, for the segment bar's pill: written on every frame of a swipe and read by
+    /// the pill and the labels alone (`PagerProgress`), never by this screen.
+    @State private var pagerProgress = PagerProgress()
+    /// What the pages read of that offset (`PagerPages`): the pages a swipe has any part of on screen, and the
+    /// one the pager rests on. Each is written only when it flips, twice a swipe.
+    @State private var pagesInView: Set<Int> = []
+    @State private var pageAtRest: Int?
     /// The segments the pager was last laid out for: a new list lands on its segment with nothing moving.
     @State private var pagedSegments: [ThreadSegment] = []
     @State private var showAgents = false
@@ -69,16 +74,21 @@ struct ThreadScreen: View {
     @State private var renaming = false
     @State private var draftTitle = ""
     @State private var failure: String?
-    /// The last title the session had, kept for the header once the thread is gone.
-    @State private var lastTitle: String?
-    /// The composer's focus, owned here: in compact height the segment bar leaves while the field has it.
-    @FocusState private var composerFocused: Bool
+    /// The composer's focus, owned here: in compact height the segment bar leaves while the field has it. The
+    /// field is a UIKit text view, which `FocusState` cannot move, so it is plain state the field reads and writes.
+    @State private var composerFocused = false
     /// He is ticking threads on the master's board: its select foot stands where the dock does.
     @State private var boardSelecting = false
+    /// What the master's board asks of this screen (`MasterActions`): one reference for the screen's life, so the
+    /// board's inputs compare equal through every pass. Its closures are set on each pass (`wire`).
+    @State private var masterActions = MasterActions()
+    /// The working line's way to the agents list, one closure for the screen's life (`AgentsOpener`).
+    @State private var agentsOpener = AgentsOpener()
     /// A hinge move re-reads the division band (effects only, per Apple: this counter is the effect).
     @State private var hingeMoves = 0
-    /// What a bar floating inside the window's bar region adds under the dock (`Duo.barInset`).
-    @State private var barInset: CGFloat = 0
+    /// What the bar probe reports: the inset a bar floating inside the window's bar region adds under the dock,
+    /// and the window's bottom safe area (`BarRegion`).
+    @State private var bar = BarRegion()
     /// The pager is settling after a width change: position reports are the resize's, not a swipe.
     @State private var pagerSettling = false
     /// Both segments are on screen: the scroll view's position names the hero and is never a choice.
@@ -95,10 +105,11 @@ struct ThreadScreen: View {
     /// window's edge, in global points; the chat page pads the difference back.
     @State private var bodyBottom: CGFloat = 0
     @State private var pagerBottom: CGFloat = 0
-    /// The dock's top on screen. The board in the pager reads only down to this edge.
-    @State private var dockTop: CGFloat = 0
-    /// The window's bottom safe area (the home indicator), from the bar probe.
-    @State private var windowSafeBottom: CGFloat = 0
+    /// The dock's top on screen: the board in the pager reads only down to this edge. Plain storage the board
+    /// samples (`DockEdge`); no body reads it, so a line wrap or a keyboard frame runs nothing.
+    @State private var dockEdge = DockEdge()
+    /// The segment a screen opened on a row shows, chosen once (`LandingChoice`).
+    @State private var landingChoice: LandingChoice
     /// The screen's width, for the room the title has in the bar (`ThreadTitleRoom`).
     @State private var barWidth: CGFloat = 0
     /// The desk's coalesced settle of the pager (`DeskSettle`), on an iPad alone: nil on a phone and the Duo, which
@@ -132,34 +143,41 @@ struct ThreadScreen: View {
         self.sessionId = sessionId
         // Decided once: a screen the launch restored from the saved stacks opens at the bottom
         // even when its route named a row; a later re-init never brings the row back.
-        _landingSeq = State(initialValue: TranscriptLanding.onOpen(targetSeq: targetSeq, restoredAtLaunch: LaunchRestore.active).seq)
+        let opensOn = TranscriptLanding.onOpen(targetSeq: targetSeq, restoredAtLaunch: LaunchRestore.active).seq
+        _landingSeq = State(initialValue: opensOn)
+        _landingChoice = State(initialValue: LandingChoice(landing: opensOn != nil))
         self.targetSeq = targetSeq
         self.performsLaunchAction = performsLaunchAction
-        _model = State(initialValue: ThreadScreenModel(sessionId: sessionId))
+        // The session as it is now, read with nothing tracked: the first pass frames the thread it opens on.
+        _model = State(initialValue: ThreadScreenModel(sessionId: sessionId, session: client.currentSession(sessionId)))
         _notesKeeper = State(initialValue: DeskDevice.pad ? PanelNotesKeeper() : nil)
     }
 
     var body: some View {
         let _ = PerfCounters.bump(.threadScreenBody)
-        let session = client.session(sessionId)
-        let kind = ThreadKind(session)
+        let _ = wire()
+        // What frames the screen of its session (`SessionFacts`), never the meta: this body runs when one of those
+        // facts moves, not at every push of the activity line, the context or the time. What draws the whole meta
+        // (the header, the menu, a hero page, the dock) reads it itself, in a view of its own.
+        let session = model.session
+        let kind = session.kind
         // A Work thread's open items (milestone 47): with one, the item is the hero beside Chat.
-        let items = session?.scope == .work ? client.work.canvas.items(sessionId) : []
+        let items = session.work ? client.work.canvas.items(sessionId) : []
         let segments = DeskDevice.pad ? ThreadSegment.segments(for: kind, hasItems: !items.isEmpty, frame: frame) : ThreadSegment.segments(for: kind, hasItems: !items.isEmpty)
         // A kind with a hero outside the desk keeps the pager's tree in it too (an orchestration's log alone in the
         // desk): its keyed log page is the same view across the 1,000 pt crossing, whichever pages stand around it.
         // On an iPad a Work chat is the pager's tree too, item or none (`BesideRules.paged`): a host push that opens its
         // first item or closes its last never moves the transcript to another subtree.
         let paged = BesideRules.paged(kindSegments: ThreadSegment.segments(for: kind, hasItems: !items.isEmpty).count,
-                                      work: session?.scope == .work, pad: DeskDevice.pad)
+                                      work: session.work, pad: DeskDevice.pad)
         let held = client.thread(sessionId)
         // The frame's facts and the flags, never the state: this body runs when one of them moves, not at every row.
         let facts = held?.frame ?? FrameFacts()
         let flags = held?.flags
-        let phase = ThreadPhase(session: session, facts: facts, document: model.document, hasLooks: kind == .prototype && client.looks[sessionId]?.doc?.looks.isEmpty == false)
+        // The file's facts were worked out as it landed (`ThreadScreenModel.poll`): no pass parses the report.
+        let phase = ThreadPhase(kind: kind, status: session.status, facts: facts, document: model.documentFacts, hasLooks: kind == .prototype && client.looks[sessionId]?.doc?.looks.isEmpty == false)
         let segment = model.segment(in: segments, phase: phase)
-        let gone = goneReason(session: session, flags: flags)
-        let children = client.children(of: sessionId)
+        let gone = goneReason(flags: flags)
         let hostName = app.registry.ordered.count > 1 ? client.environment.name : nil
         // In the desk the thread's root's panel beside it (a subagent's screen draws its root's); the root is found in
         // a leaf of the panel's own, so this body looks nothing up.
@@ -193,7 +211,7 @@ struct ThreadScreen: View {
                     let columns = BesideRules.columns(frame: frame, hero: segments.first, mode: mode, pane: paneColumns, width: width, hairline: hairline, division: division, fit: fit)
                     let barShown = ThreadPose.segmentBarShown(mode: mode, compactHeight: compactHeight, composerFocused: composerFocused, accessibilityText: typeSize.isAccessibilitySize)
                     posed(width: width, mode: mode, columns: columns, division: division, barShown: barShown, pane: paneColumns == nil ? nil : beside?.pane,
-                          segments: segments, segment: segment, kind: kind, session: session, phase: phase, paged: paged)
+                          segments: segments, segment: segment, kind: kind, phase: phase, paged: paged)
                 }
                 .onDuoHingeChange { hingeMoves += 1 }
             }
@@ -215,21 +233,23 @@ struct ThreadScreen: View {
             // The title at the bar's leading edge, after Back, in every state, as the kit's `tcTitle` sets
             // every screen's: the principal slot centred a short title whenever the trailing side was narrow.
             ToolbarItem(placement: .topBarLeading) {
-                ThreadHeader(client: client, session: session, fallbackTitle: lastTitle, hostName: hostName, shellTitle: shellTitle, renaming: $renaming, draft: $draftTitle, onCommit: commitRename, onBeginRename: { beginRename(session) })
+                // The header reads the meta itself (`ThreadHeaderHost`): a title, a status mark or an account that moves runs it alone.
+                ThreadHeaderHost(client: client, sessionId: sessionId, hostName: hostName, shellTitle: shellTitle, renaming: $renaming, draft: $draftTitle, onCommit: commitRename, onBeginRename: { beginRename() })
                     .modifier(ThreadTitleRoom(barWidth: barWidth, renaming: renaming, reserve: frame.isDesk ? ThreadTitleRoom.deskReserve : 0))
             }
             .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
                 // The field takes the whole bar while renaming; nothing acts on a thread that is gone.
                 HStack(spacing: 0) {
-                    if let session, !renaming, gone == nil {
-                        trailing(session: session, phase: phase, children: children, segments: segments)
+                    if session.exists, !renaming, gone == nil {
+                        trailing(session: session, segments: segments)
                             .transition(.opacity)
                     }
                 }
                 .animation(Motion.crossFade, value: renaming)
                 // A vertical bar (the Duo's inner display in landscape): the agents button draws its glyph alone.
-                .tcVerticalBarFromSystem()
+                // Read as the one key it is (`threadVerticalBar`), never the whole environment.
+                .threadVerticalBar()
             }
             // The desk: the Panel button at the bar's trailing edge, apart from the group (the sidebar button's mirror).
             if PanelBar.showsPanel(frame: frame) {
@@ -254,17 +274,21 @@ struct ThreadScreen: View {
         // The iPad's Notes sheet, owned by this screen (NotesSheet.swift `threadNotesSheet`); nothing on a phone or the Duo.
         .threadNotesSheet(client: client, sessionId: sessionId, editor: $notesEditor, keeper: notesKeeper)
         .sheet(isPresented: $starting) {
-            if let session {
-                StartBuildSheet(client: client, plan: session) { built in
-                    pushed = ThreadScreenRoute(sessionId: built.id)
+            WithSession(client: client, sessionId: sessionId) { plan in
+                if let plan {
+                    StartBuildSheet(client: client, plan: plan) { built in
+                        pushed = ThreadScreenRoute(sessionId: built.id)
+                    }
                 }
             }
         }
         .sheet(isPresented: $newMaster) {
-            if let session {
-                // The new master is a root of its own: it opens as a notice's thread does, not pushed over the old one.
-                NewMasterSheet(client: client, master: session) { created in
-                    router.pending = .thread(environmentId: client.environment.id, sessionId: created.id, seq: nil)
+            WithSession(client: client, sessionId: sessionId) { master in
+                if let master {
+                    // The new master is a root of its own: it opens as a notice's thread does, not pushed over the old one.
+                    NewMasterSheet(client: client, master: master) { created in
+                        router.pending = .thread(environmentId: client.environment.id, sessionId: created.id, seq: nil)
+                    }
                 }
             }
         }
@@ -287,8 +311,8 @@ struct ThreadScreen: View {
             await client.loadLooks(sessionId)
         }
         // A Work thread's items, then each open the host announces shows its item.
-        .task(id: session?.scope == .work) {
-            guard session?.scope == .work else { return }
+        .task(id: session.work) {
+            guard session.work else { return }
             await client.work.canvas.load(sessionId)
             // A document or sheet among them: its web view is made ready before he opens it (HostedItemView.swift).
             if client.work.canvas.items(sessionId).contains(where: { if case .hosted = ItemBody.of($0) { true } else { false } }) { HostedWebPool.shared.warm() }
@@ -330,9 +354,11 @@ struct ThreadScreen: View {
             .deskBack { launchPush = nil }
         }
         routed
-        .onChange(of: TestHooks.open == nil ? "" : "\(watched.fold.lastSeq)|\(watched.rows.count)|\(watched.isLoading)", initial: true) {
+        // The proof's launch hook alone reads the rows and the children here; with no hook, neither is read.
+        .onChange(of: TestHooks.open == nil ? "" : "\(watched.fold.lastSeq)|\(watched.rows.count)|\(watched.isLoading)|\(client.children(of: sessionId).count)", initial: true) {
             guard launchPush == nil, let open = TestHooks.open, targetSeq == nil else { return }
             let thread = current
+            let children = client.children(of: sessionId)
             if open == "diff", let edit = thread.fold.items.lazy.compactMap({ entry -> ChangeCard? in
                 guard case .tool(let tool) = entry.item, let path = Board.editPath(tool) else { return nil }
                 return Board.wholeChange(path: path, edits: [tool])
@@ -347,8 +373,8 @@ struct ThreadScreen: View {
                 launchPush = .agent(ThreadScreenRoute(sessionId: child.id))
             } else if open == "agents", !children.isEmpty, !showAgents {
                 if DeskDevice.pad { cue(.agents) } else { showAgents = true }
-            } else if open == "rename", session != nil, !thread.isLoading, !renaming {
-                beginRename(session)
+            } else if open == "rename", session.exists, !thread.isLoading, !renaming {
+                beginRename()
             } else if ["send-picker", "send-line", "message-menu"].contains(open), !thread.isLoading,
                       let reply = thread.fold.items.last(where: { if case .assistant(let block) = $0.item { block.seq >= 0 } else { false } }),
                       case .assistant(let block) = reply.item, TestHooks.once("send-open") {
@@ -362,7 +388,7 @@ struct ThreadScreen: View {
                 case "send-line": ForwardCenter.shared.open(.send, source, start: master.map { ThreadRef(environmentId: $0.0, sessionId: $0.1.id) }, words: "Worth fixing before the backfill?")
                 default: TestHooks.presentMessageMenu()
                 }
-            } else if open == "new-master", !newMasterOpened, !thread.isLoading, let session, MasterSuccessor.offered(session, mayCreate: client.environment.allows(.operate)) {
+            } else if open == "new-master", !newMasterOpened, !thread.isLoading, let live = client.currentSession(sessionId), MasterSuccessor.offered(live, mayCreate: client.environment.allows(.operate)) {
                 newMasterOpened = true
                 newMaster = true
             }
@@ -381,9 +407,6 @@ struct ThreadScreen: View {
                           },
                           select: { model.itemId = $0 })
         #endif
-        .onChange(of: session?.title, initial: true) {
-            if let title = session?.title, !title.isEmpty { lastTitle = title }
-        }
         .onAppear {
             model.visible = true
             beside?.attach(client: client, sessionId: sessionId, clientOf: { [registry = app.registry] in registry.client($0) }, desk: desk, navigator: navigator, onScreen: true)
@@ -410,9 +433,14 @@ struct ThreadScreen: View {
                 model.saw(segment, lastSeq: lastSeq)
             }
         }
+        // The session's meta, read the same way: the watch runs at every push and hands this screen its facts
+        // only when one of them moved.
+        .background {
+            SessionWatch(client: client, sessionId: sessionId) { model.take($0) }
+        }
         // A running thread the person is watching gets the Live Activity.
-        .onChange(of: session?.status, initial: true) {
-            if let session, session.parentId == nil { app.activities.watch(client, session, registry: app.registry) }
+        .onChange(of: session.status, initial: true) {
+            if session.root, let live = client.currentSession(sessionId) { app.activities.watch(client, live, registry: app.registry) }
         }
         // The history proof's report (`TC_TEST_HISTORY`); no other run reads the rows here.
         .task(id: TestHooks.history ? "\(watched.isLoading)|\(watched.isLoadingHistory)|\(watched.moreBefore)|\(watched.rows.count)" : "") {
@@ -439,11 +467,14 @@ struct ThreadScreen: View {
             }
         }
         .onChange(of: segments, initial: true) { old, new in
-            if landingSeq != nil { model.choose(segments.contains(.log) ? .log : .chat) }
+            // A screen opened on a row shows the row's segment, once: a later change of the list leaves his choice.
+            applyLanding(in: new, known: session.exists)
             // A page added before the one shown (a Work thread's first item) moves the pager's content under it: what
             // it reports then is the layout's, not his, and the page he chose is put back.
             if !old.isEmpty, old != new { settlePager(onChosenIn: new) }
         }
+        // The host named the thread after the screen opened on a row: the list is now its own, and the row's segment is asked once more.
+        .onChange(of: session.exists) { _, known in applyLanding(in: segments, known: known) }
         // A second search hit in this thread keeps the screen (the shell keys it by thread) and lands on its row.
         .onChange(of: targetSeq) { old, new in
             guard let landing = TranscriptLanding.onRetarget(from: old, to: new) else { return }
@@ -454,20 +485,20 @@ struct ThreadScreen: View {
             // A report while the pager settles after a resize, or from two-pane, is the layout's, not the person's.
             if let now, now != segment, !pagerSettling, !twoPaneShown { model.choose(now) }
         }
-        .task(id: "\(session?.planPath ?? "")|\(phase.running)") {
-            await model.poll(client: client, path: session?.planPath, running: phase.running)
+        .task(id: "\(session.planPath ?? "")|\(phase.running)") {
+            await model.poll(client: client, path: session.planPath, running: phase.running)
         }
         .task(id: "\(flags?.isLoading ?? false)|\(flags?.isLive ?? false)") {
             // DEBUG only: the proof asks for one action once the thread is loaded and live (a fresh thread has no rows yet).
             let thread = current
-            guard performsLaunchAction, let action = TestHooks.action, !thread.isLoading, thread.isLive, !acted, let session else { return }
+            guard performsLaunchAction, let action = TestHooks.action, !thread.isLoading, thread.isLive, !acted, let live = client.currentSession(sessionId) else { return }
             // With the agent detail pushed, the action is the agent's, not the root's.
-            guard TestHooks.open != "agent" || session.parentId != nil else { return }
+            guard TestHooks.open != "agent" || live.parentId != nil else { return }
             acted = true
-            await perform(action, session: session, thread: thread)
+            await perform(action, session: live, thread: thread)
         }
         .onChange(of: flags?.isLoading ?? false, initial: true) {
-            if TestHooks.sheet == "start", session?.threadType == .planning, !current.isLoading, !starting { starting = true }
+            if TestHooks.sheet == "start", client.currentSession(sessionId)?.threadType == .planning, !current.isLoading, !starting { starting = true }
         }
         // A typing check types into this thread's composer (`PerfSession`).
         .onChange(of: PerfSession.shared.focus == sessionId) { _, wanted in
@@ -479,24 +510,28 @@ struct ThreadScreen: View {
     /// agents button, the menu last. A planning root's Start and Build live
     /// in the plan page's header row (PlanFlow.swift), not here.
     @ViewBuilder
-    private func trailing(session: SessionMeta, phase: ThreadPhase, children: [SessionMeta], segments: [ThreadSegment]) -> some View {
+    private func trailing(session: SessionFacts, segments: [ThreadSegment]) -> some View {
         // In the desk the panel's head holds Agents and Notes (`PanelBar`): their bar buttons go.
-        let agents = PanelBar.showsAgents(frame: frame, agents: SegmentRules.showsAgents(children: children.count, segments: segments))
-        let notes = PanelBar.showsNotes(frame: frame, root: session.parentId == nil)
+        let notes = PanelBar.showsNotes(frame: frame, root: session.root)
         if shellTitle != nil {
             // In the shell: the plan chip, the agents button (the agents cue's place), Notes, the menu.
             if let project = session.projectId.flatMap({ id in client.projects.first { $0.id == id } }) {
                 ProjectPlanChip(client: client, project: project)
                     .environment(\.inBar, true)
             }
-            if agents { agentsButton(session) }
+            agentsSlot(segments)
             if notes { NotesButton(client: client, sessionId: sessionId, open: notesKeeper == nil ? nil : { openNotes() }) }
         } else {
             // iOS 18: a root thread's notes (NotesSheet.swift), before the agents button.
             if notes { NotesButton(client: client, sessionId: sessionId, open: notesKeeper == nil ? nil : { openNotes() }) }
-            if agents { agentsButton(session) }
+            agentsSlot(segments)
         }
-        ThreadMenu(client: client, session: session, inShell: shellTitle != nil, onRename: { beginRename(session) }, onFailure: { failure = $0 }, onCue: DeskDevice.pad ? { cue($0) } : nil, onNewMaster: { newMaster = true })
+        // The menu draws the whole meta (the pin, the archive, the type): it is handed it by a view that reads it.
+        WithSession(client: client, sessionId: sessionId) { live in
+            if let live {
+                ThreadMenu(client: client, session: live, inShell: shellTitle != nil, onRename: { beginRename() }, onFailure: { failure = $0 }, onCue: DeskDevice.pad ? { cue($0) } : nil, onNewMaster: { newMaster = true })
+            }
+        }
     }
 
     /// The iPad's Notes sheet, from the bar's button: its editor is asked of the keeper once, as it opens.
@@ -505,8 +540,31 @@ struct ThreadScreen: View {
         notesEditor = notesKeeper.sheetEditor(for: PanelStore.Thread(client, sessionId), client: client)
     }
 
-    private func agentsButton(_ session: SessionMeta) -> some View {
-        AgentsButton(cue: client.agentsCue(of: session.id)) { if DeskDevice.pad { cue(.agents) } else { showAgents = true } }
+    /// The agents button, shown by its own read of the thread's children (`AgentsSlot`): a subagent's meta moves
+    /// while it works, and this screen reads none of it.
+    private func agentsSlot(_ segments: [ThreadSegment]) -> some View {
+        AgentsSlot(client: client, sessionId: sessionId, segments: segments, frame: frame) { if DeskDevice.pad { cue(.agents) } else { showAgents = true } }
+    }
+
+    /// The closures two holders keep for this screen (`MasterActions`, `AgentsOpener`), set again on each pass so
+    /// each closes over this pass's state. Nothing observes either holder, so setting them runs no body.
+    private func wire() {
+        masterActions.reply = { select(.chat) }
+        masterActions.show = { select(.board) }
+        masterActions.selecting = { boardSelecting = $0 }
+        // His own message or one of the master's updates in the board's account: the chat comes forward at that row.
+        masterActions.jump = { seq in
+            landingSeq = seq
+            jumpAsk &+= 1
+            select(.chat)
+        }
+        agentsOpener.run = { if DeskDevice.pad { cue(.agents) } else { showAgents = true } }
+    }
+
+    /// The segment a screen opened on a row shows (`LandingChoice`): chosen once, and once more when the host
+    /// first names the thread. A later change of the segment list never chooses again.
+    private func applyLanding(in segments: [ThreadSegment], known: Bool) {
+        if let choice = landingChoice.take(in: segments, known: known) { model.choose(choice) }
     }
 
     /// The root whose panel this screen draws, on the host that holds it: read by actions alone (a cue, a Changes
@@ -557,9 +615,13 @@ struct ThreadScreen: View {
     /// or a full listing came back without it. Nothing is shown until the
     /// first listing and the thread's first page, so a cold open never
     /// flashes the line.
-    private func goneReason(session: SessionMeta?, flags: ThreadModel.Flags?) -> String? {
+    ///
+    /// Whether the host lists it is asked of the sessions as they are now, with nothing tracked: the screen's
+    /// facts trail a push by one pass, and a thread that arrives with the shell must never read as gone for it
+    /// (the pager would leave and come back). The facts, the shell and the flags are what run this again.
+    private func goneReason(flags: ThreadModel.Flags?) -> String? {
         if flags?.goneReason != nil { return "This thread was moved or deleted" }
-        if session == nil, client.hasShell, let flags, !flags.isLoading { return "This thread was moved or deleted" }
+        if client.currentSession(sessionId) == nil, client.hasShell, let flags, !flags.isLoading { return "This thread was moved or deleted" }
         return nil
     }
 
@@ -602,8 +664,8 @@ struct ThreadScreen: View {
 
     /// Rename from the title's long-press or the menu: the title becomes a
     /// field in place. A key that cannot act sees the reason instead.
-    private func beginRename(_ session: SessionMeta?) {
-        guard let session else { return }
+    private func beginRename() {
+        guard let session = client.currentSession(sessionId) else { return }
         if let block = client.operateBlock {
             failure = block.text(now: Date().timeIntervalSince1970 * 1000)
             return
@@ -695,7 +757,7 @@ struct ThreadScreen: View {
     /// `paged`: the kind pages somewhere (a hero beside its chat). Its body is the pager whatever this frame's segments
     /// are, so an orchestration's log, alone in the desk, is the same keyed page it is beside the fleet elsewhere.
     private func posed(width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns, division: CGRect?, barShown: Bool, pane: EditPush?,
-                       segments: [ThreadSegment], segment: ThreadSegment, kind: ThreadKind, session: SessionMeta?, phase: ThreadPhase, paged: Bool) -> some View {
+                       segments: [ThreadSegment], segment: ThreadSegment, kind: ThreadKind, phase: ThreadPhase, paged: Bool) -> some View {
         let flags = client.thread(sessionId)?.flags
         let hidesDock = boardSelecting && segment == .board && mode != .twoPane
         return VStack(spacing: 0) {
@@ -709,7 +771,9 @@ struct ThreadScreen: View {
             }
             if barShown {
                 // Leaves on the collapse curve and returns the way a row appears (folded landscape, the field focused).
-                SegmentBar(segments: segments, selected: segment, dot: model.dot(in: segments, phase: phase, shown: segment, mode: mode), progress: pageProgress ?? CGFloat(segments.firstIndex(of: segment) ?? 0), itemTitle: shownItem?.title) { select($0) }
+                // The dot is the model's one published answer (`dotSegment`), and the pager's offset is the bar's own
+                // read (`PagerProgress`): neither a row landing nor a swipe's frame runs this pass.
+                SegmentBar(segments: segments, selected: segment, dot: model.dotSegment, pager: pagerProgress, itemTitle: shownItem?.title) { select($0) }
                     #if DEBUG
                     .padRowFoot("segments.bottom")
                     #endif
@@ -736,7 +800,7 @@ struct ThreadScreen: View {
                     transcript(measured: true)
                 }
             } else {
-                pager(segments: segments, shown: segment, kind: kind, session: session, phase: phase, width: width, mode: mode, columns: columns, pane: pane)
+                pager(segments: segments, shown: segment, kind: kind, phase: phase, width: width, mode: mode, columns: columns, pane: pane)
             }
         }
         .animation(reduceMotion ? Motion.crossFade : Motion.collapse, value: barShown)
@@ -745,12 +809,14 @@ struct ThreadScreen: View {
         .tcBottomBar(fade: false) {
             // The dock stays mounted so the field keeps its words. Its fade can reach past the
             // frame while the dock is visible.
-            dock(session: session, width: width, mode: mode, columns: columns, paneShown: pane != nil)
+            dock(session: sessionId, width: width, mode: mode, columns: columns, paneShown: pane != nil)
                 .frame(height: hidesDock ? 0 : nil, alignment: .top)
                 .opacity(hidesDock ? 0 : 1)
                 .allowsHitTesting(!hidesDock)
                 .accessibilityHidden(hidesDock)
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { dockTop = $0 }
+                // Where the dock starts, for the board: plain storage it samples, so the edge moving (a line wrap, each
+                // frame of the keyboard) runs no body. Written whichever page shows: the board reads it as it comes into view.
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { dockEdge.top = $0 }
         }
         // The board's own select foot supplies the bottom fade while it has the page.
         .scrollEdgeEffectHidden(hidesDock, for: .bottom)
@@ -760,6 +826,10 @@ struct ThreadScreen: View {
         .onChange(of: mode) { settlePager(on: segment) }
         // The split's sidebar arrives as an inset after the width: the offset it leaves is no page.
         .onChange(of: pagerInset) { settlePager(on: segment) }
+        // The dot's frame: the model works the dot out when this moves or a row is seen, and this pass reads its answer alone.
+        .onChange(of: SegmentDot.Frame(segments: segments, undecidedSeq: phase.undecidedSeq, shown: segment, mode: mode), initial: true) { _, now in
+            model.place(now)
+        }
         // Both segments are on screen in two-pane: everything that lands is seen, and the dot has nothing to mark.
         .onChange(of: mode, initial: true) {
             twoPaneShown = mode == .twoPane
@@ -794,7 +864,10 @@ struct ThreadScreen: View {
     /// clear and untouchable), at most the measure's width and centred in
     /// single, the whole width in the pager; lifted by `barInset` when a
     /// system bar floats inside the window's bar region.
-    private func dock(session: SessionMeta?, width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns, paneShown: Bool) -> some View {
+    ///
+    /// It takes the session's id and nothing of its meta: what the dock draws of the session is read by its own
+    /// host (`DockHost`), so a meta push or a change of the thread's dock state runs that and never this screen.
+    private func dock(session id: String, width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns, paneShown: Bool) -> some View {
         HStack(spacing: 0) {
             // Beside the hero, or beside a diff's pane: the dock stays under the chat's column.
             if mode == .twoPane || paneShown {
@@ -803,9 +876,7 @@ struct ThreadScreen: View {
                     .frame(width: columns.hero + columns.gap, height: 1)
                     .allowsHitTesting(false)
             }
-            // The dock takes what it draws of the session and compares equal through every other meta.
-            BottomDock(client: client, sessionId: sessionId, chrome: ComposerChrome(session, pausedBatch: session?.isMaster == true && session?.status == .paused ? client.pausedBatch(of: sessionId) : 0), dock: client.thread(sessionId)?.dock ?? DockState(), focused: $composerFocused, regularWidth: regularWidth, seed: draftSeed)
-                .equatable()
+            DockHost(client: client, sessionId: id, focused: $composerFocused, regularWidth: regularWidth, seed: draftSeed)
                 // Frame's: on an iPad the dock's ground and fade reach the chat column's sides; only its content is capped.
                 .padOnly { $0.environment(\.bottomFadeReach, max(0, ((mode == .twoPane || paneShown ? columns.chat : width) - dockCap(width: width, mode: mode, columns: columns, paneShown: paneShown)) / 2)) }
                 .frame(maxWidth: DeskDevice.pad ? dockCap(width: width, mode: mode, columns: columns, paneShown: paneShown) : mode == .single ? ReadingMeasure.columnFrame(width: width) : .infinity)
@@ -816,16 +887,15 @@ struct ThreadScreen: View {
                 .padOnly { $0.frame(maxWidth: .infinity) }
         }
         .frame(maxWidth: .infinity)
-        .padding(.bottom, barInset)
+        .padding(.bottom, bar.inset)
         #if DEBUG
         // The whole bar the scroll edge effect spans: the dock and the inset a floating bar adds.
         .layoutProbeFrame("dock.bar.frame")
         #endif
         .background {
-            BarRegionProbe { region, safeArea in
-                barInset = Duo.barInset(region: region, safeArea: safeArea)
-                windowSafeBottom = safeArea
-            }
+            // The probe's first report lands a run loop after the screen mounts, in the middle of its push. It goes to
+            // `BarRegion`, which writes a value only when it differs and is read only by what draws it.
+            BarRegionProbe { region, safeArea in bar.report(region: region, safeArea: safeArea) }
         }
     }
 
@@ -949,7 +1019,7 @@ struct ThreadScreen: View {
             division: division.map { Record.Band(x: Record.tenths($0.minX), y: Record.tenths($0.minY), width: Record.tenths($0.width), height: Record.tenths($0.height)) },
             segmentBarShown: barShown,
             dockWidth: Record.tenths(mode == .single ? ReadingMeasure.columnFrame(width: width) : mode == .twoPane ? columns.chat : width),
-            barInset: Record.tenths(barInset),
+            barInset: Record.tenths(bar.inset),
             pagerContainer: Record.tenths(pagerContainer), pagerInset: Record.tenths(pagerInset), pagerOffset: Record.tenths(pagerOffset))
     }
     #endif
@@ -970,17 +1040,19 @@ struct ThreadScreen: View {
     /// Beside: a diff's pane (`pane`) lies over the hero's page at the hero's column; the hero under it reads nothing
     /// (`HeroGate`), takes no touch and is hidden from VoiceOver, and comes back as it was when the pane closes. In
     /// two panes in the desk a board draws a waiting card as one line (`\.boardCardLine`).
-    private func pager(segments: [ThreadSegment], shown: ThreadSegment, kind: ThreadKind, session: SessionMeta?, phase: ThreadPhase,
+    private func pager(segments: [ThreadSegment], shown: ThreadSegment, kind: ThreadKind, phase: ThreadPhase,
                        width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns, pane: EditPush?) -> some View {
         let twoPane = mode == .twoPane
         let chatInset = twoPane ? max(0, pagerBottom - bodyBottom) : 0
         // iPad, two panes: the pager runs past the home indicator and `chatInset` can read 0 (the body's foot measured
         // there too), so the chat page lost the window's bottom inset the lone chat keeps and its last row sat under
         // the dock's fade (council 5a). It pads back at least that.
-        let chatFoot = DeskDevice.pad && twoPane ? max(chatInset, windowSafeBottom) : chatInset
+        // The window's safe area is read in two panes alone here and below, so its first report runs no pager's pass.
+        let chatFoot = DeskDevice.pad && twoPane ? max(chatInset, bar.safeBottom) : chatInset
         let cardLine = BesideRules.cardIsLine(frame: frame, mode: mode) ? beside : nil
         // One page alone (an orchestration's log in the desk): a pane stands beside it, never over it.
         let lone = segments.count == 1
+        let shownIndex = segments.firstIndex(of: shown)
         #if DEBUG
         let _ = LayoutProbe.note("chatInset", String(Int(chatInset.rounded())))
         let _ = DeskDevice.pad ? LayoutProbe.note("chatFoot", String(Int(chatFoot.rounded()))) : ()
@@ -990,18 +1062,18 @@ struct ThreadScreen: View {
             HStack(alignment: .top, spacing: 0) {
                 ForEach(Array(segments.enumerated()), id: \.element) { index, segment in
                     let hero = index == 0
-                    // A page shows in two-pane, at rest on it, and while a swipe has any of it in view.
-                    let onScreen = twoPane || ThreadPose.pageInView(index, shown: segments.firstIndex(of: shown), progress: pageProgress.map(Double.init))
+                    // A page shows in two-pane, at rest on it, and while a swipe has any of it in view. The two facts of
+                    // the pager's offset (`PagerPages`) answer, each written only when it flips: the offset itself is never read here.
+                    let onScreen = twoPane || PagerPages.onScreen(index, shown: shownIndex, inView: pagesInView)
                     // A pane beside the chat covers the hero: its reads rest until the pane closes.
                     let covered = hero && pane != nil && !lone
                     // At rest on this page (always, in two panes): what a board counts as read is judged only then.
-                    let atRest = twoPane || ThreadPose.pageAtRest(index, shown: segments.firstIndex(of: shown), progress: pageProgress.map(Double.init))
-                    // In two panes the dock sits under Chat alone and nothing covers the board's foot: it reads to its
-                    // own list's foot (the board takes `min` of this and its list's window). The pager's foot is no
-                    // measure of it: the pager ends above the bottom bar's inset (894 pt on the 13-inch iPad) while the
-                    // board's list runs on to 1,012 pt, which hid a rule in plain view (R3-S6).
-                    let boardBottom = twoPane ? CGFloat.greatestFiniteMagnitude : dockTop
-                    let page = body(for: segment, kind: kind, session: session, phase: phase, onScreen: onScreen && !covered, atRest: atRest, boardBottom: boardBottom, lone: lone)
+                    let atRest = twoPane || PagerPages.atRest(index, shown: shownIndex, inView: pagesInView, rest: pageAtRest)
+                    // In two panes the dock sits under Chat alone and nothing covers the board's foot: it is handed no
+                    // dock edge and reads to its own list's foot. The pager's foot is no measure of it: the pager ends
+                    // above the bottom bar's inset (894 pt on the 13-inch iPad) while the board's list runs on to
+                    // 1,012 pt, which hid a rule in plain view (R3-S6).
+                    let page = body(for: segment, kind: kind, phase: phase, onScreen: onScreen && !covered, atRest: atRest, edge: twoPane ? nil : dockEdge, lone: lone)
                     if DeskDevice.pad {
                         page
                             .environment(\.boardCardLine, cardLine)
@@ -1014,7 +1086,7 @@ struct ThreadScreen: View {
                             // A hero beside the chat runs to the window's foot under the dock's clear side: it stops at
                             // the home indicator (its scroll and anything pinned to its foot, a deck's page count), and
                             // the dock's soft edge is the chat's alone, never laid over the hero.
-                            .safeAreaPadding(.bottom, hero ? (twoPane ? windowSafeBottom : 0) : chatFoot)
+                            .safeAreaPadding(.bottom, hero ? (twoPane ? bar.safeBottom : 0) : chatFoot)
                             .scrollEdgeEffectHidden(twoPane && hero, for: .bottom)
                             // A UIKit scroller inside the hero (PDFKit's, a web view's) does the same (`hidesFootEdge`).
                             .environment(\.besideColumn, twoPane && hero)
@@ -1036,7 +1108,7 @@ struct ThreadScreen: View {
                     } else {
                         // Off the iPad (fixed at launch): each page exactly as it was.
                         page
-                            .contentMargins(.bottom, twoPane && hero ? windowSafeBottom : 0, for: .scrollContent)
+                            .contentMargins(.bottom, twoPane && hero ? bar.safeBottom : 0, for: .scrollContent)
                             .safeAreaPadding(.bottom, hero ? 0 : chatInset)
                             .frame(width: twoPane ? (hero ? columns.hero : columns.chat) : width)
                             .id(segment)
@@ -1073,11 +1145,17 @@ struct ThreadScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { pagerBottom = $0 }
         // The segment bar's pill rides on this: the offset in pages, every frame of a swipe. In a split the
         // sidebar's safe area reaches the scroll view as a leading content inset, so page 0 sits at -inset.
+        // The offset goes to the pill's own holder; the pages get the two facts they read of it, written only when
+        // one flips (a page enters or leaves, the pager comes to rest or leaves it), so a swipe's frame runs no pass here.
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.containerSize.width > 0
                 ? (geometry.contentOffset.x + geometry.contentInsets.leading) / geometry.containerSize.width : 0
         } action: { _, progress in
-            pageProgress = progress
+            pagerProgress.pages = progress
+            let inView = PagerPages.inView(progress: Double(progress))
+            if inView != pagesInView { pagesInView = inView }
+            let rest = PagerPages.atRest(progress: Double(progress))
+            if rest != pageAtRest { pageAtRest = rest }
         }
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.leading } action: { _, now in pagerInset = now }
         #if DEBUG
@@ -1092,7 +1170,7 @@ struct ThreadScreen: View {
     @ViewBuilder
     private func besidePane(_ pane: EditPush, width: CGFloat) -> some View {
         if let beside, let model = beside.paneModel {
-            DiffBeside(model: model, path: pane.route.card.path, footInset: windowSafeBottom) { beside.close() }
+            DiffBeside(model: model, path: pane.route.card.path, footInset: bar.safeBottom) { beside.close() }
                 .frame(width: width)
                 .ignoresSafeArea([.container, .keyboard], edges: .bottom)
                 // The dock's soft edge is the chat's alone: none over the diff under the dock's clear side.
@@ -1101,9 +1179,14 @@ struct ThreadScreen: View {
         }
     }
 
+    /// One segment's page. A hero that draws the session's meta (a board, the plan, the fleet, the looks, the
+    /// sources) is handed it by a view that reads it (`WithSession`), with the polled file read there too: a meta
+    /// push or a new poll runs that page and never the pager. `edge` is the dock's top where a dock lies under
+    /// the master's board, nil in two panes.
     @ViewBuilder
-    private func body(for segment: ThreadSegment, kind: ThreadKind, session: SessionMeta?, phase: ThreadPhase, onScreen: Bool, atRest: Bool = true, boardBottom: CGFloat, lone: Bool = false) -> some View {
+    private func body(for segment: ThreadSegment, kind: ThreadKind, phase: ThreadPhase, onScreen: Bool, atRest: Bool = true, edge: DockEdge?, lone: Bool = false) -> some View {
         let held = client.thread(sessionId)
+        let running = phase.running
         switch segment {
         case .item:
             ItemPage(client: client, sessionId: sessionId, selected: Bindable(model).itemId, onAsk: { select(.chat) })
@@ -1120,37 +1203,52 @@ struct ThreadScreen: View {
             }
         case .board:
             if kind == .master {
-                MasterView(client: client, sessionId: sessionId, session: session, onScreen: onScreen, atRest: atRest, boardBottom: boardBottom, onReply: { select(.chat) }, onShow: { select(.board) }, onSelecting: { boardSelecting = $0 }, onJump: { seq in
-                    // His own message or one of the master's updates in the board's account: the chat comes forward at that row.
-                    landingSeq = seq
-                    jumpAsk &+= 1
-                    select(.chat)
-                })
+                // The board reads its session itself and asks this screen through one reference (`MasterActions`, set
+                // in `wire`): its inputs compare equal through every pass here, so SwiftUI skips it.
+                MasterView(client: client, sessionId: sessionId, onScreen: onScreen, atRest: atRest, dockEdge: edge, actions: masterActions)
             } else {
-                ImplementationBoardView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen, document: model.document)
+                WithSession(client: client, sessionId: sessionId) { session in
+                    ImplementationBoardView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen, document: model.document)
+                }
             }
         case .plan:
             if kind == .projectPlan {
-                ProjectPlanView(client: client, sessionId: sessionId, session: session, document: model.document, running: phase.running)
+                WithSession(client: client, sessionId: sessionId) { session in
+                    ProjectPlanView(client: client, sessionId: sessionId, session: session, document: model.document, running: running)
+                }
             } else {
-                // The plan flow's header row (the state line and Start or the build chip) exists only once the plan is complete.
-                let flow = session.map { PlanFlowState.of($0, session: { client.session($0) }) } ?? .open
-                if flow == .open {
-                    PlanView(sessionId: sessionId, document: model.document, running: phase.running)
-                } else {
-                    PlanView(sessionId: sessionId, document: model.document, running: phase.running) {
-                        PlanStatusLine(state: flow)
-                    } action: {
-                        PlanAction(client: client, state: flow, onStart: { starting = true }, onOpen: { pushed = ThreadScreenRoute(sessionId: $0) })
-                    }
+                WithSession(client: client, sessionId: sessionId) { session in
+                    planPage(session: session, running: running)
                 }
             }
         case .fleet:
-            FleetView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen)
+            WithSession(client: client, sessionId: sessionId) { session in
+                FleetView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen)
+            }
         case .looks:
-            LooksPage(client: client, sessionId: sessionId, session: session)
+            WithSession(client: client, sessionId: sessionId) { session in
+                LooksPage(client: client, sessionId: sessionId, session: session)
+            }
         case .sources:
-            SourcesView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen, document: model.document)
+            WithSession(client: client, sessionId: sessionId) { session in
+                SourcesView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen, document: model.document)
+            }
+        }
+    }
+
+    /// A planning thread's page: the plan, and once it is complete the plan flow's header row (the state line and
+    /// Start or the build chip).
+    @ViewBuilder
+    private func planPage(session: SessionMeta?, running: Bool) -> some View {
+        let flow = session.map { PlanFlowState.of($0, session: { client.session($0) }) } ?? .open
+        if flow == .open {
+            PlanView(sessionId: sessionId, document: model.document, running: running)
+        } else {
+            PlanView(sessionId: sessionId, document: model.document, running: running) {
+                PlanStatusLine(state: flow)
+            } action: {
+                PlanAction(client: client, state: flow, onStart: { starting = true }, onOpen: { pushed = ThreadScreenRoute(sessionId: $0) })
+            }
         }
     }
 
@@ -1160,7 +1258,9 @@ struct ThreadScreen: View {
     private func transcript(measured: Bool = false) -> some View {
         if let held = client.thread(sessionId) {
             TranscriptView(client: client, sessionId: sessionId, thread: held, targetSeq: landingSeq, measured: measured, landingAsk: landingAsk &+ jumpAsk)
-                .environment(\.openAgents, DeskDevice.pad ? { cue(.agents) } : { showAgents = true })
+                // One closure for the screen's life (`AgentsOpener`): a fresh one on every pass compared unequal and
+                // ran the working line, which reads it, again.
+                .environment(\.openAgents, agentsOpener.open)
         } else {
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1223,6 +1323,10 @@ struct ThreadScreenRoute: Hashable {
 /// Per-screen state: the segment chosen (remembered per thread), the plan or
 /// report file polled while the screen shows, and what the user has seen on
 /// each segment for the dot. Every rule is `SegmentRules`; this holds state.
+///
+/// What a body reads of it is narrow on purpose. `session` is the session's facts, assigned only when one moves;
+/// `documentFacts` is what the frame reads of the file, worked out as it lands; `dotSegment` is the dot's
+/// answer, written only when it differs. What moves at every row (what he has seen) is kept outside observation.
 @Observable
 final class ThreadScreenModel {
     let sessionId: String
@@ -1230,11 +1334,21 @@ final class ThreadScreenModel {
     /// The Work item the Item segment shows (milestone 47); nil is the first open.
     var itemId: String?
     var visible = false
+    /// What the screen reads of its session (`SessionFacts`): the meta's every other field is read by the views that draw it.
+    private(set) var session: SessionFacts
     private(set) var document: String?
-    private var seenCard: [ThreadSegment: Int] = [:]
+    /// What the frame reads of `document`: whether it has words, whether the report is complete.
+    private(set) var documentFacts = DocumentFacts()
+    /// The inactive segment holding an undecided card he has not looked at; nil for none, and in two panes.
+    private(set) var dotSegment: ThreadSegment?
+    /// What he has seen on each segment and the frame the dot is judged in. A row landing on the segment in view
+    /// moves this at every row, and nothing he can see: no body reads it.
+    @ObservationIgnored private var dot = SegmentDot()
 
-    init(sessionId: String) {
+    /// `session`: the meta as the client holds it when the screen opens, so the first pass frames the right thread.
+    init(sessionId: String, session: SessionMeta? = nil) {
         self.sessionId = sessionId
+        self.session = SessionFacts(session)
         chosen = TestHooks.segment ?? UserDefaults.standard.string(forKey: Self.key(sessionId)).flatMap(ThreadSegment.init(rawValue:))
     }
 
@@ -1255,14 +1369,26 @@ final class ThreadScreenModel {
         UserDefaults.standard.set(segment.rawValue, forKey: Self.key(sessionId))
     }
 
-    /// Everything on this segment so far is seen.
-    func saw(_ segment: ThreadSegment, lastSeq: Int) {
-        seenCard[segment] = lastSeq
+    /// The session's facts as its meta moves (`SessionWatch`): assigned only when they differ.
+    func take(_ facts: SessionFacts) {
+        if facts != session { session = facts }
     }
 
-    /// The inactive transcript segment holding an undecided card the user has not looked at; nil in two-pane.
-    func dot(in segments: [ThreadSegment], phase: ThreadPhase, shown: ThreadSegment, mode: ThreadLayoutMode) -> ThreadSegment? {
-        SegmentRules.dot(in: segments, phase: phase, shown: shown, seen: seenCard, mode: mode)
+    /// Everything on this segment so far is seen.
+    func saw(_ segment: ThreadSegment, lastSeq: Int) {
+        dot.saw(segment, lastSeq: lastSeq)
+        publishDot()
+    }
+
+    /// The frame the dot is judged in moved: the segments, the newest undecided card, the segment shown, the layout.
+    func place(_ frame: SegmentDot.Frame) {
+        dot.place(frame)
+        publishDot()
+    }
+
+    private func publishDot() {
+        let now = dot.segment
+        if now != dotSegment { dotSegment = now }
     }
 
     /// The plan or report file through `file.read`, polled like the desktop:
@@ -1271,14 +1397,18 @@ final class ThreadScreenModel {
     /// that was already complete when the screen opened leaves their choice.
     func poll(client: EnvironmentClient, path: String?, running: Bool) async {
         guard let path else {
-            document = nil
+            if document != nil { document = nil }
+            if documentFacts != DocumentFacts() { documentFacts = DocumentFacts() }
             return
         }
         while !Task.isCancelled {
             if visible, let text = try? await client.request(Methods.FileRead.self, .init(path: path)), text != document {
-                let wasComplete = document.map { PlanDoc.report($0).isComplete }
+                // The report is parsed here, once per file as it lands: the frame's phase asked on every pass of the screen.
+                let wasComplete: Bool? = document == nil ? nil : documentFacts.reportComplete
+                let facts = DocumentFacts(text)
                 document = text
-                if wasComplete == false, PlanDoc.report(text).isComplete { choose(.sources) }
+                if facts != documentFacts { documentFacts = facts }
+                if wasComplete == false, facts.reportComplete { choose(.sources) }
             }
             try? await Task.sleep(for: .milliseconds(running ? 1_500 : 8_000))
         }
@@ -1293,6 +1423,74 @@ private nonisolated struct SideClip: Shape {
 
     func path(in rect: CGRect) -> Path {
         Path(rect.insetBy(dx: 0, dy: -Self.reach))
+    }
+}
+
+/// The closure the transcript's environment holds for its working line's way to the agents list, made once.
+/// A closure made on each pass of the screen compared unequal to the last, so the working line (which reads the
+/// environment's) ran again at every pass. The screen sets `run` on each pass (`ThreadScreen.wire`); `open` is
+/// the one value handed down, and nothing observes either.
+private final class AgentsOpener {
+    var run: () -> Void = {}
+    private(set) lazy var open: () -> Void = { [weak self] in self?.run() }
+}
+
+/// What the bar probe reports (`BarRegionProbe`): what a bar floating inside the window's bar region adds under
+/// the dock (`Duo.barInset`), and the window's bottom safe area (the home indicator). The probe's first report
+/// lands a run loop after the screen mounts, in the middle of its push, and as two `@State` writes it ran the
+/// whole screen there. Held here, each value is written only when it differs and runs only what reads it: the
+/// inset the dock, the safe area two panes and a diff's pane. On a phone's pager that first report runs nothing.
+@Observable
+private final class BarRegion {
+    private(set) var inset: CGFloat = 0
+    private(set) var safeBottom: CGFloat = 0
+
+    func report(region: CGFloat, safeArea: CGFloat) {
+        let inset = Duo.barInset(region: region, safeArea: safeArea)
+        if inset != self.inset { self.inset = inset }
+        if safeArea != safeBottom { safeBottom = safeArea }
+    }
+}
+
+/// A part of the screen that draws the session's whole meta (the menu, a hero page, a sheet): it reads the meta
+/// here and hands it on, so the meta's every push runs this view and what it builds, and never the screen.
+private struct WithSession<Content: View>: View {
+    let client: EnvironmentClient
+    let sessionId: String
+    @ViewBuilder let content: (SessionMeta?) -> Content
+
+    var body: some View {
+        content(client.session(sessionId))
+    }
+}
+
+/// The dock with what it draws of the session read here: the chrome from the meta, the dock state from the
+/// thread. The dock takes the chrome alone and compares equal through every other meta (`BottomDock`), so a
+/// push that moves none of it ends in this body.
+private struct DockHost: View {
+    let client: EnvironmentClient
+    let sessionId: String
+    @Binding var focused: Bool
+    let regularWidth: Bool
+    let seed: String?
+
+    var body: some View {
+        let session = client.session(sessionId)
+        BottomDock(client: client, sessionId: sessionId, chrome: ComposerChrome(session, pausedBatch: session?.isMaster == true && session?.status == .paused ? client.pausedBatch(of: sessionId) : 0), dock: client.thread(sessionId)?.dock ?? DockState(), focused: $focused, regularWidth: regularWidth, seed: seed)
+            .equatable()
+    }
+}
+
+/// Watches the session's meta from a view of its own and hands on what the screen reads of it (`SessionFacts`)
+/// when one of the facts moves: the body that reads the meta runs at every push, and the screen that mounts it does not.
+private struct SessionWatch: View {
+    let client: EnvironmentClient
+    let sessionId: String
+    let moved: (SessionFacts) -> Void
+
+    var body: some View {
+        Color.clear
+            .onChange(of: SessionFacts(client.session(sessionId)), initial: true) { _, now in moved(now) }
     }
 }
 

@@ -75,6 +75,59 @@ public enum ComposerRules {
     }
 }
 
+/// What the composer's button reads of its thread besides the typed words: the turn, the chips and photos in the
+/// box, and whether anything may go out now. The bar builds one without reading the draft, and the button's own small
+/// view joins it with the draft's `hasContent`, so the first key (and the last one deleted) runs that view and
+/// leaves the bar, the box and the row under it as they were.
+public struct ComposerSend: Sendable, Equatable {
+    public var status: SessionStatus?
+    public var sending: Bool
+    /// A Work thread's chips wait in the box: words a send carries, as typed ones are.
+    public var hasChips: Bool
+    public var hasPhotos: Bool
+    /// Every photo is on the host.
+    public var photosSettled: Bool
+    /// An action of this composer's is already out.
+    public var inFlight: Bool
+    /// The key or the link cannot act: nothing sends.
+    public var blocked: Bool
+
+    public init(status: SessionStatus?, sending: Bool, hasChips: Bool = false, hasPhotos: Bool = false, photosSettled: Bool = true, inFlight: Bool = false, blocked: Bool = false) {
+        self.status = status
+        self.sending = sending
+        self.hasChips = hasChips
+        self.hasPhotos = hasPhotos
+        self.photosSettled = photosSettled
+        self.inFlight = inFlight
+        self.blocked = blocked
+    }
+
+    /// What the button does with `words` typed (`ComposerRules.intent`); a chip counts as words.
+    public func intent(words: Bool, holding: Bool = false) -> ComposerIntent {
+        ComposerRules.intent(status: status, sending: sending, hasText: words || hasChips, hasPhotos: hasPhotos, holding: holding)
+    }
+
+    /// The long press offers the queue (`ComposerRules.offersQueue`).
+    public func offersQueue(words: Bool) -> Bool {
+        ComposerRules.offersQueue(status: status, sending: sending, hasText: words || hasChips, hasPhotos: hasPhotos)
+    }
+
+    /// The button acts (`ComposerRules.enabled`), and never while blocked.
+    public func enabled(words: Bool, holding: Bool = false) -> Bool {
+        !blocked && ComposerRules.enabled(intent(words: words, holding: holding), hasText: words || hasChips, hasPhotos: hasPhotos, photosSettled: photosSettled, inFlight: inFlight)
+    }
+
+    /// A hardware Return may act: the button could, and what it would do is not Pause.
+    public func returnSends(words: Bool, holding: Bool = false) -> Bool {
+        enabled(words: words, holding: holding) && intent(words: words, holding: holding) != .pause
+    }
+
+    /// The box holds something not yet sent: words, a chip or a photo.
+    public func unsent(words: Bool) -> Bool {
+        words || hasChips || hasPhotos
+    }
+}
+
 /// The composer's box, the desktop's (docs/LAYOUT.md "Composer"): one row,
 /// `+` and the button (28 pt controls) 6 pt from the sides and 8 pt from
 /// the top and bottom inside a 1 pt ring, the field in the prose type with
@@ -145,6 +198,27 @@ public enum ComposerHeight {
     /// key costs nothing here however long the draft is.
     public static func eases(from old: String, to new: String) -> Bool {
         new.utf8.count - old.utf8.count > 1 && lineCount(new) > lineCount(old)
+    }
+
+    /// A paste of more than one line, told from the inserted text alone (a text view's delegate sees the insert
+    /// before it lands): more than one byte, with a line break in it. Return is one byte and snaps.
+    public static func eases(inserted: String) -> Bool {
+        inserted.utf8.count > 1 && inserted.contains(where: \.isNewline)
+    }
+
+    /// The field tells the layout its height only when it moved by more than this: a key that stays on its line
+    /// tells nothing, and a sub-pixel difference between two measures is no change.
+    public static let reportSlack: Double = 0.5
+
+    /// Whether a newly measured field height is worth telling (`reportSlack`).
+    public static func moved(from old: Double, to new: Double) -> Bool {
+        abs(new - old) > reportSlack
+    }
+
+    /// The field's height at `lines` lines of `line` points each, never under one line and never past the cap,
+    /// where it starts to scroll.
+    public static func fieldHeight(lines: Int, maxLines: Int, line: Double) -> Double {
+        Double(min(max(lines, 1), max(maxLines, 1))) * line
     }
 
     private static func natural(lines: Int) -> Double {

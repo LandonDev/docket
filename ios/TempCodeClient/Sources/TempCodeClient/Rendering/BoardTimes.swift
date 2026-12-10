@@ -245,11 +245,17 @@ extension MasterBoard {
     public static func tallySpoken(_ tally: Tally) -> String { "Tasks, \(tally.done) of \(tally.total) done" }
 
     /// The estimate a task's name ends with, as estimate.ts `ESTIMATE` matches it: group 1 its hours, group 2 its
-    /// minutes; nil when the name ends with none (a bracket with neither is no estimate).
+    /// minutes. Compiled once for the app's run: the board asks it of every open task of every Working row at
+    /// each pass, and a compile a call was most of what a pass cost.
+    private static let estimate = try! NSRegularExpression(
+        pattern: #"\s*\(\s*~?\s*(?:([0-9]+(?:\.[0-9]+)?)\s*h(?:rs?|ours?)?\.?)?\s*(?:([0-9]+(?:\.[0-9]+)?)\s*m(?:ins?|inutes?)?\.?)?\s*(?:left|more|to go|remaining)?\s*\)\s*\.?\s*$"#,
+        options: [.caseInsensitive]
+    )
+
+    /// Where a task's name ends with an estimate (`estimate`); nil when it ends with none (a bracket with neither
+    /// hours nor minutes is no estimate).
     private static func estimateMatch(_ name: String) -> NSTextCheckingResult? {
-        let pattern = #"\s*\(\s*~?\s*(?:([0-9]+(?:\.[0-9]+)?)\s*h(?:rs?|ours?)?\.?)?\s*(?:([0-9]+(?:\.[0-9]+)?)\s*m(?:ins?|inutes?)?\.?)?\s*(?:left|more|to go|remaining)?\s*\)\s*\.?\s*$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
-        guard let match = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+        guard let match = estimate.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
               match.range(at: 1).location != NSNotFound || match.range(at: 2).location != NSNotFound
         else { return nil }
         return match
@@ -263,6 +269,35 @@ extension MasterBoard {
         var kept = String(name[..<cut.lowerBound])
         while kept.last?.isWhitespace == true { kept.removeLast() }
         return kept
+    }
+
+    // MARK: words that tick
+
+    /// Words whose number ticks ("9m", "no output for 11m", "1h 5m") as wide as they get while it does: every
+    /// number in them reads as two digits at least, and the "<" of "<1m" stands for one. Under tabular digits
+    /// that is the width of "59m" for every minute of the hour, so a view that reserves it keeps its width from
+    /// one tick to the next and the words beside it never wrap again by themselves. The words change width only
+    /// when they change form ("59m" to "1h", "1h" to "1h 1m"). Never drawn: a measure for the words that are.
+    public static func steady(_ words: String) -> String {
+        let characters = Array(words)
+        func digit(_ character: Character) -> Bool { character.isASCII && character.isNumber }
+        var out = ""
+        // The digits of the number being read.
+        var run = 0
+        for (index, character) in characters.enumerated() {
+            // "<1m": the mark stands in a digit's place.
+            let mark = character == "<" && run == 0 && index + 1 < characters.count && digit(characters[index + 1])
+            if digit(character) || mark {
+                out.append("0")
+                run += 1
+                continue
+            }
+            if run == 1 { out.append("0") }
+            run = 0
+            out.append(character)
+        }
+        if run == 1 { out.append("0") }
+        return out
     }
 
     // MARK: the head's finish

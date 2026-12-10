@@ -859,12 +859,18 @@ extension MasterBoard {
     }
 
     /// The host's name where another of `hosts` draws the same glyph, so the glyph alone would not tell them apart
-    /// (hostPlatform.ts `namedHost`); empty with one host of its kind or an unknown host.
-    public static func namedHost(_ environmentId: String?, hosts: [(id: String, name: String)], kindOf: (String) -> HostKind) -> String {
-        guard let environmentId, hosts.count > 1 else { return "" }
-        let kind = kindOf(environmentId)
+    /// (hostPlatform.ts `namedHost`); empty with one host of its kind or an unknown host. `kindOf` answers nil
+    /// for a host whose kind is not known yet (never heard from: no platform): it names no host and stands
+    /// beside none, so a row never reads "on The box" for the moment before a second host says it is a Mac.
+    public static func namedHost(_ environmentId: String?, hosts: [(id: String, name: String)], kindOf: (String) -> HostKind?) -> String {
+        guard let environmentId, hosts.count > 1, let kind = kindOf(environmentId) else { return "" }
         guard hosts.contains(where: { $0.id != environmentId && kindOf($0.id) == kind }) else { return "" }
         return hosts.first { $0.id == environmentId }?.name ?? ""
+    }
+
+    /// A host's kind by the platform it said; nil for one that has said none (`namedHost`'s unknown).
+    public static func hostKind(platform: String?) -> HostKind? {
+        platform.map { HostKind(platform: $0) }
     }
 
     private static func lineOf(_ placed: Placed, hostName: String?, named: String, time: (Int) -> String) -> BoardLine {

@@ -7,7 +7,7 @@ import TempCodeClient
 /// footnote medium, muted with the chosen one in `foreground`, the chosen
 /// segment a flat pill inside the track, and in light a 0.5 pt `border` edge
 /// so the track holds its shape on white. The system control cannot follow a
-/// pager's offset, so this one does: `progress` is the pager's offset in
+/// pager's offset, so this one does: `pager` holds the pager's offset in
 /// pages, so during a swipe the pill follows the finger and on a tap it
 /// settles with the drawer curve the screen animates the page with. Each
 /// label's ink follows the same offset (a `foreground` copy over a muted
@@ -17,12 +17,16 @@ import TempCodeClient
 /// label itself never moves. The geometry is `SegmentRules`; this file only
 /// draws it. Segments are equal, each as wide as the widest word
 /// (`EqualSegments`).
+///
+/// The offset moves on every frame of a swipe. Only the pill and the labels'
+/// inks read it (`SegmentPill`, `SegmentInk`), each a view of its own, so a
+/// swipe runs those and neither this body nor the screen's.
 struct SegmentBar: View {
     let segments: [ThreadSegment]
     let selected: ThreadSegment
     let dot: ThreadSegment?
-    /// The pager's offset in pages, 0 ... segments.count - 1, continuous.
-    let progress: CGFloat
+    /// The pager's offset in pages, 0 ... segments.count - 1, continuous: the pill and the inks read it, this body never does.
+    let pager: PagerProgress
     /// The Item segment's label: the item's name (milestone 47).
     var itemTitle: String?
     let onSelect: (ThreadSegment) -> Void
@@ -44,12 +48,14 @@ struct SegmentBar: View {
         let segmentHeight = height - 2 * Self.inset
         // Each segment's touch reaches 44 pt while the track stays 32 (it stays inside the bar's 8 pt).
         let outset = max(0, (Layout.hitTarget - segmentHeight) / 2)
+        // Where the pill stands before the pager's first layout: on the segment shown.
+        let rest = CGFloat(segments.firstIndex(of: selected) ?? 0)
         EqualSegments {
             ForEach(Array(segments.enumerated()), id: \.element) { index, segment in
                 Button {
                     onSelect(segment)
                 } label: {
-                    label(segment, weight: SegmentRules.weight(of: index, progress: progress, count: segments.count))
+                    label(segment, index: index, rest: rest)
                         .padding(.horizontal, ButtonMetrics.smallPadding)
                         .frame(maxWidth: .infinity, minHeight: segmentHeight)
                         .touchOutset(outset)
@@ -63,7 +69,7 @@ struct SegmentBar: View {
         }
         .padding(Self.inset)
         .animation(reduceMotion ? Motion.crossFade : Motion.expand, value: dot)
-        .background { pill }
+        .background { SegmentPill(pager: pager, rest: rest, count: segments.count) }
         .tcGlass(in: Capsule())
         .overlay {
             if scheme == .light {
@@ -80,31 +86,22 @@ struct SegmentBar: View {
     }
 
     /// The label: the `foreground` copy fades in over the muted one as the
-    /// pill arrives, the two sharing one press. The dot hangs off the
-    /// text's trailing edge so the text never moves when it appears.
-    private func label(_ segment: ThreadSegment, weight: CGFloat) -> some View {
-        ZStack {
-            Text(title(segment))
-                .foregroundStyle(Ink.muted)
-                .opacity(1 - weight)
-                .accessibilityHidden(true)
-            Text(title(segment))
-                .foregroundStyle(Ink.foreground)
-                .opacity(weight)
-                .accessibilityHidden(true)
-        }
-        .font(.footnote.weight(.medium))
-        .lineLimit(1)
-        .overlay(alignment: .trailing) {
-            if segment == dot {
-                Circle()
-                    .fill(Tint.warning)
-                    .frame(width: dotSize, height: dotSize)
-                    .offset(x: dotSize + dotGap)
-                    .transition(dotTransition)
-                    .accessibilityHidden(true)
+    /// pill arrives, the two sharing one press (`SegmentInk`). The dot hangs
+    /// off the text's trailing edge so the text never moves when it appears.
+    private func label(_ segment: ThreadSegment, index: Int, rest: CGFloat) -> some View {
+        SegmentInk(title: title(segment), index: index, count: segments.count, pager: pager, rest: rest)
+            .font(.footnote.weight(.medium))
+            .lineLimit(1)
+            .overlay(alignment: .trailing) {
+                if segment == dot {
+                    Circle()
+                        .fill(Tint.warning)
+                        .frame(width: dotSize, height: dotSize)
+                        .offset(x: dotSize + dotGap)
+                        .transition(dotTransition)
+                        .accessibilityHidden(true)
+                }
             }
-        }
     }
 
     private func title(_ segment: ThreadSegment) -> String {
@@ -114,18 +111,8 @@ struct SegmentBar: View {
     /// The selection: a flat capsule inside the glass track (never glass on
     /// glass) with no shadow, as the comps draw the chosen tab on the glass tab bar:
     /// `foreground` at the press wash's 12 %, which reads on the glass in both
-    /// themes where a gray step would match it in one.
+    /// themes where a gray step would match it in one. `SegmentPill` draws it.
     static let pillFill = Ink.foreground.opacity(0.12)
-
-    private var pill: some View {
-        GeometryReader { geometry in
-            let rect = SegmentRules.pillRect(progress: progress, count: segments.count, size: geometry.size, inset: Self.inset)
-            Capsule()
-                .fill(Self.pillFill)
-                .frame(width: rect.width, height: rect.height)
-                .offset(x: rect.minX, y: rect.minY)
-        }
-    }
 
     /// The dot appears like an icon trading state (scale, opacity and blur on
     /// `Motion.expand`, no bounce) and leaves by opacity; reduced motion fades both ways.
@@ -145,6 +132,59 @@ struct SegmentBar: View {
 
         func body(content: Content) -> some View {
             content.scaleEffect(scale).blur(radius: blur).opacity(opacity)
+        }
+    }
+}
+
+/// The pager's offset in pages, as the thread screen's scroll reports it on every frame of a swipe; nil before
+/// the pager's first layout. The screen holds one and writes it; the pill and the labels' inks read it and
+/// nothing else does, so a swipe never runs the screen or its pages.
+@Observable
+final class PagerProgress {
+    var pages: CGFloat?
+}
+
+/// The selection under the labels, at the pager's offset. It reads the offset itself, so a swipe runs this view
+/// and not the bar.
+private struct SegmentPill: View {
+    let pager: PagerProgress
+    /// The offset before the pager's first layout: the segment shown.
+    let rest: CGFloat
+    let count: Int
+
+    var body: some View {
+        let progress = pager.pages ?? rest
+        GeometryReader { geometry in
+            let rect = SegmentRules.pillRect(progress: progress, count: count, size: geometry.size, inset: SegmentBar.inset)
+            Capsule()
+                .fill(SegmentBar.pillFill)
+                .frame(width: rect.width, height: rect.height)
+                .offset(x: rect.minX, y: rect.minY)
+        }
+    }
+}
+
+/// One label's words in two inks, the `foreground` copy over the muted one, weighted by how much of the pill is
+/// under the segment at the pager's offset. It reads the offset itself, as the pill does.
+private struct SegmentInk: View {
+    let title: String
+    let index: Int
+    let count: Int
+    let pager: PagerProgress
+    /// The offset before the pager's first layout: the segment shown.
+    let rest: CGFloat
+
+    var body: some View {
+        let weight = SegmentRules.weight(of: index, progress: pager.pages ?? rest, count: count)
+        ZStack {
+            Text(title)
+                .foregroundStyle(Ink.muted)
+                .opacity(1 - weight)
+                .accessibilityHidden(true)
+            Text(title)
+                .foregroundStyle(Ink.foreground)
+                .opacity(weight)
+                .accessibilityHidden(true)
         }
     }
 }

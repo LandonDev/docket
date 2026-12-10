@@ -21,18 +21,28 @@ import TempCodeContract
 /// (`MasterView`), so a sentence four lines tall scrolls away with the rest
 /// and nothing of it is cut. Bones before the first answer; "Couldn't load the batch" with
 /// Retry when no read answered.
+///
+/// The head keeps its height through what happens by itself or under his scroll: the press's line is laid out
+/// whether or not it shows, the two figures stand side by side or stacked by the text size alone, and a
+/// sentence that a summary has archived stays in its place until the summary's own update is here (`holding`).
 struct BoardHead<Menu: View>: View {
     let status: MasterStatus?
     let loading: Bool
     let failed: Bool
     /// He has not seen the update the head shows.
     let unseen: Bool
+    /// The update shown is one a summary has archived, and the summary's own update is being read: the sentence
+    /// stays as it was, at its height and still, read as one he has seen. Never bones: bones are for a first
+    /// load, and they stand blank for their first moment.
+    var holding = false
     /// When the batch is done and what holds it, as the host says it.
     let eta: BatchEta?
     /// The way to what he has not seen; nil when all of it is in view.
     let onShowUnseen: (() -> Void)?
     /// Where the sentence is on screen, for the seen dwell: the update is the sentence, not the figures under it.
     var onSentence: ((CGRect?) -> Void)?
+    /// The board's page is in view: off it the head's clock rests.
+    var onScreen = true
     let onRetry: () -> Void
     @ViewBuilder let menu: Menu
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -43,10 +53,12 @@ struct BoardHead<Menu: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: MasterLayout.leadGap) {
-            sentence
+            // One sentence takes another's place in the same spot: laid over each other, the one that leaves never
+            // stands a line over the one that arrives, so the list under the head does not move for the swap.
+            ZStack(alignment: .topLeading) { sentence }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onSentence?($0) }
                 .onDisappear { onSentence?(nil) }
-            Tick(every: MasterLayout.tick) { tick in
+            Tick(every: MasterLayout.tick, ticking: onScreen) { tick in
                 facts(now: Int(tick.timeIntervalSince1970 * 1000))
             }
         }
@@ -85,7 +97,8 @@ struct BoardHead<Menu: View>: View {
         } else if let line = status?.line, !line.isEmpty {
             // Never cut: a cut sentence can say the opposite of the whole one, and a phone has no hover.
             Text(line)
-                .textStep(.screen, weight: unseen ? .semibold : .medium)
+                // A sentence kept while its successor is read has no weight cue: a summary covers it.
+                .textStep(.screen, weight: unseen && !holding ? .semibold : .medium)
                 .multilineTextAlignment(.leading)
                 // Its whole height, whatever the page has left: a squeezed sentence would end in an ellipsis.
                 .fixedSize(horizontal: false, vertical: true)
@@ -125,16 +138,19 @@ struct BoardHead<Menu: View>: View {
                 tucked
             }
             if case .due(let time, _)? = finish {
-                // Side by side on the rows' two edges; stacked on the sentence's edge when they cannot both stand whole.
-                ViewThatFits(in: .horizontal) {
+                // Side by side on the rows' two edges; stacked on the sentence's edge at an accessibility size.
+                // By the text size alone, never by what fits: a finish whose words grew at a tick would stack
+                // the pair and move the whole list under it.
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: MasterLayout.leadGap) {
+                        if let percent { done(percent) }
+                        doneAbout(time, finish: finish, alignment: .leading)
+                    }
+                } else {
                     HStack(alignment: .top, spacing: MasterLayout.headGap) {
                         if let percent { done(percent) }
                         Spacer(minLength: MasterLayout.headGap)
                         doneAbout(time, finish: finish, alignment: .trailing)
-                    }
-                    VStack(alignment: .leading, spacing: MasterLayout.leadGap) {
-                        if let percent { done(percent) }
-                        doneAbout(time, finish: finish, alignment: .leading)
                     }
                 }
             }
@@ -173,7 +189,7 @@ struct BoardHead<Menu: View>: View {
                     .liveFade(eta?.finish?.slip ?? 0)
             }
         }
-        // Whole: side by side this sizes the row, so a finish too wide stacks the pair instead of cutting.
+        // Whole: side by side the stack takes the width its words ask, and is never cut.
         .fixedSize(horizontal: alignment == .trailing, vertical: true)
         .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
         .accessibilityElement(children: .ignore)
@@ -200,24 +216,28 @@ struct BoardHead<Menu: View>: View {
     }
 
     /// The way to what he has not seen, while some of it is out of view: since when it is new, in the rule's words.
-    @ViewBuilder
+    /// Its line is laid out whether or not the press is on offer: the offer comes and goes as the rule under the
+    /// unseen updates scrolls out of the list's window and back, and a head that grew a line each time would
+    /// move the list under his finger. Off, it is clear, takes no touch and is not read.
     private func press() -> some View {
-        if let onShowUnseen {
-            // Words of the line's own size, in `foreground` medium; the touch reaches past them, so the line is as
-            // tall as its words and nothing under it is covered.
-            Button(action: onShowUnseen) {
-                Text(BoardAccount.showUnseenWords)
-                    .textStep(.stamp, weight: .medium, tint: Ink.foreground)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(MasterLayout.pressReach)
-                    .contentShape(Rectangle())
-                    .padding(-MasterLayout.pressReach)
-            }
-            .buttonStyle(.pressableStatic)
-            .accessibilityHint("Shows the updates you have not seen")
-            .accessibilityIdentifier("board-show-unseen")
+        let off = onShowUnseen == nil
+        // Words of the line's own size, in `foreground` medium; the touch reaches past them, so the line is as
+        // tall as its words and nothing under it is covered.
+        return Button(action: { onShowUnseen?() }) {
+            Text(BoardAccount.showUnseenWords)
+                .textStep(.stamp, weight: .medium, tint: Ink.foreground)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(MasterLayout.pressReach)
+                .contentShape(Rectangle())
+                .padding(-MasterLayout.pressReach)
         }
+        .buttonStyle(.pressableStatic)
+        .opacity(off ? 0 : 1)
+        .disabled(off)
+        .accessibilityHidden(off)
+        .accessibilityHint("Shows the updates you have not seen")
+        .accessibilityIdentifier("board-show-unseen")
     }
 
     /// How old the update is.

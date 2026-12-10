@@ -34,9 +34,14 @@ final class CatalogChoice {
     private(set) var picked = false
     @ObservationIgnored private var source = CatalogLoad()
 
-    init(provider: ProviderId, model: String, reasoning: Reasoning?) {
+    /// `catalog` is one the host already gave (`EnvironmentClient.catalog`): a caller that knows its thread's model
+    /// and has it draws the model's name, its effort and its menu on the first frame, with no spinner first. The
+    /// load still runs and lands on the same answer.
+    init(provider: ProviderId, model: String, reasoning: Reasoning?, catalog: Catalog? = nil) {
         key = ModelKey(provider: provider, model: model)
         self.reasoning = reasoning
+        self.catalog = catalog
+        settle()
     }
 
     static let providerOrder: [ProviderId] = [.claude, .codex, .cursor, .grok, .opencode, .pi, .omp, .fx, .muse, .antigravity]

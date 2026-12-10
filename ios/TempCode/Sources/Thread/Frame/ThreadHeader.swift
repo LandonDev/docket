@@ -14,6 +14,11 @@ import TempCodeContract
 /// landscape) the bar is 32 pt and has no room for the line: the mark leads
 /// the title on one line and the words go (`ThreadHeaderLine.compactHeight`);
 /// the switch between the two forms animates nothing.
+///
+/// The account's sheet hangs off this view, outside the fitted line: each
+/// form the line can take (`ViewThatFits`) is a view of its own, and a sheet
+/// hung off the chip inside one closed whenever the line fitted again (the
+/// status mark arriving, his pick changing the chip's own label, a turn).
 struct ThreadHeader: View {
     let client: EnvironmentClient
     let session: SessionMeta?
@@ -32,6 +37,8 @@ struct ThreadHeader: View {
     let onBeginRename: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// The account sheet is up (AccountMenu.swift): the chip in the line asks, this view presents.
+    @State private var accountOpen = false
 
     private var compactHeight: Bool { verticalSizeClass == .compact }
 
@@ -62,7 +69,7 @@ struct ThreadHeader: View {
                     // On the title only: inside the field the long-press is the cursor's.
                     .onLongPressGesture(minimumDuration: 0.4) { if session != nil { onBeginRename() } }
                 if let session, let line = ThreadHeaderLine.subtitle(session: session, hostName: hostName, inShell: false) {
-                    Subtitle(client: client, line: line, session: session)
+                    Subtitle(client: client, line: line, session: session, onAccount: { accountOpen = true })
                 }
             }
         }
@@ -72,6 +79,9 @@ struct ThreadHeader: View {
         .accessibilityElement(children: renaming ? .contain : .combine)
         .accessibilityAddTraits(.isHeader)
         .accessibilityAction(named: "Rename") { if shellTitle == nil { onBeginRename() } }
+        .sheet(isPresented: $accountOpen) {
+            if let session { AccountMenu(client: client, session: session) }
+        }
     }
 
     /// The title, cross-fading when it changes.
@@ -98,6 +108,8 @@ struct ThreadHeader: View {
         let client: EnvironmentClient
         let line: ThreadHeaderLine
         let session: SessionMeta
+        /// A tap on the account chip: the header opens its sheet.
+        let onAccount: () -> Void
 
         var body: some View {
             HStack(spacing: 6) {
@@ -106,9 +118,9 @@ struct ThreadHeader: View {
                         .transition(.opacity)
                 }
                 ViewThatFits(in: .horizontal) {
-                    HeaderParts(client: client, session: session, parts: line.parts)
-                    HeaderParts(client: client, session: session, parts: line.withoutHost)
-                    HeaderParts(client: client, session: session, parts: line.compact)
+                    HeaderParts(client: client, session: session, parts: line.parts, onAccount: onAccount)
+                    HeaderParts(client: client, session: session, parts: line.withoutHost, onAccount: onAccount)
+                    HeaderParts(client: client, session: session, parts: line.compact, onAccount: onAccount)
                 }
             }
             .font(.caption)
@@ -116,6 +128,31 @@ struct ThreadHeader: View {
             .lineLimit(1)
             .animation(Motion.crossFade, value: line.mark)
         }
+    }
+}
+
+/// The header as the bar holds it: it reads the thread's meta itself. A meta push moves the title, the status
+/// mark or the account's name, and nothing else of the screen; read here, it runs this view and not the
+/// screen's body. It keeps the last title the session had, for the header once the thread is gone.
+struct ThreadHeaderHost: View {
+    let client: EnvironmentClient
+    let sessionId: String
+    /// The host's name when more than one host is paired, else nil.
+    let hostName: String?
+    /// The project's name in its shell (`ThreadHeader.shellTitle`).
+    var shellTitle: String?
+    @Binding var renaming: Bool
+    @Binding var draft: String
+    let onCommit: () -> Void
+    let onBeginRename: () -> Void
+    @State private var lastTitle: String?
+
+    var body: some View {
+        let session = client.session(sessionId)
+        ThreadHeader(client: client, session: session, fallbackTitle: lastTitle, hostName: hostName, shellTitle: shellTitle, renaming: $renaming, draft: $draft, onCommit: onCommit, onBeginRename: onBeginRename)
+            .onChange(of: session?.title, initial: true) {
+                if let title = session?.title, !title.isEmpty { lastTitle = title }
+            }
     }
 }
 
@@ -139,22 +176,26 @@ private struct HeaderParts: View {
     let client: EnvironmentClient
     let session: SessionMeta
     let parts: [ThreadHeaderLine.Part]
+    let onAccount: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                HeaderPartView(client: client, session: session, part: part)
+                HeaderPartView(client: client, session: session, part: part, onAccount: onAccount)
             }
         }
     }
 }
 
 /// One part of the subtitle. Slot (a): thread 22 replaces the `.host` body
-/// with its chip and dot. `.account` is thread 24's chip (AccountChip.swift).
+/// with its chip and dot. `.account` is thread 24's chip, drawn here with its
+/// tap handed up (`AccountChipButton`, AccountMenu.swift): the header owns the sheet.
 struct HeaderPartView: View {
     let client: EnvironmentClient
     let session: SessionMeta
     let part: ThreadHeaderLine.Part
+    /// A tap on the account chip.
+    let onAccount: () -> Void
 
     var body: some View {
         switch part {
@@ -167,7 +208,7 @@ struct HeaderPartView: View {
         case .agent(let agent):
             Text(agent.label)
         case .account:
-            AccountChip(client: client, session: session)
+            AccountChipButton(client: client, session: session, open: onAccount)
         case .words(let words, let detail):
             HStack(spacing: 6) {
                 Text(words).fontWeight(detail == nil ? .regular : .medium)

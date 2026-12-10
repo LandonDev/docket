@@ -61,6 +61,48 @@ struct AgentsButton: View {
     }
 }
 
+/// The agents button where the bar draws it, with its own read of the thread's children: whether it shows
+/// (`SegmentRules.showsAgents`, `PanelBar.showsAgents`) and its cue. A subagent's meta moves while it works,
+/// several times a minute; read here, each push runs this view and not the screen.
+struct AgentsSlot: View {
+    let client: EnvironmentClient
+    let sessionId: String
+    let segments: [ThreadSegment]
+    let frame: ShellFrame
+    let action: () -> Void
+
+    var body: some View {
+        if PanelBar.showsAgents(frame: frame, agents: SegmentRules.showsAgents(children: client.children(of: sessionId).count, segments: segments)) {
+            AgentsButton(cue: client.agentsCue(of: sessionId), action: action)
+        }
+    }
+}
+
+extension View {
+    /// Writes `\.tcVerticalBar` for a toolbar item's content from the system's `toolbarVerticalEdge` (27.1),
+    /// reading that one key. The kit's `tcVerticalBarFromSystem` reads the whole environment, so every
+    /// environment write above the bar (focus, the keyboard, a transition) ran the trailing group again. Before
+    /// 27.1 no bar is vertical and nothing is read: the key keeps its default, false.
+    @ViewBuilder
+    func threadVerticalBar() -> some View {
+        if #available(iOS 27.1, *) {
+            modifier(VerticalBarKey())
+        } else {
+            self
+        }
+    }
+}
+
+/// The one environment key the vertical bar's rule needs (`Duo.inVerticalBar`).
+@available(iOS 27.1, *)
+private struct VerticalBarKey: ViewModifier {
+    @Environment(\.toolbarVerticalEdge) private var edge
+
+    func body(content: Content) -> some View {
+        content.environment(\.tcVerticalBar, edge != nil)
+    }
+}
+
 /// The ellipsis menu, its items in `ThreadMenuItem.items`' order: the
 /// reason a lesser key cannot act (first, when there is one), Rename, then
 /// in a project's shell "Account…" (the account chip's sheet, since the shell

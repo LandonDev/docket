@@ -28,6 +28,27 @@ public enum BoardTimeline {
         public var hasOlder: Bool { read && before != nil }
     }
 
+    /// The pages as a reader holds them, with a count of how many times they have changed. A view follows the
+    /// count: comparing it is one number, where comparing the pages is every entry of up to a dozen of them at
+    /// each pass of the view.
+    public struct Held: Hashable, Sendable {
+        public private(set) var pages = Pages()
+        /// Moves when a page laid in changed what is held, and only then.
+        public private(set) var revision = 0
+
+        public init() {}
+
+        /// `next` laid in. A page that changed nothing (a head read again with nothing new) gives back what
+        /// was held, revision and all.
+        public func laying(_ next: Pages) -> Held {
+            guard next != pages else { return self }
+            var out = self
+            out.pages = next
+            out.revision &+= 1
+            return out
+        }
+    }
+
     /// One entry's identity across pages: a head page read again repeats what is held.
     public static func key(_ e: TimelineEntry) -> String {
         // His message is its row in the master's chat: two sent in one millisecond are two.
@@ -111,6 +132,20 @@ public enum BoardTimeline {
     /// moment before it reads the edge). The newest page is then read again.
     public static func lacksSummary(_ pages: Pages, through: Int) -> Bool {
         through > 0 && pages.read && !pages.entries.contains { $0.kind == .status && $0.at > through }
+    }
+
+    /// The host's word on Summarize as the board is given it. The archive's edge is given with the summary that
+    /// moved it, never a moment before: while the edge the host says (`host.through`) is past the one the board
+    /// shows and the pages lack that summary's own update (`lacksSummary`), the board keeps the edge it had, so
+    /// its head keeps the sentence it showed and nothing blanks for the one round trip the update takes. The
+    /// rest of the word (`asking`: a summary is being written) is given at once. The hold ends when the update
+    /// is among the pages, and no later than the next answer of a read of the newest page asked after the edge
+    /// was heard (`settled`: the newest edge such a read has answered for): a summary too far back for the
+    /// pages to hold is no reason to keep an old edge. The host's first word is given as it is: there is no
+    /// edge before it to keep.
+    public static func shownSummary(_ host: FeedSummary?, shown: FeedSummary?, pages: Pages, settled: Int) -> FeedSummary? {
+        guard let host, let shown, host.through > shown.through, host.through > settled, lacksSummary(pages, through: host.through) else { return host }
+        return FeedSummary(through: shown.through, asking: host.asking)
     }
 
     // MARK: the words

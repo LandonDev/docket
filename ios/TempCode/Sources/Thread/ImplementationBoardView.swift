@@ -357,6 +357,12 @@ private struct PassHeader: View {
     }
 }
 
+/// The live todo's clock, as a measure.
+private enum TodoClock {
+    /// A minute: the first span the clock says in two parts ("1m 0s"), the widest form it takes under a day.
+    static let minuteMs = 60_000
+}
+
 /// A todo: status glyph, the content, the duration once done, a chevron when
 /// there is a trace to open. The running row is the bright one, medium in
 /// `foreground` on the `muted` field; the rest read muted, so the eye lands
@@ -389,9 +395,24 @@ private struct TodoRowView: View {
                 if live {
                     Tick(every: 1) { tick in
                         let elapsed = (ms ?? 0) + Int(tick.timeIntervalSince(renderedAt) * 1_000)
-                        Text(ToolTime.duration(ms: elapsed))
-                            .textStep(.stamp)
-                            .numeric(elapsed / 1_000)
+                        let words = ToolTime.duration(ms: elapsed)
+                        // The clock ticks in a box that keeps its width: the width of "00m 00s" from its first
+                        // second, and of its own widest form after that. "59s" turning "1m 0s" would else take
+                        // room from the task's words beside it and wrap their two lines anew, each minute.
+                        ZStack(alignment: .trailing) {
+                            Text(MasterBoard.steady(ToolTime.duration(ms: TodoClock.minuteMs)))
+                                .textStep(.stamp)
+                                .monospacedDigit()
+                                .hidden()
+                            Text(MasterBoard.steady(words))
+                                .textStep(.stamp)
+                                .monospacedDigit()
+                                .hidden()
+                            Text(words)
+                                .textStep(.stamp)
+                                .numeric(elapsed / 1_000)
+                        }
+                        .lineLimit(1)
                     }
                 } else if let ms, ms > 1_500 {
                     Text(ToolTime.duration(ms: ms))

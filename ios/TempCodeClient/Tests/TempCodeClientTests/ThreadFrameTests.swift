@@ -385,3 +385,238 @@ private let pendingApproval: [AgentEvent] = [
         #expect(ThreadMenuItem.items(root: false, inShell: false, routed: true) == [.rename])
     }
 }
+
+/// A session with the fields the screen's facts read, and two a working turn churns.
+private func session(_ id: String = "t", parentId: String? = nil, projectId: String? = nil, type: ThreadType? = nil, planPath: String? = nil, status: SessionStatus = .idle,
+                     activity: String? = nil, title: String = "", isMaster: Bool? = nil, scope: SessionScope? = nil, updatedAt: Int = 1) -> SessionMeta {
+    SessionMeta(id: id, parentId: parentId, projectId: projectId, workspaceId: nil, threadType: type, planPath: planPath, provider: .claude, model: "m", reasoning: .low, agentType: .implementer, title: title, cwd: "/r", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, activity: activity, isMaster: isMaster, scope: scope, createdAt: 1, updatedAt: updatedAt)
+}
+
+@Suite struct SessionFactsTests {
+    @Test func `the facts are what frames the screen: the kind, the scope, the status, the plan's file, the root and the project`() {
+        let facts = SessionFacts(session(projectId: "p1", type: .planning, planPath: "/r/plan.md", status: .running, scope: .work))
+        #expect(facts.exists && facts.kind == .planning && facts.work && facts.status == .running)
+        #expect(facts.planPath == "/r/plan.md" && facts.root && facts.projectId == "p1")
+        #expect(SessionFacts(session(parentId: "p")).kind == .subagent)
+        #expect(!SessionFacts(session(parentId: "p")).root)
+        #expect(SessionFacts(session(type: .chat, isMaster: true)).kind == .master)
+        #expect(!SessionFacts(session(scope: .code)).work)
+    }
+
+    @Test func `a thread the host has not named is a chat that does not exist yet, as an empty set of facts is`() {
+        #expect(SessionFacts(nil) == SessionFacts())
+        #expect(!SessionFacts(nil).exists && SessionFacts(nil).kind == .chat && SessionFacts(nil).root && SessionFacts(nil).status == nil)
+        #expect(SessionFacts(session()) != SessionFacts(nil))
+    }
+
+    @Test func `what a working turn churns moves none of them`() {
+        let quiet = SessionFacts(session(type: .implementation, status: .running))
+        #expect(SessionFacts(session(type: .implementation, status: .running, activity: "Reading files", title: "Ship it", updatedAt: 9_000)) == quiet)
+        // Each fact that does frame the screen moves them.
+        #expect(SessionFacts(session(type: .implementation, status: .waiting)) != quiet)
+        #expect(SessionFacts(session(type: .research, status: .running)) != quiet)
+        #expect(SessionFacts(session(type: .implementation, planPath: "/r/report.md", status: .running)) != quiet)
+        #expect(SessionFacts(session(type: .implementation, status: .running, scope: .work)) != quiet)
+    }
+}
+
+@Suite struct DocumentFactsTests {
+    @Test func `the file's facts are its words and a complete report`() {
+        #expect(DocumentFacts(nil) == DocumentFacts())
+        #expect(!DocumentFacts("  \n").hasContent && !DocumentFacts("  \n").reportComplete)
+        #expect(DocumentFacts("# Plan").hasContent && !DocumentFacts("# Plan").reportComplete)
+        #expect(DocumentFacts("---\nstatus: complete\n---\n# Report").reportComplete)
+    }
+
+    @Test func `a phase from the facts is the phase from the session and the file`() {
+        var waiting = ThreadState()
+        waiting.fold = ThreadFold.fold(rows(pendingApproval))
+        let frame = FrameFacts(waiting)
+        for document in [nil, "", "# Plan", "---\nstatus: complete\n---\n# Report"] as [String?] {
+            for meta in [nil, session(type: .planning, status: .waiting), session(type: .research, status: .running), session(parentId: "p"), session(type: .chat, isMaster: true)] as [SessionMeta?] {
+                let facts = SessionFacts(meta)
+                let narrow = ThreadPhase(kind: facts.kind, status: facts.status, facts: frame, document: DocumentFacts(document), hasLooks: true)
+                #expect(narrow == ThreadPhase(session: meta, facts: frame, document: document, hasLooks: true))
+            }
+        }
+    }
+}
+
+@Suite struct SegmentDotTests {
+    private func frame(_ segments: [ThreadSegment] = [.plan, .chat], card: Int? = 2, shown: ThreadSegment = .plan, mode: ThreadLayoutMode = .pager) -> SegmentDot.Frame {
+        SegmentDot.Frame(segments: segments, undecidedSeq: card, shown: shown, mode: mode)
+    }
+
+    @Test func `no dot before the first frame; then the inactive transcript's unseen card carries it`() {
+        var dot = SegmentDot()
+        #expect(dot.segment == nil)
+        dot.saw(.chat, lastSeq: 1)
+        #expect(dot.segment == nil)
+        dot.place(frame())
+        #expect(dot.segment == .chat)
+    }
+
+    @Test func `seeing the card, showing its segment, two panes or a board each take the dot away`() {
+        var dot = SegmentDot()
+        dot.place(frame())
+        dot.saw(.plan, lastSeq: 2)
+        #expect(dot.segment == .chat, "seen on the plan is not seen on the chat")
+        dot.saw(.chat, lastSeq: 2)
+        #expect(dot.segment == nil)
+        dot.place(frame(card: 5))
+        #expect(dot.segment == .chat, "a newer card")
+        dot.place(frame(card: 5, shown: .chat))
+        #expect(dot.segment == nil)
+        dot.place(frame(card: 5, mode: .twoPane))
+        #expect(dot.segment == nil)
+        dot.place(frame([.board, .chat], card: 5, shown: .board))
+        #expect(dot.segment == nil)
+        dot.place(frame([.fleet, .log], card: 5, shown: .fleet))
+        #expect(dot.segment == .log)
+        dot.place(frame(card: nil))
+        #expect(dot.segment == nil)
+    }
+
+    @Test func `the kept dot is the rule's answer at every step`() {
+        var dot = SegmentDot()
+        var seen: [ThreadSegment: Int] = [:]
+        let segments: [ThreadSegment] = [.sources, .chat]
+        for (card, shown, saw) in [(nil, ThreadSegment.sources, 1), (3, .sources, 2), (3, .chat, 3), (3, .sources, 3), (7, .sources, 6), (7, .sources, 7)] as [(Int?, ThreadSegment, Int)] {
+            dot.place(frame(segments, card: card, shown: shown))
+            dot.saw(shown, lastSeq: saw)
+            seen[shown] = saw
+            #expect(dot.segment == SegmentRules.dot(in: segments, undecidedSeq: card, shown: shown, seen: seen))
+        }
+    }
+}
+
+@Suite struct PagerPagesTests {
+    @Test func `the two facts answer as the pose's rules do at every offset, for every page shown`() {
+        // -0.5 to 2.5 pages in steps of a two-hundredth: past both ends, through both hairs.
+        for step in -100...500 {
+            let progress = Double(step) / 200
+            let inView = PagerPages.inView(progress: progress)
+            let rest = PagerPages.atRest(progress: progress)
+            for shown in [nil, 0, 1, 2] as [Int?] {
+                for page in 0...2 {
+                    #expect(PagerPages.onScreen(page, shown: shown, inView: inView) == ThreadPose.pageInView(page, shown: shown, progress: progress), "page \(page), shown \(String(describing: shown)), at \(progress)")
+                    #expect(PagerPages.atRest(page, shown: shown, inView: inView, rest: rest) == ThreadPose.pageAtRest(page, shown: shown, progress: progress), "page \(page), shown \(String(describing: shown)), at \(progress)")
+                }
+            }
+        }
+    }
+
+    @Test func `before the first layout only the page shown is on screen, and it is at rest`() {
+        for shown in [nil, 0, 1] as [Int?] {
+            for page in 0...1 {
+                #expect(PagerPages.onScreen(page, shown: shown, inView: []) == ThreadPose.pageInView(page, shown: shown, progress: nil))
+                #expect(PagerPages.atRest(page, shown: shown, inView: [], rest: nil) == ThreadPose.pageAtRest(page, shown: shown, progress: nil))
+            }
+        }
+    }
+
+    @Test func `a swipe flips each fact twice and no more`() {
+        // Board to Chat in sixtieths of a page: what the screen writes is each change of the two facts.
+        var inView: [Set<Int>] = []
+        var rest: [Int?] = []
+        for frame in 0...60 {
+            let progress = Double(frame) / 60
+            if inView.last != PagerPages.inView(progress: progress) { inView.append(PagerPages.inView(progress: progress)) }
+            let now = PagerPages.atRest(progress: progress)
+            if rest.isEmpty || rest.last! != now { rest.append(now) }
+        }
+        #expect(inView == [[0], [0, 1], [1]])
+        #expect(rest == [0, nil, 1])
+    }
+
+    @Test func `an offset that is no number, or past every page, is no page`() {
+        #expect(PagerPages.inView(progress: .nan).isEmpty && PagerPages.atRest(progress: .infinity) == nil)
+        #expect(PagerPages.inView(progress: 1e12).isEmpty && PagerPages.atRest(progress: -1e12) == nil)
+        #expect(PagerPages.inView(progress: -0.3) == [0] && PagerPages.atRest(progress: -0.3) == nil)
+        #expect(PagerPages.atRest(progress: -0.004) == 0)
+    }
+}
+
+@Suite struct LandingChoiceTests {
+    @Test func `a screen opened on a row chooses the chat once; a later change of the list chooses nothing`() {
+        var landing = LandingChoice(landing: true)
+        #expect(landing.take(in: [.board, .chat], known: true) == .chat)
+        // A Work item opens, the window crosses the desk's width: his own choice stands.
+        #expect(landing.take(in: [.item, .chat], known: true) == nil)
+        #expect(landing.take(in: [.board, .chat], known: true) == nil)
+        #expect(!landing.pending)
+    }
+
+    @Test func `an orchestration's row is in its log`() {
+        var landing = LandingChoice(landing: true)
+        #expect(landing.take(in: [.fleet, .log], known: true) == .log)
+        #expect(landing.take(in: [.log], known: true) == nil)
+    }
+
+    @Test func `before the host names the thread the list is a chat's, and the choice is asked again once it is known`() {
+        var landing = LandingChoice(landing: true)
+        #expect(landing.take(in: [.chat], known: false) == .chat)
+        #expect(landing.pending)
+        #expect(landing.take(in: [.fleet, .log], known: true) == .log)
+        #expect(landing.take(in: [.fleet, .log], known: true) == nil)
+    }
+
+    @Test func `a screen opened at the bottom never chooses`() {
+        var landing = LandingChoice(landing: false)
+        #expect(landing.take(in: [.board, .chat], known: true) == nil)
+        #expect(landing.take(in: [.chat], known: false) == nil)
+    }
+}
+
+@Suite struct AccountPickTests {
+    @Test("a held thread takes a pick only between turns, as the host does", arguments: [SessionStatus.starting, .idle, .running, .waiting, .watching, .paused, .stopped, .queued, .error, .done, .unknown("odd")])
+    func aHeldThreadTakesAPickOnlyBetweenTurns(status: SessionStatus) {
+        // sessions.ts `reroute`: LIVE_STATUSES less watching (starting, running, waiting) is refused.
+        let refused: Set<SessionStatus> = [.starting, .running, .waiting]
+        #expect(AccountPick.open(status: status) == !refused.contains(status))
+    }
+}
+
+@Suite struct LineWindowTests {
+    private let long = String(repeating: "abcdefghij", count: 10_000)
+
+    @Test func `a line that fits the cap is drawn whole and shifted as it always was`() {
+        let line = String(repeating: "x", count: LineWindow.whole)
+        #expect(LineWindow.slice(line, offset: 37.5, width: 300, charWidth: 7.5) == LineWindow.Slice(text: line, shift: 37.5))
+        #expect(LineWindow.slice("", offset: 0, width: 300, charWidth: 7.5) == LineWindow.Slice(text: "", shift: 0))
+        #expect(LineWindow.slice(long, offset: 10, width: 300, charWidth: 0).text == long, "no column width, no cut")
+    }
+
+    @Test func `a minified line is cut to the columns in view and a margin, wherever the hunk is panned`() {
+        let width: CGFloat = 300, cell: CGFloat = 7.5
+        let most = Int((width / cell).rounded(.up)) + 2 * LineWindow.margin
+        for offset in [0, 3, 7.5, 1_000, 74_999.5, 749_700, 750_000] as [CGFloat] {
+            let slice = LineWindow.slice(long, offset: offset, width: width, charWidth: cell)
+            #expect(slice.text.count <= most, "at \(offset)")
+            // Where the slice starts in the line, by its shift: the columns it skipped.
+            let skipped = Int(((offset - slice.shift) / cell).rounded())
+            #expect(skipped >= 0 && CGFloat(skipped) * cell == offset - slice.shift)
+            #expect(slice.text == String(long.dropFirst(skipped).prefix(slice.text.count)), "at \(offset)")
+            // It covers the column in view: from the offset to the offset plus the width.
+            #expect(slice.shift >= 0 && (slice.shift < CGFloat(LineWindow.margin + 1) * cell))
+            let end = CGFloat(skipped + slice.text.count) * cell
+            #expect(end >= min(offset + width, CGFloat(long.count) * cell), "at \(offset)")
+        }
+    }
+
+    @Test func `a rubber band past either end draws what is there`() {
+        let head = LineWindow.slice(long, offset: -40, width: 300, charWidth: 7.5)
+        #expect(head.shift == -40 && head.text.hasPrefix("abcdefghij"))
+        let tail = LineWindow.slice(long, offset: CGFloat(long.count) * 7.5 + 500, width: 300, charWidth: 7.5)
+        #expect(tail.text.isEmpty)
+    }
+
+    @Test func `a column is counted as the hunk's reach counts it: a scalar past ASCII is two`() {
+        let wide = String(repeating: "界", count: 2_000)
+        let slice = LineWindow.slice(wide, offset: 750, width: 300, charWidth: 7.5)
+        // 100 columns in less the margin is 84 columns, 42 wide scalars; 40 columns of width and two margins is 72 columns.
+        #expect(slice.shift == CGFloat(LineWindow.margin) * 7.5)
+        #expect(slice.text == String(repeating: "界", count: 36))
+        #expect(slice.text.unicodeScalars.count * 2 == Int((300 / 7.5).rounded(.up)) + 2 * LineWindow.margin)
+    }
+}

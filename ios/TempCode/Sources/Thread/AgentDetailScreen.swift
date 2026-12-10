@@ -23,9 +23,11 @@ struct AgentDetailScreen: View {
     /// iPad: the shell's stack, where a diff its root's Changes opens is pushed (resolved by the thread screen under it).
     @Environment(ShellNavigator.self) private var navigator: ShellNavigator?
 
-    /// The agent's thread as it is at each read, tracked; never kept past a pass (the views below take its model).
-    private var thread: ThreadState {
-        client.thread(agentId)?.state ?? ThreadState()
+    /// The agent's thread as it is now, with nothing tracked: for code that acts (the proof's task). The body
+    /// reads the model's flags, the strip's parts read what each draws, and a watch reads the newest seq, so a
+    /// row landing runs none of this screen. Never kept past the call (the views below take the thread's model).
+    private var current: ThreadState {
+        client.thread(agentId)?.value ?? ThreadState()
     }
 
     /// The frame as this screen reads it: the window's on an iPad; on a phone and the Duo (fixed at launch) the
@@ -35,6 +37,8 @@ struct AgentDetailScreen: View {
     var body: some View {
         let session = client.session(agentId)
         let held = client.thread(agentId)
+        // The flags, never the state: this body runs when the thread loads or goes live, not at every row.
+        let flags = held?.flags
         // The desk: the root's panel beside the detail, on Agents with this agent chosen as it comes in; the bar spans
         // both. The root is found in the panel's own leaf, so this body looks nothing up.
         VStack(spacing: 0) {
@@ -107,13 +111,16 @@ struct AgentDetailScreen: View {
             client.markSeen(agentId)
             client.closeThread(agentId)
         }
-        .onChange(of: thread.fold.lastSeq) { client.markSeen(agentId) }
-        .task(id: "\(thread.isLoading)|\(thread.isLive)") {
+        // Rows landing: read by a view of its own, so this body does not run for them.
+        .background {
+            AgentRowsWatch(thread: held) { client.markSeen(agentId) }
+        }
+        .task(id: "\(flags?.isLoading ?? false)|\(flags?.isLive ?? false)") {
             // DEBUG only: with the agent's detail pushed, the proof's action is the agent's. Once, through the calls the buttons make.
             guard let action = TestHooks.action, TestHooks.open == "agent" || TestHooks.open == "agent-detail",
-                  !thread.isLoading, thread.isLive, !acted, session != nil else { return }
+                  let now = client.thread(agentId)?.flags, !now.isLoading, now.isLive, !acted, session != nil else { return }
             acted = true
-            await perform(action, thread: thread)
+            await perform(action)
         }
     }
 
@@ -128,20 +135,20 @@ struct AgentDetailScreen: View {
         navigator.detailStack.append(push)
     }
 
-    private func perform(_ action: String, thread: ThreadState) async {
+    private func perform(_ action: String) async {
         let parts = action.split(separator: ":", maxSplits: 1).map(String.init)
         let argument = parts.count > 1 ? parts[1] : ""
         switch parts[0] {
         case "send":
             try? await client.send(agentId, text: argument)
         case "approve", "deny":
-            if let approval = thread.fold.items.lazy.compactMap({ entry -> ApprovalItem? in
+            if let approval = current.fold.items.lazy.compactMap({ entry -> ApprovalItem? in
                 if case .approval(let a) = entry.item, a.allowed == nil { return a } else { return nil }
             }).last {
                 try? await client.approve(agentId, requestId: approval.request.requestId, allow: parts[0] == "approve", choices: approval.request.choices)
             }
         case "answer":
-            if let question = thread.fold.items.lazy.compactMap({ entry -> QuestionItem? in
+            if let question = current.fold.items.lazy.compactMap({ entry -> QuestionItem? in
                 if case .question(let q) = entry.item, !q.resolved { return q } else { return nil }
             }).last {
                 try? await client.answer(agentId, requestId: question.request.requestId, answers: question.request.questions.map { _ in [argument] })
@@ -175,20 +182,26 @@ private struct AgentTitle: View {
 /// with its worktree and host, the figures (ticking only while live), the
 /// activity line, the stats on their own line when there are any. A
 /// hairline closes it.
+///
+/// It never reads the thread's state: that ran this body, and two walks of every item, at each streamed row.
+/// The activity line reads the thread in a view of its own (`AgentLine`); the figures off the rows (the edit
+/// totals, the tally, the cost) are counted when a row lands (`AgentRowsWatch`) and kept, so the strip runs when
+/// a figure moves and not while words stream.
 private struct AgentIdentity: View {
     let agent: SessionMeta
     /// The thread's model (nil until the client holds it), never its state:
     /// a view that kept the state would share its arrays.
     let held: ThreadModel?
-    private var thread: ThreadState { held?.state ?? ThreadState() }
     var parentCwd: String?
     let environmentId: String
+    /// The figures off the agent's rows as last counted; nil until the first count.
+    @State private var counted: Fleet.Stats?
 
     var body: some View {
         let live = Fleet.isLive(agent.status)
         let emphasized = live || agent.status == .waiting || agent.status == .error || agent.status == .stopped
-        let line = Fleet.line(status: agent.status, items: thread.fold.items, compacting: thread.fold.board.compacting, activity: agent.activity, statusDetail: agent.statusDetail, busyWith: agent.busyWith)
-        let stats = Fleet.stats(items: thread.fold.items, tasks: agent.tasks, board: thread.fold.board, context: agent.context)
+        // Until the first count lands the strip counts in place, so its first frame has its figures.
+        let stats = counted ?? count()
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: Layout.rowGap) {
                 AgentStatusMark(status: agent.status, weight: emphasized ? .medium : .regular)
@@ -201,13 +214,13 @@ private struct AgentIdentity: View {
                         Spacer(minLength: 8)
                         if live {
                             Tick(every: 1) { tick in
-                                AgentFigures(elapsedMs: Fleet.elapsedMs(agent, now: Int(tick.timeIntervalSince1970 * 1000)), cost: thread.fold.board.cost)
+                                AgentFigures(elapsedMs: Fleet.elapsedMs(agent, now: Int(tick.timeIntervalSince1970 * 1000)), cost: stats.cost)
                             }
                         } else {
-                            AgentFigures(elapsedMs: Fleet.elapsedMs(agent, now: Int(Date.now.timeIntervalSince1970 * 1000)), cost: thread.fold.board.cost)
+                            AgentFigures(elapsedMs: Fleet.elapsedMs(agent, now: Int(Date.now.timeIntervalSince1970 * 1000)), cost: stats.cost)
                         }
                     }
-                    ActivityLine(line: line, live: live)
+                    AgentLine(agent: agent, held: held, live: live)
                     if !stats.isEmpty {
                         AgentStatsLine(stats: stats)
                     }
@@ -218,6 +231,54 @@ private struct AgentIdentity: View {
             Hairline(inset: FleetLayout.textInset)
         }
         .accessibilityElement(children: .combine)
+        // A row landed, or the host's own tally or context reading moved: count again.
+        .background {
+            AgentRowsWatch(thread: held) { recount() }
+        }
+        .onChange(of: agent.tasks, initial: true) { recount() }
+        .onChange(of: agent.context) { recount() }
+    }
+
+    /// The figures now, from the thread read with nothing tracked: one walk of its items.
+    private func count() -> Fleet.Stats {
+        let thread = held?.value ?? ThreadState()
+        return Fleet.stats(items: thread.fold.items, tasks: agent.tasks, board: thread.fold.board, context: agent.context)
+    }
+
+    /// Kept only when a figure moved, so a row that changes none of them runs nothing.
+    private func recount() {
+        let next = count()
+        if next != counted { counted = next }
+    }
+}
+
+/// The strip's activity line, read by a view of its own: what the agent is doing is its newest tool or words, so
+/// this runs at every write to its thread (a short walk back from the newest item), and the strip around it does not.
+private struct AgentLine: View {
+    let agent: SessionMeta
+    let held: ThreadModel?
+    let live: Bool
+
+    var body: some View {
+        // The content's marks move with every write to the rows; the rows themselves are then read with nothing tracked.
+        let _ = held?.content
+        let thread = held?.value ?? ThreadState()
+        ActivityLine(line: Fleet.line(status: agent.status, items: thread.fold.items, compacting: thread.fold.board.compacting, activity: agent.activity, statusDetail: agent.statusDetail, busyWith: agent.busyWith), live: live)
+    }
+}
+
+/// Watches the agent's rows from a view of its own: the body that reads the thread's marks runs at every write,
+/// and the view that mounts it does not. `landed` runs when a row lands, and when the fold is made whole again
+/// (older rows read in).
+private struct AgentRowsWatch: View {
+    let thread: ThreadModel?
+    let landed: () -> Void
+
+    var body: some View {
+        let content = thread?.content
+        Color.clear
+            .onChange(of: content?.lastSeq ?? 0) { landed() }
+            .onChange(of: content?.epoch ?? 0) { landed() }
     }
 }
 

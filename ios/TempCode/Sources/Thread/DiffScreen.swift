@@ -1016,7 +1016,8 @@ private struct DiffHunkHeader: View {
 /// line's ink, then the text in the pinned-gutter column, clipped and shifted by
 /// the hunk's offset. The tint sits behind the whole row, as on the desktop
 /// (FilePreview.tsx, `add-bg` and `del-bg`): no bar on the leading edge, the
-/// sign at medium, the text in `foreground`.
+/// sign at medium, the text in `foreground`. A line past `LineWindow.whole` draws only the columns in view
+/// (`DiffLineSlice`); a shorter one is laid out whole, as it always was.
 private struct DiffLineRow: View, Equatable {
     let line: DiffLine
     let metrics: DiffMetrics
@@ -1035,12 +1036,19 @@ private struct DiffLineRow: View, Equatable {
                 .fontWeight(.medium)
                 .foregroundStyle(DiffPalette.ink(line.kind) ?? .clear)
                 .frame(width: metrics.charWidth + 12)
-            Text(line.text)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: true, vertical: false)
-                .offset(x: -offset)
-                .frame(width: textWidth, alignment: .leading)
-                .clipped()
+            Group {
+                if line.text.utf8.count > LineWindow.whole {
+                    DiffLineSlice(text: line.text, offset: offset, width: textWidth, charWidth: metrics.charWidth)
+                } else {
+                    // At most `LineWindow.whole` columns: a text this size is laid out whole.
+                    Text(line.text)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .offset(x: -offset)
+                }
+            }
+            .foregroundStyle(.primary)
+            .frame(width: textWidth, alignment: .leading)
+            .clipped()
         }
         .font(.system(.footnote, design: .monospaced))
         .lineLimit(1)
@@ -1069,5 +1077,31 @@ private struct DiffLineRow: View, Equatable {
 
     static func == (a: DiffLineRow, b: DiffLineRow) -> Bool {
         a.line == b.line && a.metrics == b.metrics && a.numberWidth == b.numberWidth && a.textWidth == b.textWidth && a.offset == b.offset
+    }
+}
+
+/// A long line's text in its column: only the columns in view and a margin either side (`LineWindow`), shifted
+/// to stand where the whole line would. A diff line has no length cap, and a minified bundle's line laid out
+/// whole is one text hundreds of thousands of points wide, drawn into a layer far past what the screen can
+/// hold; a sideways drag then moved all of it each frame. The hunk's offset is this view's animatable value,
+/// so a settle after a throw cuts the line again on every frame and it glides with the short lines beside it.
+/// Nonisolated, as a shape is: the animatable value is plain data, and `body` alone is the main actor's.
+private nonisolated struct DiffLineSlice: View, Animatable {
+    let text: String
+    var offset: CGFloat
+    let width: CGFloat
+    let charWidth: CGFloat
+
+    var animatableData: CGFloat {
+        get { offset }
+        set { offset = newValue }
+    }
+
+    @MainActor var body: some View {
+        let slice = LineWindow.slice(text, offset: offset, width: width, charWidth: charWidth)
+        Text(slice.text)
+            // The slice is the columns in view and two margins: its width is bounded whatever the line's length.
+            .fixedSize(horizontal: true, vertical: false)
+            .offset(x: -slice.shift)
     }
 }
