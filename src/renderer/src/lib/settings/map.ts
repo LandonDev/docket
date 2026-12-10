@@ -236,6 +236,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("pc.keep", "computer:*", "Threads on {computer}", "Open at login and keep running", "computer", "host", []),
   e("pc.apps", "computer:*", "Agent apps", "Agent apps", "computer", "none", ["Providers on {computer}"], "list"),
   e("pc.install", "computer:*", "Agent apps", "{n} more you can install", "computer", "none", ["Providers › Install command"], "open"),
+  e("pc.setupRun", "computer:*", "Setup", "Setup", "computer", "none", [], "list"),
   e("pc.ready", "computer:*", "Ready for work", "Ready for work", "computer", "none", [], "list"),
   e("pc.readyAll", "computer:*", "Ready for work", "{n} checks ready", "computer", "none", [], "open"),
   e("pc.agyPath", "computer:*", "Agent apps", "Path to agy", "computer", "host", []),
@@ -362,6 +363,8 @@ const NEEDS: Record<string, readonly SettingNeed[]> = {
   "pc.version": ["desktop"],
   "pc.kind": ["desktop"],
   "pc.setup": ["desktop"],
+  // The checklist of a computer being set up is the giver's window's (Setup.tsx).
+  "pc.setupRun": ["desktop"],
   "pc.setupKind": ["desktop"],
   "pc.setupOpen": ["desktop"],
   "pc.setupRemove": ["desktop"],

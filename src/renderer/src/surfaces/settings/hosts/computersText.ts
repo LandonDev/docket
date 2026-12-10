@@ -2,6 +2,7 @@ import { ACCOUNT_PROVIDERS, PROVIDER_OF, type AccountProvider } from "@server/sh
 import { SETUP_STEPS, type ComputerRow, type GiverRecord, type SetupItems, type SetupStep, type SetupStepRow } from "@server/shared/contract-devices";
 import type { SavedEnvironment } from "@server/shared/contract-remote";
 import { PROVIDER_NAME } from "@server/shared/usageMeter";
+import { runTitle } from "@server/shared/setupRun";
 import { ago } from "../../harnessLine";
 
 /** The words the Computers group and the setup screens say, kept apart from their markup. */
@@ -40,22 +41,8 @@ export function givesText(items: SetupItems): string {
   return parts.join(", ");
 }
 
-export function stepTitle(step: SetupStep, giverName: string): string {
-  switch (step) {
-    case "link":
-      return "Link to the box";
-    case "allow":
-      return `Allow on ${giverName}`;
-    case "accounts":
-      return "Accounts";
-    case "lifeos":
-      return "LifeOS";
-    case "work":
-      return "Work signed in to LifeOS";
-    case "folders":
-      return "Folders in Files";
-  }
-}
+/** A link step's title: the one checklist's words (src/shared/setupRun.ts). */
+export const stepTitle = (step: SetupStep, giverName: string): string => runTitle(step, giverName);
 
 /** A failed step's reason as the row under its title says it: the setup screen's own words. */
 export { stepReasonWords } from "../../setup/setupFlow";

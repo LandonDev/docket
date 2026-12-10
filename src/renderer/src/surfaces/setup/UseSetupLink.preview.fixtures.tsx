@@ -33,5 +33,34 @@ export default [
       },
     },
   },
+  {
+    name: "Past the link: kind, sync, Ready for work",
+    props: {
+      ...base,
+      phase: {
+        at: "steps",
+        state: {
+          ...state([
+            { step: "link", state: "done" },
+            { step: "allow", state: "done" },
+            { step: "accounts", state: "done" },
+          ]),
+          rows: [
+            { step: "link", state: "done" },
+            { step: "allow", state: "done" },
+            { step: "kind", state: "done", line: "Yours alone" },
+            { step: "accounts", state: "done" },
+            { step: "sync:harness", state: "done" },
+            { step: "sync:memory", state: "working" },
+            { step: "sync:skills", state: "failed", reason: "The box refused the round" },
+            { step: "tools", state: "needs", line: "Missing: gh" },
+            { step: "grants", state: "needs", line: "Open System Settings › Privacy & Security › Screen Recording and turn Docket on" },
+            { step: "keeper", state: "done" },
+            { step: "ready", state: "needs", line: "1 check needs you" },
+          ],
+        } satisfies SetupState,
+      },
+    },
+  },
   { name: "Ready", props: { ...base, phase: { at: "steps", state: { ...state(["link", "allow", "accounts", "lifeos", "work", "folders"].map((step) => ({ step, state: "done" })) as SetupState["steps"]), done: true } } } },
 ];

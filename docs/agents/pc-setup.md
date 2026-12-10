@@ -517,6 +517,56 @@ docs/agents/several-computers.md "The copy's choice".
   the box (`accounts.refreshLocal` is refused to a device key); the box's
   own sweep keeps the copies it hands out fresh.
 
+## One checklist (plan two, M1)
+
+One setup record a computer on the box, the same checklist on both computers (plan
+CX-KHTVYn5-u, "One-stop setup").
+
+- **The rows** (src/shared/setupRun.ts `runRows`): the link steps above, then Kind
+  (what the giver's newest manifest said, `storedKind`), a row a synced kind for its
+  first round (`sync:<kind>`, from this computer's own `SyncStatus` records with a
+  state but off: done once a round went through, failed on a failure, a refusal or a
+  conflict), then from its own Ready for work read: Tools (bun, node, git, gh), GitHub
+  sign-in, Accessibility and Screen Recording, Checkouts, Kept running, and last Ready
+  for work, which counts only the checks no row above names. A given or managed
+  computer has no Tools, GitHub sign-in or Checkouts rows. A row is waiting, working,
+  done, failed (its reason), `needs` him at that computer (its line says where to
+  click) or skipped. The run is done when every row is done or skipped.
+- **The computer** (devices/setup/useLink.ts) folds the rows on each step, every 30 s
+  while unfinished (`RUN_TICK_MS`; every ten minutes while left) and at boot (`resume`), keeps them in its setup
+  state (`devices.setup.state`'s `rows`; `done` is the checklist's), pushes
+  `device-setup-run` to its windows, and once Allow made its key a device key writes
+  the record to the box (`devices.run` op `put`). Before Allow its pending key opens no
+  socket, so the giver sees that part through the link's own Allow notice.
+- **The box** (devices/setup/run.ts `SetupRuns`, the setting `setup.run.<envId>`):
+  one method, `devices.run`, by `op` (one row keeps the request union small enough for
+  tsc): `put` takes only the record of the env id the calling socket proved
+  (`provedEnv`), for a live binding; `get` answers a device socket its own
+  and the giver's key any or all; `leave {envId, left}` sets or clears
+  `leftAt`, the computer its own, the giver any; no other key reaches them. A put keeps
+  the first `startedAt` and the box's `leftAt`, and its answer carries `leftAt`, so the
+  computer hears a leave or a pick-up made on the giver. Remove drops the record
+  (devices.remove, and the binding's retire); each write tells the giver's sockets
+  `device-setup-run`, which the giver passes to its windows. The row is in
+  `DEVICE_METHODS` and `OWN_ALLOWED`.
+- **The screens.** On the computer, the setup dialog draws the checklist
+  (`ChecklistRow`, surfaces/settings/computers/SetupRun.tsx) with Retry and Add folders…
+  on the link steps, and a last row Leave setup: left, the first screen stays shut at
+  launch until he picks it up (`SetupFirstRun`). On the giver, the computer's page has
+  a Setup section (`SetupRun.tsx`, map row `pc.setupRun`) while a run is unfinished: the same
+  rows read through `devices.setup.run`, and Leave; left, one row "Setup left, n of m
+  done" with Pick up. Overview's sentence says "Setting up, 7 of 12" for that computer
+  (`runLine`, lib/setupRuns.ts). The window's one local method is `devices.setup.run`
+  (`read`, `list`, `leave`).
+- **Not yet.** The link carries the kind and the accounts tick; agent apps and tools
+  installed as steps are lanes K2 and M3, the GitHub sign-in by a code on the adder is
+  M3, the installers and setup over SSH are M2. A press on the giver that fixes a row
+  on the computer waits for D1b's manage table (Ready for work's `READY_FIX_METHODS`
+  is the seam).
+- **Tests:** shared/setupRun.test.ts, devices/setup/run.test.ts (its own id only;
+  dropped at Remove; picked up after a restart), devices/setup/useLink.test.ts,
+  SetupRun.dom.test.tsx, UseSetupLink.dom.test.tsx, the Overview tests.
+
 ## The proof (M3)
 
 `bun run script:e2e-given-computer` (scripts/e2e-given-computer.ts; build

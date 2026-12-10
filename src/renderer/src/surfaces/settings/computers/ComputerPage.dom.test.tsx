@@ -26,7 +26,7 @@ vi.mock("../../../lib/monaco/debugTab", async (original) => ({
 const jobs = vi.hoisted(() => ({ list: [] as { id: string; name: string; kind: string; environmentId: string }[] }));
 vi.mock("../../../lib/tcserver/workspaces", async (original) => ({ ...(await original<object>()), useWorkspaces: () => jobs.list }));
 vi.mock("../Work", () => ({ ComputerJobs: ({ computer }: { computer: string }) => <div data-computer-jobs={computer} /> }));
-vi.mock("../../../lib/devicesClient", () => ({ readComputers: async () => ({ giver: null, box: null, computers: [] }), onDevicesPush: () => () => {}, actOnComputer: async () => ({ ok: true }) }));
+vi.mock("../../../lib/devicesClient", () => ({ readComputers: async () => ({ giver: null, box: null, computers: [] }), onDevicesPush: () => () => {}, actOnComputer: async () => ({ ok: true }), readSetupRun: async () => ({ run: null }), leaveSetup: async () => ({ ok: true }) }));
 vi.mock("../../../lib/tcserver/link", async (original) => ({ ...(await original<typeof import("../../../lib/tcserver/link")>()), loadSavedEnvironments: async () => {} }));
 
 const { ComputerLine, OtherComputerPage, behindWords, computerLineWords } = await import("./ComputerPage");

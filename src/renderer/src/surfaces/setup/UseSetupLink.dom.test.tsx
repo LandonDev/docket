@@ -142,4 +142,44 @@ describe("UseSetupLinkDialog", () => {
       link.restore();
     }
   });
+
+  it("draws the one checklist past the link, reads it again on its push, and Leave keeps it shut", async () => {
+    let state: SetupState = {
+      ...started,
+      steps: [
+        { step: "link", state: "done" },
+        { step: "allow", state: "done" },
+        { step: "accounts", state: "done" },
+      ],
+      rows: [
+        { step: "link", state: "done" },
+        { step: "allow", state: "done" },
+        { step: "kind", state: "done", line: "Yours alone" },
+        { step: "accounts", state: "done" },
+        { step: "sync:memory", state: "working" },
+        { step: "grants", state: "needs", line: "Open System Settings › Privacy & Security" },
+        { step: "ready", state: "needs", line: "1 check needs you" },
+      ],
+      done: false,
+    };
+    const link = fakeDevicesLink((method) => (method === "devices.setup.state" ? state : { ok: true }));
+    const closed = vi.fn();
+    try {
+      render(<UseSetupLinkDialog onClose={closed} phase={{ at: "steps", state }} />);
+      expect(step("kind").textContent).toContain("Yours alone");
+      expect(step("sync:memory").textContent).toContain("Agents' memory");
+      expect(step("grants").dataset.state).toBe("needs");
+      expect(step("grants").textContent).toContain("Privacy & Security");
+      // Done link steps alone are not Ready: the checklist ends on Ready for work.
+      expect(screen.queryByText("Ready")).toBeNull();
+      state = { ...state, rows: state.rows!.map((r) => (r.step === "sync:memory" ? { ...r, state: "done" } : r)) };
+      await act(async () => link.push({ push: "device-setup-run", envId: "env_pc" }));
+      await waitFor(() => expect(step("sync:memory").dataset.state).toBe("done"));
+      fireEvent.click(within(document.querySelector<HTMLElement>("[data-setup-leave]")!).getByRole("button", { name: "Leave" }));
+      await waitFor(() => expect(link.calls.find((c) => c.method === "devices.setup.run")?.params).toEqual({ op: "leave", left: true }));
+      await waitFor(() => expect(closed).toHaveBeenCalled());
+    } finally {
+      link.restore();
+    }
+  });
 });

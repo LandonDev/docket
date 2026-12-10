@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { MethodCapability } from './capabilities'
 import type { BoundKind, ManagedBy } from './computerKind'
+import type { RunRow } from './setupRun'
 
 // Computers set up from the giver (docs/agents/pc-setup.md): the giver's
 // claim on the box, and later the mailbox of letters to given computers.
@@ -145,6 +146,17 @@ export const DevicesRequestSchemas = [
   ),
   /** → { claim: SetupClaimRecord | null }: what the computer that used a setup link signed (give), for the giver to check against its own verifier. */
   request('devices.setupProof', z.object({ pairingId: z.string().min(1).max(64) })),
+  // One setup record a computer on the box (devices/setup/run.ts, shared/setupRun.ts): the computer writes its own, the giver reads.
+  /**
+   * One method, by `op` (one row keeps the request union small enough for tsc): `put` → { ok, leftAt }, the checklist
+   * `run` of the computer whose socket proved its id, never another's; `get` → { runs: SetupRun[] }, every live
+   * computer's or `envId`'s (a computer's own socket reads its own alone); `leave` → { run }, `envId` left or picked
+   * up again (`left: false`), a computer its own, the giver any.
+   */
+  request(
+    'devices.run',
+    z.object({ op: z.enum(['put', 'get', 'leave']), run: z.unknown().optional(), envId: z.string().min(1).max(64).optional(), left: z.boolean().optional() })
+  ),
   // The giver's own window (local): its Computers group in Settings → Hosts.
   /** → { computers: ComputerRow[], giver: GiverRecord | null }: what each computer holds and when it last synced. */
   z.object({ id: z.string(), method: z.literal('devices.computers'), params: z.object({}).optional() }),
@@ -186,6 +198,12 @@ export const DevicesRequestSchemas = [
   /** → { ok }: run a failed step again. */
   request('devices.setup.retry', z.object({ step: z.enum(['link', 'allow', 'accounts', 'lifeos', 'work', 'folders']) })),
   /** → { added }: the folders his pick named, into Files. */
+  /**
+   * The checklists, by `op`: `read` → { run: SetupRun | null }, `envId`'s as the box keeps it; `list` → { runs }, every
+   * computer's on the box (Overview's "Setting up, 7 of 12"); `leave` → { ok }, left or picked up (`left: false`): with
+   * `envId` the giver's of that computer, through the box, without it this computer's own.
+   */
+  request('devices.setup.run', z.object({ op: z.enum(['read', 'list', 'leave']), envId: z.string().min(1).max(64).optional(), left: z.boolean().optional() })),
   request('devices.setup.folders', z.object({ paths: z.array(z.string().min(1).max(1000)).min(1).max(50) })),
   /**
    * A proof's seam (isolated instances with TEMP_CODE_E2E_DEVICES=1 only; scripts/e2e-given-computer.ts),
@@ -243,6 +261,11 @@ export interface SetupState {
   words: string[] | null
   steps: SetupStepRow[]
   done: boolean
+  /** The one checklist (shared/setupRun.ts): these steps, then its kind, each synced kind's first round and Ready for
+   *  work, as the box keeps it too. Absent from a host before M1. */
+  rows?: RunRow[]
+  /** He left the checklist (here or on the giver): the first screen stays shut until it is picked up. */
+  leftAt?: number | null
 }
 
 /** One row of the giver's Computers group: its own record merged with the box's binding and the newest ack. */
@@ -310,6 +333,7 @@ export const DEVICES_CAPS = {
   'devices.remove': 'give',
   'devices.kind': 'give',
   'devices.setupProof': 'give',
+  'devices.run': 'admin',
   'devices.computers': 'local',
   'devices.computer': 'local',
   'devices.setKind': 'local',
@@ -325,6 +349,7 @@ export const DEVICES_CAPS = {
   'devices.setup.state': 'local',
   'devices.setup.retry': 'local',
   'devices.setup.folders': 'local',
+  'devices.setup.run': 'local',
   'devices.proof': 'local'
 } as const satisfies Record<string, MethodCapability>
 
@@ -342,6 +367,8 @@ export type DevicesPush =
   | { push: 'device-link'; link: SetupLinkRow }
   /** The window of the computer being set up (local): one step's state. */
   | { push: 'device-setup'; step: SetupStep; state: SetupStepRow['state']; reason?: string; words?: string[] }
+  /** A computer's setup record moved on the box (devices/setup/run.ts): to the giver's sockets, and from there its windows. */
+  | { push: 'device-setup-run'; envId: string }
 
 /**
  * A device key's proof in peer.register (`proof`, contract-macbridge.ts; devices/given.ts makes it,

@@ -464,6 +464,8 @@ import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
 import { SyncBook } from './remote/syncBook'
 import { SyncPolicyBook, SyncPolicyHere, callerOf as policyCallerOf, forwardRefusal } from './remote/syncPolicy'
 import { hereRefusal, type SyncPolicyKind } from '@shared/syncPolicy'
+import { SetupRuns } from './devices/setup/run'
+import type { SetupRun } from '@shared/setupRun'
 import { bulkKey, CANCEL_REFUSED, LaneCancelled, LaneGate, laneOf, type Lane } from './lane'
 import { withRequestSignal } from './requestSignal'
 import { ListChangeLog } from './listChanges'
@@ -1067,6 +1069,8 @@ export async function startServer(
         if (push.push === 'device-joined' && push.pairingId) return void setupLinksRef?.onJoined(push.pairingId).catch((err) => console.log(`[devices] setup claim not checked (${(err as Error).message})`))
         if (push.push === 'device-acked') void giverDevicesRef?.acked(push.envId)
         if (push.push === 'device-kind') void giverDevicesRef?.heardKind(push.envId, push.kind, push.managed)
+        // A computer's setup checklist moved on the box: the giver's windows read it again.
+        if (push.push === 'device-setup-run') return void toSetupWindowsRef?.(push)
         // The host it registers with saw another machine take this computer's id (remote/peerIdentity.ts).
         if (push.push === PEER_IDENTITY_PUSH) return identityNotice.told(from, push.shared)
         managedHere.onPeerPush(push)
@@ -1181,6 +1185,8 @@ export async function startServer(
   let policyCallerRef: ((principal: Principal, connection: number) => Caller) | null = null
   let policyHomeRef: (() => { request<T>(method: string, params?: unknown): Promise<T> } | null) | null = null
   let syncCallerEnvRef: ((principal: Principal, connection: number) => string | null) | null = null
+  let readinessRef: ReadinessReader | null = null
+  let toSetupWindowsRef: ((push: SetupPush) => void) | null = null
   // Code-only updates (codeUpdates.ts), built after the sync book: its leg reaches them through this.
   let codeUpdatesRef: CodeUpdates | null = null
   let checkoutsRef: Checkouts | null = null
@@ -2254,6 +2260,7 @@ export async function startServer(
   const toSetupWindows = (push: SetupPush): void => {
     for (const l of setupListeners) l(push)
   }
+  toSetupWindowsRef = toSetupWindows
   /** A bare secret in this host's vault (addon/<name>), never a profile row. */
   const vaultSecret = (name: string) => ({
     read: () => vault.readSecret(ADDON_SERVICE, name),
@@ -2346,7 +2353,19 @@ export async function startServer(
     if (work) drop(work)
     else void workUp.then(drop, () => {})
   }
-  const farewell = new Farewell(db, { bindings: deviceBindings, mailbox: deviceMailbox, auth: remoteAuth, dropCalls: (keyId) => peerCalls.dropKey(keyId), toGiver, onRetired: dropHostReach })
+  // One setup record a computer (devices/setup/run.ts): written by its own proved socket, read by the giver, gone at Remove.
+  const setupRuns = new SetupRuns({ store, bindings: deviceBindings, toGiver })
+  const farewell = new Farewell(db, {
+    bindings: deviceBindings,
+    mailbox: deviceMailbox,
+    auth: remoteAuth,
+    dropCalls: (keyId) => peerCalls.dropKey(keyId),
+    toGiver,
+    onRetired: (envId) => {
+      dropHostReach(envId)
+      setupRuns.drop(envId)
+    }
+  })
   remoteAuth.setFarewellCheck((keyId) => farewell.inFarewell(keyId))
   // Clients' Revoke, by socket or HTTP, refuses a given computer's key: only Remove ends it (F07).
   remoteAuth.setRevokeGuard((keyId) => {
@@ -2618,7 +2637,18 @@ export async function startServer(
     },
     setWork: (enabled) => void Promise.resolve(work ?? workUp).then((mounted) => mounted.settings.set({ enabled }), () => {}),
     addFolders: async (paths) => (await import('./work/files/setupFolders')).addSetupFolders(db, paths),
-    push: toSetupWindows
+    push: toSetupWindows,
+    name: () => hostLabel(),
+    // The checklist past the link: the kind the giver gave, this computer's own sync records, its Ready for work.
+    facts: async () => ({
+      kind: storedKind(store),
+      sync: syncBookRef ? syncBookRef.records().filter((r) => r.host === environmentId) : null,
+      readiness: readinessRef ? await readinessRef.read().catch(() => null) : null
+    }),
+    box: (envId) => {
+      const link = peers.all().find((l) => l.connected && l.id === envId)
+      return link ? { request: <T,>(method: string, params?: unknown) => link.request<T>(method, params) } : null
+    }
   })
   // The box key of a given computer is read from its sealed pins, never a settings row.
   sealedEnvironmentKeys.read = (id) => given?.boxKeyFor(id) ?? null
@@ -2849,6 +2879,7 @@ export async function startServer(
     grants: () => computerSettings.permissions(),
     checkouts: () => projectLinker.uncopied()
   })
+  readinessRef = readiness
   // The Computer section's reads (computer/historyRpc.ts): this desktop's own socket only.
   const computerHistoryRpc = computerHistory ? new ComputerHistoryRpc(computerHistory) : null
   // The box side: a thread here starting or spawning on a registered Mac,
@@ -4585,6 +4616,21 @@ export async function startServer(
                 return setupThisPc.retry(req.params.step)
               case 'devices.setup.folders':
                 return setupThisPc.folders(req.params.paths)
+              // One checklist (devices/setup/run.ts): the giver reads a computer's record on the box, and leaves or picks it up there.
+              case 'devices.setup.run': {
+                const { op, envId } = req.params
+                if (op === 'leave' && !envId) return setupThisPc.leave(req.params.left === true)
+                const link = boxLink()
+                if (op === 'list') return link ? link.request<{ runs: SetupRun[] }>('devices.run', { op: 'get' }) : { runs: [] }
+                if (!link) throw new Error('The box is not connected')
+                if (!envId) throw new Error('refused: name the computer')
+                if (op === 'leave') {
+                  await link.request('devices.run', { op: 'leave', envId, left: req.params.left === true })
+                  return { ok: true }
+                }
+                const { runs } = await link.request<{ runs: SetupRun[] }>('devices.run', { op: 'get', envId })
+                return { run: runs[0] ?? null }
+              }
             }
             throw new Error(`unknown method ${req.method}`)
           })()
@@ -4680,7 +4726,27 @@ export async function startServer(
         if (req.method === 'devices.setupProof') return sendFrame({ id: req.id, ok: true, result: setupPairings.proof(req.params.pairingId) })
         if (req.method === 'devices.post') return sendFrame({ id: req.id, ok: true, result: deviceMailbox.post(req.params.letter as unknown as Letter) })
         if (req.method === 'devices.list') return sendFrame({ id: req.id, ok: true, result: deviceMailbox.list() })
-        if (req.method === 'devices.remove') return sendFrame({ id: req.id, ok: true, result: farewell.remove(req.params.envId) })
+        if (req.method === 'devices.remove') {
+          const removed = farewell.remove(req.params.envId)
+          setupRuns.drop(req.params.envId)
+          return sendFrame({ id: req.id, ok: true, result: removed })
+        }
+        // A computer's setup record: a device socket speaks for the id it proved; the giver's key reads and leaves any; no other key.
+        if (req.method === 'devices.run') {
+          const device = principal.kind === 'remote' && principal.caps.includes('device')
+          const proved = device ? deviceBindings.provedEnv(connection) : null
+          if (device && !proved) throw new Error("forbidden: devices.run is a computer's proved socket's")
+          if (!device && principal.kind === 'remote' && principal.keyId !== givers.giver()?.keyId) throw new Error("forbidden: devices.run is the giver's or the computer's own")
+          const { op, envId } = req.params
+          if (op === 'put') return sendFrame({ id: req.id, ok: true, result: setupRuns.put(proved, req.params.run) })
+          if (op === 'leave') {
+            if (!envId) throw new Error('refused: leave names the computer')
+            return sendFrame({ id: req.id, ok: true, result: setupRuns.leave(proved, envId, req.params.left === true) })
+          }
+          const one = proved ?? envId
+          const runs = one ? [setupRuns.get(one)].filter((r) => r !== null) : setupRuns.list()
+          return sendFrame({ id: req.id, ok: true, result: { runs } })
+        }
         if (req.method === 'devices.kind') {
           const was = deviceBindings.get(req.params.envId)?.computerKind
           const set = deviceBindings.setKind(req.params)

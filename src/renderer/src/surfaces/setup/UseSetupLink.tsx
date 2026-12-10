@@ -1,18 +1,19 @@
 import { dialogErrorWords } from "../../lib/dialogErrorWords";
 import { useCallback, useEffect, useState } from "react";
-import type { SetupPeek, SetupState, SetupStep, SetupStepRow } from "@server/shared/contract-devices";
+import type { SetupPeek, SetupState, SetupStep } from "@server/shared/contract-devices";
+import { runDone, type RunRow } from "@server/shared/setupRun";
 import { PageRow } from "../../components/page";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import { StatusMark } from "../../components/ui/status";
 import { DialogFooter } from "../../chrome/ConfirmDialog";
 import { Field } from "../../chrome/DialogField";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
-import { giveSetupFolders, onDevicesPush, peekSetupLink, readSetupState, retrySetupStep, startSetup, type StepPush } from "../../lib/devicesClient";
+import { giveSetupFolders, leaveSetup, onDevicesPush, peekSetupLink, readSetupState, retrySetupStep, startSetup, type StepPush } from "../../lib/devicesClient";
 import { pickFolders } from "../../lib/fs";
 import { thisDesktopInLine, thisDesktopName } from "../../lib/native";
-import { allDone, givesText, landStep, stepTitle } from "../settings/hosts/computersText";
-import { hostOf, stepReasonWords } from "./setupFlow";
+import { allDone, givesText, landStep } from "../settings/hosts/computersText";
+import { ChecklistRow } from "../settings/computers/SetupRun";
+import { hostOf } from "./setupFlow";
 
 /**
  * The computer's side of a setup link (docs/agents/pc-setup.md "On the PC"):
@@ -33,12 +34,19 @@ export interface UseSetupLinkProps {
   phase?: Phase;
 }
 
-/** A step pushed over the one on file. */
+/** A step pushed over the one on file, in the checklist's row too until the host folds it again. */
 const land = (state: SetupState, { words, ...row }: StepPush): SetupState => ({
   ...state,
   steps: landStep(state.steps, row),
+  ...(state.rows ? { rows: state.rows.map((r) => (r.step === row.step ? { ...row } : r)) } : {}),
   ...(words ? { words } : {}),
 });
+
+/** The rows the dialog draws: the one checklist (src/shared/setupRun.ts) where the host folds it, else its link steps. */
+export const checklistOf = (state: SetupState): RunRow[] => state.rows ?? state.steps;
+
+/** Done when the host says so; or, from pushes since its last answer, every link step and every checklist row. */
+export const setupReady = (state: SetupState): boolean => state.done || (allDone(state.steps) && (!state.rows || runDone(state.rows)));
 
 export function UseSetupLinkDialog(props: UseSetupLinkProps) {
   const { title, pending, at, body } = useSetupLink(props);
@@ -53,9 +61,8 @@ export function UseSetupLinkDialog(props: UseSetupLinkProps) {
 export function useSetupLink({ onClose, first = false, phase: initial }: UseSetupLinkProps) {
   const [phase, setPhase] = useState<Phase>(initial ?? { at: "paste" });
   const [pending, setPending] = useState(false);
-  const steps = phase.at === "steps" ? phase.state.steps : [];
   // The host says done; steps that landed by push since its last answer say it too.
-  const ready = phase.at === "steps" && (phase.state.done || allDone(steps));
+  const ready = phase.at === "steps" && setupReady(phase.state);
 
   // Once under way: each step as it moves, and the state read again on a push it cannot place.
   // A read that fails is said over the steps with Retry, never as a refused Start: the link is claimed by then.
@@ -69,8 +76,12 @@ export function useSetupLink({ onClose, first = false, phase: initial }: UseSetu
   }, []);
   useEffect(() => {
     if (phase.at !== "steps") return;
-    return onDevicesPush({ step: (step) => setPhase((p) => (p.at === "steps" ? { ...p, state: land(p.state, step) } : p)) });
-  }, [phase.at]);
+    return onDevicesPush({
+      step: (step) => setPhase((p) => (p.at === "steps" ? { ...p, state: land(p.state, step) } : p)),
+      // The checklist past the link moved (its kind, a sync's first round, Ready for work): read it again.
+      run: () => void reread(),
+    });
+  }, [phase.at, reread]);
 
   const here = thisDesktopName();
   const title = phase.at === "steps" ? (ready ? "Ready" : `Setting up ${thisDesktopInLine()}`) : "Use a setup link";
@@ -99,7 +110,7 @@ export function useSetupLink({ onClose, first = false, phase: initial }: UseSetu
     ) : ready ? (
       <Ready line={`${here} has everything ${phase.state.giver} gave it.`} onClose={onClose} />
     ) : (
-      <Steps state={phase.state} steps={steps} readFailed={phase.readFailed === true} onReread={reread} />
+      <Steps state={phase.state} readFailed={phase.readFailed === true} onReread={reread} onLeave={onClose} />
     );
   return { title, pending, at: phase.at, body };
 }
@@ -209,27 +220,23 @@ function Confirm({
   );
 }
 
-/** A step's mark: waiting muted, working spinning, done, failed in red. Allow waits on him at the Mac, so it waits in amber. */
-function StepMark({ step }: { step: SetupStepRow }) {
-  if (step.state === "working") return <StatusMark state="working" />;
-  if (step.state === "done") return <StatusMark state="done" />;
-  if (step.state === "failed") return <StatusMark state="failed" />;
-  // The glyph alone: a row's title already says what it waits for.
-  return <StatusMark state={step.step === "allow" ? "waiting" : "queued"} word={false} />;
-}
+const LINK_STEPS: readonly string[] = ["link", "allow", "accounts", "lifeos", "work", "folders"];
+const isLinkStep = (step: string): step is SetupStep => LINK_STEPS.includes(step);
 
 function Steps({
   state,
-  steps,
   readFailed,
   onReread,
+  onLeave,
 }: {
   state: SetupState;
-  steps: SetupStepRow[];
   readFailed: boolean;
   onReread: () => Promise<void>;
+  onLeave: () => void;
 }) {
-  const [busy, setBusy] = useState<SetupStep | "read" | null>(null);
+  const close = useModalClose();
+  const steps = state.steps;
+  const [busy, setBusy] = useState<SetupStep | "read" | "leave" | null>(null);
   const [errors, setErrors] = useState<Partial<Record<SetupStep, string>>>({});
   const reread = async (): Promise<void> => {
     setBusy("read");
@@ -247,6 +254,14 @@ function Steps({
     } finally {
       setBusy(null);
     }
+  };
+  const leave = async (): Promise<void> => {
+    setBusy("leave");
+    // The host keeps the steps either way; closing is what he asked for.
+    await leaveSetup(true).catch(() => {});
+    setBusy(null);
+    if (close) close(onLeave);
+    else onLeave();
   };
   // His pick goes once the giver allowed this computer: before that there is nothing to show the folders in.
   const allowed = steps.some((s) => s.step === "allow" && s.state === "done");
@@ -267,29 +282,35 @@ function Steps({
             </Button>
           </p>
         ) : null}
-        {steps.map((step) => (
-          <PageRow
-            key={step.step}
-            data-setup-step={step.step}
-            data-state={step.state}
-            title={stepTitle(step.step, state.giver)}
-            description={step.step === "allow" && state.words && step.state !== "done" ? <span data-setup-words className="font-medium text-foreground">{state.words.join(" · ")}</span> : undefined}
-            error={errors[step.step] ?? (step.state === "failed" ? stepReasonWords(step.step, step.reason) : undefined)}
-          >
-            {/* One button weight in the list: Retry and Add folders… are both secondary. */}
-            {step.state === "failed" ? (
-              <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => void run(step.step, () => retrySetupStep(step.step))}>
-                <BusyLabel busy={busy === step.step} label="Retry" />
-              </Button>
-            ) : step.step === "folders" && step.state === "waiting" && allowed ? (
-              <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => void run("folders", addFolders)}>
-                <BusyLabel busy={busy === "folders"} label="Add folders…" />
-              </Button>
-            ) : (
-              <StepMark step={step} />
-            )}
-          </PageRow>
-        ))}
+        {checklistOf(state).map((row) => {
+          const step = isLinkStep(row.step) ? row.step : null;
+          return (
+            <ChecklistRow
+              key={row.step}
+              row={row}
+              giver={state.giver}
+              description={row.step === "allow" && state.words && row.state !== "done" ? <span data-setup-words className="font-medium text-foreground">{state.words.join(" · ")}</span> : undefined}
+              error={step ? errors[step] : undefined}
+            >
+              {/* One button weight in the list: Retry and Add folders… are both secondary. */}
+              {step && row.state === "failed" ? (
+                <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => void run(step, () => retrySetupStep(step))}>
+                  <BusyLabel busy={busy === step} label="Retry" />
+                </Button>
+              ) : step === "folders" && row.state === "waiting" && allowed ? (
+                <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => void run("folders", addFolders)}>
+                  <BusyLabel busy={busy === "folders"} label="Add folders…" />
+                </Button>
+              ) : undefined}
+            </ChecklistRow>
+          );
+        })}
+        {/* Left, the steps run on, but this screen stays shut at launch until he picks it up here or on the giver. */}
+        <PageRow data-setup-leave="" title="Leave setup">
+          <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => void leave()}>
+            <BusyLabel busy={busy === "leave"} label="Leave" />
+          </Button>
+        </PageRow>
       </ModalBody>
     </>
   );

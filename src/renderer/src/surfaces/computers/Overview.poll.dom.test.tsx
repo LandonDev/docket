@@ -30,6 +30,7 @@ vi.mock("../../lib/connection/status", async (original) => ({
   ...(await original<typeof import("../../lib/connection/status")>()),
   useEnvironmentStatuses: () => new Map([["env_box", build(510)], ["local", { lastHello: { build: { release: 512, version: "1.0.512", platform: "darwin" } } }]]),
 }));
+vi.mock("../../lib/setupRuns", () => ({ useSetupLines: (skip: boolean) => new Map(skip ? [] : [["env_mini", "Setting up, 7 of 12"]]) }));
 vi.mock("../../lib/updateStore", () => ({ useUpdateSnapshot: () => ({ phase, currentVersion: "1.0.512" }) }));
 vi.mock("../../lib/winvmWake", async (original) => ({ ...(await original<typeof import("../../lib/winvmWake")>()), useVmStates: () => ({ env_box: { state: "asleep", cannot: null, error: null } }) }));
 vi.mock("../../lib/nativeWeb", async (original) => ({ ...(await original<typeof import("../../lib/nativeWeb")>()), isWebMode: () => web }));
@@ -55,7 +56,8 @@ describe("Overview's computers", () => {
     const by = Object.fromEntries(result.current.map((h) => [h.id, h]));
     expect(by.local.facts).toEqual(["This Mac"]);
     expect(by.env_box.facts).toEqual(["2 releases behind"]);
-    expect(by.env_mini.facts).toEqual(["Asleep"]);
+    // a computer being set up says how far it got (src/shared/setupRun.ts runLine)
+    expect(by.env_mini.facts).toEqual(["Asleep", "Setting up, 7 of 12"]);
     expect(by.env_box.vm).toEqual({ facts: ["Asleep"] });
     expect(by.env_mini.vm).toBeUndefined();
     // a Mac's drift is its update's business, not a line here

@@ -1,5 +1,6 @@
 import type { ComputersAnswer, SetupItems, SetupKind, SetupLinkRow, SetupPeek, SetupState, SetupStep, SetupStepRow } from "@server/shared/contract-devices";
 import { registry } from "./connection";
+import type { SetupRun } from "@server/shared/setupRun";
 import type { ServerPush } from "./tcserver/types";
 
 /**
@@ -40,6 +41,12 @@ export const readSetupState = (): Promise<SetupState | null> => call("devices.se
 export const retrySetupStep = (step: SetupStep): Promise<unknown> => call("devices.setup.retry", { step });
 export const giveSetupFolders = (paths: string[]): Promise<unknown> => call("devices.setup.folders", { paths });
 
+// One checklist (src/shared/setupRun.ts): a computer's record on the box, read and left from the giver; left here on the computer.
+export const readSetupRun = (envId: string): Promise<{ run: SetupRun | null }> => call("devices.setup.run", { op: "read", envId });
+export const readSetupRuns = (): Promise<{ runs: SetupRun[] }> => call("devices.setup.run", { op: "list" });
+/** Leave the checklist, or pick it up (`left: false`): with `envId` the giver's of that computer, without it this computer's own. */
+export const leaveSetup = (left: boolean, envId?: string): Promise<unknown> => call("devices.setup.run", envId ? { op: "leave", envId, left } : { op: "leave", left });
+
 export type AllowNotice = { pairingId: string; name: string; words: string[] };
 /** A step that moved; the Allow step brings the three words once the claim is made. */
 export type StepPush = SetupStepRow & { words?: string[] };
@@ -50,6 +57,8 @@ export function onDevicesPush(handlers: {
   allow?: (notice: AllowNotice) => void;
   link?: (link: SetupLinkRow) => void;
   step?: (step: StepPush) => void;
+  /** A computer's checklist moved (its record on the box, or this computer's own). */
+  run?: (envId: string) => void;
 }): () => void {
   return devicesLink.get().onPush((push) => {
     if (push.push === "device-acked" || push.push === "device-joined" || push.push === "device-gone") handlers.computers?.();
@@ -57,5 +66,6 @@ export function onDevicesPush(handlers: {
     else if (push.push === "device-link") handlers.link?.(push.link);
     else if (push.push === "device-setup")
       handlers.step?.({ step: push.step, state: push.state, ...(push.reason ? { reason: push.reason } : {}), ...(push.words ? { words: push.words } : {}) });
+    else if (push.push === "device-setup-run") handlers.run?.(push.envId);
   });
 }

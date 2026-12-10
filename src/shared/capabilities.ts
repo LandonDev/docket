@@ -736,7 +736,7 @@ export function allows(caps: Iterable<Capability>, need: Capability): boolean {
  * ports, cross-host reports), the account pull (the box hands it only what
  * its manifest admits) and headroom, the sync followers (rules, the store,
  * project settings, links, Away read through `read` rows), and its own
- * letters. Nothing that mints, pairs, changes policy, writes add-ons,
+ * letters and setup record. Nothing that mints, pairs, changes policy, writes add-ons,
  * moves credentials or reads an owner session.
  */
 export const DEVICE_METHODS: ReadonlySet<string> = new Set([
@@ -765,7 +765,8 @@ export const DEVICE_METHODS: ReadonlySet<string> = new Set([
   'devices.challenge',
   'devices.mail',
   'devices.ack',
-  'devices.ticket'
+  'devices.ticket',
+  'devices.run'
 ])
 
 /** All a pending key's socket may call (it reaches `/api/setup/*` over HTTP). */

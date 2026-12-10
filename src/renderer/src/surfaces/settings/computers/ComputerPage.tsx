@@ -37,6 +37,7 @@ import { SettingRow, SettingSection } from "../parts/SettingRow";
 import { Advanced } from "./Advanced";
 import { AgentApps } from "./AgentApps";
 import { Ready } from "./Ready";
+import { Setup } from "./SetupRun";
 import { UserServers } from "./UserServers";
 import { ExpectedTimes } from "./ExpectedTimes";
 import { mayHereWords } from "./MaySheet";
@@ -243,6 +244,7 @@ export function OtherComputerPage({ environmentId, advancedOpen = false }: { env
     return (
       <>
         <VersionSection host={host} />
+        <Setup envId={environmentId} />
         <WorkRow environmentId={environmentId} />
         <OnThisMac host={host} />
       </>
@@ -274,6 +276,7 @@ function InReach({ host, web, advancedOpen }: { host: Host; web: boolean; advanc
   return (
     <>
       {web ? null : <VersionSection host={host} />}
+      {web ? null : <Setup envId={environmentId} />}
       <ThreadsRows host={host} rows="pc" saysWhoCan={false} />
       <AgentApps host={host} rows="pc" />
       <Ready host={host} rows="pc" />

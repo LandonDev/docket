@@ -164,6 +164,8 @@ describe('METHOD_CAPABILITY', () => {
         'devices.ack',
         'devices.ticket',
         'devices.list',
+        // A computer's setup record on the box (devices/setup/run.ts): its own socket writes its own.
+        'devices.run',
         // A peer asks this host to refresh its own accounts' usage, for the quota cooldowns across hosts.
         'accounts.refreshLocal',
         // The harness config crosses between hosts, and its status and settings are changed, only under an admin key.

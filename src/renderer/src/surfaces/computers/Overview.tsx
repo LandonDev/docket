@@ -12,6 +12,7 @@ import { clockTime } from "../../lib/duration";
 import { useHostFactsFeed, useInHisOrder } from "../../lib/hostFacts";
 import { hostKind } from "../../lib/hostPlatform";
 import { useHostStates } from "../../lib/hostState";
+import { useSetupLines } from "../../lib/setupRuns";
 import { isWebMode } from "../../lib/nativeWeb";
 import { useUpdateSnapshot } from "../../lib/updateStore";
 import { useVmStates, type VmState } from "../../lib/winvmWake";
@@ -55,8 +56,9 @@ const behindWords = (n: number): string => `${n} ${n === 1 ? "release" : "releas
 
 /**
  * The sentence under a computer's name, its facts in the order they matter: whose it is ("This Mac"), its state when
- * it is not plain online ("Offline since 9:14 AM", "Asleep", "Slow to answer") or "In use" when he is at another computer, what it runs,
- * how far it is behind master, and why its load is missing while its link is up.
+ * it is not plain online ("Offline since 9:14 AM", "Asleep", "Slow to answer") or "In use" when he is at another computer,
+ * how far its setup has got ("Setting up, 7 of 12"), what it runs, how far it is behind master, and why its load is
+ * missing while its link is up.
  */
 export function overviewFacts(input: {
   own: boolean;
@@ -66,6 +68,8 @@ export function overviewFacts(input: {
   behind?: number | null;
   /** Its link is open but its answers are late (lib/connection/link.ts health), as this window sees it. */
   slow?: boolean;
+  /** Its setup checklist while one runs (src/shared/setupRun.ts `runLine`). */
+  setup?: string | null;
   time?: (at: number) => string;
 }): string[] {
   const { state } = input;
@@ -79,6 +83,7 @@ export function overviewFacts(input: {
     if (input.slow) facts.push("Slow to answer");
     if (state?.at && !input.own) facts.push("In use");
   }
+  if (input.setup) facts.push(input.setup);
   if (state?.threads) facts.push(threadsWords(state.threads));
   if (input.behind && input.behind > 0) facts.push(behindWords(input.behind));
   if (input.load === "silent") facts.push("Did not answer");
@@ -194,6 +199,7 @@ export function useOverview(): OverviewHost[] {
   const update = useUpdateSnapshot();
   const vms = useVmStates();
   const web = isWebMode();
+  const setups = useSetupLines(web);
   return useMemo(() => {
     const byId = new Map(states.map((state) => [state.id, state]));
     // This computer first, the rest in his order.
@@ -209,10 +215,10 @@ export function useOverview(): OverviewHost[] {
         ...(state?.platform ? { platform: state.platform } : {}),
         state: host.state,
         ...(host.load ? { load: host.load } : {}),
-        facts: overviewFacts({ own: host.name.own, platform: state?.platform, state, load: host.state, behind: drift.kind === "box" ? drift.behind : null, slow: slow.has(host.id), time: clockTime }),
+        facts: overviewFacts({ own: host.name.own, platform: state?.platform, state, load: host.state, behind: drift.kind === "box" ? drift.behind : null, slow: slow.has(host.id), setup: setups.get(host.id), time: clockTime }),
         end: ready ? "Update ready" : null,
         ...(vm ? { vm: { facts: vmFacts(vm) } } : {}),
       };
     });
-  }, [loads, states, statuses, slow, master, update.phase, vms, web]);
+  }, [loads, states, statuses, slow, master, update.phase, vms, web, setups]);
 }

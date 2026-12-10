@@ -814,6 +814,9 @@ Not installed, Signing None, Backups Off) and `unknown` (Not checked). Where mac
 click ("System Settings › Lock Screen"). The page draws each row not yet ready, in order, and puts what is ready
 behind one row, "N checks ready", whose sheet lists it: the section shows what needs him.
 
+**In setup.** The setup checklist (pc-setup.md "One checklist") folds these rows into its Tools, GitHub sign-in,
+Accessibility and Screen Recording, Checkouts, Kept running and Ready for work rows.
+
 **Fixes.** A fix names a method from `READY_FIX_METHODS` with its params, so setup (plan two M1, M3) can run it as a
 step: `keeper.set {on: true}` and `project.cloneAll` with each linked project the peers hold that has no copy here
 (`ProjectLinker.uncopied`: a Work workspace's and an archived project left out). The page offers the press only where

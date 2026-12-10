@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { DevicesPush, SetupItems, SetupPeek, SetupState, SetupStep, SetupStepRow } from '@shared/contract-devices'
+import { runDone, runRows, type RunFacts, type RunRow, type SetupRun } from '@shared/setupRun'
 import { deriveLinkKeys, openWithKey, signBytes } from '@shared/devices/keys'
 import { bundleDigest, claimBytes, parseSetupLink, setupWords, SetupBundleSchema, type ClaimFields, type SetupBundle, type SetupClaimAnswer } from '@shared/devices/setupLink'
 import type { DeviceIdentities } from '../identity'
@@ -30,12 +31,23 @@ import { noteGave, SETUP_GAVE } from './gave'
  * less LifeOS's install. The link, the code, the secret and LifeOS's codes
  * reach no log, error text or settings row: the box key lives in the pins,
  * the LifeOS codes in the vault (`codes`) until their steps are done.
+ *
+ * Past the link, one checklist (shared/setupRun.ts): these steps, then the kind
+ * the giver gave, each synced kind's first round and Ready for work, folded
+ * from what this computer knows (`facts`) and written to the box as its setup
+ * record (`devices.run` put, devices/setup/run.ts) once Allow made its key a
+ * device key, so the giver's page draws the same rows. It is read again on
+ * each step and every half minute until done (every ten minutes while left).
  */
 
 export const SETUP_STATE = 'devices.setup'
 export const CODES_NAME = '~setup-codes'
 const POLL_MS = 3_000
 const CLAIM_TRIES = 3
+/** How often the checklist's facts are read again while the setup runs. */
+export const RUN_TICK_MS = 30_000
+/** Left, one tick in this many folds (ten minutes). */
+const LEFT_TICKS = 20
 
 interface Saved {
   origin: string
@@ -46,6 +58,12 @@ interface Saved {
   words: string[]
   items: SetupItems
   steps: SetupStepRow[]
+  /** The first write of the checklist (ms). */
+  startedAt?: number
+  /** The checklist as last folded; drawn by the window and written to the box. */
+  rows?: RunRow[]
+  /** He left the checklist here (or the giver did and the box said so). */
+  leftAt?: number | null
 }
 
 interface LifeosCodes {
@@ -84,6 +102,13 @@ export interface UseLinkDeps {
   setWork: (enabled: boolean) => void
   addFolders: (paths: string[]) => string[] | Promise<string[]>
   push: (p: DevicesPush) => void
+  /** This computer's name, as the checklist on the box names it. */
+  name?: () => string
+  /** What the checklist knows past the link steps: the kind, this computer's own sync records, Ready for work. */
+  facts?: () => Promise<RunFacts>
+  /** The box's link by its env id, once Allow saved it and it is up. */
+  box?: (envId: string) => { request<T>(method: string, params?: unknown): Promise<T> } | null
+  now?: () => number
   sleep?: (ms: number) => Promise<void>
   log?: (line: string) => void
 }
@@ -118,6 +143,9 @@ export class SetupThisPc {
   private allowing = false
   private closed = false
   private readonly running = new Map<SetupStep, Promise<void>>()
+  private tick: ReturnType<typeof setInterval> | null = null
+  private folding: Promise<void> | null = null
+  private foldAgain = false
 
   constructor(private readonly deps: UseLinkDeps) {}
 
@@ -212,6 +240,7 @@ export class SetupThisPc {
     this.save({ ...s, steps })
     this.deps.push({ push: 'device-setup', step, state, ...(reason ? { reason } : {}), ...(step === 'allow' ? { words: s.words } : {}) })
     if (steps.every((r) => r.state === 'done')) this.finish()
+    void this.publish()
   }
 
   private stepState(step: SetupStep): SetupStepRow['state'] | null {
@@ -265,6 +294,7 @@ export class SetupThisPc {
     if (typeof work === 'boolean') this.deps.setWork(work)
     this.log(`claimed a setup link from ${o.bundle.giver.name}; waiting for Allow`)
     this.report('link', 'done')
+    this.startTick()
     void this.waitForAllow()
     return { ok: true }
   }
@@ -408,7 +438,112 @@ export class SetupThisPc {
   state(): SetupState | null {
     const s = this.saved()
     if (!s) return null
-    return { origin: s.origin, giver: s.giver, words: s.words, steps: s.steps, done: s.steps.every((r) => r.state === 'done') }
+    const linked = s.steps.every((r) => r.state === 'done')
+    return {
+      origin: s.origin,
+      giver: s.giver,
+      words: s.words,
+      steps: s.steps,
+      done: s.rows ? linked && runDone(s.rows) : linked,
+      ...(s.rows ? { rows: s.rows } : {}),
+      leftAt: s.leftAt ?? null
+    }
+  }
+
+  // ── the one checklist ──────────────────────────────────────────────────
+
+  /** Folds the checklist again, keeps it, tells the window, and writes it to the box once Allow is done. One at a time. */
+  publish(): Promise<void> {
+    if (this.folding) {
+      this.foldAgain = true
+      return this.folding
+    }
+    this.folding = (async () => {
+      try {
+        do {
+          this.foldAgain = false
+          await this.foldOnce()
+        } while (this.foldAgain && !this.closed)
+      } finally {
+        this.folding = null
+      }
+    })()
+    return this.folding
+  }
+
+  private async foldOnce(): Promise<void> {
+    if (this.closed || !this.deps.facts) return
+    const before = this.saved()
+    if (!before) return
+    let facts: RunFacts
+    try {
+      facts = await this.deps.facts()
+    } catch (err) {
+      this.log(`checklist facts not read (${(err as Error).message})`)
+      facts = { kind: null, sync: null, readiness: null }
+    }
+    // Steps may have moved while the facts were read: fold over the newest.
+    const s = this.saved()
+    if (!s || this.closed) return
+    const rows = runRows(s.steps, facts)
+    const now = (this.deps.now ?? Date.now)()
+    const startedAt = s.startedAt ?? now
+    const moved = JSON.stringify(rows) !== JSON.stringify(s.rows ?? null)
+    this.save({ ...s, rows, startedAt })
+    if (moved) this.deps.push({ push: 'device-setup-run', envId: this.deps.environmentId })
+    if (runDone(rows) && s.steps.every((r) => r.state === 'done')) this.stopTick()
+    const allowed = s.steps.some((r) => r.step === 'allow' && r.state === 'done')
+    const box = allowed ? this.deps.box?.(s.boxEnvId) : null
+    if (!box) return
+    const run: SetupRun = { envId: this.deps.environmentId, name: this.deps.name?.() ?? this.deps.environmentId, giver: s.giver, startedAt, at: now, rows, leftAt: s.leftAt ?? null }
+    try {
+      const answer = await box.request<{ leftAt?: number | null }>('devices.run', { op: 'put', run })
+      if (answer && answer.leftAt !== undefined) this.heardLeave(answer.leftAt)
+    } catch (err) {
+      this.log(`checklist not written to the box (${(err as Error).message}); the next tick tries again`)
+    }
+  }
+
+  private startTick(): void {
+    if (this.tick || !this.deps.facts) return
+    let ticks = 0
+    this.tick = setInterval(() => {
+      // Left, it reads only now and then: enough to hear a pick-up on the giver, not Ready for work's commands each time.
+      if (this.saved()?.leftAt && ++ticks % LEFT_TICKS !== 0) return
+      void this.publish()
+    }, RUN_TICK_MS)
+    this.tick.unref?.()
+  }
+
+  private stopTick(): void {
+    if (this.tick) clearInterval(this.tick)
+    this.tick = null
+  }
+
+  /** Leave the checklist (`left`), or pick it up again: here, and on the box so the giver's page says the same. */
+  async leave(left: boolean): Promise<{ ok: true }> {
+    const s = this.saved()
+    if (!s) throw new SetupRefused('No setup is under way here.')
+    this.save({ ...s, leftAt: left ? (this.deps.now ?? Date.now)() : null })
+    this.deps.push({ push: 'device-setup-run', envId: this.deps.environmentId })
+    const box = this.deps.box?.(s.boxEnvId)
+    if (box) {
+      try {
+        await box.request('devices.run', { op: 'leave', envId: this.deps.environmentId, left })
+      } catch (err) {
+        this.log(`the box did not hear the leave (${(err as Error).message})`)
+      }
+    }
+    void this.publish()
+    return { ok: true }
+  }
+
+  /** The giver left or picked up this computer's checklist (the box's record said so on a read). */
+  heardLeave(leftAt: number | null): void {
+    const s = this.saved()
+    if (!s || (s.leftAt ?? null) === leftAt) return
+    this.save({ ...s, leftAt })
+    this.deps.push({ push: 'device-setup-run', envId: this.deps.environmentId })
   }
 
   /** Every step done: the codes go; the state stays for the Ready screen. */
@@ -423,6 +558,7 @@ export class SetupThisPc {
   /** Shutdown: the Allow ask stops; the next boot resumes it. */
   close(): void {
     this.closed = true
+    this.stopTick()
   }
 
   /**
@@ -431,6 +567,7 @@ export class SetupThisPc {
    */
   async halt(): Promise<void> {
     this.closed = true
+    this.stopTick()
     await Promise.all([...this.running.values()].map((p) => p.catch(() => {})))
   }
 
@@ -444,7 +581,13 @@ export class SetupThisPc {
   /** Boot: a setup in progress carries on where it was. */
   resume(): void {
     const s = this.saved()
-    if (!s || s.steps.every((r) => r.state === 'done')) return
+    if (!s) return
+    // The checklist goes on past the link steps until every row is done; left, it still reads, so a pick-up on the giver is heard.
+    if (!(s.rows && runDone(s.rows))) {
+      this.startTick()
+      void this.publish()
+    }
+    if (s.steps.every((r) => r.state === 'done')) return
     const allow = this.stepState('allow')
     if (allow === 'waiting' || allow === 'working') void this.waitForAllow()
     else if (allow === 'done') void this.runLifeos()

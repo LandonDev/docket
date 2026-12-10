@@ -23,7 +23,7 @@ const offered = (): boolean => {
 /**
  * The first screen of a fresh install (no saved hosts, no workspaces, no
  * accounts): Paste the setup link, once; and a setup under way opens
- * on its steps at every launch until it is done. Decided once a launch, from
+ * on its checklist at every launch until it is done or he left it. Decided once a launch, from
  * the three counts and `devices.setup.state`.
  */
 export function SetupFirstRun() {
@@ -54,7 +54,8 @@ export function SetupFirstRun() {
   const profiles = accounts.loaded ? Object.values(accounts.snapshot.providers).reduce((n, p) => n + p.profiles.length, 0) : null;
   useEffect(() => {
     if (web || decided.current || under === undefined) return;
-    if (under && !under.done && !allDone(under.steps)) {
+    // Under way and not left: past the link the checklist runs on to Ready for work, so its rows count too.
+    if (under && !under.leftAt && !under.done && !(allDone(under.steps) && !under.rows)) {
       decided.current = true;
       setOpen({ steps: under });
       return;

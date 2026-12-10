@@ -1488,7 +1488,8 @@ place, opened by a key many times a day: no motion on open or close.
      they do not fit (`overviewFacts`): "This Mac" on his own, its one
      state when not plain online ("Offline since 9:14 AM", "Asleep",
      "Signed out"), "Slow to answer" while its answers come late (the
-     retired Hosts row's amber dot), "In use" when he is at another computer, what it runs
+     retired Hosts row's amber dot), "In use" when he is at another computer,
+     how far its setup has got while one runs ("Setting up, 7 of 12"), what it runs
      ("3 of 8 threads running, 2 waiting"), on the box how far it is behind
      master ("2 releases behind"), and "Did not answer" when a read failed
      on an open link.

@@ -1100,6 +1100,29 @@ const PAGES: Record<
     statuses: { env_mini: { lastHello: { ...helloOf(["read", "operate", "approve", "admin"], 399, "b2", "darwin")!, kinds: { env_mini: { kind: "own" } } } } },
     answers: {
       ...Object.fromEntries(Object.entries(ANSWERS).filter(([key]) => key.startsWith("env_box:")).map(([key, value]) => [`env_mini:${key.slice("env_box:".length)}`, value])),
+      // Its setup still under way: the checklist as the box keeps it (computers/SetupRun.tsx), read through this Mac.
+      "devices.setup.run": (params: unknown) => ({
+        run:
+          (params as { op?: string; envId?: string }).envId === "env_mini"
+            ? {
+                envId: "env_mini",
+                name: "Mac mini",
+                giver: "MacBook Pro",
+                startedAt: 0,
+                at: 0,
+                leftAt: null,
+                rows: [
+                  { step: "link", state: "done" },
+                  { step: "allow", state: "done" },
+                  { step: "kind", state: "done", line: "Yours alone" },
+                  { step: "accounts", state: "done" },
+                  { step: "sync:memory", state: "working" },
+                  { step: "grants", state: "needs", line: "Open System Settings › Privacy & Security on the Mac mini" },
+                  { step: "ready", state: "waiting" },
+                ],
+              }
+            : null,
+      }),
       "env_mini:keeper.get": { offered: true, on: true },
       "env_mini:keeper.set": { offered: true, on: false },
       // The mini on its first day: kept running, no display yet, its grants and gh still his to give.
