@@ -3424,12 +3424,13 @@ class SessionStore {
     const entry = this.entries.get(meta.id);
     if (!entry?.meta || entry.provisional || entry.lastSeq || entry.loaded || entry.loading) return false;
     if (moreBefore) entry.head = { beforeSeq: rows[0].seq, since: [], previews: new Map(), fetching: false, waiters: [], page: null };
-    const builder = new FoldBuilder(foldStateOf(entry), entry.session.cwd);
+    const base = foldStateOf(entry);
+    const builder = new FoldBuilder(base, entry.session.cwd);
     for (const row of rows) {
       this.noteSinceHead(entry, row);
       builder.add(row);
     }
-    if (this.landFold(entry, builder.state())) entry.lastTs = rows[rows.length - 1].ts;
+    if (this.landFold(entry, builder.state(), base.blocks)) entry.lastTs = rows[rows.length - 1].ts;
     this.bump();
     return true;
   }
