@@ -1,10 +1,10 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { getPriority, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { NICE_LEVEL } from '@shared/bashMarks'
 import { spawn } from 'node:child_process'
-import { closeFdsPrefix, LOWERED, lowerCommand, lowerPrefix, placeLowered, setupCgroupSplit, spawnLowered, SPLIT, stdioCount, type LoweredKind } from './childPriority'
+import { closeFdsPrefix, spawnClean, LOWERED, lowerCommand, lowerPrefix, placeLowered, setupCgroupSplit, spawnLowered, SPLIT, stdioCount, type LoweredKind } from './childPriority'
 
 const NICE = ['nice', '-n', String(NICE_LEVEL)]
 const CLOSE = closeFdsPrefix(3)
@@ -230,6 +230,16 @@ describe('spawnLowered', () => {
     child.stdout!.on('data', (d: Buffer) => (out += d.toString()))
     await new Promise((resolve) => child.once('close', resolve))
     expect(out.trim().split('\n')).toEqual([String(child.pid), 'has3'])
+  })
+
+  it.runIf(process.platform === 'linux')('spawnClean starts the command itself at the server\'s priority', async () => {
+    const child = spawnClean('/bin/sh', ['-c', 'echo $$ $(cut -d" " -f19 /proc/self/stat)'], { stdio: ['ignore', 'pipe', 'ignore'] })
+    let out = ''
+    child.stdout!.on('data', (d: Buffer) => (out += d.toString()))
+    await new Promise((resolve) => child.once('close', resolve))
+    expect(out.trim()).toBe(`${child.pid} ${getPriority()}`)
+    const missing = spawnClean('/nonexistent/bin', [], { stdio: 'ignore' })
+    await expect(new Promise((_, reject) => missing.once('error', reject))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('starts a real command under the prefix, as itself', async () => {

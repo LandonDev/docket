@@ -1,4 +1,5 @@
-import { spawn as spawnChild, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { spawnClean } from './childPriority'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { ANTIGRAVITY_SERVICE, antigravityAccounts, saveAntigravityAccount, vault } from 'aliax-core'
 import { environmentId } from 'aliax-core/config'
@@ -397,7 +398,7 @@ export function antigravitySignIn(onSignedIn?: (slot: string) => void): Antigrav
   const host = (): string | null => environmentId()
   return new AntigravitySignIn({
     binary: resolveAgyBinary,
-    spawn: (path, args, env) => spawnChild(path, args, { env, stdio: 'pipe' }),
+    spawn: (path, args, env) => spawnClean(path, args, { env, stdio: 'pipe' }),
     profileDir,
     removeProfile,
     rows: () => {

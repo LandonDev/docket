@@ -1,4 +1,5 @@
 import { loadClaudeSdk } from './claudeSdk'
+import { oneShotSpawn } from './drivers/title'
 
 /**
  * AI ghost text (docs/PLAN-3.md M14): fill-in-the-middle through the Claude
@@ -50,7 +51,8 @@ ${tail(prefix, 2000)}<CURSOR>${head(suffix, 1000)}
         maxTurns: 1,
         allowedTools: [],
         systemPrompt: 'You are a code completion engine. Output only code.',
-        settingSources: []
+        settingSources: [],
+        spawnClaudeCodeProcess: oneShotSpawn
       }
     })
     for await (const msg of q) {

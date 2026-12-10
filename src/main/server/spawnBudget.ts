@@ -1,6 +1,7 @@
-import { spawn as nodeSpawn, type ChildProcess, type ExecFileException, type ExecFileOptions, type SpawnOptions } from 'node:child_process'
+import { type ChildProcess, type ExecFileException, type ExecFileOptions, type SpawnOptions } from 'node:child_process'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { fileURLToPath } from 'node:url'
+import { spawnClean } from './childPriority'
 import { BrokerChild, brokerError, ExecBroker, type BrokerOutcome } from './execBroker'
 import type { BrokerSpawnOptions } from './execBrokerWire'
 
@@ -297,12 +298,13 @@ export async function spawnBudgeted(
 /**
  * A long-lived child (language server, index warm-up) that must die with the
  * app but should not hold one of the few helper slots. The one helper that
- * still forks from this process: it speaks a protocol over its stdio.
+ * still forks from this process: it speaks a protocol over its stdio. It
+ * starts with none of Electron's descriptors (`spawnClean`, childPriority.ts).
  */
 export function spawnTracked(
   command: string,
   args: readonly string[],
   options: SpawnOptions = {}
 ): ChildProcess {
-  return trackChild(nodeSpawn(command, [...args], options))
+  return trackChild(spawnClean(command, [...args], options))
 }

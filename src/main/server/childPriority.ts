@@ -78,6 +78,18 @@ export function lowerCommand(kind: LoweredKind, file: string, args: readonly str
   return first ? { file: first, args: [...rest, file, ...args] } : { file, args: [...args] }
 }
 
+/** A spawn's argv and options, as node takes them (the args array is optional). */
+function spawnParts(args: unknown, options: unknown): { argv: string[]; opts: SpawnOptions } {
+  const plain = Array.isArray(args)
+  return { argv: plain ? (args as string[]) : [], opts: ((plain ? options : args) ?? {}) as SpawnOptions }
+}
+
+/** A path that is not there starts plain, so its ENOENT reaches the caller as before (under a prefix it would be an exit 127). */
+const missingPath = (file: string, opts: SpawnOptions): boolean => file.includes('/') && !existsSync(resolve(String(opts.cwd ?? ''), file))
+
+/** What to keep open: `shell: true` joins the argv into one line, which the closer's script would not survive. */
+const keepFor = (opts: SpawnOptions, given?: number | false): number | false => (opts.shell ? false : (given ?? stdioCount(opts.stdio)))
+
 /**
  * node's `spawn`, lowered: the kind's prefix, and the child moved into the
  * jobs cgroup when the split is on. Every lowered site starts its child
@@ -86,19 +98,24 @@ export function lowerCommand(kind: LoweredKind, file: string, args: readonly str
  */
 export function spawnLowered(kind: LoweredKind, lower: LowerOptions = {}): typeof nodeSpawn {
   return ((file: string, args?: unknown, options?: unknown) => {
-    const plain = Array.isArray(args)
-    const argv = plain ? (args as string[]) : []
-    const opts = ((plain ? options : args) ?? {}) as SpawnOptions
-    // A path that is not there starts plain, so its ENOENT reaches the caller as before (under nice it would be an exit 127).
-    const missing = file.includes('/') && !existsSync(resolve(String(opts.cwd ?? ''), file))
-    // `shell: true` joins the argv into one line, which the closer's script would not survive.
-    const keepFds = opts.shell ? false : (lower.keepFds ?? stdioCount(opts.stdio))
-    const c = missing ? { file, args: argv } : lowerCommand(kind, file, argv, undefined, { ...lower, keepFds })
+    const { argv, opts } = spawnParts(args, options)
+    const c = missingPath(file, opts) ? { file, args: argv } : lowerCommand(kind, file, argv, undefined, { ...lower, keepFds: keepFor(opts, lower.keepFds) })
     const child = nodeSpawn(c.file, c.args, opts)
     placeLowered(child.pid)
     return child
   }) as typeof nodeSpawn
 }
+
+/**
+ * node's `spawn` with the descriptor closer alone: a child that keeps the server's priority (a sign-in, a language
+ * server) but none of Electron's descriptors. Elsewhere than Linux it is node's own.
+ */
+export const spawnClean = ((file: string, args?: unknown, options?: unknown) => {
+  const { argv, opts } = spawnParts(args, options)
+  const keep = keepFor(opts)
+  const close = process.platform === 'linux' && keep !== false && hasBash() && !missingPath(file, opts)
+  return close ? nodeSpawn(BASH, [...closeFdsPrefix(keep).slice(1), file, ...argv], opts) : nodeSpawn(file, argv, opts)
+}) as typeof nodeSpawn
 
 // ── the cgroup split: inert until root delegates ───────────────────────
 
