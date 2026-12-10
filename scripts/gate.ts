@@ -238,6 +238,7 @@ export const GUARD_TESTS = [
   'src/renderer/src/lib/docketAsksGuard.test.ts',
   'src/renderer/src/lib/factsGuard.test.ts',
   'src/renderer/src/lib/focusGuard.test.ts',
+  'src/renderer/src/lib/hostWordsGuard.test.ts',
   'src/renderer/src/lib/keysGuard.test.ts',
   'src/renderer/src/lib/lazyMenuGuard.test.ts',
   'src/renderer/src/lib/motionGuard.test.ts',

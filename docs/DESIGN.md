@@ -1044,6 +1044,39 @@ the plain form ("Computer use: Clicking Save in TextEdit"). A click opens
 the panel on Computer and, pressed, closes it. It fades in as the agents
 cue does, its words morph, and it leaves at once.
 
+### A computer's state
+
+A computer's state is one fold and one set of words
+(src/shared/hostState.ts `hostState`, `hostWords`; the window reads it
+through lib/hostState.ts `useHostState`, `hostStateNow`, `hostLabel`):
+the box's presence of the computer, its facts, and this window's own
+link, the link's 1.5 s grace already applied. The box's word wins for
+what it sees of the machine (gone, asleep, locked); this window's link
+for what only it knows (refused, reconnecting). This window's own
+computer reads its own server's link alone.
+
+| State | Word | Sentence | Dot |
+| --- | --- | --- | --- |
+| online | none (a quiet dot); this window's own says "This Mac" or "This PC" | "Online" only where a word must stand | quiet grey |
+| he is at it | "In use" | "Mac mini is in use" | quiet grey |
+| trying | "Reconnecting…" ("Connecting…" before a first link) | "Reconnecting to Mac mini in 4 s" | amber |
+| offline | "Offline" | "Mac mini is offline"; where the time is known, "Offline since 9:14 AM" | faint |
+| asleep | "Asleep" | "Mac mini is asleep" | faint |
+| locked | "Locked" | "Mac mini is locked" | quiet grey |
+| refused | "Signed out" | "Mac mini no longer lets this computer in" | red |
+
+A time is `clockWords`. The word goes beside a name the row already shows
+(a menu row's second line: "Offline since 9:14 AM", "Signed out"); the
+sentence goes where nothing names the computer (a tooltip, a held
+control's reason, the line over the composer). A glyph or a chip says the
+computer's name on hover while it is simply online, else the sentence.
+A computer that cannot take work (not online or locked) dims its rail rows,
+holds their host verbs, and is shown, disabled with its word, in Move to…
+and the composer's host picker: never left out. "Out of reach", "Not
+connected to…", "No link to…", "unreachable since" and "no longer accepts
+this key" are retired; lib/hostWordsGuard.test.ts refuses them in the
+surfaces moved so far.
+
 ## Panels, modals, menus, popovers, sheets
 
 The right side is one panel, one width (320px, resizable), one header, with

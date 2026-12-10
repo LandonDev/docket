@@ -226,14 +226,22 @@ one computer's entry when its presence moved
 for both when they move together.
 The host's own entry is pushed when its own facts or presence moved, so
 facts reach the windows on every platform and for the box itself.
+His order moving (`hosts.set`) sends those sockets a `hosts-order` push
+with the whole order (`HostsTable.orderMoved`); a save that kept it sends
+nothing. On a Mac, `macBridge.limits.set` changes the slots free to the
+computer it names, which ride its link's facts: that link alone hears the
+facts again at once (relayServe.ts `limitsMoved`), and only when they moved.
 
 What one idle computer sends: nothing more than before. Its one
 peer.presence a minute per link (the heartbeat that was there) carries no
 facts while nothing moved; a part that moves adds that part to the next
 presence, sent at once. A busy computer whose load or threads move past
 their step sends at most one presence per 15 s read. A window asks
-`hosts.facts` once per link when the Load page opens or the link comes back,
-takes the answer in place of what it kept, then merges the pushes: no poll.
+`hosts.facts` once per link when the first reader mounts (one feed for the
+window, lib/hostFacts.ts `ensureHostFeed`) or the link comes back, takes
+the answer in place of what it kept, then merges the pushes: no poll. It
+keeps every computer each link lists, which the one state reads
+(several-computers.md "One state for a computer").
 
 The Load page reads it (lib/hostFacts.ts): under each computer's name one
 quiet line, "3 of 8 threads running, 2 waiting" (`threadsWords`), from that

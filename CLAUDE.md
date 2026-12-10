@@ -216,7 +216,8 @@ Read the file a task touches before changing that subject.
   a Mac's publish (`release.announce`); backups carry `mac-<short id>` (`shortEnvId`). A computer's kind (giver, own, given,
   managed) is on the box's binding, set only by `devices.kind` (give); `mayAct` answers who may act on whom
   (src/shared/computerKind.ts). A Mac keeps Docket open at login and after a crash through a login agent and a marker
-  (src/main/keeper.ts, `keeper.set`; never under the real app's label from a test). [docs/agents/several-computers.md](docs/agents/several-computers.md)
+  (src/main/keeper.ts, `keeper.set`; never under the real app's label from a test). A computer's state is one fold and one
+  wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`, lib/hostState.ts; the guard lib/hostWordsGuard.test.ts). [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)
