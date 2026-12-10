@@ -148,6 +148,15 @@ export function hostKind(p: { bound: BoundKind | null; keyId: string | null | un
   return p.keyId === p.giverKeyId ? 'giver' : 'admin'
 }
 
+/** Each host's kind by envId, as a window keeps it from the box's host list; hosts with no kind are left out. */
+export type HostKinds = Record<string, { kind: HostKind; managed?: ManagedBy }>
+
+export function kindsOf(hosts: readonly { environmentId: string; kind?: HostKind; managed?: ManagedBy }[]): HostKinds {
+  const out: HostKinds = {}
+  for (const h of hosts) if (h.kind) out[h.environmentId] = h.managed ? { kind: h.kind, managed: h.managed } : { kind: h.kind }
+  return out
+}
+
 /** The Kind row's words on a computer's page. */
 export function kindWords(kind: HostKind, managed?: ManagedBy | null): string {
   switch (kind) {

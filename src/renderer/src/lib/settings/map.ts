@@ -213,6 +213,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
 
   // ── Other computers ──────────────────────────────────────────────────
   e("pc.version", "computer:*", "", "Docket {version}", "computer", "none", ["Hosts › {computer} › Deploy master…"], "act"),
+  e("pc.kind", "computer:*", "", "Kind", "computer", "box", [], "fact"),
   e("pc.atOnce", "computer:*", "Threads on {computer}", "Threads at once", "computer", "host", ["Hosts › {computer} › Running threads"]),
   e("pc.stuck", "computer:*", "Threads on {computer}", "Tell me a thread is stuck after", "computer", "host", ["Hosts › {computer} › Stuck after"]),
   e("pc.attachment", "computer:*", "Threads on {computer}", "Largest attachment", "computer", "host", ["Hosts › {computer} › Attachment limit"]),
@@ -338,6 +339,7 @@ const NEEDS: Record<string, readonly SettingNeed[]> = {
   "pc.jobs": ["work"],
   // Another computer's page in a browser draws neither its version nor what this Mac keeps of it (ComputerPage.tsx).
   "pc.version": ["desktop"],
+  "pc.kind": ["desktop"],
   "pc.setup": ["desktop"],
   "pc.setupRemove": ["desktop"],
   "pc.may": ["desktop"],

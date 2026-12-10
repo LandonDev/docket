@@ -402,6 +402,20 @@ describe("Supervisor: the computer's name", () => {
     h.transports[0].deliver({ push: "host-name", name: "Old" });
     expect(h.supervisor.status.lastHello?.name).toBe("Studio");
   });
+
+  it("a presence push keeps each computer's kind on the hello, and a push that changes nothing sets nothing", async () => {
+    const h = harness();
+    const live = await openOnTunnel(h);
+    const host = (environmentId: string, kind?: "managed" | "admin") =>
+      ({ environmentId, ...(kind ? { kind } : {}), ...(kind === "managed" ? { managed: { by: "Purdue", sector: "purdue" } } : {}) }) as never;
+    live.deliver({ push: "presence", hosts: [host("env_pc", "managed"), host("env_mac")] } as never);
+    expect(h.supervisor.status.lastHello?.kinds).toEqual({ env_pc: { kind: "managed", managed: { by: "Purdue", sector: "purdue" } } });
+    const before = h.supervisor.status;
+    live.deliver({ push: "presence", hosts: [host("env_pc", "managed"), host("env_mac")] } as never);
+    expect(h.supervisor.status).toBe(before);
+    live.deliver({ push: "presence", hosts: [host("env_pc", "admin")] } as never);
+    expect(h.supervisor.status.lastHello?.kinds).toEqual({ env_pc: { kind: "admin" } });
+  });
 });
 
 describe("Supervisor heartbeat (M6)", () => {

@@ -1,4 +1,5 @@
 import type { WireProfile } from "@server/shared/wire";
+import { kindsOf } from "@server/shared/computerKind";
 import { Transport } from "./transport";
 import {
   IDLE_STATUS,
@@ -319,6 +320,11 @@ export class Supervisor {
     transport.onPush((push) => {
       const said = this.status.lastHello;
       if (push.push === "host-name" && this.session === transport && said && said.name !== push.name) this.set({ ...this.status, lastHello: { ...said, name: push.name } });
+      // The giver set a computer's kind (devices.kind) or a computer came or went: the box says its host list again.
+      if (push.push === "presence" && this.session === transport && said) {
+        const kinds = kindsOf(push.hosts);
+        if (JSON.stringify(kinds) !== JSON.stringify(said.kinds ?? {})) this.set({ ...this.status, lastHello: { ...said, kinds } });
+      }
     });
     this.upTimer = this.clock.setTimeout(() => {
       this.upTimer = null;

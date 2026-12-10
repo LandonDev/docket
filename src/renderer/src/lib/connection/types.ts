@@ -1,3 +1,4 @@
+import type { HostKinds } from "@server/shared/computerKind";
 import type { Capability } from "@server/shared/capabilities";
 import type { BuildFacts } from "@server/shared/deployDrift";
 
@@ -52,6 +53,9 @@ export type Hello = {
   build?: BuildFacts;
   /** What the host takes beyond the contract number (capabilities.ts HOST_FEATURES); absent on an older host. */
   features?: string[];
+  /** Each computer's kind as the box's host list says it (the hello's `hosts`, then each `presence` push), for words
+   *  only (src/shared/computerKind.ts); absent on a host that relays nothing or an older box. */
+  kinds?: HostKinds;
 };
 
 /**

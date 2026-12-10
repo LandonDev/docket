@@ -7,7 +7,8 @@ after its first setup.
 
 That is 23 lanes of work in six phases, planned on 2026-12-10 (plan-t4GVIlDpPqu2). This file is the one account of
 it. Each lane adds its section here as it lands; what has no section is not built. Built so far: the hardware stamp
-and `scripts/mac/start-fresh.sh` (lane A1a), which Mac `mac` names (lane A4a), and one name per computer (lane A3).
+and `scripts/mac/start-fresh.sh` (lane A1a), which Mac `mac` names (lane A4a), one name per computer (lane A3), and
+kinds of computer with `mayAct` (lane G1 of plan two, plan-CX-KHTVYn5-u).
 
 ## The shape
 
@@ -230,6 +231,53 @@ The same section's "Releases run on" names the Mac a release builds on
   the list. G1 replaces `ownComputer` alone.
 - `inOrder` lays the computers out: the placed in his order, the rest by
   name.
+
+## Kinds of computer
+
+Every computer but the box has one kind (src/shared/computerKind.ts):
+
+| Kind | What it is | Words on its page |
+|---|---|---|
+| `giver` | his main Mac, the one key the box knows as the giver (pc-setup.md "The giver and the caps") | Gives accounts |
+| `own` | a computer that is his alone, any platform; in the table now, turned on by lane B1 | Yours alone |
+| `given` | set up by link: accounts lent, nothing more | Given |
+| `managed` | someone else administers it (his Purdue PC), with who and the one Work sector it serves | Managed by Purdue |
+
+`KIND_RULES` says what each kind gets: its default for every synced kind (follow and edit, follow, or off), whether
+harness config and memory may sync there, whether placement may pick it, and whether its screen may be watched. No
+rule reads the table yet; the lanes that add each switch do.
+
+**Where it lives.** On the box's binding of the computer (devices/binding.ts): the column `computer_kind` (the
+binding's `kind` is its newest letter's), with `managed_by` and `managed_sector` for a managed one. A binding with no
+kind reads as `given`. Only the giver sets it, with `devices.kind {envId, kind: 'given'}` or
+`{envId, kind: 'managed', by, sector}` (cap `give`, beside `devices.remove`); a key never sets its own. The giver's
+record keeps what the box answered (`GiverDevices.setKind`, `ComputerRow.kind` and `managed`). A computer on a full
+key that is not the giver's, with no binding, reads as `admin` ("Holds a full key") and acts as `given`
+(`hostKind`, `actingKind`).
+
+**Where it shows.** The box's host list carries each host's kind and, for a managed one, who manages it
+(`HostPresence.kind`, `.managed`; `HostRelay.setKindOf`), and says the list again when the giver sets a kind. A
+window keeps it on its hello (`Hello.kinds`, `kindsOf`; a `presence` push updates it) and a computer's page draws one
+read-only row, Kind (`pc.kind`, `useKindLine` in lib/settings/computerKind.ts), only once the box has said it. The
+kind is words only: nothing is refused by it yet.
+
+## Who may act on whom
+
+`mayAct(caller, target, verb, {turnedOn})` (src/shared/computerKind.ts) is the one answer for every verb plan two
+adds, asked on the box and again on the target. Only two columns may ever act: the giver's window with his phone,
+and an `own` computer. A given or managed computer, an old full key, a thread's tool and the box's own socket are
+refused every verb. A cell is yes, no, or "if turned on": allowed once he turned that caller on at the target.
+
+Each verb is one row of `MAY_ACT`: `name`, `update`, `restart`, `manage`, `want`, `syncPolicy`, `move`, `command`,
+`ports`, `answer` and `answerFloor`. In short: the giver reaches `own` computers and the box, a managed computer
+only for its name, update and restart, and a given computer for nothing it manages; an `own` computer reaches other
+`own` computers, the giver only once turned on there, and never the box's deploy, wants, the giver's sync policy or
+its asks; always-asks are the giver's window's or the phone's alone. A verb with no row throws, so a lane cannot
+forget one (computerKind.test.ts). G1 adds the rows; no method asks them yet, and B1 adds the switches.
+
+**Tests.** `src/shared/computerKind.test.ts` (every rule names every kind, `mayAct` as a table, a verb with no row),
+`devices/binding.test.ts`, `devices/giverDevices.test.ts`, `remote/relay.test.ts`, and
+`computers/ComputerPage.dom.test.tsx` ("its kind").
 
 ## What syncs today
 

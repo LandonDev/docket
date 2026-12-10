@@ -238,7 +238,9 @@ through `useSaved`.
   these pages whose only body is a read that failed draws nothing (`HIDES_EMPTY`). Then Docket <version> and how far
   behind, with Update… (`computers/update.ts`: a button's bone while its deploy status is read; the press reads how
   many threads run there, then asks: it restarts, they pause about a minute, or "Running threads may pause about a
-  minute." when that read fails) and the update's log; Threads on <computer>; Agent apps; Your MCP servers; Who can sign in (this
+  minute." when that read fails) and the update's log; Kind (`pc.kind`), one row with no control, its words from the box's
+  host list ("Managed by Purdue", "Holds a full key"; several-computers.md "Kinds of computer"), drawn only once the
+  box said it; Threads on <computer>; Agent apps; Your MCP servers; Who can sign in (this
   window's own key, by its socket's hello, leads its line with "This Mac" ("This browser" at /ui) in its kind word's
   place, "This browser, manages the box, used just now", and its Remove…
   says this Mac loses the computer until it signs in again); Work, under its heading, "Work on the box", read of the

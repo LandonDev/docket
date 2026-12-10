@@ -44,6 +44,10 @@ The plan is .temp-code/plan-d9AVYMURpw9s.md. This page says what is built.
   `TEMP_CODE_BUILD_PLATFORM=darwin` claims as a Mac's desktop does.
 - **Upgrade order.** A box with the cut-over refuses pushes from a Mac
   without it; both sides ship in one release.
+- **A computer's kind** (G1): `devices.kind` (`give`) marks a bound computer
+  given or managed (`{by, sector}`) on the box's binding; the giver's
+  `ComputerRow.kind` mirrors the answer. No key sets its own kind. See
+  several-computers.md "Kinds of computer".
 - `device` is a given computer's key. Its admin-tier calls are the
   `DEVICE_METHODS` allowlist; `DEVICE_REFUSED` is refused whatever else it
   holds; operate and approve work as on any key, so the PC's window runs box

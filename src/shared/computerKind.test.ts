@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COMPUTER_KINDS, KIND_RULES, MAY_ACT, TARGETS, VERBS, actingKind, columnOf, hostKind, kindWords, mayAct, type Caller, type Verb } from './computerKind'
+import { COMPUTER_KINDS, KIND_RULES, MAY_ACT, TARGETS, VERBS, actingKind, columnOf, hostKind, kindWords, kindsOf, mayAct, type Caller, type Verb } from './computerKind'
 
 describe('computerKind', () => {
   it('names every kind in every rule', () => {
@@ -76,6 +76,11 @@ describe('computerKind', () => {
     // the box's own socket, and a host not registered now
     expect(hostKind({ bound: null, keyId: null, giverKeyId: 'G' })).toBeNull()
     expect(hostKind({ bound: null, keyId: undefined, giverKeyId: 'G' })).toBeNull()
+  })
+
+  it("keeps each host's kind by id, and leaves out a host with none", () => {
+    const managed = { by: 'Purdue', sector: 'purdue' }
+    expect(kindsOf([{ environmentId: 'a', kind: 'managed', managed }, { environmentId: 'b', kind: 'admin' }, { environmentId: 'c' }])).toEqual({ a: { kind: 'managed', managed }, b: { kind: 'admin' } })
   })
 
   it('words each kind', () => {

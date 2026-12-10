@@ -1,6 +1,7 @@
 import type { ServerFrame, ServerPush } from "@server/shared/contract";
 import type { WireProfile } from "@server/shared/wire";
 import { PARTS_HELLO, ackText, readPart } from "@server/shared/answerParts";
+import { kindsOf } from "@server/shared/computerKind";
 import { frameRing } from "./frameRing";
 import type { CloseReason, Hello } from "./types";
 
@@ -316,6 +317,7 @@ export class Transport {
           ...(frame.name ? { name: frame.name } : {}),
           ...(frame.build ? { build: frame.build } : {}),
           ...(frame.features ? { features: frame.features } : {}),
+          ...(frame.hosts ? { kinds: kindsOf(frame.hosts) } : {}),
         };
         this.state = "open";
         this.clearHelloTimer();

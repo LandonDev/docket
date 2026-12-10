@@ -549,6 +549,7 @@ let statuses: Record<string, Partial<EnvironmentStatus>> = {};
 /** Computers that never answer in this fixture (offline). */
 let silentComputers = new Set<string>();
 const statusCache = new Map<string, EnvironmentStatus>();
+let statusMap: ReadonlyMap<string, EnvironmentStatus> | null = null;
 const OPEN: EnvironmentStatus = { ...IDLE_STATUS, transport: "open" };
 Object.assign(registry, {
   primary: () => link,
@@ -563,6 +564,8 @@ Object.assign(registry, {
     statusCache.set(id, made);
     return made;
   },
+  // Every computer the fixture names, one map per fixture: what reads across links (a computer's kind) sees them all.
+  statuses: (): ReadonlyMap<string, EnvironmentStatus> => (statusMap ??= new Map(Object.keys(statuses).map((id) => [id, registry.statusOf(id)]))),
 });
 // The live harnesses, as the app registers them at boot: the Model picker lists the CLIs the host found.
 registerBuiltinHarnesses();
@@ -1051,7 +1054,8 @@ const PAGES: Record<
     title: "PURDUE-LT",
     description: <ComputerLine environmentId="env_pc" />,
     environments: THREE_COMPUTERS,
-    statuses: { env_pc: { lastHello: helloOf(["read", "operate"], 399) } },
+    // The box's host list says PURDUE-LT is managed (computerKind.ts): the Kind row.
+    statuses: { env_pc: { lastHello: helloOf(["read", "operate"], 399) }, env_box: { lastHello: { ...helloOf(["read", "operate", "approve", "admin"], 397)!, kinds: { env_pc: { kind: "managed", managed: { by: "Purdue", sector: "purdue" } } } } } },
     body: () => <AsMac><OtherComputerPage environmentId="env_pc" /></AsMac>,
   },
   general: { title: "General", body: () => <AsMac><GeneralPage /></AsMac> },
@@ -1562,6 +1566,7 @@ export function SettingsPagePreview({ page, host }: { page: keyof typeof PAGES; 
     silentComputers = new Set(Object.entries(statuses).flatMap(([id, st]) => (st.transport && st.transport !== "open" ? [id] : [])));
     deployDriftStore.setState({ master: { release: 399, version: "1.0.399" } as never });
     statusCache.clear();
+    statusMap = null;
     resetPageHomesForTests();
     prepare(host, PAGES[page].answers, PAGES[page].service);
     // A job on the box: the store reads its start set over the box's own link.

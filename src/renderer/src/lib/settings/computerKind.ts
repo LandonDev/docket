@@ -1,0 +1,17 @@
+import { kindWords } from "@shared/computerKind";
+import { useEnvironmentStatuses } from "../connection";
+import type { EnvironmentStatus } from "../connection/types";
+
+/** A computer's kind in words, as the box's host list says it (any link's hello `kinds`), or null when no link says one
+ *  (docs/agents/several-computers.md "Kinds of computer"). Only the giver sets a kind; this reads it. */
+export function kindLine(statuses: ReadonlyMap<string, EnvironmentStatus>, environmentId: string): string | null {
+  for (const status of statuses.values()) {
+    const said = status.lastHello?.kinds?.[environmentId];
+    if (said) return kindWords(said.kind, said.managed);
+  }
+  return null;
+}
+
+export function useKindLine(environmentId: string): string | null {
+  return kindLine(useEnvironmentStatuses(), environmentId);
+}

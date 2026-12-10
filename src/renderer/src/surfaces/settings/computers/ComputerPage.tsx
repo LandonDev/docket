@@ -18,6 +18,7 @@ import { thisDesktopInLine } from "../../../lib/native";
 import { isWebMode } from "../../../lib/nativeWeb";
 import { openAddComputer } from "../../../lib/settings/addComputer";
 import { computerInLine } from "../../../lib/settings/computerName";
+import { useKindLine } from "../../../lib/settings/computerKind";
 import { useIdentityShared } from "../../../lib/settings/identityShared";
 import { IDENTITY_SHARED_WORDS } from "@server/shared/hardware";
 import { openMaySheet } from "../../../lib/settings/maySheet";
@@ -219,43 +220,49 @@ function InReach({ host, web, advancedOpen }: { host: Host; web: boolean; advanc
 }
 
 /** Docket <version>, how far behind, Update… asking first (`useComputerUpdate`: the one confirm Updates' row uses
- *  too), and the log. While the computer has not answered its first read, the row waits as bones. */
+ *  too), and the log; then its kind, as the box says it, in words alone (only the giver sets it). While the computer
+ *  has not answered its first read, the version row waits as bones. */
 function VersionSection({ host }: { host: Host }) {
   const id = host.environmentId;
   const up = useComputerUpdate(id);
   const waiting = useReach(id) === "waiting";
   const said = up.notInstalled ?? behindWords(up.behind);
-  if (!up.version && !up.notInstalled && !up.offered && !up.waiting) return null;
+  const kind = useKindLine(id);
+  const version = !!(up.version || up.notInstalled || up.offered || up.waiting);
+  if (!version && !kind) return null;
   return (
     <PageSection>
-      <SettingRow
-        id="pc.version"
-        vars={{ version: waiting ? "" : (up.version ?? "") }}
-        description={waiting || said ? <WaitLine words={waiting ? null : (said ?? null)} sample="2 releases behind" /> : undefined}
-        error={up.error ?? undefined}
-      >
-        {waiting || up.waiting || up.offered ? (
-          // Whether it offers Update… is the computer's to say: the button itself, held, until then.
-          <Region
-            loading={waiting || up.waiting}
-            label=""
-            className="shrink-0"
-            bones={
-              // One block the button's own size, spinner's room and all, as Updates draws it (read.tsx `ButtonBone`).
-              <Button data-skeleton-control variant="secondary" size="sm" disabled skullet-block="">
-                <BusyLabel busy={false} label="Update…" />
-              </Button>
-            }
-          >
-            {up.offered ? (
-              <Button variant="secondary" size="sm" disabled={up.busy} onClick={() => void up.update()}>
-                <BusyLabel busy={up.busy} label="Update…" />
-              </Button>
-            ) : null}
-          </Region>
-        ) : null}
-      </SettingRow>
-      <JobLog environmentId={id} job="deploy" hostName={host.name.name} />
+      {version ? (
+        <SettingRow
+          id="pc.version"
+          vars={{ version: waiting ? "" : (up.version ?? "") }}
+          description={waiting || said ? <WaitLine words={waiting ? null : (said ?? null)} sample="2 releases behind" /> : undefined}
+          error={up.error ?? undefined}
+        >
+          {waiting || up.waiting || up.offered ? (
+            // Whether it offers Update… is the computer's to say: the button itself, held, until then.
+            <Region
+              loading={waiting || up.waiting}
+              label=""
+              className="shrink-0"
+              bones={
+                // One block the button's own size, spinner's room and all, as Updates draws it (read.tsx `ButtonBone`).
+                <Button data-skeleton-control variant="secondary" size="sm" disabled skullet-block="">
+                  <BusyLabel busy={false} label="Update…" />
+                </Button>
+              }
+            >
+              {up.offered ? (
+                <Button variant="secondary" size="sm" disabled={up.busy} onClick={() => void up.update()}>
+                  <BusyLabel busy={up.busy} label="Update…" />
+                </Button>
+              ) : null}
+            </Region>
+          ) : null}
+        </SettingRow>
+      ) : null}
+      {version ? <JobLog environmentId={id} job="deploy" hostName={host.name.name} /> : null}
+      {kind ? <SettingRow id="pc.kind" description={kind} /> : null}
     </PageSection>
   );
 }

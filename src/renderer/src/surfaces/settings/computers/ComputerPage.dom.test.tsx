@@ -87,8 +87,11 @@ beforeEach(() => {
     environment: () => undefined,
     environmentsSnapshot: () => ENVIRONMENTS,
     statusOf: (id: string) => (id === "env_box" ? boxStatus() : OPEN),
+    statuses: () => statuses,
   });
 });
+const NO_STATUSES: ReadonlyMap<string, EnvironmentStatus> = new Map();
+let statuses = NO_STATUSES;
 const ENVIRONMENTS = [
   { id: "local", name: "This Mac", routes: [] },
   { id: "env_box", name: "The box", routes: [] },
@@ -107,6 +110,7 @@ afterEach(() => {
   hello = null;
   transport = "open";
   cached = null;
+  statuses = NO_STATUSES;
 });
 
 const flush = async (): Promise<void> => {
@@ -155,6 +159,25 @@ describe("another computer's page", () => {
     await flush();
     expect(confirms[0]).toEqual(expect.objectContaining({ title: "Forget the box?", body: "This Mac drops its link. The box still lets this Mac in until you remove it there." }));
     expect(requests.filter((r) => r.method === "remote.environments.remove")).toEqual([{ env: "local", method: "remote.environments.remove", params: { id: "env_box" } }]);
+  });
+});
+
+describe("its kind", () => {
+  it("says it as the box's host list does, in words with no control, and draws nothing where no link says one", async () => {
+    const hub: EnvironmentStatus = { ...OPEN, lastHello: { environmentId: "env_hub", contract: 1, caps: ["admin"], kinds: { env_box: { kind: "managed", managed: { by: "Purdue", sector: "purdue" } } } } };
+    statuses = new Map([["env_hub", hub]]);
+    const { container } = render(<OtherComputerPage environmentId="env_box" />);
+    await flush();
+    const row = container.querySelector("[data-setting='pc.kind']");
+    expect(row?.textContent).toBe("KindManaged by Purdue");
+    expect(row?.querySelector("button, input")).toBeNull();
+    // Nothing on the page writes a kind: only the giver's devices.kind on the box sets one.
+    expect(requests.some((r) => r.method === "devices.kind")).toBe(false);
+    cleanup();
+    statuses = NO_STATUSES;
+    const again = render(<OtherComputerPage environmentId="env_box" />);
+    await flush();
+    expect(again.container.querySelector("[data-setting='pc.kind']")).toBeNull();
   });
 });
 
