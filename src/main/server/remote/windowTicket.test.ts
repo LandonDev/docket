@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { TICKET_HEDGE_MS, readServerTiming, socketTicket, ticketLine, ticketServerTiming, windowTicket, type HttpsTiming, type Ticket } from './windowTicket'
+import { PEER_HEARD_MS, TICKET_HEDGE_MS, readServerTiming, refusedTicketCounts, socketTicket, ticketLine, ticketServerTiming, windowTicket, type HttpsTiming, type Ticket } from './windowTicket'
 import type { Principal } from '@shared/capabilities'
 
 const flush = async (): Promise<void> => {
@@ -10,12 +10,12 @@ const flush = async (): Promise<void> => {
 function rig(peerUp = true) {
   vi.useFakeTimers()
   const lines: string[] = []
-  const peerAsks: { resolve: (v: unknown) => void; reject: (e: Error) => void }[] = []
+  const peerAsks: { resolve: (v: unknown) => void; reject: (e: Error) => void; opts: unknown }[] = []
   const httpsAsks: { resolve: (t: Ticket) => void; reject: (e: Error) => void; timing: HttpsTiming }[] = []
   let t = 0
   const ask = (env = 'env_box', waited?: number) =>
     windowTicket(env, waited, {
-      peer: () => (peerUp ? () => new Promise((resolve, reject) => peerAsks.push({ resolve, reject })) : null),
+      peer: () => (peerUp ? (_m, _p, opts) => new Promise((resolve, reject) => peerAsks.push({ resolve, reject, opts })) : null),
       https: (timing) => new Promise<Ticket>((resolve, reject) => httpsAsks.push({ resolve, reject, timing })),
       log: (line) => lines.push(line),
       now: () => (t += 10)
@@ -130,5 +130,30 @@ describe('the box time in Server-Timing', () => {
     expect(ticketLine('e', { via: 'peer', ms: 80, peerMs: 80, outcome: 'ok' })).toBe(
       'ticket env=e via=peer ms=80 wait=- peer=80 https=- connect=- answer=- box=- boxloop=- outcome=ok'
     )
+  })
+
+  it('a peer link quiet past PEER_HEARD_MS refuses the ask at once, so HTTPS starts without the hedge', async () => {
+    const r = rig()
+    const got = r.ask()
+    await flush()
+    expect(r.peerAsks[0]!.opts).toEqual({ timeoutMs: 4_000, heardWithinMs: PEER_HEARD_MS })
+    r.peerAsks[0]!.reject(new Error('unavailable: box has been quiet 40 s'))
+    await flush()
+    expect(r.httpsAsks).toHaveLength(1)
+    r.httpsAsks[0]!.resolve({ ticket: 'tk_https', expiresIn: 30 })
+    expect((await got).ticket).toBe('tk_https')
+    vi.useRealTimers()
+  })
+})
+
+describe('refusedTicketCounts', () => {
+  const ticket = 'a'.repeat(43)
+  it("a window's spare the host no longer holds is no failed sign-in; any other refused ticket is", () => {
+    expect(refusedTicketCounts(ticket, new URLSearchParams('spare=1'))).toBe(false)
+    expect(refusedTicketCounts(ticket, new URLSearchParams(''))).toBe(true)
+    expect(refusedTicketCounts(ticket, new URLSearchParams('spare=0'))).toBe(true)
+    // Only a ticket's own shape: anything else marked spare still counts.
+    expect(refusedTicketCounts('short', new URLSearchParams('spare=1'))).toBe(true)
+    expect(refusedTicketCounts(`${'a'.repeat(42)}!`, new URLSearchParams('spare=1'))).toBe(true)
   })
 })

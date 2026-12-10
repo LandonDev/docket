@@ -127,7 +127,14 @@
     the window forward that often (`registry.probeAll('foreground')`), as
     his clicks did. See
     [.temp-code/plans/landed/F-reconnect-catchup/before.md](../../.temp-code/plans/landed/F-reconnect-catchup/before.md)
-    for the Linux baseline.
+    for the Linux baseline. Round 2 Track 4 (2026-12-10), on the box under
+    `--gate --still --link 60/10`: the cut's rows exact (84 of 475 before,
+    the judge then reading folded pieces as missing) and its long tasks 0;
+    the relaunch's rows exact (13 of 49 before), its worst long task still
+    over the 100 ms line (179 to 192 ms before, 217 after). What is left
+    there is the reload's cold boot, not the catch-up: the first commit
+    measuring its loading bones and zod building schemas as lazy chunks
+    load; the catch-up's fold is 11 ms of it.
 - `--scene idle`, `--scene long` and `--scene day` (on the synthetic host;
   budgets D17, D20, D04, D05, D11, D12 and D18 of scripts/perf/budgets.ts;
   idle and long are publish rows, `renderer-soak-idle` and
@@ -207,6 +214,11 @@
     minute (one `LazyMotion`, presence kept), the board's gate CPU 34.8 →
     30.9%, and the board wheel's longest frame 83 → 33 to 50 ms with its
     one long task gone (the tooltips wake in slices after a scroll).
+    Round 2 Track 4 (2026-12-10), on the box: the jump 2,271 → 355 ms
+    and its long tasks 2 (worst 163 ms) → 0, since a hit that far opens a
+    window of 300 rows with one gap and folds only those (store.ts
+    `openWindow`); the climb to the top still reaches seq 1, a press p50
+    670 → 39 ms and its one long task (114 ms) gone.
     `SOAK_STEP_PROFILES=1` on a hand run writes a CPU
     profile of the stream and of the jump beside the open's.
   - day: every running thread streams with 400 rows of history; ten are

@@ -73,7 +73,15 @@ export type TranscriptRow =
   /** A master's thread reports folded to one line (`reportFoldOf`): the rows it stands for follow it only while `open`. */
   | { kind: "fold"; key: string; turn: TurnInfo; reports: number; failed: number; open: boolean; items: readonly TurnItem[]; gap: RowGap }
   /** The remote profile's "Load earlier messages", above everything. */
-  | { kind: "more"; key: "more"; gap: RowGap };
+  | { kind: "more"; key: "more"; gap: RowGap }
+  /** "Load later messages" where a jump's window ends and the rows the thread has not read yet begin (the gap
+   *  block's turn, `index`), before the tail. */
+  | { kind: "later"; key: "later"; index: number; gap: RowGap };
+
+/** The pages' rows, which draw a button and belong to no turn. */
+export function isPagerRow(row: TranscriptRow): row is Extract<TranscriptRow, { kind: "more" | "later" }> {
+  return row.kind === "more" || row.kind === "later";
+}
 
 export type TranscriptRows = {
   rows: TranscriptRow[];
@@ -249,6 +257,10 @@ export function flattenTurns(
   const rows: TranscriptRow[] = [];
   if (options.loadEarlier) rows.push({ kind: "more", key: "more", gap: ROW_GAP.first });
   turns.forEach((blocks, index) => {
+    if (blocks[0]?.role === "gap") {
+      rows.push({ kind: "later", key: "later", index, gap: rows.length > 0 ? ROW_GAP.turn : ROW_GAP.first });
+      return;
+    }
     const isLast = index === turns.length - 1;
     const above = rows[rows.length - 1]?.kind;
     const kept = isLast ? undefined : settledRows.get(blocks);
@@ -368,7 +380,7 @@ function sameTurn(a: TurnInfo, b: TurnInfo): boolean {
 export function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
   if (a === b) return true;
   if (a.kind !== b.kind || a.key !== b.key || a.gap !== b.gap) return false;
-  if (a.kind === "more" || b.kind === "more") return true;
+  if (isPagerRow(a) || isPagerRow(b)) return true;
   if (a.kind === "end" || b.kind === "end") return sameTurn(a.turn, b.turn);
   if (a.kind === "fold" || b.kind === "fold") {
     return a.kind === "fold" && b.kind === "fold" && a.reports === b.reports && a.failed === b.failed && a.open === b.open && a.turn.id === b.turn.id;
@@ -413,7 +425,7 @@ export function estimateRowHeight(row: TranscriptRow): number {
 const estimates = new WeakMap<TranscriptRow, number>();
 
 function estimateOf(row: TranscriptRow): number {
-  if (row.kind === "more" || row.kind === "fold") return row.gap + LINE;
+  if (isPagerRow(row) || row.kind === "fold") return row.gap + LINE;
   if (row.kind === "end") return row.turn.durationMs != null || row.turn.isLast ? row.gap + LINE : 0;
   const facts = factsOf(row.item);
   const { working } = row;

@@ -806,39 +806,55 @@ export const isPiece = (event: AgentEvent): boolean =>
 
 /** How many events a tail walks back over at most, whatever the budget. */
 const TAIL_SCAN = 6000
+/** The first stretch of a tail's walk back, in events per block of its budget: most tails end inside it, and one
+ *  that does not reads the rest of TAIL_SCAN in a second stretch. */
+const TAIL_SCAN_PER_BLOCK = 4
 /** Payload bytes per page; a single large row always remains whole. */
 export const EVENT_PAGE_BYTES = 4 * 1024 * 1024
 
-/** First seq of a `budget`-row tail over `scan` (newest first): the row
- *  of the newest `budget` blocks, so the tail begins on a boundary.
- *  Null when the scan holds fewer rows than the budget (send the range
- *  whole); the oldest scanned seq when the scan cap hit first. */
-export function tailStart(
-  scan: { seq: number; type: string; callId: string | null; msgId: string | null; blockIndex: number | null }[],
-  budget: number
-): number | null {
-  const seen = new Set<string>()
-  let rows = 0
+type TailScanRow = { seq: number; type: string; callId: string | null; msgId: string | null; blockIndex: number | null }
+
+/** A tail's walk back over stretches of the scan (newest first): `take` answers the first seq of the newest
+ *  `budget` blocks, so the tail begins on a boundary, or undefined while the walk has not found it yet. */
+export class TailWalk {
+  scanned = 0
+  private readonly seen = new Set<string>()
+  private rows = 0
   // The lowest seq of the newest `budget` blocks so far: the cut lands on
   // it, so a turn's trailing bookkeeping rows stay with their turn.
-  let boundary: number | null = null
-  for (const r of scan) {
-    const key =
-      r.callId != null
-        ? `c:${r.callId}`
-        : r.msgId != null
-          ? `m:${r.msgId}:${r.blockIndex ?? ''}`
-          : r.type === 'user-text' || r.type === 'assistant-text' || r.type === 'thinking'
-            ? `s:${r.seq}`
-            : null
-    if (!key) continue
-    if (!seen.has(key)) {
-      seen.add(key)
-      rows++
-      if (rows > budget) return boundary ?? r.seq
+  private boundary: number | null = null
+
+  constructor(private readonly budget: number) {}
+
+  take(scan: readonly TailScanRow[]): number | undefined {
+    for (const r of scan) {
+      this.scanned++
+      const key =
+        r.callId != null
+          ? `c:${r.callId}`
+          : r.msgId != null
+            ? `m:${r.msgId}:${r.blockIndex ?? ''}`
+            : r.type === 'user-text' || r.type === 'assistant-text' || r.type === 'thinking'
+              ? `s:${r.seq}`
+              : null
+      if (!key) continue
+      if (!this.seen.has(key)) {
+        this.seen.add(key)
+        this.rows++
+        if (this.rows > this.budget) return this.boundary ?? r.seq
+      }
+      this.boundary = r.seq
     }
-    boundary = r.seq
+    return undefined
   }
+}
+
+/** First seq of a `budget`-row tail over `scan` (newest first). Null when
+ *  the scan holds fewer rows than the budget (send the range whole); the
+ *  oldest scanned seq when the scan cap hit first. */
+export function tailStart(scan: TailScanRow[], budget: number): number | null {
+  const start = new TailWalk(budget).take(scan)
+  if (start !== undefined) return start
   return scan.length === TAIL_SCAN ? scan[scan.length - 1].seq : null
 }
 
@@ -2877,8 +2893,8 @@ export class Store {
    *  with fewer rows comes back whole. Rows are the paint unit: an agent
    *  thread packs tens of thousands of events into two turns, so a budget
    *  in turns would return the whole log. The walk back reads only light
-   *  columns and stops at TAIL_SCAN events, so a huge log costs at most
-   *  that many rows. */
+   *  columns, a stretch sized to the budget first, and stops at TAIL_SCAN
+   *  events, so a huge log costs at most that many rows. */
   events(
     sessionId: string,
     opts: { afterSeq?: number; beforeSeq?: number; tail?: number; limit?: number } = {}
@@ -2944,17 +2960,32 @@ export class Store {
     const beforeSeq = opts.beforeSeq ?? Number.MAX_SAFE_INTEGER
     let fromSeq = afterSeq + 1
     if (opts.tail && opts.tail > 0) {
-      const scan = yield {
-        tail: true,
-        sql: `SELECT seq, json_extract(payload, '$.type') AS type,
-          json_extract(payload, '$.callId') AS callId,
-          json_extract(payload, '$.msgId') AS msgId,
-          json_extract(payload, '$.blockIndex') AS blockIndex
-          FROM ${table} WHERE session_id = ? AND seq > ? AND seq < ? ORDER BY seq DESC LIMIT ?`,
-        params: [sessionId, afterSeq, beforeSeq, TAIL_SCAN]
+      // The walk back reads a stretch sized to the budget first, then at most the rest of TAIL_SCAN: a 300-block
+      // page of a long log once read 6,000 rows, four json_extracts each, for the ~600 it sends.
+      const walk = new TailWalk(opts.tail)
+      let high = beforeSeq
+      let stretch = Math.min(TAIL_SCAN, opts.tail * TAIL_SCAN_PER_BLOCK)
+      for (;;) {
+        const scan = (yield {
+          tail: true,
+          sql: `SELECT seq, json_extract(payload, '$.type') AS type,
+            json_extract(payload, '$.callId') AS callId,
+            json_extract(payload, '$.msgId') AS msgId,
+            json_extract(payload, '$.blockIndex') AS blockIndex
+            FROM ${table} WHERE session_id = ? AND seq > ? AND seq < ? ORDER BY seq DESC LIMIT ?`,
+          params: [sessionId, afterSeq, high, stretch]
+        }) as unknown as TailScanRow[]
+        const start = walk.take(scan)
+        if (start !== undefined) fromSeq = start
+        // Fewer rows than asked: the range holds fewer blocks than the budget, and goes whole.
+        if (start !== undefined || scan.length < stretch) break
+        high = scan[scan.length - 1].seq
+        if (walk.scanned >= TAIL_SCAN) {
+          fromSeq = high
+          break
+        }
+        stretch = TAIL_SCAN - walk.scanned
       }
-      const start = tailStart(scan as unknown as Parameters<typeof tailStart>[0], opts.tail)
-      if (start !== null) fromSeq = start
     }
     if (!bounded) {
       const rows = yield {
@@ -2984,31 +3015,38 @@ export class Store {
       ) SELECT seq, ts, payload FROM page WHERE n = 1 OR bytes <= ? ORDER BY seq`
     // A remote page leaves out the streamed pieces a whole row in it replaces (wire.ts PageRows), before they count.
     const page = opts.wireBytes === undefined ? null : new PageRows(opts.wireBytes, descending)
+    // A held read's first row is the reader's own, handed back ahead of the page and outside its count and bytes.
+    let held: EventRow | null | undefined = opts.held && page && !descending ? undefined : null
+    const out = (): EventRow[] => (held ? [held, ...page!.done()] : (page?.done() ?? []))
     let low = fromSeq
     let high = beforeSeq
     while (!page || page.count < limit) {
       const rows = yield {
         sql,
-        params: [sessionId, low, high, sessionId, sessionId, low, high, EVENT_PAGE_BYTES, limit - (page?.count ?? 0), EVENT_PAGE_BYTES]
+        params: [sessionId, low, high, sessionId, sessionId, low, high, EVENT_PAGE_BYTES, limit - (page?.count ?? 0) + (held === undefined ? 1 : 0), EVENT_PAGE_BYTES]
       }
       if (!rows.length) break
       const decode = (r: PageRaw): EventRow => ({ sessionId, seq: r.seq, ts: r.ts, event: JSON.parse(r.payload) as AgentEvent })
       if (!page) return rows.map(decode)
       if (descending) rows.reverse()
       for (const raw of rows) {
+        if (held === undefined) {
+          held = decode(raw)
+          continue
+        }
         const whole = decode(raw)
         const row = projectRow(whole)
         // A row sent as stored goes out as the log's own JSON: no second stringify to measure it or to send it.
         if (row === whole) seedRowJson(row, raw.payload)
         // The page keeps one row over its bytes, so the page builder can tell a cut from the log's end.
-        if (!page.add(row)) return page.done()
+        if (!page.add(row)) return out()
       }
       const last = rows[rows.length - 1].seq
       if (descending) high = last
       else low = last + 1
       if (low >= high) break
     }
-    return page?.done() ?? []
+    return out()
   }
 
   /** The highest seq of a session's log, 0 when it has none: the counter

@@ -59,6 +59,22 @@ export const HEARTBEAT_METHOD = "away.get";
  * answered and then pushed back (a close code of its own) keeps the backoff.
  */
 export const VISIBLE_RETRY_MS = 2_000;
+/**
+ * A visible window's waits after the link went, the last held until VISIBLE_RETRY_MS takes over: a dial that
+ * cannot reach the host dies in milliseconds at the ticket step, so a 2 s cycle left the link's return waiting
+ * a second on average (the reconnect row's socketOpen, 1,032 ms in Round 2's baseline), and a ramp to 1 s still
+ * left half of one.
+ */
+export const FAST_RETRY_MS = [250, 300] as const;
+/** How long after the link went the fast waits hold; after it a cut that lasts is met every VISIBLE_RETRY_MS. */
+export const FAST_RETRY_WINDOW_MS = 10_000;
+/** The fast waits' jitter, smaller than the backoff's: many windows of one person, not a fleet. */
+export const FAST_RETRY_JITTER = 0.1;
+/**
+ * A dial with another way behind it (a later route, or a fresh ticket after a spare) is given up past this with
+ * no hello: a LAN address away from home swallows the connect, and the tunnel waited out the 10 s hello timeout.
+ */
+export const ROUTE_GIVE_UP_MS = 2_500;
 
 export type ProbeTrigger = "foreground" | "online" | "offline" | "retry";
 
@@ -97,6 +113,8 @@ export type SupervisorOptions = {
   onStatus?: (status: EnvironmentStatus) => void;
   /** The live session changed: a replacement transport, or null while none. */
   onSession?: (session: Transport | null) => void;
+  /** A ticket minted ahead over the last session (spareTicket.ts): a key route dials it before asking resolveUrl. */
+  spare?: { url(route: Route): string | null; spent(): void };
 };
 
 /**
@@ -106,7 +124,7 @@ export type SupervisorOptions = {
  * foreground / online / explicit retry and reconnects only when the probe
  * fails, beats a heartbeat while the window is visible (a link that went
  * silent is closed and redialed after two missed asks), meets a link's
- * return within VISIBLE_RETRY_MS while visible, preflights earlier routes while sitting on a later one, and never
+ * return within FAST_RETRY_MS while visible (VISIBLE_RETRY_MS once a cut lasts), preflights earlier routes while sitting on a later one, and never
  * retries a refused credential or a host that changed identity by itself.
  */
 export class Supervisor {
@@ -135,6 +153,10 @@ export class Supervisor {
   private liveRoute: Route | null = null;
   /** Bumps on stop/retry so a walk still in flight drops its result. */
   private generation = 0;
+  /** When the link went (or the first dial failed), for the fast waits; null while a session is up. */
+  private downSince: number | null = null;
+  /** Fast waits taken since `downSince`. */
+  private fastTries = 0;
 
   constructor(private readonly options: SupervisorOptions) {
     this.environment = options.environment;
@@ -254,6 +276,25 @@ export class Supervisor {
     let lastError: string | null = routes.length ? null : "no routes";
     for (let i = 0; i < routes.length; i++) {
       const route = routes[i];
+      const spareUrl = this.options.spare?.url(route);
+      if (spareUrl) {
+        const transport = this.open(spareUrl, route);
+        try {
+          const hello = await this.dial(transport, true);
+          this.options.spare?.spent();
+          if (generation !== this.generation) {
+            transport.close({ kind: "local", message: "superseded" });
+            return;
+          }
+          this.adopt(transport, i, hello);
+          return;
+        } catch {
+          // A host that refused the spare (it restarted, or the spare ran out) looks like a link still down from
+          // here: either way the route is asked again with a fresh ticket, and the spare is never "unauthorized".
+          if (transport.closeReason?.kind === "unauthorized") this.options.spare?.spent();
+          if (generation !== this.generation) return;
+        }
+      }
       let url: string;
       try {
         url = await this.options.resolveUrl(route);
@@ -266,7 +307,7 @@ export class Supervisor {
       if (generation !== this.generation) return;
       const transport = this.open(url, route);
       try {
-        const hello = await transport.open();
+        const hello = await this.dial(transport, i < routes.length - 1);
         if (generation !== this.generation) {
           transport.close({ kind: "local", message: "superseded" });
           return;
@@ -292,6 +333,13 @@ export class Supervisor {
     this.scheduleRetry(lastError, this.visible);
   }
 
+  /** Open `transport`; with `giveUp`, a dial with no hello by ROUTE_GIVE_UP_MS closes as a network failure. */
+  private dial(transport: Transport, giveUp: boolean): Promise<Hello> {
+    if (!giveUp) return transport.open();
+    const timer = this.clock.setTimeout(() => transport.close({ kind: "network", message: "no answer in time" }), ROUTE_GIVE_UP_MS);
+    return transport.open().finally(() => this.clock.clearTimeout(timer));
+  }
+
   private open(url: string, route: Route): Transport {
     const profile = this.options.profileFor(route);
     return this.options.transport ? this.options.transport(url, profile) : new Transport(url, profile);
@@ -313,6 +361,8 @@ export class Supervisor {
     this.quietFrom = this.clock.now();
     this.liveRoute = route;
     this.everOpened = true;
+    this.downSince = null;
+    this.fastTries = 0;
     this.clearRetry();
     this.clearUp();
     transport.onClose((reason) => this.lost(transport, reason));
@@ -355,6 +405,8 @@ export class Supervisor {
     this.clearPreflight();
     this.clearHeartbeat();
     this.status = { ...this.status, fresh: false, route: null };
+    this.downSince = this.clock.now();
+    this.fastTries = 0;
     this.options.onSession?.(null);
     if (this.stopped || reason.kind === "replaced") {
       this.emit();
@@ -378,13 +430,24 @@ export class Supervisor {
     this.scheduleRetry(reason.message, this.visible && !isPushback(reason));
   }
 
-  /** The next try on the backoff; `soon` holds it to VISIBLE_RETRY_MS (jittered) at most. */
+  /**
+   * The next try on the backoff. `soon` holds it to the fast waits (FAST_RETRY_MS) for FAST_RETRY_WINDOW_MS
+   * after the link went, then to VISIBLE_RETRY_MS (jittered) at most.
+   */
   private scheduleRetry(lastError: string | null, soon = false): void {
     const attempts = this.status.attempts + 1;
     const random = this.clock.random();
     const backoff = backoffDelay(attempts - 1, random, this.backoff);
-    const cap = this.options.visibleRetryMs ?? VISIBLE_RETRY_MS;
-    const delay = soon ? Math.min(backoff, Math.round(cap * (1 - this.backoff.jitter + 2 * this.backoff.jitter * random))) : backoff;
+    const now = this.clock.now();
+    this.downSince ??= now;
+    let delay = backoff;
+    if (soon && now - this.downSince < FAST_RETRY_WINDOW_MS) {
+      const fast = FAST_RETRY_MS[Math.min(this.fastTries++, FAST_RETRY_MS.length - 1)];
+      delay = Math.round(fast * (1 - FAST_RETRY_JITTER + 2 * FAST_RETRY_JITTER * random));
+    } else if (soon) {
+      const cap = this.options.visibleRetryMs ?? VISIBLE_RETRY_MS;
+      delay = Math.min(backoff, Math.round(cap * (1 - this.backoff.jitter + 2 * this.backoff.jitter * random)));
+    }
     this.clearRetry();
     this.retryTimer = this.clock.setTimeout(() => {
       this.retryTimer = null;

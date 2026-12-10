@@ -82,7 +82,7 @@ export interface RemoteContext {
    */
   ticketFor?: (id: string) => Promise<{ ticket: string; expiresIn: number }> | null
   /** The peer link's ask to saved host `id`, when it is up and its host offers `remote.ticket` (windowTicket.ts). */
-  peerAsk?: (id: string) => ((method: string, params: unknown, opts: { timeoutMs: number }) => Promise<unknown>) | null
+  peerAsk?: (id: string) => ((method: string, params: unknown, opts: { timeoutMs: number; heardWithinMs?: number }) => Promise<unknown>) | null
   /** Where each window ticket's `ticket` line goes (stalls.log). */
   logTicket?: (line: string) => void
   /** Test seam for the calls to other hosts (hello, ticket). */

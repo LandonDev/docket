@@ -119,6 +119,8 @@ export class FakeTransport {
   }
   close(reason: CloseReason = { kind: "local", message: "closed" }): void {
     if (this.state === "closed") return;
+    // Like Transport.finish: a socket closed before its hello rejects the open.
+    if (this.state === "opening") this.rejectOpen(new Error(reason.message));
     this.state = "closed";
     this.closeReason = reason;
     for (const r of this.requests) r.reject(new ConnectionLostError("connection closed"));

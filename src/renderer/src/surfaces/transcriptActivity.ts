@@ -277,7 +277,7 @@ export function editVerb(label: string): string {
   return "Edit";
 }
 
-/** User turns, with handoff dividers sitting on their own row. */
+/** User turns, with handoff dividers and a jump's gap (`role: "gap"`) sitting on their own row. */
 export function groupTurns(blocks: Block[]): Block[][] {
   const turns: Block[][] = [];
   splitTurns(blocks, 0, [], turns);
@@ -288,7 +288,7 @@ export function groupTurns(blocks: Block[]): Block[][] {
 function splitTurns(blocks: Block[], from: number, current: Block[], turns: Block[][]): void {
   for (let i = from; i < blocks.length; i++) {
     const block = blocks[i];
-    if (block.role === "handoff") {
+    if (block.role === "handoff" || block.role === "gap") {
       if (current.length > 0) turns.push(current);
       turns.push([block]);
       current = [];
@@ -360,7 +360,7 @@ export function extendTurns(before: Block[], previous: Block[][], blocks: Block[
   const turns = previous.slice(0, t);
   const open = previous[t];
   const shared = f - starts[t];
-  const handoff = open.length === 1 && open[0].role === "handoff";
+  const handoff = open.length === 1 && (open[0].role === "handoff" || open[0].role === "gap");
   if (handoff) turns.push(open);
   splitTurns(blocks, f, handoff ? [] : open.slice(0, shared), turns);
   let changed = turns.length !== previous.length;

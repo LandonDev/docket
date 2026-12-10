@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { EventsPage } from '@shared/wire'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EventRow } from '@shared/events'
-import { openDb, Store } from './db'
+import { openDb, Store, TailWalk, tailStart } from './db'
 import { SessionRegistry } from './sessions'
 import { eventsPage, sessionEvents } from './wire'
 import { EventReader } from './dbWorkers'
@@ -108,6 +108,49 @@ it('returns each row appended during a disconnect once and in sequence order on 
   expect(next).toMatchObject({ reset: false, moreBefore: false, moreAfter: false, subscribed: true })
   expect(next.rows.map((r) => r.seq)).toEqual(Array.from({ length: RESUME_ROWS }, (_, i) => afterSeq + i + 1))
   expect([...first.rows, ...next.rows]).toEqual(store.events(sessionId))
+})
+
+it('a resume checks the held row and reads what follows in the same reader query', async () => {
+  const { id: sessionId } = await registry.create({ cwd: root })
+  for (let i = 0; i < 20; i++) registry.append(sessionId, { type: 'user-text', text: `row ${i}` })
+  const held = store.events(sessionId, { afterSeq: 9, limit: 1 })[0]!
+  const worker = vi.spyOn(reader, 'query')
+  const page = await sessionEvents(registry, { sessionId, afterSeq: 10, afterTs: held.ts }, 'remote', vi.fn()) as EventsPage
+  expect(page).toEqual(eventsPage(store, { sessionId, afterSeq: 10, afterTs: held.ts }))
+  expect(page.reset).toBe(false)
+  expect(page.rows.map((r) => r.seq)).toEqual(Array.from({ length: 10 }, (_, i) => 11 + i))
+  // The held row and the page come in the first query; the second finds the log's end.
+  expect(worker).toHaveBeenCalledTimes(2)
+  expect(worker.mock.calls[0][1][1]).toBe(10)
+  const other = await sessionEvents(registry, { sessionId, afterSeq: 10, afterTs: held.ts + 5000 }, 'remote', vi.fn()) as EventsPage
+  expect(other.reset).toBe(true)
+  worker.mockRestore()
+})
+
+it('a tail walks back over a stretch sized to its budget, not the whole scan cap', async () => {
+  const { id: sessionId } = await registry.create({ cwd: root })
+  for (let i = 0; i < 3000; i++) registry.append(sessionId, { type: 'user-text', text: `row ${i}` })
+  const worker = vi.spyOn(reader, 'query')
+  const rows = await registry.eventsAsync(sessionId, { tail: 300 })
+  expect(rows.map((r) => r.seq)).toEqual(store.events(sessionId, { tail: 300 }).map((r) => r.seq))
+  expect(rows[0].seq).toBe(2701)
+  const scans = worker.mock.calls.filter(([sql]) => sql.includes('json_extract'))
+  expect(scans.map(([, params]) => params.at(-1))).toEqual([1200])
+  worker.mockRestore()
+})
+
+it('a walk over stretches finds the start one scan of everything finds', () => {
+  // A streamed message's pieces share one block: 40 blocks of 30 rows, newest first.
+  const scan = Array.from({ length: 1200 }, (_, i) => {
+    const seq = 1200 - i
+    return { seq, type: 'assistant-text', callId: null, msgId: `m${Math.floor((seq - 1) / 30)}`, blockIndex: 0 }
+  })
+  for (const budget of [3, 10, 39]) {
+    const walk = new TailWalk(budget)
+    let start: number | undefined
+    for (let at = 0; start === undefined && at < scan.length; at += budget * 4) start = walk.take(scan.slice(at, at + budget * 4))
+    expect(start).toBe(tailStart(scan, budget))
+  }
 })
 
 describe('session.events refuses an id this host does not show', () => {

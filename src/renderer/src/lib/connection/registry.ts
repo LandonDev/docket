@@ -1,6 +1,7 @@
 import type { WireProfile } from "@server/shared/wire";
 import { nativePlatform, thisDesktopName } from "../native";
 import { EnvLink } from "./link";
+import { SpareTicket } from "./spareTicket";
 import { Supervisor, type Clock, type ProbeTrigger } from "./supervisor";
 import type { Transport } from "./transport";
 import { IDLE_STATUS, type Environment, type EnvironmentStatus, type Hello, type Route } from "./types";
@@ -23,7 +24,7 @@ export type RegistryOptions = {
   fetch?: typeof fetch;
 };
 
-type Entry = { environment: Environment; supervisor: Supervisor; link: EnvLink; offHealth: () => void };
+type Entry = { environment: Environment; supervisor: Supervisor; link: EnvLink; offHealth: () => void; spare: SpareTicket };
 
 /**
  * Every environment this window talks to: its supervisor, its link and its
@@ -118,8 +119,10 @@ export class ConnectionRegistry {
         ? this.pendingPrimary
         : new EnvLink(environment.id, this.defaultProfile(environment));
     if (link === this.pendingPrimary) this.pendingPrimary = null;
-    const supervisor = this.createSupervisor(environment, link);
-    const entry: Entry = { environment, supervisor, link, offHealth: link.onHealth(() => this.noteHealth()) };
+    const spare = new SpareTicket(this.options.clock);
+    spare.setVisible(this.visible);
+    const supervisor = this.createSupervisor(environment, link, spare);
+    const entry: Entry = { environment, supervisor, link, offHealth: link.onHealth(() => this.noteHealth()), spare };
     this.entries.set(environment.id, entry);
     this.environmentList = this.environments();
     this.setStatus(environment.id, supervisor.status);
@@ -129,15 +132,22 @@ export class ConnectionRegistry {
     return link;
   }
 
-  private createSupervisor(environment: Environment, link: EnvLink): Supervisor {
+  private createSupervisor(environment: Environment, link: EnvLink, spare: SpareTicket): Supervisor {
+    // Only a saved key's socket can mint one (`remote.ticket`); the local and /ui links have no ticket to spare.
+    const keyed = environment.routes.some((r) => r.credential === "key");
     return new Supervisor({
       environment,
+      spare: keyed ? spare : undefined,
       resolveUrl: (route) => this.resolveUrl(environment, route),
       profileFor: (route) => this.profileFor(environment, route),
       transport: this.options.transport,
       clock: this.options.clock,
       onStatus: (status) => this.setStatus(environment.id, status),
-      onSession: (session) => link.setSession(session),
+      onSession: (session) => {
+        // The shown thread's resume goes out first; the spare's mint follows it.
+        link.setSession(session);
+        if (keyed) spare.setSession(session);
+      },
     });
   }
 
@@ -151,7 +161,9 @@ export class ConnectionRegistry {
       // Keep the stores' link and data, but discard the old supervisor's
       // unauthorized state and any ticket request still in flight.
       entry.supervisor.stop();
-      entry.supervisor = this.createSupervisor(environment, entry.link);
+      // A spare minted for the old key would open a socket as it.
+      entry.spare.stop();
+      entry.supervisor = this.createSupervisor(environment, entry.link, entry.spare);
       entry.supervisor.setVisible(this.visible);
       entry.supervisor.start();
     } else {
@@ -165,6 +177,7 @@ export class ConnectionRegistry {
     const entry = this.entries.get(id);
     if (!entry) return;
     entry.supervisor.stop();
+    entry.spare.stop();
     entry.offHealth();
     this.entries.delete(id);
     if (this.slowSnapshot.has(id)) this.noteHealth();
@@ -192,7 +205,10 @@ export class ConnectionRegistry {
   /** The window came on screen or left it: hidden, no supervisor sends a heartbeat. */
   setVisible(visible: boolean): void {
     this.visible = visible;
-    for (const e of this.entries.values()) e.supervisor.setVisible(visible);
+    for (const e of this.entries.values()) {
+      e.supervisor.setVisible(visible);
+      e.spare.setVisible(visible);
+    }
   }
 
   setOnline(online: boolean): void {

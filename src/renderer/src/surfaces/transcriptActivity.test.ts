@@ -5,6 +5,7 @@ import {
   awaitsUser,
   editVerb,
   groupTurnItems,
+  extendTurns,
   groupTurns,
   isActivityBlock,
   isHiddenTool,
@@ -197,6 +198,23 @@ describe("groupTurns", () => {
       ["h1"],
       ["u2"],
     ]);
+  });
+
+  it("keeps a jump's gap on its own turn, and a turn after it starts fresh", () => {
+    const blocks: Block[] = [
+      { id: "u1", role: "user", text: "go" },
+      { id: "a1", role: "assistant", text: "working" },
+      { id: "gap", role: "gap", text: "" },
+      { id: "a2", role: "assistant", text: "the tail's first row" },
+      { id: "u2", role: "user", text: "continue" },
+    ];
+    const turns = groupTurns(blocks);
+    expect(turns.map((turn) => turn.map((block) => block.id))).toEqual([["u1", "a1"], ["gap"], ["a2"], ["u2"]]);
+    // A push after it regroups from the tail alone, and the gap stays on its own.
+    const pushed = [...blocks, { id: "a3", role: "assistant" as const, text: "more" }];
+    const next = extendTurns(blocks, turns, pushed);
+    expect(next.map((turn) => turn.map((block) => block.id))).toEqual([["u1", "a1"], ["gap"], ["a2"], ["u2", "a3"]]);
+    expect(next[1]).toBe(turns[1]);
   });
 });
 

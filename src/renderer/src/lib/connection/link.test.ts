@@ -52,6 +52,18 @@ describe("EnvLink", () => {
     expect([0, 1, 2, 3, 4, 5, 9].map(retryDelay)).toEqual([1000, 2000, 4000, 8000, 15000, 15000, 15000]);
   });
 
+  it("calls a first open listener ahead of the others, whenever it was added", () => {
+    const link = new EnvLink("box-first", "remote");
+    const order: string[] = [];
+    link.onOpen(() => order.push("plain"));
+    const off = link.onOpen(() => order.push("first"), { first: true });
+    link.setSession(new Scripted().asTransport());
+    expect(order).toEqual(["first", "plain"]);
+    off();
+    link.setSession(new Scripted().asTransport());
+    expect(order).toEqual(["first", "plain", "plain"]);
+  });
+
   it("counts each socket it is given for the open's clock: a second one is a reconnect", () => {
     const link = new EnvLink("box-count", "remote");
     expect(openStamps.linkOpens("box-count")).toBe(0);

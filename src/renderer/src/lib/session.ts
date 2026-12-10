@@ -46,7 +46,9 @@ export type BlockRole =
   | "approval"
   | "plan"
   | "system"
-  | "handoff";
+  | "handoff"
+  /** Remote profile: the rows a jump's window skipped, still on the host (sessionStore `gap`). */
+  | "gap";
 
 export type HandoffStatus = "preparing" | "ready";
 

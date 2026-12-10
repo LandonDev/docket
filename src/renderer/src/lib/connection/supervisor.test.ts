@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   BACKOFF,
+  FAST_RETRY_MS,
+  FAST_RETRY_WINDOW_MS,
   HEARTBEAT_GRACE_MISSES,
   HEARTBEAT_METHOD,
   HEARTBEAT_MISS_MS,
   HEARTBEAT_MISSES,
   HEARTBEAT_MS,
   PROBE_LIMIT_MS,
+  ROUTE_GIVE_UP_MS,
   Supervisor,
   VISIBLE_RETRY_MS,
   backoffDelay,
@@ -231,7 +234,8 @@ describe("Supervisor", () => {
     expect(h.clock.pending).toEqual([1000]);
     void h.supervisor.probe("online");
     await flush();
-    expect(h.clock.pending).toEqual([]);
+    // The retry fired: what waits now is the new dial's give-up, the LAN route having the tunnel behind it.
+    expect(h.clock.pending).toEqual([ROUTE_GIVE_UP_MS]);
     expect(h.transports).toHaveLength(3);
   });
 
@@ -528,7 +532,7 @@ describe("Supervisor heartbeat never cuts a healthy link (M6 review, finding 9)"
 });
 
 describe("Supervisor retry pace while visible (M6)", () => {
-  it("a visible window's failed dials wait at most VISIBLE_RETRY_MS, a hidden one's double", async () => {
+  it("a visible window's failed dials take the fast waits, then at most VISIBLE_RETRY_MS; a hidden one's double", async () => {
     const paced = async (visible: boolean): Promise<number[]> => {
       const h = harness();
       h.supervisor.setVisible(visible);
@@ -543,7 +547,7 @@ describe("Supervisor retry pace while visible (M6)", () => {
       }
       return delays;
     };
-    expect(await paced(true)).toEqual([1000, 2000, 2000, 2000, 2000, 2000]);
+    expect(await paced(true)).toEqual([250, 300, 300, 300, 300, 300]);
     expect(await paced(false)).toEqual([1000, 2000, 4000, 8000, 16000, 32000]);
   });
 
@@ -574,6 +578,34 @@ describe("Supervisor retry pace while visible (M6)", () => {
     expect(h.supervisor.status.transport).toBe("open");
   });
 
+  it("a drop is met by the fast waits for FAST_RETRY_WINDOW_MS, then every VISIBLE_RETRY_MS", async () => {
+    const h = harness({}, { routes: [ROUTES.tunnel] });
+    h.supervisor.setVisible(true);
+    h.supervisor.start();
+    await flush();
+    h.transports[0].answerHello();
+    await flush();
+    h.transports[0].drop();
+    await flush();
+    const droppedAt = h.clock.now();
+    const waits: number[] = [];
+    while (h.clock.now() - droppedAt < FAST_RETRY_WINDOW_MS + 5_000) {
+      const wait = h.supervisor.status.nextRetryAt! - h.clock.now();
+      waits.push(wait);
+      await h.clock.advance(wait);
+      await failAll(h);
+    }
+    expect(waits.slice(0, FAST_RETRY_MS.length)).toEqual([...FAST_RETRY_MS]);
+    expect(waits.at(-1)).toBe(VISIBLE_RETRY_MS);
+    // A session that comes back starts the fast waits over at its next drop.
+    await h.clock.advance(h.supervisor.status.nextRetryAt! - h.clock.now());
+    h.transports.at(-1)!.answerHello();
+    await flush();
+    h.transports.at(-1)!.drop();
+    await flush();
+    expect(h.supervisor.status.nextRetryAt! - h.clock.now()).toBe(FAST_RETRY_MS[0]);
+  });
+
   it("a host that pushed back (1013) keeps its backoff even when visible", async () => {
     const h = harness({}, { routes: [ROUTES.tunnel] });
     h.supervisor.start();
@@ -591,5 +623,61 @@ describe("Supervisor retry pace while visible (M6)", () => {
     await flush();
     expect(h.supervisor.status.nextRetryAt! - h.clock.now()).toBe(backoffDelay(5, 0.5));
   });
-});
 
+  it("dials a spare ticket first and adopts its hello with no ticket asked", async () => {
+    let spent = 0;
+    const h = harness({ spare: { url: (route) => `${route.url}?ticket=spare&spare=1`, spent: () => void spent++ } });
+    h.supervisor.start();
+    await flush();
+    expect(h.transports[0].url).toBe(`${ROUTES.lan.url}?ticket=spare&spare=1`);
+    h.transports[0].answerHello();
+    await flush();
+    expect(h.tickets).toEqual([]);
+    expect(h.supervisor.session).toBe(h.transports[0].asTransport());
+    expect(spent).toBe(1);
+  });
+
+  it("a spare that fails is followed by a fresh ticket on the same route, never unauthorized", async () => {
+    let spent = 0;
+    const h = harness({ spare: { url: (route) => `${route.url}?ticket=spare&spare=1`, spent: () => void spent++ } });
+    h.supervisor.start();
+    await flush();
+    // The host restarted and forgot the spare: to the page its refusal is a dial that closed.
+    h.transports[0].failOpen();
+    await flush();
+    expect(h.tickets).toEqual([ROUTES.lan.url]);
+    expect(h.transports[1].url).toBe(`${ROUTES.lan.url}?ticket=t1`);
+    h.transports[1].answerHello();
+    await flush();
+    expect(h.supervisor.status.transport).toBe("open");
+    expect(spent).toBe(0);
+    // A spare the host closed as unauthorized is spent, and the fresh ticket still follows.
+    const g = harness({ spare: { url: (route) => `${route.url}?ticket=spare&spare=1`, spent: () => void spent++ } }, { routes: [ROUTES.tunnel] });
+    g.supervisor.start();
+    await flush();
+    g.transports[0].failOpen({ kind: "unauthorized", code: 4401, message: "ticket refused" });
+    await flush();
+    g.transports[1].answerHello();
+    await flush();
+    expect(spent).toBe(1);
+    expect(g.supervisor.status.transport).toBe("open");
+  });
+
+  it("gives up a dial with a later route behind it after ROUTE_GIVE_UP_MS, so a dead LAN never holds the tunnel 10 s", async () => {
+    const h = harness();
+    h.supervisor.start();
+    await flush();
+    expect(h.transports).toHaveLength(1);
+    await h.clock.advance(ROUTE_GIVE_UP_MS - 1);
+    expect(h.transports).toHaveLength(1);
+    await h.clock.advance(1);
+    expect(h.transports[0].closeReason).toMatchObject({ kind: "network" });
+    expect(h.transports).toHaveLength(2);
+    // The last route has nothing behind it: it waits out the transport's own hello timeout.
+    await h.clock.advance(ROUTE_GIVE_UP_MS * 2);
+    expect(h.transports[1].state).toBe("opening");
+    h.transports[1].answerHello();
+    await flush();
+    expect(h.supervisor.status).toMatchObject({ transport: "open", route: 1 });
+  });
+});

@@ -205,7 +205,18 @@ What keeps SQLite off the loop and a long thread off an agent's tool call. The n
   to the socket that delivered it; a resync's hold ends only when that thread's replay succeeds; a big answer in
   parts (`answer.parts`) holds back every push of its own thread and every push after a resync.
 - **The work grows with the rows, never their square.** Pages fold through one builder (`FoldBuilder`); the live
-  turn extends from its tail; "Load earlier" asks a run of pages and refolds once.
+  turn extends from its tail; "Load earlier" asks a run of pages and refolds once. A search hit more than 2,000
+  rows from the loaded tail opens a window of 300 rows with one gap before the tail (store.ts `openWindow`,
+  lib/transcriptJump.ts): only the window folds, the tail's blocks stay, and the thread refolds whole once the gap
+  closes.
+- **A dropped link comes back fast.** In the first 10 s after the link went, a visible window tries
+  again after 250 ms and then every 300 ms (`FAST_RETRY_MS`: a try that cannot reach the host costs one local ask),
+  and a dial with another way behind it gives up
+  at 2.5 s (`ROUTE_GIVE_UP_MS`); a key route dials on a spare ticket minted over the live socket
+  (lib/connection/spareTicket.ts); the window ticket skips its peer hedge when the peer link has heard nothing
+  lately; the shown thread's resume is asked first and read in one query, the open's second phase after it.
+  `reconnect-code` went 1,253 → 567 ms with this (2026-12-10, the box): the socket now opens in 221 to 275 ms,
+  and the rest is the resume's seven or eight turns on the 60 ms link.
 - **Nothing for a screen no one sees.** A spinner turns only where it can be seen; a meta push reaches only the
   readers of that thread; clocks tick only for lines on screen.
 - **A kept answer** has an owner, a bound, a drop rule and a staleness test (the list is in PERF-docket.md);

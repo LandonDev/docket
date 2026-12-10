@@ -111,6 +111,30 @@ describe("ConnectionRegistry", () => {
     expect(h.registry.statusOf("env_box").transport).toBe("open");
   });
 
+  it("a visible key link keeps a spare minted over its own socket, and its redial opens with it at once", async () => {
+    const h = harness();
+    h.registry.setVisible(true);
+    h.registry.add(localEnvironment(4000));
+    await flush();
+    h.transports[0].answerHello();
+    await flush();
+    // The local link takes no spare: it has no key.
+    expect(h.transports[0].pendingMethods()).toEqual([]);
+    h.registry.add(SAVED);
+    await flush();
+    h.transports[0].requests.shift()!.resolve({ ticket: "tk_1", expiresIn: 30 });
+    await flush();
+    h.transports[1].answerHello({ ...HELLO, environmentId: "env_box" });
+    await flush();
+    expect(h.transports[1].pendingMethods()).toEqual(["remote.ticket"]);
+    h.transports[1].requests.shift()!.resolve({ ticket: "tk_spare", expiresIn: 30 });
+    await flush();
+    h.transports[1].drop();
+    await h.clock.advance(1_000);
+    expect(h.transports[2].url).toBe("wss://box.example/ws?ticket=tk_spare&spare=1");
+    expect(h.transports[0].pendingMethods()).toEqual([]);
+  });
+
   it("a refused ticket leaves the environment unauthorized", async () => {
     const h = harness();
     h.registry.add(localEnvironment(4000));

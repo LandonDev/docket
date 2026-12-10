@@ -5,7 +5,7 @@ import { hostLabel } from '../../hostLabel'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { remoteDeflateOptions } from '../wire'
 import { currentLag } from '../stalls'
-import { ticketServerTiming } from './windowTicket'
+import { refusedTicketCounts, ticketServerTiming } from './windowTicket'
 import { ZodError } from 'zod'
 import { CONTRACT_VERSION, allows, type Principal } from '@shared/capabilities'
 import { NewClientSchema, NewPairingSchema, PairBodySchema } from '@shared/contract-remote'
@@ -482,7 +482,9 @@ export async function startRemoteListener(options: RemoteListenerOptions): Promi
       if (browserStatus) return refuseUpgrade(socket, browserStatus, browserStatus === 503 ? 'Service Unavailable' : 'Forbidden')
       if (ticket) {
         principal = auth.consumeTicket(ticket)
-        if (!principal) auth.recordFailure(base.ip)
+        if (!principal) {
+          if (refusedTicketCounts(ticket, base.query)) auth.recordFailure(base.ip)
+        }
         // A ticket a socket minted (`remote.ticket`) opens a window's socket, Origin or not: never more than the asker had.
         else if (principal.windowTicket) browser = true
       } else {

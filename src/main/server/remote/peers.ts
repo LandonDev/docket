@@ -37,6 +37,12 @@ export const PEER_BACKOFF_MS = [2_000, 5_000, 15_000, 60_000, 300_000]
 // After an established link drops, probe twice before returning to the usual backoff.
 const PEER_RECOVERY_MS = [250, 1_000]
 export const PEER_REQUEST_TIMEOUT_MS = 30_000
+/**
+ * A live link is pinged this often, so `heardAt` stays fresh on a quiet one: a link whose Wi-Fi or sleep took its
+ * socket still says `connected` until TCP gives up, and a caller that must not wait on it (a window's ticket) asks
+ * `heardWithinMs` instead.
+ */
+export const PEER_PING_MS = 15_000
 const HELLO_TIMEOUT_MS = 10_000
 /** The listener's close code for a revoked key: no retry until the environment is saved again. */
 const KEY_REVOKED = 4001
@@ -79,6 +85,9 @@ export class PeerLink {
   build: BuildFacts | null = null
   /** Features named by the last hello; null until this link has heard one. */
   features: readonly string[] | null = null
+  /** When this link last heard its host (a frame or a pong); 0 while none is up. */
+  heardAt = 0
+  private ping: NodeJS.Timeout | null = null
   /** The route the open socket was made on; null while there is none. Code-only updates cross only a secure one (shared/codeUpdate.ts routeIsSecure). */
   route: { url: string; kind: string } | null = null
 
@@ -146,6 +155,7 @@ export class PeerLink {
         reject(new Error('no hello frame'))
       }, HELLO_TIMEOUT_MS)
       ws.on('message', (data) => {
+        if (this.ws === ws) this.heardAt = Date.now()
         let frame: ServerFrame
         try {
           frame = JSON.parse(String(data)) as ServerFrame
@@ -171,6 +181,7 @@ export class PeerLink {
             }
             this.ws = ws
             this.connected = true
+            this.heard(ws)
             this.features = frame.features ?? []
             if (frame.build) {
               this.build = frame.build
@@ -216,6 +227,7 @@ export class PeerLink {
         this.connected = false
         this.downSince = Date.now()
         this.route = null
+        this.stopPing()
         // Each request still out was sent: an answer lost, not a refusal (Sol R17-S1).
         this.failPending(new PeerCallDropped(this.env.id, `${this.env.name} went offline: it closed the socket with the call out`))
         this.log(`${this.env.name}: closed (${code})`)
@@ -249,6 +261,25 @@ export class PeerLink {
     return read
   }
 
+  /** The link opened on `ws`: it counts as heard now, and on every pong of the ping that keeps it so. */
+  private heard(ws: WebSocket): void {
+    this.stopPing()
+    this.heardAt = Date.now()
+    ws.on('pong', () => {
+      if (this.ws === ws) this.heardAt = Date.now()
+    })
+    this.ping = setInterval(() => {
+      if (this.ws === ws && ws.readyState === WebSocket.OPEN) ws.ping()
+    }, PEER_PING_MS)
+    this.ping.unref()
+  }
+
+  private stopPing(): void {
+    if (this.ping) clearInterval(this.ping)
+    this.ping = null
+    this.heardAt = 0
+  }
+
   private failPending(err: Error): void {
     for (const [id, p] of this.pending) {
       clearTimeout(p.timer)
@@ -263,9 +294,12 @@ export class PeerLink {
   }
 
   /** One request; `timeoutMs` raises the 30 s default for a call that carries a lot (a harness.file chunk). */
-  request<T = unknown>(method: string, params?: unknown, opts: LinkRequestOptions = {}): Promise<T> {
+  request<T = unknown>(method: string, params?: unknown, opts: LinkRequestOptions & { heardWithinMs?: number } = {}): Promise<T> {
     const ws = this.ws
     if (!ws || !this.connected) return Promise.reject(new Error(`${this.env.name} is not connected`))
+    // A caller with another way to its answer is not made to wait on a link that may be dead (PEER_PING_MS).
+    if (opts.heardWithinMs !== undefined && Date.now() - this.heardAt > opts.heardWithinMs)
+      return Promise.reject(new Error(`unavailable: ${this.env.name} has been quiet ${Math.round((Date.now() - this.heardAt) / 1000)} s`))
     const id = `p${++this.seq}`
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -329,6 +363,7 @@ export class PeerLink {
     this.ws = null
     this.connected = false
     this.route = null
+    this.stopPing()
     ws?.close(1000, 'bye')
     // Each request still out was sent: closing the link here (a route or key change replaces it) loses its answer, as
     // the peer's own close does; a caller keeps its receipt (R1-S7).

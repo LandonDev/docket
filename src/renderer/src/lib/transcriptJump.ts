@@ -38,32 +38,54 @@ export function subscribeTranscriptJump(fn: () => void): () => void {
   };
 }
 
-/** What a jump asks of the store (lib/tcserver/store.ts) to reach an older row. */
+/** What a jump asks of the store (lib/tcserver/store.ts) to reach a row not loaded yet. */
 export type OlderReach = {
   olderBefore(id: string): number | null;
+  gap(id: string): { after: number; before: number } | null;
   loadOlder(id: string, through?: number): Promise<boolean>;
+  loadLater(id: string, through?: number): Promise<boolean>;
+  openWindow(id: string, seq: number): Promise<boolean>;
 };
+
+/** A jump this many rows from the loaded ones opens a window there (store.ts WINDOW_JUMP_ROWS). */
+const WINDOW_JUMP_ROWS = 2_000;
 
 const paging = new WeakSet<TranscriptJump>();
 
+/** How far the store holds a jump's row from the rows it has: rows above the loaded ones (`older`), rows in a
+ *  window's gap (`later`), or none when the row is in. */
+function reach(jump: TranscriptJump, store: OlderReach): { way: "older" | "later"; rows: number } | null {
+  const gap = store.gap(jump.sessionId);
+  if (gap && jump.seq > gap.after && jump.seq < gap.before) return { way: "later", rows: jump.seq - gap.after };
+  const before = store.olderBefore(jump.sessionId);
+  return before !== null && before > jump.seq ? { way: "older", rows: before - jump.seq } : null;
+}
+
 /**
- * A hit older than the loaded rows (a remote thread's tail): the history
- * pages in until its row is in, through one bounded run of the store's
- * (`loadOlder(id, seq)`, at most JUMP_PAGES pages); the transcript lands
- * on the row when its blocks change. When the run ends short of the row
- * (past the bound, or a failed ask) the request is dropped and the thread
- * stays as it is. Answers whether the jump waits on older rows.
+ * A hit not in the loaded rows (a remote thread's tail, or a window's gap):
+ * one far off (WINDOW_JUMP_ROWS) opens a window on it in one ask
+ * (`openWindow`); one near, or still outside the window that opened, pages
+ * in through one bounded run of the store's (`loadOlder` or `loadLater`
+ * with the seq, at most JUMP_PAGES pages). The transcript lands on the row
+ * when its blocks change. When the run ends short of the row (past the
+ * bound, or a failed ask) the request is dropped and the thread stays as
+ * it is. Answers whether the jump waits on rows.
  */
 export function pageTowardJump(jump: TranscriptJump, store: OlderReach): boolean {
-  const before = store.olderBefore(jump.sessionId);
-  if (before === null || before <= jump.seq) return false;
+  const first = reach(jump, store);
+  if (!first) return false;
   if (paging.has(jump)) return true;
   paging.add(jump);
-  const end = (): void => {
-    const left = store.olderBefore(jump.sessionId);
-    if (pending === jump && left !== null && left > jump.seq) pending = null;
+  const id = jump.sessionId;
+  const run = async (): Promise<void> => {
+    if (first.rows > WINDOW_JUMP_ROWS && !(await store.openWindow(id, jump.seq))) return;
+    const left = reach(jump, store);
+    if (left) await (left.way === "later" ? store.loadLater(id, jump.seq) : store.loadOlder(id, jump.seq));
   };
-  void store.loadOlder(jump.sessionId, jump.seq).then(end, end);
+  const end = (): void => {
+    if (pending === jump && reach(jump, store)) pending = null;
+  };
+  void run().then(end, end);
   return true;
 }
 

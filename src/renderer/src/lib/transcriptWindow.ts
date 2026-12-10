@@ -278,3 +278,35 @@ export class OlderPager {
     void this.source.loadOlder(id).then(done, done);
   }
 }
+
+/** What the later pager reads and asks of the store: the gap a jump's window left, and its forward pages. */
+export type LaterSource = {
+  gap(id: string): { after: number; before: number } | null;
+  loadLater(id: string): Promise<boolean>;
+};
+
+/**
+ * OlderPager's twin below a jump's window: the rows after it page in on their own as the reader nears the
+ * gap's row (`below`, px from the viewport's bottom to that row's top, negative once it is on screen or
+ * passed). A run that moved nothing asks no more from the same place until a press of Load later moves it.
+ */
+export class LaterPager {
+  private out = false;
+  private stuck: string | null = null;
+
+  constructor(private readonly source: LaterSource) {}
+
+  near(id: string, below: number, clientHeight: number): void {
+    if (this.out || clientHeight === 0 || below > clientHeight * OLDER_WITHIN_SCREENS || below < -clientHeight) return;
+    const at = (): string => `${id}:${this.source.gap(id)?.after ?? "closed"}`;
+    if (!this.source.gap(id)) return;
+    const from = at();
+    if (from === this.stuck) return;
+    this.out = true;
+    const done = (): void => {
+      this.out = false;
+      this.stuck = at() === from ? from : null;
+    };
+    void this.source.loadLater(id).then(done, done);
+  }
+}

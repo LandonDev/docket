@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MOUNT_STEP, OLDER_WITHIN_SCREENS, OlderPager, RowLayout, anchorShift, carryWindow, rangeCovers, stepWindow, type OlderSource } from "./transcriptWindow";
+import { LaterPager, MOUNT_STEP, OLDER_WITHIN_SCREENS, OlderPager, type LaterSource, RowLayout, anchorShift, carryWindow, rangeCovers, stepWindow, type OlderSource } from "./transcriptWindow";
 
 const rows = (n: number, estimate = 40, prefix = "r") =>
   Array.from({ length: n }, (_, i) => ({ key: `${prefix}${i}`, estimate }));
@@ -212,6 +212,61 @@ describe("stepWindow", () => {
     const target = { start: 12, end: 33 };
     expect(stepWindow({ start: 12, end: 30 }, target, 4)).toBe(target);
     expect(stepWindow({ start: 0, end: 0 }, { start: 0, end: 9 }, 4)).toEqual({ start: 0, end: 4 });
+  });
+});
+
+describe("LaterPager", () => {
+  const VIEW = 600;
+  /** A store with a gap after seq `after`; `loadLater` waits until released. */
+  const source = (after: number | null = 500) => {
+    const asks: ((moved: boolean) => void)[] = [];
+    const s: LaterSource & { after: number | null; asks: typeof asks } = {
+      after,
+      asks,
+      gap: () => (s.after === null ? null : { after: s.after, before: 10_000 }),
+      loadLater: () =>
+        new Promise<boolean>((resolve) =>
+          asks.push((moved) => {
+            if (moved && s.after !== null) s.after += 100;
+            resolve(s.after !== null);
+          }),
+        ),
+    };
+    return s;
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+
+  it("asks once the gap's row is within two screens below the viewport or on it, not once it is passed", () => {
+    const s = source();
+    const pager = new LaterPager(s);
+    pager.near("t", VIEW * OLDER_WITHIN_SCREENS + 1, VIEW);
+    pager.near("t", -VIEW - 1, VIEW);
+    expect(s.asks).toHaveLength(0);
+    pager.near("t", VIEW * OLDER_WITHIN_SCREENS, VIEW);
+    expect(s.asks).toHaveLength(1);
+  });
+
+  it("asks once while a run is out; a run that moved nothing asks no more from that place until it moves", async () => {
+    const s = source();
+    const pager = new LaterPager(s);
+    for (let below = 1_000; below >= 0; below -= 50) pager.near("t", below, VIEW);
+    expect(s.asks).toHaveLength(1);
+    s.asks[0](false);
+    await settle();
+    for (let i = 0; i < 20; i++) pager.near("t", 0, VIEW);
+    expect(s.asks).toHaveLength(1);
+    s.after = 700;
+    pager.near("t", 0, VIEW);
+    expect(s.asks).toHaveLength(2);
+  });
+
+  it("asks nothing with no gap, or with no viewport", () => {
+    const s = source(null);
+    new LaterPager(s).near("t", 0, VIEW);
+    const hidden = source();
+    new LaterPager(hidden).near("t", 0, 0);
+    expect(s.asks).toHaveLength(0);
+    expect(hidden.asks).toHaveLength(0);
   });
 });
 

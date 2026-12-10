@@ -36,6 +36,17 @@ describe("flattenTurns", () => {
     expect(estimateRowHeight(rows[0])).toBe(16 + 28);
   });
 
+  it("draws a jump's gap as the Load later row, its own turn's index, no closing row", () => {
+    const gap: Block = { id: "gap", role: "gap", text: "" };
+    const { rows, rowOfBlock } = flattenTurns([[user("u0"), reply("a0")], [gap], [reply("a1")]], false, { loadEarlier: true });
+    expect(rows.map((r) => r.key)).toEqual(["more", "u0", "a0", "u0:end", "later", "a1", "a1:end"]);
+    expect(rows[4]).toMatchObject({ kind: "later", index: 1, gap: ROW_GAP.turn });
+    expect(rows[5].gap).toBe(ROW_GAP.turn);
+    expect(rowOfBlock().get("a1")).toBe(5);
+    expect(estimateRowHeight(rows[4])).toBe(ROW_GAP.turn + 28);
+    expect(sameRow(rows[4], { ...rows[4], index: 3 } as (typeof rows)[number])).toBe(true);
+  });
+
   it("marks only the running turn's last item, a group, live", () => {
     const turns = [[user("u0"), tool("t0"), tool("t1"), reply("a0"), tool("t2")]];
     const live = flattenTurns(turns, true).rows;

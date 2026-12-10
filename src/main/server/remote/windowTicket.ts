@@ -10,7 +10,8 @@ import type { Principal } from '@shared/capabilities'
  * met a 2.6 s block of the box's own loop; the others had nothing on the box's side. So the ask now goes first over
  * the socket this host already holds to that host (the peer link, src/main/server/remote/peers.ts, made with the
  * same saved key), one round trip on a warm socket; HTTPS starts beside it when the peer has not answered in
- * `TICKET_HEDGE_MS`, or at once when it fails, and the first ticket back is the one. Either ticket is the key's
+ * `TICKET_HEDGE_MS`, or at once when it fails or has heard nothing in `PEER_HEARD_MS` (a dead socket still says
+ * connected), and the first ticket back is the one. Either ticket is the key's
  * own, consumed once and checked against the key again at the upgrade.
  *
  * Every ask writes one `ticket` stall line: `wait=` (the window's wait for its own link to this host), `peer=`, and
@@ -25,6 +26,8 @@ export type Ticket = { ticket: string; expiresIn: number }
 export const TICKET_HEDGE_MS = 500
 /** A peer ask still out this long is given up (HTTPS is already running). */
 export const PEER_TICKET_TIMEOUT_MS = 4_000
+/** A peer link that heard nothing for this long (past a missed ping, peers.ts PEER_PING_MS) is skipped: HTTPS at once. */
+export const PEER_HEARD_MS = 20_000
 
 /** What one HTTPS ask learned on its way. */
 export type HttpsTiming = { connectMs?: number | 'reused'; answerMs?: number; boxMs?: number; boxLoopMs?: number }
@@ -59,7 +62,7 @@ function outcomeOf(err: unknown): string {
 
 export type WindowTicketDeps = {
   /** The peer link's ask, or null when no link is up or its host has no `remote.ticket`. */
-  peer: () => ((method: string, params: unknown, opts: { timeoutMs: number }) => Promise<unknown>) | null
+  peer: () => ((method: string, params: unknown, opts: { timeoutMs: number; heardWithinMs?: number }) => Promise<unknown>) | null
   /** `POST /api/ticket`, filling `timing` as it goes. */
   https: (timing: HttpsTiming) => Promise<Ticket>
   log: (line: string) => void
@@ -124,7 +127,7 @@ export function windowTicket(env: string, waitMs: number | undefined, deps: Wind
       hedge = null
       startHttps()
     }, deps.hedgeMs ?? TICKET_HEDGE_MS)
-    peerAsk('remote.ticket', {}, { timeoutMs: PEER_TICKET_TIMEOUT_MS }).then(
+    peerAsk('remote.ticket', {}, { timeoutMs: PEER_TICKET_TIMEOUT_MS, heardWithinMs: PEER_HEARD_MS }).then(
       (answer) => {
         if (!isTicket(answer)) throw new Error('unavailable: the peer sent no ticket')
         legs.peerMs = now() - started
@@ -161,6 +164,16 @@ export function socketTicket(
   if (auth.inFarewell(principal.keyId)) throw new Error('forbidden: this key is in farewell')
   // Marked: whatever the upgrade carries, the socket it opens is a window's, never a peer endpoint (auth.ts).
   return auth.mintTicket(principal, undefined, true)
+}
+
+/**
+ * Whether a refused ticket at the upgrade counts against the caller's address. A window's spare (`spare=1`,
+ * src/renderer/src/lib/connection/spareTicket.ts) was minted ahead and may outlive this host's memory of it: after
+ * a restart every window's first dial would be a failed sign-in, and ten in ten minutes lock his address out. A
+ * ticket is 32 random bytes, so a spare's mark gives a guesser nothing; any other refused ticket still counts.
+ */
+export function refusedTicketCounts(ticket: string, query: URLSearchParams): boolean {
+  return query.get('spare') !== '1' || !/^[A-Za-z0-9_-]{43}$/.test(ticket)
 }
 
 /** `Server-Timing: mint;dur=<ms>, loop;dur=<ms>` on the box's ticket answer. */

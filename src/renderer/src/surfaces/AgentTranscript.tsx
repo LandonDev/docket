@@ -26,6 +26,7 @@ import {
 } from "./transcriptOutlineModel";
 import type { JumpHow } from "../chrome/JumpList";
 import {
+  LaterPager,
   MOUNT_STEP,
   OlderPager,
   RowLayout,
@@ -38,7 +39,7 @@ import {
 } from "../lib/transcriptWindow";
 import { useKept } from "../lib/keptValue";
 import { RevealTurnContext } from "./revealDrain";
-import { estimateRowHeight, flattenTurns, rowKeyOf, sameRow, type RowGap, type TranscriptRow } from "./transcriptRows";
+import { estimateRowHeight, flattenTurns, isPagerRow, rowKeyOf, sameRow, type RowGap, type TranscriptRow } from "./transcriptRows";
 import { useReducedMotion } from "../lib/motion";
 import { cubicBezier, DUR, EASE_DRAWER, EASE_OUT } from "../lib/ease";
 import { type Block, type HarnessId } from "../lib/session";
@@ -236,13 +237,20 @@ export const AgentTranscript = memo(function AgentTranscript({
   // Older rows page in as the reader nears the top of what is loaded (remote profile); a data path, nothing drawn.
   const pagerRef = useRef<OlderPager | null>(null);
   if (!pagerRef.current) pagerRef.current = new OlderPager(sessionStore);
+  // And, under a jump's window, the rows after it as the reader nears its gap.
+  const laterRef = useRef<LaterPager | null>(null);
+  if (!laterRef.current) laterRef.current = new LaterPager(sessionStore);
   const sessionRef = useRef(sessionId);
   sessionRef.current = sessionId;
-  /** The reader is up the thread, not following its end: ask for older rows when the top is near. */
+  /** The reader is up the thread, not following its end: ask for older rows when the top is near, and for the
+   *  rows after a jump's window when its gap is. */
   const askOlder = useCallback((el: HTMLElement, top = el.scrollTop, height = el.clientHeight) => {
     const id = sessionRef.current;
-    if (id && mode.current !== "follow") pagerRef.current!.near(id, top, height);
-  }, []);
+    if (!id || mode.current === "follow") return;
+    pagerRef.current!.near(id, top, height);
+    const gap = rowLayout.indexOf("later");
+    if (gap >= 0) laterRef.current!.near(id, rowLayout.offsetOf(gap) - (top + height), height);
+  }, [rowLayout]);
   const [mounted, setMounted] = useState<RowRange>({ start: 0, end: 0 });
   const mountedRef = useRef(mounted);
   /** The frame that finishes a stepped window move, and the move it calls. */
@@ -424,7 +432,7 @@ export const AgentTranscript = memo(function AgentTranscript({
       const top = ext?.scrollTop ?? el.scrollTop;
       const y = top < 1 ? 0 : top + clientHeight / 3;
       const row = rowsRef.current[rowLayout.indexAt(y)];
-      reader.set(row && row.kind !== "more" ? row.turn.index : 0);
+      reader.set(!row || row.kind === "more" ? 0 : row.kind === "later" ? row.index : row.turn.index);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [reader, rowLayout],
@@ -1196,6 +1204,14 @@ export const AgentTranscript = memo(function AgentTranscript({
       return more;
     });
   }, [release, sessionId]);
+  const loadLater = useCallback(() => {
+    release();
+    if (!sessionId) return undefined;
+    return sessionStore.loadLater(sessionId).then((more) => {
+      if (sessionStore.laterFailed(sessionId)) throw new Error("later rows could not be read");
+      return more;
+    });
+  }, [release, sessionId]);
 
   // Which harness answered a turn, for its duration line. Read through a
   // ref so a streamed delta (a new `blocks` array) re-renders the live
@@ -1231,12 +1247,10 @@ export const AgentTranscript = memo(function AgentTranscript({
     if (!sessionId || !visible) return;
     const jump = pendingTranscriptJump(sessionId);
     if (!jump) return;
+    // Not in the loaded rows (older, or in a window's gap): page toward it; the blocks that land bring this back.
+    if (pageTowardJump(jump, sessionStore)) return;
     const block = blockForSeq(blocks, jump.seq);
-    // Older than the loaded rows: page toward it; the blocks that land bring this back.
-    if (!block) {
-      pageTowardJump(jump, sessionStore);
-      return;
-    }
+    if (!block) return;
     const index = rowOf(block.id);
     if (index === undefined) return;
     // A row inside a closed report fold maps to the fold's line: open the fold and keep the jump, so the rows made
@@ -1298,7 +1312,7 @@ export const AgentTranscript = memo(function AgentTranscript({
               row={row}
               top={rowLayout.offsetOf(mounted.start + i)}
               fresh={
-                row.kind !== "more" &&
+                !isPagerRow(row) &&
                 !initialTurns.current!.has(row.turn.id) &&
                 // A closing row is born with its turn, so its turn's first row decides.
                 (row.kind === "end" ? rowLayout.indexOf(row.turn.id) : mounted.start + i) > watchIndex &&
@@ -1317,6 +1331,7 @@ export const AgentTranscript = memo(function AgentTranscript({
               onOpenActivity={onOpenActivity}
               register={registerRow}
               onLoadEarlier={loadEarlier}
+              onLoadLater={loadLater}
               onApproval={onApproval}
               onOpenFile={onOpenFile}
               onOpenDiff={onOpenDiff}
@@ -1372,6 +1387,7 @@ type RowViewProps = {
   onOpenActivity?: (to?: "agents") => boolean | void;
   register: (key: string, el: HTMLElement | null) => void;
   onLoadEarlier: () => void | Promise<unknown>;
+  onLoadLater: () => void | Promise<unknown>;
   onApproval?: Props["onApproval"];
   onOpenFile?: OpenFileFn;
   onOpenDiff?: (path: string) => void;
@@ -1410,6 +1426,7 @@ const RowView = memo(function RowView({
   onOpenActivity,
   register,
   onLoadEarlier,
+  onLoadLater,
   onApproval,
   onOpenFile,
   onOpenDiff,
@@ -1432,17 +1449,21 @@ const RowView = memo(function RowView({
     [register, key],
   );
   return (
-    <RevealTurnContext.Provider value={row.kind === "more" ? null : row.turn.id}>
+    <RevealTurnContext.Provider value={isPagerRow(row) ? null : row.turn.id}>
     <div
       ref={ref}
       data-row={key}
-      data-turn={row.kind === "more" ? undefined : row.turn.id}
+      data-turn={isPagerRow(row) ? undefined : row.turn.id}
       className={`absolute inset-x-0 flex min-w-0 flex-col ${GAP_CLASS[row.gap]}${fadeIn ? " z-fade-in" : ""}`}
       style={{ top }}
     >
       {row.kind === "more" ? (
         <div className="flex justify-center">
           <LoadEarlierButton variant="secondary" size="sm" onLoad={onLoadEarlier} label="Load earlier messages" busyLabel="Loading…" />
+        </div>
+      ) : row.kind === "later" ? (
+        <div className="flex justify-center">
+          <LoadEarlierButton variant="secondary" size="sm" onLoad={onLoadLater} label="Load later messages" busyLabel="Loading…" />
         </div>
       ) : row.kind === "fold" ? (
         <ReportFold foldKey={row.key} reports={row.reports} failed={row.failed} open={row.open} />

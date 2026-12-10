@@ -406,7 +406,9 @@ export interface EventsParams {
 
 /** The remote wire's byte budget applies after body projection. */
 export type EventWindow = Omit<EventsParams, 'sessionId'>
-export type EventRead = EventWindow & { wireBytes?: number }
+/** `held`: the read starts one row early, at the row the reader holds, and hands it back first, outside `limit` and
+ *  `wireBytes`, so a resume checks its cursor and reads what follows in one query. */
+export type EventRead = EventWindow & { wireBytes?: number; held?: boolean }
 export type RemoteEventRead = { remotePage: EventWindow }
 
 export interface EventsHost {
@@ -454,8 +456,8 @@ export function eventsPage(source: EventSource, params: EventsParams): EventsPag
   const read = eventsPageReads(params)
   let step = read.next()
   while (!step.done) {
-    const { wireBytes: _wireBytes, ...opts } = step.value
-    const rows = source.events(params.sessionId, opts)
+    const { wireBytes: _wireBytes, held, ...opts } = step.value
+    const rows = source.events(params.sessionId, held && opts.limit ? { ...opts, limit: opts.limit + 1 } : opts)
     step = read.next(rows.map(projectRow))
   }
   return step.value
@@ -482,9 +484,8 @@ function* eventsPageReads(params: EventWindow): Generator<EventRead, EventsPage,
     // `appendEvent`): a host that died in between lost rows a window saw, and gave their seqs to the rows that came
     // next. A cursor past the log, or on a row of another time, is such a window: it starts over from the tail
     // rather than keep rows the log never held and miss the ones that took their places.
-    const held = (yield { afterSeq: afterSeq - 1, limit: 1 })[0]
+    const [held, ...raw] = yield { afterSeq: afterSeq - 1, limit: RESUME_ROWS + 1, wireBytes: RESUME_BYTES, held: true }
     const lost = held?.seq !== afterSeq || (params.afterTs !== undefined && held.ts !== params.afterTs)
-    const raw = lost ? [] : yield { afterSeq, limit: RESUME_ROWS + 1, wireBytes: RESUME_BYTES }
     if (!lost && raw.length <= RESUME_ROWS) {
       const { rows, cut } = boundRows(raw, RESUME_BYTES, 'oldest')
       if (!cut) return { rows, moreBefore: false, moreAfter: false, reset: false }

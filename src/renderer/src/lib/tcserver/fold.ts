@@ -64,6 +64,12 @@ export function emptyFold(): FoldState {
   return { blocks: [], busy: false, lastSeq: 0, nextId: 1, thread: emptyThread() };
 }
 
+/** A window's blocks above the rows a jump skipped (store.ts `openWindow`): what streamed there went on in rows not
+ *  folded yet, so nothing in it streams. */
+export function sealSegment(blocks: Block[]): Block[] {
+  return blocks.some((b) => b.streaming) ? blocks.map((b) => (b.streaming ? { ...b, streaming: false } : b)) : blocks;
+}
+
 /** Timestamp of the last stamped block — how a dead turn is recognized. */
 function lastBlockTs(d: Draft): number | undefined {
   for (let i = d.length - 1; i >= 0; i--) {

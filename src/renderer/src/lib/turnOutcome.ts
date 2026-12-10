@@ -50,7 +50,7 @@ export function isStoppedRow(session: OutcomeSession, block: Block): boolean {
 function onlyNoticesAfter(blocks: Block[], from: number): { closes: boolean; lastTurn: boolean } {
   for (let i = from + 1; i < blocks.length; i++) {
     const b = blocks[i];
-    if (b.role === "user" || b.role === "handoff") return { closes: true, lastTurn: false };
+    if (b.role === "user" || b.role === "handoff" || b.role === "gap") return { closes: true, lastTurn: false };
     if (b.role !== "system" || isErrorBlock(b)) return { closes: false, lastTurn: false };
   }
   return { closes: true, lastTurn: true };

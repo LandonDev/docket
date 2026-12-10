@@ -6533,7 +6533,8 @@ row that draws nothing takes none. 16px before the first row; 32px from the
 previous turn to a turn's first row; 16px from a bubble to its first reply
 row; 12px between two blocks (prose, a bubble, a card) or a block and a
 line; 4px between two lines; 8px from the last item to the closing line;
-8px under "Load earlier messages"; 16px under the last row. Inside the
+8px under "Load earlier messages"; 32px above and under "Load later
+messages" (a jump's gap); 16px under the last row. Inside the
 prose (surfaces/transcript/markdown.css): 12px between blocks, 4px between
 list items and into a nested list, 20px above a heading and 4px under it,
 20px around a rule, 8px between two paragraphs in an item or a quote; a

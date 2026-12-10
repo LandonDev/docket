@@ -124,13 +124,22 @@
 - A search hit older than the loaded rows (`window.__docket.open(id, {seq})`
   and every search open go through `requestTranscriptJump`) pages the
   history in until its row is in: the transcript's jump effect finds no
-  block for the seq and calls `pageTowardJump` (lib/transcriptJump.ts),
-  one run of `loadOlder(id, seq)`, folded once, at most JUMP_PAGES (128)
-  pages, so at most 64 MiB by the host's page cap. When the row lands the
+  block for the seq and calls `pageTowardJump` (lib/transcriptJump.ts).
+  A hit within 2,000 rows of the loaded tail is one run of
+  `loadOlder(id, seq)`, folded once, at most JUMP_PAGES (128) pages. A hit
+  farther off on a remote thread opens a window (store.ts `openWindow`):
+  one ask for 300 rows ending 150 past the hit, folded alone and sealed,
+  laid before one gap block (role `gap`) and the tail's blocks as they
+  were. The gap is its own turn, drawn as a "Load later messages" row
+  that `LaterPager` (lib/transcriptWindow.ts) presses as the reader
+  scrolls within two screens of it; `loadLater` fills it forward, and the
+  page that closes it refolds the whole thread. Live pushes go to the
+  tail, the resume cursor stays the tail's, a reset resume drops the
+  window, and a second far hit replaces it. When the row lands the
   effect scrolls to its block; a run that ends short of it (the bound, a
   failed ask) drops the request and leaves the thread as it is, Load
-  earlier still working. A hit at row 500 of 30,000 is 98 pages and one
-  refold (store.remote.test.ts "a jump to an old search hit").
+  earlier still working. A hit at row 500 of 30,000 is one ask
+  (store.remote.test.ts "a hit at row 500 of 30,000 opens a window").
 - A tab moved to a new window carries the tail alone: the window that takes
   it loads each transferred thread as a restore does (`loadSession` in
   lib/appLifecycle.ts `loadBootWorkspace`), one transcript ask a remote

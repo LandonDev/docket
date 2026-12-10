@@ -56,7 +56,8 @@ export type Link = {
   readonly bytesIn?: number;
   request<T>(method: string, params?: unknown, options?: LinkRequestOptions): Promise<T>;
   onPush(listener: (push: ServerPush) => void): () => void;
-  onOpen(listener: () => void): () => void;
+  /** `first`: called ahead of the listeners without it, so its asks are the new socket's first frames. */
+  onOpen(listener: () => void, options?: { first?: boolean }): () => void;
   onClose(listener: () => void): () => void;
 };
 
@@ -65,6 +66,7 @@ export class EnvLink implements Link {
   private detach: (() => void)[] = [];
   private pushListeners = new Set<(push: ServerPush) => void>();
   private openListeners = new Set<() => void>();
+  private firstOpenListeners = new Set<() => void>();
   private closeListeners = new Set<() => void>();
   private healthListeners = new Set<() => void>();
   private healthState: LinkHealth = { slowSince: null, lastAnswerMs: null };
@@ -153,9 +155,10 @@ export class EnvLink implements Link {
     return () => this.pushListeners.delete(listener);
   }
 
-  onOpen(listener: () => void): () => void {
-    this.openListeners.add(listener);
-    return () => this.openListeners.delete(listener);
+  onOpen(listener: () => void, options?: { first?: boolean }): () => void {
+    const listeners = options?.first ? this.firstOpenListeners : this.openListeners;
+    listeners.add(listener);
+    return () => listeners.delete(listener);
   }
 
   onClose(listener: () => void): () => void {
@@ -189,7 +192,7 @@ export class EnvLink implements Link {
       }),
     ];
     openStamps.linkOpened(this.environmentId);
-    for (const l of [...this.openListeners]) l();
+    for (const l of [...this.firstOpenListeners, ...this.openListeners]) l();
   }
 
   private noteAnswer(ms: number, timedOut: boolean, timeoutMs: number): void {

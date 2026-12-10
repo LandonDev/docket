@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { ENVIRONMENTS_PREFIX } from './environments'
 import { answerLost, replyOverLink } from './peerCalls'
-import { PeerLink, Peers, connectedLine, type PeerEvents } from './peers'
+import { PEER_PING_MS, PeerLink, Peers, connectedLine, type PeerEvents } from './peers'
 
 /** A host: hello first, then every request echoed back as its result, plus whatever the test pushes. */
 async function fakeHost(environmentId: string, onRequest?: (method: string, params: unknown) => boolean | void) {
@@ -180,6 +180,36 @@ describe('PeerLink', () => {
     const late = await link.request('work.files.move', {}, { timeoutMs: 50 }).catch((e: unknown) => e)
     expect((late as Error).message).toContain('timed out')
     expect(answerLost(late)).toBe(true)
+  })
+
+  it('a caller that must not wait is refused at once by a link quiet past heardWithinMs; the ping keeps a live one heard', async () => {
+    const host = await fakeHost('env_a')
+    cleanup.push(host.close)
+    const env = { id: 'env_a', name: 'A', routes: [{ url: `ws://127.0.0.1:${host.port}/ws`, kind: 'loopback' as const }], addedAt: 1, caps: ['admin' as const], keyName: 'k' }
+    const store = storeWith({ [`${ENVIRONMENTS_PREFIX}env_a`]: JSON.stringify({ ...env, key: 'tc_x.secret' }) })
+    const link = new PeerLink(env, { store, environmentId: 'env_me', fetch: ticketFetch as unknown as typeof globalThis.fetch }, {})
+    cleanup.push(async () => link.close())
+    await link.connect()
+    expect(link.heardAt).toBeGreaterThan(0)
+    await expect(link.request('remote.ticket', {}, { heardWithinMs: 60_000 })).resolves.toMatchObject({ method: 'remote.ticket' })
+    // Heard 30 s ago and nothing since (a socket sleep or Wi-Fi took): refused at once, nothing sent.
+    link.heardAt = Date.now() - 30_000
+    const quiet = await link.request('remote.ticket', {}, { heardWithinMs: 20_000 }).catch((e: unknown) => e)
+    expect((quiet as Error).message).toMatch(/^unavailable: A has been quiet 30 s/)
+    expect(answerLost(quiet)).toBe(false)
+    // A call that names no limit still goes.
+    await expect(link.request('echo')).resolves.toMatchObject({ method: 'echo' })
+    // The ping's pong marks the link heard again.
+    vi.useFakeTimers({ toFake: ['setInterval'] })
+    link.close()
+    const pinged = new PeerLink(env, { store, environmentId: 'env_me', fetch: ticketFetch as unknown as typeof globalThis.fetch }, {})
+    cleanup.push(async () => pinged.close())
+    await pinged.connect()
+    pinged.heardAt = 1
+    vi.advanceTimersByTime(PEER_PING_MS)
+    vi.useRealTimers()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(Date.now() - pinged.heardAt).toBeLessThan(1_000)
   })
 
   it('a link closed here with a call out (a route or key change replaces it) loses the answer too, never a refusal (R1-S7)', async () => {

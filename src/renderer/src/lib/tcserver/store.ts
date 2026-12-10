@@ -17,7 +17,7 @@ import {
   type LinkRequestOptions,
 } from "../connection";
 import { modeForPolicy } from "./access";
-import { applyRowBody, emptyFold, FoldBuilder, foldEvent, foldOptimisticUser, reconcilePending, type FoldState } from "./fold";
+import { applyRowBody, emptyFold, FoldBuilder, foldEvent, foldOptimisticUser, reconcilePending, sealSegment, type FoldState } from "./fold";
 import type { EventsPage, SessionChanges, SessionPage } from "@server/shared/wire";
 import type { MirrorCursor, MirrorHost } from "@server/shared/launchMirror";
 import { HISTORY_PAGE_ROWS } from "@server/shared/wireBudgets";
@@ -210,11 +210,34 @@ type Entry = {
    *  before `beforeSeq` are still to come, and every row folded since the
    *  tail landed waits in `since` so the refold includes it. */
   head: Head | null;
+  /** Remote profile: a jump far into the log opened a window there (`openWindow`), and the rows between it and the
+   *  tail are still on the host. */
+  hole?: Hole | null;
   /** Remote profile: the persisted rows folded so far, oldest first, so an
    *  older page can refold the log in front of them; null on a local socket.
-   *  Only a transcript with a head needs them: with none, the array stays
-   *  empty, as a busy thread's rows would otherwise double its blocks. */
+   *  Only a transcript with a head or a hole needs them: with neither, the array
+   *  stays empty, as a busy thread's rows would otherwise double its blocks.
+   *  With a hole they are the tail's, below it; the window's are the hole's. */
   rows: EventRow[] | null;
+};
+
+/**
+ * The rows a window into a long log skipped (remote profile). The window's
+ * blocks sit above the gap block, the tail's below it, and the rows with
+ * `after < seq < before` are still on the host: `loadLater` brings them
+ * forward and, when the last arrives, refolds the whole log once, exactly.
+ */
+type Hole = {
+  /** The window's last row. */
+  after: number;
+  /** The tail's first row. */
+  before: number;
+  /** The window's rows, oldest first (an older page lands in front of them). */
+  rows: EventRow[];
+  /** The later page on its way, if one is. */
+  page: Promise<boolean> | null;
+  /** The last run for later pages met an ask that failed. */
+  failed?: boolean;
 };
 
 type Head = {
@@ -259,6 +282,10 @@ const pageHidden = (): boolean => typeof document !== "undefined" && document.vi
  *  is cut at HISTORY_PAGE_BYTES (512 KiB), so at most 64 MiB, and 38,400
  *  rows at full pages, the longest thread he keeps (38,000 rows). */
 export const JUMP_PAGES = 128;
+/** Rows a window holds below its jump's row, so the row lands with what followed it on screen. */
+export const WINDOW_BELOW = 150;
+/** The one gap block of a windowed transcript: the window's blocks above it, the tail's below. */
+export const GAP_BLOCK: Block = { id: "gap", role: "gap", text: "" };
 /**
  * Whether a run of older pages has gathered enough to fold: at least the
  * rows already loaded, as each run refolds them all; and when the run after
@@ -467,9 +494,25 @@ function contextAfterFold(
   return context ? { context } : {};
 }
 
+/** The blocks a live row folds into: with a window open, the tail's alone, so a turn that ends below the gap
+ *  stamps no turn or call of the window's (`withWindow` puts the window back in front). */
+function tailBlocks(entry: Entry): Block[] {
+  const blocks = entry.session.blocks;
+  if (!entry.hole) return blocks;
+  const gap = blocks.indexOf(GAP_BLOCK);
+  return gap < 0 ? blocks : blocks.slice(gap + 1);
+}
+
+function withWindow(entry: Entry, tail: Block[]): Block[] {
+  const blocks = entry.session.blocks;
+  if (!entry.hole) return tail;
+  const gap = blocks.indexOf(GAP_BLOCK);
+  return gap < 0 ? tail : [...blocks.slice(0, gap + 1), ...tail];
+}
+
 function foldStateOf(entry: Entry): FoldState {
   return {
-    blocks: entry.session.blocks,
+    blocks: tailBlocks(entry),
     busy: !!entry.session.busy,
     context: entry.session.context,
     lastSeq: entry.lastSeq,
@@ -664,7 +707,9 @@ class SessionStore {
       }
       this.markOpen();
     };
-    entry.detach = [link.onPush((push) => this.onPush(push, link.environmentId)), link.onOpen(list)];
+    // First among the open's listeners: the shown thread's resume is the new socket's first ask, ahead of the
+    // focus, the catalog and the workspaces.
+    entry.detach = [link.onPush((push) => this.onPush(push, link.environmentId)), link.onOpen(list, { first: true })];
     this.attached.set(link.environmentId, entry);
     if (link.connected) list();
   }
@@ -1416,9 +1461,12 @@ class SessionStore {
       if (!entry.loaded || entry.load.phase !== "loaded" || entry.meta?.environmentId !== environmentId) continue;
       if (!this.onScreen(entry.session.id)) continue;
       const socket = this.socketOf(entry);
+      const replay = this.replayGap(entry, "resync");
+      // The inbox and the doctor wait for it (openPhase.ts), as they wait for a first load.
+      holdSecondPhase(replay);
       early.set(
         entry.session.id,
-        this.replayGap(entry, "resync").then(
+        replay.then(
           (ran) => {
             this.bump();
             return { ran, socket };
@@ -1598,6 +1646,7 @@ class SessionStore {
     if (!entry.meta || entry.loading) return false;
     if (entry.session.blocks.some((b) => b.pending)) return false;
     entry.unloads = (entry.unloads ?? 0) + 1;
+    entry.hole = null;
     this.settleHead(entry);
     this.subsOf(entry)?.remove(entry.meta.id);
     entry.loaded = false;
@@ -1915,7 +1964,7 @@ class SessionStore {
   /** Loaded and every row of the log folded (no head still on its way). */
   isComplete(id: string): boolean {
     const entry = this.entries.get(id);
-    return !!entry && entry.loaded && !entry.head;
+    return !!entry && entry.loaded && !entry.head && !entry.hole;
   }
 
   /** `ensureLoaded`, then wait for the head of a tail-first load: a local
@@ -1926,6 +1975,9 @@ class SessionStore {
     if (entry?.rows) {
       while (this.entries.get(id)?.head) {
         if (!(await this.loadOlder(id))) break;
+      }
+      while (this.entries.get(id)?.hole) {
+        if (!(await this.loadLater(id)) || this.entries.get(id)?.hole?.failed) break;
       }
       return;
     }
@@ -2022,7 +2074,8 @@ class SessionStore {
       // One builder a slice: the thread's blocks copy once a slice, not once a row (a 1 MiB gap page
       // into a long thread was rows × blocks). Built again after each yield, from what the entry holds
       // then: his own send or a fetched body may have landed between two slices.
-      const builder = new FoldBuilder(foldStateOf(entry), entry.session.cwd);
+      const base = foldStateOf(entry);
+      const builder = new FoldBuilder(base, entry.session.cwd);
       let seq = entry.lastSeq;
       let ts: number | undefined;
       for (; i < rows.length; ) {
@@ -2033,13 +2086,13 @@ class SessionStore {
         if (!row.ephemeral && row.seq > seq) {
           seq = row.seq;
           ts = row.ts;
-          if (entry.head) entry.rows?.push(row);
+          if (entry.head || entry.hole) entry.rows?.push(row);
         }
         if (performance.now() - sliceAt > FOLD_SLICE_MS) break;
       }
       const after = builder.state();
       if (after.lastSeq !== entry.lastSeq) entry.lastTs = ts;
-      this.landFold(entry, after);
+      this.landFold(entry, after, base.blocks);
       if (i >= rows.length) return;
       await yieldToWindow();
       // Unloaded while it yielded (same entry, cleared): the rest would move a cursor that starts over.
@@ -2168,6 +2221,7 @@ class SessionStore {
   private resetFold(entry: Entry): void {
     if (!entry.meta) return;
     const pending = entry.session.blocks.filter((b) => b.pending);
+    entry.hole = null;
     this.settleHead(entry);
     entry.lastSeq = 0;
     entry.lastTs = undefined;
@@ -2211,8 +2265,10 @@ class SessionStore {
     const link = this.linkOf(entry);
     if (!entry.rows || !link) return Promise.resolve(true);
     if (head.page) return through === undefined ? head.page : head.page.then(() => this.loadOlder(id, through));
+    if (entry.hole?.page) return entry.hole.page.then(() => this.loadOlder(id, through));
     if (through !== undefined && head.beforeSeq <= through) return Promise.resolve(true);
-    const live = (): boolean => this.entries.get(id) === entry && entry.head === head;
+    const hole = entry.hole ?? null;
+    const live = (): boolean => this.entries.get(id) === entry && entry.head === head && (entry.hole ?? null) === hole;
     head.fetching = true;
     head.failed = false;
     head.page = (async (): Promise<boolean> => {
@@ -2241,7 +2297,7 @@ class SessionStore {
             break;
           }
           // Seqs are contiguous from 1: `before - 1` rows remain on the host.
-          if (through === undefined ? olderRunDone(entry.rows.length, gathered, before - 1) : before <= through || asks >= JUMP_PAGES) break;
+          if (through === undefined ? olderRunDone(hole ? hole.rows.length : entry.rows.length, gathered, before - 1) : before <= through || asks >= JUMP_PAGES) break;
         }
       } catch {
         if (!live()) return false;
@@ -2256,34 +2312,22 @@ class SessionStore {
       if (!entry.rows) return false;
       const older: EventRow[] = [];
       for (let p = pages.length - 1; p >= 0; p--) for (const row of pages[p]) older.push(row);
-      // The rows array stays the one pushes append to while this folds,
-      // so a row that lands mid-way is folded by the index loop below.
-      const rows = older.concat(entry.rows);
-      entry.rows = rows;
-      // One builder for the whole refold: each row is folded once and the blocks never copied a row.
-      // The window gets the thread back every FOLD_SLICE_MS; `rows.length` is read each step, so a
-      // push that lands mid-way folds too.
-      const builder = new FoldBuilder(emptyFold(), entry.session.cwd);
-      let sliceAt = performance.now();
-      for (let i = 0; i < rows.length; i++) {
-        builder.add(rows[i]);
-        if (i + 1 < rows.length && performance.now() - sliceAt > FOLD_SLICE_MS) {
-          await yieldToWindow();
-          if (!live()) return false;
-          sliceAt = performance.now();
+      if (hole) {
+        // A window is open: the older rows refold with its rows alone, and the tail below the gap stands.
+        hole.rows = older.concat(hole.rows);
+        const blocks = await this.foldWindow(entry, hole.rows, live);
+        if (!blocks) return false;
+        this.showWindow(entry, blocks);
+        if (top) this.settleHead(entry);
+        else {
+          head.beforeSeq = before;
+          head.fetching = false;
+          head.page = null;
         }
+        this.bump();
+        return !!entry.head;
       }
-      // The person's unechoed rows meet the refolded log: an echo among
-      // the rows stands for its row, the rest stay pending in their place.
-      const state = reconcilePending(builder.state(), entry.session.blocks.filter((b) => b.pending));
-      this.refoldCursor(entry, state.lastSeq);
-      entry.nextId = Math.max(state.nextId, entry.nextId);
-      entry.session = {
-        ...entry.session,
-        blocks: state.blocks,
-        thread: state.thread,
-        ...contextAfterFold(entry.session.context, state.context),
-      };
+      if (!(await this.refoldWhole(entry, older.concat(entry.rows), live))) return false;
       if (top) this.settleHead(entry);
       else {
         head.beforeSeq = before;
@@ -2294,6 +2338,207 @@ class SessionStore {
       return !!entry.head;
     })();
     return head.page;
+  }
+
+  /** Remote profile: the rows a jump's window skipped, still on the host (`after < seq < before`), or null. */
+  gap(id: string): { after: number; before: number } | null {
+    const hole = this.entries.get(id)?.hole;
+    return hole ? { after: hole.after, before: hole.before } : null;
+  }
+
+  /** The last run for later rows stopped on an ask that failed. */
+  laterFailed(id: string): boolean {
+    return this.entries.get(id)?.hole?.failed === true;
+  }
+
+  /**
+   * Remote profile: a jump to `seq`, far above the loaded rows, opens a
+   * window there in one ask, the rows before `seq + WINDOW_BELOW` cut as an
+   * older page is, folded alone above a gap block; the tail's blocks stay as
+   * they are below it. The climb to the top pages in front of the window
+   * (`loadOlder`) and `loadLater` fills the gap. Pushes fold into the tail
+   * and the cursor stays where it was. Resolves to whether a window opened.
+   */
+  openWindow(id: string, seq: number): Promise<boolean> {
+    const entry = this.entries.get(id);
+    const head = entry?.head ?? null;
+    const hole = entry?.hole ?? null;
+    const link = entry && this.linkOf(entry);
+    // A window already open may have climbed to the top (no head): its gap still takes a window.
+    const lock = head ?? hole;
+    if (!entry || !lock || !entry.rows || !link) return Promise.resolve(false);
+    const busy = head?.page ?? hole?.page;
+    if (busy) return busy.then(() => this.openWindow(id, seq));
+    // The tail's first row: a window already open gives way to this one.
+    const tailTop = hole?.before ?? head!.beforeSeq;
+    // A hit just above the tail of an open window: its page joins the tail and the gap closes.
+    const join = tailTop - seq <= WINDOW_BELOW;
+    if (join && !hole) return Promise.resolve(false);
+    const live = (): boolean => this.entries.get(id) === entry && (entry.head ?? null) === head && (entry.hole ?? null) === hole;
+    if (head) {
+      head.fetching = true;
+      head.failed = false;
+    }
+    const run = (async (): Promise<boolean> => {
+      let page: EventsPage | null = null;
+      try {
+        const beforeSeq = join ? tailTop : seq + WINDOW_BELOW;
+        page = asPage(await link.request<EventsResult>("session.events", { sessionId: id, afterSeq: 0, beforeSeq, tail: HISTORY_PAGE_ROWS }), true);
+      } catch {
+        if (live() && head) head.failed = true;
+      }
+      if (!live() || !entry.rows) return false;
+      if (!page || page.rows.length === 0) {
+        if (head) head.fetching = false;
+        lock.page = null;
+        return false;
+      }
+      if (join) {
+        if (!(await this.refoldWhole(entry, page.rows.concat(entry.rows), live))) return false;
+        entry.hole = null;
+      } else {
+        const next: Hole = { after: page.rows[page.rows.length - 1].seq, before: tailTop, rows: page.rows, page: null };
+        const blocks = await this.foldWindow(entry, next.rows, live);
+        if (!blocks) return false;
+        entry.hole = next;
+        this.showWindow(entry, blocks);
+      }
+      lock.page = null;
+      if (!page.moreBefore) this.settleHead(entry);
+      else if (head) {
+        head.beforeSeq = page.rows[0].seq;
+        head.fetching = false;
+      } else entry.head = { beforeSeq: page.rows[0].seq, since: [], previews: new Map(), fetching: false, waiters: [], page: null };
+      if (!entry.head && !entry.hole) entry.rows = [];
+      this.bump();
+      return true;
+    })();
+    lock.page = run.then(() => (head ? !!entry.head : !!entry.hole));
+    return run;
+  }
+
+  /**
+   * Remote profile: the rows of a window's gap, asked forward from the
+   * window's last row; resolves to whether a gap remains. A run gathers as
+   * `loadOlder`'s does (`through` runs until that row is in, at most
+   * JUMP_PAGES pages), refolding the window with what came. The run that
+   * brings the gap's last row refolds the whole kept log once, exactly, as
+   * a climb to the top does, and the gap block goes.
+   */
+  loadLater(id: string, through?: number): Promise<boolean> {
+    const entry = this.entries.get(id);
+    const hole = entry?.hole;
+    if (!entry || !hole) return Promise.resolve(false);
+    const link = this.linkOf(entry);
+    if (!entry.rows || !link) return Promise.resolve(true);
+    if (hole.page) return through === undefined ? hole.page : hole.page.then(() => this.loadLater(id, through));
+    if (entry.head?.page) return entry.head.page.then(() => this.loadLater(id, through));
+    if (through !== undefined && hole.after >= through) return Promise.resolve(true);
+    const live = (): boolean => this.entries.get(id) === entry && entry.hole === hole;
+    hole.failed = false;
+    hole.page = (async (): Promise<boolean> => {
+      const later: EventRow[] = [];
+      let after = hole.after;
+      let closed = false;
+      try {
+        for (let asks = 1; ; asks++) {
+          const result = await link.request<EventsResult>("session.events", {
+            sessionId: id,
+            afterSeq: after,
+            beforeSeq: hole.before,
+            limit: HISTORY_PAGE_ROWS,
+          });
+          if (!live() || !entry.rows) return false;
+          const page = asPage(result, false);
+          for (const row of page.rows) later.push(row);
+          if (page.rows.length > 0) after = page.rows[page.rows.length - 1].seq;
+          if (!page.moreAfter || page.rows.length === 0) {
+            closed = true;
+            break;
+          }
+          if (through === undefined ? olderRunDone(hole.rows.length, later.length, hole.before - after - 1) : after >= through || asks >= JUMP_PAGES) break;
+        }
+      } catch {
+        if (!live()) return false;
+        hole.failed = true;
+        if (later.length === 0) {
+          hole.page = null;
+          return true;
+        }
+      }
+      if (!entry.rows) return false;
+      if (!closed) {
+        hole.rows = hole.rows.concat(later);
+        hole.after = after;
+        const blocks = await this.foldWindow(entry, hole.rows, live);
+        if (!blocks) return false;
+        this.showWindow(entry, blocks);
+        hole.page = null;
+        this.bump();
+        return true;
+      }
+      // The gap is in: the log refolds whole, as `loadOlder` does.
+      if (!(await this.refoldWhole(entry, hole.rows.concat(later, entry.rows), live))) return false;
+      entry.hole = null;
+      if (!entry.head) entry.rows = [];
+      this.bump();
+      return false;
+    })();
+    return hole.page;
+  }
+
+  /**
+   * The kept log folded whole, exactly, as the thread's blocks (the climb to the top, a gap that closes); false
+   * when the entry moved on meanwhile. `rows` becomes the array pushes append to, and `rows.length` is read each
+   * step, so a push that lands mid-way folds too. One builder: each row folds once and the blocks never copy a
+   * row; the window gets the thread back every FOLD_SLICE_MS.
+   */
+  private async refoldWhole(entry: Entry, rows: EventRow[], live: () => boolean): Promise<boolean> {
+    entry.rows = rows;
+    const builder = new FoldBuilder(emptyFold(), entry.session.cwd);
+    let sliceAt = performance.now();
+    for (let i = 0; i < rows.length; i++) {
+      builder.add(rows[i]);
+      if (i + 1 < rows.length && performance.now() - sliceAt > FOLD_SLICE_MS) {
+        await yieldToWindow();
+        if (!live()) return false;
+        sliceAt = performance.now();
+      }
+    }
+    // The person's unechoed rows meet the refolded log: an echo among
+    // the rows stands for its row, the rest stay pending in their place.
+    const state = reconcilePending(builder.state(), entry.session.blocks.filter((b) => b.pending));
+    this.refoldCursor(entry, state.lastSeq);
+    entry.nextId = Math.max(state.nextId, entry.nextId);
+    entry.session = {
+      ...entry.session,
+      blocks: state.blocks,
+      thread: state.thread,
+      ...contextAfterFold(entry.session.context, state.context),
+    };
+    return true;
+  }
+
+  /** A window's rows folded alone, in slices, its streams ended at the gap; null when the entry moved on meanwhile. */
+  private async foldWindow(entry: Entry, rows: EventRow[], live: () => boolean): Promise<Block[] | null> {
+    const builder = new FoldBuilder(emptyFold(), entry.session.cwd);
+    let sliceAt = performance.now();
+    for (let i = 0; i < rows.length; i++) {
+      builder.add(rows[i]);
+      if (i + 1 < rows.length && performance.now() - sliceAt > FOLD_SLICE_MS) {
+        await yieldToWindow();
+        if (!live()) return null;
+        sliceAt = performance.now();
+      }
+    }
+    return sealSegment(builder.state().blocks);
+  }
+
+  /** The window's blocks over the gap block, over the tail as it stands now (pushes fold into it meanwhile). */
+  private showWindow(entry: Entry, windowBlocks: Block[]): void {
+    const blocks = entry.session.blocks;
+    const gap = blocks.findIndex((b) => b.role === "gap");
+    entry.session = { ...entry.session, blocks: [...windowBlocks, GAP_BLOCK, ...(gap < 0 ? blocks : blocks.slice(gap + 1))] };
   }
 
   // ── bodies off the wire (remote profile) ───────────────────────────
@@ -2366,10 +2611,11 @@ class SessionStore {
     }
     entry.session = { ...entry.session, blocks };
     // A refold from the kept rows folds the whole row from now on.
-    if (entry.rows) {
+    for (const kept of [entry.rows, entry.hole?.rows]) {
+      if (!kept) continue;
       for (const row of full) {
-        const at = entry.rows.findIndex((r) => r.seq === row.seq);
-        if (at >= 0) entry.rows[at] = row;
+        const at = kept.findIndex((r) => r.seq === row.seq);
+        if (at >= 0) kept[at] = row;
       }
     }
     this.bump();
@@ -2440,8 +2686,8 @@ class SessionStore {
     const head = entry.head;
     if (!head) return;
     entry.head = null;
-    // Nothing older is left to refold in front of them.
-    if (entry.rows) entry.rows = [];
+    // Nothing older is left to refold in front of them (a hole still refolds them when it closes).
+    if (entry.rows && !entry.hole) entry.rows = [];
     for (const w of head.waiters) w();
   }
 
@@ -2628,15 +2874,15 @@ class SessionStore {
   }
 
   /** A fold's answer written into the entry; false when it is the state the entry already held. */
-  private landFold(entry: Entry, after: FoldState): boolean {
-    if (after.blocks === entry.session.blocks && after.busy === !!entry.session.busy && after.lastSeq === entry.lastSeq && after.nextId === entry.nextId && after.thread === entry.session.thread && after.context === entry.session.context) {
+  private landFold(entry: Entry, after: FoldState, tail: Block[]): boolean {
+    if (after.blocks === tail && after.busy === !!entry.session.busy && after.lastSeq === entry.lastSeq && after.nextId === entry.nextId && after.thread === entry.session.thread && after.context === entry.session.context) {
       return false;
     }
     entry.lastSeq = after.lastSeq;
     entry.nextId = after.nextId;
     entry.session = {
       ...entry.session,
-      blocks: after.blocks,
+      blocks: withWindow(entry, after.blocks),
       busy: after.busy,
       thread: after.thread,
       ...contextAfterFold(entry.session.context, after.context),
@@ -2649,13 +2895,13 @@ class SessionStore {
     const before = foldStateOf(entry);
     const after = foldEvent(before, row, entry.session.cwd);
     if (after === before) return false;
-    if (entry.rows && entry.head && !row.ephemeral && row.seq >= 0) entry.rows.push(row);
+    if (entry.rows && (entry.head || entry.hole) && !row.ephemeral && row.seq >= 0) entry.rows.push(row);
     if (after.lastSeq !== entry.lastSeq) entry.lastTs = row.ts;
     entry.lastSeq = after.lastSeq;
     entry.nextId = after.nextId;
     entry.session = {
       ...entry.session,
-      blocks: after.blocks,
+      blocks: withWindow(entry, after.blocks),
       busy: after.busy,
       thread: after.thread,
       ...contextAfterFold(entry.session.context, after.context),
@@ -2988,7 +3234,7 @@ class SessionStore {
     const sentAt = isTurnActive(entry.session) ? entry.session.sentAt : Date.now();
     const after = foldOptimisticUser(foldStateOf(entry), text, attachments, extra, newPass);
     entry.nextId = after.nextId;
-    entry.session = { ...entry.session, blocks: after.blocks, busy: true, thread: after.thread, sentAt };
+    entry.session = { ...entry.session, blocks: withWindow(entry, after.blocks), busy: true, thread: after.thread, sentAt };
     this.bump();
   }
 

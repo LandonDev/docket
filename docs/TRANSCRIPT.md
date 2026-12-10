@@ -327,7 +327,7 @@ foreground, the same words the group line uses); the components only draw it.
   (`ROW_GAP` in transcriptRows.ts: 16px before the first row, 32px between
   turns, 16px under a bubble, 12px between blocks or a block and a line,
   4px between two lines, 8px to the closing line and under "Load earlier
-  messages"), applied by `RowView` as `has-[>*]:pt-*`, so a row that draws
+  messages", 32px around "Load later messages"), applied by `RowView` as `has-[>*]:pt-*`, so a row that draws
   nothing (an empty closing row, a null notice) stays 0px tall; no row has
   margins of its own, and the column ends 16px under its last row
   (`pb-4` outside the measured container).
@@ -388,6 +388,21 @@ foreground, the same words the group line uses); the components only draw it.
   its end. Scroll memory across a remount is the
   anchor row and the offset into it (`TranscriptScrollMemory.anchor`), so
   the place survives heights being estimates again.
+- **A far jump opens a window with one gap.** On the remote profile a hit more
+  than 2,000 rows above the loaded rows (`pageTowardJump`, lib/transcriptJump.ts)
+  is not paged down to: `sessionStore.openWindow` asks once for the 300 rows
+  that end 150 rows past it, folds those alone through their own
+  `FoldBuilder` (`sealSegment` ends their streams), and draws them above one
+  `gap` block and the tail's blocks, untouched (`entry.hole`: `after`, the
+  window's last seq, `before`, the tail's first). Block ids mint from seq,
+  so the two never meet. "Load earlier messages" and the top climb go on
+  above the window; "Load later messages" (the gap's own turn, a `later`
+  row, 32px above and under it) and `LaterPager` near it page forward
+  (`loadLater`, `afterSeq`/`beforeSeq`/`limit` pages), refolding the window
+  alone; the page that reaches the tail refolds the whole thread exactly
+  once, and the gap is gone. Pushes fold into the tail, the cursor stays the
+  tail's last seq, a resume that starts over drops the window with the
+  fold, and a nearer hit pages older or later as before.
 - **Jumps go through the window.** The message list and a search hit name a
   block id; `scrollToRow` glides to a mounted row's box, or teleports to
   within 2.5 screens of an unmounted row's estimated offset, glides the

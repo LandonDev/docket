@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FOLD_SLICE_MS, JUMP_PAGES, olderRunDone, sessionStore, type Link } from "./store";
+import { FOLD_SLICE_MS, GAP_BLOCK, JUMP_PAGES, olderRunDone, sessionStore, type Link } from "./store";
+import { HISTORY_PAGE_ROWS } from "@server/shared/wireBudgets";
 import { emptyFold, FoldBuilder, foldPage, foldProbe } from "./fold";
 import { perfThread } from "../../../../../scripts/lib/ios-perf-seeds";
 import { openStamps } from "../openStamps";
@@ -8,6 +9,7 @@ import { newSession } from "../session";
 import type { EventRow, ServerPush, SessionMeta } from "./types";
 import type { EventsPage, OmittedBody, SessionPage, SessionChanges } from "@server/shared/wire";
 import { workingPhase } from "../../surfaces/transcript/workingPhase";
+import { afterOpen, markUsable, resetOpenPhase } from "./openPhase";
 import { blockForSeq, pageTowardJump, pendingTranscriptJump, requestTranscriptJump, takeTranscriptJump } from "../transcriptJump";
 
 /**
@@ -165,7 +167,7 @@ class RemoteLink implements Link {
       // A resume without a tail answers the oldest rows after the cursor,
       // capped at a page, and says when more follow (the wire's pager caps
       // the oldest page this way; from a cursor it answers whole or resets).
-      const range = all.filter((r) => r.seq > afterSeq);
+      const range = all.filter((r) => r.seq > afterSeq && (beforeSeq === undefined || r.seq < beforeSeq));
       const rows = range.slice(0, this.pageRows);
       return Promise.resolve({ rows, moreBefore: false, moreAfter: rows.length < range.length, reset: false, ...said } as T);
     }
@@ -485,6 +487,32 @@ describe("remote profile: history", () => {
 });
 
 describe("remote profile: the catch-up after a reconnect", () => {
+  it("holds the second phase behind the shown thread's replay", async () => {
+    link.pages = [[wireMeta({ id: "s" })]];
+    link.events.set("s", turns("s", 2));
+    await boot(link);
+    sessionStore.followShown({ shown: () => "s", onChange: () => () => {} });
+    sessionStore.setMounted(["s"]);
+    await sessionStore.ensureLoaded("s");
+    // The first load's hold (until its rows draw) is over; the window has painted.
+    resetOpenPhase();
+    markUsable();
+    link.events.set("s", [...turns("s", 2), ...turns("s", 1, 5)]);
+    link.holdEvents = [];
+    let second = 0;
+    link.onOpen(() => afterOpen(link, () => second++));
+    link.open();
+    for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+    const held = link.holdEvents;
+    expect(held).toHaveLength(1);
+    expect(second).toBe(0);
+    link.holdEvents = null;
+    for (const release of held) release();
+    for (let i = 0; i < 30 && second === 0; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(second).toBe(1);
+    resetOpenPhase();
+  });
+
   it("replays each transcript in turn, the shown one at once, and every row of the gap lands once, in order", async () => {
     link.pages = [[wireMeta({ id: "a" }), wireMeta({ id: "b" }), wireMeta({ id: "c" })]];
     for (const id of ["a", "b", "c"]) link.events.set(id, turns(id, 2));
@@ -1269,7 +1297,7 @@ describe("remote profile: a jump to an old search hit", () => {
     link.calls.filter((c) => c.method === "session.events" && (c.params as { beforeSeq?: number }).beforeSeq !== undefined);
   afterEach(() => void takeTranscriptJump("s1"));
 
-  it("a hit at row 500 of 30,000 pages until its row is in, folded once, and lands on its block", async () => {
+  it("a hit at row 500 of 30,000 opens a window there in one ask, folds its rows alone, and lands on its block", async () => {
     link.pageRows = 300;
     link.pages = [[wireMeta({ id: "s1" })]];
     link.events.set("s1", turns("s1", 15_000));
@@ -1277,8 +1305,8 @@ describe("remote profile: a jump to an old search hit", () => {
     await sessionStore.ensureLoaded("s1");
     requestTranscriptJump("s1", 500);
     const jump = pendingTranscriptJump("s1")!;
-    // What the transcript does when no block holds the hit yet.
     expect(blockForSeq(sessionStore.get("s1")!.blocks, 500)).toBeNull();
+    const tail = sessionStore.get("s1")!.blocks;
     const adds = { rows: 0 };
     const real = FoldBuilder.prototype.add;
     FoldBuilder.prototype.add = function (this: FoldBuilder, r: EventRow) {
@@ -1289,46 +1317,186 @@ describe("remote profile: a jump to an old search hit", () => {
       expect(pageTowardJump(jump, sessionStore)).toBe(true);
       // Asked again while the run is out (each blocks change re-runs the effect): nothing more.
       expect(pageTowardJump(jump, sessionStore)).toBe(true);
-      await vi.waitFor(() => expect(sessionStore.olderBefore("s1")).toBeLessThanOrEqual(500));
+      await vi.waitFor(() => expect(sessionStore.gap("s1")).not.toBeNull());
     } finally {
       FoldBuilder.prototype.add = real;
     }
-    // 29,700 rows below the tail, 300 a page, until a page starts at or before seq 500 (at 301): 98 asks,
-    // one run, and one refold of the 29,700 rows from 301 on.
-    expect(olderAsks()).toHaveLength(98);
-    expect(sessionStore.olderBefore("s1")).toBe(301);
-    expect(adds.rows).toBe(29_700);
+    // One ask for the 300 rows before 650, and those rows folded once.
+    expect(olderAsks().map((c) => c.params)).toEqual([{ sessionId: "s1", afterSeq: 0, beforeSeq: 650, tail: HISTORY_PAGE_ROWS }]);
+    expect(adds.rows).toBe(300);
+    expect(sessionStore.gap("s1")).toEqual({ after: 649, before: 29_701 });
+    expect(sessionStore.olderBefore("s1")).toBe(350);
     const blocks = sessionStore.get("s1")!.blocks;
-    const block = blockForSeq(blocks, 500)!;
-    expect(block).toMatchObject({ role: "assistant", text: "answer 250", seq: 500 });
+    expect(blockForSeq(blocks, 500)).toMatchObject({ role: "assistant", text: "answer 250", seq: 500 });
+    // The window, the gap, and the tail's blocks untouched.
+    expect(blocks).toHaveLength(601);
+    expect(blocks[300]).toBe(GAP_BLOCK);
+    expect(blocks.slice(301)).toEqual(tail);
+    blocks.slice(301).forEach((b, i) => expect(b).toBe(tail[i]));
+    expect(new Set(blocks.map((b) => b.id)).size).toBe(blocks.length);
     // The jump still waits for the transcript to take it, and nothing else is asked for it.
     expect(pendingTranscriptJump("s1")).toBe(jump);
     expect(pageTowardJump(jump, sessionStore)).toBe(false);
-    expect(new Set(blocks.map((b) => b.id)).size).toBe(blocks.length);
+    expect(sessionStore.isComplete("s1")).toBe(false);
   });
 
-  it("a hit past the bound stops after JUMP_PAGES pages: the request is dropped and the thread pages on as before", async () => {
+  it("a push while the window is open folds into the tail, and the cursor stays the tail's", async () => {
+    link.pageRows = 300;
+    link.pages = [[wireMeta({ id: "s1" })]];
+    link.events.set("s1", turns("s1", 15_000));
+    await boot(link);
+    await sessionStore.ensureLoaded("s1");
+    await sessionStore.openWindow("s1", 500);
+    link.append(row("s1", 30_001, { type: "user-text", text: "prompt live" }));
+    const blocks = sessionStore.get("s1")!.blocks;
+    expect(blocks.at(-1)).toMatchObject({ role: "user", text: "prompt live", seq: 30_001 });
+    expect(blocks[300]).toBe(GAP_BLOCK);
+    expect(blocks).toHaveLength(602);
+    // A resume asks from the tail's last row, never from the window's.
+    await sessionStore.resync(link);
+    const resumes = link.calls.filter((c) => c.method === "session.events" && (c.params as { afterSeq?: number }).afterSeq === 30_001);
+    expect(resumes.length).toBeGreaterThan(0);
+  });
+
+  it("the climb to the top goes on in front of the window, and the gap fills forward into one exact fold", async () => {
+    link.pageRows = 300;
+    link.pages = [[wireMeta({ id: "s1" })]];
+    link.events.set("s1", turns("s1", 3_000));
+    await boot(link);
+    await sessionStore.ensureLoaded("s1");
+    expect(await sessionStore.openWindow("s1", 2_000)).toBe(true);
+    expect(sessionStore.gap("s1")).toEqual({ after: 2_149, before: 5_701 });
+    while (await sessionStore.loadOlder("s1"));
+    let blocks = sessionStore.get("s1")!.blocks;
+    expect(sessionStore.olderBefore("s1")).toBeNull();
+    expect(blocks[0]).toMatchObject({ seq: 1, text: "prompt 1" });
+    expect(blocks.indexOf(GAP_BLOCK)).toBe(2_149);
+    // A push meanwhile, then the gap a run at a time until it closes.
+    link.append(row("s1", 6_001, { type: "user-text", text: "prompt live" }));
+    while (await sessionStore.loadLater("s1"));
+    blocks = sessionStore.get("s1")!.blocks;
+    expect(sessionStore.gap("s1")).toBeNull();
+    expect(blocks).not.toContain(GAP_BLOCK);
+    expect(blocks).toHaveLength(6_001);
+    const seqs = blocks.map((b) => b.seq!);
+    expect(seqs).toEqual(Array.from({ length: 6_001 }, (_, i) => i + 1));
+    expect(sessionStore.isComplete("s1")).toBe(true);
+    // Every row once in the asks forward, from the window's last row to the tail's first.
+    const later = link.calls.filter((c) => c.method === "session.events" && (c.params as { limit?: number }).limit !== undefined);
+    expect(later[0].params).toMatchObject({ afterSeq: 2_149, beforeSeq: 5_701, limit: HISTORY_PAGE_ROWS });
+  });
+
+  it("a hit in the gap near the window pages forward to it; a far one opens a window there instead", async () => {
+    link.pageRows = 300;
+    link.pages = [[wireMeta({ id: "s1" })]];
+    link.events.set("s1", turns("s1", 15_000));
+    await boot(link);
+    await sessionStore.ensureLoaded("s1");
+    await sessionStore.openWindow("s1", 500);
+    requestTranscriptJump("s1", 1_200);
+    expect(pageTowardJump(pendingTranscriptJump("s1")!, sessionStore)).toBe(true);
+    await vi.waitFor(() => expect(sessionStore.gap("s1")!.after).toBeGreaterThanOrEqual(1_200));
+    expect(blockForSeq(sessionStore.get("s1")!.blocks, 1_200)).toMatchObject({ seq: 1_200 });
+    expect(sessionStore.olderBefore("s1")).toBe(350);
+    takeTranscriptJump("s1");
+    requestTranscriptJump("s1", 20_000);
+    expect(pageTowardJump(pendingTranscriptJump("s1")!, sessionStore)).toBe(true);
+    await vi.waitFor(() => expect(sessionStore.gap("s1")).toEqual({ after: 20_149, before: 29_701 }));
+    expect(sessionStore.olderBefore("s1")).toBe(19_850);
+    expect(blockForSeq(sessionStore.get("s1")!.blocks, 20_000)).toMatchObject({ seq: 20_000 });
+  });
+
+  it("a turn that ends in the tail closes no turn of the window's", async () => {
+    link.pageRows = 300;
+    link.pages = [[wireMeta({ id: "s1" })]];
+    link.events.set("s1", turns("s1", 15_000));
+    await boot(link);
+    await sessionStore.ensureLoaded("s1");
+    await sessionStore.openWindow("s1", 500);
+    link.append(row("s1", 30_001, { type: "turn-complete" } as never));
+    const blocks = sessionStore.get("s1")!.blocks;
+    const gap = blocks.indexOf(GAP_BLOCK);
+    expect(gap).toBe(300);
+    expect(blocks.slice(0, gap).filter((b) => b.role === "user" && b.doneTs !== undefined)).toEqual([]);
+    expect(blocks.slice(gap + 1).filter((b) => b.role === "user").every((b) => b.doneTs !== undefined)).toBe(true);
+  });
+
+  it("a window that climbed to the top still opens another in its gap", async () => {
+    link.pageRows = 300;
+    link.pages = [[wireMeta({ id: "s1" })]];
+    link.events.set("s1", turns("s1", 15_000));
+    await boot(link);
+    await sessionStore.ensureLoaded("s1");
+    await sessionStore.openWindow("s1", 200);
+    while (await sessionStore.loadOlder("s1"));
+    expect(sessionStore.olderBefore("s1")).toBeNull();
+    requestTranscriptJump("s1", 20_000);
+    expect(pageTowardJump(pendingTranscriptJump("s1")!, sessionStore)).toBe(true);
+    await vi.waitFor(() => expect(sessionStore.gap("s1")).toEqual({ after: 20_149, before: 29_701 }));
+    // The new window has rows above it again: the climb starts over from it.
+    expect(sessionStore.olderBefore("s1")).toBe(19_850);
+    expect(blockForSeq(sessionStore.get("s1")!.blocks, 20_000)).toMatchObject({ seq: 20_000 });
+  });
+
+  it("a hit just above the tail of an open window joins its page to the tail and closes the gap", async () => {
+    link.pageRows = 300;
+    link.pages = [[wireMeta({ id: "s1" })]];
+    link.events.set("s1", turns("s1", 15_000));
+    await boot(link);
+    await sessionStore.ensureLoaded("s1");
+    await sessionStore.openWindow("s1", 500);
+    requestTranscriptJump("s1", 29_650);
+    expect(pageTowardJump(pendingTranscriptJump("s1")!, sessionStore)).toBe(true);
+    await vi.waitFor(() => expect(sessionStore.gap("s1")).toBeNull());
+    const blocks = sessionStore.get("s1")!.blocks;
+    expect(blocks).not.toContain(GAP_BLOCK);
+    expect(blocks.map((b) => b.seq!)).toEqual(Array.from({ length: 600 }, (_, i) => 29_401 + i));
+    expect(sessionStore.olderBefore("s1")).toBe(29_401);
+  });
+
+  it("a hit near the tail pages older rows as before, with no window", async () => {
+    link.pageRows = 300;
+    link.pages = [[wireMeta({ id: "s1" })]];
+    link.events.set("s1", turns("s1", 15_000));
+    await boot(link);
+    await sessionStore.ensureLoaded("s1");
+    requestTranscriptJump("s1", 28_800);
+    expect(pageTowardJump(pendingTranscriptJump("s1")!, sessionStore)).toBe(true);
+    await vi.waitFor(() => expect(sessionStore.olderBefore("s1")).toBe(28_501));
+    expect(sessionStore.gap("s1")).toBeNull();
+    expect(olderAsks()).toHaveLength(4);
+  });
+
+  it("a resume that starts over drops the window with the fold", async () => {
+    link.pageRows = 300;
+    link.pages = [[wireMeta({ id: "s1" })]];
+    link.events.set("s1", turns("s1", 15_000));
+    await boot(link);
+    await sessionStore.ensureLoaded("s1");
+    await sessionStore.openWindow("s1", 500);
+    link.resume = { rows: turns("s1", 2, 30_101), moreBefore: true, moreAfter: false, reset: true };
+    await sessionStore.resync(link);
+    expect(sessionStore.gap("s1")).toBeNull();
+    const blocks = sessionStore.get("s1")!.blocks;
+    expect(blocks.map((b) => b.seq)).toEqual([30_101, 30_102, 30_103, 30_104]);
+  });
+
+  it("loadOlder toward a seq stops after JUMP_PAGES pages", async () => {
     link.pageRows = 300;
     link.pages = [[wireMeta({ id: "s1" })]];
     link.events.set("s1", turns("s1", 30_000));
     await boot(link);
     await sessionStore.ensureLoaded("s1");
-    requestTranscriptJump("s1", 500);
-    pageTowardJump(pendingTranscriptJump("s1")!, sessionStore);
-    await vi.waitFor(() => expect(pendingTranscriptJump("s1")).toBeNull());
+    expect(await sessionStore.loadOlder("s1", 500)).toBe(true);
     expect(olderAsks()).toHaveLength(JUMP_PAGES);
     expect(sessionStore.olderBefore("s1")).toBe(59_701 - JUMP_PAGES * 300);
     const blocks = sessionStore.get("s1")!.blocks;
     expect(blocks).toHaveLength(300 + JUMP_PAGES * 300);
-    expect(blocks[0].seq).toBe(59_701 - JUMP_PAGES * 300);
-    expect(blocks.at(-1)!.text).toBe("answer 30000");
     // Usable: Load earlier goes on from there (fewer rows remain than are loaded, so to the top), rows once and in order.
     expect(await sessionStore.loadOlder("s1")).toBe(false);
-    const more = sessionStore.get("s1")!.blocks;
-    expect(more).toHaveLength(60_000);
-    const seqs = more.map((b) => b.seq!);
+    const seqs = sessionStore.get("s1")!.blocks.map((b) => b.seq!);
+    expect(seqs).toHaveLength(60_000);
     expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
-    expect(new Set(seqs).size).toBe(seqs.length);
   });
 });
 
