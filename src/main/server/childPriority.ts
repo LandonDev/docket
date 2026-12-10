@@ -31,20 +31,45 @@ const hasIonice = (): boolean => (ioniceHere ??= existsSync(IONICE))
 
 const TASKSET = '/usr/bin/taskset'
 
+const BASH = '/bin/bash'
+let bashHere: boolean | undefined
+const hasBash = (): boolean => (bashHere ??= existsSync(BASH))
+
+/**
+ * Closes every descriptor from `$1` up, then execs the rest. On Linux libuv forks and execs keeping every descriptor
+ * not marked close-on-exec, and Electron's main holds ~45 of them that are not (Chromium's .pak and ICU maps, the Local
+ * Storage leveldb LOCK, /dev/shm buffers, Mojo socket pairs); its own launcher closes them, node's does not. Without
+ * this every harness held all of them for its life. bash's `{f}>&-` closes by number (dash stops at 9); the glob's
+ * own descriptor is gone by the time the loop runs, and closing it again is silent. About 0.6 ms a start.
+ */
+export const CLOSE_FDS = 'k=$1; shift; for f in /proc/self/fd/*; do f=${f##*/}; [ "$f" -ge "$k" ] && exec {f}>&-; done; exec "$@"'
+
+/** The closer's argv, keeping descriptors below `keep` (stdio, and any extra a caller hands on, as display.ts's fd 3). */
+export const closeFdsPrefix = (keep = 3): string[] => [BASH, '-c', CLOSE_FDS, 'tc-close', String(keep)]
+
 /**
  * What a lowered child may take beyond its kind's priority: `cpus`, a CPU list for `taskset -c` ("26-31"), keeps it
  * and what it forks on those CPUs alone (the Windows VM's engines, plan stage 8). Linux only; elsewhere it is ignored.
+ * `keepFds`: on Linux every inherited descriptor from this number up is closed before the child runs (default 3,
+ * stdio alone; `false` keeps them all). The Mac's libuv spawns with POSIX_SPAWN_CLOEXEC_DEFAULT and leaks none.
  */
 export interface LowerOptions {
   cpus?: string
+  keepFds?: number | false
 }
 
 /** The argv a kind's child starts under, before its own command. */
 export function lowerPrefix(kind: LoweredKind, platform: NodeJS.Platform = process.platform, ionice: boolean = platform === 'linux' && hasIonice(), o: LowerOptions = {}): string[] {
   if (platform === 'win32') return []
+  const close = platform === 'linux' && o.keepFds !== false && hasBash() ? closeFdsPrefix(o.keepFds) : []
   const pin = o.cpus && platform === 'linux' ? [TASKSET, '-c', o.cpus] : []
   const io = ionice ? [IONICE, '-c', ...(IDLE_IO.includes(kind) ? ['3'] : ['2', '-n', '7'])] : []
-  return [...pin, ...io, 'nice', '-n', String(NICE_LEVEL)]
+  return [...close, ...pin, ...io, 'nice', '-n', String(NICE_LEVEL)]
+}
+
+/** How many descriptors a spawn's stdio hands the child: those below it are the child's own and stay open. */
+export function stdioCount(stdio: SpawnOptions['stdio']): number {
+  return Array.isArray(stdio) ? Math.max(3, stdio.length) : 3
 }
 
 /** A command as it starts lowered: the prefix's first word becomes the file. */
@@ -66,7 +91,9 @@ export function spawnLowered(kind: LoweredKind, lower: LowerOptions = {}): typeo
     const opts = ((plain ? options : args) ?? {}) as SpawnOptions
     // A path that is not there starts plain, so its ENOENT reaches the caller as before (under nice it would be an exit 127).
     const missing = file.includes('/') && !existsSync(resolve(String(opts.cwd ?? ''), file))
-    const c = missing ? { file, args: argv } : lowerCommand(kind, file, argv, undefined, lower)
+    // `shell: true` joins the argv into one line, which the closer's script would not survive.
+    const keepFds = opts.shell ? false : (lower.keepFds ?? stdioCount(opts.stdio))
+    const c = missing ? { file, args: argv } : lowerCommand(kind, file, argv, undefined, { ...lower, keepFds })
     const child = nodeSpawn(c.file, c.args, opts)
     placeLowered(child.pid)
     return child

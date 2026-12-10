@@ -3,9 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { NICE_LEVEL } from '@shared/bashMarks'
-import { LOWERED, lowerCommand, lowerPrefix, placeLowered, setupCgroupSplit, spawnLowered, SPLIT, type LoweredKind } from './childPriority'
+import { spawn } from 'node:child_process'
+import { closeFdsPrefix, LOWERED, lowerCommand, lowerPrefix, placeLowered, setupCgroupSplit, spawnLowered, SPLIT, stdioCount, type LoweredKind } from './childPriority'
 
 const NICE = ['nice', '-n', String(NICE_LEVEL)]
+const CLOSE = closeFdsPrefix(3)
+const KEEP_ALL = { keepFds: false } as const
 const IO: Record<LoweredKind, string[]> = {
   harness: ['/usr/bin/ionice', '-c', '2', '-n', '7'],
   mcp: ['/usr/bin/ionice', '-c', '2', '-n', '7'],
@@ -19,8 +22,9 @@ const IO: Record<LoweredKind, string[]> = {
 
 describe('the prefix each lowered kind starts under', () => {
   it.each(LOWERED)('%s: ionice then nice on Linux, nice alone without ionice or on the Mac, nothing on Windows', (kind) => {
-    expect(lowerPrefix(kind, 'linux', true)).toEqual([...IO[kind], ...NICE])
-    expect(lowerPrefix(kind, 'linux', false)).toEqual(NICE)
+    expect(lowerPrefix(kind, 'linux', true, KEEP_ALL)).toEqual([...IO[kind], ...NICE])
+    expect(lowerPrefix(kind, 'linux', false, KEEP_ALL)).toEqual(NICE)
+    expect(lowerPrefix(kind, 'linux', true)).toEqual([...CLOSE, ...IO[kind], ...NICE])
     expect(lowerPrefix(kind, 'darwin')).toEqual(NICE)
     expect(lowerPrefix(kind, 'win32')).toEqual([])
   })
@@ -31,16 +35,50 @@ describe('the prefix each lowered kind starts under', () => {
   })
 
   it('pins a child to its CPUs with taskset before the prefix, on Linux alone', () => {
-    expect(lowerPrefix('browser', 'linux', true, { cpus: '26-31' })).toEqual(['/usr/bin/taskset', '-c', '26-31', ...IO.browser, ...NICE])
-    expect(lowerPrefix('browser', 'linux', false, { cpus: '26-31' })).toEqual(['/usr/bin/taskset', '-c', '26-31', ...NICE])
+    expect(lowerPrefix('browser', 'linux', true, { cpus: '26-31' })).toEqual([...CLOSE, '/usr/bin/taskset', '-c', '26-31', ...IO.browser, ...NICE])
+    expect(lowerPrefix('browser', 'linux', false, { cpus: '26-31', keepFds: false })).toEqual(['/usr/bin/taskset', '-c', '26-31', ...NICE])
     expect(lowerPrefix('browser', 'darwin', false, { cpus: '26-31' })).toEqual(NICE)
     expect(lowerPrefix('browser', 'win32', false, { cpus: '26-31' })).toEqual([])
-    expect(lowerCommand('browser', '/tools/relay-engine', ['--fps', '60'], 'linux', { cpus: '26-31' })).toEqual({
+    expect(lowerCommand('browser', '/tools/relay-engine', ['--fps', '60'], 'linux', { cpus: '26-31', keepFds: false })).toEqual({
       file: '/usr/bin/taskset',
       args: ['-c', '26-31', ...(process.platform === 'linux' && existsSync('/usr/bin/ionice') ? IO.browser : []), ...NICE, '/tools/relay-engine', '--fps', '60']
     })
     // no list: the argv of today
-    expect(lowerPrefix('browser', 'linux', true, {})).toEqual([...IO.browser, ...NICE])
+    expect(lowerPrefix('browser', 'linux', true, {})).toEqual([...CLOSE, ...IO.browser, ...NICE])
+  })
+
+  it('closes inherited descriptors first on Linux, keeping those a spawn hands on', () => {
+    expect(lowerPrefix('harness', 'linux', false, { keepFds: 4 })).toEqual([...closeFdsPrefix(4), ...NICE])
+    expect(lowerPrefix('harness', 'darwin', false, { keepFds: 4 })).toEqual(NICE)
+    expect(stdioCount('pipe')).toBe(3)
+    expect(stdioCount(['ignore', 'pipe', 'pipe'])).toBe(3)
+    expect(stdioCount(['ignore', 'pipe', 'pipe', 'pipe'])).toBe(4)
+    expect(stdioCount(undefined)).toBe(3)
+  })
+})
+
+/** Which of the probe's descriptors are open in a command started under `prefix`, from a parent that left 9 and 12 open. */
+async function openProbes(prefix: string[], probes = [3, 9, 12]): Promise<number[]> {
+  const check = `for f in ${probes.join(' ')}; do [ -e /proc/self/fd/$f ] && echo $f; done; true`
+  const child = spawn('/bin/bash', ['-c', 'exec 9</dev/null 12</dev/null 3</dev/null; exec "$@"', 'parent', ...prefix, '/bin/sh', '-c', check], { stdio: ['ignore', 'pipe', 'inherit'] })
+  let out = ''
+  child.stdout.on('data', (d: Buffer) => (out += d.toString()))
+  await new Promise((resolve) => child.once('close', resolve))
+  return out.split('\n').filter(Boolean).map(Number)
+}
+
+describe.runIf(process.platform === 'linux')('the descriptor closer (Linux)', () => {
+  it('a child of a leaky parent keeps every descriptor without it', async () => {
+    expect(await openProbes([])).toEqual([3, 9, 12])
+  })
+
+  it('closes everything from 3 up', async () => {
+    expect(await openProbes(closeFdsPrefix(3))).toEqual([])
+    expect(await openProbes(lowerPrefix('harness'))).toEqual([])
+  })
+
+  it('keeps what a spawn hands on below its stdio count', async () => {
+    expect(await openProbes(closeFdsPrefix(4))).toEqual([3])
   })
 })
 
@@ -184,6 +222,14 @@ describe('spawnLowered', () => {
   it('starts a missing path plain, so the caller still sees its ENOENT', async () => {
     const child = spawnLowered('harness')('/nonexistent/bin', [], { stdio: 'ignore' })
     await expect(new Promise((_, reject) => child.once('error', reject))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it.runIf(process.platform === 'linux')('the child is the command itself, and a fourth stdio entry reaches it', async () => {
+    const child = spawnLowered('harness')('/bin/sh', ['-c', 'echo $$; [ -e /proc/self/fd/3 ] && echo has3; true'], { stdio: ['ignore', 'pipe', 'ignore', 'pipe'] })
+    let out = ''
+    child.stdout!.on('data', (d: Buffer) => (out += d.toString()))
+    await new Promise((resolve) => child.once('close', resolve))
+    expect(out.trim().split('\n')).toEqual([String(child.pid), 'has3'])
   })
 
   it('starts a real command under the prefix, as itself', async () => {
