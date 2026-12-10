@@ -31,7 +31,7 @@ export interface TrayServer {
     drop(who: string): void
     /** he pressed the master's row: a failure it holds is seen */
     ack(hostId: string, id: string): void
-    snapshot(now?: number): { rows: MasterRow[]; down: string[] }
+    snapshot(now?: number): { rows: MasterRow[]; away: string[] }
     onChange(listener: () => void): () => void
   }
   store: { getSetting(key: string): string | null | undefined; setSetting(key: string, value: string): void }
@@ -134,8 +134,8 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
 
   const popUp = (): void => {
     if (!tray || !server) return
-    const { rows, down } = server.masters.snapshot()
-    const items = trayMenu(rows, { app: APP_NAME, down, watchedFrom: watchedFrom(), masters: holding })
+    const { rows, away } = server.masters.snapshot()
+    const items = trayMenu(rows, { app: APP_NAME, away, watchedFrom: watchedFrom(), masters: holding })
     tray.popUpContextMenu(Menu.buildFromTemplate(trayTemplate(items, { master: (sessionId, hostId) => pressed(sessionId, hostId), open: () => openWindow(null), stopWatching: () => server?.watchers?.stop() })))
   }
 
@@ -212,8 +212,8 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
   if (!app.isPackaged) {
     ipcMain.handle('debug:tray', () => {
       if (!server || !tray) return null
-      const { rows, down } = server.masters.snapshot()
-      return { lit, bounds: tray.getBounds(), items: trayMenu(rows, { app: APP_NAME, down, watchedFrom: watchedFrom(), masters: holding }) }
+      const { rows, away } = server.masters.snapshot()
+      return { lit, bounds: tray.getBounds(), items: trayMenu(rows, { app: APP_NAME, away, watchedFrom: watchedFrom(), masters: holding }) }
     })
     ipcMain.handle('debug:tray-open', (_e, sessionId: unknown, hostId: unknown) => {
       if (typeof sessionId !== 'string') return openWindow(null)

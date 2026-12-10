@@ -436,7 +436,7 @@
   `POST /stream` plays a bursty turn with a growing Edit and live edits.
 - Settings (thread 5): `ios/TempCode/Sources/Shell/{SettingsView,HostsView,
   AddEnvironmentSheet,SettingsStyles}.swift` are the SwiftUI alone; every
-  word they say (`ConnectionWord`, `HostFix`, `HostBuildLine`,
+  word they say (`HostState`, `ConnectionWord`, `HostFix`, `HostBuildLine`,
   `HostPushWord`, the `Capability` titles) and `forgetHost` (which sends
   `remote.push.unregister` on the host before removing the key) live in the
   client package's `Shell/HostPresentation.swift` with their tests; the
@@ -896,7 +896,7 @@
   as `fitLine`, the tiers and `pageRows` with sub-masters under their
   master), plus `loading` (bones while no row is known and a host in
   reach, or on its first connection, has not answered). Ages are the
-  board's `MasterBoard.ageWords`, "No link to <host>" the desktop's.
+  board's `MasterBoard.ageWords`; a host whose link is down says its one state's sentence ("The box is offline").
   `eta` is carried and not drawn. The feed: `Client/Masters.swift`.
   Each `EnvironmentClient` keeps `masters` (`MastersHeard`: the briefs as
   last heard, `answered`, the seen failures) for the app's run, a host
@@ -1374,7 +1374,7 @@ threads (a run by hand on the box).
   capsule. The desktop sends on the press (landed/M14.md); the phone
   follows phone-outbox.html.
 - **Before the wait: the link, then the owner's check** (M1b). With no
-  link the press is refused at once and says "Not connected to <host>" in
+  link the press is refused at once and says "<host> is offline" in
   its own line (the list's capsule, the detail's state line, the inline
   line under a transcript's act); nothing is asked or written. Then
   `PressGates` (app, Work/PressGates.swift) asks Touch ID, Face ID or the
@@ -2337,7 +2337,7 @@ read, operate, approve, admin, combined, device, pending and revoked keys;
 KeyMayTests holds the Swift table to that file. A row marked **Gated**
 asks the owner's check (`PressGates`, Touch ID, Face ID or the passcode)
 once per attempt before it goes or starts its wait, after the link (no
-link: "Not connected to <host>" at once); a key that may not press sees no
+link: "<host> is offline" at once); a key that may not press sees no
 press and so no check. A file in a place others
 can open, or a mail's file, also takes the word approve (files/policy.ts):
 the host's `can` list per place says so and `FilesRules.offers` reads it.
@@ -2755,3 +2755,17 @@ reader still parses on main when it paints from memory.
   (`registry.prepare`).
 - Save to TempCode's targets file is read and written on one utility queue (`ShareBridge.files`), and an
   unchanged open workspace writes nothing.
+
+## A computer's one state (plan two, lane H2, 2026-12-10)
+
+The phone and the iPad say a computer's state as the desktop does (docs/DESIGN.md "A computer's state"):
+`HostState` (TempCodeClient/Shell/HostState.swift) folds this phone's link (`EnvironmentStatus`) with the box's
+presence of a relayed host, and `words(now:time:)` gives the word, the sentence, a detail with its time and the
+dot's tone. `EnvironmentClient.hostState` is a client's. `ConnectionWord` and `ConnectionSentence` are thin readers
+of it; `ConnectionFact` is gone (`HostState.fact`, `ConnectionRetry.offered`). Every dot is `HostDot(state:)`
+(Hosts/HostDot.swift); `HomeHostDot` and `ConnectionDot` are gone. A row's name reads muted by `isQuiet`. Search
+skips a host that cannot take work and its foot says the state's word (`SearchHostFoot.State.away`); Work's lines
+name hosts away in one sentence (`ComputersState.awayWords`); the board's wait on a link says the host's sentence
+(`MasterBoard.causeWords` `hostSaid`). `RelayRefusal` says a gone link as "The Mac is offline", whatever time the
+box's wire carries. Tests: HostStateTests.swift, and the presentation, relay, search and press tests that read it;
+`lib/hostWordsGuard.test.ts` refuses the retired wordings in every Swift source of ios/ (tests left out).

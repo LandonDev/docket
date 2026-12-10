@@ -115,8 +115,11 @@ struct MasterHost {
     let mayRun: Bool
     let client: EnvironmentClient?
 
-    /// "No link to the box": the menu bar item's words where the age stood.
-    var noLink: String { "No link to \(nameInLine(name))" }
+    /// "The box is offline", "Mac mini is asleep": its one state's sentence where the age stood, as the menu bar's.
+    var noLink: String {
+        guard let state = client?.hostState, !state.link.takesWork else { return HostState(name: name, link: .offline(since: nil, why: nil)).words().sentence }
+        return state.words().sentence
+    }
 }
 
 /// One master: its title with its workspace after it, then its status with that status's age at the end. Under

@@ -129,7 +129,7 @@ import TempCodeContract
         #expect(answer.rows.count == 2)
         #expect(answer.hosts == [
             SearchHostFoot(environmentId: "mac", name: "Mac", state: .answered(ms: 320)),
-            SearchHostFoot(environmentId: "box", name: "box", state: .offline)
+            SearchHostFoot(environmentId: "box", name: "box", state: .away("offline"))
         ])
     }
 
@@ -191,7 +191,7 @@ import TempCodeContract
         #expect(head.branch == "feature")
         #expect(head.worktree)
         #expect(head.host == "box")
-        #expect(answer.hosts.map(\.state) == [.offline, .answered(ms: 0)])
+        #expect(answer.hosts.map(\.state) == [.away("offline"), .answered(ms: 0)])
     }
 
     @Test func `every row id is unique across hosts and kinds`() {
@@ -250,8 +250,10 @@ import TempCodeContract
             SearchHostFoot(environmentId: "box", name: "box", state: .answered(ms: 1234))
         ]
         #expect(SearchRows.footLine(feet) == "Mac 320 ms, box 1.2 s")
-        #expect(SearchRows.footLine([feet[0], SearchHostFoot(environmentId: "box", name: "box", state: .offline)]) == "Mac 320 ms, box offline")
+        #expect(SearchRows.footLine([feet[0], SearchHostFoot(environmentId: "box", name: "box", state: .away("offline"))]) == "Mac 320 ms, box offline")
         #expect(SearchRows.footLine([feet[0], SearchHostFoot(environmentId: "box", name: "box", state: .failed)]) == "Mac 320 ms, box failed")
+        // A skipped host says its one state's word, lowered mid-line.
+        #expect(SearchRows.footLine([feet[0], SearchHostFoot(environmentId: "mini", name: "Mac mini", state: .away("asleep"))]) == "Mac 320 ms, Mac mini asleep")
     }
 
     @Test(arguments: [(320, "320 ms"), (1234, "1.2 s"), (12000, "12.0 s"), (0, "0 ms"), (999, "999 ms"), (1050, "1.1 s")])

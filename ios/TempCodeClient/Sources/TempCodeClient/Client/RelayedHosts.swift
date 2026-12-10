@@ -237,11 +237,11 @@ public enum RelayWords {
         return TimeFormat.stamp(ms, now: now, calendar: calendar)
     }
 
-    /// The row's dim line, with no subject (the row's title is the host):
+    /// The row's dim line, with no subject (the row's title is the host), the one state's detail mid-line:
     /// nil when available; "screen saver on" while a passwordless saver is
     /// up (still available: screen work dismisses it); "locked since 9:14 AM"
     /// (or "locked" before the phone saw the move), "asleep" or
-    /// "unreachable since 9:14 AM".
+    /// "offline since 9:14 AM".
     public static func rowLine(_ presence: HostPresence, lockedSince: Int?, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String? {
         switch RelayState(presence) {
         case .available:
@@ -252,7 +252,7 @@ public enum RelayWords {
         case .asleep:
             return "asleep"
         case .unreachable:
-            return "unreachable since \(since(presence.since, now: now, calendar: calendar, locale: locale))"
+            return "offline since \(since(presence.since, now: now, calendar: calendar, locale: locale))"
         }
     }
 
@@ -275,31 +275,9 @@ public enum RelayWords {
         return "\(head) since \(since(lockedSince, now: now, calendar: calendar, locale: locale))"
     }
 
-    /// The status line while the lane is held: "Mac mini is unreachable since 9:14 AM".
-    public static func heldLine(_ presence: HostPresence, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
-        "\(subject(presence).capitalisedFirst) is unreachable since \(since(presence.since, now: now, calendar: calendar, locale: locale))"
-    }
-
-    /// "Reconnecting to Mac mini…"
-    public static func reconnecting(_ presence: HostPresence) -> String {
-        "Reconnecting to \(subject(presence))…"
-    }
-
-    /// The status line's words for a relayed host, or nil to let the line say
-    /// what it says for any host: the reconnect names the host, and a lane
-    /// the carrier holds (the link is down) says so. One place, so the Retry
-    /// rule (`showsRetry`) and the words agree.
-    @MainActor
-    public static func statusLine(for client: EnvironmentClient, status: EnvironmentStatus, now: Date = .now) -> String? {
-        guard client.environment.isRelayed, let presence = client.presence else { return nil }
-        switch status.transport {
-        case .connecting, .reconnecting:
-            return reconnecting(presence)
-        case .offline where status.halt == nil && RelayState(presence) == .unreachable:
-            return heldLine(presence, now: now)
-        default:
-            return nil
-        }
+    /// The status line while the lane is held, the one state's sentence: "Mac mini is offline".
+    public static func heldLine(_ presence: HostPresence) -> String {
+        HostState(name: subject(presence), link: .offline(since: Double(presence.since), why: nil)).words().sentence
     }
 
     /// A held relayed lane has no Retry: the box retries the link, the lane retries itself.
@@ -314,8 +292,9 @@ public enum RelayWords {
 /// The typed line a relayed call came back with, parsed from the wire's
 /// words (contract-relay.ts `relayRefusal`, `linkDownText`):
 /// `unavailable: the Mac is locked`, `unavailable: the Mac is asleep`,
-/// `unavailable: the Mac is unreachable since 09:14` or
-/// `linkDown: the Mac is unreachable since 09:14`.
+/// `unavailable: the Mac is unreachable` with the time it went, or the
+/// same after `linkDown: ` for a call the drop cut. `line` says it in the
+/// one state's words: "The Mac is offline".
 public struct RelayRefusal: Sendable, Hashable {
     public enum Kind: Sendable, Hashable {
         case locked, asleep, unreachable, linkDown
@@ -347,12 +326,18 @@ public struct RelayRefusal: Sendable, Hashable {
             kind = .asleep
         } else if words.contains("locked") {
             kind = .locked
-        } else if words.contains("unreachable") {
+        } else if words.contains("unreachable") || words.contains("offline") {
             kind = .unreachable
         } else {
             return nil
         }
-        line = words.capitalisedFirst
+        // The wire's gone link (contract-relay.ts `relayRefusal`, `linkDownText`) is said in the one state's words,
+        // without its 24-hour time: "The Mac is offline".
+        if kind == .unreachable || kind == .linkDown, let gone = words.range(of: " is unreachable") ?? words.range(of: " is offline") {
+            line = String(words[..<gone.lowerBound]).capitalisedFirst + " is offline"
+        } else {
+            line = words.capitalisedFirst
+        }
     }
 }
 

@@ -148,8 +148,8 @@ import TempCodeContract
         #expect(outcome.results["mac:host:a"] == .done("Queued in LifeOS"))
         #expect(outcome.results["mac:host:p"] == .done("Posted"))
         #expect(outcome.head == "Sent 1, queued 1 in LifeOS")
-        outcome.fail(host: "box", "Not connected to Box", of: press)
-        #expect(outcome.reason("box:host:c") == "Not connected to Box")
+        outcome.fail(host: "box", "Box is offline", of: press)
+        #expect(outcome.reason("box:host:c") == "Box is offline")
         #expect(outcome.head == "Sent 1, queued 1 in LifeOS, 1 not sent")
         // A host's answer for a ref it was not asked about changes nothing.
         outcome.take(host: "box", [DecisionResult(ref: .host(.init(id: "zz")), ok: true)], of: press)
@@ -329,7 +329,7 @@ import TempCodeContract
             _ = try await ledger.runMany(.outboxDiscard, host: "box", hostName: "Box", items: [("host:a", "1")], linked: false) { 1 }
             Issue.record("a press with no link went")
         } catch {
-            #expect(ActionError.wrap(error).message == "Not connected to Box")
+            #expect(ActionError.wrap(error).message == "Box is offline")
         }
         #expect(ledger.pending.presses.isEmpty)
     }

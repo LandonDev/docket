@@ -6,90 +6,37 @@ import TempCodeContract
 /// SwiftUI and every word here has a test. Value code throughout; only
 /// `forgetHost` touches the registry and runs on the main actor.
 
-/// A computer's state in one word or short phrase: the Computers row's
-/// second line. The detail's status row says the whole sentence
-/// (`ConnectionSentence`).
+/// A computer's state in one word, a row's second line and a dot's VoiceOver value: the one state's word
+/// (`HostState.words`), "Online" where a quiet dot says it.
 public enum ConnectionWord {
-    public static func text(for status: EnvironmentStatus) -> String {
-        switch status.transport {
-        case .open: "Connected"
-        case .connecting: status.attempts > 0 ? "Not answering" : "Connecting…"
-        // A suspended socket is the app's own rest in the background: it reconnects as the app comes forward.
-        case .reconnecting, .suspended: "Reconnecting…"
-        case .offline:
-            switch status.halt {
-            case .identityChanged?: "Another computer"
-            case .contractMismatch?: "Needs an update"
-            case nil: "Offline"
-            }
-        case .unauthorized: "Refuses this key"
-        }
+    public static func text(for status: EnvironmentStatus, presence: HostPresence? = nil) -> String {
+        HostState(name: "", status: status, presence: presence).words().shown
     }
 }
 
-/// A computer's connection as one sentence, in the desktop's words
-/// (src/renderer/src/lib/connection/degraded.ts `linkWords`): "Reconnecting
-/// to the box in 5 s", "The box no longer accepts this key", "The box is
-/// offline", the name raised at a sentence's start. `now` keeps the countdown honest. The host's own error text
-/// never shows: the phone says what it knows, not what the socket printed.
+/// A computer's state as one sentence that names it, the desktop's `hostWords` sentence: "Reconnecting to the box
+/// in 5 s", "The box no longer lets this phone in", "The box is offline". `now` keeps the countdown honest. The
+/// host's own error text never shows: the phone says what it knows, not what the socket printed.
 public enum ConnectionSentence {
-    public static func text(name: String, status: EnvironmentStatus, now: Date) -> String {
-        let start = nameAtStart(name)
-        let inLine = nameInLine(name)
-        let wait = status.nextRetryAt.map { max(0, Int(($0 / 1000 - now.timeIntervalSince1970).rounded())) } ?? 0
-        switch status.transport {
-        case .open:
-            return "Connected"
-        case .connecting:
-            return status.attempts > 0 && wait > 0 ? "\(start) did not answer; retrying in \(wait) s" : "Connecting to \(inLine)…"
-        case .reconnecting:
-            return wait > 0 ? "Reconnecting to \(inLine) in \(wait) s" : "Reconnecting to \(inLine)…"
-        case .suspended:
-            return "Reconnecting to \(inLine)…"
-        case .offline:
-            switch status.halt {
-            case .identityChanged?: return "\(start) is not the host this computer paired with"
-            case .contractMismatch(let app, let host)?: return host > app ? "\(start) is newer than this app" : "\(start) is older than this app"
-            case nil: return "\(start) is offline"
-            }
-        case .unauthorized:
-            return "\(start) no longer accepts this key"
-        }
+    public static func text(name: String, status: EnvironmentStatus, presence: HostPresence? = nil, now: Date) -> String {
+        HostState(name: name, status: status, presence: presence).words(now: now).sentence
     }
 
     /// Whether the sentence counts down, so its view ticks each second.
     public static func ticks(_ status: EnvironmentStatus) -> Bool {
-        (status.transport == .reconnecting || status.transport == .connecting) && status.nextRetryAt != nil
+        HostState(name: "", status: status).ticks
     }
 }
 
-/// A computer's link with no name in it, for a row that already names the computer (Home's host card): the
-/// desktop's `linkFact` (src/renderer/src/lib/connection/degraded.ts), "Reconnecting…", "Offline", "No longer
-/// accepts this key". `ConnectionSentence` stays the one sentence where nothing else names it.
-public enum ConnectionFact {
-    /// Home's host card offers Retry only where a retry can start something: never while the link is already
-    /// connecting (the desktop's connection line draws none then), nor for a refused key (that card offers Sign In Again).
-    public static func offersRetry(_ status: EnvironmentStatus) -> Bool {
+/// Home's host card offers Retry only where a retry can start something: never while the link is already
+/// connecting (the desktop's connection line draws none then), nor for a refused key (that card offers Sign In Again).
+public enum ConnectionRetry {
+    public static func offered(_ status: EnvironmentStatus) -> Bool {
         status.transport != .connecting && status.transport != .unauthorized
     }
-
-    public static func text(for status: EnvironmentStatus) -> String {
-        switch status.transport {
-        case .open: "Connected"
-        case .connecting: "Connecting…"
-        case .reconnecting, .suspended: "Reconnecting…"
-        case .offline:
-            switch status.halt {
-            case .identityChanged?: "Not the host this computer paired with"
-            case .contractMismatch?: "Needs an update"
-            case nil: "Offline"
-            }
-        case .unauthorized: "No longer accepts this key"
-        }
-    }
 }
 
-/// A computer's name inside a sentence, as the desktop says it (src/renderer/src/lib/hostWords.ts `nameInLine`):
+/// A computer's name inside a sentence, as the desktop says it (src/shared/hostState.ts `nameInLine`):
 /// "The box" reads "the box", "This Mac" reads "this Mac"; a name of its own ("Studio Mac") stays as it is.
 public func nameInLine(_ name: String) -> String {
     let lowered = name.dropFirst(4).first.map(\.isLowercase) == true && name.hasPrefix("The ")
@@ -100,49 +47,6 @@ public func nameInLine(_ name: String) -> String {
 public func nameAtStart(_ name: String) -> String {
     guard let first = name.first else { return name }
     return first.uppercased() + name.dropFirst()
-}
-
-/// One tone rule for every dot that means "a host's link", the desktop's
-/// `hostTone` (src/renderer/src/lib/threadMove.ts): five tones, then the
-/// relay's three over an open lane for a host the box relays (Home's and the
-/// Hosts list's dot). The app gives each its colour (Hosts/HostDot.swift).
-public enum HostTone: Sendable, Equatable {
-    /// Open and fresh.
-    case fresh
-    /// Open, not yet re-listed.
-    case stale
-    /// Connecting, reconnecting, suspended.
-    case busy
-    /// Offline.
-    case away
-    /// The key was refused.
-    case refused
-    /// Relayed and open: its screen is locked.
-    case locked
-    /// Relayed and open: it sleeps.
-    case asleep
-    /// Relayed and open: the box cannot reach it.
-    case unreachable
-
-    public init(_ status: EnvironmentStatus) {
-        switch status.transport {
-        case .open: self = status.fresh ? .fresh : .stale
-        case .connecting, .reconnecting, .suspended: self = .busy
-        case .offline: self = .away
-        case .unauthorized: self = .refused
-        }
-    }
-
-    /// The link's own tone, overridden by the relay's state only while the lane to the box is open.
-    public init(_ status: EnvironmentStatus, relay: RelayState?) {
-        guard status.transport == .open, let relay else { self.init(status); return }
-        switch relay {
-        case .locked: self = .locked
-        case .asleep: self = .asleep
-        case .unreachable: self = .unreachable
-        case .available: self.init(status)
-        }
-    }
 }
 
 /// `env_Ab3k…9xQz`: the id's prefix, its first four and last four characters.

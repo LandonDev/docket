@@ -132,7 +132,7 @@ public enum ComputersState: Equatable, Sendable {
     }
 
     /// The Work hosts away, named under live tiles in one quiet line, so a list that shows one computer's tiles
-    /// never reads as every computer's ("Not connected to Mac.").
+    /// never reads as every computer's ("Mac is offline.").
     public static func away(_ hosts: [Host]) -> [String] {
         hosts.filter { !$0.linked }.map(\.name)
     }
@@ -143,6 +143,14 @@ public enum ComputersState: Equatable, Sendable {
         failure.localizedCaseInsensitiveContains(host)
             ? "Computers did not load. \(failure)"
             : "Computers on \(host) did not load. \(failure)"
+    }
+
+    /// The computers away, said once in their one state's words (`awaySentence`, the desktop's `awayWords`): "The box
+    /// is offline", "Mac mini is asleep and the box is offline". One Work counts away whose own link still reads open
+    /// is said offline.
+    public static func awayWords(_ hosts: [HostState]) -> String {
+        let away = hosts.map { $0.link.takesWork ? HostState(name: $0.name, link: .offline(since: nil, why: nil)) : $0 }
+        return awaySentence(away) ?? ""
     }
 
     /// "The box", "The box and Mac": the hosts named in one line.

@@ -19,7 +19,7 @@ import Testing
         notices.seen(a!.id)
         #expect(notices.shown(wait: nil)?.text == "Sent 1")
         // A new press's start clears only its own kind, the refusal before a wait; results stay.
-        notices.refuse("Not connected to Mac")
+        notices.refuse("Mac is offline")
         notices.refuse(nil)
         #expect(notices.shown(wait: nil)?.text == "Sent 1")
         // An empty sum is no result.

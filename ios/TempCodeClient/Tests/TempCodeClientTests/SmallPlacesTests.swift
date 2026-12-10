@@ -241,7 +241,7 @@ import TempCodeContract
     /// with the time of the rows kept for it, its ends did not come, or several by name.
     @Test func connectionsNameEveryHostTheyMissed() {
         #expect(Connections.missedLine([]) == nil)
-        #expect(Connections.missedLine([(name: "The box", why: .away, keptAt: nil)]) == "Not connected to the box.")
+        #expect(Connections.missedLine([(name: "The box", why: .away, keptAt: nil)]) == "The box is offline.")
         #expect(Connections.missedLine([(name: "The box", why: .failed("It did not answer in time"), keptAt: "2:10 PM")])
                 == "The box did not answer: It did not answer in time. Showing what it said at 2:10 PM.")
         #expect(Connections.missedLine([(name: "Mac", why: .lapses, keptAt: nil)]) == "Mac did not say what ends soon.")

@@ -1,6 +1,7 @@
 import type { MasterBriefs } from '@shared/contract-batch'
 import { ackMaster, adoptBrief, dropDirect, foldMasterPush, foldOut, masterRows, nextExpiry, reconcileThreads, type MasterPush, type MasterRow, type MastersByHost } from '@shared/mastersMenu'
 import type { MastersState } from '@shared/mastersRules'
+import { hostState, hostWords } from '@shared/hostState'
 
 /**
  * Every linked host's masters, held in the main process for the menu bar
@@ -16,11 +17,19 @@ import type { MastersState } from '@shared/mastersRules'
  * (`master-line`), here and over a link alike. Off (the setting, or no tray) it
  * holds nothing and every push is dropped at the first line.
  */
+/** A down host's one state as a sentence: this computer's own link to it is all the main process knows of it. */
+export const awaySaid = (host: WatchedHost): string =>
+  hostWords(hostState({ id: host.id, name: host.name, link: { transport: host.refused ? 'unauthorized' : 'offline', downSince: host.downSince ?? null } })).sentence
+
 export interface WatchedHost {
   id: string
   name: string
   /** its link is up now (this host's own row always is) */
   up: boolean
+  /** its link was refused (the key), so it is signed out rather than offline */
+  refused?: boolean
+  /** when its link left open */
+  downSince?: number | null
 }
 
 export interface MastersWatchDeps {
@@ -140,11 +149,12 @@ export class MastersWatch {
     return () => this.listeners.delete(listener)
   }
 
-  /** The rows now, and the names of the hosts out of reach that hold some. A read: it changes nothing. */
-  snapshot(now = this.now()): { rows: MasterRow[]; down: string[] } {
-    // A host out of reach keeps its rows as last heard, without a finish: that time is from when it was heard.
+  /** The rows now, and for each host whose link is down that holds some, its one state's sentence ("The box is offline",
+   *  "Mac mini no longer lets this computer in"; src/shared/hostState.ts). A read: it changes nothing. */
+  snapshot(now = this.now()): { rows: MasterRow[]; away: string[] } {
+    // A host whose link is down keeps its rows as last heard, without a finish: that time is from when it was heard.
     const away = this.deps.hosts().filter((h) => !h.up)
-    return { rows: masterRows(this.held, now, undefined, new Set(away.map((h) => h.id))), down: away.filter((h) => (this.held.get(h.id)?.size ?? 0) > 0).map((h) => h.name) }
+    return { rows: masterRows(this.held, now, undefined, new Set(away.map((h) => h.id))), away: away.filter((h) => (this.held.get(h.id)?.size ?? 0) > 0).map(awaySaid) }
   }
 
   /**

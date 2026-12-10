@@ -219,7 +219,7 @@ Read the file a task touches before changing that subject.
   (src/shared/computerKind.ts). `own` is admin less a deny list (src/shared/ownCaps.ts names every admin row; never on a key
   row, held while the binding says so), and the giver's fence (`ownFenceRefusal`) waits for his switch (pc-setup.md). A Mac keeps Docket open at login and after a crash through a login agent and a marker
   (src/main/keeper.ts, `keeper.set`; never under the real app's label from a test). A computer's state is one fold and one
-  wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`, lib/hostState.ts; the guard lib/hostWordsGuard.test.ts).
+  wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`, lib/hostState.ts; the phone's `HostState`; the guard lib/hostWordsGuard.test.ts, ios/ too).
   One status a sync kind: each leg's `SyncStatus` rides the `sync` host-facts part, the box answers `sync.status`,
   `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per
   platform (src/shared/readiness.ts), drawn by computers/Ready.tsx; `scripts/mac/first-setup.sh` the `sudo` part of a Mac's first setup. [docs/agents/several-computers.md](docs/agents/several-computers.md)

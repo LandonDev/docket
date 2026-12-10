@@ -121,7 +121,7 @@ struct WorkspaceScreen: View {
                             EmptyState("No Work Chats", icon: .bubbleLeftAndBubbleRight)
                         } else {
                             EmptyState("No Work Chats", icon: .bubbleLeftAndBubbleRight,
-                                       detail: "Not connected to \(WorkSearch.nameInLine(ComputersState.names(away))).")
+                                       detail: "\(awayWords(away, of: model.registry.ordered)).")
                         }
                     }
                 } else if screen == nil {
@@ -189,7 +189,7 @@ struct WorkspaceScreen: View {
 
     /// The Work computers as Work Chats waits on them: listed once its first thread list landed, failed while its
     /// last list did not finish, away while it cannot answer (Home's trouble rule, or a relayed computer asleep or
-    /// out of reach).
+    /// offline).
     private var workChatsHosts: [HomeSections.WorkChatsHost] {
         let now = Date()
         return model.registry.ordered.filter { $0.work.isOn }.map { client in

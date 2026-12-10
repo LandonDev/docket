@@ -59,7 +59,7 @@ import TempCodeContract
         let mac = SearchHostFoot(environmentId: "a", name: "Mac", state: .answered(ms: 120))
         let box = SearchHostFoot(environmentId: "b", name: "box", state: .failed)
         let mini = SearchHostFoot(environmentId: "c", name: "Mac mini", state: .failed)
-        let away = SearchHostFoot(environmentId: "d", name: "PC", state: .offline)
+        let away = SearchHostFoot(environmentId: "d", name: "PC", state: .away("offline"))
         #expect(SearchStatus.of(paired: 2, open: 2, connecting: 0, queryLength: 4, searching: false, answered: true, hosts: [box, mini]) == .failed(["box", "Mac mini"]))
         #expect(SearchStatus.of(paired: 3, open: 2, connecting: 0, queryLength: 4, searching: false, answered: true, hosts: [mac, box, away]) == .noResultsFailed(["box"]))
         #expect(SearchStatus.of(paired: 2, open: 1, connecting: 0, queryLength: 4, searching: false, answered: true, hosts: [mac, away]) == .noResults)

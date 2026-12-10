@@ -522,7 +522,7 @@ struct LiveServerTests {
             try? await Task.sleep(for: .seconds(3))
             #expect(client.status.transport == .offline)
             #expect(client.status.attempts == 0)
-            #expect(client.status.lastError == RelayWords.heldLine(row, now: .now))
+            #expect(client.status.lastError == RelayWords.heldLine(row))
             #expect(client.status.lastHello == nil)
             await client.stop()
         }

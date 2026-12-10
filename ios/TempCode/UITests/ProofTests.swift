@@ -18,8 +18,9 @@ final class ProofTests: XCTestCase {
 
         let host = app.cells.matching(identifier: "environment-row").firstMatch
         XCTAssertTrue(host.waitForExistence(timeout: 60), "the paired host never appeared")
-        let connected = host.staticTexts["Connected"]
-        XCTAssertTrue(connected.waitForExistence(timeout: 60), "the host never connected")
+        // Online is the quiet dot alone (docs/DESIGN.md "A computer's state"): the row's word goes once it connects.
+        let connecting = host.staticTexts["Connecting…"]
+        wait(for: [expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: connecting)], timeout: 60)
         keep(app, "01-hosts")
 
         host.tap()

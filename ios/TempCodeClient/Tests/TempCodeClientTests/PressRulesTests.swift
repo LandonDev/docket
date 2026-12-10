@@ -133,7 +133,7 @@ import TempCodeContract
         let got14 = out.leaving(press(), linked: false)
         #expect(!got14)
         #expect(out.presses.isEmpty)
-        #expect(PendingPresses.notConnected("Mac") == "Not connected to Mac")
+        #expect(PendingPresses.notConnected("Mac") == "Mac is offline")
     }
 
     @Test func `a double tap leaves once`() {

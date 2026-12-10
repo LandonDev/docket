@@ -16,17 +16,17 @@ private let hostOlder = HaltReason.contractMismatch(app: 4, host: 3)
 @Suite("ConnectionWord")
 struct ConnectionWordTests {
     @Test(arguments: [
-        (status(.open), "Connected"),
+        (status(.open), "Online"),
         (status(.connecting), "Connecting…"),
-        (status(.connecting, attempts: 1), "Not answering"),
+        (status(.connecting, attempts: 1), "Reconnecting…"),
         (status(.reconnecting), "Reconnecting…"),
         (status(.offline), "Offline"),
-        (status(.offline, halt: identityChanged), "Another computer"),
+        (status(.offline, halt: identityChanged), "Offline"),
         (status(.offline, halt: hostNewer), "Needs an update"),
-        (status(.unauthorized), "Refuses this key"),
+        (status(.unauthorized), "Signed out"),
         (status(.suspended), "Reconnecting…"),
     ])
-    func `one word per transport state`(status: EnvironmentStatus, word: String) {
+    func `one word per transport state, the one state's`(status: EnvironmentStatus, word: String) {
         #expect(ConnectionWord.text(for: status) == word)
     }
 }
@@ -37,21 +37,23 @@ struct ConnectionSentenceTests {
     private let now = Date(timeIntervalSince1970: 1000)
 
     @Test(arguments: [
-        (status(.open), "Connected"),
+        (status(.open), "Online"),
         (status(.connecting), "Connecting to the box…"),
-        (status(.connecting, attempts: 2, retryAt: 1_005_000), "The box did not answer; retrying in 5 s"),
+        (status(.connecting, attempts: 2, retryAt: 1_005_000), "Reconnecting to the box in 5 s"),
         (status(.reconnecting, retryAt: 1_005_000), "Reconnecting to the box in 5 s"),
         (status(.reconnecting, retryAt: 999_000), "Reconnecting to the box…"),
         (status(.reconnecting), "Reconnecting to the box…"),
         (status(.suspended), "Reconnecting to the box…"),
         (status(.offline), "The box is offline"),
-        (status(.offline, halt: identityChanged), "The box is not the host this computer paired with"),
+        (status(.offline, halt: identityChanged), "The box is not the host this phone paired with"),
         (status(.offline, halt: hostNewer), "The box is newer than this app"),
         (status(.offline, halt: hostOlder), "The box is older than this app"),
-        (status(.unauthorized), "The box no longer accepts this key"),
+        (status(.unauthorized), "The box no longer lets this phone in"),
     ])
     func `the desktop's sentence per state`(status: EnvironmentStatus, text: String) {
-        #expect(ConnectionSentence.text(name: "The box", status: status, now: now) == text)
+        ThisDevice.$forced.withValue(.phone) {
+            #expect(ConnectionSentence.text(name: "The box", status: status, now: now) == text)
+        }
     }
 
     @Test func `a name opens a sentence raised and sits inside one lowered`() {

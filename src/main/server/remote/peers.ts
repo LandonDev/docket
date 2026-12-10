@@ -67,6 +67,10 @@ export class PeerLink {
   private connecting: Promise<void> | null = null
   attempts = 0
   connected = false
+  /** When the link last left open (or first failed to open); null while it is open or before any try. */
+  downSince: number | null = null
+  /** The host refused this computer's key (its ticket, or a revoke on the open socket); cleared when a link opens. */
+  refused = false
   lastError: string | null = null
   lastSyncAt: number | null = null
   /** What the host said it runs in its last hello (release number, version, commit, platform). */
@@ -110,15 +114,21 @@ export class PeerLink {
         this.attempts = 0
         this.recovering = false
         this.lastError = null
+        this.downSince = null
+        this.refused = false
         this.route = { url: route.url, kind: route.kind }
         this.log(connectedLine(this.env.name, route.kind, extensions))
         this.events.onOpen?.(this.env.id, this.workspaceSnapshot())
         return
       } catch (err) {
         this.lastError = err instanceof Error ? err.message : String(err)
-        if (err instanceof HostError && err.reason === 'unauthorized') this.events.onRefused?.(this.env.id)
+        if (err instanceof HostError && err.reason === 'unauthorized') {
+          this.refused = true
+          this.events.onRefused?.(this.env.id)
+        }
       }
     }
+    this.downSince ??= Date.now()
     this.scheduleRetry()
   }
 
@@ -201,13 +211,16 @@ export class PeerLink {
         if (this.ws !== ws) return
         this.ws = null
         this.connected = false
+        this.downSince = Date.now()
         this.route = null
         // Each request still out was sent: an answer lost, not a refusal (Sol R17-S1).
         this.failPending(new PeerCallDropped(this.env.id, `${this.env.name} went offline: it closed the socket with the call out`))
         this.log(`${this.env.name}: closed (${code})`)
         this.events.onClose?.(this.env.id, code)
-        if (code === KEY_REVOKED) this.lastError = 'key revoked'
-        else {
+        if (code === KEY_REVOKED) {
+          this.lastError = 'key revoked'
+          this.refused = true
+        } else {
           this.recovering = true
           this.scheduleRetry()
         }

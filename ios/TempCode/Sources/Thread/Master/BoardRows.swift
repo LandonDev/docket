@@ -68,7 +68,9 @@ struct BoardThreadRow: View, Equatable {
 
     var body: some View {
         let row = placed.row
-        let line = MasterBoard.line(placed, hostName: hostName, named: named) { MasterBoard.clockTime($0) }
+        // A wait on the link says the host's one state where this phone finds it cannot take work ("Mac mini is asleep").
+        let hostSaid = client.map(\.hostState).flatMap { $0.link.takesWork ? nil : $0.words().sentence } ?? ""
+        let line = MasterBoard.line(placed, hostName: hostName, named: named, hostSaid: hostSaid) { MasterBoard.clockTime($0) }
         let due = times ? MasterBoard.due(placed.digest?.eta?.at, now: now) : nil
         let clock = due ?? MasterBoard.clock(placed, now: now)
         // The quieter facts belong to the line of what it runs; a thread that posted a status has said where it stands.

@@ -427,11 +427,12 @@ export type TrayItem =
 
 /**
  * The menu: the masters that need him, a rule, the rest, then a line for
- * each host out of reach (its rows stay as they were last heard) and the
- * door to the window. No counts and no headings: a row that needs him says
+ * each host whose link is down, in its one state's sentence ("The box is
+ * offline", src/shared/hostState.ts; its rows stay as they were last heard),
+ * and the door to the window. No counts and no headings: a row that needs him says
  * what he must do, in the status vocabulary's words ("Needs you", "Gate failed").
  */
-export function trayMenu(rows: readonly MasterRow[], opts: { app: string; down?: readonly string[]; watchedFrom?: readonly string[]; masters?: boolean }): TrayItem[] {
+export function trayMenu(rows: readonly MasterRow[], opts: { app: string; away?: readonly string[]; watchedFrom?: readonly string[]; masters?: boolean }): TrayItem[] {
   const items: TrayItem[] = []
   // Watched from elsewhere comes first: the sign (docs/agents/live-video.md "The sign"), with his Stop
   const watched = watchedLine(opts.watchedFrom ?? [])
@@ -449,7 +450,7 @@ export function trayMenu(rows: readonly MasterRow[], opts: { app: string; down?:
   items.push(...rest.map(item))
   if (rows.length === 0) items.push({ kind: 'note', label: 'No masters at work' })
   items.push({ kind: 'separator' })
-  for (const name of opts.down ?? []) items.push({ kind: 'note', label: `No link to ${name}` })
+  for (const said of opts.away ?? []) items.push({ kind: 'note', label: said })
   items.push({ kind: 'open', label: `Open ${opts.app}` })
   return items
 }

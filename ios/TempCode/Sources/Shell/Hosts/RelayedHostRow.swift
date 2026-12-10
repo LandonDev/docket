@@ -41,18 +41,19 @@ struct RelayedHostDetailView: View {
         let status = client.status
         let presence = client.presence
         let lockedSince = client.stateSince
-        // A held lane's status text already says "unreachable since …"; the line under it says nothing twice.
+        // A held lane's status text already says it is offline; the line under it says nothing twice.
         let held = client.relayState == .unreachable
         List {
             // 1. Status: the lane, and the computer's presence under it.
             Section {
                 HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-                    ConnectionDot(status: status, relay: client.relayState)
+                    HostDot(state: client.hostState)
+                        .centredOnFirstLine(side: Layout.dotSize, base: Layout.dotSize)
                         .frame(width: Layout.markWidth)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        ConnectionStatusText(name: environment.name, status: status)
+                        ConnectionStatusText(state: client.hostState)
                             .textStep(.title)
                             .lineLimit(2)
                         PresenceLine { now in

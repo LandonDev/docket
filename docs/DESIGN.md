@@ -1075,7 +1075,9 @@ holds their host verbs, and is shown, disabled with its word, in Move to…
 and the composer's host picker: never left out. "Out of reach", "Not
 connected to…", "No link to…", "unreachable since" and "no longer accepts
 this key" are retired; lib/hostWordsGuard.test.ts refuses them in every
-file of the renderer. Several computers away in one line say it as one
+file of the renderer and every Swift source of ios/. The phone and the iPad
+fold and say the same state (ios/TempCodeClient `HostState`, docs/IOS-DESIGN.md
+"Two hosts"), and the Mac's menu bar item says a down host's sentence. Several computers away in one line say it as one
 sentence (`awaySentence`): "The box and Studio are offline", "Mac mini
 is asleep and the box is offline".
 

@@ -426,14 +426,14 @@ private struct HostFootRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(client.environment.name)
-                    .textStep(.title, tint: HomeHostDot.quiet(client) ? Ink.muted : nil)
+                    .textStep(.title, tint: client.hostState.isQuiet ? Ink.muted : nil)
                     .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
                 slots.hostSubline?(client)
             }
             Spacer(minLength: Layout.rowGap)
             slots.hostTrailing?(client)
                 .frame(height: glyph)
-            HomeHostDot(client: client)
+            HostDot(state: client.hostState)
                 .frame(width: Layout.markWidth, height: glyph)
         }
         .padding(.vertical, Layout.rowVertical)
@@ -457,48 +457,3 @@ struct NoHostsView: View {
     }
 }
 
-/// A computer's link dot on Home and its notice: the host tone (`HostTone`),
-/// but amber only where he is needed, which a link coming back is not. While
-/// it connects or reconnects the dot is muted; a locked screen is the faint
-/// quiet dot (a locked Mac the box relays still answers every call the phone
-/// makes, `RelayState`).
-struct HomeHostDot: View {
-    let client: EnvironmentClient
-
-    /// Away, asleep or out of reach: the row reads quiet.
-    static func quiet(_ client: EnvironmentClient) -> Bool {
-        switch HostTone(client.status, relay: client.relayState) {
-        case .fresh, .stale, .locked: false
-        case .busy, .away, .refused, .asleep, .unreachable: true
-        }
-    }
-
-    /// A link that failed (a refused key, a computer the box cannot reach): the failure mark, not a dot.
-    static func failed(_ tone: HostTone) -> Bool {
-        tone == .refused || tone == .unreachable
-    }
-
-    /// The tone's colour with the quiet states quiet.
-    static func color(_ tone: HostTone) -> Color {
-        switch tone {
-        case .busy: Ink.muted
-        case .locked: Ink.faint
-        default: tone.color
-        }
-    }
-
-    var body: some View {
-        let tone = HostTone(client.status, relay: client.relayState)
-        Group {
-            if Self.failed(tone) {
-                Glyph(.exclamationmarkCircle, size: .small)
-                    .foregroundStyle(Tint.destructive)
-            } else {
-                Circle()
-                    .fill(Self.color(tone))
-                    .frame(width: Layout.dotSize, height: Layout.dotSize)
-            }
-        }
-        .accessibilityLabel(ConnectionWord.text(for: client.status))
-    }
-}

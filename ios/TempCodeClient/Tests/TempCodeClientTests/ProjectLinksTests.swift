@@ -87,13 +87,14 @@ private let platformOf: @Sendable (String) -> String? = { platforms[$0] }
 }
 
 @Suite struct HostKindTests {
-    @Test(arguments: [("darwin", HostKind.mac), ("linux", .server), (nil, .server)] as [(String?, HostKind)])
+    @Test(arguments: [("darwin", HostKind.mac), ("win32", .pc), ("linux", .server), (nil, .server)] as [(String?, HostKind)])
     func `a Mac by its platform, anything else a server`(platform: String?, kind: HostKind) {
         #expect(HostKind(platform: platform) == kind)
     }
 
     @Test func `draws a laptop for a Mac and a rack for a server`() {
         #expect(HostKind.mac.symbol == "laptopcomputer")
+        #expect(HostKind.pc.symbol == "desktopcomputer")
         #expect(HostKind.server.symbol == "server.rack")
     }
 }

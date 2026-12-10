@@ -241,7 +241,7 @@ public enum Connections {
             return "\(names.dropLast().joined(separator: ", ")) and \(names.last!) were not checked."
         }
         let line = switch one.why {
-        case .away: "Not connected to \(WorkSearch.nameInLine(one.name))."
+        case .away: "\(ComputersState.awayWords([HostState(name: one.name, link: .offline(since: nil, why: nil))]))."
         case .failed(let words) where words.isEmpty: "\(one.name) did not answer."
         case .failed(let words): "\(one.name) did not answer: \(words.hasSuffix(".") ? words : words + ".")"
         case .lapses: "\(one.name) did not say what ends soon."

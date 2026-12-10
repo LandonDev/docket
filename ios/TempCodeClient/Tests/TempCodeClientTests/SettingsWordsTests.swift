@@ -38,7 +38,7 @@ struct AwayWordsTests {
         #expect(AwayWords.section(away: false, read: .waiting, transport: .open) == .waiting)
         #expect(AwayWords.section(away: true, read: .failed("The box did not answer."), transport: .open) == .failed("The box did not answer."))
         #expect(AwayWords.section(away: nil, read: .unsupported, transport: .open) == .unsupported)
-        // Out of reach: whatever is held.
+        // Offline: whatever is held.
         #expect(AwayWords.section(away: false, read: .answered, transport: .offline) == .unreachable)
         #expect(AwayWords.section(away: true, read: .waiting, transport: .unauthorized) == .unreachable)
         #expect(AwayWords.Section.switches(on: false).answered)

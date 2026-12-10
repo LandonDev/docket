@@ -643,11 +643,12 @@ describe('trayMenu', () => {
     ])
   })
 
-  it('says so with no masters at work, and names a host out of reach', () => {
-    expect(trayMenu([], { app: 'Docket', down: ['The box'] })).toEqual([
+  it('says so with no masters at work, and a down host in its one state', () => {
+    expect(trayMenu([], { app: 'Docket', away: ['The box is offline', 'Mac mini no longer lets this computer in'] })).toEqual([
       { kind: 'note', label: 'No masters at work' },
       { kind: 'separator' },
-      { kind: 'note', label: 'No link to The box' },
+      { kind: 'note', label: 'The box is offline' },
+      { kind: 'note', label: 'Mac mini no longer lets this computer in' },
       { kind: 'open', label: 'Open Docket' }
     ])
   })

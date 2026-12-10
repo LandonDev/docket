@@ -106,13 +106,16 @@ extension MasterBoard {
     /// a sibling, a slot or the link; for a limit the model's name alone
     /// ("Fable 5.2 limit"), since the limit's own row says until when.
     /// `fallback` is the thread's own detail ("Waiting for Home"), used where
-    /// the wait names no title of its own.
-    public static func causeWords(_ wait: BoardWait, model: String, fallback: String = "", hostName: String = "", time: (Int) -> String) -> String {
+    /// the wait names no title of its own. A wait on the link to a host this phone also finds unable to take work says
+    /// that host's one state (`hostSaid`: "Mac mini is asleep", "Reconnecting to the box…"), as the desktop's does.
+    public static func causeWords(_ wait: BoardWait, model: String, fallback: String = "", hostName: String = "", hostSaid: String = "", time: (Int) -> String) -> String {
         switch wait.kind {
         case .limit:
             return model.isEmpty ? "Usage limit" : "\(model) limit"
         case .sibling where (wait.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !fallback.isEmpty:
             return fallback
+        case .hostLink where !hostSaid.isEmpty:
+            return hostSaid
         case .hostLink:
             return waitWords(BoardWait(kind: .hostLink, host: wait.host ?? hostName), time: time)
         default:
@@ -845,9 +848,9 @@ extension MasterBoard {
     /// `named` is the row's host where another linked host draws the same glyph (`namedHost`): a line with words
     /// that is not toned says it after the run fact ("on Mac mini"), a slot wait in its own words, and a wait for
     /// the link names it already. A question, an approval, a failure and a pick keep their words alone.
-    public static func line(_ placed: Placed, hostName: String? = nil, named: String = "", time: (Int) -> String) -> BoardLine {
+    public static func line(_ placed: Placed, hostName: String? = nil, named: String = "", hostSaid: String = "", time: (Int) -> String) -> BoardLine {
         let named = named.trimmingCharacters(in: .whitespacesAndNewlines)
-        let line = lineOf(placed, hostName: hostName, named: named, time: time)
+        let line = lineOf(placed, hostName: hostName, named: named, hostSaid: hostSaid, time: time)
         let said = placed.group == .waiting && (placed.wait?.kind == .slot || placed.wait?.kind == .hostLink)
         guard !named.isEmpty, !line.detail.isEmpty, !line.toned, !said else { return line }
         return BoardLine(state: line.state, word: line.word, detail: line.detail, toned: line.toned, own: line.own, place: "on \(named)")
@@ -873,14 +876,14 @@ extension MasterBoard {
         platform.map { HostKind(platform: $0) }
     }
 
-    private static func lineOf(_ placed: Placed, hostName: String?, named: String, time: (Int) -> String) -> BoardLine {
+    private static func lineOf(_ placed: Placed, hostName: String?, named: String, hostSaid: String, time: (Int) -> String) -> BoardLine {
         let status = rowStatus(placed, time: time)
         let own = placed.row.meta?.isMaster == true ? (summaryLine(placed.digest) ?? "") : ""
         switch placed.group {
         case .waiting:
             // A slot wait names its host in its own words.
             let wait = placed.wait.map { $0.kind == .slot && !named.isEmpty ? BoardWait(kind: .slot, host: named) : $0 }
-            let cause = wait.map { causeWords($0, model: ModelName.short(placed.row.model), fallback: status.state == .queued ? status.detail : "", hostName: hostName ?? "", time: time) } ?? status.detail
+            let cause = wait.map { causeWords($0, model: ModelName.short(placed.row.model), fallback: status.state == .queued ? status.detail : "", hostName: hostName ?? "", hostSaid: hostSaid, time: time) } ?? status.detail
             return BoardLine(state: .queued, word: nil, detail: cause, toned: false)
         case .landed:
             // "Landed 9:31 PM" is the clock's to say; what is left is a summary, or nothing. The heading says only

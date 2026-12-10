@@ -433,7 +433,7 @@ private func untilSettled(_ answers: inout AsyncStream<SearchAnswer>.AsyncIterat
             HostProgress(environmentId: "c", name: "C", state: .skipped, detail: "offline"),
             HostProgress(environmentId: "d", name: "D", state: .failed, detail: "boom")
         ])
-        #expect(feet.map(\.state) == [.searching(ms: 300), .answered(ms: 1200), .offline, .failed])
+        #expect(feet.map(\.state) == [.searching(ms: 300), .answered(ms: 1200), .away("offline"), .failed])
         #expect(SearchRows.footLine(feet) == "A …, B 1.2 s, C offline, D failed")
     }
 }
@@ -466,7 +466,7 @@ private func untilSettled(_ answers: inout AsyncStream<SearchAnswer>.AsyncIterat
         let first = try #require(await answers.next())
         #expect(first.query == "hello type:thread,file")
         #expect(first.rows.map(\.id) == ["thread:box:b1", "hit:box:b1:4"])
-        #expect(feet(first) == ["mac": .searching(ms: 0), "box": .searching(ms: 300), "laptop": .offline])
+        #expect(feet(first) == ["mac": .searching(ms: 0), "box": .searching(ms: 300), "laptop": .away("offline")])
         #expect(first.hosts.map(\.environmentId) == ["mac", "box", "laptop"])
 
         await clock.advance(ms: 900)
@@ -484,7 +484,7 @@ private func untilSettled(_ answers: inout AsyncStream<SearchAnswer>.AsyncIterat
         await threads.resume("mac", .success(SessionSearchResult(hits: [SessionSearchHit(sessionId: "m1", seq: 2, role: .user, snippet: "hello mac", ts: 1, rank: -9)], truncated: true)))
         let last = try #require(await answers.next())
         #expect(last.rows.map(\.id) == ["thread:mac:m1", "hit:mac:m1:2", "thread:box:b1", "hit:box:b1:4", "phead:box:p", "file:box:/work/app/src/a.ts:3:1", "more"])
-        #expect(feet(last) == ["mac": .answered(ms: 1300), "box": .answered(ms: 1200), "laptop": .offline])
+        #expect(feet(last) == ["mac": .answered(ms: 1300), "box": .answered(ms: 1200), "laptop": .away("offline")])
         #expect(await answers.next() == nil)
     }
 
@@ -576,7 +576,7 @@ private func untilSettled(_ answers: inout AsyncStream<SearchAnswer>.AsyncIterat
         let stream = CrossHostSearch.run(raw: "hello", scope: .files, targets: [box, laptop], pairs: pairs, clock: ManualClock(), now: { now })
         var answers = stream.makeAsyncIterator()
         let only = try #require(await answers.next())
-        #expect(feet(only) == ["box": .answered(ms: 1), "laptop": .offline])
+        #expect(feet(only) == ["box": .answered(ms: 1), "laptop": .away("offline")])
         #expect(only.rows.isEmpty)
         #expect(await answers.next() == nil)
     }

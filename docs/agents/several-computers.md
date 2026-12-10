@@ -514,12 +514,23 @@ rail's Hosts menu (`awayWordOf`). The right panel's subagent rows, the Inbox, de
 links and column draw `HostGlyph`, whose label is the one state's. Readers that fold states themselves re-read on
 `useHostStatesKey`, which moves only when a computer's state does, never on its load; `useHostWord(id)` is the word a
 row that names the computer says. `linkMarkOf`, a second wording no surface read, is gone, and
-lib/hostWordsGuard.test.ts now reads every file of the renderer. The phone and the tray are H2. Not yet folded, since
-no lane sends them: an update waiting, agent apps, what needs him, sync.
+lib/hostWordsGuard.test.ts now reads every file of the renderer. Not yet folded, since no lane sends them: an update
+waiting, agent apps, what needs him, sync.
+
+Lane H2 carried it to the phone, the iPad and the tray. ios/TempCodeClient/…/Shell/HostState.swift is the fold and the
+words in Swift (`HostState`, `HostWords`, the four-tone `HostTone`, `awaySentence`), read from the phone's own link and,
+for a host the box relays, the box's presence over an open or held lane; `EnvironmentClient.hostState` is a client's.
+One `HostDot` draws every dot (the green one is gone), `HostKind` gains the desktop glyph for a PC, and the Computers
+rows, Home's host card, the status line, the composer's block line, the board's wait on a link, search's foot, Work's
+away lines and the Masters page say its words. The box's relay refusal keeps its wire text for older phones; the phone
+says it as "The Mac is offline" (`RelayRefusal`). The phone has no host facts yet, so it says no "In use". The menu bar
+item's line for a host whose link is down is its sentence (mastersWatch.ts `awaySaid`, from `PeerLink.refused` and
+`downSince`). The guard reads every Swift source of ios/ too.
 
 **Tests.** src/shared/hostState.test.ts (the fold and the words as tables, `awaySentence`), lib/hostState.dom.test.tsx
 (one computer's push re-renders its rows alone; the feed; `hostWord`, `hostStatesKey`, `awayWordOf`),
-lib/hostWordsGuard.test.ts (the whole renderer), useMasterModel.test.ts, boardModel.test.ts and rowBody.test.ts (a
+lib/hostWordsGuard.test.ts (the whole renderer and ios/), HostStateTests.swift (the phone's fold and words),
+mastersMenu.test.ts and mastersWatch.test.ts (the tray's lines), useMasterModel.test.ts, boardModel.test.ts and rowBody.test.ts (a
 row's host), lib/crossHostSearch.test.ts, and the dom tests of MasterView, MastersView, LoadView, ComputersView,
 Updates and ComputerPage, the dom tests of HostGlyph,
 DraftHostPicker and ConnectionLine, lib/threadMove.test.ts, chrome/hostOffline.test.ts; on the host,

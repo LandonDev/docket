@@ -3,7 +3,7 @@ import { MasterBriefSchema, type BatchState, type MasterBrief, type MasterBriefs
 import type { SessionMeta } from '@shared/events'
 import type { MasterPush } from '@shared/mastersMenu'
 import { mastersBrief } from './mastersBrief'
-import { MastersWatch, type WatchedHost } from './mastersWatch'
+import { MastersWatch, awaySaid, type WatchedHost } from './mastersWatch'
 
 const NOW = 1_800_000_000_000
 
@@ -98,7 +98,13 @@ describe('MastersWatch', () => {
     expect(says()).toEqual({ Alpha: true, Bravo: true, Charlie: false })
     hosts[1].up = false
     expect(says()).toEqual({ Alpha: true, Bravo: false, Charlie: false })
-    expect(watch.snapshot().down).toEqual(['The box'])
+    expect(watch.snapshot().away).toEqual(['The box is offline'])
+  })
+
+  it('says a down host in its one state: signed out when its key was refused, else offline', () => {
+    expect(awaySaid({ id: 'box', name: 'The box', up: false })).toBe('The box is offline')
+    expect(awaySaid({ id: 'box', name: 'The box', up: false, downSince: NOW })).toBe('The box is offline')
+    expect(awaySaid({ id: 'mini', name: 'Mac mini', up: false, refused: true })).toBe('Mac mini no longer lets this computer in')
   })
 
   it('holds no finish from before a drop once the link is back, until that link has answered', async () => {
@@ -260,7 +266,7 @@ describe('MastersWatch', () => {
     })
     r.watch.onPeerPush('box', { push: 'resync' })
     await r.settle()
-    expect(r.watch.snapshot()).toMatchObject({ rows: [{ id: 'm1' }], down: ['The box'] })
+    expect(r.watch.snapshot()).toMatchObject({ rows: [{ id: 'm1' }], away: ['The box is offline'] })
   })
 
   it('an answer on its way never replays what a host pushed before it said it shed pushes', async () => {
@@ -302,14 +308,14 @@ describe('MastersWatch', () => {
     await r.settle()
     r.hosts[1].up = false
     r.watch.hostsMoved()
-    expect(r.watch.snapshot()).toMatchObject({ rows: [{ id: 'm1' }], down: ['The box'] })
+    expect(r.watch.snapshot()).toMatchObject({ rows: [{ id: 'm1' }], away: ['The box is offline'] })
     r.hosts.pop()
     // a look alone changes nothing: the rows go when the host is said to have left
     expect(r.watch.snapshot().rows).toHaveLength(1)
     r.changes.mockClear()
     r.watch.hostsMoved()
     expect(r.changes).toHaveBeenCalledTimes(1)
-    expect(r.watch.snapshot()).toEqual({ rows: [], down: [] })
+    expect(r.watch.snapshot()).toEqual({ rows: [], away: [] })
   })
 
   it('a host that does not offer the read holds no rows', async () => {

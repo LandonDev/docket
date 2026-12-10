@@ -381,10 +381,10 @@ private final class Rig: Sendable {
         await rig.socket.start()
         let first = await rig.open(0)
         #expect(await rig.wait(for: .open))
-        await rig.socket.setHostReachable(false, reason: "The Mac is unreachable since 9:14")
+        await rig.socket.setHostReachable(false, reason: "The Mac is offline")
         #expect(await rig.wait(for: .offline))
         let held = await rig.status()
-        #expect(held.lastError == "The Mac is unreachable since 9:14")
+        #expect(held.lastError == "The Mac is offline")
         #expect(held.nextRetryAt == nil)
         #expect(await eventually { first.cancelledWith != nil })
         #expect(await rig.socket.isOpen == false)
@@ -402,8 +402,8 @@ private final class Rig: Sendable {
         await rig.clock.settle()
         #expect(rig.sockets.sockets.count == 1)
         // New words for the same standing (a later `since`) follow.
-        await rig.socket.setHostReachable(false, reason: "The Mac is unreachable since 9:20")
-        #expect(await rig.status().lastError == "The Mac is unreachable since 9:20")
+        await rig.socket.setHostReachable(false, reason: "Mac mini is offline")
+        #expect(await rig.status().lastError == "Mac mini is offline")
     }
 
     @Test func `the carrier saying up tries at once with the count reset`() async throws {

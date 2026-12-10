@@ -1,53 +1,41 @@
 import SwiftUI
 import TempCodeClient
 
-/// The host tone's colours (`HostTone`, the client package's one rule for
-/// every dot that means a host's link): the kit's colours, nothing new.
+/// The host tone's colours (`HostTone`, the one dot rule the desktop shares): the kit's colours, nothing new.
 extension HostTone {
     var color: Color {
         switch self {
-        case .fresh: Tint.success
-        case .stale: Tint.success.opacity(0.5)
-        // Connecting, reconnecting, suspended: the link comes back on its own, so the dot is quiet. Amber means he is needed.
-        case .busy: Tint.quiet
-        case .away: Ink.faint
-        case .refused: Tint.destructive
-        case .locked: Tint.quiet
-        case .asleep: Tint.quiet
-        case .unreachable: Tint.destructive
+        // Online and locked: the quiet dot. No green: a computer that works says nothing.
+        case .quiet: Tint.quiet
+        case .faint: Ink.faint
+        case .amber: Tint.warning
+        case .red: Tint.destructive
         }
-    }
-
-    /// The static cue: the Computers row's word (`ConnectionWord`), for accessibility values.
-    func label(_ status: EnvironmentStatus, now: Date) -> String {
-        ConnectionWord.text(for: status)
     }
 }
 
-/// A host's link as a dot. Cross-fades 150 ms between tones after the first
-/// paint; never on it. VoiceOver reads the state in words.
+/// A computer's one state as a dot (`HostState`, docs/DESIGN.md "A computer's state"). Cross-fades 150 ms between
+/// tones after the first paint; never on it. VoiceOver reads the state's word.
 struct HostDot: View {
-    let status: EnvironmentStatus
+    let state: HostState
     var size: CGFloat = Layout.dotSize
     @State private var painted = false
 
-    private var tone: HostTone { HostTone(status) }
-
     var body: some View {
+        let words = state.words()
         Circle()
-            .fill(tone.color)
+            .fill(words.tone.color)
             .frame(width: size, height: size)
-            .animation(painted ? Motion.crossFade : nil, value: tone)
+            .animation(painted ? Motion.crossFade : nil, value: words.tone)
             .task { painted = true }
-            .accessibilityLabel(tone.label(status, now: .now))
+            .accessibilityLabel(words.shown)
     }
 }
 
-/// The host a thread or agent runs on, as one small monochrome glyph: a
-/// laptop for a Mac, a rack for anything else (the box), from the platform
-/// the host's hello named and the paired environment remembers. Drawn only
-/// when two or more hosts are paired; colour stays for the status dots.
-/// VoiceOver reads "On box".
+/// The host a thread or agent runs on, as one small monochrome glyph: a laptop for a Mac, a desktop for a PC, a
+/// rack for anything else (the box), from the platform the host's hello named and the paired environment
+/// remembers. Drawn only when two or more hosts are paired; colour stays for the status dots. VoiceOver reads
+/// "On box".
 struct HostGlyph: View {
     let environmentId: String
     @Environment(AppModel.self) private var app

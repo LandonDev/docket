@@ -6,17 +6,27 @@ import { RETIRED_HOST_WORDS } from "@shared/hostState";
 /**
  * One wording for a computer's state (src/shared/hostState.ts `hostWords`; docs/DESIGN.md "A computer's state"): seven
  * wordings for "offline" once stood side by side ("Out of reach", "Not connected to…", "No link to…", "unreachable
- * since", "no longer accepts this key"). Plan two's lane H1a moved the first surfaces and H1b the rest of the desktop,
- * so no file of the renderer, code or comment, may say them again; H2 widens the guard to ios/. A test may name them
- * to prove they are gone.
+ * since", "no longer accepts this key"). Plan two's lane H1a moved the first surfaces, H1b the rest of the desktop and
+ * H2 the phone, the iPad and the tray, so no file of the renderer or of ios/, code or comment, may say them again. A
+ * test may name them to prove they are gone, and a test of the box's relay wire may feed its old words in.
  */
 const RENDERER = resolve(__dirname, "..");
+const IOS = resolve(__dirname, "../../../../ios");
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return sources(path);
     return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
+  });
+}
+
+/** Every Swift source of the phone and iPad apps and their packages; tests, generated code and build output left out. */
+function swiftSources(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return /^(\..*|Tests|UITests|Generated|DerivedData)$/.test(name) ? [] : swiftSources(path);
+    return name.endsWith(".swift") ? [path] : [];
   });
 }
 
@@ -33,6 +43,16 @@ describe("the one wording of a computer's state", () => {
       return RETIRED_HOST_WORDS.filter((word) => word.test(text)).map((word) => `${relative(RENDERER, file)}: ${String(word)}`);
     });
     expect(found, "a renderer file says a retired wording; use hostWords (src/shared/hostState.ts)").toEqual([]);
+  });
+
+  it("finds none of the retired wordings in any Swift source of ios/", () => {
+    const swift = swiftSources(IOS);
+    expect(swift.length).toBeGreaterThan(500);
+    const found = swift.flatMap((file) => {
+      const text = readFileSync(file, "utf8");
+      return RETIRED_HOST_WORDS.filter((word) => word.test(text)).map((word) => `${relative(IOS, file)}: ${String(word)}`);
+    });
+    expect(found, "an ios/ source says a retired wording; use HostState's words (ios/TempCodeClient/…/Shell/HostState.swift)").toEqual([]);
   });
 
   it("knows each retired wording when it meets one", () => {

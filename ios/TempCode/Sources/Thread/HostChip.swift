@@ -17,7 +17,7 @@ struct HostChip: View {
                 showing = true
             } label: {
                 HStack(alignment: .center, spacing: 5) {
-                    HostDot(status: client.status, size: 6)
+                    HostDot(state: client.hostState, size: 6)
                     HostGlyph(environmentId: environmentId)
                         .accessibilityHidden(true)
                     Text(client.environment.name)
@@ -33,7 +33,7 @@ struct HostChip: View {
             }
             .buttonStyle(.pressable)
             .accessibilityLabel("Host: \(client.environment.name)")
-            .accessibilityValue(HostTone(client.status).label(client.status, now: .now))
+            .accessibilityValue(client.hostState.words().shown)
             .accessibilityHint("Shows the host's connection")
             .popover(isPresented: $showing, arrowEdge: .top) {
                 HostStatePopover(client: client)
@@ -53,12 +53,12 @@ struct HostStatePopover: View {
         let status = client.status
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                HostDot(status: status)
+                HostDot(state: client.hostState)
                 Text(client.environment.name)
                     .textStep(.title, weight: .semibold)
                     .lineLimit(1)
             }
-            ConnectionStatusText(name: client.environment.name, status: status)
+            ConnectionStatusText(state: client.hostState)
                 .textStep(.meta)
             if retryHelps(status) {
                 PillButton("Retry") { Task { await client.retry() } }

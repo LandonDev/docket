@@ -268,7 +268,7 @@ final class OutboxPresses {
         if let stopped = error as? HeldPress.NotStarted { return SendWait<HeldPress>.line(stopped.why, hostName: "the host") }
         if let lost = error as? HeldPress.GrantLost { return lost.line }
         let words = ActionError.wrap(error).message
-        // "Not connected to Mac" says itself.
+        // "Mac is offline" says itself.
         return words.hasPrefix("Not connected") || words.hasPrefix("Not sent") ? words : "\(prefix): \(words)"
     }
 

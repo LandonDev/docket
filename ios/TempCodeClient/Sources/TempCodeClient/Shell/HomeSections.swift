@@ -215,7 +215,7 @@ public enum HomeSections {
     public nonisolated static let holdMs: Double = 1_500
 
     /// A host that gets a status row: refused or offline at once; between
-    /// retries, or unreachable since launch (connecting with a retry pending),
+    /// retries, or not reached since launch (connecting with a retry pending),
     /// once it has been so for `holdMs` (`awayMs`, how long the transport has
     /// been in its state; nil counts as long enough). A host the box relays
     /// whose relay says it is locked, asleep or unreachable gets no row: its

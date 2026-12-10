@@ -21,8 +21,11 @@ linked to.
   2. a rule, then the other masters at work, each its title with its own
      status line and that line's age under it, "Landing the last three
      lanes, then the gate (4 min ago)";
-  3. a rule, one greyed line per host out of reach that holds rows ("No link
-     to The box"; its rows stay as last heard), and "Open Docket".
+  3. a rule, one greyed line per host whose link is down that holds rows,
+     in its one state's sentence ("The box is offline", "Mac mini no longer
+     lets this computer in"; `awaySaid` in mastersWatch.ts over
+     src/shared/hostState.ts, from the peer link's `refused` and
+     `downSince`; its rows stay as last heard), and "Open Docket".
   With none: "No masters at work". No counts, no headings, no host names on
   a row. Each group is sorted by title, so a row keeps its place between
   looks. A title is cut at 60 characters, at a word (`fitLine`). The line

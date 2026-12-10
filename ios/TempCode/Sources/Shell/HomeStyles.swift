@@ -128,23 +128,3 @@ struct HeaderMenu<Content: View>: View {
         .accessibilityLabel(label)
     }
 }
-
-/// The host in one colour, the host tone (`HostTone`) every host dot shares:
-/// open green (half while not yet re-listed), trying orange, offline gray,
-/// refused red. A host the box relays follows its relay state over an open
-/// lane: locked orange, asleep the quiet gray, unreachable red.
-struct ConnectionDot: View {
-    let status: EnvironmentStatus
-    var relay: RelayState? = nil
-
-    var body: some View {
-        Circle()
-            .fill(color)
-            .frame(width: Layout.dotSize, height: Layout.dotSize)
-            .centredOnFirstLine(side: Layout.dotSize, base: Layout.dotSize)
-            .accessibilityLabel(ConnectionWord.text(for: status))
-    }
-
-    /// The host tone, the thread's dot's too; a relayed host's state over an open lane.
-    private var color: Color { HostTone(status, relay: relay).color }
-}

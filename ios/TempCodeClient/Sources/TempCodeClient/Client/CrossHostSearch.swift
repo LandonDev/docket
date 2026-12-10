@@ -117,9 +117,13 @@ public struct SearchTarget: Sendable {
     public let projects: [ProjectMeta]
     public let workspaces: [WorkspaceMeta]
     public let ask: SearchAsk
+    /// Its one state (`HostState`): one that cannot take work is skipped even over an open link (the box may know it
+    /// asleep or gone first), and the foot says its word.
+    public let state: HostState?
 
-    public init(id: String, name: String, open: Bool, isMac: Bool, sessions: [SessionMeta], projects: [ProjectMeta], workspaces: [WorkspaceMeta], ask: SearchAsk) {
+    public init(id: String, name: String, open: Bool, isMac: Bool, sessions: [SessionMeta], projects: [ProjectMeta], workspaces: [WorkspaceMeta], ask: SearchAsk, state: HostState? = nil) {
         self.id = id
+        self.state = state
         self.name = name
         self.open = open
         self.isMac = isMac
@@ -351,7 +355,7 @@ public struct HostProgress: Sendable, Hashable {
     public var state: State
     /// Milliseconds from the start to the host's last landed source.
     public var elapsedMs: Int
-    /// "offline", or the first error's message.
+    /// A skipped host's one state word, lowered ("offline", "asleep", "signed out"), or the first error's message.
     public var detail: String?
 
     public init(environmentId: String, name: String, state: State, elapsedMs: Int = 0, detail: String? = nil) {
@@ -466,8 +470,9 @@ public nonisolated enum CrossHostSearch {
         var pending: [String: Pending] = [:]
         var sources: [(String, @Sendable () async throws -> Landed)] = []
         for target in asked {
-            guard target.open else {
-                progress[target.id] = HostProgress(environmentId: target.id, name: target.name, state: .skipped, detail: "offline")
+            guard target.open, target.state?.link.takesWork ?? true else {
+                let word = target.state.flatMap { $0.link.takesWork ? nil : $0.words().word?.lowercased() } ?? "offline"
+                progress[target.id] = HostProgress(environmentId: target.id, name: target.name, state: .skipped, detail: word)
                 continue
             }
             let own = sourcesOf(target, text: parsed.text, kinds: kinds)
@@ -974,13 +979,13 @@ public nonisolated enum CrossHostSearch {
 
     /// One foot per host in the order given: `.searching` while asked and
     /// not done, `.answered` when done (never under 1 ms, as the desktop's
-    /// formatSeconds), `.offline` when skipped, `.failed`.
+    /// formatSeconds), `.away` with its state's word when skipped, `.failed`.
     public static func feet(_ progress: [HostProgress]) -> [SearchHostFoot] {
         progress.map { row in
             let state: SearchHostFoot.State = switch row.state {
             case .searching: .searching(ms: row.elapsedMs)
             case .done: .answered(ms: max(1, row.elapsedMs))
-            case .skipped: .offline
+            case .skipped: .away(row.detail ?? "offline")
             case .failed: .failed
             }
             return SearchHostFoot(environmentId: row.environmentId, name: row.name, state: state)

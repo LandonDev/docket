@@ -12,20 +12,27 @@ public struct ProjectCopy: Sendable, Hashable {
     }
 }
 
-/// What a host is, for its glyph: a Mac, or a server (the box). A host whose
+/// What a host is, for its glyph: a Mac, a PC, or a server (the box). A host whose
 /// platform the phone has not heard is a server, as the settings home counts it.
 public enum HostKind: Sendable, Hashable {
     case mac
+    /// A Windows PC: the desktop's `Desktop` glyph.
+    case pc
     case server
 
     public init(platform: String?) {
-        self = platform == "darwin" ? .mac : .server
+        switch platform {
+        case "darwin": self = .mac
+        case "win32": self = .pc
+        default: self = .server
+        }
     }
 
     /// The SF Symbol the glyph draws.
     public var symbol: String {
         switch self {
         case .mac: "laptopcomputer"
+        case .pc: "desktopcomputer"
         case .server: "server.rack"
         }
     }

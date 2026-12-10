@@ -252,8 +252,9 @@ public struct PendingPresses: Codable, Sendable, Hashable {
         init(from decoder: any Decoder) throws { press = try? PendingPress(from: decoder) }
     }
 
-    /// The line where a press would be when its host has no link: refused at once, the item stays.
-    public static func notConnected(_ hostName: String) -> String { "Not connected to \(hostName)" }
+    /// The line where a press would be when its host has no link, in the one state's words ("Mac is offline"):
+    /// refused at once, the item stays.
+    public static func notConnected(_ hostName: String) -> String { HostState(name: hostName, link: .offline(since: nil, why: nil)).words().sentence }
 
     public func press(_ id: String) -> PendingPress? { presses.first { $0.id == id } }
 

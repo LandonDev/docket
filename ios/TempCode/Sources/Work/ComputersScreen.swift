@@ -37,6 +37,15 @@ enum ComputersGlyph {
 /// then a tile per live session, the one that acted last first: the picture at the list's width, live where the host gives a stream and one muted line where it does not;
 /// the thread's title, which opens the thread; what it is doing and where it runs. A tap on the picture opens it full
 /// screen, where Take Over, Hand Back and Stop are.
+/// The computers named away, in their one state's words (`ComputersState.awayWords`): "Mac mini is asleep and the box
+/// is offline".
+@MainActor
+func awayWords(_ names: [String], of clients: [EnvironmentClient]) -> String {
+    ComputersState.awayWords(names.map { name in
+        clients.first { $0.environment.name == name }?.hostState ?? HostState(name: name, link: .offline(since: nil, why: nil))
+    })
+}
+
 struct ComputersScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
@@ -72,7 +81,7 @@ struct ComputersScreen: View {
                 Section {} footer: {
                     // On the column's ground, never the system's footer band (`tcFooter`).
                     Group {
-                        Text("Not connected to \(WorkSearch.nameInLine(ComputersState.names(away))).")
+                        Text("\(awayWords(away, of: clients)).")
                             .textStep(.meta)
                     }
                     .tcFooter()
@@ -90,10 +99,10 @@ struct ComputersScreen: View {
                 case .reading:
                     ProgressView()
                 case .away(let names):
-                    EmptyState("Not Connected to \(WorkSearch.nameInLine(ComputersState.names(names)))", icon: Icon(named: ComputersGlyph.row))
+                    EmptyState(awayWords(names, of: clients), icon: Icon(named: ComputersGlyph.row))
                 case .idle(let away):
                     EmptyState("No Computer in Use", icon: Icon(named: ComputersGlyph.row),
-                               detail: away.isEmpty ? nil : "Not connected to \(WorkSearch.nameInLine(ComputersState.names(away))).")
+                               detail: away.isEmpty ? nil : "\(awayWords(away, of: clients)).")
                 }
             }
         }

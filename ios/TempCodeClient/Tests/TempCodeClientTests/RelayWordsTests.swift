@@ -71,7 +71,7 @@ struct RelayWordsTests {
         #expect(plain(RelayWords.rowLine(presence(screen: "locked"), lockedSince: today914, now: noon, calendar: utc, locale: enUS)) == "locked since 9:14 AM")
         #expect(RelayWords.rowLine(presence(screen: "locked"), lockedSince: nil, now: noon, calendar: utc, locale: enUS) == "locked")
         #expect(RelayWords.rowLine(presence(power: "asleep"), lockedSince: nil, now: noon, calendar: utc, locale: enUS) == "asleep")
-        #expect(plain(RelayWords.rowLine(presence(link: "down", since: today914), lockedSince: nil, now: noon, calendar: utc, locale: enUS)) == "unreachable since 9:14 AM")
+        #expect(plain(RelayWords.rowLine(presence(link: "down", since: today914), lockedSince: nil, now: noon, calendar: utc, locale: enUS)) == "offline since 9:14 AM")
     }
 
     @Test func `the subline names the carrier and adds the presence`() {
@@ -95,13 +95,12 @@ struct RelayWordsTests {
     }
 
     @Test func `the held and reconnecting lines, and the subject per platform`() {
-        #expect(plain(RelayWords.heldLine(presence(link: "down", since: today914), now: noon, calendar: utc, locale: enUS)) == "Studio Mac is unreachable since 9:14 AM")
-        #expect(RelayWords.reconnecting(presence()) == "Reconnecting to Studio Mac…")
+        #expect(RelayWords.heldLine(presence(link: "down", since: today914)) == "Studio Mac is offline")
         // Every host by its name, a Mac too: two Macs never share "the Mac".
         #expect(RelayWords.subject(presence()) == "Studio Mac")
         #expect(plain(RelayWords.stripLine(presence(name: "Mac mini", screen: "locked"), lockedSince: today914 + 11 * 3_600_000 + 37 * 60_000, now: noon, calendar: utc, locale: enUS)) == "Mac mini is locked since 8:51 PM")
         #expect(RelayWords.subject(presence(name: "box", platform: "linux")) == "box")
-        #expect(plain(RelayWords.heldLine(presence(name: "box", platform: "linux", link: "down", since: today914), now: noon, calendar: utc, locale: enUS)) == "Box is unreachable since 9:14 AM")
+        #expect(RelayWords.heldLine(presence(name: "box", platform: "linux", link: "down", since: today914)) == "Box is offline")
     }
 }
 
@@ -116,10 +115,14 @@ struct RelayRefusalTests {
         #expect(asleep?.line == "The Mac is asleep")
         let unreachable = RelayRefusal(message: "unavailable: the Mac is unreachable since 09:14")
         #expect(unreachable?.kind == .unreachable)
-        #expect(unreachable?.line == "The Mac is unreachable since 09:14")
+        // A gone link is said in the one state's words, without the wire's 24-hour time.
+        #expect(unreachable?.line == "The Mac is offline")
         let cut = RelayRefusal(message: "linkDown: the Mac is unreachable since 09:14")
         #expect(cut?.kind == .linkDown)
-        #expect(cut?.line == "The Mac is unreachable since 09:14")
+        #expect(cut?.line == "The Mac is offline")
+        // A box that says it in the one state's words already parses the same.
+        #expect(RelayRefusal(message: "unavailable: Mac mini is offline")?.line == "Mac mini is offline")
+        #expect(RelayRefusal(message: "unavailable: Mac mini is offline")?.kind == .unreachable)
     }
 
     @Test func `anything else is not a relay refusal`() {
@@ -134,7 +137,7 @@ struct RelayRefusalTests {
         let wrapped = ActionError.wrap(TransportError.server(method: "session.send", message: "unavailable: the Mac is asleep"))
         #expect(wrapped == .refused(message: "The Mac is asleep", forbidden: false))
         let cut = ActionError.wrap(TransportError.server(method: "session.list", message: "linkDown: the Mac is unreachable since 09:14"))
-        #expect(cut == .refused(message: "The Mac is unreachable since 09:14", forbidden: false))
+        #expect(cut == .refused(message: "The Mac is offline", forbidden: false))
     }
 }
 
@@ -142,10 +145,10 @@ struct RelayRefusalTests {
 struct RelayBlockTests {
     @Test func `the two blocks say the state and are transient`() {
         #expect(ActionBlock.hostAsleep(subject: "the Mac").text(now: 0) == "The Mac is asleep: reading only until it wakes")
-        #expect(ActionBlock.hostUnreachable(subject: "the Mac", since: "9:14").text(now: 0) == "The Mac is unreachable since 9:14")
+        #expect(ActionBlock.hostOffline(subject: "the Mac").text(now: 0) == "The Mac is offline")
         #expect(ActionBlock.hostAsleep(subject: "box").text(now: 0) == "Box is asleep: reading only until it wakes")
         #expect(ActionBlock.hostAsleep(subject: "the Mac").isTransient)
-        #expect(ActionBlock.hostUnreachable(subject: "the Mac", since: "9:14").isTransient)
+        #expect(ActionBlock.hostOffline(subject: "the Mac").isTransient)
     }
 
     @Test @MainActor func `relayBlock is nil for available and locked, and the composer's line otherwise`() throws {
@@ -156,7 +159,7 @@ struct RelayBlockTests {
         #expect(EnvironmentClient(environment: environment, keys: keys, cache: cache, presence: presence(screen: "locked")).relayBlock == nil)
         #expect(EnvironmentClient(environment: environment, keys: keys, cache: cache, presence: presence(power: "asleep")).relayBlock == .hostAsleep(subject: "Studio Mac"))
         let down = EnvironmentClient(environment: environment, keys: keys, cache: cache, presence: presence(link: "down", since: 0))
-        guard case .hostUnreachable(let subject, _)? = down.relayBlock else {
+        guard case .hostOffline(let subject)? = down.relayBlock else {
             Issue.record("a down link should block as unreachable")
             return
         }

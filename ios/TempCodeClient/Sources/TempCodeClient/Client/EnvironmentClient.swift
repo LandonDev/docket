@@ -661,13 +661,18 @@ public final class EnvironmentClient {
     /// The one word the phone acts on for a relayed host; nil on a paired one.
     public var relayState: RelayState? { presence.map { RelayState($0) } }
 
+    /// Its one state (`HostState`): this phone's link joined with the box's presence of a relayed host.
+    public var hostState: HostState {
+        HostState(name: environment.name, status: status, presence: presence, platform: status.lastHello?.build?.platform ?? environment.platform)
+    }
+
     /// The registry heard the carrier: the relayed host's state moved. A down
     /// link holds the socket with the presence line as its reason; anything
     /// else lets it try.
     func applyRelayState(_ state: RelayState, presence: HostPresence, since: Int?) async {
         self.presence = presence
         self.stateSince = since
-        let reason = state == .unreachable ? RelayWords.heldLine(presence, now: .now) : nil
+        let reason = state == .unreachable ? RelayWords.heldLine(presence) : nil
         await socket.setHostReachable(state != .unreachable, reason: reason)
     }
 

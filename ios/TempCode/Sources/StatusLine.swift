@@ -1,5 +1,6 @@
 import SwiftUI
 import TempCodeClient
+import TempCodeContract
 
 /// One thin line of text over the top of the content while a host's socket
 /// is away for longer than a blink: what is happening and, for the states
@@ -21,8 +22,8 @@ struct StatusLine: View {
 
     var body: some View {
         let status = client.status
-        // Thread 29: a relayed host names itself ("Reconnecting to Mac mini…", "Mac mini is unreachable since 9:14 AM").
-        let text = RelayWords.statusLine(for: client, status: status, now: now) ?? Self.text(for: status, host: client.environment.name, now: now)
+        // A relayed host's state is the box's word joined with the lane's ("Mac mini is offline", "Mac mini is asleep").
+        let text = Self.text(for: status, host: client.environment.name, presence: client.presence, now: now)
         Color.clear
             .frame(height: 0)
             .overlay(alignment: .top) {
@@ -75,11 +76,12 @@ struct StatusLine: View {
             }
     }
 
-    /// What the line says (`ConnectionSentence`, the desktop's words); nil when there is nothing to say (open, or away in the background).
-    static func text(for status: EnvironmentStatus, host: String, now: Date) -> String? {
+    /// What the line says (`ConnectionSentence`, the one state's sentence); nil when there is nothing to say (open, or
+    /// away in the background).
+    static func text(for status: EnvironmentStatus, host: String, presence: HostPresence? = nil, now: Date) -> String? {
         switch status.transport {
         case .open, .suspended: nil
-        default: ConnectionSentence.text(name: host, status: status, now: now)
+        default: ConnectionSentence.text(name: host, status: status, presence: presence, now: now)
         }
     }
 

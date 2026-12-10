@@ -20,18 +20,17 @@ public enum ActionBlock: Sendable, Hashable {
     /// A relayed host is asleep: the relay refuses everything until it wakes.
     /// `subject` is `RelayWords.subject`: the host's name.
     case hostAsleep(subject: String)
-    /// A relayed host's link is down: the lane is closed. `since` is the
-    /// formatted time (`RelayWords.since`).
-    case hostUnreachable(subject: String, since: String)
+    /// A relayed host's link is down: the lane is closed.
+    case hostOffline(subject: String)
 
     /// The line shown in the composer field or under a card. `now` is clock
     /// milliseconds, for the retry countdown.
     public func text(now: Double) -> String {
         switch self {
         case .hostAsleep(let subject):
-            return "\(subject.capitalisedFirst) is asleep: reading only until it wakes"
-        case .hostUnreachable(let subject, let since):
-            return "\(subject.capitalisedFirst) is unreachable since \(since)"
+            return "\(HostState(name: subject, link: .asleep).words().sentence): reading only until it wakes"
+        case .hostOffline(let subject):
+            return HostState(name: subject, link: .offline(since: nil, why: nil)).words().sentence
         case .connecting:
             return "Connecting…"
         case .reconnecting(let retryAt):
@@ -419,7 +418,7 @@ extension EnvironmentClient {
         guard let presence, let state = relayState else { return nil }
         switch state {
         case .asleep: return .hostAsleep(subject: RelayWords.subject(presence))
-        case .unreachable: return .hostUnreachable(subject: RelayWords.subject(presence), since: RelayWords.since(presence.since, now: .now))
+        case .unreachable: return .hostOffline(subject: RelayWords.subject(presence))
         case .available, .locked: return nil
         }
     }

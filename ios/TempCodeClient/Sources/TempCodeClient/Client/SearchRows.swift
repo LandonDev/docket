@@ -190,7 +190,8 @@ public struct SearchHostFoot: Sendable, Hashable {
         /// Asked and not yet done; `ms` is the time so far.
         case searching(ms: Int)
         case answered(ms: Int)
-        case offline
+        /// Skipped: its one state's word, lowered mid-line ("offline", "asleep", "signed out").
+        case away(String)
         case failed
     }
 
@@ -341,21 +342,21 @@ public nonisolated enum SearchRows {
             let state: SearchHostFoot.State =
                 if let answer = byHost[host.id] { answer.failed ? .failed : .answered(ms: answer.elapsedMs) }
                 else if host.open { .failed }
-                else { .offline }
+                else { .away("offline") }
             return SearchHostFoot(environmentId: host.id, name: host.name, state: state)
         }
         return SearchAnswer(query: query, scope: scope, rows: rows, hosts: feet)
     }
 
     /// "Mac 320 ms, box 1.2 s", "box …" while a host is still answering,
-    /// "box offline", "box failed"; nil with one host.
+    /// "box offline", "Mac mini asleep", "box failed"; nil with one host.
     public static func footLine(_ hosts: [SearchHostFoot]) -> String? {
         guard hosts.count > 1 else { return nil }
         return hosts.map { host in
             switch host.state {
             case .searching: "\(host.name) …"
             case .answered(let ms): "\(host.name) \(duration(ms: ms))"
-            case .offline: "\(host.name) offline"
+            case .away(let word): "\(host.name) \(word)"
             case .failed: "\(host.name) failed"
             }
         }.joined(separator: ", ")

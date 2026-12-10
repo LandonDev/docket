@@ -166,12 +166,13 @@ unauthorized or offline host,
 or one reconnecting for longer than the 1.5 s hold (`HomeSections.troubled`,
 the status line's and the desktop's `DEGRADED_GRACE_MS`), shows one status
 row at the top of Home (one `tcGroup`, 24 pt above the Chats row, its dot
-quiet while the link comes back; the Computers row for the same host keeps
+amber while the link comes back, the one dot rule; the Computers row for the same host keeps
 its name and quiet dot and does not say "Connecting…" a second time) with the action (Retry, but none while the link is
-already connecting, `ConnectionFact.offersRetry`; Sign In Again), never a
-blank screen; under the host's name its words leave the name out, the
-desktop's `linkFact` ("Reconnecting…", "Offline", "No longer accepts this
-key"; `ConnectionFact`), never the socket's raw error
+already connecting, `ConnectionRetry.offered`; Sign In Again), never a
+blank screen; under the host's name its one state's word, the desktop's
+`linkFact` ("Reconnecting…", "Offline", "Signed out"; `HostState.fact`, the
+sentence where the word alone would hide why: another machine at its
+address, a version this app cannot speak), never the socket's raw error
 (Diagnostics shows that); a host reached through the box folds under
 the box's row while the box is in trouble (`HomeHostInput.via`), and one the
 relay says is locked, asleep or unreachable gets no row: its foot row's line
@@ -493,7 +494,7 @@ presence line and a refusal line. The presence line is one line of text
 in the meta step, no badge, no icon; the only colour stays on the status
 dot. Its words per state (`RelayWords`): nothing when the Mac is up and
 unlocked; "locked since 9:14 AM" (the time the phone saw the lock, "locked"
-alone before it has); "asleep"; "unreachable since 9:14 AM" (the box's time of
+alone before it has); "asleep"; "offline since 9:14 AM" (the box's time of
 the link's drop). The time reads as every other stamp (`RelayWords.since` is
 `TimeFormat.stamp`: the locale's hour and minute in the calendar's zone, "Wed
 9:14 AM" on another day this week). On a row whose title is the host's name the line has no
@@ -515,13 +516,14 @@ the whole column, and on 2026-11-06 the empty slot reserved at regular width
 into unfolded never showed.
 Asleep and unreachable block through the composer's own line, Send
 disabled: "Mac mini is asleep: reading only until it wakes", "Mac mini is
-unreachable since 9:14 AM" (the lane is held by the box's word, the socket's
+offline" (the lane is held by the box's word, the socket's
 `setHostReachable`, with no attempt and no Retry; the box retries the
 link). A refusal that still comes back from the host (a `screen` method on
 a locked Mac, a race at a transition) is one line on the action that hit it,
-the host's own words capitalised: "The Mac is asleep" (`RelayRefusal`). The
-status line under the bar reads "Reconnecting to Mac mini…" past its 1.5 s
-hold and "Mac mini is unreachable since 9:14 AM" while held, with no Retry
+the host's own words capitalised: "The Mac is asleep" (`RelayRefusal`); a gone
+link in the one state's words, "The Mac is offline", without the wire's
+24-hour time. The status line under the bar reads "Reconnecting to Mac mini…"
+past its 1.5 s hold and "Mac mini is offline" while held, with no Retry
 button then. The presence line cross-fades in place on a change
 (`Motion.crossFade`, blur; opacity alone under reduced motion), never on
 first paint, and re-renders once a minute at most. Forgetting the box
@@ -811,9 +813,10 @@ what needs him, and whether anything is stuck. It is no second board.
   and what it needs under it, as a batch
   thread that asks reads ("Watch app" over "Needs your answer"); its own
   host out of reach says so on its last line.
-- **Out of reach.** A host the phone has no link to keeps its masters as
+- **Offline.** A host the phone has no link to keeps its masters as
   last heard for the app's run: the title in muted ink, never by opacity,
-  "No link to the box" where the age stood, the marks muted.
+  its one state's sentence ("The box is offline", "Mac mini is asleep")
+  where the age stood, the marks muted.
 - **Waiting.** Bones from three sample rows until every host in reach has
   answered once; `EmptyState` "No masters at work" with the star when none
   is listed. Pull to refresh asks every host again. The ages turn with the
@@ -3245,15 +3248,14 @@ this phone is signed in to, each drawn as Home's computer row
 above and below): the host glyph leading in the 20 pt column, the name in
 the title step, muted while the computer is connecting, away, refused,
 asleep or unreachable (a locked Mac reads in full ink), a second line in
-the meta step (its state in a word or two: "Connected", "Connecting…", "Not
-answering", "Reconnecting…", "Offline", "Another computer", "Needs an
-update", "Refuses this key"), then the `+N` drift mark when it runs behind
-and the connection dot at the end. The dot is quiet while connecting,
-reconnecting, locked or asleep (a host the box relays follows its relay
-state over an open lane), destructive when unreachable; never amber. No
+the meta step (its one state's word, `HostState.words`: "Connecting…",
+"Reconnecting…", "Offline", "Asleep", "Locked", "Needs an update", "Signed
+out"; none while it is online, where the quiet dot says it), then the `+N`
+drift mark when it runs behind and the dot at the end (the one dot rule
+below). No
 address and no id on the list: both are on the detail. The second line is destructive only when the state waits on the
-person: Refuses this key, Another computer, Needs an update
-(`HostFix.waitsOnUser`). Offline, Not answering, Connecting and
+person: Signed out, another machine at its address, Needs an update
+(`HostFix.waitsOnUser`). Offline, Connecting and
 Reconnecting are the phone's to fix
 and stay muted. The second line swaps in place with
 `.swapTransition()` (150 ms, opacity and 2 pt of blur; opacity alone under
@@ -3268,10 +3270,10 @@ so the bar's title is the host's name on either path with no principal item.
 **A computer's detail.** The name in the title recipe, then five sections
 of `PageRow`s, in this order:
 
-1. **Status**: the dot, the connection in the desktop's sentence
-   (`ConnectionSentence`, the words of lib/connection/degraded.ts: "the box
-   dropped; retrying in 5 s", "the box no longer accepts this key", "the box
-   is offline"; never the host's raw error) with its countdown, a spinner
+1. **Status**: the dot, the computer's one state as a sentence
+   (`ConnectionStatusText` over `HostState.words`, the desktop's `hostWords`:
+   "Reconnecting to the box in 5 s", "The box no longer lets this phone in",
+   "The box is offline"; never the host's raw error) with its countdown, a spinner
    while connecting; then the one action that fixes the state as its own
    full-width secondary row (Retry Now
    when the computer is out of reach, even while it connects again after a
@@ -3304,7 +3306,7 @@ column, the name, "through <carrier>, <presence>" in the meta step (the
 presence line's words above, nothing after the carrier's name when the host
 is up and unlocked); no id, no swipe and no menu,
 since nothing waits on the person. Its detail (`RelayedHostDetailView`) has
-two sections: Status (the dot, the lane's `ConnectionSentence`, the presence line
+two sections: Status (the dot, the host's one state as a sentence, the presence line
 under it, a spinner while connecting; a note names the carrier and that
 it relays the host's threads while the host is awake and its link is up; no
 Retry Now, `HostFix.fix(for:environment:)` answers nil for a relayed host)
@@ -3512,7 +3514,8 @@ keep their own "N archived" row, with its host's glyph.
 **The host glyph.** With two or more hosts paired, every thread row on Home,
 every fleet row (`AgentRow`) and the agent detail's meta line carry one
 small glyph for the host the thread runs on (`HostGlyph`): the laptop
-for a Mac, the server rack for anything else, at the meta step in muted,
+for a Mac, the desktop for a Windows PC, the server rack for anything else
+(`HostKind`, the desktop's glyph set), at the meta step in muted,
 monochrome (colour stays for the status dots). The platform is the host's
 hello `build.platform`, remembered on the paired environment so a cold paint
 from the cache draws the right glyph before any socket opens; a relayed
@@ -3545,15 +3548,22 @@ own scale from the trigger): the host's name, its state line (the same
 Retry when it helps (reconnecting, offline, refused). The phone offers no
 move: `session.move` is the Mac's own local RPC, which no remote key can call.
 
-The host tone, one rule for every dot that means a host's link:
+One dot rule for every dot that means a computer's state, the desktop's
+(docs/DESIGN.md "A computer's state"; `HostTone`, `HostDot`). The green dot
+is gone: a computer that works says nothing.
 
 | Tone | When | Color |
 | --- | --- | --- |
-| fresh | open, re-listed | Success |
-| stale | open, not yet re-listed | Success at 50 % |
-| busy | connecting, reconnecting, suspended | Warning |
-| away | offline | `Ink.faint` |
-| refused | the key was refused | Destructive |
+| quiet | online, locked | `Tint.quiet` |
+| faint | offline, asleep | `Ink.faint` |
+| amber | connecting, reconnecting, or needs an update | Warning |
+| red | signed out (the key was refused) | Destructive |
+
+The state is one fold (`HostState`, ios/TempCodeClient/…/Shell/HostState.swift,
+the desktop's `hostState`): this phone's own link, and for a host the box
+relays, the box's presence of it over an open or held lane (a lane being
+tried keeps a presence from before the drop, so the try wins). A name
+reads muted while its computer cannot take work (`isQuiet`).
 
 The dot cross-fades 150 ms between tones after the first paint and never on
 it; its accessibility value is the state line's words, the static cue.
@@ -3914,7 +3924,7 @@ milestone 46 built, where it lives now:
   sheet with the first message and Start; the thread opens. With no chat,
   Work Chats is a spinner while a Work computer is still connecting or
   listing, and "No Work Chats" only once every one that can answer has
-  listed whole, its line naming any that cannot ("Not connected to Mac.";
+  listed whole, its line naming any that cannot ("Mac is offline.";
   `HomeSections.workChatsEmpty`). One that answers but could not list is
   the house failed-read row above any chats already on the phone
   ("Couldn’t list chats on the box." with Try Again;
@@ -4096,7 +4106,7 @@ for a short one); a picture from its tiles, or whole at phone size; a meeting's 
   without the call, has none, and a cancelled call is no answer. With nothing driven the list tells three states apart
   (`ComputersState`): a spinner while a connected host has not said; "Not
   Connected to the box" when no host is connected; else "No Computer in
-  Use", its line naming any host away ("Not connected to Mac.").
+  Use", its line naming any host away in its one state ("Mac is offline.").
 - **Ask** from an item is a form sheet: the selection as its chip, his
   words, Send; then Chat shows.
 - **The guest link sheet**: a form sheet at medium height, For, Can (View,
@@ -4461,7 +4471,7 @@ Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents
   under a spinner; one that fails heads the messages with "Older messages did not load" and Try Again, which asks
   that page again.
 - **His reply** is the house's composer box at the foot (`ComposerBox`, no `+`). Send is the composer's own
-  button; it goes through the host only by his press: no link says "Not connected to <host>" at once, the owner's
+  button; it goes through the host only by his press: no link says "<host> is offline" at once, the owner's
   check runs (`PressGates`), then the undo capsule waits five seconds ("Sending to Dana Lee", Undo) in which the
   host hears nothing; going to the background or losing the link puts the words back and says why. Then one
   `work.messages.send` with a fresh attempt key, written to `PressLedger` first. LifeOS's own row then shows
@@ -4686,7 +4696,7 @@ near, or a health or ending-soon check failed (its Try Again is inside; a comput
 - **Computers** leads with the Windows VM where a host keeps it: "Windows VM", how it stands ("Asleep", the step while
   it wakes), its last fault in the destructive ink, and one small secondary button, Wake or Sleep, a spinner while it moves.
   The live picture's foot has Copy beside Paste while he drives. Under live tiles, a Work computer away is named in one
-  quiet footer ("Not connected to Mac.", `ComputersState.away`), so the list never reads as every computer's.
+  quiet footer ("Mac is offline.", `ComputersState.awayWords`), so the list never reads as every computer's.
 - **Settings → Work** lists each computer's jobs as bare navigation rows (the name with its job's dot beside it), its
   settings rows ruled; one pushes its settings as plain values (Model,
 
@@ -5756,9 +5766,9 @@ keyboard action. Every animated change has a static cue as well.
   status line (`StatusLine`) is one line of footnote text over the content,
   never in it: it exists only after the transport has been away 1.5 s,
   fades in and out on `Motion.fast`, and is gone the frame the socket opens; the
-  background's own `suspended` state never shows. Its words are the desktop's
-  `linkWords` (`ConnectionSentence`: "Reconnecting to Mac in 5 s", "Mac is
-  offline", "Mac no longer accepts this key"), one sentence with Home's row,
+  background's own `suspended` state never shows. Its words are the one
+  state's sentence (`ConnectionSentence`: "Reconnecting to Mac in 5 s", "Mac is
+  offline", "Mac no longer lets this phone in"), one sentence with Home's row,
   the host chip and the computer's page, and it offers Retry only where a
   retry can help (`HostFix.fix` is `.retry`). Elapsed timers run from
   the host's `busySince`, so they are right on the first frame back and

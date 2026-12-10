@@ -30,9 +30,9 @@ import TempCodeContract
 /// Home's host card offers no Retry while the link is already connecting.
 @Suite struct HostCardRetryTests {
     @Test func `Retry only where it can start something`() {
-        #expect(!ConnectionFact.offersRetry(EnvironmentStatus(transport: .connecting, nextRetryAt: 5, attempts: 2)))
-        #expect(!ConnectionFact.offersRetry(EnvironmentStatus(transport: .unauthorized)))
-        #expect(ConnectionFact.offersRetry(EnvironmentStatus(transport: .reconnecting)))
-        #expect(ConnectionFact.offersRetry(EnvironmentStatus(transport: .offline)))
+        #expect(!ConnectionRetry.offered(EnvironmentStatus(transport: .connecting, nextRetryAt: 5, attempts: 2)))
+        #expect(!ConnectionRetry.offered(EnvironmentStatus(transport: .unauthorized)))
+        #expect(ConnectionRetry.offered(EnvironmentStatus(transport: .reconnecting)))
+        #expect(ConnectionRetry.offered(EnvironmentStatus(transport: .offline)))
     }
 }

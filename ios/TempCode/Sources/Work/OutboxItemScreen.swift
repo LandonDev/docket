@@ -35,7 +35,7 @@ struct OutboxItemScreen: View {
     /// Reschedule's Pick a Time… on a mail he timed in Mail.
     @State private var rescheduling = false
     @State private var busy = false
-    /// Why his last press here did not start or did not go ("Not connected to Mac", "Nothing was sent."), in
+    /// Why his last press here did not start or did not go ("Mac is offline", "Nothing was sent."), in
     /// the state line's place until his next press.
     @State private var barLine: String?
     @ScaledMetric(relativeTo: .footnote) private var labelWidth: CGFloat = 64

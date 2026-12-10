@@ -270,10 +270,15 @@ describe('PeerLink', () => {
     cleanup.push(async () => link.close())
     await link.connect()
     expect(refused).toHaveBeenCalledWith('env_f')
+    // The tray says it signed out, and since when it has been down (mastersWatch.ts `awaySaid`).
+    expect(link.refused).toBe(true)
+    expect(link.downSince).toEqual(expect.any(Number))
     const busy = new PeerLink(env, { store, environmentId: 'env_me', fetch: (async () => new Response('busy', { status: 503 })) as unknown as typeof fetch }, { onRefused: refused })
     cleanup.push(async () => busy.close())
     await busy.connect()
     expect(refused).toHaveBeenCalledTimes(1)
+    expect(busy.refused).toBe(false)
+    expect(busy.downSince).toEqual(expect.any(Number))
   })
 
   it('refuses a host that answers under another environment id', async () => {

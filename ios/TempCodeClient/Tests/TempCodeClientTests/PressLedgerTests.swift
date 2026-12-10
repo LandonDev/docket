@@ -89,7 +89,7 @@ import TempCodeContract
             }
             Issue.record("a press with no link went")
         } catch {
-            #expect(ActionError.wrap(error).message == "Not connected to Mac")
+            #expect(ActionError.wrap(error).message == "Mac is offline")
         }
         #expect(asked.now == 0)
         #expect(ledger.pending.presses.isEmpty)

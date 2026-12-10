@@ -386,7 +386,8 @@ struct SearchView: View {
                     threads: { query in try await client.request(Methods.SessionSearch.self, .init(query: query, limit: CrossHostSearch.threadLimit)) },
                     files: { cwd, query in try await client.request(Methods.SearchProject.self, .init(options: .init(cwd: cwd, query: query))) },
                     notes: { query in try await client.request(Methods.NotesSearch.self, .init(query: query, limit: CrossHostSearch.noteLimit)) }
-                )
+                ),
+                state: client.hostState
             )
         }
         searching = true

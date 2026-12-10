@@ -20,13 +20,16 @@ import TempCodeContract
 }
 
 /// Home's host card names the computer once: the line under its name is the desktop's `linkFact`.
-@Suite struct ConnectionFactTests {
+@Suite struct HostFactTests {
     @Test func `the words leave the name out`() {
-        #expect(ConnectionFact.text(for: EnvironmentStatus(transport: .reconnecting, nextRetryAt: 5, attempts: 2)) == "Reconnecting…")
-        #expect(ConnectionFact.text(for: EnvironmentStatus(transport: .connecting, nextRetryAt: 5, attempts: 2)) == "Connecting…")
-        #expect(ConnectionFact.text(for: EnvironmentStatus(transport: .offline)) == "Offline")
-        #expect(ConnectionFact.text(for: EnvironmentStatus(transport: .offline, halt: .identityChanged(expected: "a", got: "b"))) == "Not the host this computer paired with")
-        #expect(ConnectionFact.text(for: EnvironmentStatus(transport: .unauthorized)) == "No longer accepts this key")
+        let fact = { (status: EnvironmentStatus) in ThisDevice.$forced.withValue(.phone) { HostState(name: "Mac", status: status).fact() } }
+        #expect(fact(EnvironmentStatus(transport: .reconnecting, nextRetryAt: 5, attempts: 2)) == "Reconnecting…")
+        #expect(fact(EnvironmentStatus(transport: .connecting, nextRetryAt: 5, attempts: 2)) == "Reconnecting…")
+        #expect(fact(EnvironmentStatus(transport: .connecting)) == "Connecting…")
+        #expect(fact(EnvironmentStatus(transport: .offline)) == "Offline")
+        #expect(fact(EnvironmentStatus(transport: .offline, halt: .identityChanged(expected: "a", got: "b"))) == "Mac is not the host this phone paired with")
+        #expect(fact(EnvironmentStatus(transport: .unauthorized)) == "Signed out")
+        #expect(fact(EnvironmentStatus(transport: .open)) == "Online")
     }
 }
 

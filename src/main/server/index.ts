@@ -3021,7 +3021,7 @@ export async function startServer(
     })
   const mastersWatch = new MastersWatch({
     localId: environmentId,
-    hosts: () => [{ id: environmentId, name: hostLabel(), up: true }, ...peers.all().map((link) => ({ id: link.id, name: link.env.name, up: link.connected }))],
+    hosts: () => [{ id: environmentId, name: hostLabel(), up: true }, ...peers.all().map((link) => ({ id: link.id, name: link.env.name, up: link.connected, refused: link.refused, downSince: link.downSince }))],
     ask: async (hostId) => {
       if (hostId === environmentId) return localMasters()
       const link = peers.get(hostId)

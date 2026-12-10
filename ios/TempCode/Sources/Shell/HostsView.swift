@@ -101,16 +101,19 @@ struct HostRow: View {
 
     var body: some View {
         let status = client.status
-        let line = second(status)
+        // Online is the quiet dot alone: no word under the name (docs/DESIGN.md "A computer's state").
+        let line = client.hostState.words().word
         ComputerRow(client: client) {
             // The meta step; destructive only when the state waits on the person, else the step's own muted.
             ZStack(alignment: .leading) {
-                Text(line)
-                    .textStep(.meta, tint: HostFix.waitsOnUser(status) ? Tint.destructive : nil)
-                    // At accessibility sizes the state wraps rather than cut a word.
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                    .id(line)
-                    .swapTransition()
+                if let line {
+                    Text(line)
+                        .textStep(.meta, tint: HostFix.waitsOnUser(status) ? Tint.destructive : nil)
+                        // At accessibility sizes the state wraps rather than cut a word.
+                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                        .id(line)
+                        .swapTransition()
+                }
             }
         } trailing: {
             DriftMark(client: client)
@@ -119,10 +122,6 @@ struct HostRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The state in its short word, "Connected" too: the address and the id are the detail's, never the list's.
-    private func second(_ status: EnvironmentStatus) -> String {
-        ConnectionWord.text(for: status)
-    }
 }
 
 /// One anatomy for a computer row, Home's (`HostFootRow`): the host's glyph
@@ -151,7 +150,7 @@ struct ComputerRow<Subline: View, Trailing: View>: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(client.environment.name)
-                    .textStep(.title, tint: computerIsQuiet(client) ? Ink.muted : nil)
+                    .textStep(.title, tint: client.hostState.isQuiet ? Ink.muted : nil)
                     // At accessibility sizes the name wraps rather than cut a word.
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 subline
@@ -159,7 +158,8 @@ struct ComputerRow<Subline: View, Trailing: View>: View {
             .layoutPriority(1)
             Spacer(minLength: Layout.rowGap)
             trailing
-            ConnectionDot(status: client.status, relay: client.relayState)
+            HostDot(state: client.hostState)
+                .centredOnFirstLine(side: Layout.dotSize, base: Layout.dotSize)
                 .frame(width: Layout.markWidth)
                 // The second line says the state; the dot's label would say it again.
                 .accessibilityHidden(true)
@@ -167,16 +167,6 @@ struct ComputerRow<Subline: View, Trailing: View>: View {
         .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight)
         .contentShape(Rectangle())
-    }
-}
-
-/// A quiet computer (its name in muted): one whose link is not open, or a relayed one asleep or out of the box's
-/// reach. A locked Mac still answers every call, so it reads in full ink.
-@MainActor
-func computerIsQuiet(_ client: EnvironmentClient) -> Bool {
-    switch HostTone(client.status, relay: client.relayState) {
-    case .fresh, .stale, .locked: false
-    case .busy, .away, .refused, .asleep, .unreachable: true
     }
 }
 
@@ -223,12 +213,13 @@ struct HostDetailView: View {
             Section {
                 HStack(spacing: Layout.pageRowGap) {
                     HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-                        ConnectionDot(status: status, relay: client.relayState)
+                        HostDot(state: client.hostState)
+                            .centredOnFirstLine(side: Layout.dotSize, base: Layout.dotSize)
                             .frame(width: Layout.markWidth)
                             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
-                            ConnectionStatusText(name: environment.name, status: status)
+                            ConnectionStatusText(state: client.hostState)
                                 .textStep(.title)
                                 .lineLimit(2)
                             if let explanation = HostFix.explanation(for: status) {
@@ -380,22 +371,20 @@ struct HostDetailView: View {
     }
 }
 
-/// The detail's status row: the connection in the desktop's sentence
-/// (`ConnectionSentence`), its countdown ticking each second with rolling
-/// digits while there is one.
+/// The detail's status row: the computer's one state as a sentence (`HostState.words`), its countdown ticking each
+/// second with rolling digits while there is one.
 struct ConnectionStatusText: View {
-    let name: String
-    let status: EnvironmentStatus
+    let state: HostState
 
     var body: some View {
-        if ConnectionSentence.ticks(status) {
+        if state.ticks {
             Tick(every: 1) { tick in
-                let text = ConnectionSentence.text(name: name, status: status, now: tick)
+                let text = state.words(now: tick).sentence
                 Text(text)
                     .numeric(text)
             }
         } else {
-            Text(ConnectionSentence.text(name: name, status: status, now: .now))
+            Text(state.words(now: .now).sentence)
         }
     }
 }
