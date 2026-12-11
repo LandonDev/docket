@@ -589,12 +589,19 @@
   icon swap; `ComposerHeight` holds the box's numbers. Glass goes through
   `Design/Glass.swift` alone; `ComposerRow.swift`, the row under the
   box (24 pt, 4 pt under it, always there: the model and its effort as one
-  menu, catalog then Effort, the pick riding the next send; the context
+  menu, catalog then Effort, the pick riding the next send; a thread
+  keeps its own model when the catalog lacks it (a newer host's model on
+  an older phone: the chip reads the id by `ModelName`, an effort pick
+  sends the level alone; `ComposerModel.settle`), and an effort word this
+  build does not know reads as the word capitalised (`effortWord`); on a
+  thread whose model row lists `speedTiers`, then Speed (Standard, Fast,
+  Ultrafast as the desktop's lib/speed.ts reads them, `speedChoices`) over
+  `session.tune`, shown at once and put back on a refusal; the context
   meter, a 14 pt ring and the percent from `SessionMeta.context`, amber from
   85 %, a spinner while compacting; the permission mode over
   `session.permission`, read-only without approve; giving way under 400,
   368, 320 and 144 pt, never wrapping; the client package's `ComposerRow`
-  and `PermissionWords`, `setPermission` in Actions); the radius ladder and `ComposerMetrics`
+  and `PermissionWords`, `setPermission` and `tune` in Actions); the radius ladder and `ComposerMetrics`
   through `Design/Tokens.swift`, and no view joins facts with " · ":
   docs/IOS-DESIGN.md "The composer, the slot…", "Liquid Glass" and "Text
   hierarchy")
@@ -1057,7 +1064,14 @@
   level names the lead thread for older builds), the card lists the threads
   and the island counts them (docs/IOS-DESIGN.md "Several threads"; fixture
   `activity-group.json`). The group ends when nothing it covers works or is
-  paused, and only then do its token rows go.
+  paused, and only then do its token rows go. The system ends an activity
+  on its own at the 8 h cap: the coordinator watches each activity's
+  `activityStateUpdates`, and a system end while a thread it covers still
+  works or is paused starts a new one from the same state and attributes,
+  its token registered again; with nothing live the host's entry goes. A
+  swipe away stays gone until the person's next turn on one of its threads.
+  The rule is `ActivityRenewal.next` in the client package (tests in
+  ActivityRenewalTests.swift).
   Settings has one row: the Notifications switch with its state beside it.
   What the phone shows: the Live Activity's content state is the desktop's
   running row (`HubActivityState` in src/main/server/hub.ts: `phase`
@@ -2536,6 +2550,7 @@ The rules every press below keeps (fix round 2):
 | The same from a notice (Push/PushDelegate.swift; `tc.approval`, `tc.run-skip`) | `session.approve` | approve | none | as above; Approve and Run now ask the passcode (`.authenticationRequired`), Deny and Skip do not. A held act's notice (`tc.held`) has no Send |
 | A question's answer (Thread/CardActions.swift) | `session.answer` | operate | none | the request answers once |
 | A thread's permission (Thread/ComposerRow.swift) | `session.permission` | approve | none | sets a value |
+| A thread's speed, the model menu's Speed (Thread/ComposerRow.swift) | `session.tune {sessionId, fast?, ultrafast?}` | operate | none | sets a value |
 | Ask about an item or a file (Work/Items/ItemPage.swift; Work/Reader/FileReaderPage.swift) | `session.send`, or `work.canvas.open` and `session.create` | operate | none | none |
 | An `@` pick, a dropped row, Add to Thread… (Thread/ComposerMentions.swift; Work/Files/AddToThreadSheet.swift) | none: the chip waits in the box; it goes only as words of his next Send (`session.send`) | `@` asks approve (`work.canvas.mentions`); Add to Thread is offered with `session.send` | none | none; the same chip is held once |
 | Move Up, Move Down in the item switcher (Work/Items/ItemPage.swift) | `work.canvas.reorder {sessionId, order}` | operate | none | sets an order: not outward |

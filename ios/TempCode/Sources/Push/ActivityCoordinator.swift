@@ -17,7 +17,9 @@ import os
 /// when nothing it covers works or is paused, with the final state showing
 /// briefly. A queued thread (created, not yet booted) never starts or keeps
 /// one: a turn sent into it is remembered and it joins when the host says it
-/// runs.
+/// runs. One the system ends at its 8 h cap while a thread still runs is
+/// started again from the same state; one the person swipes away stays gone
+/// until their next turn (`ActivityRenewal`).
 @MainActor @Observable
 final class ActivityCoordinator {
     /// A host's activity: its id, the threads it covers in the order they joined, and its push token once Apple gave one.
@@ -34,7 +36,11 @@ final class ActivityCoordinator {
     private var sentInto: Set<ThreadKey> = []
     /// Threads a turn just left for, drawn working until their meta catches up.
     private var justSent: Set<ThreadKey> = []
+    /// Threads whose card the person swiped away while they ran: no card again until their next turn.
+    private var dismissed: Set<ThreadKey> = []
     private var tokenTasks: [String: Task<Void, Never>] = [:]
+    /// Each host activity's state as the system moves it (`ActivityRenewal`).
+    private var stateTasks: [String: Task<Void, Never>] = [:]
     private let log = Logger(subsystem: "dev.landon.tempcode", category: "activity")
     /// How long the final state stays on the lock screen.
     static let lingerSeconds: TimeInterval = 120
@@ -146,7 +152,8 @@ final class ActivityCoordinator {
 
     /// The thread on screen runs: show it on the lock screen. A queued thread has no card yet.
     func watch(_ client: EnvironmentClient, _ session: SessionMeta, registry: ClientRegistry) {
-        guard let state = Self.state(session, reason: Self.reason(client, session)), state.phase.isLive else { return }
+        guard !dismissed.contains(ThreadKey(environmentId: client.environment.id, sessionId: session.id)),
+              let state = Self.state(session, reason: Self.reason(client, session)), state.phase.isLive else { return }
         follow(client, session, state: state, registry: registry)
     }
 
@@ -154,6 +161,7 @@ final class ActivityCoordinator {
     /// Into a queued thread it joins later, when the host boots it (`apply`).
     func sent(_ client: EnvironmentClient, _ session: SessionMeta, registry: ClientRegistry) {
         let key = ThreadKey(environmentId: client.environment.id, sessionId: session.id)
+        dismissed.remove(key)
         if session.status == .queued {
             sentInto.insert(key)
             return
@@ -208,6 +216,63 @@ final class ActivityCoordinator {
                 self.registerToken(client, registry: registry)
             }
         }
+        stateTasks[environmentId]?.cancel()
+        stateTasks[environmentId] = Task { [weak self, weak registry] in
+            for await state in activity.activityStateUpdates {
+                guard let self, let registry, !Task.isCancelled else { return }
+                self.moved(activity, to: state, client: client, registry: registry)
+            }
+        }
+    }
+
+    /// The system moved the host's activity: ended at its 8 h cap while a thread still runs, a new one takes
+    /// its members and its state; swiped away by the person, it stays gone until their next turn.
+    private func moved(_ activity: Activity<ThreadActivityAttributes>, to state: ActivityState, client: EnvironmentClient, registry: ClientRegistry) {
+        let environmentId = client.environment.id
+        let change: ActivityRenewal.Change = switch state {
+        case .ended: .ended
+        case .dismissed: .dismissed
+        case .stale: .stale
+        default: .active
+        }
+        let host = hosts[environmentId]
+        let members = host?.members ?? []
+        let live = members.contains { client.session($0).flatMap { Self.state($0) }?.phase.isLive == true }
+        let next = ActivityRenewal.next(change, ours: host?.id != activity.id, live: live)
+        guard next != .stay else { return }
+        log.notice("activity \(activity.id, privacy: .public) \(String(describing: state), privacy: .public) by the system")
+        hosts[environmentId] = nil
+        shapes[environmentId] = nil
+        tokenTasks.removeValue(forKey: environmentId)?.cancel()
+        stateTasks.removeValue(forKey: environmentId)?.cancel()
+        switch next {
+        case .restart:
+            var renewed = activity.content.state
+            renewed.ts = Int(Date.now.timeIntervalSince1970 * 1000)
+            let id = activity.id
+            Task { await Self.end(id: id, final: nil, linger: 0) }
+            renew(activity.attributes, state: renewed, members: members, client: client, registry: registry)
+        default:
+            // Gone: the host stops pushing to it, as at an end of the app's own.
+            if next == .dismissed { dismissed.formUnion(members.map { ThreadKey(environmentId: environmentId, sessionId: $0) }) }
+            report()
+            Task { for member in members { await registry.push.setActivityToken(client, sessionId: member, token: nil) } }
+        }
+    }
+
+    /// A new activity in an ended one's place: the same attributes, state and members, its token to the host for each.
+    private func renew(_ attributes: ThreadActivityAttributes, state: ThreadActivityAttributes.ContentState, members: [String], client: EnvironmentClient, registry: ClientRegistry) {
+        let environmentId = client.environment.id
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        do {
+            let activity = try Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: nil), pushType: .token)
+            hosts[environmentId] = HostActivity(id: activity.id, members: members)
+            shapes[environmentId] = state.shape
+            adopt(activity, client: client, registry: registry)
+            refresh(client, registry: registry)
+        } catch {
+            log.error("could not renew the activity: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     private func registerToken(_ client: EnvironmentClient, registry: ClientRegistry) {
@@ -224,6 +289,7 @@ final class ActivityCoordinator {
         for meta in metas {
             let key = ThreadKey(environmentId: environmentId, sessionId: meta.id)
             if meta.status != .queued, meta.status != .idle, meta.status != .done { justSent.remove(key) }
+            if Self.state(meta)?.phase.isLive != true { dismissed.remove(key) }
             guard sentInto.contains(key), let state = Self.state(meta) else { continue }
             // Sent into while queued: it joins when the host boots it; a thread that left the queue any other way is forgotten.
             sentInto.remove(key)
@@ -303,6 +369,7 @@ final class ActivityCoordinator {
         let environmentId = client.environment.id
         guard let host = hosts.removeValue(forKey: environmentId) else { return }
         tokenTasks.removeValue(forKey: environmentId)?.cancel()
+        stateTasks.removeValue(forKey: environmentId)?.cancel()
         shapes[environmentId] = nil
         for member in host.members {
             let key = ThreadKey(environmentId: environmentId, sessionId: member)

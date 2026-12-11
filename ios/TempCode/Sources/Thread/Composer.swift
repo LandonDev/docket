@@ -216,7 +216,7 @@ struct ComposerBar: View {
         self.dock = dock
         self.focused = focused
         self.seed = seed
-        _choice = State(initialValue: CatalogChoice(provider: chrome.provider ?? .claude, model: chrome.model ?? "", reasoning: chrome.reasoning, catalog: client.catalog))
+        _choice = State(initialValue: CatalogChoice(provider: chrome.provider ?? .claude, model: chrome.model ?? "", reasoning: chrome.reasoning, catalog: client.catalog, follows: chrome.provider != nil && chrome.model != nil))
         _block = State(initialValue: client.operateBlock.flatMap { $0.isTransient ? nil : $0 })
     }
 

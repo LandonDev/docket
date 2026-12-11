@@ -97,7 +97,8 @@ private func ms(secondsAgo: Double) -> Int {
     @Test(arguments: [
         ("claude-fable-5-1", "Fable 5.1"), ("claude-fable-5", "Fable 5"), ("claude-opus-5-5", "Opus 5.5"),
         ("claude-sonnet-5-5", "Sonnet 5.5"), ("claude-haiku-5-5", "Haiku 5.5"), ("gpt-6.1-sol", "GPT-6.1 Sol"),
-        ("gpt-6-astra", "GPT-6 Astra"), ("composer-2.5", "Composer 2.5"), ("foo", "Foo")
+        ("gpt-6-astra", "GPT-6 Astra"), ("gpt-6.3-astra", "GPT-6.3 Astra"),
+        ("composer-2.5", "Composer 2.5"), ("foo", "Foo")
     ])
     func `shortens a catalog id the way the row reads it`(id: String, expected: String) {
         #expect(ModelName.short(id) == expected)

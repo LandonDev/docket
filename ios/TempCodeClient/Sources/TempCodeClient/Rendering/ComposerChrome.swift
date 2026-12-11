@@ -16,6 +16,8 @@ public struct ComposerChrome: Sendable, Equatable {
     public var model: String?
     public var reasoning: Reasoning?
     public var permission: PermissionPolicy?
+    /// The thread's speed tier from its toggles (`ComposerModel.speed`).
+    public var speed: ComposerModel.Speed?
     /// The context meter's level and window.
     public var context: SessionMeta.Context?
     /// The field's placeholder (`ComposerRules.placeholder`).
@@ -39,6 +41,7 @@ public struct ComposerChrome: Sendable, Equatable {
         model = session?.model
         reasoning = session?.reasoning
         permission = session?.permission
+        speed = session.map { ComposerModel.speed(fast: $0.fast, ultrafast: $0.ultrafast) }
         context = session?.context
         placeholder = ComposerRules.placeholder(for: session)
         isMaster = session?.isMaster == true

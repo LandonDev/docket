@@ -575,6 +575,11 @@ extension EnvironmentClient {
         try await act(.approve) { try await self.request(Methods.SessionPermission.self, .init(sessionId: sessionId, permission: permission)) }
     }
 
+    /// A thread's speed toggles (the model menu's Speed section); the harness picks them up at its next turn.
+    public func tune(_ sessionId: String, fast: Bool?, ultrafast: Bool?) async throws {
+        try await act(.operate) { try await self.request(Methods.SessionTune.self, .init(sessionId: sessionId, fast: fast, ultrafast: ultrafast)) }
+    }
+
     /// Pause the running turn (the composer's button while its box is empty
     /// mid-turn); Continue in the slot resumes it.
     public func pause(_ sessionId: String) async throws {

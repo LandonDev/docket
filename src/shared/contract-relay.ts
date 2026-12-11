@@ -199,6 +199,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'session.approve': 'link',
   'session.answer': 'link',
   'session.permission': 'link',
+  'session.tune': 'link',
   'session.rename': 'link',
   'session.archive': 'link',
   'session.pin': 'link',

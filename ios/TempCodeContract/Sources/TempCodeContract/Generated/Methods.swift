@@ -343,6 +343,28 @@ public enum Methods {
         public typealias Output = NoOutput
     }
 
+    public enum SessionTune: ContractMethod {
+        public static let name = "session.tune"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let fast: Bool?
+            public let ultrafast: Bool?
+            public let context1m: Bool?
+            public let model: String?
+
+            public init(sessionId: String, fast: Bool? = nil, ultrafast: Bool? = nil, context1m: Bool? = nil, model: String? = nil) {
+                self.sessionId = sessionId
+                self.fast = fast
+                self.ultrafast = ultrafast
+                self.context1m = context1m
+                self.model = model
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
     public enum SessionCreate: ContractMethod {
         public static let name = "session.create"
 

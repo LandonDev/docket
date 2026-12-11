@@ -1277,7 +1277,11 @@ and on its edges, always there, in every pose. At the left the model and its
 effort (the provider's glyph, the model's name, the effort word): a menu of
 the host's catalog (`catalog.get`, one section per provider with a check on
 the current model) and then Effort with that model's ladder; the choice
-follows the thread until a pick, which rides the next send. At the right
+follows the thread until a pick, which rides the next send. A thread's own
+model stays when the catalog lacks it, its name read from the id. On a
+thread whose model lists a speed tier, Speed follows Effort: Standard, then
+Fast and Ultrafast as that row offers them, a check on the current one,
+over `session.tune`, shown at once and put back if the host refuses. At the right
 the context meter, a 14 pt ring (a quarter-strength track and the filled
 arc) and the percent in tabular digits from `SessionMeta.context`, muted
 below 85 % and the warning tint from it, never red, a mini spinner in the
@@ -6510,6 +6514,11 @@ else; the host sends what that row needs and the clock ticks on the device.
 | In the foreground | nothing for the thread on screen; a thread whose Live Activity is live gets the list only, unless it needs you |
 | In the background | an alert and the activity's end for the same settle both show: the alert is the persistent record, the activity leaves after two minutes, and the shared collapse id folds repeats |
 | The clock | runs on the device from `since` while working; paused and every end freeze it at the state's time, so the final card reads the work time as it was. A waiting end shows the work time, not the time spent waiting: that count belongs to the app's Needs-you row |
+
+The system ends an activity by itself after eight hours. While a thread it
+covers still works or is paused, the phone starts a new one from the same
+state at once, so a long run never leaves the lock screen. A swipe away is
+the person's: it stays gone until their next turn.
 
 ### Several threads: one activity per host
 

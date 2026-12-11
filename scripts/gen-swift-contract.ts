@@ -395,6 +395,8 @@ export const SUBSET: SubsetEntry[] = [
   method('session.approve', z.null()),
   method('session.answer', z.null()),
   method('session.permission', z.null()),
+  // the model menu's Speed section
+  method('session.tune', z.null()),
   method('session.create', W.SessionMetaSchema),
   method('session.rename', z.null()),
   method('session.archive', z.null()),

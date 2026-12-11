@@ -32,15 +32,18 @@ final class CatalogChoice {
     private(set) var retrying = false
     /// The person picked a model or a level: the choice stops following the thread until `follow`.
     private(set) var picked = false
+    /// The choice holds a thread's own model (`follow`), which stays though the catalog lacks it (`ComposerModel.settle`).
+    private(set) var followsThread: Bool
     @ObservationIgnored private var source = CatalogLoad()
 
     /// `catalog` is one the host already gave (`EnvironmentClient.catalog`): a caller that knows its thread's model
     /// and has it draws the model's name, its effort and its menu on the first frame, with no spinner first. The
-    /// load still runs and lands on the same answer.
-    init(provider: ProviderId, model: String, reasoning: Reasoning?, catalog: Catalog? = nil) {
+    /// load still runs and lands on the same answer. `follows` says the model is a thread's own, not a draft's.
+    init(provider: ProviderId, model: String, reasoning: Reasoning?, catalog: Catalog? = nil, follows: Bool = false) {
         key = ModelKey(provider: provider, model: model)
         self.reasoning = reasoning
         self.catalog = catalog
+        followsThread = follows
         settle()
     }
 
@@ -58,6 +61,9 @@ final class CatalogChoice {
     }
 
     var levels: [Reasoning] { model?.reasoning ?? [] }
+
+    /// The chosen model's speed tiers after Standard; empty when its row lists none (`ComposerModel.speedChoices`).
+    var speeds: [ComposerModel.Speed] { ComposerModel.speedChoices(provider: key.provider, tiers: model?.speedTiers) }
 
     /// The model's name as the chip and the row show it: the catalog's label, else the id read short.
     var modelLabel: String { model?.label ?? ModelName.short(key.model) }
@@ -103,20 +109,19 @@ final class CatalogChoice {
         CatalogLoad.slot(hasCatalog: catalog != nil, modelKnown: !key.model.isEmpty, failed: failed, retrying: retrying)
     }
 
-    /// The choice stays on a model the host has; the reasoning on a level the model offers.
+    /// The choice stays on a model the host has, or on the thread's own; the reasoning on a level the model offers.
     func settle() {
         guard catalog != nil else { return }
-        if model == nil, let first = providers.first {
-            key = ModelKey(provider: first.id, model: first.defaultModel.isEmpty ? first.models[0].id : first.defaultModel)
-        }
-        if let reasoning, !levels.contains(reasoning) { self.reasoning = nil }
-        if reasoning == nil { reasoning = model?.defaultReasoning ?? levels.first }
+        let settled = ComposerModel.settle(provider: key.provider, model: key.model, reasoning: reasoning, providers: providers, followsThread: followsThread)
+        key = ModelKey(provider: settled.provider, model: settled.model)
+        reasoning = settled.reasoning
     }
 
     func choose(_ key: ModelKey) {
         self.key = key
         reasoning = nil
         picked = true
+        followsThread = false
         settle()
     }
 
@@ -140,17 +145,21 @@ final class CatalogChoice {
         key = ModelKey(provider: provider, model: model)
         self.reasoning = reasoning
         picked = false
+        followsThread = true
         settle()
     }
 }
 
 /// The model menu: one section per provider, the models as items, a check
 /// on the current one; with `effort`, then an Effort section with the
-/// chosen model's ladder (the row under the composer). The label is the
+/// chosen model's ladder (the row under the composer); with `speed`, then a
+/// Speed section when the model's row lists a tier. The label is the
 /// caller's (a chip, a row's value).
 struct ModelMenu<Content: View>: View {
     @Bindable var choice: CatalogChoice
     var effort = false
+    /// A thread's speed and its pick (`session.tune`); nil where there is no thread.
+    var speed: (current: ComposerModel.Speed, pick: (ComposerModel.Speed) -> Void)?
     /// Called after a model is chosen (the failure card's Continue on another model).
     var onPick: ((ModelKey) -> Void)?
     @ViewBuilder let label: Content
@@ -184,6 +193,21 @@ struct ModelMenu<Content: View>: View {
                                 Label(level.label, icon: .checkmark)
                             } else {
                                 Text(level.label)
+                            }
+                        }
+                    }
+                }
+            }
+            if let speed, !choice.speeds.isEmpty {
+                Section("Speed") {
+                    ForEach(choice.speeds, id: \.self) { tier in
+                        Button {
+                            speed.pick(tier)
+                        } label: {
+                            if tier == speed.current {
+                                Label(tier.label, icon: .checkmark)
+                            } else {
+                                Text(tier.label)
                             }
                         }
                     }
@@ -231,7 +255,7 @@ extension Reasoning {
         case .xhigh: "Extra high"
         case .max: "Max"
         case .ultra: "Ultra"
-        case .unknown(let value): value
+        case .unknown(let value): ComposerModel.effortWord(value)
         }
     }
 }

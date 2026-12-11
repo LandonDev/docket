@@ -7,7 +7,8 @@ import TempCodeContract
 /// in every pose. At the left the model and its effort, a menu of the
 /// catalog's models by provider with a check on the current one and then
 /// Effort with the model's ladder; a pick rides the next send as
-/// `TurnModel`. At the right the context meter (a 14 pt ring and the
+/// `TurnModel`. On a thread whose model lists a speed tier, then Speed
+/// (`session.tune`), shown at once and put back on a refusal. At the right the context meter (a 14 pt ring and the
 /// percent, amber from 85 %, a spinner while compacting, nothing until the
 /// host reports a level and a window) and the permission mode
 /// (`session.permission`, approve; a lesser key reads it). Quiet controls
@@ -34,6 +35,8 @@ struct ComposerRowView: View {
     @State private var width: CGFloat?
     /// The mode this device asked for, shown until the host's push carries it (or refuses it).
     @State private var asked: PermissionPolicy?
+    /// The speed this device asked for, the same way.
+    @State private var askedSpeed: ComposerModel.Speed?
 
     private var fit: ComposerRow.Fit { ComposerRow.fit(width: Double(width ?? .greatestFiniteMagnitude)) }
 
@@ -67,6 +70,7 @@ struct ComposerRowView: View {
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: chrome?.permission) { asked = nil }
+        .onChange(of: chrome?.speed) { askedSpeed = nil }
         .animation(Motion.crossFade, value: waiting)
         .animation(Motion.crossFade, value: choice.slot)
     }
@@ -174,13 +178,36 @@ struct ComposerRowView: View {
         let words = [choice.modelLabel, choice.levels.count > 1 ? choice.reasoning?.label : nil].compactMap { $0 }.joined(separator: ", ")
         return Group {
             if modelAccess == .editable {
-                ModelMenu(choice: choice, effort: true) { label }
+                ModelMenu(choice: choice, effort: true, speed: speedPick) { label }
                     .quietMenu()
                     .accessibilityLabel("Model: \(words)")
             } else {
                 label
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Model: \(words)")
+            }
+        }
+    }
+
+    // MARK: the speed
+
+    /// A thread's speed in the model menu; a draft has none.
+    private var speedPick: (current: ComposerModel.Speed, pick: (ComposerModel.Speed) -> Void)? {
+        guard sessionId != nil, let held = chrome?.speed else { return nil }
+        return (askedSpeed ?? held, tune)
+    }
+
+    /// The pick shows at once; a refusal puts the host's speed back.
+    private func tune(_ speed: ComposerModel.Speed) {
+        guard let sessionId, let session = client.currentSession(sessionId),
+              speed != (askedSpeed ?? ComposerModel.speed(fast: session.fast, ultrafast: session.ultrafast)) else { return }
+        let values = ComposerModel.tune(speed, choices: choice.speeds)
+        askedSpeed = speed
+        Task {
+            do {
+                try await client.tune(sessionId, fast: values.fast, ultrafast: values.ultrafast)
+            } catch {
+                askedSpeed = nil
             }
         }
     }
