@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { EnvLink } from "./link";
 import { RELAY_HOST_QUERY as SHARED_HOST_QUERY } from "@server/shared/contract-relay";
 import { ConnectionRegistry, RELAY_HOST_QUERY, localEnvironment, savedEnvironment, webEnvironment, type LinkEvent } from "./registry";
@@ -134,6 +134,60 @@ describe("ConnectionRegistry", () => {
     // The box's own socket keeps the spare; a lane's would be a ticket for the box's socket.
     expect(h.transports[1].pendingMethods()).toEqual([]);
     expect(RELAY_HOST_QUERY).toBe(SHARED_HOST_QUERY);
+  });
+
+  it("a far computer's lane sends no heartbeat; when the box's own socket goes, each open lane is asked once (finding 9)", async () => {
+    const h = harness();
+    h.registry.setVisible(true);
+    h.registry.add(localEnvironment(4000));
+    await flush();
+    h.transports[0].answerHello();
+    await flush();
+    h.registry.add(SAVED);
+    h.registry.add({ ...SAVED, id: "env_mini", name: "Mac mini", via: "env_box" });
+    await flush();
+    for (const r of h.transports[0].requests) r.resolve({ ticket: `tk_${r.params && (r.params as { url: string }).url}`, expiresIn: 30000 });
+    await flush();
+    const box = h.transports.find((t) => !t.url.includes(RELAY_HOST_QUERY) && t !== h.transports[0])!;
+    const mini = h.transports.find((t) => t.url.includes(`${RELAY_HOST_QUERY}=env_mini`))!;
+    box.answerHello({ ...HELLO, environmentId: "env_box" });
+    mini.answerHello({ ...HELLO, environmentId: "env_mini" });
+    await flush();
+    expect(h.registry.statusOf("env_mini").transport).toBe("open");
+    // Quiet on screen past HEARTBEAT_MS: the box is asked, the lane is not.
+    await h.clock.advance(12_000);
+    expect(box.requests.map((r) => r.method)).toContain("away.get");
+    expect(mini.requests.map((r) => r.method)).not.toContain("away.get");
+    box.drop();
+    await flush();
+    expect(mini.requests.map((r) => r.method)).toEqual(["workspace.list"]);
+  });
+
+  it("a new build behind the box asks again what its lanes were refused as not relayed", async () => {
+    const h = harness();
+    h.registry.add(localEnvironment(4000));
+    await flush();
+    h.transports[0].answerHello();
+    await flush();
+    h.registry.add(SAVED);
+    const lane = h.registry.add({ ...SAVED, id: "env_mini", name: "Mac mini", via: "env_box" });
+    const forget = vi.spyOn(lane, "forgetUnrelayed");
+    await flush();
+    for (const r of h.transports[0].requests) r.resolve({ ticket: "tk", expiresIn: 30000 });
+    await flush();
+    const box = h.transports.find((t) => !t.url.includes(RELAY_HOST_QUERY) && t !== h.transports[0])!;
+    const build = { release: 511, version: "1.0.511", sha: "a", platform: "linux" };
+    box.answerHello({ ...HELLO, environmentId: "env_box", build });
+    await flush();
+    expect(forget).not.toHaveBeenCalled();
+    box.drop();
+    await h.clock.advance(1_000);
+    await flush();
+    for (const r of h.transports[0].requests) r.resolve({ ticket: "tk", expiresIn: 30000 });
+    await flush();
+    h.transports.at(-1)!.answerHello({ ...HELLO, environmentId: "env_box", build: { ...build, release: 512, version: "1.0.512", sha: "b" } });
+    await flush();
+    expect(forget).toHaveBeenCalled();
   });
 
   it("a visible key link keeps a spare minted over its own socket, and its redial opens with it at once", async () => {

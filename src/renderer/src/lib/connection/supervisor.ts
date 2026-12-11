@@ -76,7 +76,7 @@ export const FAST_RETRY_JITTER = 0.1;
  */
 export const ROUTE_GIVE_UP_MS = 2_500;
 
-export type ProbeTrigger = "foreground" | "online" | "offline" | "retry";
+export type ProbeTrigger = "foreground" | "online" | "offline" | "retry" | "carrier";
 
 /** A close the host chose with a code that asks us to stay away (overloaded, policy, its own 4xxx). */
 export function isPushback(reason: CloseReason): boolean {
@@ -109,6 +109,8 @@ export type SupervisorOptions = {
   probeMethod?: string;
   heartbeatMs?: number;
   heartbeatMissMs?: number;
+  /** False: no heartbeat at all (a relayed lane, whose carrier's own beat speaks for the path). */
+  heartbeat?: boolean;
   visibleRetryMs?: number;
   onStatus?: (status: EnvironmentStatus) => void;
   /** The live session changed: a replacement transport, or null while none. */
@@ -570,7 +572,7 @@ export class Supervisor {
    */
   private armHeartbeat(session: Transport, delay?: number): void {
     this.clearHeartbeat();
-    if (!this.visible || this.stopped || this.session !== session) return;
+    if (!this.visible || this.stopped || this.session !== session || this.options.heartbeat === false) return;
     const every = this.options.heartbeatMs ?? HEARTBEAT_MS;
     const lastFrame = (): number => Math.max(session.lastFrameAt ?? 0, this.quietFrom);
     const quietFor = (): number => this.clock.now() - lastFrame();

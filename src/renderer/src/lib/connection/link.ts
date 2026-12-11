@@ -4,6 +4,10 @@ import { openStamps } from "../openStamps";
 import { ConnectionLostError, READ_TIMEOUT_MS, SLOW_MS, TimeoutError, type RequestOptions, type Transport } from "./transport";
 
 /** Waits between retries of a failed load or read: 1, 2, 4, 8, then 15 s. */
+/** The box's refusal of a method a relayed lane does not carry (shared/contract-relay.ts `relayForbidden`), or the
+ *  far host's own (devices/hostRules.ts `relayedRefusal`). */
+export const NOT_RELAYED = /^forbidden: \S+ (does not relay to another host|is not carried by a relayed lane)$/;
+
 export const RETRY_BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const;
 
 /** The wait before retry `attempt` (0-based); past the list it stays at the last. */
@@ -74,6 +78,14 @@ export class EnvLink implements Link {
   private healthState: LinkHealth = { slowSince: null, lastAnswerMs: null };
   /** What the sockets before the live one received. */
   private bytesBefore = 0;
+  /** Methods the box said a relayed lane does not carry (`relayForbidden`), with its words: refused here after, with
+   *  no frame sent, for the link's life (an away.get, a macBridge.far.list asked at every open). */
+  private unrelayed = new Map<string, string>();
+
+  /** The box or the host behind this lane runs another build now: what it would not carry is asked again. */
+  forgetUnrelayed(): void {
+    this.unrelayed.clear();
+  }
 
   constructor(
     readonly environmentId: string,
@@ -126,13 +138,20 @@ export class EnvLink implements Link {
   }
 
   private once<T>(method: string, params: unknown, options: RequestOptions): Promise<T> {
+    const refused = this.unrelayed.get(method);
+    if (refused) return Promise.reject(new Error(refused));
     const session = this.session;
     if (!session || session.state !== "open") return Promise.reject(new ConnectionLostError("not connected"));
-    return session.request<T>(method, params, {
-      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-      ...(options.lane ? { lane: options.lane } : {}),
-      ...(options.signal ? { signal: options.signal } : {}),
-    });
+    return session
+      .request<T>(method, params, {
+        ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+        ...(options.lane ? { lane: options.lane } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+      })
+      .catch((e: unknown) => {
+        if (e instanceof Error && NOT_RELAYED.test(e.message)) this.unrelayed.set(method, e.message);
+        throw e;
+      });
   }
 
   /** The backoff, cut short by a new socket. */

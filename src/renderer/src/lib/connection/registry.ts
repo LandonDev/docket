@@ -173,9 +173,15 @@ export class ConnectionRegistry {
       profileFor: (route) => this.profileFor(environment, route),
       transport: this.options.transport,
       clock: this.options.clock,
+      // A relayed lane is a socket to the box beside the box's own: the box's heartbeat speaks for the path, and the
+      // box closes the lane when the computer behind it goes (remote/relay.ts). Its own beat, every 10 s per computer,
+      // was a refused away.get.
+      heartbeat: !environment.via,
       onStatus: (status) => this.setStatus(environment.id, status),
       onSession: (session) => {
         link.setSession(session);
+        // The box's socket went: each lane it carries is asked once, and one that does not answer is dialled again.
+        if (!session) this.probeCarried(environment.id);
         // The spare's mint is never one of the asks before the window is usable: it waits for the open's second phase.
         if (keyed) {
           if (!session) spare.setSession(null);
@@ -205,6 +211,10 @@ export class ConnectionRegistry {
       entry.supervisor.update(environment);
     }
     this.emit();
+  }
+
+  private probeCarried(boxId: string): void {
+    for (const e of this.entries.values()) if (e.environment.via === boxId && e.supervisor.session) void e.supervisor.probe("carrier");
   }
 
   /** Forget an environment: its socket closes and the stores drop its data. */
@@ -406,6 +416,13 @@ export class ConnectionRegistry {
     if (entry && said && entry.environment.name !== said && id !== LOCAL_ENVIRONMENT_ID && id !== WEB_ENVIRONMENT_ID) {
       entry.environment = { ...entry.environment, name: said };
       this.environmentList = this.environments();
+    }
+    // A new build there may carry what the old one would not (EnvLink's refusals): the box's for every lane it carries.
+    const was = this.statusSnapshot.get(id)?.lastHello?.build;
+    const now = status.lastHello?.build;
+    if (entry && was && now && (was.version !== now.version || was.sha !== now.sha)) {
+      entry.link.forgetUnrelayed();
+      for (const e of this.entries.values()) if (e.environment.via === id) e.link.forgetUnrelayed();
     }
     const next = new Map(this.statusSnapshot);
     next.set(id, status);

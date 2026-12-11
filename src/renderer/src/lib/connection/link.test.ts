@@ -126,6 +126,28 @@ describe("EnvLink", () => {
     expect(await down).toBeInstanceOf(ConnectionLostError);
   });
 
+  it("refuses itself a method the box said a relayed lane does not carry, until a new build is behind it", async () => {
+    const link = new EnvLink("env_mini", "remote");
+    const t = new Scripted();
+    link.setSession(t.asTransport());
+    const first = link.request("away.get", {}).catch((e: unknown) => e);
+    t.calls[0].reject(new Error("forbidden: away.get does not relay to another host"));
+    expect(((await first) as Error).message).toBe("forbidden: away.get does not relay to another host");
+    // Asked again (each open, each Away read): the same words, and no frame.
+    const again = link.request("away.get", {}).catch((e: unknown) => e);
+    expect(((await again) as Error).message).toBe("forbidden: away.get does not relay to another host");
+    expect(t.calls).toHaveLength(1);
+    // Another refusal is the host's own word for that call alone.
+    const other = link.request("fs.read", {}).catch((e: unknown) => e);
+    t.calls[1].reject(new Error("forbidden: not yours"));
+    await other;
+    void link.request("fs.read", {}).catch(() => undefined);
+    expect(t.calls).toHaveLength(3);
+    link.forgetUnrelayed();
+    void link.request("away.get", {}).catch(() => undefined);
+    expect(t.calls.map((c) => c.method)).toEqual(["away.get", "fs.read", "fs.read", "away.get"]);
+  });
+
   it("a caller may turn the retry off", async () => {
     const link = new EnvLink("box", "remote");
     const t = new Scripted();
