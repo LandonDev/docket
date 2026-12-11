@@ -120,6 +120,9 @@ that call, so `recalcs` and `awaited` read `unknown`. `bun scripts/perf/stall-re
   thread not loaded tells the host to drop the subscription. The push stays out of the phone's schema.
 - The rows paint as their page folds: `queue.list` beside it no longer holds the paint, and `session.focus` is
   never awaited.
+- reconnect-code on the box (R2-8, 2026-12-10), three presses: hello to the thread current 300, 292 and 213 ms →
+  146, 153 and 153 ms; usable 504, 499 and 436 → 571, 374 and 460 ms, the rest being the socket's open (219 to
+  425 ms), which this does not touch.
 
 ## The host's background work
 
