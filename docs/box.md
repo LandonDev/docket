@@ -1319,6 +1319,12 @@ then takes:
   A ledger from before C3 (one sender, no home) is read as that sender's rows;
   its next round sends them once more, and only then are they offered to the
   others.
+- **A round that changed nothing writes nothing.** The commit saves the
+  ledger and prunes the store only when it landed, put back or dropped
+  something, and a computer rewrites `links/<box>.json` only when its link
+  state moved. The path map is read once a request, not once a file: a
+  writer's map, its hash and its remapper are worked out once and kept for
+  the round (`translations()`, harnessSync.ts).
 - **Taking.** After sending, the computer asks for the rows changed since it
   last asked (`harness.pull {since, epoch}`; a new epoch means read it whole)
   and fetches each file as the writer sent it (`harness.pull.file`), then
@@ -1528,7 +1534,11 @@ file from one, it pushes `memory.nudge` about three seconds later (at most
 once per 30 s per sender) down every other registered link whose kind syncs
 memory (the giver, an `own` computer, an old full key: `takesMemoryNudge`),
 so another Mac has the change within seconds, not at its next 5-minute
-round. A given or managed computer is never nudged.
+round. A thread settling on the box nudges the same computers. A given or
+managed computer is never nudged. The nudges go in turn, spread evenly over
+the 30 s gap, the first at once (`nudgeInTurn`, memorySync.ts): sent
+together, every computer walked its memory and sent its exchange at once,
+and all but the first were told `memory.exchange: later`.
 
 Status: Settings → Sync on the Mac, a Memory line under each paired
 computer's Agent settings line: `42 files  synced 2m ago  1 conflict`; the

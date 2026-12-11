@@ -338,6 +338,26 @@ describe('mac → box', () => {
     put(box, '.claude.json', JSON.stringify({ oauthAccount: { emailAddress: 'box@x' }, machineID: 'box' }))
   }
 
+  it('a round that changed nothing writes neither the ledger nor the link, and reads the path map once a request', async () => {
+    for (let i = 0; i < 20; i++) put(mac, `.claude/commands/c${i}.md`, `Run ${mac}/IdeaProjects/shop/bin/c${i}`)
+    const { sender, receiver, boxStore, methods } = pair()
+    await sender.syncWith('env_box')
+    const ledgerPath = join(root, 'box-data/harness-sync/ledger.json')
+    const linkDir = join(root, 'mac-data/harness-sync/links')
+    const files = () => [statSync(ledgerPath), ...readdirSync(linkDir).map((n) => statSync(join(linkDir, n)))].map((st) => `${st.ino}:${st.mtimeMs}`)
+    const before = files()
+    const reads: string[] = []
+    const getSetting = boxStore.getSetting
+    boxStore.getSetting = (key: string) => (reads.push(key), getSetting(key))
+    const mark = methods().length
+    await sender.syncWith('env_box')
+    expect(methods().slice(mark)).toEqual(['harness.manifest', 'harness.commit', 'harness.pull'])
+    // Twenty landed text files, each judged against its writer's map: the map is read once by the manifest, once by the commit.
+    expect(reads.filter((k) => k === PATH_MAP_KEY)).toHaveLength(2)
+    expect(files()).toEqual(before)
+    expect(receiver.translationFor(mac).prefixes[mac]).toBe(box)
+  })
+
   it('drops env entries that point at the sender\'s loopback from settings.json and says so', async () => {
     seed()
     put(mac, '.claude/settings.json', JSON.stringify({ model: 'opus', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787/claude', HTTPS_PROXY: 'http://localhost:3128', KEEP_ME: 'https://example.com' } }))

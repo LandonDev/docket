@@ -88,7 +88,7 @@ import { PeerHomes } from './remote/peerHomes'
 import { DeployTrigger, Publisher, enforcesCommit, handleHost, scriptsEnv, type HostJobs } from './hostJobs'
 import { NightProofs, startNightGate, startTouchWatch } from './nightProofs'
 import { loginShell } from './loginShell'
-import { MemorySync, handleMemory, takesMemoryNudge } from './remote/memorySync'
+import { MemorySync, handleMemory, nudgeInTurn, takesMemoryNudge } from './remote/memorySync'
 import { ProjectLinker } from './remote/projectLinks'
 import { ProjectSettingsSync, withoutPreambles } from './remote/projectSettingsSync'
 import { RulesSync } from './remote/rulesSync'
@@ -1397,11 +1397,8 @@ export async function startServer(
     // A PC syncs memory only as one of his own; the box takes a PC's exchange only from one (G3).
     kind: () => storedKind(store),
     peerKind: (id) => kindOfRef?.(id) ?? null,
-    // A settle here goes to every host registered here; a landing from one goes to the others that sync memory.
-    nudgePeers: (frame, except) => {
-      if (except === undefined) return peerCalls.notify(frame)
-      for (const id of peerCalls.registeredIds()) if (id !== except && takesMemoryNudge(kindOfRef?.(id) ?? null)) peerCalls.push(id, frame)
-    }
+    // A settle here goes to every host registered here that syncs memory, a landing from one to the others; in turn.
+    nudgePeers: (frame, except) => nudgeInTurn(peerCalls.registeredIds(), (id) => kindOfRef?.(id) ?? null, (id) => void peerCalls.push(id, frame), except)
   })
   memorySync.start()
   // One project across hosts (remote/projectLinks.ts): over the links this

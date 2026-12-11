@@ -403,6 +403,8 @@ export class HarnessSync {
 
   /** What each link holds for his press, read once per status (the link files are small). */
   private heldOf: Record<string, { files: number; from: string[] }> = {}
+  /** Each link's state as last read or written, so a round that changed nothing does not write it again. */
+  private readonly linkJson = new Map<string, string>()
 
   /** Its sync record of each link it holds (shared/syncStatus.ts), from the status it keeps: rides this host's facts. */
   syncRecords(): SyncStatus[] {
@@ -571,19 +573,27 @@ export class HarnessSync {
   private async loadLink(id: string): Promise<LinkState> {
     try {
       const parsed = JSON.parse(await readFile(this.linkPath(id), 'utf8')) as Partial<LinkState>
-      if (parsed && typeof parsed === 'object' && parsed.files)
-        return { epoch: parsed.epoch ?? null, since: parsed.since ?? 0, files: parsed.files, held: parsed.held ?? {} }
+      if (parsed && typeof parsed === 'object' && parsed.files) {
+        const state: LinkState = { epoch: parsed.epoch ?? null, since: parsed.since ?? 0, files: parsed.files, held: parsed.held ?? {} }
+        this.linkJson.set(id, JSON.stringify(state))
+        return state
+      }
     } catch {
       /* none yet */
     }
+    this.linkJson.delete(id)
     return { epoch: null, since: 0, files: {}, held: {} }
   }
 
   private async saveLink(id: string, state: LinkState): Promise<void> {
+    const json = JSON.stringify(state)
+    // A round that changed nothing of the link writes nothing.
+    if (this.linkJson.get(id) === json) return this.noteHeld(id, state)
     await mkdir(dirname(this.linkPath(id)), { recursive: true, mode: 0o700 })
     const tmp = `${this.linkPath(id)}.${randomBytes(4).toString('hex')}`
-    await writeFile(tmp, JSON.stringify(state), { mode: 0o600 })
+    await writeFile(tmp, json, { mode: 0o600 })
     await rename(tmp, this.linkPath(id))
+    this.linkJson.set(id, json)
     this.noteHeld(id, state)
   }
 
@@ -897,16 +907,38 @@ export class HarnessSync {
   }
 
   /** The map a writer's files land under here (peerHomes.ts): its home and work root onto this host's. */
-  translationFor(senderHome: string, senderWorkRoot?: string): HistoryMapping {
+  translationFor(senderHome: string, senderWorkRoot?: string, pathMap: HistoryMapping = this.pathMap()): HistoryMapping {
     return translationBetween(
-      this.pathMap(),
+      pathMap,
       { home: senderHome, ...(senderWorkRoot ? { workRoot: senderWorkRoot } : {}) },
       { home: this.home(), ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) }
     )
   }
 
-  private txOf(home: string, workRoot?: string): string {
-    return sha256(JSON.stringify(this.translationFor(home, workRoot)))
+  /**
+   * Each writer's map, its hash and its remapper, worked out once a round: the path map is a setting read, and a
+   * manifest of thousands of landed files asks for a writer's hash at each one.
+   */
+  private translations(): { tx(home: string, workRoot?: string): string; remap(home: string, workRoot?: string): ReturnType<typeof remapper> } {
+    const pathMap = this.pathMap()
+    const byWriter = new Map<string, { mapping: HistoryMapping; tx: string; remap?: ReturnType<typeof remapper> }>()
+    const of = (home: string, workRoot?: string) => {
+      const key = `${home}\0${workRoot ?? ''}`
+      let got = byWriter.get(key)
+      if (!got) {
+        const mapping = this.translationFor(home, workRoot, pathMap)
+        got = { mapping, tx: sha256(JSON.stringify(mapping)) }
+        byWriter.set(key, got)
+      }
+      return got
+    }
+    return {
+      tx: (home, workRoot) => of(home, workRoot).tx,
+      remap: (home, workRoot) => {
+        const got = of(home, workRoot)
+        return (got.remap ??= remapper(got.mapping))
+      }
+    }
   }
 
   /** A file's bytes as they land here: paths translated in a text file, a loopback the writer named dropped. */
@@ -1041,6 +1073,7 @@ export class HarnessSync {
     this.deps.homes?.note(params.from, params.home, params.workRoot)
     const ledger = await this.dropRetired()
     const memo: Probe = new Map()
+    const tx = this.translations()
     const slice = slicer()
     const entries = new Map<string, HarnessEntry>()
     let refused = 0
@@ -1077,7 +1110,7 @@ export class HarnessSync {
         if (verdict !== 'same' || !had) return verdict
         // Its writer sent the same bytes with a new mode, or the box keeps no copy as sent yet (a ledger from before C3): taken again.
         if (entry.sha256 === had.src && (had.from === params.from || !had.home) && (had.mode !== (entry.mode & 0o777) || !had.home || !kept.has(had.src))) return 'need'
-        const wantTx = translatable(relPath, had.size) && had.home ? this.txOf(had.home, had.workRoot) : ''
+        const wantTx = translatable(relPath, had.size) && had.home ? tx.tx(had.home, had.workRoot) : ''
         return (wantTx && had.tx !== wantTx) || !(await this.intact(relPath, had)) ? 'reland' : 'same'
       }))
       batch.forEach(([relPath], k) => {
@@ -1201,8 +1234,9 @@ export class HarnessSync {
         ready.set(relPath, data)
       }
       const ledger = await this.loadLedger()
-      const tx = this.txOf(g.home, g.workRoot)
-      const remap = remapper(this.translationFor(g.home, g.workRoot))
+      const writers = this.translations()
+      const tx = writers.tx(g.home, g.workRoot)
+      const remap = writers.remap(g.home, g.workRoot)
       let written = 0
       const failed: string[] = []
       const land = async (relPath: string, data: Buffer, row: Omit<Row, 'landed' | 'size' | 'mtimeMs' | 'tx'>, map: { text: (t: string) => string }, mapTx: string): Promise<boolean> => {
@@ -1249,7 +1283,7 @@ export class HarnessSync {
         const data = row && (await this.stored(row.src))
         if (!row || !data) continue
         const { landed: _l, size: _s, mtimeMs: _m, tx: _t, ...keep } = row
-        if (await land(relPath, data, keep, remapper(this.translationFor(row.home, row.workRoot)), this.txOf(row.home, row.workRoot))) written++
+        if (await land(relPath, data, keep, writers.remap(row.home, row.workRoot), writers.tx(row.home, row.workRoot))) written++
       }
       let deleted = 0
       for (const relPath of g.remove) {
@@ -1273,8 +1307,11 @@ export class HarnessSync {
         if (was) ledger.claude[key] = { ...was, landed: '', from: g.from, at: this.now(), seq: ++ledger.seq, deleted: true, value: undefined }
       }
       const claudeJson = g.claude.length || g.claudeDrop.length ? await this.writeClaudeKeys(sets, g.claudeDrop) : false
-      await this.saveLedger(ledger)
-      await this.pruneStore(ledger)
+      // A round with nothing to land, put back or drop leaves the ledger and the store as they are.
+      if (g.need.size || g.reland.length || g.remove.length || g.claude.length || g.claudeDrop.length) {
+        await this.saveLedger(ledger)
+        await this.pruneStore(ledger)
+      }
       const changed = written > g.reland.length || deleted > 0 || g.claude.length > 0 || g.claudeDrop.length > 0
       // Every other computer that sends takes the change at once.
       if (changed) this.deps.nudgePeers?.({ push: 'harness.nudge', from: this.deps.environmentId }, g.from)

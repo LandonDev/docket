@@ -175,8 +175,8 @@ export class FleetThreads {
       if (!meta || !sees) throw new Error(`refused: no thread "${args.sessionId}" this thread may read on ${this.deps.hostName(this.deps.environmentId)}`)
       return { op: 'read', title: meta.title, digest: this.deps.digest(meta).digest, ...(typeof sees === 'object' ? { material: materialLineOf(sees.job) } : {}) }
     }
-    const seen = await this.seen(reader, args.op === 'list' ? args.linkId : null)
-    if (args.op === 'list') return { op: 'list', rows: seen.slice(0, FLEET_LIST_MAX).map(([s, r]) => this.row(s, r)), missed: [] }
+    if (args.op === 'list') return { op: 'list', rows: (await this.seen(reader, args.linkId, FLEET_LIST_MAX)).map(([s, r]) => this.row(s, r)), missed: [] }
+    const seen = await this.seen(reader, null)
     const byId = new Map(seen.map(([s, r]) => [s.id, [s, r] as const]))
     const found = byId.size ? await this.deps.search(args.query, [...byId.keys()]) : []
     const hits = found.slice(0, FLEET_HITS_MAX).flatMap((h): FleetHit[] => {
@@ -188,16 +188,22 @@ export class FleetThreads {
     return { op: 'search', hits, missed: [] }
   }
 
-  /** The threads `reader` sees here, newest first: top-level and not archived, of one linked project or every one. */
-  private async seen(reader: FleetReader, linkId: string | null): Promise<(readonly [SessionMeta, Reach])[]> {
+  /**
+   * The threads `reader` sees here, newest first: top-level and not archived, of one linked project or every one, the
+   * first `limit` alone. A job's host is asked once whether its links stand, however many of its threads are judged.
+   */
+  private async seen(reader: FleetReader, linkId: string | null, limit = Infinity): Promise<(readonly [SessionMeta, Reach])[]> {
     const facts = this.deps.facts()
-    const pull = this.deps.pull()
+    const ask = this.deps.pull()
+    const asked = new Map<string, Promise<readonly { host: string }[] | null>>()
+    const pull = ask && ((host: string) => asked.get(host) ?? asked.set(host, ask(host)).get(host)!)
     const out: (readonly [SessionMeta, Reach])[] = []
     const candidates = this.deps
       .sessions()
       .filter((s) => !s.parentId && !s.archived && (linkId === null || this.deps.projectLinkId(s.projectId) === linkId))
       .sort((a, b) => b.updatedAt - a.updatedAt)
     for (const s of candidates) {
+      if (out.length >= limit) break
       const r = await fleetSees(facts, reader, s, pull)
       if (r) out.push([s, r])
     }

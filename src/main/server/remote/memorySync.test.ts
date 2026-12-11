@@ -6,9 +6,10 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ClientRequestSchema } from '@shared/contract'
 import { requiredCapability } from '@shared/capabilities'
+import type { HostKind } from '@shared/computerKind'
 import { parseMapping } from '../pathMap'
 import { flushStallLog, recordSlowRequest, setStallLog, withRequestNotes } from '../stalls'
-import { MemorySync, copyHost, takesMemoryNudge, PEER_HOMES_KEY, SETTLE_GAP_MS, handleMemory, MissingFile, readInRoot, readWalked } from './memorySync'
+import { MemorySync, copyHost, nudgeInTurn, takesMemoryNudge, PEER_HOMES_KEY, SETTLE_GAP_MS, handleMemory, MissingFile, readInRoot, readWalked } from './memorySync'
 import { encodeProjectDir } from './memorySet'
 import { TOMBSTONE_MS } from './memoryMerge'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
@@ -506,6 +507,24 @@ describe('triggers', () => {
 
   it('the nudge after a landing goes to the giver, his own computers and an old full key, never to a given or managed one', () => {
     expect((['giver', 'own', 'admin', 'given', 'managed', null] as const).map(takesMemoryNudge)).toEqual([true, true, true, false, false, false])
+  })
+
+  it('a settle\'s nudge reaches every computer that syncs memory, one at a time across the gap, and no given or managed one', () => {
+    const kinds: Record<string, HostKind | null> = { env_giver: 'giver', env_pc: 'given', env_own: 'own', env_old: 'admin', env_work: 'managed', env_new: null }
+    const sent: string[] = []
+    const waits: { id: string; ms: number }[] = []
+    const later = (run: () => void, ms: number) => {
+      const before = sent.length
+      run()
+      waits.push({ id: sent[before], ms })
+    }
+    nudgeInTurn(Object.keys(kinds), (id) => kinds[id], (id) => sent.push(id), undefined, later)
+    expect(sent).toEqual(['env_giver', 'env_own', 'env_old'])
+    expect(waits).toEqual([{ id: 'env_own', ms: SETTLE_GAP_MS / 3 }, { id: 'env_old', ms: (2 * SETTLE_GAP_MS) / 3 }])
+    // After a landing, the computer it came from is left out.
+    sent.length = 0
+    nudgeInTurn(Object.keys(kinds), (id) => kinds[id], (id) => sent.push(id), 'env_own', () => {})
+    expect(sent).toEqual(['env_giver'])
   })
 
   it('a conflict copy names the computer by its one name and its short id, so two Macs of one name keep two copies', () => {

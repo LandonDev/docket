@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CrossHostCaller, FleetAnswer, FleetArgs, FleetReader } from '@shared/contract-crosshost'
+import { FLEET_LIST_MAX, type CrossHostCaller, type FleetAnswer, type FleetArgs, type FleetReader } from '@shared/contract-crosshost'
 import type { WorkspaceMeta, ProjectMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import type { ScopeFacts } from '../work/scope'
@@ -125,6 +125,37 @@ describe('the box serving thread.fleet', () => {
     const { fleet: f, calls } = fleet({ peers: () => PEERS })
     await expect(f.serve(caller(), { op: 'list', linkId: null }, from)).rejects.toThrow(/^refused: /)
     expect(calls).toEqual([])
+  })
+
+  it('judges threads only until a list is full, and keeps the fence on every one it lists', async () => {
+    let judged = 0
+    // A thread whose fence is read counts as judged.
+    const counted = (t: SessionMeta): SessionMeta => {
+      const { linkFrom, ...rest } = t as SessionMeta & { linkFrom?: unknown }
+      return Object.defineProperty({ ...rest }, 'linkFrom', { get: () => (judged++, linkFrom), enumerable: true }) as SessionMeta
+    }
+    const many = Array.from({ length: 300 }, (_, i) => counted(i % 3 ? thread(`c${i}`) : thread(`w${i}`, { scope: 'work', workspaceId: 'purdue' } as Partial<SessionMeta>)))
+    const { fleet: f } = fleet({ peers: () => [PEERS[0]], sessions: () => many })
+    const code = (await f.serve(caller(), { op: 'list', linkId: null }, 'env_mac')) as Extract<FleetAnswer, { op: 'list' }>
+    expect(code.rows).toHaveLength(FLEET_LIST_MAX)
+    expect(code.rows.some((r) => r.threadId.includes(':w'))).toBe(false)
+    expect(judged).toBeLessThan(160)
+    // A Work reader still sees its own job alone.
+    const work = (await f.serve(caller(), { op: 'list', linkId: null, reader: { scope: 'work', sector: 'purdue' } }, 'env_mac')) as Extract<FleetAnswer, { op: 'list' }>
+    expect(work.rows).toHaveLength(FLEET_LIST_MAX)
+    expect(work.rows.every((r) => r.threadId.includes(':w'))).toBe(true)
+  })
+
+  it("asks a job's host once whether its link stands, however many of its threads are listed", async () => {
+    const link = { id: 'r', workHost: 'env_job', workWorkspaceId: 'job', workName: 'Unify', workSector: null, codeHost: 'env_box', codeWorkspaceId: 'code', codeLinkId: 'wl_code', codeName: 'code', madeAt: 1 }
+    const linked: ScopeFacts = { ...facts, links: () => [link] } as ScopeFacts
+    const builds = ['b1', 'b2', 'b3'].map((id) => thread(id, { workspaceId: 'code', linkFrom: { host: 'env_job', workspaceId: 'job', by: 'thread' } } as Partial<SessionMeta>))
+    let asked = 0
+    const { fleet: f } = fleet({ peers: () => [PEERS[0]], facts: () => linked, sessions: () => builds, pull: () => async () => (asked++, []) })
+    const a = (await f.serve({ ...caller(), workspace: { id: 'code', linkId: 'wl_code' } }, { op: 'list', linkId: null }, 'env_mac')) as Extract<FleetAnswer, { op: 'list' }>
+    expect(a.rows.map((r) => r.threadId)).toEqual(['env_box:b3', 'env_box:b2', 'env_box:b1'])
+    expect(a.rows.every((r) => r.job?.includes('Unify'))).toBe(true)
+    expect(asked).toBe(1)
   })
 
   it("takes a Work reader's fence from its word too, and gives it its own job alone", async () => {

@@ -215,6 +215,23 @@ export interface MemorySyncDeps {
  */
 export const takesMemoryNudge = (kind: HostKind | null): boolean => kind === 'admin' || (kind !== null && KIND_RULES[kind].harness)
 
+/**
+ * The nudge to each computer linked here that takes it (`except` the one a landing came from), spread evenly over
+ * SETTLE_GAP_MS, the first at once. Sent together, every one walked its memory and sent its exchange together, and all
+ * but the first were told to come back later (MEMORY_LATER); spread, the last goes before the next settle's nudge.
+ */
+export function nudgeInTurn(
+  ids: readonly string[],
+  kindOf: (id: string) => HostKind | null,
+  send: (id: string) => void,
+  except?: string,
+  later: (run: () => void, ms: number) => void = (run, ms) => void setTimeout(run, ms).unref()
+): void {
+  const takers = ids.filter((id) => id !== except && takesMemoryNudge(kindOf(id)))
+  const step = SETTLE_GAP_MS / Math.max(1, takers.length)
+  takers.forEach((id, i) => (i === 0 ? send(id) : later(() => send(id), i * step)))
+}
+
 /** A computer as a conflict copy names it: its one name and its short id, so two Macs of one name make two copies. */
 export const copyHost = (name: string, environmentId: string): string => `${name}-${shortEnvId(environmentId)}`
 

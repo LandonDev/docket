@@ -392,7 +392,7 @@ export class PeerCalls {
     return this.calls.size
   }
 
-  /** One frame down every registered peer's socket (a memory-sync nudge: a thread here went idle). */
+  /** One frame down every registered peer's socket. */
   notify(frame: ServerFrame): void {
     for (const reg of this.registered.values()) {
       try {

@@ -827,6 +827,11 @@ listed, found or read: a read of one is refused in the words an unknown id gets.
 listed. Purdue's Work threads therefore reach only Purdue Work threads on his other computers, and the Purdue PC,
 being managed, neither reads nor is read.
 
+A list judges a computer's threads newest first and stops once it holds `FLEET_LIST_MAX` (100) it may show, so a
+computer with thousands of threads judges about as many as it lists. Within one ask, a job's host is asked once
+whether its link still stands, however many of its threads are judged. A search still judges every thread, since any
+of them may hold the words.
+
 **Branch claims.** The box keeps one claim per linked project and branch (fleet/claims.ts, the setting `fleet.claims`).
 When a thread's command makes a worktree branch in a linked project (the thread resources ledger,
 threadResources.ts `branches`), its computer claims it with `thread.claim`; a branch another thread holds answers who
