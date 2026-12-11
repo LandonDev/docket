@@ -55,9 +55,10 @@
   inside 90 s (heap after GC ≤ +6 MB, RSS after GC ≤ +30 MB, no long task
   over 200 ms, ≤ 250 ms of long tasks a second, and CPU under the scene's
   bound, `GATE_CPU_PCT`: the scene's highest Mac figure plus a margin, board
-  33% where it reads 29% on a quiet Mac and 20-22% on a busy one, chat 27%
-  where it reads 23.5-24.4 (`MAC_CPU_SEEN`; the Nov 6 tree reads the same on
-  the same Mac, so 22% was set below the cost, not the cost raised); each fails the publish;
+  42% where it reads 34-38% on a quiet Mac at 240 Hz, chat 33% where it
+  reads 29% (`MAC_CPU_SEEN`; release-508 reads the same beside release-512,
+  and the bounds of 33% and 27% were set at 144 Hz, where the board drew 104
+  frames a second against 157); each fails the publish;
   `--cpu-report-only` reads CPU without failing for a hand run; docs/box.md
   "The soak's two scenes" has why the board cannot reach 12% while the
   phrase fade and the spinners stay as designed), and

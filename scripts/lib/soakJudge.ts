@@ -10,7 +10,7 @@ import { navigationSampleFailure, type Sample } from '../perf/lib/probe'
  * long tasks take at most 250 ms of any second, and the renderer's CPU stays
  * under its scene's bound (GATE_CPU_PCT): the master's board beside a
  * streaming child (`--scene board`) and one plain chat streaming (`--scene
- * chat`). Each bound is the scene's figure on the Mac at a 144 Hz screen
+ * chat`). Each bound is the scene's figure on the Mac at a 240 Hz screen
  * plus a margin, a guard against regression, not a target (docs/release-gate.md
  * "The renderer soak"); `--cpu-report-only` reads CPU without failing, for
  * a hand run.
@@ -265,7 +265,7 @@ export interface SoakRule {
 
 /**
  * Each scene's CPU bound, % of one core: its highest figure on the Mac (M4
- * Max, 144 Hz) plus a margin. The same code reads up to 1.4 times higher on
+ * Max, 240 Hz) plus a margin. The same code reads up to 1.4 times higher on
  * a quiet Mac than on a busy one (the board 29% against 20-22%). The board:
  * one compositor animation per streamed phrase asks for about 57 more
  * main-thread frames a second, and Blink samples every turning spinner on
@@ -274,14 +274,19 @@ export interface SoakRule {
  * 23.5-24.4 on the head and 23.0-23.5 on the Nov 6 tree (release-321) side
  * by side on Nov 24 (.temp-code/plans/landed/F-soak-scroll.md): the same
  * cost, a bound set below it. Never raised to make a run pass: only on a
- * measurement that the older tree reads the same (`MAC_CPU_SEEN`).
+ * measurement that the older tree reads the same (`MAC_CPU_SEEN`). The
+ * screen sets the frame rate: on Dec 10 the window sat on a 240 Hz screen
+ * (it was 144), the board drew about 157 main-thread frames a second against
+ * 104, and release-508, green at 144 Hz, read board 34.2 and 36.4, chat 26.8
+ * and 28.7, beside release-512's 34.2-38.1 and 29.0-29.3: the same cost on a
+ * faster screen, so both bounds moved with it (the report names the rate).
  */
 /** Each scene's highest renderer CPU on the Mac, the figure its bound covers with a margin. */
-export const MAC_CPU_SEEN = { board: 29.6, chat: 24.4 } as const
+export const MAC_CPU_SEEN = { board: 38.1, chat: 29.3 } as const
 /** The scenes the gate judges by its window's rule; `typing` has TYPING_RULE, `switch` SWITCH_RULE, `send` SEND_RULE, `scroll` SCROLL_RULE, and `scenarios` is a recording, judged by eye. */
 export type GateScene = Exclude<SoakScene, 'scenarios' | 'typing' | 'switch' | 'send' | 'scroll' | 'reconnect' | 'idle' | 'long' | 'day' | 'nav'>
 
-export const GATE_CPU_PCT: Record<GateScene, number> = { board: 33, chat: 27 }
+export const GATE_CPU_PCT: Record<GateScene, number> = { board: 42, chat: 33 }
 
 export const GATE_RULE: SoakRule = {
   name: 'gate',

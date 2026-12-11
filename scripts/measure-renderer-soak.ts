@@ -437,6 +437,14 @@ const OBSERVERS = `(() => {
   }
   return true
 })()`
+/** A second of animation-frame intervals, for the display's rate (`displayInterval`). */
+const FRAME_INTERVALS = `new Promise((done) => {
+  const out = []
+  let last = null
+  const t0 = performance.now()
+  const frame = (t) => { if (last !== null) out.push(t - last); last = t; if (t - t0 < 1000) requestAnimationFrame(frame); else done(out) }
+  requestAnimationFrame(frame)
+})`
 const PAGE_STATS = `(() => ({
   measures: performance.getEntriesByType('measure').length,
   marks: performance.getEntriesByType('mark').length,
@@ -774,6 +782,10 @@ async function main(): Promise<void> {
   const warmMs = args.gate ? GATE_TIMING.warmMs : 30_000
   log(`warming up ${warmMs / 1000} s`)
   await sleep(warmMs)
+  // The screen's rate sets how many frames the streamed phrases ask for, so a reading carries it: the board's
+  // bound was set at 144 Hz, and the same tree read 7 points higher once the window sat on a 240 Hz screen.
+  const displayMs = displayInterval(await c.eval<number[]>(FRAME_INTERVALS))
+  log(`the display draws every ${displayMs.toFixed(1)} ms (${Math.round(1000 / displayMs)} Hz)`)
   await c.eval('window.__soakDrain()')
   if (args.revealReport) log(`reveal observer ${await c.eval(REVEAL_OBSERVER)}`)
 
@@ -865,10 +877,12 @@ async function main(): Promise<void> {
   const owners = why ? await c.eval<[string, number][]>('window.__soakOwners ? window.__soakOwners() : []') : []
   writeFileSync(
     join(ROOT, `${args.label}.json`),
-    JSON.stringify({ label: args.label, args, tree, sha, platform: process.platform, memory: linux ? 'pss' : 'rss', shown, rule, verdict, rows, topRenders, trace, reveal, ...(why ? { whyTop, owners } : {}) }, null, 1)
+    JSON.stringify({ label: args.label, args, tree, sha, platform: process.platform, memory: linux ? 'pss' : 'rss', displayMs, shown, rule, verdict, rows, topRenders, trace, reveal, ...(why ? { whyTop, owners } : {}) }, null, 1)
   )
   const md = [
     `# ${args.label}: ${args.host} host, ${args.scene} scene, ${args.build} build, ${args.view} view (${sha ?? 'no git'}, ${process.platform})`,
+    '',
+    `The display draws a frame every ${displayMs.toFixed(1)} ms (${Math.round(1000 / displayMs)} Hz).`,
     '',
     `| t s | heap after GC MB | renderer ${linux ? 'PSS' : 'RSS'} MB | renderer CPU % | GPU CPU % | DOM nodes | listeners | long tasks (ms) | measures / marks |${args.build === 'dev' ? ' re-renders (family) |' : ''}`,
     `|---|---|---|---|---|---|---|---|---|${args.build === 'dev' ? '---|' : ''}`,

@@ -4640,6 +4640,10 @@ now 27%, the highest figure plus the board's margin (soakJudge.ts
 | board: the master's board beside a streaming child | 33.7, 32.9 on a quiet Mac; 27.1 on a busy one | 29.2, 29.3, 29.6 quiet; 20.1, 20.3, 21.6 busy | 33% |
 | chat: one plain chat streaming | 17.7 busy | 14.6, 14.7, 15.0 busy; 23.5, 23.6, 24.4 quiet (Nov 24) | 27% |
 
+These bounds were set at 144 Hz. Since 2026-12-10 the window sits on a 240 Hz
+screen and the bounds are 42% and 33%; release-508 and release-512 read the
+same there (docs/release-gate.md "The renderer soak").
+
 On the box under xvfb the board scene went from 26.5% to 21.0%. To
 reproduce on the Mac, in a clone of its own, one run at a time:
 

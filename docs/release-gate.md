@@ -195,20 +195,28 @@ on the Mac sizes them there (scripts/lib/soakJudge.ts `SCROLL_RULE`,
 same 90 s. docs/box.md "Scrolling while threads work" has the runs.
 
 The CPU bounds are regression guards, each the scene's highest figure on
-the Mac (M4 Max, the window on a 144 Hz screen) plus a margin. The same code
+the Mac (M4 Max, the window on a 240 Hz screen) plus a margin. The same code
 reads up to 1.4 times higher on a quiet Mac than on one busy with other
-apps (load 8-9), at the same 104 main-thread frames a second, so a bound
+apps (load 8-9), at the same main-thread frames a second, so a bound
 covers the quiet figure:
 
-| scene | before (a3bf7355) | after | bound |
-|---|---|---|---|
-| board: the master's board beside a streaming child | 33.7, 32.9 on a quiet Mac; 27.1 on a busy one | 29.2, 29.3, 29.6 quiet; 20.1, 20.3, 21.6 busy | 33% |
-| chat: one plain chat streaming | 17.7 busy | 14.6, 14.7, 15.0 busy; 23.5, 23.6, 24.4 quiet (Nov 24) | 27% |
+| scene | before (a3bf7355) | after, 144 Hz | 240 Hz (Dec 10): release-508, release-512 | bound |
+|---|---|---|---|---|
+| board: the master's board beside a streaming child | 33.7, 32.9 on a quiet Mac; 27.1 on a busy one | 29.2, 29.3, 29.6 quiet; 20.1, 20.3, 21.6 busy | 34.2, 36.4; 36.2, 35.9, 38.1, 34.2 | 42% |
+| chat: one plain chat streaming | 17.7 busy | 14.6, 14.7, 15.0 busy; 23.5, 23.6, 24.4 quiet (Nov 24) | 26.8, 28.7; 29.0, 29.1, 29.3 | 33% |
+
+The screen sets how many frames the streamed phrases ask for. The bounds
+were 33% and 27%, set at 144 Hz (104 main-thread frames a second on the
+board). On 2026-12-10 the window sat on a 240 Hz screen, the board drew
+about 157 frames a second, and release-512 failed both scenes. Release-508,
+the last green tree, read the same side by side, so the cost had not moved:
+the bounds went to each scene's new highest figure plus a margin. A run's
+report names the screen's rate (`the display draws every … ms`).
 
 The chat scene reads 15% on a busy Mac, so it cannot meet 12% either. Its
 bound was 22% from an estimate of the quiet figure until the Mac read
 23.5-24.4 on the head and 23.0-23.5 on the Nov 6 tree side by side
-(2026-11-24): the same cost, so the bound is 27%, the highest figure plus
+(2026-11-24): the same cost, so the bound became 27%, the highest figure plus
 the board's margin (`MAC_CPU_SEEN` in scripts/lib/soakJudge.ts). The board scene cannot come down to the 12% the soak
 first asked for
 without changing the design UI-13 landed, which the user chose knowing the

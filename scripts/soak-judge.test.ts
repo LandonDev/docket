@@ -95,10 +95,10 @@ describe('the gate rule', () => {
     expect(judgeSoak(windowOf((i) => ({ longTasks: i === 3 ? [{ start: 30_000, duration: 210 }] : [] })), GATE_RULE).ok).toBe(false)
   })
   it("fails CPU past its scene's bound, and only reports it with --cpu-report-only", () => {
-    const over = windowOf(() => ({ cpuS: 3.4 }))
+    const over = windowOf(() => ({ cpuS: 4.4 }))
     const failing = judgeSoak(over, gateRule('board'))
     expect(failing.ok).toBe(false)
-    expect(failing.verdicts.find((v) => v.what.startsWith('renderer CPU'))).toMatchObject({ got: 34, limit: GATE_CPU_PCT.board, ok: false })
+    expect(failing.verdicts.find((v) => v.what.startsWith('renderer CPU'))).toMatchObject({ got: 44, limit: GATE_CPU_PCT.board, ok: false })
     expect(failing.verdicts.find((v) => v.what.startsWith('renderer CPU'))?.reportOnly).toBeUndefined()
     const reported = judgeSoak(over, gateRule('board', true))
     expect(reported.ok).toBe(true)
