@@ -26,6 +26,7 @@ import { workspaceActions } from "../stores/workspaceActions";
 import { useEnvironments } from "../lib/connection/status";
 import { HARNESSES, UNTITLED_THREAD, sessionDisplayTitle, type HarnessId } from "../lib/session";
 import { sessionStore } from "../lib/tcserver/store";
+import { sessionPrefetch } from "../lib/sessionPrefetch";
 import type { ThreadType } from "../lib/tcserver/types";
 import type { HeaderChip, HeaderModel } from "../lib/threadHeaderModel";
 import {
@@ -450,6 +451,8 @@ function useChipDrag(id: string, select: () => void) {
     // Only the primary button without Control: a right press (or a
     // Control-click on the Mac) is the chip's menu.
     if (event.button !== 0 || event.ctrlKey) return;
+    // Start fetching on pointerdown so the network round trip overlaps with pointerup and pane mount.
+    sessionPrefetch.press(id);
     const startX = event.clientX;
     const startY = event.clientY;
     // The chip holds the pointer, so a drag over an html_render iframe keeps
@@ -601,6 +604,8 @@ function Chip({
       className={`shrink-0${offline ? " opacity-50" : ""}`}
       data-menu-id={chip.id}
       data-host-offline={offline || undefined}
+      onPointerEnter={() => sessionPrefetch.enter(chip.id)}
+      onPointerLeave={() => sessionPrefetch.leave(chip.id)}
       onDoubleClick={() => events.onStartRename(chip.id)}
     >
       <Tooltip>
@@ -615,6 +620,7 @@ function Chip({
               data-dragging={drag.dragging || undefined}
               data-shelf={shelf || undefined}
               onPointerDown={drag.onPointerDown}
+              onFocus={() => sessionPrefetch.request(chip.id)}
               onClick={(event) => {
                 // A pointer selects on release (useChipDrag); this is Enter and Space.
                 if (event.detail === 0) onSelect(chip.id);

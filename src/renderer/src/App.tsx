@@ -1769,11 +1769,16 @@ export default function App() {
         return;
       }
       // A Work subagent opens in its thread's chat place: the thread's pane, then the subagent in it. One already in a
-      // pane of its own (an older split) was focused above.
-      if (await openWorkChild(sessionId, (root) => onSelectHistorySessionRef.current?.(root, undefined, o))) return;
-      // On screen from the click: its fetch goes ahead of background ones while the pane waits to mount.
+      // pane of its own (an older split) was focused above. Skip the async microtask for non-Work-child clicks.
+      const targetMeta = sessionStore.metaOf(sessionId);
+      if (targetMeta?.scope === "work" && targetMeta.parentId) {
+        if (await openWorkChild(sessionId, (root) => onSelectHistorySessionRef.current?.(root, undefined, o))) return;
+      }
+      // On screen from the click: start fetching synchronously before React mounts the pane so the network RTT
+      // overlaps with tab creation and pane render.
       sessionStore.pressOnScreen(sessionId);
-      const session = await ensureOpenSession(sessionId);
+      if (targetMeta) void sessionStore.ensureLoaded(sessionId, "press").catch(() => undefined);
+      const session = heldSession(sessionId) ?? (await ensureOpenSession(sessionId));
       if (!session || (mine !== null && !stillChosen(mine, null, ""))) return;
       perfMark("open-ready", sessionId);
       // A tab may have landed during the await (a background open racing an
@@ -1822,6 +1827,7 @@ export default function App() {
       appendTab,
       ensureOpenSession,
       focusOpenSession,
+      heldSession,
       replaceBlankPaneWithSession,
       selectWorkspaceOfSession,
     ],

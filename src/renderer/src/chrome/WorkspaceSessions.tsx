@@ -527,6 +527,10 @@ export function ThreadRowView({
       aria-label={marksAtRest(mark.state) && !word ? `${named}, ${mark.label}` : named}
       // The popover's row draws its state in words; a reader hears them as the row's description.
       aria-description={word && marksAtRest(mark.state) ? mark.label : undefined}
+      onPointerDown={(event) => {
+        if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) sessionPrefetch.press(row.id);
+      }}
+      onFocus={() => sessionPrefetch.request(row.id)}
       onClick={() => onOpen?.()}
       className={ROW_OPEN}
     />

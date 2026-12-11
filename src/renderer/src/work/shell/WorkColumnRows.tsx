@@ -349,7 +349,21 @@ export const WorkThreadRow = memo(function WorkThreadRow({ row, project, actions
     >
       {renaming ? null : (
         <Tooltip disabled={!cut}>
-          <TooltipTrigger render={<ItemButton data-row-open aria-current={selected || undefined} aria-label={label} onClick={() => actions.onOpen(row.id)} className={ROW_OPEN} />} />
+          <TooltipTrigger
+            render={
+              <ItemButton
+                data-row-open
+                aria-current={selected || undefined}
+                aria-label={label}
+                onPointerDown={(event) => {
+                  if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) sessionPrefetch.press(row.id);
+                }}
+                onFocus={() => sessionPrefetch.request(row.id)}
+                onClick={() => actions.onOpen(row.id)}
+                className={ROW_OPEN}
+              />
+            }
+          />
           <TooltipContent side="top" align="start" data-thread-tip>
             {title}
             {line ? <span className="block">{line}</span> : null}

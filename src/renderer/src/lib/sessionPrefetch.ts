@@ -11,9 +11,10 @@ import { workspaceTabsStore } from "../stores/workspace";
 import { whenDrawn } from "./perfMarks";
 
 export const sessionPrefetch = new Prefetcher({
-  load: (id) => sessionStore.ensureLoaded(id, "prefetch"),
+  load: (id, why = "prefetch") => sessionStore.ensureLoaded(id, why),
   isLoaded: (id) => sessionStore.get(id)?.loaded === true,
   connected: () => registry.links().some((link) => link.connected),
+  onPress: (id) => sessionStore.pressOnScreen(id),
 });
 
 /** The sessions a workspace tab shows; none for a tab that is not open. */

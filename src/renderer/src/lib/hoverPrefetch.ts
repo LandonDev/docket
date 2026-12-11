@@ -6,15 +6,17 @@
  * pointer across the strip never floods the server.
  */
 
-export const HOVER_MS = 150;
+export const HOVER_MS = 80;
 export const MAX_IN_FLIGHT = 2;
 /** Tabs warmed at boot behind the active one. */
 export const BOOT_WARM_TABS = 2;
 
 export type PrefetchDeps = {
-  load(id: string): Promise<void>;
+  load(id: string, why?: "prefetch" | "press"): Promise<void>;
   isLoaded(id: string): boolean;
   connected(): boolean;
+  /** Called right before an urgent press fetch so the thread jumps ahead of background catch-up. */
+  onPress?(id: string): void;
 };
 
 export class Prefetcher {
@@ -31,7 +33,23 @@ export class Prefetcher {
     if (!this.deps.connected() || this.inFlight.size >= MAX_IN_FLIGHT) return false;
     this.inFlight.add(id);
     this.deps
-      .load(id)
+      .load(id, "prefetch")
+      .catch(() => undefined)
+      .finally(() => this.inFlight.delete(id));
+    return true;
+  }
+
+  /** Primary pointerdown on a thread row/tab: mark on screen and start loading
+   *  immediately, bypassing hover dwell and the background in-flight cap so
+   *  the network RTT overlaps with pointerup and pane mount. */
+  press(id: string): boolean {
+    this.clearTimer();
+    this.hovered = null;
+    this.deps.onPress?.(id);
+    if (this.deps.isLoaded(id) || this.inFlight.has(id) || !this.deps.connected()) return false;
+    this.inFlight.add(id);
+    this.deps
+      .load(id, "press")
       .catch(() => undefined)
       .finally(() => this.inFlight.delete(id));
     return true;

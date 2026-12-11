@@ -107,6 +107,32 @@ describe("hover prefetch", () => {
     h.online.value = true;
     expect(h.p.request("a")).toBe(true);
   });
+
+  it("press starts loading immediately, cancels pending hover, notifies onPress, and bypasses MAX_IN_FLIGHT", () => {
+    const pressed: string[] = [];
+    const loads: { id: string; why?: string }[] = [];
+    const p = new Prefetcher({
+      load: (id, why) => {
+        loads.push({ id, why });
+        return new Promise<void>(() => {});
+      },
+      isLoaded: () => false,
+      connected: () => true,
+      onPress: (id) => pressed.push(id),
+    });
+    p.request("bg1");
+    p.request("bg2");
+    expect(p.request("bg3")).toBe(false);
+    p.enter("hovered");
+    expect(p.press("clicked")).toBe(true);
+    vi.advanceTimersByTime(HOVER_MS);
+    expect(pressed).toEqual(["clicked"]);
+    expect(loads).toEqual([
+      { id: "bg1", why: "prefetch" },
+      { id: "bg2", why: "prefetch" },
+      { id: "clicked", why: "press" },
+    ]);
+  });
 });
 
 describe("bootWarmTabs", () => {

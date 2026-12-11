@@ -9,6 +9,7 @@ import { slotTarget, type HeaderModel } from "../lib/threadHeaderModel";
 import { getExternalPaneDrop } from "../lib/paneDrop";
 import type { Session } from "../lib/session";
 import { sessionStore } from "../lib/tcserver/store";
+import { sessionPrefetch } from "../lib/sessionPrefetch";
 import { focusStore, initialFocusState } from "../stores/focus";
 import { header, headerStore, initialHeaderState, stripHold, useHeldStripModel } from "../stores/header";
 
@@ -679,5 +680,44 @@ describe("chipTitle", () => {
     expect(chipTitle(titled("claude", "claude"))).toBe("New thread");
     expect(chipTitle(titled("   "))).toBe("New thread");
     expect(chipTitle(titled("Fix the badge", "claude"))).toBe("Fix the badge");
+  });
+});
+
+describe("ThreadHeaderStrip prefetch", () => {
+  it("warms a chip on hover, focus, and primary pointerdown", () => {
+    const enter = vi.spyOn(sessionPrefetch, "enter").mockImplementation(() => {});
+    const leave = vi.spyOn(sessionPrefetch, "leave").mockImplementation(() => {});
+    const req = vi.spyOn(sessionPrefetch, "request").mockImplementation(() => true);
+    const press = vi.spyOn(sessionPrefetch, "press").mockImplementation(() => true);
+    try {
+      render(
+        <ThreadHeaderStrip
+          model={{ live: [chip("a", "Alpha"), chip("b", "Beta")], dormant: [], activeId: "a" }}
+          onSelect={() => {}}
+          stripRef={() => {}}
+          planReady={{}}
+          renamingId={null}
+          onStartRename={() => {}}
+          onRename={() => {}}
+          activeRef={() => {}}
+        />,
+      );
+      const betaTab = screen.getByRole("tab", { name: /Beta/ });
+      const betaWrap = betaTab.closest("[data-menu-id]")!;
+      fireEvent.pointerEnter(betaWrap);
+      expect(enter).toHaveBeenCalledWith("b");
+      fireEvent.pointerLeave(betaWrap);
+      expect(leave).toHaveBeenCalledWith("b");
+      fireEvent.focus(betaTab);
+      expect(req).toHaveBeenCalledWith("b");
+      fireEvent.pointerDown(betaTab, { button: 0 });
+      expect(press).toHaveBeenCalledWith("b");
+      fireEvent.pointerUp(window);
+    } finally {
+      enter.mockRestore();
+      leave.mockRestore();
+      req.mockRestore();
+      press.mockRestore();
+    }
   });
 });
