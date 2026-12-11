@@ -55,4 +55,42 @@ private func meta(_ id: String, parentId: String? = nil, projectId: String? = ni
         #expect(byId["h1:wa"] == .some(nil))
         #expect(byId["h2:wb"] == .some(.unread(count: 1)))
     }
+
+    // MARK: what a row draws
+
+    private func working(_ id: String, title: String = "Fix the parser", activity: String? = nil, statusDetail: String? = nil, updatedAt: Int = 100) -> SessionMeta {
+        SessionMeta(id: id, parentId: nil, projectId: nil, workspaceId: nil, threadType: .chat, planPath: nil, provider: .claude, model: "claude-sonnet-5-5", reasoning: .low, agentType: .implementer, title: title, cwd: "/repo/a", status: .running, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: 1, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, activity: activity, statusDetail: statusDetail, lastEventAt: nil, planCompletedAt: nil, isMaster: nil, masterId: nil, createdAt: 1, updatedAt: updatedAt)
+    }
+
+    private func home(_ sessions: [SessionMeta]) -> HomeSections.Home {
+        HomeSections.home(hosts: [HomeHostInput(environmentId: "h1", name: "h1", floor: 0, workspaces: [ws("wa", "/repo/a")], sessions: sessions)])
+    }
+
+    @Test func `a working thread's age, activity and detail moving draws no row again`() throws {
+        let before = home([working("s1", activity: "Reading files", statusDetail: "3 tools", updatedAt: 100)])
+        let after = home([working("s1", activity: "Editing parser.ts", statusDetail: "9 tools", updatedAt: 250)])
+        let a = try #require(before.entries.first { $0.id == "h1:wa" })
+        let b = try #require(after.entries.first { $0.id == "h1:wa" })
+        #expect(a != b, "the entries themselves differ in the sessions they hold")
+        #expect(a.status?.shown == .busy(firstTitle: "Fix the parser", extraCount: 0))
+        #expect(HomeSections.rendersSame(a, b))
+        #expect(HomeSections.rendersSame(before, after))
+    }
+
+    @Test func `a busy row draws again when its first title or its count of others moves`() throws {
+        let one = home([working("s1", updatedAt: 100)])
+        let renamed = home([working("s1", title: "Ship the release", updatedAt: 100)])
+        let two = home([working("s1", updatedAt: 100), working("s2", title: "Older", updatedAt: 50)])
+        #expect(!HomeSections.rendersSame(one, renamed))
+        #expect(!HomeSections.rendersSame(one, two))
+        #expect(two.entries.first { $0.id == "h1:wa" }?.status?.shown == .busy(firstTitle: "Fix the parser", extraCount: 1))
+    }
+
+    @Test func `a row draws again when its status changes bucket or a row comes`() {
+        let busy = home([working("s1")])
+        let idle = home([meta("s1", cwd: "/repo/a")])
+        #expect(!HomeSections.rendersSame(busy, idle))
+        let more = home([working("s1"), meta("chat", cwd: "~")])
+        #expect(!HomeSections.rendersSame(busy, more))
+    }
 }

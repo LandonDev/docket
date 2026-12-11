@@ -1,4 +1,5 @@
 import SwiftUI
+import Synchronization
 
 /// The git hosts whose mark stands in for a workspace with no icon.
 enum GitHost: String {
@@ -21,9 +22,9 @@ struct HostMark: View {
     var body: some View {
         switch host {
         case .github:
-            StrokedPaths(lineWidth: lineWidth, unit: HostPaths.github)
+            StrokedPaths(name: "github", lineWidth: lineWidth, unit: HostPaths.github)
         case .gitlab:
-            StrokedPaths(lineWidth: lineWidth, unit: HostPaths.gitlab)
+            StrokedPaths(name: "gitlab", lineWidth: lineWidth, unit: HostPaths.gitlab)
         case .bitbucket:
             Glyph(.bucket, weight: weight)
         }
@@ -47,15 +48,30 @@ private nonisolated enum HostPaths {
     }
 }
 
-/// A path in a 24-unit box, scaled to the frame and stroked.
+/// A path in a 24-unit box, scaled to the frame and stroked. Stroking a path is CPU work, so each mark is
+/// stroked once a size (to the half point) and weight, and every later layout and row reads the copy.
 private nonisolated struct StrokedPaths: Shape {
+    let name: String
     let lineWidth: CGFloat
     let unit: Path
 
+    private struct Key: Hashable {
+        let name: String
+        let lineWidth: CGFloat
+        let side: Int
+    }
+
+    private static let stroked = Mutex<[Key: Path]>([:])
+
     func path(in rect: CGRect) -> Path {
-        let scale = min(rect.width, rect.height) / 24
-        return unit.applying(CGAffineTransform(scaleX: scale, y: scale))
+        let side = min(rect.width, rect.height)
+        let key = Key(name: name, lineWidth: lineWidth, side: Int((side * 2).rounded()))
+        if let path = Self.stroked.withLock({ $0[key] }) { return path }
+        let scale = side / 24
+        let path = unit.applying(CGAffineTransform(scaleX: scale, y: scale))
             .strokedPath(StrokeStyle(lineWidth: lineWidth * scale, lineCap: .round, lineJoin: .round))
+        Self.stroked.withLock { $0[key] = path }
+        return path
     }
 }
 

@@ -21,15 +21,18 @@ struct WorkspaceScreen: View {
     @State private var newWorkChat = false
     /// The screen last worked out, for a body that runs again on the same hosts and the same thread on screen.
     @State private var made = LastAnswer<Made, HomeSections.WorkspaceScreen?>()
+    /// The screen, its lead copy and the title's entries, followed off the body (`follow`) and kept only when they
+    /// changed: a push to another workspace, or one that moves nothing here, runs no body.
+    @State private var feed: Feed?
     @ScaledMetric(relativeTo: .caption) private var cardGap = CardMetrics.gap
     @ScaledMetric(relativeTo: .caption) private var foldGap = CardMetrics.foldGap
 
     var body: some View {
-        let screen = made.value(Made(key: key, hosts: HomeRows.inputs(model.registry.ordered), shown: self.shown)) { made in
-            HomeSections.workspace(made.key, hosts: made.hosts, shown: made.shown.map { (environmentId: $0.environmentId, sessionId: $0.sessionId) })
-        }
+        // The first body reads the hosts itself, so the cache paints at once; from then on the feed holds them.
+        let current = feed.flatMap { $0.key == key ? $0 : nil } ?? read()
+        let screen = current.screen
         // Once a body: the workspace's first copy, and what hangs off it.
-        let lead = self.lead
+        let lead: Lead? = current.lead.flatMap { held in model.registry.client(held.environmentId).map { (client: $0, workspace: held.workspace) } }
         let lifeosNote = self.lifeosNote(lead)
         let workRows = self.workRows(lead)
         // The needs-you and failed lines read their cue ("Approve: run bun test") as the rows did.
@@ -37,10 +40,14 @@ struct WorkspaceScreen: View {
         List {
             // A Work computer that answers but could not list: named with Try Again above the chats already here.
             if key == HomeSections.workChatsKey, let failed = HomeSections.workChatsFailed(workChatsHosts) {
-                Section { FailedRead(words: failed, retry: { await relistWorkChats() }, identifier: "work-chats-failed", tint: Tint.destructiveText) }
+                Section {
+                    FailedRead(words: failed, retry: { await relistWorkChats() }, identifier: "work-chats-failed", tint: Tint.destructiveText)
+                        .frame(minHeight: Layout.rowHeight)
+                }
             }
             if let note = lifeosNote {
                 QuietNote(text: note)
+                    .frame(minHeight: Layout.rowHeight)
                     .tcRow()
             }
             // A Work workspace's Mail, Tasks, Agenda, Projects and Routines (milestone 47), then its house rules.
@@ -51,25 +58,28 @@ struct WorkspaceScreen: View {
             if let lead, lead.workspace.kind == .work {
                 WorkViewRow(title: "House Rules", icon: .listBulletRectangle,
                             route: .houseRules(environmentId: lead.client.environment.id, workspaceId: lead.workspace.id), id: "house-rules-row")
+                    .frame(minHeight: Layout.rowHeight)
             }
             if let screen {
+                // Each card is its pieces' rows (ProjectCardView.swift), which set their own insets and gaps.
                 ForEach(screen.projects) { card in
                     ProjectCardView(
-                        card: card, selected: pose.isSplit && card.holdsShown, cues: cues, slots: slots,
+                        card: card, selected: pose.isSplit && card.holdsShown, cues: ProjectCardView.cues(card, from: cues), slots: slots,
                         showsBranch: lead?.workspace.kind != .work, newThread: presenter.compose
                     )
-                        .listRowInsets(EdgeInsets(top: cardGap / 2, leading: Layout.textEdge, bottom: cardGap / 2, trailing: Layout.textEdge))
-                        .tcRow()
                 }
                 if !screen.chats.isEmpty {
                     // Under cards or a Work workspace's view rows; the Chats entry is chats alone.
                     if screen.showsChatsFold {
                         // The desktop's group heading: 13 medium, muted, sentence case.
+                        // A card carries half the gap below it; a plain row carries none. The row keeps the list's
+                        // minimum height under its inset, as it did before card pieces took the minimum away.
+                        let above = screen.projects.isEmpty ? foldGap : foldGap - cardGap / 2
                         Text("Chats")
                             .textStep(.heading)
                             .accessibilityAddTraits(.isHeader)
-                            // A card carries half the gap below it; a plain row carries none.
-                            .listRowInsets(EdgeInsets(top: screen.projects.isEmpty ? foldGap : foldGap - cardGap / 2, leading: Layout.textEdge, bottom: 0, trailing: Layout.textEdge))
+                            .frame(minHeight: Layout.rowHeight - above)
+                            .listRowInsets(EdgeInsets(top: above, leading: Layout.textEdge, bottom: 0, trailing: Layout.textEdge))
                             .tcRow()
                     }
                     ForEach(screen.chats) { row in
@@ -85,6 +95,7 @@ struct WorkspaceScreen: View {
                             }
                         }
                         .buttonStyle(.pressable)
+                        .frame(minHeight: Layout.rowHeight)
                         // Straight after the cards it starts a new group, as the Chats fold does.
                         .padding(.top, screen.chats.isEmpty && !screen.projects.isEmpty && archived.id == screen.archivedProjects.first?.id ? foldGap - cardGap / 2 : 0)
                         .tcRow()
@@ -94,11 +105,13 @@ struct WorkspaceScreen: View {
             // Under a Work workspace's view rows the note is the list's last row, where its chats would start.
             if let lead, screen?.emptyNoteIsRow == true {
                 QuietNote(text: "No threads here yet.", action: ("New thread", { presenter.compose(lead.client, lead.workspace, nil) }))
+                    .frame(minHeight: Layout.rowHeight - foldGap)
                     .listRowInsets(EdgeInsets(top: foldGap, leading: Layout.textEdge, bottom: 0, trailing: Layout.textEdge))
                     .tcRow()
             }
         }
-        .tcList()
+        // A card's pieces are as short as their lines; every other row keeps `Layout.rowHeight` itself.
+        .tcList(minRowHeight: .zero)
         // ↑, ↓ and Return with a keyboard (Desk/ListKeys.swift): a Work workspace's view rows and its house rules, the
         // project cards, then the chats, as a tap opens each.
         .listKeys(workRows.map(\.id) + (screen?.projects.map { "card:\($0.id)" } ?? []) + (screen?.chats.map(\.id) ?? []), takesFocus: true) { openKey($0, chats: screen?.chats ?? [], workRows: workRows) }
@@ -134,7 +147,7 @@ struct WorkspaceScreen: View {
         // The desktop's breadcrumb popover: the title is a menu of every workspace and the Chats
         // entry, the current one checked, in both shapes (one tap to switch a workspace folded too).
         // Omitted with one entry: a menu of one is a dead chevron.
-        .modifier(WorkspaceTitle(key: key, title: title(screen), entries: titleEntries))
+        .modifier(WorkspaceTitle(key: key, title: title(screen), entries: current.titleEntries))
         .toolbar {
             if key == HomeSections.workChatsKey, mayStartWorkChat {
                 ToolbarItem(placement: .primaryAction) {
@@ -151,10 +164,52 @@ struct WorkspaceScreen: View {
             }
         }
         .sheet(isPresented: $newWorkChat) { NewWorkChatSheet() }
+        .task(id: key) { await follow() }
         #if DEBUG
         .task { if key == HomeSections.workChatsKey, TestHooks.sheet == "new-work-chat" { try? await Task.sleep(for: .seconds(1)); newWorkChat = true } }
         #endif
         .listOnScreen("workspace:\(key)")
+    }
+
+    /// What the screen draws from the hosts' lists: the screen, its lead copy, the title's entries.
+    private struct Feed {
+        let key: String
+        let screen: HomeSections.WorkspaceScreen?
+        let lead: LeadKey?
+        let titleEntries: [HomeSections.Entry]
+
+        /// Draws the same: the title's menu reads each entry's name alone, so a status moving there changes nothing.
+        func same(_ other: Feed) -> Bool {
+            key == other.key && screen == other.screen && lead == other.lead
+                && titleEntries.map(\.id) == other.titleEntries.map(\.id) && titleEntries.map(\.kind) == other.titleEntries.map(\.kind)
+        }
+    }
+
+    /// The lead copy by its host's id: the client is the registry's, looked up in the body.
+    struct LeadKey: Equatable {
+        let environmentId: String
+        let workspace: WorkspaceMeta
+    }
+
+    /// The hosts' lists as this screen reads them, once: the screen, the lead copy, the title's entries.
+    private func read() -> Feed {
+        let hosts = HomeRows.inputs(model.registry.ordered)
+        let screen = made.value(Made(key: key, hosts: hosts, shown: self.shown)) { made in
+            HomeSections.workspace(made.key, hosts: made.hosts, shown: made.shown.map { (environmentId: $0.environmentId, sessionId: $0.sessionId) })
+        }
+        return Feed(key: key, screen: screen, lead: lead(hosts), titleEntries: titleEntries)
+    }
+
+    /// The screen's inputs, read under Observation off the body and kept only when what it draws changed; pushes that
+    /// land together are read once.
+    private func follow() async {
+        while !Task.isCancelled {
+            await withCheckedContinuation { (moved: CheckedContinuation<Void, Never>) in
+                let next = withObservationTracking { read() } onChange: { moved.resume() }
+                if feed.map({ !$0.same(next) }) ?? true { feed = next }
+            }
+            await Task.yield()
+        }
     }
 
     /// What the screen is worked out from.
@@ -231,11 +286,11 @@ struct WorkspaceScreen: View {
 
     typealias Lead = (client: EnvironmentClient, workspace: WorkspaceMeta)
 
-    private var lead: Lead? {
+    private func lead(_ hosts: [HomeHostInput]) -> LeadKey? {
         guard key != HomeSections.chatsKey, key != HomeSections.workChatsKey,
-              let workspace = HomeSections.workspaces(of: HomeRows.inputs(model.registry.ordered)).first(where: { $0.id == key }),
-              let first = workspace.members.first, let client = model.registry.client(first.environmentId) else { return nil }
-        return (client: client, workspace: first.workspace)
+              let workspace = HomeSections.workspaces(of: hosts).first(where: { $0.id == key }),
+              let first = workspace.members.first else { return nil }
+        return LeadKey(environmentId: first.environmentId, workspace: first.workspace)
     }
 
     /// What the title's menu switches between: Home's entries on one of Home's (IOS-DESIGN "the sidebar is Home's two

@@ -52,9 +52,11 @@ struct ElapsedText: View {
     var body: some View {
         Tick(every: 1) { tick in
             let text = TimeFormat.elapsed(since: since, now: tick)
+            // Tabular digits and no roll: a numericText transition re-rasterises with a CPU blur on every
+            // beat, about 140 ms a second of the main thread on a screen of clocks.
             Text(text)
                 .textStep(step)
-                .numeric(text)
+                .monospacedDigit()
         }
     }
 }
@@ -71,10 +73,9 @@ struct AgoText: View {
 
     var body: some View {
         Tick(every: 30) { tick in
-            let text = TimeFormat.ago(ms, now: tick)
-            Text(text)
+            Text(TimeFormat.ago(ms, now: tick))
                 .textStep(step)
-                .numeric(text)
+                .monospacedDigit()
         }
     }
 }
@@ -116,15 +117,15 @@ struct SwapText: View {
 /// A `TimelineView` did this before, and while one was on screen SwiftUI's
 /// display link updated the view graph every frame, with no body running:
 /// about 90 ms of main-thread CPU a second under a working thread's slot.
-/// A `Tick` reads the time itself as it appears (with no animation, so a
-/// row scrolled back in never rolls up from an old value) and shows the
-/// later of that and the clock's. Not `ticking`, it draws the last time it
-/// had and wakes nothing; the clock stops when no `Tick` reads it.
+/// A row scrolled in costs one body: it joins the clock on appear through a
+/// plain `TickMembership` (no state write, no task of its own), and a clock
+/// that slept takes the time afresh as it wakes. Not `ticking`, it draws the
+/// time it last had and wakes nothing; the clock stops when no `Tick` reads it.
 struct Tick<Content: View>: View {
     let period: Double
     var ticking = true
     @ViewBuilder let content: (Date) -> Content
-    @State private var since = Date()
+    @State private var membership = TickMembership()
 
     init(every period: Double, ticking: Bool = true, @ViewBuilder content: @escaping (Date) -> Content) {
         self.period = period
@@ -135,38 +136,66 @@ struct Tick<Content: View>: View {
     var body: some View {
         let clock = TickClock.every(period)
         // Only a ticking view reads the clock, so only it is drawn again on a beat.
-        let now = ticking ? max(since, clock.now) : since
-        // The task rides a view of its own: content that draws nothing yet (a
-        // timer under its first second) never appears, and a task on it never starts.
+        let now = ticking ? membership.live(clock.now) : membership.frozen(clock.last)
+        // The membership rides a view of its own: content that draws nothing yet (a
+        // timer under its first second) never appears, and nothing on it would run.
         ZStack {
             content(now)
             Color.clear
                 .frame(width: .zero, height: .zero)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-                .task(id: ticking) {
-                    withTransaction(Transaction(animation: nil)) {
-                        since = ticking ? Date() : max(since, clock.now)
-                    }
-                    guard ticking else { return }
-                    clock.join()
-                    defer { clock.leave() }
-                    while !Task.isCancelled {
-                        try? await Task.sleep(for: .seconds(TickClock.idle))
-                    }
+                .onAppear {
+                    membership.shown = true
+                    membership.want(ticking, clock)
+                }
+                .onDisappear {
+                    membership.shown = false
+                    membership.want(false, clock)
+                }
+                .onChange(of: ticking) { _, ticking in
+                    membership.want(ticking && membership.shown, clock)
                 }
         }
+    }
+}
+
+/// One `Tick`'s place in its clock, kept as a plain reference so joining,
+/// leaving and freezing never invalidate the view that holds it.
+@MainActor final class TickMembership {
+    var shown = false
+    private var joined = false
+    private var since = Date()
+    private var stopped: Date?
+
+    /// The time a ticking view draws: the later of its first draw and the clock's beat.
+    func live(_ beat: Date) -> Date {
+        stopped = nil
+        since = max(since, beat)
+        return since
+    }
+
+    /// The time a stopped view keeps: what it had when it stopped.
+    func frozen(_ beat: Date) -> Date {
+        if let stopped { return stopped }
+        let time = max(since, beat)
+        stopped = time
+        return time
+    }
+
+    func want(_ ticking: Bool, _ clock: TickClock) {
+        guard ticking != joined else { return }
+        joined = ticking
+        ticking ? clock.join() : clock.leave()
     }
 }
 
 /// The one beat every `Tick` of a period reads: a task sleeping to the next
 /// whole period, alive while at least one `Tick` has joined.
 @MainActor @Observable final class TickClock {
-    /// How long a joined `Tick`'s own task sleeps between checks that it was
-    /// cancelled; it does nothing else, so the length is a day.
-    static let idle: Double = 86_400
-
     private(set) var now = Date()
+    /// `now`, read without observing it: what a stopped `Tick` freezes on.
+    @ObservationIgnored private(set) var last = Date()
     let period: Double
     @ObservationIgnored private var joined = 0
     @ObservationIgnored private var beat: Task<Void, Never>?
@@ -186,13 +215,20 @@ struct Tick<Content: View>: View {
     func join() {
         joined += 1
         guard beat == nil else { return }
-        withTransaction(Transaction(animation: nil)) { now = Date() }
+        // A clock that slept takes the time afresh, once, so a row joining it never shows an old beat.
+        if Date().timeIntervalSince(now) >= period {
+            let fresh = Date()
+            last = fresh
+            withTransaction(Transaction(animation: nil)) { now = fresh }
+        }
         let period = period
         beat = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(TickRule.wait(now: Date().timeIntervalSince1970, period: period)))
                 guard !Task.isCancelled, let self else { return }
-                self.now = Date()
+                let fresh = Date()
+                self.last = fresh
+                self.now = fresh
             }
         }
     }

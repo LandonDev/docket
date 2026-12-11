@@ -457,8 +457,13 @@ struct PageRow<Control: View>: View {
     let control: Control
     /// A choice row that is chosen: VoiceOver reads it as selected.
     fileprivate(set) var chosen = false
-    /// A row with a value: the value drops under the title when the two do not fit on one line.
-    fileprivate(set) var valued = false
+    /// A row with a value: the value drops under the title when the two do not fit on one line. Its title and
+    /// value's length in characters, nil without a value.
+    fileprivate(set) var valueSpan: Int?
+    /// Title and value this short fit side by side on the narrowest phone at every type size short of the
+    /// accessibility sizes (about 12 pt a character at the largest, in 272 pt), so the row skips the second
+    /// layout `ViewThatFits` costs.
+    static var shortSpan: Int { 20 }
     @Environment(\.dynamicTypeSize) private var typeSize
 
     init(_ title: String, detail: String? = nil, @ViewBuilder control: () -> Control) {
@@ -469,16 +474,16 @@ struct PageRow<Control: View>: View {
 
     var body: some View {
         Group {
-            if !valued {
-                beside
-            } else if typeSize.isAccessibilitySize {
+            if valueSpan != nil && typeSize.isAccessibilitySize {
                 under
-            } else {
+            } else if let valueSpan, valueSpan > Self.shortSpan {
                 // One rule for every value row: beside the title while both fit on one line, else under it.
                 ViewThatFits(in: .horizontal) {
                     beside.environment(\.pageRowValueLines, 1)
                     under
                 }
+            } else {
+                beside.environment(\.pageRowValueLines, valueSpan == nil ? nil : 1)
             }
         }
         .padding(.vertical, Layout.pageRowVertical)
@@ -561,7 +566,7 @@ extension PageRow where Control == PageRowEnd {
     /// A row that leads somewhere, with its value and the chevron.
     init(_ title: String, detail: String? = nil, value: String? = nil, chevron: Bool = false) {
         self.init(title, detail: detail) { PageRowEnd(value: value, chevron: chevron) }
-        valued = value != nil
+        valueSpan = value.map { title.count + $0.count }
     }
 
     /// A choice in a set: the tick at the end when chosen.

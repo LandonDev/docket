@@ -249,9 +249,11 @@ struct InboxAvatar: View {
             if held !== image { image = held }
             return
         }
-        guard let (data, _) = try? await URLSession.shared.data(from: remote), let decoded = UIImage(data: data) else { return }
-        let side = size * 3
-        let prepared = await decoded.byPreparingThumbnail(ofSize: CGSize(width: side, height: side)) ?? decoded
+        guard let (data, _) = try? await URLSession.shared.data(from: remote) else { return }
+        // Decoded and downsampled off the main actor (`Thumbnail`): a row scrolled in never decodes on the main thread.
+        let side = Int((size * 3).rounded(.up))
+        guard let decoded = await Task.detached(priority: .userInitiated, operation: { Thumbnail.make(data: data, maxPixel: side) }).value else { return }
+        let prepared = UIImage(cgImage: decoded.image)
         AvatarCache.shared.store(prepared, for: url)
         // Only a picture fetched from the network fades in over the letter.
         if !Task.isCancelled { withAnimation(Motion.crossFade) { image = prepared } }

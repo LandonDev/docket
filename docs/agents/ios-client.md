@@ -2186,8 +2186,10 @@ most easily breaks:
   added to `FrameFacts`, kept without walking the thread, or to
   `SessionFacts` (Rendering/ThreadFrame.swift), never read off the meta. A view that draws rows never holds a `ThreadState`.
 - **Sessions: pick the reader.** `client.session(id)` tracks that session
-  alone. `listedSessions` is the list screens' copy, up to 250 ms old while
-  no list shows. `currentSession(_:)` and `currentSessions` are the store as
+  alone. `listedSessions` is the list screens' copy, up to 200 ms old while
+  a list shows (a thread that comes or goes lands at once; every other
+  change lands quietly, so a list never animates mid-scroll) and 250 ms
+  while none does. `currentSession(_:)` and `currentSessions` are the store as
   it is now with nothing tracked: code that acts (a send, the badge, a
   launch route, `markSeen`) reads these, never the trailing list. There is
   no `sessions` property, so a new reader has to choose.

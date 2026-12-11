@@ -199,7 +199,10 @@ on the sidebar's ground), one step further while pressed and while its
 project holds the thread beside it in the split (`muted` on a page,
 `sidebar-group-hover` and `-selected` on the sidebar), at once and never
 animated; the field corner, 12 × 8 in, 4 pt from the next card, no shadow
-(`CardMetrics` in Tokens.swift). The name in 13/20 medium `foreground` at
+(`CardMetrics` in Tokens.swift). The card is list rows, one a piece
+(`CardPiece`: the head, each line, the foot), each rounding and edging only
+the card's sides it has, so they meet with no seam and a card of forty
+lines is forty recycled cells. The name in 13/20 medium `foreground` at
 every state (an unread thread says so by its own line, never by the name),
 its last-active time in 12 tabular after it, then the ellipsis; the branch
 line 12/16 2 pt under it: the branch glyph and the branch (else "local
@@ -5682,7 +5685,7 @@ left in a view.
 | Preamble fold | `fast` cross-fade, no height spring | `Motion.crossFade` |
 | Needs-you row appearing | `base` ease-out, opacity and 4 pt translateY; removal `fast`, opacity only | `.rowAppearTransition()` (`Motion.appear(reduced:)`, `Motion.rowAppear`, `Motion.rowLeave`, `Motion.travel`) |
 | Last-activity line changing | `fast` cross-fade of the text's content, no blur; the row never changes height (`reservesSpace`) | `SwapText` (`Motion.crossFade`); `.swapTransition()` (`Motion.swap(reduced:)`, `Motion.crossFadeBlur`) for a view that leaves and comes |
-| Counts and elapsed | `contentTransition(.numericText())` on `fast` | `.numeric(value)` (`Motion.numeric`), `CountText`, `ElapsedText`, `AgoText`; a clock draws again from `Tick` (one shared `TickClock` a period, whose task sleeps to the next whole period, `TickRule`; a `Tick` reads the time afresh as it appears, so a row scrolled back in never rolls from an old value), never a `TimelineView`; the slot's own clock steps without a roll |
+| Counts and elapsed | a count: `contentTransition(.numericText())` on `fast`; a clock steps in tabular digits with no roll | `.numeric(value)` (`Motion.numeric`), `CountText`; `ElapsedText`, `AgoText` and every other clock `.monospacedDigit()` alone, since the roll's blur ran on the CPU each beat (about 140 ms a second on a screen of clocks); a clock draws again from `Tick` (one shared `TickClock` a period, whose task sleeps to the next whole period, `TickRule`; a `Tick` joins it on appear through a plain `TickMembership`, with no state write and no task of its own, and a clock that slept takes the time afresh as it wakes), never a `TimelineView` |
 | Streaming text | the desktop's jitter buffer (`SmoothText`, smoothText.ts as of 0b82ddad, in UTF-16 units): the base pace is the arrival rate over the last 1.5 s (a gap counted 1 s at most, a burst at 1,500/s over a step), clamped 25–1,500 units/s, 400 before the first gap; a lead held behind the live end, seeded 250 ms (every host is remote to the phone), never under twice the gaps' 90th percentile (100–800 ms), an underrun growing it 1.5 times or by the wait, its excess decaying on a 6 s time constant; each spurt holds until a lead and a step are in hand; the pace leans up to 1.5 times while more than the lead is buffered, and every character shows within 1.5 s of arriving; the stream's end drains at the same pace, only a rewrite of the shown prefix and a hidden row snap. Whole words every 100 ms (`revealCut`: a token past 24 units cut where the pace reaches, never inside a grapheme; a bare block marker, a table's header row and a row that is only its pipes held until they have content, none of those inside an open fence; inside one a code line shows whole once its newline comes, and one held open `revealLineHold` (0.6 s) steps by words from then on, the clock waking the row once the hold is over), on a timer between steps, no display frames. A row that joins the last turn after the transcript opened is born live and reveals from its first word even when it mounts settled; the opening seq waits for the loaded thread; SwiftUI may prepare a row more than once, so preparation reads its eligibility and appearance consumes it; history and a row scrolled back in show whole. A reply short enough to land whole in its first step stays on the streaming render until that step is drawn and faded (`StreamRowRule`), so it fades like a long one. Each step fades in as one run over `revealFade` (0.4 s, linear; the desktop's `.stream-step`): the streaming block's text is one `Text` interpolated from its runs, the settled prefix as one and each step younger than the fade as its own (at most four; older young steps join the prefix), each young run carrying `StreamFadeAttribute` with its arrival, drawn at its opacity by `StreamFadeRenderer`, a `TextRenderer` under a `TimelineView` on a finite schedule (`FadeSchedule` over `RevealSegment.fadeTicks`, 30 Hz) that ends with the youngest run's fade (`RevealSegment.fadeEnd`), whether or not anything redraws the row after it. A per-block ledger keyed by the block's first 32 characters without their marks (`StreamRevealLedger`) keeps old steps merged into the prefix; a block whose marks alone were rewritten (a link's text closed into literal brackets, a lone `*` read literally once the block is no longer the last) keeps what it showed where it now falls (`shownEnd`) and fades only the new text; a block reparsed into another text fades in whole; text a row held when it mounted shows without a fade; paragraphs, headings, quotes and list items fade, code, tables and rules never; no rise; under reduced motion the word steps stay and nothing fades. The row stays on the streaming render until the drain and its last fade are done, then swaps to the settled parse, the same document (`streamingDocument(settled:)` stands in until the settled parse lands), so nothing on screen changes; while it reveals it reports to the thread's `RevealDrain` under its turn, which the closing line waits on. A running step reads in the present tense on its row and settles into the past tense in place | `SmoothTextReveal`, `StreamingAssistantRow`, `StreamFadeText`, `StreamRevealLedger`, `RevealDrain`, `BornRows` |
 | Working mark | three 3 pt dots in a 14 pt box gather into one and part every 1.6 s (the left and middle gather by 42 % and part at 58 %, the right by 50 % and 66 %, each leg on the breathing curve), offset and scale only; enters and leaves as a glyph trading state does | `WorkingMark` (`Motion.markDots`, `MotionValues.markLoop`, `Motion.markDot`), run by Core Animation (`Motion.repeating`); the three dots at rest under reduced motion |
 | The shimmer | the band crosses the working words every 3 s, offset only | `WorkingText` (`MotionValues.shimmerLoop`), run by Core Animation; muted words under reduced motion |
@@ -6001,9 +6004,16 @@ How the code holds them (the types are in ios/TempCodeClient/README.md):
   keyboard frame runs neither the pager nor the board. An agent's detail
   reads its thread's rows in leaf views, never in the screen's body. Sessions live
   in a `SessionStore` outside observation, a slot per id. The list screens
-  read `listedSessions`, caught up at once while a list shows and four
-  times a second otherwise. The shell and its strip read a `KeptScope`
-  worked out off their bodies.
+  read `listedSessions`, caught up five times a second while a list shows
+  (at once when a thread comes or goes; quietly otherwise) and four times a
+  second otherwise. The shell and its strip read a `KeptScope` worked out
+  off their bodies; Home, its limits strip and a workspace's screen follow
+  the hosts off their bodies too and keep only what a row would draw
+  differently (`HomeSections.rendersSame`: a busy row's first title and
+  its count of others, never a working thread's age or activity). A
+  workspace icon is a slot per workspace (`iconSlot`), decoded and
+  downsampled off the main thread by ImageIO (`Thumbnail`); a host mark is
+  stroked once a size.
 - **Rows built where the thread changed.** `ThreadFold` records each write
   to its items (`FoldChanges`); `TranscriptModel` keeps the rows between
   passes and rebuilds from the turn that holds the lowest item written. A
@@ -6100,7 +6110,7 @@ How the code holds them (the types are in ios/TempCodeClient/README.md):
   the fade steps its renderer's clock from a task that ends with the
   youngest run's fade. The slot's clock steps with the second and does not
   roll: a numeric transition every second redrew its glyphs through half
-  of each one. A new clock uses `Tick`; a new per-frame effect is a Core
+  of each one, and no clock rolls now. A new clock uses `Tick`; a new per-frame effect is a Core
   Animation layer.
 - **A formatter is made once.** A `DateFormatter` built per row, and a
   template's pattern looked up per row, cost tens of microseconds each on

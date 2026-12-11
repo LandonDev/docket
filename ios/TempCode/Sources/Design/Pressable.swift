@@ -164,10 +164,16 @@ struct PressMove: ViewModifier {
     let scaling: Bool
     let dims: Bool
 
-    func body(content: Content) -> some View {
-        content.animation(Motion.press) {
-            $0.scaleEffect(pressed && scaling ? Motion.pressScale : 1)
-                .opacity(pressed && dims ? Motion.pressDim : 1)
+    /// A washed press neither scales nor dims: its label is passed through bare, so a list's rows carry no
+    /// animation over a scale of one.
+    @ViewBuilder func body(content: Content) -> some View {
+        if scaling || dims {
+            content.animation(Motion.press) {
+                $0.scaleEffect(pressed && scaling ? Motion.pressScale : 1)
+                    .opacity(pressed && dims ? Motion.pressDim : 1)
+            }
+        } else {
+            content
         }
     }
 }

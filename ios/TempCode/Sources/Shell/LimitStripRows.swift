@@ -152,29 +152,13 @@ struct HomeLimitStrip: View {
         return able.isEmpty ? (moved, true) : (able, false)
     }
 
+    /// The stopped threads as the strip draws them: Home's feed reads them off the body with its rail
+    /// (`LimitStops.read`) and hands them in only when they changed, so a working thread's push scans no list here.
+    let stops: LimitStops
+
     var body: some View {
-        let clients = model.registry.ordered
-        let now = Int(Date.now.timeIntervalSince1970 * 1000)
-        // A thread's id is its host's own: the key carries the host, so two computers never share one.
-        var targets: [String: LimitStrip.Target] = [:]
-        var stopped: [LimitResume.Stopped] = []
-        for client in clients {
-            // Usually nothing is stopped: one scan finds that, and the host's index is built only for a host that has one.
-            let limited = client.listedSessions.filter { $0.failure?.limit != nil }
-            guard !limited.isEmpty else { continue }
-            // Each thread's tree pause from its root's own meta on that host (one paused root takes its threads off the presses).
-            let byId = Dictionary(client.listedSessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            for meta in limited {
-                let key = "\(client.environment.id)\u{1f}\(meta.id)"
-                var stop = LimitResume.Stopped(meta)
-                stop.id = key
-                stop.treeHasPaused = LimitResume.rootPaused(meta, in: byId)
-                stopped.append(stop)
-                targets[key] = LimitStrip.Target(environmentId: client.environment.id, sessionId: meta.id, title: meta.title)
-            }
-        }
-        let lines = LimitStrip.lines(stopped, clock: { LimitStrip.resetClock($0, now: now) }, now: now)
-        return ForEach(lines) { line in
+        let targets = stops.targets
+        return ForEach(stops.lines) { line in
             let presses = LimitStrip.Press.allCases.compactMap { press -> LimitRowPress? in
                 let moved = reach(line.ids(for: press).compactMap { targets[$0] })
                 guard !moved.targets.isEmpty else { return nil }
@@ -192,5 +176,35 @@ struct HomeLimitStrip: View {
             .tcRow()
             .accessibilityIdentifier("home-limit-\(line.key)")
         }
+    }
+}
+
+/// Every host's stopped threads, read as one set: the strip's lines and each press's targets by key.
+struct LimitStops: Equatable {
+    var lines: [LimitStrip.Line] = []
+    var targets: [String: LimitStrip.Target] = [:]
+
+    @MainActor static func read(_ clients: [EnvironmentClient]) -> LimitStops {
+        let now = Int(Date.now.timeIntervalSince1970 * 1000)
+        // A thread's id is its host's own: the key carries the host, so two computers never share one.
+        var out = LimitStops()
+        var stopped: [LimitResume.Stopped] = []
+        for client in clients {
+            // Usually nothing is stopped: one scan finds that, and the host's index is built only for a host that has one.
+            let limited = client.listedSessions.filter { $0.failure?.limit != nil }
+            guard !limited.isEmpty else { continue }
+            // Each thread's tree pause from its root's own meta on that host (one paused root takes its threads off the presses).
+            let byId = Dictionary(client.listedSessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for meta in limited {
+                let key = "\(client.environment.id)\u{1f}\(meta.id)"
+                var stop = LimitResume.Stopped(meta)
+                stop.id = key
+                stop.treeHasPaused = LimitResume.rootPaused(meta, in: byId)
+                stopped.append(stop)
+                out.targets[key] = LimitStrip.Target(environmentId: client.environment.id, sessionId: meta.id, title: meta.title)
+            }
+        }
+        out.lines = LimitStrip.lines(stopped, clock: { LimitStrip.resetClock($0, now: now) }, now: now)
+        return out
     }
 }

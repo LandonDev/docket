@@ -381,7 +381,7 @@ struct ConnectionStatusText: View {
             Tick(every: 1) { tick in
                 let text = state.words(now: tick).sentence
                 Text(text)
-                    .numeric(text)
+                    .monospacedDigit()
             }
         } else {
             Text(state.words(now: .now).sentence)

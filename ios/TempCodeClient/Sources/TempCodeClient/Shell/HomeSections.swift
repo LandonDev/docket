@@ -177,6 +177,26 @@ public enum RailStatus: Sendable, Hashable {
     }
 }
 
+extension RailStatus {
+    /// What a rail row draws of the status, and nothing more: a busy row names its newest working thread and
+    /// counts the rest, so a working thread's age, context or activity moving draws no row again.
+    public enum Shown: Sendable, Hashable {
+        case paused(count: Int)
+        case needsYou(count: Int)
+        case busy(firstTitle: String, extraCount: Int)
+        case unread(count: Int)
+    }
+
+    public var shown: Shown {
+        switch self {
+        case .paused(let count): .paused(count: count)
+        case .needsYou(let count): .needsYou(count: count)
+        case .busy(let running): .busy(firstTitle: running.first?.meta.title ?? "", extraCount: max(running.count - 1, 0))
+        case .unread(let count): .unread(count: count)
+        }
+    }
+}
+
 /// One row of a thread list: a thread at its depth (0 a root, 1 a subagent
 /// or a master's batch thread, 2 a batch thread's subagent), or the dim
 /// "n more" row for the settled children left out.
@@ -248,6 +268,20 @@ public enum HomeSections {
         public var status: RailStatus?
         /// The hosts the entry spans, for the offline tint.
         public var environmentIds: [String]
+    }
+
+    /// A row and the next draw the same: the same entry, workspace and hosts, and the same status as the row
+    /// shows it (`RailStatus.shown`). What only the sessions behind it moved (an age, a context figure, an
+    /// activity line) draws no row again.
+    public nonisolated static func rendersSame(_ a: Entry, _ b: Entry) -> Bool {
+        a.id == b.id && a.kind == b.kind && a.environmentIds == b.environmentIds && a.status?.shown == b.status?.shown
+    }
+
+    /// Two Homes that draw the same screen: every entry and Work's entry `rendersSame`, the host lines equal.
+    public nonisolated static func rendersSame(_ a: Home, _ b: Home) -> Bool {
+        a.hosts == b.hosts
+            && a.entries.count == b.entries.count && zip(a.entries, b.entries).allSatisfy { pair in rendersSame(pair.0, pair.1) }
+            && a.work.count == b.work.count && zip(a.work, b.work).allSatisfy { pair in rendersSame(pair.0, pair.1) }
     }
 
     /// A host's own lines on Home: its status row while in trouble, its

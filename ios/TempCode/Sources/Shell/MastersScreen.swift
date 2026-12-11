@@ -191,7 +191,7 @@ private struct MasterLines: View {
                         Text(when)
                             .textStep(.stamp)
                             .lineLimit(1)
-                            .numeric(when)
+                            .monospacedDigit()
                     }
                 }
             }

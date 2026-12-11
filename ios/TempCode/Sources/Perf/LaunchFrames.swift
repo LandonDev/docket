@@ -17,6 +17,16 @@ enum LaunchFrames {
         }
     }
 
+    /// Home's rows have nothing left to mark: the first row is on screen, and a cached row too, or the launch is
+    /// ten seconds past it. From here a Home row carries no appear work.
+    static var rowsMarked: Bool {
+        let marks = LaunchClock.marks
+        guard let first = marks.firstRowMs else { return false }
+        if marks.cachedRowMs != nil { return true }
+        guard let start = ProcessStart.date else { return true }
+        return ProcessStart.ms(from: start, to: Date()) - first > 10_000
+    }
+
     /// A Home or Today row appeared; `cached` when what it shows came from the cache.
     static func rowAppeared(cached: Bool) {
         LaunchClock.mark(.firstRow)
@@ -56,8 +66,8 @@ extension View {
     /// Home's row: marks the launch's first row and first cached row on
     /// screen. In a `work-perf` run it also counts the row's state makes and
     /// finds when the first cached row takes a touch (`LaunchRowProbe`).
-    func launchRow(_ entry: HomeSections.Entry) -> some View {
-        modifier(LaunchRowMark(entry: entry))
+    func launchRow(_ entry: HomeSections.Entry, registry: ClientRegistry) -> some View {
+        modifier(LaunchRowMark(entry: entry, registry: registry))
     }
 
     /// Today's row: the same marks, for the `launch-today` and `rest-today` runs. A row is cached while its
@@ -90,25 +100,31 @@ private struct LaunchTodayMark: ViewModifier {
     }
 }
 
+/// Reads no environment, and once the launch's rows are marked hangs no appear action on a row scrolled in
+/// (`onAppear(perform: nil)`, one shape either way, so the row's identity never changes as the marks land).
 private struct LaunchRowMark: ViewModifier {
-    @Environment(AppModel.self) private var model
     let entry: HomeSections.Entry
+    let registry: ClientRegistry
 
     func body(content: Content) -> some View {
         #if DEBUG
         if WorkPerfRun.active, !WorkPerfRun.countsToday {
             content.modifier(LaunchRowProbe(key: entry.id, data: entry.hashValue, cached: cached))
         } else {
-            content.onAppear { LaunchFrames.rowAppeared(cached: cached()) }
+            content.onAppear(perform: LaunchFrames.rowsMarked ? nil : { mark() })
         }
         #else
-        content.onAppear { LaunchFrames.rowAppeared(cached: cached()) }
+        content.onAppear(perform: LaunchFrames.rowsMarked ? nil : { mark() })
         #endif
+    }
+
+    private func mark() {
+        LaunchFrames.rowAppeared(cached: cached())
     }
 
     /// Read when the row appears, never in a body: the row's host still shows its cached list.
     private func cached() -> Bool {
-        entry.environmentIds.contains { model.registry.client($0)?.shellSource == .cache }
+        entry.environmentIds.contains { registry.client($0)?.shellSource == .cache }
     }
 }
 

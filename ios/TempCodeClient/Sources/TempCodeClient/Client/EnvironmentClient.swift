@@ -338,9 +338,9 @@ public final class EnvironmentClient {
     /// push's trim, a send's status, a bare thread's placing).
     @ObservationIgnored let store = SessionStore()
     /// The sessions the list screens read, newest first: the store's list,
-    /// caught up at once while Home's list is on screen and at most four
-    /// times a second while it is not (`publishListed`), so a busy host's
-    /// metas do not redraw lists nobody is looking at. `seen` goes with it.
+    /// caught up at most five times a second while Home's list is on screen
+    /// and four while it is not (`publishListed`), so a busy host's metas do
+    /// not redraw a list mid-scroll at the socket's pace. `seen` goes with it.
     public private(set) var listedSessions: [SessionMeta] = []
     /// Moves whenever the store or the seen marks do: what a reader off the
     /// body follows to work out its own answer from the current ones (the
@@ -410,8 +410,14 @@ public final class EnvironmentClient {
     @ObservationIgnored private var readFirst: ContinuousClock.Instant?
     /// The app is in the foreground: only then is a thread on screen seen.
     @ObservationIgnored private var foreground = true
-    /// Workspace icons as the cache holds them; `icon(_:)` asks the host once per launch.
-    public private(set) var icons: [String: CachedIcon] = [:]
+    /// Workspace icons as the cache holds them; `loadIcon(_:)` asks the host once per launch. No view
+    /// observes the whole map: a row reads its own workspace's `iconSlot`.
+    @ObservationIgnored public private(set) var icons: [String: CachedIcon] = [:] {
+        didSet {
+            for (id, slot) in iconSlots where slot.icon != icons[id] { slot.icon = icons[id] }
+        }
+    }
+    @ObservationIgnored private var iconSlots: [String: IconSlot] = [:]
     /// Threads this host moved elsewhere in this process, by the root's and each subagent's id.
     public private(set) var moved: [String: MovedThread] = [:]
     @ObservationIgnored private var iconRequests: Set<String> = []
@@ -497,6 +503,9 @@ public final class EnvironmentClient {
     @ObservationIgnored private var listedLater: Task<Void, Never>?
     /// How often the list screens' copy catches up while no list is on screen.
     static let listedEveryMs = 250
+    /// How often it catches up while one is: a thread that comes or goes shows at once, and every other
+    /// change (an age, a status, an order) lands quietly at this pace, so a list never animates mid-scroll.
+    static let listedVisibleMs = 200
     @ObservationIgnored private var childrenOf: [String: SessionProjection<[SessionMeta]>] = [:]
     @ObservationIgnored private var cueOf: [String: SessionProjection<AgentsCue?>] = [:]
     @ObservationIgnored private var pausedBatchOf: [String: SessionProjection<Int>] = [:]
@@ -895,15 +904,17 @@ public final class EnvironmentClient {
     }
 
     /// The list screens' copy of the sessions and the seen marks catches up
-    /// with the store: at once while Home's list is on screen, else at most
-    /// once in `listedEveryMs`.
+    /// with the store: at once, with the list's motion, when Home's list is on
+    /// screen and a thread came or went; else quietly, at most once in
+    /// `listedVisibleMs` while it shows and `listedEveryMs` while it does not.
     private func publishListed() {
-        if listVisible {
-            catchUpListed()
+        if listVisible, store.sorted.count != listedSessions.count {
+            catchUpListed(moving: true)
             return
         }
         guard listedLater == nil else { return }
-        let wait = listedAt + .milliseconds(Self.listedEveryMs) - ContinuousClock.now
+        let every = listVisible ? Self.listedVisibleMs : Self.listedEveryMs
+        let wait = listedAt + .milliseconds(every) - ContinuousClock.now
         if wait <= .zero {
             catchUpListed()
             return
@@ -915,13 +926,14 @@ public final class EnvironmentClient {
         }
     }
 
-    private func catchUpListed() {
+    /// `moving`: a thread came or went on a list on screen, which takes the list's motion; every other catch-up lands quietly.
+    private func catchUpListed(moving: Bool = false) {
         listedLater?.cancel()
         listedLater = nil
         listedAt = .now
         let sessions = store.sorted
         if sessions != listedSessions {
-            publishList { listedSessions = sessions }
+            if moving { publishList { listedSessions = sessions } } else { quietly { listedSessions = sessions } }
             PerfCounters.bump(.sessionPublishes)
         }
         if currentSeen != seen { seen = currentSeen }
@@ -1210,6 +1222,19 @@ public final class EnvironmentClient {
         let env = environment.id
         cacheWrites.write(touching: [sessionId]) { try? await $0.storeBody(env, sessionId: sessionId, seq: seq, row: answer.row) }
         return answer.row
+    }
+
+    /// One workspace's icon, observed on its own: its row draws again when this icon lands, and for no other.
+    public func iconSlot(_ workspaceId: String) -> IconSlot {
+        if let held = iconSlots[workspaceId] { return held }
+        let made = IconSlot(icons[workspaceId])
+        iconSlots[workspaceId] = made
+        return made
+    }
+
+    /// The host was asked for this workspace's icon on this launch: a row scrolled in asks nothing again.
+    public func iconAsked(_ workspaceId: String) -> Bool {
+        iconRequests.contains(workspaceId)
     }
 
     /// The workspace's icon, asked of the host once per launch and kept in the
@@ -1868,5 +1893,16 @@ extension ClientRegistry {
     /// Every host drops the threads no screen has open (`EnvironmentClient.purgeClosedThreads`).
     public func purgeClosedThreads() {
         for client in clients.values { client.purgeClosedThreads() }
+    }
+}
+
+/// One workspace's icon, observed on its own (`EnvironmentClient.iconSlot`): an icon landing redraws its row
+/// alone, never every row that shows one.
+@MainActor @Observable
+public final class IconSlot {
+    public internal(set) var icon: CachedIcon?
+
+    init(_ icon: CachedIcon?) {
+        self.icon = icon
     }
 }

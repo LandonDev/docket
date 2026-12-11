@@ -362,7 +362,7 @@ struct AgentFigures: View {
             if let elapsedMs {
                 Text(TimeFormat.duration(ms: elapsedMs))
                     .foregroundStyle(Ink.muted)
-                    .numeric(elapsedMs / 1000)
+                    .monospacedDigit()
             }
             if let cost {
                 Text(cost, format: .currency(code: "USD").precision(.fractionLength(2)))

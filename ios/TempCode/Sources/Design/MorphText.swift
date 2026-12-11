@@ -30,8 +30,8 @@ struct MorphText<Value: Equatable, Content: View>: View {
     @State private var opacity: Double = 1
     /// The box's width while a morph runs; nil is the words' own.
     @State private var boxWidth: CGFloat?
-    @State private var shownWidth: CGFloat = 0
-    @State private var targetWidth: CGFloat = 0
+    /// The words' widths, measured into a plain box: a row scrolled in measures without drawing itself again.
+    @State private var widths = MorphWidths()
     /// A newer morph makes an older one's completion stale.
     @State private var generation = 0
 
@@ -51,18 +51,21 @@ struct MorphText<Value: Equatable, Content: View>: View {
             // instead of pushing the row wider mid-glide and snapping back at the end.
             .frame(minWidth: boxWidth.map { _ in 0 }, idealWidth: boxWidth, maxWidth: boxWidth, alignment: .leading)
             .clipped()
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shownWidth = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.shown = $0 }
             // The arriving words at the width they will take, never shown: the
             // glide's end. Measured behind the box, never sizing it, so the box
-            // keeps the old words' width until the glide carries it over.
+            // keeps the old words' width until the glide carries it over. Mounted
+            // only while a glide runs: still words carry no second copy.
             .background(alignment: .leading) {
-                content(value)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .environment(\.measuring, true)
-                    .hidden()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { targetWidth = $0 }
-                    .accessibilityHidden(true)
+                if stage != .still && !reduced && lines == 1 {
+                    content(value)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .environment(\.measuring, true)
+                        .hidden()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.target = $0 }
+                        .accessibilityHidden(true)
+                }
             }
             .onChange(of: Keyed(key: key, value: value)) { old, new in
             guard old.key != new.key else { return }
@@ -76,7 +79,7 @@ struct MorphText<Value: Equatable, Content: View>: View {
         guard stage != .leaving else { return }
         Motion.withoutAnimation {
             leaving = old
-            boxWidth = reduced || lines != 1 ? nil : shownWidth
+            boxWidth = reduced || lines != 1 ? nil : widths.shown
         }
         stage = .leaving
         withAnimation(reduced ? Motion.fast : Motion.swapOut) {
@@ -97,13 +100,19 @@ struct MorphText<Value: Equatable, Content: View>: View {
         withAnimation(reduced ? Motion.fast : Motion.swapIn) {
             offset = 0
             opacity = 1
-            if !reduced { boxWidth = targetWidth }
+            if !reduced { boxWidth = widths.target }
         } completion: {
             guard current == generation else { return }
             stage = .still
             Motion.withoutAnimation { boxWidth = nil }
         }
     }
+}
+
+/// `MorphText`'s measured widths, a reference no view observes.
+@MainActor final class MorphWidths {
+    var shown: CGFloat = 0
+    var target: CGFloat = 0
 }
 
 extension EnvironmentValues {

@@ -410,7 +410,7 @@ private struct TodoRowView: View {
                                 .hidden()
                             Text(words)
                                 .textStep(.stamp)
-                                .numeric(elapsed / 1_000)
+                                .monospacedDigit()
                         }
                         .lineLimit(1)
                     }

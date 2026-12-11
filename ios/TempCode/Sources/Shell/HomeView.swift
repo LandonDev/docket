@@ -21,10 +21,11 @@ struct HomeView: View {
     @State private var sharing = false
     @State private var pairingAgain: PairedEnvironment?
     @State private var launched = false
-    /// Bumped once a host's transport has held its state past `HomeSections.holdMs`.
-    @State private var holdTick = 0
     /// The first body has been on screen: from here on, event rows animate in.
     @State private var painted = false
+    /// The rail as the rows draw it, followed off the body (`follow`) and kept only when a row would draw
+    /// differently (`HomeSections.rendersSame`): a working thread's push moves no row and runs no body here.
+    @State private var shown: Shown?
     #if DEBUG
     /// `TC_TEST_CLICKER`: the clicker on a fake show, over Home.
     @State private var clicker: ClickerModel?
@@ -32,11 +33,10 @@ struct HomeView: View {
 
     var body: some View {
         let clients = model.registry.ordered
-        // Read so the hold's end draws again: a reconnecting host gets its row once `HomeSections.holdMs` has passed.
-        let _ = holdTick
-        let home = HomeRows.home(clients, notes: slots.hostNotes)
-        // Same-named workspaces tell themselves apart by their computer or folder.
-        let hints = HomeSections.nameHints(home.entries.compactMap { if case .workspace(let w) = $0.kind { w } else { nil } }) { model.registry.client($0)?.environment.name }
+        // The first body reads the rail itself, so the cache paints in the first frame; from then on the feed holds it.
+        let current = shown ?? read()
+        let home = current.home
+        let hints = current.hints
         Group {
             // The stored hosts' clients exist before the first frame (`registry.prepare`), so the cache paints at once;
             // only with none can "not loaded yet" not be told from "no hosts".
@@ -51,20 +51,22 @@ struct HomeView: View {
                 let workspaces = home.entries.filter { !$0.isChats }
                 List {
                     hostLines(home.hosts)
-                    HomeLimitStrip()
+                    HomeLimitStrip(stops: current.limits)
                     AwayEndNote()
                     Section {
                         // Masters first: what needs him comes before what he may read (the desktop rail's order).
                         MastersEntryRow()
                         ForEach(chats) { entry in
                             WorkspaceEntryRow(entry: entry, hint: hints[entry.id])
-                                .launchRow(entry) // the launch's first and first cached row on screen (Perf/LaunchFrames.swift)
+                                .equatable()
+                                .launchRow(entry, registry: model.registry) // the launch's first and first cached row on screen (Perf/LaunchFrames.swift)
                         }
                     }
                     Section {
                         ForEach(workspaces) { entry in
                             WorkspaceEntryRow(entry: entry, hint: hints[entry.id])
-                                .launchRow(entry)
+                                .equatable()
+                                .launchRow(entry, registry: model.registry)
                         }
                         // A host whose only workspaces are Work's lists nothing here and is not empty.
                         if home.entries.isEmpty && home.work.isEmpty {
@@ -93,6 +95,7 @@ struct HomeView: View {
                 .listKeys(home.entries.map(\.id), takesFocus: true) { navigator.open(.workspace(key: $0)) }
                 .animation(painted ? Motion.rowAppear : nil, value: eventKey(home.hosts))
                 .task(id: LaunchKey(shell: clients.first?.hasShell == true, workspaces: clients.first?.workspaces.count ?? 0)) { await performLaunch(clients) }
+                .task { await follow() }
                 .task {
                     // The cached paint lands in the first frames; whatever lands after this is an event.
                     try? await Task.sleep(for: .milliseconds(300))
@@ -123,7 +126,8 @@ struct HomeView: View {
         .task(id: clients.map { "\($0.environment.id):\($0.status.transport)" }) {
             try? await Task.sleep(for: .milliseconds(HomeSections.holdMs + 50))
             guard !Task.isCancelled else { return }
-            holdTick += 1
+            // The hold's end: a reconnecting host gets its row once `HomeSections.holdMs` has passed.
+            keep(read())
         }
         #if DEBUG
         .task { if let state = TestHooks.clicker { clicker = ClickerFake.model(state) } }
@@ -159,6 +163,37 @@ struct HomeView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// What Home draws: the rail, the hints that tell same-named workspaces apart, and the limits strip.
+    private struct Shown {
+        let home: HomeSections.Home
+        let hints: [String: String]
+        let limits: LimitStops
+    }
+
+    /// The rail for the hosts as the list screens hold them now.
+    private func read() -> Shown {
+        let home = HomeRows.home(model.registry.ordered, notes: slots.hostNotes)
+        // Same-named workspaces tell themselves apart by their computer or folder.
+        let hints = HomeSections.nameHints(home.entries.compactMap { if case .workspace(let w) = $0.kind { w } else { nil } }) { model.registry.client($0)?.environment.name }
+        return Shown(home: home, hints: hints, limits: LimitStops.read(model.registry.ordered))
+    }
+
+    private func keep(_ next: Shown) {
+        if let shown, shown.hints == next.hints, shown.limits == next.limits, HomeSections.rendersSame(shown.home, next.home) { return }
+        shown = next
+    }
+
+    /// The rail, read under Observation off the body and kept only when a row would draw differently: pushes that
+    /// land together are read once.
+    private func follow() async {
+        while !Task.isCancelled {
+            await withCheckedContinuation { (moved: CheckedContinuation<Void, Never>) in
+                keep(withObservationTracking { read() } onChange: { moved.resume() })
+            }
+            await Task.yield()
         }
     }
 
@@ -254,7 +289,7 @@ struct MastersEntryRow: View {
 /// the line under its name; any other state is the one quiet mark at the
 /// trailing edge. Bare at rest, no rule under it. The whole row pushes; a
 /// long press offers New Thread. Home's rows and the Work list's jobs and Work Chats.
-struct WorkspaceEntryRow: View {
+struct WorkspaceEntryRow: View, Equatable {
     @Environment(AppModel.self) private var model
     @Environment(NewThreadPresenter.self) private var presenter
     @Environment(ShellNavigator.self) private var navigator
@@ -313,6 +348,12 @@ struct WorkspaceEntryRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Equal while the row would draw the same (`HomeSections.rendersSame`): a working thread's age or activity
+    /// moving never runs this row's body.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.hint == rhs.hint && HomeSections.rendersSame(lhs.entry, rhs.entry)
     }
 
     /// The desktop's weight rule: medium while unread or waiting on him, regular at rest.

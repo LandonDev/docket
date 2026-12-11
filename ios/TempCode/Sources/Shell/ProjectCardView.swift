@@ -3,122 +3,56 @@ import TempCodeClient
 import TempCodeContract
 
 /// A project on its workspace's screen, the desktop's project card
-/// (`ProjectCardView` in chrome/WorkspaceSessions.tsx): one group (`tcGroup`:
-/// the card with its hairline on a page, the group step with no edge on the
-/// sidebar), the name and its last-active time with the project's menu,
-/// the branch line, then the read-only lines of `ProjectCards.card` and the
-/// quiet count line. A line opens its thread; anywhere else opens the
-/// project. A long press holds the same menu as the ellipsis. The fill
-/// steps at once on a press and never animates; nothing in it enters.
+/// (`ProjectCardView` in chrome/WorkspaceSessions.tsx): one group (the card
+/// with its hairline on a page, the group step with no edge on the sidebar),
+/// the name and its last-active time with the project's menu, the branch
+/// line, then the read-only lines of `ProjectCards.card` and the quiet count
+/// line. A line opens its thread; anywhere else opens the project. A long
+/// press holds the same menu as the ellipsis. The fill steps at once on a
+/// press and never animates; nothing in it enters.
+/// The card is drawn as list rows, one a piece (`CardPiece`: the head, each
+/// line, the foot), that meet with no seam: each piece rounds and edges only
+/// the sides the card has there. So a card of forty lines is forty small
+/// cells the list recycles, a tick sizes one line and never the whole card,
+/// and a piece whose own data did not move is not drawn again.
 struct ProjectCardView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(ShellNavigator.self) private var navigator
     let card: ProjectCard
     var selected = false
-    /// Needs-you cues by `ShellCues.key`, read for the needs-you and failed lines.
+    /// This card's needs-you cues by `ShellCues.key`, read for its needs-you and failed lines.
     var cues: [String: HomeModel.Cue] = [:]
     let slots: HomeSlots
     /// A Work project's card has no branch line: it has no branch (milestone 8 of the projects plan).
     var showsBranch = true
     let newThread: (EnvironmentClient, WorkspaceMeta, ProjectMeta?) -> Void
-    @Environment(\.columnGround) private var ground
-    @ScaledMetric(relativeTo: .caption) private var branchGap = CardMetrics.branchGap
-    @ScaledMetric(relativeTo: .caption) private var linesGap = CardMetrics.linesGap
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            head
-            if showsBranch {
-                branchLine
-                    .padding(.top, branchGap)
-                    .allowsHitTesting(false)
-            }
-            if !card.lines.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(card.lines) { line in
-                        CardLineView(line: line, cue: cue(line))
-                    }
-                }
-                .padding(.top, linesGap)
-                // The host most of the card's lines run on: a line names its host only when it is another, so a
-                // card whose lines all share one host names none.
-                .environment(\.cardHost, ProjectCardHosts.common(card.lines.flatMap(\.cardThreads).map(\.environmentId),
-                                                                  lead: card.project.environmentId))
-            }
-            if card.hidden > 0 {
-                // Past one page the project's strip holds the rest.
-                CardQuietLine(text: "\(card.hidden) more")
-                    .allowsHitTesting(false)
-            }
-            if !card.counts.isEmpty {
-                CardCountLine(counts: card.counts)
-                    .padding(.top, card.lines.isEmpty ? linesGap : linesGap / 2)
-                    .allowsHitTesting(false)
-            }
+        let pieces = CardPiece.pieces(card, showsBranch: showsBranch, cue: cue)
+        // The host most of the card's lines run on: a line names its host only when it is another, so a card whose
+        // lines all share one host names none.
+        let host = ProjectCardHosts.common(card.lines.flatMap(\.cardThreads).map(\.environmentId), lead: card.project.environmentId)
+        let placed = pieces.enumerated().map { CardPlaced(cardId: card.id, piece: $1, first: $0 == 0, last: $0 == pieces.count - 1) }
+        ForEach(placed) { place in
+            CardPieceRow(
+                piece: place.piece, cardId: card.id, project: card.project, first: place.first, last: place.last,
+                selected: selected, cardHost: host, slots: slots, newThread: newThread
+            )
+            .equatable()
         }
-        .padding(CardMetrics.padding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
-        .deskCardRow("card:\(card.id)", selected: selected, in: RoundedRectangle.fieldCorner)
-        .background {
-            Button { navigator.openProject(card.id) } label: { Color.clear }
-                .buttonStyle(CardFillStyle(selected: selected, ground: ground))
-                .accessibilityLabel(card.accessibilityLabel)
-                .accessibilityHint("Opens the project")
-        }
-        .tcGroup()
-        .contentShape(.contextMenuPreview, RoundedRectangle.fieldCorner)
-        .contextMenu { ProjectMenuContent(project: card.project, slots: slots, newThread: newThread) }
-        .task(id: card.id) {
-            // The menu's Project Plan row reads the plan's state; ask once per project.
-            guard slots.projectPlan != nil, let client = model.registry.client(card.project.environmentId) else { return }
-            await ThreadCaches.projectPlans.load(client, projectId: card.project.project.id)
-        }
-        .accessibilityElement(children: .contain)
     }
 
-    private var head: some View {
-        HStack(spacing: CardMetrics.glyphGap) {
-            Text(card.name)
-                .transcriptType(TranscriptType.line, weight: .medium)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
-                .allowsHitTesting(false)
-            if card.latest > 0 {
-                CardAgo(ms: card.latest)
-                    .allowsHitTesting(false)
+    /// The cues of this card's own lines, out of a screen's: what `ProjectCardView` takes.
+    static func cues(_ card: ProjectCard, from all: [String: HomeModel.Cue]) -> [String: HomeModel.Cue] {
+        guard !all.isEmpty else { return [:] }
+        var out: [String: HomeModel.Cue] = [:]
+        for line in card.lines {
+            switch line {
+            case .needsYou(let t), .failed(let t):
+                let key = ShellCues.key(t.environmentId, t.meta.id)
+                if let cue = all[key] { out[key] = cue }
+            default: break
             }
-            Menu {
-                ProjectMenuContent(project: card.project, slots: slots, newThread: newThread)
-            } label: {
-                Glyph(.ellipsis, size: .small)
-                    .foregroundStyle(.secondary)
-                    .contentShape(Rectangle().inset(by: -CardMetrics.menuSlop))
-            }
-            .buttonStyle(.pressableControl)
-            .accessibilityLabel("\(card.name) menu")
         }
-        .frame(minHeight: CardMetrics.nameLine)
-    }
-
-    private var branchLine: some View {
-        HStack(spacing: CardMetrics.glyphGap) {
-            HStack(spacing: CardMetrics.gap) {
-                Glyph(.arrowTriangleBranch, size: .card)
-                    .accessibilityHidden(true)
-                Text(card.branch)
-                    .transcriptType(TranscriptType.detail)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Text(card.mode)
-                .transcriptType(TranscriptType.detail)
-                .fixedSize()
-        }
-        .foregroundStyle(.secondary)
-        .accessibilityElement(children: .combine)
+        return out
     }
 
     private func cue(_ line: ProjectCardLine) -> HomeModel.Cue? {
@@ -129,18 +63,299 @@ struct ProjectCardView: View {
     }
 }
 
-/// What the card's own press draws over its group: nothing at rest, one
+/// One row of a project card: its head (the name line and the branch line), one of its lines, or its foot (the
+/// "N more" line and the counts).
+enum CardPiece: Hashable {
+    case head(CardHead)
+    case line(ProjectCardLine, cue: HomeModel.Cue?, first: Bool)
+    case foot(hidden: Int, counts: [ProjectCardCount], afterLines: Bool)
+
+    /// Stable within its card, so a line keeps its cell however the lines above it move.
+    var id: String {
+        switch self {
+        case .head: "head"
+        case .line(let line, _, _): "line|\(line.id)"
+        case .foot: "foot"
+        }
+    }
+
+    static func pieces(_ card: ProjectCard, showsBranch: Bool, cue: (ProjectCardLine) -> HomeModel.Cue?) -> [CardPiece] {
+        var out: [CardPiece] = [.head(CardHead(card, showsBranch: showsBranch))]
+        for (index, line) in card.lines.enumerated() {
+            out.append(.line(line, cue: cue(line), first: index == 0))
+        }
+        if card.hidden > 0 || !card.counts.isEmpty {
+            out.append(.foot(hidden: card.hidden, counts: card.counts, afterLines: !card.lines.isEmpty))
+        }
+        return out
+    }
+}
+
+/// A piece in its card: its row's id (`<card>|<piece>`) and whether it opens or closes the card.
+struct CardPlaced: Identifiable {
+    let cardId: String
+    let piece: CardPiece
+    let first: Bool
+    let last: Bool
+
+    var id: String { "\(cardId)|\(piece.id)" }
+}
+
+/// What a card's head draws.
+struct CardHead: Hashable {
+    let name: String
+    let latest: Int
+    let branch: String?
+    let mode: String
+    let accessibilityLabel: String
+
+    init(_ card: ProjectCard, showsBranch: Bool) {
+        name = card.name
+        latest = card.latest
+        branch = showsBranch ? card.branch : nil
+        mode = card.mode
+        accessibilityLabel = card.accessibilityLabel
+    }
+}
+
+/// One piece of a card as its own list row: the card's ground and hairline on the sides the card has here, the
+/// press and the selected step in the piece's shape, the project's menu on a long press. Equal while its own
+/// data is (the menu's closures are the screen's and do not change), so a push to another line draws nothing here.
+private struct CardPieceRow: View, Equatable {
+    @Environment(AppModel.self) private var model
+    @Environment(ShellNavigator.self) private var navigator
+    @Environment(\.columnGround) private var ground
+    let piece: CardPiece
+    let cardId: String
+    let project: HomeProject
+    let first: Bool
+    let last: Bool
+    let selected: Bool
+    let cardHost: String
+    let slots: HomeSlots
+    let newThread: (EnvironmentClient, WorkspaceMeta, ProjectMeta?) -> Void
+    @ScaledMetric(relativeTo: .caption) private var cardGap = CardMetrics.gap
+    @ScaledMetric(relativeTo: .caption) private var branchGap = CardMetrics.branchGap
+    @ScaledMetric(relativeTo: .caption) private var linesGap = CardMetrics.linesGap
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.piece == rhs.piece && lhs.cardId == rhs.cardId && lhs.project == rhs.project && lhs.first == rhs.first
+            && lhs.last == rhs.last && lhs.selected == rhs.selected && lhs.cardHost == rhs.cardHost
+    }
+
+    var body: some View {
+        let shape = CardPieceShape.of(first: first, last: last)
+        content
+            .padding(EdgeInsets(top: first ? CardMetrics.padding.top : 0, leading: CardMetrics.padding.leading,
+                                bottom: last ? CardMetrics.padding.bottom : 0, trailing: CardMetrics.padding.trailing))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's
+            // alone. The head carries the card's key; every piece shows its mark.
+            .modifier(CardPieceKeys(id: "card:\(cardId)", head: isHead, selected: selected, shape: shape))
+            .background {
+                Button { navigator.openProject(cardId) } label: { Color.clear }
+                    .buttonStyle(CardFillStyle(selected: selected, ground: ground, shape: shape))
+                    .accessibilityLabel(headLabel ?? "")
+                    .accessibilityHint("Opens the project")
+                    .accessibilityHidden(headLabel == nil)
+            }
+            .modifier(CardPieceGround(first: first, last: last, shape: shape))
+            .contentShape(.contextMenuPreview, shape)
+            .contextMenu { ProjectMenuContent(project: project, slots: slots, newThread: newThread) }
+            .onAppear(perform: isHead ? { loadPlan() } : nil)
+            .accessibilityElement(children: .contain)
+            // The card's gap above its head and below its last piece; none between its pieces.
+            .listRowInsets(EdgeInsets(top: first ? cardGap / 2 : 0, leading: Layout.textEdge, bottom: last ? cardGap / 2 : 0, trailing: Layout.textEdge))
+            .tcRow()
+    }
+
+    private var isHead: Bool {
+        if case .head = piece { return true }
+        return false
+    }
+
+    private var headLabel: String? {
+        if case .head(let head) = piece { return head.accessibilityLabel }
+        return nil
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch piece {
+        case .head(let head):
+            VStack(alignment: .leading, spacing: 0) {
+                CardHeadLine(head: head, project: project, slots: slots, newThread: newThread)
+                if let branch = head.branch {
+                    CardBranchLine(branch: branch, mode: head.mode)
+                        .padding(.top, branchGap)
+                        .allowsHitTesting(false)
+                }
+            }
+        case .line(let line, let cue, let firstLine):
+            CardLineView(line: line, cue: cue)
+                .padding(.top, firstLine ? linesGap : 0)
+                .environment(\.cardHost, cardHost)
+        case .foot(let hidden, let counts, let afterLines):
+            VStack(alignment: .leading, spacing: 0) {
+                if hidden > 0 {
+                    // Past one page the project's strip holds the rest.
+                    CardQuietLine(text: "\(hidden) more")
+                }
+                if !counts.isEmpty {
+                    CardCountLine(counts: counts)
+                        .padding(.top, afterLines ? linesGap / 2 : linesGap)
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// The menu's Project Plan row reads the plan's state: asked once per project, never again as the card scrolls in.
+    private func loadPlan() {
+        guard slots.projectPlan != nil, let client = model.registry.client(project.environmentId),
+              ThreadCaches.projectPlans.state(project.environmentId, project.project.id) == nil else { return }
+        let id = project.project.id
+        Task { await ThreadCaches.projectPlans.load(client, projectId: id) }
+    }
+}
+
+/// The head's first line: the name, the last-active time, the project's menu.
+private struct CardHeadLine: View {
+    let head: CardHead
+    let project: HomeProject
+    let slots: HomeSlots
+    let newThread: (EnvironmentClient, WorkspaceMeta, ProjectMeta?) -> Void
+
+    var body: some View {
+        HStack(spacing: CardMetrics.glyphGap) {
+            Text(head.name)
+                .transcriptType(TranscriptType.line, weight: .medium)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+                .allowsHitTesting(false)
+            if head.latest > 0 {
+                CardAgo(ms: head.latest)
+                    .allowsHitTesting(false)
+            }
+            Menu {
+                ProjectMenuContent(project: project, slots: slots, newThread: newThread)
+            } label: {
+                Glyph(.ellipsis, size: .small)
+                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle().inset(by: -CardMetrics.menuSlop))
+            }
+            .buttonStyle(.pressableControl)
+            .accessibilityLabel("\(head.name) menu")
+        }
+        .frame(minHeight: CardMetrics.nameLine)
+    }
+}
+
+/// The branch and the mode, muted, under the name.
+private struct CardBranchLine: View {
+    let branch: String
+    let mode: String
+
+    var body: some View {
+        HStack(spacing: CardMetrics.glyphGap) {
+            HStack(spacing: CardMetrics.gap) {
+                Glyph(.arrowTriangleBranch, size: .card)
+                    .accessibilityHidden(true)
+                Text(branch)
+                    .transcriptType(TranscriptType.detail)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Text(mode)
+                .transcriptType(TranscriptType.detail)
+                .fixedSize()
+        }
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A card piece's outline: the field corner on the card's top for its first piece and on its bottom for its last,
+/// square where it meets the next piece.
+enum CardPieceShape {
+    static func of(first: Bool, last: Bool) -> UnevenRoundedRectangle {
+        let top: CGFloat = first ? Radius.field : 0
+        let bottom: CGFloat = last ? Radius.field : 0
+        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom,
+                                      topTrailingRadius: top, style: .continuous)
+    }
+}
+
+/// `tcGroup` for one piece of a card: the card on a page (its hairline on the card's outside edges alone, so the
+/// pieces read as one card), the group step with no edge on the sidebar.
+private struct CardPieceGround: ViewModifier {
+    let first: Bool
+    let last: Bool
+    let shape: UnevenRoundedRectangle
+    @Environment(\.columnGround) private var ground
+    @Environment(\.displayScale) private var scale
+
+    func body(content: Content) -> some View {
+        switch ground {
+        case .sidebar:
+            content.background(Surface.group, in: shape)
+        case .page, .popover:
+            content
+                .background(Surface.card, in: shape)
+                .overlay {
+                    // The edge where the card goes on is drawn past the piece and cut off at it: no rule between pieces.
+                    shape.strokeBorder(Edge.border, lineWidth: 1 / scale)
+                        .padding(.top, first ? 0 : -CardMetrics.seamOverhang)
+                        .padding(.bottom, last ? 0 : -CardMetrics.seamOverhang)
+                        .clipped()
+                        .allowsHitTesting(false)
+                }
+        }
+    }
+}
+
+/// The card's key on the iPad: the head carries it (`deskCardRow`: the key, its mark and the pointer's), and every
+/// other piece draws the same mark, so the whole card reads as marked.
+private struct CardPieceKeys: ViewModifier {
+    let id: String
+    let head: Bool
+    let selected: Bool
+    let shape: UnevenRoundedRectangle
+    @Environment(\.listMark) private var list
+
+    func body(content: Content) -> some View {
+        if !DeskDevice.pad {
+            content
+        } else if head {
+            content.deskCardRow(id, selected: selected, in: shape)
+        } else {
+            content.background {
+                if list?.row(AnyHashable(id)).on == true { shape.fill(Surface.groupSelected) }
+            }
+        }
+    }
+}
+
+extension CardMetrics {
+    /// How far past a card piece its open edges are drawn before the cut: more than a hairline, so none shows.
+    static let seamOverhang: CGFloat = 2
+}
+
+/// What the card's own press draws over its piece: nothing at rest, one
 /// gray step while pressed, the selected step while its project holds the
 /// thread beside it (the split). On the sidebar's ground the steps are the
 /// group's own; on a page the step is `muted`. Steps at once, never animated.
 private struct CardFillStyle: ButtonStyle {
     let selected: Bool
     let ground: ColumnGround
+    let shape: UnevenRoundedRectangle
 
     func makeBody(configuration: Configuration) -> some View {
-        RoundedRectangle.fieldCorner
+        shape
             .fill(fill(pressed: configuration.isPressed))
-            .contentShape(RoundedRectangle.fieldCorner)
+            .contentShape(shape)
             .hoverEffectDisabled()
     }
 
@@ -536,7 +751,6 @@ private struct CardElapsed: View {
                     .transcriptType(TranscriptType.detail)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .numeric(text)
                     .fixedSize()
             }
         }
