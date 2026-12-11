@@ -63,8 +63,10 @@ struct ActionGroup: View {
 
     /// One of the group's calls is held and still waits in the Outbox (milestone 46, HeldInline), or asked for his press.
     /// The group's own results are read first: a group with no held call and no request (nearly every
-    /// one) reads no Outbox list, so the Outbox changing redraws only the groups it could open.
+    /// one) reads no Outbox list, so the Outbox changing redraws only the groups it could open. With
+    /// Work off there is no Outbox, and no result is read.
     private static func holds(_ group: ActivityGroup, client: EnvironmentClient) -> Bool {
+        guard client.work.isOn else { return false }
         var held: [Int] = []
         var asked: [String] = []
         for tool in group.tools {
@@ -90,7 +92,8 @@ struct ActionGroup: View {
                     .transition(.asymmetric(insertion: .opacity.animation(Motion.expandContent), removal: .opacity.animation(Motion.collapse)))
             }
         }
-        .environment(\.spawnedNames, FoldedStep.spawnedNames(group.entries))
+        // The spawn names only its rows read: none while the group is closed.
+        .environment(\.spawnedNames, open ? FoldedStep.spawnedNames(group.entries) : [:])
         .onChange(of: group.working) { _, working in
             fold.set(working: working, at: Self.now)
             if working { awaitingBottom = false }
@@ -114,8 +117,9 @@ struct ActionGroup: View {
             TranscriptFollow.resize(follow) { take(open: !open) }
         }
         #endif
-        // The Outbox listed after the group mounted: a held call still opens it, as above.
-        .onChange(of: Self.holds(group, client: client)) { _, now in
+        // The Outbox listed after the group mounted: a held call still opens it, as above. Read only while
+        // nothing has decided the group, since a choice wins over it.
+        .onChange(of: fold.hand == nil && hands.choice(group.key) == nil && Self.holds(group, client: client)) { _, now in
             guard now, fold.hand == nil, hands.choice(group.key) == nil else { return }
             Motion.withoutAnimation {
                 fold.choose(open: true)
@@ -134,7 +138,9 @@ struct ActionGroup: View {
 
     /// The group line: the work it did most, its phrase, its counts, the chevron.
     private func line(open: Bool) -> some View {
-        let phrase = group.phrase(cwd: cwd) { client.session($0)?.title }
+        // A settled group's agents are named as they are now, unobserved: history scrolled past follows no thread.
+        let settled = group.settled
+        let phrase = group.phrase(cwd: cwd) { settled ? client.currentSession($0)?.title : client.session($0)?.title }
         return Button {
             TranscriptFollow.resize(follow) { take(open: !open) }
         } label: {

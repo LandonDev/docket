@@ -6049,7 +6049,15 @@ How the code holds them (the types are in ios/TempCodeClient/README.md):
   line's start, an open fence, the table run), so a step reads back one
   word and on, not the whole reply; the fade ledger skips a block the
   step did not touch. A code block and a table lay out once where they fit
-  (`ViewThatFits`) and scroll sideways only where they do not.
+  (`ViewThatFits`) and scroll sideways only where they do not; a code block
+  short enough for every phone's column at the default text size or smaller
+  skips the measuring (`CodeBlock.alwaysFits`).
+- **History mounts light.** A settled turn's end row above the thread's
+  last draws its closing line alone (`SettledTurnLine`: no meta read, morph,
+  sheet, clock or tap); a settled group names its agents unobserved and reads
+  the Outbox only while Work is on; only a bubble that folds takes a tap; a
+  scaled inline-code font is made once per size (`ScaledFonts`); a look's
+  picture decodes off the main thread (`LookImages`).
 - **Rows at their own height, and an opening that rests first.** The
   transcript's `List` sets `defaultMinListRowHeight` to 0, so a short row
   (an action line, a gap) is its own height and not 44 pt. An opening

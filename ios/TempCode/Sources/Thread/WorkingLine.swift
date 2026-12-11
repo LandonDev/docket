@@ -14,8 +14,58 @@ import TempCodeContract
 /// finished revealing (`RevealDrain`), the mark leaves as an icon swap and
 /// the words morph into "Worked for 2m 4s" ("Worked" until the time lands)
 /// and slide to the prose edge. No clock time. The thread's last turn
-/// carries the busy line under it while the thread watches.
+/// carries the busy line under it while the thread watches. A settled turn
+/// that is not the last (`SettledTurnLine`) mounts none of this: the
+/// transcript's history is mostly these, prefetched as it scrolls.
 struct TurnLineRow: View {
+    let end: TurnEnd
+    let client: EnvironmentClient
+    let sessionId: String
+
+    var body: some View {
+        if end.open || end.last {
+            LiveTurnLine(end: end, client: client, sessionId: sessionId)
+        } else {
+            SettledTurnLine(end: end, client: client, sessionId: sessionId)
+        }
+    }
+}
+
+/// A settled turn above the thread's last: its closing line as it mounts in
+/// `LiveTurnLine` (one never live draws its closing words at once, and a
+/// time still to land draws nothing), with Copy Answer when it has one. No
+/// session read, no morph, no sheet, no clock, no tap.
+private struct SettledTurnLine: View {
+    let end: TurnEnd
+    let client: EnvironmentClient
+    let sessionId: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if end.stopped || end.durationMs != nil {
+            let line = Text(end.stopped ? TurnEndWords.stopped : TurnEndWords.worked(ms: end.durationMs))
+                .transcriptType(TranscriptType.line)
+                .foregroundStyle(Ink.muted)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .frame(maxWidth: .infinity, minHeight: TranscriptMetrics.line, alignment: .leading)
+                .padding(.top, TranscriptMetrics.Gap.closing)
+            if end.answer.isEmpty {
+                line
+            } else {
+                line
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        Button("Copy Answer", icon: .docOnDoc) { UIPasteboard.general.string = end.answer }
+                        ForwardMenuItems(source: ForwardSource(thread: ThreadRef(environmentId: client.environment.id, sessionId: sessionId), seq: end.answerSeq,
+                                                               text: end.answer, wrote: .thread, whole: true))
+                    }
+            }
+        }
+    }
+}
+
+/// The open turn's row, and the thread's last.
+private struct LiveTurnLine: View {
     let end: TurnEnd
     let client: EnvironmentClient
     let sessionId: String
@@ -452,9 +502,10 @@ private struct WatchingLine: View {
                 .lineLimit(1)
                 if aged, let age {
                     // The line and the age are two facts of one style, a comma between.
+                    // Tabular digits, no rolling: a roll each second redraws the line through a blur.
                     Text(age)
                         .foregroundStyle(Ink.muted)
-                        .numeric(age)
+                        .monospacedDigit()
                         .padding(.leading, TranscriptMetrics.wordGap)
                         .layoutPriority(1)
                 }

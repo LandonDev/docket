@@ -824,11 +824,55 @@ extension TypeSpec {
     }
 
     /// The token as a font scaled to `typeSize` the way `.transcriptType`
-    /// scales it, for a run inside a scaled paragraph (inline code).
+    /// scales it, for a run inside a scaled paragraph (inline code). Kept
+    /// per token and size (`ScaledFonts`): a scroll asks it for every block.
+    @MainActor
     func scaledFont(_ typeSize: DynamicTypeSize) -> Font {
+        ScaledFonts.font(self, typeSize)
+    }
+}
+
+/// The fonts and line boxes a body would make again on every pass, made once
+/// per token and text size: no trait collection, font metrics or `UIFont`
+/// while the transcript scrolls.
+@MainActor
+private enum ScaledFonts {
+    private struct Key: Hashable {
+        let style: TypeSpec.Style
+        let size: Double
+        let weight: TypeSpec.Weight
+        let mono: Bool
+        let typeSize: DynamicTypeSize
+    }
+
+    private struct LineKey: Hashable {
+        let size: CGFloat
+        let weight: TypeSpec.Weight
+        let mono: Bool
+    }
+
+    private static var fonts: [Key: Font] = [:]
+    private static var lines: [LineKey: CGFloat] = [:]
+
+    static func font(_ spec: TypeSpec, _ typeSize: DynamicTypeSize) -> Font {
+        let key = Key(style: spec.style, size: spec.size, weight: spec.weight, mono: spec.mono, typeSize: typeSize)
+        if let font = fonts[key] { return font }
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
-        let scaled = UIFontMetrics(forTextStyle: style.uiTextStyle).scaledValue(for: size, compatibleWith: traits)
-        return .system(size: scaled, weight: weight.font, design: mono ? .monospaced : .default)
+        let scaled = UIFontMetrics(forTextStyle: spec.style.uiTextStyle).scaledValue(for: spec.size, compatibleWith: traits)
+        let font = Font.system(size: scaled, weight: spec.weight.font, design: spec.mono ? .monospaced : .default)
+        fonts[key] = font
+        return font
+    }
+
+    /// The natural line of the system font at an already scaled `size`.
+    static func naturalLine(size: CGFloat, weight: TypeSpec.Weight, mono: Bool) -> CGFloat {
+        let key = LineKey(size: size, weight: weight, mono: mono)
+        if let line = lines[key] { return line }
+        let line = (mono
+            ? UIFont.monospacedSystemFont(ofSize: size, weight: weight.uiFont)
+            : UIFont.systemFont(ofSize: size, weight: weight.uiFont)).lineHeight
+        lines[key] = line
+        return line
     }
 }
 
@@ -851,9 +895,7 @@ private struct TranscriptTypeModifier: ViewModifier {
         if #available(iOS 26.0, *) {
             styled.lineHeight(.exact(points: box))
         } else {
-            let natural = (spec.mono
-                ? UIFont.monospacedSystemFont(ofSize: size, weight: weight.uiFont)
-                : UIFont.systemFont(ofSize: size, weight: weight.uiFont)).lineHeight
+            let natural = ScaledFonts.naturalLine(size: size, weight: weight, mono: spec.mono)
             let spacing = spec.lineSpacing(atSize: size, fontLine: natural)
             // Line spacing goes between lines only; half above and half below
             // give a single line the same box.

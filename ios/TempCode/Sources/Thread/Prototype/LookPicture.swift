@@ -37,6 +37,16 @@ struct LookPicture: View {
     @State private var image: UIImage?
     @State private var missing = false
 
+    init(client: EnvironmentClient, look: Look, inGrid: Bool = false, zoomable: Bool = false) {
+        self.client = client
+        self.look = look
+        self.inGrid = inGrid
+        self.zoomable = zoomable
+        // A picture decoded before draws in the first frame, never bones first.
+        let held = LookImages.shared
+        _image = State(initialValue: look.picture.flatMap { held.image(for: $0) } ?? look.thumb.flatMap { held.image(for: $0) })
+    }
+
     var body: some View {
         let frame = RoundedRectangle.corner(Radius.field)
         Color.clear
@@ -142,6 +152,8 @@ private struct ZoomedPicture: View {
 final class LookImages {
     static let shared = LookImages()
     private let cache = NSCache<NSString, UIImage>()
+    /// Decodes under way, by path: two tiles of one look wait on one decode.
+    private var decoding: [String: Task<UIImage?, Never>] = [:]
 
     private init() {
         cache.countLimit = 80
@@ -150,13 +162,22 @@ final class LookImages {
 
     func image(for path: String) -> UIImage? { cache.object(forKey: path as NSString) }
 
-    /// The image for a path whose bytes are held: decoded once, off the main thread, for display.
+    /// The image for a path whose bytes are held: read and decoded once, both off the main thread, for display.
     func decode(_ path: String, pictures: LookPictures) async -> UIImage? {
         if let hit = image(for: path) { return hit }
-        guard let data = pictures.held(path), let raw = UIImage(data: data) else { return nil }
-        let decoded = await raw.byPreparingForDisplay() ?? raw
-        let cost = Int(decoded.size.width * decoded.size.height * decoded.scale * decoded.scale * 4)
-        cache.setObject(decoded, forKey: path as NSString, cost: cost)
+        if let running = decoding[path] { return await running.value }
+        guard let data = pictures.held(path) else { return nil }
+        let task = Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let raw = UIImage(data: data) else { return nil }
+            return raw.preparingForDisplay() ?? raw
+        }
+        decoding[path] = task
+        let decoded = await task.value
+        decoding[path] = nil
+        if let decoded {
+            let cost = Int(decoded.size.width * decoded.size.height * decoded.scale * decoded.scale * 4)
+            cache.setObject(decoded, forKey: path as NSString, cost: cost)
+        }
         return decoded
     }
 }

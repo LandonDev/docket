@@ -130,7 +130,7 @@ struct UserTurnRow: View {
                     .accessibilityValue(stamp.detail() ?? "")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
+        // `BubbleLayout` takes the column's whole width, so the stack already stands at it, trailing.
         .accessibilityElement(children: .contain)
     }
 
@@ -174,16 +174,30 @@ struct UserTurnRow: View {
         .padding(TranscriptMetrics.bubblePadding)
         .background(Surface.card, in: RoundedRectangle.corner(TranscriptMetrics.bubbleRadius))
         .contentShape(RoundedRectangle.corner(TranscriptMetrics.bubbleRadius))
-        .onTapGesture {
-            guard folds, forwarded == nil else { return }
+        // Only a bubble that folds takes a tap: the rest add nothing a touch must test.
+        .modifier(FoldTap(on: folds && forwarded == nil) {
             TranscriptFollow.resize(follow) { expanded.toggle() }
-        }
+        })
         .contextMenu {
             if !turn.text.isEmpty {
                 // A forward copies as plain words, never its tags, reference or notes.
                 Button("Copy Message", icon: .docOnDoc) { UIPasteboard.general.string = forwarded?.plain ?? turn.text }
                 ForwardMenuItems(source: source)
             }
+        }
+    }
+}
+
+/// A tap that opens and folds a long bubble, mounted only on one that folds.
+private struct FoldTap: ViewModifier {
+    let on: Bool
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if on {
+            content.onTapGesture(perform: action)
+        } else {
+            content
         }
     }
 }

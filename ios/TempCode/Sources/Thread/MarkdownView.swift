@@ -149,9 +149,11 @@ struct MarkdownBlocksView: View {
 /// A block whose lines fit the column is plain text in the same frame, with no
 /// scroll view of its own (a scroll view in a cell is a UIKit view tree and a
 /// layout pass at every mount); one with a line past `CodeText.alwaysWide`
-/// columns scrolls without being measured first.
+/// columns scrolls without being measured first, and one short enough to fit
+/// the narrowest phone's column (`alwaysFits`) is laid out once, unmeasured.
 struct CodeBlock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     let code: CodeText
     var language: String? = nil
     var type: TypeSpec = TranscriptType.rowCode
@@ -174,6 +176,9 @@ struct CodeBlock: View {
             }
             if code.maxColumns > CodeText.alwaysWide {
                 sideways(shown)
+            } else if alwaysFits {
+                lines(shown)
+                    .padding(.horizontal, TranscriptMetrics.tableInset)
             } else {
                 ViewThatFits(in: .horizontal) {
                     lines(shown)
@@ -200,6 +205,20 @@ struct CodeBlock: View {
         .contextMenu {
             Button("Copy", icon: .docOnDoc) { UIPasteboard.general.string = code.text }
         }
+    }
+
+    /// The widest the lines may be and still fit every phone's column, indents and the block's own inset included.
+    private static let narrowColumn = 280.0
+    /// An SF Mono glyph's advance in em, a little over its 0.6.
+    private static let monoAdvance = 0.62
+
+    /// The block's widest line, its numbers and its insets fit `narrowColumn` at the default text size or a smaller
+    /// one, so `ViewThatFits` would always pick the lines: they are drawn without measuring both.
+    private var alwaysFits: Bool {
+        guard type.mono, typeSize <= .large else { return false }
+        let advance = type.size * (Self.monoAdvance + type.tracking)
+        let numbers = lineNumbers && code.lineCount > 1 ? max(24, Double(String(code.lineCount).count) * advance) + 8 : 0
+        return Double(code.maxColumns) * advance + numbers + 2 * Double(TranscriptMetrics.tableInset) <= Self.narrowColumn
     }
 
     private func lines(_ shown: (text: String, numbers: String)) -> some View {
