@@ -257,7 +257,7 @@ import { localThreadOf, userTextByOf } from './userTextBy'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
-import { configureAgyPath, forgetLoginPath, harnessEnv, installProvider, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
+import { configureAgyPath, doctorVersions, forgetLoginPath, harnessEnv, installProvider, onAppVersions, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
 import { HeldUpdates } from './drivers/heldUpdate'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
 import { agyPathState, antigravitySignIn } from './antigravitySignIn'
@@ -1050,8 +1050,10 @@ export async function startServer(
     ...(options.updater ? { updater: () => ({ update: options.updater!.fact(), whenIdle: updateIdleSetting() }) } : {}),
     sync: () => syncBookRef?.records() ?? [],
     checkouts: () => checkoutsRef?.snapshot() ?? null,
+    apps: doctorVersions,
     slow: () => void checkoutsRef?.round()
   })
+  onAppVersions(() => hostFacts.appsMoved())
   const relayServer = new RelayServer({
     environmentId,
     attach: (ws, principal) => attach(ws as unknown as WebSocket, principal, 'remote'),

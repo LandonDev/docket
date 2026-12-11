@@ -6,7 +6,7 @@ import { sameBesidesStamp } from './hostFactsMerge'
 // What each computer says about itself beside its presence (docs/agents/host-load.md "Host facts"): an open record of
 // named parts, each stamped by the host's clock when it was read. A host sends a part only when it moved
 // (`factsMoved`), so an idle computer sends nothing new; the box keeps the newest of each part per computer and
-// answers them with `hosts.facts`. Later lanes add parts (kind, apps, sync, setup, checkouts): a reader keeps a part it
+// answers them with `hosts.facts`. Later lanes add parts (kind, sync, setup): a reader keeps a part it
 // does not know and ignores it.
 
 const Stamp = z.number()
@@ -76,6 +76,11 @@ export const DocketFactSchema = z.object({
 })
 export type DocketFact = z.infer<typeof DocketFactSchema>
 
+/** Each agent app's version on this computer as its Doctor last read them (claude, codex, muse, antigravity, cursor),
+ *  only apps found: what a row like GPT-6.3 Astra needs (Codex 0.177.0) is judged per computer from it. A slow part. */
+export const AppsFactSchema = z.object({ at: Stamp, versions: z.record(z.string(), z.string()) })
+export type AppsFact = z.infer<typeof AppsFactSchema>
+
 /** A part a later lane adds: stamped, otherwise kept as it came. */
 const AnyPartSchema = z.looseObject({ at: Stamp })
 
@@ -91,14 +96,16 @@ export const HostFactsSchema = z
     has: part(HasFactSchema),
     docket: part(DocketFactSchema),
     /** Linked checkouts (L4, shared/checkouts.ts), a slow part. */
-    checkouts: part(CheckoutsFactSchema)
+    checkouts: part(CheckoutsFactSchema),
+    /** Agent apps' versions, a slow part. */
+    apps: part(AppsFactSchema)
   })
   .catchall(part(AnyPartSchema))
 export type HostFacts = z.infer<typeof HostFactsSchema>
 
 /** How often the quick parts (load, threads, here) are read; a read that moved nothing sends nothing. */
 export const QUICK_FACTS_MS = 15_000
-/** How often the slow parts (has, docket, checkouts) are read besides boot and focus. */
+/** How often the slow parts (has, docket, checkouts, apps) are read besides boot and focus. */
 export const SLOW_FACTS_MS = 10 * 60_000
 /** He is at a computer touched within this long (the 120 s idle rule). */
 export const HERE_IDLE_MS = 120_000

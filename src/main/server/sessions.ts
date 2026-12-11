@@ -161,7 +161,7 @@ import {
 } from './git'
 import { gitConfigMtime, githubRepoFromRemote, originRemoteUrl } from './gitRemote'
 import { stopProjectLsp } from './lsp'
-import { explicitModels, parseRules, tidyThreadRules, type OrchestrationRules, type ThreadRules } from '@shared/rules'
+import { explicitModels, mergeSeen, parseRules, withNewRowDefaults, tidyThreadRules, type OrchestrationRules, type ThreadRules } from '@shared/rules'
 import { masterEditNotice, patchStanding, sameStanding, type AskSetting, type EffectiveRules, type StandingPatch } from '@shared/standingRules'
 import { DEFAULT_THREAD_DEFAULTS, newThreadPermission, parseDefaults, type StartOn, type ThreadDefaults } from '@shared/defaults'
 import type { DesignSystem } from '@shared/designSystem'
@@ -4361,12 +4361,13 @@ export class SessionRegistry {
     const key = workspaceId ? `orchestration-rules:${workspaceId}` : 'orchestration-rules'
     const rules = parseRules(this.store.getSetting(key))
     // A copy saved while a missing model meant approved is written out
-    // whole once (`explicitModels`); from then on a missing model is off.
-    if (!rules || this.store.getSetting(`${key}:explicit`)) return rules
+    // whole once (`explicitModels`); from then on a missing model is off,
+    // save a catalog row the copy has never seen (`withNewRowDefaults`).
+    if (!rules || this.store.getSetting(`${key}:explicit`)) return rules && withNewRowDefaults(rules)
     const upgraded = explicitModels(rules)
     this.store.setSetting(key, JSON.stringify(upgraded))
     this.store.setSetting(`${key}:explicit`, '1')
-    return upgraded
+    return withNewRowDefaults(upgraded)
   }
 
   /** null clears: global reverts to defaults, an override goes away.
@@ -4375,7 +4376,8 @@ export class SessionRegistry {
   setOrchestrationRules(workspaceId: string | null, rules: OrchestrationRules | null): void {
     const key = workspaceId ? `orchestration-rules:${workspaceId}` : 'orchestration-rules'
     this.store.setSetting(`${key}:explicit`, rules ? '1' : null)
-    this.setSyncedSetting(key, rules ? JSON.stringify(rules) : null)
+    // `seen` only grows: a copy from a peer that drops the field keeps the stored one's.
+    this.setSyncedSetting(key, rules ? JSON.stringify(mergeSeen(parseRules(this.store.getSetting(key)), rules)) : null)
   }
 
   /** Thread defaults for a scope; null = not set there. */

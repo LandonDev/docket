@@ -537,6 +537,31 @@ function withBridgeNote(provider: ProviderId, report: DoctorReport): DoctorRepor
 }
 
 type DoctorRows = Record<ProviderId, DoctorReport>
+
+/** Each agent app's version as the last Doctor read found it, in memory for the host facts' `apps` part
+ *  (hostFacts.ts): only apps found with a version. Told to `onAppVersions` when it moves. */
+let appVersions: Record<string, string> = {}
+const appVersionListeners = new Set<() => void>()
+
+export function doctorVersions(): Record<string, string> {
+  return appVersions
+}
+
+export function onAppVersions(fn: () => void): () => void {
+  appVersionListeners.add(fn)
+  return () => appVersionListeners.delete(fn)
+}
+
+function keepVersions(rows: DoctorRows): DoctorRows {
+  const next: Record<string, string> = {}
+  for (const [id, row] of Object.entries(rows)) if (row?.found && row.version) next[id] = row.version
+  if (JSON.stringify(next) !== JSON.stringify(appVersions)) {
+    appVersions = next
+    for (const fn of appVersionListeners) fn()
+  }
+  return rows
+}
+
 const doctorCache: Partial<Record<'local' | 'updates', { at: number; report: Promise<DoctorRows> }>> = {}
 
 /** The local rows as the last launch found them (launchFacts.ts); read once a process, spent at first use. */
@@ -561,7 +586,7 @@ export function runDoctor({ updates = false }: { updates?: boolean } = {}): Prom
       const rows = doctorKept
       doctorKept = null
       if (rows.antigravity) setAntigravityHost({ installed: rows.antigravity.found })
-      const entry = { at: Date.now(), report: Promise.resolve(rows) }
+      const entry = { at: Date.now(), report: Promise.resolve(keepVersions(rows)) }
       doctorCache.local = entry
       afterLaunch(() => {
         if (doctorCache.local === entry) delete doctorCache.local
@@ -578,7 +603,7 @@ export function runDoctor({ updates = false }: { updates?: boolean } = {}): Prom
     }))
     const all = Object.fromEntries(ids.map((id, i) => [id, rows[i]])) as DoctorRows
     if (!updates) writeLaunchFact(DOCTOR_FACT, DOCTOR_FACT_VERSION, all)
-    return all
+    return keepVersions(all)
   })()
   doctorCache[key] = { at: Date.now(), report }
   return report

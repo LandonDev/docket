@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { CATALOG, supportsContext1m, type ProviderId } from '@shared/catalog'
-import { DEFAULT_RULES, type OrchestrationRules } from '@shared/rules'
+import { CATALOG, setInstalledCodexVersion, supportsContext1m, type ProviderId } from '@shared/catalog'
+import { DEFAULT_RULES, withNewRowDefaults, type OrchestrationRules } from '@shared/rules'
 import { setAntigravityHost } from '@shared/antigravity'
 import type { SessionMeta } from '@shared/events'
 import type { SessionRegistry } from './sessions'
@@ -159,6 +159,21 @@ it('the spawnable table marks the claude rows +1m and explains the marker once',
     expect(table).not.toContain(`${model.id} (low|medium|high|xhigh|max|ultra) +1m`)
   }
   expect(table.match(/context1m: false/g)).toHaveLength(1)
+})
+
+it('the spawnable table lists GPT-6.3 Astra from saved rules older than the row, where Codex runs it', () => {
+  const { 'codex:gpt-6.3-astra': _new, ...before } = DEFAULT_RULES.models
+  const saved: OrchestrationRules = { ...DEFAULT_RULES, models: before, seen: undefined }
+  expect(spawnableModels(saved)).not.toContain('gpt-6.3-astra')
+  const read = withNewRowDefaults(saved)
+  try {
+    setInstalledCodexVersion('0.177.1')
+    expect(spawnableModels(read)).toMatch(/\n    gpt-6\.3-astra \(low\|/)
+    setInstalledCodexVersion('0.176.1')
+    expect(spawnableModels(read)).not.toContain('gpt-6.3-astra')
+  } finally {
+    setInstalledCodexVersion(null)
+  }
 })
 
 it('the spawnable table lists no Antigravity row until this host offers it', () => {

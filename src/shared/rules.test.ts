@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CATALOG, type Reasoning } from './catalog'
-import { DEFAULT_RULES, ModelPolicySchema, OrchestrationRulesSchema, RoutingRuleSchema, ThreadRulesSchema, defaultApproval, explicitModels, fitReasoning, sliceLadder, withProbedDefaults, modelApproved, parseRules, policyRoleOf, type OrchestrationRules } from './rules'
+import { DEFAULT_RULES, ModelPolicySchema, OrchestrationRulesSchema, RoutingRuleSchema, ThreadRulesSchema, defaultApproval, explicitModels, fitReasoning, mergeSeen, withNewRowDefaults, sliceLadder, withProbedDefaults, modelApproved, parseRules, policyRoleOf, type OrchestrationRules } from './rules'
 
 it('maxParallel runs up to 128 in both the rules and a thread tune', () => {
   const at = (maxParallel: number) =>
@@ -206,5 +206,49 @@ describe('Meta rows and the minimal rung', () => {
   it('reads minimal in a routing rule and a policy bound', () => {
     expect(RoutingRuleSchema.parse({ id: 'x', task: 't', provider: 'codex', reasoning: 'minimal' }).reasoning).toBe('minimal')
     expect(ModelPolicySchema.parse({ minReasoning: 'minimal' }).minReasoning).toBe('minimal')
+  })
+})
+
+describe('a catalog row the saved rules have never seen', () => {
+  const NEW = 'codex:gpt-6.3-astra'
+  // A copy written out whole before GPT-6.3 Astra joined the catalog.
+  const before = (): OrchestrationRules => {
+    const models = { ...DEFAULT_RULES.models }
+    delete models[NEW]
+    return parseRules(JSON.stringify({ ...DEFAULT_RULES, models, seen: undefined }))!
+  }
+
+  it('takes the approval a fresh install gives it, once', () => {
+    const saved = before()
+    expect(modelApproved(saved, 'codex', 'gpt-6.3-astra')).toBe(false)
+    const read = withNewRowDefaults(saved)
+    expect(read.models[NEW]).toEqual({ approved: defaultApproval('codex', 'gpt-6.3-astra') })
+    expect(modelApproved(read, 'codex', 'gpt-6.3-astra')).toBe(true)
+    expect(read.seen).toContain(NEW)
+  })
+
+  it('keeps a later Off, written out or by no entry', () => {
+    const off = withNewRowDefaults({ ...withNewRowDefaults(before()), models: { ...before().models, [NEW]: { approved: false } } })
+    expect(modelApproved(off, 'codex', 'gpt-6.3-astra')).toBe(false)
+    const { [NEW]: _gone, ...rest } = off.models
+    expect(modelApproved(withNewRowDefaults({ ...off, models: rest }), 'codex', 'gpt-6.3-astra')).toBe(false)
+  })
+
+  it('leaves a decided row alone', () => {
+    const rules = { ...before(), models: { ...before().models, 'codex:gpt-5.5': { approved: false as const } } }
+    expect(withNewRowDefaults(rules).models['codex:gpt-5.5']).toEqual({ approved: false })
+  })
+
+  it('keeps the seen list across a save from an older peer that drops the field', () => {
+    const stored = withNewRowDefaults(before())
+    const older = parseRules(JSON.stringify({ ...stored, seen: undefined }))!
+    expect(older.seen).toBeUndefined()
+    expect(mergeSeen(stored, older).seen).toEqual(stored.seen)
+    // The older copy still carries the row's decision, so the next read keeps it.
+    const turnedOff = mergeSeen(stored, { ...older, models: { ...older.models, [NEW]: { approved: false } } })
+    expect(modelApproved(withNewRowDefaults(turnedOff), 'codex', 'gpt-6.3-astra')).toBe(false)
+    // Two lists join; nothing stored yet keeps the new copy as it is.
+    expect(mergeSeen({ ...stored, seen: ['a:x'] }, { ...stored, seen: ['b:y'] }).seen).toEqual(['a:x', 'b:y'])
+    expect(mergeSeen(null, older)).toBe(older)
   })
 })

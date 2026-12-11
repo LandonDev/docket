@@ -398,7 +398,14 @@ this is the short one.
   probed row the copy never decided reads its `defaultApproval`
   (`withProbedDefaults`, applied in `rules.get` and `rulesFor`, never
   written back, so the page and `spawn_agent` agree on each host); the page
-  saves Off as `approved: false` so a decision is never taken for absence. The rules and the thread
+  saves Off as `approved: false` so a decision is never taken for absence. A static catalog
+  row is judged the same way through the copy's `seen` list, the catalog keys it has been
+  read beside: a row it has never seen (GPT-6.3 Astra on rules saved before it) reads its
+  `defaultApproval` once (`withNewRowDefaults`, in `getOrchestrationRules`, never written
+  back), and the next save stores the row and the key, so a later Off stays off. A copy older
+  than the list counts its `models` keys as seen. `seen` only grows: every save keeps the
+  stored copy's keys (`mergeSeen`), so an older peer whose schema drops the field wipes
+  nothing (sessions-new-rows.test.ts). The rules and the thread
   defaults have one copy, on the box: `remote/rulesSync.ts` on the Mac
   seeds each shared scope (global, and every workspace by `linkId`) from the
   Mac once, then follows the box on link-up, its `workspaces` push and

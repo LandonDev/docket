@@ -9,10 +9,10 @@ import type { StandingRules } from './standingRules'
  */
 
 /** Per-model spawn policy, keyed `provider:modelId` in rules.models.
- *  A missing entry means OFF: a model the person never allowed is not
- *  spawned (a new static catalog model waits for them to turn it on). A
- *  probed row the copy lacks takes its default (`withProbedDefaults`), so
- *  Off is written as `approved: false`.
+ *  A missing entry means OFF once the copy has seen the row: a static
+ *  catalog row the copy never saw takes its default (`withNewRowDefaults`),
+ *  as a probed row the copy lacks does (`withProbedDefaults`), so Off is
+ *  written as `approved: false`.
  *  `approved`: `true` for every thread, `'orchestrators'` only when an
  *  orchestration thread or an orchestrator agent (a master, from wave 1)
  *  spawns, `false` for none (CLAUDE.md "Master threads"). */
@@ -58,6 +58,10 @@ export interface OrchestrationRules {
   /** subagent model policies by `provider:modelId`; {} = none approved */
   models: Record<string, ModelPolicy>
   routing: RoutingRule[]
+  /** The static catalog keys this copy has been read beside (`withNewRowDefaults`). Only grows: a save keeps every
+   *  key the stored copy held (`mergeSeen`), so an older peer that drops the field wipes nothing. Absent on a copy
+   *  older than the field: its `models` keys stand in. */
+  seen?: string[]
 }
 
 /**
@@ -114,6 +118,8 @@ export const DEFAULT_RULES: OrchestrationRules = {
       ])
     )
   ),
+  // A fresh install has seen every row it was given (`withNewRowDefaults`).
+  seen: (Object.keys(CATALOG) as ProviderId[]).flatMap((p) => CATALOG[p].models.map((m) => `${p}:${m.id}`)).sort(),
   routing: [
     {
       id: 'trivial',
@@ -222,6 +228,34 @@ export function explicitModels(rules: OrchestrationRules): OrchestrationRules {
     for (const m of CATALOG[p].models) models[modelKey(p, m.id)] ??= { approved: defaultApproval(p, m.id) }
   }
   return { ...rules, models }
+}
+
+/**
+ * The rules with every static catalog row the copy has never seen given its default (`defaultApproval`), as a
+ * fresh install would, and the catalog's keys added to `seen`. A row added to the catalog after the copy was
+ * saved (GPT-6.3 Astra) is approved at once; a row the copy has seen keeps its decision, so Off stays Off,
+ * even one written out by no entry. Applied where the copy is read (SessionRegistry.getOrchestrationRules),
+ * never written back on its own: the next save keeps what it shows.
+ */
+export function withNewRowDefaults(rules: OrchestrationRules): OrchestrationRules {
+  const seen = new Set(rules.seen ?? [])
+  let models: OrchestrationRules['models'] | null = null
+  for (const p of Object.keys(CATALOG) as ProviderId[]) {
+    for (const m of CATALOG[p].models) {
+      const key = modelKey(p, m.id)
+      if (!seen.has(key) && !rules.models[key]) (models ??= { ...rules.models })[key] = { approved: defaultApproval(p, m.id) }
+      seen.add(key)
+    }
+  }
+  return { ...rules, models: models ?? rules.models, seen: [...seen].sort() }
+}
+
+/** The copy to store: `next` as saved, its `seen` joined with the stored copy's. A key once seen stays seen,
+ *  whichever host saved last and whether or not it knew the field. */
+export function mergeSeen(prev: OrchestrationRules | null, next: OrchestrationRules): OrchestrationRules {
+  if (!prev?.seen?.length) return next
+  const seen = [...new Set([...prev.seen, ...(next.seen ?? [])])].sort()
+  return { ...next, seen }
 }
 
 /**

@@ -5241,6 +5241,15 @@ public struct HostEntry: Codable, Hashable, Sendable {
                 self.rows = rows
             }
         }
+        public struct Apps: Codable, Hashable, Sendable {
+            public let at: Double
+            public let versions: [String: String]
+
+            public init(at: Double, versions: [String: String]) {
+                self.at = at
+                self.versions = versions
+            }
+        }
 
         public let load: Load?
         public let threads: Threads?
@@ -5248,14 +5257,16 @@ public struct HostEntry: Codable, Hashable, Sendable {
         public let has: Has?
         public let docket: Docket?
         public let checkouts: Checkouts?
+        public let apps: Apps?
 
-        public init(load: Load? = nil, threads: Threads? = nil, here: Here? = nil, has: Has? = nil, docket: Docket? = nil, checkouts: Checkouts? = nil) {
+        public init(load: Load? = nil, threads: Threads? = nil, here: Here? = nil, has: Has? = nil, docket: Docket? = nil, checkouts: Checkouts? = nil, apps: Apps? = nil) {
             self.load = load
             self.threads = threads
             self.here = here
             self.has = has
             self.docket = docket
             self.checkouts = checkouts
+            self.apps = apps
         }
     }
 
@@ -6179,11 +6190,13 @@ public struct OrchestrationRules: Codable, Hashable, Sendable {
     public let conduct: Conduct
     public let models: [String: ModelPolicy]
     public let routing: [Routing]
+    public let seen: [String]?
 
-    public init(conduct: Conduct, models: [String: ModelPolicy], routing: [Routing]) {
+    public init(conduct: Conduct, models: [String: ModelPolicy], routing: [Routing], seen: [String]? = nil) {
         self.conduct = conduct
         self.models = models
         self.routing = routing
+        self.seen = seen
     }
 }
 

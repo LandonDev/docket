@@ -107,6 +107,19 @@ describe('HostsTable', () => {
     expect(t.answer().hosts[1].facts).toEqual({ docket: { at: 2, version: '1.0.1', sha: 'a' } })
   })
 
+  it('folds an apps part that moved and keeps it past a link down', async () => {
+    const { t, pushed } = table([row('mac')])
+    const apps = (at: number, codex: string): HostFacts => ({ apps: { at, versions: { codex, claude: '2.1.320' } } })
+    t.take('mac', { ...threads(2, 1), ...apps(2, '0.176.1') }, true)
+    await Promise.resolve()
+    t.take('mac', apps(3, '0.177.1'))
+    await Promise.resolve()
+    expect(pushed).toHaveLength(2)
+    expect(t.answer().hosts[1].facts).toEqual({ ...threads(2, 1), ...apps(3, '0.177.1') })
+    t.presenceMoved([row('mac', { link: 'down' })])
+    expect(t.answer().hosts[1].facts).toEqual(apps(3, '0.177.1'))
+  })
+
   it('pushes its own row when its facts moved', () => {
     const { t, pushed, setOwn } = table([])
     setOwn(threads(3, 5))

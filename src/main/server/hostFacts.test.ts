@@ -165,6 +165,20 @@ describe('HostFactsCollector', () => {
     expect(facts.snapshot().checkouts).toMatchObject({ rows: [{ behind: 3 }] })
   })
 
+  it('carries the agent apps\' versions as a slow part, said on appsMoved only when a version moved', () => {
+    let versions: Record<string, string> = { codex: '0.176.1', claude: '2.1.320' }
+    const { facts, told, later } = make({ apps: () => versions })
+    expect(facts.snapshot().apps).toEqual({ at: 1_000, versions })
+    later()
+    facts.appsMoved()
+    facts.focus()
+    expect(told()).toBe(0)
+    versions = { codex: '0.177.1', claude: '2.1.320' }
+    facts.appsMoved()
+    expect(told()).toBe(1)
+    expect(facts.snapshot().apps).toEqual({ at: 16_000, versions: { codex: '0.177.1', claude: '2.1.320' } })
+  })
+
   it('says nothing of a sync round that moved only its stamps, every 15 s read included', () => {
     let records: SyncStatus[] = [{ kind: 'memory', host: 'mac', state: 'in-step', at: 1_000, tried: 1_000, pending: null, detail: null }]
     const { facts, told, later } = make({ sync: () => records })

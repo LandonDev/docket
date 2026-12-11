@@ -65,7 +65,9 @@ export const OrchestrationRulesSchema = z.object({
   }),
   /** subagent model policies by `provider:modelId`; {} = none approved */
   models: z.record(z.string(), ModelPolicySchema).default({}),
-  routing: z.array(RoutingRuleSchema)
+  routing: z.array(RoutingRuleSchema),
+  /** the static catalog keys this copy has seen (rulesValues.ts `withNewRowDefaults`) */
+  seen: z.array(z.string()).optional()
 })
 
 const ProviderEnum = z.enum(['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse', 'antigravity'])

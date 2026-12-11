@@ -847,7 +847,7 @@ computerKind.test.ts, promptBudget.test.ts.
 ## Host facts and `hosts.facts`
 
 Each computer pushes a small stamped record of itself with its presence: load, threads (running, waiting, the cap,
-the slots free to the computer it tells), whether he is at it, what it has, its Docket. Only the parts that moved
+the slots free to the computer it tells), whether he is at it, what it has, its Docket, its agent apps' versions (`apps`). Only the parts that moved
 ride a presence; peer.register carries them all and replaces what the box kept. The box keeps the newest of each
 part per computer, only the slow ones while a link is down, and answers
 `hosts.facts`: every computer with its presence (link, since, screen, power) and facts, its own first, and his order

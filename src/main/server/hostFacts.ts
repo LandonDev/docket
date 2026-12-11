@@ -6,7 +6,7 @@ import { factsMoved, HERE_IDLE_MS, partMoved, QUICK_FACTS_MS, SLOW_FACTS_MS, TIG
 
 /**
  * This computer's facts (docs/agents/host-load.md "Host facts"). The quick parts (load, threads, here) are read on
- * the running cap's own 15 s memory read (admission.ts `onRead`) with the sync records (`sync`), the slow parts (has, docket, checkouts) at boot, when a window
+ * the running cap's own 15 s memory read (admission.ts `onRead`) with the sync records (`sync`), the slow parts (has, docket, checkouts, apps) at boot, when a window
  * comes forward and every 40th quick read (10 minutes): no timer of its own. A read that moved nothing past its step
  * says nothing; one that did calls `onChange`, and the relay sends the moved parts with the next presence
  * (relayServe.ts). Every read is in memory or a single cheap system call: no child process. The slow read also starts
@@ -28,6 +28,8 @@ export interface HostFactsDeps {
   sync?: () => SyncStatus[]
   /** This computer's linked checkouts as its last round read them (checkouts.ts), a slow part; null before one. */
   checkouts?: () => CheckoutsFact | null
+  /** Each agent app's version as the Doctor last read it (binaries.ts `doctorVersions`), a slow part and on `appsMoved`. */
+  apps?: () => Record<string, string>
   /** Every 40th quick read (ten minutes): the slow parts' own rounds (checkouts.ts), on this pace and no timer of theirs. */
   slow?: () => void
   cpus?: () => Pick<os.CpuInfo, 'times'>[]
@@ -146,6 +148,18 @@ export class HostFactsCollector {
     this.tell()
   }
 
+  /** A Doctor read found an agent app's version moved (an install, an update): the apps part again. */
+  appsMoved(): void {
+    if (!this.started) return
+    this.readApps()
+    this.tell()
+  }
+
+  private readApps(): void {
+    const versions = this.deps.apps?.()
+    if (versions && Object.keys(versions).length) this.set('apps', { at: this.now(), versions: { ...versions } })
+  }
+
   private readCheckouts(): void {
     const fact = this.deps.checkouts?.()
     if (fact) this.set('checkouts', fact)
@@ -163,7 +177,7 @@ export class HostFactsCollector {
   }
 
   /** A read that did not move its part keeps the old one, stamp and all: a stamp is when the part last moved. */
-  private set<K extends 'load' | 'threads' | 'here' | 'has' | 'docket' | 'sync' | 'checkouts'>(name: K, now: NonNullable<HostFacts[K]>): void {
+  private set<K extends 'load' | 'threads' | 'here' | 'has' | 'docket' | 'sync' | 'checkouts' | 'apps'>(name: K, now: NonNullable<HostFacts[K]>): void {
     const had = this.facts[name]
     if (!had || partMoved(name, had, now)) this.facts[name] = now
   }
@@ -197,5 +211,6 @@ export class HostFactsCollector {
     this.set('has', { at, ...this.deps.has() })
     this.readDocket()
     this.readCheckouts()
+    this.readApps()
   }
 }
