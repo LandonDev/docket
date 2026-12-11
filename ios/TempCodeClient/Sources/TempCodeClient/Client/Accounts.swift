@@ -282,8 +282,10 @@ public struct HeadroomLook: Sendable, Hashable {
             return HeadroomLook(fraction: 0, tone: .none, stamp: "pay as you go", accessibility: "\(shortName): pay as you go", bar: false)
         }
         let labels = tiers(provider: provider, model: model)
+        // A Codex model's availability (`<key>:gate`) is a fact routing reads, never a share to draw.
         let windows = (report?.windows ?? []).filter { window in
             (window.resetsAt.map { $0 > now } ?? true) && labels.map { $0.contains(window.label) } ?? true
+                && CodexBuckets.bucket(window.label)?.span != CodexBuckets.gate
         }
         guard let tightest = windows.max(by: { $0.usedPercent < $1.usedPercent }) else {
             return HeadroomLook(fraction: 0, tone: .none, stamp: "no usage yet", accessibility: "\(shortName): no usage yet")
@@ -300,14 +302,15 @@ public struct HeadroomLook: Sendable, Hashable {
     /// The window labels a model spends, in the report's own vocabulary
     /// (aliax-core `tiersFor` and `SCOPED_CAPS`): Claude's five-hour and
     /// Weekly windows plus the Fable cap for a Fable model; Codex's 5h and
-    /// week; none for Meta, whose keys are pay as you go. nil for a provider
+    /// week plus the model's own bucket (`gpt-6-3-astra:week`, CodexBuckets),
+    /// which never moves another model's bar; none for Meta, whose keys are pay as you go. nil for a provider
     /// with its own logins (Muse Code, Antigravity): every window it reports.
     public static func tiers(provider: PickedProvider, model: String?) -> [String]? {
         switch provider.routed {
         case .meta?:
             return []
         case .codex?:
-            return ["5h", "week"]
+            return ["5h", "week"] + (model.map(CodexBuckets.scopedLabels) ?? [])
         case .claude?:
             let fable = model?.range(of: "fable", options: .caseInsensitive) != nil
             return fable ? ["5h", "Weekly", "Fable"] : ["5h", "Weekly"]

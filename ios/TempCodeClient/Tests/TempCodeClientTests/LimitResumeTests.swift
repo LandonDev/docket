@@ -172,3 +172,53 @@ private func treeMeta(_ id: String, parentId: String? = nil, treeHasPaused: Bool
         #expect(LimitResume.limitOutWords("credits") == "Credits are out")
     }
 }
+
+// The box's own stop: the Pro plan's week ran out on Friday and is back Monday night, 80 hours on.
+@Suite struct LimitResumeLongWaitTests {
+    private let hour = 3_600_000
+    private let fri3pm = 1_797_022_800_000 // Fri Dec 11 2026, 21:00 UTC
+    private let mon11pm = 1_797_310_800_000 // Tue Dec 15 2026, 05:00 UTC
+
+    private func stop(why: LimitResume.StopWhy = .limit, made: Int = 0, paused: Bool = false, room: Bool? = false, resetsAt: Int?? = .none, enabled: Bool = true) -> LimitResume.StopView {
+        let reset: Int? = switch resetsAt {
+        case .none: mon11pm
+        case .some(let given): given
+        }
+        return LimitResume.StopView(why: why, stoppedAt: fri3pm, made: made, failed: true, atRest: true, archived: false, paused: paused, room: room, fallback: false, liftsAt: nil, resetsAt: reset, enabled: enabled)
+    }
+
+    private func staleAt(_ v: LimitResume.StopView) -> Int { LimitResume.staleAt(why: v.why, stoppedAt: v.stoppedAt, resetsAt: v.resetsAt) }
+
+    @Test("it waits on Sunday afternoon, and resumes five minutes past the reset once room is vouched") func waits() {
+        let sun4pm = fri3pm + 2 * 24 * hour + hour
+        #expect(LimitResume.decide(stop(), now: sun4pm) == .wait(until: nil))
+        #expect(LimitResume.decide(stop(), now: mon11pm - 1) == .wait(until: nil))
+        // Past the reset with no room read yet: still waiting, never given up.
+        #expect(LimitResume.decide(stop(), now: mon11pm + 5 * 60_000) == .wait(until: nil))
+        #expect(LimitResume.decide(stop(room: true), now: mon11pm + 5 * 60_000) == .resume(fallback: false))
+    }
+
+    @Test("it is given up a night past the reset, and an unknown reset keeps the one day") func givenUp() {
+        #expect(LimitResume.decide(stop(), now: mon11pm + LimitResume.resetMarginMs) == .wait(until: nil))
+        #expect(LimitResume.decide(stop(), now: mon11pm + LimitResume.resetMarginMs + 1) == .giveUp(.stale))
+        #expect(LimitResume.decide(stop(resetsAt: .some(nil)), now: fri3pm + LimitResume.staleMs + 1) == .giveUp(.stale))
+        // A reset inside the day never shortens it.
+        #expect(staleAt(stop(resetsAt: fri3pm + hour)) == fri3pm + LimitResume.staleMs)
+        #expect(staleAt(stop()) == mon11pm + LimitResume.resetMarginMs)
+    }
+
+    @Test("a reset further from the stop than the longest wait is no better than unknown; a cut turn never waits on one") func far() {
+        let far = fri3pm + LimitResume.longestMs + hour
+        #expect(staleAt(stop(resetsAt: far)) == fri3pm + LimitResume.staleMs)
+        #expect(LimitResume.decide(stop(resetsAt: far), now: fri3pm + LimitResume.staleMs + 1) == .giveUp(.stale))
+        #expect(staleAt(stop(resetsAt: fri3pm + LimitResume.longestMs)) == fri3pm + LimitResume.longestMs + LimitResume.resetMarginMs)
+        #expect(LimitResume.decide(stop(why: .cut, room: nil), now: fri3pm + LimitResume.staleMs + 1) == .giveUp(.stale))
+    }
+
+    @Test("the night's cap and his pause still hold over a long wait") func holds() {
+        let sun = fri3pm + 2 * 24 * hour + hour
+        #expect(LimitResume.decide(stop(made: LimitResume.cap), now: sun) == .giveUp(.cap))
+        #expect(LimitResume.decide(stop(paused: true, room: true), now: sun) == .wait(until: nil))
+        #expect(LimitResume.decide(stop(enabled: false), now: sun) == .off)
+    }
+}

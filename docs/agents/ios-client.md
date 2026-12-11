@@ -571,7 +571,7 @@
 - Steering (L5): `ios/TempCode/Sources/Thread/Composer.swift` (the
   desktop's composer box on every segment, drawn as one Liquid Glass shape
   at radius 12 floating over the transcript on
-  the transcript's column edges: `+` at the left (28 pt, 44 pt hit; Photos;
+  the transcript's column edges: `+` at the left (28 pt, 44 pt hit; Add photos and Add audio as a menu;
   it and the button grow with the type up to 44 pt, `ComposerHeight.control`), the
   field in the prose type, the one button at the right, a 28 pt circle on
   prominent glass; 46 pt empty, 22 pt more a line up to six lines (160 pt),
@@ -606,8 +606,10 @@
   docs/IOS-DESIGN.md "The composer, the slot…", "Liquid Glass" and "Text
   hierarchy")
   with `ComposerStyles.swift` (the catalog choice, the menus, the chip, the
-  card button) and `ComposerAttachments.swift` (photos from the system
-  picker, four per turn, uploaded through `attachment.begin/chunk/commit`
+  card button) and `ComposerAttachments.swift` (`ComposerUpload`: photos from the system
+  picker and sounds from Files (wav, mp3, m4a, webm, ogg, sent as a file
+  with its audio mime, which the host stamps `audio`; the chip a waveform
+  over the file's name, the sent row's glyph a waveform), four per turn, uploaded through `attachment.begin/chunk/commit`
   as they are picked, a chip with a bar each); `WorkingStrip.swift` (the
   slot above the box, the desktop's `composerSlotOf` as the client
   package's `ComposerSlot`, which was `WorkingPhase`: while a turn works or
@@ -862,7 +864,12 @@
   `continueLimit` or `continueAsFallback`, the outcome as the fleet's
   toast). A press names and moves only the threads whose computer takes it
   from this phone (`LimitRow.presses(able:)`, `HomeLimitStrip.reach`), and
-  is drawn off when none can.
+  is drawn off when none can. The GPT-6.3 Astra rules are ported too
+  (src/shared/codexBuckets.ts as `Client/CodexBuckets.swift`): a limit stop
+  whose reset is at most eight days out waits to that reset and twelve
+  hours past it (`LimitResume.staleAt`), "then" is said only when the
+  window resets before the resume's `until`, and a model's own bucket
+  reads "GPT-6.3 Astra week" (`limitName`, `CodexBuckets.limitModelName`).
   The board's orders and selection, `Rendering/BoardOrders.swift` (the
   desktop's master/boardOrders.ts words: `inReview`, `endReviewWords`,
   `endReviewsBody`; `Selection`, `ticks`, `tickable`, `reviewing`, and

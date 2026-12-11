@@ -44,6 +44,17 @@ public enum AttachmentUpload {
         min(max(1, answered), maxChunkBytes)
     }
 
+    /// The sounds the composer takes from Files, in the picker's order, and the mime each is declared with: the
+    /// host stamps a file whose mime is `audio/` as kind `audio` (`withAudioKind`), and a model that takes no audio
+    /// gets it as a file. The phone never asks which models take it.
+    public static let audioExtensions = ["wav", "mp3", "m4a", "webm", "ogg"]
+    static let audioMimes = ["wav": "audio/wav", "mp3": "audio/mpeg", "m4a": "audio/mp4", "webm": "audio/webm", "ogg": "audio/ogg"]
+
+    /// The mime a sound named `name` is declared with; nil for any other file.
+    public static func audioMime(_ name: String) -> String? {
+        audioMimes[(name as NSString).pathExtension.lowercased()]
+    }
+
     public static func beginParams(sessionId: String, name: String, mime: String?, data: Data) -> Methods.AttachmentBegin.Params {
         .init(sessionId: sessionId, name: name, size: data.count, mime: mime, sha256: sha256Hex(data))
     }
@@ -85,10 +96,11 @@ extension EnvironmentClient {
     }
 }
 
-/// The photo strip's words.
+/// The attachment strip's words.
 public enum AttachmentWords {
-    /// Under the strip while any upload failed; a tap on its chip tries again.
-    public static func failedLine(count: Int) -> String {
-        count == 1 ? "A photo didn't upload" : "\(count) photos didn't upload"
+    /// Under the strip while any upload failed; a tap on its chip tries again. `photos`: every failed one is a photo.
+    public static func failedLine(count: Int, photos: Bool = true) -> String {
+        let noun = photos ? "photo" : "file"
+        return count == 1 ? "A \(noun) didn't upload" : "\(count) \(noun)s didn't upload"
     }
 }

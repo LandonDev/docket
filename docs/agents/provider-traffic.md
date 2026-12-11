@@ -672,6 +672,12 @@ routed to (aliax-core's `forward`). Two listeners:
     Astra has a bucket of its own and what its id and name are; the
     `x-codex-*` header names on a real 6.3 refusal (they come from the
     binary's strings); the 400's exact body; an account move mid-thread.
+  - **The phone** reads the same rules (ios/TempCodeClient
+    `Client/CodexBuckets.swift`; `Accounts` tiers a Codex model's bucket
+    labels and `HeadroomLook` draws no bar for a `:gate` bucket;
+    `LimitResume.staleAt`; `LimitStrip` reads `resume.until`;
+    `FailureActions` offers `model_not_on_plan`'s presses), with the TS
+    cases as Swift tests.
   Tests: aliax-core test/codex-buckets.test.ts; gatewayObserve.test.ts,
   accountRouting.test.ts, headroom.test.ts, accounts.test.ts,
   failureKind.test.ts, upstream.test.ts, sessions-codex-limits.test.ts,

@@ -213,7 +213,7 @@ private struct ReceiptPicture: View {
     let draft: ReceiptDraft
     let receipt: Receipt
     @State private var image: UIImage?
-    private var size: CGFloat { PhotoUpload.thumbnailPoints }
+    private var size: CGFloat { ComposerUpload.thumbnailPoints }
     private var outline: Color { Edge.border }
 
     var body: some View {

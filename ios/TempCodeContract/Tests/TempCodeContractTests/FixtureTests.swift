@@ -234,7 +234,7 @@ struct FixtureTests {
             guard case .error(let error) = row.event else { return nil }
             return error.failure?.kind
         }
-        for kind in [FailureKind.oauthExpired, .accountUnknown, .tokenExpired, .rateLimited, .quota, .keyInvalid, .modelUnavailable, .network, .harnessCrashed, .turnEnded, .unknown] {
+        for kind in [FailureKind.oauthExpired, .accountUnknown, .tokenExpired, .rateLimited, .quota, .keyInvalid, .modelUnavailable, .modelNotOnPlan, .network, .harnessCrashed, .turnEnded, .unknown] {
             #expect(failures.contains(kind), "\(kind) missing")
         }
         #expect(!failures.contains { if case .unrecognized = $0 { true } else { false } })

@@ -187,9 +187,10 @@ struct ComposerBar: View {
     /// The thread's model until the person picks another; the pick rides
     /// on the next send and the choice follows the thread again.
     @State private var choice: CatalogChoice
-    /// The photos of the next turn, each uploading as soon as it is picked.
-    @State private var uploads: [PhotoUpload] = []
+    /// The photos and sounds of the next turn, each uploading as soon as it is picked.
+    @State private var uploads: [ComposerUpload] = []
     @State private var picking = false
+    @State private var pickingSound = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var photoCount = 0
     /// Work's `@` answers for this thread (a Work thread whose key may ask): made once the chrome says Work.
@@ -203,7 +204,7 @@ struct ComposerBar: View {
     static let blockGraceMs = 1_500
     /// From the screen edge to the box: the transcript's text edge, so both share one column.
     static let edge = ReadingMeasure.edge
-    /// Photos per turn.
+    /// Photos per turn, a thread's sounds counted with them.
     static let maxPhotos = 4
 
     /// The first frame draws what is already known: the thread's own model with the catalog this host last gave
@@ -225,7 +226,7 @@ struct ComposerBar: View {
     private var hasChips: Bool { chrome.work && !chipBox.chips.isEmpty }
     /// `@` offers Work's things in a Work thread on a host whose answer this key may read (`work.canvas.mentions`).
     private var offersMentions: Bool { chrome.work && block == nil && client.work.may(.canvasMentions) }
-    /// A photo is content as text is: alone in the box mid-turn it steers.
+    /// A photo or a sound is content as text is: alone in the box mid-turn it steers.
     private var hasPhotos: Bool { !uploads.isEmpty }
 
     /// A turn is open (a watching master's is not): the button pauses or steers.
@@ -300,6 +301,11 @@ struct ComposerBar: View {
             add(items)
             picked = []
         }
+        // A sound from Files goes as a file: the host stamps it audio, whatever the model takes.
+        .fileImporter(isPresented: $pickingSound, allowedContentTypes: ComposerUpload.soundTypes, allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            add(sounds: urls)
+        }
         // The note says what happened to the last message; the turn ending says the rest.
         .onChange(of: turnOpen) { _, open in if !open { queuedNote = false } }
         .task(id: client.operateBlock) { await settleBlock() }
@@ -356,7 +362,7 @@ struct ComposerBar: View {
     /// The box, with this thread's field and button. A Work thread's box takes a row dragged in as its chip
     /// (`ChipDrag`: a file, a person, a held item), exactly as an `@` pick does.
     private var box: some View {
-        ComposerBox(placeholder: placeholder, draft: draft, focused: focused, blocked: block.map { $0.sendText(now: Date().timeIntervalSince1970 * 1000, host: client.environment.name) }, canAttach: canAttach, attachEnabled: uploads.count < Self.maxPhotos, also: also, onAttach: { picking = true }) {
+        ComposerBox(placeholder: placeholder, draft: draft, focused: focused, blocked: block.map { $0.sendText(now: Date().timeIntervalSince1970 * 1000, host: client.environment.name) }, canAttach: canAttach, attachEnabled: uploads.count < Self.maxPhotos, also: also, onAttach: { picking = true }, onAttachSound: { pickingSound = true }) {
             ComposerSendButton(draft: draft, send: sendFacts, holding: $holding, reduced: reduceMotion, onTap: act, onQueue: queue)
         }
         .dropDestination(for: ChipDrag.self) { drags, _ in
@@ -413,26 +419,35 @@ struct ComposerBar: View {
         block = client.operateBlock
     }
 
-    // MARK: photos
+    // MARK: photos and sounds
 
     private func add(_ items: [PhotosPickerItem]) {
         for item in items.prefix(Self.maxPhotos - uploads.count) {
             photoCount += 1
-            let upload = PhotoUpload(item: item, number: photoCount)
-            uploads.append(upload)
-            upload.start(client, sessionId: sessionId)
+            start(ComposerUpload(item: item, number: photoCount))
         }
+    }
+
+    private func add(sounds urls: [URL]) {
+        for url in urls.prefix(Self.maxPhotos - uploads.count) {
+            start(ComposerUpload(sound: url))
+        }
+    }
+
+    private func start(_ upload: ComposerUpload) {
+        uploads.append(upload)
+        upload.start(client, sessionId: sessionId)
     }
 
     /// The chip goes and its upload stops; a photo already on the host is
     /// simply left out of the turn (the host keeps the file under the
     /// thread's attachment dir).
-    private func remove(_ upload: PhotoUpload) {
+    private func remove(_ upload: ComposerUpload) {
         upload.cancel()
         uploads.removeAll { $0.id == upload.id }
     }
 
-    private func retry(_ upload: PhotoUpload) {
+    private func retry(_ upload: ComposerUpload) {
         upload.start(client, sessionId: sessionId)
     }
 
@@ -716,6 +731,8 @@ struct ComposerBox<Trailing: View>: View {
     /// A master's: `+` is a menu that ends in Also send to, and the picks show as one line over the field.
     let also: AlsoPicks?
     let onAttach: () -> Void
+    /// A thread's: `+` is a menu that also offers a sound from Files.
+    let onAttachSound: (() -> Void)?
     let button: Trailing
     /// `+` at the text size in use: 28 pt at the default, never past the touch's 44.
     @ScaledMetric(relativeTo: .subheadline) private var scaledSide = ComposerMetrics.control
@@ -725,7 +742,7 @@ struct ComposerBox<Trailing: View>: View {
 
     /// True makes the field take the keys, false lets them go, and the field writes it when it takes or loses
     /// them by itself.
-    init(placeholder: String, draft: ComposerDraft, focused: Binding<Bool>, blocked: String? = nil, canAttach: Bool = true, attachEnabled: Bool = true, also: AlsoPicks? = nil, onAttach: @escaping () -> Void, @ViewBuilder button: () -> Trailing) {
+    init(placeholder: String, draft: ComposerDraft, focused: Binding<Bool>, blocked: String? = nil, canAttach: Bool = true, attachEnabled: Bool = true, also: AlsoPicks? = nil, onAttach: @escaping () -> Void, onAttachSound: (() -> Void)? = nil, @ViewBuilder button: () -> Trailing) {
         self.placeholder = placeholder
         self.draft = draft
         _focused = focused
@@ -734,6 +751,7 @@ struct ComposerBox<Trailing: View>: View {
         self.attachEnabled = attachEnabled
         self.also = also
         self.onAttach = onAttach
+        self.onAttachSound = onAttachSound
         self.button = button()
     }
 
@@ -782,15 +800,23 @@ struct ComposerBox<Trailing: View>: View {
 
     private var row: some View {
         HStack(alignment: .bottom, spacing: ComposerMetrics.gap) {
-            if canAttach, let also {
+            if canAttach, also != nil || onAttachSound != nil {
                 Menu {
                     Button("Add photos", icon: .photo, action: onAttach)
                         .disabled(!attachEnabled)
-                    AlsoSendMenu(also: also)
+                    if let onAttachSound {
+                        Button("Add audio", icon: .waveform, action: onAttachSound)
+                            .disabled(!attachEnabled)
+                    }
+                    if let also {
+                        AlsoSendMenu(also: also)
+                    }
                 } label: {
                     plus
                 }
                 .buttonStyle(.pressable)
+                // Full, a thread's menu has nothing to offer; a master's still has Also send to.
+                .disabled(!attachEnabled && also == nil)
                 .accessibilityLabel("Add")
                 .transition(.opacity)
             } else if canAttach {

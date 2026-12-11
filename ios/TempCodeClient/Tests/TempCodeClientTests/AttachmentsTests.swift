@@ -111,3 +111,31 @@ import TempCodeContract
         func note(_ sent: Int, _ total: Int) { seen.append([sent, total]) }
     }
 }
+
+@Suite struct AudioAttachmentTests {
+    @Test func `a sound from Files is declared with an audio mime, so the host stamps it audio`() {
+        // The host's own table (attachments.ts MIME) for the four it names, and webm as a sound.
+        #expect(AttachmentUpload.audioExtensions == ["wav", "mp3", "m4a", "webm", "ogg"])
+        #expect(AttachmentUpload.audioMime("memo.wav") == "audio/wav")
+        #expect(AttachmentUpload.audioMime("memo.mp3") == "audio/mpeg")
+        #expect(AttachmentUpload.audioMime("Voice Memo.M4A") == "audio/mp4")
+        #expect(AttachmentUpload.audioMime("call.webm") == "audio/webm")
+        #expect(AttachmentUpload.audioMime("a.b.ogg") == "audio/ogg")
+        for ext in AttachmentUpload.audioExtensions {
+            #expect(AttachmentUpload.audioMime("x.\(ext)")?.hasPrefix("audio/") == true)
+        }
+    }
+
+    @Test func `any other file has no sound's mime`() {
+        #expect(AttachmentUpload.audioMime("notes.pdf") == nil)
+        #expect(AttachmentUpload.audioMime("wav") == nil)
+        #expect(AttachmentUpload.audioMime("clip.aiff") == nil)
+    }
+
+    @Test func `a failed upload is a photo while every failed one is, else a file`() {
+        #expect(AttachmentWords.failedLine(count: 1) == "A photo didn't upload")
+        #expect(AttachmentWords.failedLine(count: 2) == "2 photos didn't upload")
+        #expect(AttachmentWords.failedLine(count: 1, photos: false) == "A file didn't upload")
+        #expect(AttachmentWords.failedLine(count: 3, photos: false) == "3 files didn't upload")
+    }
+}

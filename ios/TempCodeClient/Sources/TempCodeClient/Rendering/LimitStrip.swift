@@ -138,8 +138,12 @@ public enum LimitStrip {
                 guard let asOf = failure.limit?.asOf else { return true }
                 return now - Int(asOf) > resetFreshMs
             }
-            // "then" only when every waiting thread has that one reset: a later one would make it a promise not kept.
-            let together = resetsAt != nil && waiting.allSatisfy { sameReset(reset($0), resetsAt) }
+            // "then" only when every waiting thread has that one reset: a later one would make it a promise not kept. And
+            // only while the host will still be waiting then: its stamp says when it gives the stop up (`resume.until`;
+            // an older host's stamp has none, and is taken at its word).
+            let together = resetsAt.map { at in
+                waiting.allSatisfy { sameReset(reset($0), at) && ($0.resume?.until.map { at <= Int($0) } ?? true) }
+            } ?? false
             let needsHim = stops.contains { $0.resume?.state != .owed }
             let n = threadsWord(stops.count)
             let resume = stops.count == 1 ? "resumes" : "resume"

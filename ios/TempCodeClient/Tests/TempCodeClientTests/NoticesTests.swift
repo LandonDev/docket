@@ -111,7 +111,7 @@ private func review(_ outcome: ReviewOutcome, blocking: Int = 0, minor: Int = 0,
 }
 
 @Suite struct FailureActionsTests {
-    static let kinds: [FailureKind] = [.oauthExpired, .accountUnknown, .tokenExpired, .rateLimited, .quota, .keyInvalid, .modelUnavailable, .network, .harnessCrashed, .turnEnded, .contextThrash, .contextOverflow, .unknown, .unrecognized("x")]
+    static let kinds: [FailureKind] = [.oauthExpired, .accountUnknown, .tokenExpired, .rateLimited, .quota, .keyInvalid, .modelUnavailable, .modelNotOnPlan, .network, .harnessCrashed, .turnEnded, .contextThrash, .contextOverflow, .unknown, .unrecognized("x")]
     static let routes: [RoutedProvider?] = [.claude, .codex, .meta, nil]
 
     @Test(arguments: Self.kinds, Self.routes)
@@ -145,6 +145,14 @@ private func review(_ outcome: ReviewOutcome, blocking: Int = 0, minor: Int = 0,
         #expect(FailureActions.actions(kind: .rateLimited, routed: nil).map(\.id) == [.pickModel, .retry])
         // A Meta key's cap keeps its keys' set, whatever the room.
         #expect(FailureActions.actions(kind: .quota, routed: .meta, roomElsewhere: false).map(\.label) == ["Route automatically", "Retry"])
+    }
+
+    @Test func `a model the account's plan lacks routes to another account while one could take it, else another model`() {
+        #expect(FailureActions.actions(kind: .modelNotOnPlan, routed: .codex, roomElsewhere: true).map(\.label) == ["Route automatically", "Continue on another model", "Retry"])
+        #expect(FailureActions.actions(kind: .modelNotOnPlan, routed: .codex, roomElsewhere: false).map(\.label) == ["Continue on another model", "Retry"])
+        // An older host says nothing of the other accounts: the route is still offered, as for a cap.
+        #expect(FailureActions.actions(kind: .modelNotOnPlan, routed: .codex).map(\.label) == ["Route automatically", "Continue on another model", "Retry"])
+        #expect(FailureActions.actions(kind: .modelNotOnPlan, routed: nil).map(\.label) == ["Continue on another model", "Retry"])
     }
 
     @Test func `a refused key and a Meta thread with no key are Retry alone, never a route`() {

@@ -12,8 +12,13 @@ public enum LimitResume {
     /// "A night": the stretch the cap counts over, a rolling twelve hours whatever the clock says.
     public static let nightHours = 12
     public static let nightMs = nightHours * 60 * 60_000
-    /// A stop older than this is never resumed by the host: nobody expects a thread to wake days later.
+    /// A stop older than this is never resumed by the host: nobody expects a thread to wake days later. The one
+    /// exception is a limit stop that knows its reset (`staleAt`).
     public static let staleMs = 24 * 60 * 60_000
+    /// The furthest reset, counted from the stop, a limit stop waits for: a weekly window and a day. One further off is no better than unknown.
+    public static let longestMs = 8 * 24 * 60 * 60_000
+    /// How long past a known reset the host keeps looking for room before it gives the stop up: a night.
+    public static let resetMarginMs = nightMs
     /// How long after a stop the host first looks at it, by the resumes its tree has had tonight.
     public static let backoffMs = [30_000, 120_000, 600_000]
     /// The model a Fable thread goes on as when Fable runs out.
@@ -64,10 +69,12 @@ public enum LimitResume {
         public var fallback: Bool
         /// When the account's cooldown lifts, when the gateway knows one.
         public var liftsAt: Int?
+        /// A limit stop: when the thread's model has room again by the host's picture (the failure's `limit.resetsAt`); nil when no host can say.
+        public var resetsAt: Int?
         /// The computer's switch (`limits.resume`).
         public var enabled: Bool
 
-        public init(why: StopWhy, stoppedAt: Int, made: Int, failed: Bool, atRest: Bool, archived: Bool, paused: Bool, room: Bool?, fallback: Bool, liftsAt: Int?, enabled: Bool) {
+        public init(why: StopWhy, stoppedAt: Int, made: Int, failed: Bool, atRest: Bool, archived: Bool, paused: Bool, room: Bool?, fallback: Bool, liftsAt: Int?, resetsAt: Int? = nil, enabled: Bool) {
             self.why = why
             self.stoppedAt = stoppedAt
             self.made = made
@@ -78,6 +85,7 @@ public enum LimitResume {
             self.room = room
             self.fallback = fallback
             self.liftsAt = liftsAt
+            self.resetsAt = resetsAt
             self.enabled = enabled
         }
     }
@@ -99,6 +107,16 @@ public enum LimitResume {
         case giveUp(GaveUp)
     }
 
+    /// When the host gives a stop up. A day after it, as ever; but a limit stop that knows its reset waits to that
+    /// reset and a night past it, however many days that is. A reset further from the stop than the longest wait is
+    /// none: no old thread wakes by surprise. The stop's stamp carries this time (`Failure.resume.until`), so the
+    /// strip promises "resume then" only of a reset inside it.
+    public static func staleAt(why: StopWhy, stoppedAt: Int, resetsAt: Int?) -> Int {
+        let day = stoppedAt + staleMs
+        guard why == .limit, let reset = resetsAt, reset <= stoppedAt + longestMs else { return day }
+        return max(day, reset + resetMarginMs)
+    }
+
     /// What the host does about one stop now. A limit's first resume waits
     /// for room alone (room appearing is the change); a cut turn, and every
     /// later resume of the night, also waits out a clock that grows with each
@@ -109,7 +127,7 @@ public enum LimitResume {
         let fallback = v.why == .limit && v.room != true && v.fallback
         if !v.enabled && !fallback { return .off }
         if v.paused || !v.atRest { return .wait(until: nil) }
-        if now - v.stoppedAt > staleMs { return .giveUp(.stale) }
+        if now > staleAt(why: v.why, stoppedAt: v.stoppedAt, resetsAt: v.resetsAt) { return .giveUp(.stale) }
         if v.made >= cap { return .giveUp(.cap) }
         let backoff = v.why == .limit && v.made == 0 ? 0 : waits[min(v.made, waits.count - 1)]
         let due = max(v.stoppedAt + backoff, v.why == .cut ? (v.liftsAt ?? 0) : 0)
@@ -121,11 +139,12 @@ public enum LimitResume {
     /// Whether the cap leaves room for one more host resume of a tree.
     public static func underCap(_ made: Int) -> Bool { made < cap }
 
-    /// The words a limit window goes by in a line he reads: "Fable", "5-hour", "weekly".
+    /// The words a limit window goes by in a line he reads: "Fable", "5-hour", "weekly"; a Codex model's own bucket
+    /// by the model's name ("GPT-6.3 Astra").
     public static func limitName(_ window: LimitWindow?) -> String {
         switch window {
         case nil: "usage"
-        case .limitModel(let model): model.model
+        case .limitModel(let model): CodexBuckets.limitModelName(model.model)
         case .limitBucket(.fiveHours): "5-hour"
         case .limitBucket(.weekly): "weekly"
         case .limitBucket(.credits): "credits"

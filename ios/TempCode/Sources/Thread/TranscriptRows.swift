@@ -296,7 +296,7 @@ private struct AttachmentWrap: View {
                         Label {
                             Text(attachment.name)
                         } icon: {
-                            TranscriptGlyph(attachment.kind == .thread ? .textBubble : .doc)
+                            TranscriptGlyph(attachment.glyph)
                         }
                             .transcriptType(TranscriptType.line)
                             .foregroundStyle(.secondary)
@@ -312,6 +312,12 @@ private struct AttachmentWrap: View {
 extension Attachment {
     var isImage: Bool {
         kind == .image || kind == .appshot || (mime ?? "").hasPrefix("image/")
+    }
+
+    /// A thread's speech bubble, a sound's waveform (an older host's `file` by its mime), any other file's page.
+    var glyph: Icon {
+        if kind == .thread { return .textBubble }
+        return kind == .audio || (mime ?? "").hasPrefix("audio/") ? .waveform : .doc
     }
 }
 

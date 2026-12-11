@@ -291,6 +291,21 @@
         "ts": 1793904941178,
         "event": {
           "type": "error",
+          "message": "GPT-6.3 Astra is not open to work@example.com: OpenAI refused the model for the account's Pro plan: the plan lacks it, or the model has not reached the account yet. No usage was spent and nothing waits on a reset.",
+          "failure": {
+            "kind": "model_not_on_plan",
+            "account": "work@example.com",
+            "summary": "GPT-6.3 Astra is not open to work@example.com",
+            "cause": "OpenAI refused the model for the account's Pro plan: the plan lacks it, or the model has not reached the account yet. No usage was spent and nothing waits on a reset."
+          }
+        }
+      },
+      {
+        "sessionId": "fixture-notices",
+        "seq": 19,
+        "ts": 1793904941178,
+        "event": {
+          "type": "error",
           "message": "api.anthropic.com could not be reached: the socket closed before the first byte",
           "failure": {
             "kind": "network",
@@ -302,7 +317,7 @@
       },
       {
         "sessionId": "fixture-notices",
-        "seq": 19,
+        "seq": 20,
         "ts": 1793904941178,
         "event": {
           "type": "error",
@@ -317,7 +332,7 @@
       },
       {
         "sessionId": "fixture-notices",
-        "seq": 20,
+        "seq": 21,
         "ts": 1793904941178,
         "event": {
           "type": "error",
@@ -332,7 +347,7 @@
       },
       {
         "sessionId": "fixture-notices",
-        "seq": 21,
+        "seq": 22,
         "ts": 1793904941178,
         "event": {
           "type": "error",
@@ -347,7 +362,7 @@
       },
       {
         "sessionId": "fixture-notices",
-        "seq": 22,
+        "seq": 23,
         "ts": 1793904941178,
         "event": {
           "type": "errors-cleared"
@@ -355,7 +370,7 @@
       },
       {
         "sessionId": "fixture-notices",
-        "seq": 23,
+        "seq": 24,
         "ts": 1793904941178,
         "event": {
           "type": "plan-handoff",
@@ -366,7 +381,7 @@
       },
       {
         "sessionId": "fixture-notices",
-        "seq": 24,
+        "seq": 25,
         "ts": 1793904941178,
         "event": {
           "type": "status",

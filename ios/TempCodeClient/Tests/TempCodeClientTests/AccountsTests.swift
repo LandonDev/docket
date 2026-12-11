@@ -173,9 +173,25 @@ private func snapshot(claude accounts: ProviderAccounts = claude(), updatedAt: I
         #expect(look(accounts, model: nil).fraction == 0.9)
         #expect(HeadroomLook.tiers(provider: .claude, model: "claude-fable-5-1") == ["5h", "Weekly", "Fable"])
         #expect(HeadroomLook.tiers(provider: .claude, model: "claude-sonnet-5-5") == ["5h", "Weekly"])
-        #expect(HeadroomLook.tiers(provider: .codex, model: "gpt-6.1-sol") == ["5h", "week"])
+        #expect(HeadroomLook.tiers(provider: .codex, model: "gpt-6.1-sol") == ["5h", "week", "gpt-6-1-sol:5h", "gpt-6-1-sol:week", "gpt-6-1-sol:gate"])
         let codex = ProviderAccounts(pinned: nil, profiles: [profile("c@example.com")], reports: [report("c@example.com", [window("week", used: 50), window("Weekly", used: 99)])], note: nil, headroom: nil)
         #expect(HeadroomLook.of(profile: "c@example.com", model: "gpt-6.1-sol", provider: .codex, accounts: codex, now: now).fraction == 0.5)
+    }
+
+    @Test func `a Codex model's own bucket counts for that model alone, and its availability is never drawn`() {
+        #expect(HeadroomLook.tiers(provider: .codex, model: nil) == ["5h", "week"])
+        let codex = ProviderAccounts(pinned: nil, profiles: [profile("codex")], reports: [report("codex", [
+            window("week", used: 40, resetsAt: now + hour),
+            window("gpt-6-3-astra:week", used: 90, resetsAt: now + 2 * hour),
+            window("gpt-6-2-astra:gate", used: 100, resetsAt: now + hour)
+        ])], note: nil, headroom: nil)
+        func codexLook(_ model: String?) -> HeadroomLook { HeadroomLook.of(profile: "codex", model: model, provider: .codex, accounts: codex, now: now) }
+        #expect(abs(codexLook("gpt-6.3-astra").fraction - 0.1) < 0.0001)
+        #expect(codexLook("gpt-6.3-astra").stamp == "in 2h")
+        // Another model's bucket never moves this one's bar; the account's own week does.
+        #expect(abs(codexLook("gpt-6.2-sol").fraction - 0.6) < 0.0001)
+        #expect(abs(codexLook("gpt-6.2-astra").fraction - 0.6) < 0.0001)
+        #expect(abs(codexLook(nil).fraction - 0.6) < 0.0001)
     }
 
     @Test(arguments: [(70.0, HeadroomLook.Tone.success), (75.0, .success), (80.0, .warning), (95.0, .warning), (96.0, .destructive), (100.0, .destructive)])
@@ -585,7 +601,7 @@ private func metaAccounts(expired: Bool? = nil, headroom: [String: AccountHeadro
 
     @Test func `Meta spends no usage windows`() {
         #expect(HeadroomLook.tiers(provider: .meta, model: wonder) == [])
-        #expect(HeadroomLook.tiers(provider: .codex, model: "gpt-6.1-sol") == ["5h", "week"])
+        #expect(HeadroomLook.tiers(provider: .codex, model: "gpt-6.1-sol") == ["5h", "week", "gpt-6-1-sol:5h", "gpt-6-1-sol:week", "gpt-6-1-sol:gate"])
     }
 
     @Test func `a key with room draws no bar and says pay as you go`() {

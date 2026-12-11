@@ -257,3 +257,49 @@ private func lines(_ sessions: [LimitResume.Stopped], clock print: (Int) -> Stri
         #expect(plain(LimitStrip.resetClock(at + 7 * 86_400_000, now: now, calendar: calendar)) == "Dec 13, 3:10 PM")
     }
 }
+
+// Fri Dec 11 2026, 3:00 PM Central; the week is back Mon Dec 14, 10:04 PM Central (the recorded refusal's resets_at).
+@Suite struct LimitStripCodexTests {
+    private let friday = 1_797_022_800_000
+    private let reset = 1_797_307_464_000
+
+    private func central(_ ms: Int) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Chicago")!
+        calendar.locale = Locale(identifier: "en_US")
+        return LimitStrip.resetClock(ms, now: friday, calendar: calendar).replacingOccurrences(of: "\u{202f}", with: " ")
+    }
+
+    private func codexStop(_ id: String, window: LimitWindow, resume: Failure.Resume = Failure.Resume(made: 0, state: .owed)) -> LimitResume.Stopped {
+        let limit = Failure.Limit(window: window, resetsAt: Double(reset), asOf: Double(friday), room: false)
+        return LimitResume.Stopped(id: id, provider: .codex, failure: Failure(kind: .rateLimited, account: "the one Codex account", summary: "s", cause: "c.", limit: limit, resume: resume))
+    }
+
+    private func line(_ sessions: [LimitResume.Stopped]) -> LimitStrip.Line? {
+        LimitStrip.lines(sessions, clock: central, now: friday).first
+    }
+
+    @Test("reads weekly usage out until Mon 10:04 PM, and says the threads resume then: the host waits for a reset days off") func weekly() throws {
+        let only = try #require(line(["a", "b", "c"].map { codexStop($0, window: .limitBucket(.weekly)) }))
+        #expect(only.title == w("Weekly usage is out until~Mon 10:04 PM"))
+        #expect(only.detail == "3 threads resume then")
+        #expect(!only.needsHim)
+    }
+
+    @Test("a model's own bucket reads as the model") func bucket() throws {
+        let only = try #require(line([codexStop("a", window: .limitModel(LimitModel(model: "gpt-6-3-astra:week")))]))
+        #expect(only.key == "codex:GPT-6.3 Astra")
+        #expect(only.title == w("GPT-6.3 Astra is out until~Mon 10:04 PM"))
+        #expect(only.detail == "1 thread resumes then")
+    }
+
+    @Test("never says \"then\" of a reset past the time the host gives the stop up, nor of a stop it gave up") func until() {
+        // The stamp of a stop whose reset is further off than the host waits: it is given up a day after the stop.
+        let day = Double(friday + 24 * 3_600_000)
+        #expect(line([codexStop("a", window: .limitBucket(.weekly), resume: Failure.Resume(made: 0, state: .owed, until: day))])?.detail == "1 thread resumes when it is back")
+        // One that waits to the reset and a night past it.
+        let night = Double(reset + 12 * 3_600_000)
+        #expect(line([codexStop("a", window: .limitBucket(.weekly), resume: Failure.Resume(made: 0, state: .owed, until: night))])?.detail == "1 thread resumes then")
+        #expect(line([codexStop("a", window: .limitBucket(.weekly), resume: Failure.Resume(made: 0, state: .spent, why: .stale))])?.detail == "1 thread stopped")
+    }
+}
