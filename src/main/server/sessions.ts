@@ -53,7 +53,7 @@ import { AWAY_APPROVAL_REPLY, AWAY_MECHANICS, AWAY_QUESTION_REPLY, MESSAGE_QUEST
 import { decidedLine, recommendedOf } from '@shared/questions'
 import { approvalLine } from '@shared/approvalLine'
 import { CODE_CARD_TOOL, codeCardTitle, isCode, type CodeCardInput } from '@shared/computer/codeCard'
-import { CATALOG, clampReasoning, modelInfo, resolveModel, supportsContext1m, visibleModels, type ProviderId } from '@shared/catalog'
+import { CATALOG, clampReasoning, modelInfo, offersWiderWindow, resolveModel, visibleModels, type ProviderId } from '@shared/catalog'
 import type {
   AgentEvent,
   Attachment,
@@ -1037,6 +1037,12 @@ type SilenceRetry = {
 
 /** A send its harness has not answered yet, with the record it handed the timer (SessionRegistry.inFlight). */
 type InFlightSend = { record?: SilenceRetry; claimed: boolean }
+
+/** Whether a thread's wider window (`context1m`) carries to the model it moves to: a row with none takes its own, and
+ *  the harness, booted again at that size, compacts as for any shrink. A model the catalog does not know keeps it. */
+function keepsWiderWindow(provider: ProviderId, model: string): boolean {
+  return !modelInfo(provider, model) || offersWiderWindow(provider, model)
+}
 
 export class SessionRegistry {
   private catalogListeners = new Set<(kind: 'workspaces' | 'projects') => void>()
@@ -4960,7 +4966,7 @@ export class SessionRegistry {
       fast: false,
       ultrafast: false,
       // The 1M window only on a model that offers it; one the catalog does not know keeps what was asked, as its effort does.
-      context1m: !!params.context1m && (!modelInfo(provider, model) || supportsContext1m(provider, model)),
+      context1m: !!params.context1m && keepsWiderWindow(provider, model),
       account: null,
       busySince: null,
       pausedAt: null,
@@ -5111,7 +5117,8 @@ export class SessionRegistry {
         provider,
         model: routed.model ?? CATALOG[provider].defaultModel,
         reasoning,
-        nativeId: null
+        nativeId: null,
+        ...(meta.context1m && !keepsWiderWindow(provider, routed.model ?? CATALOG[provider].defaultModel) ? { context1m: false } : {})
       })
       if (next) {
         meta = next
@@ -5131,7 +5138,7 @@ export class SessionRegistry {
         // An effort alone rides the next turn on a harness that takes it per turn (`liveTune`): nothing reboots.
         if (modelChanged || BUILT_IN_DRIVERS[provider]?.liveTune !== true) await this.dropHandle(sessionId)
         if (this.closed) return { meta, handoff }
-        const next = this.store.updateSession(sessionId, { model, reasoning })
+        const next = this.store.updateSession(sessionId, { model, reasoning, ...(modelChanged && meta.context1m && !keepsWiderWindow(provider, model) ? { context1m: false } : {}) })
         if (next) {
           meta = next
           this.notifyMeta(next)
@@ -7480,6 +7487,7 @@ export class SessionRegistry {
     const routed = requested ? resolveModel(meta.provider, requested) : null
     const model = routed && routed.provider === meta.provider ? routed.model : undefined
     const modelChanged = model !== undefined && model !== meta.model
+    if (modelChanged && (rest.context1m ?? meta.context1m) && !keepsWiderWindow(meta.provider, model)) rest.context1m = false
     // Nothing moves (the card's continue already landed the model): no reboot owed.
     const moved = (Object.keys(rest) as (keyof typeof rest)[]).filter((k) => rest[k] !== undefined && meta[k] !== rest[k])
     if (!modelChanged && !moved.length) return

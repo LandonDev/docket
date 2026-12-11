@@ -58,6 +58,9 @@ export interface ModelInfo {
    *  claude model serves 1M natively (verified live: threads sail past
    *  250k with no beta flag, no compaction, no errors). */
   context?: number
+  /** A larger window the harness serves only when asked (Codex's `model_context_window`), billed at a higher rate past
+   *  `context`. A thread takes it by its `context1m` stamp, set at its start (largeWindowOf). */
+  largeContext?: number
   /** Speed tiers the CLI that serves this model lists for it, by the CLI's
    *  own ids: codex's `model/list` serviceTiers (e.g. ['priority',
    *  'ultrafast']), claude's `supportedModels()` supportsFastMode (['fast']).
@@ -199,6 +202,9 @@ export const CATALOG: Record<ProviderId, ProviderInfo> = {
         label: 'GPT-6.3 Astra',
         reasoning: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
         defaultReasoning: 'medium',
+        // A request past 272,000 input tokens bills whole at twice the rate: the large window is his to turn on.
+        context: 272_000,
+        largeContext: 872_000,
         minCodexVersion: '0.177.0'
       },
       {
@@ -433,6 +439,20 @@ export function supportsContext1m(
 ): boolean {
   if (provider !== 'claude') return false
   return !info?.vendor && (info?.context ?? 0) >= 1_000_000
+}
+
+/**
+ * The large window a model's row offers (GPT-6.3 Astra's 872k over its 272k), or null. The row, not the id, says so,
+ * and a row the installed CLI cannot run offers none. Not the Claude 1M switch (supportsContext1m): the spawn tools
+ * never turn this one on, as it bills at a higher rate.
+ */
+export function largeWindowOf(provider: ProviderId, modelId: string, info: ModelInfo | undefined = modelInfo(provider, modelId)): number | null {
+  return info?.largeContext ?? null
+}
+
+/** Whether a new thread on this model may carry `context1m`: the Claude 1M window, or the row's large window. */
+export function offersWiderWindow(provider: ProviderId, modelId: string, info: ModelInfo | undefined = modelInfo(provider, modelId)): boolean {
+  return supportsContext1m(provider, modelId, info) || largeWindowOf(provider, modelId, info) !== null
 }
 
 /**

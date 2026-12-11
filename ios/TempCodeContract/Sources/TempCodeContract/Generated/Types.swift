@@ -2277,16 +2277,18 @@ public struct ModelInfo: Codable, Hashable, Sendable {
     public let reasoning: [Reasoning]
     public let defaultReasoning: Reasoning?
     public let context: Int?
+    public let largeContext: Int?
     public let speedTiers: [String]?
     public let minCodexVersion: String?
     public let vendor: Vendor?
 
-    public init(id: String, label: String, reasoning: [Reasoning], defaultReasoning: Reasoning? = nil, context: Int? = nil, speedTiers: [String]? = nil, minCodexVersion: String? = nil, vendor: Vendor? = nil) {
+    public init(id: String, label: String, reasoning: [Reasoning], defaultReasoning: Reasoning? = nil, context: Int? = nil, largeContext: Int? = nil, speedTiers: [String]? = nil, minCodexVersion: String? = nil, vendor: Vendor? = nil) {
         self.id = id
         self.label = label
         self.reasoning = reasoning
         self.defaultReasoning = defaultReasoning
         self.context = context
+        self.largeContext = largeContext
         self.speedTiers = speedTiers
         self.minCodexVersion = minCodexVersion
         self.vendor = vendor

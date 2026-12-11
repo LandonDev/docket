@@ -104,6 +104,33 @@ describe("agentModelsFor", () => {
     expect(odd.settings).toBeUndefined();
   });
 
+  it("a codex row with a large window gets the Context select in its own sizes, the cost under the large one", () => {
+    const codex: ProviderInfo = {
+      id: "codex",
+      label: "Codex",
+      defaultModel: "gpt-6.3-astra",
+      models: [
+        { id: "gpt-6.3-astra", label: "GPT-6.3 Astra", reasoning: [], context: 272_000, largeContext: 872_000 },
+        { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", reasoning: [], context: 500_000 },
+      ],
+    };
+    const [astra, sol] = agentModelsFor(codex);
+    expect(astra.settings).toEqual([
+      {
+        id: "context",
+        label: "Context",
+        kind: "select",
+        value: "200k",
+        options: [
+          { value: "200k", label: "272k" },
+          { value: "1m", label: "872k", note: "Requests past 272k bill double" },
+        ],
+      },
+    ]);
+    expect(astra.largeContextWindow).toBe(872_000);
+    expect(sol.settings).toBeUndefined();
+  });
+
   it("no setting carries a description", () => {
     const codex: ProviderInfo = {
       id: "codex",

@@ -7,6 +7,8 @@ import {
   resolveModel,
   runnableHere,
   setInstalledCodexVersion,
+  largeWindowOf,
+  offersWiderWindow,
   supportsContext1m,
   visibleCatalog
 } from './catalog'
@@ -70,8 +72,25 @@ describe('gpt-6.3-astra', () => {
     expect(resolveModel('claude', 'gpt-6.3-astra')).toEqual({ provider: 'codex', model: 'gpt-6.3-astra' })
     expect(resolveModel('codex', 'gpt-6.3-astra')).toEqual({ provider: 'codex', model: 'gpt-6.3-astra' })
     expect(model.speedTiers).toBeUndefined()
-    expect(model.context).toBeUndefined()
     expect(model.minCodexVersion).toBe('0.177.0')
+  })
+
+  it('names its windows: 272k, and 872k when asked; the spawn tools never offer the large one', () => {
+    const model = modelInfo('codex', 'gpt-6.3-astra')!
+    expect(model.context).toBe(272_000)
+    expect(largeWindowOf('codex', 'gpt-6.3-astra')).toBe(872_000)
+    expect(offersWiderWindow('codex', 'gpt-6.3-astra')).toBe(true)
+    expect(supportsContext1m('codex', 'gpt-6.3-astra')).toBe(false)
+  })
+
+  it('no other row offers a large window, and a CLI below the row runs none', () => {
+    for (const p of Object.keys(CATALOG) as (keyof typeof CATALOG)[])
+      for (const row of CATALOG[p].models) if (row.id !== 'gpt-6.3-astra') expect(largeWindowOf(p, row.id)).toBeNull()
+    expect(offersWiderWindow('codex', 'gpt-6.2-sol')).toBe(false)
+    expect(offersWiderWindow('claude', 'claude-fable-5-2')).toBe(true)
+    setInstalledCodexVersion('0.176.9')
+    expect(largeWindowOf('codex', 'gpt-6.3-astra')).toBeNull()
+    setInstalledCodexVersion(null)
   })
 })
 

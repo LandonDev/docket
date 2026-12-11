@@ -80,12 +80,34 @@ function claudeSettings(model: ModelInfo): ModelSetting[] {
   return [{ id: "context", label: "Context", kind: "select", value: "200k", options: CONTEXT_OPTIONS }];
 }
 
+/** A Codex row with a large window (`largeContext`) gets the same select, its
+ *  values the Claude one's ("1m" is the wider window, `context1m` on the thread),
+ *  its labels the row's own sizes, and the cost said once under the large one. */
+function codexSettings(model: ModelInfo): ModelSetting[] {
+  if (!model.context || !model.largeContext) return [];
+  const normal = windowWord(model.context);
+  return [{
+    id: "context",
+    label: "Context",
+    kind: "select",
+    value: "200k",
+    options: [
+      { value: "200k", label: normal },
+      { value: "1m", label: windowWord(model.largeContext), note: `Requests past ${normal} bill double` },
+    ],
+  }];
+}
+
+/** 272,000 → "272k". */
+const windowWord = (tokens: number): string => `${Math.round(tokens / 1000)}k`;
+
 export function agentModelsFor(provider: ProviderInfo): AgentModel[] {
   const harness = provider.id as HarnessId;
   return provider.models.map((model) => {
     const settings = [
       ...(effortSetting(model) ? [effortSetting(model)!] : []),
       ...(harness === "claude" ? claudeSettings(model) : []),
+      ...(harness === "codex" ? codexSettings(model) : []),
       ...speedSettings(harness, model),
     ];
     return {
@@ -94,6 +116,7 @@ export function agentModelsFor(provider: ProviderInfo): AgentModel[] {
       name: model.label,
       nativeId: model.id,
       ...(model.context ? { contextWindow: model.context } : {}),
+      ...(model.largeContext ? { largeContextWindow: model.largeContext } : {}),
       ...(model.vendor ? { vendor: model.vendor } : {}),
       ...(settings.length > 0 ? { settings } : {}),
     };

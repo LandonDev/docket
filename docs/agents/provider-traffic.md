@@ -90,10 +90,11 @@ routed to (aliax-core's `forward`). Two listeners:
   medium; the provider default stays GPT-5.6 Sol. The 6.2 rows need Codex
   0.170.0; 6.3 Astra is listed only by Codex 0.177.0 and later, so an
   older install hides it. 6.3 Astra takes text, images and audio, runs a
-  272k window in Codex (the API's is 1.05M), and offers the Fast tier
-  (`priority`), never Ultrafast. The desktop picker and spawn tools read
-  these rows; speed tiers and the window come from the serving CLI's
-  `model/list`, and the catalog asserts neither. Official IDs:
+  272k window in Codex (the API's is 1.05M), or 872k when the thread asks
+  (Large window, below), and offers the Fast tier (`priority`), never
+  Ultrafast. The desktop picker and spawn tools read these rows; speed tiers
+  come from the serving CLI's `model/list`, the windows from the row
+  (`context`, `largeContext`). Official IDs:
   [6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra),
   [6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol),
   [6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra).
@@ -122,6 +123,23 @@ routed to (aliax-core's `forward`). Two listeners:
   Its `contextCompaction` items are `compaction` events: start at the item,
   done at the next token reading with `preTokens` and `postTokens` (or at the
   turn's end), so the thrash guard and the compaction row see Codex too.
+- **Large window** (GPT-6.3 Astra): a row's `largeContext` (872,000; `context`
+  272,000) is the window a thread may ask for. Off by default: his pick of the
+  large size in the composer's Context select (the row's sizes, "Requests past
+  272k bill double" under the large one) stamps the thread's `context1m`, as
+  Claude's 1M does: it holds through every resume, and his change on a live
+  thread boots the harness again at the new size (`tune`). Remembered
+  settings never carry a choice with a cost note (`preferredModelSettings`),
+  and the spawn tools never set it (`supportsContext1m` stays Claude's). The
+  driver adds `model_context_window` to `thread/start`'s config, which resume
+  sends too (`largeWindowConfig`), only when the thread has it and the CLI runs
+  the row (`largeWindowOf` reads no row hidden by `minCodexVersion`). Codex then
+  reports 828,400 (95%), which the meter and the model mark ("872k") read; a
+  report under 90% of the ask writes one driver note. His move to a model with
+  no large window drops the stamp (`keepsWiderWindow`, sessions.ts) and boots
+  the harness again at that model's window, where Codex compacts as for any
+  shrink; failover keeps the model and the window. Live proof once the account
+  is back: `bun scripts/e2e-newmodels.ts gpt-6.3-astra:large`.
 - **The box's Codex floor is 0.177.1** (`MIN_CODEX`, scripts/box/85-temp-code.sh,
   2026-12-11): Codex lists GPT-6.3 Astra from 0.177.0. A CLI is proven behind
   the real `GatewayCore` before it becomes the floor: `scripts/e2e-codex-cli-gateway.ts`

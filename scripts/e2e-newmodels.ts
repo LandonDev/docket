@@ -2,7 +2,9 @@
  *  (claude) through the session registry. Pass one model id to run only it.
  *  The codex driver uses the login-shell codex; a CLI older than 0.162 answers
  *  the Sol ids with a 400 ("not supported when using Codex with a ChatGPT
- *  account"), which this script reports as a FAIL with that message. */
+ *  account"), which this script reports as a FAIL with that message.
+ *  `gpt-6.3-astra:large` runs GPT-6.3 Astra on its large window (the thread's
+ *  context1m) and passes only when Codex reports a window past 800k. */
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -23,17 +25,19 @@ const idle = (id: string): Promise<void> =>
     })
   })
 
-const cases: Array<{ provider: 'claude' | 'codex'; model: string; reasoning: string }> = [
+const cases: Array<{ provider: 'claude' | 'codex'; model: string; reasoning: string; large?: true }> = [
   { provider: 'codex', model: 'gpt-6-sol', reasoning: 'low' },
   { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'medium' },
+  { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'medium', large: true },
   { provider: 'claude', model: 'claude-sonnet-5-5', reasoning: 'low' },
   { provider: 'claude', model: 'claude-haiku-5-5', reasoning: 'low' },
 ]
 const only = process.argv[2]
 let allOk = true
 for (const c of cases) {
-  if (only && c.model !== only) continue
-  const s = await registry.create({ provider: c.provider, model: c.model, reasoning: c.reasoning, cwd, permission: 'safe' })
+  const name = c.large ? `${c.model}:large` : c.model
+  if (only && name !== only) continue
+  const s = await registry.create({ provider: c.provider, model: c.model, reasoning: c.reasoning, cwd, permission: 'safe', context1m: c.large })
   const done = idle(s.id)
   await registry.send(s.id, 'Reply with exactly: PONG ' + c.model)
   await Promise.race([done, new Promise((r) => setTimeout(r, 180_000))])
@@ -44,9 +48,10 @@ for (const c of cases) {
     .join(' ')
   const errs = rows.filter((r) => r.event.type === 'error').map((r) => JSON.stringify(r.event)).join(' | ')
   const meta = store.getSession(s.id)!
-  const ok = /PONG/i.test(text) && meta.model === c.model
+  const window = meta.context?.window ?? null
+  const ok = /PONG/i.test(text) && meta.model === c.model && (!c.large || (window ?? 0) > 800_000)
   allOk &&= ok
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${c.provider}/${c.model} (${meta.model}) → ${JSON.stringify(text.slice(0, 80))}${errs ? '  ERR: ' + errs.slice(0, 300) : ''}`)
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${c.provider}/${name} (${meta.model}${c.large ? `, window ${window}` : ''}) → ${JSON.stringify(text.slice(0, 80))}${errs ? '  ERR: ' + errs.slice(0, 300) : ''}`)
 }
 await registry.close()
 process.exit(allOk ? 0 : 1)

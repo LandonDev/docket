@@ -96,7 +96,7 @@ function SettingRow({ label, children }: { label: string; children: ReactNode })
 export type RowSelectProps = {
   label: string;
   value: string;
-  options: readonly { value: string; label: string }[];
+  options: readonly { value: string; label: string; note?: string }[];
   onChange: (value: string) => void;
 };
 

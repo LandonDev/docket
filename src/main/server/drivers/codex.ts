@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Attachment, LimitWindow, PermissionPolicy, SessionMeta, SessionStatus } from '@shared/events'
 import { limitField } from '../limitText'
-import { isMetaModel, type ProviderId, type Reasoning } from '@shared/catalog'
+import { isMetaModel, largeWindowOf, type ProviderId, type Reasoning } from '@shared/catalog'
 import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
 import { SendStoodDown, SteerUncertain } from './types'
 import { harnessEnv, resolveBinary } from './binaries'
@@ -621,6 +621,16 @@ export function mcpSettledOf(result: unknown): { settled: boolean; names: string
 /** The window Codex assumes for a model it has no metadata for: 272,000 × 0.95. */
 export const FALLBACK_CONTEXT_WINDOW = 258_400
 
+/**
+ * The `model_context_window` a thread asks Codex for: its row's large window when the thread started with it on
+ * (`context1m`, stamped at its start and kept through every resume). None otherwise, and none on a CLI below the
+ * row (`largeWindowOf` reads only rows it runs): Codex keeps the model's own window.
+ */
+export function largeWindowConfig(session: { model: string; context1m?: boolean }): { model_context_window: number } | null {
+  const window = session.context1m ? largeWindowOf('codex', session.model) : null
+  return window ? { model_context_window: window } : null
+}
+
 /** The model ids a `model/list` answer names, or null when it names none (no list at all says nothing). */
 export function listedModelIds(result: unknown): string[] | null {
   const data = (result as { data?: unknown } | null)?.data
@@ -924,6 +934,8 @@ export const codexDriver: HarnessDriver = {
     let lastUsage: { inputTokens?: number; outputTokens?: number } = {}
     let contextTokens = 0
     let contextWindow = 0
+    const wantedWindow = largeWindowConfig(session)
+    let shortWindowLogged = false
     let disposed = false
     const setStatus = (status: SessionStatus): void => emit({ type: 'status', status })
     /** The row as it is now: effort and speed are read at each turn (codexDriver.liveTune). */
@@ -1301,6 +1313,11 @@ export const codexDriver: HarnessDriver = {
             if (listedContextWindow(workHome ?? personCodexHome(), session.model) !== FALLBACK_CONTEXT_WINDOW)
               recordDriverNote(`[codex] ${session.id}: first turn on fallback model metadata (window ${FALLBACK_CONTEXT_WINDOW})`)
           }
+          // A thread that asked for the large window and runs on less: said once per handle.
+          if (wantedWindow && tu?.modelContextWindow && tu.modelContextWindow < wantedWindow.model_context_window * 0.9 && !shortWindowLogged) {
+            shortWindowLogged = true
+            recordDriverNote(`[codex] ${session.id}: asked for a ${wantedWindow.model_context_window} window, Codex reports ${tu.modelContextWindow}`)
+          }
           // The first reading after a compaction is what it left.
           if (compactionPending && tu?.last?.totalTokens !== undefined) {
             compactionPending = false
@@ -1640,7 +1657,9 @@ export const codexDriver: HarnessDriver = {
             // A research tree in a worktree project writes its report and
             // angle files at the workspace root, outside this cwd.
             ...(writeRoots.length ? { sandbox_workspace_write: { writable_roots: writeRoots } } : {}),
-            ...metaCodexConfig(session, endpoint)
+            ...metaCodexConfig(session, endpoint),
+            // The large window he turned on for this thread, billed at twice the rate past the normal one.
+            ...largeWindowConfig(session)
           }
         }
         const startFresh = async (params: typeof threadParams): Promise<void> => {

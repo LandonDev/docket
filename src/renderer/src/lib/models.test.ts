@@ -151,6 +151,15 @@ describe("model settings memory", () => {
     expect(preferredModelSettings(haiku)).toEqual({ thinking: "false" });
   });
 
+  it("never carries a costlier choice into a new pick: a Claude 1M memory leaves GPT-6.3 Astra on its normal window", () => {
+    const astra = agentModelsFor(CATALOG.codex).find((model) => model.id.endsWith("gpt-6.3-astra"))!;
+    const fable = modelsFor("claude").find((model) => model.id === "claude:fable-5.2")!;
+    saveLastModelSettings({ context: "1m" });
+    expect(preferredModelSettings(astra).context).toBe("200k");
+    expect(preferredModelSettings(astra, { context: "1m" }).context).toBe("200k");
+    expect(preferredModelSettings(fable).context).toBe("1m");
+  });
+
   it("merges newly saved settings into previously stored ones", () => {
     saveLastModelSettings({ effort: "xhigh", fast: "true" });
     saveLastModelSettings({ thinking: "true" });
@@ -425,7 +434,7 @@ describe.each(["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"])("%s in the pick
       value: "medium",
       options: ["low", "medium", "high", "xhigh", "max", "ultra"].map((value) => ({ value, label: effortWord(value) })),
     });
-    expect(mergeModelSettings(model, { effort: "ultra" })).toEqual({ effort: "ultra" });
+    expect(mergeModelSettings(model, { effort: "ultra" })).toEqual({ effort: "ultra", ...(native === "gpt-6.3-astra" ? { context: "200k" } : {}) });
     expect(model.settings?.some((s) => s.id === "fast" || s.id === "ultrafast")).toBe(false);
     expect(defaultModelId("codex")).toBe("codex:gpt-5.6-sol");
     expect(modelsFor("codex").slice(0, 3).map((m) => m.nativeId)).toEqual(["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"]);

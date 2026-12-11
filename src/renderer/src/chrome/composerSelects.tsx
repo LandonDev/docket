@@ -130,7 +130,14 @@ export function SettingSelect({ label, value, options, onChange, defaultOpen }: 
       <SelectContent align="end" className="min-w-28 p-1">
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value}>
-            {option.label}
+            {option.note ? (
+              <span className="flex flex-col">
+                {option.label}
+                <span className="text-xs text-muted-foreground">{option.note}</span>
+              </span>
+            ) : (
+              option.label
+            )}
           </SelectItem>
         ))}
       </SelectContent>

@@ -106,6 +106,20 @@ describe('effort and speed on a harness that takes them per turn', () => {
     expect(registry.harnessPid(id)).not.toBe(pid)
   })
 
+  it('a large-window thread moved to a model with none takes that model\'s window and boots again', async () => {
+    const s = await registry.create({ cwd: root, provider: 'codex', model: 'gpt-6.3-astra', context1m: true })
+    expect(s.context1m).toBe(true)
+    await registry.send(s.id, 'go')
+    await settle()
+    emits.get(s.id)!({ type: 'status', status: 'idle' })
+    await settle()
+    const pid = registry.harnessPid(s.id)
+    await registry.send(s.id, 'other model', { model: 'gpt-6.2-sol' })
+    await settle()
+    expect(registry.harnessPid(s.id)).not.toBe(pid)
+    expect(metas.get(s.id)?.()).toMatchObject({ model: 'gpt-6.2-sol', context1m: false })
+  })
+
   it('a harness that takes effort at spawn boots again for it', async () => {
     const id = await ran('claude')
     const pid = registry.harnessPid(id)

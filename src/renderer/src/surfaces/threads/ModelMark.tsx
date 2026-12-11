@@ -35,7 +35,8 @@ export function contextWindowWord(tokens: number): string {
 
 /** The window a thread runs with, in the composer's words: a Claude model
  *  that offers 1M says "1M" or "200k" by the thread's `context1m`; any
- *  other model its catalog window, else the window its harness reported;
+ *  other model its catalog window (the large one with `context1m`, "872k"),
+ *  else the window its harness reported;
  *  "" when nothing names one. */
 export function modelContextWord(
   meta: ModelMeta,
@@ -43,7 +44,8 @@ export function modelContextWord(
   if (!meta.provider || !meta.model) return "";
   const harness = asHarness(meta.provider);
   if (harness === "claude" && supportsContext1m("claude", meta.model)) return meta.context1m ? "1M" : "200k";
-  const window = findModel(pickerModelId(harness, meta.model))?.contextWindow ?? meta.context?.window;
+  const row = findModel(pickerModelId(harness, meta.model));
+  const window = (meta.context1m ? row?.largeContextWindow : undefined) ?? row?.contextWindow ?? meta.context?.window;
   return window && window > 0 ? contextWindowWord(window) : "";
 }
 
@@ -70,7 +72,7 @@ export function modelMarkTip(meta: ModelMeta, lead?: string, context?: string): 
       : harness === "muse"
         ? `${label} on ${HARNESS_TITLE.muse}`
         : label;
-  const window = context || (meta.context1m ? "1M" : "");
+  const window = context || (meta.context1m ? modelContextWord(meta) || "1M" : "");
   return [lead || null, name, effort, window ? `${window} context` : null].filter(Boolean).join(", ");
 }
 

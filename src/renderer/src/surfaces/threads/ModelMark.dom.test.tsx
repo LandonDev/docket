@@ -7,7 +7,9 @@
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
-import { ModelMark, contextWindowWord, modelContextWord } from "./ModelMark";
+import { ModelMark, contextWindowWord, modelContextWord, modelMarkTip } from "./ModelMark";
+import { resetHarnessModelOverlays, setHarnessModels } from "../../lib/models";
+import { agentModelsFor } from "../../lib/tcserver/catalog";
 
 const META_PATH = /^M6\.915 4\.03/;
 const tipText = () => document.querySelector('[data-slot="tooltip-content"]')?.textContent ?? null;
@@ -104,5 +106,22 @@ describe("the context word", () => {
     expect(modelContextWord({ provider: "codex", model: "gpt-6.1-sol", context: { tokens: 10, window: 272_000 } })).toBe("272k");
     expect(modelContextWord({ provider: "codex", model: "gpt-6.1-sol" })).toBe("");
     expect(modelContextWord({})).toBe("");
+  });
+
+  it("a Codex thread on its row's large window says that window, and the tooltip with it", () => {
+    setHarnessModels("codex", agentModelsFor({
+      id: "codex",
+      label: "Codex",
+      defaultModel: "gpt-6.3-astra",
+      models: [{ id: "gpt-6.3-astra", label: "GPT-6.3 Astra", reasoning: ["medium"], context: 272_000, largeContext: 872_000 }],
+    }), "gpt-6.3-astra");
+    try {
+      const meta = { provider: "codex", model: "gpt-6.3-astra", reasoning: "medium" as const };
+      expect(modelContextWord(meta)).toBe("272k");
+      expect(modelContextWord({ ...meta, context1m: true })).toBe("872k");
+      expect(modelMarkTip({ ...meta, context1m: true })).toBe("GPT-6.3 Astra, medium effort, 872k context");
+    } finally {
+      resetHarnessModelOverlays();
+    }
   });
 });

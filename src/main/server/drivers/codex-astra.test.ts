@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
-import { CATALOG } from '@shared/catalog'
+import { CATALOG, setInstalledCodexVersion } from '@shared/catalog'
 import { clockWords } from '@shared/etaWords'
 import type { DriverCtx } from './types'
 
@@ -508,6 +508,67 @@ describe('the one real 6.3 turn (fixtures/codex/turn-astra-low-0177.jsonl)', () 
     expect(driverNotes.mock.calls.some((c) => c[0].includes('fallback'))).toBe(false)
     expect(of('turn-complete')).toHaveLength(1)
     expect(of('status').map((e) => e.status)).toEqual(['running', 'idle'])
+    await handle.dispose()
+  })
+})
+
+describe('the large window (slice W)', () => {
+  afterEach(() => setInstalledCodexVersion(null))
+  const recordedStart = (): Frame =>
+    readFileSync(join(__dirname, 'fixtures/codex/turn-astra-low-0177.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as { dir: string; msg: Frame })
+      .find((f) => f.dir === 'out' && f.msg.method === 'thread/start')!.msg
+  const astra = (over: Partial<SessionMeta> = {}) => ({ ...base, model: 'gpt-6.3-astra', ...over }) as SessionMeta
+  const startConfig = (method = 'thread/start') => requests.find((r) => r.method === method)!.params!.config as Record<string, unknown>
+
+  it('a thread started with it on asks 0.177.1 for 872,000 in the thread config, beside what the recorded frame carries', async () => {
+    setInstalledCodexVersion('0.177.1')
+    const { handle } = await boot(app(), {}, astra({ context1m: true }))
+    const config = startConfig()
+    expect(config.model_context_window).toBe(872_000)
+    // The recorded 0.177.1 start's config keys ride as they did: the window is one more key beside them.
+    const recorded = recordedStart().params!.config as Record<string, unknown>
+    expect(config.features).toMatchObject(recorded.features as Record<string, unknown>)
+    await handle.dispose()
+  })
+
+  it('off by default, on a row with no large window, and on a CLI below the row: never asked', async () => {
+    setInstalledCodexVersion('0.177.1')
+    for (const session of [astra(), { ...base, model: 'gpt-6.2-sol', context1m: true } as SessionMeta]) {
+      requests = []
+      const { handle } = await boot(app(), {}, session)
+      expect(startConfig()).not.toHaveProperty('model_context_window')
+      await handle.dispose()
+    }
+    setInstalledCodexVersion('0.176.1')
+    requests = []
+    const { handle } = await boot(app(), {}, astra({ context1m: true }))
+    expect(startConfig()).not.toHaveProperty('model_context_window')
+    await handle.dispose()
+  })
+
+  it('a resume (restart, limit, account failover) carries it again: the thread keeps its window for life', async () => {
+    setInstalledCodexVersion('0.177.1')
+    const { handle } = await boot(app(), {}, astra({ context1m: true, nativeId: 't1' }))
+    expect(requests.some((r) => r.method === 'thread/start')).toBe(false)
+    expect(startConfig('thread/resume').model_context_window).toBe(872_000)
+    await handle.dispose()
+  })
+
+  it('a window Codex did not widen is noted once; the meter reads what Codex reports', async () => {
+    setInstalledCodexVersion('0.177.1')
+    const { handle, notify } = await boot(app(), {}, astra({ context1m: true }))
+    for (const total of [1000, 2000])
+      notify('thread/tokenUsage/updated', { tokenUsage: { total: { inputTokens: total }, last: { totalTokens: total }, modelContextWindow: 258_400 } })
+    await settle(10)
+    expect(driverNotes.mock.calls.filter((c) => c[0].includes('asked for a 872000 window'))).toHaveLength(1)
+    expect(of('context').at(-1)).toMatchObject({ tokens: 2000, window: 258_400 })
+    driverNotes.mockReset()
+    notify('thread/tokenUsage/updated', { tokenUsage: { last: { totalTokens: 3000 }, modelContextWindow: 828_400 } })
+    await settle(10)
+    expect(of('context').at(-1)).toMatchObject({ tokens: 3000, window: 828_400 })
     await handle.dispose()
   })
 })

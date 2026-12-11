@@ -332,6 +332,7 @@ export const ModelInfoSchema = z.object({
   reasoning: z.array(ReasoningSchema),
   defaultReasoning: ReasoningSchema.optional(),
   context: z.number().int().optional(),
+  largeContext: z.number().int().optional(),
   speedTiers: z.array(z.string()).optional(),
   minCodexVersion: z.string().optional(),
   vendor: z.enum(['meta']).optional()

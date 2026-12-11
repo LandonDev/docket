@@ -62,6 +62,9 @@ describe('the 1M window on the host', () => {
     expect((await registry.createSession({ ...base, cwd: root, context1m: true })).context1m).toBe(false)
     expect((await registry.createSession({ ...base, cwd: root, model: 'claude-fable-5-2', context1m: true })).context1m).toBe(true)
     expect((await registry.createSession({ ...base, cwd: root, provider: 'claude', model: 'claude-not-yet-listed', context1m: true })).context1m).toBe(true)
+    // A Codex row's large window rides the same stamp; a row with none drops it.
+    expect((await registry.createSession({ ...base, cwd: root, provider: 'codex', model: 'gpt-6.3-astra', context1m: true })).context1m).toBe(true)
+    expect((await registry.createSession({ ...base, cwd: root, provider: 'codex', model: 'gpt-6.2-sol', context1m: true })).context1m).toBe(false)
   })
 })
 

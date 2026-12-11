@@ -5,6 +5,8 @@ import { stampChoice } from "./appearanceStamps";
 export type ModelSettingChoice = {
   value: string;
   label: string;
+  /** A line under the label in the open list alone (a choice's cost); the trigger shows the label. */
+  note?: string;
 };
 
 export type ModelSetting = {
@@ -23,6 +25,8 @@ export type AgentModel = {
   settings?: ModelSetting[];
   /** Context window, when the harness catalog reports one. */
   contextWindow?: number;
+  /** The larger window a thread with `context1m` runs at (catalog `largeContext`). */
+  largeContextWindow?: number;
   /** The model's maker when it is not the harness's own (catalog `vendor`):
    *  the picker groups these rows and leads each with the maker's mark. */
   vendor?: "meta";
@@ -583,15 +587,21 @@ export function mergeModelSettings(
   return next;
 }
 
-/** Last chosen effort/fast/etc., applied to any model that supports those values. */
+/** Last chosen effort/fast/etc., applied to any model that supports those values.
+ *  A choice that costs more (an option with a `note`, Codex's large window) is never
+ *  carried to a new draft or a model pick: he turns it on in the menu each time. */
 export function preferredModelSettings(
   model: AgentModel,
   current?: Record<string, string>,
 ): Record<string, string> {
-  return mergeModelSettings(model, {
+  const next = mergeModelSettings(model, {
     ...current,
     ...loadLastModelSettings(),
   });
+  for (const setting of model.settings ?? []) {
+    if (setting.options.find((option) => option.value === next[setting.id])?.note) next[setting.id] = setting.value;
+  }
+  return next;
 }
 
 export function loadLastModelSettings(): Record<string, string> {
