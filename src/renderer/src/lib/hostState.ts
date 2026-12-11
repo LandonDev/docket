@@ -121,14 +121,15 @@ export function useHostLabel(id: string | null | undefined): string | null {
   return useSyncExternalStore(subscribeAll, () => (id ? hostLabel(id) : null));
 }
 
-/** Every computer's link state and whether he is at it, as one string: moves only when one of them does, never on a
- *  load or thread count. A reader that folds states itself (the master board's row hosts) reads them again on it. */
+/** Every computer's link state, whether he is at it and its words, as one string: moves only when one of them does,
+ *  never on a load or thread count or a retry's status. A reader that folds states itself (the master board's row
+ *  hosts) reads them again on it. */
 export function hostStatesKey(): string {
   return registry
     .environmentsSnapshot()
     .map((e) => {
       const state = hostStateNow(e.id);
-      return state ? `${e.id}:${state.link.is}:${state.at ? 1 : 0}:${state.name}` : e.id;
+      return state ? `${e.id}:${state.link.is}:${state.at ? 1 : 0}:${state.name}:${hostWords(state).sentence}` : e.id;
     })
     .join("\n");
 }

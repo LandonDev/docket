@@ -87,6 +87,7 @@ export function hostState(input: HostStateInput): HostState {
   const { facts = {} } = input
   const platform = input.platform ?? (input.presence?.platform && input.presence.platform !== 'unknown' ? input.presence.platform : undefined)
   const live = link.is === 'online' || link.is === 'locked'
+  const sync = syncOf(input.id, facts)
   return {
     id: input.id,
     name: input.name,
@@ -98,7 +99,7 @@ export function hostState(input: HostStateInput): HostState {
     ...(facts.docket ? { docket: facts.docket } : {}),
     ...(facts.load ? { load: facts.load } : {}),
     ...(live && facts.threads ? { threads: facts.threads } : {}),
-    ...(syncOf(input.id, facts) ? { sync: syncOf(input.id, facts) } : {})
+    ...(sync ? { sync } : {})
   }
 }
 

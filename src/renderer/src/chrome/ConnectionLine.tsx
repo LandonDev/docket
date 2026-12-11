@@ -24,7 +24,8 @@ import { useHostStateWith } from "../lib/hostState";
 export function useEnvironmentBlock(environmentId: string): { degraded: Degraded | null; name: string; text: string | null } {
   const degraded = useEnvironmentDegraded(environmentId);
   const name = useEnvironmentName(environmentId);
-  const state = useHostStateWith(environmentId, degraded);
+  // A link that is fine says nothing: no state is read, so a host-facts push draws no thread pane again.
+  const state = useHostStateWith(degraded ? environmentId : null, degraded);
   return { degraded, name, text: degraded ? (state ? hostWords(state).sentence : linkWords(name, degraded)) : null };
 }
 
@@ -35,7 +36,7 @@ const ACTION = "h-5 px-1.5 text-xs font-normal text-muted-foreground after:absol
 export function ConnectionLine({ environmentId }: { environmentId: string }) {
   const degraded = useEnvironmentDegraded(environmentId);
   const name = useEnvironmentName(environmentId);
-  const state = useHostStateWith(environmentId, degraded);
+  const state = useHostStateWith(degraded ? environmentId : null, degraded);
   const counting = degraded?.kind === "reconnecting" && degraded.status.nextRetryAt !== null;
   const [now, setNow] = useState(Date.now());
   // A press of Retry spins until the link's state moves on.

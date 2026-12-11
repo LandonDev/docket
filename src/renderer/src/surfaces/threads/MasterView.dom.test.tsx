@@ -205,7 +205,8 @@ vi.mock("../../lib/hostState", async (importOriginal) => {
       const status = hosts.statuses.get(id);
       return env ? hostState({ id, name: env.name, own: id === "local", link: { transport: (status?.transport ?? "offline") as never } }) : null;
     },
-    useHostStatesKey: () => "",
+    // The key moves as the cases' hosts' states do: the board's row hosts read again on it alone.
+    useHostStatesKey: () => [...hosts.statuses].map(([id, status]) => `${id}:${status.transport}`).join("\n"),
   };
 });
 vi.mock("../../lib/tcserver/workspaces", async (importOriginal) => ({

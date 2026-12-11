@@ -36,10 +36,25 @@ import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
  * (`linkNote`, remote/projectLinks.ts) shows the picker too, the other hosts
  * disabled with that reason. A sent thread moves through the header's host
  * chip instead.
+ *
+ * Every composer mounts it; only an unsent draft reads every computer's state, so a sent thread's composer does not
+ * render again on each host-facts push or link change (docket-perf.md "Host facts and far computers").
  */
 export function DraftHostPicker({ sessionId, onClose }: { sessionId: string; onClose?: () => void }) {
   const session = useSessionChrome(sessionId);
   const meta = useSessionMeta(sessionId);
+  const { projects } = useWorkspaceCatalog();
+  const environments = useEnvironments();
+  if (!session || meta || session.blocks.length > 0 || environments.length < 2) return null;
+  const project = session.projectId ? projects.find((p) => p.id === session.projectId && p.environmentId === session.environmentId) : undefined;
+  const loose = !session.projectId && !session.workspaceId;
+  if (!loose && !(project?.linkId || project?.linkNote)) return null;
+  if (!environments.some((e) => e.id === session.environmentId)) return null;
+  return <Picker sessionId={sessionId} onClose={onClose} />;
+}
+
+function Picker({ sessionId, onClose }: { sessionId: string; onClose?: () => void }) {
+  const session = useSessionChrome(sessionId);
   const { projects, workspaces } = useWorkspaceCatalog();
   const environments = useEnvironments();
   const states = useHostStates();
@@ -77,8 +92,7 @@ export function DraftHostPicker({ sessionId, onClose }: { sessionId: string; onC
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, missingKey, args?.projectLinkId]);
 
-  if (!session || meta || session.blocks.length > 0 || (!loose && !(project?.linkId || project?.linkNote)) || hosts.length < 2) return null;
-  const current = environments.find((e) => e.id === session.environmentId);
+  const current = environments.find((e) => e.id === session?.environmentId);
   if (!current) return null;
 
   const pick = async (environmentId: string) => {

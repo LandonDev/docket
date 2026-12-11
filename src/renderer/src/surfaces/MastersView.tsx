@@ -22,7 +22,7 @@ import { useTabGroupLabels } from "../hooks/useTabGroupLabels";
 import { cn } from "../lib/cn";
 import { sameData, useKept } from "../lib/keptValue";
 import { useHostHeld } from "../lib/connection/degraded";
-import { useEnvironmentStatuses } from "../lib/connection/status";
+import { registry } from "../lib/connection/registry";
 import { hostWords, takesWork } from "@shared/hostState";
 import { hostStateNow, useHostStatesKey } from "../lib/hostState";
 import { capsMay } from "../lib/linkMay";
@@ -561,16 +561,18 @@ export function MastersView({ besideRail = false, onClose, onToggleSidebar, onOp
     [onClose, onOpenThread],
   );
   const project = useCallback((row: Target, whole?: boolean) => <MasterProject id={row.id} whole={whole} />, []);
-  // Run again where he may press it: his key may send to the master's host, and that host is in reach.
-  const statuses = useEnvironmentStatuses();
+  // Run again where he may press it: his key may send to the master's host, and that host is in reach. The links are
+  // read at the press's drawing, not subscribed: `hostOf` is new when a link opens or goes, and a retry's status moves
+  // draw nothing (docket-perf.md "Host facts and far computers").
   const press = useCallback(
     (owner: Target & { title: string }, need: PageNeed, stop: LineStop) => {
       if (!need.step || hostOf(owner.hostId).down) return null;
+      const statuses = registry.statuses();
       const hostKey = hostKeyIn(statuses, owner.hostId);
       if (!capsMay(statuses.get(hostKey)?.lastHello, "session.send")) return null;
       return <RunAgain owner={owner} hostKey={hostKey} step={need.step} stop={stop} onOpenMaster={() => onOpen(owner, true)} />;
     },
-    [statuses, hostOf, onOpen],
+    [hostOf, onOpen],
   );
   return (
     <div role="region" aria-label="Masters" data-masters className="flex min-h-0 min-w-0 flex-1 flex-col text-foreground">

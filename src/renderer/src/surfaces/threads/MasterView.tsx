@@ -16,7 +16,7 @@ import { usePaneVisible } from "../../hooks/paneVisibility";
 import { useSlowClock } from "../../lib/turnClock";
 import { registry } from "../../lib/connection";
 import { boardPaintLine } from "../../lib/firstPaint";
-import { useEnvironments, useEnvironmentStatuses } from "../../lib/connection/status";
+import { useEnvironments } from "../../lib/connection/status";
 import * as commands from "../../lib/tcserver/commands";
 import type { SessionMeta } from "../../lib/tcserver/types";
 import { PAUSE_ALL_BODY, requestThreadBatch, type BatchAction } from "../../lib/threadBatch";
@@ -832,7 +832,6 @@ function MasterBoardView(props: ThreadViewProps) {
   layoutRef.current = layout;
   const openMeta = useMetaById(openId);
   const environments = useEnvironments();
-  const statuses = useEnvironmentStatuses();
   const hostNames = useMemo(() => new Map(environments.map((e) => [e.id, e.name])), [environments]);
   // A host named mid-line reads "on this Mac", "on the box" (nameInLine): the blocked row's detail.
   const hostInLine = useCallback((id: string) => { const name = hostNames.get(id); return name && nameInLine(name); }, [hostNames]);
@@ -862,7 +861,7 @@ function MasterBoardView(props: ThreadViewProps) {
       if (!cache.has(environmentId)) cache.set(environmentId, rowHost({ environmentId }, { environmentId: masterHost }, environments, hostStateNow));
       return cache.get(environmentId) ?? null;
     };
-  }, [environments, statuses, masterHost, graceEnded, hostStates]);
+  }, [environments, masterHost, graceEnded, hostStates]);
   const [chatOpen, setChatOpen] = useChatFold(session.id, true, session.status === "waiting");
   // A board that arrives live (the first child, or a step starting after
   // the batch emptied) comes with the chat open: a fold remembered from an
