@@ -13,7 +13,9 @@ import { ensureHostFeed, hostFactsStore } from "./hostFacts";
  * computer's, the giver and the other `own` ones; a given or managed computer's, none (`mayOpenLane`).
  *
  * A computer stays while the box is out of reach: only the box's answer, its key or its removal drops one, so a
- * blip clears nothing. A computer the box says came back is dialled at once.
+ * blip clears nothing. While the box says a computer's link is down its lane dials nothing (the box would refuse each
+ * dial with a 503, a ticket minted for it, every 2 s in every visible window); the box saying it came back dials it
+ * at once. The phone does the same (ClientRegistry.applyRelayState).
  */
 
 /** A far computer as the registry holds it: the box's routes and key under the computer's own id. */
@@ -98,8 +100,6 @@ let running: (() => void) | null = null;
 export function startFarHosts(target: ConnectionRegistry = registry): () => void {
   if (running) return running;
   ensureHostFeed();
-  /** Each far computer's link as the box last said it, so a return is dialled once. */
-  const links = new Map<string, HostEntry["link"]>();
   let busy = false;
   const step = (): void => {
     if (busy) return;
@@ -107,19 +107,11 @@ export function startFarHosts(target: ConnectionRegistry = registry): () => void
     try {
       const s = hostFactsStore.getState();
       const plan = planFarHosts(target.environmentsSnapshot(), s.rows, s.ids, (id) => target.statusOf(id));
-      for (const id of plan.remove) {
-        links.delete(id);
-        target.remove(id);
-      }
-      for (const env of plan.add) target.add(env);
-      for (const env of target.environmentsSnapshot()) {
-        if (!env.via) continue;
-        const link = s.rows[env.via]?.[env.id]?.link;
-        if (!link) continue;
-        const was = links.get(env.id);
-        links.set(env.id, link);
-        if (link === "up" && was === "down" && target.statusOf(env.id).transport !== "open") target.retry(env.id);
-      }
+      const down = (env: Environment): boolean => s.rows[env.via!]?.[env.id]?.link === "down";
+      for (const id of plan.remove) target.remove(id);
+      for (const env of plan.add) target.add(env, { paused: down(env) });
+      // A box that has not answered says nothing: its computers keep the last word it gave.
+      for (const env of target.environmentsSnapshot()) if (env.via && s.rows[env.via]?.[env.id]) target.setPaused(env.id, down(env));
     } finally {
       busy = false;
     }

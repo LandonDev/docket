@@ -28,7 +28,7 @@ export type RegistryOptions = {
   fetch?: typeof fetch;
 };
 
-type Entry = { environment: Environment; supervisor: Supervisor; link: EnvLink; offHealth: () => void; spare: SpareTicket };
+type Entry = { environment: Environment; supervisor: Supervisor; link: EnvLink; offHealth: () => void; spare: SpareTicket; paused: boolean };
 
 /**
  * Every environment this window talks to: its supervisor, its link and its
@@ -118,8 +118,8 @@ export class ConnectionRegistry {
     return this.entries.get(id)?.supervisor;
   }
 
-  /** Register and start connecting; an existing id takes the new routes and name. */
-  add(environment: Environment): EnvLink {
+  /** Register and start connecting (`paused`: register only, see `setPaused`); an existing id takes the new routes and name. */
+  add(environment: Environment, options: { paused?: boolean } = {}): EnvLink {
     const existing = this.entries.get(environment.id);
     if (existing) {
       this.update(environment);
@@ -133,12 +133,14 @@ export class ConnectionRegistry {
     const spare = new SpareTicket(this.options.clock);
     spare.setVisible(this.visible);
     const supervisor = this.createSupervisor(environment, link, spare);
-    const entry: Entry = { environment, supervisor, link, offHealth: link.onHealth(() => this.noteHealth()), spare };
+    const paused = options.paused ?? false;
+    const entry: Entry = { environment, supervisor, link, offHealth: link.onHealth(() => this.noteHealth()), spare, paused };
     this.entries.set(environment.id, entry);
     this.environmentList = this.environments();
     this.setStatus(environment.id, supervisor.status);
     for (const l of this.linkListeners) l(link, "added");
     supervisor.setVisible(this.visible);
+    supervisor.setPaused(paused);
     supervisor.start();
     return link;
   }
@@ -197,6 +199,7 @@ export class ConnectionRegistry {
       entry.spare.stop();
       entry.supervisor = this.createSupervisor(environment, entry.link, entry.spare);
       entry.supervisor.setVisible(this.visible);
+      entry.supervisor.setPaused(entry.paused);
       entry.supervisor.start();
     } else {
       entry.supervisor.update(environment);
@@ -219,6 +222,14 @@ export class ConnectionRegistry {
     this.statusSnapshot = next;
     for (const l of this.linkListeners) l(entry.link, "removed");
     this.emit();
+  }
+
+  /** A relayed lane whose host the box says is out of reach dials nothing until it is back (Supervisor.setPaused). */
+  setPaused(id: string, paused: boolean): void {
+    const entry = this.entries.get(id);
+    if (!entry || entry.paused === paused) return;
+    entry.paused = paused;
+    entry.supervisor.setPaused(paused);
   }
 
   retry(id: string): void {

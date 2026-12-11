@@ -606,6 +606,71 @@ describe("Supervisor retry pace while visible (M6)", () => {
     expect(h.supervisor.status.nextRetryAt! - h.clock.now()).toBe(FAST_RETRY_MS[0]);
   });
 
+  it("paused (the box says the host is down), a visible window dials nothing and its status holds still; back, it dials at once", async () => {
+    const h = harness({}, { routes: [ROUTES.tunnel] });
+    h.supervisor.setVisible(true);
+    h.supervisor.start();
+    await flush();
+    h.transports[0].answerHello();
+    await flush();
+    h.transports[0].drop();
+    await failAll(h);
+    h.supervisor.setPaused(true);
+    expect(h.supervisor.status).toMatchObject({ transport: "reconnecting", nextRetryAt: null });
+    const tickets = h.tickets.length;
+    const statuses = h.statuses.length;
+    // A minute on screen: no ticket, no dial, no status (it was a dial and two status changes every 2 s).
+    await h.clock.advance(60_000);
+    h.supervisor.setVisible(false);
+    h.supervisor.setVisible(true);
+    await h.supervisor.probe("foreground");
+    expect(h.tickets).toHaveLength(tickets);
+    expect(h.clock.pending).toEqual([]);
+    expect(h.statuses).toHaveLength(statuses);
+    // Back: one dial now, and a miss is met by the fast waits.
+    h.supervisor.setPaused(false);
+    await flush();
+    expect(h.tickets).toHaveLength(tickets + 1);
+    h.transports.at(-1)!.failOpen();
+    await flush();
+    expect(h.supervisor.status.nextRetryAt! - h.clock.now()).toBe(FAST_RETRY_MS[0]);
+    await h.clock.advance(FAST_RETRY_MS[0]);
+    h.transports.at(-1)!.answerHello();
+    await flush();
+    expect(h.supervisor.status.transport).toBe("open");
+  });
+
+  it("paused before it starts, it never dials and reads connecting; his Retry still dials once", async () => {
+    const h = harness({}, { routes: [ROUTES.tunnel] });
+    h.supervisor.setVisible(true);
+    h.supervisor.setPaused(true);
+    h.supervisor.start();
+    await flush();
+    expect(h.tickets).toEqual([]);
+    expect(h.supervisor.status.transport).toBe("connecting");
+    h.supervisor.retry();
+    await failAll(h);
+    expect(h.tickets).toHaveLength(1);
+    expect(h.supervisor.status).toMatchObject({ transport: "connecting", nextRetryAt: null });
+    expect(h.clock.pending).toEqual([]);
+  });
+
+  it("paused, a live session is kept; when it closes nothing is dialled", async () => {
+    const h = harness({}, { routes: [ROUTES.tunnel] });
+    h.supervisor.setVisible(true);
+    h.supervisor.start();
+    await flush();
+    h.transports[0].answerHello();
+    await flush();
+    h.supervisor.setPaused(true);
+    expect(h.supervisor.status.transport).toBe("open");
+    h.transports[0].drop();
+    await flush();
+    expect(h.supervisor.status).toMatchObject({ transport: "reconnecting", nextRetryAt: null });
+    await h.clock.advance(30_000);
+    expect(h.transports).toHaveLength(1);
+  });
+
   it("a host that pushed back (1013) keeps its backoff even when visible", async () => {
     const h = harness({}, { routes: [ROUTES.tunnel] });
     h.supervisor.start();

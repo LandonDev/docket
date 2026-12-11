@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { HostEntry } from "@server/shared/hostFacts";
 import { ConnectionRegistry, localEnvironment, savedEnvironment } from "./connection/registry";
 import { FakeClock, FakeTransport, HELLO, flush } from "./connection/testing";
@@ -73,10 +73,11 @@ describe("startFarHosts", () => {
     resetHostFactsForTest();
   });
 
-  it("joins the box's computers to the registry, keeps them through a blip and dials one the box says came back", async () => {
+  it("joins the box's computers to the registry, keeps them through a blip, dials none the box says is down and one it says came back", async () => {
     const transports: FakeTransport[] = [];
+    const clock = new FakeClock();
     const registry = new ConnectionRegistry({
-      clock: new FakeClock(),
+      clock,
       resolveUrl: async (env, route) => `${route.url}?host=${env.id}`,
       transport: (url, profile) => {
         const t = new FakeTransport(url, profile);
@@ -84,6 +85,7 @@ describe("startFarHosts", () => {
         return t.asTransport();
       },
     });
+    registry.setVisible(true);
     registry.add(BOX);
     await flush();
     transports[0].answerHello(hello(GIVER));
@@ -92,15 +94,55 @@ describe("startFarHosts", () => {
     hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "down") } } });
     await flush();
     expect(registry.environment("env_mini")?.via).toBe("env_box");
-    // The box's link dropped: what it said is gone, its computers stay.
+    // Down when it joined: not one dial, however long the window stays on screen.
+    await clock.advance(60_000);
+    expect(transports.filter((t) => t.url.includes("host=env_mini"))).toHaveLength(0);
+    expect(registry.statusOf("env_mini")).toMatchObject({ transport: "connecting", nextRetryAt: null });
+    // The box's link dropped: what it said is gone, its computers stay, still quiet.
     hostFactsStore.setState({ rows: {} });
+    await clock.advance(10_000);
     expect(registry.has("env_mini")).toBe(true);
-    const retry = vi.spyOn(registry, "retry");
+    expect(transports.filter((t) => t.url.includes("host=env_mini"))).toHaveLength(0);
     hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "down") } } });
-    expect(retry).not.toHaveBeenCalled();
     hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "up") } } });
-    expect(retry).toHaveBeenCalledWith("env_mini");
+    await flush();
+    const dials = transports.filter((t) => t.url.includes("host=env_mini"));
+    expect(dials).toHaveLength(1);
+    dials[0].answerHello(hello(GIVER, "env_mini"));
+    await flush();
+    expect(registry.statusOf("env_mini").transport).toBe("open");
     hostFactsStore.setState({ rows: { env_box: {} } });
     expect(registry.has("env_mini")).toBe(false);
+  });
+
+  it("a computer the box says went down stops being dialled, after the dial already out", async () => {
+    const transports: FakeTransport[] = [];
+    const clock = new FakeClock();
+    const registry = new ConnectionRegistry({
+      clock,
+      resolveUrl: async (env, route) => `${route.url}?host=${env.id}`,
+      transport: (url, profile) => {
+        const t = new FakeTransport(url, profile);
+        transports.push(t);
+        return t.asTransport();
+      },
+    });
+    registry.setVisible(true);
+    registry.add(BOX);
+    await flush();
+    transports[0].answerHello(hello(GIVER));
+    await flush();
+    stop = startFarHosts(registry);
+    hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "up") } } });
+    await flush();
+    const mini = (): FakeTransport[] => transports.filter((t) => t.url.includes("host=env_mini"));
+    expect(mini()).toHaveLength(1);
+    mini()[0].answerHello(hello(GIVER, "env_mini"));
+    await flush();
+    hostFactsStore.setState({ rows: { env_box: { env_mini: row("env_mini", "own", "down") } } });
+    mini()[0].drop();
+    await flush();
+    await clock.advance(60_000);
+    expect(mini()).toHaveLength(1);
   });
 });

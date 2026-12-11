@@ -157,6 +157,8 @@ export class Supervisor {
   private downSince: number | null = null;
   /** Fast waits taken since `downSince`. */
   private fastTries = 0;
+  /** The box says the host's link is down (a relayed lane, farHosts.ts): no dial until it says up or he presses Retry. */
+  private paused = false;
 
   constructor(private readonly options: SupervisorOptions) {
     this.environment = options.environment;
@@ -169,7 +171,29 @@ export class Supervisor {
     if (!this.stopped) return;
     this.stopped = false;
     this.halted = false;
-    void this.attempt();
+    if (this.paused) this.set({ ...this.status, transport: this.pendingState() });
+    else void this.attempt();
+  }
+
+  /**
+   * The box says this host is out of reach (paused) or back. A relayed lane to a host the box has no link to is
+   * refused at the box (HTTP 503) on every dial, a ticket minted for each: paused, nothing is dialled and the status
+   * holds still. A live session is kept; one that closes waits. Back, it dials at once.
+   */
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (this.stopped || this.session) return;
+    if (!paused) {
+      // Back: a dial that still misses is met by the fast waits, as at the link's going.
+      this.downSince = this.clock.now();
+      this.fastTries = 0;
+      void this.probe("retry");
+      return;
+    }
+    this.generation++;
+    this.clearRetry();
+    if (this.status.nextRetryAt !== null) this.set({ ...this.status, nextRetryAt: null });
   }
 
   /** Stop for good (the environment was removed): close the session, retry nothing. */
@@ -226,6 +250,7 @@ export class Supervisor {
     if (this.stopped) return Promise.resolve();
     if (this.status.transport === "unauthorized" && trigger !== "retry") return Promise.resolve();
     if (this.halted && trigger !== "retry") return Promise.resolve();
+    if (this.paused && !this.session && trigger !== "retry") return Promise.resolve();
     if (!this.online && trigger !== "online" && trigger !== "retry") {
       if (this.session) return this.probeSession(this.session, trigger);
       return Promise.resolve();
@@ -329,6 +354,7 @@ export class Supervisor {
       this.set({ ...this.status, transport: "offline", lastError, nextRetryAt: null });
       return;
     }
+    if (this.paused) return this.hold(lastError);
     // No route reached a hello: nothing on the host was asked to do work, so a visible window may try again soon.
     this.scheduleRetry(lastError, this.visible);
   }
@@ -426,6 +452,7 @@ export class Supervisor {
       this.set({ ...this.status, transport: "offline", lastError: reason.message, nextRetryAt: null });
       return;
     }
+    if (this.paused) return this.hold(reason.message);
     // The link went (no close of the host's choosing): a visible window meets its return soon.
     this.scheduleRetry(reason.message, this.visible && !isPushback(reason));
   }
@@ -460,6 +487,11 @@ export class Supervisor {
       attempts,
       nextRetryAt: this.clock.now() + delay,
     });
+  }
+
+  /** Paused: the state a retry would show, with no retry behind it. */
+  private hold(lastError: string | null): void {
+    this.set({ ...this.status, transport: this.pendingState(), lastError, nextRetryAt: null });
   }
 
   private pendingState(): TransportState {
