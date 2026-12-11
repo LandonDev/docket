@@ -21,9 +21,12 @@
  *      WebSocket upgrade the port refused (426), so a transport change shows.
  *   4. Every request the app-server sent the client (the driver answers none
  *      of `currentTime/read`'s kind any more).
+ *   5. A case named `<model>:<effort>:large` starts the thread as one with the
+ *      row's large window (`largeWindowConfig`, the driver's own), and passes
+ *      only when Codex reports a window past 800k.
  *
  * Run: bun --preload scripts/lib/electron-stub.ts scripts/e2e-codex-cli-gateway.ts \
- *        [--codex <bin>] [--auth <auth.json>] [--expect <model>] [model:effort ...]
+ *        [--codex <bin>] [--auth <auth.json>] [--expect <model>] [model:effort[:large] ...]
  * Defaults: `codex` on PATH, ~/.codex/auth.json, gpt-6.3-astra:low gpt-6.2-astra:low.
  * Install a CLI to try in a scratch prefix (npm i --prefix /tmp/codex-x @openai/codex@<v>).
  * Report: /tmp/tc-codex-cli-gateway/report.json and gateway.log. The sign-in
@@ -40,6 +43,7 @@ import { GatewayCore, type ControlPlane } from '../src/main/server/gatewayCore'
 import { makeCertificate } from '../src/main/server/tls'
 import { limitField } from '../src/main/server/limitText'
 import { failureKindOf, type GatewayRefusal } from '../src/main/server/failureKind'
+import { largeWindowConfig } from '../src/main/server/drivers/codex'
 
 const OUT = '/tmp/tc-codex-cli-gateway'
 const ACCOUNT = 'the-one-codex-account'
@@ -52,8 +56,8 @@ const AUTH = arg('--auth') ?? join(process.env.CODEX_HOME || join(homedir(), '.c
 const EXPECT = arg('--expect') ?? 'gpt-6.3-astra'
 const positional = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !all[i - 1]?.startsWith('--'))
 const CASES = (positional.length ? positional : ['gpt-6.3-astra:low', 'gpt-6.2-astra:low']).map((c) => {
-  const [model, effort = 'low'] = c.split(':')
-  return { model: model!, effort }
+  const [model, effort = 'low', size] = c.split(':')
+  return { model: model!, effort, large: size === 'large' }
 })
 
 rmSync(OUT, { recursive: true, force: true })
@@ -119,7 +123,7 @@ const version = execFileSync(CODEX, ['--version'], { encoding: 'utf8' }).trim()
 console.log(`codex: ${version}`)
 const report: Record<string, unknown> = { version, at: new Date().toISOString(), cases: [] as unknown[] }
 
-for (const { model, effort } of CASES) {
+for (const { model, effort, large } of CASES) {
   console.log(`\n── ${model} (${effort}) ──`)
   const thread = `proof-${model}-${Date.now().toString(36)}`
   const scope: RouteScope = { thread, account: ACCOUNT, pin: true, model }
@@ -188,7 +192,7 @@ for (const { model, effort } of CASES) {
       return null
     }
   }
-  const out: Record<string, unknown> = { model, effort, port }
+  const out: Record<string, unknown> = { model, effort, large, port }
   try {
     await step('initialize', { clientInfo: { name: 'temp-code', title: 'temp-code', version: '0.1.0' } })
     const started = await step<{ thread?: { id?: string } }>('thread/start', {
@@ -196,7 +200,11 @@ for (const { model, effort } of CASES) {
       model,
       approvalPolicy: 'never',
       sandbox: 'read-only',
-      config: { features: { default_mode_request_user_input: true, multi_agent: false, multi_agent_v2: false }, chatgpt_base_url: endpoint }
+      config: {
+        features: { default_mode_request_user_input: true, multi_agent: false, multi_agent_v2: false },
+        chatgpt_base_url: endpoint,
+        ...(large ? largeWindowConfig({ model, context1m: true }) : {})
+      }
     })
     const threadId = started?.thread?.id
     const list = await step<{ data?: { model?: string; id?: string; supportedReasoningEfforts?: { reasoningEffort?: string }[] }[] }>('model/list', {})
@@ -227,6 +235,13 @@ for (const { model, effort } of CASES) {
       const kind = message ? failureKindOf({ message, provider: 'codex', model, account: ACCOUNT, accountKnown: true, limit, modelVisible: true, gateway: refusal }) : null
       Object.assign(out, { ended, status: done?.status, codexErrorInfo: error?.error?.codexErrorInfo ?? done?.error?.codexErrorInfo ?? null, message: scrub(message), answer, sampling, limit, kind })
       check(`${model}: the sampling call went through the gateway`, sampling.length > 0, sampling.map((r) => `${r.path} → ${r.status}`).join(', '))
+      if (large) {
+        const windows = notes
+          .filter((n) => n.method === 'thread/tokenUsage/updated')
+          .map((n) => (n.params.tokenUsage as { modelContextWindow?: number } | undefined)?.modelContextWindow ?? 0)
+        out.window = Math.max(0, ...windows)
+        check(`${model}: Codex runs the large window`, (out.window as number) > 800_000, `asked ${JSON.stringify(largeWindowConfig({ model, context1m: true }))}, reported ${out.window}`)
+      }
       if (/PONG/.test(answer)) check(`${model}: the turn answered`, true, answer)
       else check(`${model}: the refusal reads as a limit`, ended && (kind === 'rate_limited' || kind === 'quota') && !!limit, `kind=${kind} limit=${JSON.stringify(limit)} info=${JSON.stringify(out.codexErrorInfo)} "${scrub(message).slice(0, 160)}"`)
     }
@@ -238,7 +253,7 @@ for (const { model, effort } of CASES) {
     out.gateway = gatewayLog.slice(firstLog)
     out.upgradesRefused = gatewayLog.slice(firstLog).filter((l) => l.includes('upgrade refused')).length
     out.stderrTail = stderr.join('').split('\n').filter(Boolean).slice(-8)
-    writeFileSync(join(OUT, `frames-${model}.jsonl`), frames.map((f) => scrub(JSON.stringify(f))).join('\n') + '\n')
+    writeFileSync(join(OUT, `frames-${model}${large ? '-large' : ''}.jsonl`), frames.map((f) => scrub(JSON.stringify(f))).join('\n') + '\n')
     ;(report.cases as unknown[]).push(out)
   }
   check(`${model}: no currentTime/read asked`, !(out.serverRequests as string[]).includes('currentTime/read'))

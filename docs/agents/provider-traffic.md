@@ -138,8 +138,11 @@ routed to (aliax-core's `forward`). Two listeners:
   report under 90% of the ask writes one driver note. His move to a model with
   no large window drops the stamp (`keepsWiderWindow`, sessions.ts) and boots
   the harness again at that model's window, where Codex compacts as for any
-  shrink; failover keeps the model and the window. Live proof once the account
-  is back: `bun scripts/e2e-newmodels.ts gpt-6.3-astra:large`.
+  shrink; failover keeps the model and the window. Live proof (2026-12-11, Codex
+  0.177.1 behind the gateway: asked 872,000, reported 828,400, the turn answered):
+  `bun --preload scripts/lib/electron-stub.ts scripts/e2e-codex-cli-gateway.ts
+  --codex <bin> gpt-6.3-astra:low:large`; through the registry, `bun
+  scripts/e2e-newmodels.ts gpt-6.3-astra:large`.
 - **The box's Codex floor is 0.177.1** (`MIN_CODEX`, scripts/box/85-temp-code.sh,
   2026-12-11): Codex lists GPT-6.3 Astra from 0.177.0. A CLI is proven behind
   the real `GatewayCore` before it becomes the floor: `scripts/e2e-codex-cli-gateway.ts`
