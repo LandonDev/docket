@@ -58,14 +58,12 @@ struct HomeView: View {
                         MastersEntryRow()
                         ForEach(chats) { entry in
                             WorkspaceEntryRow(entry: entry, hint: hints[entry.id])
-                                .equatable()
                                 .launchRow(entry, registry: model.registry) // the launch's first and first cached row on screen (Perf/LaunchFrames.swift)
                         }
                     }
                     Section {
                         ForEach(workspaces) { entry in
                             WorkspaceEntryRow(entry: entry, hint: hints[entry.id])
-                                .equatable()
                                 .launchRow(entry, registry: model.registry)
                         }
                         // A host whose only workspaces are Work's lists nothing here and is not empty.
@@ -289,20 +287,64 @@ struct MastersEntryRow: View {
 /// the line under its name; any other state is the one quiet mark at the
 /// trailing edge. Bare at rest, no rule under it. The whole row pushes; a
 /// long press offers New Thread. Home's rows and the Work list's jobs and Work Chats.
-struct WorkspaceEntryRow: View, Equatable {
+struct WorkspaceEntryRow: View {
     @Environment(AppModel.self) private var model
     @Environment(NewThreadPresenter.self) private var presenter
     @Environment(ShellNavigator.self) private var navigator
     let entry: HomeSections.Entry
     /// What tells this row from a same-named one (`HomeSections.nameHints`): a computer's name or a folder.
     var hint: String? = nil
-    @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
-    /// At accessibility sizes the name and its hint wrap rather than lose words.
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The detail belongs to this workspace (an iPad's alone; read only there).
     private var marked: Bool {
         DeskDevice.pad && ListMarks.workspaceKey(TempCodeClient.ListMark.holder(of: navigator.detailRoot), registry: model.registry) == entry.id
+    }
+
+    var body: some View {
+        // List row traits (`tcRow`, `deskRow`) stay outside `.equatable()` so SwiftUI's List never drops them behind EquatableView.
+        WorkspaceEntryContent(entry: entry, hint: hint, offline: offline)
+            .equatable()
+            // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
+            // On an iPad the workspace the detail belongs to stands on the selected step (`ListMarks`); a phone's row is
+            // master's (`.plain`, nothing derived).
+            .deskRow(entry.id, selected: marked)
+            .tcRow(DeskDevice.pad ? .selected(marked) : .plain)
+            .contextMenu {
+                if let lead {
+                    Button("New Thread", icon: .squareAndPencil) { presenter.compose(lead.client, lead.workspace, nil) }
+                }
+            }
+            .accessibilityElement(children: .combine)
+    }
+
+    /// With two or more hosts, a row whose every host is down reads quiet
+    /// (muted words), as the desktop's rail rows do.
+    private var offline: Bool {
+        guard model.registry.ordered.count > 1 else { return false }
+        return entry.environmentIds.allSatisfy { model.registry.client($0)?.status.transport != .open }
+    }
+
+    private var lead: (client: EnvironmentClient, workspace: WorkspaceMeta)? {
+        guard case .workspace(let workspace) = entry.kind, let first = workspace.members.first,
+              let client = model.registry.client(first.environmentId) else { return nil }
+        return (client: client, workspace: first.workspace)
+    }
+}
+
+/// The drawn body of `WorkspaceEntryRow`, diff-skipped via `.equatable()` whenever what the row renders did not move
+/// (`HomeSections.rendersSame`): a working thread's age or activity moving never runs this body.
+private struct WorkspaceEntryContent: View, Equatable {
+    @Environment(AppModel.self) private var model
+    @Environment(ShellNavigator.self) private var navigator
+    let entry: HomeSections.Entry
+    let hint: String?
+    let offline: Bool
+    @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
+    /// At accessibility sizes the name and its hint wrap rather than lose words.
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.hint == rhs.hint && lhs.offline == rhs.offline && HomeSections.rendersSame(lhs.entry, rhs.entry)
     }
 
     var body: some View {
@@ -337,23 +379,6 @@ struct WorkspaceEntryRow: View, Equatable {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
-        // On an iPad the workspace the detail belongs to stands on the selected step (`ListMarks`); a phone's row is
-        // master's (`.plain`, nothing derived).
-        .deskRow(entry.id, selected: marked)
-        .tcRow(DeskDevice.pad ? .selected(marked) : .plain)
-        .contextMenu {
-            if let lead {
-                Button("New Thread", icon: .squareAndPencil) { presenter.compose(lead.client, lead.workspace, nil) }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// Equal while the row would draw the same (`HomeSections.rendersSame`): a working thread's age or activity
-    /// moving never runs this row's body.
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.hint == rhs.hint && HomeSections.rendersSame(lhs.entry, rhs.entry)
     }
 
     /// The desktop's weight rule: medium while unread or waiting on him, regular at rest.
@@ -362,13 +387,6 @@ struct WorkspaceEntryRow: View, Equatable {
         case .unread?, .needsYou?: true
         default: false
         }
-    }
-
-    /// With two or more hosts, a row whose every host is down reads quiet
-    /// (muted words), as the desktop's rail rows do.
-    private var offline: Bool {
-        guard model.registry.ordered.count > 1 else { return false }
-        return entry.environmentIds.allSatisfy { model.registry.client($0)?.status.transport != .open }
     }
 
     private var name: String {

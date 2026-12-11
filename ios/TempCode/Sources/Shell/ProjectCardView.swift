@@ -24,6 +24,7 @@ struct ProjectCardView: View {
     /// A Work project's card has no branch line: it has no branch (milestone 8 of the projects plan).
     var showsBranch = true
     let newThread: (EnvironmentClient, WorkspaceMeta, ProjectMeta?) -> Void
+    @ScaledMetric(relativeTo: .caption) private var cardGap = CardMetrics.gap
 
     var body: some View {
         let pieces = CardPiece.pieces(card, showsBranch: showsBranch, cue: cue)
@@ -32,11 +33,15 @@ struct ProjectCardView: View {
         let host = ProjectCardHosts.common(card.lines.flatMap(\.cardThreads).map(\.environmentId), lead: card.project.environmentId)
         let placed = pieces.enumerated().map { CardPlaced(cardId: card.id, piece: $1, first: $0 == 0, last: $0 == pieces.count - 1) }
         ForEach(placed) { place in
+            // List row traits stay outside `.equatable()`: SwiftUI's List drops `listRowInsets` and `tcRow()` behind EquatableView.
             CardPieceRow(
                 piece: place.piece, cardId: card.id, project: card.project, first: place.first, last: place.last,
                 selected: selected, cardHost: host, slots: slots, newThread: newThread
             )
             .equatable()
+            // The card's gap above its head and below its last piece; none between its pieces.
+            .listRowInsets(EdgeInsets(top: place.first ? cardGap / 2 : 0, leading: Layout.textEdge, bottom: place.last ? cardGap / 2 : 0, trailing: Layout.textEdge))
+            .tcRow()
         }
     }
 
@@ -134,7 +139,6 @@ private struct CardPieceRow: View, Equatable {
     let cardHost: String
     let slots: HomeSlots
     let newThread: (EnvironmentClient, WorkspaceMeta, ProjectMeta?) -> Void
-    @ScaledMetric(relativeTo: .caption) private var cardGap = CardMetrics.gap
     @ScaledMetric(relativeTo: .caption) private var branchGap = CardMetrics.branchGap
     @ScaledMetric(relativeTo: .caption) private var linesGap = CardMetrics.linesGap
 
@@ -164,9 +168,6 @@ private struct CardPieceRow: View, Equatable {
             .contextMenu { ProjectMenuContent(project: project, slots: slots, newThread: newThread) }
             .onAppear(perform: isHead ? { loadPlan() } : nil)
             .accessibilityElement(children: .contain)
-            // The card's gap above its head and below its last piece; none between its pieces.
-            .listRowInsets(EdgeInsets(top: first ? cardGap / 2 : 0, leading: Layout.textEdge, bottom: last ? cardGap / 2 : 0, trailing: Layout.textEdge))
-            .tcRow()
     }
 
     private var isHead: Bool {
