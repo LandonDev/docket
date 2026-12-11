@@ -278,8 +278,8 @@ describe("Updates", () => {
     });
   });
 
-  describe("Other computers", () => {
-    it("is one row that opens the Computers place, where each computer's page has its version", async () => {
+  describe("Every computer", () => {
+    it("is one row that opens the Computers place's Updates view, where every computer's versions are", async () => {
       computers.list = [
         { id: "env_box", name: "The box" },
         { id: "env_pc", name: "PURDUE-LT" },
@@ -288,11 +288,11 @@ describe("Updates", () => {
       page();
       await flush();
       const row = document.querySelector('[data-setting="updates.others"]') as HTMLElement;
-      expect(row.textContent).toBe("Other computers");
+      expect(row.textContent).toBe("Every computer");
       expect(row.textContent).not.toContain("PURDUE-LT");
       expect(row.querySelectorAll("[data-slot=open-cue]")).toHaveLength(1);
-      fireEvent.click(screen.getByRole("button", { name: "Other computers" }));
-      expect(shellStore.getState()).toMatchObject({ computersViewOpen: true, computersView: "overview", computerPage: null });
+      fireEvent.click(screen.getByRole("button", { name: "Every computer" }));
+      expect(shellStore.getState()).toMatchObject({ computersViewOpen: true, computersView: "updates", computerPage: null });
     });
 
     it("is absent with no other computer", async () => {

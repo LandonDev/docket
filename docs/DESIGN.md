@@ -1469,10 +1469,10 @@ place, opened by a key many times a day: no motion on open or close.
   Screens, ⌘⇧L.
 - **The place** covers the thread area as the Inbox and Masters do. Its
   40px header has the `Desktop` glyph and "Computers", then one
-  `ChoiceToggle`, View: Overview, Screens, Sync (Updates joins it with its
-  lane), and at its end one ghost verb, Add a computer…, which opens
-  the same dialog as Settings (none at `/ui`, where no pairing is made); on
-  Sync the verb is Sync all.
+  `ChoiceToggle`, View: Overview, Screens, Sync, Updates, and at its end
+  one ghost verb, Add a computer…, which opens the same dialog as Settings
+  (none at `/ui`, where no pairing is made); on Sync the verb is Sync all,
+  on Updates Update all….
   On Screens the header is the stage's bar, as below, with the choice kept
   at its start. Escape and Back close it; closing returns him to the
   thread he left.
@@ -1557,6 +1557,29 @@ place, opened by a key many times a day: no motion on open or close.
   (kept in `docket.load.show`) and the list (docs/agents/host-load.md "The
   page"). The rail has no Load row and no Hosts row: Overview says each
   computer's state, and the line over the composer the one a thread is on.
+- **Updates** (`surfaces/computers/UpdatesView.tsx`, `lib/updatesView.ts`)
+  is one flat `Table` in a 960px column: a row a computer, this one first
+  and the rest in his order, a column Docket and then each agent app some
+  computer has (Antigravity's column is absent until one has it). A cell is
+  the version in muted tabular 12px, the newer one after an arrow in the
+  foreground ("1.0.512 → 1.0.515"; the box's newer one is master's);
+  "Not installed" in muted; a manual install is a ghost press on its
+  version whose menu says why and holds the command with Copy command; an
+  offline computer's agent apps are empty cells. While a want is open the
+  cell shows the spinner before its version, and its tip and accessible
+  name say where it stands ("Installs when it is idle", "Waits for the
+  computers before it", "Updates when it is back"). Under the name, in
+  muted 12px, its state when not online or "Held: 1.0.515 failed on Mac
+  mini"; a refusal there in red. The row's end is one ghost verb: Update…,
+  Try again while a version is held, Cancel while a want is open. Update
+  all… (the header's) and Update… open one `Modal`, "Update all" or
+  "Update Mac mini": a computer a line, its name 13px medium over what
+  changes ("Docket 1.0.512 → 1.0.515, Codex 0.40.1 → 0.41.0", ", when it is
+  back" in muted for an offline one) and each skip in muted 12px with its
+  reason; then how many running threads pause and where; then "Docket
+  installs" with a `ChoiceToggle`, When idle or Now; its primary, Update.
+  Under 48rem a row stacks as Sync's does. Bones from a sample until the
+  box answers; a failed read is one line with Retry. No motion.
 - **Screens** is the page every computer being driven now has always had
   (`surfaces/ComputersView.tsx`, `lib/computers.ts`): the stage and the
   strip, below. Its 40px header is the bar of the computer on the stage;

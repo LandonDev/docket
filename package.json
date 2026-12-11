@@ -58,6 +58,7 @@
     "script:e2e-orchestration": "esbuild scripts/e2e-orchestration.ts --bundle --platform=node --format=esm --packages=external --alias:@shared=./src/shared --outfile=scripts/.out/e2e-orchestration.mjs && node scripts/.out/e2e-orchestration.mjs",
     "script:e2e-domain": "esbuild scripts/e2e-domain.ts --bundle --platform=node --format=esm --packages=external --alias:@shared=./src/shared --outfile=scripts/.out/e2e-domain.mjs && node scripts/.out/e2e-domain.mjs",
     "script:e2e-updater": "bun scripts/e2e-updater.ts",
+    "script:e2e-fleet-update": "bun scripts/e2e-fleet-update.ts",
     "script:e2e-phone-hosted": "bun scripts/e2e-phone-hosted.ts",
     "script:e2e-guest-live": "bun scripts/e2e-guest-live.ts",
     "script:e2e-meet": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-meet.ts",

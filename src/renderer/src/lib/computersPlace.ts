@@ -3,15 +3,16 @@ import { hostWords, nameInLine, takesWork, type HostState } from "@shared/hostSt
 /**
  * The Computers place (docs/DESIGN.md "Computers"): one home for his machines, its views chosen at the header's start.
  * Overview is every computer, its state and its load; Screens is every computer being driven now, live; Sync is every
- * computer by kind of state (surfaces/computers/SyncView.tsx). Updates joins the choice with its lane (plan-CX-KHTVYn5-u
- * K3).
+ * computer by kind of state (surfaces/computers/SyncView.tsx); Updates is every computer by Docket and agent app version
+ * (surfaces/computers/UpdatesView.tsx).
  */
-export type ComputersViewId = "overview" | "screens" | "sync";
+export type ComputersViewId = "overview" | "screens" | "sync" | "updates";
 
 export const COMPUTERS_VIEWS: readonly { value: ComputersViewId; label: string }[] = [
   { value: "overview", label: "Overview" },
   { value: "screens", label: "Screens" },
   { value: "sync", label: "Sync" },
+  { value: "updates", label: "Updates" },
 ];
 
 const VIEW_KEY = "docket.computers.view";
@@ -20,7 +21,7 @@ const VIEW_KEY = "docket.computers.view";
 export function readComputersView(): ComputersViewId {
   try {
     const kept = localStorage.getItem(VIEW_KEY);
-    return kept === "screens" || kept === "sync" ? kept : "overview";
+    return kept === "screens" || kept === "sync" || kept === "updates" ? kept : "overview";
   } catch {
     return "overview";
   }

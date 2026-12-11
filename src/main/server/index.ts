@@ -482,6 +482,9 @@ import { HostFactsCollector } from './hostFacts'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
 import { SyncBook } from './remote/syncBook'
 import { SyncPolicyBook, SyncPolicyHere, callerOf as policyCallerOf, forwardRefusal } from './remote/syncPolicy'
+import { FleetWantsBook } from './fleet/wants'
+import { Converge, type DocketPort } from './fleet/converge'
+import type { FleetWants } from '@shared/fleetWant'
 import { hereRefusal, type SyncPolicyKind } from '@shared/syncPolicy'
 import { SetupRuns } from './devices/setup/run'
 import { launchAnswer, onSetupLink, takeSetupLink } from './devices/setup/launchLink'
@@ -1142,6 +1145,7 @@ export async function startServer(
         if (awaySync.onPeerPush(from, push)) return
         if (appearanceSync.onPeerPush(from, push)) return
         if (syncPolicyHere.onPeerPush(from, push)) return
+        if (convergeRef?.onPeerPush(push)) return
         // A linked host's dev servers, forwarded here (remote/macPorts.ts).
         if (push.push === 'ports') return void macPorts.onPorts(from, push.ports)
         // A window opened one of this computer's own dev servers through the box (remote/portSource.ts, lane N4).
@@ -1181,6 +1185,8 @@ export async function startServer(
       if (given?.isBox(id)) portSource?.linkUp()
       // This computer's sync options before any leg's first round (remote/syncPolicy.ts); a host with none answers nothing.
       if (registered) await syncPolicyHere.refresh(id)
+      // Its want, if the box keeps one for it (fleet/converge.ts).
+      if (registered) void convergeRef?.kick()
       return registered
     },
     start: linkOpened,
@@ -1241,6 +1247,17 @@ export async function startServer(
   let moveAsk: (req: ClientRequest, principal: Principal, connection: number) => MoveAsker | undefined = () => undefined
   let syncBookRef: SyncBook | null = null
   let syncPolicyBookRef: SyncPolicyBook | null = null
+  let fleetWantsRef: FleetWantsBook | null = null
+  let convergeRef: Converge | null = null
+  // The computers up as the box last told the wants: a change may let Docket go on the next in the order.
+  let fleetOnline = ''
+  const fleetOnlineMoved = (): void => {
+    if (!fleetWantsRef) return
+    const up = hostRelay.hosts().filter((h) => h.link === 'up').map((h) => h.environmentId).sort().join()
+    if (up === fleetOnline) return
+    fleetOnline = up
+    fleetWantsRef.presenceMoved()
+  }
   let policyCallerRef: ((principal: Principal, connection: number) => Caller) | null = null
   let policyHomeRef: (() => { request<T>(method: string, params?: unknown): Promise<T> } | null) | null = null
   let syncCallerEnvRef: ((principal: Principal, connection: number) => string | null) | null = null
@@ -1917,7 +1934,10 @@ export async function startServer(
     calls: peerCalls,
     store,
     broadcast: (push) => {
-      if (push.push === 'presence') hostsTable.presenceMoved(push.hosts)
+      if (push.push === 'presence') {
+        hostsTable.presenceMoved(push.hosts)
+        fleetOnlineMoved()
+      }
       for (const sink of remoteSinks) sink(push)
     },
     pushLocal: async (req, principal) => {
@@ -2549,7 +2569,9 @@ export async function startServer(
         return [...skillStore.list().filter((r) => its(r.writtenBy)).map((r) => `skill ${r.name}`), ...addonStore.list().filter((r) => its(r.writtenBy)).map((r) => `add-on ${r.name}`)]
       }
     },
-    { name: 'harness files', wrote: ({ envId }) => harnessSync.wroteBy(envId) }
+    { name: 'harness files', wrote: ({ envId }) => harnessSync.wroteBy(envId) },
+    // Update all (fleet/wants.ts): its want, the wants it asked for and the versions held after its failures.
+    { name: 'fleet wants', drop: ({ envId }) => fleetWantsRef?.drop(envId) }
   ]
   const farewell = new Farewell(db, {
     bindings: deviceBindings,
@@ -2696,6 +2718,18 @@ export async function startServer(
       })
     : null
   syncPolicyBookRef = syncPolicyBook
+  // Update all (fleet/wants.ts): every computer's want, kept on the box alone; a computer reads its own and reports.
+  const fleetWants = build.headless
+    ? new FleetWantsBook({
+        store,
+        self: environmentId,
+        kindOf: (envId) => kindOfRef?.(envId) ?? null,
+        online: (envId) => hostRelay.hosts().some((h) => h.environmentId === envId && h.link === 'up'),
+        push: (envId, frame) => peerCalls.push(envId, frame),
+        selfMoved: () => void convergeRef?.kick()
+      })
+    : null
+  fleetWantsRef = fleetWants
   // The computer behind a socket, by its link or its key; null for his phone, a browser or this host's own socket.
   const callerSeen = (principal: Principal, connection: number, strict = false) =>
     policyCallerOf(
@@ -3977,7 +4011,64 @@ export async function startServer(
         setting: updateIdleSetting
       })
     : null
-  options.updater?.onChange(() => hostFacts.docketMoved())
+  options.updater?.onChange(() => {
+    hostFacts.docketMoved()
+    convergeRef?.nudge()
+  })
+  // Update all (fleet/converge.ts): this computer brings itself to its want. Docket by the updater on a Mac or PC and by
+  // the deploy on the box; agent apps by K2's update. The want and the reports are the box's (its own book there).
+  const fleetDeployId = (wantId: string): string => `fleet-${wantId}`
+  const fleetDocket: DocketPort | null = fleetWants
+    ? {
+        target: async (wantId) => {
+          const s = hostJobs.deploy.status()
+          return s.id === fleetDeployId(wantId) && s.phase === 'done' && s.exit === 0 ? null : 'master'
+        },
+        failure: (wantId) => {
+          const s = hostJobs.deploy.status()
+          return s.id === fleetDeployId(wantId) && s.phase === 'done' && s.exit !== 0 ? { why: s.last ?? `The deploy ended with ${s.exit}` } : null
+        },
+        start: async (_when, wantId) => {
+          if (!hostJobs.deploy.installed()) return 'unavailable'
+          await hostJobs.deploy.deploy('master', fleetDeployId(wantId))
+          return 'started'
+        },
+        unavailable: "The box's deploy is not installed"
+      }
+    : updateIdle?.state().offered
+      ? {
+          target: () => updateIdle.target(),
+          failure: () => updateIdle.failure(),
+          start: async (when) => {
+            const outcome = await updateIdle.update(when)
+            return outcome === 'current' || outcome === 'unavailable' ? outcome : 'started'
+          }
+        }
+      : null
+  const converge = new Converge({
+    environmentId,
+    store,
+    boot: `${process.pid}-${bootAt}`,
+    read: async () => {
+      if (fleetWants) return fleetWants.list(null, environmentId)
+      const home = policyHome()
+      return home ? await home.request<FleetWants>('fleet.wants', {}).catch(() => null) : null
+    },
+    report: async (r) => {
+      if (fleetWants) return fleetWants.report(environmentId, r)
+      const home = policyHome()
+      if (!home) throw new Error('the box is out of reach')
+      await home.request('fleet.report', r)
+    },
+    docket: fleetDocket,
+    apps: {
+      row: async (id) => (await runDoctor({ updates: true }))[id] ?? { found: false },
+      update: (id, when) => heldUpdates.update(id, when)
+    }
+  })
+  convergeRef = converge
+  // The box looks at its own want once it is up; a computer at each link-up to its box and on the box's word.
+  if (fleetWants) setTimeout(() => void converge.kick(), 10_000).unref?.()
   hostFacts.start()
   checkouts.start()
   admission.start()
@@ -7004,6 +7095,35 @@ export async function startServer(
             }
             const computers = syncPolicyBook.list(caller, env)
             sendFrame({ id: req.id, ok: true, result: { computers } })
+            break
+          }
+          case 'fleet.wants':
+          case 'fleet.update.run':
+          case 'fleet.update.cancel': {
+            // Kept on the box; another computer asks its box with its own key, a press only for its own window.
+            if (!fleetWants) {
+              const refused = req.method === 'fleet.wants' ? null : forwardRefusal(req.method, principal.kind === 'local' && !principal.thread)
+              if (refused) throw new Error(refused)
+              const home = policyHome()
+              if (!home) throw new Error(`${req.method}: the box is out of reach`)
+              sendFrame({ id: req.id, ok: true, result: await home.request(req.method, req.params ?? {}) })
+              break
+            }
+            // The same caller rule as a sync option's set: a key paired as his phone is the phone, any other unplaced
+            // key an old full key, refused; this host's own socket is the box, which never presses.
+            const caller = policyCallerRef!(principal, connection)
+            const asker = { caller, env: callerEnvOf(principal, connection) }
+            if (req.method === 'fleet.update.run') sendFrame({ id: req.id, ok: true, result: fleetWants.run(asker, req.params.targets) })
+            else if (req.method === 'fleet.update.cancel') sendFrame({ id: req.id, ok: true, result: fleetWants.cancel(asker, req.params.environmentId, req.params.item) })
+            else sendFrame({ id: req.id, ok: true, result: fleetWants.list(principal.kind === 'local' ? null : caller, asker.env) })
+            break
+          }
+          case 'fleet.report': {
+            // A computer's word on its own want, over its own registered link alone.
+            const from = peerCalls.environmentOf(connection)
+            if (!fleetWants || !from) throw new Error("forbidden: fleet.report is a computer's word to its box")
+            fleetWants.report(from, req.params)
+            sendFrame({ id: req.id, ok: true, result: { ok: true } })
             break
           }
           case 'userServers.get':

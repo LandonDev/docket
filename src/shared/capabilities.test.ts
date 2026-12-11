@@ -260,6 +260,10 @@ describe('METHOD_CAPABILITY', () => {
         'sync.now',
         // A row of sync options (shared/syncPolicy.ts): what a computer takes of the box's.
         'sync.policy.set',
+        // Update all (fleet/wants.ts): a press and its cancel, and a computer's word on its own want.
+        'fleet.update.run',
+        'fleet.update.cancel',
+        'fleet.report',
         // A Mac bridge call one of his computers sends another through the box (lane N3, remote/bridgeForward.ts).
         'bridge.forward',
         'skills.remove',

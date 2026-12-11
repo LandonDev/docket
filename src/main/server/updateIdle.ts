@@ -86,6 +86,20 @@ export class UpdateIdle {
     return 'fetching'
   }
 
+  /** The version an update brings (Update all, fleet/converge.ts): what is on its way, else the feed's newer release;
+   *  null when this build is the newest. */
+  async target(): Promise<string | null> {
+    const fact = this.deps.updater.fact()
+    if (fact && fact.phase !== 'failed') return fact.version ?? 'the newest'
+    return this.deps.updater.newest()
+  }
+
+  /** Why the last install or download failed, and of what; null when it did not. */
+  failure(): { version?: string; why?: string } | null {
+    const fact = this.deps.updater.fact()
+    return fact?.phase === 'failed' ? { ...(fact.version ? { version: fact.version } : {}), ...(fact.why ? { why: fact.why } : {}) } : null
+  }
+
   /** `host.restart`: Docket again, its threads resuming after the boot. */
   restart(): void {
     this.later(() => this.deps.updater.restart())

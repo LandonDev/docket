@@ -20,8 +20,8 @@ import { IdleUpdateRow } from "./computers/IdleUpdateRow";
 
 /**
  * Settings › Updates (docs/agents/settings.md "This Mac"): Docket on this Mac, with the updater's one button, its
- * release notes, the computer it takes quick updates from and Update when idle; then one row to the Computers place, where each other
- * computer's page has its version and its Update…. Desktop only: the page at /ui updates with the computer that serves it.
+ * release notes, the computer it takes quick updates from and Update when idle; then one row to the Computers place's
+ * Updates view, every computer's Docket and agent apps with Update all…. Desktop only: the page at /ui updates with the computer that serves it.
  */
 export function UpdatesPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string, markdown?: string) => void }) {
   const local = useHost(LOCAL_ENVIRONMENT_ID);
@@ -190,7 +190,7 @@ function OtherComputers() {
   if (others.length === 0) return null;
   return (
     <SettingSection of="updates.others">
-      <SettingRow id="updates.others" onOpen={() => shell.openComputers("overview")} openLabel="Other computers" />
+      <SettingRow id="updates.others" onOpen={() => shell.openComputers("updates")} openLabel="Every computer" />
     </SettingSection>
   );
 }

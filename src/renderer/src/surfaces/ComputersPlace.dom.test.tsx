@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { within, act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { OverviewHost } from "./computers/Overview";
 
 /**
@@ -16,6 +16,7 @@ vi.mock("./ComputersView", async (original) => ({
   ...(await original<typeof import("./ComputersView")>()),
   ComputersView: ({ lead }: { lead: React.ReactNode }) => <div data-testid="screens">{lead}</div>,
 }));
+vi.mock("./computers/UpdatesView", () => ({ UpdatesView: ({ header }: { header: (end: unknown) => unknown }) => <div data-testid="updates">{header(<button>Update all…</button>) as never}</div> }));
 vi.mock("./settings/computers/AddComputer", () => ({ AddComputerDialog: ({ onClose }: { onClose: () => void }) => <div role="dialog" aria-label="Add a computer"><button onClick={onClose}>Close</button></div> }));
 
 const { ComputersPlace } = await import("./ComputersPlace");
@@ -37,10 +38,18 @@ describe("the Computers place", () => {
   it("opens on Overview with its name, the view choice and Add a computer…", () => {
     draw();
     expect(screen.getByRole("heading", { name: "Computers" })).toBeTruthy();
-    expect(screen.getByRole("group", { name: "View" }).textContent).toBe("OverviewScreensSync");
+    expect(screen.getByRole("group", { name: "View" }).textContent).toBe("OverviewScreensSyncUpdates");
     expect(screen.getByRole("region", { name: "Computers" }).querySelector("[data-overview-host=local]")?.textContent).toContain("This Mac");
     fireEvent.click(screen.getByRole("button", { name: "Add a computer…" }));
     expect(screen.getByRole("dialog", { name: "Add a computer" })).toBeTruthy();
+  });
+
+  it("goes to Updates on his pick, with Update all… at the header's end", () => {
+    draw();
+    fireEvent.click(screen.getByRole("button", { name: "Updates" }));
+    expect(shellStore.getState().computersView).toBe("updates");
+    expect(within(screen.getByTestId("updates")).getByRole("button", { name: "Update all…" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a computer…" })).toBeNull();
   });
 
   it("goes to Screens on his pick, the choice still at the header's start, and keeps it", () => {

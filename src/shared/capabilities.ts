@@ -528,6 +528,12 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // Sync options (shared/syncPolicy.ts, remote/syncPolicy.ts): kept on the box; a set is also a row of mayAct.
   'sync.policy.get': 'read',
   'sync.policy.set': 'admin',
+  // Update all (shared/fleetWant.ts, fleet/wants.ts): wants kept on the box; a press is also a row of mayAct, a report a
+  // computer's own link alone.
+  'fleet.wants': 'read',
+  'fleet.update.run': 'admin',
+  'fleet.update.cancel': 'admin',
+  'fleet.report': 'admin',
   // Code-only updates (contract-code.ts): the pack script's word and This Mac's switch stay on the loopback socket; a Mac asks a host for the pack as admin.
   'code.announce': 'local',
   'code.latest': 'admin',
@@ -796,7 +802,9 @@ export const DEVICE_METHODS: ReadonlySet<string> = new Set([
   'devices.ack',
   'devices.ticket',
   'devices.run',
-  'devices.rekeyStep'
+  'devices.rekeyStep',
+  // its own want's outcome (fleet/wants.ts): a managed or given computer takes Docket's updates too
+  'fleet.report'
 ])
 
 /** All a pending key's socket may call (it reaches `/api/setup/*` over HTTP). */

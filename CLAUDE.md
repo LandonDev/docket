@@ -14,9 +14,9 @@ docs/agents/prompt-overhead.md). A new subject's long account goes in
   (the Publish button's script exiting green in the app, the box's
   `release-available` after its deploy) is fetched that second
   (src/main/update.ts `selfUpdate`, rules in updateTrigger.ts). It installs
-  on his Restart, when idle two minutes with Update when idle on, or on
-  another of his computers' word (`host.update`, server/updateIdle.ts;
-  releases.md). Its data is `~/Library/Application Support/Docket/`.
+  on his Restart, when idle two minutes with Update when idle on, on
+  another computer's word (`host.update`, server/updateIdle.ts), or as a
+  want of Update all (server/fleet/; releases.md). Its data is `~/Library/Application Support/Docket/`.
 - No signed release reaches users until `bun run release:publish` runs (see
   below). But every `release-N` the box cuts is offered to the owner's own
   Mac app as a code-only update, run after his restart ("Code-only updates"

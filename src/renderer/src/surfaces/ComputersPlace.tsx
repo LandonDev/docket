@@ -11,6 +11,7 @@ import { ComputersHeader, ComputersView } from "./ComputersView";
 import { ComputerDetail } from "./computers/ComputerDetail";
 import { OverviewPage, useOverview, type OverviewHost } from "./computers/Overview";
 import { SyncView } from "./computers/SyncView";
+import { UpdatesView } from "./computers/UpdatesView";
 import { AddComputerDialog } from "./settings/computers/AddComputer";
 
 /**
@@ -73,11 +74,18 @@ function Sync({ besideRail, onClose, onToggleSidebar, lead }: Pick<Props, "besid
   return <SyncView header={(end) => <ComputersHeader besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} lead={lead} end={end} />} />;
 }
 
+/** Updates: the place's header with Update all… at its end, over the table. */
+function Updates({ besideRail, onClose, onToggleSidebar, lead }: Pick<Props, "besideRail" | "onClose" | "onToggleSidebar"> & { lead: ReactNode }) {
+  usePageEscape(onClose, { fields: "blur" });
+  return <UpdatesView header={(end) => <ComputersHeader besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} lead={lead} end={end} />} />;
+}
+
 export function ComputersPlace({ besideRail = false, onClose, onToggleSidebar, onOpenSession, onAddWorkspace }: Props) {
   const view = useShell((s) => s.computersView);
   const page = useShell((s) => s.computerPage);
   if (page) return <ComputerDetail page={page} besideRail={besideRail} onBack={shell.closeComputerPage} onClose={onClose} onToggleSidebar={onToggleSidebar} />;
   const lead = <ViewChoice value={view} onChange={shell.showComputersView} />;
+  if (view === "updates") return <Updates besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} lead={lead} />;
   if (view === "sync") return <Sync besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} lead={lead} />;
   if (view === "screens") return <ComputersView besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenSession} lead={lead} />;
   return <Overview besideRail={besideRail} onClose={onClose} onToggleSidebar={onToggleSidebar} onAddWorkspace={onAddWorkspace} lead={lead} />;

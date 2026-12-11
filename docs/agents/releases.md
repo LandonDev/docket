@@ -341,14 +341,59 @@ the pressing window says how many pause ("2 running threads pause about a minute
 waiting, installing, failed with the updater's words, from `docketUpdateOf`; `whenIdle` is the setting, absent where
 the computer cannot update itself), sent the moment it moves (`HostFactsCollector.docketMoved`). A Mac's or a PC's
 version row says "Ready to install 1.0.N", "Downloading 1.0.N…", "Installing 1.0.N…" or, in red, why the last install
-failed, and its Update… sends `host.update {when: 'now'}` (computers/update.ts `useComputerUpdate`, built so K3's
-Updates view can take the rows). A computer from before D2 has no `whenIdle` and keeps the deploy path.
+failed, and its Update… sends `host.update {when: 'now'}` (computers/update.ts `useComputerUpdate`). A computer from before D2 has no `whenIdle` and keeps the deploy path.
 
 **Proof.** `updateTrigger.test.ts` (the idle rule as a table, `planHostUpdate`, `docketUpdateOf`),
 `server/updateIdle.test.ts`, `server/hostFacts.test.ts`, `IdleUpdateRow.dom.test.tsx`, `Updates.dom.test.tsx`, and on
 a Mac `bun run script:e2e-updater --told` (host.update with nothing downloaded: fetched, installed, no click) and
 `--idle` (the setting on, the window minimized: still the old version 90 s after the download, then installed by
 itself).
+
+## Update all
+
+Lane K3 of plan two (src/shared/fleetWant.ts, src/main/server/fleet/wants.ts and converge.ts, the Computers place's
+Updates view). One press brings every computer to the newest Docket and agent apps; each computer does the work itself.
+
+- **A want.** The box keeps `fleet.wants` (one setting, so it outlives a restart): per computer `{id, docket?: {when:
+  'idle' | 'now'}, apps?: [...], asker, at}`, and the versions held after a failure. A want names no version: Docket's
+  newest is the feed's on a Mac or a PC and master on the box, an app's the newest inside the range Docket supports, so
+  no want moves a computer back (the schema is strict: a press carrying a version is refused). Only his press writes
+  one: Update all…, a row's Update…, Try again.
+- **Who may.** `fleet.update.run {targets}` and `fleet.update.cancel` are judged target by target on the box with
+  `mayAct`'s `want` row, all or nothing: the giver's window and his phone for any computer; an `own` computer for
+  itself and the other `own` ones, never the box or the giver; nobody else. Agent apps are also its `manage` row, so a
+  given or managed computer takes Docket alone. A computer forwards its window's press to the box with its own key,
+  never a thread's. `fleet.wants` reads them (the giver and the phone all, an `own` computer its own and the `own`
+  ones', any other its own); `fleet.report` is a computer's word on its own want, over its own link only.
+- **Each computer brings itself there** (`Converge`): it reads its want at link-up, on the box's `fleet.want` push, when
+  its updater moves and every minute while one waits; Docket through `host.update`'s engine (`UpdateIdle.target`,
+  `failure`) on a Mac or a PC and through `host.deploy master` on the box (its run named `fleet-<want id>`); agent apps
+  through K2's `HeldUpdates`, which on Windows waits for the app's threads (`now` pauses them). Each item it reports:
+  met or skipped (not installed, updated by hand, a dev build) clears it; failed clears it and holds that version on
+  every other computer until he presses again (`fleet.wants`' `holds`). An ask is kept across the restart it causes
+  (`fleet.asked`): a Docket that is still behind after three boots is reported failed ("It did not install").
+- **Order.** Docket goes on the other computers first, then the box, then the computer he pressed from, so the view
+  lasts; the box holds a want `gated` until those before it settle, and a computer before it that is offline, or has
+  not settled in 30 minutes, holds nobody. An offline computer keeps its want and takes it when it is back. Agent apps
+  go at once.
+- **Remove** drops the removed computer's want, every want it asked for and what it held (a Farewell hook).
+
+**The view.** Computers → Updates (docs/DESIGN.md "Computers"): a row a computer, a column Docket and each agent app
+some computer has, the newer version after an arrow, "Not installed", a manual install's command behind a press with
+Copy, the spinner while a want is open with where it stands in its tip, "Held: 1.0.515 failed on Mac mini" with Try
+again on the other rows, Cancel while a want is open. Update all… and a row's Update… open one dialog
+(UpdateAllDialog.tsx) drawn from `planUpdate`: what changes on each computer, what is skipped and why, how many running
+threads pause and where, and "Docket installs: When idle / Now". Settings → Updates keeps this Mac's updater and
+opens the view from its Every computer row.
+
+**Proof.** `fleetWant.test.ts` (offline, manual, past the range, a managed computer's limits, the order, an `own`
+caller's want for the box or the giver refused, no way to name a version), `fleet/wants.test.ts` (kept across a
+restart, dropped at Remove, cleared when met, the order, a hold), `fleet/converge.test.ts`, `lib/updatesView.test.ts`,
+`UpdatesView.dom.test.tsx`, and `bun run script:e2e-fleet-update`: the real book, converge, `UpdateIdle` and
+`HeldUpdates` in one process for a box, two Macs and a Windows PC over a JSON link with fake installers (15 checks: one
+press, all arrive in order; the PC offline catches up, Codex waiting for its thread; an `own` press for the box refused;
+a failed release held, then installed on a second press; the wants outlive the box's restart and go at Remove). A run on
+built isolated instances is still to do.
 
 ## The build's heap
 

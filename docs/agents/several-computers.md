@@ -1036,6 +1036,17 @@ install" or why the last install failed. The switch's home is that computer's ow
 updates itself. The rules and the proof are in releases.md "Update when idle, and from another computer"; Windows'
 silent install is G4's.
 
+## Update all
+
+Lane K3. "Update all…" in the Computers place's Updates view writes a want for each computer on the box
+(`fleet.update.run`, a row of `mayAct`'s `want`: any computer from the giver's window and the phone, `own` ones from an
+`own` computer, never the box or the giver from one; agent apps also need its `manage` row, so a given or managed
+computer takes Docket alone). A want names no version, only the newest. Each computer reads its own and brings itself
+there (fleet/converge.ts): Docket by `host.update`'s engine, the box by its deploy, agent apps by K2's update; the
+others go first, then the box, then the computer he pressed in; an offline one takes it on return; a version that
+failed on one is held on the rest until he presses again. Remove drops its wants. The whole account is releases.md
+"Update all".
+
 ## Ready for work
 
 What a computer has and lacks to run threads with nobody at it: a section "Ready for work" on each computer's

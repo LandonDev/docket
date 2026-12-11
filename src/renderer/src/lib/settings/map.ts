@@ -114,8 +114,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("updates.notes", "updates", "", "Release notes", "here", "none", ["General › About › Release notes"], "act"),
   e("updates.quick", "updates", "", "Quick updates from", "app", "host", ["Hosts › Release › Code updates"]),
   e("updates.idle", "updates", "", "Update when idle", "here", "host", []),
-  // Each other computer's version is on its own page in the Computers place: this row opens the place.
-  e("updates.others", "updates", "", "Other computers", "computer", "none", ["Updates › Other computers"], "open"),
+  // Every computer's Docket and agent apps are the Computers place's Updates view: this row opens it.
+  e("updates.others", "updates", "", "Every computer", "computer", "none", ["Updates › Other computers"], "open"),
 
   e("appshots.on", "appshots", "", "Appshots", "here", "host", [`Appshots › Double-${MAC_COMMAND} capture`]),
   e("appshots.into", "appshots", "", "Add the window to", "here", "host", ["Appshots › Destination"]),
