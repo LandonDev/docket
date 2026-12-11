@@ -1,5 +1,5 @@
 import type { ServerPush } from "@server/shared/contract";
-import type { WireProfile } from "@server/shared/wire";
+import type { EventsPage, WireProfile } from "@server/shared/wire";
 import { openStamps } from "../openStamps";
 import { ConnectionLostError, READ_TIMEOUT_MS, SLOW_MS, TimeoutError, type RequestOptions, type Transport } from "./transport";
 
@@ -59,6 +59,8 @@ export type Link = {
   /** `first`: called ahead of the listeners without it, so its asks are the new socket's first frames. */
   onOpen(listener: () => void, options?: { first?: boolean }): () => void;
   onClose(listener: () => void): () => void;
+  /** The page the live socket's URL asked the host to push (Transport.given), or null when there is none. */
+  given?(sessionId: string, afterSeq: number): Promise<EventsPage | null> | null;
 };
 
 export class EnvLink implements Link {
@@ -148,6 +150,10 @@ export class EnvLink implements Link {
 
   pendingMethods(): string[] {
     return this.session?.pendingMethods() ?? [];
+  }
+
+  given(sessionId: string, afterSeq: number): Promise<EventsPage | null> | null {
+    return this.session?.given(sessionId, afterSeq) ?? null;
   }
 
   onPush(listener: (push: ServerPush) => void): () => void {

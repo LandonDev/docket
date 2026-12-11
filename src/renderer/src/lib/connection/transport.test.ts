@@ -295,3 +295,61 @@ describe("Transport", () => {
     expect(await t.request("x").catch((e: unknown) => e)).toBeInstanceOf(ConnectionLostError);
   });
 });
+
+describe("Transport: the resume its URL asked for", () => {
+  const URL_ASK = "wss://box.example/ws?ticket=abc&resumeSession=s1&resumeAfter=12&resumeTs=99";
+  const PAGE = { rows: [], moreBefore: false, moreAfter: false, reset: false, subscribed: true };
+  async function remote(features: string[] = ["resume.push"], url = URL_ASK) {
+    const t = new Transport(url, "remote", { socket: (u) => new FakeSocket(u), helloTimeoutMs: 1000 });
+    const p = t.open();
+    const ws = FakeSocket.instances[FakeSocket.instances.length - 1];
+    ws.receive({ ...HELLO, features });
+    await p;
+    return { t, ws };
+  }
+
+  it("gives the pushed page to the matching resume once, and still hands the push on", async () => {
+    const { t, ws } = await remote();
+    const pushes: unknown[] = [];
+    t.onPush((p) => pushes.push(p));
+    const given = t.given("s1", 12);
+    expect(given).not.toBeNull();
+    ws.receive({ push: "resume", sessionId: "s1", page: PAGE });
+    expect(await given).toEqual(PAGE);
+    expect(pushes).toEqual([{ push: "resume", sessionId: "s1", page: PAGE }]);
+    expect(t.given("s1", 12)).toBeNull();
+  });
+
+  it("a page pushed before the resume asks is kept for it", async () => {
+    const { t, ws } = await remote();
+    ws.receive({ push: "resume", sessionId: "s1", page: PAGE });
+    expect(await t.given("s1", 12)).toEqual(PAGE);
+  });
+
+  it("nothing to wait for: another thread or cursor, a host without resume.push, a local socket, no ask on the URL", async () => {
+    expect((await remote()).t.given("s2", 12)).toBeNull();
+    expect((await remote()).t.given("s1", 11)).toBeNull();
+    expect((await remote([])).t.given("s1", 12)).toBeNull();
+    expect((await remote(["resume.push"], "wss://box.example/ws?ticket=abc")).t.given("s1", 12)).toBeNull();
+    const local = new Transport(URL_ASK, "local", { socket: (u) => new FakeSocket(u), helloTimeoutMs: 1000 });
+    expect(local.given("s1", 12)).toBeNull();
+  });
+
+  it("a refusal, a close or the wait running out gives null, and the caller asks as before", async () => {
+    const refused = await remote();
+    const a = refused.t.given("s1", 12);
+    refused.ws.receive({ push: "resume", sessionId: "s1", refused: "no read" });
+    expect(await a).toBeNull();
+
+    const closed = await remote();
+    const b = closed.t.given("s1", 12);
+    closed.ws.drop(1006);
+    expect(await b).toBeNull();
+
+    const slow = await remote();
+    const c = slow.t.given("s1", 12, 500);
+    vi.advanceTimersByTime(500);
+    expect(await c).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

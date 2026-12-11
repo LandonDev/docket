@@ -1,4 +1,5 @@
 import type { WireProfile } from "@server/shared/wire";
+import { withResumeAsk, type ResumeAsk } from "@server/shared/resumeAsk";
 import { nativePlatform, thisDesktopName } from "../native";
 import { EnvLink } from "./link";
 import { afterOpen } from "../tcserver/openPhase";
@@ -52,8 +53,15 @@ export class ConnectionRegistry {
   private visible = false;
   private statusListeners = new Set<() => void>();
   private linkListeners = new Set<(link: EnvLink, event: LinkEvent) => void>();
+  /** The thread a key's next dial asks the host to resume (the session store's `resumeHint`). */
+  private resumeHint: ((environmentId: string) => ResumeAsk | null) | null = null;
 
   constructor(private readonly options: RegistryOptions = {}) {}
+
+  /** What each key's dial asks the host to push after its hello: the thread on screen, from its cursor. */
+  setResumeHint(hint: ((environmentId: string) => ResumeAsk | null) | null): void {
+    this.resumeHint = hint;
+  }
 
   environments(): Environment[] {
     return [...this.entries.values()].map((e) => e.environment);
@@ -139,10 +147,27 @@ export class ConnectionRegistry {
     // Only a saved key's socket can mint one (`remote.ticket`); the local and /ui links have no ticket to spare.
     // A lane through the box mints at the main process each time: its spare would be the box's own socket's.
     const keyed = environment.routes.some((r) => r.credential === "key") && !environment.via;
+    // A key's dial names the thread on screen and its cursor (src/shared/resumeAsk.ts): the host pushes its page
+    // right after the hello. Read at each dial, so the cursor is the one the store holds then.
+    const hinted = (url: string): string => {
+      const ask = this.resumeHint?.(environment.id);
+      return ask ? withResumeAsk(url, ask) : url;
+    };
     return new Supervisor({
       environment,
-      spare: keyed ? spare : undefined,
-      resolveUrl: (route) => this.resolveUrl(environment, route),
+      spare: keyed
+        ? {
+            url: (route) => {
+              const url = spare.url(route);
+              return url && hinted(url);
+            },
+            spent: () => spare.spent(),
+          }
+        : undefined,
+      resolveUrl: async (route) => {
+        const url = await this.resolveUrl(environment, route);
+        return keyed && route.credential === "key" ? hinted(url) : url;
+      },
       profileFor: (route) => this.profileFor(environment, route),
       transport: this.options.transport,
       clock: this.options.clock,

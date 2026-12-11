@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EventRow } from '@shared/events'
 import { openDb, Store, TailWalk, tailStart } from './db'
 import { SessionRegistry } from './sessions'
-import { eventsPage, sessionEvents } from './wire'
+import { eventsPage, frameJson, serveResume, sessionEvents } from './wire'
 import { EventReader } from './dbWorkers'
 import { RESUME_ROWS } from '@shared/wireBudgets'
 
@@ -190,4 +190,114 @@ describe('session.events refuses an id this host does not show', () => {
     await expect(ask(moved.id, 'remote')).rejects.toThrow('unknown session')
     await expect(ask(landing.id, 'local')).rejects.toThrow('unknown session')
   })
+})
+
+describe('serveResume: the page a connect URL asked for, pushed after the hello', () => {
+  type Sent = { kind: 'push'; push: unknown } | { kind: 'row'; seq: number } | { kind: 'subscribe' }
+  const io = (opts: { refused?: string | null; open?: () => boolean; during?: () => void } = {}) => {
+    const sent: Sent[] = []
+    let holds = 0
+    return {
+      sent,
+      holds: () => holds,
+      io: {
+        host: registry,
+        refusal: async () => opts.refused ?? null,
+        hold: (sessionId: string) => {
+          holds++
+          const rows: EventRow[] = []
+          const off = registry.subscribe(sessionId, (row) => rows.push(row))
+          opts.during?.()
+          return () => {
+            off()
+            return rows
+          }
+        },
+        open: opts.open ?? (() => true),
+        send: (push: unknown) => sent.push({ kind: 'push', push }),
+        emit: (row: EventRow) => sent.push({ kind: 'row', seq: row.seq }),
+        subscribe: () => sent.push({ kind: 'subscribe' })
+      }
+    }
+  }
+
+  it('sends the page, then the rows appended during its read, then subscribes', async () => {
+    const { id: sessionId } = await registry.create({ cwd: root })
+    for (let i = 0; i < 4; i++) registry.append(sessionId, { type: 'user-text', text: `row ${i}` })
+    const late = () => registry.append(sessionId, { type: 'user-text', text: 'during the read' })
+    const { io: given, sent } = io({ during: late })
+    await serveResume({ sessionId, afterSeq: 2 }, given)
+    const first = sent[0] as { kind: 'push'; push: { push: string; page: EventsPage } }
+    expect(first.push.push).toBe('resume')
+    expect(first.push.page.subscribed).toBe(true)
+    const pageSeqs = first.push.page.rows.map((r) => r.seq)
+    expect(pageSeqs[0]).toBe(3)
+    // The row appended during the read is in the page and not sent again; one appended after the read comes behind it.
+    expect(pageSeqs).toEqual([3, 4, 5])
+    expect(sent.filter((s) => s.kind === 'row')).toEqual([])
+    expect(sent.at(-1)).toEqual({ kind: 'subscribe' })
+  })
+
+  it('a refusal or an unknown thread sends the refusal and subscribes to nothing', async () => {
+    const { id: sessionId } = await registry.create({ cwd: root })
+    const refused = io({ refused: 'no read' })
+    await serveResume({ sessionId, afterSeq: 0 }, refused.io)
+    expect(refused.sent).toEqual([{ kind: 'push', push: { push: 'resume', sessionId, refused: 'no read' } }])
+    expect(refused.holds()).toBe(0)
+    const unknown = io()
+    await serveResume({ sessionId: 'nope', afterSeq: 1 }, unknown.io)
+    expect(unknown.sent).toHaveLength(1)
+    expect(unknown.sent[0]).toMatchObject({ kind: 'push', push: { push: 'resume', sessionId: 'nope' } })
+    expect((unknown.sent[0] as { push: { refused?: string } }).push.refused).toBeTruthy()
+  })
+
+  it('a socket closed during the read gets nothing', async () => {
+    const { id: sessionId } = await registry.create({ cwd: root })
+    registry.append(sessionId, { type: 'user-text', text: 'row' })
+    let open = true
+    const closed = io({ open: () => open, during: () => (open = false) })
+    await serveResume({ sessionId, afterSeq: 0 }, closed.io)
+    expect(closed.sent).toEqual([])
+  })
+
+  it('frameJson writes the push as JSON.stringify would', async () => {
+    const { id: sessionId } = await registry.create({ cwd: root })
+    registry.append(sessionId, { type: 'user-text', text: 'row' })
+    const page = (await sessionEvents(registry, { sessionId, afterSeq: 0, subscribe: true }, 'remote', vi.fn())) as EventsPage
+    const push = { push: 'resume' as const, sessionId, page }
+    expect(JSON.parse(frameJson(push))).toEqual(JSON.parse(JSON.stringify(push)))
+    const bare = { push: 'resume' as const, sessionId, page: { rows: [] } as unknown as EventsPage }
+    expect(JSON.parse(frameJson(bare))).toEqual({ push: 'resume', sessionId, page: { rows: [] } })
+    expect(JSON.parse(frameJson({ push: 'resume', sessionId, refused: 'x' }))).toEqual({ push: 'resume', sessionId, refused: 'x' })
+  })
+})
+
+it('serveResume sends a row appended after the read behind the page, before it subscribes', async () => {
+  const { id: sessionId } = await registry.create({ cwd: root })
+  for (let i = 0; i < 3; i++) registry.append(sessionId, { type: 'user-text', text: `row ${i}` })
+  const sent: string[] = []
+  let off: () => void = () => {}
+  const rows: EventRow[] = []
+  // The host appends a row once the read is done, before the page goes out.
+  const host = {
+    knows: (id: string) => registry.knows(id),
+    eventsAsync: (async (id: string, opts: never) => {
+      const page = await registry.eventsAsync(id, opts)
+      registry.append(sessionId, { type: 'user-text', text: 'after the read' })
+      return page
+    }) as typeof registry.eventsAsync
+  }
+  await serveResume({ sessionId, afterSeq: 1 }, {
+    host,
+    refusal: async () => null,
+    hold: (id) => {
+      off = registry.subscribe(id, (row) => rows.push(row))
+      return () => (off(), rows)
+    },
+    open: () => true,
+    send: (push) => sent.push(`page ${(push as { page: EventsPage }).page.rows.map((r) => r.seq).join(',')}`),
+    emit: (row) => sent.push(`row ${row.seq}`),
+    subscribe: () => sent.push('subscribe')
+  })
+  expect(sent).toEqual(['page 2,3', 'row 4', 'subscribe'])
 })

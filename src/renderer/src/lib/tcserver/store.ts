@@ -19,6 +19,7 @@ import {
 import { modeForPolicy } from "./access";
 import { applyRowBody, emptyFold, FoldBuilder, foldEvent, foldOptimisticUser, reconcilePending, sealSegment, type FoldState } from "./fold";
 import type { EventsPage, SessionChanges, SessionPage } from "@server/shared/wire";
+import type { ResumeAsk } from "@server/shared/resumeAsk";
 import type { MirrorCursor, MirrorHost } from "@server/shared/launchMirror";
 import { HISTORY_PAGE_ROWS } from "@server/shared/wireBudgets";
 import type { ContextUsage } from "../contextUsage";
@@ -597,6 +598,16 @@ class SessionStore {
     return id === this.shownSource() || this.drawn.has(id);
   }
 
+  /** What a key's dial to `environmentId` asks its host to push after the hello (src/shared/resumeAsk.ts): the
+   *  focused pane's thread when it is loaded there, from the cursor its replay would ask from. A cold open (no
+   *  cursor) asks after the hello as before. */
+  resumeHint(environmentId: string): ResumeAsk | null {
+    const id = this.shownSource();
+    const entry = id ? this.entries.get(id) : undefined;
+    if (!entry?.loaded || entry.load.phase !== "loaded" || entry.meta?.environmentId !== environmentId || entry.lastSeq <= 0) return null;
+    return entry.lastTs === undefined ? { sessionId: entry.session.id, afterSeq: entry.lastSeq } : { sessionId: entry.session.id, afterSeq: entry.lastSeq, afterTs: entry.lastTs };
+  }
+
   private promoteShown(): void {
     for (const attached of this.attached.values()) attached.catchUp.promoteShown();
   }
@@ -664,9 +675,11 @@ class SessionStore {
     retry?(environmentId: string): void;
     statusOf?(environmentId: string): { lastHello: { environmentId: string } | null };
     primaryEnvironmentId?: string;
+    setResumeHint?(hint: ((environmentId: string) => ResumeAsk | null) | null): void;
   }): void {
     this.offRegistry?.();
     this.registryRef = registry;
+    registry.setResumeHint?.((environmentId) => this.resumeHint(environmentId));
     this.offRegistry = registry.onLink((link, event) => {
       if (event === "added") this.attach(link);
       else this.detach(link.environmentId);
@@ -2188,7 +2201,8 @@ class SessionStore {
     subs.add(id, this.handlersFor(entry));
     const fetch = (): Promise<unknown> =>
       Promise.all([
-        this.resumeThrough(entry, subs, tailFirst),
+        // The rows paint as they land: the queue's answer never holds them back.
+        this.resumeThrough(entry, subs, tailFirst).then(() => this.bump()),
         // The queue lives in server memory: a restart empties it, so the
         // strip refills from the list rather than keeping stale rows.
         link
@@ -2798,6 +2812,25 @@ class SessionStore {
       case "live-edit":
         this.applyLiveEdits([push]);
         break;
+      case "resume": {
+        // The host pushed the page this socket's dial asked for and subscribed the socket to the thread. Its
+        // replay takes the page (Subscriptions.resume): the open's replay of the shown thread already holds its
+        // rows; one not under way holds them now, ahead of the live rows that follow the page, and replays.
+        const entry = this.entries.get(push.sessionId);
+        if (!push.page) break;
+        if (!entry?.loaded || (entry.meta?.environmentId ?? entry.session.environmentId) !== environmentId) {
+          this.attached.get(environmentId)?.link.request("session.unsubscribe", { sessionId: push.sessionId }).catch(() => undefined);
+          break;
+        }
+        const socket = this.socketOf(entry);
+        if (entry.held && entry.heldOn === socket) break;
+        entry.held = [];
+        entry.heldOn = socket;
+        entry.resyncAt = undefined;
+        entry.resyncHold = true;
+        if (entry.replaying?.socket !== socket) void this.replayGap(entry, "resume").then(() => this.bump(), () => undefined);
+        break;
+      }
       case "event": {
         this.pushed.event += 1;
         const entry = this.entries.get(push.row.sessionId);

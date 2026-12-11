@@ -234,7 +234,7 @@ import { ActivityFeed, PushRegistry, masterCardLine } from './remote/push'
 import { deliverWebhooks, webhookPayload } from './remote/webhooks'
 import { createUiHandler } from './remote/ui'
 import { pairingOrigin, readRemoteSettings } from './remote/handlers'
-import type { SessionMeta } from '@shared/events'
+import type { EventRow, SessionMeta } from '@shared/events'
 import { writtenByOwner } from '@shared/events'
 import { openDb, Store } from './db'
 import { migrateHousePreamble, seedHousePreamble } from './projectPreamble'
@@ -475,7 +475,8 @@ import {
   resolveBuildDir
 } from './build'
 import { closeAllLiveWatchers, onLiveEdit } from './livediff'
-import { AnswerParts, carriesBytes, eventsWindowMs, frameJson, profileFor, PushCoalescer, SocketBudget, remoteDeflateOptions, sessionEvents, sessionPage } from './wire'
+import { AnswerParts, carriesBytes, eventsWindowMs, frameJson, profileFor, PushCoalescer, SocketBudget, remoteDeflateOptions, serveResume, sessionEvents, sessionPage } from './wire'
+import type { ResumeAsk } from '@shared/resumeAsk'
 import { PARTS_HELLO, readAck } from '@shared/answerParts'
 import { FocusSet } from './focus'
 import { HostFactsCollector } from './hostFacts'
@@ -4331,7 +4332,7 @@ export async function startServer(
           void workUp.then((mounted) => mounted.handle({ id: 'owner-paired', method: 'work.set', params: { enabled: true } }, LOCAL_PRINCIPAL)).catch((err) => console.warn(`[work] could not turn Work on for a linked desktop: ${err}`))
         },
         // `host` makes the socket a relayed lane to that host (remote/relay.ts).
-        attach: (ws, principal, host, peerSocket) => (host ? hostRelay.attachRelayed(ws, principal, host) : attach(ws, principal, undefined, peerSocket)),
+        attach: (ws, principal, host, peerSocket, resume) => (host ? hostRelay.attachRelayed(ws, principal, host) : attach(ws, principal, undefined, peerSocket, resume)),
         relayOnline: (id) => hostRelay.online(id),
         video: videoSockets,
         videoPublish: videoPublishing,
@@ -4412,7 +4413,13 @@ export async function startServer(
    * with the key it authenticated. Every request is gated on the
    * principal's capabilities before any handler runs.
    */
-  const attach = (ws: WebSocket, principal: Principal, profile: WireProfile = profileFor({ principal }), peerEndpointSocket = false): void => {
+  const attach = (
+    ws: WebSocket,
+    principal: Principal,
+    profile: WireProfile = profileFor({ principal }),
+    peerEndpointSocket = false,
+    resume: ResumeAsk | null = null
+  ): void => {
     const connection = ++connections
     if (peerEndpointSocket) browserPeerConnections.add(connection)
     const previewConnection = { connection }
@@ -7254,6 +7261,33 @@ export async function startServer(
       for (const off of fsWatches.values()) off()
       fsWatches.clear()
     })
+    // The thread the window's dial named, read now as its `session.events` would be (wire.ts serveResume).
+    if (resume && profile === 'remote') {
+      void serveResume(resume, {
+        host: registry,
+        refusal: async (req) => {
+          const refused = callerRefusal(req) ?? workBridgeRefusal(req.method, (req as { params?: unknown }).params, (id) => registry.get(id))
+          if (refused) return refused
+          await fenceCallerRequest(req)
+          return null
+        },
+        hold: (sessionId) => {
+          const held: EventRow[] = []
+          const off = registry.subscribe(sessionId, (row) => held.push(row))
+          return () => {
+            off()
+            return held
+          }
+        },
+        open: () => ws.readyState === ws.OPEN,
+        send: sendFrame,
+        emit: (row) => {
+          countPush('event')
+          emitPush({ push: 'event', row })
+        },
+        subscribe: () => subscribeSocket(resume.sessionId)
+      }).catch((err) => console.warn(`[remote] resume of ${resume.sessionId} failed: ${err}`))
+    }
   }
 
   httpServer.on('upgrade', (req, socket, head) => {

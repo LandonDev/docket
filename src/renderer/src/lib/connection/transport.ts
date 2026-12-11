@@ -1,5 +1,6 @@
 import type { ServerFrame, ServerPush } from "@server/shared/contract";
-import type { WireProfile } from "@server/shared/wire";
+import type { EventsPage, WireProfile } from "@server/shared/wire";
+import { resumeAskOf, type ResumeAsk } from "@server/shared/resumeAsk";
 import { PARTS_HELLO, ackText, readPart } from "@server/shared/answerParts";
 import { kindsOf } from "@server/shared/computerKind";
 import { frameRing } from "./frameRing";
@@ -18,6 +19,21 @@ export type SocketLike = {
 export type SocketFactory = (url: string) => SocketLike;
 
 export const HELLO_TIMEOUT_MS = 10_000;
+/** How long a resume waits for the page its URL asked for (`given`) before it asks for it: a host that says
+ *  `resume.push` sends it right after the hello, so this only bounds one that was lost. */
+export const RESUME_PUSH_WAIT_MS = 8_000;
+
+type ResumePush = Extract<ServerPush, { push: "resume" }>;
+
+/** The resume a remote socket's URL asks for (src/shared/resumeAsk.ts). */
+function askOfUrl(url: string, profile: WireProfile): ResumeAsk | null {
+  if (profile !== "remote") return null;
+  try {
+    return resumeAskOf(new URL(url).searchParams);
+  } catch {
+    return null;
+  }
+}
 /** Close codes the server uses when a credential stops being good. */
 const UNAUTHORIZED_CODES = new Set([4401, 4403]);
 
@@ -165,12 +181,45 @@ export class Transport {
   /** Answers arriving in parts (src/shared/answerParts.ts), by id, and the part chars this socket holds. */
   private parts = new Map<string, { chars: number; bodies: string[] }>();
   private partChars = 0;
+  /** The thread this socket's URL asked the host to resume, its page once pushed, and who waits for it. */
+  private readonly resumeAsk: ResumeAsk | null;
+  private resumed: ResumePush | null = null;
+  private resumeClaimed = false;
+  private resumeWaiters: ((push: ResumePush | null) => void)[] = [];
 
   constructor(
     readonly url: string,
     readonly profile: WireProfile,
     private readonly options: TransportOptions = {},
-  ) {}
+  ) {
+    this.resumeAsk = askOfUrl(url, profile);
+  }
+
+  /**
+   * The page this socket's URL asked for, when it asked for `sessionId` from `afterSeq` and the host pushes it
+   * (`resume.push`): it resolves with the page, or null when the host refused it, the socket closed or the wait
+   * ran out, and the caller asks as before. Null at once when there is none to wait for. Given once.
+   */
+  given(sessionId: string, afterSeq: number, waitMs = RESUME_PUSH_WAIT_MS): Promise<EventsPage | null> | null {
+    const ask = this.resumeAsk;
+    if (!ask || this.resumeClaimed || ask.sessionId !== sessionId || ask.afterSeq !== afterSeq) return null;
+    if (this.state !== "open" || !this.hello?.features?.includes("resume.push")) return null;
+    this.resumeClaimed = true;
+    return new Promise((resolve) => {
+      if (this.resumed) return resolve(this.resumed.page ?? null);
+      const timer = setTimeout(() => resolve(null), waitMs);
+      this.resumeWaiters.push((push) => {
+        clearTimeout(timer);
+        resolve(push?.page ?? null);
+      });
+    });
+  }
+
+  private settleResume(push: ResumePush | null): void {
+    const waiters = this.resumeWaiters;
+    this.resumeWaiters = [];
+    for (const w of waiters) w(push);
+  }
 
   /** Open the socket and wait for its hello. Rejects with the close reason's message. */
   open(): Promise<Hello> {
@@ -332,6 +381,10 @@ export class Transport {
         for (const w of waiters) w.resolve(this.hello);
         return;
       }
+      if (frame.push === "resume" && frame.sessionId === this.resumeAsk?.sessionId && !this.resumed) {
+        this.resumed = frame;
+        this.settleResume(frame);
+      }
       for (const l of this.pushListeners) l(frame);
       frameRing.note("push", frame.push, start, performance.now());
       return;
@@ -379,6 +432,7 @@ export class Transport {
     const waiters = this.helloWaiters;
     this.helloWaiters = [];
     for (const w of waiters) w.reject(new Error(reason.message));
+    this.settleResume(null);
     for (const l of this.closeListeners) l(reason);
     this.closeListeners.clear();
     this.pushListeners.clear();

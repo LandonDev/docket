@@ -1927,6 +1927,9 @@ export type ServerPush =
   // (resumeAfterBoot.ts): how many, and the boot's time the toast dedupes by.
   // Sent to every open socket when the resume finishes and to each later socket after hello.
   | { push: 'boot-resume'; count: number; at: number }
+  // The page a window's dial asked for on its URL (src/shared/resumeAsk.ts), right after the hello, or why it was
+  // refused; the socket carries the thread's rows from then on. Remote window sockets only, never the phone's.
+  | { push: 'resume'; sessionId: string; page?: import('./wire').EventsPage; refused?: string }
   // Aliax accounts: the whole snapshot, whenever it is rebuilt.
   | { push: 'accounts'; snapshot: import('./accounts').AccountsSnapshot }
   // Master's release number as this host last read it from GitHub (deployDrift.ts); local sockets only.

@@ -164,6 +164,38 @@ describe("ConnectionRegistry", () => {
     expect(h.transports[0].pendingMethods()).toEqual([]);
   });
 
+  it("a key's dial names the thread on screen and its cursor, read at each dial, the spare's too; a relayed lane names none", async () => {
+    const h = harness();
+    h.registry.setVisible(true);
+    let hint: { sessionId: string; afterSeq: number; afterTs?: number } | null = { sessionId: "s1", afterSeq: 7, afterTs: 70 };
+    h.registry.setResumeHint((env) => (env === "env_box" || env === "env_mini" ? hint : null));
+    h.registry.add(localEnvironment(4000));
+    await flush();
+    expect(h.transports[0].url).toBe("ws://127.0.0.1:4000");
+    h.transports[0].answerHello();
+    await flush();
+    h.registry.add(SAVED);
+    await flush();
+    h.transports[0].requests.shift()!.resolve({ ticket: "tk_1", expiresIn: 30 });
+    await flush();
+    expect(h.transports[1].url).toBe("wss://box.example/ws?ticket=tk_1&resumeSession=s1&resumeAfter=7&resumeTs=70");
+    h.transports[1].answerHello({ ...HELLO, environmentId: "env_box" });
+    await flush();
+    markUsable();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    h.transports[1].requests.shift()!.resolve({ ticket: "tk_spare", expiresIn: 30 });
+    await flush();
+    hint = { sessionId: "s1", afterSeq: 9 };
+    h.transports[1].drop();
+    await h.clock.advance(1_000);
+    expect(h.transports[2].url).toBe("wss://box.example/ws?ticket=tk_spare&spare=1&resumeSession=s1&resumeAfter=9");
+    h.registry.add({ ...SAVED, id: "env_mini", name: "Mac mini", via: "env_box" });
+    await flush();
+    h.transports[0].requests.shift()!.resolve({ ticket: "tk_2", expiresIn: 30 });
+    await flush();
+    expect(h.transports.at(-1)!.url).toBe(`wss://box.example/ws?ticket=tk_2&${RELAY_HOST_QUERY}=env_mini`);
+  });
+
   it("a refused ticket leaves the environment unauthorized", async () => {
     const h = harness();
     h.registry.add(localEnvironment(4000));

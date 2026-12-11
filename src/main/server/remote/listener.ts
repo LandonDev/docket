@@ -23,6 +23,7 @@ import { originAliases } from '@shared/publicHosts'
 import { pairingOrigin, readRemoteSettings, writeRemoteSettings } from './handlers'
 import { SetupError, type SetupPairings } from '../devices/setupPairings'
 import { SetupClaimBodySchema, SetupCodeBodySchema } from '@shared/devices/setupLink'
+import { resumeAskOf, type ResumeAsk } from '@shared/resumeAsk'
 
 /**
  * The fixed loopback port behind the Cloudflare tunnel (plan 5jtfkIC45Cbr).
@@ -75,9 +76,10 @@ export interface RemoteListenerOptions {
   build?: BuildFacts
   /**
    * A socket for this host, or with `host` a relayed lane to that host (remote/relay.ts attachRelayed).
-   * Only origin-free ticket upgrades can carry main-process endpoint announcements.
+   * Only origin-free ticket upgrades can carry main-process endpoint announcements. `resume`: the thread the
+   * window's dial named (src/shared/resumeAsk.ts), never on a relayed lane.
    */
-  attach: (ws: WebSocket, principal: Principal & { kind: 'remote' }, host?: string, peerSocket?: boolean) => void
+  attach: (ws: WebSocket, principal: Principal & { kind: 'remote' }, host?: string, peerSocket?: boolean, resume?: ResumeAsk | null) => void
   /** A pairing just made a key for one of his own desktops (a client key with admin, not a phone's, no given computer's): F-default-allow.md row 4. */
   ownerPaired?: () => void
   /** Whether `host` is registered with the relay offer right now; a `?host=` upgrade for one that is not answers 503. */
@@ -553,7 +555,7 @@ export async function startRemoteListener(options: RemoteListenerOptions): Promi
           log(`socket closed: key ${keyId} (${principal.name})`)
         })
         log(`socket open: key ${keyId} (${principal.name}, ${principal.caps.join(',')}) from ${base.ip}${host ? ` to ${host}` : ''}`)
-        attach(ws, principal, host, Boolean(ticket && header(req, 'origin') === undefined && !principal.windowTicket))
+        attach(ws, principal, host, Boolean(ticket && header(req, 'origin') === undefined && !principal.windowTicket), host ? null : resumeAskOf(base.query))
       })
     })().catch((err) => {
       console.error('[remote] upgrade failed', err)

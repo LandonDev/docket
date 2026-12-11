@@ -120,3 +120,11 @@
   for rows after the last painted one; with `moreBefore` the head folds in
   behind them (store.launch.test.ts). The checkout restore runs behind the
   paint.
+- Before the first render main.tsx waits, at most 600 ms, for the lazy
+  chunks the shown pane draws with (`launchPaneNeeds`, `launchPanesReady`
+  in launchSnapshotHydrate.ts): the thread views for a master or any typed
+  thread (never a plain chat), the Work canvas for a Work thread, and the
+  markdown body when there are rows. The first paint then shows the pane
+  whole, never its skeleton swapped a frame later. Main's first-paint
+  wait (`FIRST_PAINT_WAIT_MS`, src/main/index.ts) is 1,200 ms when a
+  snapshot exists, so that wait fits inside it.

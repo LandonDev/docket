@@ -3,7 +3,8 @@ import { BACKPRESSURE_BYTES, noteRequest } from './stalls'
 import { PART_CHARS, UNACKED_CHARS, partEnd, partText } from '@shared/answerParts'
 import type { IncomingHttpHeaders } from 'node:http'
 import type { AgentEvent, EventRow, SessionMeta, ToolPreview } from '@shared/events'
-import type { ServerFrame, ServerPush } from '@shared/contract'
+import type { ClientRequest, ServerFrame, ServerPush } from '@shared/contract'
+import type { ResumeAsk } from '@shared/resumeAsk'
 import { isOmittedBody, type EventsPage, type OmittedBody, type SessionPage, type WireProfile } from '@shared/wire'
 import {
   BODY_HEAD_CHARS,
@@ -438,6 +439,54 @@ export async function sessionEvents(
   return params.subscribe ? built({ ...page, subscribed: true }) : page
 }
 
+/** A window's resume on its connect URL (src/shared/resumeAsk.ts), served right after the hello: the read its
+ *  `session.events` with `subscribe` would make, judged as that request (`refusal`: the key's refusals and the path
+ *  fence). The thread's live rows are held through the read; then, in one step, the `resume` push goes out, the
+ *  held rows behind it, and the socket subscribes, so no row of that thread reaches the window ahead of its page.
+ *  A socket closed meanwhile sends nothing and subscribes to nothing. */
+export async function serveResume(
+  ask: ResumeAsk,
+  io: {
+    host: EventsHost
+    refusal(req: ClientRequest): Promise<string | null>
+    /** Hold the thread's live rows from now; the function returned stops and gives them. */
+    hold(sessionId: string): () => EventRow[]
+    open(): boolean
+    send(push: ServerPush): void
+    emit(row: EventRow): void
+    subscribe(): void
+  }
+): Promise<void> {
+  const { sessionId } = ask
+  const params = { sessionId, afterSeq: ask.afterSeq, ...(ask.afterTs !== undefined ? { afterTs: ask.afterTs } : {}), subscribe: true, shown: true }
+  const req = { id: 'resume', method: 'session.events', params } as ClientRequest
+  const refuse = (refused: string): void => {
+    if (io.open()) io.send({ push: 'resume', sessionId, refused })
+  }
+  let refused: string | null
+  try {
+    refused = await io.refusal(req)
+  } catch (err) {
+    refused = err instanceof Error ? err.message : String(err)
+  }
+  if (refused) return refuse(refused)
+  const release = io.hold(sessionId)
+  let page: EventsPage
+  try {
+    page = (await sessionEvents(io.host, params, 'remote', () => {})) as EventsPage
+  } catch (err) {
+    release()
+    return refuse(err instanceof Error ? err.message : String(err))
+  }
+  const held = release()
+  if (!io.open()) return
+  io.send({ push: 'resume', sessionId, page })
+  // A row the read already put in the page is not sent twice.
+  const last = page.rows.at(-1)?.seq ?? 0
+  for (const row of held) if (row.seq > last) io.emit(row)
+  io.subscribe()
+}
+
 /** Pages of rows built here: the answer is put together from each row's shared JSON (frameJson). */
 const builtPages = new WeakSet<EventsPage>()
 function built(page: EventsPage): EventsPage {
@@ -604,6 +653,12 @@ export function frameJson(frame: ServerFrame): string {
       return `{"push":"event","row":${jsonOf(frame.row)}}`
     case 'events':
       return `{"push":"events","sessionId":${JSON.stringify(frame.sessionId)},"rows":[${frame.rows.map(jsonOf).join(',')}]}`
+    case 'resume': {
+      if (!frame.page) return JSON.stringify(frame)
+      const { rows, ...rest } = frame.page
+      const tail = JSON.stringify(rest).slice(1)
+      return `{"push":"resume","sessionId":${JSON.stringify(frame.sessionId)},"page":{"rows":[${rows.map(jsonOf).join(',')}]${tail === '}' ? '' : ','}${tail}}`
+    }
     default:
       return JSON.stringify(frame)
   }

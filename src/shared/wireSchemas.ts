@@ -2408,7 +2408,8 @@ export const FarAsksPushSchema = push('macBridge.far', { asks: z.array(FarAskSch
  * peer-link pushes (`account`, `accounts-removed`, `asker-removed`, `memory.nudge`, `harness.nudge`,
  * `release-available`, `live-work`, `peer.call`, `peer.identity`), the Mac's own renderer's
  * (`macBridge.request`, `macBridge.resolved`), `deploy-master`,
- * `file-event` and `sync`; a client that meets one keeps it as unknown.
+ * `file-event`, `sync` and `resume` (a desktop window's dial asks it, never the phone's); a client that meets one
+ * keeps it as unknown.
  */
 export const RemotePushSchema = z.discriminatedUnion('push', [
   HelloPushSchema,

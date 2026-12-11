@@ -254,6 +254,47 @@ describe("Subscriptions", () => {
     expect(link.pendingOf("session.events")).toEqual([{ sessionId: "s1", afterSeq: 6 }]);
   });
 
+  it("a remote resume from the cursor its socket's URL named takes the pushed page and asks nothing", async () => {
+    const link = new FakeLink("remote");
+    const asked: [string, number][] = [];
+    const page = { rows: [row(8), row(9)], moreBefore: false, moreAfter: false, reset: false, subscribed: true };
+    Object.assign(link, { given: (id: string, after: number) => (asked.push([id, after]), Promise.resolve(page)) });
+    const subs = new Subscriptions(link);
+    const a = owner(7);
+    subs.add("s1", a.handlers);
+    await subs.resume("s1");
+    expect(asked).toEqual([["s1", 7]]);
+    expect(link.calls).toEqual([]);
+    expect(a.log).toEqual(["begin", "page reset=false rows=8,9", "end"]);
+    expect(subs.isLive("s1")).toBe(true);
+  });
+
+  it("no page pushed (a refusal, a lost push, an older host): the resume asks as before, subscribing inside it", async () => {
+    const link = new FakeLink("remote");
+    Object.assign(link, { given: () => Promise.resolve(null) });
+    const subs = new Subscriptions(link);
+    const a = owner(7);
+    subs.add("s1", a.handlers);
+    const p = subs.resume("s1");
+    await flush();
+    expect(link.pendingOf("session.events")).toEqual([{ sessionId: "s1", afterSeq: 7, subscribe: true }]);
+    link.answer("session.events", { rows: [row(8)], moreBefore: false, moreAfter: false, reset: false, subscribed: true });
+    await p;
+    expect(a.log).toEqual(["begin", "page reset=false rows=8", "end"]);
+  });
+
+  it("a cold open never waits for a pushed page", async () => {
+    const link = new FakeLink("remote");
+    let asked = 0;
+    Object.assign(link, { given: () => (asked++, Promise.resolve(null)) });
+    const subs = new Subscriptions(link);
+    subs.add("s1", owner(0).handlers);
+    void subs.resume("s1", { tail: 300 });
+    await flush();
+    expect(asked).toBe(0);
+    expect(link.pendingOf("session.events")).toHaveLength(1);
+  });
+
   it("a remote host that predates the flag: subscribe after the page, then fold the gap, pushes held throughout", async () => {
     const link = new FakeLink("remote");
     const subs = new Subscriptions(link);

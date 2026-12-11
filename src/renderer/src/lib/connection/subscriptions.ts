@@ -221,9 +221,12 @@ export class Subscriptions {
         };
         const ask = (extra: { subscribe?: true }): Promise<EventRow[] | EventsPage> =>
           this.link.request<EventRow[] | EventsPage>("session.events", { ...params, ...extra }, { retry: false });
+        // The page this socket's dial asked the host to push (Transport.given), when it asked for this one from
+        // here: no request at all. A refusal, a lost push or a host without them asks as before.
+        const given = together && !tailFirst ? (this.link.given?.(sessionId, afterSeq) ?? null) : null;
         handlers.asked?.();
         try {
-          const first = ask(together ? { subscribe: true } : {});
+          const first = given ? given.then((pushed) => pushed ?? ask({ subscribe: true })) : ask(together ? { subscribe: true } : {});
           // A cold open past its deadline asks again at once, the first kept:
           // whichever lands first is folded, the other dropped. The second
           // goes without `subscribe` (the first asked for it), so the host

@@ -93,6 +93,25 @@ class RemoteLink implements Link {
   holdList: (() => void)[] | null = null;
   /** The host's subscriptions on this socket: one a thread, whatever asked for it. */
   subscribed = new Set<string>();
+  /** The resume this socket's URL named (Transport.given): its page waits for `pushResume`, given once. */
+  resumeAsk: { sessionId: string; afterSeq: number } | null = null;
+  private resumed: EventsPage | null = null;
+  private resumeWaiters: ((page: EventsPage) => void)[] = [];
+  given(sessionId: string, afterSeq: number): Promise<EventsPage | null> | null {
+    const ask = this.resumeAsk;
+    if (!ask || ask.sessionId !== sessionId || ask.afterSeq !== afterSeq) return null;
+    this.resumeAsk = null;
+    return this.resumed ? Promise.resolve(this.resumed) : new Promise((resolve) => this.resumeWaiters.push(resolve));
+  }
+  /** The host serves the URL's resume: the page from the cursor, the socket subscribed, the push sent. */
+  pushResume(sessionId: string, afterSeq: number): void {
+    const range = (this.events.get(sessionId) ?? []).filter((r) => r.seq > afterSeq);
+    const page: EventsPage = { rows: range, moreBefore: false, moreAfter: false, reset: false, subscribed: true };
+    this.subscribed.add(sessionId);
+    this.resumed = page;
+    for (const w of this.resumeWaiters.splice(0)) w(page);
+    this.push({ push: "resume", sessionId, page });
+  }
   private pushListeners = new Set<(push: ServerPush) => void>();
   private openListeners = new Set<() => void>();
 
@@ -578,6 +597,57 @@ describe("remote profile: the catch-up after a reconnect", () => {
     expect(since("session.events", "s")).toBe(1);
     expect(since("session.events", "a")).toBe(1);
     expect(sessionStore.get("s")!.blocks.map((b) => b.text)).toEqual(["prompt 1", "answer 1", "prompt 2", "answer 2", "late 0", "late 1"]);
+  });
+
+  it("the dial names the shown thread from its cursor; on the new socket its pushed page folds with no session.events", async () => {
+    link.pages = [[wireMeta({ id: "a" }), wireMeta({ id: "s" })]];
+    for (const id of ["a", "s"]) link.events.set(id, turns(id, 2));
+    await boot(link);
+    sessionStore.followShown({ shown: () => "s", onChange: () => () => {} });
+    sessionStore.setMounted(["s"]);
+    expect(sessionStore.resumeHint("local")).toBeNull();
+    await sessionStore.ensureLoaded("s");
+    expect(sessionStore.resumeHint("local")).toEqual({ sessionId: "s", afterSeq: 4, afterTs: 1_004 });
+    expect(sessionStore.resumeHint("env_other")).toBeNull();
+    // Cut: the shown thread gains a turn; the new socket's URL named it from seq 4.
+    link.events.set("s", turns("s", 3));
+    link.resumeAsk = { sessionId: "s", afterSeq: 4 };
+    const start = link.calls.length;
+    link.open();
+    link.pushResume("s", 4);
+    for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+    const since = (method: string, id: string): number =>
+      link.calls.slice(start).filter((c) => c.method === method && (c.params as { sessionId?: string }).sessionId === id).length;
+    expect(since("session.events", "s")).toBe(0);
+    expect(sessionStore.get("s")!.blocks.map((b) => b.text)).toEqual(["prompt 1", "answer 1", "prompt 2", "answer 2", "prompt 3", "answer 3"]);
+    // Live after it: the next row pushed folds once.
+    link.append(row("s", 7, { type: "user-text", text: "prompt 4" }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sessionStore.get("s")!.blocks.map((b) => b.text).slice(-2)).toEqual(["answer 3", "prompt 4"]);
+  });
+
+  it("a page pushed for a thread no replay holds (shown changed during the dial) is held and replayed from it; an unloaded one is dropped", async () => {
+    link.pages = [[wireMeta({ id: "a" }), wireMeta({ id: "s" })]];
+    for (const id of ["a", "s"]) link.events.set(id, turns(id, 2));
+    await boot(link);
+    sessionStore.followShown({ shown: () => "s", onChange: () => () => {} });
+    sessionStore.setMounted(["s"]);
+    await sessionStore.ensureLoaded("a");
+    await sessionStore.ensureLoaded("s");
+    link.events.set("a", turns("a", 3));
+    // The URL named "a" (shown when the dial left); "s" is shown now and replays as usual.
+    link.resumeAsk = { sessionId: "a", afterSeq: 4 };
+    const start = link.calls.length;
+    link.open();
+    link.pushResume("a", 4);
+    for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
+    const since = (method: string, id: string): number =>
+      link.calls.slice(start).filter((c) => c.method === method && (c.params as { sessionId?: string }).sessionId === id).length;
+    expect(since("session.events", "a")).toBe(0);
+    expect(sessionStore.get("a")!.blocks.map((b) => b.text).slice(-2)).toEqual(["prompt 3", "answer 3"]);
+    // A page for a thread this window never loaded: the host is told to drop the subscription it made.
+    link.push({ push: "resume", sessionId: "gone", page: { rows: [], moreBefore: false, moreAfter: false, reset: false, subscribed: true } });
+    expect(link.calls.at(-1)).toEqual({ method: "session.unsubscribe", params: { sessionId: "gone" } });
   });
 
   it("a first load that finishes on a new socket before its list answers is not asked again by the list", async () => {
