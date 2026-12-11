@@ -560,9 +560,20 @@ async function keeperAfter(cdp: Cdp): Promise<void> {
   check('the agent leaves a quit app closed', (await mainPids()).length === 0)
 }
 
-/** The old copy's own server, as a window asks it (and as the box relays another computer's call to it). */
+/** The old copy's own server, as a window asks it (and as the box relays another computer's call to it).
+ *  `window.__docket` and its link come a moment after window.api: wait up to 60 s for both. A "not connected"
+ *  refusal sends nothing, so asking again cannot send a call twice. */
 const ask = <T>(cdp: Cdp, method: string, params: unknown = {}): Promise<T> =>
-  cdp.eval<T>(`window.__docket.registry.primary().request(${JSON.stringify(method)}, ${JSON.stringify(params)})`)
+  cdp.eval<T>(`(async () => {
+    for (let i = 0; ; i++) {
+      try {
+        return await window.__docket.registry.primary().request(${JSON.stringify(method)}, ${JSON.stringify(params)})
+      } catch (e) {
+        if (i >= 600 || (window.__docket && !String(e).includes('not connected'))) throw e
+        await new Promise((r) => setTimeout(r, 100))
+      }
+    }
+  })()`)
 
 /** --idle and --told: the update installs with no press of Restart (plan one's D2). */
 async function withoutAClick(cdp: Cdp): Promise<Cdp | null> {
