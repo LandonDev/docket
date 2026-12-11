@@ -7,7 +7,7 @@ import { accessCeiling, allows, type Capability, type Principal } from '@shared/
 import { ADDON_APPROVE_REFUSAL, mayAllow } from '@shared/addons'
 import { repoKey } from '@shared/repoKey'
 import { relayState, type HostPresence, type PowerState, type RelayState, type ScreenState } from '@shared/contract-relay'
-import { CATALOG, modelInfo, resolveModel, visibleCatalog, type ProviderId } from '@shared/catalog'
+import { CATALOG, modelInfo, REASONING_LEVELS, resolveModel, visibleCatalog, type ProviderId } from '@shared/catalog'
 import type { FileChange, ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
@@ -551,7 +551,7 @@ export const StartSessionInput = z.object({
       '"claude" or "codex" for that provider\'s default model, or a model id such as claude-fable-5-1 or gpt-6.1-sol. Default: the repo\'s own default (claude for research).'
     ),
   reasoning: z
-    .enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+    .enum(REASONING_LEVELS)
     .optional()
     .describe('Reasoning effort, within what the model offers.'),
   branch: z

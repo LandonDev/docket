@@ -233,7 +233,7 @@ it("app_start_thread with no model takes the provider's catalog default, whateve
   expect(created[0]).toMatchObject({ provider: 'claude', model: CATALOG.claude.defaultModel })
 })
 
-it.each(['gpt-6.2-sol', 'gpt-6.2-astra'])('app_start_thread accepts %s and preserves the model and effort', async (model) => {
+it.each(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra'])('app_start_thread accepts %s and preserves the model and effort', async (model) => {
   policyRegistry(DEFAULT_RULES)
   const result = await appStartThread(policyFake, caller, {
     threadType: 'chat',

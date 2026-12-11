@@ -190,22 +190,29 @@ export const CATALOG: Record<ProviderId, ProviderInfo> = {
     // GPT-6.2 IDs come from the official model docs (2026-11-17). The
     // provider lists them by client version: 0.163 and 0.164 get no 6.2
     // rows and are refused, 0.170.0 runs gpt-6.2-sol (probed 2026-11-19 on
-    // the box); no context size is asserted without a live harness probe.
+    // the box). GPT-6.3 Astra (2026-12-11) is listed only by codex 0.177.0
+    // and later. No context size is asserted without a live harness probe;
+    // speed tiers come from the live `model/list`.
     models: [
+      {
+        id: 'gpt-6.3-astra',
+        label: 'GPT-6.3 Astra',
+        reasoning: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+        defaultReasoning: 'medium',
+        minCodexVersion: '0.177.0'
+      },
       {
         id: 'gpt-6.2-sol',
         label: 'GPT-6.2 Sol',
         reasoning: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-        defaultReasoning: 'medium'
-     ,
+        defaultReasoning: 'medium',
         minCodexVersion: '0.170.0'
       },
       {
         id: 'gpt-6.2-astra',
         label: 'GPT-6.2 Astra',
         reasoning: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-        defaultReasoning: 'medium'
-     ,
+        defaultReasoning: 'medium',
         minCodexVersion: '0.170.0'
       },
       {

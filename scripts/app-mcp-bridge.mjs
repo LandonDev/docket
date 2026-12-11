@@ -214,7 +214,7 @@ const SPAWN_SPEC = {
   model: {
     type: 'string',
     description:
-      'Model id — the full spawnable table is in your thread instructions (defaults: claude=claude-sonnet-5, codex=gpt-5.6-sol, cursor=composer-2.5). Loose names like "opus" resolve; a model of another provider auto-routes to it.'
+      'Model id — the full spawnable table is in your thread instructions. Loose names like "opus" resolve; a model of another provider auto-routes to it.'
   },
   reasoning: { type: 'string', enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
   agentType: {

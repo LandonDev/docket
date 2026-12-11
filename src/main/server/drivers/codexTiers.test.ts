@@ -34,7 +34,7 @@ describe('codex speed tiers', () => {
     expect(astra.speedTiers).toBeUndefined()
   })
 
-  it.each(['gpt-6.2-sol', 'gpt-6.2-astra'])('uses only live speed tiers for %s', (model) => {
+  it.each(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra'])('uses only live speed tiers for %s', (model) => {
     try {
       applySpeedTiers({})
       expect(serviceTierFor({ fast: true, ultrafast: true }, model)).toBeNull()

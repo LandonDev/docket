@@ -5,11 +5,13 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { configure } from 'aliax-core'
 import type { Principal } from '@shared/capabilities'
+import { REASONING_LEVELS } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
 import type { RunningServer } from '../index'
 import type { DriverCtx } from '../drivers/types'
 import {
   FACADE_TOOLS,
+  StartSessionInput,
   FacadeError,
   archiveSession,
   callFacade,
@@ -132,6 +134,13 @@ beforeAll(async () => {
 afterAll(async () => {
   await server.close()
   rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+})
+
+describe('start_session input', () => {
+  it('takes every effort the catalog names, and nothing else', () => {
+    for (const reasoning of REASONING_LEVELS) expect(StartSessionInput.safeParse({ prompt: 'x', reasoning }).success).toBe(true)
+    expect(StartSessionInput.safeParse({ prompt: 'x', reasoning: 'huge' }).success).toBe(false)
+  })
 })
 
 describe('status', () => {
