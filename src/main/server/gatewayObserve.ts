@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { accounts, classify429, limitLabel, codexSnapshotToWindows, parseUnifiedHeaders, pinnedProfile, scopedCapOf, serviceIdOf, type ForwardHooks, type ServiceId } from 'aliax-core'
+import { accounts, classify429, codexEntitlementCode, limitLabel, codexSnapshotToWindows, parseUnifiedHeaders, pinnedProfile, scopedCapOf, serviceIdOf, type ForwardHooks, type ServiceId } from 'aliax-core'
 import { shortHash, type NetworkInfo, type RoutingHooks } from './gatewayCore'
 import type { HeadroomStore } from './headroom'
 
@@ -10,7 +10,9 @@ import type { HeadroomStore } from './headroom'
  * cap, the 7d_oi header) Fable windows on every answer, and every 429 and
  * 529 goes to a log (status, account, model, limit headers, body, the
  * replay attempt when core says; never credentials) so the failover
- * classifier can be built from real refusals; a fetch that got no answer
+ * classifier can be built from real refusals, as does a Codex 400 that
+ * refuses the account the model (entitlement, which is no limit: nothing
+ * here charges a window for it); a fetch that got no answer
  * at all is a `network` record there too (the path, the account hashed,
  * the error), so a silent provider shows up where the throttles do. Every
  * answer with an account also goes to the headroom store (headroom.ts):
@@ -24,7 +26,7 @@ export function observeHooks({ logDir, onObserved, headroom }: { logDir: string;
     onNetwork: (info) => logNetwork(logDir, info),
     onResponse: (info) => {
       const { service, path, status, headers, body, account, model } = info
-      if (status === 429 || status === 529) logLimit(logDir, { service, path, status, headers, body, account, model, attempt: attemptOf(info) })
+      if (status === 429 || status === 529 || codexEntitlementCode(status, body)) logLimit(logDir, { service, path, status, headers, body, account, model, attempt: attemptOf(info) })
       // The scope's service when the answer came from a Meta key on a claude or codex lane.
       const serviceId = (info as { serviceId?: ServiceId | null }).serviceId ?? serviceIdOf(service)
       if (headroom && serviceId && account) headroom.observe({ service: serviceId, account, model, status, headers, ...(status === 429 ? { quotaWindow: limitLabel(serviceId, classify429(serviceId === 'meta' ? 'meta' : service, headers, body ?? '', model).window) } : {}) })
@@ -37,9 +39,13 @@ export function observeHooks({ logDir, onObserved, headroom }: { logDir: string;
 }
 
 /**
- * Codex has no limit headers; its app-server pushes `account/rateLimits/updated`
- * (and answers `account/rateLimits/read`). The codex driver hands those here
- * with the account its process spends from; without one they describe the pin.
+ * Codex's windows come from its app-server: it pushes `account/rateLimits/updated`
+ * (one bucket) and answers `account/rateLimits/read` (every bucket). The codex
+ * driver hands either here whole, with the account its process spends from;
+ * without one they describe the pin. Core reads the payload by its `limitId`:
+ * only the `codex` bucket is the account's `5h` and `week`, and a model's own
+ * bucket lands under labels of its own, so a 6.3-only update never moves the
+ * account's bars.
  */
 export function observeCodexSnapshot(snapshot: unknown, account: string | null = null): void {
   const name = account ?? pinnedProfile('codex')
@@ -49,6 +55,9 @@ export function observeCodexSnapshot(snapshot: unknown, account: string | null =
 }
 
 const KEPT_HEADERS = new Set(['retry-after', 'request-id', 'content-type'])
+/** Codex's limit headers: the bucket that refused (`x-codex-active-limit`), its credits and reason, and each bucket's
+ *  own windows and name (`x-<limit id>-primary-used-percent`, `-limit-name`). Never a header that names an account. */
+const CODEX_LIMIT_HEADER = /^x-codex-(?!.*(?:account|token|session|auth))|^x-[a-z0-9-]+-(?:(?:primary|secondary)-(?:used-percent|window-minutes|reset-at|reset-after-seconds)|limit-name)$/
 
 /** The replay attempt a hook answer carries once core says it; absent until then. */
 function attemptOf(info: unknown): number | undefined {
@@ -62,7 +71,7 @@ function logLimit(
 ): void {
   const headers: Record<string, string> = {}
   info.headers.forEach((value, key) => {
-    if (key.startsWith('anthropic-ratelimit') || key.startsWith('x-ratelimit') || KEPT_HEADERS.has(key)) headers[key] = value
+    if (key.startsWith('anthropic-ratelimit') || key.startsWith('x-ratelimit') || KEPT_HEADERS.has(key) || CODEX_LIMIT_HEADER.test(key)) headers[key] = value
   })
   const line = {
     ts: Date.now(),

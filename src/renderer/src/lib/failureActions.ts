@@ -22,7 +22,7 @@ export interface FailureActionContext {
   model?: string | null;
   /** This window can open the Aliax sign-in for the thread's host (an Antigravity thread: its key there may sign in). */
   signInHere: boolean;
-  /** A cap's verdict: whether another account had room for the model (absent: the host did not say). */
+  /** A cap's verdict, and a refused model's: whether another account could take the model (absent: the host did not say). */
   roomElsewhere?: boolean;
   /** The thread's model has a 1M window it is not on yet (`supportsContext1m`, the meta's `context1m` off). */
   offers1m?: boolean;
@@ -69,6 +69,9 @@ function ids(kind: FailureKind, ctx: FailureActionContext): FailureActionId[] {
       // A cap is per account and model: another account while one has room, else another model.
       if (routed && ctx.roomElsewhere !== false) return ["route", "pick-model", "retry"];
       return ["pick-model", "retry"];
+    case "model_not_on_plan":
+      // The plan is the account's: another account while one could take the model, else another model.
+      return routed && ctx.roomElsewhere !== false ? ["route", "pick-model", "retry"] : ["pick-model", "retry"];
     case "model_unavailable":
       return ["pick-model", "retry"];
     case "context_thrash":

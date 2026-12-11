@@ -70,7 +70,7 @@ import { headItem, runPhrase } from '@shared/runWords'
 import type { ThreadOutcome } from '@shared/work/threadRecord'
 import type { WorkingOn } from '@shared/work/working'
 import { blockedDetail, blockedWords } from '@shared/batchWords'
-import { classifyFailure, type GatewayRefusal, NO_META_KEY_MESSAGE } from './failureKind'
+import { classifyFailure, type GatewayRefusal, NO_META_KEY_MESSAGE, stopLimitOf } from './failureKind'
 import { LimitResumer, RESUME_TICK_MS, type ResumerHost } from './limitResume'
 import { FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, resumedWords, resumeReason, stopWhyOf } from '@shared/limitResume'
 import { RESUMED_ON_OPUS_WORDS } from '@shared/limitStrip'
@@ -907,6 +907,10 @@ export interface AccountRouter {
   opensAt?(provider: AccountProvider, model: string | null): number | null
   /** `opensAt`, with when the host last read the usage behind it from the provider (null with no dated read). */
   opensRead?(provider: AccountProvider, model: string | null): { at: number; asOf: number | null } | null
+  /** The window that keeps the model off the account now, by the picture; null with room or no picture. */
+  spentWindow?(provider: AccountProvider, model: string | null, account: string | null): LimitWindow | null
+  /** The plan an account is on ("Pro"), as its last usage read named it; null when unknown. */
+  planOf?(provider: AccountProvider, account: string | null): string | null
   /** Room the host can vouch for on the account the thread's next turn spends from, by a read after `since`
    *  (AccountsService.roomRead); `ask` asks for that read while the answer is unknown. */
   roomRead?(meta: SessionMeta, pin: ResolvedPin | null, since: number, opts?: { ask?: boolean; sticky?: boolean; failed?: { window?: LimitWindow; quota?: boolean } }): boolean | null
@@ -991,6 +995,8 @@ const isWorking = (status: SessionMeta['status'] | undefined): boolean => status
 const promptPart = (t: ThreadRules | null | undefined): string => JSON.stringify([t?.conduct ?? {}, t?.instructions?.trim() ?? ''])
 /** At most one focus boot per thread in this window (focusBoot), kept on the host so a reload or a second window cannot double it. */
 export const FOCUS_BOOT_EVERY_MS = 30_000
+/** The row of a thread a restart cut whose model had no usage left: it was not booted into the refusal (`bootLimitStop`). */
+export const BOOT_NO_ROOM_ROW = 'The host restarted mid-turn and the model has no usage left: not started again until it does'
 /** Every foreign thread reference of one send resolves inside this, together. */
 export const FOREIGN_REFS_BUDGET_MS = 15_000
 /** How many threads an account re-pick writes before the loop gets a turn. */
@@ -2929,14 +2935,14 @@ export class SessionRegistry {
       model,
       account,
       accountKnown: account && picked ? (this.accountKnown?.(picked, account) ?? null) : null,
-      // The gateway classified the 429 it saw: its window stands where the harness's words name none, or only "rate limit".
-      limit: event.limit && event.limit.window !== 'transient' ? event.limit : (gateway?.limit ?? event.limit ?? null),
+      limit: stopLimitOf(provider, event.limit, gateway?.limit),
       // A row the catalog lists but hides here (minCodexVersion) is unavailable; a model it never listed is not ours to judge.
       modelVisible: !listed || visibleModels(provider).some((m) => m.id === model),
       gateway,
       // Asked of the account the provider refused, when the gateway saw it.
       roomElsewhere: () => (picked ? (this.limits?.roomElsewhere?.(picked, model, gateway?.account ?? account) ?? null) : null),
-      opensAt: () => (picked ? (this.limits?.opensAt?.(picked, model) ?? null) : null)
+      opensAt: () => (picked ? (this.limits?.opensAt?.(picked, model) ?? null) : null),
+      plan: () => (picked ? (this.limits?.planOf?.(picked, gateway?.account ?? account) ?? null) : null)
     })
   }
 
@@ -3419,6 +3425,32 @@ export class SessionRegistry {
     return !!this.resumer.rowOf(sessionId) && this.storedContinuableError(sessionId)
   }
 
+  /**
+   * A thread cut mid-turn by a restart whose model has no room on any account it may use: booting it would spend a
+   * harness and one refused request to learn what the picture already says. It becomes the limit stop that request
+   * would have made, the limit resumer's to bring back when the window does (resumeAfterBoot.ts); the nudge it then
+   * gets says the host restarted too. False with room, or where the picture names no spent window (not built yet, a
+   * cooldown alone): the boot resume goes on as ever. Claude and Codex threads only: no one can ask Muse its room.
+   */
+  bootLimitStop(sessionId: string, restartedAt?: number): boolean {
+    const meta = this.store.getSession(sessionId)
+    const routed = meta ? limitProviderOf(meta) : null
+    if (!meta || (routed !== 'claude' && routed !== 'codex') || !this.limits?.spentWindow || !this.limits.hasRoom) return false
+    const model = meta.model ?? null
+    // The account a turn starting now takes: the best with room, else the one it has.
+    const account = this.limits.routeFor(meta, this.pinOf(meta)).current ?? meta.account ?? null
+    if (!account || this.limits.hasRoom(routed, model, account)) return false
+    const window = this.limits.spentWindow(routed, model, account)
+    if (!window || window === 'transient') return false
+    this.setAccount(sessionId, account)
+    this.append(sessionId, { type: 'error', message: BOOT_NO_ROOM_ROW, limit: { window } })
+    this.append(sessionId, { type: 'status', status: 'error' })
+    // The model reads this line: the instant as the boot nudge writes it.
+    const when = restartedAt ? ` at ${new Date(restartedAt).toISOString()}` : ''
+    this.limitReasons.set(sessionId, `the host restarting${when} while the model had no usage left, which has room again; the app resumed this thread by itself. A command that was running, in the foreground or the background, died with the restart`)
+    return true
+  }
+
   /** Start the resumer's clock (the server, once the accounts are known). Reports a restart carried over go in now
    *  for a thread at rest that nothing holds: never one whose last turn failed or was stopped, which waits as it did. */
   startLimitResumer(everyMs?: number): void {
@@ -3544,8 +3576,12 @@ export class SessionRegistry {
     const room = this.roomNow(meta)
     // A provider whose accounts are not on the host's books keeps the time its own harness named.
     const kept = room === true || !routed ? { resetsAt: limit.resetsAt, asOf: limit.asOf ?? null } : { resetsAt: null, asOf: null }
+    // Codex words every spent window alike, so a stop only its words named is filed as `5h`, or as a model with no
+    // window (failureKind.ts `stopLimitOf`). The picture knows which window is full on its account: the stop takes it.
+    const guessed = routed === 'codex' && (limit.window === '5h' || (typeof limit.window === 'object' && !limit.window.model.includes(':')))
+    const window = (guessed ? this.limits?.spentWindow?.(routed, model, this.folds.get(meta.id)?.failure?.account ?? meta.account ?? null) : null) ?? limit.window
     return {
-      ...(limit.window !== undefined ? { window: limit.window } : {}),
+      ...(window !== undefined ? { window } : {}),
       ...(opens ? { resetsAt: opens.at, asOf: opens.asOf } : kept),
       room,
       ...(this.canFallBack(meta) ? { fallback: true } : {})
@@ -3565,14 +3601,17 @@ export class SessionRegistry {
       // one it has come to owe (Opus 5.5 has room now for a Fable stop with the resume switch off) reads as on its way.
       const owes = this.resumer.owes(id)
       if (stale.failure.resume?.state === 'owed' && !owes) this.markResume(id, null)
-      else if (owes && stale.failure.resume?.state !== 'owed') this.markResume(id, { made: this.resumer.made(id), state: 'owed' })
+      else if (owes && stale.failure.resume?.state !== 'owed') this.markResume(id, this.resumer.owed(id))
       const fold = this.folds.get(id) ?? stale
       const failure = fold.failure
       if (!failure?.limit) continue
       const limit = this.limitNow(meta, failure.limit)
-      if (sameLimit(limit, failure.limit)) continue
-      this.putFold({ ...fold, failure: { ...failure, limit } })
-      this.notifyMeta(this.store.getSession(id) ?? meta, 'accounts')
+      if (!sameLimit(limit, failure.limit)) {
+        this.putFold({ ...fold, failure: { ...failure, limit } })
+        this.notifyMeta(this.store.getSession(id) ?? meta, 'accounts')
+      }
+      // The stamp says when the host gives the stop up, which follows the reset just read (`staleAt`): written when it moved.
+      if (owes) this.markResume(id, this.resumer.owed(id))
     }
   }
 
@@ -3627,6 +3666,8 @@ export class SessionRegistry {
           room: this.resumeRoom(meta),
           fallback: this.limitSettings().fableFallback && this.canFallBack(meta),
           liftsAt: routed ? (this.limits?.capLiftsAt?.(routed, model, this.folds.get(id)?.failure?.account ?? account) ?? null) : null,
+          // The reset the stop's own row shows: a limit that knows it waits to it, however far (shared/limitResume.ts `staleAt`).
+          resetsAt: this.folds.get(id)?.failure?.limit?.resetsAt ?? null,
           // A Muse stop nothing can ever read the room of: no poll reaches Muse, and no session of its own on the account.
           blind: this.limits?.roomUnknowable?.(meta, this.pinOf(meta), (on) => this.liveOn(meta.provider, on, id), this.failedLimitOf(id)) ?? false
         }

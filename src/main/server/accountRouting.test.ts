@@ -391,3 +391,40 @@ describe('chooseAccount for antigravity', () => {
     expect(chooseAccount({ ...base, pin: null, current: null, snapshot: roomy, out: ['work@box'] }).current).toBe('home@box')
   })
 })
+
+describe('a Codex model\'s own bucket routes that model alone (GPT-6.3 Astra audit, G2)', () => {
+  function codexSnapshot(reports: Record<string, { label: string; usedPercent: number; resetsAt?: number }[]>): AccountsSnapshot {
+    const snap = emptyAccounts()
+    snap.providers.codex = {
+      pinned: null,
+      owner: 'temp-code',
+      profiles: Object.keys(reports).map((name) => ({ name, createdAt: 1, active: false })),
+      reports: Object.entries(reports).map(([profileName, windows]) => ({ profileName, windows }))
+    }
+    return snap
+  }
+  // Both accounts have room in the week; A's GPT-6.3 Astra bucket is spent.
+  const snap = codexSnapshot({ A: [fine('week', 10), full('gpt-6-3-astra:week')], B: [fine('week', 60), fine('gpt-6-3-astra:week', 20)] })
+  const headroom: Record<string, AccountHeadroom> = { A: { room: null, ratePerMin: 0, seenAt: NOW }, B: { room: null, ratePerMin: 0, seenAt: NOW } }
+
+  it('a 6.3 thread picks the account with room in the bucket; a Sol thread is unaffected', () => {
+    for (const scored of [headroom, undefined]) {
+      expect(chooseAccount({ pin: null, current: null, model: 'gpt-6.3-astra', provider: 'codex', snapshot: snap, headroom: scored, now: NOW }).current).toBe('B')
+      // Sticky on A: the 6.3 thread leaves it, the Sol thread stays.
+      expect(chooseAccount({ pin: null, current: 'A', model: 'gpt-6.3-astra', provider: 'codex', snapshot: snap, headroom: scored, now: NOW }).current).toBe('B')
+      expect(chooseAccount({ pin: null, current: 'A', model: 'gpt-6.2-sol', provider: 'codex', snapshot: snap, headroom: scored, now: NOW }).current).toBe('A')
+    }
+    expect(chooseAccount({ pin: null, current: null, model: 'gpt-6.2-sol', provider: 'codex', snapshot: snap, headroom, now: NOW }).current).toBe('A')
+  })
+
+  it('a pin is still the route: the expected account follows the bucket', () => {
+    expect(chooseAccount({ pin: 'A', current: null, model: 'gpt-6.3-astra', provider: 'codex', snapshot: snap, headroom, now: NOW })).toEqual({ route: { account: 'A', pin: true }, current: 'B' })
+  })
+
+  it('a model the poll calls unavailable is out on that account until its time, for that model alone', () => {
+    const gated = codexSnapshot({ A: [fine('week', 10), { label: 'gpt-6-astra:gate', usedPercent: 100, resetsAt: NOW + 60_000 }], B: [fine('week', 60)] })
+    expect(chooseAccount({ pin: null, current: 'A', model: 'gpt-6-astra', provider: 'codex', snapshot: gated, headroom, now: NOW }).current).toBe('B')
+    expect(chooseAccount({ pin: null, current: 'A', model: 'gpt-6-astra', provider: 'codex', snapshot: gated, headroom, now: NOW + 60_001 }).current).toBe('A')
+    expect(chooseAccount({ pin: null, current: 'A', model: 'gpt-6.3-astra', provider: 'codex', snapshot: gated, headroom, now: NOW }).current).toBe('A')
+  })
+})

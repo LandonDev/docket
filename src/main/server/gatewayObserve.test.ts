@@ -172,6 +172,110 @@ describe('observeCodexSnapshot', () => {
   })
 })
 
+describe('a Codex model\'s own bucket (GPT-6.3 Astra audit, G1 and G11)', () => {
+  /** `account/rateLimits/read` as a live 0.177.1 app-server answered it on 2026-12-11: the week spent, no 5-hour window. */
+  const RECORDED_READ = {
+    ordinaryUsageAllowed: false,
+    rateLimits: { limitId: 'codex', limitName: null, normalModelSlug: null, primary: { usedPercent: 100, windowDurationMins: 10080, resetsAt: 1797307464 }, secondary: null, planType: 'pro', rateLimitReachedType: 'rate_limit_reached' },
+    rateLimitsByLimitId: { codex: { limitId: 'codex', limitName: null, normalModelSlug: null, primary: { usedPercent: 100, windowDurationMins: 10080, resetsAt: 1797307464 }, secondary: null, planType: 'pro' } }
+  }
+  /** The rolling update that rode with the refused GPT-6.3 Astra turn. */
+  const RECORDED_UPDATE = { rateLimits: { limitId: 'premium', limitName: null, normalModelSlug: null, primary: null, secondary: null, credits: { hasCredits: false, unlimited: false, balance: '0' }, planType: null, rateLimitReachedType: null } }
+
+  it('a 6.3-only snapshot leaves the account\'s 5h as it was and files the bucket under its own label; the driver hands the payload whole', () => {
+    const { logDir, onObserved } = setup()
+    vi.useFakeTimers()
+    observeHooks({ logDir, onObserved })
+    observeCodexSnapshot({ rateLimits: { limitId: 'codex', primary: { usedPercent: 12, windowDurationMins: 300 }, secondary: { usedPercent: 40, windowDurationMins: 10080 } } }, 'work')
+    // The update's shape (wrapped) and the bare bucket both read the same.
+    observeCodexSnapshot({ rateLimits: { limitId: 'gpt_6_3_astra', limitName: 'GPT-6.3-Astra', primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1797307464 } } }, 'work')
+    observeCodexSnapshot(RECORDED_UPDATE, 'work')
+    vi.advanceTimersByTime(60_000) // past the 5 s persist throttle, wherever an earlier test left its clock
+    vi.useRealTimers()
+    const windows = JSON.parse(readFileSync(join(dir, 'aliax', 'usage-cache.json'), 'utf8'))['codex:work'].report.windows as { label: string; usedPercent: number }[]
+    expect(windows.map((w) => [w.label, w.usedPercent])).toEqual([['5h', 12], ['week', 40], ['gpt-6-3-astra:5h', 100]])
+    // The nameless `premium` update carried no window: nothing to file, nothing nudged.
+    expect(onObserved).toHaveBeenCalledTimes(2)
+  })
+
+  it('an update lands on the account it is handed with: after a failover A to B, B\'s, and A\'s rows stay (G7, this side of it)', () => {
+    const { logDir, onObserved } = setup()
+    vi.useFakeTimers()
+    observeHooks({ logDir, onObserved })
+    observeCodexSnapshot({ rateLimits: { limitId: 'codex', primary: { usedPercent: 100, windowDurationMins: 10080 } } }, 'A')
+    // The thread's requests are answered by B now: the driver hands B (drivers/codex.ts names the account).
+    observeCodexSnapshot({ rateLimits: { limitId: 'codex', primary: { usedPercent: 3, windowDurationMins: 10080 } } }, 'B')
+    vi.advanceTimersByTime(60_000)
+    vi.useRealTimers()
+    const cache = JSON.parse(readFileSync(join(dir, 'aliax', 'usage-cache.json'), 'utf8'))
+    expect(cache['codex:A'].report.windows[0].usedPercent).toBe(100)
+    expect(cache['codex:B'].report.windows[0].usedPercent).toBe(3)
+  })
+
+  it('the recorded read is the account\'s week, spent until Mon Dec 14 10:04 PM Central', () => {
+    const { logDir, onObserved } = setup()
+    vi.useFakeTimers()
+    observeHooks({ logDir, onObserved })
+    observeCodexSnapshot(RECORDED_READ, 'work')
+    vi.advanceTimersByTime(60_000) // past the 5 s persist throttle, wherever an earlier test left its clock
+    vi.useRealTimers()
+    const windows = JSON.parse(readFileSync(join(dir, 'aliax', 'usage-cache.json'), 'utf8'))['codex:work'].report.windows
+    expect(windows).toEqual([{ label: 'week', usedPercent: 100, periodMs: 10080 * 60_000, resetsAt: 1797307464_000 }])
+    expect(new Date(1797307464_000).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' })).toBe('Mon 10:04 PM')
+  })
+
+  it('a logged Codex 429 keeps x-codex-active-limit and its bucket\'s headers, never a header that names an account', () => {
+    const { logDir, onObserved } = setup()
+    const seen: { quotaWindow?: string | null }[] = []
+    const hooks = observeHooks({ logDir, onObserved, headroom: { observe: (i) => seen.push({ quotaWindow: i.quotaWindow }) } })
+    hooks.onResponse!({
+      service: 'codex',
+      path: '/backend-api/codex/responses',
+      status: 429,
+      headers: new Headers({
+        'x-codex-active-limit': 'gpt_6_3_astra',
+        'x-gpt-6-3-astra-limit-name': 'GPT-6.3-Astra',
+        'x-gpt-6-3-astra-primary-used-percent': '100',
+        'x-gpt-6-3-astra-primary-window-minutes': '300',
+        'x-codex-primary-used-percent': '12',
+        'x-codex-credits-has-credits': 'false',
+        'x-codex-account-id': 'acct_secret',
+        'chatgpt-account-id': 'acct_secret',
+        'set-cookie': 'secret=1'
+      }),
+      body: '{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","limit_window_minutes":300,"resets_at":1797307464}}',
+      account: 'work',
+      model: 'gpt-6.3-astra'
+    })
+    const line = JSON.parse(readFileSync(join(logDir, 'gateway-limits.jsonl'), 'utf8').trim())
+    expect(line.headers).toEqual({
+      'x-codex-active-limit': 'gpt_6_3_astra',
+      'x-gpt-6-3-astra-limit-name': 'GPT-6.3-Astra',
+      'x-gpt-6-3-astra-primary-used-percent': '100',
+      'x-gpt-6-3-astra-primary-window-minutes': '300',
+      'x-codex-primary-used-percent': '12',
+      'x-codex-credits-has-credits': 'false'
+    })
+    // The refusal charges the model's own bucket, not the account's 5-hour window.
+    expect(seen).toEqual([{ quotaWindow: 'gpt-6-3-astra:5h' }])
+  })
+
+  it('a 400 that refuses the account the model is logged and is no throttle', () => {
+    const { logDir, onObserved } = setup()
+    const seen: { status: number; quotaWindow?: string | null }[] = []
+    const hooks = observeHooks({ logDir, onObserved, headroom: { observe: (i) => seen.push({ status: i.status, quotaWindow: i.quotaWindow }) } })
+    const refused = '{"error":{"message":"The model `gpt-6.3-astra` does not exist or you do not have access to it.","type":"invalid_request_error","code":"model_not_found"}}'
+    hooks.onResponse!({ service: 'codex', path: '/backend-api/codex/responses', status: 400, headers: new Headers({ 'content-type': 'application/json' }), body: refused, account: 'work', model: 'gpt-6.3-astra' })
+    hooks.onResponse!({ service: 'codex', path: '/backend-api/codex/responses', status: 400, headers: new Headers(), body: '{"error":{"code":"context_length_exceeded"}}', account: 'work', model: 'gpt-6.3-astra' })
+    const lines = readFileSync(join(logDir, 'gateway-limits.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({ status: 400, account: 'work', model: 'gpt-6.3-astra' })
+    expect(lines[0].body).toContain('model_not_found')
+    expect(seen).toEqual([{ status: 400, quotaWindow: undefined }, { status: 400, quotaWindow: undefined }])
+    expect(existsSync(join(dir, 'aliax', 'usage-cache.json'))).toBe(false)
+  })
+})
+
 describe('observeHooks → headroom', () => {
   it('every answer with an account reaches the headroom store with its service id; a 429 lands as a throttle', () => {
     const { logDir } = setup()

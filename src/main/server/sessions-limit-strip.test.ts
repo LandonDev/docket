@@ -260,7 +260,7 @@ describe('Resume all', () => {
   it('his press is a Continue: with the host resuming by itself, no host resume follows it', async () => {
     registry.setLimitSettings({ resume: true })
     const id = await stopped(LIMIT)
-    expect(registry.get(id)?.failure?.resume).toEqual({ made: 0, state: 'owed' })
+    expect(registry.get(id)?.failure?.resume).toMatchObject({ made: 0, state: 'owed' })
     room.own = true
     await registry.batch('continueLimit', [id])
     await registry.resumer.tick()
@@ -279,7 +279,7 @@ describe('Resume all', () => {
     const result = await registry.batch('continueLimit', [parent])
     expect(result.succeeded).toEqual([parent])
     expect(hosts()).toEqual([kid])
-    expect(registry.get(kid)?.failure?.resume).toEqual({ made: 0, state: 'owed' })
+    expect(registry.get(kid)?.failure?.resume).toMatchObject({ made: 0, state: 'owed' })
   })
 })
 
@@ -518,7 +518,7 @@ describe('the stamp a press reads', () => {
     emit({ type: 'status', status: 'idle' })
     emit({ type: 'status', status: 'running' })
     emit(FABLE)
-    expect(registry.get(session.id)?.failure?.resume).toEqual({ made: 0, state: 'owed' })
+    expect(registry.get(session.id)?.failure?.resume).toMatchObject({ made: 0, state: 'owed' })
     // Opus fills up before the host gets to it: the move it owed is off, and nothing else is owed with the switch off.
     room.opus = false
     emit({ type: 'status', status: 'idle' })

@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Upstream, UpstreamTimeout, authKey, newTrace, upstreamTrace, type UpstreamTrace, fakeProviderRewrite } from './upstream'
+import { CODEX_STREAM_HEADERS_MS, CODEX_STREAM_IDLE_MS, isCodexStream, Upstream, UpstreamTimeout, authKey, newTrace, upstreamTrace, type UpstreamTrace, fakeProviderRewrite } from './upstream'
 
 /** A keep-alive origin that counts sockets and remembers each request's line and auth. */
 function origin(): Promise<{ server: Server; url: string; connections: number; requests: { method: string; url: string; auth: string | null }[] }> {
@@ -314,5 +314,71 @@ describe('upstream Chromium deadlines', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(cancelled).toHaveBeenCalled()
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('a Codex turn\'s stream (GPT-6.3 Astra audit, G6)', () => {
+  const STREAM = 'https://chatgpt.com/backend-api/codex/responses'
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+  })
+
+  it('a stream of 11 minutes with a byte every 150 s is relayed whole: no total deadline, and an idle one of 300 s', async () => {
+    vi.useFakeTimers()
+    let source!: ReadableStreamDefaultController<Uint8Array>
+    // The defaults the gateway runs with: 60 s to headers, 120 s idle, 600 s in all.
+    const up = new Upstream({ chromiumFetch: async () => new Response(new ReadableStream({ start(c) { source = c } })) })
+    const res = await up.fetch(STREAM, { method: 'POST' })
+    const reader = res.body!.getReader()
+    const got: number[] = []
+    for (let n = 0; n < 5; n++) {
+      await vi.advanceTimersByTimeAsync(150_000)
+      source.enqueue(new Uint8Array([n]))
+      got.push((await reader.read()).value![0])
+    }
+    // 12.5 minutes in, past the 600 s every other request is cut at.
+    source.close()
+    expect((await reader.read()).done).toBe(true)
+    expect(got).toEqual([0, 1, 2, 3, 4])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a stream silent past 300 s is still cut, with the stage and the limit it was held to', async () => {
+    vi.useFakeTimers()
+    const up = new Upstream({ chromiumFetch: async () => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])) } })) })
+    const res = await up.fetch(STREAM, { method: 'POST' })
+    const reader = res.body!.getReader()
+    await reader.read()
+    const failed = expect(reader.read()).rejects.toMatchObject({ name: 'UpstreamTimeout', stage: 'body', timeoutMs: CODEX_STREAM_IDLE_MS })
+    await vi.advanceTimersByTimeAsync(CODEX_STREAM_IDLE_MS - 1)
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await failed
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('its first byte may take 300 s on a launch day, where any other request has 60', async () => {
+    vi.useFakeTimers()
+    let answer!: (r: Response) => void
+    const up = new Upstream({ chromiumFetch: async () => new Promise<Response>((resolve) => { answer = resolve }) })
+    const pending = up.fetch(STREAM, { method: 'POST' })
+    await vi.advanceTimersByTimeAsync(200_000)
+    answer(new Response('ok'))
+    expect(await (await pending).text()).toBe('ok')
+    const other = expect(new Upstream({ chromiumFetch: async () => new Promise<Response>(() => {}) }).fetch('https://chatgpt.com/backend-api/codex/usage')).rejects.toMatchObject({ stage: 'headers', timeoutMs: 60_000 })
+    await vi.advanceTimersByTimeAsync(60_000)
+    await other
+  })
+
+  it('only the stream\'s own path: a usage read, a compact call and another provider keep every deadline; a longer setting is kept', () => {
+    const up = new Upstream({ chromiumFetch: async () => new Response('') })
+    const usual = { headersMs: 60_000, bodyIdleMs: 120_000, totalMs: 600_000 }
+    expect(up.deadlinesFor(STREAM)).toEqual({ headersMs: CODEX_STREAM_HEADERS_MS, bodyIdleMs: CODEX_STREAM_IDLE_MS, totalMs: null })
+    // The fake provider stands in under another origin; the path is the same.
+    expect(up.deadlinesFor('http://127.0.0.1:4010/backend-api/codex/responses').totalMs).toBeNull()
+    for (const url of ['https://chatgpt.com/backend-api/codex/usage', 'https://chatgpt.com/backend-api/codex/responses/compact', 'https://api.anthropic.com/v1/messages', 'https://api.meta.ai/v1/responses', 'not a url']) expect(up.deadlinesFor(url)).toEqual(usual)
+    expect(isCodexStream(`${STREAM}?x=1`)).toBe(true)
+    expect(new Upstream({ chromiumFetch: async () => new Response(''), bodyIdleMs: 900_000 }).deadlinesFor(STREAM).bodyIdleMs).toBe(900_000)
   })
 })

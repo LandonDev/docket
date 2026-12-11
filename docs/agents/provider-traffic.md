@@ -518,7 +518,8 @@ routed to (aliax-core's `forward`). Two listeners:
   the refusal, retires it. A legacy event without a scope requires proof
   for every window of its model. A full or missing report grants nothing.
   Transient 429s, 529 overloads and Meta's request limits keep their cooldowns.
-  The 401 out marks stay separate: usage never clears a dead sign-in.
+  The 401 out marks stay separate: usage never clears a dead Claude sign-in
+  (a Codex mark lifts on its account's own whole usage answer, below).
   The owner retires its own events; other hosts mask older events with the
   proof until that owner's next answer replaces them. Newer empty entries
   beat older snapshots even when the older one holds more events, and a
@@ -563,6 +564,101 @@ routed to (aliax-core's `forward`). Two listeners:
   sessions-limits.test.ts, usageMeter.test.ts and the Accounts page and
   FailureCard jsdom tests.
 
+- **Codex buckets, a refused model and long turns** (aliax-core
+  limits/codexBuckets.ts, gateway/limits.ts, adapters/codex.ts;
+  src/shared/codexBuckets.ts; since 2026-12-11, for GPT-6.3 Astra). Codex
+  meters usage in buckets, each with a `limit_id`.
+  - **Only the `codex` bucket is the account's.** A snapshot is read whole
+    and by its `limitId` (`codexSnapshotToWindows`): the `codex` bucket, or
+    one with no id, is the account's `5h` and `week` by window length; any
+    other bucket is a model's own and goes under `<key>:<span>`, where the
+    key is the bucket's name, else its id, folded to lowercase words joined
+    by `-` ("GPT-6.3-Astra", `gpt_6_3_astra` and `gpt-6.3-astra` are all
+    `gpt-6-3-astra`) and the span is the window's length (`5h`, `week`,
+    `15m`; never `0h`). `account/rateLimits/read`'s `rateLimitsByLimitId`
+    is read the same way. The driver hands `observeCodexSnapshot` the
+    payload whole. A 6.3-only update never moves the account's bars. A
+    bucket with no window (the `premium` one seen live, credits only) files
+    nothing.
+  - **A model spends its own bucket and no other model sees it.**
+    `tiersFor('codex', model)` is `5h`, `week` and the labels of the model's
+    own buckets (`codexScopedLabels`: `<key>:5h`, `<key>:week`,
+    `<key>:gate`, known from the model's id alone; a label no report lists
+    is room). What an id cannot say is learned in the process that saw it:
+    the name behind an opaque id, a bucket under another name (from a
+    snapshot's `normalModelSlug`, or the model a 429 refused), a span
+    beyond the usual two. So `chooseAccount`, `pickNext`, `roomRead` and
+    `opensAt` judge a GPT-6.3 Astra thread by its bucket, and a Sol thread
+    on the same account not at all. On the meter a bucket is a scoped cap:
+    it never moves the pooled share, earns a bar once spent, and reads
+    "GPT-6.3 Astra week" (`windowName`).
+  - **A 429 names the bucket it charged.** `classify429` reads Codex's
+    headers by the rule Codex words its own refusal with:
+    `x-codex-active-limit` names the bucket, and the limit is a model's own
+    only when that bucket carries a name (`x-<id>-limit-name`) other than
+    the account's. Then the window is `{model: '<key>:<span>'}` and only
+    that label is charged; a nameless bucket, the `codex` bucket and no
+    header at all are the account's `5h` or `weekly` by
+    `limit_window_minutes`. The text "usage limit for <name>" names the
+    model too (`{model: '<key>'}`). The limits log keeps `x-codex-*` and
+    each bucket's own headers (`KEPT_HEADERS`, `CODEX_LIMIT_HEADER`), never
+    one that names an account. A window a 429 charged on a bucket the usage
+    poll does not list is not retired by that poll's answer (headroom.ts
+    `leftOutIsGone`): it lifts by its own reset, and the first answer after
+    that reset vouches for it.
+  - **The usage poll.** Extra buckets (`additional_rate_limits`) are keyed
+    the same way, so two buckets of two names stay two rows and a bucket's
+    two windows two labels. `model_usage[slug].available === false` is a
+    full `<slug key>:gate` window until its `available_at`: it blocks that
+    model alone, and is never drawn as a bar. A 401, or a 403 the API
+    itself wrote, is `expired: true`, after the active account's live token
+    had the last word; a 403 from the edge in front of the API (a challenge
+    page) says nothing of the sign-in.
+  - **The stop's true window.** Codex words every spent window alike
+    ("You've hit your usage limit"), and the text rule can only guess `5h`.
+    For Codex the gateway's window wins (`stopLimitOf`), and a stop only
+    the words named takes the window the picture holds full on its account
+    (`limitNow` through `spentWindow`), at the failure and at every
+    restamp. A Pro plan's weekly stop reads "Weekly usage is out", and a
+    bucket's "GPT-6.3 Astra is out" (`limitName`).
+  - **Entitlement is not quota.** A Codex 400 `model_not_found` or
+    `model_not_in_accessible_catalog` (the account's plan lacks the model,
+    or the rollout has not reached it: openai/codex #67287) charges no
+    window, starts no cooldown and no limit resume. Core reads the 400's
+    small body and tells the host through `pickNext` with `entitlement`
+    set; the host notes the refusal, keeps "this account was refused this
+    model" for an hour (`UNSERVED_MS`; a rollout flaps) and answers with an
+    account it knows serves the model (it answered a request for it within
+    a day, `SERVED_MS`) and has room, else null (`pickServing`). Only an
+    unpinned thread moves there and the same bytes replay; a pin is never
+    moved, and unscoped traffic never moves the global pin. The next picks
+    leave a refused account out for that model alone (`routeFor`,
+    `pickNext`, `roomElsewhere`). The failure is `model_not_on_plan`: "GPT-6.3
+    Astra is not open to <account>", with the account's plan in its cause;
+    the card offers Route automatically while another account could take
+    the model, else Continue on another model.
+  - **A dead sign-in.** A Codex 401 marks the account out until its own
+    usage read answers whole (`observeFreshAnswer`) or a request of its own
+    is answered: the read is asked at the mark and every `READ_ASK_MS`
+    while it holds, and a refused read reports the sign-in expired, which
+    keeps it out with no mark. With no word at all for an hour
+    (`OUT_UNPROBED_MS`) one request may try it. Claude's mark still lapses
+    after ten minutes: its poll cannot speak for its requests.
+  - **A day-long stream.** `POST …/codex/responses` has no total deadline,
+    and its header wait and body-idle deadline are at least 300 s
+    (`isCodexStream`, `CODEX_STREAM_HEADERS_MS`, `CODEX_STREAM_IDLE_MS`):
+    Codex has its own stream idle timeout and reconnect, and a gateway
+    deadline shorter than it cut healthy streams at 600 s.
+  - **Not verified live** (the one Codex account is out until Mon Dec 14
+    10:04 PM Central, and there is no second account): whether GPT-6.3
+    Astra has a bucket of its own and what its id and name are; the
+    `x-codex-*` header names on a real 6.3 refusal (they come from the
+    binary's strings); the 400's exact body; an account move mid-thread.
+  Tests: aliax-core test/codex-buckets.test.ts; gatewayObserve.test.ts,
+  accountRouting.test.ts, headroom.test.ts, accounts.test.ts,
+  failureKind.test.ts, upstream.test.ts, sessions-codex-limits.test.ts,
+  src/shared/codexBuckets.test.ts.
+
 - **Threads resume by themselves** (src/main/server/limitResume.ts, the rule
   in src/shared/limitResume.ts, the hooks in sessions.ts; since 2026-12-06).
   A failure the host can fix by asking again is a stop on its books
@@ -570,9 +666,11 @@ routed to (aliax-core's `forward`). Two listeners:
   Stop): `limit` for a spent usage window (`rate_limited` with a window,
   `quota`), `cut` for a turn the provider cut (`network`,
   `harness_crashed`, a transient or unnamed rate limit). `stopWhyOf` is the
-  list; `unknown`, `turn_ended`, a dead sign-in and the context kinds are
+  list; `unknown`, `turn_ended`, a dead sign-in, a model the account was
+  refused (`model_not_on_plan`) and the context kinds are
   never resumed. The window is the harness's, else the one the gateway
-  classified from the 429 it saw (`GatewayRefusal.limit`); a text limit's
+  classified from the 429 it saw (`GatewayRefusal.limit`); for Codex the
+  gateway's comes first (`stopLimitOf`); a text limit's
   failover charges the account the refusal was classified on (the
   gateway's, when it saw it), the row's only as the fallback, so one
   refusal charges one account. A harness that dies in an open turn with no
@@ -673,7 +771,7 @@ routed to (aliax-core's `forward`). Two listeners:
     transaction that charges the try, so a restart before the try ends
     still waits from it), whichever is later, so a host that wakes late
     still spaces the rest;
-    the 24-hour limit runs from the stop. His Stop while a driver prepares
+    the stale limit (`staleAt`) runs from the stop. His Stop while a driver prepares
     the nudge wins in each harness: Claude (its skills reload, slash
     expansion), Codex (its first-turn wait for its servers) and Muse (its
     skill lookup) ask `SendOpts.still` right before they hand the input
@@ -799,7 +897,10 @@ routed to (aliax-core's `forward`). Two listeners:
     back; a Stop after the pause keeps it his), a thread frozen for a move to another host, an archived one, one whose
     turn went on or that anyone continued (the failure no longer shows), a
     stop older than 24 hours ("Stopped more than a day ago, waiting for
-    you"), a limit on a provider with no accounts on file, and anything
+    you"; a limit stop whose row shows a reset no more than eight days
+    from the stop, `RESUME_LONGEST_MS`, waits to that reset and a night
+    past it instead, `staleAt`: a weekly window that stops a run on Friday
+    resumes it Monday night), a limit on a provider with no accounts on file, and anything
     but the fallback while the computer's resume switch is off.
   Every host resume goes out through one door, `resumeTree`: the root is
   claimed while its resume runs, each stop is judged again at that moment,
@@ -845,6 +946,10 @@ routed to (aliax-core's `forward`). Two listeners:
   the limit resumer starts) and passes over one with a stop on the books
   (`limitOwned`), and the limit resumer waits until it has; so a capped
   watching master gets one nudge, under the cap, not one per restart.
+  A Claude or Codex thread cut mid-turn whose model has no room on any
+  account it may use is not booted into a refusal: it becomes the limit
+  stop that request would have made (`bootLimitStop`, the row
+  `BOOT_NO_ROOM_ROW`), and its resume's nudge says the host restarted too.
   **A child the host will resume wakes no one.** `notifyParentOfSettle`
   sends no report, `wait_for_agent` adds a note to leave it, a batch does
   not tell its master of the block (`resumesItself`; for a far thread, the
@@ -937,8 +1042,11 @@ routed to (aliax-core's `forward`). Two listeners:
   locale's default, `resetClock` in lib/resetClock.ts: the weekday past
   today), a detail, "3 threads stopped" while any thread
   waits for him, or "3 threads resume then" when the host owes every one a
-  resume (`failure.resume.state === 'owed'`) at that one time ("resume
-  when it is back" when their resets differ or none is known), and the
+  resume (`failure.resume.state === 'owed'`) at that one time and will
+  still be waiting then (the stamp's `until`, when the host gives the stop
+  up: the reset must not be past it) ("resume
+  when it is back" when their resets differ, none is known, or the reset is
+  past `until`), and the
   thread ids of each press. The count is amber only while a thread waits
   for him and a press is drawn. A thread a press has just continued leaves
   at once (`canContinue` is false before its first new row).
@@ -1301,9 +1409,11 @@ routed to (aliax-core's `forward`). Two listeners:
   child asking main for a credential, an account) times out at 30 s
   (gatewayWire.ts `GatewayControlTimeout`; a credential miss is
   `credential_timeout`, a 503 the failure kind reads as `network`); an
-  upstream request on the pooled path has headers 60 s, body idle 120 s
+  upstream request has headers 60 s, body idle 120 s
   and total 10 min deadlines (upstream.ts; `TEMP_CODE_UPSTREAM_HEADERS_MS`
   and `_BODY_IDLE_MS` are the seams), the stage named in the failure; a
+  Codex turn's stream alone has no total deadline and 300 s for each of
+  the other two (`deadlinesFor`); a
   codex app-server RPC past its timer (30 s, `turn/start` 60 s) fails the
   turn instead of hanging it, and one stalled at boot is released or
   retried. The gateway tells main when a forwarded request goes out and

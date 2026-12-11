@@ -28,7 +28,7 @@ function fakeStore() {
   }
 }
 
-type Thread = { failed: boolean; atRest: boolean; archived: boolean; paused: boolean; room: boolean | null; fallback: boolean; liftsAt: number | null; root: string }
+type Thread = { failed: boolean; atRest: boolean; archived: boolean; paused: boolean; room: boolean | null; fallback: boolean; liftsAt: number | null; resetsAt?: number | null; root: string }
 
 const limit: Failure = { kind: 'rate_limited', account: 'a@x.com', summary: 'a@x.com hit its cap for Fable', cause: 'c.', limit: { window: { model: 'Fable' }, resetsAt: null } }
 const cut: Failure = { kind: 'network', account: 'a@x.com', summary: 'Could not reach Anthropic', cause: 'c.' }
@@ -115,7 +115,7 @@ describe('a usage limit', () => {
   it('hits three threads, the window resets, and all three go on with no input', async () => {
     for (const id of ['a', 'b', 'c']) {
       thread(id)
-      expect(resumer.stopped(id, limit)).toEqual({ made: 0, state: 'owed' })
+      expect(resumer.stopped(id, limit)).toMatchObject({ made: 0, state: 'owed' })
     }
     await resumer.tick()
     expect(resumed).toEqual([])
@@ -180,7 +180,7 @@ describe('a usage limit', () => {
     expect(resumer.take('root')).toBe(false)
     expect(resumer.stopped('kid', limit)).toMatchObject({ made: RESUME_CAP, state: 'spent', why: 'cap' })
     resumer.heard('root')
-    expect(marks.get('kid')).toEqual({ made: 0, state: 'owed' })
+    expect(marks.get('kid')).toMatchObject({ made: 0, state: 'owed' })
     expect(resumer.owes('kid')).toBe(true)
     now += 1
     for (let n = 0; n < RESUME_CAP; n++) resumer.take('root')
@@ -219,7 +219,7 @@ describe('a usage limit', () => {
     // Started after his word: no row of its own.
     thread('late', { root: 'root', room: false })
     expect(resumer.made('late')).toBe(0)
-    expect(resumer.stopped('late', limit)).toEqual({ made: 0, state: 'owed' })
+    expect(resumer.stopped('late', limit)).toMatchObject({ made: 0, state: 'owed' })
   })
 
   it('a try is charged to the thread it tried, never to a sibling (R2-S6)', async () => {
@@ -231,7 +231,7 @@ describe('a usage limit', () => {
     expect(resumer.made('a')).toBe(RESUME_CAP)
     // b's first stop of the night has its own three.
     expect(resumer.made('b')).toBe(0)
-    expect(resumer.stopped('b', limit)).toEqual({ made: 0, state: 'owed' })
+    expect(resumer.stopped('b', limit)).toMatchObject({ made: 0, state: 'owed' })
     await resumer.tick()
     expect(resumed.find((r) => r.ids.includes('b'))?.made).toBe(1)
     // A try from before tries were per thread (no thread named) still counts for every thread of its root.
@@ -282,7 +282,7 @@ describe('a usage limit', () => {
   it('a Fable thread with no room goes on as Opus 5.5, with the resume switch off too', async () => {
     enabled = false
     thread('a', { room: false, fallback: true })
-    expect(resumer.stopped('a', limit)).toEqual({ made: 0, state: 'owed' })
+    expect(resumer.stopped('a', limit)).toMatchObject({ made: 0, state: 'owed' })
     expect(resumer.owes('a')).toBe(true)
     await resumer.tick()
     expect(resumed).toEqual([expect.objectContaining({ rootId: 'a', ids: ['a'], fallback: ['a'] })])
@@ -386,7 +386,7 @@ describe('one resume of a tree at a time', () => {
 describe('a turn the provider cut', () => {
   it('resumes on its clock, under the same cap', async () => {
     thread('a', { room: null })
-    expect(resumer.stopped('a', cut)).toEqual({ made: 0, state: 'owed' })
+    expect(resumer.stopped('a', cut)).toMatchObject({ made: 0, state: 'owed' })
     await resumer.tick()
     expect(resumed).toEqual([])
     now += CUT_BACKOFF_MS[0]
@@ -494,7 +494,7 @@ describe('what the host never resumes', () => {
     expect(reported).toEqual(['a'])
     enabled = true
     resumer.switched()
-    expect(marks.get('a')).toEqual({ made: 0, state: 'owed' })
+    expect(marks.get('a')).toMatchObject({ made: 0, state: 'owed' })
     resumer.close()
   })
 
@@ -523,5 +523,43 @@ describe('across a restart', () => {
     now += RESUME_BACKOFF_MS[1]
     await next.tick()
     expect(resumed).toEqual([expect.objectContaining({ rootId: 'a', made: 2 })])
+  })
+})
+
+describe('a weekly stop waits to its reset (GPT-6.3 Astra audit, G5)', () => {
+  const DAY = 24 * 60 * 60_000
+  it('three days on, the reset its row shows is still owed, stamped with when the host gives it up, and resumed once room is read', async () => {
+    const stoppedAt = now
+    const resetsAt = stoppedAt + 3 * DAY + 8 * 3_600_000
+    thread('week')
+    // At the failure itself no reset is on the row yet: a day.
+    expect(resumer.stopped('week', limit)).toEqual({ made: 0, state: 'owed', until: stoppedAt + RESUME_STALE_MS })
+    threads.get('week')!.resetsAt = resetsAt
+    expect(resumer.owed('week')).toEqual({ made: 0, state: 'owed', until: resetsAt + RESUME_NIGHT_MS })
+    now = stoppedAt + 2 * DAY
+    await resumer.tick()
+    expect(gaveUp).toEqual([])
+    expect(resumer.owes('week')).toBe(true)
+    // The reset passes and a read vouches for room: the thread goes on by itself.
+    now = resetsAt + 5 * 60_000
+    threads.get('week')!.room = true
+    await resumer.tick()
+    expect(resumed.map((r) => r.rootId)).toEqual(['week'])
+    expect(gaveUp).toEqual([])
+  })
+
+  it('a night past the reset with no room it is given up; with no reset on its row, a day after the stop as ever', async () => {
+    const stoppedAt = now
+    const resetsAt = stoppedAt + 3 * DAY
+    thread('week', { resetsAt })
+    thread('blank')
+    resumer.stopped('week', limit)
+    resumer.stopped('blank', limit)
+    now = stoppedAt + RESUME_STALE_MS + 1
+    await resumer.tick()
+    expect(gaveUp).toEqual([{ id: 'blank', why: 'stale', made: 0 }])
+    now = resetsAt + RESUME_NIGHT_MS + 1
+    await resumer.tick()
+    expect(gaveUp.map((g) => g.id)).toEqual(['blank', 'week'])
   })
 })

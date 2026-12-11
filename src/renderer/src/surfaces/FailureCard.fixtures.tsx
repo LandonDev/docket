@@ -41,6 +41,16 @@ const THRASH_CAUSE = "4 compactions in 6 minutes; the first request held 167K of
 
 export const fixtures = [
   {
+    name: "A model the account's plan lacks, another account could take it",
+    props: card(
+      "model_not_on_plan",
+      "GPT-6.3 Astra is not open to work",
+      "OpenAI refused the model for the account's Pro plan: the plan lacks it, or the model has not reached the account yet. No usage was spent and nothing waits on a reset.",
+      undefined,
+      true,
+    ),
+  },
+  {
     name: "A cap, another account with room",
     props: card("rate_limited", FABLE_CAP, "The usage window is spent until it resets; another account with room can take the thread.", undefined, true),
   },

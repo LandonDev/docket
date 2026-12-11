@@ -1,5 +1,5 @@
 import type { Failure } from '@shared/events'
-import { decideResume, RESUME_NIGHT_MS, resumeReason, stopWhyOf, underCap, type GiveUpWhy, type ResumeDecision, type StopView } from '@shared/limitResume'
+import { decideResume, RESUME_NIGHT_MS, RESUME_STALE_MS, resumeReason, staleAt, stopWhyOf, underCap, type GiveUpWhy, type ResumeDecision, type StopView } from '@shared/limitResume'
 import type { LimitStopRow, Store } from './db'
 
 /**
@@ -18,13 +18,15 @@ import type { LimitStopRow, Store } from './db'
  * Both tables are on disk (`limit_stops`, `limit_resumes`), so a restart
  * neither forgets a stopped thread nor hands a tree three fresh tries. A
  * stop is made only by a failure that lands while this host runs, and never
- * resumed once it is a day old: no old thread wakes by surprise.
+ * resumed once it is a day old: no old thread wakes by surprise. The one
+ * stop that waits longer is a limit that knows its reset (a weekly window
+ * out until Monday): it waits to that reset and a night past it (`staleAt`).
  */
 
 /** What the resumer asks of the registry. */
 export interface ResumerHost {
   /** The thread as the rule reads it, without the ledger's parts; null when it is gone. */
-  view(sessionId: string): Pick<StopView, 'failed' | 'atRest' | 'archived' | 'paused' | 'room' | 'fallback' | 'liftsAt' | 'blind'> | null
+  view(sessionId: string): Pick<StopView, 'failed' | 'atRest' | 'archived' | 'paused' | 'room' | 'fallback' | 'liftsAt' | 'blind' | 'resetsAt'> | null
   rootOf(sessionId: string): string
   /** The thread and every thread under it. */
   treeOf?(sessionId: string): string[]
@@ -159,6 +161,14 @@ export class LimitResumer {
     return { made: this.made(sessionId), state: 'spent', why, sent: this.sent(sessionId) }
   }
 
+  /** The stamp of a stop the host owes a resume: its night's count, and when the host gives it up if nothing changes
+   *  (a day after the stop, or a night past the reset its row shows). The strip says "resume then" by it. */
+  owed(sessionId: string): NonNullable<Failure['resume']> {
+    const row = this.stops.get(sessionId)
+    const stamp = { made: this.made(sessionId), state: 'owed' as const }
+    return row ? { ...stamp, until: staleAt({ why: row.why, stoppedAt: row.stoppedAt, resetsAt: this.host.view(sessionId)?.resetsAt }) } : stamp
+  }
+
   private decide(row: LimitStopRow): ResumeDecision {
     const view = this.host.view(row.sessionId)
     if (!view) return { do: 'drop' }
@@ -186,7 +196,8 @@ export class LimitResumer {
     // The fallback has its own switch: a Fable thread may be owed a resume with this one off.
     if (!this.host.enabled() && !(why === 'limit' && this.host.view(sessionId)?.fallback)) return null
     const made = this.made(sessionId)
-    if (underCap(made)) return { made, state: 'owed' }
+    // The failure's row is not written yet, so no reset is known: a day, until the first restamp reads the stop's own.
+    if (underCap(made)) return { made, state: 'owed', until: row.stoppedAt + RESUME_STALE_MS }
     this.put({ ...row, told: true })
     const stamp = this.spent(sessionId, 'cap')
     // The notice is a row of its own, written once the failure's row has landed.
@@ -250,7 +261,7 @@ export class LimitResumer {
         continue
       }
       if (this.owes(id)) {
-        this.host.mark(id, { made: this.made(id), state: 'owed' })
+        this.host.mark(id, this.owed(id))
         continue
       }
       // Owed nothing now (the switch is off) or past the cap: settled as the rule says, and the parent hears it.
@@ -273,7 +284,7 @@ export class LimitResumer {
       const row = this.stops.get(id)
       if (!row?.told || row.halted) continue
       this.put({ ...row, told: false })
-      if (this.owes(id)) this.host.mark(id, { made: this.made(id), state: 'owed' })
+      if (this.owes(id)) this.host.mark(id, this.owed(id))
     }
   }
 
@@ -285,7 +296,7 @@ export class LimitResumer {
       if (row.told || row.halted) continue
       const decision = this.decide(row)
       if (decision.do === 'wait' || decision.do === 'resume') {
-        this.host.mark(row.sessionId, { made: this.made(row.sessionId), state: 'owed' })
+        this.host.mark(row.sessionId, this.owed(row.sessionId))
       } else if (decision.do === 'off' && this.host.mark(row.sessionId, null)) {
         // Owed until now: what the host held back for it goes out, once.
         this.host.report(row.sessionId)
@@ -423,7 +434,7 @@ export class LimitResumer {
     } catch (err) {
       // The row stays: the next look tries again, later, until the cap.
       this.log(`resume of ${rootId} failed: ${err instanceof Error ? err.message : String(err)}`)
-      // The 24-hour limit stays on the first stop.
+      // The stale limit stays on the first stop.
       for (const { row } of charged) if (this.stops.get(row.sessionId) === row) this.put({ ...row, triedAt: this.now() })
       return false
     } finally {

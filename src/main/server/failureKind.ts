@@ -3,6 +3,7 @@ import { modelInfo, type ProviderId } from '@shared/catalog'
 import { isRoutedProvider, routedProviderOf, SIGN_IN_NAME, type RoutedProvider } from '@shared/accounts'
 import { CONTEXT_THRASH_SUMMARY, fallbackFailure, TURN_ENDED_SUMMARY } from '@shared/failureFallback'
 import { CLI_THRASH, parseContextThrashRow } from '@shared/contextThrash'
+import { codexBucketKey, limitModelName } from '@shared/codexBuckets'
 import { splitPath } from 'aliax-core'
 import { AGY_FRESH_SESSION, AGY_MODEL_REFUSED, AGY_NO_CAPACITY, AGY_PROTOCOL_UNKNOWN, AGY_REQUEST_REFUSED, AGY_SIGNED_OUT, resetIn } from './drivers/harness/antigravityWords'
 import type { NetworkInfo } from './gatewayCore'
@@ -25,6 +26,22 @@ export interface GatewayRefusal {
   timeout?: { stage: 'headers' | 'body' | 'total'; timeoutMs: number }
   /** The limit the gateway classified from a 429 it could not move to another account. */
   limit?: { window: LimitWindow }
+}
+
+/**
+ * The limit a stop is filed under, from the harness's words and the gateway's own classification of the 429 it saw.
+ * The harness's window stands where it names one; the gateway's where the words name none, or only "rate limit".
+ * Codex is the exception: its words say "You've hit your usage limit" for every window and the text rule can only
+ * guess `5h`, while the gateway read the refusal's own `limit_window_minutes` and bucket. So for Codex the gateway's
+ * window wins, and a weekly stop reads "Weekly usage is out", not "5-hour usage".
+ */
+export function stopLimitOf(
+  provider: ProviderId,
+  harness: { window: LimitWindow } | null | undefined,
+  gateway: { window: LimitWindow } | null | undefined
+): { window: LimitWindow } | null {
+  if (provider === 'codex' && gateway && gateway.window !== 'transient') return gateway
+  return harness && harness.window !== 'transient' ? harness : (gateway ?? harness ?? null)
 }
 
 function upstreamTimeoutOf(message: string): GatewayRefusal['timeout'] {
@@ -60,10 +77,12 @@ export interface FailureContext {
   gateway?: GatewayRefusal | null
   /** The provider the thread's accounts come from (`meta` for a Meta row under any harness); derived from provider and model when absent. */
   routed?: RoutedProvider | null
-  /** Whether another account has room for the model now; asked only for a usage cap. */
+  /** Whether another account has room for the model now; asked for a usage cap, and for a model the account was refused. */
   roomElsewhere?: () => boolean | null
   /** When the model has room again on some account, when every one is out and the host knows; asked only for a usage cap. */
   opensAt?: () => number | null
+  /** The plan the refused account is on ("Pro"), when the host knows it; read only where the provider refused the model for the account. */
+  plan?: () => string | null
 }
 
 const routedOf = (ctx: FailureContext): RoutedProvider | null => (ctx.routed !== undefined ? ctx.routed : routedProviderOf(ctx.provider, ctx.model))
@@ -80,6 +99,10 @@ export const NO_META_KEY_MESSAGE = 'No Meta Model API key on this host'
 const NO_META_KEY = /No Meta Model API key/i
 const QUOTA = /out of credits|insufficient[_ ]credits|credit balance|insufficient_quota|billing|exceeded your current quota|no credits/i
 const RATE_LIMITED = /rate[ _-]?limit|too many requests|usage limit|\b429\b|overloaded_error|overloaded|hit your limit|reached (your|the) (usage )?limit|quota: tierlimit/i
+/** The codes of a Codex 400 that refuses the account the model (aliax-core `CODEX_ENTITLEMENT_CODES`), and the words
+ *  Codex passes on when the gateway saw none of it (openai/codex #67287). Read ahead of every limit rule: it is none. */
+const NOT_ON_PLAN_CODE = /^model_not_(found|in_accessible_catalog)$/
+const NOT_ON_PLAN = /model_not_in_accessible_catalog|model_not_found|model is not supported when using codex with a chatgpt account|does not exist or you do not have access to it/i
 const MODEL_UNAVAILABLE =
   /model[^.\n]{0,40}(not found|does not exist|is not supported|not supported|unavailable|not available|is deprecated|has been retired)|not_found_error|unknown model|invalid model|minCodexVersion|no such model/i
 const NETWORK =
@@ -159,6 +182,9 @@ export function failureKindOf(ctx: FailureContext): FailureKind {
     // Google refused the reply mid-stream: the turn ended on Google's word, and Retry is the press.
     if (text.includes(AGY_REQUEST_REFUSED)) return 'turn_ended'
   }
+  // Entitlement is not quota: OpenAI refused the model for this account, and neither a limit's words nor a reset apply.
+  // A model this host hides (an old CLI) is the host's own answer and stays model_unavailable.
+  if (ctx.provider === 'codex' && ctx.modelVisible && ((gateway?.status === 400 && NOT_ON_PLAN_CODE.test(gateway.code ?? '')) || NOT_ON_PLAN.test(text))) return 'model_not_on_plan'
   if (gateway?.status === 401 && gateway.code && TOKEN_EXPIRED.test(gateway.code)) return 'token_expired'
   if (TOKEN_EXPIRED.test(text)) return 'token_expired'
   if (OAUTH_EXPIRED.test(text) || gateway?.status === 401 || gateway?.status === 403) return 'oauth_expired'
@@ -196,7 +222,7 @@ function turnEndedCause(subtype: string, harness: string): string {
 
 function limitLabel(window: LimitWindow | undefined): string {
   if (!window) return 'usage limit'
-  if (typeof window === 'object') return `cap for ${window.model}`
+  if (typeof window === 'object') return `cap for ${limitModelName(window.model)}`
   switch (window) {
     case '5h':
       return '5-hour limit'
@@ -306,6 +332,15 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
             ? 'The plan has nothing left to spend, and no other account has room; top it up or continue on another model.'
             : 'The plan has nothing left to spend; top it up or route the thread to another account.'
       }
+    case 'model_not_on_plan': {
+      // The model as he picks it ("GPT-6.3 Astra"), the account, and its plan when the host knows one.
+      const name = (ctx.model && (modelInfo(ctx.provider, ctx.model)?.label ?? limitModelName(codexBucketKey(ctx.model)))) || 'This model'
+      const plan = ctx.plan?.() ?? null
+      return {
+        summary: account ? `${name} is not open to ${account}` : `${name} is not open to this account`,
+        cause: `${provider} refused the model for ${plan ? `the account's ${plan} plan` : "the account's plan"}: the plan lacks it, or the model has not reached the account yet. No usage was spent and nothing waits on a reset.`
+      }
+    }
     case 'model_unavailable':
       if (ctx.provider === 'antigravity' && ctx.message.includes(AGY_PROTOCOL_UNKNOWN)) {
         return { summary: 'The installed agy speaks a protocol Docket does not know', cause: 'Update Docket, or install an agy version it was proven with. Another model can take the thread.' }
@@ -381,7 +416,8 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
 export function classifyFailure(ctx: FailureContext): Failure {
   const kind = failureKindOf(ctx)
   const cap = kind === 'rate_limited' || kind === 'quota'
-  const room = cap ? (ctx.roomElsewhere?.() ?? null) : null
+  // A refused model asks the same of the other accounts: the card leads with Route automatically only when one could take it.
+  const room = cap || kind === 'model_not_on_plan' ? (ctx.roomElsewhere?.() ?? null) : null
   const { summary, cause } = describeFailure(kind, ctx, room)
   // The stop a board reads: which window, and when the model is back (src/shared/limitResume.ts).
   // Antigravity's accounts are not on the host's books: the reset is the one agy itself named, kept in the row's words.

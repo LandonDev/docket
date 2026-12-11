@@ -1,5 +1,6 @@
 import type { UsageReport } from 'aliax-core/shared/types'
 import type { AccountProvider, AccountsSnapshot, ProviderAccounts } from './accounts'
+import { CODEX_GATE, codexBucketOf, codexModelName } from './codexBuckets'
 
 /*
  * The usage meter at the rail's foot, one per provider: how much is left
@@ -33,7 +34,9 @@ export interface MeterWindow {
 /**
  * The windows every model of a provider spends, in the order the popover
  * lists them. Keep in step with aliax-core's `tiersFor` (gateway/failover.ts);
- * a local table because src/shared takes no aliax-core runtime import.
+ * a local table because src/shared takes no aliax-core runtime import. A
+ * Codex model's own bucket (`<key>:<span>`, codexBuckets.ts) is no general
+ * window: it never moves the pooled share, and draws as a scoped cap does.
  */
 export const GENERAL_LABELS: Record<AccountProvider, string[]> = {
   claude: ['5h', 'Weekly'],
@@ -53,9 +56,14 @@ export const PROVIDER_NAME: Record<AccountProvider, string> = { claude: 'Claude'
 export const LOW_SHARE = 0.1
 export const isLow = (share: number | null): boolean => share !== null && share < LOW_SHARE
 
-/** The word a window label reads as, in sentence case whatever the provider sent ("other models" → "Other models"). */
-export const windowName = (label: string): string =>
-  label === 'Weekly' || label === 'week' ? 'Week' : label.charAt(0).toUpperCase() + label.slice(1)
+/** The word a window label reads as, in sentence case whatever the provider sent ("other models" → "Other models").
+ *  A Codex model's own bucket reads as the model and its window: "GPT-6.3 Astra week". */
+export function windowName(label: string): string {
+  if (label === 'Weekly' || label === 'week') return 'Week'
+  const bucket = codexBucketOf(label)
+  if (bucket) return `${codexModelName(bucket.key)} ${bucket.span}`
+  return label.charAt(0).toUpperCase() + label.slice(1)
+}
 
 type Window = UsageReport['windows'][number]
 
@@ -69,12 +77,14 @@ const GENERAL = new Set(Object.values(GENERAL_LABELS).flat())
 
 /**
  * The windows an account's bars draw at `now`, each as `windowAsOf` reads it.
- * A scoped cap (Fable, Codex's extra caps) earns a bar only once something
- * is spent on it: the providers list it at 0% from the start of its week,
- * and a bar for an untouched cap says nothing the weekly bar does not.
+ * A scoped cap (Fable, a Codex model's own bucket) earns a bar only once
+ * something is spent on it: the providers list it at 0% from the start of
+ * its week, and a bar for an untouched cap says nothing the weekly bar does
+ * not. A Codex model's availability (`<key>:gate`) is full or absent, a fact
+ * routing reads and never a bar.
  */
 export const drawnWindows = (windows: Window[], now: number): Window[] =>
-  windows.map((w) => windowAsOf(w, now)).filter((w) => GENERAL.has(w.label) || w.usedPercent > 0)
+  windows.map((w) => windowAsOf(w, now)).filter((w) => GENERAL.has(w.label) || (w.usedPercent > 0 && codexBucketOf(w.label)?.span !== CODEX_GATE))
 const roomOfWindow = (w: Window): number => Math.min(1, Math.max(0, (100 - w.usedPercent) / 100))
 
 interface AccountRoom {

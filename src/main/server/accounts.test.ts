@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { configure, pinProfile, pinnedProfile, vault, type ServiceView, type UsageReport } from 'aliax-core'
 import { HeadroomStore } from './headroom'
-import { AccountsService, accountsPusher, ACCOUNTS_PUSH_MS, OUT_RETRY_MS, RATE_REFRESH_MS, RESET_GRACE_MS, type AccountsDeps, pickableChange, type PickableChange } from './accounts'
+import { AccountsService, accountsPusher, ACCOUNTS_PUSH_MS, OUT_RETRY_MS, OUT_UNPROBED_MS, READ_ASK_MS, RATE_REFRESH_MS, UNSERVED_MS, RESET_GRACE_MS, type AccountsDeps, pickableChange, type PickableChange } from './accounts'
 import type { AccountHeadroom, AccountsSnapshot } from '@shared/accounts'
 
 /**
@@ -411,6 +411,121 @@ describe('AccountsService', () => {
     now += OUT_RETRY_MS
     expect(svc.outFor('claude')).toEqual([])
     expect(svc.markOut('claude-code', 'a@x.com')).toBe(true)
+  })
+
+  it('a Codex 401 holds until the account\'s own usage read answers: past ten minutes it is still out, a 200 lifts it (G8)', async () => {
+    ;({ cleanup } = fixture())
+    vault.upsertProfile('codex', { name: 'd@x.com', accountId: '4', email: 'd@x.com', createdAt: 4 })
+    vault.saveSecret('codex', 'd@x.com', '{}')
+    let now = 1_800_000_000_000
+    // The usage read of the dead account answers 401: aliax-core's Codex adapter reports it expired.
+    let dead = true
+    const usageOf = vi.fn(async () => null)
+    const { svc } = service({
+      now: () => now,
+      markStale: vi.fn(),
+      load: () => ({}),
+      usageOf,
+      usage: async (id) => reportsFor(id).map((r) => (dead && r.profileName === 'c@x.com' ? { ...r, windows: [], expired: true } : r))
+    })
+    await svc.list()
+    expect(svc.outFor('codex')).toEqual(['c@x.com'])
+    // A request answers 401 as well: marked, and its own read asked at once, not left to the next thread's request.
+    expect(svc.markOut('codex', 'c@x.com')).toBe(true)
+    expect(usageOf).toHaveBeenCalledWith('codex', 'c@x.com')
+    expect(svc.substitute('codex', 'c@x.com', 'gpt-6.3-astra')).toBe('d@x.com')
+    now += OUT_RETRY_MS + 1
+    expect(svc.outFor('codex')).toEqual(['c@x.com'])
+    expect(svc.outMarks()).toContainEqual({ serviceId: 'codex', name: 'c@x.com', until: null })
+    // The sign-in is repaired and the read answers 200 with its windows: back in, mark and report both.
+    dead = false
+    svc.observeFreshAnswer('codex', 'c@x.com', ['week'])
+    await svc.refresh('codex')
+    expect(svc.outFor('codex')).toEqual([])
+    expect(svc.substitute('codex', 'c@x.com', 'gpt-6.3-astra')).toBeNull()
+  })
+
+  it('a Codex mark whose report never says expired still holds past ten minutes, asks its read again, and lapses only after an hour of silence', async () => {
+    ;({ cleanup } = fixture())
+    let now = 1_800_000_000_000
+    const usageOf = vi.fn(async () => null)
+    const { svc } = service({ now: () => now, markStale: vi.fn(), load: () => ({}), usageOf })
+    await svc.list()
+    svc.markOut('codex', 'c@x.com')
+    expect(usageOf).toHaveBeenCalledTimes(1)
+    now += OUT_RETRY_MS + 1
+    expect(svc.outFor('codex')).toEqual(['c@x.com'])
+    expect(svc.outMarks()).toContainEqual({ serviceId: 'codex', name: 'c@x.com', until: 1_800_000_000_000 + OUT_UNPROBED_MS })
+    // The next build asks the account's read again, spaced by READ_ASK_MS.
+    await svc.refresh('codex')
+    expect(usageOf).toHaveBeenCalledTimes(2)
+    await svc.refresh('codex')
+    expect(usageOf).toHaveBeenCalledTimes(2)
+    expect(READ_ASK_MS).toBeLessThanOrEqual(OUT_RETRY_MS)
+    // A Claude mark made at the same time has lapsed: its poll cannot speak for its requests.
+    now = 1_800_000_000_000
+    svc.markOut('claude-code', 'a@x.com')
+    now += OUT_RETRY_MS + 1
+    expect(svc.outFor('claude')).toEqual([])
+    now = 1_800_000_000_000 + OUT_UNPROBED_MS
+    expect(svc.outFor('codex')).toEqual([])
+  })
+
+  it('spentWindow names the window that keeps the model off the account: the week, or the model\'s own bucket for that model alone', async () => {
+    ;({ cleanup } = fixture())
+    const now = 1_800_000_000_000
+    const week = { label: 'week', usedPercent: 100, resetsAt: now + 3_600_000 }
+    const bucket = { label: 'gpt-6-3-astra:5h', usedPercent: 100, resetsAt: now + 60_000 }
+    let windows = [week]
+    const { svc } = service({ now: () => now, usage: async (id) => reportsFor(id).map((r) => ({ ...r, windows })) })
+    expect(svc.spentWindow('codex', 'gpt-6.2-sol', 'c@x.com')).toBeNull()
+    await svc.list()
+    // The box's own case: no 5-hour window at all, the week spent. The stop Codex's words filed as 5h is weekly.
+    expect(svc.spentWindow('codex', 'gpt-6.2-sol', 'c@x.com')).toBe('weekly')
+    windows = [{ label: 'week', usedPercent: 20, resetsAt: now + 3_600_000 }, bucket]
+    await svc.refresh('codex')
+    expect(svc.spentWindow('codex', 'gpt-6.3-astra', 'c@x.com')).toEqual({ model: 'gpt-6-3-astra:5h' })
+    expect(svc.spentWindow('codex', 'gpt-6.2-sol', 'c@x.com')).toBeNull()
+    expect(svc.spentWindow('codex', 'gpt-6.3-astra', null)).toBeNull()
+  })
+
+  it('a refused model leaves the account\'s room alone, and the thread moves only to an account known to serve it', async () => {
+    ;({ cleanup } = fixture())
+    vault.upsertProfile('codex', { name: 'd@x.com', accountId: '4', email: 'd@x.com', createdAt: 4 })
+    vault.saveSecret('codex', 'd@x.com', '{}')
+    let now = 1_800_000_000_000
+    const observeLimit = vi.fn()
+    const { svc } = service({ now: () => now, load: () => ({}), observeLimit })
+    await svc.list()
+    const before = JSON.stringify(svc.snapshot().providers.codex.reports)
+    const refused = { service: 'codex', serviceId: 'codex' as const, model: 'gpt-6.3-astra', limit: { window: 'transient' as const, claim: 'model_not_found' }, entitlement: 'model_not_found', tried: ['c@x.com'], account: 'c@x.com', thread: 't' }
+    // Nobody is known to serve the model: the 400 goes through.
+    expect(svc.pickServing(refused)).toBeNull()
+    expect(svc.serves('codex', 'c@x.com', 'gpt-6.3-astra')).toBe(false)
+    // Entitlement is not quota: no window charged, the account still has room for every other model, and is not out.
+    expect(observeLimit).not.toHaveBeenCalled()
+    expect(JSON.stringify(svc.snapshot().providers.codex.reports)).toBe(before)
+    expect(svc.hasRoom('codex', 'gpt-6.3-astra', 'c@x.com')).toBe(true)
+    expect(svc.outFor('codex')).toEqual([])
+    expect(svc.roomElsewhere('codex', 'gpt-6.2-sol', 'd@x.com')).toBe(true)
+    // The other account answers a 6.3 request: it is known to serve it, and the refused thread moves there.
+    svc.noteServed('codex', 'd@x.com', 'gpt-6.3-astra', true)
+    expect(svc.pickServing(refused)).toBe('d@x.com')
+    expect(svc.roomElsewhere('codex', 'gpt-6.3-astra', 'c@x.com')).toBe(true)
+    expect(svc.roomElsewhere('codex', 'gpt-6.3-astra', 'd@x.com')).toBe(false)
+    // The next turn's pick leaves the refused account for that model alone; a pin stays the route.
+    const astra = { id: 's', provider: 'codex', model: 'gpt-6.3-astra', account: 'c@x.com' } as never
+    const sol = { id: 's2', provider: 'codex', model: 'gpt-6.2-sol', account: 'c@x.com' } as never
+    expect(svc.routeFor(astra, null).current).toBe('d@x.com')
+    expect(svc.routeFor(sol, null).current).toBe('c@x.com')
+    expect(svc.routeFor(astra, { name: 'c@x.com', level: 'project' }).route).toEqual({ account: 'c@x.com', pin: true })
+    // A serving account that was already tried, or has no room, is no answer.
+    expect(svc.pickServing({ ...refused, tried: ['c@x.com', 'd@x.com'] })).toBeNull()
+    // The rollout may have reached the account since: the refusal lapses and it gets another try.
+    now += UNSERVED_MS
+    expect(svc.serves('codex', 'c@x.com', 'gpt-6.3-astra')).toBeNull()
+    expect(svc.routeFor(astra, null).current).toBe('c@x.com')
+    expect(svc.planOf('codex', 'c@x.com')).toBeNull()
   })
 
   it('a report the snapshot flags expired is out without a mark', async () => {

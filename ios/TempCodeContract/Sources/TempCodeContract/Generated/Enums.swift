@@ -878,6 +878,7 @@ public enum FailureKind: RawRepresentable, Codable, Hashable, Sendable {
     case rateLimited
     case quota
     case modelUnavailable
+    case modelNotOnPlan
     case network
     case harnessCrashed
     case turnEnded
@@ -896,6 +897,7 @@ public enum FailureKind: RawRepresentable, Codable, Hashable, Sendable {
         case "rate_limited": self = .rateLimited
         case "quota": self = .quota
         case "model_unavailable": self = .modelUnavailable
+        case "model_not_on_plan": self = .modelNotOnPlan
         case "network": self = .network
         case "harness_crashed": self = .harnessCrashed
         case "turn_ended": self = .turnEnded
@@ -915,6 +917,7 @@ public enum FailureKind: RawRepresentable, Codable, Hashable, Sendable {
         case .rateLimited: "rate_limited"
         case .quota: "quota"
         case .modelUnavailable: "model_unavailable"
+        case .modelNotOnPlan: "model_not_on_plan"
         case .network: "network"
         case .harnessCrashed: "harness_crashed"
         case .turnEnded: "turn_ended"

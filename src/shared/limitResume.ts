@@ -1,3 +1,4 @@
+import { limitModelName } from './codexBuckets'
 import type { Failure, LimitWindow, SessionMeta } from './events'
 
 /**
@@ -12,8 +13,13 @@ export const RESUME_CAP = 3
 /** "A night": the stretch the cap counts over, a rolling twelve hours whatever the clock says. */
 export const RESUME_NIGHT_HOURS = 12
 export const RESUME_NIGHT_MS = RESUME_NIGHT_HOURS * 60 * 60_000
-/** A stop older than this is never resumed by the host: nobody expects a thread to wake days later. */
+/** A stop older than this is never resumed by the host: nobody expects a thread to wake days later. The one
+ *  exception is a limit stop that knows its reset (`staleAt`). */
 export const RESUME_STALE_MS = 24 * 60 * 60_000
+/** The furthest reset, counted from the stop, a limit stop waits for: a weekly window and a day. One further off is no better than unknown. */
+export const RESUME_LONGEST_MS = 8 * 24 * 60 * 60_000
+/** How long past a known reset the host keeps looking for room before it gives the stop up: a night. */
+export const RESET_MARGIN_MS = RESUME_NIGHT_MS
 /** How long after a stop the host first looks at it, by the resumes its tree has had tonight. */
 export const RESUME_BACKOFF_MS = [30_000, 120_000, 600_000] as const
 /** The same for a turn the provider cut, spaced wider: a link that drops for a quarter of an hour (a Wi-Fi blip at
@@ -58,6 +64,8 @@ export interface StopView {
   fallback: boolean
   /** When the account's cooldown lifts, when the gateway knows one. */
   liftsAt: number | null
+  /** A limit stop: when the thread's model has room again by the host's picture (the failure's `limit.resetsAt`); null or absent when no host can say. */
+  resetsAt?: number | null
   /** The computer's switch (`limits.resume`). */
   enabled: boolean
   /** Nothing will ever tell the host when the model has room again (a Muse stop whose window names no reset, no
@@ -80,6 +88,17 @@ export type ResumeDecision =
 /** Why the host resumes a stop no more: the night's tries spent, a stop a day old, or room nothing can ever read. */
 export type GiveUpWhy = 'cap' | 'stale' | 'blind'
 
+/** When the host gives a stop up. A day after it, as ever; but a limit stop that knows its reset waits to that reset
+ *  and a night past it, however many days that is: a weekly window stops a long run on a Friday, and the thread
+ *  that goes on by itself on Monday night is what he wants of it. A reset further from the stop than the longest
+ *  wait (a later window's, read after this one passed) is none: no old thread wakes by surprise. The stop's stamp
+ *  carries this time (`Failure.resume.until`), so the strip promises "resume then" only of a reset inside it. */
+export function staleAt(v: Pick<StopView, 'why' | 'stoppedAt' | 'resetsAt'>): number {
+  const day = v.stoppedAt + RESUME_STALE_MS
+  const reset = v.why === 'limit' ? (v.resetsAt ?? null) : null
+  return reset !== null && reset <= v.stoppedAt + RESUME_LONGEST_MS ? Math.max(day, reset + RESET_MARGIN_MS) : day
+}
+
 /** What the host does about one stop now. A limit's first resume waits for
  *  room alone (room appearing is the change); a cut turn, and every later
  *  resume of the night, also waits out a clock that grows with each try. A
@@ -91,7 +110,7 @@ export function decideResume(v: StopView, now: number, given?: readonly number[]
   const fallback = v.why === 'limit' && v.room !== true && v.fallback
   if (!v.enabled && !fallback) return { do: 'off' }
   if (v.paused || !v.atRest) return { do: 'wait', until: null }
-  if (now - v.stoppedAt > RESUME_STALE_MS) return { do: 'give-up', why: 'stale' }
+  if (now > staleAt(v)) return { do: 'give-up', why: 'stale' }
   if (v.made >= RESUME_CAP) return { do: 'give-up', why: 'cap' }
   if (v.why === 'limit' && v.blind && v.room !== true && !fallback) return { do: 'give-up', why: 'blind' }
   const backoff = v.why === 'limit' && v.made === 0 ? 0 : waits[Math.min(v.made, waits.length - 1)]
@@ -105,10 +124,11 @@ export function decideResume(v: StopView, now: number, given?: readonly number[]
 /** Whether the cap leaves room for one more host resume of a tree. */
 export const underCap = (made: number): boolean => made < RESUME_CAP
 
-/** The words a limit window goes by in a line he reads: "Fable", "5-hour", "weekly". */
+/** The words a limit window goes by in a line he reads: "Fable", "5-hour", "weekly"; a Codex model's own bucket
+ *  by the model's name ("GPT-6.3 Astra"). */
 export function limitName(window: LimitWindow | undefined): string {
   if (!window) return 'usage'
-  if (typeof window === 'object') return window.model
+  if (typeof window === 'object') return limitModelName(window.model)
   return window === '5h' ? '5-hour' : window === 'weekly' ? 'weekly' : window === 'credits' ? 'credits' : 'per-minute'
 }
 

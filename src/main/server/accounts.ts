@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   accounts,
+  blockedWindow,
   adapter,
   isLive,
   limitLabel,
@@ -113,8 +114,34 @@ export const RESET_GRACE_MS = 15_000
  * standby never polls), so the mark lasts this long, one request then tries
  * the account again, and a second 401 marks it again while the gateway
  * replays that request elsewhere. A successful answer lifts it at once.
+ * Not for a provider in `PROBED`.
  */
 export const OUT_RETRY_MS = 10 * 60_000
+/**
+ * Providers whose usage read goes out under the very sign-in the requests
+ * use, so it can speak for a 401: ChatGPT's. There the next thread's request
+ * is never the probe. A dead mark holds until that account's own read
+ * answers whole (`observeFreshAnswer`) or a request of its own is answered;
+ * the read is asked at the mark and again every `READ_ASK_MS` while it
+ * holds; a refused read reports the sign-in expired (aliax-core's Codex
+ * adapter), which keeps the account out with no mark at all.
+ */
+const PROBED: ReadonlySet<AccountProvider> = new Set<AccountProvider>(['codex'])
+/**
+ * How long a probed mark holds with no word from the account's own read: a
+ * standby whose owner is away, a usage endpoint that will not answer. Then
+ * one request may try the account, as an unprobed mark lets one every ten minutes.
+ */
+export const OUT_UNPROBED_MS = 60 * 60_000
+/**
+ * How long "this account may not use this model" is believed (a Codex 400 `model_not_found`): a plan that lacks the
+ * model stays so, but a rollout flaps within minutes (openai/codex #67287), so the account gets another try in time.
+ */
+export const UNSERVED_MS = 60 * 60_000
+/** How long "this account served this model" is believed, for the one use it has: where to move a refused thread. */
+export const SERVED_MS = 24 * 60 * 60_000
+/** How long a 401's mark lasts on this provider when nothing lifts it. */
+const outHoldMs = (provider: AccountProvider): number => (PROBED.has(provider) ? OUT_UNPROBED_MS : OUT_RETRY_MS)
 /** A reset further away than this re-arms on the next build instead. */
 const RESET_HORIZON_MS = 24 * 3_600_000
 /** The most often one socket hears the `accounts` push (index.ts): every
@@ -559,7 +586,8 @@ export class AccountsService {
       provider: meta.provider,
       snapshot: this.snap,
       load: picked ? (opts?.load ?? this.deps.load(picked)) : {},
-      out: [...(routed || holds ? this.outFor(picked!) : []), ...(opts?.avoid ?? [])],
+      // An account the provider refused this model is no pick for it; a pin stays the route all the same.
+      out: [...(routed || holds ? this.outFor(picked!) : []), ...(opts?.avoid ?? []), ...(routed ? this.unservedFor(routed, meta.model ?? null) : [])],
       headroom: routed ? this.headroomFor(routed, meta.model ?? null) : undefined,
       now: this.deps.now()
     })
@@ -589,6 +617,8 @@ export class AccountsService {
     marks.set(name, this.deps.now())
     this.out.set(provider, marks)
     if (fresh) this.deps.markStale(serviceId, name)
+    // The account's own read is its probe: asked now, at most once per READ_ASK_MS.
+    if (PROBED.has(provider)) this.askRead(serviceId, name)
     return fresh
   }
 
@@ -600,7 +630,7 @@ export class AccountsService {
 
   isOut(provider: AccountProvider, name: string): boolean {
     const at = this.out.get(provider)?.get(name)
-    return at !== undefined && this.deps.now() - at < OUT_RETRY_MS
+    return at !== undefined && this.deps.now() - at < outHoldMs(provider)
   }
 
   /**
@@ -618,7 +648,7 @@ export class AccountsService {
       // A paused or dropping given row (devices/given.ts) stays out until the giver's next manifest.
       for (const name of this.deps.held?.(provider) ?? []) if (!expired.has(name)) marks.push({ serviceId: SERVICE_OF[provider], name, until: null })
       for (const [name, at] of this.out.get(provider) ?? []) {
-        if (!expired.has(name) && this.isOut(provider, name)) marks.push({ serviceId: SERVICE_OF[provider], name, until: at + OUT_RETRY_MS })
+        if (!expired.has(name) && this.isOut(provider, name)) marks.push({ serviceId: SERVICE_OF[provider], name, until: at + outHoldMs(provider) })
       }
     }
     return marks
@@ -661,6 +691,69 @@ export class AccountsService {
     return route && route.account !== account ? route.account : null
   }
 
+  /** What each account has shown of each model: served it (a 2xx to a request naming it) or was refused it (a 400
+   *  that denies the account the model). In memory, this host's own: the next request teaches it again. */
+  private readonly served = new Map<string, { ok: boolean; at: number }>()
+  private servedKey = (provider: AccountProvider, account: string, model: string): string => `${provider}\n${account}\n${model}`
+
+  /** An account answered a request for a model: it serves it (`ok`), or the provider refused it the model. */
+  noteServed(serviceId: ServiceId, account: string, model: string | null, ok: boolean): void {
+    const provider = PROVIDER_OF[serviceId]
+    if (!provider || !model) return
+    const key = this.servedKey(provider, account, model)
+    const was = this.served.get(key)
+    this.served.set(key, { ok, at: this.deps.now() })
+    // A refusal, or the end of one, moves the picks: the threads of that account hear it.
+    if (was?.ok !== ok && (was !== undefined || !ok)) this.nudge()
+  }
+
+  /** Whether the account is known to serve the model (true), known to be refused it (false), or neither (null). */
+  serves(provider: AccountProvider, account: string, model: string | null): boolean | null {
+    const mark = model ? this.served.get(this.servedKey(provider, account, model)) : undefined
+    if (!mark || this.deps.now() - mark.at >= (mark.ok ? SERVED_MS : UNSERVED_MS)) return null
+    return mark.ok
+  }
+
+  /** The accounts the provider refused the model, for a pick to leave out. */
+  private unservedFor(provider: AccountProvider, model: string | null): string[] {
+    return model ? this.snap.providers[provider].profiles.map((p) => p.name).filter((name) => this.serves(provider, name, model) === false) : []
+  }
+
+  /**
+   * The provider refused `info.account` the model (a Codex 400 `model_not_found` or
+   * `model_not_in_accessible_catalog`): entitlement, not quota. Nothing is charged and no window is full; the
+   * refusal is kept for the next picks. Answers the account the thread's request replays under: one known to serve
+   * the model (it answered a request for it), with room, the best of them as a first spawn would pick; null when
+   * none is known to, and the 400 goes through with its own words. The gateway moves no pinned thread on the answer.
+   */
+  pickServing(info: LimitInfo): string | null {
+    const provider = PROVIDER_OF[info.serviceId]
+    if (!provider) return null
+    this.noteServed(info.serviceId, info.account, info.model, false)
+    const model = info.model ?? null
+    const snap = this.snap.providers[provider]
+    const able = snap.profiles.filter((p) => !info.tried.includes(p.name) && this.serves(provider, p.name, model) === true)
+    if (!able.length) return null
+    const { route } = chooseAccount({
+      pin: null,
+      current: null,
+      model,
+      provider,
+      snapshot: { ...this.snap, providers: { ...this.snap.providers, [provider]: { ...snap, profiles: able } } },
+      load: this.deps.load(provider),
+      out: this.outFor(provider),
+      headroom: this.headroomFor(provider, model),
+      now: this.deps.now()
+    })
+    // A candidate with no room is no place to send it: its limit would stop the thread where the refusal's own words would not.
+    return route && route.account !== info.account && this.hasRoom(provider, model, route.account) ? route.account : null
+  }
+
+  /** The plan an account is on, as its last usage read named it. */
+  planOf(provider: AccountProvider, account: string | null): string | null {
+    return (account && this.snap.providers[provider]?.reports.find((r) => r.profileName === account)?.plan?.name) || null
+  }
+
   /**
    * The gateway's 429 handler asks for the next account, confirmed by a
    * forced poll. For a thread (`info.thread`) that is one with room in the
@@ -684,7 +777,9 @@ export class AccountsService {
     const out = this.outFor(provider)
     const headroom = this.headroomFor(provider, info.model ?? null)
     const tiers = tiersFor(info.serviceId, info.model)
-    const usable = (name: string): boolean => eligible(name, { serviceId: info.serviceId, out, reports: snap.reports, headroom, tiers, now })
+    // A limit never moves a thread onto an account the provider refused its model.
+    const unserved = this.unservedFor(provider, info.model ?? null)
+    const usable = (name: string): boolean => !unserved.includes(name) && eligible(name, { serviceId: info.serviceId, out, reports: snap.reports, headroom, tiers, now })
     const excluded = snap.profiles.filter((p) => !usable(p.name)).map((p) => p.name)
     return pickNext({
       serviceId: info.serviceId,
@@ -723,9 +818,12 @@ export class AccountsService {
     this.nudge()
   }
 
-  /** A whole fresh poll answer: a label it no longer lists is retired across hosts. */
+  /** A whole fresh poll answer: a label it no longer lists is retired across hosts. On a probed provider it is also
+   *  the account's own probe answering 200: a 401's mark lifts. */
   observeFreshAnswer(service: ServiceId, account: string, labels: string[]): void {
     this.deps.headroom()?.observeAnswer?.(service, account, labels)
+    const provider = PROVIDER_OF[service]
+    if (provider && PROBED.has(provider) && this.out.get(provider)?.delete(account)) console.log(`[accounts] ${provider}: ${account} answered its usage read; back in routing`)
     this.nudge()
   }
 
@@ -903,7 +1001,22 @@ export class AccountsService {
     const headroom = this.headroomFor(provider, model)
     const tiers = tiersFor(serviceId, model)
     const now = this.deps.now()
-    return snap.profiles.some((p) => p.name !== account && eligible(p.name, { serviceId, out, reports: snap.reports, headroom, tiers, now }))
+    // An account the provider refused this model is no room for it.
+    const unserved = this.unservedFor(provider, model)
+    return snap.profiles.some((p) => p.name !== account && !unserved.includes(p.name) && eligible(p.name, { serviceId, out, reports: snap.reports, headroom, tiers, now }))
+  }
+
+  /**
+   * The window that keeps the model off this account now, by the cached picture: the first of the model's windows
+   * that is full and not yet reset, as a 429 on it would classify. Null with room, with no picture, or for a dead
+   * sign-in (which is no window). A Codex stop reads its true window by this where only the harness's words named
+   * one (sessions.ts `limitNow`).
+   */
+  spentWindow(provider: AccountProvider, model: string | null, account: string | null): Limit['window'] | null {
+    const report = account ? this.snap.providers[provider]?.reports.find((r) => r.profileName === account) : undefined
+    if (!report || report.expired) return null
+    const serviceId = SERVICE_OF[provider]
+    return blockedWindow(serviceId, report, tiersFor(serviceId, model), this.deps.now())?.window ?? null
   }
 
   /** When the account's cooldown for the model lifts, by the gateway's picture; null when it is not in one. */
@@ -1069,6 +1182,8 @@ export class AccountsService {
     this.snap = snap
     this.built = true
     this.armReset()
+    // A mark that waits on its account's own read asks for it again (`askRead` spaces the asks).
+    for (const provider of PROBED) for (const [name] of this.out.get(provider) ?? []) if (this.isOut(provider, name)) this.askRead(SERVICE_OF[provider], name)
     // Every routed answer nudges a rebuild; only a changed picture is news.
     // Rates and last-seen times alone are news once a minute.
     const digest = snapshotDigest(snap, false)

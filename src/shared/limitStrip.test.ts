@@ -213,3 +213,37 @@ describe('sameReset', () => {
     expect(sameReset(null, null)).toBe(false)
   })
 })
+
+describe('the box\'s stopped Codex threads (GPT-6.3 Astra audit, B3 and B4)', () => {
+  // Fri Dec 11 2026, 3:00 PM Central; the week is back Mon Dec 14, 10:04 PM Central (the recorded refusal's resets_at).
+  const FRIDAY = Date.UTC(2026, 11, 11, 21, 0)
+  const RESET = 1797307464_000
+  const central = (at: number): string => new Date(at).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' }).replace(',', '')
+  const codexStop = (id: string, window: Limit['window'], patch: Partial<Failure> = {}, model = 'gpt-6.2-sol') => ({
+    id,
+    provider: 'codex' as const,
+    model,
+    failure: { kind: 'rate_limited' as const, account: 'the one Codex account', summary: 's', cause: 'c.', limit: { window, resetsAt: RESET, asOf: FRIDAY, room: false }, resume: { made: 0, state: 'owed' as const }, ...patch }
+  })
+
+  it('reads weekly usage out until Mon 10:04 PM, and says the threads resume then: the host waits for a reset days off', () => {
+    const [line] = limitLinesOf([codexStop('a', 'weekly'), codexStop('b', 'weekly'), codexStop('c', 'weekly')], central, FRIDAY)
+    expect(line.title).toBe(w('Weekly usage is out until~Mon 10:04 PM'))
+    expect(line.detail).toBe('3 threads resume then')
+    expect(line.needsHim).toBe(false)
+  })
+
+  it('a model\'s own bucket reads as the model', () => {
+    const [line] = limitLinesOf([codexStop('a', { model: 'gpt-6-3-astra:week' }, {}, 'gpt-6.3-astra')], central, FRIDAY)
+    expect(line).toMatchObject({ key: 'codex:GPT-6.3 Astra', title: w('GPT-6.3 Astra is out until~Mon 10:04 PM'), detail: '1 thread resumes then' })
+  })
+
+  it('never says "then" of a reset past the time the host gives the stop up, nor of a stop it gave up', () => {
+    // The stamp of a stop whose reset is further off than the host waits: it is given up a day after the stop.
+    const day = FRIDAY + 24 * 3_600_000
+    expect(limitLinesOf([codexStop('a', 'weekly', { resume: { made: 0, state: 'owed', until: day } })], central, FRIDAY)[0].detail).toBe('1 thread resumes when it is back')
+    // One that waits to the reset and a night past it.
+    expect(limitLinesOf([codexStop('a', 'weekly', { resume: { made: 0, state: 'owed', until: RESET + 12 * 3_600_000 } })], central, FRIDAY)[0].detail).toBe('1 thread resumes then')
+    expect(limitLinesOf([codexStop('a', 'weekly', { resume: { made: 0, state: 'spent', why: 'stale' } })], central, FRIDAY)[0].detail).toBe('1 thread stopped')
+  })
+})

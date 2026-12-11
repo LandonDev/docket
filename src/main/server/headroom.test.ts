@@ -356,3 +356,42 @@ it('a 5h sample that resets days out is a mislabeled weekly limit: never evidenc
     expect(mac.own().hosts.mac['codex:a'].usage).toEqual([week])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+describe('a Codex model\'s own bucket in the evidence (GPT-6.3 Astra audit)', () => {
+  const BUCKET = 'gpt-6-3-astra:5h'
+
+  it('a poll that lists no window of the bucket does not retire the window a 429 charged: it lifts by its own reset', () => {
+    let now = NOW
+    const store = new HeadroomStore({ environmentId: 'box', now: () => now })
+    const resetsAt = NOW + 3_600_000
+    store.observe({ service: 'codex', account: 'c', model: 'gpt-6.3-astra', status: 429, quotaWindow: BUCKET, headers: headers({ 'retry-after': '3600' }) })
+    store.observeUsage('codex', 'c', { label: BUCKET, usedPercent: 100, resetsAt })
+    now += 60_000
+    // The usage poll answers the account's week alone.
+    store.observeUsage('codex', 'c', { label: 'week', usedPercent: 20 })
+    store.observeAnswer('codex', 'c', ['week'])
+    const reconciled = store.reconcileUsage('codex', [{ profileName: 'c', windows: [{ label: 'week', usedPercent: 20 }] }])[0].windows
+    expect(reconciled.find((w) => w.label === BUCKET)).toMatchObject({ usedPercent: 100, resetsAt })
+    expect(store.view('codex', 'c', now, 'gpt-6.3-astra').throttledUntil).toBeGreaterThan(now)
+    // The account's week was read, and so was a bucket nothing was ever charged on.
+    expect(store.readOf('codex', 'c', 'week')).toBe(now)
+    expect(store.readOf('codex', 'c', 'gpt-6-3-astra:week')).toBe(now)
+    // Past the reset the 429 named, the next answer is all the word there will be.
+    now = resetsAt + 60_000
+    store.observeAnswer('codex', 'c', ['week'])
+    expect(store.readOf('codex', 'c', BUCKET)).toBe(now)
+    expect(store.view('codex', 'c', now, 'gpt-6.3-astra').throttledUntil).toBeUndefined()
+  })
+
+  it('an answer that lists the bucket retires the window it leaves out, and a model\'s availability by leaving it out', () => {
+    let now = NOW
+    const store = new HeadroomStore({ environmentId: 'box', now: () => now })
+    store.observeUsage('codex', 'c', { label: BUCKET, usedPercent: 100, resetsAt: NOW + 3_600_000 })
+    store.observeUsage('codex', 'c', { label: 'gpt-6-astra:gate', usedPercent: 100, resetsAt: NOW + 3_600_000 })
+    now += 60_000
+    store.observeAnswer('codex', 'c', ['week', 'gpt-6-3-astra:week'])
+    const windows = store.reconcileUsage('codex', [{ profileName: 'c', windows: [{ label: 'week', usedPercent: 20 }, { label: 'gpt-6-3-astra:week', usedPercent: 5 }] }])[0].windows
+    expect(windows.map((w) => w.label)).toEqual(['week', 'gpt-6-3-astra:week'])
+    expect(store.readOf('codex', 'c', 'gpt-6-astra:gate')).toBe(now)
+  })
+})

@@ -319,12 +319,14 @@ public struct Failure: Codable, Hashable, Sendable {
         public let state: State
         public let why: Why?
         public let sent: Double?
+        public let until: Double?
 
-        public init(made: Double, state: State, why: Why? = nil, sent: Double? = nil) {
+        public init(made: Double, state: State, why: Why? = nil, sent: Double? = nil, until: Double? = nil) {
             self.made = made
             self.state = state
             self.why = why
             self.sent = sent
+            self.until = until
         }
     }
 

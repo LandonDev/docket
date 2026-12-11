@@ -9,6 +9,7 @@ const KINDS: FailureKind[] = [
   "token_expired",
   "rate_limited",
   "quota",
+  "model_not_on_plan",
   "model_unavailable",
   "network",
   "harness_crashed",
@@ -59,6 +60,15 @@ describe("failureActions", () => {
       expect(labels(kind, { provider: "codex", signInHere: false, roomElsewhere: false })).toEqual(["Continue on another model", "Retry"]);
       expect(failureNote(kind, box)).toBeNull();
     }
+  });
+
+  it("a model the account's plan lacks routes to another account while one could take it, else another model", () => {
+    const codex = { provider: "codex", model: "gpt-6.3-astra", signInHere: false };
+    expect(labels("model_not_on_plan", { ...codex, roomElsewhere: true })).toEqual(["Route automatically", "Continue on another model", "Retry"]);
+    expect(labels("model_not_on_plan", { ...codex, roomElsewhere: false })).toEqual(["Continue on another model", "Retry"]);
+    // An older host says nothing of the other accounts: the route is still offered, as for a cap.
+    expect(labels("model_not_on_plan", codex)).toEqual(["Route automatically", "Continue on another model", "Retry"]);
+    expect(labels("model_not_on_plan", { provider: "cursor", signInHere: false })).toEqual(["Continue on another model", "Retry"]);
   });
 
   it("a hidden model continues on another one", () => {

@@ -249,6 +249,10 @@ export const FailureKindSchema = z.enum([
   'quota',
   /** the model is hidden here (catalog, minCodexVersion) or the provider refused it */
   'model_unavailable',
+  /** the provider refused the model for this account (a Codex 400 `model_not_found` or
+   *  `model_not_in_accessible_catalog`): its plan lacks it, or the rollout has not reached it. Entitlement, not
+   *  quota: no window is spent and the host owes no resume */
+  'model_not_on_plan',
   /** the provider could not be reached */
   'network',
   /** the harness process died or its stream ended mid-turn */
@@ -273,8 +277,9 @@ export const FailureSchema = z.object({
   /** One line: the likely cause. */
   cause: z.string(),
   /** A usage cap (`rate_limited`, `quota`) on a picked provider: whether
-   *  another account had room for the model when it landed. Absent on every
-   *  other kind and from an older host. */
+   *  another account had room for the model when it landed; and for a model
+   *  the account was refused (`model_not_on_plan`), whether another account
+   *  could take it. Absent on every other kind and from an older host. */
   roomElsewhere: z.boolean().optional(),
   /** A usage cap's stop: the window that is spent (absent when the provider
    *  named none), and when the thread's model has room again on some account
@@ -305,7 +310,10 @@ export const FailureSchema = z.object({
       /** Spent: why the host gave up (`cap`, `stale`, `blind`: nothing can tell it when the usage is back). Absent from an older host. */
       why: z.enum(['cap', 'stale', 'blind']).optional(),
       /** Of `made`, the tries whose nudge the harness took. Absent from an older host. */
-      sent: z.number().optional()
+      sent: z.number().optional(),
+      /** Owed: when the host gives the stop up if nothing changes (src/shared/limitResume.ts `staleAt`): a day after
+       *  it, or a night past a reset it knows. "Resume then" is said only of a reset inside it. Absent from an older host. */
+      until: z.number().optional()
     })
     .optional()
 })

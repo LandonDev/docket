@@ -391,7 +391,7 @@ describe('Fable runs out', () => {
     const id = await stopped(FABLE, { model: 'claude-fable-5-1' })
     expect(registry.get(id)?.model).toBe('claude-fable-5-1')
     expect(continues(id)).toHaveLength(0)
-    expect(registry.get(id)?.failure?.resume).toEqual({ made: 0, state: 'owed' })
+    expect(registry.get(id)?.failure?.resume).toMatchObject({ made: 0, state: 'owed' })
   })
 
   it('Opus out too: it stays on Fable', async () => {
@@ -1245,7 +1245,7 @@ describe('the owed stamp moves both ways (R1-S10)', () => {
     registry.resumer.close()
     room.opus = true
     registry.restampLimits()
-    expect(registry.get(id)?.failure?.resume).toEqual({ made: 0, state: 'owed' })
+    expect(registry.get(id)?.failure?.resume).toMatchObject({ made: 0, state: 'owed' })
     room.opus = false
     registry.restampLimits()
     expect(registry.get(id)?.failure?.resume).toBeUndefined()

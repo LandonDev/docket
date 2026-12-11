@@ -11,7 +11,10 @@ import {
   RESUME_CAP,
   RESUME_CAP_WORDS,
   resumedWords,
+  RESET_MARGIN_MS,
+  RESUME_LONGEST_MS,
   RESUME_STALE_MS,
+  staleAt,
   stopWhyOf,
   type StopView
 } from './limitResume'
@@ -182,5 +185,47 @@ describe('threads stopped on a limit, as a board reads them', () => {
       { provider: 'claude', name: 'Fable', resetsAt: 500, accounts: ['a@x.com', 'b@x.com'], sessionIds: ['1', '2', '3'] },
       { provider: 'claude', name: '5-hour', resetsAt: 700, accounts: ['a@x.com'], sessionIds: ['4'] }
     ])
+  })
+})
+
+describe('a limit stop that knows its reset waits to it (GPT-6.3 Astra audit, G5)', () => {
+  // The box's own stop: the Pro plan's week ran out on Friday and is back Monday night, 80 hours on.
+  const HOUR = 3_600_000
+  const FRI_3PM = Date.UTC(2026, 11, 11, 21, 0)
+  const MON_11PM = Date.UTC(2026, 11, 15, 5, 0)
+  const stop = (patch: Partial<StopView> = {}): StopView => view({ stoppedAt: FRI_3PM, resetsAt: MON_11PM, room: false, ...patch })
+
+  it('it waits on Sunday afternoon, and resumes five minutes past the reset once room is vouched', () => {
+    const SUN_4PM = Date.UTC(2026, 11, 13, 22, 0)
+    expect(decideResume(stop(), SUN_4PM)).toEqual({ do: 'wait', until: null })
+    expect(decideResume(stop(), MON_11PM - 1)).toEqual({ do: 'wait', until: null })
+    // Past the reset with no room read yet: still waiting, never given up.
+    expect(decideResume(stop(), MON_11PM + 5 * 60_000)).toEqual({ do: 'wait', until: null })
+    expect(decideResume(stop({ room: true }), MON_11PM + 5 * 60_000)).toEqual({ do: 'resume', fallback: false })
+  })
+
+  it('it is given up a night past the reset, and an unknown reset keeps the one day', () => {
+    expect(decideResume(stop(), MON_11PM + RESET_MARGIN_MS)).toEqual({ do: 'wait', until: null })
+    expect(decideResume(stop(), MON_11PM + RESET_MARGIN_MS + 1)).toEqual({ do: 'give-up', why: 'stale' })
+    expect(decideResume(stop({ resetsAt: null }), FRI_3PM + RESUME_STALE_MS + 1)).toEqual({ do: 'give-up', why: 'stale' })
+    expect(decideResume(stop({ resetsAt: undefined }), FRI_3PM + RESUME_STALE_MS + 1)).toEqual({ do: 'give-up', why: 'stale' })
+    // A reset inside the day never shortens it.
+    expect(staleAt(stop({ resetsAt: FRI_3PM + HOUR }))).toBe(FRI_3PM + RESUME_STALE_MS)
+    expect(staleAt(stop())).toBe(MON_11PM + RESET_MARGIN_MS)
+  })
+
+  it('a reset further from the stop than the longest wait is no better than unknown; a cut turn never waits on one', () => {
+    const far = FRI_3PM + RESUME_LONGEST_MS + HOUR
+    expect(staleAt(stop({ resetsAt: far }))).toBe(FRI_3PM + RESUME_STALE_MS)
+    expect(decideResume(stop({ resetsAt: far }), FRI_3PM + RESUME_STALE_MS + 1)).toEqual({ do: 'give-up', why: 'stale' })
+    expect(staleAt(stop({ resetsAt: FRI_3PM + RESUME_LONGEST_MS }))).toBe(FRI_3PM + RESUME_LONGEST_MS + RESET_MARGIN_MS)
+    expect(decideResume(stop({ why: 'cut', room: null }), FRI_3PM + RESUME_STALE_MS + 1)).toEqual({ do: 'give-up', why: 'stale' })
+  })
+
+  it('the night\'s cap and his pause still hold over a long wait', () => {
+    const SUN = Date.UTC(2026, 11, 13, 22, 0)
+    expect(decideResume(stop({ made: RESUME_CAP }), SUN)).toEqual({ do: 'give-up', why: 'cap' })
+    expect(decideResume(stop({ paused: true, room: true }), SUN)).toEqual({ do: 'wait', until: null })
+    expect(decideResume(stop({ enabled: false }), SUN)).toEqual({ do: 'off' })
   })
 })

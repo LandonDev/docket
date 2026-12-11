@@ -36,7 +36,8 @@ export interface LimitLine {
   /** "Fable is out until 3:10 PM"; "Fable is back" once every stopped thread has room. At most 60 characters with a clock that prints a weekday.
    *  "until" and "about" are tied to the time by no-break spaces, so a narrow line wraps before "until". */
   title: string
-  /** "3 threads stopped", or "3 threads resume then" when the host resumes them all by itself at that one time. */
+  /** "3 threads stopped", or "3 threads resume then" when the host resumes them all by itself at that one time: said
+   *  only of a reset the host will still be waiting at, days off or not. */
   detail: string
   /** The reset the title names: the soonest still ahead among the threads that wait for room; null when none is known or room is back. */
   resetsAt: number | null
@@ -86,8 +87,10 @@ export function limitLinesOf(sessions: readonly StoppedMeta[], clock: (at: numbe
     // The oldest read behind the time shown decides "about".
     const reads = waiting.filter((f) => f.limit?.resetsAt === resetsAt).map((f) => f.limit?.asOf ?? null)
     const about = resetsAt !== null && reads.some((at) => at === null || now - at > RESET_FRESH_MS)
-    // "then" only when every waiting thread has that one reset: a later one would make it a promise not kept.
-    const together = resetsAt !== null && waiting.every((f) => sameReset(f.limit?.resetsAt ?? null, resetsAt))
+    // "then" only when every waiting thread has that one reset: a later one would make it a promise not kept. And
+    // only while the host will still be waiting then: its stamp says when it gives the stop up (`resume.until`; an
+    // older host's stamp has none, and is taken at its word).
+    const together = resetsAt !== null && waiting.every((f) => sameReset(f.limit?.resetsAt ?? null, resetsAt) && (f.resume?.until === undefined || resetsAt <= f.resume.until))
     const needsHim = stops.some((f) => f.resume?.state !== 'owed')
     const n = threadsWord(stops.length)
     const resume = stops.length === 1 ? 'resumes' : 'resume'

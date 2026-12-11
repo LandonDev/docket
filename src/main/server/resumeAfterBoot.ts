@@ -18,7 +18,10 @@ import type { bootStamps } from './stalls'
  * worker pausing a little between its threads, so fifty threads do not
  * start in one instant; subagents go before their parents, so an
  * orchestrator wakes to a fleet already moving. A thread the user paused
- * stays paused, and a thread that is gone is just forgotten. The running
+ * stays paused, and a thread that is gone is just forgotten. A thread whose
+ * model has no usage left on any account it may use is not booted into a
+ * refusal: it is handed to the limit resumer as the stop it would have
+ * become (`bootLimitStop`). The running
  * cap (admission.ts) holds here too: once the host is full, the rest are
  * left `queued` with their nudge stored and the scheduler starts them oldest
  * first as slots free (`queueResume`); their ledger rows stay, so another
@@ -55,7 +58,7 @@ export interface BootResumeNotice {
 export interface BootResumerDeps {
   store: Pick<Store, 'listResumeAfterBoot' | 'clearResumeAfterBoot' | 'getSession'>
   registry: Pick<SessionRegistry, 'resumeStopped' | 'resumePending'> &
-    Partial<Pick<SessionRegistry, 'bootResumeRoom' | 'queueResume' | 'limitOwned' | 'restartRefusal' | 'deferToOwedStart'>>
+    Partial<Pick<SessionRegistry, 'bootResumeRoom' | 'queueResume' | 'limitOwned' | 'bootLimitStop' | 'restartRefusal' | 'deferToOwedStart'>>
   /** How many harnesses boot at once. */
   width?: number
   /** The pause a worker takes between two of its threads. */
@@ -172,6 +175,14 @@ export class BootResumer {
         // its cap and its clock decide, and that one nudge is all it gets. It waits on `resumePending` until this
         // resumer has passed the thread over, so the two never race.
         if (registry.limitOwned?.(item.id)) {
+          result.skipped.push(item.id)
+          store.clearResumeAfterBoot([item.id])
+          registry.resumePending.delete(item.id)
+          continue
+        }
+        // A thread whose model has no room on any account it may use is not booted into a refusal: it becomes the
+        // limit stop that request would have made, and the limit resumer brings it back when the window does.
+        if (registry.bootLimitStop?.(item.id, item.restartedAt)) {
           result.skipped.push(item.id)
           store.clearResumeAfterBoot([item.id])
           registry.resumePending.delete(item.id)

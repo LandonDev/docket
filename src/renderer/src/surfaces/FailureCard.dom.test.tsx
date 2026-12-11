@@ -57,6 +57,7 @@ const KINDS: FailureKind[] = [
   "token_expired",
   "rate_limited",
   "quota",
+  "model_not_on_plan",
   "model_unavailable",
   "network",
   "harness_crashed",

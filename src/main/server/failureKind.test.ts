@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FailureKindSchema } from '@shared/events'
 import { fallbackFailure } from '@shared/failureFallback'
+import { stopWhyOf } from '@shared/limitResume'
 import { UpstreamTimeout } from './upstream'
 import { AGY_FRESH_SESSION, AGY_REQUEST_REFUSED } from './drivers/harness/antigravityWords'
-import { classifyFailure, describeFailure, failureKindOf, networkRefusalOf, refusalCodeOf, UNKNOWN_CAUSE, type FailureContext } from './failureKind'
+import { classifyFailure, describeFailure, failureKindOf, networkRefusalOf, refusalCodeOf, stopLimitOf, UNKNOWN_CAUSE, type FailureContext } from './failureKind'
 
 const ctx = (over: Partial<FailureContext> = {}): FailureContext => ({
   message: '',
@@ -435,4 +436,75 @@ it('a quota stop with no window and no reset known still carries the limit the s
   const failure = classifyFailure(ctx({ message: 'Your credit balance is too low to access the Anthropic API.' }))
   expect(failure.kind).toBe('quota')
   expect(failure.limit).toEqual({ resetsAt: null })
+})
+
+describe('the window a Codex stop is filed under (GPT-6.3 Astra audit, G4)', () => {
+  // The recorded refusal of 2026-12-11: Codex's words for a spent week, which the text rule can only read as 5h.
+  const WORDS = 'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 14th, 2026 11:04 PM.'
+  const codex = (over: Partial<FailureContext> = {}): FailureContext => ctx({ provider: 'codex', model: 'gpt-6.3-astra', account: 'the one Codex account', message: WORDS, ...over })
+
+  it('the gateway\'s window from limit_window_minutes wins over the text\'s 5h', () => {
+    const gateway = { status: 429, code: null, account: 'the one Codex account', limit: { window: 'weekly' as const } }
+    const limit = stopLimitOf('codex', { window: '5h' }, gateway.limit)
+    expect(limit).toEqual({ window: 'weekly' })
+    const failure = classifyFailure(codex({ limit, gateway, opensAt: () => 1797307464_000 }))
+    expect(failure).toMatchObject({ kind: 'rate_limited', summary: 'the one Codex account hit its weekly limit', limit: { window: 'weekly', resetsAt: 1797307464_000 } })
+  })
+
+  it('a model\'s own bucket from the gateway wins too, and reads as the model', () => {
+    const limit = stopLimitOf('codex', { window: { model: 'gpt-6-3-astra' } }, { window: { model: 'gpt-6-3-astra:week' } })
+    expect(limit).toEqual({ window: { model: 'gpt-6-3-astra:week' } })
+    expect(classifyFailure(codex({ limit })).summary).toBe('the one Codex account hit its cap for GPT-6.3 Astra')
+  })
+
+  it('with no gateway window, or a transient one, the text stands; other providers keep their own words first', () => {
+    expect(stopLimitOf('codex', { window: '5h' }, undefined)).toEqual({ window: '5h' })
+    expect(stopLimitOf('codex', { window: '5h' }, { window: 'transient' })).toEqual({ window: '5h' })
+    expect(stopLimitOf('codex', null, { window: 'weekly' })).toEqual({ window: 'weekly' })
+    expect(stopLimitOf('claude', { window: { model: 'Fable' } }, { window: 'weekly' })).toEqual({ window: { model: 'Fable' } })
+    expect(stopLimitOf('claude', { window: 'transient' }, { window: 'weekly' })).toEqual({ window: 'weekly' })
+    expect(stopLimitOf('claude', null, undefined)).toBeNull()
+  })
+})
+
+describe('entitlement is not quota: a Codex 400 that refuses the account the model', () => {
+  const NOT_FOUND = 'unexpected status 400 Bad Request: {"error":{"message":"The model `gpt-6.3-astra` does not exist or you do not have access to it.","type":"invalid_request_error","code":"model_not_found"}}'
+  // openai/codex #67287, while the rollout flapped.
+  const DETAIL = "unexpected status 400 Bad Request: {\"detail\":\"The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.\"}"
+  const codex = (over: Partial<FailureContext> = {}): FailureContext => ctx({ provider: 'codex', model: 'gpt-6.2-sol', account: 'a@x.com', message: NOT_FOUND, ...over })
+
+  it('is a kind of its own, from the gateway\'s code or from Codex\'s words alone, and never a limit', () => {
+    for (const code of ['model_not_found', 'model_not_in_accessible_catalog']) {
+      expect(failureKindOf(codex({ message: 'turn failed', gateway: { status: 400, code, account: 'a@x.com' } }))).toBe('model_not_on_plan')
+    }
+    expect(failureKindOf(codex())).toBe('model_not_on_plan')
+    expect(failureKindOf(codex({ message: DETAIL }))).toBe('model_not_on_plan')
+    const failure = classifyFailure(codex({ roomElsewhere: () => true, opensAt: () => 5 }))
+    // No window, no reset, no resume owed: the limits strip and the limit resumer never see it.
+    expect(failure.limit).toBeUndefined()
+    expect(failure.resume).toBeUndefined()
+    expect(stopWhyOf(failure)).toBeNull()
+    expect(failure.roomElsewhere).toBe(true)
+  })
+
+  it('names the model as he picks it, the account and its plan', () => {
+    expect(describeFailure('model_not_on_plan', codex({ plan: () => 'Pro' }))).toEqual({
+      summary: 'GPT-6.2 Sol is not open to a@x.com',
+      cause: "OpenAI refused the model for the account's Pro plan: the plan lacks it, or the model has not reached the account yet. No usage was spent and nothing waits on a reset."
+    })
+    // A model the catalog does not list yet, an account and a plan the host does not know.
+    expect(describeFailure('model_not_on_plan', codex({ model: 'gpt-6.3-astra', account: null }))).toEqual({
+      summary: 'GPT-6.3 Astra is not open to this account',
+      cause: "OpenAI refused the model for the account's plan: the plan lacks it, or the model has not reached the account yet. No usage was spent and nothing waits on a reset."
+    })
+    // The account the provider refused, when the gateway saw it.
+    expect(classifyFailure(codex({ gateway: { status: 400, code: 'model_not_found', account: 'b@x.com' } })).account).toBe('b@x.com')
+  })
+
+  it('a model this host hides is still the host\'s own answer; another provider\'s 404 and a plain 400 are as before', () => {
+    expect(failureKindOf(codex({ modelVisible: false }))).toBe('model_unavailable')
+    expect(failureKindOf(ctx({ message: 'not_found_error: model: claude-x' }))).toBe('model_unavailable')
+    expect(failureKindOf(codex({ message: 'turn failed', gateway: { status: 400, code: 'context_length_exceeded', account: 'a@x.com' } }))).toBe('unknown')
+    expect(FailureKindSchema.options).toContain('model_not_on_plan')
+  })
 })

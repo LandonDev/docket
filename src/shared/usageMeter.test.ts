@@ -266,3 +266,25 @@ describe('windowAsOf and drawnWindows', () => {
     expect(drawn.map((x) => x.label)).toEqual(['5h', 'Weekly', 'week', 'Opus'])
   })
 })
+
+describe('a Codex model\'s own bucket on the meter (GPT-6.3 Astra audit, G2)', () => {
+  it('reads as the model and its window, and never moves the pooled share', () => {
+    expect(windowName('gpt-6-3-astra:week')).toBe('GPT-6.3 Astra week')
+    expect(windowName('gpt-6-2-astra:5h')).toBe('GPT-6.2 Astra 5h')
+    expect(windowName('week')).toBe('Week')
+    const meter = meterFor('codex', snapshot([report('a', [['week', 40, NOW + HOUR], ['gpt-6-3-astra:week', 100, NOW + 2 * HOUR]])], {}, 'codex'), NOW)!
+    expect(meter.share).toBeCloseTo(0.6)
+    expect(meter.resetsAt).toBe(NOW + HOUR)
+    expect(meter.windows.map((w) => [w.label, w.name, w.share])).toEqual([['week', 'Week', 0.6], ['gpt-6-3-astra:week', 'GPT-6.3 Astra week', 0]])
+  })
+
+  it('an untouched bucket earns no bar, and a model\'s availability is never one', () => {
+    const windows = [
+      { label: 'week', usedPercent: 0 },
+      { label: 'gpt-6-3-astra:5h', usedPercent: 0 },
+      { label: 'gpt-6-2-astra:5h', usedPercent: 7 },
+      { label: 'gpt-6-astra:gate', usedPercent: 100, resetsAt: NOW + HOUR }
+    ]
+    expect(drawnWindows(windows, NOW).map((w) => w.label)).toEqual(['week', 'gpt-6-2-astra:5h'])
+  })
+})

@@ -3897,9 +3897,19 @@ export async function startServer(
         // The answering account's service: the scope's (`s=meta`), else the lane's.
         const serviceId = (info as { serviceId?: 'meta' | null }).serviceId ?? (isRoutedProvider(info.service) ? SERVICE_OF[info.service] : null)
         if (info.account && serviceId) headroomChanged()
-        if (info.status < 400 && info.account && serviceId) accounts.markAnswered(serviceId, info.account)
+        if (info.status < 400 && info.account && serviceId) {
+          accounts.markAnswered(serviceId, info.account)
+          // The account serves the model it just answered for: where a thread another account was refused may go.
+          accounts.noteServed(serviceId, info.account, info.model, true)
+        }
       },
       pickNext: (info) => {
+        // Entitlement is not quota (a Codex 400 that refuses the account the model): no limit is noted and nothing
+        // charged. The thread's failure reads the refusal, and it moves only to an account known to serve the model.
+        if (info.entitlement) {
+          if (info.thread) registry.noteRefusal(info.thread, { status: 400, code: info.entitlement, account: info.account })
+          return Promise.resolve(accounts.pickServing(info))
+        }
         if (info.thread) registry.noteRefusal(info.thread, { status: 429, code: null, account: info.account, limit: { window: info.limit.window } })
         return accounts.pickNext(info)
       },

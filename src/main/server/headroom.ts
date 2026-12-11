@@ -3,6 +3,7 @@ import { dirname } from 'node:path'
 import { tiersFor, type ServiceId, type UsageReport, type UsageWindow } from 'aliax-core'
 import { whenLoopIdle } from './stalls'
 import type { AccountHeadroom } from '@shared/accounts'
+import { CODEX_GATE, codexBucketOf } from '@shared/codexBuckets'
 
 /**
  * What the gateway sees of each account's rate limits, per host.
@@ -30,6 +31,19 @@ export const THROTTLE_DEFAULT_MS = 60_000
 /** Labels that are a balance, not a usage window: no usage poll reports one, so its silence is never a reset and an
  *  answer about other windows is no read of it. Only an explicit observation of it counts. */
 const BALANCE_LABELS: ReadonlySet<string> = new Set(['Credits'])
+
+/**
+ * Whether a whole answer that leaves `label` out says the provider holds no cap there. Never for a balance. Nor for a
+ * window of a Codex model's own bucket (`<key>:<span>`) while the answer lists no window of that bucket: the usage
+ * poll may not report the bucket at all, and a window a 429 charged then lifts by its own reset, not by a poll that
+ * never knew it (a thread would be resumed into the same refusal). The poll is the one source of a model's
+ * availability (`<key>:gate`), so leaving that out does say it is back.
+ */
+function leftOutIsGone(answer: { labels: string[] }, label: string): boolean {
+  if (BALANCE_LABELS.has(label)) return false
+  const bucket = codexBucketOf(label)
+  return !bucket || bucket.span === CODEX_GATE || answer.labels.some((l) => codexBucketOf(l)?.key === bucket.key)
+}
 
 /** An overloaded (529) answer says nothing about when; this is the pause. */
 export const OVERLOADED_MS = 30_000
@@ -309,7 +323,7 @@ export class HeadroomStore {
   private retired(service: ServiceId, account: string): (w: { label: string; at: number }) => boolean {
     const answer = this.answer(service, account)
     // A balance is never retired by an answer that does not name it: no usage endpoint reports one.
-    return w => !!answer && w.at <= answer.at && !answer.labels.includes(w.label) && !BALANCE_LABELS.has(w.label)
+    return w => !!answer && w.at <= answer.at && !answer.labels.includes(w.label) && leftOutIsGone(answer, w.label)
   }
 
   private windows(service: ServiceId, account: string): NonNullable<HostObservation['usage']> {
@@ -355,10 +369,13 @@ export class HeadroomStore {
   readOf(service: ServiceId, account: string, label: string): number {
     // An answer about other windows says nothing of a balance: only one that names it reads it.
     const answer = this.answer(service, account)
-    let at = answer && (!BALANCE_LABELS.has(label) || answer.labels.includes(label)) ? answer.at : 0
-    for (const rows of this.hosts.values()) {
-      for (const w of rows.get(accountKey(service, account))?.usage ?? []) if (w.label === label && w.readAt === undefined && !impossibleSample(w)) at = Math.max(at, w.at)
-    }
+    const samples: NonNullable<HostObservation['usage']> = []
+    for (const rows of this.hosts.values()) for (const w of rows.get(accountKey(service, account))?.usage ?? []) if (w.label === label) samples.push(w)
+    // A Codex model's bucket no answer lists: with nothing charged there the answer is the read (no cap on file), and
+    // a window a 429 charged is over once an answer comes after its reset, which is all the word there will be.
+    const over = !!answer && !BALANCE_LABELS.has(label) && samples.every((w) => w.resetsAt !== undefined && w.resetsAt <= answer.at)
+    let at = answer && (answer.labels.includes(label) || leftOutIsGone(answer, label) || over) ? answer.at : 0
+    for (const w of samples) if (w.readAt === undefined && !impossibleSample(w)) at = Math.max(at, w.at)
     return at
   }
 
@@ -402,7 +419,7 @@ export class HeadroomStore {
     return labels.length > 0 && labels.every(label => {
       // A whole answer after the mark that no longer lists the window: the provider holds no cap there. Never a
       // balance, which no answer lists.
-      if (answer && answer.at > event.at && !answer.labels.includes(label) && !BALANCE_LABELS.has(label)) return true
+      if (answer && answer.at > event.at && !answer.labels.includes(label) && leftOutIsGone(answer, label)) return true
       const sample = evidence.find(w => w.label === label)
       const window = sample ?? fallback.find(w => w.label === label)
       if (!window) return false

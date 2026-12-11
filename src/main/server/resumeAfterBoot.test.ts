@@ -88,3 +88,28 @@ describe('the boot resume, with a window that shows a thread', () => {
     expect(t.started).toEqual(['t3', 't1', 't2'])
   })
 })
+
+describe('a thread with no room at boot (GPT-6.3 Astra audit, G12)', () => {
+  it('a cut thread on a full account is handed to the limit resumer as a stop, with no boot; its sibling with room boots', async () => {
+    const t = setup([
+      { id: 'full', recordedAt: 1 },
+      { id: 'roomy', recordedAt: 2 }
+    ])
+    const stops: [string, number | undefined][] = []
+    const registry = (t.resumer as unknown as { deps: BootResumerDeps }).deps.registry as { bootLimitStop?: (id: string, at?: number) => boolean; resumePending: Set<string> }
+    registry.bootLimitStop = (id, at) => {
+      if (id !== 'full') return false
+      stops.push([id, at])
+      return true
+    }
+    const run = t.resumer.run()
+    await t.settle()
+    expect(t.started).toEqual(['roomy'])
+    await t.finish('roomy')
+    const result = await run
+    expect(stops).toEqual([['full', 5]])
+    expect(result).toMatchObject({ resumed: ['roomy'], skipped: ['full'], failed: [], queued: [] })
+    // Its boot record is cleared and nothing waits on it: the stop is the limit resumer's alone.
+    expect(registry.resumePending.has('full')).toBe(false)
+  })
+})

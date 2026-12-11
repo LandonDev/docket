@@ -68,13 +68,37 @@ export interface UpstreamOptions {
   idlePoolMs?: number
   /** Least time between two pre-connects of one account. Default 60 s. */
   preconnectEveryMs?: number
-  /** Time to response headers, including the pool queue. Default 60 s. */
+  /** Time to response headers, including the pool queue. Default 60 s; a Codex turn's stream waits at least `CODEX_STREAM_HEADERS_MS`. */
   headersTimeoutMs?: number
-  /** Longest gap between body chunks. Default 120 s. */
+  /** Longest gap between body chunks. Default 120 s; a Codex turn's stream is given at least `CODEX_STREAM_IDLE_MS`. */
   bodyIdleMs?: number
-  /** Total request deadline, including the body. Default 10 min. */
+  /** Total request deadline, including the body. Default 10 min; a Codex turn's stream has none. */
   requestTimeoutMs?: number
   now?: () => number
+}
+
+/**
+ * A Codex turn's stream (`POST …/codex/responses`) is held to looser
+ * deadlines than any other request. A persistent GPT-6.3 Astra turn may run
+ * for a day, and one sampling call may think in silence for minutes; Codex
+ * has its own stream idle timeout (300 s) and reconnects by itself. A gateway
+ * deadline shorter than Codex's cuts a healthy stream, and every cut costs
+ * the whole request again and, after Codex's five tries, the turn. So such a
+ * stream has no total deadline, and its header wait and body-idle deadline
+ * are never shorter than these (a launch day queues requests for minutes
+ * before the first byte). A stream that truly hangs ends on Codex's own
+ * timeout, or on these.
+ */
+export const CODEX_STREAM_HEADERS_MS = 300_000
+export const CODEX_STREAM_IDLE_MS = 300_000
+
+/** Whether a request is a Codex turn's stream, by its path alone (the origin may be a stand-in). */
+export function isCodexStream(url: string): boolean {
+  try {
+    return /\/codex\/responses\/?$/.test(new URL(url).pathname)
+  } catch {
+    return false
+  }
 }
 
 export class UpstreamTimeout extends Error {
@@ -338,9 +362,16 @@ export class Upstream {
     )
   }
 
+  /** The deadlines one request is held to: `total` null for a Codex turn's stream, which may run a day. */
+  deadlinesFor(url: string): { headersMs: number; bodyIdleMs: number; totalMs: number | null } {
+    if (!isCodexStream(url)) return { headersMs: this.headersTimeoutMs, bodyIdleMs: this.bodyIdleMs, totalMs: this.requestTimeoutMs }
+    return { headersMs: Math.max(this.headersTimeoutMs, CODEX_STREAM_HEADERS_MS), bodyIdleMs: Math.max(this.bodyIdleMs, CODEX_STREAM_IDLE_MS), totalMs: null }
+  }
+
   /** Keep the deadlines alive until the body ends or its reader cancels. */
   private async withDeadlines(fetch: Fetch, url: string, init?: RequestInit): Promise<Response> {
     const trace = upstreamTrace.getStore()
+    const { headersMs, bodyIdleMs, totalMs } = this.deadlinesFor(url)
     const abort = new AbortController()
     let body: TransformStreamDefaultController<Uint8Array> | undefined
     let idle: ReturnType<typeof setTimeout> | undefined
@@ -357,8 +388,8 @@ export class Upstream {
       handle.unref?.()
       return handle
     }
-    const headers = timer('headers', this.headersTimeoutMs)
-    const total = timer('total', this.requestTimeoutMs)
+    const headers = timer('headers', headersMs)
+    const total = totalMs === null ? undefined : timer('total', totalMs)
     const onAbort = (): void => cancel(init?.signal?.reason)
     const cleanup = (): void => {
       clearTimeout(headers)
@@ -368,7 +399,7 @@ export class Upstream {
     }
     const resetIdle = (): void => {
       clearTimeout(idle)
-      idle = timer('body', this.bodyIdleMs)
+      idle = timer('body', bodyIdleMs)
     }
     init?.signal?.addEventListener('abort', onAbort, { once: true })
     try {
@@ -410,14 +441,14 @@ export class Upstream {
       // Keep the typed error when undici's own deadline fires first. A
       // reader cancellation also cancels the source and clears all timers.
       void response.body.pipeTo(stream.writable, { signal: abort.signal, preventAbort: true }).catch((error) => {
-        const reason = abort.signal.aborted ? abort.signal.reason : timeoutError(error, this.headersTimeoutMs, this.bodyIdleMs)
+        const reason = abort.signal.aborted ? abort.signal.reason : timeoutError(error, headersMs, bodyIdleMs)
         cancel(reason)
         cleanup()
       })
       return new Response(stream.readable, { status: response.status, statusText: response.statusText, headers: response.headers })
     } catch (error) {
       cleanup()
-      throw abort.signal.aborted ? abort.signal.reason : timeoutError(error, this.headersTimeoutMs, this.bodyIdleMs)
+      throw abort.signal.aborted ? abort.signal.reason : timeoutError(error, headersMs, bodyIdleMs)
     }
   }
 }

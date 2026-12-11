@@ -199,6 +199,9 @@ public enum FailureActions {
         case .rateLimited, .quota:
             // A cap is per account and model: another account while one has room, else another model.
             routed != nil && roomElsewhere != false ? [.route, .pickModel, .retry] : [.pickModel, .retry]
+        case .modelNotOnPlan:
+            // The plan is the account's: another account while one could take the model, else another model.
+            routed != nil && roomElsewhere != false ? [.route, .pickModel, .retry] : [.pickModel, .retry]
         case .oauthExpired, .accountUnknown, .tokenExpired:
             routed != nil ? [.route, .retry] : [.retry]
         case .modelUnavailable:
