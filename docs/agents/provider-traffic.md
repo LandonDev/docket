@@ -119,6 +119,25 @@ routed to (aliax-core's `forward`). Two listeners:
   Its `contextCompaction` items are `compaction` events: start at the item,
   done at the next token reading with `preTokens` and `postTokens` (or at the
   turn's end), so the thrash guard and the compaction row see Codex too.
+- **The box's Codex floor is 0.177.1** (`MIN_CODEX`, scripts/box/85-temp-code.sh,
+  2026-12-11): Codex lists GPT-6.3 Astra from 0.177.0. A CLI is proven behind
+  the real `GatewayCore` before it becomes the floor: `scripts/e2e-codex-cli-gateway.ts`
+  (`--codex <bin>`, a scratch CODEX_HOME with a copy of the sign-in it deletes,
+  the driver's boot frames, one turn per model; report and gateway log in
+  /tmp/tc-codex-cli-gateway). On 0.177.1 `model/list` named `gpt-6.3-astra`
+  from the CLI's own list (no models request reached the port), the boot
+  answered and asked nothing back (no `currentTime/read`), and each thread's
+  first sampling call tried a WebSocket upgrade at `/backend-api/codex/responses`,
+  took the 426 and went on with `POST /codex/responses` over HTTP. No
+  `responses_lite` or other new path: the rest were `/ps/plugins/suggested/codex`,
+  `/api/codex/accounts/check` and `/api/codex/ps/mcp`, each 200 or 204. The one
+  Codex account was out of usage, so both `gpt-6.3-astra` and `gpt-6.2-astra`
+  came back 429 `usageLimitExceeded`, which `limitField` and `failureKindOf`
+  read as `rate_limited`; the gateway needed no change. The text names the
+  window `5h` though `account/rateLimits/read` reports the weekly one (10,080
+  minutes). A turn that answers waits for the account's reset. A Mac or PC
+  takes 0.177.1 from Settings → Agent apps, Update on the Codex row; the box
+  from that row on its page, or stage 85 reapplied as root (box-update never runs it).
 - Vendor rows: Meta's `muse-wonder-1.0` and `muse-spark-1.3` sit in the
   catalog under both the claude and codex harnesses with `vendor: 'meta'`
   (`isMetaModel`) and a native 1,048,576-token window, so

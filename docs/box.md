@@ -421,7 +421,7 @@ gives it a bus with no systemd on it.
 
 The CLIs the drivers spawn are installed as agents, with no account signed
 in: `claude` from the official installer (`~/.local/bin`), `codex` from npm
-(`~/.npm-global/bin`, 0.162.1 or newer), `cursor-agent` from Cursor's installer
+(`~/.npm-global/bin`, 0.177.1 or newer), `cursor-agent` from Cursor's installer
 (`~/.local/bin`), `gh` from apt. The host resolves them over the login shell's
 PATH, so `~/.profile` must keep adding `~/.local/bin`. Versions on
 2026-10-19: Electron 39.8.10, Node 22.23.3, Bun 1.4.3, claude 2.1.303,

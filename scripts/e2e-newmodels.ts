@@ -25,6 +25,7 @@ const idle = (id: string): Promise<void> =>
 
 const cases: Array<{ provider: 'claude' | 'codex'; model: string; reasoning: string }> = [
   { provider: 'codex', model: 'gpt-6-sol', reasoning: 'low' },
+  { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'medium' },
   { provider: 'claude', model: 'claude-sonnet-5-5', reasoning: 'low' },
   { provider: 'claude', model: 'claude-haiku-5-5', reasoning: 'low' },
 ]
