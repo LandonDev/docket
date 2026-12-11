@@ -25,7 +25,8 @@ a clock time he can read off the board. Read this before changing
   zone (below), with the zone's name after it ("about 3:40 PM Central"), so
   an agent never takes it for the host's clock.
 
-- **The track** (`eta/track.ts` `foldTrack`). One per root thread, folded
+- **The track** (`eta/track.ts` `foldTrack`). One per thread, a
+  subagent's too ("Subagents"), folded
   from its rows as they are appended (`Etas.onRow`; a thread met mid-life is
   read once from its rows by `TRACK_ROWS_SQL`, off the loop, with a
   message's text cut to its length). It holds the steps (each task with its
@@ -67,8 +68,8 @@ a clock time he can read off the board. Read this before changing
   writes (`WORK_ROWS`: a tool's call and result, the model's words, a
   background job's end, a subagent's report), folded or not, and a
   thread's turn to working: the host tells the track of each as it is
-  appended, a subagent's for the thread above it (`Etas.alive`,
-  `sawWork`), and a track read from stored rows gets it with each status
+  appended, a subagent's for itself and every thread above it
+  (`Etas.alive`, `lineOf`, `sawWork`), and a track read from stored rows gets it with each status
   as `prev` (`prevWorkSql`, one seek on the events key; `{events}` in
   `TRACK_PAYLOAD_SQL` is the table read, db.ts `readRows`). A stretch the
   work itself ends (a two-hour wait that ends with its tool's result)
@@ -83,6 +84,83 @@ a clock time he can read off the board. Read this before changing
   rows alone: read back after a restart, a wait in which only a subagent
   wrote, ended by a status (a pause), counts half an hour. The history
   script carries the same `prev`, so the replay measures this rule.
+
+- **Subagents** (2026-12-11; his order: "I want the ETA pipeline to work
+  on subagents"). A subagent, any `spawn_agent` child on any harness at
+  any depth, is timed as a thread is: a track of its own from its rows,
+  its task list as steps with the minutes it gives ("(4m left)" read as
+  a thread's are), a finish, each step's end, a percent. Until this the
+  engine skipped every session with a parent.
+  **Its kind is its role** (`agentKind`, `whoOf`): `agent-explorer`,
+  `agent-reviewer`, `agent-implementer`, `agent-orchestrator`, in place
+  of a thread's type, and it is in no batch of its own.
+  **It learns in trees of its own** (model.ts `SubModel`, `subKey`):
+  every key a subagent teaches or is judged into is kept as `sub-<key>`
+  (`sub-step/build/opus`, `sub-runAll/agent-reviewer/…`, `sub-calib/…`),
+  so nothing a subagent does is a sample of a thread's and no thread's
+  time moves for it. Read, a key answers from the subagents' tree pulled
+  toward the threads' reading of the same key by how few samples that
+  tree has (SHRINK), so a host that has timed none starts from threads;
+  a count (how the answer has missed, how a model's minutes run) is the
+  subagents' own alone. The two readings are put together by weights
+  fitted on finished subagents (the seed's `subBlend`).
+  **Its percent is said with or without a task list**
+  (`withProgress`). Of 12,959 finished subagents on the box, 87% of the
+  runs of five minutes or more kept no list (reviewers and explorers
+  almost never; implementers one run in eight), and the percent was as
+  near the truth with none as with one: 12.2 points off in the middle
+  with no list, 14.4 with one, against a thread's 12.5 with a list and
+  15.9 without. So a subagent is asked for no list and no minutes (it
+  would cost every spawn's prompt and made the percent no truer); the
+  minutes one writes are read. No review and no landing is counted
+  after its list (`tailOf`), and it waits in no line at the merge queue:
+  its result is its report.
+  **The thread above finishes no sooner** (`agentsDue`,
+  `KnownWaits.agents`; estimate.ts). A thread's live subagents are on
+  its own meta (`background.agents`); each one at work is timed by
+  `thread`, so the time counted is the one its own page shows, and a
+  subagent's own subagents are counted into it the same way. At work
+  (blocked in `wait_for_agent`, or working beside it), the thread's time
+  is the later of its own and the last subagent's, with that one's range
+  on the far end, and `earliest` holds it there; `EtaBasis.agents {
+  count, until }` says so only where the time is the subagent's. **At
+  rest behind one** (its turn over, the report still to wake it; the
+  batch's own rule says it is not done, batch.ts `done`): with steps
+  left open, what is left of its run begins when the subagent is due;
+  with its run over, its time is the subagent's (`behindAgents`). Either
+  way its row keeps a time and a percent (the wait counted as the work
+  it is), so its batch keeps a finish where it had "no estimate". A
+  subagent with no time says nothing: the thread keeps its own.
+  **Kept current**: a subagent's row or meta that moves its time is
+  looked at again in every thread above it (`touch`, `lineOf`), so the
+  row of the thread at the top is sent again with it.
+  **The wire**: `eta.get` answers for a subagent; a board row's digest
+  carries `agents`, each live subagent's `AgentEta { at, asOf, slip?,
+  progress? }` by id, at any depth (`agentTimes`, boardDigest.ts).
+  **The record**: its runs go into `eta_runs` by role, and the percent
+  it was said into `eta_percent` with `sub` set, which the report leaves
+  out (it is of root threads).
+  **Measured** (`bun scripts/eta-history.ts --subagents`, then
+  `eta-replay.ts --subagents <file>`; the first three tenths only teach):
+  every row of a thread's tables is the same line for line with the
+  subagents played among them. The subagents' own rows, 7,033 runs of
+  five minutes or more: the middle miss 34.2% of the run a quarter in
+  (3.9 min), 18.6% half way (2.3 min), 27.4% at three quarters (3.4
+  min); the range held the truth 87%, 96%, 81%; before a run had worked,
+  42.1% (4.7 min), said/true 1.01. By role at the three marks:
+  implementers 39.1%, 22.6%, 44.6%; explorers 31.5%, 15.6%, 20.3%;
+  reviewers 28.4%, 15.3%, 18.9%. Runs of half an hour or more: 52.7%
+  (22 min), 23.7%, 13.1%; a quarter into a long subagent the time is
+  short by half, as a thread's is. With the weights fitted on subagents
+  against an even hand of the two readings: 34.2/18.6/27.4 against
+  37.3/19.8/27.2, the percent 12.3 points against 13.3. `--write-subs`
+  put the subagents' 1,060 keys and that fit into seed.json and left
+  every other key as it was.
+  **Not built**: asking a subagent about its minutes (`checkMinutes`
+  still asks root builds alone); a subagent on another host under a
+  thread here (its time is its own host's, and this host's row says
+  none for it); a slot a subagent holds counted as freeing when it is
+  due (`slotsFor` reads root threads).
 
 - **Kinds** (`eta/kinds.ts`). A step's kind is read from its name: `review`
   (review, council, sol-loop), `land` (land, merge, rebase, release, deploy),
@@ -1214,11 +1292,12 @@ a clock time he can read off the board. Read this before changing
 - **The wire** (`src/shared/contract-eta.ts`). `Eta { at, low, high, asOf,
   late?, basis }`; `ThreadEta` adds `step`, `steps` (12 at most, `more`),
   `after` (its review and its landing where the host counts them after
-  the list), `startAt`, `progress`; `BatchEta { finish?, coming }`. A board row: `BoardDigest.eta`.
+  the list), `startAt`, `progress`; `BatchEta { finish?, coming }`. A board row: `BoardDigest.eta`,
+  and its subagents' times `BoardDigest.agents` ("Subagents").
   The board: `BatchBoard.eta` and the `board-eta` push. A master's brief
   (the Masters page, the menu bar): `MasterBrief.eta`, as the host last
   showed it (`finishShown`: a read that settles nothing). Reads: `eta.get {
-  sessionId }` (any root thread, for its own header), `eta.board { masterId
+  sessionId }` (any thread or subagent, for its own header), `eta.board { masterId
   }`, `eta.report {}` (how good the times have been: "The report"),
   `eta.usual { kind }` (how long a `gate`, a `landing`, a `step/<kind>`
   or a `command/<the command>` has been taking: for a running command's
@@ -1650,7 +1729,9 @@ a clock time he can read off the board. Read this before changing
   its own has no percent on its row above (its own board says its
   batch's), and counts in the batch above as its batch does.
   **Where no percent is said.** A thread at work with no task list has a
-  time and no percent (`withProgress`): measured, below.
+  time and no percent (`withProgress`): measured, below. A subagent is
+  said one with no list too: its percent is as near the truth with none
+  ("Subagents").
   **Measured** (`percentRows`, `bun scripts/eta-replay.ts`: each scored
   run asked at every twentieth of its length, 76,570 looks; the truth is
   to the nearest 5). When the percent said about N (within 5 points),
@@ -1713,7 +1794,8 @@ a clock time he can read off the board. Read this before changing
   turn: Codex reports a stopped turn complete) each is set beside the
   truth, the work behind it over what the run took. Only answers that
   said a percent count: none is said for a thread with no task list, nor
-  for a master's own turn. A run's looks go down in one statement, so a
+  for a master's own turn. A subagent's looks are kept with `sub` set
+  and left out of the report ("Subagents"). A run's looks go down in one statement, so a
   fault never leaves a run sampled only early, and a run is its thread
   and when it began (`started_at`). The newest
   60,000 looks are kept. **The report** (`EtaReport.percent`,

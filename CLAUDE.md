@@ -279,7 +279,7 @@ Read the file a task touches before changing that subject.
   posted in plain words as a thing happens), the reminders, host
   lines that never start a turn (src/main/server/threadNotes.ts,
   notesPrompts.ts). [docs/agents/thread-notes.md](docs/agents/thread-notes.md)
-- **Expected times** — a thread's steps timed, a batch's finish, what is coming, commands by kind (src/main/server/eta/); the measure
+- **Expected times** — a thread's steps timed, a batch's finish, what is coming, commands by kind (src/main/server/eta/); subagents too, in `sub-` keys (`SubModel`, `agentsDue`); the measure
   `bun scripts/eta-replay.ts` judges every change, `bun scripts/eta-report.ts` says how good the times are. [docs/agents/etas.md](docs/agents/etas.md)
 - **Away from computer** — a Code and a Work switch per host, each thread by
   its kind's: questions take the recommended option, approvals allowed (away.ts); a master hears the night order at once, or at its running turn's end.

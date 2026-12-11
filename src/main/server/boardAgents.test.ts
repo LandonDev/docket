@@ -43,8 +43,10 @@ describe("a board row's subagents' times", () => {
     expect(w.digests.digest(w.sessions.get('a')!).agents).toEqual({ kid })
   })
 
-  it('sends the row again when a subagent time moved, by the thread above it', () => {
+  it('sends the row again when a subagent time moved, by the thread above it', async () => {
     const w = world()
+    // A board is open: its rows have been read once.
+    await w.digests.board('m', () => ({}) as never)
     w.times.set('a', { kid: { at: 9_000_000, asOf: 1_000_000 } })
     // The estimator names the subagent and every thread above it: the subagent is no row, its thread is.
     w.digests.waitsMoved(['kid', 'a'])
