@@ -916,6 +916,13 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   screen is being captured, beside S1's line in Docket's window. Windows
   sends no frame of a still desktop, so the first picture is the monitor
   through GDI (`grab_monitor`) until the capture's first frame comes.
+- **Its cost.** Each frame is read into a buffer used again and made into
+  NV12 in bands on up to four threads; a still window's repeats reuse the
+  NV12 already made, and a frame after a rest with the same pixels as the
+  last is dropped, as on a Mac (docs/computer-protocol.md §30, "The Windows
+  service"). A stream's closing line counts `converted=`, the pictures made
+  into NV12, beside `frames=`: in the rig's `--screen` run of 2026-12-10,
+  after the change, `frames=22 … converted=11`, every check passed.
 - **His input.** The input records go down the named bytes pipe as on a Mac.
   The service maps each key by its HID code to the PC keyboard's scan code
   (`pc_key`, src/video/screen.rs), so the PC's own layout reads it; text goes

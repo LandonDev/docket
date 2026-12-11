@@ -33,7 +33,7 @@ use crate::server::RpcError;
 use crate::service::Service;
 use crate::wire::*;
 use pacing::{FramePacer, StillWindow};
-use picture::{picture_size, secure_plate, to_nv12, Picture};
+use picture::{picture_size, same_pixels, secure_plate, Nv12, Picture};
 use pipe::VideoPipe;
 use screen::{ScreenHeld, INPUT_TYPE};
 use wire::{frame_record, Frame, Record, ACK_TYPE};
@@ -42,6 +42,8 @@ use wire::{frame_record, Frame, Record, ACK_TYPE};
 pub(crate) const SCREEN: i64 = i64::MIN;
 /// How often a screen's capture asks whether the secure desktop is up.
 const SECURE_CHECK: Duration = Duration::from_millis(250);
+/// Encode times kept for a stream's closing line: the newest this many, so a long stream holds no more.
+const ENCODE_TIMES: usize = 8192;
 
 /// The service's monotonic clock in µs, as frames carry it: never 0.
 pub fn mono_us() -> u64 {
@@ -203,7 +205,11 @@ struct Stats {
     frames: u64,
     keyframes: u64,
     bytes: u64,
+    /// the newest `ENCODE_TIMES` encode times, a ring, and how many encodes there were
     encode_us: Vec<u32>,
+    encodes: u64,
+    /// pictures made into NV12: a repeat of the last picture is not made again
+    converted: u64,
     first_us: u64,
     last_us: u64,
     generations: u32,
@@ -215,6 +221,15 @@ struct Stats {
 }
 
 impl Stats {
+    fn encoded(&mut self, us: u32) {
+        if self.encode_us.len() < ENCODE_TIMES {
+            self.encode_us.push(us);
+        } else {
+            self.encode_us[self.encodes as usize % ENCODE_TIMES] = us;
+        }
+        self.encodes += 1;
+    }
+
     fn line(&self, id: u32, capture: &str, encoder: &str) -> String {
         let mut t = self.encode_us.clone();
         t.sort_unstable();
@@ -223,7 +238,7 @@ impl Stats {
         let fps = if secs > 0.0 { (self.frames.saturating_sub(1)) as f64 / secs } else { 0.0 };
         let kbps = if secs > 0.0 { self.bytes as f64 * 8.0 / secs / 1000.0 } else { 0.0 };
         format!(
-            "video {id}: frames={} keyframes={} generations={} pictures={} replaced={} paced_out={} held_by_flow={} secs={secs:.2} fps={fps:.1} kbps={kbps:.0} encode_p50_ms={:.2} encode_p95_ms={:.2} capture={capture} encoder={encoder}",
+            "video {id}: frames={} keyframes={} generations={} pictures={} replaced={} paced_out={} held_by_flow={} converted={} secs={secs:.2} fps={fps:.1} kbps={kbps:.0} encode_p50_ms={:.2} encode_p95_ms={:.2} capture={capture} encoder={encoder}",
             self.frames,
             self.keyframes,
             self.generations,
@@ -231,6 +246,7 @@ impl Stats {
             self.replaced,
             self.paced,
             self.held,
+            self.converted,
             pct(0.5),
             pct(0.95)
         )
@@ -473,6 +489,14 @@ impl<D: Desktop> Service<D> {
         entry.ready.1.notify_all();
         // a screen's: the secure desktop up, shown as a plate over the last picture until it goes
         let (mut covered, mut checked, mut last) = (false, None::<Instant>, None::<Picture>);
+        // what the streams were given last, the plate included, and how many streams had it: a picture after a rest
+        // that holds its pixels is no change to those streams, so their still window stays at rest (`samePixels` on
+        // the Mac); compared row by row, only after a rest. A stream that joined since still gets it.
+        let (mut given, mut given_to) = (None::<Picture>, 0usize);
+        let rest = limits::SHARPEN_AFTER_MS as u64 * 1000;
+        let unchanged = |given: &Option<Picture>, given_to: usize, p: &Picture| {
+            given.as_ref().is_some_and(|g| p.at_us >= g.at_us + rest && guard(&entry.streams).len() == given_to && same_pixels(p, g))
+        };
         // the plate shown now, and how many streams it was given to: one that joins while it is up gets it too
         let (mut plate, mut plated) = (None::<Picture>, 0usize);
         let end = loop {
@@ -489,6 +513,7 @@ impl<D: Desktop> Service<D> {
                     let (w, h) = capture.pixels();
                     let base = last.clone().unwrap_or_else(|| Picture::solid(w & !1, h & !1, [32, 32, 32, 255], 0));
                     (plate, plated) = (Some(secure_plate(&base, mono_us())), 0);
+                    given = plate.clone();
                 }
                 if !now {
                     plate = None;
@@ -499,14 +524,18 @@ impl<D: Desktop> Service<D> {
                 let streams = guard(&entry.streams);
                 if streams.len() != plated {
                     streams.iter().for_each(|s| s.offer(p));
-                    plated = streams.len();
+                    (plated, given_to) = (streams.len(), streams.len());
                 }
             }
             match capture.next(Duration::from_millis(20)) {
                 // what the capture gives while the secure desktop is up is not what is there
                 Ok(Some(_)) if covered => {}
+                Ok(Some(p)) if unchanged(&given, given_to, &p) => {}
                 Ok(Some(p)) => {
-                    guard(&entry.streams).iter().for_each(|s| s.offer(&p));
+                    let streams = guard(&entry.streams);
+                    streams.iter().for_each(|s| s.offer(&p));
+                    (given, given_to) = (Some(p.clone()), streams.len());
+                    drop(streams);
                     if screen {
                         last = Some(p);
                     }
@@ -604,6 +633,7 @@ impl<D: Desktop> Service<D> {
         let mut pacer = FramePacer::new(spec.fps);
         let mut still = StillWindow::new(spec.fps);
         let mut last: Option<Picture> = None;
+        let mut nv12 = Nv12::default();
         let mut failures = 0;
         // pictures handed to the encoder and not yet out: they hold places in the flow's window
         let mut in_encoder = 0usize;
@@ -686,10 +716,10 @@ impl<D: Desktop> Service<D> {
             let Some(enc) = encoder.as_mut() else { continue };
             let (w, h) = enc.size();
             let started = Instant::now();
-            let nv12 = to_nv12(&pic, w, h);
+            let nv12 = nv12.of(&pic, w, h);
             let force = guard(&s.state).need_key;
             in_encoder += 1;
-            match enc.encode(&nv12, at, force) {
+            match enc.encode(nv12, at, force) {
                 Err(why) => {
                     eprintln!("video {}: the encoder failed: {why}", s.id);
                     failures += 1;
@@ -700,7 +730,7 @@ impl<D: Desktop> Service<D> {
                 }
                 Ok(units) => {
                     failures = 0;
-                    stats.encode_us.push(started.elapsed().as_micros().min(u32::MAX as u128) as u32);
+                    stats.encoded(started.elapsed().as_micros().min(u32::MAX as u128) as u32);
                     in_encoder = in_encoder.saturating_sub(units.len());
                     for u in units {
                         self.send_frame(&s, &pipe, (w, h), u, &mut stats);
@@ -713,6 +743,7 @@ impl<D: Desktop> Service<D> {
             self.end_video(s.id, Some(CaptureVideoEndedNotificationParamsReason::Error), true);
         }
         stats.replaced = s.replaced.load(Ordering::Relaxed);
+        stats.converted = nv12.converted;
         eprintln!("{}", stats.line(s.id, &capture_kind, &encoder_kind));
     }
 
@@ -775,4 +806,22 @@ fn wait_ready(entry: &WindowEntry) -> Result<((usize, usize), String), ComputerE
 /// `capture.video.start` and `capture.video.stop` answer as an unknown method does unless `video` was named.
 pub(crate) fn unknown(method: &str) -> RpcError {
     RpcError::std(crate::generated::contract::rpc_error::METHOD_NOT_FOUND, format!("no method {method}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_stream_keeps_only_the_newest_encode_times() {
+        let mut stats = Stats::default();
+        for us in 0..ENCODE_TIMES as u32 + 10 {
+            stats.encoded(us);
+        }
+        assert_eq!(stats.encode_us.len(), ENCODE_TIMES);
+        assert_eq!(stats.encodes, ENCODE_TIMES as u64 + 10);
+        // the ten newest took the places of the ten oldest
+        assert_eq!(&stats.encode_us[..10], &(ENCODE_TIMES as u32..ENCODE_TIMES as u32 + 10).collect::<Vec<_>>()[..]);
+        assert_eq!(stats.encode_us[10], 10);
+    }
 }

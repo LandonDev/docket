@@ -43,7 +43,7 @@ use super::windows::com;
 use crate::capture::fingerprint;
 use crate::desktop::fail;
 use crate::video::annexb::Normalizer;
-use crate::video::picture::Picture;
+use crate::video::picture::{Picture, PicturePool};
 use crate::video::{mono_us, CaptureEnd, Encoded, EncoderSpec, VideoEncoder, WindowCapture};
 use crate::wire::{ComputerError, ComputerErrorKind, VideoMode};
 
@@ -303,6 +303,8 @@ struct Wgc {
     session: GraphicsCaptureSession,
     size: SizeInt32,
     staging: Option<(ID3D11Texture2D, u32, u32)>,
+    /// the pictures' buffers, used again once no stream holds one
+    buffers: PicturePool,
     arrived: Arc<(Mutex<bool>, Condvar)>,
     kind: String,
     /// frames read, and frames a newer one replaced in the pool before they were read
@@ -346,7 +348,7 @@ impl Wgc {
         }
         session.StartCapture().map_err(|e| failed("the capture did not start", e))?;
         let kind = format!("wgc{} on {adapter}{}", if screen { " of the screen" } else { "" }, if borderless { "" } else { ", with the border" });
-        Ok(Wgc { seed: screen, source, ctx, device, d3d, item, pool, session, size, staging: None, arrived, kind, read: 0, skipped: 0 })
+        Ok(Wgc { seed: screen, source, ctx, device, d3d, item, pool, session, size, staging: None, buffers: PicturePool::default(), arrived, kind, read: 0, skipped: 0 })
     }
 
     fn copy(&mut self, frame: &windows::Graphics::Capture::Direct3D11CaptureFrame) -> windows::core::Result<Option<Picture>> {
@@ -384,18 +386,19 @@ impl Wgc {
         let Some((staging, _, _)) = &self.staging else { return Ok(None) };
         let region = D3D11_BOX { left: 0, top: 0, front: 0, right: w, bottom: h, back: 1 };
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        let mut bgra = vec![0u8; (w * h * 4) as usize];
+        let mut bgra = self.buffers.take((w * h * 4) as usize);
         unsafe {
             self.ctx.CopySubresourceRegion(staging, 0, 0, 0, 0, &tex, 0, Some(&region));
             self.ctx.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
             let row = (w * 4) as usize;
             for y in 0..h as usize {
-                let src = std::slice::from_raw_parts((mapped.pData as *const u8).add(y * mapped.RowPitch as usize), row);
-                bgra[y * row..(y + 1) * row].copy_from_slice(src);
+                bgra.extend_from_slice(std::slice::from_raw_parts((mapped.pData as *const u8).add(y * mapped.RowPitch as usize), row));
             }
             self.ctx.Unmap(staging, 0);
         }
-        Ok(Some(Picture { width: w as usize, height: h as usize, stride: (w * 4) as usize, bgra: Arc::new(bgra), at_us: mono_us() }))
+        let bgra = Arc::new(bgra);
+        self.buffers.keep(&bgra);
+        Ok(Some(Picture { width: w as usize, height: h as usize, stride: (w * 4) as usize, bgra, at_us: mono_us() }))
     }
 }
 

@@ -3211,13 +3211,19 @@ the video calls.
   stream on the window. Each stream has a thread of its own that holds its
   encoder, takes the newest picture (a newer one replaces one not yet
   taken), and runs a 10 ms clock for the flow's update, the bitrate, the
-  still window and the three seconds without an ack.
+  still window and the three seconds without an ack. A picture that comes
+  after a rest of `sharpenAfterMs` and holds the pixels the streams were
+  last given (the plate included; compared row by row, only then) is no
+  change, as on the Mac, so a redraw that changed nothing leaves the still
+  window at rest; a stream that joined since is given it all the same.
 - **The capture.** Windows.Graphics.Capture: `CreateForWindow` on the HWND, a
   D3D11 device (the hardware driver, else WARP; in the rig the hardware
   driver type gave the Microsoft Basic Render Driver), a free-threaded
   frame pool of two BGRA buffers, no cursor, and no border
   (`IsBorderRequired` false, which Windows took in the rig). A frame wakes
-  the thread; the newest is copied to a staging texture and read on the CPU.
+  the thread; the newest is copied to a staging texture and read on the CPU,
+  into a buffer used again once no stream holds it (`PicturePool`), not a
+  fresh 8 to 15 MB a frame.
   The picture is the window as Windows.Graphics.Capture sees it, its title
   bar and borders included. A size change makes the pool again and gives
   the stream a new encoder and generation. A window that is gone
@@ -3234,7 +3240,15 @@ the video calls.
   B-frames, the longest GOP the encoder takes, and
   `CODECAPI_AVEncVideoForceKeyFrame` when a keyframe is needed. High
   profile. The service turns the BGRA into NV12 itself (BT.709, limited
-  range, a mean of the pixels when it scales down). The encoder's output is
+  range, a mean of the pixels when it scales down: each output row's source
+  rows summed down the columns, then across), in bands of rows on up to four
+  threads (one below 640×360), into a buffer each stream keeps (`Nv12`): a
+  still window's repeat of the same picture is not converted again. The
+  bytes are the same as the pixel-by-pixel conversion's
+  (`the_bands_make_the_same_bytes_as_one_pixel_at_a_time`). On the box, one
+  thread, 2560×1440 to 1920×1080 went from 15 to 10 ms a frame, 3840×2160
+  to 1920×1080 from 16 to 12, 1920×1080 unscaled from 5 to 3; on four
+  threads 3, 3.4 and 1 ms (`bench_to_nv12`, ignored by default). The encoder's output is
   Annex B; `Normalizer` puts the last SPS and PPS ahead of an IDR that lacks
   them and turns 4-byte lengths into start codes, should an encoder write
   them. In the rig the software encoder's first frame held an access unit

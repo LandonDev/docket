@@ -451,6 +451,34 @@ fn a_still_window_is_sent_again_and_the_repeats_skip_the_pacing() {
 }
 
 #[test]
+fn a_picture_after_a_rest_with_the_same_pixels_is_no_change() {
+    let mut rig = Rig::ready();
+    let one = rig.stream(json!({}));
+    rig.picture(mono_us(), (640, 400));
+    // the frame and its four repeats, each acked
+    for seq in 1..=5 {
+        assert!(eventually(|| rig.records().len() >= seq as usize));
+        rig.ack(one, 1, seq);
+        assert!(rig.acked(one, seq as u64));
+    }
+    // a redraw that changed nothing: no frame, and the still window stays at rest
+    rig.picture(mono_us(), (640, 400));
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(rig.records().len(), 5);
+    // a stream that joined since has not had it: it goes
+    let two = rig.stream(json!({}));
+    rig.picture(mono_us(), (640, 400));
+    assert!(eventually(|| rig.records().iter().any(|r| r.stream == two)));
+    // a picture that changed goes to both
+    let before = rig.records().iter().filter(|r| r.stream == one).count();
+    for r in rig.records() {
+        rig.ack(r.stream, r.generation, r.sequence);
+    }
+    rig.fake.feed.lock().unwrap().push_back(Ok(Picture::solid(640, 400, [200, 200, 200, 255], mono_us())));
+    assert!(eventually(|| rig.records().iter().filter(|r| r.stream == one).count() > before));
+}
+
+#[test]
 fn a_window_that_ends_on_its_own_says_why() {
     for (end, word) in [(CaptureEnd::WindowClosed, "window-closed"), (CaptureEnd::Error("gone".into()), "error")] {
         let mut rig = Rig::ready();
