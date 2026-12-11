@@ -2859,8 +2859,8 @@ switch in the head; the diagram below still shows that head.)
   for** (the row's digest, `BoardDigest.agents`; rowBody.ts `agentTime`)
   says it on the same line, each fact in the row's own column, all in
   12px muted with tabular figures: what it does keeps to the Model
-  column (cut there, and gone under 38rem, where that column is the
-  model's mark alone); its percent stands on the Done column's left
+  column (cut there, and under 38rem, where that column is the model's
+  mark alone, drawn no more and still read by a screen reader); its percent stands on the Done column's left
   edge, under the row's own, with a bar after it in the percent's band
   (`doneBand`: red, orange, yellow, green at 25, 50, 75), where the row
   stacks the two; its finish ends the line on the Done by edge, in the

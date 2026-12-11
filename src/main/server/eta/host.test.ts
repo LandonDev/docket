@@ -4982,11 +4982,16 @@ describe('subagents on the host', () => {
     r.row('a', 6, { type: 'status', status: 'idle' })
     r.metas.set('a', { ...r.metas.get('a')!, status: 'idle' } as SessionMeta)
     const said: number[] = []
-    for (const minute of [7, 12, 20]) {
+    let held: { at: number; percent: number } | null = null
+    for (const minute of [7, 8, 9, 12, 13, 20]) {
       r.clock.now = T0 + minute * MIN
       const eta = r.etas.thread(r.metas.get('a')!)!
       expect(eta.progress!.rate).toBe(0)
-      said.push(percentOf(eta.progress!, eta.asOf, r.clock.now))
+      const percent = percentOf(eta.progress!, eta.asOf, r.clock.now)
+      // While its time holds, so does its percent: nothing counts on through the wait.
+      if (held && held.at === eta.at) expect(percent).toBe(held.percent)
+      held = { at: eta.at, percent }
+      said.push(percent)
     }
     // Never counted on between looks (rate 0): it moves only when the time is worked out again. Coming to rest moved
     // the time itself (what its list has left now follows the subagent, where it ran beside it), so the percent
@@ -5018,6 +5023,66 @@ describe('subagents on the host', () => {
     // At rest with the subagent out it has a time, and no finish is written of it.
     expect(r.etas.eta(r.metas.get('a')!)!.basis.agents).toBeDefined()
     expect(r.etas.past(r.metas.get('a')!)?.finish).toBeUndefined()
+    // The subagent's own turn ends with a build still running behind it: it watches, and that is still work.
+    r.row('kid', 8, { type: 'turn-complete' })
+    r.row('kid', 8, { type: 'status', status: 'watching' })
+    r.set('kid', { status: 'watching' })
+    expect(r.etas.past(r.metas.get('a')!)?.finish).toBeUndefined()
+    // Its watch ends twenty minutes on. No report wakes the thread above, so nothing but this writes its finish:
+    // its result was in when its last subagent left its work.
+    r.row('kid', 28, { type: 'status', status: 'idle' })
+    r.set('kid', { status: 'idle' })
+    expect(r.etas.past(r.metas.get('a')!)?.finish).toBe(T0 + 28 * MIN)
+    expect(r.etas.eta(r.metas.get('a')!)).toBeNull()
+  })
+
+  it('writes the finish of a thread behind a subagent at the end of the run its report began', () => {
+    const r = rig()
+    taught(r, 40)
+    r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    estimate(r, 'a', [5, 5, 5])
+    r.etas.tick()
+    bare(r, 'kid', 'a')
+    for (const id of ['1', '2', '3']) r.row('a', 4, { type: 'tool-call', callId: `done${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+    r.row('a', 5, { type: 'turn-complete' })
+    r.row('a', 5, { type: 'status', status: 'idle' })
+    r.set('a', { status: 'idle' })
+    r.etas.eta(r.metas.get('a')!)
+    // The report wakes it while the subagent is still settling: its next run's end is its finish.
+    r.row('a', 9, { type: 'user-text', text: 'The subagent reports.' })
+    r.row('a', 9, { type: 'status', status: 'running' })
+    r.set('a', { status: 'running' })
+    rests(r, 'kid', 9)
+    r.set('kid', { status: 'idle' })
+    expect(r.etas.past(r.metas.get('a')!)).toBeNull()
+    r.row('a', 12, { type: 'turn-complete' })
+    r.row('a', 12, { type: 'status', status: 'idle' })
+    r.set('a', { status: 'idle' })
+    expect(r.etas.past(r.metas.get('a')!)?.finish).toBe(T0 + 12 * MIN)
+  })
+
+  it('reads a subagent again from its rows when it goes on after being let go, and teaches nothing twice', async () => {
+    const r = rig()
+    started(r, 'a')
+    const kid = agent(r, 'kid', 'a')
+    started(r, 'kid', kid)
+    r.row('kid', 3, { type: 'tool-call', callId: 'd1', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } })
+    // It asks him something and waits half an hour: long at rest, it is let go.
+    r.row('kid', 4, { type: 'status', status: 'waiting' })
+    r.metas.set('kid', { ...r.metas.get('kid')!, status: 'waiting' } as SessionMeta)
+    r.clock.now = T0 + 34 * MIN
+    r.etas.tick()
+    expect(r.etas.workedOf('kid')).toBeNull()
+    const taughtBefore = samples(r).length
+    // He answers: its next row finds no track, and its rows are read again.
+    r.metas.set('kid', { ...r.metas.get('kid')!, status: 'running' } as SessionMeta)
+    r.row('kid', 35, { type: 'status', status: 'running' })
+    await r.etas.ensure('kid')
+    expect(r.etas.workedOf('kid')).not.toBeNull()
+    // The step it finished before was taught when it ended: the read teaches it no second time.
+    expect(samples(r).length).toBe(taughtBefore)
+    expect(r.etas.eta(r.metas.get('kid')!)!.steps).toHaveLength(2)
   })
 
   it('counts through a subagent at rest behind its own subagents: the thread at the top still has a time', async () => {

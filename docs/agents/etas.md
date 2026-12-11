@@ -143,7 +143,10 @@ a clock time he can read off the board. Read this before changing
   begins another run, of which nothing is known), though its batch still
   counts it. Either way its row keeps a time, so its batch keeps a
   finish where it had "no estimate" (`outlookNow`'s `behind`: a thread
-  whose time is a subagent's is not done, at any depth; the batch's own
+  whose time is a subagent's is not done, at any depth, and a master on
+  another host hears it as watching, `states`; its history's finish is
+  written when its last subagent leaves its work, `agentLeft`, since a
+  subagent whose watch ends sends no report to wake it; the batch's own
   end, batch.ts `done`, reads a thread's live subagents alone, so over a
   subagent that sleeps behind its own the forecast keeps a thread the
   end would not wait for). A subagent with no time says nothing: the
@@ -1695,8 +1698,7 @@ a clock time he can read off the board. Read this before changing
   the percent's band on the Done column's edge and its finish on the
   Done by edge, in 12px (MasterRow.tsx `AgentLines`, rowBody.ts
   `agentTime`, from the row's `BoardDigest.agents`; docs/LAYOUT.md "The
-  rows"). The phone: its thread screen's finish line and the board's
-  line for a timed subagent (docs/agents/ios-client.md).
+  rows").
   The Masters page: the finish ahead of the status's age on a working
   master's row; the menu bar: "Done about 9:40 AM." before the master's
   line; both with how late after it, as the head says it (on a narrow

@@ -844,9 +844,10 @@ function AgentLineRow({ line, time, hostGlyph, onOpen }: { line: AgentLine; time
         {time ? (
           <>
             {/* What it does keeps to the Model column: under 38rem that column is the model's mark alone, and the
-                agent's percent and finish say more of it than a phrase cut to a letter (under 28rem the cell is
-                gone: left in the grid it would take a third line of its own). */}
-            <span className="flex min-h-5 min-w-0 items-center gap-2 @max-[38rem]:*:hidden @max-[28rem]:hidden" data-agent-columns>
+                agent's percent and finish say more of it than a phrase cut to a letter. There it is drawn no more
+                and still read: a screen reader hears its state and what it does at every width (under 28rem the
+                cell itself leaves the grid, where it would take a third line of its own). */}
+            <span className="flex min-h-5 min-w-0 items-center gap-2 @max-[38rem]:*:sr-only @max-[28rem]:sr-only" data-agent-columns>
               {what}
               {hostGlyph(line.environmentId)}
             </span>

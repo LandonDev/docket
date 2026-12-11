@@ -522,7 +522,9 @@ describe("a subagent's line with its host's time", () => {
     // Under 28rem: the title and the finish on the first line, the percent under the title on its edge, and no
     // third line for the cell that held what it does.
     expect(classes(line.querySelector("[data-agent-thread]"))).toContain("@max-[28rem]:col-span-2");
-    expect(classes(line.querySelector("[data-agent-columns]"))).toEqual(expect.arrayContaining(["@max-[38rem]:*:hidden", "@max-[28rem]:hidden"]));
+    // Never `hidden`: what it does leaves the eye under 38rem and stays in the line's name for a screen reader.
+    expect(classes(line.querySelector("[data-agent-columns]"))).toEqual(expect.arrayContaining(["@max-[38rem]:*:sr-only", "@max-[28rem]:sr-only"]));
+    expect(line.textContent).toContain("Reading host.ts");
     expect(classes(line.querySelector("[data-agent-done]"))).toEqual(expect.arrayContaining(["@max-[28rem]:col-span-full", "@max-[28rem]:row-start-2", "@max-[28rem]:ps-[22px]"]));
     expect(classes(due)).toEqual(expect.arrayContaining(["@max-[28rem]:col-start-3", "@max-[28rem]:row-start-1"]));
     // One size on the line: no figure in the row's 13px.

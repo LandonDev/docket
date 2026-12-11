@@ -558,6 +558,7 @@ export class Etas {
       this.dropAgent(meta.id)
       // The thread above waited for it, or showed its time: looked at again, once.
       if (was) this.touch([meta.id])
+      this.agentLeft(meta.id)
       return
     }
     this.subs.set(meta.id, this.now())
@@ -574,6 +575,23 @@ export class Etas {
     if (this.heard.get(meta.id) === state) return
     this.heard.set(meta.id, state)
     this.touch([meta.id])
+    if (!isWorking(meta.status)) this.agentLeft(meta.id)
+  }
+
+  /**
+   * A subagent left its work (it came to rest, stopped, or was archived). A batch thread above it that was at rest
+   * behind it after a completed turn had no finish written while it was out (`unended`); if no subagent of it is
+   * out now, its result is in as of this moment, and nothing else will say so: a subagent whose watch ends
+   * (`watching` to `idle`) sends no report, so the thread is never woken to end a run of its own.
+   */
+  private agentLeft(sessionId: string): void {
+    for (const id of this.lineOf(sessionId).slice(1)) {
+      const track = this.tracks.get(id)
+      if (!track?.rest?.turned || !this.history.plan(id)) continue
+      const above = this.deps.meta(id)
+      if (!above || above.archived || (above.status !== 'idle' && above.status !== 'done')) continue
+      this.ended(above, Math.max(this.now(), track.rest.at))
+    }
   }
 
   /** Everything kept of a subagent goes: its track is read from its rows again if it is ever asked after. */
@@ -1434,7 +1452,10 @@ export class Etas {
       // A master of its own at rest with a batch open, or with threads named and none started, still has work:
       // it watches, as a master with an open batch does, and the time said for it is that batch's (`outlookNow`).
       const open = !!c.isMaster && !c.failure && (!!this.deps.subOpen?.(c) || (this.planned.get(c.id)?.length ?? 0) > 0)
-      const status = open && (c.status === 'idle' || c.status === 'done') ? 'watching' : c.status === 'idle' && this.deps.done && !this.deps.done(c) ? 'stopped' : c.status
+      // One at rest behind a subagent watches too: its time is that one's (`thread`), which the same answer carries
+      // (`board`), so the master's host counts it as it is counted here, not as a thread that stopped.
+      const behind = c.status === 'idle' && !c.failure && !!this.shown.get(c.id)?.eta.basis.agents && this.agentsOut(c)
+      const status = (open && (c.status === 'idle' || c.status === 'done')) || behind ? 'watching' : c.status === 'idle' && this.deps.done && !this.deps.done(c) ? 'stopped' : c.status
       out[c.id] = { status, ...(turn !== undefined ? { turn } : {}), ...(landed !== undefined ? { landed } : {}) }
     }
     return out
