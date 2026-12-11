@@ -124,6 +124,38 @@ that call, so `recalcs` and `awaited` read `unknown`. `bun scripts/perf/stall-re
   146, 153 and 153 ms; usable 504, 499 and 436 → 571, 374 and 460 ms, the rest being the socket's open (219 to
   425 ms), which this does not touch.
 
+## Host facts and far computers
+
+The fleet perf review's window findings (2, 7, 10 and the window's part of 9; .temp-code/reports/fleet-perf-review.md),
+2026-12-10. What one more computer costs a window:
+
+- **An offline far computer costs nothing.** A relayed lane whose computer the box's `hosts.facts` says is down dials
+  nothing (`Supervisor.setPaused`, `registry.setPaused`, driven by lib/farHosts.ts): no ticket minted, no 503 at the
+  box, no status change, in a visible window as in a hidden one. It reads "Connecting…" (never opened) or
+  "Reconnecting…" with no countdown, under the box's word "Offline". A live session is kept; one that closes waits.
+  The box saying the computer is back dials it at once, a miss met by the fast waits; his Retry dials it anyway.
+  Before: every visible window dialled each one every 2 s, a ticket and a 503 each, and drew its status twice.
+- **A relayed lane beats no heartbeat.** It is a socket to the box beside the box's own: the box's heartbeat speaks for
+  the path, and the box closes every lane to a computer that leaves (remote/relay.ts). When the box's own socket goes,
+  each open lane it carries is probed once (`probe("carrier")`). Before: an `away.get` every 10 s per computer per
+  window, which the box refused (it is not in `RELAY_METHODS`).
+- **A method a relayed lane does not carry is asked once.** The box's refusal (`relayForbidden`, or the host's
+  `relayedRefusal`) is kept on the link (`EnvLink`, `NOT_RELAYED`) and said again with no frame, until the box or
+  the computer answers with another build. The reads every store asks at each open (`away.get`,
+  `macBridge.far.list`, `devServer.runs`, `commands.list`, `deploy.master`, …) cost one refused round trip a
+  lane, not one an open.
+- **A facts push draws what it changed.** A thread pane whose link is fine reads no computer's state
+  (`useEnvironmentBlock`, `ConnectionLine`); a sent thread's composer mounts no host picker (`DraftHostPicker` is a
+  gate, its `Picker` drafts' alone); the master board's and the Masters page's hosts follow `hostStatesKey` (a
+  computer's state, whether he is at it and its words) and no longer every status change. A 15 s load push and a
+  retry drew every open thread, composer and board; now none (lib/hostRenders.dom.test.tsx counts the commits).
+- **Computers' Updates asks no load.** It takes the computers in Overview's order from their states, not
+  `useOverview`, which read `load.get` on every computer every 5 s; Updates' `fleet.wants` and `doctor.get` and
+  Sync's `sync.status` ask nothing while the window is hidden and once when it is back (`useEveryWhileVisible`,
+  hooks/paneVisibility.tsx).
+- Checked and left: `useGraceEnd`'s effect with no dependency list runs on a render, not as one, and must see a link
+  that went down since; it stays.
+
 ## The host's background work
 
 What a host does with no one asking: syncs, pushes, git polls and the answers a master's board waits on.

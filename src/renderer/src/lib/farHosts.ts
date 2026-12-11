@@ -15,7 +15,7 @@ import { ensureHostFeed, hostFactsStore } from "./hostFacts";
  * A computer stays while the box is out of reach: only the box's answer, its key or its removal drops one, so a
  * blip clears nothing. While the box says a computer's link is down its lane dials nothing (the box would refuse each
  * dial with a 503, a ticket minted for it, every 2 s in every visible window); the box saying it came back dials it
- * at once. The phone does the same (ClientRegistry.applyRelayState).
+ * at once. The phone does the same (EnvironmentClient.applyRelayState).
  */
 
 /** A far computer as the registry holds it: the box's routes and key under the computer's own id. */

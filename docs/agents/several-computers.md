@@ -923,8 +923,11 @@ any linked host, with no change of their own.
   listener.ts, 403).
 - **What stays.** A computer the window already links to itself is never relayed, and the first box by id that lists
   one carries it. A far computer stays while the box is out of reach: only the box's answer, its key or its removal
-  drops one, so a blip clears nothing; a computer the box says came back (`link` down to up) is dialled at once. A
-  lane mints at the main process each time and keeps no spare ticket (the spare is the box socket's own).
+  drops one, so a blip clears nothing. While the box says a computer's `link` is down its lane dials nothing
+  (`setPaused`; the box would refuse each dial with a 503); the box saying it came back dials it at once. A
+  lane mints at the main process each time and keeps no spare ticket (the spare is the box socket's own), beats no
+  heartbeat of its own (the box's speaks for the path; the box's lost socket probes its lanes), and asks a method
+  the box will not carry once (`EnvLink`'s `NOT_RELAYED`). docket-perf.md "Host facts and far computers".
 - **Asked only when shown.** A far computer's catalog, doctor and agent apps are not asked when its lane opens; its
   model picker asks for them. The lane does not carry `hosts.facts`: the box's list says the computer.
 - **First paint.** The launch mirror keeps a far computer's environment beside its rows (`launch_mirror_hosts.
