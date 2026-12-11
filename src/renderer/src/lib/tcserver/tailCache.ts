@@ -224,10 +224,17 @@ export class TranscriptTailCache {
       .loadAll()
       .then((loaded) => {
         const now = this.now();
-        const fresh = loaded
-          .filter((item) => validCachedTail(item, now))
-          .sort((a, b) => b.savedAt - a.savedAt);
-        const staleKeys = loaded.filter((item) => !validCachedTail(item, now) && typeof item?.key === "string").map((x) => x.key);
+        const fresh: CachedTail[] = [];
+        const staleKeys: string[] = [];
+        for (const item of loaded) {
+          if (validCachedTail(item, now)) {
+            fresh.push(item);
+          } else {
+            const raw = item as unknown as { key?: unknown };
+            if (typeof raw?.key === "string") staleKeys.push(raw.key);
+          }
+        }
+        fresh.sort((a, b) => b.savedAt - a.savedAt);
         for (const k of staleKeys) void this.persistence?.del(k).catch(() => undefined);
         // Insert oldest first among kept entries so Map iteration order stays LRU (oldest first, newest last).
         const kept: CachedTail[] = [];
