@@ -2,11 +2,9 @@ import { useEffect, useState } from "react";
 import { HIDES_EMPTY } from "./computers/read";
 import { ReadFailure } from "./parts/ReadFailure";
 import type { ComputerAppVerdict, ComputerServiceState, ComputerSettings } from "@server/shared/contract-computer";
-import type { ActiveAppMode } from "@server/shared/computer/scheduleRules";
 import { verdictWords } from "@server/shared/computer/words";
 import type { MacBridgeHostPolicy } from "@server/shared/contract-macbridge";
 import { confirmAction } from "../../chrome/ConfirmDialog";
-import { ChoiceSelect } from "../../components/choice-select";
 import { PageEmpty, PageError, PageRow, PageRowsSkeleton, PageSection } from "../../components/page";
 import { SettingSwitch } from "../../components/setting-switch";
 import { BusyLabel, Button } from "../../components/ui/button";
@@ -21,10 +19,7 @@ import { thisDesktopInLine } from "../../lib/native";
 import { useComputerNames } from "../../lib/settings/computerName";
 import { refusalWords } from "../../lib/settingsHome";
 import {
-  IDLE_MINUTES,
   forgetComputerApps,
-  idleMinutes,
-  idleMs,
   onComputerSettings,
   readComputerSettings,
   retryComputerService,
@@ -32,23 +27,14 @@ import {
   sortApps,
   useComputerPermissions,
 } from "../../lib/tcserver/computerSettings";
-import { CommitField } from "./hosts/CommitField";
 import { ListFilter, useListFilter } from "./parts/ListFilter";
 import { Permissions } from "./parts/Permissions";
 import { OpenCue, SettingRow, SettingSection } from "./parts/SettingRow";
 import { useSaved, type Saved } from "./parts/useSaved";
 
-
-/** When a step that needs the app in front gets it (docs/computer-protocol.md §26.6). */
-const ACTIVE_APP_CHOICES: { value: ActiveAppMode; label: string }[] = [
-  { value: "brief", label: "Bring it forward briefly" },
-  { value: "away", label: "Wait until I'm away" },
-];
-
 /**
  * Settings › Computer use, on this Mac's own computer (`computer.*`): how threads use this Mac's apps. The helper's
- * row only while it is down; how long he must be away before a thread takes the pointer, what a step does about the
- * app in front, the pictures kept of each step, who may watch and whether a Take over of the whole screen holds while he is
+ * row only while it is down; the pictures kept of each step, who may watch and whether a Take over of the whole screen holds while he is
  * here, each saved with the mark; who may use the apps
  * (threads here always, each linked computer as Sharing set it); the two macOS grants, the one place both are listed;
  * and every app it learned, with Forget.
@@ -72,8 +58,7 @@ export function ComputerPage() {
         ) : settings.error ? (
           <ReadFailure computer={link.environmentId} error={settings.error} retry={settings.retry} />
         ) : (
-          // The minutes field's bone ends where the field lands: before "min"'s 24px column and the 8px gap to it.
-          <PageRowsSkeleton rows={[{ control: "number", controlClassName: "me-8" }, { control: "select", wide: true }, { control: "switch" }, { control: "switch" }]} />
+          <PageRowsSkeleton rows={[{ control: "switch" }, { control: "switch" }]} />
         )}
       </PageSection>
 
@@ -99,45 +84,15 @@ export function ComputerPage() {
   );
 }
 
-/** The four settings, each asked of this computer and saved with the mark; a refusal puts the control back. */
+/** The settings, each asked of this computer and saved with the mark; a refusal puts the control back. */
 function SettingsRows({ link, value, onSaved }: { link: Link; value: ComputerSettings; onSaved: (settings: ComputerSettings) => void }) {
-  const wait = useSaved();
-  const front = useSaved();
   const pictures = useSaved();
   const watch = useSaved();
   const takeover = useSaved();
-  const [activeApp, setActiveApp] = useState<ActiveAppMode | null>(null);
   const save = (saved: Saved, patch: Partial<Omit<ComputerSettings, "apps">>) => saved.run(async () => onSaved(await setComputerSettings(link, patch)));
 
   return (
     <>
-      <SettingRow id="computer.wait" saved={wait}>
-        <CommitField
-          kind="int"
-          aria-label="Wait after my last input, in minutes"
-          value={idleMinutes(value.sessionIdleMs)}
-          min={IDLE_MINUTES.min}
-          max={IDLE_MINUTES.max}
-          onCommit={(minutes) => (minutes === null ? false : save(wait, { sessionIdleMs: idleMs(minutes) }))}
-        />
-        {/* The unit in a 24px column of its own, as Threads' fields have theirs, so its bone can end where the field does. */}
-        <span data-unit="" className="w-6 shrink-0 text-xs text-muted-foreground">
-          min
-        </span>
-      </SettingRow>
-      {/* A long title beside a long choice: at a narrow width the choice takes its own full line. */}
-      <SettingRow id="computer.front" saved={front} wide>
-        <ChoiceSelect
-          className="@max-[30rem]/page:w-full"
-          label="When a step needs an app in front"
-          value={activeApp ?? value.activeApp}
-          options={ACTIVE_APP_CHOICES}
-          onChange={(choice) => {
-            setActiveApp(choice);
-            void save(front, { activeApp: choice }).then(() => setActiveApp(null));
-          }}
-        />
-      </SettingRow>
       <SettingRow id="computer.pictures" saved={pictures}>
         <SettingSwitch
           label="Keep pictures of each step"

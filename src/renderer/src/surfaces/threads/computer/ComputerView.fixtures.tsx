@@ -213,7 +213,7 @@ const fixtures: ComputerFixture[] = [
     props: base({
       sessions: [live],
       viewport: liveBox("textedit", "typed", TEXTEDIT),
-      running: [{ id: "running:local:t1", state: "queued", verb: "", object: "Waiting for the Mac to be free, 2nd in line", waits: "Press ⌘S" }],
+      running: [{ id: "running:local:t1", state: "queued", verb: "", object: "Waiting for another thread's turn on the Mac, 2nd in line", waits: "Press ⌘S" }],
       ...listOf(own(run.slice(0, 3))),
     }),
   },
@@ -240,7 +240,7 @@ const fixtures: ComputerFixture[] = [
     props: base({
       sessions: [live],
       viewport: liveBox("textedit", "typed", TEXTEDIT),
-      running: [{ id: "running:env_box:b1", state: "queued", verb: "", object: "Waiting for the Mac to be free, 3rd in line", waits: "Type into Save As" }],
+      running: [{ id: "running:env_box:b1", state: "queued", verb: "", object: "Waiting for another thread's turn on the Mac, 3rd in line", waits: "Type into Save As" }],
       ...listOf(own(run.slice(0, 4))),
     }),
   },

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { ActionResult, BatchResult, ClipboardActivity, ComputerAction, ComputerNotification, SessionChange, SessionRestore, StepResult, Tier } from '@shared/computer/protocol'
 import type { MacPresence } from '@shared/contract-relay'
 import type { OwnSpan } from '../../personIdle'
-import type { ApprovalRequest } from '../drivers/types'
 import { SessionScheduler, SessionSlot, type ScheduleClock } from './schedule'
 import { settle } from './testFake'
 import { READER_WAIT_WORDS } from '@shared/computer/heldCalls'
@@ -74,8 +73,6 @@ function world() {
   let fresh: Partial<MacPresence> | null = null
   let refreshes = 0
   let dismissals = 0
-  let away = false
-  const settings = new Map<string, string>()
   const lines: [string, string | null][] = []
   const logs: string[] = []
   const restores: (Record<string, unknown> | undefined)[] = []
@@ -102,16 +99,7 @@ function world() {
       return () => notes.delete(fn)
     }
   }
-  const cards: { req: ApprovalRequest; decide: (allow: boolean) => void }[] = []
-  const approve = (req: ApprovalRequest): Promise<boolean> =>
-    new Promise((resolve) => {
-      // the registry allows a card while away (sessions.ts requestApproval): Run now
-      if (away) return resolve(true)
-      cards.push({ req, decide: resolve })
-      req.signal?.addEventListener('abort', () => resolve(false), { once: true })
-    })
-  const opts: { askAfterMs?: number } = {}
-  const make = (o: { askAfterMs?: number; awayOn?: (threadId: string) => boolean } = opts): SessionScheduler =>
+  const make = (): SessionScheduler =>
     new SessionScheduler({
       service: service as never,
       idle,
@@ -129,13 +117,10 @@ function world() {
           return presence
         }
       },
-      awayOn: () => away,
-      getSetting: (k) => settings.get(k) ?? null,
       held: (t, l) => void lines.push([t, l]),
       threadOf: (s) => s,
       clock,
-      log: (l) => void logs.push(l),
-      ...o
+      log: (l) => void logs.push(l)
     })
   return {
     clock,
@@ -144,9 +129,6 @@ function world() {
     lines,
     logs,
     restores,
-    cards,
-    approve,
-    settings,
     make,
     /** the person touches the Mac now */
     input: () => (lastInput = clock.now()),
@@ -155,7 +137,6 @@ function world() {
     /** the Mac's facts say this on the next refresh */
     freshly: (p: Partial<MacPresence> | null) => (fresh = p),
     counts: () => ({ refreshes, dismissals }),
-    setAway: (on: boolean) => (away = on),
     holdRestore: () => (restoreHold = deferred<void>()),
     releaseRestore: () => {
       restoreHold?.resolve()
@@ -176,14 +157,14 @@ const scheds: SessionScheduler[] = []
 afterEach(() => {
   for (const s of scheds.splice(0)) s.dispose()
 })
-const setup = (o?: { askAfterMs?: number }) => {
+const setup = () => {
   const w = world()
-  const s = w.make(o)
+  const s = w.make()
   scheds.push(s)
   return { w, s }
 }
 
-const ctxOf = (w: World, threadId = 't1', patch: Partial<TierGateContext> = {}): TierGateContext => ({
+const ctxOf = (_w: World, threadId = 't1', patch: Partial<TierGateContext> = {}): TierGateContext => ({
   threadId,
   rootId: threadId,
   permission: 'auto',
@@ -192,7 +173,6 @@ const ctxOf = (w: World, threadId = 't1', patch: Partial<TierGateContext> = {}):
   classes: ['click'],
   serviceSession: threadId,
   callId: 'toolu_1',
-  approve: w.approve,
   ...patch
 })
 const reqOf = (w: World, threadId = 't1', patch: Partial<TierGateRequest> = {}): TierGateRequest => ({
@@ -221,74 +201,24 @@ const ok = (action: ComputerAction['action'], tier: Tier, index = 0): StepResult
 const single = (step: StepResult): ActionResult => ({ step })
 const batch = (steps: StepResult[]): BatchResult => ({ steps, waited: { waitedMs: 0, settled: true, busy: false, reason: 'quiet' } })
 const linesOf = (w: World, threadId = 't1') => w.lines.filter(([t]) => t === threadId).map(([, l]) => l)
-/** The person types every second for ms: the Mac never reads as free. */
-async function typing(w: World, ms: number): Promise<void> {
-  for (let left = ms; left > 0; left -= 1_000) {
-    w.input()
-    await w.clock.advance(Math.min(1_000, left))
-  }
-}
+const TURN = "Waiting for another thread's turn on the Mac"
 
 describe('admission', () => {
-  it('admits at once while the person is away, with no held line and no card; a new setting counts at the next look', async () => {
+  it('runs a session step at once while the person is at the Mac: no wait, no held line, no card, whatever the permission', async () => {
     const { w, s } = setup()
-    w.idleFor(130_000)
-    expect(await s.request(reqOf(w))).toEqual({ admit: true, via: 'away', waitedMs: 0 })
-    expect(w.lines).toEqual([])
-    expect(w.cards).toEqual([])
-    w.idleFor(30_000)
-    const held = s.request(reqOf(w))
-    await w.clock.advance(1_000)
-    expect(linesOf(w)).toEqual(['Waiting for the Mac to be free'])
-    w.settings.set('computer.sessionIdleMs', '20000')
-    await w.clock.advance(1_000)
-    expect(await held).toEqual({ admit: true, via: 'away', waitedMs: 2_000 })
-    expect(linesOf(w).at(-1)).toBeNull()
-  })
-
-  it('takes the Away switch after ten seconds of quiet, and holds before', async () => {
-    const { w, s } = setup()
-    w.setAway(true)
-    w.idleFor(12_000)
-    expect(await s.request(reqOf(w))).toMatchObject({ admit: true, via: 'switch' })
-    w.idleFor(3_000)
-    const held = s.request(reqOf(w))
-    await w.clock.advance(5_000)
-    expect(linesOf(w)).toContain('Waiting for the Mac to be free')
-    await w.clock.advance(3_000)
-    expect(await held).toMatchObject({ admit: true, via: 'switch', waitedMs: 7_000 })
-  })
-
-  it("reads the asking thread's own Away switch: away for one kind frees only that kind's threads", async () => {
-    const w = world()
-    // Only the thread `code1` is of a kind that is away (sessions.ts awayFor, by its row's scope).
-    const s = w.make({ awayOn: (threadId: string) => threadId === 'code1' })
-    scheds.push(s)
-    w.idleFor(12_000)
-    expect(await s.request(reqOf(w, 'code1'))).toMatchObject({ admit: true, via: 'switch' })
-    let admitted = false
-    void s.request(reqOf(w, 'work1')).then(() => (admitted = true), () => {})
-    await w.clock.advance(5_000)
-    expect(admitted).toBe(false)
-  })
-
-  it('holds a present person in full access, says so, and admits once they go away', async () => {
-    const { w, s } = setup()
+    for (const permission of ['auto', 'edits', 'safe'] as const) {
+      w.input()
+      expect(await s.request({ ...reqOf(w), permission })).toEqual({ admit: true })
+    }
+    // the person typing this second is no reason to wait either
     w.input()
-    const held = s.request(reqOf(w))
-    await settle()
-    expect(linesOf(w)).toEqual(['Waiting for the Mac to be free'])
-    await w.clock.advance(119_000)
-    expect(await Promise.race([held, Promise.resolve('waiting')])).toBe('waiting')
-    await w.clock.advance(2_000)
-    expect(await held).toEqual({ admit: true, via: 'away', waitedMs: 120_000 })
-    expect(linesOf(w)).toEqual(['Waiting for the Mac to be free', null])
-    expect(w.cards).toEqual([])
+    expect(await s.request(reqOf(w))).toEqual({ admit: true })
+    expect(w.lines).toEqual([])
+    expect(w.counts()).toEqual({ refreshes: 0, dismissals: 0 })
   })
 
   it('is admitted up front only while the thread holds a session-tier button down', async () => {
     const { w, s } = setup()
-    w.idleFor(200_000)
     expect(s.admitted(ctxOf(w))).toBe(false)
     await s.run(runOf(w, 't1', ['ax', 'process', 'session'], [{ action: 'left_mouse_down' }]), async () => single(ok('left_mouse_down', 'session')))
     expect(s.admitted(ctxOf(w))).toBe(true)
@@ -296,30 +226,22 @@ describe('admission', () => {
     expect(s.admitted(ctxOf(w))).toBe(false)
   })
 
-  it('refuses at once on a locked screen or a sleeping Mac, and when a lock arrives mid-hold', async () => {
+  it('still refuses on a locked screen or a sleeping Mac, after one fresh read', async () => {
     const { w, s } = setup()
     w.idleFor(500_000)
     w.setPresence({ screen: 'locked' })
     expect(await s.request(reqOf(w))).toMatchObject({ admit: false, reason: 'screen-locked', message: "the Mac's screen is locked" })
     w.setPresence({ screen: 'unlocked', power: 'asleep' })
     expect(await s.request(reqOf(w))).toMatchObject({ admit: false, reason: 'asleep', message: 'the Mac is asleep' })
-    w.setPresence({ power: 'awake' })
-    w.input()
-    const held = s.request(reqOf(w))
-    await w.clock.advance(3_000)
-    w.setPresence({ screen: 'locked' })
-    await w.clock.advance(1_000)
-    expect(await held).toMatchObject({ admit: false, reason: 'screen-locked' })
-    expect(w.cards).toEqual([])
-    expect(linesOf(w).at(-1)).toBeNull()
+    expect(w.counts().refreshes).toBe(2)
+    expect(w.lines).toEqual([])
   })
 
   it('reads the facts again before it refuses: a saver read as a lock is dismissed and the step admitted', async () => {
     const { w, s } = setup()
-    w.idleFor(500_000)
     w.setPresence({ screen: 'locked' })
     w.freshly({ screen: 'unlocked', saver: true })
-    expect(await s.request(reqOf(w))).toMatchObject({ admit: true, via: 'away' })
+    expect(await s.request(reqOf(w))).toEqual({ admit: true })
     expect(w.counts()).toEqual({ refreshes: 1, dismissals: 1 })
     // a real lock stays one after its re-check, and nothing is dismissed
     w.setPresence({ screen: 'locked', saver: false })
@@ -330,7 +252,6 @@ describe('admission', () => {
 
   it('dismisses a passwordless saver before a call acts, and leaves the screen alone otherwise', async () => {
     const { w, s } = setup()
-    w.idleFor(500_000)
     await s.run(runOf(w, 't1', ['ax', 'process'], [{ action: 'left_click' }]), async () => single(ok('left_click', 'process')))
     expect(w.counts().dismissals).toBe(0)
     w.setPresence({ saver: true })
@@ -338,124 +259,11 @@ describe('admission', () => {
     expect(w.counts().dismissals).toBe(1)
   })
 
-  it('an abort while held refuses cancelled at once, with the line cleared and no card', async () => {
+  it('a call already given up is refused cancelled', async () => {
     const { w, s } = setup()
-    w.input()
     const abort = new AbortController()
-    const held = s.request(reqOf(w, 't1', { signal: abort.signal }))
-    await w.clock.advance(2_000)
     abort.abort('paused')
-    expect(await held).toMatchObject({ admit: false, reason: 'cancelled' })
-    expect(linesOf(w).at(-1)).toBeNull()
-    expect(w.cards).toEqual([])
-  })
-})
-
-describe('the card', () => {
-  it('asks once after three minutes, Run now leases until the next input, Skip is remembered for that app this turn', async () => {
-    const { w, s } = setup()
-    w.input()
-    const held = s.request(reqOf(w))
-    await typing(w, 179_000)
-    expect(w.cards).toHaveLength(0)
-    await typing(w, 1_000)
-    expect(w.cards).toHaveLength(1)
-    expect(w.cards[0].req).toMatchObject({
-      toolName: 'computer_session',
-      choices: 'run-skip',
-      callId: 'toolu_1',
-      title: 'Use your pointer and keyboard to click button "Save" in TextEdit, window "Untitled"',
-      input: { app: 'TextEdit', window: 'Untitled', actions: ['click button "Save"'] }
-    })
-    expect(linesOf(w).at(-1)).toBeNull()
-    w.input() // the click on Run now
-    w.cards[0].decide(true)
-    expect(await held).toEqual({ admit: true, via: 'allowed', waitedMs: 180_000 })
-    // leased: the next step runs at once, no card
-    await w.clock.advance(1_000)
-    expect(await s.request(reqOf(w))).toMatchObject({ admit: true, via: 'allowed' })
-    // the person's next input ends the lease
-    await w.clock.advance(2_000)
-    w.input()
-    const next = s.request(reqOf(w))
-    await typing(w, 180_000)
-    expect(w.cards).toHaveLength(2)
-    w.cards[1].decide(false)
-    expect(await next).toMatchObject({ admit: false, reason: 'skipped', message: 'the person did not choose Run now' })
-    expect(await s.request(reqOf(w))).toMatchObject({
-      admit: false,
-      reason: 'skipped-earlier',
-      message: 'the person did not choose Run now for TextEdit earlier in this turn'
-    })
-    expect(w.cards).toHaveLength(2)
-    // another app still asks
-    const other = s.request({ ...reqOf(w), app: { pid: 2, bundleId: 'com.apple.Mail', name: 'Mail' } })
-    await typing(w, 180_000)
-    expect(w.cards).toHaveLength(3)
-    w.cards[2].decide(false)
-    await other
-    // a new turn asks again
-    await s.settle('t1', 'turn-end')
-    const again = s.request(reqOf(w))
-    await typing(w, 180_000)
-    expect(w.cards).toHaveLength(4)
-    w.cards[3].decide(false)
-    await again
-  })
-
-  it('a card while Away is on is answered Run now and leases the tier, at the moment it would ask', async () => {
-    const { w, s } = setup()
-    w.input()
-    w.setAway(true)
-    const first = s.request(reqOf(w))
-    await typing(w, 180_000)
-    expect(await first).toMatchObject({ admit: true, via: 'allowed' })
-    w.setAway(false)
-    expect(await s.request(reqOf(w))).toMatchObject({ admit: true, via: 'allowed', waitedMs: 0 })
-    expect(w.cards).toHaveLength(0)
-  })
-
-  it('a card cancelled by a pause is not remembered as a Skip', async () => {
-    const { w, s } = setup()
-    w.input()
-    const abort = new AbortController()
-    const second = s.request(reqOf(w, 't1', { signal: abort.signal }))
-    await typing(w, 180_000)
-    expect(w.cards).toHaveLength(1)
-    abort.abort('paused')
-    expect(await second).toMatchObject({ admit: false, reason: 'cancelled' })
-    await s.settle('t1', 'paused')
-    const third = s.request(reqOf(w))
-    await typing(w, 180_000)
-    expect(w.cards).toHaveLength(2)
-    w.cards[1].decide(false)
-    expect(await third).toMatchObject({ reason: 'skipped' })
-  })
-
-  it('asks at once in safe and edits, and the call\'s own card naming the session leases it', async () => {
-    const { w, s } = setup()
-    w.input()
-    for (const permission of ['safe', 'edits'] as const) {
-      const asked = s.request({ ...reqOf(w), permission })
-      await settle()
-      expect(w.cards.at(-1)?.req.choices).toBe('run-skip')
-      w.cards.at(-1)!.decide(true)
-      expect(await asked).toMatchObject({ admit: true, via: 'allowed', waitedMs: 0 })
-      await s.settle('t1', 'turn-end')
-    }
-    w.clock.t += 10_000
-    w.input()
-    s.cardAllowed(ctxOf(w), w.clock.now())
-    expect(await s.request({ ...reqOf(w), permission: 'safe' })).toMatchObject({ admit: true, via: 'allowed' })
-    expect(w.cards).toHaveLength(2)
-  })
-
-  it('the proof seam shortens the ask', async () => {
-    const { w, s } = setup({ askAfterMs: 5_000 })
-    w.input()
-    s.request(reqOf(w))
-    await w.clock.advance(5_000)
-    expect(w.cards).toHaveLength(1)
+    expect(await s.request(reqOf(w, 't1', { signal: abort.signal }))).toMatchObject({ admit: false, reason: 'cancelled' })
   })
 })
 
@@ -470,7 +278,7 @@ describe('the slot', () => {
     const b = s.run(runOf(w, 't2', ['ax', 'process', 'session'], [{ action: 'key', text: 'b' }]), async (tiers) => (sent.push(`t2 ${tiers}`), single(ok('key', 'session'))))
     await settle()
     expect(sent).toEqual(['t1 ax,process,session'])
-    expect(linesOf(w, 't2')).toEqual(['Waiting for the Mac to be free, 2nd in line'])
+    expect(linesOf(w, 't2')).toEqual([`${TURN}, 2nd in line`])
     first.resolve(single(ok('key', 'session')))
     await a
     await b
@@ -483,15 +291,35 @@ describe('the slot', () => {
     expect(slot.free('y')).toBe(false)
   })
 
-  it('a thread whose person came back while it waited for the slot is sent without the session tier', async () => {
+  it('a second thread waits only for the slot: the person at the Mac holds nothing back', async () => {
     const { w, s } = setup()
-    w.idleFor(200_000)
+    w.input()
+    const first = deferred<ActionResult>()
+    const a = s.run(runOf(w, 't1', ['ax', 'process', 'session'], [{ action: 'key', text: 'a' }]), () => first.promise)
+    await settle()
+    const sent: Tier[][] = []
+    expect(await s.request(reqOf(w, 't2'))).toEqual({ admit: true })
+    const b = s.run(runOf(w, 't2', ['ax', 'process', 'session'], [{ action: 'key', text: 'b' }]), async (tiers) => (sent.push(tiers), single(ok('key', 'session'))))
+    await settle()
+    expect(sent).toEqual([])
+    expect(linesOf(w, 't2')).toEqual([`${TURN}, 2nd in line`])
+    // he keeps typing: the second call still goes the moment the first ends, with the session tier
+    w.input()
+    first.resolve(single(ok('key', 'session')))
+    await a
+    await b
+    expect(sent).toEqual([['ax', 'process', 'session']])
+    expect(linesOf(w, 't2')).toEqual([`${TURN}, 2nd in line`, null])
+  })
+
+  it('a thread whose screen locked while it waited for the slot is sent without the session tier', async () => {
+    const { w, s } = setup()
     const first = deferred<ActionResult>()
     const a = s.run(runOf(w, 't1', ['ax', 'process', 'session'], [{ action: 'key', text: 'a' }]), () => first.promise)
     await settle()
     const sent: Tier[][] = []
     const b = s.run(runOf(w, 't2', ['ax', 'process', 'session'], [{ action: 'key', text: 'b' }]), async (tiers) => (sent.push(tiers), single(ok('key', 'process'))))
-    w.input()
+    w.setPresence({ screen: 'locked' })
     first.resolve(single(ok('key', 'session')))
     await a
     await b
@@ -601,35 +429,29 @@ describe('restore', () => {
 })
 
 describe("the person's touch", () => {
-  it('marks the person and clears Run now before restoring, so a call within 1.5 s waits (S8)', async () => {
+  it('marks the person and restores at once; the next session step runs at once, with no wait (S8)', async () => {
     const { w, s } = setup()
-    w.input()
-    const lease = s.request(reqOf(w, 't1', { permission: 'safe' }))
-    w.cards[0].decide(true)
-    await lease
     const reply = deferred<ActionResult>()
     const call = s.run(runOf(w, 't1', ['session'], [{ action: 'key', text: 'a' }]), () => reply.promise)
     await settle()
     await w.clock.advance(500)
     w.holdRestore()
-    const abort = new AbortController()
-    let waiting!: Promise<unknown>
-    let admitted = false
     w.onRestore(() => {
       expect(w.marks).toEqual([w.clock.now()])
       expect(s.personIdleMs()).toBe(0)
-      waiting = s.request(reqOf(w, 't1', { signal: abort.signal })).then((r) => (admitted = r.admit))
-      expect(linesOf(w).at(-1)).toBe('Waiting for the Mac to be free')
     })
     w.interrupt('t1')
-    await w.clock.advance(500)
-    expect(admitted).toBe(false)
+    await settle()
     expect(w.restores).toEqual([{ afterInterrupt: true }])
-    abort.abort()
-    await waiting
     w.releaseRestore()
     reply.resolve(single(ok('key', 'session')))
     await call
+    // the touch is the person at the Mac, and that is no reason to wait: the next step is admitted at once
+    expect(await s.request(reqOf(w))).toEqual({ admit: true })
+    const sent: Tier[][] = []
+    await s.run(runOf(w, 't1', ['ax', 'process', 'session'], [{ action: 'key', text: 'b' }]), async (tiers) => (sent.push(tiers), single(ok('key', 'session'))))
+    expect(sent).toEqual([['ax', 'process', 'session']])
+    expect(linesOf(w)).toEqual([])
   })
 
   it('keeps no button from a successful down before a mid-call trip, and releases the slot after restore (S5)', async () => {
@@ -649,11 +471,11 @@ describe("the person's touch", () => {
     w.releaseRestore()
     await call
     await other
-    expect(sent).toEqual([['ax']])
+    // the next thread in line keeps the session tier: a touch is no reason to wait
+    expect(sent).toEqual([['ax', 'session']])
     expect(w.restores).toEqual([{ afterInterrupt: true }])
     expect(w.ends[0]).toEqual([])
     // the trip belongs to the old call: a later down may hold the button again
-    w.idleFor(200_000)
     await s.run(runOf(w, 't1', ['session'], [{ action: 'left_mouse_down' }]), async () => single(ok('left_mouse_down', 'session')))
     expect(s.admitted(ctxOf(w))).toBe(true)
     await s.settle('t1', 'stopped')
@@ -859,30 +681,16 @@ describe('the clipboard', () => {
 })
 
 describe('the front tier (§26.6)', () => {
-  it('is admitted at once with the person present under the default, never locked or asleep', async () => {
+  it('is admitted at once with the person present, never locked or asleep', async () => {
     const { w, s } = setup()
     w.input()
-    expect(s.frontAdmitted(ctxOf(w))).toBe(true)
-    expect(await s.request(reqOf(w, 't1', { needed: 'front' }))).toMatchObject({ admit: true, waitedMs: 0 })
+    expect(s.frontAdmitted()).toBe(true)
+    expect(await s.request(reqOf(w, 't1', { needed: 'front' }))).toEqual({ admit: true })
     expect(w.lines).toEqual([])
     w.setPresence({ screen: 'locked' })
-    expect(s.frontAdmitted(ctxOf(w))).toBe(false)
+    expect(s.frontAdmitted()).toBe(false)
     w.setPresence({ screen: 'unlocked', power: 'asleep' })
-    expect(s.frontAdmitted(ctxOf(w))).toBe(false)
-  })
-
-  it('waits as the session tier does under "wait until I\'m away", and its card says the app comes forward', async () => {
-    const { w, s } = setup()
-    w.settings.set('computer.activeApp', 'away')
-    w.input()
-    expect(s.frontAdmitted(ctxOf(w))).toBe(false)
-    const held = s.request(reqOf(w, 't1', { needed: 'front', permission: 'edits', words: 'press super+s' }))
-    await settle()
-    expect(w.cards[0].req.title).toBe('Bring TextEdit forward for a moment to press super+s, window "Untitled"')
-    w.cards[0].decide(true)
-    expect(await held).toMatchObject({ admit: true, via: 'allowed' })
-    w.setAway(true)
-    expect(s.frontAdmitted(ctxOf(w))).toBe(true)
+    expect(s.frontAdmitted()).toBe(false)
   })
 
   it("takes a hold's span out of the person's idle time, as a session step's", async () => {

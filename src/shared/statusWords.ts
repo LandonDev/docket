@@ -136,11 +136,11 @@ export function ordinal(n: number): string {
   return `${n}${one === 1 ? 'st' : one === 2 ? 'nd' : one === 3 ? 'rd' : 'th'}`
 }
 
-/** A computer step held for the session tier (computer/schedule.ts): "Waiting
- *  for the Mac to be free", or "…, 2nd in line" behind another thread's
- *  session call. */
-export function macFreeWords(place?: number): string {
-  return place && place > 1 ? `Waiting for the Mac to be free, ${ordinal(place)} in line` : 'Waiting for the Mac to be free'
+/** A computer step behind another thread's session call (computer/schedule.ts `SessionSlot`): one pointer and
+ *  keyboard, one thread at a time. "Waiting for another thread's turn on the Mac, 2nd in line". */
+export function sessionTurnWords(place?: number): string {
+  const lead = "Waiting for another thread's turn on the Mac"
+  return place && place > 1 ? `${lead}, ${ordinal(place)} in line` : lead
 }
 
 /** A paste held until the person's last copy is a few seconds old. */

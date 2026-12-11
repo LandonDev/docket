@@ -203,7 +203,7 @@ describe('the window actions (§22)', () => {
   it('name raise among perform\'s role defaults, out of the Dock too, within the caps', () => {
     for (const shape of WORDS_SHAPES) {
       const perform = perVerbDescription(shape, 'perform')
-      expect(perform).toContain('raise on a window, out of the Dock too, when the Mac is free')
+      expect(perform).toContain('raise on a window, out of the Dock too)')
       expect(perform.length).toBeLessThanOrEqual(PER_VERB_DESCRIPTION_MAX)
       const name = fieldWords(shape).name
       expect(name).toContain('raise (a window, from the Dock too)')
@@ -260,7 +260,7 @@ describe('web content words (§25)', () => {
     it(`${shape}: teaches tabs, covered pages, long reads, picks and focused keys within the budgets`, () => {
       const observe = toolDescription(shape, 'act', 'computer_observe')
       expect(observe).toContain('In a browser, window may name a tab: a background tab is selected first and the result says so.')
-      expect(observe).toContain('"page not drawn" means the window is covered and the browser has not drawn that tab: perform raise on its window draws it when the Mac is free.')
+      expect(observe).toContain('"page not drawn" means the window is covered and the browser has not drawn that tab: perform raise on its window draws it.')
       expect(observe).toContain('"… N more below" under a list or table in a page: observe with element set to its [index] reads its rows, up to a few thousand; past that the read says it was cut, and you read on from a later row.')
       const act = toolDescription(shape, 'act', 'computer_act')
       expect(act).toContain('on a pop up picks the item of that name, and a value that did not take fails the step.')

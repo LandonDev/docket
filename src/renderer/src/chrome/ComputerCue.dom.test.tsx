@@ -2,7 +2,7 @@
 /**
  * The title bar's computer cue: nothing with no session this desktop can
  * draw, the state's glyph and words (working's still dot, Needs you in
- * amber, Waiting for the Mac), a click that opens the panel on Computer and
+ * amber, Waiting), a click that opens the panel on Computer and
  * closes it again, nothing opened on its own, and the no-room state the
  * panel toggle has.
  */
@@ -61,22 +61,22 @@ describe("computerCue", () => {
     expect(computerCue([entry({ apps: [] })])).toEqual({ state: "working", label: "Using the Mac", line: "Computer use: Starting" });
   });
 
-  it("says Needs you while a card waits, and Waiting for the Mac while a step is held", () => {
+  it("says Needs you while a card waits, and Waiting while a step is held", () => {
     expect(computerCue([entry({ asking: { line: "Click Save in TextEdit?" }, running: running("Waiting for your approval", true) })])).toEqual({
       state: "waiting",
       label: "Needs you",
       line: "Computer use: Click Save in TextEdit?",
     });
-    expect(computerCue([entry({ running: running("Waiting for the Mac to be free, 2nd in line", true) })])).toEqual({
+    expect(computerCue([entry({ running: running("Waiting for another thread's turn on the Mac, 2nd in line", true) })])).toEqual({
       state: "queued",
-      label: "Waiting for the Mac",
-      line: "Computer use: Waiting for the Mac to be free, 2nd in line",
+      label: "Waiting",
+      line: "Computer use: Waiting for another thread's turn on the Mac, 2nd in line",
     });
   });
 
   it("with several sessions the loudest leads: a card, then a hold, then the one that acted last", () => {
     const working = entry({ threadId: "a", lastCallAt: 50, apps: [{ name: "Mail", bundleId: null, window: "Inbox" }], running: running("Clicking Send in Mail") });
-    const held = entry({ threadId: "b", lastCallAt: 20, running: running("Waiting for the Mac to be free", true) });
+    const held = entry({ threadId: "b", lastCallAt: 20, running: running("Waiting for another thread's turn on the Mac", true) });
     const asking = entry({ threadId: "c", lastCallAt: 5, asking: { line: "Click Save in TextEdit?" } });
     expect(computerCue([working, held, asking])?.state).toBe("waiting");
     expect(computerCue([working, held])?.state).toBe("queued");
@@ -88,9 +88,10 @@ describe("computerCue", () => {
     expect(computerCue([again, working])).toMatchObject({ state: "working", label: "Using Mail" });
   });
 
-  it("a hold says Waiting for the Mac only when its own line does: a clipboard wait or a wait for the thread is Waiting", () => {
-    expect(computerCue([entry({ running: running("Waiting for the Mac to be free, 2nd in line", true) })])).toMatchObject({ state: "queued", label: "Waiting for the Mac" });
-    expect(computerCue([entry({ running: running("Waiting for the Mac to be free, 3rd in line", true) })])?.label).toBe("Waiting for the Mac");
+  it("every hold says Waiting, its own words in the line: another thread's turn, the clipboard, the thread", () => {
+    expect(computerCue([entry({ running: running("Waiting for another thread's turn on the Mac, 3rd in line", true) })])).toMatchObject({ state: "queued", label: "Waiting" });
+    // a bridged call held at the Mac's cap is a hold like any other
+    expect(computerCue([entry({ running: running("Waiting for the Mac, 1 of 1 computer sessions, 1st in line", true) })])?.label).toBe("Waiting");
     expect(computerCue([entry({ running: running("Waiting for the clipboard", true) })])).toMatchObject({ state: "queued", label: "Waiting", line: "Computer use: Waiting for the clipboard" });
     expect(computerCue([entry({ running: running("Ready, waiting for the thread", true) })])?.label).toBe("Waiting");
   });
@@ -121,10 +122,10 @@ describe("ComputerCueView", () => {
     expect(button()!.getAttribute("aria-label")).toBe("Computer use: Click Save in TextEdit?");
   });
 
-  it("draws the dashed ring and Waiting for the Mac while a step is held", () => {
-    render(<ComputerCueView cue={cue(entry({ running: running("Waiting for the Mac to be free", true) }))} pressed={false} onClick={() => {}} />);
+  it("draws the dashed ring and Waiting while a step is held", () => {
+    render(<ComputerCueView cue={cue(entry({ running: running("Waiting for another thread's turn on the Mac", true) }))} pressed={false} onClick={() => {}} />);
     expect(button()!.querySelector('[data-slot="status-mark"]')!.getAttribute("data-state")).toBe("queued");
-    expect(button()!.textContent).toBe("Waiting for the Mac");
+    expect(button()!.textContent).toBe("Waiting");
     expect(button()!.querySelector(".text-warning")).toBeNull();
   });
 

@@ -1,8 +1,7 @@
 import type { ActionClass } from '@shared/computer/tools'
 import type { ActionResult, BatchResult, ComputerAction, SessionChange, Tier } from '@shared/computer/protocol'
 import type { PermissionPolicy } from '@shared/events'
-import { sessionRefusalWords, type AdmitVia, type SessionTierRefusal } from '@shared/computer/scheduleRules'
-import type { ApprovalRequest } from '../drivers/types'
+import { sessionRefusalWords, type SessionTierRefusal } from '@shared/computer/scheduleRules'
 
 /**
  * Whether a step may use the `session` tier, the one that takes the Mac: it
@@ -27,8 +26,6 @@ export interface TierGateContext {
   serviceSession: string
   /** claude's tool_use id: a card sits under the tool's row */
   callId?: string
-  /** the call's own card path: registry.requestApproval here, the Mac bridge's card for a box thread */
-  approve?: (req: ApprovalRequest) => Promise<boolean>
   /** a bridged call's reader (pending.ts): a session-tier call takes the person's Mac only while someone will read its result */
   reader?: { present(): boolean; whenPresent(signal: AbortSignal): Promise<void> }
 }
@@ -41,7 +38,7 @@ export interface TierGateRequest extends TierGateContext {
   /** the call, unique on the host: a paste's deadline holds across its re-runs */
   call: string
   signal: AbortSignal
-  /** the tier the step needs: `session` when left out; `front` waits only under "wait until I'm away" (§26.6) */
+  /** the tier the step needs: `session` when left out */
   needed?: 'front' | 'session'
 }
 
@@ -52,7 +49,7 @@ export interface TierGateRun extends TierGateContext {
 }
 
 export type TierDecision =
-  | { admit: true; via?: AdmitVia; waitedMs?: number }
+  | { admit: true }
   | { admit: false; reason: SessionTierRefusal; message: string }
 
 export type ClipboardDecision = { ok: true; waitedMs: number } | { ok: false; cancelled?: true; message: string }
@@ -74,8 +71,6 @@ export interface SessionTierGate {
   readonly pasteQuietMs?: number
   /** The person's idle at the acting request's start, with the app's own input taken out. */
   personIdleMs?(): number
-  /** The call's own card (safe, edits) named the session tier and was allowed at `at`. */
-  cardAllowed?(ctx: TierGateContext, at: number): void
   /** The thread's turn ended, a Stop, a pause or its end: what the gate holds for it goes. */
   settle?(threadId: string, why: 'turn-end' | 'stopped' | 'paused' | 'ended'): Promise<void>
 }

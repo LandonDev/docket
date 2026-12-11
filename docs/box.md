@@ -1598,14 +1598,14 @@ with the box down then up, the box's flip reaching two Macs, no echo).
 
 What Away does to a card. Since 2026-11-10 the host allows, where it used to
 deny, everything that would have asked the person: tool cards in safe and
-edits, the add-on and skill cards (`addon_add` too), every computer card and
-the session step's card (Run now), and on the Mac every bridge read (secrets
+edits, the add-on and skill cards (`addon_add` too), every computer card,
+and on the Mac every bridge read (secrets
 too), command, job and write that would prompt. One kind is still denied: a
 computer act the model flagged `pay` or `subscribe`
 (`awayAllowsKind` in src/shared/away.ts). Questions are still answered for
 the person. Each allow is a quiet "Allowed while away" row on its thread that
 counts toward the tally, and remembers nothing: no bridge folder or command
-rule, no Skip, no lease past what Run now grants. Whichever host decides a
+rule. Whichever host decides a
 card decides by its own copy of the state: the box for its threads' cards,
 the Mac for its bridge prompts and a box thread's computer cards. The Mac
 marks an allowed bridge call on its reply (`peer.reply { away: true }`), and
@@ -2497,9 +2497,9 @@ pointer and keyboard (`session`), which the tier scheduling gives back
 (docs/computer-protocol.md §20).
 
 Between `process` and `session` sits `front`: the app brought forward for
-under a second, the step run, the person's app given back (§26). His setting
-(Settings → Computer use, `computer.activeApp`) says when: `brief`, the
-default, at once; `away`, only once he is away. Since 2026-12-08 (§26.17) a
+under a second, the step run, the person's app given back (§26). It runs at
+once, as the session tier does (§20; the `computer.activeApp` setting that
+could make it wait is gone since 2026-12-11). Since 2026-12-08 (§26.17) a
 step that cannot work in the background takes that brief front rather than
 fail or do nothing: a key whose menu item the background disables, a drag,
 a page's scroll, and a press, key or paste that saw no change in the
@@ -2572,8 +2572,8 @@ access asks only for an act the model flagged `pay` or `subscribe`
 (`confirm: { kind, what }`) and, in a Work thread, for text into a password
 field (`decideAsk`, src/shared/away.ts); any other act in full access runs
 without a card. A step that needs the session tier follows the Mac's tier
-scheduling (docs/computer-protocol.md §20): it runs only while the person is
-away from the Mac, and a held step asks Run now or Skip there. While a card
+scheduling (docs/computer-protocol.md §20): it runs at once, whether or not
+the person is at the Mac, but never on a locked screen. While a card
 waits, the box thread's Activity row says "Waiting for approval on <Mac>"
 and a toast over the box thread names the Mac; only the person at the Mac
 decides.
@@ -2585,7 +2585,7 @@ is on). A call at either cap waits in line, "Waiting for the Mac, 2 of 2
 computer sessions, 1st in line", on the Mac's running list and the box row,
 within its deadline. The slot goes back at the box turn's settle, a Stop, the
 link dropping or three idle minutes. While the Mac holds a call (either cap,
-the load, or the session tier's "Waiting for the Mac to be free"), the box
+the load, or another thread's session call on the Mac), the box
 thread's own status says the Mac's line: the rail, the board, the phone and
 `check_agent` ("running: Waiting for the Mac, …") read it, and it clears when
 the call runs, answers, is stopped, or the Mac's link drops.

@@ -33,7 +33,7 @@ function useTree(threadId: string | null, metas: readonly SessionMeta[]): Readon
 export interface ComputerCue {
   /** the loudest of the live sessions: a card waits, a step is held, or it works */
   state: "working" | "waiting" | "queued";
-  /** the cue's words: "Using TextEdit", "Needs you", "Waiting for the Mac" */
+  /** the cue's words: "Using TextEdit", "Needs you", "Waiting" */
   label: string;
   /** the plain form, for its tooltip and name: "Computer use: Clicking Save in TextEdit" */
   line: string;
@@ -58,9 +58,8 @@ export function computerCue(entries: readonly ComputerEntry[]): ComputerCue | nu
   const using = apps.size > 1 ? `Using ${apps.size} apps` : app ? `Using ${app.name}` : "Using the Mac";
   // what it does now in the host's words; between calls, the window it is in
   const doing = lead.row.asking?.line ?? lead.row.running?.words ?? (app ? (app.window ? `${app.window} in ${app.name}` : app.name) : "Starting");
-  // a hold is for the Mac only when its own line says so (a clipboard wait, a wait for the thread, are not)
-  const held = lead.row.running?.words.startsWith("Waiting for the Mac") ? "Waiting for the Mac" : "Waiting";
-  return { state, label: state === "waiting" ? "Needs you" : state === "queued" ? held : using, line: `Computer use: ${doing}` };
+  // a hold's own words (another thread's turn, the clipboard) are its tooltip's
+  return { state, label: state === "waiting" ? "Needs you" : state === "queued" ? "Waiting" : using, line: `Computer use: ${doing}` };
 }
 
 /** The cue for the thread a pane shows: its tree's live sessions, live. */

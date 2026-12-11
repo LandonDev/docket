@@ -391,15 +391,15 @@ it('a Bash call is named by its first command past a cd, an export or a variable
 it("a held tool call is the live row's words, before its call and the provider wait, takes an unread steer, and clears", async () => {
   const id = await live()
   emit(id, { type: 'tool-call', callId: 'c1', name: 'mcp__app__computer_act', input: {} })
-  registry.setToolHold(id, 'Waiting for the Mac to be free')
-  expect(registry.get(id)).toMatchObject({ activity: 'Waiting for the Mac to be free', statusDetail: 'Waiting for the Mac to be free' })
+  registry.setToolHold(id, "Waiting for another thread's turn on the Mac")
+  expect(registry.get(id)).toMatchObject({ activity: "Waiting for another thread's turn on the Mac", statusDetail: "Waiting for another thread's turn on the Mac" })
   emit(id, { type: 'phase', phase: 'waiting-provider' })
-  expect(registry.get(id)?.statusDetail).toBe('Waiting for the Mac to be free')
-  registry.setToolHold(id, 'Waiting for the Mac to be free, 2nd in line')
-  expect(registry.get(id)?.statusDetail).toBe('Waiting for the Mac to be free, 2nd in line')
+  expect(registry.get(id)?.statusDetail).toBe("Waiting for another thread's turn on the Mac")
+  registry.setToolHold(id, "Waiting for another thread's turn on the Mac, 2nd in line")
+  expect(registry.get(id)?.statusDetail).toBe("Waiting for another thread's turn on the Mac, 2nd in line")
   expect(registry.queueAdd(id, 'skip the save', { steer: true }).kind).toBe('steered')
   await settle()
-  expect(registry.get(id)?.statusDetail).toBe('Waiting for the Mac to be free, 2nd in line, then your message')
+  expect(registry.get(id)?.statusDetail).toBe("Waiting for another thread's turn on the Mac, 2nd in line, then your message")
   registry.setToolHold(id, null)
   expect(registry.get(id)?.statusDetail).toBe('Waiting for the provider, then your message')
 })
@@ -409,7 +409,7 @@ it("each hold has its own slot: a computer step ending leaves a Work call's wait
   const id = await live()
   const row = { hold: (line: string | null) => registry.setToolHold(id, line, 'work') }
   // a computer step waits for the Mac; a Work call of the thread then waits for the VM over it
-  registry.setToolHold(id, 'Waiting for the Mac to be free')
+  registry.setToolHold(id, "Waiting for another thread's turn on the Mac")
   await inToolCall({ key: id, row, long: () => 'long' }, async () => {
     const done = waitingOn('Waking the Windows VM')
     expect(registry.get(id)?.statusDetail).toBe('Waking the Windows VM')
@@ -418,9 +418,9 @@ it("each hold has its own slot: a computer step ending leaves a Work call's wait
     expect(registry.get(id)?.statusDetail).toBe('Waking the Windows VM')
     expect(registry.toolHoldOf(id)).toBe('Waking the Windows VM')
     // and the computer waits again under it, then the Work wait ends: the computer's line is back
-    registry.setToolHold(id, 'Waiting for the Mac to be free')
+    registry.setToolHold(id, "Waiting for another thread's turn on the Mac")
     done()
-    expect(registry.get(id)?.statusDetail).toBe('Waiting for the Mac to be free')
+    expect(registry.get(id)?.statusDetail).toBe("Waiting for another thread's turn on the Mac")
   })
   registry.setToolHold(id, null)
   expect(registry.toolHoldOf(id)).toBeNull()

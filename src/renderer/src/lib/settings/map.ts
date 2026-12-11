@@ -122,8 +122,6 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("appshots.sound", "appshots", "", "Shutter sound", "here", "host", ["Appshots › Shutter sound"]),
 
   e("computer.helper", "computer", "", "Computer use helper", "here", "none", [], "act"),
-  e("computer.wait", "computer", "", "Wait after my last input", "here", "host", ["Computer use › Take the screen after"]),
-  e("computer.front", "computer", "", "When a step needs an app in front", "here", "host", ["Computer use › When a step needs an app in front"]),
   e("computer.pictures", "computer", "", "Keep pictures of each step", "here", "host", ["Computer use › Keep pictures of the window"]),
   e("computer.watch", "computer", "", "Let my other devices watch", "here", "host", ["Computer use › Watch from my other devices"]),
   e("computer.takeover", "computer", "", "Allow Take over while I'm using it", "here", "host", ["Computer use › Take over while I'm using it"]),

@@ -15,17 +15,11 @@ import {
 const req = (method: string, params: unknown) => ClientRequestSchema.safeParse({ id: '1', method, params })
 
 describe('Settings → Computer use wire', () => {
-  it('takes the threshold inside the scheduler bounds, and nothing at all', () => {
-    expect(ComputerSettingsPatchSchema.safeParse({ sessionIdleMs: 5_000 }).success).toBe(true)
-    expect(ComputerSettingsPatchSchema.safeParse({ sessionIdleMs: 3_600_000 }).success).toBe(true)
+  it('takes nothing at all, and drops the idle wait and the front mode an older window still sends', () => {
     expect(ComputerSettingsPatchSchema.safeParse({}).success).toBe(true)
-    expect(req('computer.settings.set', { sessionIdleMs: 120_000 }).success).toBe(true)
-  })
-
-  it('refuses a threshold under 5 s, over an hour or not whole', () => {
-    expect(req('computer.settings.set', { sessionIdleMs: 4_999 }).success).toBe(false)
-    expect(req('computer.settings.set', { sessionIdleMs: 3_600_001 }).success).toBe(false)
-    expect(req('computer.settings.set', { sessionIdleMs: 60_000.5 }).success).toBe(false)
+    // the session tier no longer waits for the person (§20): an older window's patch parses, its fields gone
+    expect(ComputerSettingsPatchSchema.parse({ sessionIdleMs: 120_000, activeApp: 'away', keepPictures: true })).toEqual({ keepPictures: true })
+    expect(req('computer.settings.set', { activeApp: 'away' }).success).toBe(true)
   })
 
   it('forgets one app by bundle id or every app with null, never an empty id', () => {
@@ -42,16 +36,17 @@ describe('Settings → Computer use wire', () => {
   it('carries an app with no name and only the classes it learned', () => {
     const app = { bundleId: 'com.apple.TextEdit', name: null, classes: { click: 'session' }, updatedAt: 1 }
     expect(ComputerAppVerdictSchema.parse(app)).toEqual(app)
-    expect(ComputerSettingsSchema.safeParse({ sessionIdleMs: 120_000, activeApp: 'brief', keepPictures: true, videoRemote: false, apps: [app] }).success).toBe(true)
-    expect(ComputerSettingsSchema.safeParse({ sessionIdleMs: 120_000, activeApp: 'ask', keepPictures: true, videoRemote: false, apps: [] }).success).toBe(false)
+    expect(ComputerSettingsSchema.safeParse({ keepPictures: true, videoRemote: false, apps: [app] }).success).toBe(true)
+    // an older host's settings still parse, its idle wait and front mode dropped
+    expect(ComputerSettingsSchema.parse({ sessionIdleMs: 120_000, activeApp: 'away', keepPictures: true, videoRemote: false, apps: [] })).toEqual({ keepPictures: true, videoRemote: false, apps: [] })
     // the pictures switch is part of what the page reads
-    expect(ComputerSettingsSchema.safeParse({ sessionIdleMs: 120_000, activeApp: 'brief', apps: [] }).success).toBe(false)
+    expect(ComputerSettingsSchema.safeParse({ apps: [] }).success).toBe(false)
     expect(ComputerAppVerdictSchema.safeParse({ ...app, classes: { click: 'screen' } }).success).toBe(false)
   })
 
   it('the pictures switch is a boolean on the patch, alone or with the rest', () => {
     expect(req('computer.settings.set', { keepPictures: false }).success).toBe(true)
-    expect(req('computer.settings.set', { keepPictures: true, sessionIdleMs: 120_000 }).success).toBe(true)
+    expect(req('computer.settings.set', { keepPictures: true, videoRemote: false }).success).toBe(true)
     expect(req('computer.settings.set', { keepPictures: 'off' }).success).toBe(false)
     expect(req('computer.settings.set', { videoRemote: true }).success).toBe(true)
     expect(req('computer.settings.set', { videoRemote: 'on' }).success).toBe(false)

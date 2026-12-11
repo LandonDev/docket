@@ -229,11 +229,11 @@ describe('tiers', () => {
     expect(o.steps).toEqual(['key a · session · changed'])
   })
 
-  it("the gate hears the call's own root and card when the caller names them, else the host's root and card", async () => {
+  it("the gate hears the call's own root when the caller names it, else the host's root", async () => {
     const seen: TierGateContext[] = []
     const gate: SessionTierGate = {
       admitted: () => false,
-      request: async (c) => (seen.push(c), { admit: false, reason: 'skipped', message: 'no' }),
+      request: async (c) => (seen.push(c), { admit: false, reason: 'screen-locked', message: 'no' }),
       run: (c, send) => send(c.tiers)
     }
     const h = make({ gate })
@@ -243,18 +243,16 @@ describe('tiers', () => {
     await h.sessions.run({ threadId: 'env_abcdefghijklmnopqrstuv:t9', rootId: 'env_abcdefghijklmnopqrstuv:root', approve }, 'computer_batch', batch)
     await h.run('computer_batch', batch, 't2')
     expect(seen.map((c) => c.rootId)).toEqual(['env_abcdefghijklmnopqrstuv:root', 't2'])
-    // the caller's card path, behind the row's held line while it waits
-    expect(await seen[0].approve!({ toolName: 'x', input: {}, title: 'x' })).toBe(true)
-    expect(asked).toBe(1)
-    // the host's own threads ask through the registry: the gate always gets a card path (tier scheduling plan §9)
-    expect(typeof seen[1].approve).toBe('function')
+    // the gate asks no card of its own (§20): the call's card path is never handed to it
+    expect(seen.every((c) => !('approve' in c))).toBe(true)
+    expect(asked).toBe(0)
   })
 
   it("a close button's click runs at ax under a session click verdict, as every plain click does (§22.3, §24.1)", async () => {
     const asked: number[] = []
     const gate: SessionTierGate = {
       admitted: () => false,
-      request: async (c) => (asked.push(c.step), { admit: false, reason: 'skipped', message: 'no' }),
+      request: async (c) => (asked.push(c.step), { admit: false, reason: 'screen-locked', message: 'no' }),
       run: (c, send) => send(c.tiers)
     }
     const h = make({ gate })
@@ -310,7 +308,7 @@ describe('tiers', () => {
 describe('background fallbacks (§24)', () => {
   const refusing = (asked: number[]): SessionTierGate => ({
     admitted: () => false,
-    request: async (c) => (asked.push(c.step), { admit: false, reason: 'skipped', message: 'no' }),
+    request: async (c) => (asked.push(c.step), { admit: false, reason: 'screen-locked', message: 'no' }),
     run: (c, send) => send(c.tiers)
   })
   const verdict = (h: ComputerHarness, bundleId: string, extra: Record<string, unknown> = {}): void => {
@@ -349,7 +347,7 @@ describe('background fallbacks (§24)', () => {
     const close = await h.run('computer_act', { app: 'Menuey', action: 'key', text: 'super+w' })
     expect(asked).toEqual([0])
     expect(close.steps[0]).toBe(
-      'key super+w · failed: File › Close is disabled while Menuey is in the background; needs the session tier (the real pointer and keyboard), which is not available now: the person did not choose Run now'
+      "key super+w · failed: File › Close is disabled while Menuey is in the background; needs the session tier (the real pointer and keyboard), which is not available now: the Mac's screen is locked"
     )
   })
 
@@ -585,8 +583,9 @@ describe('needsFull', () => {
  */
 function scheduled(
   env: Record<string, string> = {},
-  numbers: Partial<SessionSchedulerOptions> = { pollMs: 50, recentCopyMs: 1_600, pasteWaitMaxMs: 4_000, clipboardPollMs: 50 },
-  more: Parameters<typeof make>[0] = {}
+  numbers: Partial<SessionSchedulerOptions> = { recentCopyMs: 1_600, pasteWaitMaxMs: 4_000, clipboardPollMs: 50 },
+  more: Parameters<typeof make>[0] = {},
+  screen: Parameters<typeof staticPresence>[0] = { screen: 'unlocked', power: 'awake' }
 ) {
   let rawLast = Date.now() - 300_000
   let present = false
@@ -601,9 +600,7 @@ function scheduled(
       (sched = new SessionScheduler({
         service,
         idle,
-        presence: staticPresence({ screen: 'unlocked', power: 'awake' }),
-        awayOn: () => false,
-        getSetting: () => null,
+        presence: staticPresence(screen),
         held: (t, l) => {
           lines.push(l)
           sessions.setHeld(t, l)
@@ -648,21 +645,26 @@ describe('tier scheduling', () => {
     for (const r of calls.filter((r) => !(r.params.tiers as string[]).includes('session'))) expect(r.params.personIdleMs).toBeUndefined()
   })
 
-  it('holds a session step while the person is present, says so on the row, and runs it once they go, its wait before its line, then restores', async () => {
+  it('runs a session step at once while the person is at the Mac: no held line, no waited line, then restores', async () => {
     const s = scheduled()
     s.setPresent(true)
-    const call = s.h.run('computer_act', { app: 'Sessiony', action: 'hold_key', text: 'shift', duration: 1 })
-    await until(() => s.lines.includes('Waiting for the Mac to be free'), 'the held line')
-    expect(s.h.sessions.rows()[0].running?.words).toBe('Waiting for the Mac to be free')
-    expect(s.h.sessions.rows()[0].running?.held).toBe(true)
-    await new Promise((r) => setTimeout(r, 1_100))
-    s.setPresent(false)
-    const o = await call
-    expect(o.steps[0]).toMatch(/^waited 1s for the Mac to be free\nhold_key shift for 1 s · session · changed$/)
-    expect(s.lines.at(-1)).toBeNull()
+    const o = await s.h.run('computer_act', { app: 'Sessiony', action: 'hold_key', text: 'shift', duration: 1 })
+    expect(o.steps[0]).toBe('hold_key shift for 1 s · session · changed')
+    expect(s.lines).toEqual([])
+    expect(s.h.cards).toHaveLength(0)
+    expect(last(s.h, 'action.run').params.tiers).toContain('session')
     const methods = s.h.requests().map((r) => r.method)
     expect(methods.lastIndexOf('input.restoreSession')).toBeGreaterThan(methods.lastIndexOf('action.run'))
     expect(last(s.h, 'input.restoreSession').params).toEqual({})
+  })
+
+  it('still refuses a session step on a locked screen, sending no session action', async () => {
+    const s = scheduled({}, undefined, {}, { screen: 'locked', power: 'awake' })
+    s.setPresent(true)
+    const o = await s.h.run('computer_act', { app: 'Sessiony', action: 'hold_key', text: 'shift', duration: 1 })
+    expect(o.steps[0]).toBe("hold_key shift for 1 s · failed: needs the session tier (the real pointer and keyboard), which is not available now: the Mac's screen is locked")
+    expect(s.h.requests().filter((r) => r.method === 'action.run').every((r) => !(r.params.tiers as string[]).includes('session'))).toBe(true)
+    expect(count(s.h, 'input.restoreSession')).toBe(0)
   })
 
   it("restores after the person's touch before the step's reply", async () => {
@@ -675,6 +677,11 @@ describe('tier scheduling', () => {
     const o = await call
     expect(o.steps[0]).toMatch(/^key a · failed: the person used the Mac, so this step stopped/)
     expect(count(s.h, 'input.restoreSession')).toBe(1)
+    // he is at the Mac now, and the next session step still runs at once
+    s.setPresent(true)
+    const next = await s.h.run('computer_act', { app: 'Sessiony', action: 'hold_key', text: 'shift', duration: 1 })
+    expect(next.steps[0]).toBe('hold_key shift for 1 s · session · changed')
+    expect(s.lines).toEqual([])
   })
 
   it("takes the step's own input out of the idle time, and keeps the person's key after it", async () => {
@@ -692,24 +699,6 @@ describe('tier scheduling', () => {
     s.key() // the person, during the closing wait
     await person
     expect(s.idle.getSystemIdleTime()).toBeLessThanOrEqual(1)
-  })
-
-  it('a pause while held answers cancelled: the thread was paused and sends no session action; Stop answers stopped', async () => {
-    const s = scheduled()
-    s.setPresent(true)
-    const paused = s.h.run('computer_act', { app: 'Sessiony', action: 'hold_key', text: 'shift', duration: 1 })
-    await until(() => s.lines.includes('Waiting for the Mac to be free'), 'the held line')
-    s.h.set('t1', { status: 'paused' })
-    const o = await paused
-    expect(o).toMatchObject({ body: 'cancelled: the thread was paused', isError: true })
-    expect(o.steps[0]).toBe('hold_key shift for 1 s · failed: cancelled: the thread was paused')
-    expect(count(s.h, 'action.run')).toBe(1)
-    s.h.set('t1', { status: 'running' })
-    const stopped = s.h.run('computer_act', { app: 'Sessiony', action: 'hold_key', text: 'shift', duration: 1 })
-    await until(() => s.lines.filter((l) => l !== null).length === 2, 'held again')
-    await s.h.sessions.stop('t1')
-    expect((await stopped).body).toBe(hostErrorLine('stopped'))
-    expect(count(s.h, 'action.run')).toBe(2)
   })
 
   it('Stop during a session step restores the Mac', async () => {
@@ -744,7 +733,7 @@ describe('tier scheduling', () => {
   })
 
   it('a person who keeps copying ends the paste with clipboard_recent', async () => {
-    const s = scheduled({ FAKE_CLIPBOARD_COPY_EVERY_MS: '100' }, { pollMs: 50, recentCopyMs: 400, pasteWaitMaxMs: 1_000, clipboardPollMs: 50 })
+    const s = scheduled({ FAKE_CLIPBOARD_COPY_EVERY_MS: '100' }, { recentCopyMs: 400, pasteWaitMaxMs: 1_000, clipboardPollMs: 50 })
     await s.h.run('computer_observe', { app: 'TextEdit' })
     const o = await s.h.run('computer_act', { app: 'TextEdit', action: 'paste', text: 'x', element: 3 })
     expect(o.steps[0]).toMatch(/· failed: the person copied something just now and a paste would swap their clipboard; try again in a minute$/)
@@ -933,7 +922,7 @@ describe('steps that need the app active (§26)', () => {
     frontAdmitted: () => frontAdmitted,
     request: async (c) => (
       asked.push({ step: c.step, ...(c.needed ? { needed: c.needed } : {}) }),
-      admits && c.needed === 'front' ? { admit: true } : { admit: false, reason: 'skipped', message: 'no' }
+      admits && c.needed === 'front' ? { admit: true } : { admit: false, reason: 'screen-locked', message: 'no' }
     ),
     run: (c, send) => send(c.tiers)
   })
@@ -973,12 +962,12 @@ describe('steps that need the app active (§26)', () => {
     expect(call.steps.map((s) => [s.verb, s.state, s.reason])).toEqual([['Press', 'failed', 'The window was minimized']])
   })
 
-  it('a refused front step says the app must come forward and that the person chose to wait', async () => {
+  it('a refused front step says the app must come forward, and why', async () => {
     const h = make({ gate: frontGate([], false, false) })
     await h.run('computer_observe', { app: 'Fronty' })
     const o = await h.run('computer_act', { app: 'Fronty', action: 'key', text: 'super+s' })
     expect(o.steps[0]).toBe(
-      'key super+s · failed: File › Save is disabled while Fronty is in the background; needs Fronty in front for a moment, which the person set to wait until they are away: the person did not choose Run now'
+      "key super+s · failed: File › Save is disabled while Fronty is in the background; needs Fronty in front for a moment: the Mac's screen is locked"
     )
   })
 
@@ -1030,7 +1019,7 @@ describe('a step that cannot work in the background takes the front for a moment
   const frontGate = (asked: { step: number; needed?: string }[], frontAdmitted: boolean): SessionTierGate => ({
     admitted: () => false,
     frontAdmitted: () => frontAdmitted,
-    request: async (c) => (asked.push({ step: c.step, ...(c.needed ? { needed: c.needed } : {}) }), { admit: false, reason: 'skipped', message: 'no' }),
+    request: async (c) => (asked.push({ step: c.step, ...(c.needed ? { needed: c.needed } : {}) }), { admit: false, reason: 'screen-locked', message: 'no' }),
     run: (c, send) => send(c.tiers)
   })
   const sessionVerdict = () => JSON.stringify({ bundleId: 'dev.fake.fronty', classes: { key: 'session', click: 'session' }, misses: {}, updatedAt: Date.now() })
@@ -1075,13 +1064,13 @@ describe('a step that cannot work in the background takes the front for a moment
     expect(asked).toEqual([])
   })
 
-  it('under wait-until-away a step that needs front still asks the gate, and a Skip blames the setting', async () => {
+  it('while front is not admitted up front (a locked screen) a step that needs it asks the gate, whose refusal says why', async () => {
     const asked: { step: number; needed?: string }[] = []
     const h = make({ gate: frontGate(asked, false) })
     await h.run('computer_observe', { app: 'Fronty' })
     const o = await h.run('computer_act', { app: 'Fronty', action: 'key', text: 'super+s' })
     expect(asked).toEqual([{ step: 0, needed: 'front' }])
-    expect(o.steps[0]).toMatch(/which the person set to wait until they are away: the person did not choose Run now$/)
+    expect(o.steps[0]).toMatch(/needs Fronty in front for a moment: the Mac's screen is locked$/)
   })
 })
 
@@ -1092,7 +1081,7 @@ describe('web content (§25)', () => {
     const h = make({ gate, env: { FAKE_WEB_ACTIVE: '1' } })
     h.set('t1', { permission: 'safe' })
     const o = await h.run('computer_observe', { app: 'Webby', window: 'Web report' })
-    expect(o).toMatchObject({ isError: true, body: "the person has Webby's window in front on another tab, so a read won't switch it; switch tabs with an act, which waits for the Mac to be free" })
+    expect(o).toMatchObject({ isError: true, body: "the person has Webby's window in front on another tab, so a read won't switch it; switch tabs with an act" })
     expect(last(h, 'state.get').params.tabs).toBe('background')
     expect(h.cards).toHaveLength(0)
     expect(asked).toBe(0)
@@ -1125,14 +1114,14 @@ describe('web content (§25)', () => {
   })
 
   it('a refused tab switch answers the gate’s own line', async () => {
-    const gate: SessionTierGate = { admitted: () => false, request: async () => ({ admit: false, reason: 'skipped', message: 'the gate refused this tab switch' }), run: (c, send) => send(c.tiers) }
+    const gate: SessionTierGate = { admitted: () => false, request: async () => ({ admit: false, reason: 'screen-locked', message: 'the gate refused this tab switch' }), run: (c, send) => send(c.tiers) }
     const h = make({ gate, env: { FAKE_WEB_ACTIVE: '1' } })
     expect(await h.run('computer_act', { app: 'Webby', window: 'Web report', action: 'key', text: 'Tab' })).toMatchObject({ isError: true, body: 'the gate refused this tab switch' })
     expect(count(h, 'action.run')).toBe(1)
   })
 
-  it('the journal says a refused tab switch as what it was: Skip is the person’s own no, a locked screen is a locked screen', async () => {
-    for (const [reason, state, words] of [['skipped', 'stopped', 'Run now was not chosen'], ['screen-locked', 'failed', 'The screen was locked'], ['asleep', 'failed', 'The Mac was asleep']] as const) {
+  it('the journal says a refused tab switch as what it was: a cancel is a stop, a locked screen is a locked screen', async () => {
+    for (const [reason, state, words] of [['cancelled', 'stopped', 'Cancelled'], ['screen-locked', 'failed', 'The screen was locked'], ['asleep', 'failed', 'The Mac was asleep']] as const) {
       const gate: SessionTierGate = { admitted: () => false, request: async () => ({ admit: false, reason, message: 'the gate refused this tab switch' }), run: (c, send) => send(c.tiers) }
       const h = make({ gate, env: { FAKE_WEB_ACTIVE: '1' }, history: { pictures: () => false } })
       // the tool's answer is as it was
@@ -1495,7 +1484,7 @@ describe('fewer calls (§27)', () => {
     const frontOnAsk = (asked: string[] = []): SessionTierGate => ({
       admitted: () => false,
       frontAdmitted: () => false,
-      request: async (c) => (asked.push(c.needed ?? 'session'), c.needed === 'front' ? { admit: true } : { admit: false, reason: 'skipped', message: 'no' }),
+      request: async (c) => (asked.push(c.needed ?? 'session'), c.needed === 'front' ? { admit: true } : { admit: false, reason: 'screen-locked', message: 'no' }),
       run: (c, send) => send(c.tiers)
     })
     const tiersSent = (h: ComputerHarness) => batches(h).map((r) => r.params.tiers)
@@ -1624,18 +1613,18 @@ describe('fewer calls (§27)', () => {
     })
 
     it('a step the gate refused up front keeps its place and its reason when a request before it fails', async () => {
-      const gate: SessionTierGate = { admitted: () => false, request: async () => ({ admit: false, reason: 'skipped', message: 'no' }), run: (c, send) => send(c.tiers) }
+      const gate: SessionTierGate = { admitted: () => false, request: async () => ({ admit: false, reason: 'screen-locked', message: 'no' }), run: (c, send) => send(c.tiers) }
       const h = make({ gate, history: { pictures: () => false } })
       verdict(h, 'dev.fake.splitty', { key: 'session', type: 'session' })
       await h.run('computer_observe', { app: 'Splitty' })
-      // the key needs the session tier and the card says no before anything runs; the click answers; the text's request fails
+      // the key needs the session tier and the gate refuses it before anything runs; the click answers; the text's request fails
       failRequest(h, 2, minimized())
       await h.run('computer_batch', { app: 'Splitty', actions: [...twoRequests, { action: 'key', text: 'Return' }] })
       expect(batches(h).map((r) => (r.params.actions as { action: string }[]).map((a) => a.action))).toEqual([['left_click']])
       expect(await journal(h)).toEqual([
         ['Clicked', 'ok', undefined],
         ['Type', 'failed', 'The window was minimized'],
-        ['Press', 'stopped', 'Run now was not chosen']
+        ['Press', 'failed', 'The screen was locked']
       ])
     })
 
@@ -1790,18 +1779,6 @@ describe('the journal (history.ts): one start and one end per call', () => {
     const failed = (await calls(h)).at(-1)!
     expect(failed.turn).toBe(2)
     expect(failed.steps.map((s) => [s.verb, s.state, s.reason])).toEqual([['Hold', 'failed', 'It needed your pointer and keyboard'], ['Press', 'not-run', undefined]])
-  })
-
-  it('a step stopped while it waits for the Mac is a stop in the journal, never the red with the hold’s own refusal', async () => {
-    const s = scheduled({}, undefined, { history: { pictures: () => false } })
-    s.setPresent(true)
-    const held = s.h.run('computer_act', { app: 'Sessiony', action: 'hold_key', text: 'shift', duration: 1 })
-    await until(() => s.lines.includes('Waiting for the Mac to be free'), 'the held line')
-    // the person presses Stop while the step is still held at the gate
-    await s.h.sessions.stop('t1')
-    await held
-    const call = (await calls(s.h)).at(-1)!
-    expect(call.steps.map((x) => [x.verb, x.state, x.reason])).toEqual([['Hold', 'stopped', 'Stopped']])
   })
 
   it('only the model’s own cancel reads as the model’s: an abort with no reason of its own is a plain cancel', async () => {

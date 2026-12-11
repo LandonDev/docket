@@ -1213,7 +1213,7 @@ export class SessionRegistry {
   private providerTicker: NodeJS.Timeout | null = null
   /** The agent ids a live wait_for_agent of each thread covers, with how many waits name each (setAwaiting). */
   private readonly awaiting = new Map<string, Map<string, number>>()
-  /** A tool call held before it runs, per thread and per hold (computer/schedule.ts: "Waiting for the Mac to be free";
+  /** A tool call held before it runs, per thread and per hold (computer/schedule.ts: "Waiting for another thread's turn on the Mac";
    *  Work's waiting.ts: "Waking the Windows VM"), newest last; setToolHold. */
   private readonly toolHolds = new Map<string, Map<ToolHoldSlot, string>>()
   /** One pull of a job host's link rows (remote/crossHostThreads.ts `serveLinks`): a marked start confirms its link through it. */
@@ -10789,7 +10789,7 @@ export class SessionRegistry {
    *  that kind is answered the same way (a question with its recommended
    *  option; an approval allowed, unless it is a money act raised with
    *  awayDenies). Their rows were written, so they resolve where they
-   *  stand. A `run-skip` card allowed is Run now. A thread of the other
+   *  stand. A `run-skip` card (an older host's) allowed is Run now. A thread of the other
    *  kind keeps its card. */
   private answerWaitingCards(kinds: readonly AwayKind[]): void {
     const waiting = [...this.indexOf().byId.values()].filter((s) => s.status === 'waiting' && !s.archived).map((s) => s.id)

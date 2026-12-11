@@ -446,10 +446,11 @@ const isTextStep = (a: ComputerAction): boolean => a.action === 'type' || a.acti
 
 /**
  * How a step the tier gate refused ended, by the gate's own reason. Every reason the gate has is here (a new one
- * fails the typecheck), so no refusal of the gate's leaves a step without its why: a card not taken and a call
- * given up are stops; a locked screen, a sleeping Mac and a host with nothing to schedule the step are failures.
+ * fails the typecheck), so no refusal of the gate's leaves a step without its why: a call given up is a stop; a
+ * locked screen, a sleeping Mac and a host with nothing to schedule the step are failures. `skipped` and
+ * `skipped-earlier` are an older host's Run now card not taken, kept for its journal's 90 days.
  */
-const GATE_END: Readonly<Record<SessionTierRefusal, Pick<ComputerHistoryStep, 'state' | 'reason'>>> = {
+const GATE_END: Readonly<Record<SessionTierRefusal | 'skipped' | 'skipped-earlier', Pick<ComputerHistoryStep, 'state' | 'reason'>>> = {
   skipped: { state: 'stopped', reason: COMPUTER_SKIPPED_WORDS },
   'skipped-earlier': { state: 'stopped', reason: COMPUTER_SKIPPED_WORDS },
   cancelled: { state: 'stopped', reason: COMPUTER_REFUSAL_WORDS.cancelled },
@@ -460,7 +461,7 @@ const GATE_END: Readonly<Record<SessionTierRefusal, Pick<ComputerHistoryStep, 's
 
 /** How a step the gate refused ended; null for a step the gate did not refuse. */
 function gateEnd(reason: string | undefined): Pick<ComputerHistoryStep, 'state' | 'reason'> | null {
-  return reason !== undefined && Object.hasOwn(GATE_END, reason) ? GATE_END[reason as SessionTierRefusal] : null
+  return reason !== undefined && Object.hasOwn(GATE_END, reason) ? GATE_END[reason as keyof typeof GATE_END] : null
 }
 
 /** The refusals that are the person's own doing or the thread's: a stop, not a failure, so never the red. */

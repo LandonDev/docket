@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { PermissionsSchema, TierSchema } from './computer/protocol'
-import { ACTIVE_APP_MODES, SCHEDULE } from './computer/scheduleRules'
 import { ComputerToolResultSchema, TierVerdictSchema } from './computer/tools'
 import { CODE_MAX } from './computer/codeCard'
 
@@ -86,10 +85,8 @@ export const ComputerAppVerdictSchema = z.object({
 })
 export type ComputerAppVerdict = z.infer<typeof ComputerAppVerdictSchema>
 
-/** This Mac's computer settings: the session tier's idle threshold, when a step that needs the app in front gets it (§26.6), and every app it learned. */
+/** This Mac's computer settings and every app it learned. */
 export const ComputerSettingsSchema = z.object({
-  sessionIdleMs: z.number().int(),
-  activeApp: z.enum(ACTIVE_APP_MODES),
   /** one picture of the window is kept after each computer call, on this Mac only (computer/history.ts) */
   keepPictures: z.boolean(),
   /** this machine's windows may be watched, as live video, from his other devices (video/settings.ts); off unless he turns it on */
@@ -102,8 +99,6 @@ export type ComputerSettings = z.infer<typeof ComputerSettingsSchema>
 
 /** `computer.settings.set`: a partial, each field written alone. */
 export const ComputerSettingsPatchSchema = z.object({
-  sessionIdleMs: z.number().int().min(SCHEDULE.sessionIdleMsMin).max(SCHEDULE.sessionIdleMsMax).optional(),
-  activeApp: z.enum(ACTIVE_APP_MODES).optional(),
   /** off stops new pictures and removes the kept ones; the steps stay */
   keepPictures: z.boolean().optional(),
   /** off also closes every stream of this machine's windows that another host is watching */

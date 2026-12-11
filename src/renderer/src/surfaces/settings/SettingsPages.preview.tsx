@@ -306,8 +306,6 @@ Object.assign(ANSWERS, STORE_ANSWERS);
 
 // Settings → Computer use: five learned apps (two may take the screen, one saved before names were kept), Screen Recording off.
 const COMPUTER_SETTINGS: ComputerSettings = {
-  sessionIdleMs: 120_000,
-  activeApp: "brief",
   keepPictures: true,
   videoRemote: true,
   screenTakeover: false,

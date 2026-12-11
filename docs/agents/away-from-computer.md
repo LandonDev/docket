@@ -77,8 +77,8 @@
   every question was answered with the typed `AWAY_QUESTION_REPLY`) and every
   approval is ALLOWED (since 2026-11-10; before, every one was denied):
   tool cards in safe and edits, the add-on and skill cards (`addon_add`
-  too: the host stands in for the admin), every computer card and the
-  session step's card (Run now). One kind is still denied: a computer act
+  too: the host stands in for the admin) and every computer card (the
+  session tier has no card of its own since 2026-12-11, §20). One kind is still denied: a computer act
   the model flagged `pay` or `subscribe` (`awayVerdict`,
   `AWAY_DENIED_KINDS` in src/shared/away.ts, read off the call's own
   `confirm`, never a card's input; computer/run.ts raises that card with

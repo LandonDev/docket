@@ -1038,8 +1038,8 @@ cue, the same quiet 24px row control: the state's glyph (working's still
 dot, since the thread's own turn spins; the amber mark while a card
 waits; the dashed ring while a step is held), then "Using TextEdit"
 ("Using 2 apps" while sessions work in several, so the words hold as
-they take turns), or "Needs you" in amber, or "Waiting for the Mac"
-(plain "Waiting" for a hold that is not for the Mac). Its tooltip and name are
+they take turns), or "Needs you" in amber, or "Waiting" while a step is
+held (its own words, such as another thread's turn, in the tooltip). Its tooltip and name are
 the plain form ("Computer use: Clicking Save in TextEdit"). A click opens
 the panel on Computer and, pressed, closes it. It fades in as the agents
 cue does, its words morph, and it leaves at once.

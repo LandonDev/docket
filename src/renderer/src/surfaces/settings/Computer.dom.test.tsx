@@ -71,7 +71,7 @@ const confirmWith = async (verb: string) => {
 
 const SERVICE: ComputerServiceState = { state: "idle", restarts: 0, permissions: null };
 const app = (bundleId: string, name: string | null, classes: ComputerAppVerdict["classes"] = {}): ComputerAppVerdict => ({ bundleId, name, classes, updatedAt: 1 });
-const SETTINGS: ComputerSettings = { sessionIdleMs: 120_000, activeApp: "brief", keepPictures: true, videoRemote: false, apps: [app("com.apple.TextEdit", "TextEdit"), app("com.google.Chrome", "Chrome", { click: "session", type: "session" })] };
+const SETTINGS: ComputerSettings = { keepPictures: true, videoRemote: false, apps: [app("com.apple.TextEdit", "TextEdit"), app("com.google.Chrome", "Chrome", { click: "session", type: "session" })] };
 const GRANTED = { accessibility: true, screenRecording: true };
 const answer = (value: unknown): Handler => async () => value;
 const calls = (method: string) => host.calls.filter(([m]) => m === method);
@@ -123,7 +123,7 @@ describe("Settings › Computer use", () => {
     fireEvent.click(within(firstSection()).getByRole("button", { name: "Retry" }));
     await settle();
     expect(calls("computer.settings.get")).toHaveLength(2);
-    expect(screen.getByRole("textbox", { name: "Wait after my last input, in minutes" })).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Keep pictures of each step" })).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(section("Apps it has learned")).toBeTruthy();
   });
@@ -168,19 +168,19 @@ describe("Settings › Computer use", () => {
     expect(document.querySelector('[data-setting="computer.helper"]')).toBeNull();
   });
 
-  it("waits with the minutes field's bone where the field lands, before its unit's 24px column", async () => {
+  it("has no idle wait and no front choice: a step that needs the pointer or the app in front runs at once (§20)", async () => {
     host.handlers["computer.settings.get"] = () => new Promise(() => {});
     const { unmount } = render(<ComputerPage />);
     await settle();
-    const bone = document.querySelector<HTMLElement>("[data-slot=page-row-skeleton] [data-skeleton-control]")!;
-    expect(bone.className.split(" ")).toEqual(expect.arrayContaining(["w-20", "me-8"]));
+    // the first section's bones: the two switches, pictures and watch
+    expect([...firstSection().querySelectorAll("[data-slot=page-row-skeleton] [data-skeleton-control]")]).toHaveLength(2);
     unmount();
     host.handlers["computer.settings.get"] = answer(SETTINGS);
     render(<ComputerPage />);
     await settle();
-    const unit = screen.getByRole("textbox", { name: "Wait after my last input, in minutes" }).nextElementSibling as HTMLElement;
-    expect(unit.textContent).toBe("min");
-    expect(unit.className.split(" ")).toEqual(expect.arrayContaining(["w-6", "shrink-0"]));
+    expect(screen.queryByRole("textbox", { name: /minutes/ })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "When a step needs an app in front" })).toBeNull();
+    expect(document.querySelector('[data-setting="computer.wait"], [data-setting="computer.front"]')).toBeNull();
   });
 
   it("says a refused Try again or Forget in the page's words, never the host's raw text", async () => {
@@ -202,37 +202,6 @@ describe("Settings › Computer use", () => {
     await settle();
     expect(screen.getByText("The apps file is locked")).toBeTruthy();
     expect(document.body.textContent).not.toContain("refused:");
-  });
-
-  it("shows the threshold in minutes and commits milliseconds; a refusal snaps back with the host's line", async () => {
-    let refuse = false;
-    host.handlers["computer.settings.set"] = async (params) => {
-      if (refuse) throw new Error("the host refused it");
-      return { ...SETTINGS, ...(params as object) };
-    };
-    render(<ComputerPage />);
-    await settle();
-    const field = screen.getByRole("textbox", { name: "Wait after my last input, in minutes" }) as HTMLInputElement;
-    expect(field.value).toBe("2");
-    fireEvent.focus(field);
-    fireEvent.change(field, { target: { value: "5" } });
-    fireEvent.blur(field);
-    await settle();
-    expect(calls("computer.settings.set")).toEqual([["computer.settings.set", { sessionIdleMs: 300_000 }]]);
-    expect(field.value).toBe("5");
-    refuse = true;
-    fireEvent.focus(field);
-    fireEvent.change(field, { target: { value: "9" } });
-    fireEvent.blur(field);
-    await settle();
-    expect(field.value).toBe("5");
-    expect(screen.getByText("The host refused it")).toBeTruthy();
-    fireEvent.focus(field);
-    fireEvent.change(field, { target: { value: "61" } });
-    fireEvent.blur(field);
-    await settle();
-    expect(calls("computer.settings.set")).toHaveLength(2);
-    expect(field.value).toBe("5");
   });
 
   it("lists both grants, Grant… only for a missing one with why in amber, opening its pane", async () => {
@@ -333,8 +302,8 @@ describe("Settings › Computer use", () => {
   it("follows the computer-settings push", async () => {
     render(<ComputerPage />);
     await settle();
-    act(() => host.pushes.forEach((fn) => fn({ push: "computer-settings", settings: { sessionIdleMs: 600_000, activeApp: "brief", keepPictures: true, videoRemote: false, apps: [app("com.apple.Notes", "Notes")] } })));
-    expect((screen.getByRole("textbox", { name: "Wait after my last input, in minutes" }) as HTMLInputElement).value).toBe("10");
+    act(() => host.pushes.forEach((fn) => fn({ push: "computer-settings", settings: { keepPictures: false, videoRemote: false, apps: [app("com.apple.Notes", "Notes")] } })));
+    expect(screen.getByRole("switch", { name: "Keep pictures of each step" }).getAttribute("aria-checked")).toBe("false");
     expect(screen.getByRole("button", { name: "Forget Notes" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Forget TextEdit" })).toBeNull();
   });
@@ -459,39 +428,6 @@ describe("Keep pictures of each step", () => {
     expect(toggle().getAttribute("aria-checked")).toBe("false");
   });
 });
-
-describe("When a step needs the app in front (§26.6)", () => {
-  it("reads the setting, saves a pick and says the host's refusal", async () => {
-    let refuse = false;
-    host.handlers["computer.settings.set"] = async (params) => {
-      if (refuse) throw new Error("the host refused it");
-      return { ...SETTINGS, ...(params as object) };
-    };
-    render(<ComputerPage />);
-    await settle();
-    const trigger = screen.getByRole("combobox", { name: "When a step needs an app in front" });
-    expect(trigger.textContent).toContain("Bring it forward briefly");
-    await choose(trigger, "Wait until I'm away");
-    await settle();
-    expect(calls("computer.settings.set")).toEqual([["computer.settings.set", { activeApp: "away" }]]);
-    expect(trigger.textContent).toContain("Wait until I'm away");
-    refuse = true;
-    await choose(trigger, "Bring it forward briefly");
-    await settle();
-    expect(screen.getByText("The host refused it")).toBeTruthy();
-  });
-});
-
-async function choose(trigger: HTMLElement, name: string) {
-  await act(async () => {
-    fireEvent.click(trigger);
-  });
-  const option = await screen.findByRole("option", { name });
-  await act(async () => {
-    fireEvent.pointerDown(option, { pointerType: "mouse" });
-    fireEvent.click(option);
-  });
-}
 
 describe("Who may use this Mac's apps", () => {
   const policy = (over: Record<string, unknown>) => ({ environmentId: "env_box", name: "The box", computer: false, computerLive: 0, computerUnavailable: null, ...over });

@@ -138,9 +138,9 @@ describe("workingPhase", () => {
     const look = computer("c2", { app: "TextEdit", action: "screenshot" });
     expect(workingPhase([user(), look], null, { computer: { words: "Looking at TextEdit" } }).call).toMatchObject({ verb: "Looking at", object: "TextEdit" });
     // A held step says the scheduler's line whole, under a key of its own.
-    expect(workingPhase([user(), click], null, { computer: { words: "Waiting for the Mac to be free, 2nd in line", held: true } })).toEqual({
+    expect(workingPhase([user(), click], null, { computer: { words: "Waiting for another thread's turn on the Mac, 2nd in line", held: true } })).toEqual({
       key: "hold:c1",
-      words: "Waiting for the Mac to be free, 2nd in line",
+      words: "Waiting for another thread's turn on the Mac, 2nd in line",
     });
     // Without the host's words (no row reached this desktop), the call's own live phrase.
     expect(workingPhase([user(), click], null, {}).call).toMatchObject({ verb: "Clicking in", object: "TextEdit" });

@@ -94,7 +94,7 @@ export interface BenchRun {
   /** the task's budget of computer calls when it ran (recorded always; judged only under the 'gate' rule) */
   stepBudget: number
   queuedMs: number
-  /** time the run's computer calls were HELD by the host (the tier scheduler's "Waiting for the Mac to be free"), inside the wall */
+  /** time the run's computer calls were HELD by the host (another thread's turn on the Mac, the clipboard), inside the wall */
   heldMs?: number
   /** the first `running` to the last settle */
   wallMs: number

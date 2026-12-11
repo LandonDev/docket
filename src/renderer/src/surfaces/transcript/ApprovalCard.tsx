@@ -21,8 +21,8 @@ const CodeAskDialog = dialogsChunk.surface("CodeAskDialog");
 
 type Approval = NonNullable<Block["approval"]>;
 
-/** The two buttons' words: Allow and Deny, Run now and Skip for a
- *  computer step that waited for the Mac to be free, Enter key… for a
+/** The two buttons' words: Allow and Deny, Run now and Skip for an
+ *  older host's held computer step, Enter key… for a
  *  thread's addon_key card, or Enter code… for a computer code card. */
 export function choiceWords(approval: Approval): { allow: string; deny: string } {
   if (approval.choices === "run-skip") return { allow: "Run now", deny: "Skip" };

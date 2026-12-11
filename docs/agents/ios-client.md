@@ -427,7 +427,7 @@
   once for a build of the turn, `LinePhaseMemo`): the working line (`WorkingMark`, the words in
   `WorkingText`'s shimmer, each phase held 300 ms and changed through
   `Design/MorphText.swift`; a lone running computer call says the host's
-  words, "Waiting for the Mac to be free" while held), folded while a card waits or the thread is
+  words, "Waiting for another thread's turn on the Mac" while held), folded while a card waits or the thread is
   paused, Stopped after a Stop, and "Worked for …" once `RevealDrain`
   says the turn's rows are done revealing, then the busy line (the host's `busyWith.line`) under
   the last turn while the thread watches; a turn's end ends every text
@@ -622,7 +622,8 @@
   `ThreadState.deciding` and `refusals`; the question card in the desktop's
   proportions, option rows of 28 pt; `FailureCard.swift` on the desktop's
   recipe, radius 8, 12 in, at most three actions, Retry last; a computer
-  step held for the Mac, the request's `choices: run-skip`, reads Run now
+  step held for the Mac, the request's `choices: run-skip` (only an older
+  host sends it since 2026-12-11; the code stays for it), reads Run now
   and Skip, "Waiting for the Mac to be free", then Ran now, Skipped or
   Skipped automatically, and a computer tool's card is its title alone:
   the client package's `CardDecision` and `ApprovalShape.titleOnly`, every

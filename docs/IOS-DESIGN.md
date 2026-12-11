@@ -1354,8 +1354,9 @@ while it is out, or after this device decided, sends nothing:
 ease-out, and a refusal puts the buttons back with one quiet muted
 line ("Not allowed: …", kept on the thread as `ThreadState.refusals`, so
 the buttons coming back still say it) that the next decision clears. A
-computer step held for the Mac (the request's `choices: run-skip`, the
-host's computer/schedule.ts) takes the same card in the desktop's words:
+computer step held for the Mac (the request's `choices: run-skip`, which
+only an older host sends: since 2026-12-11 computer/schedule.ts asks no card
+and the phone's code stays for that host) takes the same card in the desktop's words:
 the heading says why it asks, "Waiting for the Mac to be free", the
 buttons are Run now and Skip (Allow and Deny underneath: `session.approve
 { allow }`), the verdict Ran now, Skipped or Skipped automatically, a
@@ -1630,7 +1631,7 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   or waits on an approval; read from the turn, never the meta); one running call by its verb, muted, and its object in the
   primary step, except a lone computer call while the host sends words
   for it, which says them ("Clicking button Save in TextEdit", "Waiting
-  for the Mac to be free, 2nd in line", "Waiting for the clipboard", keyed
+  for another thread's turn on the Mac, 2nd in line", "Waiting for the clipboard", keyed
   to the first comma so a hold and its release morph; a box thread's
   bridged hold arrives the same way); several by the group's phrase; a streaming thought's
   newest sentence, said once as Thinking to VoiceOver; the mark alone while

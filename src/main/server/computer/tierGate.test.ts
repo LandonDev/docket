@@ -38,7 +38,6 @@ describe('the session tier gate', () => {
     expect(r).toEqual({ step })
     expect(REFUSE_SESSION_TIER.pasteQuietMs).toBeUndefined()
     expect(REFUSE_SESSION_TIER.clipboard).toBeUndefined()
-    expect(REFUSE_SESSION_TIER.cardAllowed).toBeUndefined()
     expect(REFUSE_SESSION_TIER.settle).toBeUndefined()
   })
   it('a scheduler plugs in, and null puts the refusal back', () => {

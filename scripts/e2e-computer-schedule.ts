@@ -3,22 +3,21 @@
  * the real tc-computer, an in-process registry and ComputerSessions with the
  * scheduler wired as index.ts wires it, the tools called directly (no model
  * runs), two scratch TextEdits: A the target, B standing for the person's
- * window. A typist (the probe's `type`, its keys marked `tcpr`) stands for the
- * person typing into B.
+ * window. The probe's `type` (its keys marked `tcpr`) stands for the person's
+ * keys.
  *
- *  1. held while someone types: a session click on A waits, says "Waiting for
- *     the Mac to be free", B stays in front and gets every key; once the typist
- *     stops and the Mac reads free, the click runs, says how long it waited,
+ *  1. at once with the person at the Mac: a key typed into B, then at once a
+ *     session click on A: it runs with no held line and no card, says no wait,
  *     and B and the pointer come back
  *  2. a touch: a session hold_key on A, one typed key 400 ms in: the step stops
- *     interrupted, the restore after the touch puts B back
+ *     interrupted, the restore after the touch puts B back, and the next
+ *     session step runs at once
  *  3. a process-tier click: whether it moves the raw idle time (recorded)
  *  4. the clipboard: a copy, then at once a paste on A: the paste waits for a
  *     quiet clipboard, runs again, and the person's pasteboard comes back
- *  5. pause and Stop on a held step, and Stop during a session step
- *  6. the card, for a thread below Full access: Run now, the lease ending on
- *     the next input, Skip, skipped earlier, and in Ask me the call's own
- *     card naming the session tier; a Full-access thread runs now unasked
+ *  5. Stop during a session step
+ *  6. no card of the tier's own: Full access asks nothing, and in Ask me the
+ *     call's own card names the session tier and its Allow runs it
  *
  * It runs when asked, whether or not the person is using the Mac (the person
  * accepts the scratch windows coming forward), but never on a locked or dark
@@ -27,9 +26,9 @@
  * e2e-tc-computer, input, capture or AX reader proof to end. A
  * sentinel (the probe's listen-only tap) notes every input event that carries
  * neither the service's mark (`tccp`) nor the proof's (`tcpr`): a leg the
- * person touched turns its failed checks inconclusive, since their input moves
- * the very idle time the scheduler reads, and a leg that waits for the Mac to
- * read free gives up after a bound. Scratch content only; it asks for no
+ * person touched turns its failed checks inconclusive, since their input
+ * trips the service's guard and moves the idle time the spans are judged by,
+ * and a call that does not answer gives up after a bound. Scratch content only; it asks for no
  * permission and removes everything but its report and the service's trace
  * under /tmp/tc-computer-schedule-e2e. Exit: 0 green, 1 a failure, 2
  * inconclusive, 3 skipped on a locked or dark screen.
@@ -52,7 +51,6 @@ import { PersonIdle } from '../src/main/personIdle'
 import { staticPresence } from '../src/main/presence'
 import { parseObservation } from '../src/shared/computer/observation'
 import { tierVerdictSetting } from '../src/shared/computer/tools'
-import { SESSION_IDLE_SETTING } from '../src/shared/computer/scheduleRules'
 import type { ComputerMethod, SessionRestore, StepResult, Tier } from '../src/shared/computer/protocol'
 import type { PermissionPolicy, SessionMeta } from '../src/shared/events'
 import { buildTcComputer } from './lib/tcComputerBuild'
@@ -74,8 +72,8 @@ const PROBE = join(WORK, 'computer-proof-probe')
 const NONCE = randomBytes(4).toString('hex')
 const SERVICE_MARK = 'tccp'
 const PROOF_MARK = 'tcpr'
-/** the proof's own away threshold: legs take seconds, not minutes */
-const IDLE_MS = 8_000
+/** a quiet start before a leg whose touch must be its own key */
+const QUIET_MS = 2_000
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 // ── the report ──────────────────────────────────────────────────────────
@@ -153,23 +151,6 @@ const idleStream = stream(['idle', '--every', '250'], (v) => {
 const personIdle = new PersonIdle({ getSystemIdleTime: () => rawIdle })
 const sampleIdle = (): void => void report.idle.push({ leg, at: Date.now(), raw: rawIdle, person: personIdle.getSystemIdleTime() })
 
-/** The typist: keys marked tcpr into whatever is frontmost (B). Resolves with how many it typed. */
-let typist: ChildProcess | null = null
-const typed: string[] = []
-function startTypist(text: string, everyMs: number, forMs: number): Promise<number> {
-  return new Promise((done) => {
-    let count = 0
-    typist = stream(['type', '--mark', PROOF_MARK, '--text', text, '--every', String(everyMs), '--for', String(forMs)], (v) => {
-      if (typeof v.key === 'string') typed.push(v.key)
-      if (typeof v.typed === 'number') count = v.typed
-    })
-    typist.on('exit', () => {
-      typist = null
-      done(count)
-    })
-  })
-}
-const stopTypist = (): void => void typist?.kill('SIGTERM')
 /** One key, its time. */
 const oneKey = (key: string): number => {
   const out = execFileSync(PROBE, ['type', '--mark', PROOF_MARK, '--text', key, '--every', '1', '--for', '1'], { encoding: 'utf8' })
@@ -189,7 +170,6 @@ const touchedLegs = new Set<string>()
 let finished = false
 const cleanup = async (): Promise<void> => {
   finished = true
-  stopTypist()
   sentinel?.kill('SIGTERM')
   idleStream.kill('SIGTERM')
   for (const pid of scratch) {
@@ -308,7 +288,6 @@ const pointer0 = pointer()
 const dataDir = join(WORK, 'data')
 const store = new Store(openDb(join(dataDir, 'app.db')))
 const registry = new SessionRegistry(store)
-store.setSetting(SESSION_IDLE_SETTING, String(IDLE_MS))
 const verdict = (classes: Record<string, Tier>): void =>
   store.setSetting(tierVerdictSetting('com.apple.TextEdit'), JSON.stringify({ bundleId: 'com.apple.TextEdit', classes, misses: {}, updatedAt: Date.now(), probedAt: Date.now() }))
 verdict({ click: 'session', key: 'session' })
@@ -349,25 +328,22 @@ const sessions = new ComputerSessions({
   log: (line) => appendFileSync(TRACE, line + '\n')
 })
 registry.onMeta((m) => sessions.onMeta(m))
-const makeScheduler = (askAfterMs?: number): SessionScheduler => {
+const makeScheduler = (): SessionScheduler => {
   const s = new SessionScheduler({
     service: svc,
     idle: personIdle,
     presence: staticPresence({ screen: 'unlocked', power: 'awake' }),
-    awayOn: (id) => registry.awayFor(id),
-    getSetting: (k) => store.getSetting(k),
     held: (t, l) => {
       registry.setToolHold(t, l)
       sessions.setHeld(t, l)
     },
     threadOf: (s2) => sessions.threadOfServiceSession(s2),
-    log: (line) => appendFileSync(TRACE, line + '\n'),
-    ...(askAfterMs ? { askAfterMs } : {})
+    log: (line) => appendFileSync(TRACE, line + '\n')
   })
   setSessionTierGate(s)
   return s
 }
-let scheduler = makeScheduler()
+const scheduler = makeScheduler()
 gate = scheduler
 
 /** A thread with no harness behind it, running, so its status detail shows a hold. */
@@ -415,7 +391,7 @@ const textAreaOf = (text: string): number => {
   if (!line || line.type !== 'element') throw new Error('the scratch window shows no text area')
   return line.index
 }
-/** A call that waits for the Mac to read free gives up after ms: the thread's Stop ends it, and the leg says so. */
+/** A call that does not answer gives up after ms: the thread's Stop ends it, and the leg says so. */
 async function within<T>(p: Promise<T>, ms: number, threadId: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   const late = new Promise<'late'>((r) => (timer = setTimeout(() => r('late'), ms)))
@@ -442,50 +418,36 @@ const reader = thread('reader')
 await run(reader, 'computer_observe', { app: 'TextEdit', window: A.title, full: true })
 const areaA = textAreaOf(await read(A))
 
-// ── 1. held while someone types ─────────────────────────────────────────
-leg = '1 held while someone types'
+// ── 1. at once with the person at the Mac ───────────────────────────────
+leg = '1 at once with the person at the Mac'
 console.log(`\n[${leg}]`)
 {
   const t = thread('t1')
   await run(t, 'computer_observe', { app: 'TextEdit', window: A.title, full: true })
-  const typing = startTypist('x', 300, 12_000)
-  await sleep(1_000)
-  const started = Date.now()
-  const call = run(t, 'computer_act', { app: 'TextEdit', window: A.title, action: 'left_click', element: areaA })
+  oneKey('x') // the person, at B, a moment ago
   let heldSeen = false
-  let rowSeen = false
-  let frontMoved = false
-  let pointerMoved = false
   const sampler = setInterval(() => {
     sampleIdle()
-    if (!typist) return
-    heldSeen ||= registry.get(t)?.statusDetail === 'Waiting for the Mac to be free'
-    rowSeen ||= sessions.rows().some((r) => r.threadId === t && r.running?.words === 'Waiting for the Mac to be free')
-    frontMoved ||= frontmost().pid !== B.pid
-    pointerMoved ||= !near(pointer(), pointer0, 0.5)
-  }, 250)
-  const count = await typing
-  const o = await within(call, 60_000, t)
+    heldSeen ||= !!registry.get(t)?.statusDetail?.startsWith('Waiting') || sessions.rows().some((r) => r.threadId === t && r.running?.held === true)
+  }, 50)
+  const started = Date.now()
+  const o = await within(run(t, 'computer_act', { app: 'TextEdit', window: A.title, action: 'left_click', element: areaA }), 30_000, t)
   clearInterval(sampler)
-  const ran = Date.now()
-  check('the thread said "Waiting for the Mac to be free"', heldSeen)
-  check('its computer row said it too', rowSeen)
-  check('B stayed in front and the pointer stayed put while the typist ran', !frontMoved && !pointerMoved)
-  const bText = textAreaLine(await read(B))
-  check('every typed key is in B', (bText.match(/x/g) ?? []).length >= count, `${count} typed; ${bText.slice(0, 120)}`)
+  note('ms', Date.now() - started)
   check('the click ran at the session tier', / · session · /.test(o.steps.join('\n')), o.steps.join(' | '))
-  check('the result opens with how long it waited', /^waited [0-9hms ]+ for the Mac to be free\n/.test(o.steps[0] ?? ''), o.steps[0] ?? '')
+  check('it was never held and said no wait', !heldSeen && !/^waited /.test(o.steps[0] ?? ''), o.steps[0] ?? '')
+  check('no card came up', !registry.eventsAfter(t, 0).some((r) => r.event.type === 'approval-request'))
+  check('the person\'s key is in B', textAreaLine(await read(B)).includes('x'))
   await sleep(1_000)
   check('B is in front again within 1 s', frontmost().pid === B.pid)
   check('the pointer is back within 2 pt', near(pointer(), pointer0, 2), JSON.stringify(pointer()))
-  note('waitedMs', ran - started)
 }
 
 // ── 2. a touch ──────────────────────────────────────────────────────────
 leg = '2 a touch'
 console.log(`\n[${leg}]`)
 {
-  check('the Mac reads free first', await untilIdle(IDLE_MS))
+  check('a quiet start, so the touch is the leg\'s own key', await untilIdle(QUIET_MS))
   const t = thread('t2')
   const since = Date.now()
   const call = run(t, 'computer_act', { app: 'TextEdit', window: A.title, action: 'hold_key', text: 'shift', duration: 4 })
@@ -508,6 +470,9 @@ console.log(`\n[${leg}]`)
   check('the person guard was active', guard?.mode === 'active', JSON.stringify(guard ?? null))
   check('the person guard dropped the key', (guard?.dropped ?? 0) >= 1, JSON.stringify(guard ?? null))
   check('the return key was not replayed', guard?.replayed === 0, JSON.stringify(guard ?? null))
+  // he is at the Mac now: the next session step runs at once
+  const next = await within(run(t, 'computer_act', { app: 'TextEdit', window: A.title, action: 'left_click', element: areaA }), 30_000, t)
+  check('after the touch the next session step runs at once', / · session · /.test(next.steps.join('\n')) && !/^waited /.test(next.steps[0] ?? ''), next.steps.join(' | '))
 }
 
 // ── 3. a process-tier click ─────────────────────────────────────────────
@@ -515,7 +480,7 @@ leg = '3 a process-tier click'
 console.log(`\n[${leg}]`)
 {
   verdict({ click: 'process', key: 'process' })
-  await untilIdle(IDLE_MS)
+  await untilIdle(QUIET_MS)
   const t = thread('t3')
   const before = rawIdleOnce()
   const o = await run(t, 'computer_act', { app: 'TextEdit', window: A.title, action: 'left_click', element: areaA })
@@ -554,29 +519,13 @@ console.log(`\n[${leg}]`)
   check("the person's pasteboard came back", probe<{ digest: string }>('pasteboard', 'digest').digest === savedDigest)
 }
 
-// ── 5. pause and Stop ───────────────────────────────────────────────────
-leg = '5 pause and Stop'
+// ── 5. Stop ─────────────────────────────────────────────────────────────
+leg = '5 Stop'
 console.log(`\n[${leg}]`)
 {
   verdict({ click: 'session', key: 'session' })
-  const typing = startTypist('z', 300, 30_000)
-  await sleep(1_000)
-  const p = thread('t5a')
-  const paused = run(p, 'computer_act', { app: 'TextEdit', window: A.title, action: 'left_click', element: areaA })
-  for (let i = 0; i < 40 && registry.get(p)?.statusDetail !== 'Waiting for the Mac to be free'; i++) await sleep(100)
-  sessions.cancel(p, 'paused')
-  const po = await paused
-  check('a pause while held answers cancelled: the thread was paused', po.body === 'cancelled: the thread was paused', po.body ?? '')
-  check('nothing was raised', frontmost().pid === B.pid)
-  const s = thread('t5b')
-  const stopped = run(s, 'computer_act', { app: 'TextEdit', window: A.title, action: 'left_click', element: areaA })
-  for (let i = 0; i < 40 && registry.get(s)?.statusDetail !== 'Waiting for the Mac to be free'; i++) await sleep(100)
-  await sessions.stop(s)
-  check('Stop while held answers stopped by the person', ((await stopped).body ?? '').startsWith('stopped by the person'))
-  stopTypist()
-  await typing
-  check('the Mac reads free again', await untilIdle(IDLE_MS))
-  const r = thread('t5c')
+  await untilIdle(QUIET_MS)
+  const r = thread('t5')
   const since = Date.now()
   const held = run(r, 'computer_act', { app: 'TextEdit', window: A.title, action: 'hold_key', text: 'shift', duration: 4 })
   const end = Date.now() + 10_000
@@ -590,67 +539,21 @@ console.log(`\n[${leg}]`)
   check('B is in front', frontmost().pid === B.pid)
 }
 
-// ── 6. the card ─────────────────────────────────────────────────────────
-leg = '6 the card'
+// ── 6. no card of the tier's own ────────────────────────────────────────
+leg = "6 no card of the tier's own"
 console.log(`\n[${leg}]`)
 {
-  store.setSetting(SESSION_IDLE_SETTING, '3600000')
-  scheduler.dispose()
-  scheduler = makeScheduler(5_000)
-  gate = scheduler
-  // Below Full access the tier card asks (src/shared/away.ts decideAsk). The thread is in edits; each call here
-  // runs with Full access's own rule for the act (no card of its own), so the one card is the tier's.
-  const t = thread('t6', 'edits')
+  const t = thread('t6', 'safe')
   const cardsOf = () => registry.eventsAfter(t, 0).flatMap((r) => (r.event.type === 'approval-request' ? [r.event] : []))
   const untilCards = async (n: number, ms = 15_000): Promise<boolean> => {
     const end = Date.now() + ms
     while (cardsOf().length < n && Date.now() < end) await sleep(100)
     return cardsOf().length >= n
   }
-  let typing = startTypist('w', 300, 60_000)
-  await sleep(1_000)
-  const first = run(t, 'computer_act', { app: 'TextEdit', window: A.title, action: 'left_click', element: areaA }, 'auto')
-  check('after 5 s one card', await untilCards(1))
-  const card = cardsOf()[0]
-  check(
-    'it offers Run now and Skip, naming TextEdit, A and the click',
-    card?.choices === 'run-skip' && /TextEdit/.test(card.title ?? '') && (card.title ?? '').includes(A.title) && /click/.test(card.title ?? ''),
-    card?.title ?? ''
-  )
-  stopTypist()
-  await typing
-  if (!card) {
-    await sessions.stop(t)
-    await first
-    await stop('no card came up; the rest of the card leg cannot run', 1)
-  }
-  await registry.approve(t, card.requestId, true)
-  const fo = await within(first, 60_000, t)
-  check('Run now: the click ran at the session tier', / · session · /.test(fo.steps.join('\n')), fo.steps.join(' | '))
-  await sleep(2_000)
-  oneKey('w') // the person's next input ends the lease
-  typing = startTypist('w', 300, 60_000)
-  await sleep(1_000)
-  const second = run(t, 'computer_act', { app: 'TextEdit', window: A.title, action: 'left_click', element: areaA }, 'auto')
-  check('a second card once the lease ended', await untilCards(2))
-  const skipCard = cardsOf()[1]
-  if (!skipCard) {
-    await sessions.stop(t)
-    await second
-    await stop('no second card came up', 1)
-  }
-  await registry.approve(t, skipCard.requestId, false)
-  const so = await second
-  check('Skip: refused skipped', /the person did not choose Run now$/.test(so.steps[0] ?? ''), so.steps[0] ?? '')
-  const third = await run(t, 'computer_act', { app: 'TextEdit', window: A.title, action: 'left_click', element: areaA }, 'auto')
-  check('then skipped earlier with no card', /earlier in this turn/.test(third.steps[0] ?? '') && cardsOf().length === 2, third.steps[0] ?? '')
-  stopTypist()
-  await typing
-  await scheduler.settle(t, 'turn-end')
   const safe = run(t, 'computer_act', { app: 'TextEdit', window: A.title, action: 'left_click', element: areaA }, 'safe')
-  check("in Ask me, the call's own card", await untilCards(3))
-  const own = cardsOf()[2]
-  check('names the session tier', (own?.title ?? '').endsWith(', using your pointer and keyboard') && own?.choices === undefined, own?.title ?? '')
+  check("in Ask me, the call's own card", await untilCards(1))
+  const own = cardsOf()[0]
+  check('names the session tier, and is no Run now card', (own?.title ?? '').endsWith(', using your pointer and keyboard') && own?.choices === undefined, own?.title ?? '')
   if (!own) {
     await sessions.stop(t)
     await safe
@@ -658,22 +561,15 @@ console.log(`\n[${leg}]`)
   }
   await registry.approve(t, own.requestId, true)
   const ao = await within(safe, 60_000, t)
-  check('Allow: the click ran at the session tier with no second card', / · session · /.test(ao.steps.join('\n')) && cardsOf().length === 3, ao.steps.join(' | '))
+  check('Allow: the click ran at the session tier with no second card', / · session · /.test(ao.steps.join('\n')) && cardsOf().length === 1, ao.steps.join(' | '))
 
-  // Full access allows the tier card unasked, as Away does: Run now with no card.
   const full = thread('t6full')
-  await scheduler.settle(t, 'turn-end')
-  typing = startTypist('w', 300, 60_000)
-  await sleep(1_000)
   const fullOut = await within(run(full, 'computer_act', { app: 'TextEdit', window: A.title, action: 'left_click', element: areaA }), 60_000, full)
-  stopTypist()
-  await typing
   check(
     'Full access: the click ran at the session tier with no card',
     / · session · /.test(fullOut.steps.join('\n')) && !registry.eventsAfter(full, 0).some((r) => r.event.type === 'approval-request'),
     fullOut.steps.join(' | ')
   )
-  await scheduler.settle(full, 'turn-end')
 }
 
 for (const name of touchedLegs) {

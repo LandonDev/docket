@@ -2328,14 +2328,12 @@ export async function startServer(
       for (const id of ids) void history.remove(id)
     })
     setTimeout(() => void pruneStaleShots(computerData), 30_000).unref()
-    // The session tier (computer/schedule.ts): only where there is a person's idle time to read; without it the tier stays refused.
+    // The session tier (computer/schedule.ts): only where there is a person's idle time to keep its own input out of; without it the tier stays refused.
     if (options.personIdle) {
       scheduler = new SessionScheduler({
         service,
         idle: options.personIdle,
         presence,
-        awayOn: computerAwayFor,
-        getSetting: (key) => store.getSetting(key),
         held: (threadId, line) => {
           // the status line says the hold only while someone reads the call (computer/pending.ts)
           computerRpc.toolHold(threadId, line)

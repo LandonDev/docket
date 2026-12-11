@@ -29,7 +29,7 @@ import { hostErrorLine, noObservationLine, noReadForTextLine, sessionRefusedLine
 import { FAILED_WORDS, maskedTexts, planWords, plannedSteps, readSummary, scrubReadText, settledSteps, startSteps, type PlannedStep } from '@shared/computer/historyWords'
 import { approvalLine } from '@shared/approvalLine'
 import { CONFIRM_KIND_INFO, type ConfirmNeed } from '@shared/computer/policy'
-import { formatHeldLine } from '@shared/computer/scheduleRules'
+import { clipboardHeldLine } from '@shared/computer/scheduleRules'
 import { fallsToFront, frontFallLine, withFront } from '@shared/computer/frontFall'
 import { LOCAL_CARD_WORDS, READER_WAIT_WORDS, UNREAD_WORDS } from '@shared/computer/heldCalls'
 import { awayVerdict } from '@shared/away'
@@ -96,7 +96,7 @@ export interface ComputerToolContext {
   callId?: string
   /** claude's extra.signal, the bridge's cancel, a closed bridge socket */
   signal?: AbortSignal
-  /** how a card is asked; default registry.requestApproval for this host's threads. The tier gate's own ask past its bound uses it too. */
+  /** how a card is asked; default registry.requestApproval for this host's threads */
   approve?: (req: ApprovalRequest) => Promise<boolean>
   /**
    * How a code card is asked (shared/computer/codeCard.ts): his code, or null. Default the registry's card for this
@@ -672,7 +672,7 @@ async function runChecked(
   }
 
   // 3. the card, the permission read now: safe and edits ask for every act, every mode for a flag or a password field
-  // A call the owner pressed: his press is every card's answer, the tier gate's own included, and the gate asks at once.
+  // A call the owner pressed: his press is every card's answer.
   const permission = ctx.pressed ? 'safe' : (ctx.permission?.() ?? host.registry.get(threadId)?.permission ?? 'safe')
   const ask = ctx.pressed ? async (): Promise<boolean> => true : (ctx.approve ?? ((req: ApprovalRequest) => host.registry.requestApproval(threadId, req)))
   /** The row's held line while a wait of the call's own lasts; a line the gate set meanwhile is left alone. */
@@ -746,7 +746,6 @@ async function runChecked(
       classes,
       serviceSession: t.serviceSession,
       ...(ctx.callId ? { callId: ctx.callId } : {}),
-      approve,
       ...(ctx.reader ? { reader: ctx.reader } : {})
     }
   }
@@ -755,7 +754,7 @@ async function runChecked(
   /** The card, where the call needs one: null to go on, else the answer of a call that was not allowed. */
   const askCard = async (): Promise<ComputerToolOutcome | null> => {
     if (!need.ask) return null
-    // a step expected to take the session tier says so on the card, and its Allow covers that tier too
+    // a step expected to take the session tier says so on the card, as information: the tier itself never waits
     const bundleId = app()?.bundleId ?? null
     const session = steps.some(
       // a step with an ax route tries it first (§24.1): the card claims the session tier only for one without
@@ -786,7 +785,6 @@ async function runChecked(
     }
     const after = abortedLine(signal)
     if (after) return refusal(after)
-    if (session) host.gate().cardAllowed?.(gateCtx([]), host.now())
     return null
   }
   // A code thread's card comes here, before anything is asked of the service, as it always did.
@@ -1702,15 +1700,13 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
       refuse(i, decision, menu, needed)
       return null
     }
-    const line = decision.via && decision.waitedMs ? formatHeldLine({ waitedMs: decision.waitedMs, via: decision.via }) : null
-    if (line) heldLines.set(i, line)
     return needed === 'front' ? frontTiers(actions[i]) : host.verdicts.tiersFor(bundleOf(), actions[i], { front: admitted.front, session: true })
   }
   /** A paste the service held off for the person's copy: wait for a quiet clipboard, then run it again; null when it may not. */
   const askClipboard = async (i: number, tiers: Tier[]): Promise<Tier[] | null> => {
     const decision = gate.clipboard ? await gate.clipboard(stepCtx(i)) : { ok: false as const, message: hostErrorLine('clipboard_recent') }
     if (decision.ok) {
-      const line = formatHeldLine({ waitedMs: decision.waitedMs, via: 'clipboard' })
+      const line = clipboardHeldLine(decision.waitedMs)
       if (line) heldLines.set(i, line)
       return tiers
     }
@@ -1723,7 +1719,7 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
   let stopAt = actions.length
   for (const [i, a] of actions.entries()) {
     if (!sendsInput(a)) continue
-    // the verdict alone says session, or front while the setting holds front back (§26.6)
+    // the verdict alone says session, or front where the call did not offer it (§26.6)
     const needed =
       !admitted.session && host.verdicts.needsSession(bundleOf(), a)
         ? 'session'
@@ -1811,13 +1807,11 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
         // Request errors run no steps. Reads never come here; this act takes the same hold as a session step.
         const decision = await gate.request({ ...stepCtx(at), words: `select tab ${JSON.stringify(run.args.window ?? '')} and ${run.wordsOf(actions[at])}` })
         if (!decision.admit) {
-          // the refusal is this step's: the journal says a Skip or a locked screen as it does for any held step
+          // the refusal is this step's: the journal says a locked screen as it does for any refused step
           gateWhy[at] = decision.reason
           tell()
           return { steps: steps.filter((s) => s.status !== 'not-run'), hostLines, requestLine: decision.message }
         }
-        const line = decision.via && decision.waitedMs !== undefined ? formatHeldLine({ waitedMs: decision.waitedMs, via: decision.via }) : null
-        if (line) heldLines.set(at, line)
         tabsAny = true
         r = await sendSegment()
       }

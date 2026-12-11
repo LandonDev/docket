@@ -92,14 +92,14 @@ describe('PendingCalls', () => {
   it('a call held 20 s answers with its line and id, and runs nothing until it is read', async () => {
     const { clock, start, result } = setup()
     const c = start()
-    c.hold = 'Waiting for the Mac to be free'
+    c.hold = "Waiting for another thread's turn on the Mac"
     await clock.advance(19_999)
     expect(c.answer).toBeNull()
     await clock.advance(1)
     expect(c.answer).toEqual({
       steps: [],
       shots: [],
-      body: 'Held after 20s: Waiting for the Mac to be free. Nothing runs until you ask for it: call computer_result with id "c1". Your next other computer call cancels it.',
+      body: `Held after 20s: Waiting for another thread's turn on the Mac. Nothing runs until you ask for it: call computer_result with id "c1". Your next other computer call cancels it.`,
       isError: false
     })
     expect(c.reader!.present()).toBe(false)
@@ -179,7 +179,7 @@ describe('PendingCalls', () => {
     expect(await cancelled).toEqual({ steps: ['Cancelled c1 (key in TextEdit) before it ran.'], shots: [], body: null, isError: false })
     const b = start()
     b.ran.push('left_click [3] · ax · changed')
-    b.hold = 'Waiting for the Mac to be free'
+    b.hold = "Waiting for another thread's turn on the Mac"
     await clock.advance(20_000)
     expect((await result('c2', true)).steps).toEqual(['Cancelled c2 (key in TextEdit); these steps ran first:', 'left_click [3] · ax · changed'])
   })
@@ -187,7 +187,7 @@ describe('PendingCalls', () => {
   it('a cancelled computer_result only detaches while the call is held, and cancels a call it was running for', async () => {
     const { clock, start, result } = setup()
     const c = start()
-    c.hold = 'Waiting for the Mac to be free'
+    c.hold = "Waiting for another thread's turn on the Mac"
     await clock.advance(20_000)
     const gone = new AbortController()
     const read = result('c1', false, gone.signal)
@@ -222,7 +222,7 @@ describe('PendingCalls', () => {
   it('a pending call nobody reads for 60 s is cancelled, and the next answer says so once; none while a read is in flight', async () => {
     const { clock, store, start, result } = setup()
     const c = start()
-    c.hold = 'Waiting for the Mac to be free'
+    c.hold = "Waiting for another thread's turn on the Mac"
     await clock.advance(20_000)
     // a read in flight holds the clock off
     const read = result('c1')
@@ -248,7 +248,7 @@ describe('PendingCalls', () => {
     expect(a.signal!.reason).toBe('superseded')
     const b = start()
     b.ran.push('key a · ax · changed')
-    b.hold = 'Waiting for the Mac to be free'
+    b.hold = "Waiting for another thread's turn on the Mac"
     await clock.advance(20_000)
     expect(await store.supersede('t1')).toEqual(['Cancelled c2 (key in TextEdit); these steps ran first:', 'key a · ax · changed'])
     // a call still read by its own request is not anyone's to cancel
@@ -270,7 +270,7 @@ describe('PendingCalls', () => {
   it('a reader that joins while the gate is being shut is told the call is read again', async () => {
     const { clock, start, result } = setup()
     const c = start()
-    c.hold = 'Waiting for the Mac to be free'
+    c.hold = "Waiting for another thread's turn on the Mac"
     await clock.advance(20_000)
     expect(c.answer?.body).toMatch(/^Held after 20s/)
     // from here the Mac decides when the last reader may leave

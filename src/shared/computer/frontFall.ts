@@ -1,9 +1,8 @@
 /**
  * A step that cannot work in the background takes the front for a moment (docs/computer-protocol.md §26.17):
- * the host's half, pure. Under `computer.activeApp` `brief` (or with Away on) a step the service answered
- * `needs_tier { needed: 'front' }` runs again at `front` whatever the class's learned verdict says, and a press,
- * key, text or drag that saw no change in the background runs once more at `front`. Under `away` nothing here
- * runs: the step waits, or answers no change, as before.
+ * the host's half, pure. A step the service answered `needs_tier { needed: 'front' }` runs again at `front`
+ * whatever the class's learned verdict says, and a press, key, text or drag that saw no change in the background
+ * runs once more at `front`.
  */
 import { FRONT, TIER_ORDER, type ComputerAction, type StepResult, type Tier } from './protocol'
 
@@ -11,7 +10,7 @@ import { FRONT, TIER_ORDER, type ComputerAction, type StepResult, type Tier } fr
  * The tiers for a step that needs the app in front: `front` kept even where the class's verdict left it out.
  * A learned `session` verdict drops `front` (two misses there), yet a disabled menu item needs activation only:
  * in a month of real use every one of Aside's 14 "needed the app in front" steps (⌘W, ⌘R, ⌥⌘J, a menu pick)
- * ran again with no `front` under that verdict and failed blaming his setting, which was `brief`.
+ * ran again with no `front` under that verdict and failed.
  */
 export function withFront(tiers: readonly Tier[]): Tier[] {
   return tiers.includes('front') ? [...tiers] : TIER_ORDER.filter((t) => t === 'front' || tiers.includes(t))

@@ -262,7 +262,7 @@ describe('ActivityFeed', () => {
     feed.start()
     const emit = (m: SessionMeta) => listeners.forEach((l) => l((latest = m)))
     // The registry's tool hold (setToolHold) is the live row's activity and detail: the decorated meta the feed hears.
-    emit(meta({ activity: 'Waiting for the Mac to be free', statusDetail: 'Waiting for the Mac to be free' }))
+    emit(meta({ activity: "Waiting for another thread's turn on the Mac", statusDetail: "Waiting for another thread's turn on the Mac" }))
     emit(meta({ status: 'waiting' }))
     // The notifier's line for the card: approvalLine of its title.
     const question = 'Use your pointer and keyboard to click button "Save" in TextEdit, window "Untitled"?'
@@ -273,7 +273,7 @@ describe('ActivityFeed', () => {
       ['update', 'working'],
       ['end', 'waiting']
     ])
-    expect(pushes[0].state.task).toBe('Waiting for the Mac to be free')
+    expect(pushes[0].state.task).toBe("Waiting for another thread's turn on the Mac")
     expect(pushes[1].state.reason).toBe(question)
     feed.stop()
   })

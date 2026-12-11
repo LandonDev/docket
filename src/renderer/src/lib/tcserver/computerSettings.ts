@@ -34,15 +34,6 @@ export function onComputerSettings(link: Link, fn: (settings: ComputerSettings) 
   });
 }
 
-// ── the threshold, in whole minutes ──
-
-export const IDLE_MINUTES = { min: 1, max: 60 } as const;
-
-/** What the field shows: whole minutes, at least one (a proof's 5 s reads as 1 and is not rewritten until a commit). */
-export const idleMinutes = (ms: number): number => Math.max(IDLE_MINUTES.min, Math.round(ms / 60_000));
-
-export const idleMs = (minutes: number): number => minutes * 60_000;
-
 // ── the learned apps ──
 
 /** An app's name, or its bundle id for a verdict saved before names were kept. */

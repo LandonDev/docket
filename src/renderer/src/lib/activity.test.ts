@@ -322,7 +322,7 @@ describe("computer rows", () => {
   it("a session this desktop can draw is the Computer section's: no row here", () => {
     expect(rows([entry(row(), true)])).toEqual([]);
     // held or waiting on a card, it is still the section's
-    expect(rows([entry(row({ running: { tool: "computer_act", words: "Waiting for the Mac to be free", startedAt: 1, held: true } }), true)])).toEqual([]);
+    expect(rows([entry(row({ running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac", startedAt: 1, held: true } }), true)])).toEqual([]);
     expect(rows([entry(row({ asking: { line: "Click Save in TextEdit?" } }), true)])).toEqual([]);
     // the rest stay: one drawable and one not, beside a Mac call
     const sub = entry(row({ threadId: "sub1", since: 100 }));
@@ -351,7 +351,7 @@ describe("computer rows", () => {
 
   it("opens only for what it waits on: a held step, or a card on its Mac", () => {
     expect(rows([entry(row())])[0]).not.toHaveProperty("open");
-    expect(rows([entry(row({ running: { tool: "computer_act", words: "Waiting for the Mac to be free", startedAt: 1, held: true } }))])[0].open).toBe("lines");
+    expect(rows([entry(row({ running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac", startedAt: 1, held: true } }))])[0].open).toBe("lines");
     expect(rows([entry(row({ asking: { line: "Click Save in TextEdit?" } }))])[0].open).toBe("lines");
   });
 

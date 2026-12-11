@@ -697,8 +697,8 @@ async function oneRun(lane: Lane, task: ComputerTask, attempt: number): Promise<
 
 /**
  * Samples the thread's computer row every 250 ms: the time its running call
- * was HELD by the host (the tier scheduler's "Waiting for the Mac to be
- * free"), kept inside the wall and reported as the run's own column (C4).
+ * was HELD by the host (another thread's turn on the Mac, the clipboard),
+ * kept inside the wall and reported as the run's own column (C4).
  * `take()` stops the sampler and answers the total, idempotently.
  */
 function heldSampler(key: string, maxMs = 15 * 60_000): { take(): number } {

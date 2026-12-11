@@ -159,7 +159,7 @@ const tiers = activityRows({
     session("sub3", { since: now - 30_000, apps: [], tier: null }),
   ],
 });
-const held = session("s1", { running: { tool: "computer_act", words: "Waiting for the Mac to be free, 2nd in line", startedAt: now, held: true } });
+const held = session("s1", { running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac, 2nd in line", startedAt: now, held: true } });
 const asking = session("s1", { asking: { line: "Click Save in TextEdit?" }, tier: "process" });
 const heldRows = activityRows({ meta: working, devServers: [], macCalls: [], computer: [held] });
 const askingRows = activityRows({ meta: working, devServers: [], macCalls: [], computer: [asking] });

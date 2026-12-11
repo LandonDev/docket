@@ -442,6 +442,7 @@ describe('settledSteps', () => {
     expect(settledSteps({ tool: 'computer_act', args: one, ctx, results: [failed('left_click', { kind: 'needs_tier', needed: 'session' })] })[0]).toMatchObject({ state: 'failed', reason: 'It needed your pointer and keyboard' })
     // Skip on the Run-now card is the person's own no
     const refusedBy = (reason: string) => settledSteps({ tool: 'computer_act', args: one, ctx, gate: { 0: reason }, results: [failed('left_click', { kind: 'needs_tier', needed: 'session' })] })[0]
+    // an older host's Run now card, not taken: its journal keeps 90 days
     expect(refusedBy('skipped')).toMatchObject({ verb: 'Click', state: 'stopped', reason: 'Run now was not chosen' })
     expect(refusedBy('skipped-earlier')).toMatchObject({ state: 'stopped', reason: 'Run now was not chosen' })
     // the gate's reason is said as what it was: a locked screen, a sleeping Mac, are not "it needed your pointer"

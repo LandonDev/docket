@@ -7,7 +7,7 @@ import {
   leadDetail,
   legacyActivity,
   legacyDetail,
-  macFreeWords,
+  sessionTurnWords,
   ordinal,
   plainStatus,
   providerWaitWords,
@@ -123,11 +123,11 @@ describe('statusWords', () => {
     expect(heldLine(held)).toBe('Waiting for the Mac, 4 of 4 running, 3rd in line')
   })
 
-  it('says a computer step waits for the Mac or the clipboard', () => {
-    expect(macFreeWords()).toBe('Waiting for the Mac to be free')
-    expect(macFreeWords(1)).toBe('Waiting for the Mac to be free')
-    expect(macFreeWords(2)).toBe('Waiting for the Mac to be free, 2nd in line')
-    expect(macFreeWords(3)).toBe('Waiting for the Mac to be free, 3rd in line')
+  it("says a computer step waits for another thread's turn or the clipboard, never for the Mac to be free", () => {
+    expect(sessionTurnWords()).toBe("Waiting for another thread's turn on the Mac")
+    expect(sessionTurnWords(1)).toBe("Waiting for another thread's turn on the Mac")
+    expect(sessionTurnWords(2)).toBe("Waiting for another thread's turn on the Mac, 2nd in line")
+    expect(sessionTurnWords(3)).toBe("Waiting for another thread's turn on the Mac, 3rd in line")
     expect(CLIPBOARD_WAIT_WORDS).toBe('Waiting for the clipboard')
   })
 })

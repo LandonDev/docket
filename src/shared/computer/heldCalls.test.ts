@@ -13,7 +13,7 @@ import {
 } from './heldCalls'
 
 const lines = [
-  heldAnswerLine('c4', 20_000, 'Waiting for the Mac to be free'),
+  heldAnswerLine('c4', 20_000, "Waiting for another thread's turn on the Mac"),
   stillHeldLine(65_000, 'Waiting for your approval'),
   cancelledPendingLine('c4', 'perform raise in TextEdit'),
   cancelledPendingLine('c4', null),
@@ -26,8 +26,8 @@ const lines = [
 
 describe('held call words', () => {
   it('say what holds the call, its id and what to do', () => {
-    expect(heldAnswerLine('c4', 20_000, 'Waiting for the Mac to be free')).toBe(
-      'Held after 20s: Waiting for the Mac to be free. Nothing runs until you ask for it: call computer_result with id "c4". Your next other computer call cancels it.'
+    expect(heldAnswerLine('c4', 20_000, "Waiting for another thread's turn on the Mac")).toBe(
+      `Held after 20s: Waiting for another thread's turn on the Mac. Nothing runs until you ask for it: call computer_result with id "c4". Your next other computer call cancels it.`
     )
     expect(stillHeldLine(65_000, 'Waiting for your approval')).toBe(
       'Still held, 1m 5s: Waiting for your approval. Call computer_result again, or go on: your next other computer call cancels it.'

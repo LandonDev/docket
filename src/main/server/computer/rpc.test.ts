@@ -228,12 +228,12 @@ describe('a held call on the bridge (pending.ts)', () => {
     const holds: (string | null)[] = []
     const { rpc, token } = make('safe', quick, (_id, line) => holds.push(line))
     const socket = rpc.socket()
-    rpc.toolHold('t1', 'Waiting for the Mac to be free')
-    expect(holds).toEqual(['Waiting for the Mac to be free'])
+    rpc.toolHold('t1', "Waiting for another thread's turn on the Mac")
+    expect(holds).toEqual(["Waiting for another thread's turn on the Mac"])
     await socket.call({ sessionId: 't1', token, call: 1, tool: 'computer_act', args: act, images: 'none' })
-    expect(holds).toEqual(['Waiting for the Mac to be free', null])
+    expect(holds).toEqual(["Waiting for another thread's turn on the Mac", null])
     const read = socket.call({ sessionId: 't1', token, call: 2, tool: 'computer_result', args: { id: 'c1' }, images: 'none' })
-    expect(holds).toEqual(['Waiting for the Mac to be free', null, 'Waiting for the Mac to be free'])
+    expect(holds).toEqual(["Waiting for another thread's turn on the Mac", null, "Waiting for another thread's turn on the Mac"])
     await read
     expect(holds.at(-1)).toBeNull()
   })

@@ -108,7 +108,7 @@ export interface ChoreCell {
   reason?: string
   calls: number
   seconds: number
-  /** the time the host held its calls ("Waiting for the Mac to be free"), inside `seconds` */
+  /** the time the host held its calls ("Waiting for another thread's turn on the Mac"), inside `seconds` */
   heldSeconds: number
   frontTakes: number | null
   pointerMoves: number | null

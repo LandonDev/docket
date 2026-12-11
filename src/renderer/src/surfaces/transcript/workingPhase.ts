@@ -51,8 +51,8 @@ export type ComputerRunning = { words: string; held?: boolean } | null | undefin
 /**
  * One computer call on the line: the host's words when it has them (they name
  * the element from its book: "Clicking Save in TextEdit"), split at the verb
- * the call's own phrase has; a hold's words ("Waiting for the Mac to be
- * free") are said whole, under a key of their own.
+ * the call's own phrase has; a hold's words ("Waiting for another thread's
+ * turn on the Mac") are said whole, under a key of their own.
  */
 function computerCall(block: Block, running: ComputerRunning): WorkingPhase {
   const name = block.tool?.name ?? "";

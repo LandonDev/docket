@@ -304,10 +304,7 @@ Appshots; surfaces/settings/Computer.tsx, read from this machine's own server
 alone; every row named by lib/settings/map.ts). The first section, untitled:
 the helper's row only while it cannot run (the `computer` push's state as a
 `StatusMark`, Down with "Crashed 5 times" and Try again, Unavailable with the
-host's reason), then Wait after my last input, a `CommitField` in whole
-minutes, 1 to 60, committed as `computer.sessionIdleMs`; When a step needs an
-app in front, Bring it forward briefly (`brief`) or Wait until I'm away
-(`away`), `computer.activeApp` (docs/computer-protocol.md §26.6); Keep
+host's reason), then Keep
 pictures of each step (`computer.history.pictures`; off asks first, since it
 deletes the kept pictures; §17.9); Let my other devices watch
 (`computer.video.remote`). Each saves with the row's mark and goes back on a

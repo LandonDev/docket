@@ -629,7 +629,7 @@ describe("ComputerBridge: the Mac's hold is the thread's status", () => {
 
   it('a card that replaces a hold clears it', async () => {
     const { b, p, callId } = await heldCall()
-    b.progress(callId, row({ running: { tool: 'computer_act', words: 'Waiting for the Mac to be free', startedAt: 5, held: true }, asking: { line: 'Run now?' } }))
+    b.progress(callId, row({ running: { tool: 'computer_act', words: "Waiting for another thread's turn on the Mac", startedAt: 5, held: true }, asking: { line: 'Run now?' } }))
     expect(b.holds.at(-1)).toEqual(['t1', null])
     b.reply(callId, answer())
     await p

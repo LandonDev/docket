@@ -464,7 +464,7 @@ describe("nowState", () => {
   it("a card waits, a held step is queued, a running call works, and between calls it is nothing", () => {
     const running = { tool: "computer_act", words: "Clicking Save in TextEdit", startedAt: 1 };
     expect(H.nowState(row({ running, asking: { line: "Click Save in TextEdit?" } }))).toBe("waiting");
-    expect(H.nowState(row({ running: { ...running, words: "Waiting for the Mac to be free", held: true } }))).toBe("queued");
+    expect(H.nowState(row({ running: { ...running, words: "Waiting for another thread's turn on the Mac", held: true } }))).toBe("queued");
     expect(H.nowState(row({ running }))).toBe("working");
     expect(H.nowState(row({}))).toBeNull();
   });

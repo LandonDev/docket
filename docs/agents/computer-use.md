@@ -291,10 +291,7 @@ The service uses physical pixels for window geometry and input at every Windows 
   [work-outbox.md](work-outbox.md) "Computer use").
 - **The page.** Settings → Computer use (surfaces/settings/Computer.tsx;
   Mac desktop only, `macOnly` in lib/settings.ts): the helper's row with Try
-  again only while it is down, Wait after my last input
-  (`computer.sessionIdleMs`, in minutes), When a step needs an app in front
-  (`computer.activeApp`: Bring it forward briefly, or Wait until I'm away;
-  §26.6), Keep pictures of each step (off asks first), Let my other devices
+  again only while it is down, Keep pictures of each step (off asks first), Let my other devices
   watch, who may use this Mac's apps (each linked computer opening Sharing),
   the two grants with Grant…, the apps it has learned (`verdictWords`) with
   Forget and Forget all…; `computer.settings.get/set`, `computer.verdicts.forget`,
@@ -302,20 +299,19 @@ The service uses physical pixels for window geometry and input at every Windows 
   (computer/settingsRpc.ts); the `computer-settings` push.
 - **The session tier** (§20, computer/schedule.ts,
   src/shared/computer/scheduleRules.ts) takes the person's pointer and
-  keyboard only while they are away: no input for `computer.sessionIdleMs`
-  (120 s), or the Away switch and 10 s of quiet; locked or asleep refuses
-  after one fresh read, and a passwordless screen saver is not a lock: each
-  call dismisses it first (§20.7, src/shared/screenState.ts).
-  A held step says "Waiting for the Mac to be free" and asks one card with
-  Run now and Skip (at once in safe and edits, after 3 minutes in full
-  access; answered Run now while Away is on). One session call at a time per host; the person's app and
-  pointer go back after it. A paste waits out the person's copy
-  (`RECENT_COPY_MS`). main feeds it `PersonIdle` (src/main/personIdle.ts).
-  The `front` tier runs at once by default, the person present or not
-  (`computer.activeApp` `brief`); `away` makes it wait as the session tier
-  does, with the card "Bring TextEdit forward for a moment to …"
-  (`frontFreedom`, `SessionScheduler.frontAdmitted`). A hold's span leaves
-  the person's idle time like a session step's. Under `brief` a step that
+  keyboard at once, whether or not he is at the Mac: no idle wait, no card of
+  its own (since 2026-12-11; his words: "whenever computer use is run it should
+  just run"). Locked or asleep refuses after one fresh read, and a
+  passwordless screen saver is not a lock: each call dismisses it first
+  (§20.7, src/shared/screenState.ts). One session call at a time per host
+  (another thread's waits, "Waiting for another thread's turn on the Mac, 2nd
+  in line"); his touch stops the step, and the person's app and pointer go
+  back after every call that touched the session. A paste waits out the
+  person's copy (`RECENT_COPY_MS`). main feeds it `PersonIdle`
+  (src/main/personIdle.ts) for the spans alone. The `front` tier runs at
+  once too (`freedom`, `SessionScheduler.frontAdmitted`); an old stored
+  `computer.activeApp` is never read. A hold's span leaves the person's idle
+  time like a session step's. A step that
   cannot work in the background takes the front rather than fail (§26.17,
   src/shared/computer/frontFall.ts, run.ts `frontTiers`, `mayFall`): a
   `needs_tier front` runs again with `front` kept whatever the class's
@@ -323,9 +319,8 @@ The service uses physical pixels for window geometry and input at every Windows 
   shortcuts failed blaming his setting); a short step that saw no change at
   `ax` or `process`, nothing after it run, runs once more at `front` alone;
   the service gives drags and page scrolls a `front` route (TierPlan.swift).
-  Under `away` it runs only once he is away (`admitted.front`). The step line names the hold's length
-  (`front 240 ms`) and the journal keeps `frontMs`. The refusal words blame
-  the setting only for a Skip.
+  The step line names the hold's length
+  (`front 240 ms`) and the journal keeps `frontMs`.
   The service's hold (native/tc-computer Input/FrontTier.swift) waits for
   the person's keyboard to be quiet (a listen-only key monitor run while
   any computer session is open), takes the
@@ -410,7 +405,7 @@ The service uses physical pixels for window geometry and input at every Windows 
   with his own admin key, remote/linkDefaults.ts; off otherwise), under
   `macBridge.maxComputer.<envId>` (2) live sessions. A call the Mac holds
   (`running.held` on its row) is the box thread's tool hold, so its status
-  says the Mac's line ("Waiting for the Mac to be free, 3rd in line"; a count where the hold is a
+  says the Mac's line ("Waiting for another thread's turn on the Mac, 3rd in line"; a count where the hold is a
   cap, "Waiting for the Mac, 2 of 2 computer sessions, 1st in line"; the load's figure only on Load and in the log).
   The bridge's path is one round trip a call, and its added cost is held on
   loopback by the gate's bridge row (over the real link it was last measured

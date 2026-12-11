@@ -98,7 +98,7 @@ const CUA: Record<ToolKey, string> = {
     'Waits up to 20 s for the result of a computer call that answered "Held", named by its id, or says it is still held. With cancel: true it cancels the call instead; a held call never runs unless you ask for its result.'
 }
 
-const WEB_OBSERVE = "In a browser, window may name a tab: a background tab is selected first and the result says so. \"page not drawn\" means the window is covered and the browser has not drawn that tab: perform raise on its window draws it when the Mac is free. \"… N more below\" under a list or table in a page: observe with element set to its [index] reads its rows, up to a few thousand; past that the read says it was cut, and you read on from a later row."
+const WEB_OBSERVE = "In a browser, window may name a tab: a background tab is selected first and the result says so. \"page not drawn\" means the window is covered and the browser has not drawn that tab: perform raise on its window draws it. \"… N more below\" under a list or table in a page: observe with element set to its [index] reads its rows, up to a few thousand; past that the read says it was cut, and you read on from a later row."
 const WEB_ACT = "In a web page, set_value on a pop up picks the item of that name, and a value that did not take fails the step. key takes element to focus first; in a browser, text and keys with no element never go into its address bar."
 
 const STEPS_AS: Record<ToolShape, string> = {
@@ -228,7 +228,7 @@ const PER_VERB: Record<ComputerActionName, string> = {
   hold_key: 'Holds a key or combo (text) for duration seconds. element focuses it first.',
   wait: 'Waits up to duration seconds for the window to settle, or with until for a thing to happen: any change, a new title or tab address, a new window, named shown or gone. Ends as soon as it does; at the limit it says it is not there yet.',
   set_value: "Replaces an element's value: element and value. Faster than a click and typing. On a pop up it picks the item by name.",
-  perform: 'Runs an action on an element: element and name, a word it lists after "actions:" or a role default (expand, collapse, increment, decrement; raise on a window, out of the Dock too, when the Mac is free).',
+  perform: 'Runs an action on an element: element and name, a word it lists after "actions:" or a role default (expand, collapse, increment, decrement; raise on a window, out of the Dock too).',
   select_text: 'Selects text in an element: element and text or range; prefix and suffix pick one of several; place puts the caret before or after.',
   paste: 'Puts in text, markdown or HTML (format) and gives back the clipboard: text, and element or the focused one.',
   save_as: "Saves the window's document to path through the save panel, opening it if needed, and checks the file on disk; replace overwrites."

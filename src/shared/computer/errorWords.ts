@@ -170,7 +170,7 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
         ? menuLine(e.menu, ` needs ${quoteApp(ctx.app)} in front, and it could not come forward for this step`)
         : `this needs ${quoteApp(ctx.app)} in front, and it could not come forward for this step`
       : e.menu?.length
-      ? menuLine(e.menu, ` is disabled while ${quoteApp(ctx.app)} is in the background; it runs when the Mac is free`)
+      ? menuLine(e.menu, ` is disabled while ${quoteApp(ctx.app)} is in the background; it runs at the session tier`)
       : !e.needed || e.needed === 'session'
       ? "this needs the session tier (the real pointer and keyboard); see the step's tier line"
       : `this needs the ${e.needed} tier, which this step may not use now; see the step's tier line`,
@@ -243,7 +243,7 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
     return `${lead}${fitList(e.elementCandidates.map((c) => `[${c.index}] ${cutLine(c.line)}`), ERROR_LINE_MAX - lead.length)}`
   },
   tab_in_use: (_e, ctx) =>
-    `the person has ${quoteApp(ctx.app)}'s window in front on another tab, so a read won't switch it; switch tabs with an act, which waits for the Mac to be free`,
+    `the person has ${quoteApp(ctx.app)}'s window in front on another tab, so a read won't switch it; switch tabs with an act`,
   session_unavailable: (e, ctx) =>
     e.reason === 'in-use' && e.holder && e.holder.kind !== 'unknown'
       ? heldBy(e.holder)

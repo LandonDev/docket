@@ -286,13 +286,13 @@ describe("following", () => {
   it("held for the person: the dashed ring, the scheduler's line whole, and under it what waits", async () => {
     h.preview.state = live();
     const waiting = running(1, { steps: [step("Clicking", "Save", { state: undefined, tier: undefined, asked: { verb: "Click", object: "Save", inApp: "Save in TextEdit" } })] });
-    mount(data([waiting], [entry({ running: { tool: "computer_act", words: "Waiting for the Mac to be free, 2nd in line", startedAt: AT, held: true }, tier: "session" })]));
+    mount(data([waiting], [entry({ running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac, 2nd in line", startedAt: AT, held: true }, tier: "session" })]));
     await flush();
     const line = runningRows()[0];
     expect(line.getAttribute("data-state")).toBe("queued");
     expect(line.querySelector('[data-state="queued"]')).toBeTruthy();
     const said = line.querySelector('[data-slot="step-line"] .text-foreground')!;
-    expect(said.textContent).toBe("Waiting for the Mac to be free, 2nd in line");
+    expect(said.textContent).toBe("Waiting for another thread's turn on the Mac, 2nd in line");
     // said whole: it wraps in a narrow pane, it is never cut
     expect(said.className).not.toContain("truncate");
     expect(line.querySelector('[data-slot="step-line"]')!.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-7", "items-start"]));
@@ -320,8 +320,8 @@ describe("following", () => {
     expect(runningLines([boxEntry({ asking: { line: "Click Save in TextEdit?" }, running: { tool: "computer_act", words: "x", startedAt: 1 } })], list)).toEqual([
       { id: "running:env_box:b1", state: "waiting", verb: "", object: "Click Save in TextEdit?" },
     ]);
-    expect(runningLines([boxEntry({ running: { tool: "computer_act", words: "Waiting for the Mac to be free, 3rd in line", startedAt: 1, held: true } })], list)).toEqual([
-      { id: "running:env_box:b1", state: "queued", verb: "", object: "Waiting for the Mac to be free, 3rd in line", waits: "Clicking Save" },
+    expect(runningLines([boxEntry({ running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac, 3rd in line", startedAt: 1, held: true } })], list)).toEqual([
+      { id: "running:env_box:b1", state: "queued", verb: "", object: "Waiting for another thread's turn on the Mac, 3rd in line", waits: "Clicking Save" },
     ]);
   });
 
@@ -351,7 +351,7 @@ describe("following", () => {
     // or the held step was stopped, and the settled row is already there
     const asking = entry({ running: { tool: "computer_act", words: "Clicking Save in TextEdit", startedAt: AT + 1100 }, asking: { line: "Click Save in TextEdit?", since: AT + 1100 } });
     expect(runningLines([asking], ended)).toEqual([]);
-    const held = entry({ running: { tool: "computer_act", words: "Waiting for the Mac to be free, 2nd in line", startedAt: AT + 1100, held: true } });
+    const held = entry({ running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac, 2nd in line", startedAt: AT + 1100, held: true } });
     expect(runningLines([held], ended)).toEqual([]);
     // a card that waits on a call the journal has not ended is still its line
     expect(runningLines([entry({ running: { tool: "computer_act", words: "Clicking Save in TextEdit", startedAt: AT + 5000 }, asking: { line: "Click Save in TextEdit?", since: AT + 5000 } })], ended)).toEqual([
@@ -368,7 +368,7 @@ describe("following", () => {
     const start = running(2, { app: "Mail", steps: [step("Clicking", "Reply", { state: undefined, inApp: "Reply in Mail", asked: { verb: "Click", object: "Reply", inApp: "Reply in Mail" } })] });
     expect(runningLines([row], rowsOf([{ key: "t1", threadId: "t1", calls: [call(1), start] }]))).toEqual([{ id: "running:local:t1", state: "working", verb: "Clicking", object: "Reply in Mail" }]);
     // held for the Mac: what waits names it too
-    const held = entry({ running: { tool: "computer_act", words: "Waiting for the Mac to be free, 2nd in line", startedAt: AT + 3000, held: true } });
+    const held = entry({ running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac, 2nd in line", startedAt: AT + 3000, held: true } });
     expect(runningLines([held], rowsOf([{ key: "t1", threadId: "t1", calls: [call(1), start] }]))[0]).toMatchObject({ state: "queued", waits: "Click Reply in Mail" });
     // a call on the session's own app says no app: the row above does
     const own = running(2, { steps: [step("Clicking", "Save", { state: undefined })] });
@@ -384,10 +384,10 @@ describe("following", () => {
   });
 
   it("a held step that has not begun reads as what is asked under its line, never as under way", () => {
-    const held = entry({ running: { tool: "computer_act", words: "Waiting for the Mac to be free, 2nd in line", startedAt: AT, held: true } });
+    const held = entry({ running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac, 2nd in line", startedAt: AT, held: true } });
     const start = running(2, { steps: [step("Pressing", "⌘S", { state: undefined, tier: undefined, kind: "key", asked: { verb: "Press", object: "⌘S", inApp: "⌘S in TextEdit" } })] });
     expect(runningLines([held], rowsOf([{ key: "t1", threadId: "t1", calls: [call(1), start] }]))).toEqual([
-      { id: "running:local:t1", state: "queued", verb: "", object: "Waiting for the Mac to be free, 2nd in line", waits: "Press ⌘S" },
+      { id: "running:local:t1", state: "queued", verb: "", object: "Waiting for another thread's turn on the Mac, 2nd in line", waits: "Press ⌘S" },
     ]);
     // a batch that waits is its planned steps, which are what is asked already
     const batch = running(2, { app: "Mail", plan: ["Click To", "Type into Subject"], steps: [step("Clicking", "To", { state: undefined }), step("Typing", "into Subject", { state: undefined })] });
@@ -690,7 +690,7 @@ describe("pinning", () => {
     // a running line that grows (a step held for the Mac wraps to two lines and gains its plan under it) adds no row
     // and no line: the rows move all the same, and the list moves on with them
     shift = 40;
-    view.again(data([call(1), call(2), call(3), call(4), call(5), call(6), call(7), call(8)], [entry({ running: { tool: "computer_act", words: "Waiting for the Mac to be free, 2nd in line", startedAt: AT + 9000, held: true } })]));
+    view.again(data([call(1), call(2), call(3), call(4), call(5), call(6), call(7), call(8)], [entry({ running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac, 2nd in line", startedAt: AT + 9000, held: true } })]));
     await flush();
     expect(stepList().scrollTop).toBe(164);
     shift = 0;

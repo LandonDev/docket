@@ -65,7 +65,7 @@ describe('the error words', () => {
       'the focus moved to [9] input "Address and search bar" since your read; name the element the keys are for'
     )
     expect(errorLine(err('tab_in_use'), { app: 'Google Chrome' })).toBe(
-      "the person has Google Chrome's window in front on another tab, so a read won't switch it; switch tabs with an act, which waits for the Mac to be free"
+      "the person has Google Chrome's window in front on another tab, so a read won't switch it; switch tabs with an act"
     )
   })
 
@@ -186,7 +186,7 @@ describe('fewer calls (§27)', () => {
 describe('a disabled menu item (§24.2)', () => {
   it('in the background waits for the Mac; with the app in front it says to try another way', () => {
     const background = err('needs_tier', { needed: 'session', menu: ['File', 'Close'] })
-    expect(errorLine(background, { app: 'TextEdit' })).toBe('File › Close is disabled while TextEdit is in the background; it runs when the Mac is free')
+    expect(errorLine(background, { app: 'TextEdit' })).toBe('File › Close is disabled while TextEdit is in the background; it runs at the session tier')
     expect(errorLine(err('action_unsupported', { menu: ['Edit', 'Select All'] }))).toBe('Edit › Select All is disabled now; try another way')
     // long titles stay inside a line
     const long = err('needs_tier', { needed: 'session', menu: ['x'.repeat(100), 'y'.repeat(100), 'z'.repeat(100)] })

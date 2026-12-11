@@ -35,8 +35,8 @@ describe('host error kinds', () => {
     expect(sessionRefusedLine('no-scheduler')).toBe(
       'needs the session tier (the real pointer and keyboard), which is not available now: nothing schedules it yet'
     )
-    expect(sessionRefusedLine('skipped-earlier', 'TextEdit')).toBe(
-      'needs the session tier (the real pointer and keyboard), which is not available now: the person did not choose Run now for TextEdit earlier in this turn'
+    expect(sessionRefusedLine('asleep', 'TextEdit')).toBe(
+      'needs the session tier (the real pointer and keyboard), which is not available now: the Mac is asleep'
     )
   })
   it('a refusal for a disabled menu item names the item first (§24.2)', () => {
@@ -45,9 +45,9 @@ describe('host error kinds', () => {
     )
     expect(sessionRefusedLine('no-scheduler', 'TextEdit', { menu: [] })).toBe(sessionRefusedLine('no-scheduler'))
   })
-  it('a refused front step says the app must come forward, which waits for the person to be away (§26.6)', () => {
-    expect(sessionRefusedLine('skipped', 'TextEdit', { menu: ['File', 'Save'], tier: 'front' })).toBe(
-      'File › Save is disabled while TextEdit is in the background; needs TextEdit in front for a moment, which the person set to wait until they are away: the person did not choose Run now'
+  it('a refused front step says the app must come forward, and why, never a wait for the person (§26.6)', () => {
+    expect(sessionRefusedLine('asleep', 'TextEdit', { menu: ['File', 'Save'], tier: 'front' })).toBe(
+      'File › Save is disabled while TextEdit is in the background; needs TextEdit in front for a moment: the Mac is asleep'
     )
   })
   it('a front step refused for a locked screen blames the screen, not the setting (§26.17)', () => {

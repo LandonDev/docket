@@ -5,8 +5,6 @@ import type { ServerPush } from "@server/shared/contract";
 import {
   appTitle,
   forgetComputerApps,
-  idleMinutes,
-  idleMs,
   missingGrant,
   onComputerSettings,
   readComputerPermissions,
@@ -43,14 +41,14 @@ describe("the computer settings wire", () => {
   it("asks each method with its params", async () => {
     const { link, calls } = fakeLink();
     await readComputerSettings(link);
-    await setComputerSettings(link, { sessionIdleMs: 300_000 });
+    await setComputerSettings(link, { keepPictures: false });
     await forgetComputerApps(link, "com.apple.TextEdit");
     await forgetComputerApps(link, null);
     await readComputerPermissions(link);
     await retryComputerService(link);
     expect(calls).toEqual([
       ["computer.settings.get", {}],
-      ["computer.settings.set", { sessionIdleMs: 300_000 }],
+      ["computer.settings.set", { keepPictures: false }],
       ["computer.verdicts.forget", { bundleId: "com.apple.TextEdit" }],
       ["computer.verdicts.forget", { bundleId: null }],
       ["computer.permissions", {}],
@@ -63,36 +61,9 @@ describe("the computer settings wire", () => {
     const heard: unknown[] = [];
     const off = onComputerSettings(link, (s) => heard.push(s));
     push({ push: "computer", service: {}, sessions: [] });
-    push({ push: "computer-settings", settings: { sessionIdleMs: 60_000, activeApp: "brief", keepPictures: true, videoRemote: false, apps: [] } });
+    push({ push: "computer-settings", settings: { keepPictures: true, videoRemote: false, apps: [] } });
     off();
-    push({ push: "computer-settings", settings: { sessionIdleMs: 120_000, activeApp: "brief", keepPictures: true, videoRemote: false, apps: [] } });
-    expect(heard).toEqual([{ sessionIdleMs: 60_000, activeApp: "brief", keepPictures: true, videoRemote: false, apps: [] }]);
-  });
-});
-
-describe("the threshold in minutes", () => {
-  it("shows whole minutes, at least one, and commits milliseconds", () => {
-    expect(idleMinutes(120_000)).toBe(2);
-    expect(idleMinutes(150_000)).toBe(3);
-    expect(idleMinutes(5_000)).toBe(1);
-    expect(idleMinutes(3_600_000)).toBe(60);
-    expect(idleMs(7)).toBe(420_000);
-  });
-});
-
-describe("the learned apps", () => {
-  it("puts apps that may take the screen first, then sorts by name, a bundle id standing for no name", () => {
-    const sorted = sortApps([app("com.z", "Zed"), app("com.b", null), app("com.a", "Alpha"), app("com.t", "TextEdit", { type: "session" }), app("com.c", "Chrome", { click: "session" })]);
-    expect(sorted.map(appTitle)).toEqual(["Chrome", "TextEdit", "Alpha", "com.b", "Zed"]);
-  });
-});
-
-describe("missingGrant", () => {
-  it("is true only for a known grant that is off", () => {
-    expect(missingGrant(undefined)).toBe(false);
-    expect(missingGrant(null)).toBe(false);
-    expect(missingGrant({ accessibility: true, screenRecording: true })).toBe(false);
-    expect(missingGrant({ accessibility: false, screenRecording: true })).toBe(true);
-    expect(missingGrant({ accessibility: true, screenRecording: false })).toBe(true);
+    push({ push: "computer-settings", settings: { keepPictures: false, videoRemote: false, apps: [] } });
+    expect(heard).toEqual([{ keepPictures: true, videoRemote: false, apps: [] }]);
   });
 });

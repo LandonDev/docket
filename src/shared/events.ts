@@ -144,8 +144,8 @@ export type SessionStatus = z.infer<typeof SessionStatusSchema>
 export const PermissionPolicySchema = z.enum(['safe', 'edits', 'auto'])
 export type PermissionPolicy = z.infer<typeof PermissionPolicySchema>
 
-/** An approval card's two buttons: Allow and Deny, or Run now and Skip (a
- *  computer step that waited for the Mac to be free, computer/schedule.ts).
+/** An approval card's two buttons: Allow and Deny, or Run now and Skip (an
+ *  older host's held computer step; computer/schedule.ts no longer asks).
  *  Either way the answer is one boolean. */
 export const ApprovalChoicesSchema = z.enum(['allow-deny', 'run-skip'])
 export type ApprovalChoices = z.infer<typeof ApprovalChoicesSchema>

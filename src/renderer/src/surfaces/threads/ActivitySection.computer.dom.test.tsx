@@ -66,7 +66,7 @@ describe("the Computer row", () => {
 
   it("says in front for a step that brought the app forward for a moment (§26), never the tier's own name", () => {
     // a row that opens (a step held in line) names its window and tier on its open control
-    mount(entry({ tier: "front", running: { tool: "computer_act", words: "Waiting for the Mac to be free", startedAt: now, held: true } }));
+    mount(entry({ tier: "front", running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac", startedAt: now, held: true } }));
     const r = computerRow();
     expect(r.querySelector('[data-slot="activity-tier"]')!.textContent).toBe("in front");
     expect(r.textContent).not.toMatch(/\bfront\b.*\bfront\b/);
@@ -101,11 +101,11 @@ describe("the Computer row", () => {
   });
 
   it("opens in place onto the held line, or the card waiting on the Mac, with no picture and no fold to animate", async () => {
-    mount(entry({ running: { tool: "computer_act", words: "Waiting for the Mac to be free", startedAt: now, held: true } }, false, "env_box"));
+    mount(entry({ running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac", startedAt: now, held: true } }, false, "env_box"));
     fireEvent.click(openControl()!);
     expect(openControl()!.getAttribute("aria-expanded")).toBe("true");
     const held = await vi.waitFor(() => document.querySelector('[data-slot="computer-held"]')!);
-    expect(held.textContent).toContain("Waiting for the Mac to be free");
+    expect(held.textContent).toContain("Waiting for another thread's turn on the Mac");
     expect(held.getAttribute("data-state")).toBe("queued");
     expect(screen.queryByRole("img")).toBeNull();
     const holder = computerRow().closest('[data-slot="computer-row"]')!;

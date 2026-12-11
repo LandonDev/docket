@@ -1,6 +1,5 @@
 import type { ComputerAppVerdict, ComputerServiceState, ComputerSettings, ComputerSettingsPatch, ComputerSettingsPush } from '@shared/contract-computer'
 import { PermissionsSchema, type Permissions } from '@shared/computer/protocol'
-import { ACTIVE_APP_SETTING, SESSION_IDLE_SETTING, activeApp, sessionIdleMs } from '@shared/computer/scheduleRules'
 import { SCREEN_TAKEOVER_SETTING, VIDEO_REMOTE_SETTING, screenTakeoverWhileHere, videoRemoteShown } from '@shared/video/settings'
 import { execFileBudgeted, oneShotBudget, withBudget } from '../spawnBudget'
 import { computerBinaryPath } from './binary'
@@ -61,8 +60,6 @@ export class ComputerSettingsRpc {
       updatedAt: v.updatedAt
     }))
     return {
-      sessionIdleMs: sessionIdleMs(this.opts.store.getSetting(SESSION_IDLE_SETTING)),
-      activeApp: activeApp(this.opts.store.getSetting(ACTIVE_APP_SETTING)),
       // on unless turned off
       keepPictures: this.opts.store.getSetting(KEEP_PICTURES_SETTING) !== '0',
       // off unless turned on
@@ -73,16 +70,7 @@ export class ComputerSettingsRpc {
     }
   }
 
-  /** The scheduler reads both settings at every check, so each holds from the next one. */
   set(patch: ComputerSettingsPatch): ComputerSettings {
-    if (patch.sessionIdleMs !== undefined) {
-      this.opts.store.setSetting(SESSION_IDLE_SETTING, String(patch.sessionIdleMs))
-      this.schedule()
-    }
-    if (patch.activeApp !== undefined) {
-      this.opts.store.setSetting(ACTIVE_APP_SETTING, patch.activeApp)
-      this.schedule()
-    }
     if (patch.keepPictures !== undefined) {
       // the journal reads the setting at every picture, so off holds from the next one; the kept ones go now
       this.opts.store.setSetting(KEEP_PICTURES_SETTING, patch.keepPictures ? '1' : '0')

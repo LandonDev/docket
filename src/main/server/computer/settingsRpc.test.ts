@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ComputerServiceState, ComputerSettingsPush } from '@shared/contract-computer'
-import { ACTIVE_APP_SETTING, SCHEDULE, SESSION_IDLE_SETTING, sessionIdleMs } from '@shared/computer/scheduleRules'
 import { tierVerdictSetting } from '@shared/computer/tools'
 import { KEEP_PICTURES_SETTING } from './history'
 import { SCREEN_TAKEOVER_SETTING, VIDEO_REMOTE_SETTING } from '@shared/video/settings'
@@ -72,17 +71,15 @@ afterEach(() => {
 })
 
 describe('ComputerSettingsRpc', () => {
-  it('answers the default threshold and no apps on a fresh host', () => {
-    expect(make().rpc.get()).toEqual({ sessionIdleMs: SCHEDULE.sessionIdleMsDefault, activeApp: 'brief', keepPictures: true, videoRemote: true, screenTakeover: false, apps: [] })
+  it('answers the defaults and no apps on a fresh host', () => {
+    expect(make().rpc.get()).toEqual({ keepPictures: true, videoRemote: true, screenTakeover: false, apps: [] })
   })
 
-  it('answers the threshold and every learned app with its name', () => {
+  it('answers every learned app with its name', () => {
     const { rpc, store, verdicts } = make()
-    store.setSetting(SESSION_IDLE_SETTING, '300000')
     verdicts.stampProbe('com.apple.TextEdit', 'TextEdit')
     store.setSetting(tierVerdictSetting('dev.old'), JSON.stringify({ bundleId: 'dev.old', classes: { click: 'session' }, misses: {}, updatedAt: Date.now() }))
     const got = rpc.get()
-    expect(got.sessionIdleMs).toBe(300_000)
     expect(got.apps).toEqual(
       expect.arrayContaining([
         { bundleId: 'com.apple.TextEdit', name: 'TextEdit', classes: {}, updatedAt: expect.any(Number) },
@@ -91,15 +88,12 @@ describe('ComputerSettingsRpc', () => {
     )
   })
 
-  it('set writes the setting the scheduler reads', () => {
+  it('has no idle wait and no front mode: an old stored value is never read, and nothing is written for them', () => {
     const { rpc, store } = make()
-    expect(rpc.set({ sessionIdleMs: 600_000 }).sessionIdleMs).toBe(600_000)
-    expect(sessionIdleMs(store.getSetting(SESSION_IDLE_SETTING))).toBe(600_000)
-    expect(rpc.set({}).sessionIdleMs).toBe(600_000)
-    // when a step that needs the app in front gets it (§26.6): written alone, read as the scheduler reads it
-    expect(rpc.set({ activeApp: 'away' })).toMatchObject({ activeApp: 'away', sessionIdleMs: 600_000 })
-    expect(store.getSetting(ACTIVE_APP_SETTING)).toBe('away')
-    expect(rpc.set({ activeApp: 'brief' }).activeApp).toBe('brief')
+    store.setSetting('computer.sessionIdleMs', '600000')
+    store.setSetting('computer.activeApp', 'away')
+    expect(rpc.get()).toEqual({ keepPictures: true, videoRemote: true, screenTakeover: false, apps: [] })
+    expect(rpc.set({}).keepPictures).toBe(true)
   })
 
   it('"Watch from my other devices" shows on until he turns it off (off on a given computer), writes its setting, and tells the host each way', () => {
@@ -119,7 +113,7 @@ describe('ComputerSettingsRpc', () => {
     expect(told).toEqual([true, false])
     // another field leaves it alone
     m.rpc.set({ videoRemote: true })
-    expect(m.rpc.set({ sessionIdleMs: 60_000 }).videoRemote).toBe(true)
+    expect(m.rpc.set({ keepPictures: false }).videoRemote).toBe(true)
     expect(told).toEqual([true, false, true])
   })
 
@@ -150,7 +144,7 @@ describe('ComputerSettingsRpc', () => {
     expect(dropped).toBe(1)
     // another field leaves it alone
     m.rpc.set({ keepPictures: false })
-    expect(m.rpc.set({ sessionIdleMs: 60_000 }).keepPictures).toBe(false)
+    expect(m.rpc.set({ screenTakeover: true }).keepPictures).toBe(false)
     expect(dropped).toBe(2)
     // a host with no journal (computer use unavailable) still keeps the setting
     const bare = make({ host: false, history: null })
@@ -169,22 +163,22 @@ describe('ComputerSettingsRpc', () => {
     expect(pushes).toHaveLength(0)
     vi.advanceTimersByTime(SETTINGS_PUSH_MS)
     expect(pushes).toHaveLength(1)
-    expect(pushes[0]).toEqual({ push: 'computer-settings', settings: { sessionIdleMs: SCHEDULE.sessionIdleMsDefault, activeApp: 'brief', keepPictures: true, videoRemote: true, screenTakeover: false, apps: [] } })
+    expect(pushes[0]).toEqual({ push: 'computer-settings', settings: { keepPictures: true, videoRemote: true, screenTakeover: false, apps: [] } })
   })
 
   it('coalesces changes to one push a second', () => {
     vi.useFakeTimers()
     const { rpc, verdicts, pushes } = make()
-    rpc.set({ sessionIdleMs: 60_000 })
+    rpc.set({ keepPictures: false })
     vi.advanceTimersByTime(0)
     expect(pushes).toHaveLength(1)
     verdicts.stampProbe('a.one', 'One')
-    rpc.set({ sessionIdleMs: 120_000 })
+    rpc.set({ keepPictures: true })
     vi.advanceTimersByTime(SETTINGS_PUSH_MS - 1)
     expect(pushes).toHaveLength(1)
     vi.advanceTimersByTime(1)
     expect(pushes).toHaveLength(2)
-    expect(pushes[1].settings).toMatchObject({ sessionIdleMs: 120_000, apps: [{ bundleId: 'a.one' }] })
+    expect(pushes[1].settings).toMatchObject({ keepPictures: true, apps: [{ bundleId: 'a.one' }] })
   })
 
   it('reads the grants from the service while it is up, without a child', async () => {
