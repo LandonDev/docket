@@ -204,3 +204,31 @@ describe('the replay', () => {
     expect([...names].sort()).toEqual(['build', 'docs', 'land', 'proof', 'read', 'review'])
   })
 })
+
+describe('subagents in the replay', () => {
+  /** Threads of twenty minutes, one an hour, and subagents of ten minutes between them. */
+  const threads: Trace[] = Array.from({ length: 30 }, (_, i) => ({ id: `t${i}`, model: 'claude-opus-5-5', provider: 'claude', type: 'implementation', createdAt: i * 3_600_000, reviews: [], events: run(i * 60, i * 60 + 20) }))
+  const subs: Trace[] = Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, model: 'claude-opus-5-5', provider: 'claude', type: null, parentId: `t${i}`, agentType: 'explorer', createdAt: i * 3_600_000 + 60_000, reviews: [], events: run(i * 60 + 2, i * 60 + 12) }))
+
+  it('scores every thread the same with subagents played among them', () => {
+    const alone = new Model()
+    const without = replay(threads, alone)
+    const model = new Model()
+    const together = replay(threads, model, { subs })
+    expect(JSON.stringify(together.shots)).toBe(JSON.stringify(without.shots))
+    expect(JSON.stringify(together.starts)).toBe(JSON.stringify(without.starts))
+    // What the subagents taught is in trees of their own, beside a table that is otherwise the same.
+    const taught = Object.entries(model.dump())
+    expect(JSON.stringify(taught.filter(([key]) => !key.startsWith('sub-')))).toBe(JSON.stringify(Object.entries(alone.dump())))
+    expect(model.get('sub-run/agent-explorer/opus/t1/default/opus-5-5')!.n).toBe(30)
+  })
+
+  it('scores a subagent from the subagents before it, by its role', () => {
+    const scored: ReplayShot[] = []
+    replay(threads, new Model(), { subs, onSub: (i, shots) => void (i >= 10 && scored.push(...shots)) })
+    const [quarter, half, three] = summarize(scored)
+    expect(quarter.runs).toBe(20)
+    // Ten minutes every time: by the tenth, the answer is within a minute or two of the truth at each mark.
+    for (const row of [quarter, half, three]) expect(row.medianMinutes).toBeLessThan(2.5)
+  })
+})

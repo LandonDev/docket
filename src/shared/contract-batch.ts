@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { START_AGAIN_RULE_MAX, START_AGAIN_RULE_MIN } from './startAgain'
-import { EtaMoveWhySchema, EtaPastSchema, EtaSchema, ThreadEtaSchema } from './contract-eta'
+import { AgentEtaSchema, EtaMoveWhySchema, EtaPastSchema, EtaSchema, ThreadEtaSchema } from './contract-eta'
 import { DigestLooksSchema } from './looks'
 
 /**
@@ -305,7 +305,9 @@ export const BoardDigestSchema = z.object({
   /** when its result and each step left is expected (contract-eta.ts); absent with no basis */
   eta: ThreadEtaSchema.optional(),
   /** for a row at rest whose host keeps its times: how they went (contract-eta.ts `EtaPast`); absent from a host that kept none for it */
-  past: EtaPastSchema.optional()
+  past: EtaPastSchema.optional(),
+  /** the times of its subagents at work, at any depth, by session id (contract-eta.ts `AgentEta`): a subagent with no time is absent, and so is the field with none */
+  agents: z.record(z.string(), AgentEtaSchema).optional()
 })
 export type BoardDigest = z.infer<typeof BoardDigestSchema>
 

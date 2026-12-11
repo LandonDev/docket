@@ -1,5 +1,5 @@
 import { fitLine, STATUS_MAX_CHARS, statusStale, type BatchBoard, type BatchState, type BatchStep, type BoardDigest, type BoardTodo, type BoardWait, type MasterStatus } from '@shared/contract-batch'
-import type { BatchEta, EtaPast, ThreadEta } from '@shared/contract-eta'
+import type { AgentEta, BatchEta, EtaPast, ThreadEta } from '@shared/contract-eta'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { digestLooks, type LooksDoc, type ThreadLooks } from '@shared/looks'
 import { stateLine } from '@shared/notes'
@@ -97,6 +97,8 @@ export interface BoardDigestsDeps {
   eta?(meta: SessionMeta): ThreadEta | null
   /** How a thread at rest's times went (eta/host.ts `past`). */
   past?(meta: SessionMeta): EtaPast | null
+  /** The times of a child's subagents at work, by id (eta/host.ts `agentTimes`); a subagent's time that moved is told through `waitsMoved` for the child. */
+  agentTimes?(meta: SessionMeta): Record<string, AgentEta> | null
   batchEta?(masterId: string): BatchEta
   /** A batch's rows are about to be sent: `send` is given the number of the forecast they belong to when the
    *  batch's own times moved with them, and its head leaves under that number right after (eta/host.ts `withForecast`). */
@@ -441,6 +443,8 @@ export class BoardDigests {
     // At rest, how its times went stands where its time stood (kept by this host, or nothing is said).
     const past = eta ? null : this.deps.past?.(meta)
     if (past?.kept) out.past = past
+    const agents = this.deps.agentTimes?.(meta)
+    if (agents) out.agents = agents
     if (meta.threadType === 'prototype') {
       const doc = this.deps.looks?.(meta.id)
       const looks = doc ? digestLooks(meta, doc) : null
@@ -709,7 +713,7 @@ export function hostBoardDigests(
   steps?: (masterId: string) => readonly BatchStep[],
   gateAhead?: (sessionId: string) => number | null,
   looks?: { get(sessionId: string): LooksDoc; held?(sessionId: string): LooksDoc; onChange(listener: (doc: ThreadLooks) => void): () => void },
-  etas?: { eta(meta: SessionMeta): ThreadEta | null; past?(meta: SessionMeta): EtaPast | null; batchEta(masterId: string): BatchEta; withForecast?(masterId: string, send: (rev?: number, also?: readonly string[]) => void): void },
+  etas?: { eta(meta: SessionMeta): ThreadEta | null; past?(meta: SessionMeta): EtaPast | null; agentTimes?(meta: SessionMeta): Record<string, AgentEta> | null; batchEta(masterId: string): BatchEta; withForecast?(masterId: string, send: (rev?: number, also?: readonly string[]) => void): void },
   gateBehind?: (sessionId: string) => string | null
 ): BoardDigests {
   return new BoardDigests({
@@ -743,6 +747,7 @@ export function hostBoardDigests(
     onLooks: looks ? (listener) => looks.onChange((doc) => listener(doc.sessionId)) : undefined,
     afterMet: (meta) => registry.scheduler.afterState(meta).met,
     eta: etas ? (meta) => etas.eta(meta) : undefined,
+    agentTimes: etas?.agentTimes ? (meta) => etas.agentTimes!(meta) : undefined,
     past: etas?.past ? (meta) => etas.past!(meta) : undefined,
     batchEta: etas ? (masterId) => etas.batchEta(masterId) : undefined,
     withForecast: etas?.withForecast ? (masterId, send) => etas.withForecast!(masterId, send) : undefined,

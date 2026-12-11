@@ -63,6 +63,19 @@ describe('kinds', () => {
       harness: 'antigravity'
     })
   })
+
+  it('keeps a subagent by its role, in no batch of its own whatever the thread above it is in', () => {
+    expect(whoOf({ model: 'claude-opus-5-5', provider: 'claude', threadType: null, parentId: 'p', agentType: 'explorer', masterId: 'm' })).toEqual({
+      type: 'agent-explorer',
+      family: 'opus',
+      tier: 'default/opus-5-5',
+      batch: false,
+      harness: 'claude',
+      sub: true
+    })
+    // One spawned with no role named is an implementer, as the registry makes it.
+    expect(whoOf({ model: 'gpt-5.5', parentId: 'p' }).type).toBe('agent-implementer')
+  })
 })
 
 describe('the worked clock where the work stopped', () => {

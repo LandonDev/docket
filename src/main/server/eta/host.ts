@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BatchStep } from '@shared/contract-batch'
 import {
   PLANNED_MAX,
+  type AgentEta,
   type BatchEta,
   type Eta,
   type EtaMoveWhy,
@@ -22,7 +23,7 @@ import { STEP_DEFAULT_MS, halfLifeOf, loadStretch, seedOperations } from './oper
 import { percentOf } from '@shared/etaPercent'
 import { setLikeLine } from './like'
 import { etaReport } from './report'
-import { leftOf, Model, phiInv, type Stats } from './model'
+import { leftOf, Model, phiInv, subKey, SubModel, type Stats } from './model'
 import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild, type OutlookInput } from './outlook'
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
 import { askLine, askNow, askedNow, type Asked } from './restate'
@@ -256,7 +257,11 @@ interface Shot {
 
 export class Etas {
   readonly model: Model
+  /** The same table as a subagent reads and teaches it: trees of its own, the root threads' behind them (model.ts `SubModel`). */
+  private readonly subModel: SubModel
   readonly blend: Blend | null
+  /** The weights fitted on finished subagents (the seed's `subBlend`); null: an even hand of the two readings. */
+  readonly subBlend: Blend | null
   private readonly tracks = new Map<string, Track>()
   private readonly loading = new Map<string, { done: Promise<void>; live: EventRow[] }>()
   /** by thread: which words asked it for its minutes (`asked`, `eta_words`) */
@@ -271,8 +276,8 @@ export class Etas {
   private readonly doneWorked = new Map<string, number>()
   /** by master: which of its batches its percent is of. A batch with no finish ends one, so a batch opened again holds nothing from the last */
   private readonly batchRun = new Map<string, number>()
-  private readonly roots = new Map<string, boolean>()
-  private readonly rootIds = new Map<string, string>()
+  /** by session: itself and the threads above it (`lineOf`) */
+  private readonly lines = new Map<string, readonly string[]>()
   private readonly shown = new Map<string, Shown<ThreadEta>>()
   private readonly finishes = new Map<string, Shown<Eta>>()
   /** what each master was last told of a thread's time (`''` is the batch's own), and what the thread looked like then */
@@ -369,10 +374,12 @@ export class Etas {
 
   constructor(private readonly deps: EtasDeps) {
     this.now = deps.now ?? Date.now
-    const file = seed as unknown as { blend: Blend | null; stats: Stats }
+    const file = seed as unknown as { blend: Blend | null; subBlend?: Blend | null; stats: Stats }
     this.model = new Model(file.stats)
+    this.subModel = new SubModel(this.model)
     seedOperations(this.model)
     this.blend = file.blend
+    this.subBlend = file.subBlend ?? null
     for (const [kind, ms] of Object.entries(deps.stepDefaults ?? STEP_DEFAULT_MS)) if (!this.model.get(`bstep/${kind}`)) this.model.add(`bstep/${kind}`, ms)
     deps.db.exec(`
       CREATE TABLE IF NOT EXISTS eta_samples (at INTEGER NOT NULL, key TEXT NOT NULL, value REAL NOT NULL);
@@ -397,6 +404,12 @@ export class Etas {
       CREATE INDEX IF NOT EXISTS eta_percent_at ON eta_percent(ended_at);
       CREATE TABLE IF NOT EXISTS eta_line (at INTEGER NOT NULL, repo TEXT NOT NULL, took INTEGER NOT NULL);
     `)
+    // A percent said of a subagent is scored apart from a thread's (`scorePercent`): a column added to a table from before it.
+    try {
+      deps.db.exec(`ALTER TABLE eta_percent ADD COLUMN sub INTEGER NOT NULL DEFAULT 0`)
+    } catch {
+      // The column is there.
+    }
     // The newest landings by their line, as the landing itself reported them (`landed`): the line's reading starts from
     // them after a restart. Samples kept with no line (`landing/u…`) say nothing of which repo's queue was slow.
     try {
@@ -473,7 +486,7 @@ export class Etas {
   }
 
   private onMeta(meta: SessionMeta): void {
-    if (meta.parentId) return
+    if (meta.parentId) return this.onAgentMeta(meta)
     if (meta.archived) {
       // An archived thread has no row to time: its track goes, and is read again if it comes back.
       this.progress.delete(meta.id)
@@ -514,6 +527,38 @@ export class Etas {
     const was = this.heard.get(meta.id)
     this.heard.set(meta.id, state)
     if (was !== state) this.lookAround(meta)
+  }
+
+  /**
+   * A subagent's meta: its track takes a status no row carried, as a root thread's does, and its own time and the
+   * time of every thread above it are looked at again (`touch`): the thread that waits for it finishes no sooner.
+   * It is in no batch of its own, so nothing of a batch is bound or heard here; a change of its state moves the
+   * batch of the thread at its top through that thread's row.
+   */
+  private onAgentMeta(meta: SessionMeta): void {
+    if (meta.archived) {
+      this.progress.delete(meta.id)
+      this.percents.delete(meta.id)
+      this.tracks.delete(meta.id)
+      this.loading.delete(meta.id)
+      this.shown.delete(meta.id)
+      this.shots.delete(meta.id)
+      if (this.heard.delete(meta.id)) this.touch([meta.id])
+      return
+    }
+    const track = this.tracks.get(meta.id)
+    if (track && !this.loading.has(meta.id)) {
+      const pending = this.pendingStatus.get(meta.id)
+      const last = pending?.[pending.length - 1]?.status ?? track.status
+      if (last !== meta.status) {
+        this.pendingStatus.set(meta.id, [...(pending ?? []), { status: meta.status, at: Math.max(this.now(), track.at) }])
+        if (!pending) queueMicrotask(() => this.statusFromMeta(meta.id, track))
+      }
+    }
+    const state = stateOf(meta)
+    if (this.heard.get(meta.id) === state) return
+    this.heard.set(meta.id, state)
+    this.touch([meta.id])
   }
 
   /** The statuses a thread's meta told that no row has carried yet, each with when it came (`onMeta`). */
@@ -707,8 +752,7 @@ export class Etas {
           // A row left behind names a thread that is gone: read by nothing.
         }
       }
-      this.roots.delete(id)
-      this.rootIds.delete(id)
+      this.lines.delete(id)
       this.shown.delete(id)
       this.finishes.delete(id)
       this.finishTold.delete(id)
@@ -733,38 +777,33 @@ export class Etas {
     }
   }
 
-  private isRoot(sessionId: string): boolean {
-    let root = this.roots.get(sessionId)
-    if (root === undefined) {
-      const meta = this.deps.meta(sessionId)
-      if (!meta) return false
-      root = !meta.parentId
-      this.roots.set(sessionId, root)
-    }
-    return root
-  }
-
-  /** The root thread a session's rows are signs of life for: itself, or the thread at the top of its parents. */
-  private rootOf(sessionId: string): string | null {
-    let root = this.rootIds.get(sessionId)
-    if (root === undefined) {
-      let meta = this.deps.meta(sessionId)
-      if (!meta) return null
-      for (let i = 0; meta.parentId && i < 8; i++) {
-        const parent = this.deps.meta(meta.parentId)
-        if (!parent) break
-        meta = parent
-      }
-      root = meta.id
-      this.rootIds.set(sessionId, root)
-      if (this.rootIds.size > 5_000) this.rootIds.delete(this.rootIds.keys().next().value!)
-    }
-    return root
-  }
-
   private alive(sessionId: string, ts: number): void {
-    const track = this.tracks.get(sessionId) ?? this.tracks.get(this.rootOf(sessionId) ?? '')
-    if (track) sawWork(track, ts)
+    for (const id of this.lineOf(sessionId)) {
+      const track = this.tracks.get(id)
+      if (track) sawWork(track, ts)
+    }
+  }
+
+  /**
+   * A session and every thread above it, nearest first (itself alone for a root thread): a row a subagent writes
+   * is a sign of life for each of them, and a subagent's time that moves is looked at again in each. Kept: a
+   * session's parents never change.
+   */
+  private lineOf(sessionId: string): readonly string[] {
+    let line = this.lines.get(sessionId)
+    if (line === undefined) {
+      const out = [sessionId]
+      let meta = this.deps.meta(sessionId)
+      if (!meta) return out
+      for (let i = 0; meta?.parentId && i < 8 && !out.includes(meta.parentId); i++) {
+        out.push(meta.parentId)
+        meta = this.deps.meta(meta.parentId)
+      }
+      line = out
+      this.lines.set(sessionId, line)
+      if (this.lines.size > 5_000) this.lines.delete(this.lines.keys().next().value!)
+    }
+    return line
   }
 
   /** A track for a thread, with the words it was asked for its minutes with. */
@@ -801,7 +840,6 @@ export class Etas {
     // A status row is the owner's word on the status: a meta's that waits (`onMeta`) was its echo, or is older.
     if (e.type === 'status' && this.pendingStatus.delete(row.sessionId)) this.pendingStatus.set(row.sessionId, [])
     if (!TRACKED.has(e.type)) return
-    if (!this.isRoot(row.sessionId)) return
     const reading = this.loading.get(row.sessionId)
     if (reading) {
       reading.live.push(row)
@@ -892,7 +930,7 @@ export class Etas {
     const meta = this.deps.meta(sessionId)
     if (!meta || meta.parentId || !track.run) return null
     try {
-      const work = workLeft(this.facts(meta, track, at), this.model, this.blend)
+      const work = this.workLeftOf(this.facts(meta, track, at))
       return work ? Math.round(at + work.left) : null
     } catch (err) {
       this.failed(err)
@@ -957,12 +995,12 @@ export class Etas {
       // (replay.ts). Only the answers given in this very run count: one left by a run that was given up is not
       // judged by the next one's end.
       if (fact.clean && fact.took >= REPLAY_MIN_MS && kept?.run === fact.startedAt) {
-        for (const shot of marksOf(kept.shots, fact.took)) calibrate((key, value) => this.sample(key, value), shot.key, shot, fact.took - shot.worked)
+        for (const shot of marksOf(kept.shots, fact.took)) calibrate((key, value) => this.sample(ctx.sub ? subKey(key) : key, value), shot.key, shot, fact.took - shot.worked)
         // Only of a run that truly ended: its turn over and no failure, as its history's finish is (`ended`). A
         // stop after the last task closed is no finish.
-        if (fact.turned && !meta.failure) this.scorePercent(sessionId, fact, kept.shots)
+        if (fact.turned && !meta.failure) this.scorePercent(sessionId, fact, kept.shots, !!ctx.sub)
       }
-      const minutes = this.plannedMinutes.get(sessionId)
+      const minutes = ctx.sub ? undefined : this.plannedMinutes.get(sessionId)
       if (fact.clean && minutes) this.sample(`planRatio/${ctx.type}`, Math.max(fact.took, 5_000) / (minutes * MIN))
       if (fact.clean) {
         this.shots.delete(sessionId)
@@ -980,13 +1018,13 @@ export class Etas {
    * Only answers that said one count: none is said for a thread with no task list, nor for a master's own turn.
    * A run's looks go down together or not at all, so a fault never leaves a run sampled only early.
    */
-  private scorePercent(sessionId: string, fact: Extract<TrackFact, { fact: 'run' }>, shots: readonly Pick<Shot, 'worked' | 'pct'>[]): void {
+  private scorePercent(sessionId: string, fact: Extract<TrackFact, { fact: 'run' }>, shots: readonly Pick<Shot, 'worked' | 'pct'>[], sub = false): void {
     const said = shots.filter((s): s is { worked: number; pct: number } => s.pct !== undefined && s.worked > 0 && s.worked <= fact.took && fact.took > 0)
     if (!said.length) return
     try {
       this.deps.db
-        .prepare(`INSERT INTO eta_percent (session_id, started_at, ended_at, said, truth) VALUES ${said.map(() => '(?, ?, ?, ?, ?)').join(', ')}`)
-        .run(...said.flatMap((s) => [sessionId, fact.startedAt, fact.at, Math.min(Math.max(Math.round(s.pct), 0), 99), Math.min(Math.round((100 * s.worked) / fact.took), 100)]))
+        .prepare(`INSERT INTO eta_percent (session_id, started_at, ended_at, said, truth, sub) VALUES ${said.map(() => '(?, ?, ?, ?, ?, ?)').join(', ')}`)
+        .run(...said.flatMap((s) => [sessionId, fact.startedAt, fact.at, Math.min(Math.max(Math.round(s.pct), 0), 99), Math.min(Math.round((100 * s.worked) / fact.took), 100), sub ? 1 : 0]))
     } catch (err) {
       this.failed(err)
     }
@@ -1020,7 +1058,7 @@ export class Etas {
     if (fact.took < 20_000) return
     this.doneWorked.delete(sessionId)
     try {
-      const level = fact.said ? ownLevel({ ...ctx, words: fact.words }, this.model).ratio : null
+      const level = fact.said ? ownLevel({ ...ctx, words: fact.words }, ctx.sub ? this.subModel : this.model).ratio : null
       this.deps.db
         .prepare(
           `INSERT INTO eta_runs (session_id, ended_at, started_at, worked, type, family, tier, harness, batch, first, clean, tasks, said, words, level, steers, rounds)
@@ -1039,7 +1077,8 @@ export class Etas {
     const adds: [string, number][] = []
     const recorder = { add: (key: string, value: number) => void adds.push([key, value]) } as unknown as Model
     learn(recorder, fact, ctx)
-    for (const [key, value] of adds) this.sample(key, value)
+    // A subagent's samples are kept in trees of their own (model.ts `subKey`): none is a sample of a root thread's.
+    for (const [key, value] of adds) this.sample(ctx.sub ? subKey(key) : key, value)
   }
 
   /** One sample into the model and onto disk. */
@@ -1390,34 +1429,40 @@ export class Etas {
    * forecast its row, what waits for it and the head are read from.
    */
   thread(meta: SessionMeta): ThreadEta | null {
-    if (meta.parentId || meta.archived) {
+    if (meta.archived) {
       // Nothing of its percent outlives it: a thread taken out of the archive starts clean.
       this.progress.delete(meta.id)
       this.percents.delete(meta.id)
       return null
     }
     const queued = meta.status === 'queued'
+    const now = this.now()
+    // The subagents it has out, each timed as a thread is: its own result comes no sooner than theirs.
+    const agents = this.agentsDue(meta, now)
+    // At rest behind them: its turn is over and their report will wake it (batch.ts `done`: it is not done).
+    const behind = !!agents && meta.status === 'idle' && !meta.failure
     const track = this.tracks.get(meta.id)
     if (!track) {
-      if (!this.loading.has(meta.id) && (isWorking(meta.status) || queued || !!meta.failure)) void this.ensure(meta.id).then(() => this.touch([meta.id]))
+      if (!this.loading.has(meta.id) && (isWorking(meta.status) || queued || behind || !!meta.failure)) void this.ensure(meta.id).then(() => this.touch([meta.id]))
       return null
     }
-    const now = this.now()
     const limit = this.limitOf(meta, now)
-    if (!isWorking(meta.status) && !limit) {
+    if (!isWorking(meta.status) && !limit && !behind) {
       this.shown.delete(meta.id)
       return null
     }
     // A thread at rest on a limit goes on with the run it left.
     const facts = this.facts(meta, track, now)
-    if (!track.run) return null
+    // Its run over and a subagent still out: its result is that one's report, due when the subagent is.
+    if (!track.run) return behind ? this.behindAgents(meta, track, agents!, now) : null
     const work = this.workOf(meta.id, facts)
     const working = isWorking(meta.status)
     const gateAhead = working ? (this.deps.gateAhead?.(meta.id) ?? 0) : 0
     const gateRunning = working ? (this.deps.gateRunning?.(meta.id) ?? null) : null
     const aheadRuns = gateAhead ? (this.deps.gateAheadRuns?.(meta.id) ?? null) : null
     const gate = gateAhead || gateRunning !== null ? { ahead: gateAhead, each: this.gateEach(this.gateKindOf({ label: 'land', owner: meta.id })), ...(gateRunning !== null ? { running: gateRunning } : {}), ...(aheadRuns?.length === gateAhead ? { aheadMs: this.gateAheadMs(aheadRuns) } : {}) } : null
-    const waits: KnownWaits = { gate, limit, ...(working && !gate ? { line: this.lineWait(meta, facts, work, now) } : {}) }
+    // A subagent lands nothing of its own: it waits in no line at the merge queue.
+    const waits: KnownWaits = { gate, limit, ...(working && !gate && !meta.parentId ? { line: this.lineWait(meta, facts, work, now) } : {}), ...(agents ? { agents } : {}) }
     const eta = threadEta({ now, status: meta.status, work, steps: track.steps, waits })
     // A time held from before stands only inside what the host knows: never before the merge queue or a limit's
     // reset allows, and while what the thread runs has gone quiet (runWatch.ts `quietSince`) never sooner than it was.
@@ -1441,7 +1486,7 @@ export class Etas {
     else this.startShown.delete(meta.id)
     // The answer is remembered as it was shown (held, and past the gate's floor): that is what the range is judged
     // around. One shown for a thread at rest on a limit counts a wait, not work, and is not remembered.
-    const out = settled && track.run ? this.withProgress(meta, track, facts, work, settled.eta, now) : (settled?.eta ?? null)
+    const out = settled && track.run ? this.withProgress(meta, track, facts, work, settled.eta, now, behind && !working && !limit) : (settled?.eta ?? null)
     // With it, the percent this very answer says, where it says one to a reader (a master's own turn is said none:
     // its row is its batch's): what the percent's live score is read from, to the point a reader was shown.
     const pct = out?.progress && !meta.isMaster ? percentOf({ ...out.progress, floor: undefined }, out.asOf, now) : undefined
@@ -1457,8 +1502,8 @@ export class Etas {
    * `asOf`, so nothing here changes while the time is held and the clock runs. Sent only for a thread with a task
    * list: with none, past its first minutes, the percent was 20 points off in the middle over the box's history.
    */
-  private withProgress(meta: SessionMeta, track: Track, facts: WorkFacts, work: ReturnType<typeof workLeft>, eta: ThreadEta, now: number): ThreadEta {
-    const rate = isWorking(meta.status) ? 1 : 0
+  private withProgress(meta: SessionMeta, track: Track, facts: WorkFacts, work: ReturnType<typeof workLeft>, eta: ThreadEta, now: number, /** at rest behind a subagent: the wait for it is counted as the work it is, so the percent moves while it runs */ behind = false): ThreadEta {
+    const rate = isWorking(meta.status) || behind ? 1 : 0
     const total = Math.max(rate ? facts.worked + (eta.at - now) : facts.worked + (work?.left ?? 0), facts.worked + 1_000)
     // As of the time's `asOf`, counted back at the rate it counts on by, so a reader at this instant gets the work
     // behind it exactly, whatever the clock did since then (a stop and a start under a held time: the figure may
@@ -1466,7 +1511,81 @@ export class Etas {
     const base = { worked: Math.round(facts.worked - rate * Math.max(now - eta.asOf, 0)), total: Math.round(total), rate }
     const progress = this.heldProgress(meta.id, track.run?.startedAt ?? 0, base, eta.asOf, eta, now, this.planOf(meta))
     this.progress.set(meta.id, { progress, asOf: eta.asOf })
-    return track.steps.length ? { ...eta, progress } : eta
+    // A subagent says one with no list too: over the box's finished subagents its percent was as near the truth
+    // with none (12 points off in the middle) as a thread's is with one (docs/agents/etas.md "Subagents").
+    return track.steps.length || meta.parentId ? { ...eta, progress } : eta
+  }
+
+  /**
+   * The subagents a thread has out that have a time (docs/agents/etas.md "Subagents"): how many, when the last of
+   * them is due, and the far end of that one's range. Each is timed by `thread`, as any thread is, so the time
+   * counted here is the one its own page shows; a subagent's own subagents are counted into it the same way. One
+   * with no time (no basis yet, stopped on him) says nothing: the thread above keeps its own. Null with none.
+   */
+  private agentsDue(meta: SessionMeta, now: number): NonNullable<KnownWaits['agents']> | null {
+    // Its live subagents are on its own meta (sessions.ts `backgroundOf`). A circle of parents asks no one twice.
+    const ids = meta.background?.agents ?? []
+    if (!ids.length || this.dueFor.has(meta.id) || this.dueFor.size >= 8) return null
+    this.dueFor.add(meta.id)
+    try {
+      const due = { count: 0, until: 0, low: 0, high: 0 }
+      for (const id of ids) {
+        const kid = this.deps.meta(id)
+        if (!kid || kid.archived || kid.parentId !== meta.id || !isWorking(kid.status)) continue
+        const eta = this.thread(kid)
+        if (!eta || eta.at <= now) continue
+        due.count++
+        // The range is the last one's own: the one the thread above is waiting for at the end.
+        if (eta.at >= due.until) Object.assign(due, { until: eta.at, low: eta.low, high: eta.high })
+      }
+      return due.count ? due : null
+    } finally {
+      this.dueFor.delete(meta.id)
+    }
+  }
+
+  /**
+   * The times of a thread's subagents at work, at any depth, by id: what a board's row says on the line of each
+   * (boardDigest.ts). Each is the time its own page shows (`thread`), short. Null with none timed.
+   */
+  agentTimes(meta: SessionMeta): Record<string, AgentEta> | null {
+    const out: Record<string, AgentEta> = {}
+    const seen = new Set([meta.id])
+    const stack = [meta]
+    while (stack.length && seen.size <= 64) {
+      const above = stack.pop()!
+      for (const id of above.background?.agents ?? []) {
+        if (seen.has(id)) continue
+        seen.add(id)
+        const kid = this.deps.meta(id)
+        if (!kid || kid.archived) continue
+        stack.push(kid)
+        const eta = this.thread(kid)
+        if (eta) out[id] = { at: eta.at, asOf: eta.asOf, ...(eta.slip ? { slip: eta.slip } : {}), ...(eta.progress ? { progress: eta.progress } : {}) }
+      }
+    }
+    return Object.keys(out).length ? out : null
+  }
+
+  /** The threads whose subagents are being asked after now (`agentsDue`): a circle of parents asks no one twice. */
+  private readonly dueFor = new Set<string>()
+
+  /**
+   * A thread at rest with its run over and a subagent still out: no work of its own is left to reckon, so its
+   * time is the subagent's, and its percent the work behind it over that and the wait. Held as any time is.
+   */
+  private behindAgents(meta: SessionMeta, track: Track, agents: NonNullable<KnownWaits['agents']>, now: number): ThreadEta {
+    const at = Math.round(agents.until / MIN) * MIN
+    const eta: ThreadEta = { at, low: Math.min(agents.low, at), high: Math.max(agents.high, at), asOf: now, basis: { from: 'history', samples: 0, agents: { count: agents.count, until: at } } }
+    const settled = settle(this.shown.get(meta.id), eta, track.ended ?? 0, now, { floor: at })!
+    this.shown.set(meta.id, settled)
+    this.startShown.delete(meta.id)
+    this.lineShown.delete(meta.id)
+    const worked = workedAt(track, now)
+    const base = { worked: Math.round(worked - Math.max(now - settled.eta.asOf, 0)), total: Math.round(Math.max(worked + (settled.eta.at - now), worked + 1_000)), rate: 1 }
+    const progress = this.heldProgress(meta.id, track.ended ?? 0, base, settled.eta.asOf, settled.eta, now, this.planOf(meta))
+    this.progress.set(meta.id, { progress, asOf: settled.eta.asOf })
+    return track.steps.length || meta.parentId ? { ...settled.eta, progress } : settled.eta
   }
 
   /**
@@ -1982,9 +2101,14 @@ export class Etas {
     return { free: slots.cap - slots.running, others }
   }
 
+  /** The work left by the table a thread of its kind reads: a subagent's from the subagents' trees and their fit (model.ts `SubModel`). */
+  private workLeftOf(facts: WorkFacts): ReturnType<typeof workLeft> {
+    return facts.sub ? workLeft(facts, this.subModel, this.subBlend) : workLeft(facts, this.model, this.blend)
+  }
+
   /** What a thread has left as its row says it: its own tasks'; with no list of its own, the minutes its master gave for it, less what it has worked. */
   private workOf(sessionId: string, facts: WorkFacts): ReturnType<typeof workLeft> {
-    const work = workLeft(facts, this.model, this.blend)
+    const work = this.workLeftOf(facts)
     // A master's own minutes for a thread it planned stand in until the thread has a list of its own.
     const minutes = this.plannedMinutes.get(sessionId)
     return work && minutes && !facts.steps.length ? byMinutes(work, this.masterLength(facts.type, minutes), facts.worked) : work
@@ -2180,7 +2304,8 @@ export class Etas {
 
   /** A row's time (boardDigest.ts): a batch thread's from its batch's look, so one waiting to start has its start; any other thread's own. */
   eta(meta: SessionMeta): ThreadEta | null {
-    if (meta.parentId) return null
+    // A subagent is in no batch of its own: its time is its own.
+    if (meta.parentId) return this.thread(meta)
     if (meta.masterId) {
       const { look } = this.look(meta.masterId)
       this.said(meta.masterId, look, [meta.id])
@@ -2238,7 +2363,8 @@ export class Etas {
   private flushTimer: NodeJS.Timeout | null = null
 
   private touch(sessionIds: readonly string[]): void {
-    for (const id of sessionIds) this.touched.add(id)
+    // A subagent's time is part of the time of every thread above it, and of that thread's row: each is looked at too.
+    for (const id of sessionIds) for (const above of this.lineOf(id)) this.touched.add(above)
     if (this.flushTimer) return
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null

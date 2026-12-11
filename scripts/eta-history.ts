@@ -9,8 +9,12 @@
  * (track.ts REVIEW_ASK_SQL), a tool result its first 40 characters (a TaskCreate result
  * names its "#N" there), a status line its first 80.
  *
- * Run:  bun scripts/eta-history.ts [--db <docket.db>] [--out <traces.jsonl>] [--limit N]
- * Then: bun scripts/eta-replay.ts --traces <traces.jsonl> [--write]
+ * Run:  bun scripts/eta-history.ts [--db <docket.db>] [--out <traces.jsonl>] [--limit N] [--subagents]
+ * Then: bun scripts/eta-replay.ts --traces <traces.jsonl> [--subagents <sub-traces.jsonl>] [--write]
+ *
+ * `--subagents` reads the finished subagents instead (every session with a
+ * parent, at any depth), the same rows of each: its type is its role
+ * (`agent-explorer`, kinds.ts `whoOf`), and `parentId` says it is one.
  */
 import { Database } from 'bun:sqlite'
 import { existsSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs'
@@ -24,7 +28,8 @@ const arg = (name: string, fallback: string): string => {
 
 const dbPath = arg('db', '/srv/agents/temp-code-data/docket.db')
 const coldPath = dbPath.replace(/\.db$/, '-cold.db')
-const outPath = arg('out', '/srv/agents/tmp/t2-eta/traces.jsonl')
+const subagents = process.argv.includes('--subagents')
+const outPath = arg('out', subagents ? '/srv/agents/tmp/t2-eta/sub-traces.jsonl' : '/srv/agents/tmp/t2-eta/traces.jsonl')
 const limit = Number(arg('limit', '0'))
 
 const rowsSql = (table: string): string => `SELECT seq, ts,
@@ -59,14 +64,16 @@ interface SessionRow {
   is_master: number
   plan_path: string | null
   context_1m: number
+  parent_id: string | null
+  agent_type: string | null
 }
 
 const hot = new Database(dbPath, { readonly: true })
 const cold = existsSync(coldPath) ? new Database(coldPath, { readonly: true }) : null
 const sessions = hot
   .query(
-    `SELECT id, provider, model, reasoning, thread_type, status, cold, created_at, master_id, after_id, is_master, plan_path, context_1m FROM sessions
-     WHERE parent_id IS NULL AND thread_type IN ('implementation', 'planning', 'research', 'chat', 'prototype', 'project-plan')
+    `SELECT id, provider, model, reasoning, thread_type, status, cold, created_at, master_id, after_id, is_master, plan_path, context_1m, parent_id, agent_type FROM sessions
+     WHERE ${subagents ? `parent_id IS NOT NULL` : `parent_id IS NULL AND thread_type IN ('implementation', 'planning', 'research', 'chat', 'prototype', 'project-plan')`}
        AND status IN ('idle', 'done') ORDER BY created_at${limit ? ` LIMIT ${limit}` : ''}`
   )
   .all() as SessionRow[]
@@ -110,6 +117,7 @@ for (const [n, s] of sessions.entries()) {
       model: s.model,
       reasoning: s.reasoning,
       type: s.thread_type,
+      ...(s.parent_id ? { parentId: s.parent_id, agentType: s.agent_type ?? 'implementer' } : {}),
       batch: !!s.master_id,
       masterId: s.master_id,
       after: s.after_id,

@@ -4,7 +4,12 @@
  * the threads ran, and prints how far the estimate was from the truth at a
  * quarter, half and three quarters of each thread's working time.
  *
- * Run:  bun scripts/eta-replay.ts [--traces <traces.jsonl>] [--write]
+ * Run:  bun scripts/eta-replay.ts [--traces <traces.jsonl>] [--subagents <sub-traces.jsonl>] [--write] [--write-subs]
+ *   --subagents <file>  plays the finished subagents too (scripts/eta-history.ts --subagents), among the threads
+ *            in the order all began, and scores them in tables of their own. They read and teach trees of their
+ *            own (model.ts `SubModel`), so every row of a thread's tables is the same with and without them.
+ *   --write-subs  puts what the subagents taught (the `sub-` keys) and the weights fitted on them (`subBlend`)
+ *            into seed.json, every other key and the fixture left as they are.
  *   --md <label>  prints the scores as one row of the table in docs/agents/etas.md "How far off it is"
  *   --write  writes src/main/server/eta/seed.json (what the model had
  *            learned by the end, and the blend fitted on every thread) and
@@ -25,6 +30,8 @@ const arg = (name: string, fallback: string): string => {
   return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback
 }
 const write = process.argv.includes('--write')
+const writeSubs = process.argv.includes('--write-subs')
+const subsPath = arg('subagents', '')
 const tracesPath = arg('traces', '/srv/agents/tmp/t2-eta/traces4.jsonl')
 /** How many of the newest threads the fixture holds. */
 const FIXTURE_THREADS = Number(arg('fixture', '300'))
@@ -51,6 +58,17 @@ const table = (title: string, shots: readonly ReplayShot[]): void => {
   )
 }
 
+const subTraces: Trace[] = subsPath
+  ? readFileSync(subsPath, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Trace)
+      .sort((a, b) => a.createdAt - b.createdAt)
+  : []
+/** The subagents that only teach, as the first three tenths of the threads do. */
+const subBurn = Math.floor(subTraces.length * 0.3)
+const sub = { scored: [] as ReplayShot[], starts: [] as ReplayShot[], grid: [] as ReplayShot[], kind: new Map<ReplayShot, string>() }
+
 const model = new Model()
 const burn = Math.floor(traces.length * 0.3)
 const cut = traces.length - FIXTURE_THREADS
@@ -60,10 +78,19 @@ const late: ReplayShot[] = []
 const starts: ReplayShot[] = []
 const grid: ReplayShot[] = []
 const scoredIds = new Set<string>()
-const { rows, walls } = replay(traces, model, {
+const { rows, walls, subRows, subBlend } = replay(traces, model, {
   refit: REFIT,
   walls: batchLooks(traces),
   percent: true,
+  subs: subTraces,
+  subFit: !process.argv.includes('--sub-even'),
+  onSub: (i, shots, _blend, began, pointed) => {
+    if (i < subBurn) return
+    sub.scored.push(...shots)
+    sub.starts.push(...(began ?? []))
+    sub.grid.push(...(pointed ?? []))
+    for (const s of shots) sub.kind.set(s, subTraces[i].agentType ?? 'implementer')
+  },
   onThread: (i, shots, blend, began, pointed) => {
     if (i >= burn) grid.push(...(pointed ?? []))
     if (i === cut && !before) before = { stats: model.dump(), blend }
@@ -120,6 +147,21 @@ percentTable('with a task list', grid.filter((s) => s.listed))
 percentTable('with a task list, an hour or more', grid.filter((s) => s.listed && s.total >= 3_600_000))
 percentTable('with no task list', grid.filter((s) => !s.listed))
 
+if (subTraces.length) {
+  console.log(`\n── Subagents: ${subTraces.length} played among the threads; the first ${subBurn} only teach ──`)
+  table('Every scored subagent run', sub.scored)
+  for (const kind of ['implementer', 'explorer', 'reviewer']) table(`Subagents: ${kind}`, sub.scored.filter((s) => sub.kind.get(s) === kind))
+  table('Subagent runs with a task list', sub.scored.filter((s) => s.listed))
+  table('Subagent runs with no task list', sub.scored.filter((s) => !s.listed))
+  table('Subagent runs of half an hour or more', sub.scored.filter((s) => s.total >= 1_800_000))
+  console.log(`\nSubagents, the start, before a run has worked\nevery run: ${startRow(sub.starts)}`)
+  console.log('\nSubagents, the percent, at every twentieth of each run')
+  percentTable('every subagent run', sub.grid)
+  percentTable('with a task list', sub.grid.filter((s) => s.listed))
+  percentTable('with no task list', sub.grid.filter((s) => !s.listed))
+  percentTable('with no task list, half an hour or more', sub.grid.filter((s) => !s.listed && s.total >= 1_800_000))
+}
+
 const md = arg('md', '')
 if (md) {
   const pct = (x: number): string => `${(x * 100).toFixed(0)}%`
@@ -132,6 +174,17 @@ if (md) {
   console.log(
     `\n| ${md} | ${cells(scored)} | ${cells(long)} | ${(st.medianShare * 100).toFixed(1)}%, said/true ${st.bias.toFixed(2)}, hold ${pct(st.inRange)}; 1 h+: ${(stLong.medianShare * 100).toFixed(1)}%, ${stLong.bias.toFixed(2)}, ${pct(stLong.inRange)} | ${summarize(scored).map((r) => pct(r.inRange)).join(', ')}; 1 h+: ${summarize(long).map((r) => pct(r.inRange)).join(', ')} | x${summarize(scored).map((r) => r.widthFactor.toFixed(1)).join(', ')} | ${summarize(scored).map((r) => pct(r.held)).join(', ')}; 1 h+: ${summarize(long).map((r) => pct(r.held)).join(', ')} | last row: ${(b.medianShare * 100).toFixed(1)}% (${b.medianMinutes.toFixed(0)} min), said/true ${b.bias.toFixed(2)}, hold ${pct(b.inRange)}, done by held ${pct(b.held)}; every thread done: ${(d.medianShare * 100).toFixed(1)}% (${d.medianMinutes.toFixed(0)} min), ${d.bias.toFixed(2)}, ${pct(d.inRange)}, ${pct(d.held)} (${b.looks} looks) |`
   )
+}
+
+if (writeSubs && subTraces.length) {
+  const file = join(import.meta.dir, '../src/main/server/eta/seed.json')
+  const seed = JSON.parse(readFileSync(file, 'utf8')) as { stats: Stats; subBlend?: Blend | null; subagents?: number }
+  // Only the subagents' own trees: every key a thread reads stays as the seed had it. Their minutes' level is
+  // not seeded either, as a thread's is not (below).
+  const taught = Object.entries(model.dump()).filter(([key]) => key.startsWith('sub-') && !key.startsWith('sub-ratio'))
+  const stats = Object.fromEntries([...Object.entries(seed.stats).filter(([key]) => !key.startsWith('sub-')), ...taught].sort(([a], [b]) => (a < b ? -1 : 1)))
+  writeFileSync(file, `${JSON.stringify({ ...seed, subagents: subTraces.length, subBlend: fitBlend(subRows) ?? subBlend, stats })}\n`)
+  console.log(`wrote ${taught.length} subagent keys and their blend into seed.json`)
 }
 
 if (write) {

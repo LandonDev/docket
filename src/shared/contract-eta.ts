@@ -34,7 +34,9 @@ export const EtaBasisSchema = z.object({
   ratio: z.number().optional(),
   waits: z.array(EtaWaitSchema).optional(),
   /** its review has no round limit: the far end of the range (`high`) was widened by this many ms for it. Not doubt about the time: a reader of the spread takes it off */
-  noLimit: z.number().int().optional()
+  noLimit: z.number().int().optional(),
+  /** the time waits for subagents the thread has out: how many of them have a time, and when the last is due. Absent where its own work ends later than they do */
+  agents: z.object({ count: z.number().int(), until: z.number().int() }).optional()
 })
 export type EtaBasis = z.infer<typeof EtaBasisSchema>
 
@@ -121,6 +123,19 @@ export const ThreadEtaSchema = EtaSchema.extend({
   progress: EtaProgressSchema.optional()
 })
 export type ThreadEta = z.infer<typeof ThreadEtaSchema>
+
+/**
+ * A subagent's time, short, for its line under its thread's row on a board (docs/agents/etas.md "Subagents"): when
+ * its result is expected, and what its percent is made of (`percentOf(progress, asOf, now)`).
+ */
+export const AgentEtaSchema = z.object({
+  at: z.number().int(),
+  asOf: z.number().int(),
+  /** as `Eta.slip` */
+  slip: z.number().int().optional(),
+  progress: EtaProgressSchema.optional()
+})
+export type AgentEta = z.infer<typeof AgentEtaSchema>
 
 /** A thread's time, short, on its own meta: its header, the rail, a notice. */
 export const MetaEtaSchema = z.object({

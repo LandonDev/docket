@@ -3012,19 +3012,30 @@ public struct EtaBasis: Codable, Hashable, Sendable {
             }
         }
     }
+    public struct Agents: Codable, Hashable, Sendable {
+        public let count: Int
+        public let until: Int
+
+        public init(count: Int, until: Int) {
+            self.count = count
+            self.until = until
+        }
+    }
 
     public let from: From
     public let samples: Int
     public let ratio: Double?
     public let waits: [EtaWait]?
     public let noLimit: Int?
+    public let agents: Agents?
 
-    public init(from: From, samples: Int, ratio: Double? = nil, waits: [EtaWait]? = nil, noLimit: Int? = nil) {
+    public init(from: From, samples: Int, ratio: Double? = nil, waits: [EtaWait]? = nil, noLimit: Int? = nil, agents: Agents? = nil) {
         self.from = from
         self.samples = samples
         self.ratio = ratio
         self.waits = waits
         self.noLimit = noLimit
+        self.agents = agents
     }
 }
 
@@ -3585,6 +3596,33 @@ public struct BoardDigest: Codable, Hashable, Sendable {
             self.finish = finish
         }
     }
+    public struct Agent: Codable, Hashable, Sendable {
+        public struct Progress: Codable, Hashable, Sendable {
+            public let worked: Int
+            public let total: Int
+            public let rate: Int
+            public let floor: Int?
+
+            public init(worked: Int, total: Int, rate: Int, floor: Int? = nil) {
+                self.worked = worked
+                self.total = total
+                self.rate = rate
+                self.floor = floor
+            }
+        }
+
+        public let at: Int
+        public let asOf: Int
+        public let slip: Int?
+        public let progress: Progress?
+
+        public init(at: Int, asOf: Int, slip: Int? = nil, progress: Progress? = nil) {
+            self.at = at
+            self.asOf = asOf
+            self.slip = slip
+            self.progress = progress
+        }
+    }
 
     public let todos: [Todo]?
     public let last: String?
@@ -3597,8 +3635,9 @@ public struct BoardDigest: Codable, Hashable, Sendable {
     public let looks: Looks?
     public let eta: ThreadEta?
     public let past: Past?
+    public let agents: [String: Agent]?
 
-    public init(todos: [Todo]? = nil, last: String? = nil, state: String? = nil, question: String? = nil, failure: String? = nil, since: Int? = nil, stateAt: Int? = nil, wait: BoardWait? = nil, looks: Looks? = nil, eta: ThreadEta? = nil, past: Past? = nil) {
+    public init(todos: [Todo]? = nil, last: String? = nil, state: String? = nil, question: String? = nil, failure: String? = nil, since: Int? = nil, stateAt: Int? = nil, wait: BoardWait? = nil, looks: Looks? = nil, eta: ThreadEta? = nil, past: Past? = nil, agents: [String: Agent]? = nil) {
         self.todos = todos
         self.last = last
         self.state = state
@@ -3610,6 +3649,7 @@ public struct BoardDigest: Codable, Hashable, Sendable {
         self.looks = looks
         self.eta = eta
         self.past = past
+        self.agents = agents
     }
 }
 

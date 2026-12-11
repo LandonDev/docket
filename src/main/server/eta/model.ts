@@ -97,6 +97,50 @@ export class Model {
 
 const round = (x: number): number => Math.round(x * 1e4) / 1e4
 
+/** The key a subagent's sample is kept under: a tree of its own beside the root threads' (`sub-step/build/opus`). */
+export const subKey = (key: string): string => `sub-${key}`
+
+/**
+ * The table as a subagent reads it (docs/agents/etas.md "Subagents"). A
+ * subagent's lengths are kept in trees of their own (`subKey`): its steps,
+ * its runs, how its minutes run and how the answer has missed are no
+ * sample of a root thread's, so nothing a subagent does moves a root
+ * thread's time. Read, a key answers from the subagents' tree, pulled
+ * toward the root threads' reading of the same key by how few samples the
+ * subagents' tree has (SHRINK), so a host that has timed no subagent yet
+ * starts from what it knows of threads. A count (`get`: how the answer
+ * has missed, how a model's minutes run) is the subagents' own alone: a
+ * root thread's lean is no lean of a subagent's.
+ */
+export class SubModel extends Model {
+  constructor(private readonly base: Model) {
+    super()
+  }
+
+  override add(key: string, value: number, weight = 1): void {
+    this.base.add(subKey(key), value, weight)
+  }
+
+  override get(key: string): Stat | undefined {
+    return this.base.get(subKey(key))
+  }
+
+  override read(key: string): { median: number; sd: number; n: number } | null {
+    const own = this.base.read(subKey(key))
+    const root = this.base.read(key)
+    if (!own || !root) return own ?? (root ? { ...root, n: 0 } : null)
+    const n = this.base.get(subKey(key.split('/')[0]))?.n ?? 0
+    const w = n / (n + SHRINK)
+    const mean = Math.log(root.median) + (Math.log(own.median) - Math.log(root.median)) * w
+    const variance = root.sd * root.sd + (own.sd * own.sd - root.sd * root.sd) * w
+    return { median: Math.exp(mean), sd: Math.sqrt(Math.max(variance, 0.01)), n: own.n }
+  }
+
+  override dump(): Stats {
+    return this.base.dump()
+  }
+}
+
 // ── the log-normal's two functions ───────────────────────────────────
 
 /** The standard normal's cumulative distribution (Abramowitz and Stegun 7.1.26, within 1.5e-7). */

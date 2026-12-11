@@ -149,7 +149,7 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
   const kept = rows<{ at: number }>(db, `SELECT MIN(at) AS at FROM eta_boots`)[0]?.at
   const span = kept ? (now - Math.max(kept, since)) / DAY : 0
   // The percent: each look at which a run was said one, beside where the run truly was.
-  const looks = rows<{ session_id: string; started_at: number; said: number; truth: number }>(db, `SELECT session_id, started_at, said, truth FROM eta_percent WHERE ended_at >= ? AND ended_at <= ?`, since, now)
+  const looks = rows<{ session_id: string; started_at: number; said: number; truth: number }>(db, `SELECT session_id, started_at, said, truth FROM eta_percent WHERE ended_at >= ? AND ended_at <= ?${subColumn(db) ? ' AND sub = 0' : ''}`, since, now)
   const percent = {
     // A run is a thread and when it began: two of one thread may end at one recorded instant.
     runs: new Set(looks.map((l) => `${l.session_id}\u0000${l.started_at}`)).size,
@@ -164,4 +164,13 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
   // A host from before it kept a record says nothing of it, which is not "none".
   const has = (...tables: string[]): boolean => rows<{ n: number }>(db, `SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${tables.map(() => '?').join(', ')})`, ...tables)[0]?.n === tables.length
   return { days, own, board, bootsPerDay: span >= 1 ? boots.length / span : null, ...(has('eta_asks', 'eta_restates') ? { restate } : {}), ...(has('eta_percent') ? { percent } : {}) }
+}
+
+/** Whether the percent's table says which looks were a subagent's (host.ts adds the column): the report is of root threads. */
+function subColumn(db: ReportDb): boolean {
+  try {
+    return (db.prepare(`SELECT count(*) AS n FROM pragma_table_info('eta_percent') WHERE name = 'sub'`).all() as { n: number }[])[0]?.n === 1
+  } catch {
+    return false
+  }
 }

@@ -94,6 +94,34 @@ describe('a thread time', () => {
     expect(threadEta({ now: NOW, status: 'queued', work: work(45), steps: [] })).toBeNull()
   })
 
+  it('is no sooner than a subagent the thread has out, and says so only where the time is that one', () => {
+    const agents = { count: 2, until: NOW + 90 * MIN, low: NOW + 70 * MIN, high: NOW + 150 * MIN }
+    const eta = threadEta({ now: NOW, status: 'running', work: work(60), steps, waits: { agents } })!
+    expect(eta.at).toBe(NOW + 90 * MIN)
+    expect(eta.high).toBe(NOW + 150 * MIN)
+    expect(eta.basis.agents).toEqual({ count: 2, until: NOW + 90 * MIN })
+    // No step ends after the result, and none is moved by the wait.
+    expect(eta.steps!.map((s) => s.at)).toEqual([NOW + 24 * MIN, NOW + 57 * MIN])
+    // A subagent due before its own work ends is no part of its time.
+    const sooner = threadEta({ now: NOW, status: 'running', work: work(60), steps, waits: { agents: { ...agents, until: NOW + 20 * MIN } } })!
+    expect(sooner.at).toBe(NOW + 60 * MIN)
+    expect(sooner.basis.agents).toBeUndefined()
+    // One whose time has passed says nothing.
+    expect(threadEta({ now: NOW, status: 'running', work: work(60), steps, waits: { agents: { ...agents, until: NOW - MIN } } })!.at).toBe(NOW + 60 * MIN)
+  })
+
+  it('starts what is left of a run at rest behind a subagent when that one is due', () => {
+    const agents = { count: 1, until: NOW + 30 * MIN, low: NOW + 20 * MIN, high: NOW + 50 * MIN }
+    const eta = threadEta({ now: NOW, status: 'idle', work: work(10), steps, waits: { agents } })!
+    expect(eta.at).toBe(NOW + 40 * MIN)
+    expect(eta.basis.agents).toEqual({ count: 1, until: NOW + 30 * MIN })
+    // At rest with no subagent out it has no time, as before.
+    expect(threadEta({ now: NOW, status: 'idle', work: work(10), steps })).toBeNull()
+    expect(earliest({ now: NOW, status: 'idle', waits: { agents } })).toBe(NOW + 30 * MIN)
+    expect(earliest({ now: NOW, status: 'running', waits: { agents, gate: { ahead: 1, each: 10 * MIN } } })).toBe(NOW + 30 * MIN)
+    expect(earliest({ now: NOW, status: 'running', waits: { agents: { ...agents, until: NOW + 5 * MIN }, gate: { ahead: 1, each: 10 * MIN } } })).toBe(NOW + 20 * MIN)
+  })
+
   it('never puts a time in the past, nor a step after the result', () => {
     const eta = threadEta({ now: NOW, status: 'running', work: work(0.1), steps })!
     expect(eta.at).toBeGreaterThan(NOW)

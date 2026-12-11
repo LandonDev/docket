@@ -52,15 +52,31 @@ export interface Who {
   harness?: string
   /** it is a master: at the start its runs are read apart from a chat's (a kickoff, then the wakes) */
   master?: boolean
+  /** it is a subagent: its lengths are kept and read in trees of their own (model.ts `SubModel`) */
+  sub?: boolean
 }
 
-export const whoOf = (meta: { threadType?: string | null; model?: string | null; reasoning?: string | null; masterId?: string | null; provider?: string | null; isMaster?: boolean | null }): Who => ({
-  type: meta.threadType ?? 'chat',
+/** A subagent's type is its role: `agent-explorer`, `agent-reviewer`, `agent-implementer`, `agent-orchestrator`. */
+export const agentKind = (agentType?: string | null): string => `agent-${agentType || 'implementer'}`
+
+export const whoOf = (meta: {
+  threadType?: string | null
+  model?: string | null
+  reasoning?: string | null
+  masterId?: string | null
+  provider?: string | null
+  isMaster?: boolean | null
+  parentId?: string | null
+  agentType?: string | null
+}): Who => ({
+  type: meta.parentId ? agentKind(meta.agentType) : (meta.threadType ?? 'chat'),
   family: familyOf(meta.model ?? ''),
   tier: tierOf(meta.model ?? '', meta.reasoning),
-  batch: !!meta.masterId,
+  // A subagent is in no batch of its own: the thread above it is.
+  batch: !meta.parentId && !!meta.masterId,
   ...(meta.provider ? { harness: meta.provider } : {}),
-  ...(meta.isMaster ? { master: true } : {})
+  ...(meta.isMaster ? { master: true } : {}),
+  ...(meta.parentId ? { sub: true } : {})
 })
 
 export { ESTIMATE_MAX_MINUTES, estimateIn, minutesIn, stripEstimate } from '@shared/estimate'

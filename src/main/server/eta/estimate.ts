@@ -24,6 +24,10 @@ export interface KnownWaits {
    *  wait there than landings like it usually take (host.ts `lineWait`), and how many runs are on the queue now;
    *  `step`: the place in its list of the task that names the landing, which ends that much later, as do those after it */
   line?: { ms: number; ahead: number; step?: number } | null
+  /** the subagents it has out that have a time (host.ts `agentsDue`): how many, when the last of them is due and
+   *  that one's own range. Its own result comes no sooner: at work, the time is the later of the two;
+   *  at rest behind them (its turn over, their report still to come), what is left of its run begins then */
+  agents?: { count: number; until: number; low: number; high: number } | null
 }
 
 export interface ThreadNow {
@@ -63,7 +67,12 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
   } else if (t.status === 'queued' && t.waits?.start) {
     base = Math.max(now, t.waits.start.at)
     waits.push({ ...t.waits.start.wait, ms: Math.max(base - now, 0) })
+  } else if (t.status === 'idle' && t.waits?.agents && t.waits.agents.until > now) {
+    // At rest behind a subagent: its run goes on when that one reports.
+    base = t.waits.agents.until
   } else return null
+  // A subagent it has out: its own result comes no sooner than that one's.
+  const agents = t.waits?.agents && t.waits.agents.until > now ? t.waits.agents : null
 
   // The line at the merge queue, for a landing still to come: on top of the work, which has a usual landing in it.
   const line = isWorking(t.status) && !floor && t.waits?.line && t.waits.line.ms >= MIN ? t.waits.line : null
@@ -79,7 +88,10 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
   const delay = untilLand !== undefined ? Math.max(floor - untilLand, 0) : 0
   // With tasks after it, they carry the delay to the result; with none, the result rides with the landing's answer.
   const followed = untilLand !== undefined && landing < open.length - 1
-  const left = (followed ? work.left + delay : Math.max(work.left, floor)) + queue
+  const own = (followed ? work.left + delay : Math.max(work.left, floor)) + queue
+  // Behind a subagent due later than its own work would end, the result is due with that one.
+  const behind = !!agents && base + own < agents.until
+  const left = behind ? agents.until - base : own
   const at = minute(base + left)
   // A step's time never passes the result's, and the last step with a wait under it ends with the wait.
   const steps = open.slice(0, ETA_STEPS_MAX).map(({ s, index }, i) => {
@@ -110,9 +122,17 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
     low: minute(base + Math.max(work.low, floor * 0.8)),
     // The no-limit allowance goes on last: past any wait, and never taken up by the gate's floor. The line at the
     // merge queue moves the far end with the time; the near end stays, since a line may be gone by then.
-    high: Math.max(minute(base + Math.max(work.high, floor * 1.3) + queue + (work.allowance ?? 0)), at),
+    high: Math.max(minute(base + Math.max(work.high, floor * 1.3) + queue + (work.allowance ?? 0)), behind ? minute(agents.high) : 0, at),
     asOf: now,
-    basis: { from: work.from, samples: work.samples, ...(work.ratio !== undefined ? { ratio: Math.round(work.ratio * 100) / 100 } : {}), ...(waits.length ? { waits } : {}), ...(work.allowance ? { noLimit: work.allowance } : {}) },
+    basis: {
+      from: work.from,
+      samples: work.samples,
+      ...(work.ratio !== undefined ? { ratio: Math.round(work.ratio * 100) / 100 } : {}),
+      ...(waits.length ? { waits } : {}),
+      ...(work.allowance ? { noLimit: work.allowance } : {}),
+      // Said only where the time is the subagent's: a subagent due sooner than its own work is no part of it.
+      ...(agents && (behind || base > now) ? { agents: { count: agents.count, until: minute(agents.until) } } : {})
+    },
     ...(current ? { step: { name: current.name, ...(current.at !== undefined ? { at: current.at } : {}) } } : {}),
     ...(steps.length ? { steps } : {}),
     ...(open.length > ETA_STEPS_MAX ? { more: open.length - ETA_STEPS_MAX } : {}),
@@ -126,15 +146,17 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
  * ahead on the merge queue and its own, a limit's reset, its start. 0 with none.
  */
 export function earliest(t: Pick<ThreadNow, 'now' | 'status' | 'waits'>): number {
+  // A subagent it has out: no sooner than that one is due.
+  const agents = t.waits?.agents && t.waits.agents.until > t.now ? minute(t.waits.agents.until) : 0
   if (isWorking(t.status)) {
     const gate = t.waits?.gate
-    if (!gate || !(gate.each > 0) || !(gate.ahead > 0 || gate.running !== undefined)) return 0
+    if (!gate || !(gate.each > 0) || !(gate.ahead > 0 || gate.running !== undefined)) return agents
     const own = gate.running === undefined ? gate.each : Math.max(gate.each - gate.running, gate.each * 0.2)
-    return minute(t.now + (gate.aheadMs ?? gate.ahead * gate.each) + own)
+    return Math.max(minute(t.now + (gate.aheadMs ?? gate.ahead * gate.each) + own), agents)
   }
   const until = t.waits?.limit?.until
   if (until !== undefined && until !== null) return minute(Math.max(t.now, until))
-  return t.status === 'queued' && t.waits?.start ? minute(Math.max(t.now, t.waits.start.at)) : 0
+  return t.status === 'queued' && t.waits?.start ? minute(Math.max(t.now, t.waits.start.at)) : agents
 }
 
 /** The middle and spread (of logs) of what is left, read back off a time and the far end of its range (work.ts `RANGE_UP_Z`), less what a review with no round limit widened it by. */

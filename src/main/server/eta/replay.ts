@@ -1,5 +1,5 @@
 import { whoOf, type Who } from './kinds'
-import type { Model } from './model'
+import { SubModel, type Model } from './model'
 import { outlook, type Length, type OutlookChild } from './outlook'
 import { foldReviewer, foldTrack, isWorking, newTrack, strideOf, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, fitBlend, landingKey, levelKey, phaseKey, restateKey, ratioKey, runKey, shareSample, START_MIN_MS, startKey, startLength, stepKey, workLeft, type Blend, type BlendRow, type WorkFacts } from './work'
@@ -34,6 +34,9 @@ export interface Trace {
   /** the reasoning effort it ran at */
   reasoning?: string
   type: string | null
+  /** a subagent (scripts/eta-history.ts --subagents): the thread that spawned it, and its role (kinds.ts `agentKind`) */
+  parentId?: string | null
+  agentType?: string | null
   createdAt: number
   /** each reviewer spawned under it: when, and how long it ran */
   reviews: [number, number][]
@@ -193,13 +196,15 @@ export type WallShot =
 
 export function scoreThread(
   trace: Trace,
-  model: Model,
+  table: Model,
   blend: Blend | null,
   points: readonly number[] = REPLAY_POINTS,
   /** moments of the wall clock to ask it at as well, for its batch */
   walls: readonly number[] = []
 ): { shots: ReplayShot[]; walls: WallShot[]; endedAt: number; teach: () => void } {
-  const ctx = whoOf({ threadType: trace.type, model: trace.model, reasoning: trace.reasoning, masterId: trace.masterId, provider: trace.provider, isMaster: trace.master })
+  const ctx = whoOf({ threadType: trace.type, model: trace.model, reasoning: trace.reasoning, masterId: trace.masterId, provider: trace.provider, isMaster: trace.master, parentId: trace.parentId, agentType: trace.agentType })
+  // A subagent reads and teaches the table through its own trees, as on the host (model.ts `SubModel`).
+  const model = ctx.sub ? new SubModel(table) : table
   // First pass: where each run ended and how long it worked.
   const { ends, facts } = runsOf(trace)
   const shots: ReplayShot[] = []
@@ -381,25 +386,54 @@ export function replay(
     percent?: boolean
     /** the moments each thread is asked at for its batch, by thread id (`batchLooks`) */
     walls?: ReadonlyMap<string, readonly number[]>
+    /**
+     * Finished subagents, played among the threads in the order all of them began (docs/agents/etas.md
+     * "Subagents"). Each reads and teaches the subagents' own trees of the same table, so no answer for a thread
+     * is another for their being played: a thread's rows are scored as they were. `subBlend`: the weights their
+     * two readings are put together by (null: an even hand), fitted again every `refit` subagents on those before
+     * when `subFit`.
+     */
+    subs?: readonly Trace[]
+    subBlend?: Blend | null
+    subFit?: boolean
+    onSub?: (i: number, shots: ReplayShot[], blend: Blend | null, starts?: ReplayShot[], grid?: ReplayShot[]) => void
   } = {}
-): { shots: ReplayShot[]; starts: ReplayShot[]; walls: WallShot[]; rows: BlendRow[]; blend: Blend | null } {
+): { shots: ReplayShot[]; starts: ReplayShot[]; walls: WallShot[]; rows: BlendRow[]; blend: Blend | null; subRows: BlendRow[]; subBlend: Blend | null } {
   let blend = opts.blend ?? null
+  let subBlend = opts.subBlend ?? null
+  const subRows: BlendRow[] = []
+  const subs = [...(opts.subs ?? [])].sort((a, b) => a.createdAt - b.createdAt)
+  let nextSub = 0
   const rows: BlendRow[] = []
   const shots: ReplayShot[] = []
   const starts: ReplayShot[] = []
   const walls: WallShot[] = []
   const ordered = [...traces].sort((a, b) => a.createdAt - b.createdAt)
   // The threads still out, soonest to end first, each holding what it will teach.
-  const out: { endedAt: number; teach: () => void; rows: BlendRow[] }[] = []
+  const out: { endedAt: number; teach: () => void; rows: BlendRow[]; sub?: boolean }[] = []
   const settle = (until: number): void => {
     out.sort((a, b) => a.endedAt - b.endedAt)
     while (out.length && out[0].endedAt <= until) {
       const done = out.shift()!
       done.teach()
-      rows.push(...done.rows)
+      ;(done.sub ? subRows : rows).push(...done.rows)
+    }
+  }
+  const asks = [...new Set([...REPLAY_POINTS, ...(opts.refit ? FIT_POINTS : []), ...(opts.percent ? PERCENT_POINTS : [])].map((p) => Math.round(p * 1e6) / 1e6))].sort((a, b) => a - b)
+  /** The subagents that began by `until`, each played as a thread is: asked, then held until it has ended. */
+  const playSubs = (until: number): void => {
+    for (; nextSub < subs.length && subs[nextSub].createdAt <= until; nextSub++) {
+      const trace = subs[nextSub]
+      settle(trace.createdAt)
+      if (opts.subFit && opts.refit && nextSub > 0 && nextSub % opts.refit === 0) subBlend = fitBlend(subRows) ?? subBlend
+      const got = scoreThread(trace, model, subBlend, [START_POINT, ...asks])
+      const scored = got.shots.filter((s) => at(REPLAY_POINTS, s.point))
+      out.push({ endedAt: got.endedAt, teach: got.teach, rows: opts.refit ? got.shots.filter((s) => at(FIT_POINTS, s.point)).map(rowOf) : [], sub: true })
+      opts.onSub?.(nextSub, scored, subBlend, got.shots.filter((s) => s.point === START_POINT), opts.percent ? got.shots.filter((s) => at(PERCENT_POINTS, s.point)) : undefined)
     }
   }
   ordered.forEach((trace, i) => {
+    playSubs(trace.createdAt)
     settle(trace.createdAt)
     if (opts.refit && i > 0 && i % opts.refit === 0) blend = fitBlend(rows) ?? blend
     opts.onThread?.(i, [], blend)
@@ -413,8 +447,9 @@ export function replay(
     out.push({ endedAt: got.endedAt, teach: got.teach, rows: opts.refit ? got.shots.filter((s) => FIT_POINTS.some((p) => Math.abs(p - s.point) < 1e-6)).map(rowOf) : [] })
     opts.onThread?.(i, scored, blend, began, opts.percent ? got.shots.filter((s) => at(PERCENT_POINTS, s.point)) : undefined)
   })
+  playSubs(Infinity)
   settle(Infinity)
-  return { shots, starts, walls, rows, blend }
+  return { shots, starts, walls, rows, blend, subRows, subBlend }
 }
 
 // ── the batch's finish against the truth ─────────────────────────────

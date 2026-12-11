@@ -51,6 +51,8 @@ export interface WorkFacts {
   words?: number
   /** it is a master (kinds.ts `Who`) */
   master?: boolean
+  /** it is a subagent (kinds.ts `Who.sub`): no review or landing is counted after its list, and it waits in no merge queue */
+  sub?: boolean
   /** messages that reached the run while it worked */
   steers: number
   /** a merge_branch call is out */
@@ -341,6 +343,8 @@ const TAIL_MOST = 0.9
  * parts take, which the listed steps give up.
  */
 export function tailOf(f: WorkFacts, model: Model, left: number): { tail: TailLeft; share: number } | null {
+  // A subagent's result is its report to the thread above: it has no review and no landing of its own to count.
+  if (f.sub) return null
   const p = phasesLeft(f, model, true)
   if (!p) return null
   // A call to land is out now; or one was made and refused, and the thread works toward the next.

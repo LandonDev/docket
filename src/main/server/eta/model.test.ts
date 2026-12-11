@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { leftOf, Model, phi, phiInv, SEED_WEIGHT } from './model'
+import { leftOf, Model, phi, phiInv, SEED_WEIGHT, SubModel, subKey } from './model'
 
 const MIN = 60_000
 
@@ -83,5 +83,45 @@ describe('the log-normal', () => {
   it('gives the low and high ends either side of the middle', () => {
     expect(leftOf(10 * MIN, 0.8, 5 * MIN, 0.1)).toBeLessThan(leftOf(10 * MIN, 0.8, 5 * MIN, 0.5))
     expect(leftOf(10 * MIN, 0.8, 5 * MIN, 0.9)).toBeGreaterThan(leftOf(10 * MIN, 0.8, 5 * MIN, 0.5))
+  })
+})
+
+describe('the table as a subagent reads it', () => {
+  it('teaches trees of its own: nothing a subagent adds is a sample of a thread key', () => {
+    const base = new Model()
+    for (let i = 0; i < 20; i++) base.add('step/build/opus', 30 * MIN)
+    const before = JSON.stringify(base.get('step/build/opus'))
+    const sub = new SubModel(base)
+    sub.add('step/build/opus', 4 * MIN)
+    expect(JSON.stringify(base.get('step/build/opus'))).toBe(before)
+    expect(base.get(subKey('step/build/opus'))!.n).toBe(1)
+    expect(base.get('sub-step')!.n).toBe(1)
+  })
+
+  it('reads from what threads have run until subagents have run, then from the subagents', () => {
+    const base = new Model()
+    for (let i = 0; i < 200; i++) base.add('step/build/opus', 30 * MIN)
+    const sub = new SubModel(base)
+    // No subagent yet: the threads' reading, behind which no sample of a subagent stands.
+    expect(sub.read('step/build/opus')!.median / MIN).toBeCloseTo(30, 1)
+    expect(sub.read('step/build/opus')!.n).toBe(0)
+    sub.add('step/build/opus', 4 * MIN)
+    const one = sub.read('step/build/opus')!.median / MIN
+    expect(one).toBeLessThan(30)
+    expect(one).toBeGreaterThan(20)
+    for (let i = 0; i < 80; i++) sub.add('step/build/opus', 4 * MIN)
+    expect(sub.read('step/build/opus')!.median / MIN).toBeLessThan(5)
+    // A key no thread has is the subagents' alone.
+    sub.add('run/agent-explorer/opus/t1', 6 * MIN)
+    expect(sub.read('run/agent-explorer/opus/t1')!.median / MIN).toBeCloseTo(6, 1)
+  })
+
+  it('counts only what subagents were judged by: a thread lean is no lean of a subagent', () => {
+    const base = new Model()
+    for (let i = 0; i < 50; i++) base.add('calib/list/a', 1.4)
+    const sub = new SubModel(base)
+    expect(sub.get('calib/list/a')).toBeUndefined()
+    sub.add('calib/list/a', 0.8)
+    expect(sub.get('calib/list/a')!.n).toBe(1)
   })
 })
