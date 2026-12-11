@@ -229,7 +229,7 @@ export interface CrossHostThreadsDeps {
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull'>>
+    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** How to send on the link to a host, while it is up: the reply path of a `peer.call` served here. */
@@ -625,13 +625,11 @@ export class CrossHostThreads {
     return this.liveIdsOf(envId).size
   }
 
+  /** Read on each scheduler pass and each facts snapshot: the rows as the index holds them (`listRaw`), since a
+   *  status needs no decoration and `list` decorates every thread; the owner mark only for a live one. */
   private liveIdsOf(envId: string): Set<string> {
-    return new Set(
-      this.deps.registry
-        .list()
-        .filter((m) => LIVE_STATUSES.has(m.status) && this.ownerOf(m.id) === envId)
-        .map((m) => m.id)
-    )
+    const rows = this.deps.registry.listRaw?.() ?? this.deps.registry.list()
+    return new Set(rows.filter((m) => LIVE_STATUSES.has(m.status) && this.ownerOf(m.id) === envId).map((m) => m.id))
   }
 
   /** Threads a host may have live here at once when this host has no Mac bridge cap: `crossHost.maxThreads.<envId>`, default 4. */

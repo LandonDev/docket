@@ -66,7 +66,7 @@ export const CONTRACT_VERSION = 1
  *  `BRIDGE_FORWARD_FEATURE`).
  *  `copy.there`: it takes `ui.open` and `copy.piece`, Open on… and Copy to… (lane N6, shared/copyThere.ts).
  *  `resume.push`: a dial that names the shown thread gets its page pushed after hello (shared/resumeAsk.ts). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', 'copy.there', 'resume.push'] as const
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', 'copy.there', 'resume.push', 'relay.rawFrames'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without

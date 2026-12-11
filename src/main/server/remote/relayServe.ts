@@ -182,6 +182,8 @@ export interface RelayServerDeps {
   attach: (ws: RelaySocket, principal: Principal & { kind: 'remote' }) => void
   /** How to send on the link to a host, while it is up. */
   link: (envId: string) => LinkRequest | null
+  /** Whether the link's hello lists `relay.rawFrames` (HOST_FEATURES): frames go to it as text, never parsed here. */
+  rawFrames?: (envId: string) => boolean
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   presence: PresenceSource
@@ -282,7 +284,8 @@ export class RelayServer {
           (frames, batchSeq) =>
             request(
               'relay.frames',
-              { from: this.deps.environmentId, socketId: a.socketId, batchSeq, frames: frames.map((f) => JSON.parse(f) as unknown) },
+              // A carrier that takes raw frames gets each frame's text as attach wrote it, sent on as it is (relay.ts onFrames).
+              { from: this.deps.environmentId, socketId: a.socketId, batchSeq, frames: this.deps.rawFrames?.(env.id) ? frames : frames.map((f) => JSON.parse(f) as unknown) },
               { timeoutMs: RELAY_CALL_MS }
             ).then(() => undefined),
           () => void this.tellClosed(env.id, a.socketId, 'backpressure'),

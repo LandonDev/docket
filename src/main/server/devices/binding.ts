@@ -112,8 +112,34 @@ export class DeviceBindings {
     this.log = deps.log ?? ((line) => console.log(`[devices] ${line}`))
   }
 
+  /**
+   * Every row by env id, in created order: read once and dropped on each write here, since the box asks a socket's
+   * binding on every frame (index.ts `callerRefusal`). Inside a transaction it reads the table and keeps nothing, so a
+   * rollback leaves no row behind. Nothing else writes the table (`forget` for a test that does).
+   */
+  private cache: Map<string, BindingRow> | null = null
+
+  private rows(): Map<string, BindingRow> {
+    if (this.cache) return this.cache
+    const all = this.db.prepare(`SELECT * FROM device_bindings ORDER BY created_at`).all() as unknown as BindingRow[]
+    const rows = new Map(all.map((r) => [r.env_id, r]))
+    if (!this.db.isTransaction) this.cache = rows
+    return rows
+  }
+
+  /** Runs a write to the table and drops the rows read before it. */
+  private run(sql: string, ...params: (string | number | null)[]): number {
+    this.cache = null
+    return Number(this.db.prepare(sql).run(...params).changes)
+  }
+
+  /** Drops the rows held, for a write that did not come through here. */
+  forget(): void {
+    this.cache = null
+  }
+
   private row(envId: string): BindingRow | null {
-    return (this.db.prepare(`SELECT * FROM device_bindings WHERE env_id = ?`).get(envId) as BindingRow | undefined) ?? null
+    return this.rows().get(envId) ?? null
   }
 
   get(envId: string): DeviceBinding | null {
@@ -121,13 +147,15 @@ export class DeviceBindings {
     return r ? bindingOf(r) : null
   }
 
+  /** The newest binding of a key. */
   byKey(keyId: string): DeviceBinding | null {
-    const r = this.db.prepare(`SELECT * FROM device_bindings WHERE key_id = ? ORDER BY created_at DESC LIMIT 1`).get(keyId) as BindingRow | undefined
-    return r ? bindingOf(r) : null
+    let newest: BindingRow | null = null
+    for (const r of this.rows().values()) if (r.key_id === keyId && (!newest || r.created_at >= newest.created_at)) newest = r
+    return newest ? bindingOf(newest) : null
   }
 
   list(): DeviceBinding[] {
-    return (this.db.prepare(`SELECT * FROM device_bindings ORDER BY created_at`).all() as unknown as BindingRow[]).map(bindingOf)
+    return [...this.rows().values()].map(bindingOf)
   }
 
   /** True only for an active or stopped binding. */
@@ -171,7 +199,7 @@ export class DeviceBindings {
       const same = prior.key_id === params.keyId && prior.sign_public === params.identity.signPublic && prior.seal_public === params.identity.sealPublic && prior.generation === params.generation
       if (!same) return { ok: false, error: `${params.envId} is bound under another key, identity or generation` }
       if (prior.state === 'pending') {
-        this.db.prepare(`UPDATE device_bindings SET state = 'active', name = ? WHERE env_id = ? AND state = 'pending'`).run(params.name, params.envId)
+        this.run(`UPDATE device_bindings SET state = 'active', name = ? WHERE env_id = ? AND state = 'pending'`, params.name, params.envId)
         this.log(`${params.envId} (${params.name}) allowed, key ${params.keyId}, generation ${params.generation}`)
       }
       return { ok: true, binding: this.get(params.envId)! }
@@ -185,12 +213,13 @@ export class DeviceBindings {
 
   /** A fresh row, or a retired one replaced whole: its queue and newest letter go with it (the caller's transaction). */
   private write(params: { envId: string; keyId: string; identity: DeviceIdentity; generation: number; name: string }, state: 'active' | 'pending'): void {
-    this.db.prepare(`DELETE FROM device_bindings WHERE env_id = ? AND state = 'retired'`).run(params.envId)
+    this.run(`DELETE FROM device_bindings WHERE env_id = ? AND state = 'retired'`, params.envId)
     this.db.prepare(`DELETE FROM device_mail WHERE env_id = ?`).run(params.envId)
     this.db.prepare(`DELETE FROM device_state WHERE env_id = ?`).run(params.envId)
-    this.db
-      .prepare(`INSERT INTO device_bindings (env_id, key_id, sign_public, seal_public, generation, name, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(params.envId, params.keyId, params.identity.signPublic, params.identity.sealPublic, params.generation, params.name, state, this.now())
+    this.run(
+      `INSERT INTO device_bindings (env_id, key_id, sign_public, seal_public, generation, name, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      params.envId, params.keyId, params.identity.signPublic, params.identity.sealPublic, params.generation, params.name, state, this.now()
+    )
   }
 
   /**
@@ -210,14 +239,13 @@ export class DeviceBindings {
 
   /** Cancel, or a link ended before Allow: the pending row goes, and the retired one it replaced comes back. */
   dropPending(envId: string, keyId: string, prior: string | null): boolean {
-    const gone = this.db.prepare(`DELETE FROM device_bindings WHERE env_id = ? AND key_id = ? AND state = 'pending'`).run(envId, keyId).changes === 1
+    const gone = this.run(`DELETE FROM device_bindings WHERE env_id = ? AND key_id = ? AND state = 'pending'`, envId, keyId) === 1
     if (gone && prior) {
       const r = JSON.parse(prior) as BindingRow
-      this.db
-        .prepare(
-          `INSERT INTO device_bindings (env_id, key_id, sign_public, seal_public, generation, name, state, created_at, seq, kind, ack, last_seen_at, removal_id, retired_at, computer_kind, managed_by, managed_sector) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(r.env_id, r.key_id, r.sign_public, r.seal_public, r.generation, r.name, r.state, r.created_at, r.seq, r.kind, r.ack, r.last_seen_at, r.removal_id, r.retired_at, r.computer_kind ?? 'given', r.managed_by ?? null, r.managed_sector ?? null)
+      this.run(
+        `INSERT INTO device_bindings (env_id, key_id, sign_public, seal_public, generation, name, state, created_at, seq, kind, ack, last_seen_at, removal_id, retired_at, computer_kind, managed_by, managed_sector) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        r.env_id, r.key_id, r.sign_public, r.seal_public, r.generation, r.name, r.state, r.created_at, r.seq, r.kind, r.ack, r.last_seen_at, r.removal_id, r.retired_at, r.computer_kind ?? 'given', r.managed_by ?? null, r.managed_sector ?? null
+      )
     }
     return gone
   }
@@ -227,7 +255,7 @@ export class DeviceBindings {
    * it would have replaced may register as that env id again. Only the row of that key; false when none.
    */
   dropSwapped(envId: string, keyId: string): boolean {
-    const gone = this.db.prepare(`DELETE FROM device_bindings WHERE env_id = ? AND key_id = ? AND state IN ('active', 'stopped')`).run(envId, keyId).changes === 1
+    const gone = this.run(`DELETE FROM device_bindings WHERE env_id = ? AND key_id = ? AND state IN ('active', 'stopped')`, envId, keyId) === 1
     if (!gone) return false
     this.db.prepare(`DELETE FROM device_mail WHERE env_id = ?`).run(envId)
     this.db.prepare(`DELETE FROM device_state WHERE env_id = ?`).run(envId)
@@ -240,11 +268,11 @@ export class DeviceBindings {
   noteLetter(envId: string, seq: number, kind: string): void {
     const state = this.row(envId)?.state
     const next = kind === 'stop' && state === 'active' ? 'stopped' : kind === 'manifest' && state === 'stopped' ? 'active' : state
-    this.db.prepare(`UPDATE device_bindings SET seq = ?, kind = ?, state = ? WHERE env_id = ?`).run(seq, kind, next ?? 'active', envId)
+    this.run(`UPDATE device_bindings SET seq = ?, kind = ?, state = ? WHERE env_id = ?`, seq, kind, next ?? 'active', envId)
   }
 
   noteAck(envId: string, ack: DeviceAck): void {
-    this.db.prepare(`UPDATE device_bindings SET ack = ?, last_seen_at = ? WHERE env_id = ?`).run(JSON.stringify(ack), this.now(), envId)
+    this.run(`UPDATE device_bindings SET ack = ?, last_seen_at = ? WHERE env_id = ?`, JSON.stringify(ack), this.now(), envId)
   }
 
   /**
@@ -256,7 +284,7 @@ export class DeviceBindings {
     const prior = this.row(params.envId)
     if (!prior || prior.state === 'retired' || prior.state === 'removing') return { ok: false, error: `${params.envId} is no computer set up here` }
     const managed: ManagedBy | null = params.kind === 'managed' ? { by: params.by, sector: params.sector } : null
-    this.db.prepare(`UPDATE device_bindings SET computer_kind = ?, managed_by = ?, managed_sector = ? WHERE env_id = ?`).run(params.kind, managed?.by ?? null, managed?.sector ?? null, params.envId)
+    this.run(`UPDATE device_bindings SET computer_kind = ?, managed_by = ?, managed_sector = ? WHERE env_id = ?`, params.kind, managed?.by ?? null, managed?.sector ?? null, params.envId)
     this.log(`${params.envId} is now ${params.kind}${managed ? ` (by ${managed.by}, sector ${managed.sector})` : ''}`)
     return { ok: true, binding: this.get(params.envId)! }
   }
@@ -279,14 +307,14 @@ export class DeviceBindings {
 
   /** Remove's first step: the binding is no longer live, every route drops it. */
   markRemoving(envId: string, removalId: string): void {
-    this.db.prepare(`UPDATE device_bindings SET state = 'removing', removal_id = ? WHERE env_id = ?`).run(removalId, envId)
+    this.run(`UPDATE device_bindings SET state = 'removing', removal_id = ? WHERE env_id = ?`, removalId, envId)
   }
 
   /** For good: the env id is never admitted again. With a removal id, only the binding that removal marked retires. */
   retire(envId: string, removalId?: string): void {
     const changed = removalId
-      ? this.db.prepare(`UPDATE device_bindings SET state = 'retired', retired_at = ? WHERE env_id = ? AND state = 'removing' AND removal_id = ?`).run(this.now(), envId, removalId).changes
-      : this.db.prepare(`UPDATE device_bindings SET state = 'retired', retired_at = ? WHERE env_id = ? AND state != 'retired'`).run(this.now(), envId).changes
+      ? this.run(`UPDATE device_bindings SET state = 'retired', retired_at = ? WHERE env_id = ? AND state = 'removing' AND removal_id = ?`, this.now(), envId, removalId)
+      : this.run(`UPDATE device_bindings SET state = 'retired', retired_at = ? WHERE env_id = ? AND state != 'retired'`, this.now(), envId)
     for (const [connection, p] of this.proved) if (p.envId === envId) this.proved.delete(connection)
     this.log(`${envId} retired`)
     // The same install set up again comes back under the same env id, perhaps on another machine: the stamp is not kept past the binding.

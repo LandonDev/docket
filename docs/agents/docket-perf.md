@@ -155,6 +155,22 @@ What a host does with no one asking: syncs, pushes, git polls and the answers a 
   file over 8 MB streams with a weak ETag. A first load: 5.8 MB → 1.15 MB (zstd) or 1.30 MB (gzip); a reload
   answers 304s.
 
+- **A frame's checks read memory.** Every frame on a remote socket asks who sent it (index.ts `callerRefusal`):
+  its binding, its key, its kind and its sync options. Each is held where it is written: devices/binding.ts holds
+  every binding row and drops them on each write through it (`run`; `forget` for a test that writes the table
+  itself), remote/auth.ts holds each key row read and drops one on its write, and remote/syncPolicy.ts holds the
+  parsed `sync.policy` and drops it on its own write; `refusal` reads the row only for a sync write. A read
+  inside a transaction keeps nothing, so a rollback leaves no row behind. The lookups one frame made: 87 → 4 µs,
+  six SQLite reads and a JSON parse to none.
+- **A host's live threads from the rows.** The cap a far host's threads count against (crossHostThreads.ts
+  `liveIdsOf`, on each scheduler pass and each facts snapshot) reads the index's rows (`listRaw`), never `list`,
+  which decorates every thread (about 50 ms on the box).
+- **The relay writes and parses less.** A computer's presence each minute that moves nothing but `lastSeenAt`
+  writes `relay.hosts` with the next change, at close, or ten minutes on (relay.ts `SEEN_PERSIST_MS`). A host
+  whose carrier's hello lists `relay.rawFrames` (HOST_FEATURES) sends each lane's frames as the text its attach
+  wrote, and the box sends them on as they are, reading an answer's id from the text's lead (`frameIdOf`); an
+  older host's frames are objects, as before. A 20 kB frame: 96 → 27 µs of JSON across both ends.
+
 ## A thread's cost on the host
 
 What one running thread holds on the box, and how many run at once (docs/box.md "The cap", "Idle release",

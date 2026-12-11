@@ -3466,7 +3466,9 @@ the same query). Nothing on the phone has to know the hop.
   box key's caps, named `<key> via <box>`, so the Mac's fence, gate and
   coalescer run as for any remote caller. Each request crosses as
   `relay.frame`; the Mac's frames come back in order as `relay.frames`
-  (batched, one request in flight, 2 MiB a batch), its own hello swallowed.
+  (batched, one request in flight, 2 MiB a batch), its own hello swallowed;
+  to a box whose hello lists `relay.rawFrames` each frame goes as its text
+  and the box sends it on unparsed (docs/agents/docket-perf.md).
 - **What crosses.** `RELAY_METHODS` in `src/shared/contract-relay.ts`: every
   read and steering method the phone speaks (threads, projects, files, notes,
   queues, attachments, batches, plans, reviews, resources, GitHub, devices)

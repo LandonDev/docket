@@ -272,8 +272,16 @@ export class RemoteAuth {
 
   // ── keys ──────────────────────────────────────────────────────────────
 
+  /** Key rows read, by id, each dropped on its write here: the box asks a caller's key on every frame (index.ts
+   *  `callerRefusal`). A read inside a transaction keeps nothing, so a rollback leaves no row behind; a miss is not kept. */
+  private readonly rows = new Map<string, KeyRow>()
+
   private keyRow(id: string): KeyRow | null {
-    return (this.db.prepare(`SELECT * FROM remote_keys WHERE id = ?`).get(id) as KeyRow | undefined) ?? null
+    const held = this.rows.get(id)
+    if (held) return held
+    const row = (this.db.prepare(`SELECT * FROM remote_keys WHERE id = ?`).get(id) as KeyRow | undefined) ?? null
+    if (row && !this.db.isTransaction) this.rows.set(id, row)
+    return row
   }
 
   private insertKey(
@@ -285,6 +293,7 @@ export class RemoteAuth {
         `INSERT INTO remote_keys (id, name, audience, caps, hash, salt, created_at, created_by, webhook_url, webhook_secret, events, client, made_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(row.id, row.name, row.audience, row.caps, row.hash, row.salt, row.created_at, row.created_by, row.webhook_url ?? null, row.webhook_secret ?? null, row.events ?? null, row.client ?? null, this.makerOf(row.created_by))
+    this.rows.delete(row.id)
   }
 
   /** The key behind a `created_by`: a key id as it is, a pairing's maker; null for the box's own socket ('local'). */
@@ -358,6 +367,7 @@ export class RemoteAuth {
   /** The same key id under a new secret (a lost claim reply retried): the old token stops working. */
   rekey(id: string, prepared: Pick<PreparedBearer, 'salt' | 'hash'>): boolean {
     const changed = this.db.prepare(`UPDATE remote_keys SET hash = ?, salt = ? WHERE id = ? AND revoked_at IS NULL`).run(prepared.hash, prepared.salt, id).changes === 1
+    this.rows.delete(id)
     if (changed) for (const [digest, keyId] of this.memo) if (keyId === id) this.memo.delete(digest)
     return changed
   }
@@ -429,6 +439,7 @@ export class RemoteAuth {
     if (!row || row.revoked_at) return false
     const now = this.now()
     this.db.prepare(`UPDATE remote_keys SET revoked_at = ? WHERE id = ?`).run(now, id)
+    this.rows.delete(id)
     this.db.prepare(`UPDATE remote_sessions SET revoked_at = ? WHERE key_id = ? AND revoked_at IS NULL`).run(now, id)
     for (const [digest, keyId] of this.memo) if (keyId === id) this.memo.delete(digest)
     this.dropTickets(id)
@@ -451,6 +462,7 @@ export class RemoteAuth {
     const row = this.keyRow(id)
     if (!row || row.revoked_at) throw new RemoteAuthError(404, `unknown key: ${id}`)
     this.db.prepare(`UPDATE remote_keys SET caps = ? WHERE id = ?`).run(capsToText(caps), id)
+    this.rows.delete(id)
     this.dropTickets(id)
     return keyOf(this.keyRow(id)!)
   }
@@ -504,6 +516,7 @@ export class RemoteAuth {
     if ((this.touched.get(id) ?? 0) > now - 60_000) return
     this.touched.set(id, now)
     this.db.prepare(`UPDATE remote_keys SET last_used_at = ? WHERE id = ?`).run(now, id)
+    this.rows.delete(id)
   }
 
   private principalOf(row: KeyRow, caps = capsFromText(row.caps)): Principal & { kind: 'remote' } {

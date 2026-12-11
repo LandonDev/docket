@@ -45,6 +45,8 @@ import { managedLaneRefusal } from '../devices/managedFence'
 
 const HOSTS_KEY = 'relay.hosts'
 const PERSIST_DEBOUNCE_MS = 1_000
+/** How long a presence that moved nothing but `lastSeenAt` waits to be written, when no change writes it sooner. */
+export const SEEN_PERSIST_MS = 10 * 60_000
 /** A host down this long leaves the list: it is not coming back under this id. */
 export const RELAY_STALE_MS = 14 * 24 * 60 * 60 * 1000
 
@@ -143,6 +145,7 @@ export class HostRelay {
   private readonly now: () => number
   private readonly log: (line: string) => void
   private persistTimer: NodeJS.Timeout | null = null
+  private seenTimer: NodeJS.Timeout | null = null
   private readonly offRegister: () => void
   private readonly offDrop: () => void
   private closed = false
@@ -254,6 +257,7 @@ export class HostRelay {
     const changed = row.screen !== p.screen || row.power !== p.power || (row.saver === true) !== saver
     // A rename (host.name.set on that computer) rides its presence.
     const renamed = !!p.name && p.name !== row.name
+    const featuresMoved = JSON.stringify(row.features) !== JSON.stringify(p.features)
     if (p.name) row.name = p.name
     row.screen = p.screen
     row.power = p.power
@@ -263,7 +267,9 @@ export class HostRelay {
     if (p.features) row.features = p.features
     else delete row.features
     row.lastSeenAt = this.now()
-    this.persistLater()
+    // Every computer says it is alive each minute: that alone waits for the next write (`seenLater`).
+    if (changed || renamed || featuresMoved) this.persistLater()
+    else this.seenLater()
     if (changed || renamed) {
       this.log(`${row.name} (${from}): ${p.screen}${saver ? ' (screen saver)' : ''}, ${p.power}`)
       this.broadcast()
@@ -380,7 +386,19 @@ export class HostRelay {
     this.persistTimer.unref?.()
   }
 
+  /** A presence that moved nothing but `lastSeenAt`: written with the next change, at close, or after SEEN_PERSIST_MS. */
+  private seenLater(): void {
+    if (this.closed || this.seenTimer) return
+    this.seenTimer = setTimeout(() => {
+      this.seenTimer = null
+      this.persistLater()
+    }, SEEN_PERSIST_MS)
+    this.seenTimer.unref?.()
+  }
+
   private persist(): void {
+    if (this.seenTimer) clearTimeout(this.seenTimer)
+    this.seenTimer = null
     this.deps.store.setSetting(HOSTS_KEY, JSON.stringify([...this.rows.values()]))
   }
 
@@ -447,9 +465,12 @@ export class HostRelay {
     // The sender waits for each batch's ACK before starting the next one.
     if (batchSeq !== undefined && batchSeq <= lane.lastBatchSeq) return { ok: true }
     for (const frame of frames) {
-      const id = (frame as { id?: unknown })?.id
+      // A host that reads `relay.rawFrames` sends each frame's text as its attach wrote it: on as it is, never parsed
+      // and written again here. An older host's frames are objects.
+      const raw = typeof frame === 'string'
+      const id = raw ? frameIdOf(frame) : (frame as { id?: unknown })?.id
       if (typeof id === 'string') lane.pending.delete(id)
-      if (lane.ws.readyState === lane.ws.OPEN) lane.ws.send(JSON.stringify(frame))
+      if (lane.ws.readyState === lane.ws.OPEN) lane.ws.send(raw ? frame : JSON.stringify(frame))
     }
     if (batchSeq !== undefined) lane.lastBatchSeq = batchSeq
     return { ok: true }
@@ -598,12 +619,27 @@ export class HostRelay {
     this.closed = true
     this.offRegister()
     this.offDrop()
-    if (this.persistTimer) {
-      clearTimeout(this.persistTimer)
+    if (this.persistTimer || this.seenTimer) {
+      if (this.persistTimer) clearTimeout(this.persistTimer)
       this.persistTimer = null
       this.persist()
     }
     for (const lane of [...this.lanes.values()]) this.end(lane, RELAY_CLOSE_HOST_CLOSED, 'server closing')
+  }
+}
+
+/**
+ * The answer id of a frame's text, read with no parse where the text leads with it (wire.ts frameJson writes an
+ * answer's `id` first); a push answers nothing; any other text is parsed for its `id`.
+ */
+export function frameIdOf(text: string): string | undefined {
+  if (text.startsWith('{"push":')) return undefined
+  const lead = /^\{"id":("(?:[^"\\]|\\.)*")/.exec(text)
+  try {
+    const id: unknown = lead ? JSON.parse(lead[1]!) : (JSON.parse(text) as { id?: unknown } | null)?.id
+    return typeof id === 'string' ? id : undefined
+  } catch {
+    return undefined
   }
 }
 

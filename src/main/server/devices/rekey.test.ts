@@ -257,6 +257,7 @@ describe('the swap on the box (devices/rekey.ts)', () => {
     // The full key revoked by hand, then the binding gone before the sweep: completing it cannot set a kind.
     t.box.auth.revokeKey(t.admin.key.id)
     t.box.db.prepare(`DELETE FROM device_bindings WHERE env_id = ?`).run(PC)
+    t.box.bindings.forget()
     t.box.clock.now += REKEY_TTL_MS
     expect(t.rekeys.sweep()).toBe(1)
     expect(t.rekeys.list().swaps[0].phase).toBe('expired')

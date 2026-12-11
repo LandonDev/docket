@@ -172,6 +172,7 @@ describe('RelayServer', () => {
     exchangeBrowserEndpoints?: RelayServerDeps['exchangeBrowserEndpoints']
     features?: readonly string[]
     facts?: RelayServerDeps['facts']
+    rawFrames?: boolean
   } = {}) {
     const presence = new MacPresenceWatcher({ initial: { screen: 'unlocked' }, now: () => 500 })
     const requests: { to: string; method: string; params: unknown }[] = []
@@ -214,6 +215,7 @@ describe('RelayServer', () => {
       exchangeBrowserEndpoints: opts.exchangeBrowserEndpoints,
       features: opts.features,
       facts: opts.facts,
+      rawFrames: () => opts.rawFrames ?? false,
       retryMs: 0,
       log: () => {}
     })
@@ -275,6 +277,16 @@ describe('RelayServer', () => {
       { to: 'env_box', method: 'relay.frames', params: { from: 'env_mac', socketId: 's1', batchSeq: 1, frames: [{ id: '1', ok: true, result: 'answered session.list as Phone via The box' }] } }
     ])
     await expect(call('relay.frame', { socketId: 'nope', frame: {} })).rejects.toThrow('unknown socket nope')
+  })
+
+  it('to a carrier that takes raw frames, each frame goes as the text attach() wrote, never parsed here', async () => {
+    const { call, principal, requests } = make({ rawFrames: true })
+    await call('relay.open', { socketId: 's1', principal })
+    await call('relay.frame', { socketId: 's1', frame: { id: '1', method: 'session.list', params: {} } })
+    await tick()
+    expect(requests.filter((r) => r.method === 'relay.frames').map((r) => (r.params as { frames: unknown[] }).frames)).toEqual([
+      [JSON.stringify({ id: '1', ok: true, result: 'answered session.list as Phone via The box' })]
+    ])
   })
 
   it('relay.close closes the lane once (attach() hears close) and forgets it', async () => {

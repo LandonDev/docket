@@ -4,7 +4,7 @@ import { ClientRequestSchema, type ServerFrame, type ServerPush } from '@shared/
 import { RELAY_HOSTS_MAX, relayRefusal, type HostPresence, type RelayFacadeResult, type RelayOpenResult, type RelayPrincipal } from '@shared/contract-relay'
 import { PeerOfflineError, type PeerInfo } from './peerCalls'
 import { RelaySocket } from './relayServe'
-import { HostRelay, RELAY_STALE_MS, withoutCleanup, type LaneSocket, type RelayTransport } from './relay'
+import { HostRelay, RELAY_STALE_MS, SEEN_PERSIST_MS, frameIdOf, withoutCleanup, type LaneSocket, type RelayTransport } from './relay'
 
 const UTC = 'UTC'
 const T0 = Date.UTC(2026, 2, 4, 9, 14)
@@ -591,6 +591,56 @@ describe('HostRelay lanes', () => {
     expect(ws.sent.slice(1)).toEqual([push, page])
     expect(() => relay.onFrames('env_mac', 'nope', [page])).toThrow('unknown socket nope')
     expect(() => relay.onFrames('env_other', socketId, [page])).toThrow('unknown socket')
+  })
+
+  it('raw frames go to the phone as the host wrote them, and an answer among them clears pending', async () => {
+    const { ws, transport, relay, calls } = lane()
+    await tick()
+    ws.request('1', 'session.list', {})
+    ws.request('2', 'session.list', {})
+    await tick()
+    const socketId = transport.frames[0].socketId
+    const text: string[] = []
+    const send = ws.send.bind(ws)
+    ws.send = (t: string) => (text.push(t), send(t))
+    const page = JSON.stringify({ id: '1', ok: true, result: { sessions: [], cursor: null } })
+    const push = JSON.stringify({ push: 'sessions', sessions: [{ id: 'x' }] })
+    expect(relay.onFrames('env_mac', socketId, [push, page])).toEqual({ ok: true })
+    expect(text).toEqual([push, page])
+    // The link gone: only the request still waiting hears linkDown; the answered one is not answered twice.
+    calls.drop('env_mac')
+    expect(ws.answers().map((f) => (f as { id: string }).id)).toEqual(['1', '2'])
+  })
+
+  it('reads a raw frame’s answer id with no parse where it leads, and parses only what does not', () => {
+    expect(frameIdOf('{"push":"event","id":"1"}')).toBeUndefined()
+    expect(frameIdOf('{"id":"r\\"7","ok":true}')).toBe('r"7')
+    expect(frameIdOf('{"ok":false,"id":"r8","error":"x"}')).toBe('r8')
+    expect(frameIdOf('{"id":3}')).toBeUndefined()
+    expect(frameIdOf('not json')).toBeUndefined()
+  })
+
+  it('a presence that moved nothing writes no row until a change, the close, or ten minutes on', () => {
+    vi.useFakeTimers()
+    const store = new Map<string, string>()
+    const { relay, calls, now } = make({ store })
+    calls.register('env_mac', { presence: { screen: 'unlocked', power: 'awake', at: T0 } })
+    vi.advanceTimersByTime(1_000)
+    const written = store.get('relay.hosts')
+    now.t = T0 + 60_000
+    relay.onPeerPresence('env_mac', { screen: 'unlocked', power: 'awake', at: T0 + 60_000 })
+    vi.advanceTimersByTime(60_000)
+    expect(store.get('relay.hosts')).toBe(written)
+    vi.advanceTimersByTime(SEEN_PERSIST_MS)
+    expect(JSON.parse(store.get('relay.hosts')!)[0].lastSeenAt).toBe(T0 + 60_000)
+    // A change is written at once; a quiet presence before the close is written by it.
+    relay.onPeerPresence('env_mac', { screen: 'locked', power: 'awake', at: T0 + 61_000 })
+    vi.advanceTimersByTime(1_000)
+    expect(JSON.parse(store.get('relay.hosts')!)[0].screen).toBe('locked')
+    now.t = T0 + 120_000
+    relay.onPeerPresence('env_mac', { screen: 'locked', power: 'awake', at: T0 + 120_000 })
+    relay.close()
+    expect(JSON.parse(store.get('relay.hosts')!)[0].lastSeenAt).toBe(T0 + 120_000)
   })
 
   it('applies a numbered batch once after a lost ACK and accepts legacy batches', async () => {

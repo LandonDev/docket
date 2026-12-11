@@ -46,6 +46,21 @@ describe('the box keeps every computer’s row', () => {
     expect(store.map.has(POLICY_SETTING)).toBe(false)
   })
 
+  it('reads its setting once for every frame that asks, and again after its own write', () => {
+    const { book, store } = box({ mini: 'own' }, { [POLICY_SETTING]: JSON.stringify({ mini: { memory: 'off' } }) })
+    let reads = 0
+    const get = store.getSetting
+    store.getSetting = (k: string) => (k === POLICY_SETTING && reads++, get(k))
+    for (let i = 0; i < 100; i++) {
+      expect(book.refusal('mini', 'session.list')).toBeNull()
+      expect(book.refusal('mini', 'memory.files')).toMatch(/memory.files is off/)
+    }
+    expect(reads).toBe(1)
+    book.set('giver', 'mac', 'mini', 'memory', 'edit')
+    expect(book.refusal('mini', 'memory.files')).toBeNull()
+    expect(reads).toBe(2)
+  })
+
   it("an own computer sets its own and other own computers' rows, never the giver's or a given's", () => {
     const { book } = box({ mini: 'own', gaming: 'own', mac: 'giver', pc: 'given' })
     expect(() => book.set('own', 'mini', 'gaming', 'shared', 'follow')).not.toThrow()

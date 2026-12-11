@@ -60,6 +60,7 @@ describe('the box keeps a sign-in offered to the giver', () => {
     for (let i = 0; i < OFFERS_PER_COMPUTER; i++) offers.offer('env_mini', offerFrom(mini))
     expect(() => offers.offer('env_mini', offerFrom(mini))).toThrow(/wait for the giver/)
     box.db.prepare(`UPDATE device_bindings SET state = 'stopped' WHERE env_id = ?`).run('env_mini')
+    box.bindings.forget()
     expect(() => offers.offer('env_mini', offerFrom(mini))).toThrow(/not live/)
   })
 

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Capability } from '@shared/capabilities'
 import { openDb } from '../db'
 import {
@@ -76,6 +76,25 @@ describe('keys', () => {
     expect(auth.listKeys()).toEqual([])
     expect(auth.listKeys({ includeRevoked: true })[0].revokedAt).toBe(clock)
   }, 20_000)
+  it('reads a key row once for every frame that asks, and again after each write to it', async () => {
+    const { key } = await auth.createKey({ name: 'a', audience: 'client', caps: ['read'], createdBy: 'local' })
+    const spy = vi.spyOn(db, 'prepare')
+    const reads = () => spy.mock.calls.filter(([sql]) => String(sql).startsWith('SELECT * FROM remote_keys WHERE id')).length
+    for (let i = 0; i < 100; i++) expect(auth.getKey(key.id)?.caps).toEqual(['read'])
+    expect(reads()).toBeLessThanOrEqual(1)
+    auth.setCaps(key.id, ['read', 'operate'])
+    expect(auth.getKey(key.id)?.caps.toSorted()).toEqual(['operate', 'read'])
+    // A row read inside a transaction that rolled back is not kept.
+    db.exec('BEGIN')
+    auth.revokeKey(key.id)
+    expect(auth.getKey(key.id)?.revokedAt).toBe(clock)
+    db.exec('ROLLBACK')
+    expect(auth.getKey(key.id)?.revokedAt).toBeNull()
+    auth.revokeKey(key.id)
+    expect(auth.getKey(key.id)?.revokedAt).toBe(clock)
+    spy.mockRestore()
+  })
+
   it('mcp keys are capped at read,operate; approve and admin are a 400', async () => {
     await expectStatus(() => auth.createKey({ name: 'grok', audience: 'mcp', caps: ['approve'], createdBy: 'local' }), 400, 'mcp keys cannot hold approve')
     await expectStatus(() => auth.createKey({ name: 'grok', audience: 'mcp', caps: ['admin'], createdBy: 'local' }), 400)

@@ -6,6 +6,7 @@ import {
   SYNC_POLICY,
   SYNC_POLICY_KINDS,
   SYNC_POLICY_VALUES,
+  POLICY_WRITES,
   allowedFor,
   policyRefusal,
   policyRow,
@@ -99,12 +100,17 @@ export class SyncPolicyBook {
 
   constructor(private readonly deps: SyncPolicyBookDeps) {}
 
-  private stored(): Record<string, StoredRow> {
-    return parse<Record<string, StoredRow>>(this.deps.store.getSetting(POLICY_SETTING), {})
+  /** Every row as stored, read once and replaced on each write here: `refusal` runs on every frame (index.ts
+   *  `callerRefusal`). Read only; a write starts from a copy. */
+  private held: Readonly<Record<string, StoredRow>> | null = null
+
+  private stored(): Readonly<Record<string, StoredRow>> {
+    return (this.held ??= parse<Record<string, StoredRow>>(this.deps.store.getSetting(POLICY_SETTING), {}))
   }
 
   private write(all: Record<string, StoredRow>): void {
     for (const [id, row] of Object.entries(all)) if (!Object.keys(row).length) delete all[id]
+    this.held = null
     this.deps.store.setSetting(POLICY_SETTING, Object.keys(all).length ? JSON.stringify(all) : null)
   }
 
@@ -128,7 +134,7 @@ export class SyncPolicyBook {
     // pickRefusal reads an old full key as keeping no checkouts.
     const refused = pickRefusal(caller, target)
     if (refused) throw new Error(refused)
-    const all = this.stored()
+    const all = { ...this.stored() }
     const row: StoredRow = { ...all[envId] }
     if (projects === null) delete row.checkouts
     else row.checkouts = [...new Set(projects)]
@@ -156,9 +162,12 @@ export class SyncPolicyBook {
     return kind && envId ? policyRow(kind, this.stored()[envId]) : null
   }
 
-  /** The box's refusal of a write by `envId`'s link or window that its row does not allow. */
+  /** The box's refusal of a write by `envId`'s link or window that its row does not allow. Every frame asks, so it
+   *  reads memory alone: the kind (which keeps `lastKind`), then the row only for a sync write. */
   refusal(envId: string | null, method: string): string | null {
-    return policyRefusal(method, this.rowFor(envId))
+    const kind = envId ? this.kind(envId) : null
+    if (!kind || !envId || !Object.hasOwn(POLICY_WRITES, method)) return null
+    return policyRefusal(method, policyRow(kind, this.stored()[envId]))
   }
 
   private entry(envId: string): PolicyComputer | null {
@@ -189,7 +198,7 @@ export class SyncPolicyBook {
     if (!target) throw new Error(`sync.policy.set: ${envId} is not a computer the box knows`)
     const refused = policySetRefusal(caller, target, kind, value)
     if (refused) throw new Error(refused)
-    const all = this.stored()
+    const all = { ...this.stored() }
     const row: StoredRow = { ...all[envId] }
     if (value === SYNC_POLICY[kind][target].default) delete row[kind]
     else row[kind] = value

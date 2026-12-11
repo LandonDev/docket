@@ -402,6 +402,23 @@ describe('CrossHostThreads', () => {
     expect(registry.list()).toEqual([])
     expect(svc.liveThreadsOf(BOX)).toBe(0)
   })
+  it('counts a host’s live threads from the rows as they are, never decorating every thread', async () => {
+    const { svc, registry } = service({ maxThreads: () => 4 })
+    await svc.handle('thread.start', { caller, args: startArgs }, ctx)
+    const b = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    const rows = registry.list
+    let raw = 0
+    Object.assign(registry, {
+      listRaw: () => (raw++, rows()),
+      list: () => {
+        throw new Error('list decorates every thread')
+      }
+    })
+    for (let i = 0; i < 50; i++) expect(svc.liveThreadsOf(BOX)).toBe(2)
+    expect(raw).toBe(50)
+    registry.setStatus(b.sessionId, 'idle')
+    expect(svc.callerCap(b.sessionId)!.live().has(b.sessionId)).toBe(false)
+  })
   it("past the Mac bridge's thread cap a start or a spawn is made and held in line here by its owner; only a cap of 0 refuses", async () => {
     let max = 2
     const { svc, registry, settings } = service({ maxThreads: () => max })

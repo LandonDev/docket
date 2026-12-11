@@ -1059,6 +1059,7 @@ export async function startServer(
       const link = peers.get(id)
       return link?.connected ? (method, params, opts) => link.request(method, params, opts) : null
     },
+    rawFrames: (id) => !!peers.get(id)?.features?.includes('relay.rawFrames'),
     environments: () => listEnvironments(store).map((e) => ({ id: e.id, name: e.name })),
     presence,
     facade: () => ({ registry, origin: null, environmentId }),

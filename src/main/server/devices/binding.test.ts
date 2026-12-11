@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { generateDeviceKeys, signBytes } from '@shared/devices/keys'
 import { capabilityRefusal, type Capability } from '@shared/capabilities'
 import { PeerCalls, PeerOfflineError } from '../remote/peerCalls'
@@ -294,5 +294,41 @@ describe("a lane the box relays to another host", () => {
     expect(box.bindings.socketRefusal({ ...lane, caps: [...lane.caps, 'own'], provedEnv: 'env_mini' }, 9, 'session.list')).toMatch(/needs this socket's proof/)
     // Not relayed: own or not, a device socket proves itself.
     expect(box.bindings.socketRefusal({ ...lane, via: undefined, ownLane: true, caps: [...lane.caps, 'own'], provedEnv: 'env_mini' }, 9, 'session.list')).toMatch(/needs this socket's proof/)
+  })
+})
+
+describe('the box reads its bindings once, not on every frame', () => {
+  const reads = (db: { prepare: (sql: string) => unknown }) => {
+    const spy = vi.spyOn(db, 'prepare')
+    return () => spy.mock.calls.filter(([sql]) => /SELECT .* FROM device_bindings/.test(String(sql))).length
+  }
+
+  it('answers kindOf, byKey and live from memory until a write here, then reads the table again', async () => {
+    const box = await makeBox()
+    const pc = await box.computer()
+    const count = reads(box.db)
+    for (let i = 0; i < 100; i++) {
+      expect(box.bindings.kindOf('env_pc')).toEqual({ kind: 'given', managed: null })
+      expect(box.bindings.byKey(pc.keyId)?.envId).toBe('env_pc')
+      expect(box.bindings.mayRoute('env_pc')).toBe(true)
+    }
+    const once = count()
+    expect(once).toBeLessThanOrEqual(1)
+    box.bindings.setKind({ envId: 'env_pc', kind: 'managed', by: 'Purdue', sector: 'purdue' })
+    expect(box.bindings.kindOf('env_pc')).toEqual({ kind: 'managed', managed: { by: 'Purdue', sector: 'purdue' } })
+    expect(count()).toBe(once + 1)
+    box.bindings.markRemoving('env_pc', 'rm1')
+    expect(box.bindings.live('env_pc')).toBe(false)
+    expect(count()).toBe(once + 2)
+  })
+
+  it('keeps nothing it read inside a transaction that rolled back', async () => {
+    const box = await makeBox()
+    await box.computer()
+    box.db.exec('BEGIN')
+    box.bindings.setKind({ envId: 'env_pc', kind: 'own' })
+    expect(box.bindings.kindOf('env_pc')?.kind).toBe('own')
+    box.db.exec('ROLLBACK')
+    expect(box.bindings.kindOf('env_pc')?.kind).toBe('given')
   })
 })
