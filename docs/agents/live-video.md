@@ -848,6 +848,8 @@ that started from a thread takes a machine's key for any platform, and the
 host side is the same for both (`computer/screenVideo.ts`); only the service
 under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
 
+- **On the phone** a tile a computer in the Computers list, and Take over
+  after Face ID ("The phone", "A whole screen").
 - **On his ask.** Overview's menu on another Mac or PC has Show screen (only
   on a desktop, never this window's own computer, for a key with `approve`,
   and never for a computer the box's binding calls given or managed:
@@ -1346,8 +1348,9 @@ The iPhone plays a stream as the desktop's viewer does, natively
   only joined `RemotePushSchema`. On a relayed lane `computer.sessions` and
   `computer.stop` go to the lane's host (`RELAY_METHODS`), so Stop reaches a
   Mac's row; `video.open`, `video.close` and `video.paste` are the box's to
-  answer, and `computer.drive` names only the box's own page or VM, so none of
-  them crosses (`RELAY_NOT_CARRIED`).
+  answer, and `computer.drive` names the box's own page or VM, or a whole
+  screen whose Take over the box carries itself, so none of them crosses
+  (`RELAY_NOT_CARRIED`).
 - **Copy** (M5b): while he drives, the full screen's foot has Copy beside Paste: `video.copy {stream}`
   (approve, never on a relayed lane) brings the far clipboard's text to the phone's (`LiveVideo.copy`).
 - **The stream** (`ios/TempCodeClient/Sources/TempCodeClient/Video/`):
@@ -1404,6 +1407,39 @@ The iPhone plays a stream as the desktop's viewer does, natively
   when a button is held. Home's Computers row and list follow `computerTiles`, ported as
   `ComputerTiles.swift` (a bridged session's twin dropped while the box it
   names is one of the phone's hosts).
+- **A whole screen** (plan CX-KHTVYn5-u lane S3): the Computers list has a
+  tile a Mac or a PC of his (`ScreenMachines.of`, Video/ScreenMachines.swift):
+  one the box relays to the phone (the box asks it by the publish leg, so a
+  computer the phone pairs with itself has none), its platform `darwin` or
+  `win32`, never one the box's binding calls given or managed, not offline or
+  asleep, for a key with `video.open`. The phone asks the screen's key on that
+  computer's lane, `video.open { threadId: 'screen:<envId>', computer: the
+  same }` (`LiveVideo`), at the picture's width up to 1,920
+  (`ScreenMachines.edge`, never Sharper), and the box answers as for a
+  desktop ("A whole screen"); S1's watch rule lets the phone in only where
+  that computer's switch says "my computers and my phone". A screen plays only
+  on his Watch, and on mobile data asks before it plays. A locked computer is
+  the "Locked" plate and asks no stream.
+- **Take over from the phone, after Face ID.** Full screen's Take Over asks
+  the system for Face ID (or the passcode) each time, then sends
+  `computer.drive { computer: 'screen:<envId>', driver: 'owner', faceId:
+  true }` on the lane. The box carries it only with `faceId`: `ScreenWheel`
+  refuses a phone's Take over without it (`SCREEN_FACE_ID`) before asking the
+  computer, which judges it as for any viewer (its lock, the 120 s idle rule).
+  Hand back needs none. A key may press it with operate
+  (`KeyMay.drivesScreen`: the method's own row never crosses a lane, but the
+  box carries a screen's). The phone keeps whether he drives itself (a screen
+  has no session row), opens the stream again with `drive`, and hands back as
+  the full screen closes.
+- **Keys on a whole screen.** Characters a US keyboard has go as keys; any
+  other goes as text records (NSL1 type 8, `InputRecord.text`), which a Mac's
+  and a PC's service type as the character, never `video.paste`: no host
+  carries his text to a screen (`PhoneDriving` `typesText`). Paste and Copy
+  are not offered. Keys holds the chords the phone's keyboard has not
+  (`ScreenKeys.mac`, `ScreenKeys.pc`), each sent as `PhoneDriving.chord`: every
+  key down with the modifiers held so far in its mask, then up, the last
+  first. A PC's list has no Ctrl+Alt+Del: the secure desktop takes no posted
+  key.
 - **The proof** (`TC_PROOF_SET=video`, docs/agents/ios-client.md): the test
   server plays the box engine's own 180 recorded frames
   (`scripts/fixtures/ios-test-server/box-stream.nsl1`, `LoopFeed`) for a

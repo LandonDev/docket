@@ -73,6 +73,14 @@ import TempCodeContract
         #expect(!admin(.outboxUndo))
     }
 
+    @Test func `a whole screen's Take over crosses a lane, for operate alone`() {
+        let relayed = KeyMay.Lane.of(relayed: true, locked: false)
+        #expect(!KeyMay(caps: [.read, .operate], lane: relayed)(.computerDrive))
+        #expect(KeyMay(caps: [.read, .operate], lane: relayed).drivesScreen)
+        #expect(!KeyMay(caps: [.read, .approve], lane: relayed).drivesScreen)
+        #expect(!KeyMay(caps: [.read, .operate], revoked: true, lane: relayed).drivesScreen)
+    }
+
     @Test func `a read key and a revoked key press nothing`() {
         let read = KeyMay(caps: [.read])
         let revoked = KeyMay(caps: [.read, .operate, .approve, .admin], revoked: true)

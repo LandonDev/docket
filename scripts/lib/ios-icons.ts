@@ -188,6 +188,8 @@ export const IOS_ICONS: Record<string, Drawing> = {
   'equal': 'EqualSignIcon',
   'number': 'HashtagIcon',
   'keyboard': 'KeyboardIcon',
+  // a whole screen's Keys menu on the phone (LivePicture.swift): the keys its keyboard has not
+  'command': 'CommandIcon',
 
   // Playing and recording
   'play': 'PlayIcon',

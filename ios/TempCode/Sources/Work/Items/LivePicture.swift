@@ -1,4 +1,5 @@
 import AVFoundation
+import LocalAuthentication
 import Network
 import SwiftUI
 import TempCodeClient
@@ -85,13 +86,17 @@ final class NetworkCost {
 /// The computer a thread drives, live (docs/IOS-DESIGN.md "Work on the phone"): the stream while the picture is on
 /// screen and the app is active, at the phone's own width; a tap opens it full screen on the same stream. On mobile
 /// data it waits for the one control that starts it. A stream that is over leaves its last picture, or says in one
-/// muted line why there is none.
+/// muted line why there is none. A computer's whole screen (`screen`) waits for Watch on any network, and on mobile
+/// data asks once more before it plays.
 struct LivePicture: View {
     let client: EnvironmentClient
     let threadId: String
     /// where the computer runs, for the line a refused stream shows
     let place: String
+    /// the computer whose whole screen this is (`threadId` is its `screen:` key); nil for a thread's computer
+    var screen: ScreenMachine?
     @State private var video: LiveVideo?
+    @State private var askingData = false
     @State private var width: CGFloat = 0
     @State private var layer = LiveLayer()
     @State private var onScreen = false
@@ -104,7 +109,7 @@ struct LivePicture: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             picture
-            if let line = video.flatMap({ LiveWords.line($0.phase, place: place) }) {
+            if let line = video.flatMap({ LiveWords.line($0.phase, place: place, screen: screen != nil) }) {
                 QuietNote(text: line.text, action: line.retry ? (title: "Try Again", run: { restart() }) : nil)
             }
         }
@@ -137,9 +142,24 @@ struct LivePicture: View {
             follow()
         }) {
             if let video {
-                FullScreenLive(client: client, threadId: threadId, place: place, video: video, layer: layer)
+                FullScreenLive(client: client, threadId: threadId, place: place, screen: screen, video: video, layer: layer)
             }
         }
+        .confirmationDialog(ScreenMachines.mobileDataTitle, isPresented: $askingData, titleVisibility: .visible) {
+            Button(ScreenMachines.mobileDataPress) { watch() }
+        } message: {
+            Text(ScreenMachines.mobileDataDetail)
+        }
+    }
+
+    /// He pressed Watch: a whole screen on mobile data asks first.
+    private func pressWatch() {
+        if screen != nil, cost.expensive { askingData = true } else { watch() }
+    }
+
+    private func watch() {
+        asked = true
+        follow()
     }
 
     private var picture: some View {
@@ -148,10 +168,7 @@ struct LivePicture: View {
             RoundedRectangle.fieldCorner.fill(Surface.sidebar)
             DisplayLayer(view: layer.view, holds: !layer.full)
             if waitsForTap {
-                PillButton("Watch", icon: .playFill) {
-                    asked = true
-                    follow()
-                }
+                PillButton("Watch", icon: .playFill) { pressWatch() }
                 .accessibilityIdentifier("live-watch")
             } else if video?.phase == .opening, video?.hasFrames != true {
                 ProgressView()
@@ -168,7 +185,7 @@ struct LivePicture: View {
             openFull()
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("The computer the agent is using")
+        .accessibilityLabel(screen.map { "\($0.name)’s screen" } ?? "The computer the agent is using")
         .accessibilityIdentifier("live-picture")
         #if DEBUG
         .task(id: video.map(ObjectIdentifier.init)) { await video?.noteFrames() }
@@ -178,7 +195,7 @@ struct LivePicture: View {
 
     private var aspect: CGFloat { LiveWords.aspect(video) }
 
-    private var waitsForTap: Bool { cost.expensive && !asked && !(video?.isRunning ?? false) && video?.hasFrames != true }
+    private var waitsForTap: Bool { (cost.expensive || screen != nil) && !asked && !(video?.isRunning ?? false) && video?.hasFrames != true }
 
     private var phaseName: String {
         switch video?.phase {
@@ -198,11 +215,11 @@ struct LivePicture: View {
     /// Runs the stream while it is on screen (here or full screen), the app active and (on mobile data) he asked; stops
     /// it otherwise.
     private func follow() {
-        let wanted = (onScreen || fullScreen) && scenePhase == .active && (!cost.expensive || asked)
+        let wanted = (onScreen || fullScreen) && scenePhase == .active && ((!cost.expensive && screen == nil) || asked)
         let video = self.video ?? LiveVideo(client: client, threadId: threadId)
         if self.video == nil { self.video = video }
         if wanted, !video.isRunning, !isOver(video.phase) {
-            video.start(sink: layer.view, maxEdge: video.asked?.maxEdge ?? LiveWords.edge(width: width, scale: displayScale), take: video.asked?.take ?? false, drive: video.asked?.drive ?? false)
+            video.start(sink: layer.view, maxEdge: video.asked?.maxEdge ?? LiveWords.edge(width: width, scale: displayScale, screen: screen != nil), take: video.asked?.take ?? false, drive: video.asked?.drive ?? false)
         } else if !wanted, video.isRunning {
             video.stop()
         }
@@ -228,9 +245,11 @@ enum LiveWords {
     /// `busy`: the box's one display shows another page; full screen takes it
     static let busy = "Another page is on screen"
 
-    /// The one muted line in the picture's place, and whether Retry goes with it; nil while it plays.
-    static func line(_ phase: LiveVideo.Phase, place: String) -> (text: String, retry: Bool)? {
-        switch phase {
+    /// The one muted line in the picture's place, and whether Retry goes with it; nil while it plays. A whole screen's
+    /// refusal is the watched computer's (`ScreenMachines.refusedLine`).
+    static func line(_ phase: LiveVideo.Phase, place: String, screen: Bool = false) -> (text: String, retry: Bool)? {
+        if screen, case .refused(let reason) = phase, let text = ScreenMachines.refusedLine(reason, name: place) { return (text, false) }
+        return switch phase {
         case .refused(.busy?): (busy, false)
         case .refused(.permission?): (permission, false)
         case .refused: ("Shown on \(place) only", false)
@@ -247,22 +266,27 @@ enum LiveWords {
 
     /// The long edge to ask for: the picture's width in pixels, in steps of 64, inside the wire's bounds (`videoEdge`
     /// in src/renderer/src/lib/video/support.ts); before it is measured, the wire's link edge.
-    static func edge(width: CGFloat, scale: CGFloat) -> Int {
+    static func edge(width: CGFloat, scale: CGFloat, screen: Bool = false) -> Int {
         guard width > 0 else { return 1_280 }
-        return min(3_840, max(256, Int((width * scale / 64).rounded(.up) * 64)))
+        let edge = min(3_840, max(256, Int((width * scale / 64).rounded(.up) * 64)))
+        return screen ? ScreenMachines.edge(edge) : edge
     }
 }
 
 /// The picture full screen, on black, on the list's own stream (docs/IOS-DESIGN.md "Work on the phone"): it asks to
 /// take the box's display, and opens the stream again at the new size when he turns the phone. Its foot holds Take
 /// Over where the computer takes input and Stop; while he drives, the keyboard, Paste, Copy and Hand Back. His touches go to
-/// the computer as `PhoneDriving` maps them; a pinch zooms the picture here alone.
+/// the computer as `PhoneDriving` maps them; a pinch zooms the picture here alone. A computer's whole screen has no Stop:
+/// Take Over asks Face ID each time, and while he drives the foot holds the keyboard, its Keys and Hand Back.
 private struct FullScreenLive: View {
     let client: EnvironmentClient
     let threadId: String
     let place: String
+    let screen: ScreenMachine?
     let video: LiveVideo
     let layer: LiveLayer
+    /// his Take over of a whole screen holds: the box said yes (a screen has no session row to say it)
+    @State private var screenDriving = false
     @State private var surface = DriveControl()
     @State private var input: PhoneDriving
     @State private var landscape: Bool?
@@ -271,10 +295,11 @@ private struct FullScreenLive: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
 
-    init(client: EnvironmentClient, threadId: String, place: String, video: LiveVideo, layer: LiveLayer) {
+    init(client: EnvironmentClient, threadId: String, place: String, screen: ScreenMachine?, video: LiveVideo, layer: LiveLayer) {
         self.client = client
         self.threadId = threadId
         self.place = place
+        self.screen = screen
         self.video = video
         self.layer = layer
         // A paste from the keyboard (⌘V) is the Paste button's press: `video.paste` needs approve.
@@ -282,7 +307,7 @@ private struct FullScreenLive: View {
         _input = State(initialValue: PhoneDriving(send: { [weak video] in video?.input($0) }, paste: { [weak video] text in
             guard pastes else { return }
             Task { try? await video?.paste(text) }
-        }))
+        }, typesText: screen != nil))
     }
 
     /// The tile this screen shows now: its thread's, or its pane's page once Take Over moved the row there.
@@ -290,14 +315,14 @@ private struct FullScreenLive: View {
         ComputerTiles.find(ComputerEntries.tiles([client]), host: client.environment.id, threadId: threadId, pane: ComputerEntries.pane(of: threadId, on: client))
     }
 
-    private var driving: Bool { Self.drives(tile) }
+    private var driving: Bool { screen != nil ? screenDriving : Self.drives(tile) }
 
     private static func drives(_ tile: ComputerTile?) -> Bool { tile?.driving == true && tile?.drivable == true }
 
     var body: some View {
         // one scan of the computer entries a pass: the surface, the foot and the watches read the same tile
         let tile = self.tile
-        let driving = Self.drives(tile)
+        let driving = screen != nil ? screenDriving : Self.drives(tile)
         ZStack {
             Color.black.ignoresSafeArea()
             DriveSurface(control: surface, layer: layer, aspect: LiveWords.aspect(video), input: driving && video.asked?.drive == true ? input : nil)
@@ -321,6 +346,8 @@ private struct FullScreenLive: View {
         .onDisappear {
             input.release()
             surface.keyboard(false)
+            // a whole screen is handed back as he leaves it, as the desktop's last place showing it does
+            if screenDriving { driveScreen(owner: false) }
         }
         .accessibilityIdentifier("live-full-screen")
         #if DEBUG
@@ -340,7 +367,9 @@ private struct FullScreenLive: View {
                 Text(error).textStep(.meta, tint: Tint.destructiveText).multilineTextAlignment(.center)
             }
             // Each press as the host judges it (KeyMay): drive and Stop need operate, Paste approve.
-            if let tile {
+            if let screen {
+                screenFoot(screen, driving: driving).disabled(pressing)
+            } else if let tile {
                 HStack(spacing: 12) {
                     if driving, client.work.may(.computerDrive) {
                         iconButton(surface.keyboardUp ? "keyboard.chevron.compact.down" : "keyboard", label: surface.keyboardUp ? "Hide Keyboard" : "Keyboard", id: "live-keyboard") {
@@ -376,6 +405,35 @@ private struct FullScreenLive: View {
         .padding(.bottom, 8)
     }
 
+    /// A whole screen's foot: Take Over while he watches; while he drives, the keyboard, the keys it has not, and Hand
+    /// Back. No Paste or Copy: ⌘V and Ctrl+V in Keys paste that computer's own clipboard.
+    private func screenFoot(_ screen: ScreenMachine, driving: Bool) -> some View {
+        HStack(spacing: 12) {
+            if driving {
+                iconButton(surface.keyboardUp ? "keyboard.chevron.compact.down" : "keyboard", label: surface.keyboardUp ? "Hide Keyboard" : "Keyboard", id: "live-keyboard") {
+                    surface.keyboard(!surface.keyboardUp)
+                }
+                Menu {
+                    ForEach(ScreenKeys.of(screen.platform)) { chord in
+                        Button(chord.label) { input.chord(chord.keys) }
+                    }
+                } label: {
+                    Image(icon: .command)
+                }
+                .tcButton(.floating(.plain))
+                .accessibilityLabel("Keys")
+                .accessibilityIdentifier("live-keys")
+                Button("Hand Back") { driveScreen(owner: false) }
+                    .tcButton(.floating(.primary))
+                    .accessibilityIdentifier("live-hand-back")
+            } else if !screen.locked, client.work.key.drivesScreen {
+                Button("Take Over") { driveScreen(owner: true) }
+                    .tcButton(.floating(.plain))
+                    .accessibilityIdentifier("live-take-over")
+            }
+        }
+    }
+
     private func iconButton(_ glyph: String, label: String, id: String, run: @escaping () -> Void) -> some View {
         Button(action: run) {
             // The keyboard's own dismiss key stays the system's drawing (IOS_SYSTEM_SYMBOLS); every other is ours.
@@ -401,12 +459,13 @@ private struct FullScreenLive: View {
 
     /// What this screen needs of the stream: the display taken, his wheel when he drives, the size after a turn.
     private func ask(width: CGFloat? = nil, turned: Bool = false) {
-        let edge = turned ? LiveWords.edge(width: width ?? 0, scale: displayScale) : (video.asked?.maxEdge ?? LiveWords.edge(width: width ?? 0, scale: displayScale))
+        let edge = turned ? LiveWords.edge(width: width ?? 0, scale: displayScale, screen: screen != nil) : (video.asked?.maxEdge ?? LiveWords.edge(width: width ?? 0, scale: displayScale, screen: screen != nil))
         if !driving {
             input.release()
             surface.keyboard(false)
         }
-        video.want(.init(threadId: tile?.threadId ?? threadId, maxEdge: edge, take: true, drive: driving))
+        // the box's one display is taken for its own pages alone; a whole screen is the computer's
+        video.want(.init(threadId: tile?.threadId ?? threadId, maxEdge: edge, take: screen == nil, drive: driving))
     }
 
     /// Take Over or Hand Back, one call on the host (`computer.drive`), which stops what drove it after he has it.
@@ -419,6 +478,31 @@ private struct FullScreenLive: View {
                 _ = try await client.request(Methods.ComputerDrive.self, .init(computer: tile.driveName, driver: owner ? .owner : .agent))
             } catch {
                 self.error = ActionError.wrap(error).message
+            }
+        }
+    }
+
+    /// Take Over or Hand Back of a whole screen: `computer.drive` on the lane the box relays it on, which asks that
+    /// computer. Take Over asks Face ID first, each time; the box carries it only then (`faceId`).
+    private func driveScreen(owner: Bool) {
+        guard let screen else { return }
+        pressing = true
+        error = nil
+        Task {
+            defer { pressing = false }
+            if owner {
+                let passed = (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: ScreenMachines.faceIDReason(screen))) ?? false
+                guard passed else { return }
+            } else {
+                // nothing more goes down: what he holds is let go before the computer hears the Hand back
+                input.release()
+                screenDriving = false
+            }
+            do {
+                _ = try await client.request(Methods.ComputerDrive.self, .init(computer: screen.key, driver: owner ? .owner : .agent, faceId: owner ? true : nil))
+                if owner { screenDriving = true }
+            } catch {
+                if owner { self.error = ActionError.wrap(error).message }
             }
         }
     }

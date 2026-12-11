@@ -336,7 +336,8 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
  *    relayed to, so the box asks that host to publish the window to it and answers the lane itself (remote/relay.ts
  *    `video`, docs/agents/live-video.md "From his other devices"); neither call crosses as a frame. video.paste,
  *    video.copy and video.size go into a stream the same socket opened, so they are the box's too.
- *  - computer.drive: only the box's page and its Windows VM take input, and both are the box's own rows; a Mac's or a
+ *  - computer.drive: the box's page and its Windows VM are the box's own rows, and a whole screen's Take over is the
+ *    box's to carry (remote/relay.ts `video`, video/screenWheel.ts; from the phone only after Face ID); a Mac's or a
  *    PC's window is never driven from the picture.
  */
 export const RELAY_NOT_CARRIED: readonly ClientRequest['method'][] = [

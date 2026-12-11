@@ -57,7 +57,8 @@ root is the **Work list** (Work/Shell/WorkListView.swift on the client
 package's `WorkList.sections`): the places for every job at once, then
 **Jobs** (a row a Work workspace, led by its sector's dot, the rail's one
 status mark, + in the header for a new one), then Work Chats, the Digest, and
-Computers while something is driven. A place has a row only once the build
+Computers while something is driven or a computer of his can show its
+screen. A place has a row only once the build
 draws it (`WorkPlace.shipped`: the Outbox, the Digest and Computers today; the
 order to come is Today, Outbox, Mail, Messages, Tasks, Agenda, Files, People,
 then the jobs, Work Chats, Review, Digest, Computers, Connections). **A place
@@ -4150,6 +4151,24 @@ for a short one); a picture from its tiles, or whole at phone size; a meeting's 
   (`ComputersState`): a spinner while a connected host has not said; "Not
   Connected to the box" when no host is connected; else "No Computer in
   Use", its line naming any host away in its one state ("Mac is offline.").
+- **A computer's whole screen** (lane S3, docs/agents/live-video.md "The
+  phone"): after the live tiles, a tile a Mac or PC of his that the box
+  relays to the phone, in reach, never one the box calls given or managed
+  (`ScreenMachines.of`), for a key that may watch. Its Computers row then shows
+  whatever is driven. The tile is the picture's frame, then the computer's
+  name (title step, medium) over "Whole screen" (meta). It plays only once he
+  taps Watch, on any network; on mobile data Watch asks first ("Watch on
+  Mobile Data?", "A whole screen uses a lot of data."). A locked computer is a
+  plate in the picture's place, the lock glyph and "Locked", and offers
+  nothing. A refusal is the computer's own line ("Mac mini doesn't let this
+  phone watch its screen."). Its full screen: Take Over asks Face ID each
+  time; while he drives, the keyboard, Keys (the command glyph: a menu of the
+  chords the phone's keyboard has not, `ScreenKeys`: ⌘ Space, ⌘ Tab, Mission
+  Control, ⌘ C, ⌘ V, ⌘ Z, ⌘ W, ⌘ Q and Escape on a Mac; Windows Key, Alt+Tab,
+  Ctrl+Shift+Esc, Ctrl+C, Ctrl+V, Ctrl+Z, Alt+F4 and Escape on a PC) and Hand
+  Back. No Paste, Copy or Stop: ⌘V and Ctrl+V paste that computer's own
+  clipboard, and a screen has no thread to stop. Leaving the full screen
+  while he drives hands it back.
 - **Ask** from an item is a form sheet: the selection as its chip, his
   words, Send; then Chat shows.
 - **The guest link sheet**: a form sheet at medium height, For, Can (View,

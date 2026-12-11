@@ -61,6 +61,10 @@ public struct KeyMay: Sendable, Hashable {
         return door(rule) && (rule.word.map { caps.contains($0.capability) } ?? true) && crosses(rule.relay)
     }
 
+    /// His Take over of a whole screen (`computer.drive` with a `screen:` key): operate, and carried by the lane's box
+    /// (remote/relay.ts `video`), though the method's own row never crosses a lane.
+    public var drivesScreen: Bool { !revoked && door(KeyRule(.operate, relay: .box)) }
+
     /// `capabilityRefusal`: a pending key reaches nothing here; a given
     /// computer's key never takes a credential or an admin method, and its
     /// admin counts for nothing; otherwise `allows`.

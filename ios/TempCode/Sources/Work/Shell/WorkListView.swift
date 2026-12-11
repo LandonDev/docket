@@ -20,8 +20,9 @@ struct WorkListView: View {
     var body: some View {
         let clients = model.registry.ordered
         let work = band ?? Self.workBand(clients)
-        // Computers while something is driven or a host keeps the Windows VM; Connections while one does not work or a check failed (M5b).
-        let computers = !ComputerEntries.tiles(clients).isEmpty || clients.contains { $0.work.isOn && WinvmWords.shows($0.work.winvm) }
+        // Computers while something is driven, a host keeps the Windows VM or a computer of his can show its screen;
+        // Connections while one does not work or a check failed (M5b).
+        let computers = !ComputerEntries.tiles(clients).isEmpty || clients.contains { $0.work.isOn && WinvmWords.shows($0.work.winvm) } || !ScreenEntries.machines(clients).isEmpty
         let list = WorkList.sections(work: work, driving: computers, broken: ConnectionsFeed.shared.needsHim)
         List {
             Section {

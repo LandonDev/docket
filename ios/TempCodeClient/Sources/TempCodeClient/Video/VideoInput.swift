@@ -1,17 +1,18 @@
 import Foundation
 
 /// One input record of a `drive` stream (NSL1 type 3, `InputEvent` in src/shared/video/nsl1.ts): a key by its HID
-/// usage, the pointer as shares of the picture, a button, the wheel in whole notches, or release-all. Each carries the
+/// usage, the pointer as shares of the picture, a button, the wheel in whole notches, release-all, or one character
+/// (a whole screen types it as the character itself). Each carries the
 /// buttons and modifiers held as it is sent.
 public struct InputRecord: Equatable, Sendable {
     public enum Kind: UInt8, Sendable {
-        case keyDown = 1, keyUp, pointerMove, buttonDown, buttonUp, wheel, releaseAll
+        case keyDown = 1, keyUp, pointerMove, buttonDown, buttonUp, wheel, releaseAll, text
     }
 
     public var kind: Kind
     /// the key, the button (1 left, 2 middle, 3 right), or the wheel's axis (1 horizontal)
     public var code: UInt16 = 0
-    /// the wheel's delta, a multiple of 120
+    /// the wheel's delta, a multiple of 120; a text record's Unicode scalar
     public var value: Int32 = 0
     public var x: Double = 0
     public var y: Double = 0
@@ -35,6 +36,11 @@ public struct InputRecord: Equatable, Sendable {
     }
 
     public static let releaseAll = InputRecord(kind: .releaseAll)
+
+    /// One character, typed as itself; it carries no buttons or modifiers.
+    public static func text(_ scalar: Unicode.Scalar) -> InputRecord {
+        InputRecord(kind: .text, value: Int32(scalar.value))
+    }
 }
 
 extension NSL1 {
@@ -55,7 +61,7 @@ extension NSL1 {
             put16(&b, 8, share(record.x))
             put16(&b, 10, share(record.y))
         }
-        if record.kind != .releaseAll {
+        if record.kind != .releaseAll, record.kind != .text {
             put16(&b, 12, record.buttons)
             put16(&b, 14, record.modifiers)
         }
@@ -77,8 +83,8 @@ extension NSL1 {
 /// "Driving", the desktop's `VideoInput` in src/renderer/src/lib/video/videoInput.ts). A tap is a click, a drag moves
 /// with the left button down, two fingers scroll in whole notches, a long press is a right click. What a US keyboard
 /// has goes as key records by its place on that keyboard (HID usage codes, `HID_KEYS`), with Shift where the character
-/// needs it; any other character goes to `paste`, the source's own typing (`video.paste`). Points are shares of the
-/// picture, 0 to 1.
+/// needs it; any other character goes to `paste`, the source's own typing (`video.paste`), or on a whole screen as text
+/// records, which a Mac or a PC types itself. A Keys menu pick is a `chord`. Points are shares of the picture, 0 to 1.
 public final class PhoneDriving {
     /// How far two fingers move for one wheel notch, in points.
     public static let pointsPerNotch: Double = 24
@@ -91,13 +97,17 @@ public final class PhoneDriving {
 
     private let send: (InputRecord) -> Void
     private let paste: (String) -> Void
+    /// a whole screen: a character a US keyboard has not goes as a text record, never a paste
+    private let typesText: Bool
     private var buttons: UInt16 = 0
     private var remainder = (x: 0.0, y: 0.0)
 
-    /// `send` writes one record to the stream; `paste` hands text to the source's own typing.
-    public init(send: @escaping (InputRecord) -> Void, paste: @escaping (String) -> Void) {
+    /// `send` writes one record to the stream; `paste` hands text to the source's own typing; `typesText`: the stream
+    /// is a whole screen's, whose source takes text records.
+    public init(send: @escaping (InputRecord) -> Void, paste: @escaping (String) -> Void, typesText: Bool = false) {
         self.send = send
         self.paste = paste
+        self.typesText = typesText
     }
 
     /// A click of the left button where he tapped.
@@ -147,7 +157,7 @@ public final class PhoneDriving {
                 continue
             }
             if !other.isEmpty {
-                paste(other)
+                typeOther(other)
                 other = ""
             }
             if key.shift {
@@ -159,7 +169,28 @@ public final class PhoneDriving {
                 tapKey(key.code)
             }
         }
-        if !other.isEmpty { paste(other) }
+        if !other.isEmpty { typeOther(other) }
+    }
+
+    /// A Keys menu pick: each key down in turn with the modifiers held so far, then each up, the last first.
+    public func chord(_ keys: [UInt16]) {
+        var modifiers: UInt16 = 0
+        for key in keys {
+            send(.key(true, key, modifiers: modifiers | Self.modifierBit(key), buttons: buttons))
+            modifiers |= Self.modifierBit(key)
+        }
+        for key in keys.reversed() {
+            modifiers &= ~Self.modifierBit(key)
+            send(.key(false, key, modifiers: modifiers, buttons: buttons))
+        }
+    }
+
+    /// A modifier key's bit in the mask (HID 224…231 are bits 0…7); zero for any other key.
+    static func modifierBit(_ key: UInt16) -> UInt16 { (224...231).contains(key) ? 1 << (key - 224) : 0 }
+
+    private func typeOther(_ text: String) {
+        guard typesText else { return paste(text) }
+        for scalar in text.unicodeScalars { send(.text(scalar)) }
     }
 
     /// The keyboard's delete key.

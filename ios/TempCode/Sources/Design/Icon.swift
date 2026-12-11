@@ -60,6 +60,7 @@ nonisolated enum Icon: String, CaseIterable, Sendable {
     case clock = "clock"
     case clockArrowCirclepath = "clock.arrow.circlepath"
     case cloud = "cloud"
+    case command = "command"
     case cpu = "cpu"
     case crown = "crown"
     case crownSlash = "crown.slash"

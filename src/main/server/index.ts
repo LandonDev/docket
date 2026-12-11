@@ -1952,7 +1952,7 @@ export async function startServer(
       const caller = { principal: lane.principal, connection: lane.connection, connectionId: 'relay', alive: lane.alive }
       if (req.method === 'video.open') return { handled: true, result: await videoRpc.open(req.params, caller, (ask) => screenWheel.open(lane.envId, ask, videoPublishing)) }
       if (req.method === 'video.close') return { handled: true, result: videoRpc.close(req.params.stream, caller) }
-      if (req.method === 'computer.drive' && screenEnvOf(req.params.computer)) return { handled: true, result: await screenWheel.drive(lane.envId, req.params.computer, req.params.driver, videoRpc.viewerOf(lane.principal)) }
+      if (req.method === 'computer.drive' && screenEnvOf(req.params.computer)) return { handled: true, result: await screenWheel.drive(lane.envId, req.params.computer, req.params.driver, videoRpc.viewerOf(lane.principal), { faceId: req.params.faceId }) }
       return { handled: false }
     },
     videoGone: (connection) => videoRelay.dropConnection(connection),

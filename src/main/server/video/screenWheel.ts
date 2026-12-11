@@ -14,6 +14,9 @@ import type { VideoPublishing } from './published'
  * using it now. Hand back lets go here first, so every key and button he holds goes up before the computer is told.
  */
 
+/** A phone's Take over of a whole screen, asked without Face ID first. */
+export const SCREEN_FACE_ID = 'forbidden: taking over a screen from the phone needs Face ID'
+
 export interface ScreenWheelDeps {
   /** `video.drive` on the computer, over its peer link */
   call(mac: string, args: VideoDriveArgs, deadlineMs: number): Promise<unknown>
@@ -55,9 +58,11 @@ export class ScreenWheel {
     return opening
   }
 
-  async drive(mac: string, key: string, driver: ComputerDriver, viewer: AskViewer): Promise<ScreenDriveAnswer> {
+  /** `faceId`: the phone asked Face ID before this press; its Take over is carried only then (Hand back needs none). */
+  async drive(mac: string, key: string, driver: ComputerDriver, viewer: AskViewer, opts: { faceId?: boolean } = {}): Promise<ScreenDriveAnswer> {
     if (screenEnvOf(key) !== mac) throw new Error(unknownComputer(key))
     if (!isPublishViewer(viewer.kind)) throw new Error('refused: this window may not drive that screen')
+    if (driver === 'owner' && viewer.kind === 'phone' && opts.faceId !== true) throw new Error(SCREEN_FACE_ID)
     const args: VideoDriveArgs = { key, driver, viewer: viewer.kind, viewerName: viewer.name.slice(0, 120) || 'Another computer' }
     if (driver === 'agent') {
       this.forget(key)

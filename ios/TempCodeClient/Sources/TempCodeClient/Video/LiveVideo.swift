@@ -120,14 +120,17 @@ public final class LiveVideo {
         self.sleep = sleep
     }
 
-    /// A stream of `threadId`'s computer on the client's host. A relayed host's stream rides the carrier's socket, as
-    /// its RPC does: the address comes from the connection the RPC rides.
+    /// A stream of `threadId`'s computer on the client's host, or of a whole screen by its key (`screen:<envId>`, on the
+    /// lane relayed to that computer). A relayed host's stream rides the carrier's socket, as its RPC does: the address
+    /// comes from the connection the RPC rides.
     public convenience init(client: EnvironmentClient, threadId: String) {
         self.init(
             threadId: threadId,
             open: { [weak client] ask in
                 guard let client else { throw CancellationError() }
-                let params = Methods.VideoOpen.Params(threadId: ask.threadId, maxEdge: ask.maxEdge, take: ask.take ? true : nil, drive: ask.drive ? true : nil)
+                // a whole screen's key names the computer too (`screen:<envId>`): the box asks that computer for it
+                let screen = ScreenMachines.envOf(ask.threadId) != nil ? ask.threadId : nil
+                let params = Methods.VideoOpen.Params(threadId: ask.threadId, computer: screen, maxEdge: ask.maxEdge, take: ask.take ? true : nil, drive: ask.drive ? true : nil)
                 let answer = try await client.request(Methods.VideoOpen.self, params)
                 guard answer.ok, let stream = answer.stream, let ticket = answer.ticket else { return .refused(answer.reason) }
                 return .opened(Opened(stream: stream, ticket: ticket))

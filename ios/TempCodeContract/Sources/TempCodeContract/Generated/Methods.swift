@@ -11947,10 +11947,12 @@ public enum Methods {
 
             public let computer: String
             public let driver: Driver
+            public let faceId: Bool?
 
-            public init(computer: String, driver: Driver) {
+            public init(computer: String, driver: Driver, faceId: Bool? = nil) {
                 self.computer = computer
                 self.driver = driver
+                self.faceId = faceId
             }
         }
 

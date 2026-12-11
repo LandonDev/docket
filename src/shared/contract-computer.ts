@@ -237,8 +237,12 @@ export const ComputerRequestSchemas = [
    * the field the card names; it writes no row, reaches no thread and is never logged.
    */
   request('computer.code', z.object({ sessionId: z.string(), requestId: z.string(), code: z.string().min(1).max(CODE_MAX * 4) })),
-  /** → { driver }: Take over and Hand back of a computer by its name (`browser:<pane>`, `vm:windows`); a Take over stops what was driving it */
-  request('computer.drive', z.object({ computer: z.string().min(3).max(300), driver: z.enum(['owner', 'agent']) })),
+  /**
+   * → { driver }: Take over and Hand back of a computer by its name (`browser:<pane>`, `vm:windows`, `screen:<envId>`); a
+   * Take over stops what was driving it. `faceId`: the phone asked Face ID first, which a whole screen's Take over from
+   * the phone needs (video/screenWheel.ts).
+   */
+  request('computer.drive', z.object({ computer: z.string().min(3).max(300), driver: z.enum(['owner', 'agent']), faceId: z.boolean().optional() })),
   // The codex and Muse bridge (scripts/app-mcp-bridge.mjs): `token` is the
   // thread's own, so one thread's bridge never acts as another.
   /** → AppComputerAnswer */

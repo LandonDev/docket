@@ -1194,7 +1194,13 @@
   driving (`TC_TEST_OPEN=live-drive`: Take Over, then a tap in the middle and
   "Hi" typed), light and dark, and judges from the probe's `videoFrames`,
   `videoPhase`, `videoDriving` and `computerTiles` and the server's `inputs`
-  (into $OUT/video-report.txt). Simulator proof:
+  (into $OUT/video-report.txt). A computer's whole screen on the phone (lane
+  S3: a tile a Mac or PC in the Computers list, Watch, Take over after Face
+  ID, Keys; docs/agents/live-video.md "The phone") is not in the set yet: the
+  test server serves no screen, and a relayed fake host's tile waits for
+  Watch, so the set's checks are unchanged. Its rules are held by
+  `ScreenMachinesTests` and `KeyMayTests`, the box's by
+  src/main/server/video/screenWheel.test.ts. Simulator proof:
   `bun scripts/ios-sim-proof-local.ts` (every set compiles the Release configuration first and stops on a break, then every segment of every type, a chip
   opened, the diff, the agent detail, light and dark, then the scroll run
   whose frame report lands in /tmp/tc-ios-proof/scroll-report.json;

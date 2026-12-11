@@ -27,7 +27,18 @@ enum ComputerEntries {
     }
 }
 
-/// The Work list's Computers row shows while anything is being driven on a connected host (`WorkList.sections`).
+/// His computers whose whole screen the phone may show, a tile each (`ScreenMachines.of`), in the hosts' order, each with
+/// the client of the lane the box relays it on.
+@MainActor
+enum ScreenEntries {
+    static func machines(_ clients: [EnvironmentClient]) -> [(machine: ScreenMachine, client: EnvironmentClient)] {
+        let candidates = clients.map { ScreenMachines.Candidate(id: $0.environment.id, name: $0.environment.name, presence: $0.presence, mayWatch: $0.work.may(.videoOpen)) }
+        return ScreenMachines.of(candidates).compactMap { machine in clients.first { $0.environment.id == machine.id }.map { (machine, $0) } }
+    }
+}
+
+/// The Work list's Computers row shows while anything is being driven on a connected host, a host keeps the Windows VM
+/// or a computer of his can show its screen (`WorkList.sections`).
 enum ComputersGlyph {
     /// a held computer act's glyph (`WorkGlyph` for `.computerAct`): the same machine
     static let row = "macwindow"
@@ -36,7 +47,7 @@ enum ComputersGlyph {
 /// The Computers list (docs/IOS-DESIGN.md "Work on the phone"): the Windows VM a host keeps, with Wake and Sleep,
 /// then a tile per live session, the one that acted last first: the picture at the list's width, live where the host gives a stream and one muted line where it does not;
 /// the thread's title, which opens the thread; what it is doing and where it runs. A tap on the picture opens it full
-/// screen, where Take Over, Hand Back and Stop are.
+/// screen, where Take Over, Hand Back and Stop are. Then a tile a computer of his whose whole screen it may show.
 /// The computers named away, in their one state's words (`ComputersState.awayWords`): "Mac mini is asleep and the box
 /// is offline".
 @MainActor
@@ -54,6 +65,7 @@ struct ComputersScreen: View {
         let clients = model.registry.ordered
         let tiles = ComputerEntries.tiles(clients)
         let machines = clients.filter { $0.work.isOn && WinvmWords.shows($0.work.winvm) }
+        let screens = ScreenEntries.machines(clients)
         let hosts = clients.map { ComputersState.Host(name: $0.environment.name, linked: $0.work.linked, read: $0.computersRead, failure: $0.computersFailure) }
         let failed = clients.filter { $0.work.linked && $0.computersFailure != nil }
         List {
@@ -75,9 +87,13 @@ struct ComputersScreen: View {
                     Section { ComputerTileView(client: client, tile: tile) }
                 }
             }
+            // After what runs now, a computer's whole screen (docs/agents/live-video.md "The phone"): it plays only once he taps Watch.
+            ForEach(screens, id: \.machine.id) { screen in
+                Section { ScreenTileView(client: screen.client, machine: screen.machine) }
+            }
             // Live tiles from one computer while another is away: the list says whose it is not, once, quietly.
             let away = ComputersState.away(hosts)
-            if !(tiles.isEmpty && machines.isEmpty && failed.isEmpty), !away.isEmpty {
+            if !(tiles.isEmpty && machines.isEmpty && screens.isEmpty && failed.isEmpty), !away.isEmpty {
                 Section {} footer: {
                     // On the column's ground, never the system's footer band (`tcFooter`).
                     Group {
@@ -90,7 +106,7 @@ struct ComputersScreen: View {
         }
         .tcList()
         .overlay {
-            if tiles.isEmpty, machines.isEmpty {
+            if tiles.isEmpty, machines.isEmpty, screens.isEmpty {
                 // A failed read is its row above, a first read waits, hosts all away are named, and an idle list names
                 // the ones away (`ComputersState`).
                 switch ComputersState.of(hosts) {
@@ -158,6 +174,49 @@ private struct WinvmRow: View {
         } catch {
             self.error = ActionError.wrap(error).message
         }
+    }
+}
+
+/// A computer's whole screen: the picture, or the Locked plate at its lock screen, then its name and "Whole screen".
+private struct ScreenTileView: View {
+    let client: EnvironmentClient
+    let machine: ScreenMachine
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if machine.locked {
+                LockedPlate()
+            } else {
+                LivePicture(client: client, threadId: machine.key, place: machine.name, screen: machine)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(machine.name).textStep(.title, weight: .medium).lineLimit(1)
+                Text(ScreenMachines.line).textStep(.meta).lineLimit(1)
+            }
+        }
+        .padding(.vertical, 12)
+        .tcRow()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("screen-tile")
+    }
+}
+
+/// A screen at its lock screen: no stream, and nothing there unlocks from the picture.
+private struct LockedPlate: View {
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle.fieldCorner.fill(Surface.sidebar)
+            Label(ScreenMachines.locked, icon: .lock)
+                .labelStyle(.tcGlyph(.small))
+                .textStep(.meta, weight: .medium)
+        }
+        .aspectRatio(1.6, contentMode: .fit)
+        .clipShape(RoundedRectangle.fieldCorner)
+        .overlay { RoundedRectangle.fieldCorner.stroke(Edge.border, lineWidth: Hairline.thickness(scale: displayScale)) }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("screen-locked")
     }
 }
 
