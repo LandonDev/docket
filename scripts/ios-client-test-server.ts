@@ -137,7 +137,7 @@ import { etas as hostEtas } from '../src/main/server/eta/host'
 import { gateQueue } from '../src/main/server/gateQueue'
 import { moveCause } from '../src/shared/etaWords'
 import { runPhrase } from '../src/shared/runWords'
-import type { BatchEta, ThreadEta } from '../src/shared/contract-eta'
+import type { AgentEta, BatchEta, ThreadEta } from '../src/shared/contract-eta'
 import type { SessionMeta } from '../src/shared/events'
 import type { ExecBrokerLink } from '../src/main/server/execBroker'
 import { brokerPort, type BrokerPortLike } from '../src/main/server/execBrokerWire'
@@ -1531,6 +1531,8 @@ const NIGHT_IPAD = 'ios-night-ipad'
 const NIGHT_SEARCH = 'ios-night-search'
 const NIGHT_CONFLICT = 'ios-night-conflict'
 const NIGHT_SYNC_LOG = 'ios-night-sync-log'
+const NIGHT_IPAD_EXPLORER = 'ios-night-ipad-explorer'
+const NIGHT_IPAD_REVIEWER = 'ios-night-ipad-reviewer'
 const MIN = 60_000
 const nightAt = Date.now()
 const nightDb = (server.store as unknown as { db: DatabaseSync }).db
@@ -1613,6 +1615,16 @@ nightState(NIGHT_WRITES, 30 * MIN, 'Writes queue on the phone and replay when th
 await nightThread(NIGHT_IPAD, 'iPad layout', THREAD_NIGHT, 7 * HOUR)
 nightRows(NIGHT_IPAD, 5 * HOUR, () => at(NIGHT_IPAD, [{ type: 'user-text', text: 'Lay the offline screens out for the iPad.', newPass: true }, { type: 'status', status: 'running' }]))
 nightState(NIGHT_IPAD, 3.3 * HOUR, 'The split view works; the sidebar still jumps on rotation.')
+// Two subagents of iPad layout, the first Working row, at work, each with a time (`nightTimes`, the stand-in's
+// `agentTimes`): the row's timed agent lines, and each one's own "Done about …, NN%". Both run: one that waits on him
+// moves the row under Needs you, where no time is drawn.
+for (const [id, agentType, title, ask] of [
+  [NIGHT_IPAD_EXPLORER, 'explorer', 'Read the split view code', 'Find where the split view lays out its sidebar on rotation.'],
+  [NIGHT_IPAD_REVIEWER, 'reviewer', 'Review the rotation fix', 'Review the rotation fix for a sidebar that jumps.']
+] as const) {
+  await make(id, { parentId: NIGHT_IPAD, projectId: project.id, agentType, title })
+  nightRows(id, 20 * MIN, () => at(id, [{ type: 'user-text', text: ask }, { type: 'status', status: 'running' }]))
+}
 await nightThread(NIGHT_SEARCH, 'Search offline', THREAD_NIGHT, 4 * HOUR)
 const nightSuite = { callId: 'night-suite', command: 'bun run test', label: 'Run the whole suite' }
 nightRows(NIGHT_SEARCH, 34 * MIN, () =>
@@ -1749,6 +1761,9 @@ const nightTimes = (now: number): Map<string, ThreadEta | null> =>
     [NIGHT_WRITES, nightEta(now, shifted(NIGHT_WRITES, 40), { basis: { from: 'estimates', samples: 6, ratio: 1.2 }, step: { name: 'Replay queued writes', at: now + 25 * MIN }, progress: { worked: 63 * MIN, total: 100 * MIN, rate: 0 }, steps: nightSteps(now) })],
     [NIGHT_IPAD, nightEta(now, shifted(NIGHT_IPAD, 55), { slip: 20 * MIN, step: { name: 'Rotation', at: now + 30 * MIN }, progress: { worked: 41 * MIN, total: 100 * MIN, rate: 0 } })],
     [NIGHT_SEARCH, nightEta(now, shifted(NIGHT_SEARCH, 35))],
+    // iPad layout's two subagents: 62 and 18 of a hundred, the bar yellow and red.
+    [NIGHT_IPAD_EXPLORER, nightEta(now, 12, { progress: { worked: 62 * MIN, total: 100 * MIN, rate: 0 } })],
+    [NIGHT_IPAD_REVIEWER, nightEta(now, 26, { progress: { worked: 18 * MIN, total: 100 * MIN, rate: 0 } })],
     [NIGHT_CONFLICT, nightEta(now, 50, { basis: { from: 'history', samples: 8, waits: [{ kind: 'gate-queue', ms: 20 * MIN, ahead: 2 }] } })],
     [NIGHT_SYNC_LOG, nightEta(now, 85, { startAt: now + 40 * MIN })],
     ['ios-night-held-sizes', nightEta(now, 30)],
@@ -1803,6 +1818,16 @@ if (estimator) {
         if (!NIGHT_THREAD_IDS.has(sessionId)) return pass(this, 'metaEta', sessionId)
         const eta = nightTimes(nightClock()).get(sessionId)
         return eta ? { at: eta.at, ...(eta.slip ? { slip: eta.slip } : {}), ...(eta.step ? { step: eta.step.name } : {}) } : null
+      },
+      agentTimes(this: unknown, meta: SessionMeta) {
+        if (meta.id !== NIGHT_IPAD) return pass(this, 'agentTimes', meta)
+        const times = nightTimes(nightClock())
+        const short = (id: string): AgentEta | null => {
+          const eta = times.get(id)
+          return eta ? { at: eta.at, asOf: eta.asOf, ...(eta.progress ? { progress: eta.progress } : {}) } : null
+        }
+        const out = Object.fromEntries([NIGHT_IPAD_EXPLORER, NIGHT_IPAD_REVIEWER].flatMap((id) => (short(id) ? [[id, short(id)!]] : [])))
+        return Object.keys(out).length ? out : null
       },
       finishAt(this: unknown, sessionId: string) {
         if (NIGHT_MASTER_IDS.has(sessionId)) return nightBatches(nightClock()).get(sessionId)?.finish?.at ?? null

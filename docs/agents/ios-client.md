@@ -679,7 +679,7 @@
   `landedWhen`; the head's `isStale`, `updatedWords` and `ageWords`;
   `needRow`; `stepFailure` and
   `stepFailureLine` (no "Failed" before words that say it);
-  `waitingAgents`),
+  `boardAgents`, a row's subagents that wait on him and the ones at work),
   `Rendering/BoardTimeline.swift` (`Pages`, `withHead`, `withOlder`,
   `wantsMore`, `wantsReach`, `reaches`, `accountLines`; `dayLabel`,
   `failureWords`, `gatePlace`) and `Rendering/BoardHeld.swift` (`BoardHeld`:
@@ -703,8 +703,8 @@
   notice with no id is a board's only when its words are an open item's
   title, so a master's own question stays the chat's. What the phone leaves
   out, by his rule ("keep the master view short"): the model beside a
-  title that does not fit, a row's working subagents (one that waits on
-  him is listed), a task list under a row, the foot. Words the phone
+  title that does not fit, a row's working subagents with no time (one that waits on
+  him is listed, and one at work whose host has a time for it), a task list under a row, the foot. Words the phone
   sends the master as his own message: `MasterBoard.askStatus` (Ask for a
   status in the batch's ⋯, there while the status is out of date) and
   `runAgainWords` (a failed step), through `queue.add`.
@@ -775,8 +775,8 @@
   and the relay's table (src/shared/contract-relay.ts), `board-eta`,
   `board-seen`, `master-eta` and `master-line` its pushes, and `BatchBoardSchema` its
   `eta`, `seen` and `past` (src/shared/wireSchemas.ts). Elsewhere:
-  `Thread/ThreadFinishLine.swift` ("Done about …" under a working
-  thread's last turn), `Thread/TaskOutputSheet.swift` (a busy line's
+  `Thread/ThreadFinishLine.swift` ("Done about 3:40 PM, 62%" under a working
+  thread's last turn, a subagent's too, the percent `EtaPercent.of` where the host sends `progress`), `Thread/TaskOutputSheet.swift` (a busy line's
   output), the Masters page's finish (`MastersPage.finish`),
   `PushTarget.board` and `mastersToTell`, and the Live Activity's line
   for a master, which is the master's own status (the host's
@@ -803,6 +803,17 @@
   facts (`LiveRowLabel`, `DenseRowLabel` in BoardRows.swift), `MasterBoard.facts` says each fact for its own
   place, and `Rendering/EtaPercent.swift` is the percent's twin of src/shared/etaPercent.ts, held to its cases
   (EtaPercentTests); re-port it when that file's `PERCENT_CASES` change.
+  A subagent's time (docs/agents/etas.md "Subagents"; the wire's `BoardDigest.agents`, by session id):
+  `MasterBoard.agentTime` (BoardTimes.swift) is the twin of rowBody.ts `agentTime`, its percent by `EtaPercent`
+  on the row's clock and its finish by `MasterBoard.due`, nil once its moment passed; `MasterBoard.agentLines`
+  keeps a row's waiting subagents, then each at work with a live time, `agentLineCap` in all, and none timed where
+  the row draws no time of its own. `AgentTimeLine` (BoardRows.swift) draws one: the still working mark
+  (`StepStateMark`), the title, the percent in `MasterLayout.agentPercentColumn`, `RowBar` at
+  `agentBarWidth` in `DoneBand`, the finish in `agentDueColumn`; one VoiceOver element. Tests: BoardModelTests
+  (`boardAgents`, `agentTime`, `agentLines`). The test server seeds "Read the split view code" and "Review the rotation fix",
+  two running subagents of "iPad layout" at 62% and 18%, with a stand-in `agentTimes`; the board set shoots
+  `night-agent-<mode>` (the explorer's own screen; the `thread` launch route opens a subagent named by its title
+  where no root takes it) and `night-agents-a11y` (`TC_TEST_OPEN=board-agents`: that row at the list's top).
   Summarize: `Rendering/BoardSummary.swift` (`SummaryHold`, the twin of useTimeline.ts `took`: what each answer
   about a summary means, pure and run on the box) under `BoardTimelineReader.summarize`; the archive is
   `BoardAccount.archivedBy` in `items`. No model runs under the test server, so it plays the master:

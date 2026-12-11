@@ -29,6 +29,12 @@ enum MasterLayout {
     /// A Working row's bar: one length on every row, so the eye can run down them.
     static let barWidth: CGFloat = 112
     static let barHeight: CGFloat = 4
+    /// A timed subagent's line under its row, in the meta step: its percent's column, wide enough for "99%", so
+    /// percents line up down the lines; its bar, short, one length on every line; its finish's column, wide
+    /// enough for "12:40 PM", so the bars before it line up too and it ends on the row's finish edge.
+    static let agentPercentColumn: CGFloat = 30
+    static let agentBarWidth: CGFloat = 32
+    static let agentDueColumn: CGFloat = 60
     /// The account's time column, wide enough for "59 min ago" and "12:08 PM" in the stamp step.
     static let timeColumn: CGFloat = 68
     /// How often the rows' clocks and the status's age are read again, in seconds.

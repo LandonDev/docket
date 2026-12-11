@@ -4,12 +4,14 @@ import TempCodeContract
 
 /// When a thread expects to be done, under its last turn's line (the
 /// desktop's `ThreadFinish` in its strip; docs/agents/etas.md "What he
-/// sees"): "Done about 3:40 PM", the time in medium weight, and under it on
-/// its edge how far it has slipped. The host's instant (`eta.get`), asked while
-/// the thread works, each minute and when its task tally moves, and said on
-/// this phone's clock (`EtaWords`). Nothing for a master (its board's head
-/// says the batch's finish) or a subagent, for a host that keeps no times,
-/// or for a time whose moment has passed with no new one.
+/// sees", "Subagents"): "Done about 3:40 PM, 62%", the time in medium weight,
+/// then how far along it is where the host sends its progress (`EtaPercent`,
+/// counted on at the line's tick), and under it on its edge how far it has
+/// slipped. The host's instant (`eta.get`), asked while the thread works, each
+/// minute and when its task tally moves, and said on this phone's clock
+/// (`EtaWords`). A subagent says its own. Nothing for a master (its board's
+/// head says the batch's finish), for a host that keeps no times, or for a
+/// time whose moment has passed with no new one.
 struct ThreadFinishLine: View {
     let meta: SessionMeta
     let client: EnvironmentClient
@@ -19,17 +21,20 @@ struct ThreadFinishLine: View {
 
     /// Whether the thread is at work toward a result of its own.
     private var works: Bool {
-        guard meta.isMaster != true, meta.parentId == nil else { return false }
+        guard meta.isMaster != true else { return false }
         return meta.status == .running || meta.status == .starting || meta.status == .watching
     }
 
     var body: some View {
         Tick(every: MasterLayout.tick, ticking: works && eta != nil) { tick in
-            let words = works ? MasterBoard.finish(at: eta?.at, slip: eta?.slip, now: Int(tick.timeIntervalSince1970 * 1000)) : nil
+            let now = Int(tick.timeIntervalSince1970 * 1000)
+            let words = works ? MasterBoard.finish(at: eta?.at, slip: eta?.slip, now: now) : nil
+            // How far along, after the time: only beside a finish that stands.
+            let percent = words == nil ? nil : EtaPercent.of(eta, now: now).map { ", \(EtaPercent.words($0))" }
             Group {
                 if case .due(let time, let later)? = words {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Done about \(Text(time).fontWeight(.medium))")
+                        Text("Done about \(Text(time).fontWeight(.medium))\(percent ?? "")")
                         // The slip stands under the finish, never after it.
                         if !later.isEmpty { Text(later) }
                     }

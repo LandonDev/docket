@@ -1713,10 +1713,12 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   place over the text it has, and an empty console says the same (opened
   offline, or after a drop), or a refused read's own words
   (`TaskTail.hostLine`, `emptyWords`); read only).
-  Under the busy line, while a root thread that is no master works and its
-  host gives a time, **"Done about 3:40 PM"** in muted with the time in
-  medium (`ThreadFinishLine`, `eta.get` each minute and when the task
-  tally moves; a slip after a comma; none while its host is out of
+  Under the busy line, while a thread that is no master works and its
+  host gives a time, a subagent's own screen too, **"Done about 3:40 PM,
+  62%"** in muted with the time in medium and the percent after it where
+  the host sends its progress, counted on at the line's tick
+  (`ThreadFinishLine`, `eta.get` each minute and when the task tally
+  moves; the slip under it on its edge; none while its host is out of
   reach; at an accessibility size it wraps, its time whole). Once shown the busy line stays mounted, folding
   closed when the watch ends; folded, its clock stops (`WatchTicks` in
   Thread/WorkingLine.swift: one redraw and no more).
@@ -2655,8 +2657,20 @@ host that has not yet said its platform is of no known kind.
   alert says so, never an archive that would stop it. A subagent that
   waits on him is one
   line under its thread's row (the amber mark, its title, what it asks)
-  and opens the agent's own thread; working subagents are not listed:
-  they are in the thread.
+  and opens the agent's own thread. A subagent at work is listed only
+  where its host has a time for it and the row draws its own times (under
+  "Done by", its host in reach): one line, after the waiting ones, three
+  lines at most in all. The still working dot in the lead column, its
+  title on the title's edge in `foreground`, cut at its end; on the
+  trailing edge its percent in a column of its own, so percents line up
+  down the lines, a short bar (32 pt) in the percent's band, and its
+  finish in a column that ends on the row's finish edge. One size, the
+  meta step, muted, tabular digits; no chip, no second size. At an
+  accessibility size the title takes the line and the percent, the bar
+  and the finish stand under it on its edge. VoiceOver reads one element:
+  "Read the sync code, working, 62 percent done, done by 7:19 AM". It
+  opens the agent's own thread. A working subagent with no time is not
+  listed: it is in the thread.
 - **A row that waits or landed** keeps the same edges, with no status
   mark (the heading says the state): the type glyph and the title, whole
   on up to two lines; under the title on its edge its cause in the stamp

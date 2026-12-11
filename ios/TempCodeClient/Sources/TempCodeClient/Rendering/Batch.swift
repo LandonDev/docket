@@ -160,6 +160,9 @@ public enum MasterBoard {
             self.agentType = agentType
             self.what = what
         }
+
+        /// At work: starting, running, or watching what it started.
+        public var works: Bool { status == .starting || status == .running || status == .watching }
     }
 
     /// A row's live subagents as lines, the person's first and capped at
@@ -251,7 +254,7 @@ public enum MasterBoard {
     /// Each row's live agents by row key, from one parent index per host: a
     /// far row reads its own host's sessions (`sessionsOf(environmentId)`,
     /// nil = this host); a row with no live agents is absent.
-    public static func rowAgentLines(_ rows: [Row], sessionsOf: (String?) -> [SessionMeta]) -> [String: RowAgents] {
+    public static func rowAgentLines(_ rows: [Row], cap: Int = agentLineCap, sessionsOf: (String?) -> [SessionMeta]) -> [String: RowAgents] {
         var indexes: [String: [String: [SessionMeta]]] = [:]
         var out: [String: RowAgents] = [:]
         for row in rows {
@@ -260,7 +263,7 @@ public enum MasterBoard {
                 indexes[host] = Dictionary(grouping: sessionsOf(row.environmentId).filter { $0.parentId != nil }, by: { $0.parentId ?? "" })
             }
             let index = indexes[host] ?? [:]
-            if let agents = rowAgents(subtree(of: row.sessionId, index: index), environmentId: row.environmentId) { out[row.key] = agents }
+            if let agents = rowAgents(subtree(of: row.sessionId, index: index), environmentId: row.environmentId, cap: cap) { out[row.key] = agents }
         }
         return out
     }

@@ -528,7 +528,8 @@ struct RootView: View {
         default: needle = nil
         }
         if let needle {
-            for _ in 0..<50 where !client.currentSessions.contains(where: { $0.parentId == nil && $0.title.localizedCaseInsensitiveContains(needle) }) {
+            // A root of that title, or a subagent's (the board set opens one's own screen).
+            for _ in 0..<50 where !client.currentSessions.contains(where: { $0.title.localizedCaseInsensitiveContains(needle) }) {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             // The compact split's first sidebar write can undo an open while it settles.
@@ -690,7 +691,9 @@ struct RootView: View {
         case "thread":
             let candidates = client.currentSessions.filter { $0.parentId == nil }
             let wanted = model.launchThread.map { needle in candidates.filter { $0.title.localizedCaseInsensitiveContains(needle) } } ?? candidates
-            if let session = wanted.first ?? candidates.first {
+            // A subagent's own screen, named by its title where no root takes it: its tap from a board row.
+            let agent = wanted.isEmpty ? model.launchThread.flatMap { needle in client.currentSessions.first { $0.parentId != nil && $0.title.localizedCaseInsensitiveContains(needle) } } : nil
+            if let session = wanted.first ?? agent ?? candidates.first {
                 #if DEBUG
                 // Beside: the launch's thread is the pad proof's hook target, its one owner (Desk/DiffBeside.swift).
                 BesideLaunch.shared.target = "\(environmentId):\(session.id)"

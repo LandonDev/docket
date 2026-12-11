@@ -287,6 +287,15 @@ struct MasterView: View, Equatable {
                     try? await Task.sleep(for: MasterLayout.markHold)
                     reveal = Reveal(id: "h:\(MasterBoard.Group.working.rawValue)", anchor: .top)
                 }
+            case "board-agents":
+                // The board set's accessibility shot: the first row whose subagents have times, at the list's top, so
+                // its timed agent lines stand above the composer.
+                Task {
+                    try? await Task.sleep(for: MasterLayout.markHold)
+                    if let row = snap.placed.first(where: { $0.group == .working && $0.digest?.agents?.isEmpty == false }) {
+                        reveal = Reveal(id: MasterBoard.Item.thread(row, dense: false, fresh: false, times: true).id, anchor: .top)
+                    }
+                }
             case "select":
                 // The proof's select mode: the first two threads ticked.
                 var picked = MasterBoard.Selection()
@@ -366,8 +375,9 @@ struct MasterView: View, Equatable {
             named: named,
             rows: rows,
             placed: placed,
-            // The subagents that wait on him, from each row's own host's list: read here, never in the list.
-            agents: MasterBoard.waitingAgents(rows) { env in env.map { app.registry.client($0)?.listedSessions ?? [] } ?? listed },
+            // The subagents that wait on him and the ones at work, from each row's own host's list: read here, never
+            // in the list. Which working ones get a line is the row's, by their times at its tick.
+            agents: MasterBoard.boardAgents(rows) { env in env.map { app.registry.client($0)?.listedSessions ?? [] } ?? listed },
             seen: seen,
             status: status,
             holding: holding,
@@ -762,7 +772,7 @@ private struct BoardSnapshot: Equatable {
     var named: [String: String] = [:]
     var rows: [MasterBoard.Row] = []
     var placed: [MasterBoard.Placed] = []
-    /// By row key: the thread's subagents that wait on him.
+    /// By row key: the thread's subagents that wait on him, then the ones at work.
     var agents: [String: [MasterBoard.AgentLine]] = [:]
     /// The mark the split is drawn from: the visit's, held still while he reads.
     var seen: FeedSeen?

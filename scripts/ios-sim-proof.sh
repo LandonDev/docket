@@ -1173,6 +1173,8 @@ board_shots() {
   shot "held-board-$mode" thread "Polish the widgets" board
   shot "night-thread-search-$mode" thread "Search offline" chat
   shot "night-thread-writes-$mode" thread "Offline writes" chat
+  # A subagent of iPad layout on its own screen: "Done about …, NN%" under its working line.
+  shot "night-agent-$mode" thread "Read the split view code" chat
   # Last: `masters-live` is no hook, and a launch with no action may keep the one the last launch named.
   TC_ACTION=masters-live night_shot "night-masters-$mode" masters
 }
@@ -1188,11 +1190,14 @@ board_set() {
   xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null
   night_shot night-board-a11y thread "Ship the offline mode" board
   night_shot night-work-a11y thread "Ship the offline mode" board board-work
+  # The row with timed subagents at the top: its agent lines stacked, title over percent, bar and finish.
+  night_shot night-agents-a11y thread "Ship the offline mode" board board-agents
   night_shot night-lines-a11y thread "Ship the offline mode" board thread-lines
   night_shot night-seen-a11y thread "Ship the offline mode" board seen-updates
   shot held-board-a11y thread "Polish the widgets" board
   shot night-thread-search-a11y thread "Search offline" chat
   shot night-thread-writes-a11y thread "Offline writes" chat
+  shot night-agent-a11y thread "Read the split view code" chat
   TC_ACTION=masters-live night_shot night-masters-a11y masters
   if [ "$A11Y_SIZE" = accessibility-extra-extra-extra-large ]; then
     xcrun simctl ui "$TC_SIM_UDID" content_size accessibility-large >/dev/null

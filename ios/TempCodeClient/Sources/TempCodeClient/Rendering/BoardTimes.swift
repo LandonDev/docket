@@ -22,6 +22,52 @@ extension MasterBoard {
     /// What the head's finish is, over its time.
     public static let doneAbout = "Done about"
 
+    // MARK: a subagent's line
+
+    /// A subagent's time on its line under its thread's row: how far along it is, and its finish in the words the
+    /// row's own finish is said in (`due`).
+    public struct AgentTime: Hashable, Sendable {
+        /// 0 to 99; nil where the host sends no progress for it.
+        public let percent: Int?
+        /// "7:19 AM", "Tue 12:20 AM", unbroken.
+        public let due: String
+
+        public init(percent: Int?, due: String) {
+            self.percent = percent
+            self.due = due
+        }
+    }
+
+    /// A subagent's time from its row's digest (`BoardDigest.agents`; rowBody.ts `agentTime`): its percent counted
+    /// on to the row's clock, as a row's is (`EtaPercent`), and its finish as the row's clock says one. Nil with no
+    /// time, and for one whose moment has passed with no new one: then it has no line.
+    public static func agentTime(_ eta: BoardDigest.Agent?, now: Int, zone: TimeZone = .autoupdatingCurrent) -> AgentTime? {
+        guard let eta else { return nil }
+        let at = now > 0 ? now : eta.asOf
+        guard EtaWords.etaLive(at: eta.at, now: at) else { return nil }
+        let percent = eta.progress.map { EtaPercent.percent(worked: $0.worked, total: $0.total, rate: $0.rate, floor: $0.floor, asOf: eta.asOf, now: at) }
+        return AgentTime(percent: percent, due: due(eta.at, now: at, zone: zone))
+    }
+
+    /// One line under a row: a subagent, and its time where it is at work and timed.
+    public struct TimedAgent: Hashable, Sendable, Identifiable {
+        public var id: String { agent.id }
+        public let agent: AgentLine
+        public let time: AgentTime?
+    }
+
+    /// The lines a row draws of its subagents (`boardAgents`): every one that waits on him, then each at work
+    /// that its host has a live time for, at most `cap` in all. `times` is the row's digest's, nil where the row
+    /// draws no time of its own (it stands under no "Done by", or its host is out of reach): then only the
+    /// waiting ones. A working agent with no time has no line: its thread says what it does.
+    public static func agentLines(_ agents: [AgentLine], times: [String: BoardDigest.Agent]?, now: Int, zone: TimeZone = .autoupdatingCurrent, cap: Int = agentLineCap) -> [TimedAgent] {
+        let waiting = agents.filter { $0.status == .waiting }.map { TimedAgent(agent: $0, time: nil) }
+        let timed = agents.filter(\.works).compactMap { agent in
+            agentTime(times?[agent.id], now: now, zone: zone).map { TimedAgent(agent: agent, time: $0) }
+        }
+        return Array((waiting + timed).prefix(cap))
+    }
+
     // MARK: what has not started
 
     /// A thing that has not started, as a Waiting row (the host's

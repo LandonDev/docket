@@ -40,7 +40,8 @@ struct BoardThreadRow: View, Equatable {
     let hostName: String?
     /// The row's host where another linked host draws the same glyph (`MasterBoard.namedHost`); empty otherwise.
     var named = ""
-    /// The thread's subagents that wait on him.
+    /// The thread's subagents that wait on him, then the ones at work (`MasterBoard.boardAgents`): the row draws
+    /// the waiting ones and the working ones it has a time for (`MasterBoard.agentLines`).
     let agents: [MasterBoard.AgentLine]
     let now: Int
     /// He is selecting and this row takes a tick: whether it is ticked. nil at rest, and on a row with no tick.
@@ -89,6 +90,8 @@ struct BoardThreadRow: View, Equatable {
         // with, and a closed row draws none of them. While he selects, the row is one press and the list rests.
         // A host out of reach draws no time (`times`), so no percent and no task time either: they are made of it.
         let tasks = listed && tick == nil && board?.openTasks.contains(row.key) == true ? MasterBoard.taskLines(placed, now: times ? now : nil) : []
+        // Its subagents' times are drawn where its own are: under "Done by", from a host in reach.
+        let agentLines = MasterBoard.agentLines(agents, times: times ? placed.digest?.agents : nil, now: now)
         let label = Group {
             if dense {
                 DenseRowLabel(row: row, group: placed.group, cause: MasterBoard.withHost(line.detail, line.place), clock: clock, due: due != nil, dueAt: placed.digest?.eta?.at ?? 0, late: facts.late, quiet: facts.quiet, fresh: fresh)
@@ -113,7 +116,7 @@ struct BoardThreadRow: View, Equatable {
                     tasks: tasks,
                     // The tally opens the task list in place; while he selects, the row is one press and it rests.
                     tasksPress: listed && tick == nil,
-                    agents: agents,
+                    agents: agentLines,
                     agentsLinked: row.environmentId == nil || client != nil,
                     verb: press,
                     block: client?.operateBlock
@@ -142,7 +145,7 @@ struct BoardThreadRow: View, Equatable {
                     Text(failure ?? "")
                 }
                 // A row with a button of its own keeps it reachable; a plain row reads as one element.
-                .accessibilityElement(children: verb == nil && agents.isEmpty && !listed ? .combine : .contain)
+                .accessibilityElement(children: verb == nil && agentLines.isEmpty && !listed ? .combine : .contain)
                 .accessibilityIdentifier("master-row-\(row.key)")
         }
     }
@@ -379,7 +382,7 @@ private struct LiveRowLabel: View {
     var tasks: [MasterBoard.TaskLine] = []
     /// The tally is the press that opens the task list in place (the host sent the list, and he is not selecting).
     var tasksPress = false
-    let agents: [MasterBoard.AgentLine]
+    let agents: [MasterBoard.TimedAgent]
     let agentsLinked: Bool
     let verb: (title: String, action: () -> Void)?
     let block: ActionBlock?
@@ -482,10 +485,14 @@ private struct LiveRowLabel: View {
                         .padding(.leading, LooksLayout.stripInset)
                         .padding(.top, Layout.rowVertical)
                 }
-                ForEach(agents) { agent in
-                    HStack(spacing: Layout.rowGap) {
-                        Lead { AgentStatusMark(status: agent.status) }
-                        AgentAskLine(agent: agent, linked: agentsLinked)
+                ForEach(agents) { line in
+                    if let time = line.time {
+                        AgentTimeLine(agent: line.agent, time: time, linked: agentsLinked)
+                    } else {
+                        HStack(spacing: Layout.rowGap) {
+                            Lead { AgentStatusMark(status: line.agent.status) }
+                            AgentAskLine(agent: line.agent, linked: agentsLinked)
+                        }
                     }
                 }
             }
@@ -706,7 +713,14 @@ private struct LiveRowLabel: View {
 private struct RowBar: View {
     let fraction: Double
     var band: MasterBoard.DoneBand?
-    @ScaledMetric(relativeTo: .caption) private var width = MasterLayout.barWidth
+    @ScaledMetric private var width: CGFloat
+
+    /// `length`: the track's, before Dynamic Type scales it; a subagent's line takes a short one.
+    init(fraction: Double, band: MasterBoard.DoneBand? = nil, length: CGFloat = MasterLayout.barWidth) {
+        self.fraction = fraction
+        self.band = band
+        _width = ScaledMetric(wrappedValue: length, relativeTo: .caption)
+    }
 
     private var fill: Color {
         switch band {
@@ -898,27 +912,122 @@ private struct AgentAskLine: View {
     let linked: Bool
 
     var body: some View {
-        let label = HStack(spacing: Layout.tagGap) {
-            Text(agent.title.isEmpty ? "Subagent" : agent.title)
-                .textStep(.meta, tint: Ink.foreground)
-                .lineLimit(1)
-            if let detail = agent.what?.detail {
-                Text(detail)
-                    .textStep(.meta)
+        AgentOpens(agent: agent, linked: linked) {
+            HStack(spacing: Layout.tagGap) {
+                Text(agent.title.isEmpty ? "Subagent" : agent.title)
+                    .textStep(.meta, tint: Ink.foreground)
                     .lineLimit(1)
+                if let detail = agent.what?.detail {
+                    Text(detail)
+                        .textStep(.meta)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .frame(minHeight: ButtonMetrics.small)
+            .contentShape(Rectangle())
         }
-        .frame(minHeight: ButtonMetrics.small)
-        .contentShape(Rectangle())
+    }
+}
+
+/// A subagent at work that its host has a time for, under its thread's row on one line (rowBody.ts `agentTime`,
+/// MasterRow.tsx `AgentLineRow`): the still working mark in the lead column, its title on the title's edge, and on
+/// the trailing edge how far along it is, a short bar in the percent's band, and its finish, which ends where the
+/// row's own finish ends. Every word in the meta step, the title alone in `foreground`; the percents keep one
+/// column, so they and the bars line up down the lines. At an accessibility size the title takes the line and
+/// the percent, the bar and the finish stand under it on its edge. The line opens the agent's own thread screen.
+private struct AgentTimeLine: View {
+    let agent: MasterBoard.AgentLine
+    let time: MasterBoard.AgentTime
+    let linked: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @ScaledMetric(relativeTo: .footnote) private var percentColumn = MasterLayout.agentPercentColumn
+    @ScaledMetric(relativeTo: .footnote) private var dueColumn = MasterLayout.agentDueColumn
+
+    var body: some View {
+        let large = typeSize.isAccessibilitySize
+        let title = agent.title.isEmpty ? "Subagent" : agent.title
+        AgentOpens(agent: agent, linked: linked) {
+            HStack(alignment: large ? .top : .center, spacing: Layout.rowGap) {
+                Lead { StepStateMark(state: StepStateMark.of(agent.status)) }
+                if large {
+                    VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+                        titleText(title)
+                        HStack(spacing: Layout.rowGap) {
+                            done(edge: .leading)
+                            Text(time.due)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    titleText(title)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    done(edge: .trailing)
+                    Text(time.due)
+                        .frame(minWidth: dueColumn, alignment: .trailing)
+                }
+            }
+            .textStep(.meta)
+            .monospacedDigit()
+            .lineLimit(1)
+            .frame(minHeight: ButtonMetrics.small)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spoken(title))
+        }
+    }
+
+    /// The title: whole at an accessibility size, else one line cut at its end.
+    private func titleText(_ title: String) -> some View {
+        Text(title)
+            .foregroundStyle(Ink.foreground)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .truncationMode(.tail)
+            .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+    }
+
+    /// The percent in its own column, then the short bar in the percent's band; nothing where the host sends no
+    /// progress, and the finish keeps its place. Stacked (an accessibility size) nothing stands over the percent
+    /// to line up with, so it takes its own width: a column would cut it.
+    @ViewBuilder
+    private func done(edge: Alignment) -> some View {
+        if let percent = time.percent {
+            HStack(spacing: Layout.tagGap) {
+                Text(EtaPercent.words(percent))
+                    .frame(width: typeSize.isAccessibilitySize ? nil : percentColumn, alignment: edge)
+                    .fixedSize()
+                RowBar(fraction: Double(percent) / Double(EtaPercent.most + 1), band: MasterBoard.DoneBand.of(percent), length: MasterLayout.agentBarWidth)
+                    .animation(reduced ? nil : Motion.boardTravel, value: percent)
+            }
+        }
+    }
+
+    /// "Read the sync code, working, 62 percent done, done by 7:19 AM".
+    private func spoken(_ title: String) -> String {
+        let percent = time.percent.map { ", \($0) percent done" } ?? ""
+        return "\(title), \(StatusWord.working.lowercased())\(percent), \(MasterBoard.doneBy.lowercased()) \(time.due)"
+    }
+}
+
+/// A subagent's line as a press that opens the agent's own thread screen, on its host; read only where that
+/// host is not paired. No disclosure chevron: the line's last word ends on the row's own edge.
+private struct AgentOpens<Label: View>: View {
+    let agent: MasterBoard.AgentLine
+    let linked: Bool
+    @ViewBuilder let label: Label
+
+    var body: some View {
         if !linked {
             label
         } else if let env = agent.environmentId {
             NavigationLink(value: Route.thread(environmentId: env, sessionId: agent.id, seq: nil)) { label }
                 .buttonStyle(.pressableStatic)
+                .navigationLinkIndicatorVisibility(.hidden)
         } else {
             NavigationLink(value: ThreadScreenRoute(sessionId: agent.id)) { label }
                 .buttonStyle(.pressableStatic)
+                .navigationLinkIndicatorVisibility(.hidden)
         }
     }
 }

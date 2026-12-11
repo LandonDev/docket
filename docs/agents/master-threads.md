@@ -1506,14 +1506,14 @@ this is the short one.
   (`rowStatus`), and the host's glyph, no role glyph; the whole tree by
   the parentId chain, archived ones out, a far child's from its host's
   rows, the person's first (waiting, failed, working, then paused or
-  queued), at most three, then one quiet "2 more" (the live ones past the cap; the phone's board lists only an agent that waits on him); agents that all
+  queued), at most three, then one quiet "2 more" (the live ones past the cap; the phone's board lists an agent that waits on him, and one at work only with a time); agents that all
   settled show nothing. A line opens the agent in the board's place like
   a row (`underRow` keeps it open) (`master/agentSummary.ts`: the session
   store keeps a parent index and reports changed ids with their old and
   new ancestor chains once per flush; only affected rows rebuild their
   summaries, and a row re-renders only when its own lines changed.
   Summaries and digests prune children that leave the board; the phone's
-  `MasterBoard.waitingAgents` reads the same tree, each line a link to the
+  `MasterBoard.boardAgents` reads the same tree, each line a link to the
   agent's thread screen). A row's click puts the
   child's full view in the whole pane with one Back control
   (`master/ChildPane.tsx`, given the row's host; Escape and ⌘↩ outside

@@ -138,6 +138,8 @@ private let evening = 1_796_614_260_000
 }
 
 @Suite struct BoardRowsTests {
+    private let now = evening
+
     @Test("an older host's limit row counts a paused root and resumes only its stopped threads (R23-S6)") func pausedRootOnLegacyRow() {
         let rows = placed([
             thread("a", status: .stopped, title: "Inbox", failure: limited(.quota)),
@@ -287,15 +289,59 @@ private let evening = 1_796_614_260_000
         #expect(MasterBoard.needRow(needs, id: nil, words: nil) == nil)
     }
 
-    @Test("only a subagent that waits on him is listed under a row") func waitingAgents() {
+    @Test("a row keeps its subagents that wait on him and the ones at work, waiting first; a settled one is left out") func boardAgents() {
         let root = thread("r", status: .running)
-        func agent(_ id: String, _ status: SessionStatus) -> SessionMeta {
-            SessionMeta(id: id, parentId: "r", projectId: "p", workspaceId: nil, threadType: nil, planPath: nil, provider: .claude, model: "claude-opus-5-5", reasoning: .high, agentType: .explorer, title: id, cwd: "/repo", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, createdAt: 2, updatedAt: 2)
+        func agent(_ id: String, _ status: SessionStatus, at: Int = 2) -> SessionMeta {
+            SessionMeta(id: id, parentId: "r", projectId: "p", workspaceId: nil, threadType: nil, planPath: nil, provider: .claude, model: "claude-opus-5-5", reasoning: .high, agentType: .explorer, title: id, cwd: "/repo", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, createdAt: at, updatedAt: at)
         }
         let rows = MasterBoard.foldRows(children: [root, thread("quiet", status: .running)], all: [root], masterId: "m")
-        let agents = MasterBoard.waitingAgents(rows) { _ in [agent("works", .running), agent("asks", .waiting), agent("done", .idle)] }
-        #expect(agents["r"]?.map(\.id) == ["asks"])
+        // Three that fail would fill a capped list: the board's own pick is not cut by it.
+        let metas = [agent("works", .running), agent("asks", .waiting, at: 3), agent("done", .idle), agent("watches", .watching, at: 4)] + (0..<3).map { agent("f\($0)", .error) }
+        let agents = MasterBoard.boardAgents(rows) { _ in metas }
+        #expect(agents["r"]?.map(\.id) == ["asks", "works", "watches"])
         #expect(agents["quiet"] == nil)
+    }
+
+    @Test("a subagent's time is its percent on the row's clock and its finish in the row's words, and none once passed") func agentTime() {
+        let chicago = TimeZone(identifier: "America/Chicago")!
+        let progress = BoardDigest.Agent.Progress(worked: 30 * 60_000, total: 60 * 60_000, rate: 1)
+        let eta = BoardDigest.Agent(at: now + 30 * 60_000, asOf: now - 6 * 60_000, progress: progress)
+        // Counted on from the time's own instant: 36 of 60 minutes behind it.
+        let time = MasterBoard.agentTime(eta, now: now, zone: chicago)
+        #expect(time == MasterBoard.AgentTime(percent: 60, due: MasterBoard.due(now + 30 * 60_000, now: now, zone: chicago)))
+        #expect(time?.due.contains(" ") == false)
+        // A time with no progress keeps its finish; a floor holds the percent where it stood.
+        #expect(MasterBoard.agentTime(BoardDigest.Agent(at: now + 60_000, asOf: now), now: now, zone: chicago)?.percent == nil)
+        let held = BoardDigest.Agent(at: now + 60_000, asOf: now, progress: .init(worked: 0, total: 100, rate: 0, floor: 41))
+        #expect(MasterBoard.agentTime(held, now: now, zone: chicago)?.percent == 41)
+        // Never 100 before it is done.
+        let over = BoardDigest.Agent(at: now + 60_000, asOf: now, progress: .init(worked: 200, total: 100, rate: 0))
+        #expect(MasterBoard.agentTime(over, now: now)?.percent == EtaPercent.most)
+        // Inside the two minutes' grace it stands; past them, and with no time, nothing.
+        #expect(MasterBoard.agentTime(BoardDigest.Agent(at: now - 60_000, asOf: now - 600_000), now: now) != nil)
+        #expect(MasterBoard.agentTime(BoardDigest.Agent(at: now - 3 * 60_000, asOf: now - 600_000), now: now) == nil)
+        #expect(MasterBoard.agentTime(nil, now: now) == nil)
+    }
+
+    @Test("a row lists its waiting subagents, then the working ones with a live time, at most three; none timed where its times are not drawn") func agentLines() {
+        func line(_ id: String, _ status: SessionStatus) -> MasterBoard.AgentLine {
+            MasterBoard.AgentLine(id: id, environmentId: nil, title: id, status: status, agentType: .explorer, what: nil)
+        }
+        let live = BoardDigest.Agent(at: now + 10 * 60_000, asOf: now)
+        let passed = BoardDigest.Agent(at: now - 10 * 60_000, asOf: now - 20 * 60_000)
+        let agents = [line("asks", .waiting), line("timed", .running), line("untimed", .running), line("stale", .running), line("watch", .watching)]
+        let times = ["timed": live, "stale": passed, "watch": live, "asks": live]
+        let lines = MasterBoard.agentLines(agents, times: times, now: now)
+        #expect(lines.map(\.id) == ["asks", "timed", "watch"])
+        // The one that waits on him says what it asks, never a time, whatever its host sends.
+        #expect(lines.first?.time == nil)
+        #expect(lines.dropFirst().allSatisfy { $0.time != nil })
+        // Where the row draws no time of its own, only the waiting ones.
+        #expect(MasterBoard.agentLines(agents, times: nil, now: now).map(\.id) == ["asks"])
+        // Waiting first and the cap counts both.
+        let many = (0..<4).map { line("w\($0)", .waiting) } + [line("timed", .running)]
+        #expect(MasterBoard.agentLines(many, times: times, now: now).map(\.id) == ["w0", "w1", "w2"])
+        #expect(MasterBoard.agentLines([line("timed", .running), line("asks", .waiting)], times: times, now: now).map(\.id) == ["asks", "timed"])
     }
 }
 

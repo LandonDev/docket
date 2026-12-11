@@ -673,14 +673,14 @@ extension MasterBoard {
         return Item.need(match).id
     }
 
-    /// The subagents under each row that wait on him, by row key: a
-    /// question or an approval of a subagent is his alone, so it is the one
-    /// agent line the phone's board keeps (the working ones are in the
-    /// thread). A row with none is absent.
-    public static func waitingAgents(_ rows: [Row], sessionsOf: (String?) -> [SessionMeta]) -> [String: [AgentLine]] {
-        rowAgentLines(rows, sessionsOf: sessionsOf).compactMapValues { agents in
-            let waiting = agents.lines.filter { $0.status == .waiting }
-            return waiting.isEmpty ? nil : waiting
+    /// The subagents under each row the phone's board may list, by row key: the ones that wait on him (a
+    /// question or an approval of a subagent is his alone), then the ones at work, each oldest first and none
+    /// capped yet. Which of the working ones get a line is the row's to say, at its tick, by their times
+    /// (`agentLines`). A row with neither is absent.
+    public static func boardAgents(_ rows: [Row], sessionsOf: (String?) -> [SessionMeta]) -> [String: [AgentLine]] {
+        rowAgentLines(rows, cap: .max, sessionsOf: sessionsOf).compactMapValues { agents in
+            let kept = agents.lines.filter { $0.status == .waiting } + agents.lines.filter(\.works)
+            return kept.isEmpty ? nil : kept
         }
     }
 
