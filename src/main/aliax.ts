@@ -10,6 +10,7 @@ import { addonGrantsHook } from './server/addons/addonGrants'
 import { ADDON_SERVICE } from '@shared/addonGrant'
 import { usageAnswers, usageSamples } from './server/usageSamples'
 import { accountSyncHooks } from './server/remote/accountSync'
+import { renewCodexSignIn } from './server/codexRenew'
 import { fakeProviderRewrite, Upstream } from './server/upstream'
 import { secretsModeFor } from './aliax/vaultMode'
 import { keepLaunchFactsIn } from './server/launchFacts'
@@ -107,7 +108,9 @@ export function configureAliax(environmentId?: string): void {
         if (service === ADDON_SERVICE) addonGrantsHook.current?.onSaved(name)
         accountSyncHooks.current?.onSecretSaved(service, name, origin)
       },
-      askOwner: (service, name, owner) => accountSyncHooks.current?.askOwner(service, name, owner) ?? Promise.resolve(null)
+      askOwner: (service, name, owner) => accountSyncHooks.current?.askOwner(service, name, owner) ?? Promise.resolve(null),
+      // The provider refused the sign-in the host's own Codex CLI holds: the CLI renews it, never us (codexRenew.ts).
+      renewLive: (service) => (service === 'codex' ? renewCodexSignIn() : Promise.resolve(false))
     },
     role: gatewayRole
   })

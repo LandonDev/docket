@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { accounts, classify429, codexEntitlementCode, limitLabel, codexSnapshotToWindows, parseUnifiedHeaders, pinnedProfile, scopedCapOf, serviceIdOf, type ForwardHooks, type ServiceId } from 'aliax-core'
+import { accounts, classify429, codexEntitlementCode, codexSnapshotPlan, limitLabel, codexSnapshotToWindows, parseUnifiedHeaders, pinnedProfile, scopedCapOf, serviceIdOf, type ForwardHooks, type ServiceId } from 'aliax-core'
 import { shortHash, type NetworkInfo, type RoutingHooks } from './gatewayCore'
 import type { HeadroomStore } from './headroom'
 
@@ -45,13 +45,17 @@ export function observeHooks({ logDir, onObserved, headroom }: { logDir: string;
  * without one they describe the pin. Core reads the payload by its `limitId`:
  * only the `codex` bucket is the account's `5h` and `week`, and a model's own
  * bucket lands under labels of its own, so a 6.3-only update never moves the
- * account's bars.
+ * account's bars. The account's own bucket also names its plan.
  */
 export function observeCodexSnapshot(snapshot: unknown, account: string | null = null): void {
   const name = account ?? pinnedProfile('codex')
+  if (!name) return
   const windows = codexSnapshotToWindows(snapshot)
-  if (!name || windows.length === 0) return
-  if (accounts.observeWindows('codex', name, windows)) observed?.()
+  const moved = windows.length > 0 && !!accounts.observeWindows('codex', name, windows)
+  // The payload's `planType` is the live word on the account's plan: it wins over the id_token's claim, which can
+  // be weeks stale (a "lapsed" Pro on an account upgraded an hour ago).
+  const plan = !!accounts.observeCodexPlan(name, codexSnapshotPlan(snapshot))
+  if (moved || plan) observed?.()
 }
 
 const KEPT_HEADERS = new Set(['retry-after', 'request-id', 'content-type'])

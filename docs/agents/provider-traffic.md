@@ -667,6 +667,46 @@ routed to (aliax-core's `forward`). Two listeners:
     keeps it out with no mark. With no word at all for an hour
     (`OUT_UNPROBED_MS`) one request may try it. Claude's mark still lapses
     after ten minutes: its poll cannot speak for its requests.
+  - **A refused Codex sign-in renews itself** (aliax-core adapters/codex.ts
+    `activeRefused`, `Hooks.renewLive`; src/main/server/codexRenew.ts; since
+    2026-12-11). OpenAI may refuse an access token days before its own
+    expiry: a change of plan did, with a 401 `token_expired` on the usage
+    read. Before the account is called expired:
+    - **The account the host's CLI is signed in to.** The CLI owns that
+      grant's rotation, so Docket never presents its refresh token. The
+      read tries the live auth.json (it may be past the stored copy), then
+      asks the host to have its Codex CLI renew: a short-lived
+      `codex app-server` on the person's own Codex home, `initialize`, then
+      `account/read {refreshToken: true}`. No thread, no turn, no model
+      request; a lowered child, ended as it answers or after 30 s
+      (`CODEX_RENEW_TIMEOUT_MS`). The read then takes the renewed live
+      token, and the stored copy follows by the guarded recapture
+      (`liveChanged`), so the gateway's next request carries it. One
+      renewal in flight per account and one per ten minutes
+      (`RENEW_FLOOR_MS`); a CLI that is missing, signed out or refused
+      leaves the account expired, as before. The same read is the one a
+      401's mark asks for, so a refused request recovers the same way.
+    - **A stored account** (not the CLI's). A 401 that says `token_expired`
+      is refreshed once through the usual refresher (refresh.ts: this
+      host's own grant, or its owner's word for a copy), even before the
+      token's own expiry, once per floor. A refusal that names no such code
+      before the token's expiry is still "login revoked": no refresh token
+      is presented there. A standby waits for the owner and is not called
+      dead.
+    Before this the account could not recover by itself: it read expired
+    and full, so no Codex turn started, and only a turn made the CLI renew.
+  - **The plan line.** `CODEX_PLANS` names every plan type Codex knows (the
+    app-server's `PlanType`, 0.177.1), with a price only where OpenAI
+    publishes one for that type: Free, Go $8, Plus $20, Pro 200 (`pro`,
+    $200), Pro 500 (`promax`, $500); `prolite` reads "Pro 100" with no
+    price until it is seen live. The plan a live read names wins over the
+    id_token's claim: the usage answer's `plan_type`, and the app-server's
+    `planType` on the account's own bucket (`observeCodexSnapshot` →
+    `observeCodexPlan`). The claim can be weeks stale, so a plan is
+    `lapsed` (the UI's "ended") only when the claim was checked at or after
+    its period's end (`chatgpt_subscription_last_checked >=
+    chatgpt_subscription_active_until`); a period that ended with no check
+    since reads active with no renewal date (`planFromAuth`).
   - **A day-long stream.** `POST …/codex/responses` has no total deadline,
     and its header wait and body-idle deadline are at least 300 s
     (`isCodexStream`, `CODEX_STREAM_HEADERS_MS`, `CODEX_STREAM_IDLE_MS`):
@@ -686,7 +726,8 @@ routed to (aliax-core's `forward`). Two listeners:
   Tests: aliax-core test/codex-buckets.test.ts; gatewayObserve.test.ts,
   accountRouting.test.ts, headroom.test.ts, accounts.test.ts,
   failureKind.test.ts, upstream.test.ts, sessions-codex-limits.test.ts,
-  src/shared/codexBuckets.test.ts.
+  src/shared/codexBuckets.test.ts; the renewal and the plan line in
+  aliax-core test/codex-plan-renew.test.ts and codexRenew.test.ts.
 
 - **Threads resume by themselves** (src/main/server/limitResume.ts, the rule
   in src/shared/limitResume.ts, the hooks in sessions.ts; since 2026-12-06).

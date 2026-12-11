@@ -212,6 +212,25 @@ describe('a Codex model\'s own bucket (GPT-6.3 Astra audit, G1 and G11)', () => 
     expect(cache['codex:B'].report.windows[0].usedPercent).toBe(3)
   })
 
+  it('the payload\'s planType is the live word on the plan: a "lapsed" Pro 200 reads Pro 500 once the app-server says promax', () => {
+    const { logDir, onObserved } = setup()
+    vi.useFakeTimers()
+    observeHooks({ logDir, onObserved })
+    observeCodexSnapshot({ rateLimits: { limitId: 'codex', planType: 'pro', primary: { usedPercent: 100, windowDurationMins: 10080 } } }, 'work')
+    const cached = (): { plan?: { name: string; status?: string; monthlyUsd?: number; renewsAt?: number } } => accounts.cachedReport('codex', 'work')!
+    expect(cached().plan).toEqual({ name: 'Pro 200', monthlyUsd: 200, status: 'active' })
+    // The read after the upgrade: the week fresh, the plan promax. One nudge for both.
+    onObserved.mockClear()
+    observeCodexSnapshot({ rateLimits: { limitId: 'codex', planType: 'promax', primary: { usedPercent: 0, windowDurationMins: 10080 } } }, 'work')
+    expect(cached().plan).toEqual({ name: 'Pro 500', monthlyUsd: 500, status: 'active' })
+    expect(onObserved).toHaveBeenCalledTimes(1)
+    // A model's bucket and an update with no plan leave it alone.
+    observeCodexSnapshot({ rateLimits: { limitId: 'premium', planType: null, primary: null, secondary: null } }, 'work')
+    expect(cached().plan?.name).toBe('Pro 500')
+    vi.advanceTimersByTime(60_000)
+    vi.useRealTimers()
+  })
+
   it('the recorded read is the account\'s week, spent until Mon Dec 14 10:04 PM Central', () => {
     const { logDir, onObserved } = setup()
     vi.useFakeTimers()
