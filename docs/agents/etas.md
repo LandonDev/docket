@@ -145,8 +145,10 @@ a clock time he can read off the board. Read this before changing
   finish where it had "no estimate" (`outlookNow`'s `behind`: a thread
   whose time is a subagent's is not done, at any depth, and a master on
   another host hears it as watching, `states`; its history's finish is
-  written when its last subagent leaves its work, `agentLeft`, since a
-  subagent whose watch ends sends no report to wake it; the batch's own
+  the end of the turn its subagent's report begins, and where no report
+  will come (a subagent whose watch ends, or one archived:
+  shared/session-lifecycle.ts `isSettleReport`), the moment that
+  subagent leaves its work, `agentLeft`; the batch's own
   end, batch.ts `done`, reads a thread's live subagents alone, so over a
   subagent that sleeps behind its own the forecast keeps a thread the
   end would not wait for). A subagent with no time says nothing: the

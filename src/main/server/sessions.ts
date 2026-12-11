@@ -81,7 +81,8 @@ import {
   foldGoal,
   summarizeRootTree,
   type GoalState,
-  type RootTreeSummary
+  type RootTreeSummary,
+  isSettleReport
 } from '@shared/session-lifecycle'
 import { isAccountProvider, isHeldProvider, pickedProviderOf, routedProviderOf, type AccountPins, type AccountProvider, type AccountRoute } from '@shared/accounts'
 import { resolvePin, type ResolvedPin, type RouteOptions } from './accountRouting'
@@ -956,16 +957,7 @@ async function githubRepoOf(path: string): Promise<string | null> {
   return url ? githubRepoFromRemote(url) : null
 }
 
-/** Which status moves wake a dormant parent with a report (orchestration.ts
- *  notifyParentOfSettle): a turn ending (idle, error, waiting, watching —
- *  the reply is complete, background work keeps the thread alive — or
- *  stopped, the harness gone), and a watching thread erroring, stopping or
- *  asking something. watching → idle is the work finishing, not a settle. */
-export function isSettleReport(from: SessionMeta['status'] | undefined, to: SessionMeta['status']): boolean {
-  if (from === 'running') return to === 'idle' || to === 'error' || to === 'waiting' || to === 'watching' || to === 'stopped'
-  if (from === 'watching') return to === 'error' || to === 'waiting' || to === 'stopped'
-  return false
-}
+export { isSettleReport }
 
 /** What a thread reads when the host restarted while its turn was over and it waited on its own background
  *  commands: they are gone, by name, and nothing of them will wake it. At most three are named. */

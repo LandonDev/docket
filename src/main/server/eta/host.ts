@@ -13,6 +13,7 @@ import {
   type Usual, type EtaReport, type EtaProgress } from '@shared/contract-eta'
 import { clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
+import { isSettleReport } from '@shared/session-lifecycle'
 import { FENCED_TITLE, fencedSession, wordsReach } from '@shared/work/ids'
 import { earliest, moved, settle, threadEta, whyMoved, type Glance, type KnownWaits, type Shown, type Told } from './estimate'
 import { budgeted, FORECAST_BUDGET_MS, ForecastStopped, pass } from './bound'
@@ -572,17 +573,22 @@ export class Etas {
       }
     }
     const state = stateOf(meta)
-    if (this.heard.get(meta.id) === state) return
+    const was = this.heard.get(meta.id)
+    if (was === state) return
     this.heard.set(meta.id, state)
     this.touch([meta.id])
-    if (!isWorking(meta.status)) this.agentLeft(meta.id)
+    // It left its work with no report to the thread above (its watch ended: `isSettleReport` says which moves send
+    // one). A move that does send one wakes that thread, whose own next turn is the end of its run: nothing is
+    // written here, or its finish would be said a turn early and its one result read as two runs.
+    const before = was?.slice(0, was.indexOf('\u0000')) as SessionMeta['status'] | undefined
+    if (!isWorking(meta.status) && !isSettleReport(before, meta.status)) this.agentLeft(meta.id)
   }
 
   /**
-   * A subagent left its work (it came to rest, stopped, or was archived). A batch thread above it that was at rest
-   * behind it after a completed turn had no finish written while it was out (`unended`); if no subagent of it is
-   * out now, its result is in as of this moment, and nothing else will say so: a subagent whose watch ends
-   * (`watching` to `idle`) sends no report, so the thread is never woken to end a run of its own.
+   * A subagent left its work and no report of it wakes the thread above (its watch ended, or it was archived). A
+   * batch thread above it that was at rest behind it after a completed turn had no finish written while it was
+   * out (`unended`); if no subagent of it is out now, its result is in as of this moment, and nothing else will
+   * say so: the thread is never woken to end a run of its own.
    */
   private agentLeft(sessionId: string): void {
     for (const id of this.lineOf(sessionId).slice(1)) {

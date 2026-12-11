@@ -5024,15 +5024,32 @@ describe('subagents on the host', () => {
     expect(r.etas.eta(r.metas.get('a')!)!.basis.agents).toBeDefined()
     expect(r.etas.past(r.metas.get('a')!)?.finish).toBeUndefined()
     // The subagent's own turn ends with a build still running behind it: it watches, and that is still work.
+    r.set('kid', { status: 'running' })
     r.row('kid', 8, { type: 'turn-complete' })
-    r.row('kid', 8, { type: 'status', status: 'watching' })
     r.set('kid', { status: 'watching' })
+    r.row('kid', 8, { type: 'status', status: 'watching' })
     expect(r.etas.past(r.metas.get('a')!)?.finish).toBeUndefined()
     // Its watch ends twenty minutes on. No report wakes the thread above, so nothing but this writes its finish:
     // its result was in when its last subagent left its work.
-    r.row('kid', 28, { type: 'status', status: 'idle' })
+    r.clock.now = T0 + 28 * MIN
     r.set('kid', { status: 'idle' })
+    r.row('kid', 28, { type: 'status', status: 'idle' })
     expect(r.etas.past(r.metas.get('a')!)?.finish).toBe(T0 + 28 * MIN)
+    // One that stops for his approval sends a report too, and will go on: no finish is written for the thread above.
+    const other = rig()
+    taught(other, 40)
+    other.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    started(other, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    other.etas.tick()
+    bare(other, 'kid', 'a')
+    other.set('kid', { status: 'running' })
+    for (const id of ['1', '2', '3']) other.row('a', 4, { type: 'tool-call', callId: `done${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+    other.row('a', 5, { type: 'turn-complete' })
+    other.row('a', 5, { type: 'status', status: 'idle' })
+    other.set('a', { status: 'idle' })
+    other.etas.eta(other.metas.get('a')!)
+    other.set('kid', { status: 'waiting' })
+    expect(other.etas.past(other.metas.get('a')!)?.finish).toBeUndefined()
     expect(r.etas.eta(r.metas.get('a')!)).toBeNull()
   })
 
@@ -5049,12 +5066,17 @@ describe('subagents on the host', () => {
     r.row('a', 5, { type: 'status', status: 'idle' })
     r.set('a', { status: 'idle' })
     r.etas.eta(r.metas.get('a')!)
-    // The report wakes it while the subagent is still settling: its next run's end is its finish.
+    // The subagent's turn ends, as the registry tells it: its meta first, while the thread above is still at rest,
+    // and only then the report that wakes that thread. Its end sends a report, so no finish is written for it here:
+    // the thread's own next turn is the end of its run.
+    r.set('kid', { status: 'running' })
+    r.row('kid', 9, { type: 'turn-complete' })
+    r.set('kid', { status: 'idle' })
+    r.row('kid', 9, { type: 'status', status: 'idle' })
+    expect(r.etas.past(r.metas.get('a')!)?.finish).toBeUndefined()
     r.row('a', 9, { type: 'user-text', text: 'The subagent reports.' })
     r.row('a', 9, { type: 'status', status: 'running' })
     r.set('a', { status: 'running' })
-    rests(r, 'kid', 9)
-    r.set('kid', { status: 'idle' })
     expect(r.etas.past(r.metas.get('a')!)).toBeNull()
     r.row('a', 12, { type: 'turn-complete' })
     r.row('a', 12, { type: 'status', status: 'idle' })

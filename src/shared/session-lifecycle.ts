@@ -75,6 +75,17 @@ export const LIVE_STATUSES = new Set<SessionMeta['status']>([
   'watching'
 ])
 
+/** Which status moves wake a dormant parent with a report (orchestration.ts
+ *  notifyParentOfSettle): a turn ending (idle, error, waiting, watching —
+ *  the reply is complete, background work keeps the thread alive — or
+ *  stopped, the harness gone), and a watching thread erroring, stopping or
+ *  asking something. watching → idle is the work finishing, not a settle. */
+export function isSettleReport(from: SessionMeta['status'] | undefined, to: SessionMeta['status']): boolean {
+  if (from === 'running') return to === 'idle' || to === 'error' || to === 'waiting' || to === 'watching' || to === 'stopped'
+  if (from === 'watching') return to === 'error' || to === 'waiting' || to === 'stopped'
+  return false
+}
+
 export type ParentIndex = Map<string, SessionMeta[]>
 
 /** Children keyed by parent id — built once per list, shared by every
