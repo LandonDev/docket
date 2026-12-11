@@ -99,7 +99,10 @@ and .temp-code/plan-JBpcLz-eGMhp.md (the drivers).
   script:e2e-skills-drivers`: its `--gate` runs the real CLIs of one
   headless instance against the spike's fakes (scripts/lib/spikeFakes.ts),
   and `--host box|mac` runs real turns by hand. Both `--gate` modes are
-  publish rows.
+  publish rows. A seed lands as several store writes, each its own run that
+  writes one view after another and waits while the host is loaded
+  (`calm`), so a proof waits for every view it checks, never for one view
+  as a sign of the rest.
 - The skills drivers gate uses the user's `~/.bun/bin/bun` through
   `scripts/lib/proofBun.ts`, so an ancestor npm `.bin` cannot select another
   runtime. It waits for the gate build before starting that child.

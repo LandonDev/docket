@@ -276,11 +276,14 @@ try {
   check("the box's rows are mac's: the same names, ids and digests", seeded, fingerprint(await listOf(box)))
 
   // ── 3. written out on both hosts ──────────────────────────────────────
+  // The box takes the seed as several store writes, each its own write-out run of one view after another,
+  // and a loaded host holds a run back (calm()): wait for every view, not claude's alone.
+  const codexAndMuse = (inst: Inst): boolean => skillsIn(inst, 'codex').includes('beta') && !skillsIn(inst, 'codex').includes('mu') && JSON.stringify(skillsIn(inst, 'muse')) === '["mu"]'
   for (const inst of [mac, box]) {
-    const written = await until(`${inst.name} writes alpha out`, 30_000, () => skillsIn(inst, 'claude').includes('alpha'))
+    const written = await until(`${inst.name} writes the seed out`, 60_000, () => skillsIn(inst, 'claude').includes('alpha') && codexAndMuse(inst))
     const claude = viewOf(inst, 'claude')
-    check(`${inst.name}: claude/global is a symlink to a generation holding alpha`, written && /^global@[0-9a-f]{12}$/.test(claude.gen ?? ''), String(claude.gen))
-    check(`${inst.name}: codex/global holds beta and not mu; muse/global holds mu`, skillsIn(inst, 'codex').includes('beta') && !skillsIn(inst, 'codex').includes('mu') && JSON.stringify(skillsIn(inst, 'muse')) === '["mu"]')
+    check(`${inst.name}: claude/global is a symlink to a generation holding alpha`, skillsIn(inst, 'claude').includes('alpha') && /^global@[0-9a-f]{12}$/.test(claude.gen ?? ''), String(claude.gen))
+    check(`${inst.name}: codex/global holds beta and not mu; muse/global holds mu`, written, `codex ${JSON.stringify(skillsIn(inst, 'codex'))}, muse ${JSON.stringify(skillsIn(inst, 'muse'))}`)
   }
   await rpc(mac, 'memory.sync', {})
   const alphaText = (inst: Inst): string => {

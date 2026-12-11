@@ -208,7 +208,8 @@ describe("agy's skills in an account's profile", () => {
 
   it('leaves a real folder at config/skills alone, and links nothing with no store', () => {
     configureAntigravityProfiles({ root: join(tmp, 'antigravity-accounts') })
-    expect(existsSync(join(profileDir('none@x.com'), 'config'))).toBe(false)
+    // Docket's hooks.json is the profile's config either way; with no store there is no skills link beside it.
+    expect(existsSync(join(profileDir('none@x.com'), 'config', 'skills'))).toBe(false)
     const own = join(tmp, 'antigravity-accounts', 'own@x.com', 'config', 'skills')
     mkdirSync(own, { recursive: true })
     configureAntigravitySkills(pointers().path('antigravity', null))
