@@ -208,7 +208,7 @@ a part it does not know, so later lanes add parts without a new message.
 | `has` | a screen, the computer-use service with both grants | boot, a window forward, 10 min |
 | `docket` | version and sha | the same |
 | `sync` | every sync record this computer keeps, one a computer and kind (several-computers.md "One status a kind") | 15 s, and at once after a Sync now |
-| `checkouts` | each linked checkout: project, branch, ahead, behind, uncommitted, fetched at; read by checkouts.ts on its own 10-minute round, the collector takes the last round from memory (one-project-across-hosts.md "Checkouts on each computer") | with the slow parts, and at once after a round |
+| `checkouts` | each linked checkout: project, branch, ahead, behind, uncommitted, fetched at; read by checkouts.ts in a round the slow read starts (`slow`; one `git status --porcelain=v2 --branch` a checkout), the collector takes the last round from memory (one-project-across-hosts.md "Checkouts on each computer") | with the slow parts, and at once after a round |
 
 The keeper is src/main/server/hostFacts.ts (`HostFactsCollector`). It has
 no timer of its own: the quick parts are read on the running cap's own
@@ -219,7 +219,14 @@ nothing says nothing and keeps the part as it was, stamp and all, so a
 part's stamp is when it last moved. `load` moves only past steps worth
 acting on (`loadMoved`: a tenth of the cores, at least one; a twentieth of
 the memory; what is tight); every other part moves on any change but its
-stamp. `has` is read again when the computer-use service's grants change.
+stamp. `sync` and `checkouts` carry stamps inside their lists too (a
+record's `at` and `tried`, a row's `fetchedAt`) that move at every round:
+a round that moved only those says nothing until they are ten minutes past
+the ones sent (`partMoved`, `INNER_STAMPS`), so "last synced" is never more
+than ten minutes behind and an idle computer sends nothing between. A
+checkouts round the slow read starts says only what it found; Sync now also
+says it is syncing as it starts. `has` is read again when the
+computer-use service's grants change.
 
 On the wire the facts ride what already goes (relayServe.ts):
 peer.register carries every part, and each peer.presence after it only the
@@ -279,8 +286,10 @@ choice kept, a press on a thread), computers/hostLoads.poll.dom.test.tsx
 (one read out per computer, a quiet reading expiring, a dropped link, one
 computer alone), lib/settingsMapGuard.dom.test.tsx (`here.load` and
 `pc.load` drawn). Host facts: src/shared/hostFacts.test.ts (what
-moved, the merge, the words, the order), server/hostFacts.test.ts (quiet
-within a step, the free slots per caller, here, focus),
+moved, the inner stamps held, the merge, the words, the order),
+server/hostFacts.test.ts (quiet within a step, a no-op sync round said to
+no one, the slow rounds on the slow read, the free slots per caller, here,
+focus), checkouts.test.ts (no timer past the first round),
 remote/hostsTable.test.ts (the answer, the pushes), relayServe.test.ts
 (every part with register, the moved ones with presence, all again after a
 drop), peerCalls.test.ts (both schemas carry facts and keep an unknown

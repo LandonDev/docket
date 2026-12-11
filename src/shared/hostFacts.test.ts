@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { factsMoved, HostFactsSchema, inHisOrder, mergeFacts, threadsWords, type HostFacts, type LoadFact } from './hostFacts'
+import type { SyncStatus } from './syncStatus'
+import { factsMoved, HostFactsSchema, SLOW_FACTS_MS, inHisOrder, mergeFacts, threadsWords, type HostFacts, type LoadFact } from './hostFacts'
 
 const load = (over: Partial<LoadFact> = {}): LoadFact => ({ at: 1, cores: 8, cpu: 2, memUsed: 8e9, memTotal: 16e9, tight: [], ...over })
 
@@ -20,6 +21,18 @@ describe('factsMoved', () => {
     expect(factsMoved({ load: load() }, { load: load({ at: 2, cpu: 3 }) })).toEqual({ load: load({ at: 2, cpu: 3 }) })
     expect(factsMoved({ load: load() }, { load: load({ at: 2, memUsed: 9e9 }) })).not.toBeNull()
     expect(factsMoved({ load: load() }, { load: load({ at: 2, tight: ['memory'] }) })).not.toBeNull()
+  })
+
+  it('holds a sync record or a checkout whose own stamps alone moved, until they are ten minutes past the sent', () => {
+    const rec: SyncStatus = { kind: 'memory', host: 'mac', state: 'in-step', at: 1_000, tried: 1_000, pending: null, detail: null }
+    const sync = (over: Partial<SyncStatus>) => ({ at: 1, records: [{ ...rec, ...over }] })
+    // A no-op round: synced again, nothing else changed.
+    expect(factsMoved({ sync: sync({}) }, { sync: sync({ at: 300_000, tried: 300_000 }) })).toBeNull()
+    expect(factsMoved({ sync: sync({}) }, { sync: sync({ at: 1_000 + SLOW_FACTS_MS, tried: 1_000 + SLOW_FACTS_MS }) })).not.toBeNull()
+    expect(factsMoved({ sync: sync({}) }, { sync: sync({ at: 300_000, state: 'behind', pending: 2 }) })).not.toBeNull()
+    const row = { project: 'p1', name: 'x', branch: 'main', ahead: 0, behind: 0, uncommitted: 0, fetchedAt: 1_000 }
+    expect(factsMoved({ checkouts: { at: 1, rows: [row] } }, { checkouts: { at: 2, rows: [{ ...row, fetchedAt: 300_000 }] } })).toBeNull()
+    expect(factsMoved({ checkouts: { at: 1, rows: [row] } }, { checkouts: { at: 2, rows: [{ ...row, behind: 1, fetchedAt: 900_000 }] } })).not.toBeNull()
   })
 
   it('sends only the part that moved', () => {

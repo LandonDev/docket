@@ -1,6 +1,5 @@
 import {
   checkoutsStatus,
-  CHECKOUTS_READ_MS,
   FETCH_EVERY_MS,
   keepsCheckouts,
   pickedFor,
@@ -18,7 +17,8 @@ import type { SyncStatus } from '@shared/syncStatus'
  * This computer's linked checkouts (plan two, lane L4; docs/agents/one-project-across-hosts.md "Checkouts on each
  * computer"). A round reads each linked project's checkout here (one per link id, the oldest copy), fetching one whose
  * last fetch is `FETCH_EVERY_MS` old where this computer has a GitHub sign-in, and tells the host facts (`moved`). It
- * runs every `CHECKOUTS_READ_MS`, on Sync now with every fetch due, and after a Pull. Nothing here clones, pulls or
+ * runs a minute after boot, then on the host facts' slow read (`CHECKOUTS_READ_MS`, hostFacts.ts `slow`: no timer of
+ * its own), on Sync now with every fetch due, and after a Pull. Only an asked round says "syncing" as it starts. Nothing here clones, pulls or
  * resets but `pull`, on his press, fast-forward only. A given or managed computer keeps none: no round runs there.
  */
 export interface CheckoutsDeps {
@@ -50,7 +50,6 @@ export class Checkouts {
   private tried: number | null = null
   private error: string | null = null
   private running: Promise<void> | null = null
-  private timer: ReturnType<typeof setInterval> | null = null
   private first: ReturnType<typeof setTimeout> | null = null
   private readonly now: () => number
 
@@ -62,19 +61,15 @@ export class Checkouts {
     return keepsCheckouts(this.deps.kind())
   }
 
-  /** The first round a minute after boot, so it never weighs on the start; then every `CHECKOUTS_READ_MS`. */
+  /** The first round a minute after boot, so it never weighs on the start; the host facts' slow read runs the rest. */
   start(firstMs = 60_000): void {
     this.first = setTimeout(() => void this.round(), firstMs)
     this.first.unref?.()
-    this.timer = setInterval(() => void this.round(), CHECKOUTS_READ_MS)
-    this.timer.unref?.()
   }
 
   stop(): void {
     if (this.first) clearTimeout(this.first)
-    if (this.timer) clearInterval(this.timer)
     this.first = null
-    this.timer = null
   }
 
   /** The facts' part: null before the first round, and on a computer that keeps none. */
@@ -125,7 +120,8 @@ export class Checkouts {
   private async runRound(fetchAll: boolean): Promise<void> {
     const started = this.now()
     this.tried = started
-    this.deps.moved()
+    // Sync now shows it syncing; a round on the slow read says only what it found.
+    if (fetchAll) this.deps.moved()
     const signedIn = await this.deps.signedIn().catch(() => false)
     const rows: CheckoutRow[] = []
     const failures: string[] = []

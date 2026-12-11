@@ -1049,7 +1049,8 @@ export async function startServer(
     docket: { version: build.version, sha: build.sha },
     ...(options.updater ? { updater: () => ({ update: options.updater!.fact(), whenIdle: updateIdleSetting() }) } : {}),
     sync: () => syncBookRef?.records() ?? [],
-    checkouts: () => checkoutsRef?.snapshot() ?? null
+    checkouts: () => checkoutsRef?.snapshot() ?? null,
+    slow: () => void checkoutsRef?.round()
   })
   const relayServer = new RelayServer({
     environmentId,
@@ -3721,7 +3722,7 @@ export async function startServer(
   const wipRefs = new WipRefs({
     environmentId,
     box: () => {
-      if (wipMirror) return { request: (p) => wipMirror.handle(p) }
+      if (wipMirror) return { local: true, request: (p) => wipMirror.handle(p) }
       const link = peers.all().find((l) => l.connected && l.build?.platform === 'linux' && l.env.caps.includes('admin') && !l.env.caps.includes('device'))
       return link ? { request: (p) => link.request('wip.put', p, { timeoutMs: 120_000 }) } : null
     },

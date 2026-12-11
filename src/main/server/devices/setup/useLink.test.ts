@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DevicesPush, SetupStepRow } from '@shared/contract-devices'
 import type { RunFacts, SetupRun } from '@shared/setupRun'
-import { SETUP_STATE, SetupThisPc, type UseLinkDeps } from './useLink'
+import { HEAR_MS, QUIET_MS, RUN_TICK_MS, SETUP_STATE, SetupThisPc, type UseLinkDeps } from './useLink'
 
 /**
  * The computer's half of the one checklist (useLink.ts "the one checklist"): a setup already past its claim, read from
@@ -15,7 +15,10 @@ afterEach(() => {
 
 function world(steps: SetupStepRow[], facts: Partial<RunFacts> = {}, opts: { box?: boolean; leftAt?: number | null } = {}) {
   const settings = new Map<string, string>()
-  const store = { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string | null) => void (v === null ? settings.delete(k) : settings.set(k, v)) }
+  let writes = 0
+  let reads = 0
+  const clock = { now: 1_000 }
+  const store = { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: string | null) => void (writes++, v === null ? settings.delete(k) : settings.set(k, v)) }
   store.setSetting(
     SETUP_STATE,
     JSON.stringify({ origin: 'https://box.example', giver: 'MacBook Pro', pairingId: 'p1', boxEnvId: 'env_box', expiresAt: 0, words: ['a', 'b', 'c'], items: { accounts: true, lifeos: false, reader: false, folders: false }, steps })
@@ -56,14 +59,15 @@ function world(steps: SetupStepRow[], facts: Partial<RunFacts> = {}, opts: { box
     addFolders: (p: string[]) => p,
     push: (p: DevicesPush) => void pushes.push(p),
     name: () => 'Mac mini',
-    facts: async () => current,
+    facts: async () => (reads++, current),
     box: (envId: string) => (opts.box === false || envId !== 'env_box' ? null : box),
-    now: () => 1_000,
+    now: () => clock.now,
     log: () => {}
   } as unknown as UseLinkDeps
   const pc = new SetupThisPc(deps)
   made.push(pc)
-  return { pc, pushes, puts, leaves, current, boxHolds }
+  writes = 0
+  return { pc, pushes, puts, leaves, current, boxHolds, clock, writes: () => writes, reads: () => reads }
 }
 
 const allowed: SetupStepRow[] = [
@@ -118,10 +122,60 @@ describe('the one checklist on the computer', () => {
     w.boxHolds.leftAt = null
     await w.pc.publish()
     expect(w.pc.state()!.leftAt).toBeNull()
-    // …and a leave made on the giver reaches this computer the same way.
+    // …and a leave made on the giver reaches this computer the same way, by the record written once in a while.
     w.boxHolds.leftAt = 7
+    w.clock.now += HEAR_MS
     await w.pc.publish()
     expect(w.pc.state()!.leftAt).toBe(7)
+  })
+
+  it('a fold that moved nothing writes no row, pushes nothing and sends the box nothing until it is owed a hearing', async () => {
+    const w = world(allowed, { kind: 'own' })
+    await w.pc.publish()
+    const [writes, pushes, puts] = [w.writes(), w.pushes.length, w.puts.length]
+    expect(puts).toBe(1)
+    for (let i = 0; i < 5; i++) {
+      w.clock.now += RUN_TICK_MS
+      await w.pc.publish()
+    }
+    expect([w.writes(), w.pushes.length, w.puts.length]).toEqual([writes, pushes, puts])
+    // Ten minutes on, the record goes again so the box's answer can carry a leave.
+    w.clock.now += HEAR_MS
+    await w.pc.publish()
+    expect(w.puts).toHaveLength(puts + 1)
+    // A move writes, pushes and sends at once.
+    w.current.kind = 'given'
+    w.clock.now += 1
+    await w.pc.publish()
+    expect(w.puts).toHaveLength(puts + 2)
+    expect(w.writes()).toBeGreaterThan(writes)
+  })
+
+  it('reads every half minute while it moves, one in five minutes once quiet ten, and fresh when a window reads it', async () => {
+    vi.useFakeTimers()
+    try {
+      const w = world(allowed, { kind: 'own' })
+      w.pc.resume()
+      await vi.advanceTimersByTimeAsync(0)
+      const step = async (ms: number) => {
+        w.clock.now += ms
+        await vi.advanceTimersByTimeAsync(ms)
+      }
+      const at = w.reads()
+      for (let t = 0; t < QUIET_MS; t += RUN_TICK_MS) await step(RUN_TICK_MS)
+      expect(w.reads() - at).toBe(QUIET_MS / RUN_TICK_MS)
+      const quiet = w.reads()
+      for (let t = 0; t < QUIET_MS; t += RUN_TICK_MS) await step(RUN_TICK_MS)
+      expect(w.reads() - quiet).toBe(2)
+      // A window opens the checklist: it is read now.
+      await step(RUN_TICK_MS)
+      const before = w.reads()
+      w.pc.state()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(w.reads()).toBe(before + 1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a box out of reach keeps the checklist here, and the next fold tries again', async () => {

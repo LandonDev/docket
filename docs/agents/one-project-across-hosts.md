@@ -180,8 +180,9 @@ names the far child).
 - **Checkouts on each computer** (plan two, lane L4). Checkouts are a synced
   kind. Every computer that keeps them (the giver, an own computer, the box;
   never a given or managed one, `keepsCheckouts`) reads each linked project's
-  checkout every 10 minutes, a minute after boot first (src/main/server/checkouts.ts
-  `Checkouts`): branch, ahead and behind its upstream, files uncommitted
+  checkout every 10 minutes on the host facts' slow read, a minute after boot first,
+  with no timer of its own (src/main/server/checkouts.ts `Checkouts`): branch, ahead and
+  behind its upstream, files uncommitted, from one `git status --porcelain=v2 --branch`
   (gitops.ts `gitCheckoutRead`). Where `gh` is signed in it fetches each at most
   every 30 minutes (`gitFetchQuiet`: quiet, no tags, nothing in the tree moves).
   The rows ride the host facts as the slow part `checkouts`

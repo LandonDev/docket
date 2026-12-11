@@ -249,6 +249,13 @@ describe('donor git methods', () => {
     await expect(git.gitCheckoutRead(root)).rejects.toThrow('Not a git repository')
   }, 30_000)
 
+  it('checkoutRead counts a staged rename once, and says a detached head as null', async () => {
+    command(cwd, 'mv', 'file.txt', 'renamed.txt')
+    expect(await git.gitCheckoutRead(cwd)).toEqual({ branch: 'main', ahead: null, behind: null, uncommitted: 1 })
+    command(cwd, 'checkout', '-q', '--detach')
+    expect((await git.gitCheckoutRead(cwd)).branch).toBeNull()
+  })
+
   it('sync merges divergent upstream history while pull refuses divergence', async () => {
     const bare = await remote()
     await git.gitPush(cwd)

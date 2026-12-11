@@ -6925,8 +6925,22 @@ borrows the objects of its own checkout of the project through
 `objects/info/alternates`), and the host sends a thin pack of the rest, in
 4 MiB parts up to 64 MiB (a bigger one is skipped and logged). The box
 fills the pack in (`index-pack --fix-thin`), checks every object from the
-commit down to the named bases is there, and sets the ref. An unchanged
+commit down to the named bases is there, and sets the ref. A commit the
+mirror already holds goes with no pack: its own objects down to its parents
+are checked, never the whole history. The snapshot's commit leads the names,
+so a send of notes alone packs nothing. An unchanged
 head and tree since the last send costs one snapshot and sends nothing.
+
+On the box a thread's snapshot needs no pack at all when its repository is
+the checkout the mirror borrows from (a worktree of it, as batch threads
+use): `commit-tree` wrote the objects where the mirror already reads them.
+The box asks its mirror for the commit first (`WipBox.local`) and sets the
+ref: no names walked, no `pack-objects`, base64 or `index-pack`. A box
+thread in a clone of its own sends a pack like any host.
+
+At most two snapshots run at once on a host (`WIP_AT_ONCE`); a batch that
+settles together waits in line, and every settle is still sent. The
+snapshot's temp folder and index copy use `fs/promises`, off the loop.
 `git bundle` is not used: it wants a ref to name, and a ref in the
 thread's repository is one every other thread there would see.
 

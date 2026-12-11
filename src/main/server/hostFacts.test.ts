@@ -165,6 +165,26 @@ describe('HostFactsCollector', () => {
     expect(facts.snapshot().checkouts).toMatchObject({ rows: [{ behind: 3 }] })
   })
 
+  it('says nothing of a sync round that moved only its stamps, every 15 s read included', () => {
+    let records: SyncStatus[] = [{ kind: 'memory', host: 'mac', state: 'in-step', at: 1_000, tried: 1_000, pending: null, detail: null }]
+    const { facts, told, later } = make({ sync: () => records })
+    for (let round = 1; round <= 20; round++) {
+      later()
+      records = [{ ...records[0], at: 1_000 + round * 15_000, tried: 1_000 + round * 15_000 }]
+      facts.tick()
+      facts.syncMoved()
+    }
+    expect(told()).toBe(0)
+    expect(facts.snapshot().sync?.records).toMatchObject([{ at: 1_000 }])
+  })
+
+  it('runs the slow parts\' rounds on its slow read, every 40th quick read, with no timer of theirs', () => {
+    let rounds = 0
+    const { facts } = make({ slow: () => rounds++ })
+    for (let i = 0; i < 80; i++) facts.tick()
+    expect(rounds).toBe(2)
+  })
+
   it('reads nothing before it starts', () => {
     let reads = 0
     const facts = new HostFactsCollector({ admission: () => state(), roomFor: () => 0, has: () => (reads++, { display: true, computer: false }), docket: { version: '1', sha: null } })

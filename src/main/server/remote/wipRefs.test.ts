@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { WipPutParams } from '@shared/contract-wip'
 import type { SessionMeta } from '@shared/events'
-import { WIP_REF_PREFIX, WipMirror, WipRefs, candidatesOf, packOf, snapshot, wipSecret } from './wipRefs'
+import { WIP_AT_ONCE, WIP_REF_PREFIX, WipMirror, WipRefs, candidatesOf, packOf, snapshot, wipGit, wipSecret, type WipGit } from './wipRefs'
 
 /** Work in progress kept on the box (docs/box.md "Work in progress on the box"), on scratch repositories. */
 
@@ -243,5 +243,65 @@ describe('WipRefs', () => {
     const h = harness(meta())
     await h.refs.send('t1')
     expect(h.calls).toEqual([])
+  })
+
+  it('on the box, a thread in a worktree of the checkout the mirror borrows from is set with no pack', async () => {
+    // The thread works in a worktree of the box's own checkout: its snapshot's objects are the mirror's already.
+    const tree = join(root, 'box-thread')
+    git(box, 'worktree', 'add', '-q', '-b', 'box-branch', tree)
+    write(join(tree, 'a.txt'), 'local\n')
+    const ran: string[] = []
+    const counted: WipGit = (cwd, args, opts) => (ran.push(args.filter((a) => !a.startsWith('-')).join(' ')), wipGit(cwd, args, opts))
+    const mirror = new WipMirror({ root: join(root, 'data', 'wip'), checkoutOf: (key) => (key === 'proj' ? box : null), git: counted })
+    const settings = new Map<string, string>()
+    const refs = new WipRefs({
+      environmentId: 'box',
+      box: () => ({ local: true, request: (p) => mirror.handle(p) }),
+      projectOf: () => 'proj',
+      get: () => meta({ cwd: tree }),
+      getSetting: (k) => settings.get(k) ?? null,
+      setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)),
+      git: counted,
+      debounceMs: 0
+    })
+    await refs.send('t1')
+    expect(inMirror('show', `${WIP_REF_PREFIX}t1:a.txt`)).toBe('local')
+    expect(ran.filter((a) => /pack-objects|index-pack|merge-base|for-each-ref/.test(a))).toEqual([])
+    // A thread in a clone of its own still sends a pack.
+    write(join(work, 'a.txt'), 'two\n')
+    ran.length = 0
+    const other = new WipRefs({ environmentId: 'box', box: () => ({ local: true, request: (p) => mirror.handle(p) }), projectOf: () => 'proj', get: () => meta({ id: 't2', cwd: work }), getSetting: () => null, setSetting: () => {}, git: counted, debounceMs: 0 })
+    await other.send('t2')
+    expect(inMirror('show', `${WIP_REF_PREFIX}t2:a.txt`)).toBe('two')
+    expect(ran.some((a) => a.includes('pack-objects'))).toBe(true)
+  })
+
+  it(`runs at most ${WIP_AT_ONCE} snapshots at once, and every settle is still sent`, async () => {
+    write(join(work, 'a.txt'), 'two\n')
+    const mirror = mirrorFor()
+    const settings = new Map<string, string>()
+    let now = 0
+    let most = 0
+    const refs = new WipRefs({
+      environmentId: 'mac',
+      box: () => ({
+        request: async (p) => {
+          if (p.ask !== 'have') return mirror.handle(p)
+          most = Math.max(most, ++now)
+          await new Promise((r) => setTimeout(r, 30))
+          now--
+          return mirror.handle(p)
+        }
+      }),
+      projectOf: () => 'proj',
+      get: (id) => meta({ id }),
+      getSetting: (k) => settings.get(k) ?? null,
+      setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)),
+      debounceMs: 0
+    })
+    const ids = ['t1', 't2', 't3', 't4', 't5']
+    await Promise.all(ids.map((id) => refs.send(id)))
+    expect(most).toBe(WIP_AT_ONCE)
+    for (const id of ids) expect(settings.has(`wip.sent.${id}`)).toBe(true)
   })
 })

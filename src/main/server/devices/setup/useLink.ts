@@ -37,7 +37,9 @@ import { noteGave, SETUP_GAVE } from './gave'
  * from what this computer knows (`facts`) and written to the box as its setup
  * record (`devices.run` put, devices/setup/run.ts) once Allow made its key a
  * device key, so the giver's page draws the same rows. It is read again on
- * each step and every half minute until done (every ten minutes while left).
+ * each step and every half minute until done. A fold that moved nothing writes nothing: no settings row, no push,
+ * and no record to the box but once in `HEAR_MS`, whose answer carries a leave made on the giver. Ten quiet minutes
+ * slow the reads to one in five minutes (ten while left); a window reading the checklist reads it again at once.
  */
 
 export const SETUP_STATE = 'devices.setup'
@@ -48,6 +50,11 @@ const CLAIM_TRIES = 3
 export const RUN_TICK_MS = 30_000
 /** Left, one tick in this many folds (ten minutes). */
 const LEFT_TICKS = 20
+/** Quiet this long (nothing moved), the checklist is read one tick in `QUIET_TICKS` (five minutes). */
+export const QUIET_MS = 10 * 60_000
+const QUIET_TICKS = 10
+/** A fold that moved nothing still writes the record this often: the box's answer is how a giver's leave is heard. */
+export const HEAR_MS = 10 * 60_000
 
 interface Saved {
   origin: string
@@ -146,6 +153,11 @@ export class SetupThisPc {
   private tick: ReturnType<typeof setInterval> | null = null
   private folding: Promise<void> | null = null
   private foldAgain = false
+  /** When the checklist last moved and was last folded; when the box last took it, and whether it is owed one. */
+  private movedAt = 0
+  private foldedAt = 0
+  private putAt = 0
+  private owed = true
 
   constructor(private readonly deps: UseLinkDeps) {}
 
@@ -443,6 +455,8 @@ export class SetupThisPc {
   state(): SetupState | null {
     const s = this.saved()
     if (!s) return null
+    // A window reading a checklist under way reads it fresh: a tool installed by hand shows without waiting for the tick.
+    if (this.tick && (this.deps.now ?? Date.now)() - this.foldedAt >= RUN_TICK_MS) void this.publish()
     const linked = s.steps.every((r) => r.state === 'done')
     return {
       origin: s.origin,
@@ -493,16 +507,23 @@ export class SetupThisPc {
     const rows = runRows(s.steps, facts)
     const now = (this.deps.now ?? Date.now)()
     const startedAt = s.startedAt ?? now
-    const moved = JSON.stringify(rows) !== JSON.stringify(s.rows ?? null)
-    this.save({ ...s, rows, startedAt })
-    if (moved) this.deps.push({ push: 'device-setup-run', envId: this.deps.environmentId })
+    const moved = JSON.stringify(rows) !== JSON.stringify(s.rows ?? null) || s.startedAt === undefined
+    this.foldedAt = now
+    if (moved) {
+      this.movedAt = now
+      this.owed = true
+      this.save({ ...s, rows, startedAt })
+      this.deps.push({ push: 'device-setup-run', envId: this.deps.environmentId })
+    }
     if (runDone(rows) && s.steps.every((r) => r.state === 'done')) this.stopTick()
     const allowed = s.steps.some((r) => r.step === 'allow' && r.state === 'done')
     const box = allowed ? this.deps.box?.(s.boxEnvId) : null
-    if (!box) return
+    if (!box || !(this.owed || now - this.putAt >= HEAR_MS)) return
     const run: SetupRun = { envId: this.deps.environmentId, name: this.deps.name?.() ?? this.deps.environmentId, giver: s.giver, startedAt, at: now, rows, leftAt: s.leftAt ?? null }
     try {
       const answer = await box.request<{ leftAt?: number | null }>('devices.run', { op: 'put', run })
+      this.owed = false
+      this.putAt = now
       if (answer && answer.leftAt !== undefined) this.heardLeave(answer.leftAt)
     } catch (err) {
       this.log(`checklist not written to the box (${(err as Error).message}); the next tick tries again`)
@@ -512,9 +533,12 @@ export class SetupThisPc {
   private startTick(): void {
     if (this.tick || !this.deps.facts) return
     let ticks = 0
+    this.movedAt = (this.deps.now ?? Date.now)()
     this.tick = setInterval(() => {
-      // Left, it reads only now and then: enough to hear a pick-up on the giver, not Ready for work's commands each time.
-      if (this.saved()?.leftAt && ++ticks % LEFT_TICKS !== 0) return
+      // Left or quiet, it reads only now and then: enough to hear a pick-up on the giver or a tool installed by hand,
+      // not Ready for work's commands each time.
+      const every = this.saved()?.leftAt ? LEFT_TICKS : (this.deps.now ?? Date.now)() - this.movedAt >= QUIET_MS ? QUIET_TICKS : 1
+      if (++ticks % every !== 0) return
       void this.publish()
     }, RUN_TICK_MS)
     this.tick.unref?.()
@@ -531,6 +555,7 @@ export class SetupThisPc {
     if (!s) throw new SetupRefused('No setup is under way here.')
     this.save({ ...s, leftAt: left ? (this.deps.now ?? Date.now)() : null })
     this.deps.push({ push: 'device-setup-run', envId: this.deps.environmentId })
+    this.owed = true
     const box = this.deps.box?.(s.boxEnvId)
     if (box) {
       try {

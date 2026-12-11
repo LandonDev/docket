@@ -635,10 +635,14 @@ CX-KHTVYn5-u, "One-stop setup").
   done, failed (its reason), `needs` him at that computer (its line says where to
   click) or skipped. The run is done when every row is done or skipped.
 - **The computer** (devices/setup/useLink.ts) folds the rows on each step, every 30 s
-  while unfinished (`RUN_TICK_MS`; every ten minutes while left) and at boot (`resume`), keeps them in its setup
+  while unfinished (`RUN_TICK_MS`; every five minutes once nothing moved for ten, `QUIET_MS`; every ten
+  minutes while left), at boot (`resume`) and when a window reads `devices.setup.state` half a minute
+  after the last fold. When the rows moved it keeps them in its setup
   state (`devices.setup.state`'s `rows`; `done` is the checklist's), pushes
   `device-setup-run` to its windows, and once Allow made its key a device key writes
-  the record to the box (`devices.run` op `put`). Before Allow its pending key opens no
+  the record to the box (`devices.run` op `put`). A fold that moved nothing writes
+  nothing, but the record still goes once in ten minutes (`HEAR_MS`): the put's answer
+  is how a leave made on the giver reaches the computer. Before Allow its pending key opens no
   socket, so the giver sees that part through the link's own Allow notice.
 - **The box** (devices/setup/run.ts `SetupRuns`, the setting `setup.run.<envId>`):
   one method, `devices.run`, by `op` (one row keeps the request union small enough for

@@ -9,7 +9,8 @@ import { factsMoved, HERE_IDLE_MS, partMoved, QUICK_FACTS_MS, SLOW_FACTS_MS, TIG
  * the running cap's own 15 s memory read (admission.ts `onRead`) with the sync records (`sync`), the slow parts (has, docket, checkouts) at boot, when a window
  * comes forward and every 40th quick read (10 minutes): no timer of its own. A read that moved nothing past its step
  * says nothing; one that did calls `onChange`, and the relay sends the moved parts with the next presence
- * (relayServe.ts). Every read is in memory or a single cheap system call: no child process.
+ * (relayServe.ts). Every read is in memory or a single cheap system call: no child process. The slow read also starts
+ * the work that fills a slow part (`slow`: a checkouts round), which says itself through `checkoutsMoved`.
  */
 export interface HostFactsDeps {
   admission: () => AdmissionState
@@ -27,6 +28,8 @@ export interface HostFactsDeps {
   sync?: () => SyncStatus[]
   /** This computer's linked checkouts as its last round read them (checkouts.ts), a slow part; null before one. */
   checkouts?: () => CheckoutsFact | null
+  /** Every 40th quick read (ten minutes): the slow parts' own rounds (checkouts.ts), on this pace and no timer of theirs. */
+  slow?: () => void
   cpus?: () => Pick<os.CpuInfo, 'times'>[]
   now?: () => number
 }
@@ -88,7 +91,10 @@ export class HostFactsCollector {
   /** The running cap's 15 s read: the quick parts, and every 40th time the slow ones. */
   tick(): void {
     if (!this.started) return
-    if (++this.quickReads % SLOW_EVERY === 0) this.readSlow()
+    if (++this.quickReads % SLOW_EVERY === 0) {
+      this.readSlow()
+      this.deps.slow?.()
+    }
     this.readQuick()
     this.tell()
   }

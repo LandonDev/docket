@@ -117,11 +117,36 @@ function loadMoved(a: LoadFact, b: LoadFact): boolean {
 // The pure helpers a window's first paint reads live in a leaf with no zod (hostFactsMerge.ts).
 export { inHisOrder, mergeFacts } from './hostFactsMerge'
 
-/** Whether a part read now differs from the one last sent: what is worth sending. */
+/** The stamps inside a part's list that move at every round, the list's field first: a sync record's last round and
+ *  try, a checkout's last fetch. */
+const INNER_STAMPS: Record<string, [list: string, stamps: string[]]> = { sync: ['records', ['at', 'tried']], checkouts: ['rows', ['fetchedAt']] }
+
+/** A part with its inner stamps taken out, and the newest of them. */
+function innerOf(part: { at: number }, [list, stamps]: [string, string[]]): { body: string; newest: number } {
+  let newest = 0
+  const items = ((part as Record<string, unknown>)[list] as Record<string, unknown>[] | undefined) ?? []
+  const bare = items.map((item) => {
+    const out = { ...item }
+    for (const k of stamps) {
+      if (typeof out[k] === 'number') newest = Math.max(newest, out[k] as number)
+      delete out[k]
+    }
+    return out
+  })
+  return { body: JSON.stringify({ ...part, at: 0, [list]: bare }), newest }
+}
+
+/** Whether a part read now differs from the one last sent: what is worth sending. A round that only moved the inner
+ *  stamps (synced again, nothing else changed) is said once they are `SLOW_FACTS_MS` past the ones sent, so "last
+ *  synced" is never more than ten minutes behind and an idle computer says nothing between. */
 export function partMoved(name: string, sent: { at: number } | undefined, now: { at: number }): boolean {
   if (!sent) return true
   if (name === 'load') return loadMoved(sent as LoadFact, now as LoadFact)
-  return !sameBesidesStamp(sent, now)
+  const inner = INNER_STAMPS[name]
+  if (!inner) return !sameBesidesStamp(sent, now)
+  const a = innerOf(sent, inner)
+  const b = innerOf(now, inner)
+  return a.body !== b.body || b.newest - a.newest >= SLOW_FACTS_MS
 }
 
 /** The parts of `now` that moved since `sent`, or null when none did. */

@@ -454,18 +454,29 @@ export async function gitPush(cwd: string): Promise<void> {
 export async function gitPull(cwd: string): Promise<void> { await checked(cwd, ['pull', '--ff-only']) }
 
 /** A checkout as the host facts say it (L4, shared/checkouts.ts): its branch, how far it is from its upstream as last
- *  fetched (null with none), and how many files differ from HEAD. Read only: GIT_OPTIONAL_LOCKS keeps the index as is. */
+ *  fetched (null with none), and how many files differ from HEAD. One `git status` says all of it, each ten minutes
+ *  on every linked checkout. Read only: GIT_OPTIONAL_LOCKS keeps the index as is. */
 export async function gitCheckoutRead(cwd: string): Promise<{ branch: string | null; ahead: number | null; behind: number | null; uncommitted: number }> {
-  await requireRepo(cwd)
-  const upstream = await value(cwd, ['rev-parse', '--abbrev-ref', '@{upstream}'])
-  const counts = upstream ? await aheadBehind(cwd, '@{upstream}') : null
-  const changed = (await optional(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=normal', ...CHANGES])) ?? ''
-  return {
-    branch: await headBranch(cwd),
-    ahead: counts?.ahead ?? null,
-    behind: counts?.behind ?? null,
-    uncommitted: changed.split('\0').filter((entry) => /^[ MADRCU?!]{2} /.test(entry)).length
+  const out = await text(cwd, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=normal', ...CHANGES]).catch(() => {
+    throw new Error('Not a git repository')
+  })
+  let branch: string | null = null
+  let counts: { ahead: number; behind: number } | null = null
+  let uncommitted = 0
+  const fields = out.split('\0')
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i]
+    if (f.startsWith('# branch.head ')) branch = f.slice(14) === '(detached)' ? null : f.slice(14)
+    else if (f.startsWith('# branch.ab ')) {
+      const [ahead, behind] = f.slice(12).split(' ').map((n) => Math.abs(Number(n)))
+      counts = { ahead, behind }
+    } else if (/^[12u?] /.test(f)) {
+      uncommitted++
+      // A rename's or copy's entry is followed by its old path, a field of its own.
+      if (f.startsWith('2 ')) i++
+    }
   }
+  return { branch, ahead: counts?.ahead ?? null, behind: counts?.behind ?? null, uncommitted }
 }
 
 /** The upstream's remote fetched quietly (L4's fetch each 30 minutes): no prompt, no tags, nothing in the tree moves. */

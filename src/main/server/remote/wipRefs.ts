@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, rm, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { WIP_CANDIDATES_MAX, WIP_CHUNK_BYTES, WIP_NOTES_MAX, WIP_PACK_CAP, WIP_THREAD, type WipGot, type WipPutParams, type WipReplaced } from '@shared/contract-wip'
@@ -116,19 +117,19 @@ async function ownBranch(git: WipGit, cwd: string): Promise<{ branch: string; he
 export async function snapshot(cwd: string, git: WipGit = wipGit): Promise<WipSnapshot | null> {
   const own = await ownBranch(git, cwd)
   if (!own) return null
-  const scratch = mkdtempSync(join(tmpdir(), 'docket-wip-'))
+  const scratch = await mkdtemp(join(tmpdir(), 'docket-wip-'))
   try {
     const hooks = join(scratch, 'hooks')
-    mkdirSync(hooks)
+    await mkdir(hooks)
     const index = join(scratch, 'index')
     const real = await text(git, cwd, ['rev-parse', '--git-path', 'index'])
     const realPath = isAbsolute(real) ? real : resolve(cwd, real)
     // A copy keeps the stat cache, so only changed files are read; a fresh one is read from HEAD. The copy
     // keeps the index's own time, a second early: git trusts no entry as clean that is not older than it.
     if (existsSync(realPath)) {
-      copyFileSync(realPath, index)
-      const { atimeMs, mtimeMs } = statSync(realPath)
-      utimesSync(index, atimeMs / 1000, mtimeMs / 1000 - 1)
+      await copyFile(realPath, index)
+      const { atimeMs, mtimeMs } = await stat(realPath)
+      await utimes(index, atimeMs / 1000, mtimeMs / 1000 - 1)
     }
     const env = { GIT_INDEX_FILE: index }
     if (!existsSync(realPath)) await git(cwd, [...QUIET(hooks), 'read-tree', 'HEAD'], { env })
@@ -147,7 +148,7 @@ export async function snapshot(cwd: string, git: WipGit = wipGit): Promise<WipSn
     const commit = await text(git, cwd, [...QUIET(hooks), 'commit-tree', tree, '-p', own.head, '-m', `Work in progress on ${own.branch}`], { env: who })
     return { ...own, tree, commit, leftOut }
   } finally {
-    rmSync(scratch, { recursive: true, force: true })
+    await rm(scratch, { recursive: true, force: true })
   }
 }
 
@@ -226,6 +227,8 @@ interface Outgoing {
 export class WipMirror {
   private readonly incoming = new Map<string, Incoming>()
   private readonly outgoing = new Map<string, Outgoing>()
+  /** Each project's mirror as last made, by the checkout it borrows from: a settle asks no git to find it again. */
+  private readonly mirrors = new Map<string, { checkout: string; dir: string }>()
   private readonly git: WipGit
 
   constructor(private readonly deps: WipMirrorDeps) {
@@ -241,6 +244,8 @@ export class WipMirror {
   async mirrorOf(project: string): Promise<string | null> {
     const checkout = this.deps.checkoutOf(project)
     if (!checkout || !existsSync(checkout)) return null
+    const known = this.mirrors.get(project)
+    if (known?.checkout === checkout && existsSync(join(known.dir, 'HEAD'))) return known.dir
     const common = await maybe(this.git, checkout, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
     if (!common) return null
     const dir = join(this.deps.root, `${project.replace(/[^A-Za-z0-9_-]/g, '_')}.git`)
@@ -251,6 +256,7 @@ export class WipMirror {
       for (const [k, v] of [['gc.autoDetach', 'false'], ['gc.pruneExpire', '1.day.ago']]) await this.bare(dir, ['config', k, v])
     }
     writeFileSync(join(dir, 'objects', 'info', 'alternates'), `${join(common, 'objects')}\n`)
+    this.mirrors.set(project, { checkout, dir })
     return dir
   }
 
@@ -291,8 +297,11 @@ export class WipMirror {
     const parts = this.incoming.get(key)?.parts ?? []
     this.incoming.delete(key)
     if (parts.length) await this.bare(dir, ['index-pack', '--stdin', '--fix-thin'], { input: Buffer.concat(parts), timeoutMs: 300_000 })
-    // Every object from `commit` down to what the sender left out is here, or the ref is not set.
-    await this.bare(dir, ['rev-list', '--objects', '--quiet', p.commit, ...(p.base.length ? ['--not', ...p.base] : [])], { timeoutMs: 300_000 })
+    // Every object from `commit` down to what the sender left out is here, or the ref is not set. With no pack the
+    // mirror already held the commit (the box's own checkout made it, or a checked put brought it): its own objects
+    // down to its parents are walked, never the whole history.
+    const not = parts.length ? p.base : [`${p.commit}^@`]
+    await this.bare(dir, ['rev-list', '--objects', '--quiet', p.commit, ...(not.length ? ['--not', ...not] : [])], { timeoutMs: 300_000 })
     await this.bare(dir, ['update-ref', `${WIP_REF_PREFIX}${p.thread}`, p.commit])
     this.writeSide(dir, p.thread, { from: p.from, ...(p.head ? { head: p.head } : {}), branch: p.branch ?? null, notes: p.notes ?? null })
     this.deps.log?.(`wip: ${p.thread} from ${p.from} at ${p.commit.slice(0, 9)}`)
@@ -413,7 +422,12 @@ export class WipMirror {
 
 export interface WipBox {
   request: (params: WipPutParams) => Promise<unknown>
+  /** The box itself, in this process: its mirror borrows the objects a snapshot here writes, so nothing is packed. */
+  local?: boolean
 }
+
+/** Snapshots and sends at once on one host, whatever the threads: a batch settling together waits in line. */
+export const WIP_AT_ONCE = 2
 
 export interface WipRefsDeps {
   environmentId: string
@@ -435,6 +449,8 @@ export interface WipRefsDeps {
   git?: WipGit
   log?: (line: string) => void
   debounceMs?: number
+  /** At most this many snapshots at once (`WIP_AT_ONCE`). */
+  atOnce?: number
 }
 
 interface Sent {
@@ -457,6 +473,9 @@ export class WipRefs {
   private readonly timers = new Map<string, NodeJS.Timeout>()
   private readonly running = new Map<string, Promise<void>>()
   private readonly again = new Set<string>()
+  /** Sends in flight, and those waiting for one of the `atOnce` slots. */
+  private active = 0
+  private readonly queue: (() => void)[] = []
   private readonly git: WipGit
 
   constructor(private readonly deps: WipRefsDeps) {
@@ -498,7 +517,7 @@ export class WipRefs {
       this.again.add(id)
       return busy
     }
-    const run = this.sendNow(id)
+    const run = this.inLine(() => this.sendNow(id))
       .catch((err: Error) => this.log(`${id}: ${err.message}`))
       .finally(() => {
         this.running.delete(id)
@@ -506,6 +525,19 @@ export class WipRefs {
       })
     this.running.set(id, run)
     return run
+  }
+
+  /** Runs `fn` once fewer than `atOnce` sends run. */
+  private async inLine(fn: () => Promise<void>): Promise<void> {
+    if (this.active >= (this.deps.atOnce ?? WIP_AT_ONCE)) await new Promise<void>((go) => this.queue.push(go))
+    else this.active++
+    try {
+      await fn()
+    } finally {
+      const next = this.queue.shift()
+      if (next) next()
+      else this.active--
+    }
   }
 
   private async sendNow(id: string): Promise<void> {
@@ -523,8 +555,14 @@ export class WipRefs {
     if (sent && sent.project === project && sent.head === snap.head && sent.tree === snap.tree && (sent.notes ?? null) === notes) return
     if (snap.leftOut.length) this.log(`${id}: left out ${snap.leftOut.length} secret file${snap.leftOut.length === 1 ? '' : 's'}`)
     const from = this.deps.environmentId
-    const candidates = await candidatesOf(meta.cwd, snap.head, sent?.project === project ? sent.commit : null, this.git)
-    const { have } = (await box.request({ ask: 'have', from, project, thread: id, candidates })) as { have: string[] }
+    const ask = async (candidates: string[]) => ((await box.request({ ask: 'have', from, project, thread: id, candidates })) as { have: string[] }).have
+    // On the box the snapshot's objects are the mirror's already when the thread's repository is the checkout it
+    // borrows from (a worktree of it): asked first, it is set with no pack, no candidates walked.
+    let have = box.local ? await ask([snap.commit]) : []
+    if (!have.includes(snap.commit)) {
+      const candidates = [...new Set([snap.commit, ...(await candidatesOf(meta.cwd, snap.head, sent?.project === project ? sent.commit : null, this.git))])].slice(0, WIP_CANDIDATES_MAX)
+      have = await ask(candidates)
+    }
     const sendId = randomUUID()
     const side = { head: snap.head, branch: snap.branch, ...(notes !== null ? { notes } : {}) }
     let answer: { replaced?: WipReplaced } | undefined

@@ -50,6 +50,22 @@ function make(over: Partial<CheckoutsDeps> = {}) {
 }
 
 describe('Checkouts', () => {
+  it('says it is syncing as Sync now starts, and has no timer of its own past the first round', async () => {
+    const t = make()
+    await t.checkouts.syncNow()
+    expect(t.moved()).toBe(2)
+    const set = setInterval
+    let timers = 0
+    globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => (timers++, set(...args))) as typeof setInterval
+    try {
+      t.checkouts.start(60_000)
+      t.checkouts.stop()
+    } finally {
+      globalThis.setInterval = set
+    }
+    expect(timers).toBe(0)
+  })
+
   it('reads each linked checkout into the facts, fetching once a 30 minutes, and tells the facts each round', async () => {
     const t = make()
     expect(t.checkouts.snapshot()).toBeNull()
@@ -59,7 +75,8 @@ describe('Checkouts', () => {
       at: 1_000_000,
       rows: [{ project: 'p1', name: 'temp-code', branch: 'master', ahead: 0, behind: 2, uncommitted: 1, fetchedAt: 1_000_000 }]
     })
-    expect(t.moved()).toBeGreaterThanOrEqual(2)
+    // A round on the slow read tells the facts once, at its end, so the part moves only by what it found.
+    expect(t.moved()).toBe(1)
     t.later(FETCH_EVERY_MS - 1)
     await t.checkouts.round()
     expect(t.fetched).toHaveLength(2)
