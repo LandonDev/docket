@@ -2990,8 +2990,8 @@ export class Store {
     const beforeSeq = opts.beforeSeq ?? Number.MAX_SAFE_INTEGER
     let fromSeq = afterSeq + 1
     if (opts.tail && opts.tail > 0) {
-      // The walk back reads a stretch sized to the budget first, then at most the rest of TAIL_SCAN: a 300-block
-      // page of a long log once read 6,000 rows, four json_extracts each, for the ~600 it sends.
+      // The walk back reads a stretch sized to the budget first, then grows geometrically up to TAIL_SCAN:
+      // a 60-block tail on a streamed log reads only the rows it needs instead of jumping straight to 6,000.
       const walk = new TailWalk(opts.tail)
       let high = beforeSeq
       let stretch = Math.min(TAIL_SCAN, opts.tail * TAIL_SCAN_PER_BLOCK)
@@ -3014,7 +3014,7 @@ export class Store {
           fromSeq = high
           break
         }
-        stretch = TAIL_SCAN - walk.scanned
+        stretch = Math.min(TAIL_SCAN - walk.scanned, stretch * 4)
       }
     }
     if (!bounded) {

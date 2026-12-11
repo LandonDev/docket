@@ -263,10 +263,13 @@ const UNANSWERED = new Error("no answer yet");
 
 /** One shape for both profiles: a local socket answers the rows and the
  *  renderer reads the head off their seqs; a remote one says itself. */
-/** A first load asks for about this many transcript rows (prompts, tool
- *  calls, messages); the rest folds behind them. Rows, not turns: an agent
- *  thread packs tens of thousands of events into two turns. */
-const TAIL_ROWS = 300;
+/** A first load asks for this many newest transcript blocks (prompts, tool
+ *  calls, messages) — about 3–5 full screens, fitting inside one 128 KiB
+ *  remote frame with no part splitting and reading ~6x faster from SQLite.
+ *  Rows, not turns: an agent thread packs tens of thousands of events into
+ *  two turns. Older rows load on scroll (remote) or once first paint settles
+ *  (local). */
+export const COLD_OPEN_TAIL_ROWS = 60;
 /** Pages followed after a resume whose page says more rows come after it
  *  (the remote pager caps a page). The server answers the second request
  *  whole or as a fresh tail, so one is the norm; the bound is a guard. */
@@ -2006,7 +2009,10 @@ class SessionStore {
       return;
     }
     const head = entry?.head;
-    if (head) await new Promise<void>((resolve) => head.waiters.push(resolve));
+    if (head) {
+      if (!head.fetching) void this.fetchHead(entry);
+      await new Promise<void>((resolve) => head.waiters.push(resolve));
+    }
   }
 
   /** The subscription set's view of one transcript: where its fold is and
@@ -2199,17 +2205,26 @@ class SessionStore {
     const tailFirst = entry.lastSeq === 0 && !entry.head;
     entry.coldOpen = tailFirst;
     subs.add(id, this.handlersFor(entry));
+    const askQueue = (): Promise<void> =>
+      link
+        .request<QueuedMessage[]>("queue.list", { sessionId: id })
+        .then((items) => this.setQueue(id, items ?? []))
+        .catch(() => undefined);
     const fetch = (): Promise<unknown> =>
-      Promise.all([
-        // The rows paint as they land: the queue's answer never holds them back.
-        this.resumeThrough(entry, subs, tailFirst).then(() => this.bump()),
-        // The queue lives in server memory: a restart empties it, so the
-        // strip refills from the list rather than keeping stale rows.
-        link
-          .request<QueuedMessage[]>("queue.list", { sessionId: id })
-          .then((items) => this.setQueue(id, items ?? []))
-          .catch(() => undefined),
-      ]);
+      tailFirst && link.profile === "remote"
+        ? // On a remote cold open, let `session.events` ride the socket alone so
+          // nothing shares the first RTT; refresh the queue right after the rows land.
+          this.resumeThrough(entry, subs, true).then(() => {
+            this.bump();
+            void askQueue();
+          })
+        : Promise.all([
+            // The rows paint as they land: the queue's answer never holds them back.
+            this.resumeThrough(entry, subs, tailFirst).then(() => this.bump()),
+            // The queue lives in server memory: a restart empties it, so the
+            // strip refills from the list rather than keeping stale rows.
+            askQueue(),
+          ]);
     // Another host's transcripts take turns, the shown one first: a reconnect
     // once asked for six at once, 8 MiB deep on the socket (catchUp.ts).
     const lane = link.profile === "remote" ? this.attached.get(entry.meta?.environmentId ?? entry.session.environmentId)?.catchUp : undefined;
@@ -2223,10 +2238,35 @@ class SessionStore {
     } finally {
       if (entry.replaying === mine) entry.replaying = null;
     }
-    // A local socket folds the whole head behind the tail; a remote one
-    // pages it in on demand (loadOlder), oldest page last.
-    if (entry.head && !entry.head.fetching && !entry.rows) void this.fetchHead(entry);
+    // A local socket folds the whole head behind the tail once first paint has
+    // settled; a remote one pages it in on demand (loadOlder), oldest page last.
+    if (entry.head && !entry.head.fetching && !entry.rows) this.scheduleHeadFetch(entry);
     return true;
+  }
+
+  /** Defer local head backfill until after the tail has painted so a 30k-row
+   *  thread never storms IPC and refolds on top of first paint. In non-DOM
+   *  tests (no rAF) or when `ensureComplete` asks explicitly, run at once. */
+  private scheduleHeadFetch(entry: Entry): void {
+    const head = entry.head;
+    if (!head || head.fetching || entry.rows) return;
+    if (typeof requestAnimationFrame !== "function") {
+      void this.fetchHead(entry);
+      return;
+    }
+    const id = entry.session.id;
+    const go = (): void => {
+      if (this.entries.get(id) !== entry || entry.head !== head || head.fetching) return;
+      void this.fetchHead(entry);
+    };
+    void whenDrawn([id], 300).then(() => {
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (typeof requestIdleCallback === "function") requestIdleCallback(go, { timeout: 400 });
+          else setTimeout(go, 100);
+        }),
+      );
+    });
   }
 
   /** Resume, then follow a page that says rows come after it (the remote
@@ -2235,7 +2275,7 @@ class SessionStore {
    *  so a page that never stops saying so cannot hold the load open. */
   private async resumeThrough(entry: Entry, subs: Subscriptions, tailFirst: boolean): Promise<void> {
     const id = entry.session.id;
-    let page = await subs.resume(id, tailFirst ? { tail: TAIL_ROWS } : {});
+    let page = await subs.resume(id, tailFirst ? { tail: COLD_OPEN_TAIL_ROWS } : {});
     for (let n = 0; page.moreAfter && page.rows.length > 0 && n < MORE_AFTER_PAGES; n++) {
       if (this.entries.get(id) !== entry) return;
       page = await subs.resume(id);

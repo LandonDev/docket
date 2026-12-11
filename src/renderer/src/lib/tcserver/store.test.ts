@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyFold, foldEvent } from "./fold";
 import { newSession } from "../session";
-import { KEEP_RECENT, RECENT_ROW_BUDGET, applyMeta, metaEqual, sessionFromMeta, sessionStore, type Link } from "./store";
+import { COLD_OPEN_TAIL_ROWS, KEEP_RECENT, RECENT_ROW_BUDGET, applyMeta, metaEqual, sessionFromMeta, sessionStore, type Link } from "./store";
 import { ConnectionLostError, TimeoutError } from "../connection";
 import type { EventRow, ServerPush, SessionMeta } from "./types";
 // The pending-approval index reads approvals through lib/approvalToast.ts, which installs itself on load.
@@ -774,7 +774,7 @@ describe("tail-first load", () => {
   };
   const tick = () => new Promise((r) => setTimeout(r, 0));
 
-  it("paints the last 300 rows first and folds the head behind them with stable ids", async () => {
+  it("paints the last COLD_OPEN_TAIL_ROWS rows first and folds the head behind them with stable ids", async () => {
     link.metas = [wireMeta()];
     link.events.set("s1", log(200));
     let release: () => void = () => {};
@@ -785,19 +785,19 @@ describe("tail-first load", () => {
     const tail = sessionStore.get("s1")!;
     expect(tail.loaded).toBe(true);
     expect(sessionStore.isComplete("s1")).toBe(false);
-    expect(tail.blocks).toHaveLength(300);
-    expect(tail.blocks[0]).toMatchObject({ role: "user", text: "q50" });
+    expect(tail.blocks).toHaveLength(COLD_OPEN_TAIL_ROWS);
+    expect(tail.blocks[0]).toMatchObject({ role: "user", text: "q170" });
     const tailIds = tail.blocks.map((b) => b.id);
     const calls = link.calls.filter((c) => c.method === "session.events").map((c) => c.params);
     expect(calls).toEqual([
-      { sessionId: "s1", afterSeq: 0, tail: 300 },
-      { sessionId: "s1", afterSeq: 0, beforeSeq: 151, limit: 4000 },
+      { sessionId: "s1", afterSeq: 0, tail: COLD_OPEN_TAIL_ROWS },
+      { sessionId: "s1", afterSeq: 0, beforeSeq: 511, limit: 4000 },
     ]);
     release();
     await sessionStore.ensureComplete("s1");
     const whole = sessionStore.get("s1")!;
     expect(whole.blocks).toHaveLength(400);
-    expect(whole.blocks.slice(100).map((b) => b.id)).toEqual(tailIds);
+    expect(whole.blocks.slice(400 - COLD_OPEN_TAIL_ROWS).map((b) => b.id)).toEqual(tailIds);
     expect(whole.blocks[0]).toMatchObject({ role: "user", text: "q0" });
     expect(sessionStore.isComplete("s1")).toBe(true);
     expect(link.method("session.events")).toBe(2);
@@ -816,7 +816,7 @@ describe("tail-first load", () => {
     await sessionStore.ready();
     await sessionStore.ensureLoaded("s1");
     link.push({ push: "event", row: row("s1", 601, { type: "user-text", text: "late" }) });
-    expect(sessionStore.get("s1")!.blocks).toHaveLength(301);
+    expect(sessionStore.get("s1")!.blocks).toHaveLength(COLD_OPEN_TAIL_ROWS + 1);
     expect(sessionStore.get("s1")!.busy).toBe(true);
     release();
     await sessionStore.ensureComplete("s1");
@@ -852,11 +852,12 @@ describe("tail-first load", () => {
     const entry = (sessionStore as unknown as { entries: Map<string, { head: { since: EventRow[] } | null }> }).entries.get("s1")!;
     const since = entry.head!.since;
     expect(since.filter((r) => r.ephemeral)).toEqual([arrived.at(-1)]);
-    expect(since.filter((r) => !r.ephemeral)).toEqual([...history.slice(150), ...arrived.filter((r) => !r.ephemeral)]);
+    const tailStart = history.length - (COLD_OPEN_TAIL_ROWS / 2) * 3;
+    expect(since.filter((r) => !r.ephemeral)).toEqual([...history.slice(tailStart), ...arrived.filter((r) => !r.ephemeral)]);
     if (completed) {
       push(row("s1", 603, { type: "tool-call", callId: "call1", name: "Bash", input: { command: "echo done" } }));
       push(row("s1", 604, { type: "tool-result", callId: "call1", output: "done" }));
-      expect(since.filter((r) => !r.ephemeral)).toEqual([...history.slice(150), ...arrived.filter((r) => !r.ephemeral)]);
+      expect(since.filter((r) => !r.ephemeral)).toEqual([...history.slice(tailStart), ...arrived.filter((r) => !r.ephemeral)]);
     }
     release();
     await sessionStore.ensureComplete("s1");
@@ -1599,7 +1600,7 @@ describe("the mounted set", () => {
     await sessionStore.ready();
     await sessionStore.ensureComplete("s1");
     const calls = link.calls.filter((c) => c.method === "session.events").map((c) => c.params as Record<string, unknown>);
-    expect(calls[0]).toEqual({ sessionId: "s1", afterSeq: 0, tail: 300 });
+    expect(calls[0]).toEqual({ sessionId: "s1", afterSeq: 0, tail: COLD_OPEN_TAIL_ROWS });
     const head = calls.slice(1);
     expect(head.map((c) => c.limit)).toEqual([4000, 4000, 4000]);
     expect(head.map((c) => c.afterSeq)).toEqual([0, 4000, 8000]);
@@ -1876,7 +1877,7 @@ describe("the load phase", () => {
     link.events.get("s1")!.push(row("s1", 3, { type: "user-text", text: "live" }));
     await vi.advanceTimersByTimeAsync(1_000);
     const retry = link.calls.filter((c) => c.method === "session.events").at(-1)?.params as { afterSeq?: number; tail?: number };
-    expect(retry).toMatchObject({ afterSeq: 0, tail: 300 });
+    expect(retry).toMatchObject({ afterSeq: 0, tail: COLD_OPEN_TAIL_ROWS });
     expect(sessionStore.get("s1")?.blocks.map((b) => b.text)).toEqual(["first", "second", "live"]);
   });
 

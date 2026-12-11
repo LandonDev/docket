@@ -1900,6 +1900,20 @@ describe("remote profile: a master woken only by reports", () => {
     await sessionStore.ensureLoaded("new");
     expect(sessionStore.get("new")!.load).toMatchObject({ phase: "loaded", empty: true });
   });
+
+  it("a remote cold open requests COLD_OPEN_TAIL_ROWS alone on the first RTT and sends queue.list after it lands", async () => {
+    link.pages = [[wireMeta({ id: "s1" })]];
+    link.events.set("s1", turns("s1", 60));
+    await boot(link);
+    const before = link.calls.length;
+    await sessionStore.ensureLoaded("s1", "open");
+    const after = link.calls.slice(before);
+    const evIdx = after.findIndex((c) => c.method === "session.events");
+    const qIdx = after.findIndex((c) => c.method === "queue.list");
+    expect(evIdx).toBeGreaterThanOrEqual(0);
+    expect(qIdx).toBeGreaterThan(evIdx);
+    expect(after[evIdx].params).toMatchObject({ sessionId: "s1", afterSeq: 0, tail: 60, subscribe: true });
+  });
 });
 
 it("resync reconciles the list cursor and replays mounted logs without reconnecting", async () => {
