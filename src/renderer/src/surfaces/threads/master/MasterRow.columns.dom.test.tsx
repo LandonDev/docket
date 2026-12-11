@@ -501,3 +501,53 @@ describe("what a reader hears of a Working row", () => {
     expect(heard(rowOf(c))).toContain("Working: Wiring the board, 4 min ago");
   });
 });
+
+describe("a subagent's line with its host's time", () => {
+  const timed = FIXTURES.find((f) => f.name === "working, its subagents timed")!.props as Parameters<typeof MasterRowView>[0];
+  const lineOf = (c: HTMLElement, id: string) => c.querySelector<HTMLElement>(`[data-agent="${id}"]`)!;
+
+  it("stands on the row's own columns: what it does in Model, its percent and bar in Done, its finish on the Done by edge", () => {
+    const c = render(<MasterRowView {...timed} />).container;
+    const line = lineOf(c, "a1");
+    expect(classes(line)).toEqual(expect.arrayContaining(split(COLUMNS_CLASS)));
+    expect([...line.children].map((el) => Object.keys((el as HTMLElement).dataset)[0])).toEqual(["agentThread", "agentColumns", "agentDone", "agentDue"]);
+    // 14 of 20 minutes behind it: 70%, in the band a row's bar wears at 70.
+    expect(line.querySelector("[data-agent-percent]")!.textContent).toBe("70% done");
+    expect(line.querySelector("[data-bar]")!.getAttribute("data-fill")).toBe("done-most");
+    expect(lineOf(c, "a2").querySelector("[data-bar]")!.getAttribute("data-fill")).toBe("done-low");
+    // The finish in the words the row's own finish is said in, on the clock column's right edge, in the line's size.
+    const due = line.querySelector("[data-agent-due]")!;
+    expect(due.textContent).toMatch(/^Done by \d{1,2}:\d{2} [AP]M$/);
+    expect(classes(due)).toEqual(expect.arrayContaining(["text-right", "text-xs", "tabular-nums"]));
+    // Under 28rem: the title and the finish on the first line, the percent under the title on its edge, and no
+    // third line for the cell that held what it does.
+    expect(classes(line.querySelector("[data-agent-thread]"))).toContain("@max-[28rem]:col-span-2");
+    expect(classes(line.querySelector("[data-agent-columns]"))).toEqual(expect.arrayContaining(["@max-[38rem]:*:hidden", "@max-[28rem]:hidden"]));
+    expect(classes(line.querySelector("[data-agent-done]"))).toEqual(expect.arrayContaining(["@max-[28rem]:col-span-full", "@max-[28rem]:row-start-2", "@max-[28rem]:ps-[22px]"]));
+    expect(classes(due)).toEqual(expect.arrayContaining(["@max-[28rem]:col-start-3", "@max-[28rem]:row-start-1"]));
+    // One size on the line: no figure in the row's 13px.
+    expect(line.querySelector(".text-\\[13px\\]")).toBeNull();
+  });
+
+  it("leaves a line with no time as it was: a subagent that asks him keeps the columns for its ask", () => {
+    const c = render(<MasterRowView {...timed} />).container;
+    const asks = lineOf(c, "a3");
+    expect(asks.querySelector("[data-agent-done]")).toBeNull();
+    expect(classes(asks.querySelector("[data-agent-columns]"))).toContain("col-span-3");
+    expect(asks.textContent).toContain("Approve Bash");
+  });
+
+  it("draws no subagent time where the row draws none: off a Done by heading, and from a host out of reach", () => {
+    for (const over of [{ due: false }, { host: { name: "Box", offline: true } as never }]) {
+      const c = render(<MasterRowView {...timed} {...over} />).container;
+      expect(c.querySelector("[data-agent-done]")).toBeNull();
+      expect(lineOf(c, "a1").textContent).toContain("Reading host.ts");
+      cleanup();
+    }
+  });
+
+  it("goes back to what it does once its time has passed with no new one", () => {
+    const c = render(<MasterRowView {...timed} now={timed.now! + 3 * 60 * 60_000} />).container;
+    expect(lineOf(c, "a1").querySelector("[data-agent-done]")).toBeNull();
+  });
+});

@@ -315,6 +315,18 @@ export function rowPercent(eta: BoardDigest["eta"] | null | undefined, now: numb
   return etaLive(eta, at) ? percentOf(eta.progress, eta.asOf, at) : null;
 }
 
+/**
+ * A subagent's time for its line under its thread's row (the digest's `agents`): its percent on the row's clock,
+ * as `rowPercent` says a row's, and its finish in the row's own words (`rowDue`). Null with no time, and for one
+ * whose moment has passed with no new one: then the line says what it does, as it did.
+ */
+export function agentTime(eta: NonNullable<BoardDigest["agents"]>[string] | undefined, now: number, zone?: string): { percent: number | null; due: string } | null {
+  if (!eta) return null;
+  const at = now > 0 ? now : eta.asOf;
+  if (!etaLive(eta, at)) return null;
+  return { percent: eta.progress ? percentOf(eta.progress, eta.asOf, at) : null, due: dueClock(eta.at, at, zone) };
+}
+
 /** "15 of 16 tasks": the tally in words, under the bar and as the fold's handle. */
 export const tallyWords = (done: number, total: number): string => `${String(done)} of ${String(total)} ${total === 1 ? "task" : "tasks"}`;
 

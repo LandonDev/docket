@@ -554,6 +554,29 @@ const NIGHT_ETA: BatchEta = {
   ],
 };
 
+/** The night's rows with two of a working thread's subagents timed by their host, and one its host has no time for
+ *  yet: each timed line says its percent and finish on the row's own columns (MasterRow.tsx `AgentLines`), the
+ *  third what it does, as before. (One that asks him would put the row under Needs you, where no time is drawn.) */
+export const AGENT_TIMES_ROWS: FixtureRow[] = NIGHT_ROWS.map((row) =>
+  row.meta.id !== "search"
+    ? row
+    : {
+        ...row,
+        agents: rowAgents([
+          agent("s1", "running", { parentId: "search", title: "Read the index code", activity: "Reading SearchIndex.swift", updatedAt: NIGHT_CLOCK, createdAt: 2 }),
+          agent("s2", "running", { parentId: "search", title: "Review the search box", activity: "Running the tests", updatedAt: NIGHT_CLOCK, createdAt: 3 }),
+          agent("s3", "running", { parentId: "search", title: "Try it on a phone", activity: "Starting the simulator", updatedAt: NIGHT_CLOCK, createdAt: 4 }),
+        ]),
+        digest: {
+          ...row.digest,
+          agents: {
+            s1: { at: night(7, 19), asOf: NIGHT_CLOCK, progress: { worked: 16 * MIN, total: 23 * MIN, rate: 1 } },
+            s2: { at: night(7, 36), asOf: NIGHT_CLOCK, progress: { worked: 3 * MIN, total: 27 * MIN, rate: 1 } },
+          },
+        },
+      },
+);
+
 /** Back after eight hours: five updates of the master's he has not seen (the head's among them), the threads' lines
  *  between them, two things that need him, and rows whose lines are newer than his last look. */
 export const NIGHT_BOARD: FixtureBoard = {

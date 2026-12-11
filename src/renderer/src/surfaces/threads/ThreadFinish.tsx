@@ -5,6 +5,8 @@ import { FinishWords } from "../../components/finishWords";
 import { Button } from "../../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
+import { cn } from "../../lib/cn";
+import { useNow } from "../../lib/duration";
 import { useThreadEta, useThreadPast } from "../../lib/threadEta";
 import { PastList, pastShown } from "./master/pastTimes";
 
@@ -67,12 +69,23 @@ export function StripFinish({ sessionId, environmentId, on, tally, now }: { sess
   return eta && etaLive(eta, at) ? <ThreadFinish eta={eta} now={at} /> : null;
 }
 
-export function ThreadFinish({ eta, now }: { eta: ThreadEta; now: number }) {
+/**
+ * A subagent's finish in its detail's header (fleet/AgentDetailHeader.tsx), after its status word: the strip's own
+ * words and hover, "Done about 3:40 PM, 62%", counted on by the shared second hand. Nothing for a time that
+ * outlived its moment.
+ */
+export function DetailFinish({ eta }: { eta: ThreadEta }) {
+  const now = useNow(true) || Date.now();
+  // After a status word the detail is muted, as every status detail is: the word leads, the time's weight marks it.
+  return etaLive(eta, now) ? <ThreadFinish eta={eta} now={now} className="ms-0 text-muted-foreground" /> : null;
+}
+
+export function ThreadFinish({ eta, now, className }: { eta: ThreadEta; now: number; /** where it follows a word on its own gap, not the strip's time */ className?: string }) {
   const hover = etaHover(eta, now);
   return (
     <Tooltip>
       {/* The range and what the time rests on are a screen reader's too: a hover is the pointer's alone. */}
-      <TooltipTrigger render={<span className="ms-2 min-w-0 truncate text-xs text-foreground tabular-nums" aria-description={hover} data-thread-finish data-late={eta.slip ? true : undefined} />}>
+      <TooltipTrigger render={<span className={cn("ms-2 min-w-0 truncate text-xs text-foreground tabular-nums", className)} aria-description={hover} data-thread-finish data-late={eta.slip ? true : undefined} />}>
         <FinishWords at={eta.at} now={now} />
         {eta.progress ? (
           <span className="text-muted-foreground" data-finish-percent>

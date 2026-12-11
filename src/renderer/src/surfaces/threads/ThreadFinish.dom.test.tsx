@@ -176,7 +176,7 @@ describe("the strip above the composer", () => {
     // After the time, before Stop.
     const timer = document.querySelector("[role='timer']")!;
     // The time is a column of its own, in tabular figures: the finish starts on one edge whatever the time reads.
-    expect(timer.className).toMatch(/\bmin-w-\[5\.75rem\]/);
+    expect(timer.className).toMatch(/\bmin-w-\[6\.75rem\]/);
     expect(timer.className).toContain("tabular-nums");
     // In a strip too narrow for all three the finish is what cuts: the time and Stop keep their width.
     expect(timer.className).toContain("shrink-0");
@@ -194,7 +194,7 @@ describe("the strip above the composer", () => {
     expect(finish()).toBeNull();
   });
 
-  it("says nothing when the host has no time or cannot answer, and never asks for a subagent or a master", async () => {
+  it("says nothing when the host has no time or cannot answer, asks for a subagent in its own view as for a thread, and never for a master", async () => {
     const now = Date.now();
     const none = host({ eta: null });
     render(<WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
@@ -208,16 +208,18 @@ describe("the strip above the composer", () => {
     expect(down.asks).toHaveLength(1);
     expect(finish()).toBeNull();
     cleanup();
-    const sub = host({ eta: eta(now, 40) });
+    // A subagent's own view says its finish and its percent as a thread's strip does, from the same ask.
+    const sub = host({ eta: eta(now, 40, { progress: { worked: 30 * MIN, total: 50 * MIN, rate: 0 } }) });
     render(<WorkingStrip session={session({ id: "s1", parentId: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
     await settle();
-    expect(sub.asks).toEqual([]);
-    expect(finish()).toBeNull();
+    expect(sub.asks).toEqual([{ sessionId: "s1" }]);
+    expect(finish()!.textContent).toMatch(/^Done about \d{1,2}:\d{2} [AP]M, 60%$/);
     cleanup();
     // A master's own turn is not its batch: its board's head says the finish.
+    const master = host({ eta: eta(now, 40) });
     render(<WorkingStrip session={session({ id: "m1", isMaster: true, status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
     await settle();
-    expect(sub.asks).toEqual([]);
+    expect(master.asks).toEqual([]);
     expect(finish()).toBeNull();
   });
 

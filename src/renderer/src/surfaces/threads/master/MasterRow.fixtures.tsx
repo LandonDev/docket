@@ -4,6 +4,7 @@
 // a Cursor row, which has none, draws the model alone.
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import type { RowAgents } from "./agentSummary";
+import { rowDue } from "./rowBody";
 
 const now = Date.now();
 const noop = () => {};
@@ -63,6 +64,37 @@ export default [
       meta({ statusDetail: "Editing Rail.tsx" }),
       agents([line("a1", "Rail rows", "working", "Editing Rail.tsx"), line("a2", "Copy review", "waiting", "Approve Bash")]),
     ),
+  },
+  {
+    // Its subagents at work, each with its host's time: the percent and its bar on the Done column's edge under the
+    // row's own, the finish on the Done by edge. The one that asks him has no time: its ask keeps the columns.
+    name: "working, its subagents timed",
+    props: {
+      ...props(
+        meta({ id: "c9", title: "Board times", statusDetail: "Waiting on its subagents" }),
+        agents([
+          line("a1", "Read the estimator", "working", "Reading host.ts"),
+          line("a2", "Review the board rows", "working", "Running the tests"),
+          line("a3", "Copy review", "waiting", "Approve Bash"),
+        ]),
+      ),
+      digest: {
+        since: now - 4 * 60_000,
+        todos: [
+          { content: "Read the code", status: "completed" as const },
+          { content: "Build the rows", status: "in_progress" as const },
+          { content: "Land", status: "pending" as const },
+        ],
+        eta: { at: now + 42 * 60_000, low: now + 30 * 60_000, high: now + 80 * 60_000, asOf: now, basis: { from: "history" as const, samples: 40 }, progress: { worked: 28 * 60_000, total: 70 * 60_000, rate: 1 } },
+        agents: {
+          a1: { at: now + 6 * 60_000, asOf: now, progress: { worked: 14 * 60_000, total: 20 * 60_000, rate: 1 } },
+          a2: { at: now + 31 * 60_000, asOf: now, progress: { worked: 4 * 60_000, total: 35 * 60_000, rate: 1 } },
+        },
+      },
+      now,
+      clock: rowDue({ eta: { at: now + 42 * 60_000 } as never }, now),
+      due: true,
+    },
   },
   {
     // The row watches its subagent: a ring and Watching, nothing turns.

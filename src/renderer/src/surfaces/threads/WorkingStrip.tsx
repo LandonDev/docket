@@ -103,10 +103,10 @@ export const WorkingStrip = memo(function WorkingStrip({
   // The shared second hand, only while the timer shows and the pane is on
   // screen; a parked pane reads 0 and catches up on its first visible tick.
   const now = useClock(slot === "timer" && shown);
-  // When the thread's result is expected, from its host, while its timer shows and its host is in reach. A
-  // master's own turn is not its batch: the board's head says when the batch is done, and its strip says no
-  // second time.
-  const timed = slot === "timer" && shown && !session.parentId && !isMasterThread(session) && state === "working";
+  // When the thread's result is expected, from its host, while its timer shows and its host is in reach; a
+  // subagent's too, in its own view. A master's own turn is not its batch: the board's head says when the batch
+  // is done, and its strip says no second time.
+  const timed = slot === "timer" && shown && !isMasterThread(session) && state === "working";
   const elapsed =
     state === "paused" || state === "stopped"
       ? Math.max(0, session.frozenActiveElapsed ?? 0)

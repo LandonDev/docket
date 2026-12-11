@@ -19,7 +19,7 @@ import { Button } from "../../../components/ui/button";
 import { Toggle } from "../../../components/ui/toggle";
 import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
-import { AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_SUMMED, NIGHT_SUMMED_BOARD, NIGHT_SUMMING, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
+import { AGENT_TIMES_ROWS, AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_SUMMED, NIGHT_SUMMED_BOARD, NIGHT_SUMMING, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
 import { AccountNow, AccountRow, type AccountPresses } from "./AccountRows";
 import { clockOf, needsHim, needsLine, type BoardGroupId, type WorkingSort } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
@@ -433,6 +433,17 @@ export function BoardTimesTasks({ width = 720 }: { width?: number }) {
   return (
     <div data-board-shot className="flex h-[420px] max-w-full flex-col bg-background" style={{ width }}>
       <BoardPreview board={NIGHT_BOARD} rows={rows} from="working" />
+    </div>
+  );
+}
+
+/** A working row's subagents with their host's times: each line's percent and bar on the Done column's edge, its
+ *  finish on the Done by edge, under the row's own; one with no time yet says what it does across them.
+ *  `ui:preview …board.preview.tsx#BoardAgentTimes --props '{"width":560}'` for the pane under 38rem, 400 under 28rem. */
+export function BoardAgentTimes({ width = 800 }: { width?: number }) {
+  return (
+    <div data-board-shot className="flex h-[520px] max-w-full flex-col bg-background" style={{ width }}>
+      <BoardPreview board={NIGHT_BOARD} rows={AGENT_TIMES_ROWS} from="working" />
     </div>
   );
 }

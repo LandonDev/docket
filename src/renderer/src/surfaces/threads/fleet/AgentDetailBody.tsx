@@ -17,6 +17,7 @@ import { AgentTranscript } from "../../AgentTranscript";
 import { AgentDetailHeader } from "./AgentDetailHeader";
 import { SurfaceSkeleton } from "../../SurfaceSkeleton";
 import { useContextReading } from "../../../lib/contextCache";
+import { useThreadEta } from "../../../lib/threadEta";
 import { agentNumbers, fleetStats } from "./useFleetModel";
 
 /**
@@ -49,6 +50,9 @@ export function AgentDetailBody({
   const meta = useMetaById(agentId);
   const session = useSessionById(agentId);
   const live = isLiveStatus(meta?.status);
+  // When its result is expected, from its host, while it works and the sheet has settled: asked as a thread's strip asks.
+  const working = meta?.status === "running" || meta?.status === "starting";
+  const eta = useThreadEta(agentId, meta?.environmentId, ready && working, meta?.tasks ? `${meta.tasks.done}/${meta.tasks.total}` : "");
   const reading = useContextReading(agentId, live);
   const stats = useMemo(() => fleetStats(session, reading), [session, reading]);
   const [text, setText] = useState(initialSteer?.text ?? "");
@@ -86,6 +90,7 @@ export function AgentDetailBody({
         status={agentStatus(meta, session?.blocks)}
         parts={parts}
         branch={branch}
+        eta={eta}
         // The caller closes with the open (AgentDetail's closeThen).
         onOpen={onOpenSession ? () => onOpenSession(agentId) : undefined}
       />

@@ -30,7 +30,7 @@ import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
-import { barShape, boardLine, doneBand, withHost, ownStatusLine, rowClock, rowDue, rowFacts, rowPercent, statusWhen, tallyWords, taskDues, taskList } from "./rowBody";
+import { agentTime, barShape, boardLine, doneBand, withHost, ownStatusLine, rowClock, rowDue, rowFacts, rowPercent, statusWhen, tallyWords, taskDues, taskList } from "./rowBody";
 import { useTaskFold } from "./taskFold";
 import { DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
 import { useLiveFade } from "./boardMotion";
@@ -708,7 +708,8 @@ export function MasterRowView({
         {agents ? (
           <>
             <span />
-            <AgentLines agents={agents} hostGlyph={hostGlyph} onOpen={onOpen} />
+            {/* Its subagents' times are drawn where its own is: under a heading that says "Done by", from a host in reach. */}
+            <AgentLines agents={agents} times={due && !host?.offline ? digest.agents : undefined} now={now} hostGlyph={hostGlyph} onOpen={onOpen} />
           </>
         ) : null}
 
@@ -786,16 +787,21 @@ function RowAction({
  *  thread's column; the state's word in its tone (none for working, which the
  *  dot says) and what it is about, muted, from the Model column's edge across
  *  Done and Done by, under the "Model" word, then the host's glyph; one quiet
- *  line for the ones past the cap ("2 more"). A
+ *  line for the ones past the cap ("2 more"). An agent at work that its
+ *  host has a time for (the row's digest, `times`) says it on the row's own
+ *  columns: what it does keeps to the Model column, its percent and a bar in
+ *  the percent's band stand on the Done column's edge under the row's own,
+ *  and its finish on the Done by edge, in the words the row's finish is
+ *  said in. A
  *  line opens its agent in the board's place, where its approval or
  *  question is answered; its click never reaches the row. */
-function AgentLines({ agents, hostGlyph, onOpen }: { agents: RowAgents; hostGlyph: HostGlyphOf; onOpen: (id: string) => void }) {
+function AgentLines({ agents, times, now, hostGlyph, onOpen }: { agents: RowAgents; times?: BoardDigest["agents"]; now: number; hostGlyph: HostGlyphOf; onOpen: (id: string) => void }) {
   const tail = agentTail(agents);
   return (
     // Under 28rem each agent is two lines (its title, its status under it): 4px parts one agent from the next, more than the nothing inside one.
     <ul className="flex flex-col pt-0.5 pb-0.5 @max-[28rem]:gap-1" data-agents>
       {agents.lines.map((line) => (
-        <AgentLineRow key={line.id} line={line} hostGlyph={hostGlyph} onOpen={onOpen} />
+        <AgentLineRow key={line.id} line={line} time={line.state === "working" ? agentTime(times?.[line.id], now) : null} hostGlyph={hostGlyph} onOpen={onOpen} />
       ))}
       {tail ? (
         <li className={cn("pl-[22px] text-xs leading-5 tabular-nums", tail.waiting ? statusToneClass("waiting") : "text-muted-foreground")} data-agents-tail>
@@ -810,7 +816,8 @@ function AgentLines({ agents, hostGlyph, onOpen }: { agents: RowAgents; hostGlyp
  *  the line's 20px. Literal classes: Tailwind reads no built ones. */
 export const AGENT_WHAT_CLASS = "min-w-0 flex-1 @max-[28rem]:py-0.5 @max-[28rem]:leading-4 @max-[28rem]:[&_[data-slot=status-detail]]:whitespace-normal @max-[28rem]:[&_[data-slot=status-detail]]:text-pretty";
 
-function AgentLineRow({ line, hostGlyph, onOpen }: { line: AgentLine; hostGlyph: HostGlyphOf; onOpen: (id: string) => void }) {
+function AgentLineRow({ line, time, hostGlyph, onOpen }: { line: AgentLine; time: ReturnType<typeof agentTime>; hostGlyph: HostGlyphOf; onOpen: (id: string) => void }) {
+  const what = <StatusMark state={line.state} word={line.state !== "working"} glyph={false} detail={line.detail || undefined} className={AGENT_WHAT_CLASS} data-agent-what />;
   return (
     <li>
       <Button
@@ -828,16 +835,44 @@ function AgentLineRow({ line, hostGlyph, onOpen }: { line: AgentLine; hostGlyph:
         className={cn("relative -mx-1 grid h-5 w-[calc(100%+8px)] min-w-0 justify-stretch rounded-sm px-1 text-left text-xs font-normal hover:bg-foreground/5 after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] @max-[28rem]:h-auto @max-[28rem]:items-start", COLUMNS_CLASS, COLUMN_GAP_CLASS, "gap-y-0")}
         data-agent={line.id}
       >
-        <span className="flex h-5 min-w-0 items-center gap-2 @max-[28rem]:col-span-full" data-agent-thread>
+        <span className={cn("flex h-5 min-w-0 items-center gap-2", time ? "@max-[28rem]:col-span-2" : "@max-[28rem]:col-span-full")} data-agent-thread>
           <StatusMark state={line.state} word={false} still aria-hidden />
           <span className="min-w-0 truncate text-foreground" data-agent-title>{line.title || "Subagent"}</span>
         </span>
         {/* Working says no word here: the still dot and the detail say it, and the mark's name keeps "Working" for a
             screen reader. */}
-        <span className="col-span-3 flex min-h-5 min-w-0 items-center gap-2 @max-[28rem]:col-span-full @max-[28rem]:items-start @max-[28rem]:ps-[22px]" data-agent-columns>
-          <StatusMark state={line.state} word={line.state !== "working"} glyph={false} detail={line.detail || undefined} className={AGENT_WHAT_CLASS} data-agent-what />
-          {hostGlyph(line.environmentId)}
-        </span>
+        {time ? (
+          <>
+            {/* What it does keeps to the Model column: under 38rem that column is the model's mark alone, and the
+                agent's percent and finish say more of it than a phrase cut to a letter (under 28rem the cell is
+                gone: left in the grid it would take a third line of its own). */}
+            <span className="flex min-h-5 min-w-0 items-center gap-2 @max-[38rem]:*:hidden @max-[28rem]:hidden" data-agent-columns>
+              {what}
+              {hostGlyph(line.environmentId)}
+            </span>
+            {/* Its percent on the Done column's edge, the bar after it in the percent's band: one line, where the
+                row above stacks the two. Under 28rem, under its title on the title's edge. */}
+            <span className="flex h-5 min-w-0 items-center gap-2 text-muted-foreground tabular-nums @max-[28rem]:col-span-full @max-[28rem]:row-start-2 @max-[28rem]:w-[134px] @max-[28rem]:ps-[22px]" data-agent-done>
+              {time.percent !== null ? (
+                <>
+                  <span className="w-7 shrink-0" data-agent-percent>
+                    {time.percent}%<span className="sr-only"> done</span>
+                  </span>
+                  <Progress value={time.percent} max={100} fill={doneBand(time.percent)} aria-hidden data-bar className={cn("min-w-0 flex-1", BAND_EASES)} />
+                </>
+              ) : null}
+            </span>
+            <span className={cn(CLOCK_COLUMN_CLASS, "w-auto @max-[28rem]:col-start-3 @max-[28rem]:row-start-1")} data-agent-due>
+              <span className="sr-only">{DONE_BY} </span>
+              {time.due}
+            </span>
+          </>
+        ) : (
+          <span className="col-span-3 flex min-h-5 min-w-0 items-center gap-2 @max-[28rem]:col-span-full @max-[28rem]:items-start @max-[28rem]:ps-[22px]" data-agent-columns>
+            {what}
+            {hostGlyph(line.environmentId)}
+          </span>
+        )}
       </Button>
     </li>
   );

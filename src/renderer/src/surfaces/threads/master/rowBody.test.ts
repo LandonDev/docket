@@ -5,7 +5,7 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
 import { PERCENT_CASES, percentOf } from "@shared/etaPercent";
 import { ETA_GRACE_MS, etaLive } from "@shared/etaWords";
-import { barShape, boardLine, doneBand, passLine, rowClock, rowDue, rowFact, rowFacts, rowPercent, rowStatus, statusWhen, summaryLine, tallyWords, taskDues, taskInHand, taskProgress, taskTally, withHost } from "./rowBody";
+import { agentTime, barShape, boardLine, doneBand, passLine, rowClock, rowDue, rowFact, rowFacts, rowPercent, rowStatus, statusWhen, summaryLine, tallyWords, taskDues, taskInHand, taskProgress, taskTally, withHost } from "./rowBody";
 
 const todos: TodoItem[] = [
   { content: "Read the brief", status: "completed" },
@@ -82,6 +82,19 @@ describe("a Working row's percent and tally words", () => {
       expect(rowPercent(live, now), JSON.stringify([progress, asOf, now])).toBe(percent);
       expect(rowPercent(live, now)).toBe(percentOf(progress, asOf, now));
     }
+  });
+
+  it("says a subagent's time for its line as a row's is said: the host's percent on the row's clock, its finish in the row's words", () => {
+    const sub = { at: T + 18 * 60_000, asOf: T, progress: { worked: 6 * 60_000, total: 24 * 60_000, rate: 1 } };
+    expect(agentTime(sub, T)).toEqual({ percent: 25, due: rowDue({ eta: eta(undefined, T, sub.at) }, T) });
+    // Counted on between pushes, as a row's is; with no clock, at the host's instant.
+    expect(agentTime(sub, T + 6 * 60_000)!.percent).toBe(50);
+    expect(agentTime(sub, 0)!.percent).toBe(25);
+    // A time and nothing to make a percent of: the finish alone.
+    expect(agentTime({ at: sub.at, asOf: T }, T)).toEqual({ percent: null, due: rowDue({ eta: eta(undefined, T, sub.at) }, T) });
+    // No time, or one whose moment passed with no new one: nothing, and the line says what it does.
+    expect(agentTime(undefined, T)).toBeNull();
+    expect(agentTime(sub, sub.at + 3 * 60_000)).toBeNull();
   });
 
   it("is never the share of tasks ticked: the host's 41% while 2 of 6 are done", () => {
