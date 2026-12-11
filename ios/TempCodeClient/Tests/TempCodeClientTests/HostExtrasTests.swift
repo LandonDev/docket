@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
 import TempCodeContract
 @testable import TempCodeClient
@@ -91,6 +93,23 @@ private let forbiddenDeploy = "forbidden: host.deployStatus needs admin"
 /// A computer as `hosts.facts` answers it, running `threads`.
 private func fleetHost(_ id: String, threads: Int) -> String {
     #"{"environmentId":"\#(id)","name":"Mac mini","platform":"darwin","link":"up","since":1,"screen":"unlocked","power":"awake","lastSeenAt":1,"build":null,"kind":"own","facts":{"threads":{"at":1,"running":\#(threads),"waiting":0,"cap":8,"free":6}}}"#
+}
+
+private let fleetSync = #"{"computers":[]}"#
+private func fleetWants(_ id: String) -> String { #"{"wants":{"env_mini":{"id":"\#(id)","docket":{"when":"idle"},"at":1}},"holds":[]}"# }
+private func fleetFacts(threads: Int) -> String { #"{"hosts":[\#(fleetHost("env_mini", threads: threads))],"order":["env_mini"]}"# }
+
+private func decode<T: Decodable>(_ json: String, as type: T.Type = T.self) throws -> T {
+    try JSONDecoder().decode(T.self, from: Data(json.utf8))
+}
+
+/// True when a reader of `fleet` was told of a change `change` made.
+@MainActor
+private func hearsFleet(_ extras: HostExtras, when change: () async -> Void) async -> Bool {
+    let told = Mutex(false)
+    withObservationTracking { _ = extras.fleet } onChange: { told.withLock { $0 = true } }
+    await change()
+    return told.withLock { $0 }
 }
 
 /// Set when a poll loop returned on its own.
@@ -253,6 +272,79 @@ private final class Flag {
         fake.deliver(#"{"push":"hosts-order","order":["env_box","env_mini"]}"#)
         #expect(await rig.wait { rig.extras.fleet.order == ["env_box", "env_mini"] })
         run.cancel()
+    }
+
+    @Test func `the fleet asks hosts.facts at open and every five minutes; the rounds between read sync and wants alone`() async throws {
+        let rig = try ExtrasRig(caps: [.read])
+        let fake = await rig.open(caps: ["read"])
+        let run = Task { await rig.extras.run(.fleet) }
+        let facts = try #require(await rig.request(fake, "hosts.facts"))
+        fake.answer(id: facts.id, result: fleetFacts(threads: 2))
+        fake.answer(id: try #require(await rig.request(fake, "sync.status")).id, result: fleetSync)
+        fake.answer(id: try #require(await rig.request(fake, "fleet.wants")).id, result: fleetWants("w1"))
+        #expect(await rig.wait { rig.extras.fleet.wants?.wants["env_mini"]?.id == "w1" && rig.extras.fleet.hosts != nil })
+        let between = Int(HostExtras.fleetHostsEveryMs / HostExtras.fleetEveryMs)
+        for round in 2...between {
+            await rig.clock.advance(ms: HostExtras.fleetEveryMs)
+            fake.answer(id: try #require(await rig.request(fake, "sync.status", count: round)).id, result: fleetSync)
+            fake.answer(id: try #require(await rig.request(fake, "fleet.wants", count: round)).id, result: fleetWants("w\(round)"))
+            #expect(await rig.wait { rig.extras.fleet.wants?.wants["env_mini"]?.id == "w\(round)" })
+        }
+        #expect(rig.sentCount(fake, "hosts.facts") == 1)
+        // Five minutes after the answer: asked again, in case a computer went.
+        await rig.clock.advance(ms: HostExtras.fleetEveryMs)
+        #expect(await rig.request(fake, "hosts.facts", count: 2) != nil)
+        run.cancel()
+    }
+
+    @Test func `an answer or a push that says what is held leaves the fleet untouched`() async throws {
+        let rig = try ExtrasRig(caps: [.read])
+        let fake = await rig.open(caps: ["read"])
+        func round(threads: Int, count: Int) async throws {
+            let read = Task { await rig.extras.refreshFleet() }
+            fake.answer(id: try #require(await rig.request(fake, "hosts.facts", count: count)).id, result: fleetFacts(threads: threads))
+            fake.answer(id: try #require(await rig.request(fake, "sync.status", count: count)).id, result: fleetSync)
+            fake.answer(id: try #require(await rig.request(fake, "fleet.wants", count: count)).id, result: fleetWants("w1"))
+            await read.value
+        }
+        try await round(threads: 2, count: 1)
+        #expect(!(await hearsFleet(rig.extras) { try? await round(threads: 2, count: 2) }))
+        let same = try decode(#"{"push":"hosts","host":\#(fleetHost("env_mini", threads: 2))}"#, as: ServerPush.self)
+        #expect(!(await hearsFleet(rig.extras) { rig.extras.applyPush(same) }))
+        let order = try decode(#"{"push":"hosts-order","order":["env_mini"]}"#, as: ServerPush.self)
+        #expect(!(await hearsFleet(rig.extras) { rig.extras.applyPush(order) }))
+        let moved = try decode(#"{"push":"hosts","host":\#(fleetHost("env_mini", threads: 3))}"#, as: ServerPush.self)
+        #expect(await hearsFleet(rig.extras) { rig.extras.applyPush(moved) })
+        #expect(await hearsFleet(rig.extras) { try? await round(threads: 4, count: 3) })
+        #expect(rig.extras.fleet.hosts?["env_mini"]?.facts.threads?.running == 4)
+    }
+
+    @Test func `the last fleet loop to end sends hosts.unwatch, and a loop starting after it asks once the unwatch is answered`() async throws {
+        let rig = try ExtrasRig(caps: [.read])
+        let fake = await rig.open(caps: ["read"])
+        // The list, and a page over it.
+        let list = Task { await rig.extras.run(.fleet) }
+        let page = Task { await rig.extras.run(.fleet) }
+        for count in 1...2 {
+            fake.answer(id: try #require(await rig.request(fake, "hosts.facts", count: count)).id, result: fleetFacts(threads: 2))
+            fake.answer(id: try #require(await rig.request(fake, "sync.status", count: count)).id, result: fleetSync)
+            fake.answer(id: try #require(await rig.request(fake, "fleet.wants", count: count)).id, result: fleetWants("w1"))
+        }
+        await rig.clock.advance(ms: 0)
+        list.cancel()
+        await list.value
+        await rig.clock.advance(ms: 0)
+        #expect(rig.sentCount(fake, "hosts.unwatch") == 0)
+        page.cancel()
+        await page.value
+        let unwatch = try #require(await rig.request(fake, "hosts.unwatch"))
+        // Back to the list before the box answered: its ask waits for the unwatch, so it is not undone by it.
+        let again = Task { await rig.extras.run(.fleet) }
+        await rig.clock.advance(ms: 0)
+        #expect(rig.sentCount(fake, "hosts.facts") == 2)
+        fake.answer(id: unwatch.id, result: #"{"ok":true}"#)
+        #expect(await rig.request(fake, "hosts.facts", count: 3) != nil)
+        again.cancel()
     }
 
     @Test func `Sync all and a computer's Sync now name the host or none; updates need an admin key`() async throws {

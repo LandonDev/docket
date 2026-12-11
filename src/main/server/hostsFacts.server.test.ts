@@ -9,7 +9,7 @@ import type { RunningServer } from './index'
 /**
  * B2's wiring in index.ts on a real server (docs/agents/host-load.md "Host facts"): `hosts.facts` answers this host's
  * own row first with its facts, and a socket that asked hears his order of computers whole when `hosts.set` moves it,
- * once; a socket that never asked hears nothing of it.
+ * once; a socket that never asked hears nothing of it, nor one that asked and then sent `hosts.unwatch`.
  */
 type Frame = { id?: string; ok?: boolean; result?: unknown; error?: string; push?: string; order?: string[] }
 
@@ -88,5 +88,25 @@ describe('hosts.facts on a real server', () => {
     expect(((await asker.answer('f2')).result as HostsAnswer).order).toEqual(['env_b', 'env_a'])
     asker.close()
     other.close()
+  }, 30_000)
+
+  it('stops pushing to a socket after its hosts.unwatch, and pushes again once it asks again', async () => {
+    const asker = await socket()
+    asker.send({ id: 'f1', method: 'hosts.facts', params: {} })
+    await asker.answer('f1')
+    asker.send({ id: 'u1', method: 'hosts.unwatch', params: {} })
+    expect((await asker.answer('u1')).result).toEqual({ ok: true })
+    asker.send({ id: 's1', method: 'hosts.set', params: { settings: { order: ['env_c'], releaseMac: null } } })
+    await asker.answer('s1')
+    await settle()
+    expect(asker.pushes.some((p) => p.push === 'hosts-order')).toBe(false)
+
+    asker.send({ id: 'f2', method: 'hosts.facts', params: {} })
+    await asker.answer('f2')
+    asker.send({ id: 's2', method: 'hosts.set', params: { settings: { order: ['env_d'], releaseMac: null } } })
+    await asker.answer('s2')
+    await settle()
+    expect(asker.pushes.filter((p) => p.push === 'hosts-order').map((p) => p.order)).toEqual([['env_d']])
+    asker.close()
   }, 30_000)
 })

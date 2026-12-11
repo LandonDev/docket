@@ -453,6 +453,7 @@ export const SUBSET: SubsetEntry[] = [
   method('host.deploy', W.DeployStatusSchema),
   method('host.log', W.HostLogSnapshotSchema),
   method('hosts.facts', W.HostsAnswerSchema),
+  method('hosts.unwatch', W.HostDevicesOkSchema),
   method('sync.status', W.SyncAnswerSchema),
   method('sync.now', W.SyncAnswerSchema),
   method('fleet.wants', W.FleetWantsPhoneSchema),

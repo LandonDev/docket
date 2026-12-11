@@ -7032,6 +7032,10 @@ export async function startServer(
             hostsSinks.add(hostsSink)
             sendFrame({ id: req.id, ok: true, result: hostsTable.answer() })
             break
+          case 'hosts.unwatch':
+            hostsSinks.delete(hostsSink)
+            sendFrame({ id: req.id, ok: true, result: { ok: true } })
+            break
           case 'sync.status':
             sendFrame({ id: req.id, ok: true, result: await syncBook.status() })
             break

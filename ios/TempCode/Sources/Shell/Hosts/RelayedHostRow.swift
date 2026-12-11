@@ -13,7 +13,22 @@ struct RelayedHostRow: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let entry = fleetSource(model.registry)?.extras.fleet.hosts?[client.environment.id]
+        // Its own computer's entry alone, as `HostRow`: another computer's push leaves this body alone.
+        RelayedHostRowContent(client: client, entry: fleetSource(model.registry)?.extras.fleet.hosts?[client.environment.id])
+            .equatable()
+    }
+}
+
+/// `RelayedHostRow`'s drawn body, diff-skipped while its computer's entry is the same.
+private struct RelayedHostRowContent: View, Equatable {
+    let client: EnvironmentClient
+    let entry: HostEntry?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.client === rhs.client && lhs.entry == rhs.entry
+    }
+
+    var body: some View {
         let facts = ComputerSentence.facts(state: client.hostState, entry: entry, time: { RelayWords.since(Int($0), now: .now) })
         ComputerRow(client: client) {
             ZStack(alignment: .leading) {

@@ -133,8 +133,24 @@ struct HostRow: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        // The fleet moves as one value: each row takes its own computer's entry, and its body runs again only when
+        // that entry moved, not when another computer's did.
+        HostRowContent(client: client, entry: fleetSource(model.registry)?.extras.fleet.hosts?[client.environment.id])
+            .equatable()
+    }
+}
+
+/// `HostRow`'s drawn body, diff-skipped while its computer's entry is the same.
+private struct HostRowContent: View, Equatable {
+    let client: EnvironmentClient
+    let entry: HostEntry?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.client === rhs.client && lhs.entry == rhs.entry
+    }
+
+    var body: some View {
         let status = client.status
-        let entry = fleetSource(model.registry)?.extras.fleet.hosts?[client.environment.id]
         // Online and idle is the quiet dot alone (docs/DESIGN.md "A computer's state").
         let facts = ComputerSentence.facts(state: client.hostState, entry: entry, time: { RelayWords.since(Int($0), now: .now) })
         ComputerRow(client: client) {
@@ -229,6 +245,8 @@ struct HostDetailView: View {
                 Color.clear.onAppear { dismiss() }
             }
         }
+        // The list's loop ends as this page covers it; this one keeps the fleet, and the box's `hosts` pushes, on.
+        .background { FleetPoller(source: fleetSource(model.registry)) }
         // The leading title is a toolbar item of its own, so it holds where iOS 27 once dropped a swapping
         // destination's title; a principal item here drew the name a second time.
         .navigationTitle(client?.environment.name ?? "")

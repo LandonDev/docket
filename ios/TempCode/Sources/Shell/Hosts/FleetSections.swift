@@ -23,7 +23,8 @@ func isBoxEntry(_ entry: HostEntry?, source: EnvironmentClient?) -> Bool {
     return !isMacHost(source)
 }
 
-/// Keeps the fleet fresh while the Computers list (and any page pushed over it) is on screen.
+/// Keeps the fleet fresh while the Computers list or a computer's page is on screen (`HostExtras.run(.fleet)`); the
+/// last to leave tells the box to stop pushing the facts here.
 struct FleetPoller: View {
     let source: EnvironmentClient?
 

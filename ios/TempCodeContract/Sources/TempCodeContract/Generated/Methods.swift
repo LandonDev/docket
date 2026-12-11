@@ -2278,6 +2278,22 @@ public enum Methods {
         }
     }
 
+    public enum HostsUnwatch: ContractMethod {
+        public static let name = "hosts.unwatch"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public init() {}
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let ok: Bool
+
+            public init(ok: Bool) {
+                self.ok = ok
+            }
+        }
+    }
+
     public enum SyncStatus: ContractMethod {
         public static let name = "sync.status"
 

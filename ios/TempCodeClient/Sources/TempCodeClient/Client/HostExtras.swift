@@ -10,9 +10,10 @@ import TempCodeContract
 /// socket, so it needs nothing else of the client.
 ///
 /// Nothing polls on its own: a view runs `run(_:)` from `.task` while it is on
-/// screen and the task's cancellation ends the loop (the devices watch sends
-/// its unwatch on the way out). The first answer lands as plain state; the
-/// views decide what animates. Words live in HostExtrasText.swift.
+/// screen and the task's cancellation ends the loop (the devices watch and the
+/// fleet's last loop send their unwatch on the way out). An answer that says
+/// what is already held changes nothing, so no view draws again for it; the
+/// first answer lands as plain state and the views decide what animates. Words live in HostExtrasText.swift.
 @MainActor @Observable
 public final class HostExtras {
     /// What a view keeps fresh while it shows.
@@ -25,7 +26,8 @@ public final class HostExtras {
         case deploy
         /// `macBridge.activity` (a Mac's client).
         case macBridge
-        /// `hosts.facts`, `sync.status` and `fleet.wants` (the box's client): the Computers list and every page.
+        /// `hosts.facts` once (the `hosts` pushes keep it), `sync.status` and `fleet.wants` (the box's client): the
+        /// Computers list and every page. `hosts.unwatch` when the last such loop ends.
         case fleet
         /// `doctor.get { updates }`: this computer's agent apps.
         case apps
@@ -40,8 +42,11 @@ public final class HostExtras {
     public nonisolated static let devicesStaleMs: Double = 45_000
     public nonisolated static let deployEveryMs: Double = 5_000
     public nonisolated static let macBridgeEveryMs: Double = 5_000
-    /// The facts move by the `hosts` push; the sync records and the wants are asked again this often.
+    /// The sync records and the wants are asked again this often.
     public nonisolated static let fleetEveryMs: Double = 15_000
+    /// The facts move by the `hosts` push and are asked at open and after a reconnect; again this often in case a
+    /// computer went, which no push says.
+    public nonisolated static let fleetHostsEveryMs: Double = 300_000
     /// Reading the agent apps asks each vendor for its newest version: once a minute is plenty.
     public nonisolated static let appsEveryMs: Double = 60_000
     /// The box pushes each change; the list is asked again this often in case a push was lost.
@@ -121,6 +126,12 @@ public final class HostExtras {
 
     @ObservationIgnored private let socket: TempCodeSocket
     @ObservationIgnored private let clock: any SocketClock
+    /// The `.fleet` loops running (the list, a page over it): the last to end sends `hosts.unwatch`.
+    @ObservationIgnored private var fleetLoops = 0
+    /// Clock milliseconds of the last `hosts.facts` answer; nil until one, and again once the pushes stop.
+    @ObservationIgnored private var hostsAskedAt: Double?
+    /// The unwatch on its way, which a loop starting meanwhile waits out so its own ask lands after it.
+    @ObservationIgnored private var unwatching: Task<Void, Never>?
 
     public init(socket: TempCodeSocket, environment: PairedEnvironment, clock: any SocketClock) {
         self.socket = socket
@@ -145,6 +156,7 @@ public final class HostExtras {
     /// each loop asks again, however quickly the socket comes back.
     public func connectionLost() {
         log.following = false
+        hostsAskedAt = nil
         for mac in devices.keys { devices[mac]?.lastReportAt = nil }
     }
 
@@ -155,8 +167,10 @@ public final class HostExtras {
         switch push {
         case .hosts(let value):
             // Only a socket that asked `hosts.facts` hears it; an entry it did not list yet joins at the end.
+            guard let hosts = fleet.hosts, hosts[value.host.environmentId] != value.host else { return }
             fleet.hosts?[value.host.environmentId] = value.host
         case .hostsOrder(let value):
+            guard fleet.order != value.order else { return }
             fleet.order = value.order
         case .hostDevices(let value):
             land(value.report)
@@ -179,6 +193,10 @@ public final class HostExtras {
     /// open it sends nothing; when it opens again, what a lost connection
     /// dropped is asked again (the devices watch, the deploy log).
     public func run(_ poll: Poll) async {
+        if poll == .fleet {
+            await unwatching?.value
+            fleetLoops += 1
+        }
         var wasOpen = false
         while !Task.isCancelled {
             guard await socket.isOpen else {
@@ -195,6 +213,19 @@ public final class HostExtras {
             // Best effort, on a task of its own: this one is cancelled.
             let socket = self.socket
             Task { _ = try? await socket.request(Methods.HostDevicesUnwatch.self, .init(environmentId: mac)) }
+        }
+        if poll == .fleet {
+            fleetLoops -= 1
+            if fleetLoops == 0 { unwatchHosts() }
+        }
+    }
+
+    /// No loop shows the fleet: the box stops pushing it here. Best effort; a box without the method keeps pushing.
+    private func unwatchHosts() {
+        hostsAskedAt = nil
+        let socket = self.socket
+        unwatching = Task {
+            if await socket.isOpen { _ = try? await socket.request(Methods.HostsUnwatch.self, .init()) }
         }
     }
 
@@ -234,7 +265,8 @@ public final class HostExtras {
             await refreshMacBridge()
             return !macBridgeForbidden
         case .fleet:
-            await refreshFleet()
+            let stale = hostsAskedAt.map { clock.now - $0 >= Self.fleetHostsEveryMs } ?? true
+            await refreshFleet(facts: reopened || stale)
             return true
         case .apps:
             await refreshApps()
@@ -321,23 +353,26 @@ public final class HostExtras {
         farAsks?.removeAll { $0.computer == ask.computer && $0.request.id == ask.request.id }
     }
 
-    /// The three reads side by side; one that fails keeps what the last one said, and the first failure is the error.
-    public func refreshFleet() async {
+    /// The reads side by side, `hosts.facts` only with `facts`; one that fails keeps what the last one said, and the
+    /// first failure is the error. Answers that say what is held already leave `fleet` untouched.
+    public func refreshFleet(facts: Bool = true) async {
         let socket = self.socket
-        async let hosts = Self.attempt { try await socket.request(Methods.HostsFacts.self, .init()) }
+        async let hosts: Result<Methods.HostsFacts.Output, ActionError>? = facts ? Self.attempt { try await socket.request(Methods.HostsFacts.self, .init()) } : nil
         async let sync = Self.attempt { try await socket.request(Methods.SyncStatus.self, .init()) }
         async let wants = Self.attempt { try await socket.request(Methods.FleetWants.self, .init()) }
         let (h, s, w) = await (hosts, sync, wants)
         guard !Task.isCancelled else { return }
         var next = fleet
-        if case .success(let answer) = h {
+        if case .success(let answer)? = h {
             next.hosts = Dictionary(answer.hosts.map { ($0.environmentId, $0) }, uniquingKeysWith: { _, last in last })
             next.order = answer.order
+            hostsAskedAt = clock.now
         }
         if case .success(let answer) = s { next.sync = Self.byComputer(answer) }
         if case .success(let answer) = w { next.wants = answer }
-        next.error = [h.failure, s.failure, w.failure].compactMap { $0 }.first?.message
-        fleet = next
+        // A facts read that failed is asked again on the next round: no answer moved `hostsAskedAt`.
+        next.error = [h?.failure, s.failure, w.failure].compactMap { $0 }.first?.message
+        if next != fleet { fleet = next }
     }
 
     public func refreshApps() async {

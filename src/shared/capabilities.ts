@@ -520,6 +520,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'load.get': 'read',
   // Every computer this host knows with its presence and facts (remote/hostsTable.ts).
   'hosts.facts': 'read',
+  'hosts.unwatch': 'read',
   'sync.status': 'read',
   'sync.now': 'admin',
   // Checkouts as a synced kind (checkouts.ts): the box's list and his pick of projects per computer, and Pull there.

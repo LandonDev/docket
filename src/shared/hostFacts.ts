@@ -172,8 +172,10 @@ const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
   z.object({ id: z.string(), method: z.literal(method), params })
 
 export const HostFactsRequestSchemas = [
-  /** → HostsAnswer. */
-  request('hosts.facts', z.object({}).optional())
+  /** → HostsAnswer. The asking socket hears the `hosts` and `hosts-order` pushes from then on. */
+  request('hosts.facts', z.object({}).optional()),
+  /** → { ok: true }. The socket stops hearing them (the phone's Computers, closed); its closing does the same. */
+  request('hosts.unwatch', z.object({}).optional())
 ] as const
 
 /** What a computer runs, a fact of its sentence on Overview: "3 of 8 threads running, 2 waiting". */
