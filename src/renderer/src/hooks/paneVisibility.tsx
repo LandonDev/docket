@@ -1,4 +1,4 @@
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 /**
  * Whether the pane a subtree belongs to is the one on screen. PaneTree
@@ -38,4 +38,25 @@ export function useDocumentVisible(): boolean {
     () => !document.hidden,
     () => true,
   );
+}
+
+/** `ask` every `ms` while the document is visible, and once when it comes back into view; nothing while it is hidden.
+ *  A view's poll of what changes on its own (the Computers place's Updates and Sync). */
+export function useEveryWhileVisible(ask: () => void, ms: number): void {
+  const visible = useDocumentVisible();
+  const latest = useRef(ask);
+  useLayoutEffect(() => {
+    latest.current = ask;
+  });
+  const shown = useRef(visible);
+  useEffect(() => {
+    if (!visible) {
+      shown.current = false;
+      return;
+    }
+    if (!shown.current) latest.current();
+    shown.current = true;
+    const every = window.setInterval(() => latest.current(), ms);
+    return () => window.clearInterval(every);
+  }, [visible, ms]);
 }

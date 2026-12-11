@@ -18,11 +18,12 @@ import { useHostRead } from "../../lib/connection/hostRead";
 import { driftOf, useDeployMaster } from "../../lib/deployDrift";
 import { clockTime } from "../../lib/duration";
 import { hostWord, useHostStates } from "../../lib/hostState";
-import { useReadFailWords } from "../../lib/settings/computerName";
+import { useInHisOrder } from "../../lib/hostFacts";
+import { useComputerNames, useReadFailWords } from "../../lib/settings/computerName";
+import { useDocumentVisible, useEveryWhileVisible } from "../../hooks/paneVisibility";
 import { refusalWords } from "../../lib/settingsHome";
 import { appCell, appColumns, appName, docketCell, heldWords, itemName, planComputer, wantedCell, type UpdateCell } from "../../lib/updatesView";
 import { hostRequest } from "../settings/parts/hostRpc";
-import { useOverview } from "./Overview";
 import { UpdateAllDialog } from "./UpdateAllDialog";
 
 /**
@@ -65,9 +66,20 @@ function useCaller(): { caller: Caller; ownEnv: string | null } {
   return { caller: hello?.caps?.includes("own") ? "own" : "giver", ownEnv: hello?.environmentId ?? null };
 }
 
+/** The computers in Overview's order (this one first, the rest in his order) and its names, with none of its reads:
+ *  Overview's hook polls each computer's load every 5 s, which this view never shows. */
+function useHosts(states: readonly HostState[]): { id: string; name: string }[] {
+  const ordered = useInHisOrder(states);
+  const nameOf = useComputerNames();
+  return useMemo(() => {
+    const named = ordered.map((s) => ({ id: s.id, ...nameOf(s.id) }));
+    return [...named.filter((h) => h.own), ...named.filter((h) => !h.own)];
+  }, [ordered, nameOf]);
+}
+
 function useRows(): Row[] {
-  const hosts = useOverview();
   const states = useHostStates();
+  const hosts = useHosts(states);
   const statuses = useEnvironmentStatuses();
   const master = useDeployMaster();
   const { caller } = useCaller();
@@ -85,12 +97,15 @@ function useRows(): Row[] {
   }, [hosts, states, statuses, master, caller]);
 }
 
-/** Each computer's agent apps, read from it while the view is on screen; a computer that does not answer has none. */
+/** Each computer's agent apps, read from it while the view is on screen and the window in view; a computer that does
+ *  not answer has none. */
 function useAppRows(ids: readonly string[], online: (id: string) => boolean): { rows: Record<string, Rows | undefined>; again: () => void } {
   const [rows, setRows] = useState<Record<string, Rows | undefined>>({});
   const [tick, setTick] = useState(0);
+  const visible = useDocumentVisible();
   const key = ids.filter(online).join();
   useEffect(() => {
+    if (!visible) return;
     let live = true;
     for (const id of key ? key.split(",") : []) {
       void hostRequest<Rows>(id, "doctor.get", { updates: true }).then(
@@ -103,18 +118,14 @@ function useAppRows(ids: readonly string[], online: (id: string) => boolean): { 
       live = false;
       window.clearTimeout(timer);
     };
-  }, [key, tick]);
+  }, [key, tick, visible]);
   return { rows, again: () => setTick((n) => n + 1) };
 }
 
 function useWants() {
   const link = registry.primary();
   const read = useHostRead<FleetWants>(link, () => link.request<FleetWants>("fleet.wants", {}), "fleet-wants");
-  const { retry } = read;
-  useEffect(() => {
-    const every = window.setInterval(() => void retry(), WANTS_EVERY_MS);
-    return () => window.clearInterval(every);
-  }, [retry]);
+  useEveryWhileVisible(() => void read.retry(), WANTS_EVERY_MS);
   return read;
 }
 

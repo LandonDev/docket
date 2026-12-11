@@ -23,6 +23,7 @@ import { useComputerNames, useReadFailWords } from "../../lib/settings/computerN
 import { refusalWords } from "../../lib/settingsHome";
 import { FIND_PAST, SYNC_COLUMNS, cellChoice, cellMark, cellWords, findComputers, maySyncNow, syncCell, syncRowWords, type SyncCell, type SyncColumn } from "../../lib/syncView";
 import { shell } from "../../stores/shell";
+import { useEveryWhileVisible } from "../../hooks/paneVisibility";
 import { ago } from "../harnessLine";
 import { CheckoutsDialog } from "../settings/computers/CheckoutsDialog";
 import { SettingRow } from "../settings/parts/SettingRow";
@@ -33,7 +34,7 @@ import { SettingRow } from "../settings/parts/SettingRow";
  * cell opens its menu: its words, Sync now, the choice its kind of computer may have, and what waits for him there (the
  * giver's held agent settings, memory's conflict copies, the pick of checkouts). A row's Sync now is at its end; Sync
  * all is the header's verb. The box is the home and has no row. It reads the box's `sync.status` and `sync.policy.get`
- * through this computer's server, again every 10 s while shown and at 5 s and 15 s after a Sync now, since the others
+ * through this computer's server, again every 10 s while shown in a window in view and at 5 s and 15 s after a Sync now, since the others
  * report through their facts.
  */
 
@@ -80,13 +81,8 @@ function useSyncReads() {
   );
   const { retry } = read;
   const timers = useRef<number[]>([]);
-  useEffect(() => {
-    const every = window.setInterval(() => void retry(), EVERY_MS);
-    return () => {
-      window.clearInterval(every);
-      timers.current.forEach((t) => window.clearTimeout(t));
-    };
-  }, [retry]);
+  useEveryWhileVisible(() => void retry(), EVERY_MS);
+  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
   /** A Sync now's answer is put in place, then read again as the others report. */
   const synced = (answer: SyncAnswer): void => {
     if (read.value) read.set({ ...read.value, answer });
