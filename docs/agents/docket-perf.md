@@ -99,8 +99,9 @@ that call, so `recalcs` and `awaited` read `unknown`. `bun scripts/perf/stall-re
   (`holdSecondPhase`, launch-mirror.md). The row now waits for usable inside the page, so it counts what was sent
   before usable, not what was sent up to a 200 ms poll later.
 - **No ask twice, and three after usable** (R2-8, launch-code on the box, 2026-12-10: 18, 20 and 18 asks before;
-  AFTER_ASKS after). An open's list no longer replays a thread whose first load or replay already ran on that
-  socket (the reload's second `session.events` and `queue.list`); a host's resync push still does. The spare
+  15, 15 and 15 after, usable 1,657, 1,067 and 898 ms → 611, 622 and 558 ms). An open's list no longer
+  replays a thread whose first load or replay already ran on that socket (the reload's second `session.events`
+  and `queue.list`); a host's resync push still does. The spare
   `remote.ticket`, `hosts.facts` and `macBridge.far.list` wait for the open's second phase (`afterOpen`).
 - **The Agent SDK and the MCP SDK load at first use** (launch-code-caches.md). Five Linux launches, median:
   spawn to navigation 650 → 582 ms, tc:ready from spawn 1461 → 1389 ms, main RSS 440 → 435 MB. index.js keeps
