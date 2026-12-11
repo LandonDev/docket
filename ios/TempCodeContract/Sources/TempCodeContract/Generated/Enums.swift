@@ -551,6 +551,7 @@ public enum NoticeKind: RawRepresentable, Codable, Hashable, Sendable {
     case away
     case limit
     case landing
+    case harness
     /// A value this build does not know; `rawValue` keeps it.
     case unknown(String)
 
@@ -564,6 +565,7 @@ public enum NoticeKind: RawRepresentable, Codable, Hashable, Sendable {
         case "away": self = .away
         case "limit": self = .limit
         case "landing": self = .landing
+        case "harness": self = .harness
         default: self = .unknown(rawValue)
         }
     }
@@ -578,6 +580,7 @@ public enum NoticeKind: RawRepresentable, Codable, Hashable, Sendable {
         case .away: "away"
         case .limit: "limit"
         case .landing: "landing"
+        case .harness: "harness"
         case .unknown(let value): value
         }
     }

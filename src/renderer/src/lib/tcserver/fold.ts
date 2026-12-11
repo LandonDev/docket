@@ -1294,7 +1294,8 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
       break;
     }
     case "goal":
-      appendStatus(d, `Goal ${e.phase}: ${e.condition}`, fresh("s"));
+      // A Codex goal held short of done says why: "Goal blocked: …".
+      appendStatus(d, `${e.held ? GOAL_HELD_WORDS[e.held] : `Goal ${e.phase}`}: ${e.condition}`, fresh("s"));
       break;
     case "research-source": {
       // Kept whole for the research board; a repeat callId only enriches
@@ -1322,12 +1323,19 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
   if (d.rowWrites > 0) stampTail(d, s.thread, persisted ? row.ts : undefined);
 }
 
+/** A goal held short of done (Codex's goal states), as its row leads. */
+const GOAL_HELD_WORDS: Record<"blocked" | "usageLimited" | "budgetLimited", string> = {
+  blocked: "Goal blocked",
+  usageLimited: "Goal paused at the usage limit",
+  budgetLimited: "Goal paused at its budget",
+};
+
 export function fromServerAttachment(a: ServerAttachment): Attachment {
   return {
     id: a.path,
     name: a.name,
     mimeType: a.mime ?? "",
-    kind: a.kind === "image" || a.kind === "appshot" ? "image" : "file",
+    kind: a.kind === "image" || a.kind === "appshot" ? "image" : a.kind === "audio" ? "audio" : "file",
     size: 0,
     path: a.path,
     ...(a.textPath ? { textPath: a.textPath } : {}),

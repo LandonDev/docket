@@ -3,7 +3,7 @@ import { masterEditRefusal } from '../batch'
 import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { Attachment, PermissionPolicy, SessionStatus } from '@shared/events'
+import type { Attachment, LimitWindow, PermissionPolicy, SessionMeta, SessionStatus } from '@shared/events'
 import { limitField } from '../limitText'
 import { isMetaModel, type ProviderId, type Reasoning } from '@shared/catalog'
 import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
@@ -24,7 +24,7 @@ import { serviceTierFor } from './codexTiers'
 import { THREAD_MARK } from '../processGuard'
 import { noteWarmAdopted } from '../userTextBy'
 import { spawnLowered } from '../childPriority'
-import { existsSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { fencedSession } from '@shared/work/ids'
 import { harnessRoot } from '../skills/claudeRoots'
@@ -488,6 +488,35 @@ export const codexWarm = new WarmPool<AppServerConn>({
 
 type Item = Record<string, unknown> & { type?: string; id?: string }
 
+/** A web step's input by its action (0.177.1 `WebSearchAction`): a search's query, an opened page's url, a find's
+ *  pattern in its page. The renderer says each ("Searched the web for …", "Opened …", "Found '…' in …"). */
+export function webSearchInput(item: Item): Record<string, unknown> {
+  const action = (item.action ?? null) as { type?: string; url?: string | null; pattern?: string | null; query?: string | null; queries?: string[] | null } | null
+  if (action?.type === 'openPage' && action.url) return { url: action.url }
+  if (action?.type === 'findInPage' && action.url) return { url: action.url, ...(action.pattern ? { pattern: action.pattern } : {}) }
+  const query = action?.type === 'search' && action.query ? action.query : item.query
+  return { query, ...(action?.type === 'search' && action.queries?.length ? { queries: action.queries } : {}) }
+}
+
+/** A generated picture's input: what the model asked for, as the image backend rewrote it, and where it was saved. */
+function imageGenerationInput(item: Item): Record<string, unknown> {
+  return {
+    ...(typeof item.revisedPrompt === 'string' && item.revisedPrompt ? { prompt: item.revisedPrompt } : {}),
+    ...(typeof item.savedPath === 'string' ? { path: item.savedPath } : {})
+  }
+}
+
+/** The item types the driver draws, or carries elsewhere (a plan item's steps come as `turn/plan/updated`; collab
+ *  calls never come, multi_agent is off). Any other type is written to the driver notes once per thread. */
+export const CODEX_MAPPED_ITEMS = new Set([
+  'userMessage', 'agentMessage', 'reasoning', 'imageView', 'contextCompaction', 'commandExecution', 'fileChange',
+  'mcpToolCall', 'webSearch', 'sleep', 'imageGeneration', 'plan', 'collabAgentToolCall'
+])
+
+/** A goal's states short of done that the thread says (`ThreadGoalStatus`, 0.177.1). */
+type GoalHeld = 'blocked' | 'usageLimited' | 'budgetLimited'
+const GOAL_HELD = new Set<string>(['blocked', 'usageLimited', 'budgetLimited'])
+
 /** The humanized face of an addon call — exactly what the Codex app
  *  shows: appContext's appName + actionName when the plugin provides
  *  them, else the plugin/server name and a de-snaked tool name. */
@@ -599,6 +628,117 @@ export function listedModelIds(result: unknown): string[] | null {
   return (data as Record<string, unknown>[]).map((m) => (typeof m.model === 'string' ? m.model : typeof m.id === 'string' ? m.id : '')).filter(Boolean)
 }
 
+/** What a model takes as input by its `model/list` row (`inputModalities`: text, image, audio); null when no row names it. */
+export function modelInputsOf(result: unknown, model: string): string[] | null {
+  const data = (result as { data?: unknown } | null)?.data
+  if (!Array.isArray(data)) return null
+  const row = (data as Record<string, unknown>[]).find((m) => m.model === model || m.id === model)
+  return row && Array.isArray(row.inputModalities) ? row.inputModalities.filter((x): x is string => typeof x === 'string') : null
+}
+
+/**
+ * The window Codex gives a model by its own catalog cache (`models_cache.json` in the home: `context_window` times
+ * `effective_context_window_percent`), or null when the cache does not list it. A listed 272k model reports 258,400,
+ * the same figure as the fallback, and is no fallback.
+ */
+export function listedContextWindow(home: string, model: string): number | null {
+  try {
+    const cache = JSON.parse(readFileSync(join(home, 'models_cache.json'), 'utf8')) as { models?: Record<string, unknown>[] }
+    const row = cache.models?.find((m) => m.slug === model)
+    const window = typeof row?.context_window === 'number' ? row.context_window : null
+    if (window === null) return null
+    const percent = typeof row?.effective_context_window_percent === 'number' ? row.effective_context_window_percent : 95
+    return Math.round((window * percent) / 100)
+  } catch {
+    return null
+  }
+}
+
+/** The files Codex sends as `localImage`: what the model reads as a picture. Anything else rides as a path. */
+const VISION_EXT = /\.(png|jpe?g|gif|webp)$/i
+const VISION_MIME = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'])
+/** The sound files Codex takes as `localAudio` ("unsupported audio format; use wav, mp3, m4a, webm, or ogg"). */
+const AUDIO_EXT = /\.(wav|mp3|m4a|webm|ogg)$/i
+
+/**
+ * How each attachment reaches the model: a picture as `localImage`, a sound as `localAudio` when the model lists
+ * audio input, everything else as a path line in the text. Codex checks neither against the model, so the driver does.
+ */
+export function codexInputs(attachments: readonly Attachment[], inputs: readonly string[] | null): { native: Record<string, unknown>[]; paths: string[] } {
+  const native: Record<string, unknown>[] = []
+  const paths: string[] = []
+  const audio = inputs?.includes('audio') ?? false
+  for (const a of attachments) {
+    const mime = a.mime?.toLowerCase()
+    if (a.kind === 'image' && (mime ? VISION_MIME.has(mime) : VISION_EXT.test(a.path))) native.push({ type: 'localImage', path: a.path })
+    else if (audio && (a.kind === 'audio' || mime?.startsWith('audio/')) && AUDIO_EXT.test(a.path)) native.push({ type: 'localAudio', path: a.path })
+    else paths.push(a.path)
+  }
+  return { native, paths }
+}
+
+/** One rate-limit bucket of a Codex snapshot (`RateLimitSnapshot`, 0.177.1). */
+type CodexBucket = {
+  limitId?: string | null
+  limitName?: string | null
+  normalModelSlug?: string | null
+  primary?: { usedPercent?: number; windowDurationMins?: number | null; resetsAt?: number | null } | null
+  secondary?: { usedPercent?: number; windowDurationMins?: number | null; resetsAt?: number | null } | null
+}
+
+/**
+ * The buckets a snapshot carries, each with its `limitId`: an update's one (`{rateLimits}`), or a read's whole map
+ * (`rateLimitsByLimitId`, else its single `rateLimits`). The account's own bucket (`codex`, or none named) comes last,
+ * so a reader that files every bucket on the account's bars ends on the account's.
+ */
+export function codexBuckets(snapshot: unknown): CodexBucket[] {
+  const s = (snapshot ?? {}) as { rateLimits?: CodexBucket | null; rateLimitsByLimitId?: Record<string, CodexBucket | null> | null }
+  const all = s.rateLimitsByLimitId && typeof s.rateLimitsByLimitId === 'object'
+    ? Object.entries(s.rateLimitsByLimitId).flatMap(([id, b]) => (b ? [{ ...b, limitId: b.limitId ?? id }] : []))
+    : s.rateLimits ? [s.rateLimits] : []
+  const own = (b: CodexBucket): boolean => !b.limitId || b.limitId === 'codex'
+  return [...all.filter((b) => !own(b)), ...all.filter(own)]
+}
+
+/** A window's length in minutes as a limit's name: a week's is `weekly`, five hours' `5h`. */
+const windowOfMinutes = (mins: number | null | undefined): LimitWindow | null =>
+  !mins ? null : mins >= 7 * 24 * 60 ? 'weekly' : mins <= 24 * 60 ? '5h' : null
+
+/** Codex's typed error reasons said in plain words; a usage stop is worked out from the snapshot instead. */
+const ERROR_WORDS: Record<string, string> = {
+  apiKeySpendLimitExceeded: 'The API key reached its spend limit.',
+  projectSpendLimitExceeded: 'The OpenAI project reached its spend limit.',
+  organizationSpendLimitExceeded: 'The OpenAI organization reached its spend limit.',
+  bioPolicy: 'OpenAI stopped this turn under its biology safety policy.'
+}
+const SPEND_LIMITS = new Set(['apiKeySpendLimitExceeded', 'projectSpendLimitExceeded', 'organizationSpendLimitExceeded'])
+
+/**
+ * A Codex error as its row says it: the typed reason (`codexErrorInfo`) read first, then the newest snapshot of each
+ * bucket for which window is spent and when it lifts, the message's text only when neither says. A usage stop on the
+ * model's own bucket names the model; on the account's, its window by length (10,080 minutes is the week).
+ */
+export function codexErrorOf(
+  error: { message: string; codexErrorInfo?: unknown },
+  buckets: ReadonlyMap<string, CodexBucket>,
+  model: string
+): { message: string; limit?: { window: LimitWindow; resetsAt?: number } } {
+  const info = typeof error.codexErrorInfo === 'string' ? error.codexErrorInfo : null
+  if (info && SPEND_LIMITS.has(info)) return { message: ERROR_WORDS[info], limit: { window: 'credits' } }
+  if (info === 'bioPolicy') return { message: ERROR_WORDS[info] }
+  if (info === 'usageLimitExceeded') {
+    const spent = (b: CodexBucket | undefined) => [b?.primary, b?.secondary].find((w) => w && (w.usedPercent ?? 0) >= 100)
+    const reset = (w: { resetsAt?: number | null } | undefined) => (typeof w?.resetsAt === 'number' ? { resetsAt: w.resetsAt < 1e12 ? w.resetsAt * 1000 : w.resetsAt } : {})
+    const own = [...buckets.values()].find((b) => b.normalModelSlug === model && spent(b))
+    if (own) return { message: error.message, limit: { window: { model: own.limitName ?? model }, ...reset(spent(own) ?? undefined) } }
+    const account = buckets.get('codex')
+    const w = spent(account)
+    const window = windowOfMinutes(w?.windowDurationMins)
+    if (w && window) return { message: error.message, limit: { window, ...reset(w) } }
+  }
+  return { message: error.message, ...limitField('codex', error.message) }
+}
+
 export function metaCodexConfig(session: { provider: ProviderId; model: string }, endpoint: string | null): Record<string, unknown> {
   if (!isMetaModel(session.provider, session.model)) return endpoint ? { chatgpt_base_url: endpoint } : {}
   return {
@@ -624,6 +764,7 @@ export function metaCodexEnv(session: { provider: ProviderId; model: string }): 
 
 export const codexDriver: HarnessDriver = {
   id: 'codex',
+  liveTune: true,
 
   async start(ctx: DriverCtx): Promise<DriverHandle> {
     const { session, emit } = ctx
@@ -652,6 +793,34 @@ export const codexDriver: HarnessDriver = {
     /** A turn/start the app-server has not yet named with turn/started, and his interrupt owed to that turn alone. */
     let startPending = false
     let interruptOwed = false
+    /** His Stop, with no send of his since: a turn Codex then starts by itself is ended at once, never said as running. */
+    let stoppedByHim = false
+    /** A turn Codex started by itself after his Stop and was told to end: its end is no turn of the thread's. */
+    let mutedTurn: string | null = null
+    /** A compaction asked (thread/compact/start): its turn is the app's, not one Codex started by itself. */
+    let compactPending = false
+    /** Background exec sessions the model left running between turns, by process id (a command it polls later). */
+    const execSessions = new Set<string>()
+    /** Item types and notices this driver does not map, each written once to the driver notes (stalls.log). */
+    const noted = new Set<string>()
+    const noteOnce = (line: string): void => {
+      if (noted.has(line)) return
+      noted.add(line)
+      recordDriverNote(`[codex] ${session.id}: ${line}`)
+    }
+    const noteUnmapped = (what: string): void => noteOnce(`unmapped ${what}`)
+    /** The newest snapshot of each rate-limit bucket by its limitId (the account's own is `codex`), for a stop's window. */
+    const buckets = new Map<string, CodexBucket>()
+    /** A usage snapshot, a bucket at a time with its limitId, filed under the account that answered the thread's
+     *  newest request (a failover moves it off the spawn's). */
+    const observeSnapshot = (snapshot: unknown): void => {
+      const at = ctx.accountOf?.() ?? account
+      for (const bucket of codexBuckets(snapshot)) {
+        buckets.set(bucket.limitId ?? 'codex', bucket)
+        observeCodexSnapshot({ rateLimits: bucket }, at)
+      }
+    }
+    const stopOf = (error: { message: string; codexErrorInfo?: unknown }) => codexErrorOf(error, buckets, session.model)
     /** When the running turn started: a Stop on Windows ends what the app-server started since (procTree.stopTurnTrees). */
     let turnStartedAt = 0
     /** Steers sent and not yet echoed, id → how the model gets it: into the
@@ -694,14 +863,18 @@ export const codexDriver: HarnessDriver = {
     // and that one wait is the connection's: every later send of this handle reuses it. Each ask carries the time
     // left, so a list that never answers cannot hold the turn past the bound.
     let modelListed: boolean | null = null
+    /** The thread's model's inputs by model/list (`audio` lets a sound go as localAudio); null until it is named. */
+    let modelInputs: string[] | null = null
     let fallbackLogged = false
     let modelGate: Promise<void> | null = null
     const waitForModel = async (): Promise<void> => {
       const deadline = Date.now() + MODEL_LIST_WAIT.capMs
       for (;;) {
         let ids: string[] | null
+        let listed: unknown = null
         try {
-          ids = listedModelIds(await conn.request('model/list', {}, { timeoutMs: Math.max(1, deadline - Date.now()) }))
+          listed = await conn.request('model/list', {}, { timeoutMs: Math.max(1, deadline - Date.now()) })
+          ids = listedModelIds(listed)
         } catch (err) {
           // An ask that ran out the time left is the bound reached; any other failure says nothing, as no list.
           if (!(err instanceof AppServerTimeout)) return
@@ -710,6 +883,7 @@ export const codexDriver: HarnessDriver = {
         if (ids === null) return
         if (ids.includes(session.model)) {
           modelListed = true
+          modelInputs = modelInputsOf(listed, session.model)
           return
         }
         if (Date.now() >= deadline || disposed || conn.exited) {
@@ -752,6 +926,13 @@ export const codexDriver: HarnessDriver = {
     let contextWindow = 0
     let disposed = false
     const setStatus = (status: SessionStatus): void => emit({ type: 'status', status })
+    /** The row as it is now: effort and speed are read at each turn (codexDriver.liveTune). */
+    const tuneNow = (): SessionMeta => ctx.meta?.() ?? session
+    // A Meta row lists no speed tiers, so no service_tier ever reaches Meta.
+    const tierOf = (tune: { fast?: boolean; ultrafast?: boolean }): string | null =>
+      isMetaModel(session.provider, session.model) ? null : serviceTierFor(tune, session.model)
+    /** The service tier the thread holds: its start's, then the last turn/start's. */
+    let tierSent: string | null = null
 
     const itemStarted = (item: Item): void => {
       switch (item.type) {
@@ -804,12 +985,14 @@ export const codexDriver: HarnessDriver = {
           })
           break
         case 'webSearch':
-          emit({
-            type: 'tool-call',
-            callId: String(item.id),
-            name: 'web_search',
-            input: { query: item.query }
-          })
+          emit({ type: 'tool-call', callId: String(item.id), name: 'web_search', input: webSearchInput(item) })
+          break
+        // The model's own wait (the `clock.sleep` tool): the thread waits by design, said with its length.
+        case 'sleep':
+          emit({ type: 'phase', phase: 'sleeping', ...(typeof item.durationMs === 'number' ? { sleepMs: item.durationMs } : {}) })
+          break
+        case 'imageGeneration':
+          emit({ type: 'tool-call', callId: String(item.id), name: 'image_generation', input: imageGenerationInput(item) })
           break
       }
     }
@@ -828,11 +1011,12 @@ export const codexDriver: HarnessDriver = {
         case 'reasoning': {
           // Always emit the final — an empty one settles the streaming block
           // started above so the renderer can retire it.
+          // The summary's parts as they streamed: a blank line between each (summaryPartAdded below).
           const text =
             typeof item.text === 'string'
               ? item.text
               : Array.isArray(item.summary)
-                ? item.summary.join('\n')
+                ? item.summary.join('\n\n')
                 : ''
           emit({ type: 'thinking', text, delta: false, msgId: String(item.id), blockIndex: 0 })
           break
@@ -851,6 +1035,12 @@ export const codexDriver: HarnessDriver = {
             output: String(item.aggregatedOutput ?? ''),
             isError: item.exitCode !== 0 && item.exitCode !== null && item.exitCode !== undefined
           })
+          // A call that returned with its process still up (no exit code) left an exec session the model polls later
+          // (`write_stdin`); a later call on the same process that ends with a code closes it.
+          if (typeof item.processId === 'string' && item.processId) {
+            if (item.exitCode === null || item.exitCode === undefined) execSessions.add(item.processId)
+            else execSessions.delete(item.processId)
+          }
           break
         case 'fileChange':
           emit({
@@ -892,6 +1082,8 @@ export const codexDriver: HarnessDriver = {
           }
           break
         case 'webSearch':
+          // The final item carries the settled action (an open page's url, a find's pattern).
+          emit({ type: 'tool-call', callId: String(item.id), name: 'web_search', input: webSearchInput(item) })
           emit({
             type: 'tool-result',
             callId: String(item.id),
@@ -899,6 +1091,23 @@ export const codexDriver: HarnessDriver = {
             isError: false
           })
           break
+        case 'sleep':
+          emit({ type: 'phase', phase: null })
+          break
+        case 'imageGeneration': {
+          const failure = item.failure as { message?: unknown } | string | null | undefined
+          const failed = failure != null || item.status === 'failed'
+          emit({ type: 'tool-call', callId: String(item.id), name: 'image_generation', input: imageGenerationInput(item) })
+          emit({
+            type: 'tool-result',
+            callId: String(item.id),
+            output: failed
+              ? (typeof failure === 'string' ? failure : typeof failure?.message === 'string' ? failure.message : 'image generation failed')
+              : typeof item.savedPath === 'string' ? item.savedPath : '[image]',
+            isError: failed
+          })
+          break
+        }
       }
     }
 
@@ -923,6 +1132,9 @@ export const codexDriver: HarnessDriver = {
       const changed = goal.objective !== lastGoal?.condition
       if (changed)
         emit({ type: 'goal', phase: lastGoal ? 'updated' : 'set', condition: goal.objective, byModel })
+      // A goal held short of done (blocked, out of usage, out of budget) is said once as it moves there.
+      else if (GOAL_HELD.has(status) && status !== lastGoal?.status)
+        emit({ type: 'goal', phase: 'updated', condition: goal.objective, held: status as GoalHeld, byModel })
       lastGoal = { condition: goal.objective, status }
     }
 
@@ -971,7 +1183,10 @@ export const codexDriver: HarnessDriver = {
           }
           break
         }
-        case 'turn/started':
+        case 'turn/started': {
+          // A turn no send of the app's started (a goal's next step, a persistent run going on by itself): Codex's own.
+          const own = !startPending && !currentTurnId && !compactPending
+          compactPending = false
           pictureCalls.clear()
           currentTurnId = String((params.turn as Item)?.id ?? '')
           turnStartedAt = Date.now()
@@ -981,16 +1196,28 @@ export const codexDriver: HarnessDriver = {
           if (interruptOwed) {
             interruptOwed = false
             void conn.request('turn/interrupt', { threadId, turnId: currentTurnId }).catch(() => setStatus('idle'))
+          } else if (own && stoppedByHim) {
+            // After his Stop nothing goes on by itself: the turn ends at once and its end is no turn of the thread's.
+            mutedTurn = currentTurnId
+            void conn.request('turn/interrupt', { threadId, turnId: currentTurnId }).catch(() => undefined)
+          } else if (own) {
+            // Running, so the idle sweep never puts the harness down under it and the row says it works.
+            setStatus('running')
           }
           break
+        }
         case 'item/started':
+        case 'item/completed': {
           ctx.mark?.('first-content')
-          itemStarted((params.item ?? {}) as Item)
+          const item = (params.item ?? {}) as Item
+          if (!CODEX_MAPPED_ITEMS.has(String(item.type))) noteUnmapped(`item ${String(item.type)}`)
+          // A message the model sends while it works on (persistent mode's `send_message_to_user_async`, not yet seen live).
+          else if (item.type === 'agentMessage' && (item.delivery != null || (Array.isArray(item.questions) && item.questions.length)))
+            noteUnmapped(`agentMessage delivery=${String(item.delivery)} questions=${Array.isArray(item.questions) ? item.questions.length : 0}`)
+          if (method === 'item/started') itemStarted(item)
+          else itemCompleted(item)
           break
-        case 'item/completed':
-          ctx.mark?.('first-content')
-          itemCompleted((params.item ?? {}) as Item)
-          break
+        }
         case 'item/agentMessage/delta':
           ctx.mark?.('first-content')
           emit({
@@ -1005,7 +1232,8 @@ export const codexDriver: HarnessDriver = {
           // A running command's output as it prints: no transcript row, the host keeps the end of it for a reader (runOutput.ts).
           if (typeof params.itemId === 'string' && typeof params.delta === 'string' && params.delta) ctx.observeRun?.({ callId: params.itemId, output: params.delta })
           break
-        case 'item/reasoning/textDelta':
+        // The summary streams; the raw reasoning (`textDelta`) is not drawn, as the final item carries the summary
+        // alone and a streamed raw text would be replaced by it.
         case 'item/reasoning/summaryTextDelta':
           emit({
             type: 'thinking',
@@ -1014,6 +1242,11 @@ export const codexDriver: HarnessDriver = {
             msgId: String(params.itemId),
             blockIndex: 0
           })
+          break
+        case 'item/reasoning/summaryPartAdded':
+          // A new part after the first: a blank line, as the final item joins them.
+          if (typeof params.summaryIndex === 'number' && params.summaryIndex > 0)
+            emit({ type: 'thinking', text: '\n\n', delta: true, msgId: String(params.itemId), blockIndex: 0 })
           break
         case 'item/fileChange/patchUpdated': {
           // A growing patch streams per update (M23) — ride the existing
@@ -1062,9 +1295,11 @@ export const codexDriver: HarnessDriver = {
           if (tu?.total)
             lastUsage = { inputTokens: tu.total.inputTokens, outputTokens: tu.total.outputTokens }
           // A listed model whose turn still runs on the fallback window: said once per handle.
+          // A model whose own listing gives it this very window (a 272k model's 258,400) is on its own metadata.
           if (tu?.modelContextWindow === FALLBACK_CONTEXT_WINDOW && modelListed === true && !fallbackLogged) {
             fallbackLogged = true
-            recordDriverNote(`[codex] ${session.id}: first turn on fallback model metadata (window ${FALLBACK_CONTEXT_WINDOW})`)
+            if (listedContextWindow(workHome ?? personCodexHome(), session.model) !== FALLBACK_CONTEXT_WINDOW)
+              recordDriverNote(`[codex] ${session.id}: first turn on fallback model metadata (window ${FALLBACK_CONTEXT_WINDOW})`)
           }
           // The first reading after a compaction is what it left.
           if (compactionPending && tu?.last?.totalTokens !== undefined) {
@@ -1099,25 +1334,28 @@ export const codexDriver: HarnessDriver = {
         }
         case 'turn/completed': {
           pictureCalls.clear()
+          const endedId = String((params.turn as Item | undefined)?.id ?? '')
           currentTurnId = null
           retryLogged = false
+          if (mutedTurn !== null && endedId === mutedTurn) {
+            mutedTurn = null
+            break
+          }
           // A compaction the turn ended on before a token reading: done, its size unknown.
           if (compactionPending) {
             compactionPending = false
             emit({ type: 'compaction', phase: 'done', trigger: 'auto', ...(compactionFrom !== null ? { preTokens: compactionFrom } : {}) })
             compactionFrom = null
           }
-          const turn = params.turn as { status?: string; error?: { message?: string } | null }
-          if (turn?.error?.message) {
-            emit({ type: 'error', message: turn.error.message, ...limitField('codex', turn.error.message) })
-          }
+          const turn = params.turn as { status?: string; error?: { message?: string; codexErrorInfo?: unknown } | null }
+          if (turn?.error?.message) emit({ type: 'error', ...stopOf({ message: turn.error.message, codexErrorInfo: turn.error.codexErrorInfo }) })
           emit({ type: 'turn-complete', ...lastUsage })
           setStatus('idle')
           break
         }
         case 'error': {
           // The app-server's `error` payload is either {message} or {error: {message}}.
-          const nested = (params.error as { message?: unknown; additionalDetails?: unknown } | undefined)
+          const nested = (params.error as { message?: unknown; additionalDetails?: unknown; codexErrorInfo?: unknown } | undefined)
           const message = String(params.message ?? nested?.message ?? 'codex error')
           if (!params.message && !nested?.message) console.log(`[codex] error notification: ${JSON.stringify(params).slice(0, 500)}`)
           // A retry codex runs itself ("Reconnecting... 2/5", willRetry) is
@@ -1132,12 +1370,25 @@ export const codexDriver: HarnessDriver = {
             emit({ type: 'phase', phase: 'retrying', detail: message.slice(0, 200), ...(m ? { retry: { attempt: Number(m[1]), delayMs: 0, reason: `of ${m[2]}` } } : {}) })
             break
           }
-          emit({ type: 'error', message, ...limitField('codex', message) })
+          emit({ type: 'error', ...stopOf({ message, codexErrorInfo: nested?.codexErrorInfo }) })
           break
         }
         case 'account/rateLimits/updated':
-          observeCodexSnapshot(params, account)
+          observeSnapshot(params)
           break
+        // The provider moved the turn to another model (a safety reroute): said, since the row still names his pick.
+        case 'model/rerouted':
+          if (typeof params.toModel === 'string') emit({ type: 'notice', kind: 'harness', message: `Moved to ${params.toModel}` })
+          break
+        // Codex's own warnings: one driver note each (stalls.log), no transcript row.
+        case 'warning':
+        case 'guardianWarning':
+        case 'configWarning':
+        case 'deprecationNotice': {
+          const text = String(params.message ?? params.summary ?? '').trim()
+          if (text) noteOnce(`${method}: ${text.slice(0, 300)}`)
+          break
+        }
       }
     }
 
@@ -1342,8 +1593,9 @@ export const codexDriver: HarnessDriver = {
         const endpoint = routed.url
         account = routed.account
         const writeRoots = researchWriteRoots(session)
-        // A Meta row lists no speed tiers, so no service_tier ever reaches Meta.
-        const serviceTier = isMetaModel(session.provider, session.model) ? null : serviceTierFor(session, session.model)
+        // The speed the row says now; the thread holds it from here (`tierSent`).
+        const serviceTier = tierOf(tuneNow())
+        tierSent = serviceTier
         // The Work home again, right before the thread starts: a warm process was spawned earlier, and codex reads config.toml at thread/start.
         if (workHome) ensureCodexWorkHome(workHome)
         const workConfig = work ? codexWorkThreadConfig(session.cwd) : null
@@ -1482,7 +1734,7 @@ export const codexDriver: HarnessDriver = {
     // A move during the boot reached no tracked handle: the scope's root of now, set before the next turn.
     if (skillScope) wantedRoot = codexSkillRoot(skillScope.workspaceId)
     // The first usage numbers for the footer; updates arrive as notifications.
-    conn.request('account/rateLimits/read', {}).then((snapshot) => observeCodexSnapshot(snapshot, account), () => {})
+    conn.request('account/rateLimits/read', {}).then(observeSnapshot, () => {})
 
     // Rehydrate the persisted goal (goals live in ~/.codex/goals_1.sqlite
     // and survive resume). Emit only when the log disagrees — a resume of
@@ -1536,6 +1788,7 @@ export const codexDriver: HarnessDriver = {
         refuse()
         // A host send (`still`) says running only once it hands its turn off: until then the row is as it was.
         const host = opts?.still !== undefined
+        stoppedByHim = false
         if (!host) setStatus('running')
         // The first send waits for the MCP servers: said as the CLI's
         // initializing, and its time noted on the span's `delivered`.
@@ -1556,17 +1809,14 @@ export const codexDriver: HarnessDriver = {
           mcpServers.clear()
           emit({ type: 'phase', phase: null })
         }
-        // Images are native input items (localImage); other files ride as
-        // path references in the text.
-        const refs = attachments.filter((a) => a.kind !== 'image').map((a) => a.path)
+        // Pictures and, for a model that lists audio, sounds are native input items; other files ride as path
+        // references in the text.
+        const { native, paths: refs } = codexInputs(attachments, modelInputs)
         const expanded = opts?.literal ? text : await expandSlashRefs('codex', session.cwd, text)
         const full = refs.length
           ? `${expanded}\n\n${refs.map((p) => `Attached file: ${p}`).join('\n')}`
           : expanded
-        const input: Record<string, unknown>[] = [{ type: 'text', text: full }]
-        for (const a of attachments) {
-          if (a.kind === 'image') input.push({ type: 'localImage', path: a.path })
-        }
+        const input: Record<string, unknown>[] = [{ type: 'text', text: full }, ...native]
         const steerId = opts?.steerId
         // A host send (`still`: a continue, a report drain) and a send that carries what counts as told only once it is
         // taken (`receipt`: held lines, reports, a master's news) wait for the app-server to take the turn: a start it
@@ -1577,10 +1827,17 @@ export const codexDriver: HarnessDriver = {
           startPending = true
           // Whether the request reached a live app-server: a lost reply after it is no verdict on what it got.
           const dispatched = !conn.exited
+          // Effort and speed as the row says them now: a pick mid-thread rides the next turn and boots nothing.
+          const tune = tuneNow()
+          const tier = tierOf(tune)
+          const tierMoved = tier !== tierSent
+          tierSent = tier
           const started = conn.request('turn/start', {
             threadId,
             input,
-            effort: EFFORT[session.reasoning],
+            effort: EFFORT[tune.reasoning],
+            // Sent only when it moved from what the thread holds: null puts the standard tier back.
+            ...(tierMoved ? { serviceTier: tier } : {}),
             ...(steerId ? { clientUserMessageId: steerId } : {})
           })
           const refused = (err: unknown): void => {
@@ -1654,6 +1911,7 @@ export const codexDriver: HarnessDriver = {
         await start(opts?.still !== undefined || !!opts?.receipt || !!opts?.order)
       },
       interrupt(): void {
+        stoppedByHim = true
         if (currentTurnId) {
           // A dead app-server rejects instantly — stop still settles the
           // session instead of silently doing nothing.
@@ -1701,9 +1959,12 @@ export const codexDriver: HarnessDriver = {
         // the completion settles the status; a refused request settles it
         // here, or the row would spin with nothing running.
         setStatus('running')
+        stoppedByHim = false
+        compactPending = true
         try {
           await conn.request('thread/compact/start', { threadId })
         } catch (err) {
+          compactPending = false
           setStatus('idle')
           throw err
         }
@@ -1721,7 +1982,8 @@ export const codexDriver: HarnessDriver = {
       alive(): boolean {
         return !conn.exited
       },
-      quiet: () => !currentTurnId,
+      quiet: () => !currentTurnId && execSessions.size === 0,
+      holdsHarness: () => execSessions.size > 0,
       pid(): number | null {
         return conn.pid
       },
@@ -1731,6 +1993,10 @@ export const codexDriver: HarnessDriver = {
         return homeSkillFiles().some((f) => !disabledSet.has(f)) ? 'home skills changed' : null
       },
       async dispose(): Promise<void> {
+        // A command the model left running to poll later goes with the process: the thread is told, once.
+        if (!disposed && execSessions.size && !conn.exited)
+          emit({ type: 'notice', kind: 'harness', message: execSessions.size === 1 ? 'Background command stopped' : `${execSessions.size} background commands stopped` })
+        execSessions.clear()
         disposed = true
         untrackSkills()
         conn.kill()

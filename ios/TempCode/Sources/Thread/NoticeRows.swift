@@ -36,8 +36,9 @@ struct NoticeRow: View {
             case .limit:
                 // The host resumed the thread after a usage limit or a dropped turn (on Opus 5.5 when Fable ran out), or stopped resuming it.
                 NoticeLine(icon: .hourglass, lead: notice.message, wrap: true)
-            case .landing, .unknown:
-                // A landing that ended with nothing merged has no row of its own yet: its message, as a kind this build does not know.
+            case .landing, .harness, .unknown:
+                // A landing that ended with nothing merged has no row of its own yet, nor what the harness did on its own
+                // (Codex moved the turn to another model, a background command ended): its message, on the plain line.
                 NoticeLine(icon: .infoCircle, lead: notice.message, wrap: true)
             }
         } else {

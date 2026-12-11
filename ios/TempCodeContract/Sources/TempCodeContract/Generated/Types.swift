@@ -46,6 +46,7 @@ public struct Attachment: Codable, Hashable, Sendable {
         case file
         case thread
         case appshot
+        case audio
         /// A value this build does not know; `rawValue` keeps it.
         case unknown(String)
 
@@ -55,6 +56,7 @@ public struct Attachment: Codable, Hashable, Sendable {
             case "file": self = .file
             case "thread": self = .thread
             case "appshot": self = .appshot
+            case "audio": self = .audio
             default: self = .unknown(rawValue)
             }
         }
@@ -65,6 +67,7 @@ public struct Attachment: Codable, Hashable, Sendable {
             case .file: "file"
             case .thread: "thread"
             case .appshot: "appshot"
+            case .audio: "audio"
             case .unknown(let value): value
             }
         }
@@ -1222,8 +1225,9 @@ public struct SessionMeta: Codable, Hashable, Sendable {
         public let lastFrom: String?
         public let count: Count?
         public let watches: String?
+        public let until: Int?
 
-        public init(line: String, since: Int? = nil, item: String? = nil, quietSince: Int? = nil, neverPrinted: Bool? = nil, notStarted: Bool? = nil, lastOutputAt: Int? = nil, lastFrom: String? = nil, count: Count? = nil, watches: String? = nil) {
+        public init(line: String, since: Int? = nil, item: String? = nil, quietSince: Int? = nil, neverPrinted: Bool? = nil, notStarted: Bool? = nil, lastOutputAt: Int? = nil, lastFrom: String? = nil, count: Count? = nil, watches: String? = nil, until: Int? = nil) {
             self.line = line
             self.since = since
             self.item = item
@@ -1234,6 +1238,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
             self.lastFrom = lastFrom
             self.count = count
             self.watches = watches
+            self.until = until
         }
     }
     public struct Tasks: Codable, Hashable, Sendable {
@@ -5779,6 +5784,7 @@ public struct CommittedAttachment: Codable, Hashable, Sendable {
     public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
         case image
         case file
+        case audio
         /// A value this build does not know; `rawValue` keeps it.
         case unknown(String)
 
@@ -5786,6 +5792,7 @@ public struct CommittedAttachment: Codable, Hashable, Sendable {
             switch rawValue {
             case "image": self = .image
             case "file": self = .file
+            case "audio": self = .audio
             default: self = .unknown(rawValue)
             }
         }
@@ -5794,6 +5801,7 @@ public struct CommittedAttachment: Codable, Hashable, Sendable {
             switch self {
             case .image: "image"
             case .file: "file"
+            case .audio: "audio"
             case .unknown(let value): value
             }
         }

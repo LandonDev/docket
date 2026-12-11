@@ -1,0 +1,216 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`every 0.177.1 item shape (G15) > maps each as it starts and completes; the ones it does not draw are written down 1`] = `
+{
+  "agentMessage": [
+    {
+      "blockIndex": 0,
+      "delta": false,
+      "msgId": "i-agent",
+      "text": "Done.",
+      "type": "assistant-text",
+    },
+  ],
+  "collabAgentToolCall": [],
+  "commandExecution": [
+    {
+      "callId": "i-cmd",
+      "display": undefined,
+      "input": {
+        "command": "ls",
+        "cwd": "/repo",
+      },
+      "name": "shell",
+      "type": "tool-call",
+    },
+    {
+      "callId": "i-cmd",
+      "isError": false,
+      "output": "a.ts
+",
+      "type": "tool-result",
+    },
+  ],
+  "contextCompaction": [
+    {
+      "phase": "start",
+      "trigger": "auto",
+      "type": "compaction",
+    },
+  ],
+  "dynamicToolCall": [],
+  "enteredReviewMode": [],
+  "exitedReviewMode": [],
+  "fileChange": [
+    {
+      "callId": "i-patch",
+      "input": [
+        {
+          "diff": "@@ -1 +1 @@
+-a
++b
+",
+          "kind": {
+            "move_path": null,
+            "type": "update",
+          },
+          "path": "/repo/a.ts",
+        },
+      ],
+      "name": "apply_patch",
+      "type": "tool-call",
+    },
+    {
+      "callId": "i-patch",
+      "isError": false,
+      "output": "[
+  {
+    "path": "/repo/a.ts",
+    "kind": {
+      "type": "update",
+      "move_path": null
+    },
+    "diff": "@@ -1 +1 @@\\n-a\\n+b\\n"
+  }
+]",
+      "type": "tool-result",
+    },
+  ],
+  "functionCallOutput": [],
+  "hookPrompt": [],
+  "imageGeneration": [
+    {
+      "callId": "i-gen",
+      "input": {
+        "path": "/home/u/.codex/generated/a.png",
+        "prompt": "a red square",
+      },
+      "name": "image_generation",
+      "type": "tool-call",
+    },
+    {
+      "callId": "i-gen",
+      "input": {
+        "path": "/home/u/.codex/generated/a.png",
+        "prompt": "a red square",
+      },
+      "name": "image_generation",
+      "type": "tool-call",
+    },
+    {
+      "callId": "i-gen",
+      "isError": false,
+      "output": "/home/u/.codex/generated/a.png",
+      "type": "tool-result",
+    },
+  ],
+  "imageView": [
+    {
+      "callId": "i-view",
+      "input": {
+        "path": "/repo/shot.png",
+      },
+      "name": "view_image",
+      "type": "tool-call",
+    },
+    {
+      "callId": "i-view",
+      "isError": false,
+      "output": "[image]",
+      "type": "tool-result",
+    },
+  ],
+  "mcpToolCall": [
+    {
+      "callId": "i-mcp",
+      "display": {
+        "action": "App list threads",
+        "app": "app",
+      },
+      "input": {},
+      "name": "app.app_list_threads",
+      "type": "tool-call",
+    },
+    {
+      "callId": "i-mcp",
+      "display": {
+        "action": "App list threads",
+        "app": "app",
+      },
+      "input": {},
+      "name": "app.app_list_threads",
+      "type": "tool-call",
+    },
+    {
+      "callId": "i-mcp",
+      "isError": false,
+      "output": "{
+  "content": [
+    {
+      "type": "text",
+      "text": "[]"
+    }
+  ]
+}",
+      "reauth": undefined,
+      "type": "tool-result",
+    },
+  ],
+  "plan": [],
+  "reasoning": [
+    {
+      "blockIndex": 0,
+      "delta": true,
+      "msgId": "i-reason",
+      "text": "",
+      "type": "thinking",
+    },
+    {
+      "blockIndex": 0,
+      "delta": false,
+      "msgId": "i-reason",
+      "text": "Reading the file
+
+Planning the edit",
+      "type": "thinking",
+    },
+  ],
+  "sleep": [
+    {
+      "phase": "sleeping",
+      "sleepMs": 1800000,
+      "type": "phase",
+    },
+    {
+      "phase": null,
+      "type": "phase",
+    },
+  ],
+  "subAgentActivity": [],
+  "userMessage": [],
+  "webSearch": [
+    {
+      "callId": "i-web",
+      "input": {
+        "url": "https://developers.openai.com/codex",
+      },
+      "name": "web_search",
+      "type": "tool-call",
+    },
+    {
+      "callId": "i-web",
+      "input": {
+        "url": "https://developers.openai.com/codex",
+      },
+      "name": "web_search",
+      "type": "tool-call",
+    },
+    {
+      "callId": "i-web",
+      "isError": false,
+      "output": "[]",
+      "type": "tool-result",
+    },
+  ],
+}
+`;

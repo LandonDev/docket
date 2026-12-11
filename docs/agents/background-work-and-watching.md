@@ -23,6 +23,15 @@ time, so a command that prints without a stop never reads "1m ago".
 `statusDetail` and `activity` keep the older shape (the subject alone for a
 watching row) for a reader that still says "Watching" in front.
 
+A model's own sleep (Codex's `sleep` item, the `sleeping` phase) is a wait
+by design: its line is "Waiting 30m" with `since` and `until`, never quiet
+and never stuck while it holds (sessions.ts `statusWordsOf`, the notifier's
+`sleepUntil`). A turn Codex starts by itself is a running row, so the idle
+sweep never puts it down, and a command the model left running to poll
+later (a Codex exec session) holds the harness from the sweep
+(`DriverHandle.holdsHarness`, sessions.ts `holdsHarness`);
+docs/agents/provider-traffic.md "What Codex 0.177.1 sends".
+
 - **The words** (src/shared/runWords.ts, src/shared/watch.ts `busyLine`).
   Every reading here runs on the host's main thread at each look at a thread, so each is linear in what it
   reads and reads at most the first 16 KB of a command (`COMMAND_READ_MAX`) and 1 KB of a label

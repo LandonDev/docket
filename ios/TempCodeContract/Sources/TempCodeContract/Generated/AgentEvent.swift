@@ -689,6 +689,7 @@ public struct PhaseEvent: Codable, Hashable, Sendable {
         case initializing
         case waitingProvider
         case retrying
+        case sleeping
         /// A value this build does not know; `rawValue` keeps it.
         case unknown(String)
 
@@ -698,6 +699,7 @@ public struct PhaseEvent: Codable, Hashable, Sendable {
             case "initializing": self = .initializing
             case "waiting-provider": self = .waitingProvider
             case "retrying": self = .retrying
+            case "sleeping": self = .sleeping
             default: self = .unknown(rawValue)
             }
         }
@@ -708,6 +710,7 @@ public struct PhaseEvent: Codable, Hashable, Sendable {
             case .initializing: "initializing"
             case .waitingProvider: "waiting-provider"
             case .retrying: "retrying"
+            case .sleeping: "sleeping"
             case .unknown(let value): value
             }
         }
@@ -726,22 +729,25 @@ public struct PhaseEvent: Codable, Hashable, Sendable {
 
     public let phase: Phase?
     public let detail: String?
+    public let sleepMs: Double?
     public let retry: Retry?
 
-    public init(phase: Phase?, detail: String? = nil, retry: Retry? = nil) {
+    public init(phase: Phase?, detail: String? = nil, sleepMs: Double? = nil, retry: Retry? = nil) {
         self.phase = phase
         self.detail = detail
+        self.sleepMs = sleepMs
         self.retry = retry
     }
 
     private enum CodingKeys: String, CodingKey {
-        case phase, detail, retry
+        case phase, detail, sleepMs, retry
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(phase, forKey: .phase)
         try container.encodeIfPresent(detail, forKey: .detail)
+        try container.encodeIfPresent(sleepMs, forKey: .sleepMs)
         try container.encodeIfPresent(retry, forKey: .retry)
     }
 }
@@ -775,19 +781,46 @@ public struct GoalEvent: Codable, Hashable, Sendable {
             }
         }
     }
+    public enum Held: RawRepresentable, Codable, Hashable, Sendable {
+        case blocked
+        case usageLimited
+        case budgetLimited
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "blocked": self = .blocked
+            case "usageLimited": self = .usageLimited
+            case "budgetLimited": self = .budgetLimited
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .blocked: "blocked"
+            case .usageLimited: "usageLimited"
+            case .budgetLimited: "budgetLimited"
+            case .unknown(let value): value
+            }
+        }
+    }
 
     public let phase: Phase
     public let condition: String
     public let iterations: Double?
     public let reason: String?
     public let byModel: Bool?
+    public let held: Held?
 
-    public init(phase: Phase, condition: String, iterations: Double? = nil, reason: String? = nil, byModel: Bool? = nil) {
+    public init(phase: Phase, condition: String, iterations: Double? = nil, reason: String? = nil, byModel: Bool? = nil, held: Held? = nil) {
         self.phase = phase
         self.condition = condition
         self.iterations = iterations
         self.reason = reason
         self.byModel = byModel
+        self.held = held
     }
 }
 
@@ -841,9 +874,11 @@ public struct AgentSpawnedEvent: Codable, Hashable, Sendable {
 public struct ErrorEvent: Codable, Hashable, Sendable {
     public struct Limit: Codable, Hashable, Sendable {
         public let window: LimitWindow
+        public let resetsAt: Double?
 
-        public init(window: LimitWindow) {
+        public init(window: LimitWindow, resetsAt: Double? = nil) {
             self.window = window
+            self.resetsAt = resetsAt
         }
     }
 

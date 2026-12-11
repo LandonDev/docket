@@ -11,7 +11,7 @@ import { reviewChunk } from "../chunks";
 import { Bones } from "../../components/bones";
 import { useTurnState } from "../turnState";
 import { useTranscriptSession } from "../transcriptSession";
-import { CircleHelp, GitMerge, Hourglass, Lock, LockOpen, Users } from "../../chrome/icons";
+import { CircleHelp, GitMerge, Hourglass, Info, Lock, LockOpen, Users } from "../../chrome/icons";
 import { StatusMark } from "../../components/ui/status";
 import { inRun, NoticeLine } from "./NoticeLine";
 import { PlanHandoffRow } from "./PlanHandoffRow";
@@ -63,6 +63,8 @@ export function NoticeRow({
   }
   // The host resumed the thread after a usage limit or a dropped turn (on Opus 5.5 when Fable ran out), or stopped resuming it.
   if (block.notice?.kind === "limit") return <NoticeLine glyph={<Hourglass />} lead={block.text} wrap />;
+  // What the harness did on its own: moved the turn to another model, ended a background command with its process.
+  if (block.notice?.kind === "harness") return <NoticeLine glyph={<Info />} lead={block.text} wrap />;
   if (block.notice?.kind === "away") return <AwayNoticeLine block={block} />;
   if (block.notice?.kind === "plan-build") return <PlanBuildNotice text={block.text} />;
   if (block.notice?.kind === "landing") return <LandingNoticeLine block={block} />;

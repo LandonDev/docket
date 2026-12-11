@@ -55,11 +55,23 @@ export const AttachmentChunkAnswerSchema = z.object({
 export type AttachmentChunkAnswer = z.infer<typeof AttachmentChunkAnswerSchema>
 
 /** What `attachment.commit` answers: an events `Attachment` plus its size. */
+/** The kind a file of this mime is: a picture, a sound or any other file. */
+export const attachmentKindOf = (mime: string | undefined): 'image' | 'audio' | 'file' =>
+  mime?.startsWith('image/') ? 'image' : mime?.startsWith('audio/') ? 'audio' : 'file'
+
+/**
+ * A sound a window sent as kind `file` is kind `audio` by its mime: a window sends `file`, which every host takes,
+ * and the host that knows the kind stamps it (the row and the driver read it).
+ */
+export function withAudioKind<A extends { kind: string; mime?: string }>(list: A[]): A[] {
+  return list.map((a) => (a.kind === 'file' && attachmentKindOf(a.mime) === 'audio' ? { ...a, kind: 'audio' } : a))
+}
+
 export const CommittedAttachmentSchema = z.object({
   path: z.string(),
   name: z.string(),
   mime: z.string().optional(),
-  kind: z.enum(['image', 'file']),
+  kind: z.enum(['image', 'file', 'audio']),
   size: z.number().int()
 })
 export type CommittedAttachment = z.infer<typeof CommittedAttachmentSchema>

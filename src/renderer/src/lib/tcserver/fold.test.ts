@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { toolCallLabel } from "../../surfaces/transcriptActivity";
 import { pendingApprovalIndex } from "../session";
 import { turnEndsStopped } from "../turnOutcome";
-import { emptyFold, foldAll, foldEvent, foldOptimisticUser, reconcilePending } from "./fold";
+import { emptyFold, foldAll, foldEvent, foldOptimisticUser, fromServerAttachment, reconcilePending } from "./fold";
 import type { AgentEvent, EventRow } from "./types";
 
 const CWD = "/repo";
@@ -1294,6 +1294,31 @@ describe("merge review rows", () => {
     expect(last.notice).toEqual({ kind: "account-gone" });
   });
 
+  it("what the harness did on its own is a system row of its kind", () => {
+    const state = foldAll(rows([{ type: "notice", kind: "harness", message: "Moved to gpt-6.2-sol" } as AgentEvent]), CWD);
+    const last = state.blocks[state.blocks.length - 1];
+    expect(last.text).toBe("Moved to gpt-6.2-sol");
+    expect(last.notice).toEqual({ kind: "harness" });
+  });
+
+  it("a goal held short of done says why", () => {
+    const state = foldAll(
+      rows([
+        { type: "goal", phase: "set", condition: "ship it" },
+        { type: "goal", phase: "updated", condition: "ship it", held: "blocked" },
+        { type: "goal", phase: "updated", condition: "ship it", held: "usageLimited" },
+        { type: "goal", phase: "updated", condition: "ship it", held: "budgetLimited" },
+      ]),
+      CWD,
+    );
+    expect(state.blocks.map((b) => b.text)).toEqual([
+      "Goal set: ship it",
+      "Goal blocked: ship it",
+      "Goal paused at the usage limit: ship it",
+      "Goal paused at its budget: ship it",
+    ]);
+  });
+
   it("an away notice is a row each with its payload, even when two read the same", () => {
     const away = { kind: "question" as const, text: "Tabs or spaces?" };
     const notice = { type: "notice", kind: "away", message: "Answered for you: Tabs or spaces?", away } as AgentEvent;
@@ -1414,5 +1439,12 @@ describe("pending approval positions", () => {
     const next = step(state, { type: "assistant-text", text: "delta", delta: true, msgId: "new", blockIndex: 0 });
     expect(pendingApprovalIndex(next.blocks)).toBe(-1);
     expect(approval).not.toHaveBeenCalled();
+  });
+});
+
+describe("fromServerAttachment", () => {
+  it("keeps a sound a sound, a picture or appshot a picture, and the rest files", () => {
+    const kinds = (["audio", "image", "appshot", "file"] as const).map((kind) => fromServerAttachment({ path: `/x.${kind}`, name: kind, kind }).kind);
+    expect(kinds).toEqual(["audio", "image", "image", "file"]);
   });
 });

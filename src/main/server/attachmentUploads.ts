@@ -15,7 +15,8 @@ import {
   type AttachmentDigest,
   type AttachmentRange,
   type AttachmentSettings,
-  type CommittedAttachment
+  type CommittedAttachment,
+  attachmentKindOf
 } from '@shared/contract-attachments'
 import { assertSessionId, attachmentDirsOf, WORK_IMPORTS_DIR, type AttachmentSession } from './attachmentDir'
 import { mimeFor } from './attachments'
@@ -357,7 +358,7 @@ export class AttachmentUploads {
       path,
       name,
       ...(mime ? { mime } : {}),
-      kind: mime?.startsWith('image/') ? 'image' : 'file',
+      kind: attachmentKindOf(mime),
       size: upload.size
     }
   }

@@ -5,6 +5,7 @@ import { basename, extname, join, resolve } from 'node:path'
 import { insideRoots } from './remote/fence'
 import { nanoid } from 'nanoid'
 import type { Attachment } from '@shared/events'
+import { attachmentKindOf } from '@shared/contract-attachments'
 
 /**
  * Attachments: pasted bytes get persisted under ~/.temp-code/attachments so
@@ -23,7 +24,11 @@ const MIME: Record<string, string> = {
   '.gif': 'image/gif',
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
-  '.pdf': 'application/pdf'
+  '.pdf': 'application/pdf',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg'
 }
 
 export function mimeFor(path: string): string | undefined {
@@ -36,7 +41,7 @@ export function attachmentFor(path: string): Attachment {
     path,
     name: basename(path),
     mime,
-    kind: mime?.startsWith('image/') ? 'image' : 'file'
+    kind: attachmentKindOf(mime)
   }
 }
 

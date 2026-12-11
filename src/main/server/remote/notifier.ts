@@ -174,6 +174,8 @@ interface ThreadState {
   /** When the current stretch of work began, for "Done in 12m". */
   startedAt: number | null
   stuckSent: boolean
+  /** The model sleeps by its own choice until then (the row's `busyWith.until`): no stuck while it holds. */
+  sleepUntil?: number
   timer: ReturnType<typeof setTimeout> | null
   /** A master told its batch's end and the person has not written since: its idle is not a second Done. */
   batchTold: boolean
@@ -314,6 +316,13 @@ export class Notifier {
       return
     }
     const state = this.stateOf(meta.id, meta.status)
+    // A sleep starting or ending is the thread's own word: its silence counts from here.
+    const until = meta.busyWith?.until
+    if (until !== state.sleepUntil) {
+      state.sleepUntil = until
+      state.lastRowAt = this.now()
+      state.stuckSent = false
+    }
     if (state.status === meta.status) return
     const was = state.status
     state.status = meta.status
@@ -546,7 +555,7 @@ export class Notifier {
     const limit = Math.max(1, this.options.stuckMinutes()) * 60_000
     const now = this.now()
     for (const [id, state] of this.threads) {
-      if (!WORKING.has(state.status) || state.stuckSent || state.timer) continue
+      if (!WORKING.has(state.status) || state.stuckSent || state.timer || state.sleepUntil !== undefined) continue
       if (now - state.lastRowAt < limit) continue
       const meta = this.options.registry.get(id)
       if (!meta || meta.archived || !WORKING.has(meta.status)) continue

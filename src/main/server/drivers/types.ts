@@ -35,6 +35,11 @@ export interface ApprovalRequest {
 
 export interface DriverCtx {
   session: SessionMeta
+  /** The thread's row as it is now (a `liveTune` driver reads the effort and speed of each turn here); absent in tests. */
+  meta?: () => SessionMeta | null
+  /** The account that answered the thread's newest request (the gateway's word, else the spawn's): what the
+   *  harness's own usage reports describe. Absent: the account the process was routed to at its spawn. */
+  accountOf?: () => string | null
   /** The Aliax account this process spends from, baked into its gateway URL; absent or null sends unscoped. */
   route?: AccountRoute | null
   emit: (event: AgentEvent) => void
@@ -214,6 +219,9 @@ export interface DriverHandle {
   /** The harness process's pid, for the admission sampler's RSS reading
    *  (admission.ts); null or absent when the driver has no process of its own. */
   pid?: () => number | null
+  /** Something of the thread's own still runs in the harness between turns (Codex's background exec session, a
+   *  command the model left running to poll later): the idle sweep leaves the process up. Absent: nothing. */
+  holdsHarness?: () => boolean
   /** Asked at a turn start beside the model, effort and pin: a reason this
    *  process must be put down and the turn run on a fresh one (codex: a
    *  skill added to a home folder that its spawn-time disables miss), or null. */
@@ -224,6 +232,9 @@ export interface DriverHandle {
 export interface HarnessDriver {
   id: ProviderId
   start: (ctx: DriverCtx) => Promise<DriverHandle>
+  /** Effort and speed ride each turn (Codex's turn/start takes `effort` and `serviceTier`): a change of either boots
+   *  nothing, the next turn carries it. Absent: the harness takes them at spawn, and a change boots it again. */
+  liveTune?: boolean
   /** How long an idle harness stays up before the sweep puts it down (sessions.ts `idleDisposeMsOf`);
    *  unset is IDLE_DISPOSE_MS, two minutes, for a harness that resumes its session. */
   idleDisposeMs?: number

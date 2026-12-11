@@ -115,7 +115,10 @@ routed to (aliax-core's `forward`). Two listeners:
   `[codex] <id>: <model> not in model/list after 10s: first turn may run on
   fallback metadata` to stalls.log at the cap, and `first turn on fallback
   model metadata (window 258400)` once per handle when a listed model still
-  reports that window (drivers/codex.ts, `recordDriverNote` in stalls.ts).
+  reports that window and the home's catalog cache (`models_cache.json`,
+  `listedContextWindow`) does not give the model that same window: a listed
+  272k model (GPT-6.3 Astra, 272,000 at 95%) reports 258,400 by right
+  (drivers/codex.ts, `recordDriverNote` in stalls.ts).
   Its `contextCompaction` items are `compaction` events: start at the item,
   done at the next token reading with `preTokens` and `postTokens` (or at the
   turn's end), so the thrash guard and the compaction row see Codex too.
@@ -138,6 +141,65 @@ routed to (aliax-core's `forward`). Two listeners:
   minutes). A turn that answers waits for the account's reset. A Mac or PC
   takes 0.177.1 from Settings → Agent apps, Update on the Codex row; the box
   from that row on its page, or stage 85 reapplied as root (box-update never runs it).
+- What Codex 0.177.1 sends, and the driver with it (GPT-6.3 Astra, audit
+  `.temp-code/reports/ktIzHyZId5Sc.md` slice B; codex-astra.test.ts):
+  - A turn no send of the app's started (`turn/started` with no turn/start
+    out, no turn open and no compaction asked: a goal's next step, a
+    persistent run going on) sets the row running, so the idle sweep never
+    takes the harness for idle. After his Stop, with no send of his since,
+    such a turn is interrupted at once and its end is no turn of the thread.
+  - The model's `sleep {durationMs}` item is the `sleeping` phase: the row's
+    line reads "Waiting 30m" (`phaseLine`, `sleepSpan`) and its `busyWith`
+    carries `since` and `until`, so the amber "no output" never draws and
+    the notifier sends no stuck while it holds; its silence counts from the
+    wake (remote/notifier.ts `sleepUntil`).
+  - Effort and speed ride each `turn/start` (`codexDriver.liveTune`): the
+    driver reads the row at each turn (`DriverCtx.meta`), sends `effort`
+    every time and `serviceTier` only when it moved from what the thread
+    holds (null puts the standard tier back). The registry boots nothing
+    for an effort or a speed change on such a harness (`staleHandle`,
+    `applyRunSettings`, `tune`); a model or 1M change still does.
+  - Inputs (`codexInputs`): a picture goes as `localImage` only for png,
+    jpeg, gif and webp; a sound (attachment kind `audio`) as `localAudio`
+    only when the thread's model lists `audio` in `model/list`'s
+    `inputModalities` and the file is wav, mp3, m4a, webm or ogg; anything
+    else rides as an `Attached file:` line. The CLI checks neither. A window
+    sends a sound as kind `file` with its mime (an older host takes it); the
+    host stamps `audio` at send (`withAudioKind`, contract-attachments.ts).
+  - Stops (`codexErrorOf`): `codexErrorInfo` first. `usageLimitExceeded`
+    takes its window from the newest snapshot of each bucket: the model's
+    own spent bucket names the model, the account's (`codex`) by length
+    (10,080 minutes is `weekly`), with `resetsAt` on the error's `limit`;
+    the text decides only when neither says. The spend-limit kinds read in
+    plain words as `credits`; `bioPolicy` in plain words.
+  - Usage snapshots go to `observeCodexSnapshot` a bucket at a time with
+    its `limitId` (`codexBuckets`; a read's `rateLimitsByLimitId`, the
+    account's own bucket last), filed under the account that answered the
+    thread's newest request (`DriverCtx.accountOf`, the row's account).
+  - Rows: `imageGeneration` is an `image_generation` tool row whose result
+    is the saved file's path; `model/rerouted` a `harness` notice "Moved to
+    <model>"; `warning`, `guardianWarning`, `configWarning` and
+    `deprecationNotice` one driver note per text; a goal `blocked`,
+    `usageLimited` or `budgetLimited` a goal row with `held` ("Goal
+    blocked: …"); a web step's `openPage` and `findInPage` say "Opened
+    <host>" and "Found '<words>' in <host>" (toolPhrase.ts) and board the
+    page in a research tree; reasoning streams its summary alone, a blank
+    line between parts (`summaryPartAdded`), as the final item joins them.
+  - An item type the driver does not draw (`CODEX_MAPPED_ITEMS`), and an
+    `agentMessage` with `delivery` or `questions` (persistent mode's
+    `send_message_to_user_async`, not yet seen live), is one driver note per
+    type per thread: `[codex] <id>: unmapped item <type>`.
+  - A command the model left running to poll later (a `commandExecution`
+    that completes with a `processId` and no exit code) holds the harness
+    (`DriverHandle.holdsHarness`, read by the sweep and the reclaim) until a
+    later call on that process ends with a code; a dispose under one writes
+    the `harness` notice "Background command stopped".
+  - Waits for a live 6.3 turn (the one Codex account is out until Mon Dec 14
+    10:04 PM Central): a persistent turn's stream, how
+    `send_message_to_user_async` arrives, whether `processId` marks a live
+    exec session as read here, a generated picture drawn in the row, and
+    the reply to a `localAudio` input. `fixtures/codex/` holds the one real
+    6.3 turn (refused) and one sample of each 0.177.1 item.
 - Vendor rows: Meta's `muse-wonder-1.0` and `muse-spark-1.3` sit in the
   catalog under both the claude and codex harnesses with `vendor: 'meta'`
   (`isMetaModel`) and a native 1,048,576-token window, so

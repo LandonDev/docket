@@ -158,6 +158,8 @@ struct DecoderRulesTests {
                 Issue.record("no limit notice is seeded here")
             case .landing:
                 Issue.record("no landing notice is seeded here")
+            case .harness:
+                Issue.record("no harness notice is seeded here")
             case .unknown:
                 Issue.record("every seeded kind is known")
             }

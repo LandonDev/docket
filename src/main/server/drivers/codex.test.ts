@@ -992,6 +992,8 @@ describe("the first turn waits for the model's metadata", () => {
   })
 
   it('says once when a listed model still reports the fallback window', async () => {
+    // A home whose catalog cache lists no window for the model (codex-astra.test.ts has the listed 272k case).
+    vi.stubEnv('CODEX_HOME', mkdtempSync(join(tmpdir(), 'codex-home-')))
     const requests: Frame[] = []
     const { handle, notify } = await boot(listing(1, requests))
     await handle.send('hello')

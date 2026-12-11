@@ -1,3 +1,4 @@
+import { withAudioKind } from '@shared/contract-attachments'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import type { EventsPage } from '@shared/wire'
 import type { EventWindow, RemoteEventRead } from './wire'
@@ -594,6 +595,14 @@ export function watchLine(bg: BackgroundWork | null | undefined, titleOf?: Agent
 /** The provider phase's words; past PROVIDER_WAIT_MS the seconds line takes over. */
 const WAITING_PROVIDER_LINE = 'Waiting for the provider'
 
+/** A sleep's length as its line says it: "45s", "30m", "2h", "1h 30m". */
+export function sleepSpan(ms: number): string {
+  if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))}s`
+  const m = Math.round(ms / 60_000)
+  if (m < 60) return `${m}m`
+  return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`
+}
+
 /** The words of a turn's phase before its first content (events.ts `phase`). A Work thread names no CLI (`work`). */
 export function phaseLine(event: Extract<AgentEvent, { type: 'phase' }>, work = false): string | null {
   switch (event.phase) {
@@ -603,6 +612,9 @@ export function phaseLine(event: Extract<AgentEvent, { type: 'phase' }>, work = 
       return 'Initializing'
     case 'waiting-provider':
       return WAITING_PROVIDER_LINE
+    // The model's own sleep (Codex's `sleep` item): "Waiting 30m".
+    case 'sleeping':
+      return event.sleepMs ? `Waiting ${sleepSpan(event.sleepMs)}` : 'Waiting'
     case 'retrying': {
       const r = event.retry
       if (!r) return 'Retrying'
@@ -1345,7 +1357,8 @@ export class SessionRegistry {
    *  its words as the activity instead of writing Thinking, and a phase
    *  that landed on an idle row (the eager boot's cold spawn) surfaces at
    *  the send. */
-  private phases = new Map<string, Extract<AgentEvent, { type: 'phase' }>>()
+  /** Each thread's phase, with when it began (`at`: a sleep's line counts from it). */
+  private phases = new Map<string, Extract<AgentEvent, { type: 'phase' }> & { at?: number }>()
   /** Threads with a compaction open: its start came and no outcome or
    *  settle since. The activity reads COMPACTING_WORDS meanwhile, through
    *  a mid-compaction `running` and past the provider-wait threshold. */
@@ -2303,6 +2316,8 @@ export class SessionRegistry {
    *  nudge): its harness stays, for the sweep as for reclaimIdle. */
   private holdsHarness(id: string): boolean {
     if (this.passActive.has(id) || this.passPending.has(id) || this.draining.has(id)) return true
+    // The harness runs something of the thread's own between turns (Codex's background exec session).
+    if (this.handles.get(id)?.holdsHarness?.() === true) return true
     return (this.queues.get(id)?.length ?? 0) > 0 || this.reportsDue(id) || this.nudging.has(id)
   }
 
@@ -5072,7 +5087,8 @@ export class SessionRegistry {
       const model = routed.model ?? meta.model
       const modelChanged = model !== meta.model
       if (modelChanged || reasoning !== meta.reasoning) {
-        await this.dropHandle(sessionId)
+        // An effort alone rides the next turn on a harness that takes it per turn (`liveTune`): nothing reboots.
+        if (modelChanged || BUILT_IN_DRIVERS[provider]?.liveTune !== true) await this.dropHandle(sessionId)
         if (this.closed) return { meta, handoff }
         const next = this.store.updateSession(sessionId, { model, reasoning })
         if (next) {
@@ -5093,6 +5109,8 @@ export class SessionRegistry {
    *  the Compact press and the queue do: one sent while another boots, runs or waits is that one, never a second. A
    *  claim the send did not use (it queued, or nothing went) is let go; one the queue released is its own. */
   async send(sessionId: string, text: string, opts?: SendArgs): Promise<SendOutcome> {
+    // A sound a window sent as a file is a sound from here on: its row says so and its driver reads it.
+    if (opts?.attachments?.length) opts = { ...opts, attachments: withAudioKind(opts.attachments) }
     // A marked root an older version left in a shared checkout takes nothing more, a steer into its live turn neither (R2-S4).
     if (this.legacySharedMarked(sessionId)) throw new WorkRefused(LEGACY_SHARED_MARKED)
     // A /compact while the start owed is a compaction is that one.
@@ -7398,7 +7416,9 @@ export class SessionRegistry {
   }
 
   /** Fast mode / context window / model: persist and drop the handle — the
-   *  next send boots the harness fresh (resume keeps the conversation).
+   *  next send boots the harness fresh (resume keeps the conversation). A
+   *  harness that takes its speed with each turn (`liveTune`, Codex) keeps
+   *  its process for a speed change: the next turn carries it.
    *  Mid-turn the drop waits for the turn to settle, so the stream is not
    *  cut. A model of another provider is left to send(), which switches
    *  the harness with a transcript handoff; the same provider's model
@@ -7420,10 +7440,14 @@ export class SessionRegistry {
     const model = routed && routed.provider === meta.provider ? routed.model : undefined
     const modelChanged = model !== undefined && model !== meta.model
     // Nothing moves (the card's continue already landed the model): no reboot owed.
-    const changed = modelChanged || (Object.keys(rest) as (keyof typeof rest)[]).some((k) => rest[k] !== undefined && meta[k] !== rest[k])
-    if (!changed) return
-    if (LIVE_STATUSES.has(meta.status)) this.pendingReboot.add(sessionId)
-    else await this.dropHandle(sessionId)
+    const moved = (Object.keys(rest) as (keyof typeof rest)[]).filter((k) => rest[k] !== undefined && meta[k] !== rest[k])
+    if (!modelChanged && !moved.length) return
+    // Speed alone rides the next turn on a harness that takes it per turn (`liveTune`): nothing reboots.
+    const perTurn = !modelChanged && moved.every((k) => k === 'fast' || k === 'ultrafast') && BUILT_IN_DRIVERS[meta.provider]?.liveTune === true
+    if (!perTurn) {
+      if (LIVE_STATUSES.has(meta.status)) this.pendingReboot.add(sessionId)
+      else await this.dropHandle(sessionId)
+    }
     if (opts.still && !opts.still()) return
     const next = this.store.updateSession(sessionId, modelChanged ? { ...rest, model } : rest)
     if (next) this.notifyMeta(next)
@@ -8535,9 +8559,11 @@ export class SessionRegistry {
     if (!meta || !spawned) return false
     const routed = resolveModel(meta.provider, model ?? meta.model)
     const wanted = routed.provider === meta.provider ? routed.model : (model ?? meta.model)
+    // A harness that takes the effort with each turn (`liveTune`) is never stale for it.
+    const liveTune = BUILT_IN_DRIVERS[meta.provider]?.liveTune === true
     return (
       spawned.model !== (wanted ?? null) ||
-      spawned.reasoning !== (meta.reasoning ?? null) ||
+      (!liveTune && spawned.reasoning !== (meta.reasoning ?? null)) ||
       spawned.pin !== (this.pinOf(meta)?.name ?? null)
     )
   }
@@ -8712,6 +8738,9 @@ export class SessionRegistry {
           // Drivers seed goal state from here (resume dedup, watcher init).
           session: { ...meta, goal: this.goalOf(sessionId) },
           route,
+          meta: () => this.store.getSession(sessionId) ?? null,
+          // The gateway re-points the row's account at each request; until then it is the spawn's.
+          accountOf: () => this.store.getSession(sessionId)?.account ?? current,
           emit: (event) => {
             if (this.closed) return
             // A kickoff in flight owns its outcome: the driver's idle waits for it (`startQueued`).
@@ -8882,7 +8911,7 @@ export class SessionRegistry {
     // folded onto the meta and pushed, then dropped.
     if (event.type === 'phase') {
       if (event.phase === null) this.phases.delete(sessionId)
-      else this.phases.set(sessionId, event)
+      else this.phases.set(sessionId, { ...event, at: Date.now() })
       const meta = this.row(sessionId)
       // On a row not yet in a turn (the eager boot's cold spawn) the phase
       // is kept for the send and shows nothing now.
@@ -9469,7 +9498,10 @@ export class SessionRegistry {
     ) as Record<string, unknown>
     const agentLabel = this.row(sessionId)?.title ?? 'research'
     const callId = `${sessionId}:${event.callId}`
-    if (isSearch) {
+    // A web step that opened a page (Codex's openPage, findInPage) boards its url as a fetch does.
+    const opened = isSearch && typeof input.url === 'string' ? input.url.trim() : ''
+    if (opened) this.boardUrl(root.id, sessionId, agentLabel, callId, opened, true)
+    else if (isSearch) {
       const query = typeof input.query === 'string' ? input.query.trim() : ''
       const seen = this.researchSeenOf(root.id)
       if (!query || seen.has(`q:${sessionId}:${query}`)) return
@@ -12082,6 +12114,14 @@ export class SessionRegistry {
       const said = held ? thenYourMessage(line) : line
       const since = this.awaitSince.get(session.id)?.since
       return { activity: said, statusDetail: said, busyWith: { line: said, ...(since ? { since } : {}) } }
+    }
+    // The model's own sleep: a wait by design, with its end (`until`), so nothing reads it as quiet or stuck.
+    const sleep = live ? this.phases.get(session.id) : undefined
+    if (sleep?.phase === 'sleeping') {
+      const line = phaseLine(sleep) ?? 'Waiting'
+      const said = held ? thenYourMessage(line) : line
+      const since = sleep.at
+      return { activity: said, statusDetail: said, busyWith: { line: said, ...(since ? { since, ...(sleep.sleepMs ? { until: since + sleep.sleepMs } : {}) } : {}) } }
     }
     // A command the open turn has waited on past its floor: the line it already has, and when the command began;
     // one that never started says so in place of what it would run.

@@ -93,7 +93,9 @@ export const BusySchema = z.object({
   /** The count that item's tool printed last ("428 of 1471"); never an estimate. */
   count: z.object({ done: z.number().int(), total: z.number().int() }).optional(),
   /** That item waits on a file, named here: its sign of life is the file's ("written 4m ago"). */
-  watches: z.string().optional()
+  watches: z.string().optional(),
+  /** A wait with a known end (the model's own sleep): quiet by design until then, so never stuck and never amber. */
+  until: z.number().int().optional()
 })
 export type Busy = z.infer<typeof BusySchema>
 
@@ -170,7 +172,9 @@ const blockIdentity = {
  *  thread attachments never reach the harness as files.
  *  kind 'appshot' is a window capture (M10): path is the screenshot PNG,
  *  textPath the window's accessibility text. The server expands it into a
- *  plain image + file pair before the harness sees it. */
+ *  plain image + file pair before the harness sees it.
+ *  kind 'audio' is a sound file: a Codex thread whose model lists audio
+ *  input sends it as `localAudio`; every other harness reads its path. */
 /** The project rules a thread's first message opened with, as substituted. */
 export const PreambleStampSchema = z.object({
   text: z.string(),
@@ -182,7 +186,7 @@ export const AttachmentSchema = z.object({
   path: z.string(),
   name: z.string(),
   mime: z.string().optional(),
-  kind: z.enum(['image', 'file', 'thread', 'appshot']),
+  kind: z.enum(['image', 'file', 'thread', 'appshot', 'audio']),
   /** kind 'thread': the referenced thread's session id */
   sessionId: z.string().optional(),
   /** kind 'thread': the host the thread lives on when it is not this one (its environment id) */
@@ -312,7 +316,9 @@ export type Failure = z.infer<typeof FailureSchema>
  * (`review`, `gate`, `account`), so a reader switches on `kind` and `message`
  * always reads; the phone's decoder keeps an unknown kind as `unknown(String)`.
  */
-export const NoticeKindSchema = z.enum(['review', 'gate', 'batch', 'account-gone', 'plan-build', 'away', 'limit', 'landing'])
+/** `harness`: what the harness did on its own that the thread should know (Codex moved the turn to another model, a
+ *  background command ended with its process). */
+export const NoticeKindSchema = z.enum(['review', 'gate', 'batch', 'account-gone', 'plan-build', 'away', 'limit', 'landing', 'harness'])
 export type NoticeKind = z.infer<typeof NoticeKindSchema>
 
 /** A notice of kind `away` (src/main/server/away.ts): a decision the thread
@@ -610,8 +616,10 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
   // SessionMeta.activity and drops the event; null clears it.
   z.object({
     type: z.literal('phase'),
-    phase: z.enum(['cli-starting', 'initializing', 'waiting-provider', 'retrying']).nullable(),
+    phase: z.enum(['cli-starting', 'initializing', 'waiting-provider', 'retrying', 'sleeping']).nullable(),
     detail: z.string().optional(),
+    /** 'sleeping': how long the model's own sleep lasts (Codex's `sleep` item, the `clock.sleep` tool) */
+    sleepMs: z.number().optional(),
     /** the CLI's own retry: which attempt, how long it waits, why */
     retry: z.object({ attempt: z.number(), delayMs: z.number(), reason: z.string().optional() }).optional()
   }),
@@ -627,7 +635,9 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
     /** claude: the checker's last verdict ("tests still failing") */
     reason: z.string().optional(),
     /** the model set/changed the goal itself (codex create_goal/update_goal) */
-    byModel: z.boolean().optional()
+    byModel: z.boolean().optional(),
+    /** codex: the goal waits short of done, blocked or out of usage or budget */
+    held: z.enum(['blocked', 'usageLimited', 'budgetLimited']).optional()
   }),
 
   // A plan handed off: the planning thread's quiet record of the
@@ -659,7 +669,8 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
     type: z.literal('error'),
     message: z.string(),
     stopped: z.boolean().optional(),
-    limit: z.object({ window: LimitWindowSchema }).optional(),
+    /** `resetsAt`: when the spent window lifts, epoch ms, where the harness said so (Codex's newest snapshot). */
+    limit: z.object({ window: LimitWindowSchema, resetsAt: z.number().optional() }).optional(),
     /** The host's verdict on a failure (never on a stop or a wind-down note). */
     failure: FailureSchema.optional()
   }),

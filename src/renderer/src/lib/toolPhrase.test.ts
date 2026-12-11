@@ -74,6 +74,12 @@ describe("sentenceName", () => {
 });
 
 describe("toolPhrase", () => {
+  it("a web step says what it did: searched, opened a page, found words in one", () => {
+    expect(toolPhrase(call("web_search", { query: "codex 0.177" }), CWD)).toBe("Searched the web for codex 0.177");
+    expect(toolPhrase(call("web_search", { url: "https://developers.openai.com/codex" }), CWD)).toBe("Opened developers.openai.com");
+    expect(toolPhrase(call("web_search", { url: "https://developers.openai.com/codex", pattern: "sleep" }), CWD, true)).toBe("Finding 'sleep' in developers.openai.com");
+  });
+
   it("reads, writes, edits and patches name the file by its basename", () => {
     expect(toolPhrase(call("Read", { file_path: `${CWD}/src/lib/paths.ts` }), CWD)).toBe(
       "Read paths.ts",

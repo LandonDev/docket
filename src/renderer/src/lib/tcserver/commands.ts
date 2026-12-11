@@ -113,6 +113,7 @@ export async function toServerAttachments(
         sessionId && needsUpload(original, environmentId)
           ? await uploadAttachment(environmentId, sessionId, original)
           : original;
+      // A sound goes as a file with its mime, which every host takes; a host that knows the `audio` kind stamps it.
       const kind = a.kind === "image" ? "image" : "file";
       if (a.path) {
         const mime = a.mimeType ? { mime: a.mimeType } : {};

@@ -693,6 +693,20 @@ function settledParts(block: Block, cwd: string | undefined, live: boolean): Phr
       }
     }
     case "web": {
+      // A web step that opened a page, or found words in one (Codex's openPage and findInPage).
+      const page = str(inputOf(block).url);
+      if (page) {
+        const pattern = str(inputOf(block).pattern);
+        let host = "a page";
+        try {
+          host = new URL(page).hostname;
+        } catch {
+          // not a url: "a page"
+        }
+        return pattern
+          ? { verb: live ? "Finding" : "Found", object: `'${trim(pattern, 24)}' in ${host}`, title: page }
+          : { verb: live ? "Opening" : "Opened", object: host, title: page };
+      }
       const q = str(inputOf(block).query) || block.tool?.preview?.query || "";
       return q
         ? { verb: live ? "Searching the web for" : "Searched the web for", object: trim(q, 32), title: q }
