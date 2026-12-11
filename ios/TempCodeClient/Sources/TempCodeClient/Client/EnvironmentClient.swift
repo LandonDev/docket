@@ -1531,8 +1531,10 @@ public final class EnvironmentClient {
             accounts.apply(value.snapshot, now: Int(Date().timeIntervalSince1970 * 1000))
         case .liveEdits(let value):
             ingress.take(.liveEdits(value.items))
-        case .hostDevices, .hostLog, .macBridgeFar:
-            extras.applyPush(push) // iOS 21: devices and the deploy log; D1a: asks on his other computers (Client/HostExtras.swift)
+        case .hostDevices, .hostLog, .macBridgeFar, .hosts, .hostsOrder:
+            // iOS 21: devices and the deploy log; D1a: asks on his other computers; J2: host facts and his order, heard
+            // once the Computers list asked `hosts.facts` (Client/HostExtras.swift)
+            extras.applyPush(push)
         case .batch(let value):
             applyBatch(value.state) // iOS 16: a master's batch, coalesced (Client/Batches.swift)
         case .batchDelta(let value):
@@ -1559,8 +1561,6 @@ public final class EnvironmentClient {
             computersFailure = nil
         case .queue, .builds, .macBridgeHeld, .unknown:
             break
-        case .hosts, .hostsOrder:
-            break // host facts and his order go only to a socket that asked hosts.facts, and the phone does not ask
         case .copiesHeld:
             break // copies held for his press go to that computer's own windows alone
         }

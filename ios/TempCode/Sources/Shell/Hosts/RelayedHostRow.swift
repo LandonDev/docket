@@ -3,26 +3,32 @@ import TempCodeClient
 import TempCodeContract
 
 /// A computer reached through another, under its carrier's row in Settings →
-/// Computers, in Home's anatomy (`ComputerRow`): the glyph, the name, "through
-/// <carrier>, <presence>" in the meta step, the lane's dot at the end; its id is on its detail alone.
+/// Computers, in Home's anatomy (`ComputerRow`): the glyph, the name, its
+/// sentence (`ComputerSentence`, as every computer row says it) in the meta
+/// step, the lane's dot at the end; its carrier and id are on its page alone.
 /// Nothing here waits on the person: no swipe, no menu (there is nothing to
 /// pair again or forget; the carrier's Forget takes it along).
 struct RelayedHostRow: View {
     let client: EnvironmentClient
-    let carrierName: String
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        // Read here, in the body, so a presence change re-renders the line at once.
-        let presence = client.presence
-        let lockedSince = client.stateSince
+        let entry = fleetSource(model.registry)?.extras.fleet.hosts?[client.environment.id]
+        let facts = ComputerSentence.facts(state: client.hostState, entry: entry, time: { RelayWords.since(Int($0), now: .now) })
         ComputerRow(client: client) {
-            PresenceLine { now in
-                guard let presence else { return "through \(carrierName)" }
-                return RelayWords.subline(presence, carrierName: carrierName, lockedSince: lockedSince, now: now)
+            ZStack(alignment: .leading) {
+                if !facts.isEmpty {
+                    ComputerSentenceLine(facts: facts)
+                        .id(facts)
+                        .swapTransition()
+                }
             }
         } trailing: {
-            EmptyView()
+            if let end = ComputerSentence.end(entry) {
+                Text(end).textStep(.meta).lineLimit(1).fixedSize()
+            }
         }
+        .animation(Motion.crossFade, value: facts)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("relayed-row")
     }
@@ -76,7 +82,10 @@ struct RelayedHostDetailView: View {
                 SectionNote("Reached through \(carrier.name) while \(environment.name) is awake and linked to it.")
             }
 
-            // 2. Computer: its facts. The name is the computer's own hostname, so it is not edited here.
+            // 2. Updates, Sync and Load, as the box knows them (FleetSections.swift, plan two's J2).
+            ComputerFleetSections(client: client)
+
+            // 3. Computer: its facts. The name is the computer's own hostname, so it is not edited here.
             Section {
                 PageRow("Name", value: environment.name)
                     .tcRow(.ruled)
@@ -107,6 +116,7 @@ struct RelayedHostDetailView: View {
             }
         }
         .tcList()
+        .task { await client.extras.run(.apps) }
     }
 
     /// The presence row's build first (the carrier's view of the host), else the lane's own hello.

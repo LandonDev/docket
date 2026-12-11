@@ -26,12 +26,6 @@ private func held(reason: MacBridgeHeld.Reason, position: Int) -> MacBridgeHeld 
 private func call(kind: MacBridgeCall.Kind, status: MacBridgeCall.Status, command: String? = nil, argv: [String]? = nil, path: String? = nil, createdAt: Int = 0) -> MacBridgeCall {
     MacBridgeCall(id: "\(kind)-\(status)-\(createdAt)", environmentId: "env_box", hostName: "box", sessionId: "s1", threadTitle: "t", kind: kind, method: .macRun, command: command, argv: argv, cwd: nil, path: path, status: status, held: nil, interactive: nil, createdAt: createdAt)
 }
-private func harness(running: Bool = false, error: String? = nil, syncedAt: Int? = nil, files: Int? = nil, sets: [String: Int]? = nil, connected: Bool = true) -> HarnessEnvironmentStatus {
-    HarnessEnvironmentStatus(id: "env_box", name: "box", connected: connected, running: running, files: files, sets: sets, syncedAt: syncedAt, lastAttemptAt: nil, error: error)
-}
-private func memory(running: Bool = false, error: String? = nil, syncedAt: Int? = nil, files: Int? = nil, conflicts: Int = 0, connected: Bool = true) -> MemoryEnvironmentStatus {
-    MemoryEnvironmentStatus(id: "env_box", name: "box", connected: connected, running: running, files: files, syncedAt: syncedAt, lastAttemptAt: nil, error: error, conflicts: conflicts)
-}
 private func environment(caps: [Capability]) -> PairedEnvironment {
     PairedEnvironment(id: "env_test", name: "box", origin: URL(string: "https://box.example")!, caps: caps, keyId: "K1", keyName: "iphone", addedAt: 0)
 }
@@ -292,37 +286,6 @@ struct MacBridgeWordsTests {
     }
 }
 
-@Suite("SyncWords")
-struct SyncWordsTests {
-    @Test func `harnessLine: running, error, never, synced with sets, not connected`() {
-        #expect(SyncWords.harnessLine(harness(running: true), now: now) == "Agent settings: syncing…")
-        #expect(SyncWords.harnessLine(harness(error: "link down"), now: now) == "Agent settings: link down")
-        #expect(SyncWords.harnessLine(harness(error: "link down", syncedAt: Int(now) - 120_000), now: now) == "Agent settings: link down (last synced 2m ago)")
-        #expect(SyncWords.harnessLine(harness(), now: now) == "Agent settings: never synced")
-        #expect(SyncWords.harnessLine(harness(connected: false), now: now) == "Agent settings: never synced")
-        #expect(SyncWords.harnessLine(harness(syncedAt: Int(now) - 120_000, files: 143, sets: ["Claude skills": 80, "Codex hooks": 1, "Agents": 0]), now: now) == "Agent settings: 143 files (Claude skills 80, Codex hooks 1), synced 2m ago")
-        #expect(SyncWords.harnessLine(harness(syncedAt: Int(now) - 10_000, files: 1, connected: false), now: now) == "Agent settings: 1 file, synced just now")
-    }
-
-    @Test func `memoryLine: running, error, never, synced with conflicts`() {
-        #expect(SyncWords.memoryLine(memory(running: true), now: now) == "Agents’ memory: syncing…")
-        #expect(SyncWords.memoryLine(memory(error: "refused"), now: now) == "Agents’ memory: refused")
-        #expect(SyncWords.memoryLine(memory(connected: false), now: now) == "Agents’ memory: never synced")
-        #expect(SyncWords.memoryLine(memory(syncedAt: Int(now) - 120_000, files: 61, conflicts: 1), now: now) == "Agents’ memory: 61 files, synced 2m ago, 1 conflict")
-        #expect(SyncWords.memoryLine(memory(syncedAt: Int(now) - 7_200_000, files: 61, conflicts: 3), now: now) == "Agents’ memory: 61 files, synced 2h ago, 3 conflicts")
-    }
-
-    @Test func `conflictLine, ago, the conflicts title and the footer`() {
-        #expect(SyncWords.conflictLine(MemoryConflict(path: "/x", of: "notes.md", host: "box", at: Int(now) - 7_200_000), now: now) == "box's copy, 2h ago")
-        #expect(SyncWords.ago(now - 1_000, now: now) == "just now")
-        #expect(SyncWords.ago(now - 180_000, now: now) == "3m ago")
-        #expect(SyncWords.conflictsTitle(1) == "1 conflict copy")
-        #expect(SyncWords.conflictsTitle(3) == "3 conflict copies")
-        #expect(SyncWords.footer(enabled: false, skipped: 0) == "Sync is off on this computer.")
-        #expect(SyncWords.footer(enabled: true, skipped: 2) == "Skills, commands, hooks and settings go from the Mac to the other computers; memory crosses both ways, the newer copy wins. 2 files stay on this computer (over 16 MB, a symlink out of reach, or a macOS binary).")
-    }
-}
-
 @Suite("HostExtrasAccess and FooterLines")
 struct HostExtrasAccessTests {
     @Test func `each control's need and reason`() {
@@ -331,7 +294,9 @@ struct HostExtrasAccessTests {
         #expect(HostExtrasAccess.deviceActions.needs == .operate)
         #expect(HostExtrasAccess.macStop.needs == .operate)
         #expect(HostExtrasAccess.deploy.reason == "Updating needs a key that may manage it.")
-        #expect(HostExtrasAccess.sync.reason == "Reading the sync state needs a key that may manage it.")
+        #expect(HostExtrasAccess.sync.reason == "Syncing needs a key that may manage it.")
+        #expect(HostExtrasAccess.update.needs == .admin)
+        #expect(HostExtrasAccess.update.reason == "Updating needs a key that may manage it.")
         #expect(HostExtrasAccess.deviceActions.reason == "Shutting down or deleting a simulator needs a key that may run threads.")
         #expect(HostExtrasAccess.macStop.reason == "Stopping a command needs a key that may run threads on the Mac.")
     }
@@ -340,9 +305,9 @@ struct HostExtrasAccessTests {
         let read = environment(caps: [.read])
         let operate = environment(caps: [.read, .operate])
         let admin = environment(caps: [.read, .operate, .approve, .admin])
-        #expect(HostExtrasAccess.allCases.map { $0.allowed(read) } == [false, false, false, false])
-        #expect(HostExtrasAccess.allCases.map { $0.allowed(operate) } == [false, false, true, true])
-        #expect(HostExtrasAccess.allCases.map { $0.allowed(admin) } == [true, true, true, true])
+        #expect(HostExtrasAccess.allCases.map { $0.allowed(read) } == [false, false, false, false, false, false])
+        #expect(HostExtrasAccess.allCases.map { $0.allowed(operate) } == [false, false, false, true, true, false])
+        #expect(HostExtrasAccess.allCases.map { $0.allowed(admin) } == [true, true, true, true, true, true])
     }
 
     @Test func `footer lines join two sentences and wrap a third to a second line`() {

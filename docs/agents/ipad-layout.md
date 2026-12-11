@@ -374,4 +374,6 @@ and Pencil beyond what the system gives.
 - The 11-inch and mini sizes, real Split View and Slide Over.
 - Speed under the pad (`perf` with `TC_PAD`).
 - The Duo's set after this build.
+- The Computers list and a computer's page with plan two's J2 sections (Updates, Sync, Load; Update All… and Sync
+  All in the bar's secondary actions): the same views at `.page` measure, not yet shot on the desk.
 - A real iPad.

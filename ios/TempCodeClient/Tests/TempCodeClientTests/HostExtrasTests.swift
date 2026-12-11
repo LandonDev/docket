@@ -88,6 +88,11 @@ private func deployStatus(_ phase: String, exit: String = "null") -> String {
 
 private let forbiddenDeploy = "forbidden: host.deployStatus needs admin"
 
+/// A computer as `hosts.facts` answers it, running `threads`.
+private func fleetHost(_ id: String, threads: Int) -> String {
+    #"{"environmentId":"\#(id)","name":"Mac mini","platform":"darwin","link":"up","since":1,"screen":"unlocked","power":"awake","lastSeenAt":1,"build":null,"kind":"own","facts":{"threads":{"at":1,"running":\#(threads),"waiting":0,"cap":8,"free":6}}}"#
+}
+
 /// Set when a poll loop returned on its own.
 @MainActor
 private final class Flag {
@@ -228,40 +233,68 @@ private final class Flag {
         _ = run
     }
 
-    @Test func `syncNow syncs harness and memory for the peer and lands the answers`() async throws {
-        let rig = try ExtrasRig(caps: [.read, .admin])
-        let fake = await rig.open(caps: ["read", "admin"])
-        let sync = Task { try await rig.extras.syncNow(environmentId: "env_box") }
-        let harness = try #require(await rig.request(fake, "harness.sync"))
-        let memory = try #require(await rig.request(fake, "memory.sync"))
-        #expect(harness.params == .object(["environmentId": .string("env_box")]))
-        #expect(memory.params == .object(["environmentId": .string("env_box")]))
-        #expect(rig.extras.sync.syncing == ["env_box"])
-        fake.answer(id: harness.id, result: #"{"enabled":true,"skipped":0,"environments":[{"id":"env_box","name":"box","connected":true,"running":false,"files":143,"sets":null,"syncedAt":5,"lastAttemptAt":5,"error":null}],"pathMap":{"roots":{},"prefixes":{}}}"#)
-        fake.answer(id: memory.id, result: #"{"enabled":true,"skipped":0,"environments":[],"conflicts":[]}"#)
-        try await sync.value
-        #expect(rig.extras.sync.harness?.environments.first?.files == 143)
-        #expect(rig.extras.sync.memory?.enabled == true)
-        #expect(rig.extras.sync.syncing.isEmpty)
-        #expect(rig.extras.syncLoaded)
-    }
-
-    @Test func `a sync read the key may not make marks the section forbidden and stops`() async throws {
+    @Test func `the fleet poll reads facts, sync and wants together, and the hosts push moves one computer`() async throws {
         let rig = try ExtrasRig(caps: [.read])
         let fake = await rig.open(caps: ["read"])
-        let finished = Flag()
-        let run = Task {
-            await rig.extras.run(.sync)
-            finished.on = true
-        }
-        let harness = try #require(await rig.request(fake, "harness.status"))
-        let memory = try #require(await rig.request(fake, "memory.status"))
-        fake.refuse(id: harness.id, error: "forbidden: harness.status needs admin")
-        fake.refuse(id: memory.id, error: "forbidden: memory.status needs admin")
-        #expect(await rig.wait { finished.on })
-        #expect(rig.extras.sync.forbidden)
-        #expect(rig.extras.syncLoaded)
-        _ = run
+        let run = Task { await rig.extras.run(.fleet) }
+        let facts = try #require(await rig.request(fake, "hosts.facts"))
+        let sync = try #require(await rig.request(fake, "sync.status"))
+        let wants = try #require(await rig.request(fake, "fleet.wants"))
+        fake.answer(id: facts.id, result: #"{"hosts":[\#(fleetHost("env_mini", threads: 2))],"order":["env_mini"]}"#)
+        fake.answer(id: sync.id, result: #"{"computers":[{"environmentId":"env_mini","name":"Mac mini","link":"up","records":[{"kind":"memory","host":"env_mini","state":"behind","at":5,"tried":5,"pending":3,"detail":null}]}]}"#)
+        fake.answer(id: wants.id, result: #"{"wants":{"env_mini":{"id":"w1","docket":{"when":"idle"},"at":1}},"holds":[]}"#)
+        #expect(await rig.wait { rig.extras.fleet.wants != nil && rig.extras.fleet.sync != nil && rig.extras.fleet.hosts != nil })
+        #expect(rig.extras.fleet.hosts?["env_mini"]?.facts.threads?.running == 2)
+        #expect(rig.extras.fleet.order == ["env_mini"])
+        #expect(rig.extras.fleet.sync?["env_mini"]?.records.first?.pending == 3)
+        #expect(rig.extras.fleet.wants?.wants["env_mini"]?.docket?.when == .idle)
+        fake.deliver(#"{"push":"hosts","host":\#(fleetHost("env_mini", threads: 5))}"#)
+        #expect(await rig.wait { rig.extras.fleet.hosts?["env_mini"]?.facts.threads?.running == 5 })
+        fake.deliver(#"{"push":"hosts-order","order":["env_box","env_mini"]}"#)
+        #expect(await rig.wait { rig.extras.fleet.order == ["env_box", "env_mini"] })
+        run.cancel()
+    }
+
+    @Test func `Sync all and a computer's Sync now name the host or none; updates need an admin key`() async throws {
+        let rig = try ExtrasRig(caps: [.read, .admin])
+        let fake = await rig.open(caps: ["read", "admin"])
+        let all = Task { try await rig.extras.syncNow() }
+        let first = try #require(await rig.request(fake, "sync.now"))
+        #expect(first.params == .object([:]))
+        #expect(rig.extras.fleet.syncingAll)
+        fake.answer(id: first.id, result: #"{"computers":[]}"#)
+        try await all.value
+        #expect(!rig.extras.fleet.syncingAll)
+        let one = Task { try await rig.extras.syncNow(host: "env_mini") }
+        let second = try #require(await rig.request(fake, "sync.now", count: 2))
+        #expect(second.params == .object(["host": .string("env_mini")]))
+        #expect(rig.extras.fleet.syncing == ["env_mini"])
+        fake.answer(id: second.id, result: #"{"computers":[]}"#)
+        try await one.value
+        let update = Task { try await rig.extras.runUpdate([.init(environmentId: "env_mini", docket: .init(when: .now))]) }
+        let run = try #require(await rig.request(fake, "fleet.update.run"))
+        #expect(run.params == .object(["targets": .array([.object(["environmentId": .string("env_mini"), "docket": .object(["when": .string("now")])])])]))
+        fake.answer(id: run.id, result: #"{"wants":{"env_mini":{"id":"w2","docket":{"when":"now"},"at":2}},"holds":[]}"#)
+        try await update.value
+        #expect(rig.extras.fleet.wants?.wants["env_mini"]?.id == "w2")
+
+        let reader = try ExtrasRig(caps: [.read])
+        _ = await reader.open(caps: ["read"])
+        await #expect(throws: ActionError.self) { try await reader.extras.runUpdate([.init(environmentId: "env_mini")]) }
+        await #expect(throws: ActionError.self) { try await reader.extras.syncNow() }
+    }
+
+    @Test func `the apps poll reads doctor.get with updates`() async throws {
+        let rig = try ExtrasRig(caps: [.read])
+        let fake = await rig.open(caps: ["read"])
+        let run = Task { await rig.extras.run(.apps) }
+        let doctor = try #require(await rig.request(fake, "doctor.get"))
+        #expect(doctor.params == .object(["updates": .bool(true)]))
+        fake.answer(id: doctor.id, result: #"{"claude":{"found":true,"version":"2.1.280","update":{"installer":"bundled","behind":false,"canUpdate":false}},"codex":{"found":false},"java":{"found":true,"jdtls":false},"loop":{}}"#)
+        #expect(await rig.wait { rig.extras.apps != nil })
+        #expect(rig.extras.apps?.claude?.version == "2.1.280")
+        #expect(rig.extras.apps?.codex?.found == false)
+        run.cancel()
     }
 
     @Test func `a closed session drops what it held: the log is followed again and the watch renewed on the next round`() async throws {

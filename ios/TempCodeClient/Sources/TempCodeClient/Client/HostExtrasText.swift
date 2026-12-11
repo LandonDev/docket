@@ -2,12 +2,12 @@ import Foundation
 import TempCodeContract
 
 /// The words and the arithmetic of the host detail's Activity sections
-/// (Build, Mac bridge, Devices, Sync), pure, so the phone and the desktop say
+/// (Build, Mac bridge, Devices), pure, so the phone and the desktop say
 /// the same thing and every sentence here has a test. Ports of the desktop's
 /// own functions: src/shared/deployDrift.ts, src/renderer/src/lib/hostJobCard.ts,
-/// contract-hostdevices.ts, contract-macbridge.ts, surfaces/MacBridgeSettings.tsx,
-/// surfaces/harnessLine.ts and memoryLine.ts. Value code; nothing here touches
-/// the main actor.
+/// contract-hostdevices.ts, contract-macbridge.ts, surfaces/MacBridgeSettings.tsx.
+/// Value code; nothing here touches the main actor. The fleet's words (the
+/// sentence, updates, sync) are FleetWords.swift.
 
 // MARK: - Build: master's release and the drift
 
@@ -435,86 +435,20 @@ public enum MacBridgeWords {
     }
 }
 
-// MARK: - Sync
-
-public enum SyncWords {
-    /// The harness line (harnessLine.ts): syncing, the error, never, or files
-    /// and when. Whether the peer is connected is the row's to say, once.
-    public static func harnessLine(_ env: HarnessEnvironmentStatus, now: Double) -> String {
-        if env.running { return "Agent settings: syncing…" }
-        if let error = env.error, !error.isEmpty {
-            let last = env.syncedAt.map { " (last synced \(ago(Double($0), now: now)))" } ?? ""
-            return "Agent settings: \(error)\(last)"
-        }
-        guard let syncedAt = env.syncedAt else {
-            return "Agent settings: never synced"
-        }
-        let files = env.files ?? 0
-        return "Agent settings: \(files) \(files == 1 ? "file" : "files")\(setsLine(env.sets)), synced \(ago(Double(syncedAt), now: now))"
-    }
-
-    /// " (Claude skills 80, Codex hooks 1)": the sets with files, in the sender's order; nothing for an older sender.
-    public static func setsLine(_ sets: [String: Int]?) -> String {
-        guard let sets else { return "" }
-        let parts = sets.sorted { $0.key < $1.key }.filter { $0.value > 0 }.map { "\($0.key) \($0.value)" }
-        return parts.isEmpty ? "" : " (\(parts.joined(separator: ", ")))"
-    }
-
-    /// The memory line (memoryLine.ts); like the harness line, it leaves the connection to the row.
-    public static func memoryLine(_ env: MemoryEnvironmentStatus, now: Double) -> String {
-        if env.running { return "Agents’ memory: syncing…" }
-        if let error = env.error, !error.isEmpty {
-            let last = env.syncedAt.map { " (last synced \(ago(Double($0), now: now)))" } ?? ""
-            return "Agents’ memory: \(error)\(last)"
-        }
-        guard let syncedAt = env.syncedAt else {
-            return "Agents’ memory: never synced"
-        }
-        let files = env.files ?? 0
-        let conflicts = env.conflicts > 0 ? ", \(env.conflicts) \(env.conflicts == 1 ? "conflict" : "conflicts")" : ""
-        return "Agents’ memory: \(files) \(files == 1 ? "file" : "files"), synced \(ago(Double(syncedAt), now: now))\(conflicts)"
-    }
-
-    /// "box's copy, 2h ago".
-    public static func conflictLine(_ conflict: MemoryConflict, now: Double) -> String {
-        "\(conflict.host)'s copy, \(ago(Double(conflict.at), now: now))"
-    }
-
-    /// `TimeFormat.ago` as a phrase: "just now", "3m ago", "Oct 3".
-    public static func ago(_ at: Double, now: Double) -> String {
-        let text = TimeFormat.ago(Int(at), now: Date(timeIntervalSince1970: now / 1000))
-        if text == "now" || text.isEmpty { return "just now" }
-        return text.last?.isNumber == false ? "\(text) ago" : text
-    }
-
-    /// "3 conflict copies".
-    public static func conflictsTitle(_ count: Int) -> String {
-        "\(count) conflict \(count == 1 ? "copy" : "copies")"
-    }
-
-    /// The section's footer: the one-sentence rule when sync is on, else that it is off, and what stayed behind.
-    public static func footer(enabled: Bool, skipped: Int) -> String {
-        let base = enabled
-            ? "Skills, commands, hooks and settings go from the Mac to the other computers; memory crosses both ways, the newer copy wins."
-            : "Sync is off on this computer."
-        guard skipped > 0 else { return base }
-        return "\(base) \(skipped) \(skipped == 1 ? "file stays" : "files stay") on this computer (over 16 MB, a symlink out of reach, or a macOS binary)."
-    }
-}
-
 // MARK: - What a key may do here
 
 /// Which key a section's control needs, and the sentence shown when the key lacks it.
 public enum HostExtrasAccess: Sendable, Hashable, CaseIterable {
     case deploy
     case sync
+    case update
     case deviceActions
     case macStop
     case farAnswer
 
     public var needs: Capability {
         switch self {
-        case .deploy, .sync: .admin
+        case .deploy, .sync, .update: .admin
         case .deviceActions, .macStop: .operate
         case .farAnswer: .approve
         }
@@ -523,7 +457,8 @@ public enum HostExtrasAccess: Sendable, Hashable, CaseIterable {
     public var reason: String {
         switch self {
         case .deploy: "Updating needs a key that may manage it."
-        case .sync: "Reading the sync state needs a key that may manage it."
+        case .sync: "Syncing needs a key that may manage it."
+        case .update: "Updating needs a key that may manage it."
         case .deviceActions: "Shutting down or deleting a simulator needs a key that may run threads."
         case .macStop: "Stopping a command needs a key that may run threads on the Mac."
         case .farAnswer: "Answering an ask needs a key that may approve."

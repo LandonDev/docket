@@ -4,8 +4,9 @@ import TempCodeContract
 
 /// What the host detail's Activity sections read about one host (iOS thread
 /// 21): its devices (when it is a Mac, or the Macs linked to it), the deploy
-/// job and its log, the harness and memory sync lines, and, on a Mac, the Mac
-/// bridge's calls past the prompt. One per `EnvironmentClient`, built from its
+/// job and its log, its agent apps, and, on a Mac, the Mac bridge's calls past
+/// the prompt. On the box's client it also holds the fleet (plan two's J2):
+/// every computer's facts, its sync records and the open update wants. One per `EnvironmentClient`, built from its
 /// socket, so it needs nothing else of the client.
 ///
 /// Nothing polls on its own: a view runs `run(_:)` from `.task` while it is on
@@ -24,8 +25,10 @@ public final class HostExtras {
         case deploy
         /// `macBridge.activity` (a Mac's client).
         case macBridge
-        /// `harness.status` and `memory.status`.
-        case sync
+        /// `hosts.facts`, `sync.status` and `fleet.wants` (the box's client): the Computers list and every page.
+        case fleet
+        /// `doctor.get { updates }`: this computer's agent apps.
+        case apps
         /// `macBridge.far.list`: asks on his other computers this key may answer (a box's client; lane D1a).
         case farAsks
     }
@@ -37,7 +40,10 @@ public final class HostExtras {
     public nonisolated static let devicesStaleMs: Double = 45_000
     public nonisolated static let deployEveryMs: Double = 5_000
     public nonisolated static let macBridgeEveryMs: Double = 5_000
-    public nonisolated static let syncEveryMs: Double = 15_000
+    /// The facts move by the `hosts` push; the sync records and the wants are asked again this often.
+    public nonisolated static let fleetEveryMs: Double = 15_000
+    /// Reading the agent apps asks each vendor for its newest version: once a minute is plenty.
+    public nonisolated static let appsEveryMs: Double = 60_000
     /// The box pushes each change; the list is asked again this often in case a push was lost.
     public nonisolated static let farAsksEveryMs: Double = 30_000
     /// While the socket is not open a loop looks again this often and sends nothing.
@@ -73,14 +79,19 @@ public final class HostExtras {
         public init() {}
     }
 
-    /// The harness and memory sync as this host reports them.
-    public struct SyncState: Sendable, Hashable {
-        public var harness: HarnessSyncStatus?
-        public var memory: MemorySyncStatus?
-        /// The key may not read it (admin); the section says why.
-        public var forbidden = false
+    /// The fleet as the box answers it: each computer's facts, kept fresh by the `hosts` push, its sync records, and
+    /// the open update wants and the versions held.
+    public struct FleetState: Sendable, Hashable {
+        /// `hosts.facts` by environment id; nil before the first answer.
+        public var hosts: [String: HostEntry]?
+        /// His order of computers (environment ids, first is first).
+        public var order: [String] = []
+        /// `sync.status` by environment id; nil before the first answer.
+        public var sync: [String: SyncComputer]?
+        public var wants: FleetWantsAnswer?
         public var error: String?
-        /// Peers a Sync now is out for.
+        /// A Sync now is out: for every computer (`all`), or for these.
+        public var syncingAll = false
         public var syncing: Set<String> = []
 
         public init() {}
@@ -95,9 +106,10 @@ public final class HostExtras {
     public private(set) var deployForbidden = false
     public private(set) var deployError: String?
     public private(set) var log = DeployLog()
-    public private(set) var sync = SyncState()
-    /// Whether `sync` holds an answer (or a refusal) yet.
-    public private(set) var syncLoaded = false
+    public private(set) var fleet = FleetState()
+    /// `doctor.get`'s agent apps; nil before the first answer.
+    public private(set) var apps: DoctorApps?
+    public private(set) var appsError: String?
     public private(set) var macBridge: MacBridgeActivity?
     public private(set) var macBridgeForbidden = false
     public private(set) var macBridgeError: String?
@@ -138,9 +150,14 @@ public final class HostExtras {
 
     // MARK: - pushes
 
-    /// `host.devices` and `host-log`; everything else is the client's.
+    /// `host.devices`, `host-log`, `hosts` and `hosts-order`; everything else is the client's.
     public func applyPush(_ push: ServerPush) {
         switch push {
+        case .hosts(let value):
+            // Only a socket that asked `hosts.facts` hears it; an entry it did not list yet joins at the end.
+            fleet.hosts?[value.host.environmentId] = value.host
+        case .hostsOrder(let value):
+            fleet.order = value.order
         case .hostDevices(let value):
             land(value.report)
         case .macBridgeFar(let value):
@@ -187,7 +204,8 @@ public final class HostExtras {
         case .devices: devicesEveryMs
         case .deploy: deployEveryMs
         case .macBridge: macBridgeEveryMs
-        case .sync: syncEveryMs
+        case .fleet: fleetEveryMs
+        case .apps: appsEveryMs
         case .farAsks: farAsksEveryMs
         }
     }
@@ -215,9 +233,12 @@ public final class HostExtras {
         case .macBridge:
             await refreshMacBridge()
             return !macBridgeForbidden
-        case .sync:
-            await refreshSync()
-            return !sync.forbidden
+        case .fleet:
+            await refreshFleet()
+            return true
+        case .apps:
+            await refreshApps()
+            return true
         case .farAsks:
             await refreshFarAsks()
             return !farAsksForbidden
@@ -300,13 +321,33 @@ public final class HostExtras {
         farAsks?.removeAll { $0.computer == ask.computer && $0.request.id == ask.request.id }
     }
 
-    public func refreshSync() async {
+    /// The three reads side by side; one that fails keeps what the last one said, and the first failure is the error.
+    public func refreshFleet() async {
         let socket = self.socket
-        async let harness = Self.attempt { try await socket.request(Methods.HarnessStatus.self, .init()) }
-        async let memory = Self.attempt { try await socket.request(Methods.MemoryStatus.self, .init()) }
-        let (h, m) = await (harness, memory)
+        async let hosts = Self.attempt { try await socket.request(Methods.HostsFacts.self, .init()) }
+        async let sync = Self.attempt { try await socket.request(Methods.SyncStatus.self, .init()) }
+        async let wants = Self.attempt { try await socket.request(Methods.FleetWants.self, .init()) }
+        let (h, s, w) = await (hosts, sync, wants)
         guard !Task.isCancelled else { return }
-        land(harness: h, memory: m)
+        var next = fleet
+        if case .success(let answer) = h {
+            next.hosts = Dictionary(answer.hosts.map { ($0.environmentId, $0) }, uniquingKeysWith: { _, last in last })
+            next.order = answer.order
+        }
+        if case .success(let answer) = s { next.sync = Self.byComputer(answer) }
+        if case .success(let answer) = w { next.wants = answer }
+        next.error = [h.failure, s.failure, w.failure].compactMap { $0 }.first?.message
+        fleet = next
+    }
+
+    public func refreshApps() async {
+        do {
+            apps = try await call(Methods.DoctorGet.self, .init(updates: true))
+            appsError = nil
+        } catch {
+            if Task.isCancelled { return }
+            appsError = error.message
+        }
     }
 
     // MARK: - actions
@@ -342,21 +383,25 @@ public final class HostExtras {
         _ = try await call(Methods.HostDeviceOpenXcode.self, .init(environmentId: mac))
     }
 
-    /// `harness.sync` and `memory.sync` for one peer, each only when its side
-    /// is on; the answers are the fresh status.
-    public func syncNow(environmentId: String) async throws {
+    /// `sync.now` on the box: one computer's legs (`host`), or every computer's (Sync all). The answer is the fresh
+    /// records; the other computers report through their facts and the next read.
+    public func syncNow(host: String? = nil) async throws {
         try gate(.sync)
-        sync.syncing.insert(environmentId)
-        defer { sync.syncing.remove(environmentId) }
-        let socket = self.socket
-        let harnessOn = sync.harness?.enabled ?? true
-        let memoryOn = sync.memory?.enabled ?? true
-        async let harness = Self.attempt(if: harnessOn) { try await socket.request(Methods.HarnessSync.self, .init(environmentId: environmentId)) }
-        async let memory = Self.attempt(if: memoryOn) { try await socket.request(Methods.MemorySync.self, .init(environmentId: environmentId)) }
-        let (h, m) = await (harness, memory)
-        land(harness: h, memory: m)
-        if case .failure(let error)? = h { throw error }
-        if case .failure(let error)? = m { throw error }
+        if let host { fleet.syncing.insert(host) } else { fleet.syncingAll = true }
+        defer { if let host { fleet.syncing.remove(host) } else { fleet.syncingAll = false } }
+        fleet.sync = Self.byComputer(try await call(Methods.SyncNow.self, .init(host: host)))
+    }
+
+    /// `fleet.update.run`: his press of Update all… or a page's Update…; the answer is the wants as written.
+    public func runUpdate(_ targets: [Methods.FleetUpdateRun.Params.Target]) async throws {
+        try gate(.update)
+        fleet.wants = try await call(Methods.FleetUpdateRun.self, .init(targets: targets))
+    }
+
+    /// `fleet.update.cancel`: drops a computer's open want.
+    public func cancelUpdate(environmentId: String) async throws {
+        try gate(.update)
+        fleet.wants = try await call(Methods.FleetUpdateCancel.self, .init(environmentId: environmentId))
     }
 
     /// `macBridge.stop`: what the Mac's own Stop does for a running or held
@@ -377,17 +422,8 @@ public final class HostExtras {
         devices[report.environmentId] = state
     }
 
-    private func land(harness: Result<HarnessSyncStatus, ActionError>?, memory: Result<MemorySyncStatus, ActionError>?) {
-        var next = sync
-        var errors: [String] = []
-        for error in [harness?.failure, memory?.failure].compactMap({ $0 }) {
-            if error.isForbidden { next.forbidden = true } else { errors.append(error.message) }
-        }
-        if case .success(let value)? = harness { next.harness = value }
-        if case .success(let value)? = memory { next.memory = value }
-        next.error = errors.first
-        sync = next
-        syncLoaded = true
+    private nonisolated static func byComputer(_ answer: SyncAnswer) -> [String: SyncComputer] {
+        Dictionary(answer.computers.map { ($0.environmentId, $0) }, uniquingKeysWith: { _, last in last })
     }
 
     // MARK: - the wire
@@ -405,9 +441,8 @@ public final class HostExtras {
         }
     }
 
-    /// One request as a result, so two can run side by side; nil when `on` is false (nothing sent).
-    private nonisolated static func attempt<T: Sendable>(if on: Bool = true, _ body: @Sendable () async throws -> T) async -> Result<T, ActionError>? {
-        guard on else { return nil }
+    /// One request as a result, so several can run side by side.
+    private nonisolated static func attempt<T: Sendable>(_ body: @Sendable () async throws -> T) async -> Result<T, ActionError> {
         do {
             return .success(try await body())
         } catch {

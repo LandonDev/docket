@@ -7,7 +7,9 @@ import { WorkSettingsSchema } from './work/scope'
 import { PillarIdSchema } from './work/ids'
 import { ThreadOutcomeSchema } from './work/threadRecord'
 import { WorkingOnSchema } from './work/working'
-import { HostFactsSchema } from './hostFacts'
+import { HostFactsSchema, type HostsAnswer } from './hostFacts'
+import { SyncStatusSchema, type SyncAnswer } from './syncStatus'
+import type { FleetWants } from './fleetWant'
 import { TellGroupSchema, type TellHow, type TellOpen, type TellRow } from './work/tell'
 import { DigestLevelsSchema, type DigestDay, type DigestList, type DigestSettings } from './contract-work-digest'
 import { ActKindSchema, HeldRefSchema } from './work/acts'
@@ -97,6 +99,7 @@ import type {
   ServerPush,
   SessionBatchResult,
   TaskLog,
+  DoctorGetResult,
   ThreadNotesDoc
 } from './contract'
 import type {
@@ -1193,8 +1196,55 @@ export const ResyncPushSchema = push('resync', {})
 export const PresencePushSchema = push('presence', { hosts: z.array(HostPresenceSchema) })
 /** The computer's one name moved (src/main/hostLabel.ts). */
 export const HostNamePushSchema = push('host-name', { name: z.string() })
+/** A computer as `hosts.facts` answers it and the `hosts` push carries it (hostFacts.ts `HostEntry`). */
+export const HostEntrySchema = HostPresenceSchema.extend({ facts: HostFactsSchema, own: z.literal(true).optional() })
+/** `hosts.facts`: every computer the host knows, and his order of them. */
+export const HostsAnswerSchema = z.object({ hosts: z.array(HostEntrySchema), order: z.array(z.string()) })
 /** One computer's presence or facts moved: its `hosts.facts` entry (hostFacts.ts). */
-export const HostsPushSchema = push('hosts', { host: HostPresenceSchema.extend({ facts: HostFactsSchema, own: z.literal(true).optional() }) })
+export const HostsPushSchema = push('hosts', { host: HostEntrySchema })
+/** `sync.status` and `sync.now` (syncStatus.ts): every computer the box knows, in his order, with its records. */
+export const SyncComputerSchema = z.object({
+  environmentId: z.string(),
+  name: z.string(),
+  link: z.enum(['up', 'down']),
+  own: z.literal(true).optional(),
+  records: z.array(SyncStatusSchema)
+})
+export const SyncAnswerSchema = z.object({ computers: z.array(SyncComputerSchema) })
+/** `fleet.wants` as the phone reads it (fleetWant.ts): each computer's open want, without who asked, and the holds. */
+export const FleetWantPhoneSchema = z.object({
+  id: z.string(),
+  docket: z.object({ when: z.enum(['idle', 'now']) }).optional(),
+  apps: z.array(z.string()).optional(),
+  at: z.number(),
+  gated: z.literal(true).optional()
+})
+export const FleetHoldSchema = z.object({ item: z.string(), version: z.string(), failedOn: z.string(), why: z.string().optional(), at: z.number() })
+export const FleetWantsPhoneSchema = z.object({ wants: z.record(z.string(), FleetWantPhoneSchema), holds: z.array(FleetHoldSchema) })
+/** An agent app as `doctor.get {updates: true}` says it (contract.ts `DoctorReport`, agentApps.ts `AgentAppUpdate`). */
+export const DoctorAppPhoneSchema = z.object({
+  found: z.boolean(),
+  version: z.string().optional(),
+  update: z
+    .object({
+      newest: z.string().optional(),
+      behind: z.boolean(),
+      canUpdate: z.boolean(),
+      command: z.string().optional(),
+      why: z.string().optional(),
+      waitingOn: z.number().int().optional()
+    })
+    .optional(),
+  olderThreads: z.array(z.object({ version: z.string(), count: z.number().int() })).optional()
+})
+/** `doctor.get` as the phone reads it: the agent apps alone, each absent on a host too old to report it. */
+export const DoctorAppsPhoneSchema = z.object({
+  claude: DoctorAppPhoneSchema.optional(),
+  codex: DoctorAppPhoneSchema.optional(),
+  muse: DoctorAppPhoneSchema.optional(),
+  antigravity: DoctorAppPhoneSchema.optional(),
+  cursor: DoctorAppPhoneSchema.optional()
+})
 /** His order of computers moved: the whole order (environment ids, first is first). */
 export const HostsOrderPushSchema = push('hosts-order', { order: z.array(z.string()) })
 /** Copies waiting on this computer for his press (copy.held, lane N6). */
@@ -2537,6 +2587,10 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof PresencePushSchema, PushOf<'presence'>>>,
   Expect<Mirror<typeof HostNamePushSchema, PushOf<'host-name'>>>,
   Expect<Mirror<typeof HostsPushSchema, PushOf<'hosts'>>>,
+  Expect<Mirror<typeof HostsAnswerSchema, HostsAnswer>>,
+  Expect<Mirror<typeof SyncAnswerSchema, SyncAnswer>>,
+  Expect<Reads<typeof FleetWantsPhoneSchema, FleetWants>>,
+  Expect<Reads<typeof DoctorAppsPhoneSchema, DoctorGetResult>>,
   Expect<Mirror<typeof HostsOrderPushSchema, PushOf<'hosts-order'>>>,
   Expect<Mirror<typeof CopiesHeldPushSchema, PushOf<'copies-held'>>>,
   Expect<Reads<typeof FarAsksPushSchema, PushOf<'macBridge.far'>>>,

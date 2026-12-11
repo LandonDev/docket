@@ -42,6 +42,7 @@ import {
   UsualSchema
 } from '../src/shared/contract-eta'
 import { RevealAnswerSchema, RevealTargetSchema } from '../src/shared/contract-work-reveal'
+import { SyncStatusSchema } from '../src/shared/syncStatus'
 import { SearchHitSchema, SearchOpenSchema } from '../src/shared/contract-work-search'
 import { ReviewBodySchema } from '../src/shared/contract-work-review'
 import { VideoCopyAnswerSchema } from '../src/shared/contract-video'
@@ -323,6 +324,16 @@ export const SUBSET: SubsetEntry[] = [
   type('CreatedPairing', W.CreatedPairingSchema),
   // the relay (contract-relay.ts): a host reachable through the paired one, and its state
   type('HostPresence', W.HostPresenceSchema),
+  // a computer's facts, its sync and its updates (plan two's J2: the phone's Computers)
+  type('HostEntry', W.HostEntrySchema),
+  type('SyncRecord', SyncStatusSchema),
+  type('SyncComputer', W.SyncComputerSchema),
+  type('SyncAnswer', W.SyncAnswerSchema),
+  type('FleetWantView', W.FleetWantPhoneSchema),
+  type('FleetHold', W.FleetHoldSchema),
+  type('FleetWantsAnswer', W.FleetWantsPhoneSchema),
+  type('DoctorApp', W.DoctorAppPhoneSchema),
+  type('DoctorApps', W.DoctorAppsPhoneSchema),
   type('HelloResponse', W.HelloResponseSchema),
   type('PairBody', PairBodySchema),
   type('PairKeyResponse', W.PairKeyResponseSchema),
@@ -441,6 +452,13 @@ export const SUBSET: SubsetEntry[] = [
   method('host.deployStatus', W.DeployStatusSchema),
   method('host.deploy', W.DeployStatusSchema),
   method('host.log', W.HostLogSnapshotSchema),
+  method('hosts.facts', W.HostsAnswerSchema),
+  method('sync.status', W.SyncAnswerSchema),
+  method('sync.now', W.SyncAnswerSchema),
+  method('fleet.wants', W.FleetWantsPhoneSchema),
+  method('fleet.update.run', W.FleetWantsPhoneSchema),
+  method('fleet.update.cancel', W.FleetWantsPhoneSchema),
+  method('doctor.get', W.DoctorAppsPhoneSchema),
   method('macBridge.thread.get', W.MacBridgeThreadStateSchema),
   method('queue.list', z.array(W.QueuedMessageSchema)),
   method('queue.add', W.QueueAddResultSchema),

@@ -549,7 +549,7 @@
 - Host activity (thread 21): the host detail's Activity slot is
   `ios/TempCode/Sources/Shell/Hosts/` (`HostActivitySections`: Build with
   the `+N` drift mark, Deploy Master and the log sheet; the Mac bridge's
-  calls on a box's detail with Stop; Devices per Mac; Sync), every loop in
+  calls on a box's detail with Stop; Devices per Mac), every loop in
   one `ActivityPollers`; the drift mark also fills Home's `hostTrailing`
   slot. The stores are the client package's `Client/HostExtras.swift`
   (`HostExtras` on `EnvironmentClient.extras`, and `MasterReleaseWatcher`,
@@ -557,8 +557,8 @@
   `Client/HostExtrasText.swift`, ported from the desktop's, with their
   suites. The wire it reads: `host.devices*`, `host.simulator.*`,
   `host.device.openXcode`, `host.deployStatus`/`deploy`/`log` (admin),
-  `harness.status`/`sync` and `memory.status`/`sync` (admin), and
-  `macBridge.activity`/`stop`, with the `host.devices` and `host-log`
+  and `macBridge.activity`/`stop` (the harness and memory Sync section went in J2, for the box's
+  one record a kind, below), with the `host.devices` and `host-log`
   pushes in the subset. The test server seeds a saved host "box", two Mac
   bridge calls for it (`MacBridge.seed`, behind `TEMP_CODE_E2E_SEED`), a
   finished deploy (`TEMP_CODE_DEPLOY_DIR`) and an admin key
@@ -2771,3 +2771,34 @@ name hosts away in one sentence (`ComputersState.awayWords`); the board's wait o
 (`MasterBoard.causeWords` `hostSaid`). `RelayRefusal` says a gone link as "The Mac is offline", whatever time the
 box's wire carries. Tests: HostStateTests.swift, and the presentation, relay, search and press tests that read it;
 `lib/hostWordsGuard.test.ts` refuses the retired wordings in every Swift source of ios/ (tests left out).
+
+## The phone's and iPad's Computers (plan two, lane J2, 2026-12-10)
+
+The desktop's Computers place in the phone's shape (docs/IOS-DESIGN.md "The fleet on the phone"): no table, the same
+four things. The list says each computer's sentence and "Update ready"; its bar's secondary actions are Update All…
+and Sync All where the box's key may manage it; a computer's page gains Updates, Sync and Load after its Activity, a
+relayed computer's page too. The iPad's desk shows the same list and pages in its columns; nothing of it is the
+iPad's alone.
+
+- Reads: the box answers for the fleet (`fleetSource` in Shell/Hosts/FleetSections.swift, the paired host that is
+  not a Mac). `HostExtras.run(.fleet)` asks `hosts.facts`, `sync.status` and `fleet.wants` together every 15 s while
+  the list is on screen, and the socket then hears `hosts` and `hosts-order` (`HostExtras.applyPush`; before J2 the
+  client dropped them). A page reads its computer's agent apps with `doctor.get {updates: true}` once a minute
+  (`run(.apps)`), over the relay for a computer reached through the box.
+- Acts: `syncNow(host:)` (`sync.now`, none for Sync all), `runUpdate` (`fleet.update.run`) and `cancelUpdate`
+  (`fleet.update.cancel`), all admin (`HostExtrasAccess.sync`, `.update`), refused before the wire otherwise.
+- Words (TempCodeClient/Client/FleetWords.swift, each a port of the desktop's): `ComputerSentence` (Overview's
+  `overviewFacts` less "This Mac", which no phone is), `UpdateWords` (lib/updatesView.ts), `UpdatePlan.make`
+  (shared/fleetWant.ts `planUpdate` with the phone as the caller), `SyncRecordWords` (lib/syncView.ts).
+- The contract: `hosts.facts` (`HostEntry`, now also the `hosts` push's), `sync.status` and `sync.now`
+  (`SyncAnswer`, `SyncComputer`, `SyncRecord`), `fleet.wants`, `fleet.update.run` and `fleet.update.cancel`
+  (`FleetWantsAnswer`, `FleetWantView`, `FleetHold`: the want without who asked), `doctor.get` (`DoctorApps`,
+  `DoctorApp`: the agent apps alone), zod in wireSchemas.ts.
+- Gone: the per-peer harness and memory Sync section (Shell/Hosts/SyncLines.swift, `SyncWords`, the `.sync` poll),
+  since the box's records say the same per computer; a relayed row's "through <carrier>" (its page's Through row says
+  it).
+- Tests: FleetWordsTests.swift (the sentence, the update lines, the plan, the sync lines), HostExtrasTests.swift (the
+  fleet poll and pushes, Sync all and Sync now, Update, the apps poll, a read key refused), HostExtrasTextTests.swift.
+- Not yet proven in the simulator: the sections draw against the test server, whose lone host has no fleet; the
+  night's proof set is to come.
+

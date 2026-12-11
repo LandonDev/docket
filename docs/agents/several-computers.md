@@ -1060,6 +1060,10 @@ others go first, then the box, then the computer he pressed in; an offline one t
 failed on one is held on the rest until he presses again. Remove drops its wants. The whole account is releases.md
 "Update all".
 
+On the phone and the iPad (lane J2) the Computers list's bar holds Update All… and Sync All, and each computer's page
+an Updates section with its own Update…, read from the box's `hosts.facts`, `fleet.wants` and the computer's own
+`doctor.get` (ios-client.md "The phone's and iPad's Computers").
+
 ## Ready for work
 
 What a computer has and lacks to run threads with nobody at it: a section "Ready for work" on each computer's
@@ -1198,7 +1202,8 @@ itself (`ownSyncState`, src/shared/syncState.ts, zod-free for the first paint). 
 draws the box's answer as a table, a row a computer and a cell a kind with its menu (Sync now for that kind, the
 choice of its sync option, Take, the conflict copies, Choose projects… for checkouts, L4's
 one-project-across-hosts.md "Checkouts on each computer"), a row's Sync now and Sync all; a computer's page says its
-sync in one line on its Sync row (docs/DESIGN.md "Computers"). B1's `scripts/e2e-several-hosts.ts` prints each row's
+sync in one line on its Sync row (docs/DESIGN.md "Computers"). On the phone a computer's page lists its records, one
+row a kind, with Sync Now, and the list's bar has Sync All (lane J2; IOS-DESIGN.md "The fleet on the phone"). B1's `scripts/e2e-several-hosts.ts` prints each row's
 state from `sync.status`; its stage 7 (G3) proves agent settings and memory crossing between the giver, the box
 and M, with `--win` a PC of his own in the rig. Tests: syncStatus.test.ts, syncBook.test.ts, hostFacts.test.ts, and each leg's own
 (harnessSync, memorySync, storeSync, rulesSync, projectSettingsSync, projectLinks, awaySync, codeUpdates, accountSync,

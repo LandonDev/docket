@@ -2,10 +2,11 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// Every computer this phone is signed in to: name, connection dot and its
-/// state, each row pushing its detail. Adding one is a
-/// sheet; signing in again and forgetting are on the detail, and also a
-/// swipe and a long press here.
+/// Every computer this phone is signed in to, and each one reached through
+/// the box: name, its sentence and the dot, each row pushing its page.
+/// Adding one is a sheet; signing in again and forgetting are on the page,
+/// and also a swipe and a long press here. The bar's menu holds Update all…
+/// and Sync all where the box's key may (plan two's J2).
 struct HostsView: View {
     /// The detail stack: rows push `HostDetailRoute` onto it, and so does the
     /// proof's hook, so the detail is one screen however it is reached.
@@ -14,12 +15,15 @@ struct HostsView: View {
     @State private var adding = false
     @State private var pairingAgain: PairedEnvironment?
     @State private var forgetting: PairedEnvironment?
+    @State private var updatingAll = false
+    @State private var syncError: String?
     /// DEBUG: the proof's hooks fire once, not again when Computers reappears after Back.
     @State private var hooksFired = false
 
     var body: some View {
         // The computers; each one relayed through another sits under it (the hook below), never listed twice.
         let clients = model.registry.ordered.filter { !$0.environment.isRelayed }
+        let source = fleetSource(model.registry)
         List {
             Section {
                 ForEach(clients, id: \.environment.id) { client in
@@ -43,14 +47,16 @@ struct HostsView: View {
                     // Thread 29: the computers reached through this one (the Mac through the box).
                     ForEach(model.registry.relayed(via: client.environment.id), id: \.environment.id) { relayed in
                         NavigationLink(value: HostDetailRoute(environmentId: relayed.environment.id)) {
-                            RelayedHostRow(client: relayed, carrierName: client.environment.name)
+                            RelayedHostRow(client: relayed)
                         }
                         .tcRow()
                     }
                 }
+                RowErrorLine(message: $syncError)
             }
         }
         .tcList()
+        .background { FleetPoller(source: source) }
         .overlay {
             if clients.isEmpty {
                 EmptyState("No Computers", icon: .desktopcomputer, detail: "Sign \(ThisDevice.thisPhone) in to a computer to see its threads here.") {
@@ -66,6 +72,21 @@ struct HostsView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("Add a Computer", icon: .plus) { adding = true }
             }
+            // The list's menu: secondary actions, which the bar gathers behind its own More.
+            if let source, HostExtrasAccess.update.allowed(source.environment), source.extras.fleet.hosts != nil {
+                ToolbarItem(placement: .secondaryAction) {
+                    Button("Update All…", icon: .arrowDown) { updatingAll = true }
+                        .accessibilityIdentifier("update-all")
+                }
+                ToolbarItem(placement: .secondaryAction) {
+                    Button(source.extras.fleet.syncingAll ? "Syncing…" : "Sync All", icon: .arrowTriangle2Circlepath) { syncAll(source) }
+                        .disabled(source.extras.fleet.syncingAll || source.status.transport != .open)
+                        .accessibilityIdentifier("sync-all")
+                }
+            }
+        }
+        .sheet(isPresented: $updatingAll) {
+            if let source { UpdateAllSheet(source: source) }
         }
         .sheet(isPresented: $adding) { AddEnvironmentSheet() }
         .sheet(item: $pairingAgain) { AddEnvironmentSheet(replacing: $0) }
@@ -84,6 +105,17 @@ struct HostsView: View {
             #endif
         }
     }
+
+    /// Sync all: the box asks every computer to run its legs; the records arrive with the next read.
+    private func syncAll(_ source: EnvironmentClient) {
+        Task {
+            do {
+                try await source.extras.syncNow()
+            } catch {
+                withAnimation(Motion.rowAppear) { syncError = ActionError.wrap(error).message }
+            }
+        }
+    }
 }
 
 /// A computer's detail, pushed from its row.
@@ -92,36 +124,38 @@ struct HostDetailRoute: Hashable {
 }
 
 /// A computer on the Computers list, in Home's anatomy (`ComputerRow`): its
-/// state in a word or two under the name, how far it runs behind trailing
-/// when it does. Its address and id are on its detail (the council's round 1:
-/// no raw id or address on the list).
+/// sentence under the name (`ComputerSentence`: its state when it is not
+/// plain online, In use, who manages it, what it runs), "Update ready" or how
+/// far it runs behind trailing when it does. Its address and id are on its
+/// page (the council's round 1: no raw id or address on the list).
 struct HostRow: View {
     let client: EnvironmentClient
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         let status = client.status
-        // Online is the quiet dot alone: no word under the name (docs/DESIGN.md "A computer's state").
-        let line = client.hostState.words().word
+        let entry = fleetSource(model.registry)?.extras.fleet.hosts?[client.environment.id]
+        // Online and idle is the quiet dot alone (docs/DESIGN.md "A computer's state").
+        let facts = ComputerSentence.facts(state: client.hostState, entry: entry, time: { RelayWords.since(Int($0), now: .now) })
         ComputerRow(client: client) {
             // The meta step; destructive only when the state waits on the person, else the step's own muted.
             ZStack(alignment: .leading) {
-                if let line {
-                    Text(line)
-                        .textStep(.meta, tint: HostFix.waitsOnUser(status) ? Tint.destructive : nil)
-                        // At accessibility sizes the state wraps rather than cut a word.
-                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                        .id(line)
+                if !facts.isEmpty {
+                    ComputerSentenceLine(facts: facts, tint: HostFix.waitsOnUser(status) ? Tint.destructive : nil)
+                        .id(facts)
                         .swapTransition()
                 }
             }
         } trailing: {
-            DriftMark(client: client)
+            if let end = ComputerSentence.end(entry) {
+                Text(end).textStep(.meta).lineLimit(1).fixedSize()
+            } else {
+                DriftMark(client: client)
+            }
         }
-        .animation(Motion.crossFade, value: line)
+        .animation(Motion.crossFade, value: facts)
         .accessibilityElement(children: .combine)
     }
-
 }
 
 /// One anatomy for a computer row, Home's (`HostFootRow`): the host's glyph
@@ -258,7 +292,10 @@ struct HostDetailView: View {
             // 2. Activity: what the computer is doing (Shell/Hosts/, thread 21).
             HostActivitySections(client: client)
 
-            // 3. This phone may: the four levels of the desktop's "It may", said of whom (the council's round 3), the key's own checked, then the setup rights a key
+            // 3. Updates, Sync and Load, as the box knows them (Shell/Hosts/FleetSections.swift, plan two's J2).
+            ComputerFleetSections(client: client)
+
+            // 4. This phone may: the four levels of the desktop's "It may", said of whom (the council's round 3), the key's own checked, then the setup rights a key
             // holds beside its level.
             Section {
                 let level = KeyRights.of(environment.caps)
@@ -273,7 +310,7 @@ struct HostDetailView: View {
                 SectionHeader("\(ThisDevice.Opening.thisPhone) may")
             }
 
-            // 4. Computer: its facts.
+            // 5. Computer: its facts.
             Section {
                 PageRow("Name", detail: "The name is \(ThisDevice.thisPhone)'s own for it.") {
                     TextField("Name", text: $name)
@@ -313,7 +350,7 @@ struct HostDetailView: View {
                 SectionHeader("Computer")
             }
 
-            // 5. Sign In Again and Forget: the page's two acts, solid, at its foot.
+            // 6. Sign In Again and Forget: the page's two acts, solid, at its foot.
             Section {
                 VStack(spacing: Layout.rowGap) {
                     Button("Sign In Again") { pairingAgain = environment }

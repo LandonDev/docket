@@ -3284,7 +3284,21 @@ pushes the detail through the stack's `NavigationPath`, and the proof's
 `TC_TEST_OPEN=host` hook appends the same `HostDetailRoute` to that path,
 so the bar's title is the host's name on either path with no principal item.
 
-**A computer's detail.** The name in the title recipe, then five sections
+**The fleet on the phone** (plan two's J2; the desktop's Computers place in the phone's shape, no table). Each
+computer row on the list says the desktop's sentence under its name (`ComputerSentence`, FleetWords.swift): its state
+when it is not plain online, "In use" while he is at it, "Managed by Purdue", what it runs ("3 of 8 threads running,
+2 waiting"), joined with commas, the last fact dropping whole when the line has no room (`ComputerSentenceLine`);
+"Update ready" trails while its Docket waits for a restart. A relayed row says the same sentence; its carrier is on its
+page. The bar's secondary actions, gathered behind the system's More, are **Update All…** and **Sync All**, shown only
+where the box's key may manage it. The fleet is read from the box (`fleetSource`: the paired host that is not a Mac)
+while the list is on screen: `hosts.facts` with its `hosts` and `hosts-order` pushes, `sync.status` and `fleet.wants`
+every 15 s (`HostExtras.run(.fleet)`); each computer's agent apps are its own `doctor.get {updates}` once a minute
+while its page shows. Update all… is a confirm sheet (`UpdateAllSheet`): per computer what changes ("Docket 1.0.512 →
+1.0.515"), what is skipped and why, "Offline: it updates when it is back", Docket's When Idle / Now, the threads Now
+pauses, one Update; the box last in the order (`UpdatePlan.make`, the desktop's `planUpdate` with the phone as the
+caller: any computer's Docket, agent apps on the box and his own computers only).
+
+**A computer's detail.** The name in the title recipe, then six sections
 of `PageRow`s, in this order:
 
 1. **Status**: the dot, the computer's one state as a sentence
@@ -3300,34 +3314,44 @@ of `PageRow`s, in this order:
    is his to do, never the state again. At the largest text size a
    device's long line wraps to three lines, its state word first.
 2. **Activity**: `HostActivitySections(client:)` (`Shell/Hosts/`): Waiting
-   for you (a box's), Build, Mac bridge, Devices, Sync, in that order; "Host activity" below has
+   for you (a box's), Build, Mac bridge, Devices, in that order; "Host activity" below has
    their rules.
-3. **This phone may** (the desktop's "It may", said of whom): its four levels, Look only, Run threads, Run
+3. **Updates, Sync and Load** (`ComputerFleetSections`, Shell/Hosts/FleetSections.swift), each absent while the box
+   says nothing of it. Updates: Docket on a Mac or a PC (whose Build row it replaces once the box knows its Docket; on
+   the box the section is Agent apps, its Docket being Build's), then each agent app it has, its version the number
+   alone (`UpdateWords.short`: "2.1.312 (Claude Code)" reads "2.1.312"),
+   the name with its line under it (where its want stands, why it is updated by hand, the command in mono to copy with
+   a long press, "2 threads still on 2.1.280") and the version trailing, muted and tabular ("0.160 → 0.162"), under
+   the name where both do not fit, a spinner
+   before it while a want is open; then Update… (the sheet for this computer alone) or Cancel Update while one is open;
+   the note holds a held version ("Held: 1.0.515 failed on Mac mini") and why a key cannot update. Sync: one row a
+   kind the box keeps a record of (Agent settings, Agents' memory, Skills, …), its state with when it last went
+   through ("3 behind, synced 2m ago"), destructive when it needs him, a spinner while a round runs; what is off says
+   nothing, all off is "Nothing syncs"; then Sync Now. Load: Threads, CPU and Memory as value rows.
+4. **This phone may** (the desktop's "It may", said of whom): its four levels, Look only, Run threads, Run
    threads and approve, Manage <computer>, each with one line of what it
    allows, our tick on the one the key holds and the others' titles muted
    (`KeyRights`), then Set up other computers and Set up from another
    computer only on a key that holds them (`Capability.extras`; admin never
    implies either, docs/agents/pc-setup.md); a note says a new sign-in
    link is how to change it.
-4. **Computer**: Name (editable in place; its line says it is this phone's
+5. **Computer**: Name (editable in place; its line says it is this phone's
    own name for it), Address, ID in mono (selectable), Version as
    `1.0.N (<sha7>)` from the hello's `build` (`HostBuildLine`; the version
    alone without a commit; no row for a computer that sent none), Contract
    from the last hello, Notifications for this computer, the sign-in date.
-5. **Sign In Again** (secondary) and **Forget This Computer** (destructive),
+6. **Sign In Again** (secondary) and **Forget This Computer** (destructive),
    solid full-width buttons at the page's foot.
 
 **Relayed computers in Settings → Computers.** A host reached through another sits
-under its carrier's row (`RelayedHostRow`): the lane's dot in the mark
-column, the name, "through <carrier>, <presence>" in the meta step (the
-presence line's words above, nothing after the carrier's name when the host
-is up and unlocked); no id, no swipe and no menu,
+under its carrier's row (`RelayedHostRow`): the name, its sentence in the
+meta step as every computer row says it, the dot at the end; no id, no swipe and no menu,
 since nothing waits on the person. Its detail (`RelayedHostDetailView`) has
-two sections: Status (the dot, the host's one state as a sentence, the presence line
+Status (the dot, the host's one state as a sentence, the presence line
 under it, a spinner while connecting; a note names the carrier and that
 it relays the host's threads while the host is awake and its link is up; no
-Retry Now, `HostFix.fix(for:environment:)` answers nil for a relayed host)
-and Computer (Name read-only, since it is the Mac's own hostname; Through;
+Retry Now, `HostFix.fix(for:environment:)` answers nil for a relayed host),
+Updates, Sync and Load as on a paired computer's page, and Computer (Name read-only, since it is the Mac's own hostname; Through;
 ID in mono; Version from the presence row's build, else the
 lane's hello; Contract). No Key section (a note says whose key it uses),
 no Sign In Again, no Forget: a note says forgetting the carrier forgets
@@ -3342,7 +3366,7 @@ the computer keeps: its notifications stop, its threads stay there, and it
 still lets this phone in until the key is removed there; a carrier's names
 the relayed computers that go with it (`forgetCopy`).
 
-**Host activity.** Five kinds of section, each absent when the host has
+**Host activity.** Four kinds of section, each absent when the host has
 nothing of the kind, all in the page anatomy: `SectionHeader`s, `PageRow`s,
 no glyphs on rows except the status column (`Layout.markWidth`: a dot, a
 spinner, a check or a cross), notes of at most two lines.
@@ -3404,16 +3428,10 @@ spinner, a check or a cross), notes of at most two lines.
   read muted. The note says only what the rows do
   not: a tool that did not answer, and why a key cannot act (no count of
   the rows, no load, no Xcode version).
-- **Sync** (admin): per peer its name, the harness config and memory lines
-  (cross-fading, up to three lines so "synced 2m ago" survives), and a Sync
-  Now pill; the conflict copies behind a disclosure. The note is the rule
-  ("Skills, commands, hooks and settings go from the Mac to its hosts;
-  memory crosses both ways, the newer copy wins.") or that sync is off.
 
 A key that lacks a capability sees the section and its rows with the
 control disabled and the reason in the note: "Updating needs a key that
-may manage it.", "Reading the sync state needs a key that may manage it."
-(one quiet row instead of the lines), "Shutting down or deleting a
+may manage it.", "Syncing needs a key that may manage it.", "Shutting down or deleting a
 simulator needs a key that may run threads.", "Stopping a command needs a
 key that may run threads on the Mac." An action the
 host refuses lands as the destructive footnote line under the section's

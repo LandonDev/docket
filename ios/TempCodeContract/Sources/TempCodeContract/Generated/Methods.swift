@@ -2260,6 +2260,213 @@ public enum Methods {
         public typealias Output = HostLogSnapshot
     }
 
+    public enum HostsFacts: ContractMethod {
+        public static let name = "hosts.facts"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public init() {}
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let hosts: [HostEntry]
+            public let order: [String]
+
+            public init(hosts: [HostEntry], order: [String]) {
+                self.hosts = hosts
+                self.order = order
+            }
+        }
+    }
+
+    public enum SyncStatus: ContractMethod {
+        public static let name = "sync.status"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public init() {}
+        }
+
+        public typealias Output = SyncAnswer
+    }
+
+    public enum SyncNow: ContractMethod {
+        public static let name = "sync.now"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let host: String?
+            public let kind: String?
+
+            public init(host: String? = nil, kind: String? = nil) {
+                self.host = host
+                self.kind = kind
+            }
+        }
+
+        public typealias Output = SyncAnswer
+    }
+
+    public enum FleetWants: ContractMethod {
+        public static let name = "fleet.wants"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public init() {}
+        }
+
+        public typealias Output = FleetWantsAnswer
+    }
+
+    public enum FleetUpdateRun: ContractMethod {
+        public static let name = "fleet.update.run"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public struct Target: Codable, Hashable, Sendable {
+                public struct Docket: Codable, Hashable, Sendable {
+                    public enum When: RawRepresentable, Codable, Hashable, Sendable {
+                        case idle
+                        case now
+                        /// A value this build does not know; `rawValue` keeps it.
+                        case unknown(String)
+
+                        public init(rawValue: String) {
+                            switch rawValue {
+                            case "idle": self = .idle
+                            case "now": self = .now
+                            default: self = .unknown(rawValue)
+                            }
+                        }
+
+                        public var rawValue: String {
+                            switch self {
+                            case .idle: "idle"
+                            case .now: "now"
+                            case .unknown(let value): value
+                            }
+                        }
+                    }
+
+                    public let when: When
+
+                    public init(when: When) {
+                        self.when = when
+                    }
+                }
+                public enum App: RawRepresentable, Codable, Hashable, Sendable {
+                    case claude
+                    case codex
+                    case muse
+                    case antigravity
+                    case cursor
+                    /// A value this build does not know; `rawValue` keeps it.
+                    case unknown(String)
+
+                    public init(rawValue: String) {
+                        switch rawValue {
+                        case "claude": self = .claude
+                        case "codex": self = .codex
+                        case "muse": self = .muse
+                        case "antigravity": self = .antigravity
+                        case "cursor": self = .cursor
+                        default: self = .unknown(rawValue)
+                        }
+                    }
+
+                    public var rawValue: String {
+                        switch self {
+                        case .claude: "claude"
+                        case .codex: "codex"
+                        case .muse: "muse"
+                        case .antigravity: "antigravity"
+                        case .cursor: "cursor"
+                        case .unknown(let value): value
+                        }
+                    }
+                }
+
+                public let environmentId: String
+                public let docket: Docket?
+                public let apps: [App]?
+
+                public init(environmentId: String, docket: Docket? = nil, apps: [App]? = nil) {
+                    self.environmentId = environmentId
+                    self.docket = docket
+                    self.apps = apps
+                }
+            }
+
+            public let targets: [Target]
+
+            public init(targets: [Target]) {
+                self.targets = targets
+            }
+        }
+
+        public typealias Output = FleetWantsAnswer
+    }
+
+    public enum FleetUpdateCancel: ContractMethod {
+        public static let name = "fleet.update.cancel"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public enum Item: RawRepresentable, Codable, Hashable, Sendable {
+                case docket
+                case claude
+                case codex
+                case muse
+                case antigravity
+                case cursor
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "docket": self = .docket
+                    case "claude": self = .claude
+                    case "codex": self = .codex
+                    case "muse": self = .muse
+                    case "antigravity": self = .antigravity
+                    case "cursor": self = .cursor
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .docket: "docket"
+                    case .claude: "claude"
+                    case .codex: "codex"
+                    case .muse: "muse"
+                    case .antigravity: "antigravity"
+                    case .cursor: "cursor"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let environmentId: String
+            public let item: Item?
+
+            public init(environmentId: String, item: Item? = nil) {
+                self.environmentId = environmentId
+                self.item = item
+            }
+        }
+
+        public typealias Output = FleetWantsAnswer
+    }
+
+    public enum DoctorGet: ContractMethod {
+        public static let name = "doctor.get"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let updates: Bool?
+
+            public init(updates: Bool? = nil) {
+                self.updates = updates
+            }
+        }
+
+        public typealias Output = DoctorApps
+    }
+
     public enum MacBridgeThreadGet: ContractMethod {
         public static let name = "macBridge.thread.get"
 

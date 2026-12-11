@@ -113,6 +113,8 @@ socket only: `mac.*`, `macBridge.policy.*`, `macBridge.decide`,
 | `host.devices.hosts`, `host.devices`, `host.devices.watch`, `host.devices.unwatch` | `[HostDevicesHost]`, `HostDevicesReport`, `HostDevicesReport`, `{ ok }` | read |
 | `host.simulator.shutdown`, `host.simulator.delete`, `host.device.openXcode` | `HostDevicesReport`, `HostDevicesReport`, `{ ok, opened }` | operate |
 | `host.deployStatus`, `host.deploy`, `host.log` | `DeployStatus`, `DeployStatus`, `HostLogSnapshot` | **admin** |
+| `hosts.facts`, `sync.status`, `fleet.wants`, `doctor.get` | `{ hosts: [HostEntry], order }`, `SyncAnswer`, `FleetWantsAnswer`, `DoctorApps` (the agent apps alone) | read |
+| `sync.now`, `fleet.update.run`, `fleet.update.cancel` | `SyncAnswer`, `FleetWantsAnswer`, `FleetWantsAnswer` | **admin** |
 | `macBridge.thread.get` | `MacBridgeThreadState` (`held` is the paused count) | read |
 | `accounts.list` | `AccountsSnapshot` (the phone's subset: profiles, reports, headroom) | read |
 | `attachment.begin`, `attachment.chunk`, `attachment.commit`, `attachment.abort`, `attachment.settings` | the attachment answers | operate (settings: read) |

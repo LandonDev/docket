@@ -54,6 +54,10 @@
   `BuildFacts` and `NoticeKind` once, and `scripts/gen-swift-contract.test.ts`
   pins its rules; `DecoderRulesTests.swift` proves the decoder on
   hand-written JSON, so it passes before the fixtures are re-recorded.
+  Plan two's J2 (the phone's Computers) added `hosts.facts` (`HostEntry`, which the `hosts` push now names too),
+  `sync.status` and `sync.now` (`SyncAnswer`, `SyncComputer`, `SyncRecord`), `fleet.wants`, `fleet.update.run` and
+  `fleet.update.cancel` (`FleetWantsAnswer`, `FleetWantView`, `FleetHold`), and `doctor.get` read as `DoctorApps`
+  (`DoctorApp`: the agent apps alone, a `Reads` pin of `DoctorGetResult`).
   All of Work on the iPhone's M3c added Share and the clicker: `work.guests.forItem`, `setRole` and `attempt` (`GuestAttempt`), `work.guests.create` with a file's source and the `attempt` key (its `PHONE_PARAMS` narrowing is gone; a repeat's answer carries `again` and no `url`), `work.slides.show.state` and `press` (`ShowLive`), and the `work.slides.show` push.
   All of Work on the iPhone's M5a added the week and the money: `work.review.week` (each host's part, the contract's own `ReviewBody`; its tuples `points`, `ran` and `before.points` decode as `[[JSONValue]]`, read by `WeekReview.hostPoints`/`hostRan`), `list` (`ReviewKeptList`), `settle` (`ReviewSettled`), `undo` and `seen`; `work.money.read` (the phone's view `MoneyReadPhone`), `sums` (`MoneySums`), `accept` and `paid` (`MoneyActed`, read as a phone view), `drop` and `picture` (`MoneyPicture`).
   M5b added a job's small places: `work.routines.plays` (`PlayPhoneRow`), `playStart`, `runs` and `runNow` (`RoutineRunPhone`); `work.templates.list` (`TemplatePhone`) and `make`; `work.dashboards.refresh` (a block's `from` is `DashFromPhone`, its sheet `DashSheetPhone`); `work.forms.list` (`FormListPhoneRow`) and `close`; `work.msforms.get`, `responses` (`MsFormResponsesPhone`), `close` and `seen` (`MsFormPhoneRow` gained `unseen` and `stopped`, both optional); `work.health` (`HealthReportPhone`) and `work.lapses` (`LapsePhone`); `work.winvm.state`, `wake` and `sleep` (`WinvmStatePhone`); `video.copy`; the pushes `work.winvm` and `work.routines.plays`.
