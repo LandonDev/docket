@@ -16,6 +16,7 @@ use tc_computer_win::desktop::{fail, Acted, Desktop, Win};
 use tc_computer_win::service::Service;
 use tc_computer_win::text::RawWindow;
 use tc_computer_win::video::picture::Picture;
+use tc_computer_win::video::screen::{PcKey, Post, ScreenButton, ScreenGeometry};
 use tc_computer_win::video::wire::{ack_record, Record, RecordReader, FRAME_TYPE, KEYFRAME_FLAG};
 use tc_computer_win::video::{mono_us, CaptureEnd, Encoded, EncoderSpec, VideoEncoder, WindowCapture};
 use tc_computer_win::wire::*;
@@ -36,6 +37,14 @@ struct Shared {
     skip_key: Mutex<bool>,
     /// bytes in each access unit's slice
     unit_bytes: Mutex<usize>,
+    /// where a whole screen is, for a desktop that has one
+    screen: Mutex<Option<ScreenGeometry>>,
+    /// what the screen's input posted
+    posts: Mutex<Vec<Post>>,
+    /// the secure desktop is up
+    secure: Mutex<bool>,
+    /// each encoded picture's first luma byte, which tells one picture from another
+    lumas: Mutex<Vec<u8>>,
 }
 
 impl Shared {
@@ -87,7 +96,9 @@ impl VideoEncoder for FakeEncoder {
     fn encode(&mut self, nv12: &[u8], at_us: u64, keyframe: bool) -> Result<Vec<Encoded>, String> {
         assert_eq!(nv12.len(), self.1 .0 * self.1 .1 * 3 / 2);
         let key = keyframe && !std::mem::take(&mut *self.0.skip_key.lock().unwrap());
+        // the picture's first luma byte, which tells one picture from another
         self.0.log(format!("encode{}", if keyframe { " key" } else { "" }));
+        self.0.lumas.lock().unwrap().push(nv12[0]);
         let n = (*self.0.unit_bytes.lock().unwrap()).max(1);
         let mut au = if key { [&SPS[..], &PPS[..]].concat() } else { vec![] };
         au.extend([0, 0, 0, 1, if key { 0x65 } else { 0x41 }]);
@@ -130,6 +141,20 @@ impl Desktop for Fake {
     fn video_encoder(&self, spec: &EncoderSpec) -> Result<Box<dyn VideoEncoder>, ComputerError> {
         self.0.log(format!("addEncoder {}x{} {} {}", spec.width, spec.height, spec.mode.as_str(), spec.bitrate));
         Ok(Box::new(FakeEncoder(self.0.clone(), (spec.width, spec.height))))
+    }
+    fn screen_geometry(&self) -> Option<ScreenGeometry> {
+        *self.0.screen.lock().unwrap()
+    }
+    fn screen_capture(&self, fps: usize) -> Result<Box<dyn WindowCapture>, ComputerError> {
+        self.0.log(format!("startScreen {fps}"));
+        Ok(Box::new(FakeCapture(self.0.clone())))
+    }
+    fn screen_post(&self, posts: &[Post]) -> bool {
+        self.0.posts.lock().unwrap().extend_from_slice(posts);
+        true
+    }
+    fn secure_desktop(&self) -> bool {
+        *self.0.secure.lock().unwrap()
     }
 }
 
@@ -520,4 +545,184 @@ fn budget_follows_the_flow_and_quality_keeps_its_rate() {
     quality.picture(t0 + 20_000, (640, 400));
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(quality.fake.count("setBitrate"), 0);
+}
+
+// ── a whole screen (§30 "A whole screen") ───────────────────────────────
+
+/// A 2560×1440 monitor at the virtual desktop's origin, with another to its right.
+const GEOMETRY: ScreenGeometry = ScreenGeometry { monitor: (0, 0, 2560, 1440), virtual_desktop: (0, 0, 5120, 1440) };
+
+fn screen_rig() -> Rig {
+    Rig::new(true, &["video", "screen"], |f| {
+        *f.pixels.lock().unwrap() = (2560, 1440);
+        *f.screen.lock().unwrap() = Some(GEOMETRY);
+    })
+}
+
+fn screen(rig: &mut Rig, extra: Value) -> Value {
+    let mut p = json!({ "maxEdge": 3840, "mode": "quality" });
+    p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    rig.w.call("capture.screen.start", p)
+}
+
+/// One input record on `stream`, as the host writes it (`encodeInputRecord`).
+fn input(rig: &Rig, stream: u32, kind: u8, code: u16, value: i32, x: u16, y: u16) {
+    let mut r = stream.to_be_bytes().to_vec();
+    r.extend(0x4e53_4c31u32.to_be_bytes());
+    r.extend([1, 3, 0, 0]);
+    r.extend(1u32.to_be_bytes());
+    r.extend(0u32.to_be_bytes());
+    r.extend(16u32.to_be_bytes());
+    r.extend([kind, 0]);
+    r.extend(code.to_be_bytes());
+    r.extend(value.to_be_bytes());
+    r.extend(x.to_be_bytes());
+    r.extend(y.to_be_bytes());
+    r.extend([0, 0, 0, 0]);
+    rig.to_service.as_ref().unwrap().send(r).unwrap();
+}
+
+fn posts(rig: &Rig, n: usize) -> Vec<Post> {
+    assert!(eventually(|| rig.fake.posts.lock().unwrap().len() >= n), "{:?}", rig.fake.posts.lock().unwrap());
+    rig.fake.posts.lock().unwrap().clone()
+}
+
+#[test]
+fn screen_is_named_only_where_the_desktop_has_one_and_the_host_offered_it() {
+    let rig = screen_rig();
+    let named = |features: &[&str], geometry: Option<ScreenGeometry>| {
+        let fake = Arc::new(Shared::default());
+        *fake.screen.lock().unwrap() = geometry;
+        let (_tx, rx) = channel::<Vec<u8>>();
+        let mut w = Wire::start_with(Fake(fake), |s| s.attach_video_pipe(Box::new(Pipe(rx, Vec::new())), Box::new(HostEnd(Arc::default())), TOKEN.as_bytes()));
+        let dir = std::env::temp_dir().join(format!("tc-screen-init-{}-{}", std::process::id(), next_dir()));
+        let r = w.ok("initialize", json!({ "protocol": 1, "client": { "name": "t", "version": "0" }, "dataDir": dir.to_string_lossy(), "features": features }));
+        let call = w.call("capture.screen.start", json!({ "maxEdge": 1920, "mode": "budget" }));
+        (r["features"].clone(), call["error"]["code"].clone())
+    };
+    assert_eq!(named(&["video", "screen"], Some(GEOMETRY)).0, json!(["video", "screen"]));
+    // an older host never asks; a desktop with no screen to show has none; no video, no screen
+    for (features, geometry) in [(&["video"][..], Some(GEOMETRY)), (&["video", "screen"][..], None), (&["screen"][..], Some(GEOMETRY))] {
+        let (named, code) = named(features, geometry);
+        assert!(!named.as_array().unwrap().contains(&json!("screen")), "{features:?}");
+        assert_eq!(code, json!(-32601));
+    }
+    drop(rig);
+}
+
+#[test]
+fn a_screen_stream_is_the_whole_screen_and_belongs_to_no_session() {
+    let mut rig = screen_rig();
+    // budget: the host's ask up to Sharper's 2,560, never a window's link edge
+    let sharp = screen(&mut rig, json!({ "mode": "budget", "maxEdge": 3840 }))["result"].clone();
+    assert_eq!((sharp["width"].as_i64(), sharp["height"].as_i64()), (Some(2560), Some(1440)));
+    let shown = screen(&mut rig, json!({ "mode": "budget", "maxEdge": 1920 }))["result"].clone();
+    assert_eq!((shown["width"].as_i64(), shown["height"].as_i64()), (Some(1920), Some(1080)));
+    assert_eq!(rig.fake.count("startScreen"), 1, "streams of the screen share its capture");
+    assert_eq!(rig.fake.count("startVideo"), 0);
+    rig.w.ok("session.close", json!({ "session": "s1" }));
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(rig.fake.count("stopVideo"), 0, "session.close leaves the screen");
+    rig.w.ok("capture.video.stop", json!({ "stream": sharp["stream"] }));
+    rig.w.ok("capture.video.stop", json!({ "stream": shown["stream"] }));
+    assert!(eventually(|| rig.fake.count("stopVideo") == 1));
+}
+
+#[test]
+fn a_drive_stream_posts_his_input_and_any_other_drops_it() {
+    let mut rig = screen_rig();
+    let watch = screen(&mut rig, json!({}))["result"]["stream"].as_u64().unwrap() as u32;
+    let drive = screen(&mut rig, json!({ "input": true }))["result"]["stream"].as_u64().unwrap() as u32;
+    input(&rig, watch, 1, 0x04, 0, 0, 0);
+    // a record that does not decode: a key past the table, a wheel off its notch
+    input(&rig, drive, 1, 300, 0, 0, 0);
+    input(&rig, drive, 6, 0, 100, 0, 0);
+    std::thread::sleep(Duration::from_millis(60));
+    assert!(rig.fake.posts.lock().unwrap().is_empty());
+
+    input(&rig, drive, 1, 0xE0, 0, 0, 0); // ControlLeft down
+    input(&rig, drive, 1, 0x06, 0, 0, 0); // C down
+    input(&rig, drive, 2, 0x06, 0, 0, 0); // C up
+    input(&rig, drive, 4, 1, 0, 65535, 0); // the left button at the picture's top right
+    input(&rig, drive, 6, 1, 120, 0, 65535); // the wheel one notch left at the bottom left
+    input(&rig, drive, 8, 0, 0x1F600, 0, 0); // 😀
+    let p = posts(&rig, 11);
+    let scan = |code, up| Post::Key { key: PcKey::Scan { code, extended: false }, up };
+    assert_eq!(
+        p,
+        [
+            scan(0x1D, false),
+            scan(0x2E, false),
+            scan(0x2E, true),
+            Post::Move { x: 32761, y: 0 },
+            Post::Button { button: ScreenButton::Left, up: false },
+            Post::Move { x: 0, y: 65535 },
+            Post::Wheel { horizontal: true, delta: -120 },
+            Post::Unit { unit: 0xD83D, up: false },
+            Post::Unit { unit: 0xD83D, up: true },
+            Post::Unit { unit: 0xDE00, up: false },
+            Post::Unit { unit: 0xDE00, up: true },
+        ]
+    );
+    // release all lets go of the button and Control it still holds
+    input(&rig, drive, 7, 0, 0, 0, 0);
+    assert_eq!(posts(&rig, 13)[11..], [Post::Button { button: ScreenButton::Left, up: true }, scan(0x1D, true)]);
+}
+
+#[test]
+fn the_end_of_a_drive_stream_lets_go_of_what_it_holds() {
+    let mut rig = screen_rig();
+    let drive = screen(&mut rig, json!({ "input": true }))["result"]["stream"].as_u64().unwrap() as u32;
+    input(&rig, drive, 1, 0xE1, 0, 0, 0); // ShiftLeft
+    input(&rig, drive, 4, 3, 0, 0, 0); // the right button
+    posts(&rig, 3);
+    rig.w.ok("capture.video.stop", json!({ "stream": drive }));
+    let p = posts(&rig, 5);
+    assert_eq!(p[3..], [Post::Button { button: ScreenButton::Right, up: true }, Post::Key { key: PcKey::Scan { code: 0x2A, extended: false }, up: true }]);
+    // nothing is posted for a stream that is gone
+    input(&rig, drive, 1, 0x04, 0, 0, 0);
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(rig.fake.posts.lock().unwrap().len(), 5);
+}
+
+#[test]
+fn the_secure_desktop_shows_as_a_plate_and_the_capture_waits_for_it_to_go() {
+    let mut rig = screen_rig();
+    screen(&mut rig, json!({ "maxEdge": 320 }));
+    // the viewer takes every frame, so the flow never holds one back
+    let encoded = |rig: &Rig| {
+        for r in rig.records() {
+            rig.ack(r.stream, r.generation, r.sequence);
+        }
+        rig.fake.lumas.lock().unwrap().clone()
+    };
+    let t0 = mono_us() + 100_000;
+    rig.picture(t0, (2560, 1440));
+    assert!(eventually(|| !encoded(&rig).is_empty()));
+    let live = encoded(&rig)[0];
+    *rig.fake.secure.lock().unwrap() = true;
+    // the plate: the last picture dimmed, by its corner's luma
+    assert!(eventually(|| encoded(&rig).iter().any(|y| *y < live)), "{:?}", encoded(&rig));
+    let before = encoded(&rig).len();
+    // what the capture gives while it is up is not what is there: a bright picture never goes out
+    rig.fake.feed.lock().unwrap().push_back(Ok(Picture::solid(2560, 1440, [250, 250, 250, 255], t0 + 50_000)));
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(encoded(&rig)[before..].iter().all(|y| *y < 200), "{:?}", encoded(&rig));
+    *rig.fake.secure.lock().unwrap() = false;
+    std::thread::sleep(Duration::from_millis(300));
+    rig.fake.feed.lock().unwrap().push_back(Ok(Picture::solid(2560, 1440, [250, 250, 250, 255], t0 + 700_000)));
+    assert!(eventually(|| encoded(&rig).iter().any(|y| *y >= 200)), "{:?}", encoded(&rig));
+}
+
+#[test]
+fn a_stream_that_joins_while_the_secure_desktop_is_up_gets_the_plate() {
+    let mut rig = Rig::new(true, &["video", "screen"], |f| {
+        *f.pixels.lock().unwrap() = (2560, 1440);
+        *f.screen.lock().unwrap() = Some(GEOMETRY);
+        *f.secure.lock().unwrap() = true;
+    });
+    screen(&mut rig, json!({ "maxEdge": 320 }));
+    // no picture came from the capture: the plate alone, over a dark screen
+    assert!(eventually(|| !rig.fake.lumas.lock().unwrap().is_empty()));
+    assert!(rig.fake.lumas.lock().unwrap().iter().all(|y| *y < 40), "{:?}", rig.fake.lumas.lock().unwrap());
 }

@@ -57,10 +57,15 @@ export const NEVER_SENT: ReadonlySet<string> = new Set(["KeyW", "KeyQ", "KeyN", 
 /**
  * Whose screen he drives, which decides what is never sent: the box's browser every thread shares keeps its chords
  * (`NEVER_SENT`); the Windows VM is his, every chord the guest's (the host still keeps QEMU's own window's Ctrl+Alt
- * keys from it, box/engineFeed.ts); a Mac's whole screen is his too, where ⌘ is ⌘ (`macKeyDown`).
+ * keys from it, box/engineFeed.ts); a Mac's whole screen is his too, where ⌘ is ⌘ (`macKeyDown`); and a PC's whole
+ * screen, as the VM but for the paste: Ctrl+V there pastes the PC's own clipboard, since no host carries his text to it.
  */
-export type DrivenScreen = "browser" | "vm" | "mac";
-export const drivenScreen = (computer: string): DrivenScreen => (computer.startsWith("vm:") ? "vm" : computer.startsWith("screen:") ? "mac" : "browser");
+export type DrivenScreen = "browser" | "vm" | "mac" | "pc";
+/** `platform`: a whole screen's computer's (`process.platform`); a PC's is `win32`, any other a Mac's. */
+export const drivenScreen = (computer: string, platform?: string): DrivenScreen =>
+  computer.startsWith("vm:") ? "vm" : computer.startsWith("screen:") ? (platform === "win32" ? "pc" : "mac") : "browser";
+/** Every chord is the far computer's own: the VM's and a PC's whole screen. */
+const ownsChords = (screen: DrivenScreen | undefined): boolean => screen === "vm" || screen === "pc";
 const META_LEFT = 227;
 /** In full screen ⌘ with these stays the Mac's: the app switcher and Spotlight. ⌘Q is main's (`closeWindow`), and the menu's Quit when main does not hold the keyboard. */
 export const MAC_KEEPS: ReadonlySet<string> = new Set(["Tab", "Space", "KeyQ"]);
@@ -218,7 +223,9 @@ export class VideoInput {
     }
     if (full && !e.repeat) this.releaseCommandKeys();
     if (this.fullScreen && !e.repeat && !this.held.has(code)) this.sendWithheld();
-    if (full && command && e.code !== "KeyV" && !this.commandCtrl && (this.modifiers & CONTROL_BITS) === 0) {
+    // on a PC's screen ⌘V is Ctrl+V there too
+    const pastes = e.code === "KeyV" && this.opts.screen !== "pc";
+    if (full && command && !pastes && !this.commandCtrl && (this.modifiers & CONTROL_BITS) === 0) {
       // ⌘ is Ctrl from here until it is let go
       this.commandCtrl = true;
       this.setModifier(CONTROL, true);
@@ -226,14 +233,14 @@ export class VideoInput {
     }
     const control = !!e.ctrlKey || (this.modifiers & CONTROL_BITS) !== 0;
     // the paste is his clipboard's text, handed to the host: the far clipboard has none of it to paste
-    if (e.code === "KeyV" && (command || control)) {
+    if (pastes && (command || control)) {
       if (!e.repeat) this.opts.paste();
       return true;
     }
     if ((command || control) && (e.code === "KeyC" || e.code === "KeyX") && !e.repeat && this.opts.screen === "vm") this.opts.copied?.();
     if (command && !full) {
       // every other ⌘ chord is the app's
-      if (!MAC_CHORDS.has(e.code)) return false;
+      if (!MAC_CHORDS.has(e.code) && e.code !== "KeyV") return false;
       if (!e.repeat) {
         this.setModifier(CONTROL, true);
         this.emit({ type: "keyDown", key: CONTROL });
@@ -243,7 +250,7 @@ export class VideoInput {
       }
       return true;
     }
-    if (this.opts.screen !== "vm" && control && (NEVER_SENT.has(e.code) || (e.code === "KeyI" && ((this.modifiers & SHIFT_BITS) !== 0 || !!e.shiftKey)))) return true;
+    if (!ownsChords(this.opts.screen) && control && (NEVER_SENT.has(e.code) || (e.code === "KeyI" && ((this.modifiers & SHIFT_BITS) !== 0 || !!e.shiftKey)))) return true;
     return this.press(e, code, leaving, full && command);
   }
 
@@ -325,12 +332,12 @@ export class VideoInput {
   }
 
   /**
-   * ⌘Q in full screen, which main heard first (keyboardHold.ts): Alt+F4 closes the Windows VM's window. Never the box's
+   * ⌘Q in full screen, which main heard first (keyboardHold.ts): Alt+F4 closes the window in front on the Windows VM or a PC's whole screen. Never the box's
    * browser's: it would close the browser every thread shares.
    */
   closeWindow(): void {
     this.commandAlone = false;
-    if (this.opts.screen !== "vm") return;
+    if (!ownsChords(this.opts.screen)) return;
     this.releaseCommandKeys();
     this.dropCommandCtrl();
     const alt = (this.modifiers & ALT_BITS) !== 0;

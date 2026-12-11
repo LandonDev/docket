@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject }
 import { Bone } from "@renderer/components/bones";
 import { cn } from "@renderer/lib/cn";
 import { Minimize2, PictureInPicture } from "../../../chrome/icons";
-import { driveName, handBack, useComputer, type ComputerTile } from "../../../lib/computers";
+import { driveName, handBack, tileScreen, useComputer, type ComputerTile } from "../../../lib/computers";
 import { useDriveHold } from "../../../lib/driveHold";
 import { DUR } from "../../../lib/ease";
 import { closeFullWindow, useFullWindow, type ScreenRect } from "../../../lib/fullWindow";
@@ -16,7 +16,6 @@ import { openPopOut } from "../../../lib/popOut";
 import { useVmStates, vmPlate, type VmState } from "../../../lib/winvmWake";
 import { useVmStill } from "../../../work/winvm/vmPresses";
 import { DRIVEN, DRIVEN_CLASS, ENDED_WORDS, PIXELATED, Plate, RETRY_ENDS, ViewportLine, liveFace, streamSize, useDrivingInput, useLiveStream, type LiveStream } from "./Viewport";
-import { drivenScreen } from "../../../lib/video/videoInput";
 import { PARKED } from "../../../lib/parked";
 
 /**
@@ -403,7 +402,7 @@ export function FullWindow({ onOpenSession, reading = null }: { onOpenSession: (
   const shownReading = reading ?? stream.reading;
   const floating = useFloatingBar(bar, shownReading?.link === "poor");
   // its Hand back wears the leave chord: no toast says it again
-  useDrivingInput(stream, box as RefObject<HTMLElement | null>, drivenScreen(tile?.computer ?? ""), { chordShown: true, fullScreen: true });
+  useDrivingInput(stream, box as RefObject<HTMLElement | null>, tileScreen(tile), { chordShown: true, fullScreen: true });
   useDriveHold(tile ? `${tile.entry.host}\n${driveName(tile)}` : null, !!tile?.driving, () => (tile ? handBack(tile) : Promise.resolve()));
   useLeaveOnEscape(closeFullWindow);
   useWindowFullScreen(!!target, target?.from, measure);

@@ -14,7 +14,12 @@ import { ServiceVideoFeed, type ComputerVideoDeps } from './videoFeed'
  *
  * Take over is judged here alone, never on the box: the watch rule with this Mac's own switch, the lock, and whether
  * he is using it now (the 120 s idle rule) unless he allowed that here. While it holds, his input on a drive stream
- * goes down the bytes pipe and the service posts it; at Hand back every key and button he held goes up.
+ * goes down the bytes pipe and the service posts it; at Hand back every key and button he held goes up. A PC's screen
+ * is the same (lane S2), its service tc-computer.exe.
+ *
+ * As the Windows VM's Take over does (work/winvm/drive.ts), his takes the screen from the threads: it stops every
+ * computer session here, refuses their calls while it holds (`refusal`, run.ts `configureScreenDriven`), and at Hand
+ * back tells each thread it turned away that the screen is free.
  */
 
 export interface ScreenDriveDeps {
@@ -28,12 +33,24 @@ export interface ScreenDriveDeps {
   allowWhileHere(): boolean
   /** the watch rule with this Mac's own switch and kind (video/publisher.ts `watch`) */
   watch(viewer: PublishViewer): boolean
+  /** stops every thread's computer session here (computer/rpc.ts), as a Take over of the VM does */
+  stopSessions?(): void
+  /** tells a thread it turned away that the screen is free */
+  wake?(threadId: string, notice: string): void
 }
+
+/** A thread's computer call while he drives the screen. */
+export const screenDrivenLine = (name: string): string =>
+  `He is driving ${name}'s screen from another computer now. Do not use the computer tools until he hands it back; end your turn and say where you will pick up.`
+/** What a thread turned away hears at Hand back. */
+export const screenFreeNotice = (name: string): string => `${name}'s screen is free again. Read it again before you act (computer_observe), then carry on.`
 
 /** Who drives this Mac's screen from elsewhere now, and his Take over and Hand back. */
 export class ScreenDrive {
   private driven = false
   private readonly listeners = new Set<(driving: boolean) => void>()
+  /** threads whose calls his Take over refused, told at Hand back */
+  private readonly turnedAway = new Set<string>()
 
   constructor(private readonly deps: ScreenDriveDeps) {}
 
@@ -57,16 +74,27 @@ export class ScreenDrive {
     }
     if (!this.driven) {
       this.driven = true
+      this.deps.stopSessions?.()
       this.told()
     }
     return { ok: true }
   }
 
-  /** His Hand back, his Stop here, or the switch turned off: nothing he holds stays down. */
+  /** His Hand back, his Stop here, or the switch turned off: nothing he holds stays down, and the threads he turned away hear the screen is free. */
   handBack(): void {
     if (!this.driven) return
     this.driven = false
     this.told()
+    const notice = screenFreeNotice(this.deps.name())
+    for (const id of this.turnedAway) this.deps.wake?.(id, notice)
+    this.turnedAway.clear()
+  }
+
+  /** A thread's computer call: refused while he drives, and the thread remembered for Hand back. */
+  refusal(threadId: string): string | null {
+    if (!this.driven) return null
+    this.turnedAway.add(threadId)
+    return screenDrivenLine(this.deps.name())
   }
 
   onChange(fn: (driving: boolean) => void): () => void {

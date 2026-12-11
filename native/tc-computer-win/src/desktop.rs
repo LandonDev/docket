@@ -122,6 +122,25 @@ pub trait Desktop: Send + Sync + 'static {
         Err(not_here("video"))
     }
 
+    // ── a whole screen (§30 "A whole screen") ───────────────────────────
+
+    /// Where the screen's picture is, for input; None on a desktop with no whole screen to show.
+    fn screen_geometry(&self) -> Option<crate::video::screen::ScreenGeometry> {
+        None
+    }
+    /// Starts a capture of the whole screen, the pointer drawn in. Called on its capture thread.
+    fn screen_capture(&self, _fps: usize) -> Result<Box<dyn crate::video::WindowCapture>, ComputerError> {
+        Err(not_here("screen"))
+    }
+    /// Posts a person's input from the picture; false when Windows refused it (the secure desktop).
+    fn screen_post(&self, _posts: &[crate::video::screen::Post]) -> bool {
+        false
+    }
+    /// Windows' secure desktop is the input desktop now (the lock screen, a UAC prompt, Ctrl+Alt+Del).
+    fn secure_desktop(&self) -> bool {
+        false
+    }
+
     // ── the clipboard (§5.3) ────────────────────────────────────────────
 
     /// The clipboard's change count (Windows' sequence number).

@@ -228,10 +228,18 @@ export function configureOwnerDrives(fn: ((threadId: string) => string | null) |
   if (fn === null && unless && ownerDrives !== unless) return
   ownerDrives = fn
 }
-/** The line refusing a thread's call while the owner drives its pane, or null. A gate that cannot answer refuses nothing: Work failing must not stop a code thread's computer use. */
+/**
+ * His Take over of this computer's whole screen from another of his computers (computer/screenVideo.ts `ScreenDrive`):
+ * while it holds, every thread's call here is refused, whatever pane it holds.
+ */
+let screenDriven: ((threadId: string) => string | null) | null = null
+export function configureScreenDriven(fn: ((threadId: string) => string | null) | null): void {
+  screenDriven = fn
+}
+/** The line refusing a thread's call while the owner drives its pane or this screen, or null. A gate that cannot answer refuses nothing: Work failing must not stop a code thread's computer use. */
 export function ownerDrivesLine(threadId: string): string | null {
   try {
-    return ownerDrives?.(threadId) ?? null
+    return screenDriven?.(threadId) ?? ownerDrives?.(threadId) ?? null
   } catch (err) {
     console.error('[computer] the Take over gate did not answer:', err)
     return null

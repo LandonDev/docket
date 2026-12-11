@@ -22,13 +22,19 @@
  * checks of §30's rules, then frames a second, bitrate and encode times
  * measured in `quality` and in `budget`, written down as measured.
  *
- *   bun scripts/e2e-computer-win.ts [--out DIR] [--legs wire,video]
+ *   bun scripts/e2e-computer-win.ts [--out DIR] [--legs wire,video,screen] [--screen]
+ *
+ * `--screen` (the `screen` leg alone, lane S2): the guest's whole screen through `capture.screen.start`, a
+ * watch stream that takes no input, a drive stream whose pointer, keys, text and wheel reach a form on the
+ * desktop that writes down what it got, a stream's end letting go of a held key, and the secure desktop
+ * (LockWorkStation) shown as the service's plate. docs/computer-protocol.md §30 "A whole screen".
  *
  * Needs the rig up (scripts/win-vm/up.sh) and the exe built
  * (bun scripts/build-tc-computer-win.ts). Writes each observation text, the
  * wire, the shots and QMP's screens into DIR (default .temp-code/plans/landed/M43).
  */
 import type { Socket } from 'node:net'
+import { execFile } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -43,12 +49,12 @@ import {
   type Observation
 } from '../src/shared/computer/protocol'
 import { ComputerConnection } from '../src/main/server/computer/connection'
-import { encodeAck, parseFrame } from '../src/shared/video/nsl1'
+import { encodeAck, encodeInput, parseFrame, type InputEvent } from '../src/shared/video/nsl1'
 import { compareToScreen, desktopState, getClipboard, qmpKeys, qmpShot, readPng, repo, rigSpawn, setClipboard, sleep, doorTo, startService, tunnel, vm } from './lib/winComputerRig'
 
 const arg = (name: string): string | undefined => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined)
 const out = resolve(arg('--out') ?? join(repo, '.temp-code/plans/landed/M43'))
-const legs = new Set((arg('--legs') ?? 'wire,video').split(','))
+const legs = new Set(process.argv.includes('--screen') ? ['screen'] : (arg('--legs') ?? 'wire,video').split(','))
 mkdirSync(out, { recursive: true })
 const GUEST_PORT = 47820
 const LOCAL_PORT = 47821
@@ -379,6 +385,7 @@ async function wireLeg(): Promise<void> {
 async function main(): Promise<void> {
   if (legs.has('wire')) await wireLeg()
   if (legs.has('video')) await videoLeg()
+  if (legs.has('screen')) await screenLeg()
   console.log(failures ? `${failures} check(s) failed` : 'all checks passed')
   process.exit(failures ? 1 : 0)
 }
@@ -554,6 +561,132 @@ async function videoLeg(): Promise<void> {
     console.log(`| ${r.mode} | ${r.width}×${r.height} | ${r.fps.toFixed(1)} | ${r.drawsPerSecond.toFixed(1)} | ${r.mbps.toFixed(2)} Mbit/s | ${r.keyframes} | ${r.service.encode_p50_ms ?? '?'} ms | ${r.service.encode_p95_ms ?? '?'} ms | ${r.service.capture ?? '?'} | ${r.service.encoder ?? '?'} |`)
   }
   writeFileSync(join(out, 'video.json'), JSON.stringify({ rows, ended }, null, 2) + '\n')
+  rmSync(hostDir, { recursive: true, force: true })
+}
+
+// ── the screen leg (lane S2) ───────────────────────────────────────────
+
+/** A form that writes down every key it is typed, click and wheel turn it gets, one line each. */
+const INPUT_WINDOW = `Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$log = "$env:USERPROFILE\\tc-screen-input.txt"
+Set-Content -Path $log -Value 'start'
+$f = New-Object System.Windows.Forms.Form
+$f.Text = 'tc screen proof'
+$f.StartPosition = 'Manual'
+$f.Location = New-Object System.Drawing.Point(160, 60)
+$f.ClientSize = New-Object System.Drawing.Size(960, 600)
+$f.BackColor = [System.Drawing.Color]::White
+$f.KeyPreview = $true
+$f.Add_KeyPress({ param($s, $e) Add-Content -Path $log -Value ("key " + [int][char]$e.KeyChar) })
+$f.Add_MouseClick({ param($s, $e) Add-Content -Path $log -Value ("click " + $e.Button + " " + $e.X + " " + $e.Y) })
+$f.Add_MouseWheel({ param($s, $e) Add-Content -Path $log -Value ("wheel " + $e.Delta) })
+[System.Windows.Forms.Application]::Run($f)
+`
+
+async function screenLeg(): Promise<void> {
+  const [GUEST, LOCAL] = [47840, 47841]
+  const guestData = 'C:\\Users\\tcuser\\AppData\\Local\\Temp\\screen-proof'
+  vm('ssh', '--ps', 'Stop-Process -Name tc-computer -Force -ErrorAction SilentlyContinue; Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq "tc screen proof" } | Stop-Process -Force')
+  writeFileSync(join(out, 'tc-screen-window.ps1'), INPUT_WINDOW)
+  vm('scp', join(out, 'tc-screen-window.ps1'), 'guest:tc-screen-window.ps1')
+  const token = await startService(GUEST)
+  check('the service starts on the desktop as its door', token !== null)
+  // the form after the service, so it is in front of the service's own console
+  const shown = vm('run-in-session', 'powershell.exe', '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', 'C:\\Users\\tcuser\\tc-screen-window.ps1')
+  check('a form that writes down its input starts on the desktop', shown.status === 0, shown.stderr.trim())
+  await sleep(5000)
+  const tunnels = [await tunnel(LOCAL, GUEST)]
+  const hostDir = join(tmpdir(), `tc-screen-proof-${process.pid}`)
+  mkdirSync(hostDir, { recursive: true })
+  const conn = await ComputerConnection.start({ bin: 'tc-computer.exe', dataDir: hostDir, spawn: rigSpawn(LOCAL, token ?? '', guestData, hostDir, true), videoPipe: 'named', videoPipeName: join(hostDir, 'video.sock') })
+  check('the service names screen beside video', conn.video && conn.features.has('screen'), JSON.stringify(conn.init.features))
+  const display = conn.init.displays[0]?.frame ?? { x: 0, y: 0, w: 1280, h: 800 }
+
+  const got: Got[] = []
+  conn.onBytes((stream, message) => {
+    const f = parseFrame(message)
+    got.push({ stream, generation: f.generation, sequence: f.sequence, keyframe: f.keyframe, width: f.width, height: f.height, bytes: f.data.byteLength, types: f.keyframe ? nalTypes(f.data) : [], at: performance.now() })
+    conn.sendBytes(stream, encodeAck(f.generation, f.sequence))
+  })
+  const of = (stream: number): Got[] => got.filter((g) => g.stream === stream)
+  const send = (stream: number, e: InputEvent): void => conn.sendBytes(stream, encodeInput(e, 1))
+  // read without holding the event loop: the acks must keep going out while ssh runs, or the streams end for want of them
+  const typed = async (): Promise<string[]> =>
+    new Promise((done) =>
+      execFile(join(repo, 'scripts/win-vm/ssh.sh'), ['type %USERPROFILE%\\tc-screen-input.txt'], { encoding: 'utf8', timeout: 60_000 }, (_e, stdout) => done(String(stdout).trim().split(/\r?\n/).slice(1)))
+    )
+  /** A screen pixel as a share of the picture. */
+  const at = (x: number, y: number) => ({ x: (x - display.x) / (display.w - 1), y: (y - display.y) / (display.h - 1) })
+
+  // watching: the whole screen at the display's own size under 1,920, frames as acks come, no input posted
+  const watch = await conn.request('capture.screen.start', { maxEdge: 1920, mode: 'budget' })
+  const fits = Math.min(1, 1920 / Math.max(display.w, display.h))
+  check('the picture is the whole display, fitted to the long edge', watch.width === (Math.floor(display.w * fits) & ~1) && watch.height === (Math.floor(display.h * fits) & ~1), `${watch.width}×${watch.height} of ${display.w}×${display.h}`)
+  const from = performance.now()
+  await sleep(5000)
+  const frames = of(watch.stream).filter((g) => g.at >= from).length
+  // a still screen sends nothing after its sharpening frames, so only the first frames are asked for
+  check('the screen streams with its first frame a keyframe', of(watch.stream)[0]?.keyframe === true, `${of(watch.stream).length} frames, ${frames} of them in the 5 s after the start`)
+  const centre = at(640, 360)
+  send(watch.stream, { type: 'buttonDown', button: 1, ...centre })
+  send(watch.stream, { type: 'buttonUp', button: 1, ...centre })
+  await sleep(1500)
+  const watched = await typed()
+  check('a watch stream posts none of his input', !watched.some((l) => l.startsWith('click')), watched.join(' | '))
+
+  // driving: the pointer, a click, keys under Shift, text and the wheel reach the form
+  const drive = await conn.request('capture.screen.start', { maxEdge: 1920, mode: 'budget', input: true })
+  send(drive.stream, { type: 'pointerMove', ...centre })
+  send(drive.stream, { type: 'buttonDown', button: 1, buttons: 1, ...centre })
+  send(drive.stream, { type: 'buttonUp', button: 1, ...centre })
+  await sleep(800)
+  for (const e of [
+    { type: 'keyDown', key: 0x05 },
+    { type: 'keyUp', key: 0x05 },
+    { type: 'keyDown', key: 0xe1 },
+    { type: 'keyDown', key: 0x05, modifiers: 2 },
+    { type: 'keyUp', key: 0x05, modifiers: 2 },
+    { type: 'keyUp', key: 0xe1 },
+    { type: 'text', codepoint: 0xe9 },
+    { type: 'wheel', axis: 'vertical', delta: 120, ...centre }
+  ] as InputEvent[])
+    send(drive.stream, e)
+  await sleep(1500)
+  await qmpShot(join(out, 'screen-driven.png'))
+  const lines = await typed()
+  const click = lines.find((l) => l.startsWith('click Left'))?.split(' ').slice(2).map(Number)
+  check('a click lands where it was asked, in the form', !!click && Math.abs(click[0] - (640 - 168)) < 40 && Math.abs(click[1] - (360 - 91)) < 50, lines.join(' | '))
+  check('keys go by scan code, Shift held makes a capital, and text types as itself', ['key 98', 'key 66', 'key 233'].every((k, i, all) => lines.indexOf(k) >= 0 && (i === 0 || lines.indexOf(k) > lines.indexOf(all[i - 1]))), lines.join(' | '))
+  check('the wheel turns', lines.includes('wheel 120'), lines.join(' | '))
+
+  // a stream's end lets go of what it held: Shift left down, the stream stopped, then 'b' on a new one is lower case
+  send(drive.stream, { type: 'keyDown', key: 0xe1 })
+  await sleep(300)
+  await conn.request('capture.video.stop', { stream: drive.stream })
+  const again = await conn.request('capture.screen.start', { maxEdge: 1280, mode: 'budget', input: true })
+  send(again.stream, { type: 'keyDown', key: 0x05 })
+  send(again.stream, { type: 'keyUp', key: 0x05 })
+  await sleep(1500)
+  const after = await typed()
+  check("a stream's end let go of the Shift it held", after.at(-1) === 'key 98', after.slice(-3).join(' | '))
+
+  // the secure desktop: locked, the service says so and sends its plate
+  const before = of(watch.stream).length
+  execFile(join(repo, 'scripts/win-vm/run-in-session.sh'), ['rundll32.exe', 'user32.dll,LockWorkStation'], () => undefined)
+  await sleep(6000)
+  check('a locked screen still sends a picture: the plate', of(watch.stream).length > before, `${of(watch.stream).length - before} frames after the lock`)
+
+  await conn.request('capture.video.stop', { stream: watch.stream })
+  await conn.request('capture.video.stop', { stream: again.stream })
+  await conn.shutdown()
+  for (const t of tunnels) t.kill()
+  await sleep(500)
+  const log = vm('ssh', 'type %USERPROFILE%\\tc-computer.log').stdout
+  writeFileSync(join(out, 'screen-service.log'), log)
+  check('the secure desktop showed as the plate', log.includes('the secure desktop is up'), '')
+  const line = log.split(/\r?\n/).find((l) => l.startsWith(`video ${watch.stream}: frames=`)) ?? ''
+  check("the capture is Windows.Graphics.Capture of the screen, with Windows' border kept on", /capture=wgc of the screen on .*with the border/.test(line), line)
+  writeFileSync(join(out, 'screen.json'), JSON.stringify({ display, watch, drive, frames, input: after, stats: line }, null, 2) + '\n')
   rmSync(hostDir, { recursive: true, force: true })
 }
 

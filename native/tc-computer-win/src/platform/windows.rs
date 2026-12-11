@@ -941,6 +941,27 @@ impl Desktop for WindowsDesktop {
         Ok(Box::new(super::video::MfEncoder::new(spec)?))
     }
 
+    fn screen_geometry(&self) -> Option<crate::video::screen::ScreenGeometry> {
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !unsafe { GetMonitorInfoW(super::video::primary_monitor(), &mut info) }.as_bool() {
+            return None;
+        }
+        let r = info.rcMonitor;
+        Some(crate::video::screen::ScreenGeometry { monitor: (r.left, r.top, r.right - r.left, r.bottom - r.top), virtual_desktop: io::virtual_desktop() })
+    }
+
+    fn screen_capture(&self, _fps: usize) -> Result<Box<dyn crate::video::WindowCapture>, ComputerError> {
+        super::video::screen_capture()
+    }
+
+    fn screen_post(&self, posts: &[crate::video::screen::Post]) -> bool {
+        io::screen_post(posts)
+    }
+
+    fn secure_desktop(&self) -> bool {
+        io::locked()
+    }
+
     fn clip_seq(&self) -> i64 {
         io::clip_seq()
     }

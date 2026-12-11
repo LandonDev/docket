@@ -13,6 +13,7 @@ pub mod annexb;
 pub mod pacing;
 pub mod picture;
 pub mod pipe;
+pub mod screen;
 pub mod wire;
 
 use std::collections::HashMap;
@@ -32,9 +33,15 @@ use crate::server::RpcError;
 use crate::service::Service;
 use crate::wire::*;
 use pacing::{FramePacer, StillWindow};
-use picture::{picture_size, to_nv12, Picture};
+use picture::{picture_size, secure_plate, to_nv12, Picture};
 use pipe::VideoPipe;
+use screen::{ScreenHeld, INPUT_TYPE};
 use wire::{frame_record, Frame, Record, ACK_TYPE};
+
+/// The whole screen's place in the captures' table, beside the windows' handles (§30 "A whole screen").
+pub(crate) const SCREEN: i64 = i64::MIN;
+/// How often a screen's capture asks whether the secure desktop is up.
+const SECURE_CHECK: Duration = Duration::from_millis(250);
 
 /// The service's monotonic clock in µs, as frames carry it: never 0.
 pub fn mono_us() -> u64 {
@@ -97,6 +104,11 @@ pub struct VideoState {
     pipe: Mutex<Option<Arc<VideoPipe>>>,
     /// `video` was named at initialize: the two calls exist
     pub(crate) on: AtomicBool,
+    /// `screen` was named at initialize: `capture.screen.start` exists
+    pub(crate) screen: AtomicBool,
+    /// his input from a screen's picture, in order, to the one thread that posts it: `SendInput` may wait on the
+    /// machine's low-level hooks, and the pipe's reader must never wait with it
+    poster: OnceLock<Sender<(u32, Vec<screen::Post>)>>,
     streams: Mutex<HashMap<u32, Arc<VideoStream>>>,
     windows: Mutex<HashMap<i64, Arc<WindowEntry>>>,
     next: AtomicU32,
@@ -138,6 +150,8 @@ pub(crate) struct VideoStream {
     /// pictures a newer one replaced before the stream's thread took them
     replaced: AtomicU64,
     over: AtomicBool,
+    /// a screen stream started with `input`: what his input from the picture holds down
+    input: Option<Mutex<ScreenHeld>>,
 }
 
 impl VideoStream {
@@ -250,13 +264,53 @@ impl<D: Desktop> Service<D> {
     }
 
     fn video_record(&self, r: Record) {
-        if r.kind != ACK_TYPE {
+        if r.kind != ACK_TYPE && r.kind != INPUT_TYPE {
             return;
         }
-        let stream = guard(&self.video.streams).get(&r.stream).cloned();
-        if let Some(s) = stream {
+        let Some(s) = guard(&self.video.streams).get(&r.stream).cloned() else { return };
+        if r.kind == ACK_TYPE {
             s.ack(&r);
+        } else {
+            self.screen_input(&s, &r);
         }
+    }
+
+    /// His input from the picture: posted on a screen stream started with `input`, dropped on any other, as is a
+    /// record that does not decode.
+    fn screen_input(&self, s: &VideoStream, r: &Record) {
+        let (Some(held), Some(at)) = (&s.input, self.desktop.screen_geometry()) else { return };
+        let input = match screen::decode(&r.payload) {
+            Ok(input) => input,
+            Err(why) => return eprintln!("video {}: an input record dropped: {why}", s.id),
+        };
+        // under the stream's lock: nothing is posted once its end has let go of what it held
+        let mut held = guard(held);
+        if s.over.load(Ordering::SeqCst) {
+            return;
+        }
+        let posts = held.posts(&input, &at);
+        self.post(s.id, posts);
+    }
+
+    /// Posts on the input thread, in the order given.
+    fn post(&self, id: u32, posts: Vec<screen::Post>) {
+        if posts.is_empty() {
+            return;
+        }
+        let tx = self.video.poster.get_or_init(|| {
+            let (tx, rx) = channel::<(u32, Vec<screen::Post>)>();
+            let me = self.me.get().cloned();
+            std::thread::spawn(move || {
+                for (id, posts) in rx {
+                    let Some(me) = me.as_ref().and_then(std::sync::Weak::upgrade) else { return };
+                    if !me.desktop.screen_post(&posts) {
+                        eprintln!("video {id}: Windows refused his input (the secure desktop, or a window of higher integrity)");
+                    }
+                }
+            });
+            tx
+        });
+        let _ = tx.send((id, posts));
     }
 
     /// A stream's frames sent and acked (tests).
@@ -266,22 +320,44 @@ impl<D: Desktop> Service<D> {
 
     /// `capture.video.start`: a stream with its own encoder on the window's one capture.
     pub(crate) fn video_start(self: &Arc<Self>, p: CaptureVideoStartParams) -> Result<CaptureVideoStartResult, ComputerError> {
-        let pipe = guard(&self.video.pipe).clone();
-        let pipe = pipe.filter(|p| !p.is_lost()).ok_or_else(|| fail(ComputerErrorKind::CaptureFailed, "the bytes pipe for video is closed; restart the service"))?;
+        let pipe = self.live_pipe()?;
         let app = self.resolve(&p.app)?;
         let win = self.desktop.window(app.pid, p.window.as_ref())?;
         if win.minimized {
             return Err(fail(ComputerErrorKind::WindowMinimized, "the window is minimized"));
         }
-        let fps = p.fps.unwrap_or(limits::DEFAULT_FPS).clamp(limits::MIN_FPS, limits::MAX_FPS) as usize;
         let edge_cap = if p.mode == VideoMode::Budget { limits::LINK_MAX_EDGE } else { limits::MAX_MAX_EDGE };
-        let max_edge = p.max_edge.clamp(limits::MIN_MAX_EDGE, edge_cap) as usize;
-        let bitrate = match p.mode {
-            VideoMode::Budget => p.bitrate.unwrap_or(limits::START_BITRATE).clamp(limits::MIN_BITRATE, limits::MAX_BITRATE),
+        let ask = Ask { fps: p.fps, max_edge: p.max_edge, edge_cap, mode: p.mode, bitrate: p.bitrate, input: false };
+        let (id, (w, h)) = self.start_stream(pipe, win.id, &p.session, ask)?;
+        Ok(CaptureVideoStartResult { stream: id as i64, width: w as i64, height: h as i64 })
+    }
+
+    /// `capture.screen.start`: a stream of the whole screen, the pointer drawn in, belonging to no session; with
+    /// `input` it posts his input from the picture.
+    pub(crate) fn screen_start(self: &Arc<Self>, p: CaptureScreenStartParams) -> Result<CaptureScreenStartResult, ComputerError> {
+        let pipe = self.live_pipe()?;
+        // in `budget` the long edge is the host's ask up to Sharper's, never a window's link edge
+        let edge_cap = if p.mode == VideoMode::Budget { crate::generated::contract::screen::SHARP_EDGE } else { limits::MAX_MAX_EDGE };
+        let ask = Ask { fps: p.fps, max_edge: p.max_edge, edge_cap, mode: p.mode, bitrate: p.bitrate, input: p.input == Some(true) };
+        let (id, (w, h)) = self.start_stream(pipe, SCREEN, "", ask)?;
+        Ok(CaptureScreenStartResult { stream: id as i64, width: w as i64, height: h as i64 })
+    }
+
+    fn live_pipe(&self) -> Result<Arc<VideoPipe>, ComputerError> {
+        let pipe = guard(&self.video.pipe).clone();
+        pipe.filter(|p| !p.is_lost()).ok_or_else(|| fail(ComputerErrorKind::CaptureFailed, "the bytes pipe for video is closed; restart the service"))
+    }
+
+    /// A stream with its own encoder on the one capture of `key` (a window, or `SCREEN`): its number and size.
+    fn start_stream(self: &Arc<Self>, pipe: Arc<VideoPipe>, key: i64, session: &str, ask: Ask) -> Result<(u32, (usize, usize)), ComputerError> {
+        let fps = ask.fps.unwrap_or(limits::DEFAULT_FPS).clamp(limits::MIN_FPS, limits::MAX_FPS) as usize;
+        let max_edge = ask.max_edge.clamp(limits::MIN_MAX_EDGE, ask.edge_cap) as usize;
+        let bitrate = match ask.mode {
+            VideoMode::Budget => ask.bitrate.unwrap_or(limits::START_BITRATE).clamp(limits::MIN_BITRATE, limits::MAX_BITRATE),
             _ => limits::QUALITY_BITRATE,
         } as u32;
 
-        let entry = self.hold_window(win.id, fps);
+        let entry = self.hold_window(key, fps);
         let (pixels, capture_kind) = match wait_ready(&entry) {
             Ok(r) => r,
             Err(e) => {
@@ -292,15 +368,16 @@ impl<D: Desktop> Service<D> {
         let id = self.video.next.fetch_add(1, Ordering::SeqCst) + 1;
         let stream = Arc::new(VideoStream {
             id,
-            session: p.session.clone(),
+            session: session.to_string(),
             entry: entry.clone(),
             state: Mutex::new(StreamState { flow: FlowControl::default(), generation: 0, need_key: true }),
             mailbox: (Mutex::new(None), Condvar::new()),
             replaced: AtomicU64::new(0),
             over: AtomicBool::new(false),
+            input: ask.input.then(Mutex::default),
         });
         let (tx, rx) = channel();
-        let spec = EncoderSpec { width: 0, height: 0, fps, mode: p.mode, bitrate };
+        let spec = EncoderSpec { width: 0, height: 0, fps, mode: ask.mode, bitrate };
         {
             let (me, stream, pipe) = (self.clone(), stream.clone(), pipe.clone());
             std::thread::spawn(move || me.run_video(stream, pipe, spec, max_edge, pixels, capture_kind, tx));
@@ -319,10 +396,11 @@ impl<D: Desktop> Service<D> {
         // a close that came while the stream started fences it out, and so does the capture's own end
         let kept = {
             let windows = guard(&self.video.windows);
-            let open = self.session_open(&p.session);
+            // a screen's stream belongs to no session
+            let open = key == SCREEN || self.session_open(session);
             if !open {
-                Err(fail(ComputerErrorKind::UnknownSession, format!("no session {}", p.session)))
-            } else if entry.over.load(Ordering::SeqCst) || !windows.get(&win.id).is_some_and(|e| Arc::ptr_eq(e, &entry)) {
+                Err(fail(ComputerErrorKind::UnknownSession, format!("no session {session}")))
+            } else if entry.over.load(Ordering::SeqCst) || !windows.get(&key).is_some_and(|e| Arc::ptr_eq(e, &entry)) {
                 Err(fail(ComputerErrorKind::WindowNotFound, "the window's capture ended while the stream started"))
             } else {
                 guard(&self.video.streams).insert(id, stream.clone());
@@ -336,7 +414,7 @@ impl<D: Desktop> Service<D> {
             self.release_window(&entry);
             return Err(e);
         }
-        Ok(CaptureVideoStartResult { stream: id as i64, width: size.0 as i64, height: size.1 as i64 })
+        Ok((id, size))
     }
 
     /// The window's capture, started by the first stream and shared by the rest; one more hold on it.
@@ -375,7 +453,9 @@ impl<D: Desktop> Service<D> {
 
     /// The window's capture thread: it hands each new picture to every stream on the window.
     fn run_capture(self: Arc<Self>, entry: Arc<WindowEntry>, fps: usize) {
-        let mut capture = match self.desktop.video_capture(entry.window, fps) {
+        let screen = entry.window == SCREEN;
+        let made = if screen { self.desktop.screen_capture(fps) } else { self.desktop.video_capture(entry.window, fps) };
+        let mut capture = match made {
             Ok(c) => c,
             Err(e) => {
                 let mut windows = guard(&self.video.windows);
@@ -391,12 +471,46 @@ impl<D: Desktop> Service<D> {
         };
         *guard(&entry.ready.0) = Some(Ok((capture.pixels(), capture.kind())));
         entry.ready.1.notify_all();
+        // a screen's: the secure desktop up, shown as a plate over the last picture until it goes
+        let (mut covered, mut checked, mut last) = (false, None::<Instant>, None::<Picture>);
+        // the plate shown now, and how many streams it was given to: one that joins while it is up gets it too
+        let (mut plate, mut plated) = (None::<Picture>, 0usize);
         let end = loop {
             if entry.stop.load(Ordering::SeqCst) {
                 break None;
             }
+            if screen && checked.is_none_or(|at| at.elapsed() >= SECURE_CHECK) {
+                checked = Some(Instant::now());
+                let now = self.desktop.secure_desktop();
+                if now != covered {
+                    eprintln!("video: the secure desktop is {}", if now { "up; the screen shows its plate" } else { "gone; the screen shows again" });
+                }
+                if now && !covered {
+                    let (w, h) = capture.pixels();
+                    let base = last.clone().unwrap_or_else(|| Picture::solid(w & !1, h & !1, [32, 32, 32, 255], 0));
+                    (plate, plated) = (Some(secure_plate(&base, mono_us())), 0);
+                }
+                if !now {
+                    plate = None;
+                }
+                covered = now;
+            }
+            if let Some(p) = &plate {
+                let streams = guard(&entry.streams);
+                if streams.len() != plated {
+                    streams.iter().for_each(|s| s.offer(p));
+                    plated = streams.len();
+                }
+            }
             match capture.next(Duration::from_millis(20)) {
-                Ok(Some(p)) => guard(&entry.streams).iter().for_each(|s| s.offer(&p)),
+                // what the capture gives while the secure desktop is up is not what is there
+                Ok(Some(_)) if covered => {}
+                Ok(Some(p)) => {
+                    guard(&entry.streams).iter().for_each(|s| s.offer(&p));
+                    if screen {
+                        last = Some(p);
+                    }
+                }
                 Ok(None) => {}
                 Err(end) => break Some(end),
             }
@@ -438,6 +552,11 @@ impl<D: Desktop> Service<D> {
             return;
         }
         stream.mailbox.1.notify_one();
+        // every key and button his input from the picture held goes up with the stream
+        if let Some(held) = &stream.input {
+            let posts = guard(held).release();
+            self.post(id, posts);
+        }
         guard(&stream.entry.streams).retain(|s| s.id != id);
         self.release_window(&stream.entry);
         if let (true, Some(reason)) = (tell, reason) {
@@ -628,6 +747,16 @@ impl<D: Desktop> Service<D> {
         pipe.write(record);
         Some(())
     }
+}
+
+/// What a stream is asked for.
+struct Ask {
+    fps: Option<i64>,
+    max_edge: i64,
+    edge_cap: i64,
+    mode: VideoMode,
+    bitrate: Option<i64>,
+    input: bool,
 }
 
 fn wait_ready(entry: &WindowEntry) -> Result<((usize, usize), String), ComputerError> {

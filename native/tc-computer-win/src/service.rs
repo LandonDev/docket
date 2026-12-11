@@ -48,7 +48,7 @@ pub struct Service<D: Desktop> {
     display_lock: Mutex<()>,
     /// the frames' writer, for notifications, once serving
     out: Mutex<Option<Out>>,
-    me: OnceLock<Weak<Self>>,
+    pub(crate) me: OnceLock<Weak<Self>>,
     pub(crate) person: Person,
     pub(crate) clip: ClipWatch,
     pub(crate) streams: Mutex<HashMap<String, Arc<Stream>>>,
@@ -467,6 +467,13 @@ impl<D: Desktop> Service<D> {
                 let me = self.me.get().and_then(Weak::upgrade).ok_or_else(|| fail(ComputerErrorKind::CaptureFailed, "the service is not serving"))?;
                 encode(me.video_start(p)?)
             }
+            "capture.screen.start" if !self.screen_on() => Err(crate::video::unknown(method)),
+            "capture.screen.start" => {
+                let p: CaptureScreenStartParams = decode(params)?;
+                gate()?;
+                let me = self.me.get().and_then(Weak::upgrade).ok_or_else(|| fail(ComputerErrorKind::CaptureFailed, "the service is not serving"))?;
+                encode(me.screen_start(p)?)
+            }
             "capture.video.stop" => {
                 let p: CaptureVideoStopParams = decode(params)?;
                 gate()?;
@@ -566,7 +573,8 @@ impl<D: Desktop> Service<D> {
             .map_err(|e| fail(ComputerErrorKind::AlreadyRunning, format!("cannot lock the data dir: {e}")))?
             .ok_or_else(|| fail(ComputerErrorKind::AlreadyRunning, "another service holds this data dir"))?;
         let (version, arch) = self.desktop.os();
-        let video = self.video.has_pipe() && p.features.as_ref().is_some_and(|f| f.iter().any(|x| x == "video"));
+        let offered = |name: &str| p.features.as_ref().is_some_and(|f| f.iter().any(|x| x == name));
+        let video = self.video.has_pipe() && offered("video");
         self.video.on.store(video, Ordering::SeqCst);
         let result = InitializeResult {
             protocol: COMPUTER_PROTOCOL,
@@ -575,9 +583,15 @@ impl<D: Desktop> Service<D> {
             os: InitializeResultOs { version, arch },
             permissions: Permissions { accessibility: true, screen_recording: true },
             displays: self.desktop.displays(),
-            // `video` only with a pipe for its bytes and a host that offered it (§30)
-            features: Some(if video { vec!["video".into()] } else { vec![] }),
+            // `video` only with a pipe for its bytes and a host that offered it (§30); `screen` beside it where this
+            // desktop has a whole screen to show and the host offered that too
+            features: Some(match (video, video && self.desktop.screen_geometry().is_some() && offered("screen")) {
+                (true, true) => vec!["video".into(), "screen".into()],
+                (true, false) => vec!["video".into()],
+                _ => vec![],
+            }),
         };
+        self.video.screen.store(result.features.as_ref().is_some_and(|f| f.iter().any(|x| x == "screen")), Ordering::SeqCst);
         let mut st = guard(&self.state);
         st.initialized = Some((p.data_dir, result.clone()));
         st._service_lock = Some(lock);
@@ -677,6 +691,10 @@ impl<D: Desktop> Service<D> {
         }
         let window = found.map(|(_, w)| LaunchedWindow { id: w.id, title: w.title });
         encode(AppsLaunchResult { pid, launched: running.is_err(), front, window, others: None })
+    }
+
+    fn screen_on(&self) -> bool {
+        self.video.on.load(Ordering::SeqCst) && self.video.screen.load(Ordering::SeqCst)
     }
 
     pub(crate) fn session_open(&self, session: &str) -> bool {

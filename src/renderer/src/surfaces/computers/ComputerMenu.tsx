@@ -22,7 +22,7 @@ import { showScreen } from "../../lib/screens";
 
 /**
  * A computer's menu (docs/DESIGN.md "Computers"): the context menu of its block on Overview, as the rail's retired
- * Hosts row's submenu was. Switch to it, Show screen (another Mac's whole screen in Screens), Add workspace here…, its fleet switches (Mark all read, Pause all, Resume
+ * Hosts row's submenu was. Switch to it, Show screen (another Mac's or PC's whole screen in Screens), Add workspace here…, its fleet switches (Mark all read, Pause all, Resume
  * all, Stop all, Archive done) counted as the menu opens, with two or more computers the same switches over every
  * computer, and last Settings, its own page there. A key that may only read is offered Switch to and Settings; a
  * computer away past its link's grace holds its own rows, its state their reason.
@@ -51,7 +51,7 @@ export type ComputerMenuFacts = {
   everyUnread: number;
   /** Its link's words while it is away past the grace, else null. */
   held: string | null;
-  /** Another Mac whose whole screen this window may ask to watch (docs/agents/live-video.md "A whole screen"). */
+  /** Another Mac or PC of his whose whole screen this window may ask to watch (docs/agents/live-video.md "A whole screen"). */
   screen?: boolean;
 };
 
@@ -99,9 +99,25 @@ function factsOf(id: string): ComputerMenuFacts {
     everyCounts: batchCounts(metas, { ...sel, scope: EVERYWHERE }),
     everyUnread: environments.reduce((n, e) => n + threadsToMarkReadOnHost(metas, e.id).ids.length, 0),
     held: hostsHeld([id]),
-    // a picture is drawn on a desktop alone, of a Mac that is not this one, for a key that may watch
-    screen: previewContext().desktop && id !== LOCAL_ENVIRONMENT_ID && platformOf(id) === "darwin" && linkMay(id, "video.open"),
+    // a picture is drawn on a desktop alone, of a Mac or a PC that is not this one and is his own, for a key that may watch
+    screen: previewContext().desktop && id !== LOCAL_ENVIRONMENT_ID && screenMachine(id) && linkMay(id, "video.open"),
   };
+}
+
+/** The computers whose whole screen a picture shows (docs/agents/live-video.md "A whole screen"). */
+const SCREEN_PLATFORMS: ReadonlySet<string> = new Set(["darwin", "win32"]);
+
+/**
+ * A Mac or a PC of his own, whose whole screen a picture may show. A given or a managed computer (the box's binding,
+ * as a hello says it) never shows its screen from afar, so it is not offered.
+ */
+export function screenMachine(id: string): boolean {
+  if (!SCREEN_PLATFORMS.has(platformOf(id) ?? "")) return false;
+  for (const e of registry.environmentsSnapshot()) {
+    const kind = registry.statusOf(e.id).lastHello?.kinds?.[id]?.kind;
+    if (kind) return kind !== "given" && kind !== "managed";
+  }
+  return true;
 }
 
 function markRead(ids: readonly string[]): void {

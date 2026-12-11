@@ -175,7 +175,7 @@ import { screenEnvOf } from '@shared/video/screen'
 import { VideoPublisher, videoOffers } from './video/publisher'
 import { ComputerService } from './computer/service'
 import { ComputerSessions } from './computer/sessions'
-import { configureHeldComputer } from './computer/run'
+import { configureHeldComputer, configureScreenDriven } from './computer/run'
 import { configureDriveSessions, driveComputer } from './computer/drive'
 import { ComputerHistory, KEEP_PICTURES_SETTING, historyPicturesFromEnv, historyRoot } from './computer/history'
 import { ComputerHistoryRpc, handleComputerHistory } from './computer/historyRpc'
@@ -3076,8 +3076,14 @@ export async function startServer(
     locked: () => presence.snapshot().screen === 'locked',
     idleS: () => options.personIdle?.getSystemIdleTime() ?? null,
     allowWhileHere: () => screenTakeoverWhileHere(store.getSetting(SCREEN_TAKEOVER_SETTING)),
-    watch: watchHere
+    watch: watchHere,
+    // his Take over takes the screen from the threads, as the VM's does: their sessions stop and their calls wait for Hand back
+    stopSessions: () => {
+      for (const row of computerRpc.sessions().sessions) if (row.driver !== 'owner') void computerRpc.stop(row.threadId).catch((err) => console.log(`[computer] Take over could not stop ${row.threadId}: ${String(err)}`))
+    },
+    wake: (threadId, notice) => void registry.deliverAgentReport(threadId, { agentId: 'computer', title: 'Computer', status: 'notice', text: notice })
   })
+  configureScreenDriven((threadId) => screenDrive.refusal(threadId))
   screenDriveRef = screenDrive
   const screenVideo = computer ? new ScreenVideo({ service: computer.service, sessions: computer.sessions, remote: videoRemote, envId: environmentId, drive: screenDrive }) : null
   const videoPublisher = new VideoPublisher({

@@ -8,7 +8,7 @@ import { OverlayNav } from "../chrome/TitleBar";
 import { WindowControls } from "../chrome/WindowControls";
 import { useDocumentVisible } from "../hooks/paneVisibility";
 import { cn } from "../lib/cn";
-import { driveName, handBack, tileKey, useComputers, viewKey, type ComputerTile } from "../lib/computers";
+import { driveName, handBack, tileKey, tileScreen, useComputers, viewKey, type ComputerTile } from "../lib/computers";
 import { registry } from "../lib/connection/registry";
 import { useHostHeld } from "../lib/connection/degraded";
 import { useLinkMay } from "../lib/linkMayCore";
@@ -34,7 +34,6 @@ import { hostName } from "../lib/threadResources";
 import { EmptyState } from "./SurfaceSkeleton";
 import { ComputerBar, OpenSettingsButton, ViewButton, WakeButton, tileLine, vmScreenSeam, type BarReading } from "./threads/computer/ComputerBar";
 import { ENDED_WORDS, PIXELATED, Plate, RETRY_ENDS, Viewport, ViewportLine, liveFace, streamSize, useDrivingInput, useLiveStream, type PlateProps } from "./threads/computer/Viewport";
-import { drivenScreen } from "../lib/video/videoInput";
 import type { PreviewState } from "../lib/computerPreview";
 
 /**
@@ -122,7 +121,7 @@ function LivePicture({ tile, place, focusOnDrive, readStage, onReading }: { tile
   const full = useFullWindow();
   const stream = useLiveStream(tile.entry, seen && linked && !locked, box, measure, { take: place.stage, drive: place.stage, room: place.stage && !full ? place.room : undefined, read: place.stage });
   // the stage's Hand back wears the leave chord: no toast says it again
-  useDrivingInput(stream, box, drivenScreen(tile.computer), { chordShown: place.stage });
+  useDrivingInput(stream, box, tileScreen(tile), { chordShown: place.stage });
   useEffect(() => {
     if (!stream.drive || !focusOnDrive.current) return;
     focusOnDrive.current = false;

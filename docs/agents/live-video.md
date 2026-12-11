@@ -840,14 +840,18 @@ is publishing at once (`closeAll`).
 
 ## A whole screen
 
-A Mac's whole display, watched and driven from another of his computers
-(plan t4GVIlDpPqu2 lane F1; plan CX-KHTVYn5-u "See any machine"). One key a
-machine, `screen:<envId>` (`src/shared/video/screen.ts`), never a thread: the
-plumbing that started from a thread takes a machine's key for any platform,
-and the Mac is its first source (a PC's is lane S2).
+A Mac's whole display or a PC's primary monitor, watched and driven from
+another of his computers (plan t4GVIlDpPqu2 lane F1, the Mac; plan
+CX-KHTVYn5-u "See any machine" and lane S2, the PC). One key a machine,
+`screen:<envId>` (`src/shared/video/screen.ts`), never a thread: the plumbing
+that started from a thread takes a machine's key for any platform, and the
+host side is the same for both (`computer/screenVideo.ts`); only the service
+under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
 
-- **On his ask.** Overview's menu on another Mac has Show screen (only on a
-  desktop, never this window's own computer, for a key with `approve`). The
+- **On his ask.** Overview's menu on another Mac or PC has Show screen (only
+  on a desktop, never this window's own computer, for a key with `approve`,
+  and never for a computer the box's binding calls given or managed:
+  `screenMachine` in surfaces/computers/ComputerMenu.tsx). The
   screen then stays a tile in the Computers place's Screens view until he
   closes it (`lib/screens.ts`, kept in `docket.computers.screens`); no host
   lists a row for it. Its bar is the Mac's name, "Whole screen", Sharper,
@@ -892,9 +896,52 @@ and the Mac is its first source (a PC's is lane S2).
   goes (`SCREEN_DRIVE_GRACE_MS`), so a window that closed never leaves the Mac
   driven. While it holds the Mac says he is not at it (`here` false), since
   the picture's input is his from elsewhere.
-- **Locked.** A Mac at its lock screen (the box's presence says `locked`)
-  is one "Locked" plate, no stream asked and no Take over: nothing there
-  unlocks from the picture.
+- **Locked.** A Mac or a PC at its lock screen (the box's presence says
+  `locked`, from Electron's `lock-screen` on both) is one "Locked" plate, no
+  stream asked and no Take over: nothing there unlocks from the picture.
+- **The threads give way.** As the Windows VM's Take over does, his takes the
+  screen from the threads on that computer: `ScreenDrive` stops every
+  computer session there when it holds, refuses each thread's computer call
+  while it holds (`screenDrivenLine`, through run.ts `configureScreenDriven`
+  beside the Work panes' gate), and at Hand back tells each thread it turned
+  away that the screen is free (`screenFreeNotice`, an app notice).
+
+### A PC's whole screen (lane S2)
+
+- **The picture.** tc-computer.exe captures the primary monitor with
+  Windows.Graphics.Capture (`CreateForMonitor`), the pointer drawn in and
+  Windows' yellow border kept on: the border is the sign at the PC that its
+  screen is being captured, beside S1's line in Docket's window. Windows
+  sends no frame of a still desktop, so the first picture is the monitor
+  through GDI (`grab_monitor`) until the capture's first frame comes.
+- **His input.** The input records go down the named bytes pipe as on a Mac.
+  The service maps each key by its HID code to the PC keyboard's scan code
+  (`pc_key`, src/video/screen.rs), so the PC's own layout reads it; text goes
+  as UTF-16 units; the pointer is absolute over the virtual desktop. It posts
+  with `SendInput` on a thread of its own, untagged, so the PC's person watch
+  takes it for the person at the PC and a thread there gives way. A stream's
+  end and release all let go of every key and button it holds, modifiers
+  last.
+- **His keys.** In the picture a PC's screen is driven as the VM is
+  (`drivenScreen(key, 'win32')` is `pc`, `tileScreen` in lib/computers.ts):
+  from a Mac ⌘ is Ctrl and in full screen ⌘ alone is the Windows key, and
+  every Ctrl chord is the PC's. The paste differs: no host carries his text
+  to a PC's screen, so ⌘V and Ctrl+V go as Ctrl+V and paste the PC's own
+  clipboard.
+- **The secure desktop.** A UAC prompt, Ctrl+Alt+Del and the lock screen are
+  on Windows' secure desktop, which no capture reaches and no input types
+  into. While it is up (the service asks every 250 ms, `secure_desktop`) the
+  stream shows a plate: the last picture dimmed to a quarter with a padlock
+  in the middle (`secure_plate`), given to each stream once, a stream that
+  joins meanwhile included, and the capture's frames are dropped until it
+  goes. The lock screen also turns the tile into the "Locked" plate above.
+- **Proved** in the rig on 2026-12-10 by `bun scripts/e2e-computer-win.ts
+  --screen` (Windows 11 at 1280×800, no GPU): the picture 1280×800, a click
+  landing on its pixel in a form, b, Shift+B and é typed, the wheel, a
+  stream's end letting go of a held Shift, the lock shown as the plate, and
+  the capture "wgc of the screen … with the border" with the software
+  encoder. The proof's own reads of the guest must not hold its event loop,
+  or its acks stop and the streams end (`no ack for 3 s`).
 
 ## Driving
 

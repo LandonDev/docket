@@ -164,3 +164,31 @@ mod tests {
         assert!(to_nv12(&p, 4, 2)[..8].iter().all(|y| *y == 235));
     }
 }
+
+/// The plate a whole screen shows while Windows' secure desktop is up (the lock screen, a UAC prompt, Ctrl+Alt+Del):
+/// no capture reaches it and no input types into it, so the last picture is dimmed to a quarter and a padlock is
+/// drawn at its middle, rather than a frozen frame that looks live.
+pub fn secure_plate(last: &Picture, at_us: u64) -> Picture {
+    let (w, h) = (last.width, last.height);
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        let row = &last.bgra[y * last.stride..y * last.stride + w * 4];
+        out.extend(row.chunks_exact(4).flat_map(|p| [p[0] / 4, p[1] / 4, p[2] / 4, 255]));
+    }
+    // the padlock: a body of 4u × 3u under a shackle, a ring of outer radius 1.5u and width 0.5u, cut at its middle
+    let u = (w.min(h) as f64 / 24.0).max(2.0);
+    let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0 + u);
+    let ink = [235u8, 235, 235, 255];
+    for y in 0..h {
+        for x in 0..w {
+            let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+            let body = (px - cx).abs() <= 2.0 * u && py >= cy - 1.5 * u && py <= cy + 1.5 * u;
+            let r = ((px - cx).powi(2) + (py - (cy - 1.5 * u)).powi(2)).sqrt();
+            let shackle = py <= cy - 1.5 * u && r <= 1.5 * u && r >= u;
+            if body || shackle {
+                out[(y * w + x) * 4..(y * w + x) * 4 + 4].copy_from_slice(&ink);
+            }
+        }
+    }
+    Picture { width: w, height: h, stride: w * 4, bgra: Arc::new(out), at_us }
+}

@@ -4,7 +4,7 @@ import { Bone } from "@renderer/components/bones";
 import { TooltipContainerProvider } from "@renderer/components/ui/tooltip";
 import { cn } from "@renderer/lib/cn";
 import { Desktop, Maximize2, Minimize2, X } from "../../../chrome/icons";
-import { driveName, handBack, useComputer, type ComputerTile } from "../../../lib/computers";
+import { driveName, handBack, tileScreen, useComputer, type ComputerTile } from "../../../lib/computers";
 import { useDriveHold } from "../../../lib/driveHold";
 import { onWindowFullScreen, setWindowFullScreen } from "../../../lib/native";
 import { POP_OUT_FRAME, closePopOut, usePopOut } from "../../../lib/popOut";
@@ -12,7 +12,6 @@ import { drawnPixelated, fitStage, pictureKind, type Size } from "../../../lib/s
 import { pixelRatioOf } from "../../../lib/video/support";
 import { ComputerBar, ViewButton } from "./ComputerBar";
 import { DRIVEN, DRIVEN_CLASS, ENDED_WORDS, PIXELATED, RETRY_ENDS, ViewportLine, liveFace, streamSize, useDrivingInput, useLiveStream, type LiveStream } from "./Viewport";
-import { drivenScreen } from "../../../lib/video/videoInput";
 
 /**
  * The pop-out (docs/DESIGN.md "Computers", "Pop out"): a small frameless
@@ -214,7 +213,7 @@ function PopOutBody({ host, threadId, name, title, onBack }: { host: string; thr
   // it is what he watches: it takes the box's display, and he may drive from it
   const room = useRoom(title.defaultView);
   const stream = useLiveStream(tile?.entry ?? null, true, box as RefObject<HTMLElement | null>, measure, { room, read: true });
-  useDrivingInput(stream, box as RefObject<HTMLElement | null>, drivenScreen(tile?.computer ?? ""));
+  useDrivingInput(stream, box as RefObject<HTMLElement | null>, tileScreen(tile));
   useDriveHold(tile ? `${tile.entry.host}\n${driveName(tile)}` : null, !!tile?.driving, () => (tile ? handBack(tile) : Promise.resolve()));
   const [full, setFull] = useState(false);
   useEffect(() => onWindowFullScreen(({ on, popOut }) => popOut && setFull(on)), []);

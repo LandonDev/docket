@@ -126,6 +126,12 @@ pub mod video {
     pub const PIPE_ID_BYTES: i64 = 4;
 }
 
+/// A whole screen as video (§30 "A whole screen").
+pub mod screen {
+    pub const DEFAULT_EDGE: i64 = 1920;
+    pub const SHARP_EDGE: i64 = 2560;
+}
+
 /// The guest display (§29.9).
 pub mod display {
     pub const MIN_WIDTH: i64 = 1024;

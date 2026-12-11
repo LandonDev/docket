@@ -9,6 +9,8 @@ import { sessionStore, useSessionMetas } from "./tcserver/store";
 import { hostName } from "./threadResources";
 import { screenEnvOf } from "@server/shared/video/screen";
 import { screenTiles, setScreenDriving, useScreensState } from "./screens";
+import { platformOf } from "./hostPlatform";
+import { drivenScreen, type DrivenScreen } from "./video/videoInput";
 import type { VmState } from "./winvmWake";
 
 /**
@@ -155,6 +157,10 @@ export function tileKey(tile: ComputerTile, all: readonly ComputerTile[]): strin
  */
 export const canTakeOver = (tile: Pick<ComputerTile, "browser" | "computer" | "pictureOnly" | "vm" | "screen">): boolean =>
   !tile.pictureOnly && (tile.vm ? tile.vm.state !== "none" && tile.vm.state !== "setting-up" : tile.browser || tile.computer.startsWith("vm:") || !!tile.screen);
+
+/** Whose keys a tile's picture takes (lib/video/videoInput.ts `drivenScreen`): a whole screen's by its computer's platform. */
+export const tileScreen = (tile: Pick<ComputerTile, "computer" | "entry" | "screen"> | null | undefined): DrivenScreen =>
+  drivenScreen(tile?.computer ?? "", tile?.screen ? platformOf(tile.entry.host) : undefined);
 
 /** The name the host knows a tile's computer by for its wheel (computer/drive.ts): a browser tile's pane's page. */
 export const driveName = (tile: ComputerTile): string => (tile.computer.startsWith("window:") ? `browser:${tile.pane}` : tile.computer);

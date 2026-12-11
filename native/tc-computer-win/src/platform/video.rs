@@ -33,6 +33,10 @@ use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDe
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 use windows::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
+use windows::Win32::Graphics::Gdi::{
+    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, HGDIOBJ, HMONITOR,
+    MONITORINFO, MONITOR_DEFAULTTOPRIMARY, SRCCOPY,
+};
 use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 
 use super::windows::com;
@@ -194,13 +198,68 @@ fn failed(what: &str, e: windows::core::Error) -> ComputerError {
 pub fn capture(window: i64, fps: usize) -> Result<Box<dyn WindowCapture>, ComputerError> {
     com();
     let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
-    match Wgc::start(window) {
+    match Wgc::start(Source::Window(HWND(window as *mut c_void))) {
         Ok(c) => Ok(Box::new(c)),
         Err(e) => {
             eprintln!("video: Windows.Graphics.Capture refused window {window} ({}); PrintWindow on a timer instead", e.message);
             Ok(Box::new(Printed::new(window, fps, &e.message)))
         }
     }
+}
+
+/// The primary monitor's whole picture through Windows.Graphics.Capture (§30 "A whole screen"): the pointer drawn
+/// in, since the person far away has no other, and Windows' yellow border kept on, so whoever sits at the PC sees
+/// that its screen is being captured. There is no PrintWindow for a monitor: a refusal is the stream's error.
+pub fn screen_capture() -> Result<Box<dyn WindowCapture>, ComputerError> {
+    com();
+    let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+    Ok(Box::new(Wgc::start(Source::Monitor(primary_monitor()))?))
+}
+
+/// The monitor's pixels now through GDI, the pointer not drawn: the first picture of a screen whose capture waits
+/// for a change before its first frame (Windows.Graphics.Capture sends none of a still desktop).
+fn grab_monitor(m: HMONITOR) -> Option<Picture> {
+    let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if !unsafe { GetMonitorInfoW(m, &mut info) }.as_bool() {
+        return None;
+    }
+    let r = info.rcMonitor;
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    if w < 2 || h < 2 {
+        return None;
+    }
+    unsafe {
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let bmi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let picture = CreateDIBSection(Some(screen), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok().and_then(|dib| {
+            let old = SelectObject(mem, HGDIOBJ(dib.0));
+            let ok = BitBlt(mem, 0, 0, w, h, Some(screen), r.left, r.top, SRCCOPY | CAPTUREBLT).is_ok();
+            let picture = ok.then(|| {
+                let mut bgra = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec();
+                bgra.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+                Picture { width: w as usize, height: h as usize, stride: (w * 4) as usize, bgra: Arc::new(bgra), at_us: mono_us() }
+            });
+            SelectObject(mem, old);
+            let _ = DeleteObject(HGDIOBJ(dib.0));
+            picture
+        });
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        picture
+    }
+}
+
+pub fn primary_monitor() -> HMONITOR {
+    unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) }
+}
+
+/// What one Windows.Graphics.Capture captures.
+#[derive(Clone, Copy)]
+enum Source {
+    Window(HWND),
+    Monitor(HMONITOR),
 }
 
 /// A D3D11 device with BGRA: the machine's hardware, else WARP. Its adapter's name.
@@ -231,10 +290,11 @@ fn adapter_name(d: &ID3D11Device) -> Option<String> {
     Some(String::from_utf16_lossy(&desc.Description[..n]))
 }
 
-/// Windows.Graphics.Capture of one window: a free-threaded frame pool of two, no cursor, no border where Windows
-/// allows it. A frame arriving wakes `next`, which takes the newest and copies it to the CPU.
+/// Windows.Graphics.Capture of one window (a free-threaded frame pool of two, no cursor, no border where Windows
+/// allows it) or of a monitor (the cursor and the border both on). A frame arriving wakes `next`, which takes the
+/// newest and copies it to the CPU.
 struct Wgc {
-    hwnd: HWND,
+    source: Source,
     ctx: ID3D11DeviceContext,
     device: ID3D11Device,
     d3d: IDirect3DDevice,
@@ -248,26 +308,32 @@ struct Wgc {
     /// frames read, and frames a newer one replaced in the pool before they were read
     read: u64,
     skipped: u64,
+    /// a screen's first picture is yet to be given: GDI's, while the capture waits for a change
+    seed: bool,
 }
 
 unsafe impl Send for Wgc {}
 
 impl Wgc {
-    fn start(window: i64) -> Result<Wgc, ComputerError> {
+    fn start(source: Source) -> Result<Wgc, ComputerError> {
         if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
             return Err(fail(ComputerErrorKind::CaptureFailed, "Windows.Graphics.Capture is not supported here"));
         }
-        let hwnd = HWND(window as *mut c_void);
         let (device, ctx, adapter) = device().map_err(|e| failed("no D3D11 device", e))?;
         let dxgi: IDXGIDevice = device.cast().map_err(|e| failed("no DXGI device", e))?;
         let d3d: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }.and_then(|i| i.cast()).map_err(|e| failed("no WinRT device", e))?;
         let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().map_err(|e| failed("no capture interop", e))?;
-        let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(hwnd) }.map_err(|e| failed("the window cannot be captured", e))?;
+        let item: GraphicsCaptureItem = match source {
+            Source::Window(hwnd) => unsafe { interop.CreateForWindow(hwnd) }.map_err(|e| failed("the window cannot be captured", e))?,
+            Source::Monitor(m) => unsafe { interop.CreateForMonitor(m) }.map_err(|e| failed("the screen cannot be captured", e))?,
+        };
         let size = item.Size().map_err(|e| failed("the window's size", e))?;
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&d3d, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size).map_err(|e| failed("no frame pool", e))?;
         let session = pool.CreateCaptureSession(&item).map_err(|e| failed("no capture session", e))?;
-        let _ = session.SetIsCursorCaptureEnabled(false);
-        let borderless = session.SetIsBorderRequired(false).is_ok();
+        let screen = matches!(source, Source::Monitor(_));
+        let _ = session.SetIsCursorCaptureEnabled(screen);
+        // a whole screen keeps Windows' border: the sign at the PC that it is being captured
+        let borderless = !screen && session.SetIsBorderRequired(false).is_ok();
         let arrived: Arc<(Mutex<bool>, Condvar)> = Arc::default();
         {
             let arrived = arrived.clone();
@@ -279,8 +345,8 @@ impl Wgc {
             .map_err(|e| failed("no frame events", e))?;
         }
         session.StartCapture().map_err(|e| failed("the capture did not start", e))?;
-        let kind = format!("wgc on {adapter}{}", if borderless { "" } else { ", with the border" });
-        Ok(Wgc { hwnd, ctx, device, d3d, item, pool, session, size, staging: None, arrived, kind, read: 0, skipped: 0 })
+        let kind = format!("wgc{} on {adapter}{}", if screen { " of the screen" } else { "" }, if borderless { "" } else { ", with the border" });
+        Ok(Wgc { seed: screen, source, ctx, device, d3d, item, pool, session, size, staging: None, arrived, kind, read: 0, skipped: 0 })
     }
 
     fn copy(&mut self, frame: &windows::Graphics::Capture::Direct3D11CaptureFrame) -> windows::core::Result<Option<Picture>> {
@@ -340,8 +406,10 @@ impl WindowCapture for Wgc {
     }
 
     fn next(&mut self, wait: Duration) -> Result<Option<Picture>, CaptureEnd> {
-        if !unsafe { IsWindow(Some(self.hwnd)) }.as_bool() {
-            return Err(CaptureEnd::WindowClosed);
+        if let Source::Window(hwnd) = self.source {
+            if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+                return Err(CaptureEnd::WindowClosed);
+            }
         }
         {
             let mut arrived = self.arrived.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -358,7 +426,13 @@ impl WindowCapture for Wgc {
                 let _ = old.Close();
             }
         }
-        let Some(frame) = newest else { return Ok(None) };
+        let Some(frame) = newest else {
+            if let (true, Source::Monitor(m)) = (std::mem::take(&mut self.seed), self.source) {
+                return Ok(grab_monitor(m));
+            }
+            return Ok(None);
+        };
+        self.seed = false;
         self.read += 1;
         let picture = self.copy(&frame).map_err(|e| CaptureEnd::Error(format!("a frame could not be read: {}", e.message())));
         let _ = frame.Close();
@@ -372,7 +446,11 @@ impl WindowCapture for Wgc {
 
 impl Drop for Wgc {
     fn drop(&mut self) {
-        eprintln!("video: the capture of window {:?} read {} frames, {} replaced in the pool before they were read", self.hwnd.0, self.read, self.skipped);
+        let what = match self.source {
+            Source::Window(hwnd) => format!("window {:?}", hwnd.0),
+            Source::Monitor(_) => "the screen".to_string(),
+        };
+        eprintln!("video: the capture of {what} read {} frames, {} replaced in the pool before they were read", self.read, self.skipped);
         let _ = self.session.Close();
         let _ = self.pool.Close();
     }

@@ -10,7 +10,8 @@ import { VIDEO_PUBLISH_PATH, type VideoPublishArgs } from '@shared/contract-vide
 import { encodeAck, encodeInput, parseFrame, parseInput, type Frame } from '@shared/video/nsl1'
 import { screenDriveRefusal } from '@shared/video/screen'
 import { computerHarness } from '../computer/runHarness'
-import { ScreenDrive, ScreenVideo } from '../computer/screenVideo'
+import { ScreenDrive, ScreenVideo, screenDrivenLine, screenFreeNotice } from '../computer/screenVideo'
+import { configureScreenDriven, ownerDrivesLine } from '../computer/run'
 import { openDb } from '../db'
 import { RemoteAuth } from '../remote/auth'
 import { PublishedFeed, VideoPublishing } from './published'
@@ -269,6 +270,38 @@ describe('the Take over judge', () => {
     d.drive({ ...take, driver: 'agent' })
     d.handBack()
     expect(told).toEqual([true, false])
+  })
+})
+
+describe('a Take over takes the screen from the threads', () => {
+  const take = { key: KEY, driver: 'owner' as const, viewer: 'own' as const, viewerName: 'MacBook Pro' }
+
+  it('stops their sessions, refuses their calls while it holds, and tells each one turned away at Hand back', () => {
+    let stops = 0
+    const woken: [string, string][] = []
+    const d = new ScreenDrive({ name: () => 'Gaming PC', watch: () => true, locked: () => false, idleS: () => 600, allowWhileHere: () => false, stopSessions: () => void stops++, wake: (id, notice) => void woken.push([id, notice]) })
+    configureScreenDriven((id) => d.refusal(id))
+    try {
+      expect(ownerDrivesLine('t1')).toBeNull()
+      d.drive(take)
+      d.drive(take)
+      expect(stops).toBe(1)
+      expect(ownerDrivesLine('t1')).toBe(screenDrivenLine('Gaming PC'))
+      expect(ownerDrivesLine('t2')).toBe(screenDrivenLine('Gaming PC'))
+      expect(ownerDrivesLine('t1')).toBe(screenDrivenLine('Gaming PC'))
+      d.drive({ ...take, driver: 'agent' })
+      expect(woken).toEqual([
+        ['t1', screenFreeNotice('Gaming PC')],
+        ['t2', screenFreeNotice('Gaming PC')]
+      ])
+      expect(ownerDrivesLine('t1')).toBeNull()
+      // a second Take over tells only the threads it turned away
+      d.drive(take)
+      d.handBack()
+      expect(woken).toHaveLength(2)
+    } finally {
+      configureScreenDriven(null)
+    }
   })
 })
 

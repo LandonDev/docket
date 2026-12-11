@@ -3024,8 +3024,8 @@ frame waited inside the viewer, in microseconds.
 
 ### A whole screen
 
-`capture.screen.start` streams the Mac's main display, whole, for a person
-on another computer. A service that can says so with the feature `screen`
+`capture.screen.start` streams the Mac's main display, or the PC's primary
+monitor, whole, for a person on another computer. A service that can says so with the feature `screen`
 beside `video`; both need the bytes pipe, and the call is registered with
 the video calls.
 
@@ -3072,6 +3072,33 @@ the video calls.
   are pure, in `ComputerServiceKit/ScreenInput.swift`; the posting is
   `ComputerService/LiveScreenInput.swift`; the capture is the window's
   (`WindowVideoCapture` over a `VideoTarget`) in `Capture/VideoCapture.swift`.
+- **On Windows** (tc-computer.exe, lane S2) the same call, with these
+  differences. The service names `screen` only where the host offered it and
+  its desktop has a primary monitor (`screen_geometry`). The picture is
+  Windows.Graphics.Capture's `CreateForMonitor` on the primary monitor in
+  physical pixels, the cursor drawn in and the border left on
+  (`IsBorderRequired` is not cleared, as it is for a window); a still
+  desktop gives no frame, so the first picture is a GDI `BitBlt` of the
+  monitor. Streams of the screen share one capture, keyed apart from every
+  window (`SCREEN` in src/video/mod.rs). Input: a HID code is a set 1 scan
+  code (`KEYEVENTF_SCANCODE`, E0 keys extended; Pause and NumLock by virtual
+  key), so the PC's layout reads it; no key is dropped for want of one but
+  those a PC keyboard has not. Text is `KEYEVENTF_UNICODE` per UTF-16 unit.
+  The share maps to the monitor's pixels and then to `SendInput`'s
+  0..65535 over the virtual desktop (`MOUSEEVENTF_VIRTUALDESK`). The wheel
+  is 120 a notch; the horizontal wheel's sign is turned, since Windows'
+  positive is right. Events carry no `INPUT_TAG`, so the person watch counts
+  them as the person's. They are posted on one thread of their own, never
+  the pipe's reader, since `SendInput` may wait on low-level hooks. The
+  modifiers mask is not read: modifier keys come as their own key records.
+  While the input desktop is not `Default` (the secure desktop: the lock
+  screen, UAC, Ctrl+Alt+Del) the streams get the plate (the last picture at
+  a quarter, a padlock drawn in) and none of the capture's frames, and
+  `SendInput` is refused there. The pure parts are `src/video/screen.rs`
+  (decoding, the table, the point, what a stream holds) and `secure_plate`
+  in `src/video/picture.rs`, under `tests/screen.rs` and `tests/video.rs`;
+  Windows' own are `platform/video.rs` (`screen_capture`, `grab_monitor`)
+  and `platform/io.rs` (`screen_post`).
 
 ### The Mac service (tc-computer)
 

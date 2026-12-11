@@ -310,6 +310,56 @@ fn mouse_input(flags: MOUSE_EVENT_FLAGS, data: i32, at: Option<(f64, f64)>) -> I
     INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: f, time: 0, dwExtraInfo: INPUT_TAG } } }
 }
 
+/// His input from a whole screen's picture (§30 "A whole screen"), posted as his own: untagged, so the person watch
+/// takes it for the person at the PC, which he is, and a thread driving it there gives way to him.
+pub fn screen_post(posts: &[crate::video::screen::Post]) -> bool {
+    use crate::video::screen::{PcKey, Post, ScreenButton};
+    let key = |ki: KEYBDINPUT| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } };
+    let mouse = |dx: i32, dy: i32, data: i32, flags: MOUSE_EVENT_FLAGS| INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: 0 } } };
+    let inputs: Vec<INPUT> = posts
+        .iter()
+        .map(|p| match *p {
+            Post::Key { key: PcKey::Scan { code, extended }, up } => {
+                let mut f = KEYEVENTF_SCANCODE;
+                if extended {
+                    f |= KEYEVENTF_EXTENDEDKEY;
+                }
+                if up {
+                    f |= KEYEVENTF_KEYUP;
+                }
+                key(KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: code, dwFlags: f, time: 0, dwExtraInfo: 0 })
+            }
+            Post::Key { key: PcKey::Vk(v), up } => {
+                let mut f = if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) };
+                if extended(v) {
+                    f |= KEYEVENTF_EXTENDEDKEY;
+                }
+                key(KEYBDINPUT { wVk: VIRTUAL_KEY(v), wScan: unsafe { MapVirtualKeyW(v as u32, MAPVK_VK_TO_VSC) } as u16, dwFlags: f, time: 0, dwExtraInfo: 0 })
+            }
+            Post::Unit { unit, up } => key(KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: KEYEVENTF_UNICODE | if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, time: 0, dwExtraInfo: 0 }),
+            Post::Move { x, y } => mouse(x, y, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK),
+            Post::Button { button, up } => {
+                let f = match (button, up) {
+                    (ScreenButton::Left, false) => MOUSEEVENTF_LEFTDOWN,
+                    (ScreenButton::Left, true) => MOUSEEVENTF_LEFTUP,
+                    (ScreenButton::Right, false) => MOUSEEVENTF_RIGHTDOWN,
+                    (ScreenButton::Right, true) => MOUSEEVENTF_RIGHTUP,
+                    (ScreenButton::Middle, false) => MOUSEEVENTF_MIDDLEDOWN,
+                    (ScreenButton::Middle, true) => MOUSEEVENTF_MIDDLEUP,
+                };
+                mouse(0, 0, 0, f)
+            }
+            Post::Wheel { horizontal, delta } => mouse(0, 0, delta, if horizontal { MOUSEEVENTF_HWHEEL } else { MOUSEEVENTF_WHEEL }),
+        })
+        .collect();
+    send(&inputs)
+}
+
+/// The virtual desktop `SendInput`'s absolute points measure, in pixels.
+pub fn virtual_desktop() -> (i32, i32, i32, i32) {
+    unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)) }
+}
+
 fn send(inputs: &[INPUT]) -> bool {
     inputs.is_empty() || unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) } as usize == inputs.len()
 }

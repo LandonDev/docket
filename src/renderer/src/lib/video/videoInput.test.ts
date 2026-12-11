@@ -634,3 +634,34 @@ describe("a Mac's whole screen", () => {
     expect(r.keys()).toEqual(["+227", "+6"]);
   });
 });
+
+describe("a PC's whole screen", () => {
+  it("is driven as a PC by its computer's platform", () => {
+    expect(drivenScreen("screen:env_gaming", "win32")).toBe("pc");
+    expect(drivenScreen("screen:env_mini", "darwin")).toBe("mac");
+    expect(drivenScreen("vm:windows", "win32")).toBe("vm");
+  });
+
+  it("from a Mac's window sends ⌘C and ⌘V as Ctrl chords, so Ctrl+V pastes the PC's own clipboard", () => {
+    const r = rig(true, "pc");
+    expect(r.input.keyDown({ code: "KeyC", command: true })).toBe(true);
+    expect(r.input.keyDown({ code: "KeyV", command: true })).toBe(true);
+    expect(r.pastes()).toBe(0);
+    expect(r.keys()).toEqual(["+224", "+6", "-6", "-224", "+224", "+25", "-25", "-224"]);
+  });
+
+  it("in full screen takes ⌘ as Ctrl for every chord, the paste too, and sends every Ctrl chord as the VM does", () => {
+    const r = rig(true, "pc");
+    r.input.fullScreen = true;
+    r.input.keyDown({ code: "MetaLeft", command: true });
+    expect(r.input.keyDown({ code: "KeyV", command: true })).toBe(true);
+    expect(r.pastes()).toBe(0);
+    r.input.keyUp({ code: "KeyV" });
+    r.input.keyUp({ code: "MetaLeft" });
+    expect(r.keys()).toEqual(["+224", "+25", "-25", "-224"]);
+    const pc = rig(false, "pc");
+    pc.input.keyDown({ code: "ControlLeft", ctrlKey: true });
+    expect(pc.input.keyDown({ code: "KeyW", ctrlKey: true })).toBe(true);
+    expect(pc.keys()).toEqual(["+224", "+26"]);
+  });
+});
