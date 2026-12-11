@@ -15,7 +15,9 @@ import {
   markdownReady,
   parseWorkerStats,
   prepareMarkdown,
+  prewarmMarkdownTexts,
   resetMarkdownParse,
+  warmParseWorker,
   watchMarkdown,
 } from "./markdownParse";
 import { createWorkerQueue } from "./markdownWorkerQueue";
@@ -286,5 +288,32 @@ describe("markdown parse worker client", () => {
     await prepareMarkdown(all[0]);
     expect(texts().length).toBe(before + 1);
     expect(markdownReady(all[0])).toBe(true);
+  });
+
+  it("warmParseWorker boots the worker once and prewarmMarkdownTexts queues newest uncached texts first up to limit", async () => {
+    let boots = 0;
+    class CountingWorker extends FakeWorker {
+      constructor(url: URL, opts?: unknown) {
+        super(url, opts);
+        boots++;
+      }
+    }
+    g.Worker = CountingWorker;
+    warmParseWorker();
+    warmParseWorker();
+    expect(boots).toBe(1);
+
+    await prepareMarkdown("**already**");
+    posted.length = 0;
+
+    prewarmMarkdownTexts(["**one**", "**two**", "**three**", "**already**", "**four**"], 2);
+    await Promise.resolve();
+    // Picks the 2 newest uncached texts (`**three**`, `**four**`) and posts the newest (`**four**`) first.
+    expect(texts().map((m) => m.text)).toEqual(["**four**", "**three**"]);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(markdownReady("**four**")).toBe(true);
+    expect(markdownReady("**three**")).toBe(true);
+    expect(markdownReady("**two**")).toBe(false);
+    expect(markdownReady("**one**")).toBe(false);
   });
 });

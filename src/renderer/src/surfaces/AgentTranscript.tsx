@@ -849,10 +849,58 @@ export const AgentTranscript = memo(function AgentTranscript({
   const shownRows = useRef(new Set<string>());
 
   /**
+   * Apply measured row height deltas: write the container height and offsets
+   * below the first change, keep the bottom pinned while following (or keep the
+   * reader's anchor row put when scrolled up), land any pending jump, and
+   * reconcile the mounted window.
+   */
+  const applyMeasurements = useCallback(
+    (el: HTMLElement, changes: { index: number; delta: number }[]) => {
+      if (changes.length === 0) {
+        if (!glide.current) land(el);
+        return;
+      }
+      let from = Infinity;
+      for (const change of changes) from = Math.min(from, change.index);
+      writeOffsets(from);
+      if (mode.current === "follow" && pinBottom.current && !glide.current) {
+        // Pinned to the bottom: re-pin in this same layout/ResizeObserver pass
+        // before paint so rows growing/shrinking inside the viewport never jump
+        // a frame later when the inner wrapper's observer fires.
+        expectedTop.current = seenTop.current = restoreScrollTop(el, el.scrollHeight);
+        anchorRef.current = rowLayout.anchorAt(el.scrollTop);
+      } else {
+        const anchor = anchorRef.current;
+        const anchorIndex = anchor ? rowLayout.indexOf(anchor.key) : -1;
+        const shift = anchorIndex >= 0 ? anchorShift(changes, anchorIndex) : 0;
+        if (shift !== 0) {
+          expectedTop.current = seenTop.current = restoreScrollTop(el, el.scrollTop + shift);
+          // A glide in flight moves with the content, so a row landing above
+          // it never snaps it.
+          const g = glide.current;
+          if (g) {
+            g.from += shift;
+            g.to += shift;
+          }
+        }
+        // The anchor is the row now at the top: an estimate measured above the
+        // old one may have moved another row there, and the next change must
+        // keep that one, the row being read, in place.
+        if (anchor) anchorRef.current = rowLayout.anchorAt(el.scrollTop);
+      }
+      if (!glide.current) land(el);
+      reconcileWindow(el);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rowLayout, writeOffsets, reconcileWindow],
+  );
+
+  /**
    * Measured rows. The container and the offsets below the first change are
-   * written now, in the observer's own pass before paint; the reader's
-   * anchor row stays put by moving the scroll offset with the growth above
-   * it; a jump still landing lands.
+   * written now, in the observer's own pass before paint; while following, the
+   * bottom stays pinned in the same pass, otherwise the reader's anchor row
+   * stays put by moving the scroll offset with the growth above it; a jump
+   * still landing lands.
    */
   const onRowsResized = useCallback(
     (entries: ResizeObserverEntry[]) => {
@@ -866,35 +914,9 @@ export const AgentTranscript = memo(function AgentTranscript({
         const change = rowLayout.measure(key, height);
         if (change) changes.push(change);
       }
-      if (changes.length === 0) {
-        if (!glide.current) land(el);
-        return;
-      }
-      let from = Infinity;
-      for (const change of changes) from = Math.min(from, change.index);
-      writeOffsets(from);
-      const anchor = anchorRef.current;
-      const anchorIndex = anchor ? rowLayout.indexOf(anchor.key) : -1;
-      const shift = anchorIndex >= 0 ? anchorShift(changes, anchorIndex) : 0;
-      if (shift !== 0) {
-        expectedTop.current = seenTop.current = restoreScrollTop(el, el.scrollTop + shift);
-        // A glide in flight moves with the content, so a row landing above
-        // it never snaps it.
-        const g = glide.current;
-        if (g) {
-          g.from += shift;
-          g.to += shift;
-        }
-      }
-      // The anchor is the row now at the top: an estimate measured above the
-      // old one may have moved another row there, and the next change must
-      // keep that one, the row being read, in place.
-      if (anchor) anchorRef.current = rowLayout.anchorAt(el.scrollTop);
-      if (!glide.current) land(el);
-      reconcileWindow(el);
+      applyMeasurements(el, changes);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rowLayout, writeOffsets, reconcileWindow],
+    [rowLayout, applyMeasurements],
   );
   const registerRow = useCallback(
     (key: string, el: HTMLElement | null) => {
@@ -1137,6 +1159,27 @@ export const AgentTranscript = memo(function AgentTranscript({
     else schedule();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blocks, busy, visible, layoutRunway, schedule]);
+
+  // Measure newly mounted rows synchronously before paint so the very first
+  // frame lands at exact heights and bottom scroll instead of painting at
+  // estimates and jumping when ResizeObserver fires. Skipped when elements
+  // have no laid-out width (jsdom or a hidden ancestor).
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || !visible || mounted.end <= mounted.start) return;
+    const changes: { index: number; delta: number }[] = [];
+    for (let i = mounted.start; i < mounted.end; i++) {
+      const key = rowLayout.keyAt(i);
+      if (key === undefined || rowLayout.hasMeasured(key)) continue;
+      const rowEl = rowEls.current.get(key);
+      if (!rowEl) continue;
+      const rect = rowEl.getBoundingClientRect();
+      if (rect.width <= 0) continue;
+      const change = rowLayout.measure(key, rect.height);
+      if (change) changes.push(change);
+    }
+    if (changes.length > 0) applyMeasurements(el, changes);
+  }, [mounted, rows, visible, rowLayout, applyMeasurements]);
 
   useLayoutEffect(() => {
     const el = scrollerEl;

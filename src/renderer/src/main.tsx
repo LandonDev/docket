@@ -20,7 +20,12 @@ import { askLaunchMirror, hydrateFromLaunchMirror, installLaunchMirror } from ".
 import { askLaunchSnapshot, hydrateFromLaunchSnapshot, launchPanesReady, paintsFromLaunch } from "./lib/tcserver/launchSnapshotHydrate";
 import { registry } from "./lib/connection";
 import { sessionStore } from "./lib/tcserver/store";
+import { emptyFold, foldPage } from "./lib/tcserver/fold";
 import { transcriptTailCache } from "./lib/tcserver/tailCache";
+import { prewarmMarkdownTexts, warmParseWorker } from "./lib/markdownParse";
+import { plainParagraphs } from "./surfaces/AgentMarkdown";
+import { whenIdle } from "./lib/hoverPrefetch";
+import type { Block } from "./lib/session";
 import { workspaceStore } from "./lib/tcserver/workspaces";
 import { inboxStore } from "./lib/inboxStore";
 import { rulesStore } from "./lib/tcserver/rules";
@@ -64,6 +69,25 @@ initSounds();
 sessionStore.connect(registry);
 // Another host's thread on screen loads first; the rest take turns (lib/tcserver/catchUp.ts).
 sessionStore.followShown(focusSignal);
+// Pre-parse the newest settled markdown blocks off the main thread as soon as a
+// tail arrives (from network, hover/press prefetch, neighbor warm, or tail cache)
+// so AgentMarkdown mounts its parsed tree on Frame 1 instead of an invisible <pre>.
+const prewarmBlocks = (blocks: readonly Block[], limit = 12): void => {
+  const texts: string[] = [];
+  for (let i = blocks.length - 1; i >= 0 && texts.length < limit; i--) {
+    const b = blocks[i];
+    if ((b.role !== "assistant" && b.role !== "plan") || b.streaming || !b.text) continue;
+    if (plainParagraphs(b.text) !== null) continue;
+    texts.push(b.text);
+  }
+  if (texts.length === 0) return;
+  texts.reverse();
+  prewarmMarkdownTexts(texts, limit);
+};
+sessionStore.onTailWarm({
+  blocks: (blocks) => prewarmBlocks(blocks, 12),
+  rows: (rows) => prewarmBlocks(foldPage(emptyFold(), rows, "").blocks, 8),
+});
 workspaceStore.connect(registry);
 inboxStore.connect(registry);
 rulesStore.connect(registry);
@@ -105,8 +129,10 @@ function dismissBootSplash() {
     // (lib/tcserver/openPhase.ts); a saved host still listing never holds it.
     markUsable();
     // Hydrate cached transcript tails from IndexedDB after first paint so clicks on
-    // previously viewed threads paint synchronously in 0 ms while reconciling with the host.
+    // previously viewed threads paint synchronously in 0 ms while reconciling with the host,
+    // and boot the markdown parse worker while idle so the first cold open pays zero boot cost.
     void transcriptTailCache.hydrate();
+    whenIdle(warmParseWorker);
     // The rail's first full paint (scripts/e2e-launch-mirror.ts): every
     // host's rows are on screen, listed or painted from the launch mirror.
     void sessionStore.whenPainted().then(() => {

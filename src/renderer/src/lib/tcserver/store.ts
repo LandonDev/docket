@@ -849,6 +849,7 @@ class SessionStore {
     this.rowBodies.clear();
     this.rowBodyLoads.clear();
     this.warmingTail.clear();
+    this.warmedMarkdownSeq.clear();
     transcriptTailCache.clear();
     if (this.unloadTimer) clearTimeout(this.unloadTimer);
     this.unloadTimer = null;
@@ -1792,6 +1793,8 @@ class SessionStore {
    * resetting its count.
    */
   private warmingTail = new Set<string>();
+  /** Last cached tail seq whose markdown was already handed to `tailRowsListener` via neighbor warming. */
+  private warmedMarkdownSeq = new Map<string, number>();
   /** Optional listener invoked when a tail page or cached tail lands, used to pre-parse markdown off the main thread. */
   private tailBlocksListener: ((blocks: readonly Block[]) => void) | null = null;
   private tailRowsListener: ((rows: readonly EventRow[]) => void) | null = null;
@@ -1808,7 +1811,14 @@ class SessionStore {
     if (!entry?.meta || entry.provisional || entry.loaded || entry.loading || this.warmingTail.has(id)) return false;
     if (!this.isRemote(entry)) return false;
     const envId = entry.meta.environmentId;
-    if (transcriptTailCache.has(envId, id)) return false;
+    const cached = transcriptTailCache.getSync(envId, id);
+    if (cached) {
+      if (this.tailRowsListener && this.warmedMarkdownSeq.get(id) !== cached.lastSeq) {
+        this.warmedMarkdownSeq.set(id, cached.lastSeq);
+        this.tailRowsListener(cached.rows);
+      }
+      return false;
+    }
     const link = this.linkOf(entry);
     if (!link?.connected) return false;
     this.warmingTail.add(id);
@@ -1823,6 +1833,8 @@ class SessionStore {
       const page = asPage(result, true);
       if (page.rows.length === 0) return false;
       const stored = transcriptTailCache.put(envId, id, page.rows, page.moreBefore);
+      const lastSeq = page.rows[page.rows.length - 1]?.seq ?? 0;
+      if (lastSeq > 0) this.warmedMarkdownSeq.set(id, lastSeq);
       this.tailRowsListener?.(page.rows);
       return stored;
     };

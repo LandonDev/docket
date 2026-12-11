@@ -228,6 +228,30 @@ export function prepareMarkdown(text: string): Promise<void> {
   return request(text)?.promise ?? Promise.resolve();
 }
 
+/** Boot the parse worker early (after first paint, while idle) so the first
+ *  cold thread open never waits on worker module load and parser init. */
+export function warmParseWorker(): void {
+  if (!hasParseWorker() || worker) return;
+  getWorker();
+}
+
+/** Pre-parse up to `limit` newest uncached texts off the main thread so their
+ *  hast trees are ready before AgentTranscript mounts. Pass `texts` in display
+ *  order (oldest to newest); queued in that order so `flushQueued` posts the
+ *  newest (on-screen) blocks to the worker first. */
+export function prewarmMarkdownTexts(texts: readonly string[], limit = 12): void {
+  if (!hasParseWorker() || texts.length === 0 || limit <= 0) return;
+  const picked: string[] = [];
+  for (let i = texts.length - 1; i >= 0 && picked.length < limit; i--) {
+    const text = texts[i];
+    if (!text || markdownReady(text)) continue;
+    picked.push(text);
+  }
+  for (let i = picked.length - 1; i >= 0; i--) {
+    void prepareMarkdown(picked[i]);
+  }
+}
+
 /** For tests: forget what was prepared. */
 export function resetMarkdownParse(): void {
   for (const req of pending.values()) if (req.timer) clearTimeout(req.timer);

@@ -1171,4 +1171,39 @@ describe("AgentTranscript row heights across a remount", () => {
     const wider = render(<AgentTranscript sessionId="h1" blocks={blocks} busy={false} visible />);
     expect(parseFloat(boxOf(wider.container).style.height)).toBe(estimated);
   });
+
+  it("while following the bottom, resizing visible rows re-pins scrollTop in the same pass without waiting a frame", () => {
+    const { container } = render(<AgentTranscript sessionId="h2" blocks={chat(80)} busy={false} visible />);
+    const el = scrollerOf(container);
+    const beforeHeight = parseFloat(boxOf(container).style.height);
+    // Visible rows at the bottom (at and below the anchor) grow taller than their estimates.
+    measureRows(() => 140);
+    const afterHeight = parseFloat(boxOf(container).style.height);
+    expect(afterHeight).toBeGreaterThan(beforeHeight);
+    expect(el.scrollTop).toBe(afterHeight);
+  });
+
+  it("measures freshly mounted laid-out rows synchronously before paint so ResizeObserver causes no jump", () => {
+    const origRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.dataset?.row !== undefined) {
+        return { width: 700, height: 84, top: 0, bottom: 84, left: 0, right: 700, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+      }
+      return origRect.call(this);
+    });
+    try {
+      const { container } = render(<AgentTranscript sessionId="h3" blocks={chat(40)} busy={false} visible />);
+      const el = scrollerOf(container);
+      const heightBefore = parseFloat(boxOf(container).style.height);
+      const scrollBefore = el.scrollTop;
+      const topsBefore = [...container.querySelectorAll<HTMLElement>("[data-row]")].map((r) => r.style.top);
+      // Measuring the same 84px height via ResizeObserver changes nothing: offsets and scrollTop were already exact.
+      measureRows(() => 84);
+      expect(parseFloat(boxOf(container).style.height)).toBe(heightBefore);
+      expect(el.scrollTop).toBe(scrollBefore);
+      expect([...container.querySelectorAll<HTMLElement>("[data-row]")].map((r) => r.style.top)).toEqual(topsBefore);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });
