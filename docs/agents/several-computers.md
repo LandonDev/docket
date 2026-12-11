@@ -996,15 +996,16 @@ docs/agents/master-threads.md "Start again on another computer", docs/box.md "St
 
 ## Keep Docket running
 
-A Mac nobody sits at (his Mac mini) must have Docket open after a login and after a crash. One switch per computer,
-"Open at login and keep running", the last row of Threads on that computer (`here.keep`, `pc.keep`), does it
-(src/main/keeper.ts).
+A Mac or a PC nobody sits at (his Mac mini, the Gaming PC) must have Docket open after a login and after a crash. One
+switch per computer, "Open at login and keep running", the last row of Threads on that computer (`here.keep`,
+`pc.keep`), does it (src/main/keeper.ts).
 
 **The setting.** `keeper.on` in that computer's store; with none stored it is `keepsByDefault(kind)`, on only for a
 computer joined by setup link as one of his own (`own`: the giver's manifest says so, `givenHost.own`) and off on the
 giver and every other computer. `keeper.get` (read) answers `{offered, on}`; `keeper.set {on}` (admin) applies it, then stores it.
-It is offered only in the packaged Mac app, not headless, and only when the bundle's own Info.plist names its id: a
-test copy can never write the installed app's agent.
+It is offered only in the packaged app on a Mac or a PC, never headless or in a dev build. On a Mac only when the
+bundle's own Info.plist names its id, and on a PC everything is named after the executable's product (Docket.exe →
+Docket), so a test copy can never write the installed app's agent, task or Run value.
 
 **The agent.** On, the app writes `<userData>/keeper/keep.sh` and `~/Library/LaunchAgents/<bundle id>.keeper.plist`
 (RunAtLoad, every 30 s, Background), then `launchctl bootout` and `bootstrap` in `gui/<uid>`; an unchanged pair is
@@ -1019,11 +1020,23 @@ a crash leave it, so the agent brings the app back. A quit that installs a relea
 `installing`, so the agent waits for ShipIt's own relaunch (releases.md "The keeper and an update"); the next boot
 lifts the hold.
 
-**Windows.** `seamFor` gives win32 a seam that refuses ("Docket cannot keep itself running on Windows yet."), so
-the row is not drawn there; G4 fills it. Linux (the box) keeps itself running under systemd and has no row.
+**Windows** (plan two's G4, `winSeam`). On, three things, none needing admin: the login item through Electron
+(`app.setLoginItemSettings`, the Run value `HKCU\…\CurrentVersion\Run\Docket`), which opens Docket at every login
+whatever the marker says; `<userData>\keeper\keep.exe`, a few lines of C# (`KEEP_CS`) compiled once with the csc.exe
+of .NET Framework 4 as a window-less program; and a per-user scheduled task in the root folder, `Docket keeper`,
+registered from `keeper-task.xml` with `schtasks /Create /XML` (`keeperTaskXml`: every minute, this user's
+interactive token, least privilege, on battery too, one run at a time). The helper never owns the app: it does
+nothing while a process of this executable runs, or while `keeper/installing` is under 20 minutes old
+(`WIN_INSTALL_HOLD_MIN`: the silent installer takes five to seven minutes in the rig), and starts the executable
+while the marker stands. A script under the task would flash a console each minute; that is why it is compiled.
+The helper is compiled again only when its source changed or it is gone, and the task registered again only when its
+definition changed (the app moved). Off takes the Run value, the task and the files away. A failed compile or
+registration throws, so `keeper.set` refuses with the reason and stores nothing. The uninstaller leaves the task;
+it does nothing once the executable is gone. Linux (the box) keeps itself running under systemd and has no row.
 
-**Proof.** `keeper.test.ts`, `computers/KeeperRow.dom.test.tsx`, the settings map guard, and on a Mac
-`bun run script:e2e-updater --keeper` (releases.md).
+**Proof.** `keeper.test.ts`, `computers/KeeperRow.dom.test.tsx`, the settings map guard, on a Mac
+`bun run script:e2e-updater --keeper` (releases.md), and on Windows `bun scripts/e2e-updater.ts --win --idle` in the
+rig (windows-build.md "Proof").
 
 ## Update without a click
 
@@ -1033,8 +1046,8 @@ another of his computers may say Update now or Restart (`host.update`, `host.res
 `restart`). Its updater's state is the `docket` host fact's `update`, so every window and the phone read "Ready to
 install" or why the last install failed. The switch's home is that computer's own: Settings → Updates here
 (`updates.idle`), under the version on another computer's page (`pc.updateIdle`), drawn only where its facts say it
-updates itself. The rules and the proof are in releases.md "Update when idle, and from another computer"; Windows'
-silent install is G4's.
+updates itself. The rules and the proof are in releases.md "Update when idle, and from another computer"; on a PC an
+install nobody pressed runs the installer silent (windows-build.md "Update").
 
 ## Update all
 

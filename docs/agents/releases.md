@@ -323,7 +323,8 @@ reaches a computer nobody sits at without his click, three ways:
   minutes (`IDLE_INSTALL_MS`): no thread running or waiting for a slot, no Mac-bridge call asking, held or running, no
   computer-use session, and, while he is at the computer, no Docket window in front. `IdleClock` starts its two
   minutes again at anything that runs; the engine reads it on the host's 15 s admission read. The rule is pure and
-  knows no platform: a Mac installs through Squirrel, a PC through its installer (G4 makes that silent).
+  knows no platform: a Mac installs through Squirrel, a PC through its installer, run silent (`installerRun`,
+windows-build.md "Update").
 - **Told.** A release the Publish button or the box tells it of is fetched at once, as before (`selfUpdate`); with
   the setting on it then installs at the next idle moment.
 - **On another of his computers' word.** `host.update {when: 'now' | 'idle'}` and `host.restart`, rows `update` and
@@ -347,7 +348,7 @@ failed, and its Update… sends `host.update {when: 'now'}` (computers/update.ts
 `server/updateIdle.test.ts`, `server/hostFacts.test.ts`, `IdleUpdateRow.dom.test.tsx`, `Updates.dom.test.tsx`, and on
 a Mac `bun run script:e2e-updater --told` (host.update with nothing downloaded: fetched, installed, no click) and
 `--idle` (the setting on, the window minimized: still the old version 90 s after the download, then installed by
-itself).
+itself). On Windows the same in the rig: `bun scripts/e2e-updater.ts --win --idle` (windows-build.md "Proof").
 
 ## Update all
 

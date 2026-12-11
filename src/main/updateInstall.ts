@@ -228,6 +228,16 @@ export function installsWhenQuitting(platform: NodeJS.Platform): boolean {
 }
 
 /**
+ * How the Windows installer runs: `quitAndInstall(isSilent, isForceRunAfter)`. His press of "Restart to update"
+ * shows the installer's own progress window, which starts Docket when it is done. An install nobody pressed (idle,
+ * or another computer's word) runs it silent, `/S`, with `--force-run` so it still starts Docket after: on a computer
+ * nobody sits at a window asking nothing would only stand there, and he may be at it doing something else.
+ */
+export function installerRun(unattended: boolean): { silent: boolean; runAfter: boolean } {
+  return { silent: unattended, runAfter: true }
+}
+
+/**
  * Windows: electron-updater quits only when it has started the installer, and its `error` or a
  * missing download leaves the app open, its server and terminals already stopped. When no quit has
  * begun a few seconds on, start the app again: its attempt record then says the update never installed.

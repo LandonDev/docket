@@ -95,7 +95,14 @@ describe("open at login and keep running", () => {
     expect(row()).toBeNull();
   });
 
-  it("is never asked of a computer that is not a Mac", async () => {
+  it("is drawn for a PC as for a Mac", async () => {
+    platform = "win32";
+    render(<ThreadsRows host={host(true)} rows="pc" />);
+    await flush();
+    expect(screen.getByRole("switch", { name: "Open at login and keep running" })).toBeTruthy();
+  });
+
+  it("is never asked of the box", async () => {
     platform = "linux";
     render(<ThreadsRows host={host(true)} rows="pc" />);
     await flush();

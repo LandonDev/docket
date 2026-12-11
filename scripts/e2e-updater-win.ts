@@ -12,6 +12,8 @@
  *   bun scripts/e2e-updater.ts --win --build-only build and check both copies, leave the rig alone
  *   bun scripts/e2e-updater.ts --win --no-vite    out/ is already built: pack it as it is
  *   bun scripts/e2e-updater.ts --win --rename     across the rename: TempCodeE2E 1.0.N-1 → DocketE2E 1.0.N
+ *   bun scripts/e2e-updater.ts --win --idle       keep running and update when idle (plan two's G4), no click
+ *   bun scripts/e2e-updater.ts --win --idle --locked   the same with the screen locked while it waits
  *
  * What it does:
  *   1. Builds out/ (electron-vite), stages the win32 Claude CLI (scripts/win-stage.ts), builds
@@ -33,6 +35,13 @@
  *   5. Asserts: the old app quit, the folder holds 1.0.N, the relaunched app answers 1.0.N with
  *      no pending update and no failure, and with --busy that the children alive before the
  *      restart are gone.
+ *
+ * --idle turns "Open at login and keep running" on (keeper.set): the login item, the scheduled task and its
+ * helper are there for the standard user with no admin, and the copy ended by force comes back within the task's
+ * minute. It then turns "Update when idle" on, downloads the release, minimizes the window (with --locked, locks the
+ * screen) and presses nothing: nothing installs inside the two quiet minutes, then the installer runs silent (the
+ * install hold stands meanwhile), starts the new copy, and the keeper is still on there: its task brings the new
+ * copy back after a forced end too. Last, keeper.set off takes the task and the Run value away.
  *
  * --rename builds the old copy under the product name the app had (TempCodeE2E) and the new one
  * under the one it has (DocketE2E), same app id, so the same NSIS GUID, and records what a person
@@ -85,6 +94,10 @@ const reuse = process.argv.includes('--reuse')
 const rigUp = process.argv.includes('--rig-up')
 const busy = process.argv.includes('--busy')
 const buildOnly = process.argv.includes('--build-only')
+const idle = process.argv.includes('--idle')
+const locked = process.argv.includes('--locked')
+if (idle && (busy || renameLeg)) throw new Error('--idle runs without --busy and --rename')
+if (locked && !idle) throw new Error('--locked goes with --idle')
 
 prepareEnv()
 
@@ -338,6 +351,118 @@ async function judgeRename(): Promise<void> {
   check(`every shortcut carries the AppUserModelID ${APP_ID}`, after.shortcuts.length > 0 && after.shortcuts.every((l) => l.aumid === APP_ID), after.shortcuts.map((l) => l.aumid).join(', '))
 }
 
+/** A request of the copy's own server, waiting for its window's link as the Mac's run does (e2e-updater.ts `ask`). */
+const ask = <T,>(cdp: Cdp, method: string, params: Record<string, unknown> = {}): Promise<T> =>
+  cdp.eval<T>(`(async () => {
+    for (let i = 0; ; i++) {
+      try {
+        return await window.__docket.registry.primary().request(${JSON.stringify(method)}, ${JSON.stringify(params)})
+      } catch (e) {
+        if (i >= 600 || (window.__docket && !String(e).includes('not connected'))) throw e
+        await new Promise((r) => setTimeout(r, 100))
+      }
+    }
+  })()`)
+
+const GUEST_KEEPER = `${GUEST_USER_DATA}\\keeper`
+const RUN_KEY = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+
+/** What Windows holds of the keeper: the task as schtasks reports it to this user, the Run value, the helper, the marker and the hold. */
+async function keeperFacts(product: string): Promise<{ task: string; run: string; helper: boolean; marker: boolean; installing: boolean }> {
+  const r = await ps(
+    [
+      `$t = (schtasks.exe /Query /TN '${product} keeper' /V /FO LIST 2>$null | Out-String)`,
+      `$r = [string](Get-ItemProperty '${RUN_KEY}' -Name '${product}' -EA 0).'${product}'`,
+      `[pscustomobject]@{ task = $t; run = $r; helper = (Test-Path '${GUEST_KEEPER}\\keep.exe'); marker = (Test-Path '${GUEST_KEEPER}\\running'); installing = (Test-Path '${GUEST_KEEPER}\\installing') } | ConvertTo-Json -Compress`
+    ].join('; ')
+  )
+  try {
+    return JSON.parse(r.out.slice(r.out.indexOf('{')))
+  } catch {
+    log(`keeper facts unreadable: ${r.out.slice(0, 300)}`)
+    return { task: '', run: '', helper: false, marker: false, installing: false }
+  }
+}
+
+/** End every process of the copy by force, as a crash would: no quit runs, so the marker stands. Then wait for the task to start it again. */
+async function crashAndReturn(product: string, port: number, label: string): Promise<Cdp | null> {
+  const killed = await ps(`Stop-Process -Name '${product}' -Force -EA 0; Start-Sleep 2; @(Get-Process -Name '${product}' -EA 0).Count`)
+  check(`${label}: the copy is ended by force`, killed.out.trim().endsWith('0'), killed.out)
+  const at = Date.now()
+  const back = await waitFor(`${label}: the keeper's task to start it again`, 240_000, async () => (await ps(`@(Get-Process -Name '${product}' -EA 0).Count`)).out.trim() !== '0')
+  check(`${label}: the scheduled task starts it again within its minute`, back, `${((Date.now() - at) / 1000).toFixed(0)}s after the end`)
+  if (!back) return null
+  const cdp = await attach(port, 180_000).catch(() => null)
+  check(`${label}: the copy the task started answers`, !!cdp)
+  return cdp
+}
+
+/** --idle, before the update: the keeper on and holding to its word for the old copy. */
+async function keeperOn(cdp: Cdp): Promise<Cdp | null> {
+  const state = await ask<{ offered: boolean; on: boolean }>(cdp, 'keeper.set', { on: true })
+  check('the keeper is offered on Windows and on', state.offered && state.on, JSON.stringify(state))
+  // The start's apply waits for the launch to settle; the press runs at once, but csc and schtasks take a moment.
+  await sleep(2000)
+  const k = await keeperFacts(OLD_PRODUCT)
+  fact('keeper.on', { ...k, task: k.task.slice(0, 1200) })
+  check('the scheduled task is registered by the standard user, with no admin', /TaskName:\s+\\?\S*E2E keeper/i.test(k.task) && new RegExp(STANDARD_USER, 'i').test(k.task), k.task.slice(0, 300))
+  check('the task runs keep.exe every minute', /keep\.exe/i.test(k.task) && /0 Hour\(s\), 1 Minute\(s\)|PT1M|1 minute/i.test(k.task), k.task.match(/Repeat: Every:.*/)?.[0] ?? '')
+  check('the login item names the copy', k.run.toLowerCase().includes(`${OLD_PRODUCT.toLowerCase()}.exe`), k.run)
+  check('the helper is compiled and the marker set', k.helper && k.marker, JSON.stringify(k))
+  cdp.close()
+  return crashAndReturn(OLD_PRODUCT, CDP_PORT.old, 'old copy')
+}
+
+/** --idle: the update with no press. Returns once the old copy has gone, or false. */
+async function installWhenIdle(cdp: Cdp): Promise<boolean> {
+  const state = await ask<{ offered: boolean; on: boolean }>(cdp, 'updates.idle.set', { on: true })
+  check('Update when idle is offered on Windows and on', state.offered && state.on, JSON.stringify(state))
+  const facts = await ask<{ hosts: Array<{ own?: true; facts: { docket?: { update?: { phase: string }; whenIdle?: boolean } } }> }>(cdp, 'hosts.facts')
+  const docket = facts.hosts.find((h) => h.own)?.facts.docket
+  check('its facts say an update waits and it installs when idle', docket?.update?.phase === 'waiting' && docket.whenIdle === true, JSON.stringify(docket))
+  const readyAt = Date.now()
+  await cdp.eval('window.api.win.minimize()').catch(() => undefined)
+  if (locked) {
+    const lock = await guest([vm('run-in-session'), 'C:\\Windows\\System32\\rundll32.exe', 'user32.dll,LockWorkStation'], 120_000)
+    log(`locking the screen: ${lock.code} ${lock.out.slice(0, 160)}`)
+    await sleep(3000)
+    await shot('locked')
+  }
+  log('ready; pressing nothing more')
+  cdp.close()
+  const gone = async (): Promise<boolean> => (await ps(`@(Get-Process -Name '${OLD_PRODUCT}' -EA 0).Count`)).out.trim() === '0'
+  const early = await waitFor('an early install (none is wanted)', 90_000, gone)
+  check('nothing installs inside the two quiet minutes', !early, `${((Date.now() - readyAt) / 1000).toFixed(0)}s after ready`)
+  const exited = early || (await waitFor('the idle install', 240_000, gone))
+  check('the waiting update installs by itself once idle', exited, `${((Date.now() - readyAt) / 1000).toFixed(0)}s after ready`)
+  if (!exited) return false
+  const hold = await keeperFacts(OLD_PRODUCT)
+  check('the keeper holds off while the installer works', hold.installing && hold.marker, JSON.stringify(hold))
+  const installer = await ps(`@(Get-Process -EA 0 | Where-Object { $_.Name -like '*Setup*' } | ForEach-Object { "$($_.Name) window='$($_.MainWindowTitle)'" }) -join ' | '`)
+  fact('installer', installer.out)
+  await shot('installing-silent')
+  return true
+}
+
+/** --idle, after the update: the keeper still on for the new copy, its hold lifted, and off on his word. */
+async function keeperAfter(cdp: Cdp): Promise<void> {
+  const k = await keeperFacts(PRODUCT)
+  fact('keeper.after', { ...k, task: k.task.slice(0, 600) })
+  check('after the install the marker stands and the hold is lifted', k.marker && !k.installing, JSON.stringify({ marker: k.marker, installing: k.installing }))
+  check('the task and the login item are still there', /keep\.exe/i.test(k.task) && k.run.length > 0, k.run)
+  const keeper = await ask<{ offered: boolean; on: boolean }>(cdp, 'keeper.get')
+  check('the new copy says the keeper is on', keeper.offered && keeper.on, JSON.stringify(keeper))
+  cdp.close()
+  const again = await crashAndReturn(PRODUCT, CDP_PORT.new, 'new copy')
+  if (!again) return
+  const off = await ask<{ offered: boolean; on: boolean }>(again, 'keeper.set', { on: false })
+  check('the keeper turns off', off.offered && !off.on, JSON.stringify(off))
+  await sleep(2000)
+  const gone = await keeperFacts(PRODUCT)
+  check('off takes the task, the login item, the helper and the marker away', !gone.task.trim() && !gone.run && !gone.helper && !gone.marker, JSON.stringify(gone).slice(0, 300))
+  again.close()
+}
+
 async function drive(): Promise<void> {
   if (!rigUp) {
     log('starting the rig (a fresh overlay)')
@@ -447,15 +572,23 @@ async function drive(): Promise<void> {
   check('no hint on the page shows a Mac glyph', !hints.glyph, hints.kbd.join(' '))
   await key(cdp, { key: 'Escape', code: 'Escape', vk: 27 }, 0)
 
+  // ── keep running (--idle) ──
+  let live = cdp
+  if (idle) {
+    const back = await keeperOn(cdp)
+    if (!back) throw new Error('the keeper did not bring the copy back')
+    live = back
+  }
+
   // ── update ──
-  const checked = await cdp.eval<Status>('window.api.updates.check()')
+  const checked = await live.eval<Status>('window.api.updates.check()')
   check(`check sees ${NEW} on the feed`, checked.latest === NEW && checked.phase !== 'error', JSON.stringify(checked))
-  let status = await cdp.eval<Status>('window.api.updates.apply()')
+  let status = await live.eval<Status>('window.api.updates.apply()')
   check('apply starts the download', status.phase === 'downloading' || status.phase === 'ready', JSON.stringify(status))
   const downloadUntil = Date.now() + 900_000
   while (status.phase !== 'ready' && status.phase !== 'error' && Date.now() < downloadUntil) {
     await sleep(2000)
-    status = await cdp.eval<Status>('window.api.updates.get()')
+    status = await live.eval<Status>('window.api.updates.get()')
   }
   check('download reaches ready', status.phase === 'ready', JSON.stringify(status))
   if (status.phase !== 'ready') throw new Error('download did not reach ready')
@@ -475,12 +608,16 @@ async function drive(): Promise<void> {
     await shot('busy-before-restart')
   }
 
-  log(`apply again: restart to update${busy ? ' (busy)' : ''}`)
   const restartAt = Date.now()
-  await cdp.eval<Status>('window.api.updates.apply()').catch((e) => log(`apply (restart) threw: ${(e as Error).message}`))
-  cdp.close()
-  await sleep(6000)
-  await shot('installing')
+  if (idle) {
+    if (!(await installWhenIdle(live))) throw new Error('the idle install never began')
+  } else {
+    log(`apply again: restart to update${busy ? ' (busy)' : ''}`)
+    await live.eval<Status>('window.api.updates.apply()').catch((e) => log(`apply (restart) threw: ${(e as Error).message}`))
+    live.close()
+    await sleep(6000)
+    await shot('installing')
+  }
   const swapped = await waitFor(`the folder to hold ${NEW}`, 900_000, async () => {
     for (const dir of new Set([OLD_APP_DIR, programDir(PRODUCT)])) {
       if ((await installedVersion(dir)) === NEW) {
@@ -522,7 +659,8 @@ async function drive(): Promise<void> {
       const survivors = childrenBefore.map((l) => l.split(' ')[0]).filter((pid) => now.some((l) => l.startsWith(`${pid} `)))
       check('the children alive before the restart are gone', survivors.length === 0, survivors.join(' '))
     }
-    relaunched.close()
+    if (idle) await keeperAfter(relaunched)
+    else relaunched.close()
   }
 }
 

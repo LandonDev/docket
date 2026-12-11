@@ -10,6 +10,7 @@ import {
   compareVersions,
   feedFallback,
   installBlockers,
+  installerRun,
   installsWhenQuitting,
   judgeAttempt,
   parseAttempt,
@@ -220,22 +221,25 @@ export function stopChildTree(): void {
  * the window on a busy session and left Squirrel waiting forever.
  *
  * On Windows quitAndInstall starts the NSIS installer at once (its own
- * window says it is installing, then it starts the app again), so the app's
- * work and its child tree are stopped first.
+ * window says it is installing, then it starts the app again; silent when
+ * nobody pressed, `installerRun`), so the app's work and its child tree are
+ * stopped first.
  */
 function restartToInstall(unattended = false): void {
   if (status.latest) recordAttempt(status.latest)
   armQuit(
     () => {
       if (process.platform === 'win32') {
+        // Said before the shutdown below, which tells the keeper why: an install keeps its marker and holds its task off.
+        noteLeaving('install')
         beforeInstall?.()
         stopChildTree()
         let quitStarted = false
         app.once('before-quit', () => {
           quitStarted = true
         })
-        noteLeaving('install')
-        loaded?.quitAndInstall()
+        const run = installerRun(unattended)
+        loaded?.quitAndInstall(run.silent, run.runAfter)
         // The app's work is already stopped: an installer that never starts must not leave a window with nothing behind it.
         relaunchIfStillHere({ quitStarted: () => quitStarted, relaunch: () => (app.relaunch({ args: process.argv.slice(1) }), app.exit(0)) })
         return

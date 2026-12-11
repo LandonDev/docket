@@ -113,10 +113,17 @@ export function startMain(shellHooks: ShellHooks): Promise<RunningServer> {
   hooks.handlersIn()
   const { headless } = hooks
   const prodData = isProdData(app.getPath('userData'), hooks.defaultUserData)
-  // Open at login and keep running (keeper.ts): the installed Mac app only, never a dev build or the box.
+  // Open at login and keep running (keeper.ts): the installed app on a Mac or a PC, never a dev build or the box.
   keeper = startKeeper(
     new Keeper(
-      seamFor({ platform: process.platform, packaged: app.isPackaged, headless, userData: app.getPath('userData'), execPath: process.execPath }),
+      seamFor({
+        platform: process.platform,
+        packaged: app.isPackaged,
+        headless,
+        userData: app.getPath('userData'),
+        execPath: process.execPath,
+        loginItem: (on, name) => app.setLoginItemSettings({ openAtLogin: on, path: process.execPath, name })
+      }),
       app.getPath('userData')
     )
   )

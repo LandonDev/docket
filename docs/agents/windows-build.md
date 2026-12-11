@@ -269,8 +269,11 @@ updateInstall.ts):
   starts itself again (`relaunchIfStillHere`), and its attempt record says the update never installed.
 - **Without a click** (lane D2, releases.md "Update when idle, and from another computer"):
   an idle install or `host.update` takes the same path as "Restart to update", the child tree
-  stopped first, with no window's question; the installer still shows its progress window
-  until G4 runs it silent.
+  stopped first, with no window's question, and runs the installer silent: `quitAndInstall(true,
+  true)`, so `/S --force-run`, which installs with no window and starts Docket when done
+  (`installerRun`, updateInstall.ts). His own press still shows the installer's progress window.
+  The keeper (several-computers.md "Keep Docket running") holds off while `keeper/installing`
+  is under 20 minutes old, so its task never starts the old copy mid-install.
 - **The install takes minutes** in the rig (five to seven, with Defender on and an emulated disk),
   under the installer's own progress window; the new app starts when it is done.
 
@@ -371,6 +374,16 @@ real thread or a warm harness across the update (milestone 13); the real product
   `app.asar.unpacked` and is gone after the restart, and the new app answers 51 s after Restart. A
   fresh profile opens on the setup link's dialog, which held Ctrl+, until the driver learned to
   Skip it.
+- Keep running and update when idle, 1.0.508 to 1.0.509 (2026-12-10, `--win --idle --locked`,
+  plan two's G4; shots and log in .temp-code/plans/landed/G4-windows-keeper/): `keeper.set` on as
+  the standard user registered `\DocketE2E keeper` (every minute), wrote the Run value and compiled
+  `keep.exe`, with no admin and no prompt. The copy ended by force came back by the task 26 to 53 s
+  later, the old copy and the new. With the release downloaded, the window minimized and the screen
+  locked, nothing installed for 90 s, then the copy quit by itself 144 s after ready, the installer
+  ran with no window while the hold stood (`installing` and the marker both there), and the new
+  copy answered 170 s after, behind the lock screen, the hold lifted and the keeper still on. Off
+  took the task, the Run value, the helper and the marker away. A first run found the Windows
+  shutdown clearing the marker before the install was named, fixed by saying it first (update.ts).
 
 The driver, on the box: builds 1.0.N-1 and 1.0.N as `DocketE2E` with the harness block (`--rename`
 builds the old one as `TempCodeE2E` and records the folder, program, shortcuts, uninstall entries
@@ -378,7 +391,10 @@ and AUMID before and after), serves
 the new one from a local feed, installs the old one silently, starts it on the desktop, checks the
 frame, both themes, Alt, Ctrl+, and the key list over CDP, runs the bundled CLI, and drives the
 update until the relaunched app answers. `--busy` starts the bundled `claude.exe` from the install
-folder before the restart and checks the sweep ended it; `--reuse` keeps the builds; `--rig-up`
+folder before the restart and checks the sweep ended it; `--idle` (G4) turns the keeper on, ends the copy by force
+and waits for its task to start it again, then turns Update when idle on, downloads, minimizes and presses nothing,
+holds the install to the two quiet minutes and to its silence, and after it checks the keeper on the new copy, ends
+that by force too and turns the keeper off (`--locked` locks the screen while it waits); `--reuse` keeps the builds; `--rig-up`
 uses a rig that is already up; `--build-only` stops after the builds. The guest reaches the feed
 and the box reaches the guest's CDP ports through one SSH connection (`-R` and `-L`): Chromium's
 debug port listens on the guest's own loopback, where QEMU's forward does not reach. Each build has
@@ -389,6 +405,6 @@ and holds it while it starts the new app. Over SSH, list a standard user's deskt
 Unit tests: `src/main/windowFrame.test.ts` (window options per platform, the data folder),
 `scripts/winRelease.test.ts` (the release file list, the config, the release check),
 `src/main/updateInstall.test.ts` (the child sweep, taskkill's arguments, the install on quit,
-the relaunch when no quit begins), `src/main/server/skills/links.test.ts` (junctions, boot), `src/main/presence.test.ts` (the lock at boot),
+the relaunch when no quit begins, the silent run nobody pressed), `src/main/keeper.test.ts` (the Windows keeper), `src/main/server/skills/links.test.ts` (junctions, boot), `src/main/presence.test.ts` (the lock at boot),
 `src/renderer/src/lib/keys.test.ts` and `keysGuard.test.ts`, `chrome/WindowControls.dom.test.tsx`,
 `chrome/HostGlyph.dom.test.tsx`.

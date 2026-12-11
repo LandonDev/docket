@@ -9,6 +9,7 @@ import {
   bundleShortVersion,
   compareVersions,
   describeInstallFailure,
+  installerRun,
   feedFallback,
   judgeAttempt,
   parseAttempt,
@@ -176,6 +177,11 @@ describe('Windows: the install itself', () => {
     expect(installsWhenQuitting('darwin')).toBe(true)
     expect(installsWhenQuitting('linux')).toBe(true)
     expect(installsWhenQuitting('win32')).toBe(false)
+  })
+
+  it('runs the installer silent and starts Docket after it when nobody pressed, and shows its window on his press', () => {
+    expect(installerRun(true)).toEqual({ silent: true, runAfter: true })
+    expect(installerRun(false)).toEqual({ silent: false, runAfter: true })
   })
 
   it('starts the app again when no quit began after Restart to update, and leaves a quitting app alone', () => {

@@ -243,15 +243,16 @@ function LimitRow({
 
 /**
  * Open at login and keep running (src/main/keeper.ts, docs/agents/several-computers.md "Keep Docket running"): the
- * installed app on a Mac opens at login and comes back after a crash. Drawn on a Mac alone, so no other computer's
- * page holds a bone for it; a Mac on a Docket from before the row, or a dev build, offers none and has no row.
+ * installed app on a Mac or a PC opens at login and comes back after a crash. Drawn there alone, so the box's page
+ * holds no bone for it; a Docket from before the row (on a PC, before G4), or a dev build, offers none and has no row.
  */
 function KeeperRow({ host, id }: { host: Host; id: string }) {
-  const mac = useHostPlatform(host.environmentId) === "darwin";
-  const keeper = useComputerRead<KeeperState>(host, "keeper.get", { skip: !mac });
+  const platform = useHostPlatform(host.environmentId);
+  const keeps = platform === "darwin" || platform === "win32";
+  const keeper = useComputerRead<KeeperState>(host, "keeper.get", { skip: !keeps });
   const manage = host.may("keeper.set", { on: true });
   const saved = useSaved();
-  if (!mac || (keeper.value === undefined && lacksMethod(keeper.error)) || keeper.value?.offered === false) return null;
+  if (!keeps || (keeper.value === undefined && lacksMethod(keeper.error)) || keeper.value?.offered === false) return null;
   return (
     <SectionRead read={keeper} computer={host.environmentId} rows={[{ control: "switch" }]}>
       {(value) => (

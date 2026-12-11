@@ -213,7 +213,7 @@ Read the file a task touches before changing that subject.
   (src/shared/computerKind.ts). `own` is admin less a deny list (src/shared/ownCaps.ts; never on a key
   row, held while the binding says so), and the giver's fence (`ownFenceRefusal`) waits for his switch (pc-setup.md). A managed
   one is fenced on the box and on itself (devices/managedFence.ts: no thread from afar, no accounts or copies, Work rows
-  granted back by sector); an old full key becomes a managed device key on his press (devices/rekey.ts); every Mac and PC caps threads per caller. A Mac keeps Docket open at login, after a crash
+  granted back by sector); an old full key becomes a managed device key on his press (devices/rekey.ts); every Mac and PC caps threads per caller. A Mac or PC keeps Docket open at login, after a crash
   (src/main/keeper.ts, `keeper.set`; never the real app's label in a test). A computer's state is one fold, one
   wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`; the phone's `HostState`; the guard lib/hostWordsGuard.test.ts).
   One status a sync kind: `SyncStatus` in the `sync` host-facts part; the box answers `sync.status`,
@@ -237,7 +237,7 @@ Read the file a task touches before changing that subject.
   (`%LOCALAPPDATA%\Programs\Docket`, an old install `TempCode`; data in `%LOCALAPPDATA%\Docket`); the app is one `app.asar`,
   what the OS starts beside it (`asarUnpack`, `unpacked()` in server/appRoot.ts); every Windows build passes `--config build/electron-builder.win.yml` and stages the win32 Claude CLI first
   (scripts/win-stage.ts); every `release:publish` adds them once the Mac's release is live, never failing it (scripts/release-publish-win.sh, `--no-win`); the frame (src/main/windowFrame.ts), the
-  updater's Windows path (only "Restart to update" installs there), one key map (`modKey`,
+  updater's Windows path (no install on quit; an unpressed one silent), one key map (`modKey`,
   `keyHint` in src/renderer/src/lib/keys.ts), the skills links as junctions on win32
   (src/main/server/skills/links.ts); `bun scripts/e2e-updater.ts --win` proves it in the rig.
   [docs/agents/windows-build.md](docs/agents/windows-build.md)
