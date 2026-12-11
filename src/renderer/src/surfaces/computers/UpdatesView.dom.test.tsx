@@ -71,10 +71,10 @@ describe("UpdatesTable", () => {
       />,
     );
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Computer", "Docket", "Claude Code", "Codex", "Update"]);
-    expect(said(cell("mini", "docket")).toBe("1.0.512 → 1.0.515");
-    expect(said(cell("mini", "codex")).toBe("0.40.1 → 0.41.0");
-    expect(said(cell("mini", "claude")).toBe("2.1.300");
-    expect(said(cell("pc", "codex")).toBe("Not installed");
+    expect(said(cell("mini", "docket"))).toBe("1.0.512 → 1.0.515");
+    expect(said(cell("mini", "codex"))).toBe("0.40.1 → 0.41.0");
+    expect(said(cell("mini", "claude"))).toBe("2.1.300");
+    expect(said(cell("pc", "codex"))).toBe("Not installed");
   });
 
   it("puts a manual install's command behind a press, with Copy", async () => {
