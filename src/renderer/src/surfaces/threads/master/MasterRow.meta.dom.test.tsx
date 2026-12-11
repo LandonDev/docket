@@ -79,6 +79,7 @@ describe("a board row's model mark", () => {
     expect(marks).toEqual([
       ["Opus 5.5", "High"],
       ["Opus 5.5", "High"],
+      ["Opus 5.5", "High"],
       [expect.any(String), "Extra high"],
       ["Opus 5.5", "Low"],
       [expect.any(String), null],
