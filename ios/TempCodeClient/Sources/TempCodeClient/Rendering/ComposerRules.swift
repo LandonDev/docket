@@ -191,6 +191,39 @@ public enum ComposerHeight {
         lines > maxLines
     }
 
+    /// Whether a field of `lines` scrolls under a cap of `maxLines` (a text size's own, `maxLines(accessibilityText:)`).
+    public static func scrolls(lines: Int, maxLines: Int) -> Bool {
+        lines > maxLines
+    }
+
+    /// The scroll offset that shows the caret's line with `margin` above and below it inside a viewport of
+    /// `viewport` over `content`, or nil when it shows already: a caret in sight never moves the person's scroll.
+    public static func caretOffset(caretTop: Double, caretBottom: Double, offset: Double, viewport: Double, content: Double, margin: Double) -> Double? {
+        var target = offset
+        if caretBottom + margin > offset + viewport {
+            target = caretBottom + margin - viewport
+        } else if caretTop - margin < offset {
+            target = caretTop - margin
+        }
+        return settled(target, offset: offset, viewport: viewport, content: content)
+    }
+
+    /// The offset that shows the content's last line, or nil when it shows already.
+    public static func endOffset(offset: Double, viewport: Double, content: Double) -> Double? {
+        settled(content - viewport, offset: offset, viewport: viewport, content: content)
+    }
+
+    /// A drag mostly across, the one a back swipe could take; a drag up or down is the field's own scroll.
+    public static func sideways(dx: Double, dy: Double) -> Bool {
+        abs(dx) > abs(dy)
+    }
+
+    /// `target` kept inside the content, nil when it is where the view already is.
+    private static func settled(_ target: Double, offset: Double, viewport: Double, content: Double) -> Double? {
+        let kept = min(max(0, target), max(0, content - viewport))
+        return abs(kept - offset) < reportSlack ? nil : kept
+    }
+
     /// A keystroke (Return included) and the clear after a send snap the
     /// height; a paste of more than one line eases it over `base`.
     /// The lengths are read in bytes, which a string knows without a walk,

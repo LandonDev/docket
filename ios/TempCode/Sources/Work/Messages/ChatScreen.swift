@@ -45,7 +45,7 @@ private struct ChatConversation: View {
     let workspaceId: String
     let chatId: String
     @State private var draft = ComposerDraft()
-    @FocusState private var focused: Bool
+    @State private var focused = false
     /// The thread's copy-only drafts for this conversation (`work.messages.drafts`).
     @State private var copies: [ChatDraft] = []
     /// Marked read once this visit; a later message from someone else while it is open marks it again.
@@ -133,9 +133,11 @@ private struct ChatConversation: View {
                 // Try Again only for silence; a sign-in opens Connections on the job's computer, as Mail's does (the shared rule).
                 LifeosDownPress(host: host).actions(retry: { await host.prepare() })
             }
+            .keysAway(focused, drags: true)
             .tcGround()
         } else if messages.isEmpty {
             EmptyState("No Messages Yet", icon: WorkPlace.messages.icon)
+                .keysAway(focused, drags: true)
                 .tcGround()
         } else {
             ScrollView {
@@ -174,6 +176,10 @@ private struct ChatConversation: View {
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
+            // With the keyboard up a short conversation still takes a drag down, so the keyboard follows it away,
+            // and a tap on the words or the space between them (not Undo, Retry or a file) puts it away too.
+            .scrollBounceBehavior(focused ? .always : .automatic, axes: .vertical)
+            .keysAway(focused)
             .tcGround()
         }
     }

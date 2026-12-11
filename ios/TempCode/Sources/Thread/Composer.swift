@@ -32,8 +32,11 @@ struct BottomDock: View, Equatable {
     var seed: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// The focus flag is compared too: a dock that compared equal through a change of it never told its field, so
+    /// a tap on the box left the flag true with no keyboard, and a hidden dock's false never put the keys away.
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.client === rhs.client && lhs.sessionId == rhs.sessionId && lhs.chrome == rhs.chrome && lhs.dock == rhs.dock && lhs.regularWidth == rhs.regularWidth && lhs.seed == rhs.seed
+            && lhs.focused.wrappedValue == rhs.focused.wrappedValue
     }
 
     private var slot: ComposerSlot { ComposerSlot(status: chrome.status, sending: dock.sending) }
@@ -696,16 +699,17 @@ struct ComposerButton: View {
 /// prose type, and the caller's button at the right; the controls stay on
 /// the bottom line as the field grows. `blocked` is the reason the key or
 /// the link cannot act: it takes the placeholder's place, the field is
-/// off, and `+` and the button leave. A tap on the padding focuses the field.
-/// The box holds the draft and never reads its text. Its field is one of
-/// two, by who holds the focus (`ComposerFocus`): a thread's is the text view
-/// (`ComposerTextField`), where a key runs no body; a project's draft and a
-/// chat's reply keep the system's field (`ComposerField`), where a key runs
-/// that one body.
+/// off, and `+` and the button leave. A tap on the padding gives the field
+/// the keys in that touch (`FieldFocus`); the tap target lies behind the row,
+/// so a touch in the words, on `+` or on the button is theirs alone.
+/// The box holds the draft and never reads its text. Its field is the text
+/// view (`ComposerTextField`) for a thread, a project's draft and a chat's
+/// reply alike, where a key runs no body; its focus is a plain flag of the
+/// caller's, which the field follows and writes.
 struct ComposerBox<Trailing: View>: View {
     let placeholder: String
     let draft: ComposerDraft
-    private let focus: ComposerFocus
+    @Binding var focused: Bool
     let blocked: String?
     let canAttach: Bool
     let attachEnabled: Bool
@@ -716,28 +720,21 @@ struct ComposerBox<Trailing: View>: View {
     /// `+` at the text size in use: 28 pt at the default, never past the touch's 44.
     @ScaledMetric(relativeTo: .subheadline) private var scaledSide = ComposerMetrics.control
     private var side: CGFloat { ComposerMetrics.side(scaledSide) }
+    /// The field's text view, reached at once from a tap on the padding.
+    @State private var field = FieldFocus()
 
-    /// The box over the system's field, its focus the caller's `@FocusState` (a project's draft, a chat's reply).
-    init(placeholder: String, draft: ComposerDraft, focused: FocusState<Bool>.Binding, blocked: String? = nil, canAttach: Bool = true, attachEnabled: Bool = true, also: AlsoPicks? = nil, onAttach: @escaping () -> Void, @ViewBuilder button: () -> Trailing) {
-        self.init(placeholder: placeholder, draft: draft, focus: .system(focused), blocked: blocked, canAttach: canAttach, attachEnabled: attachEnabled, also: also, onAttach: onAttach, button: button())
-    }
-
-    /// The box over the text view, its focus a plain flag of the caller's: true makes the field take the keys,
-    /// false lets them go, and the field writes it when it takes or loses them by itself (a thread's composer).
+    /// True makes the field take the keys, false lets them go, and the field writes it when it takes or loses
+    /// them by itself.
     init(placeholder: String, draft: ComposerDraft, focused: Binding<Bool>, blocked: String? = nil, canAttach: Bool = true, attachEnabled: Bool = true, also: AlsoPicks? = nil, onAttach: @escaping () -> Void, @ViewBuilder button: () -> Trailing) {
-        self.init(placeholder: placeholder, draft: draft, focus: .flag(focused), blocked: blocked, canAttach: canAttach, attachEnabled: attachEnabled, also: also, onAttach: onAttach, button: button())
-    }
-
-    private init(placeholder: String, draft: ComposerDraft, focus: ComposerFocus, blocked: String?, canAttach: Bool, attachEnabled: Bool, also: AlsoPicks?, onAttach: @escaping () -> Void, button: Trailing) {
         self.placeholder = placeholder
         self.draft = draft
-        self.focus = focus
+        _focused = focused
         self.blocked = blocked
         self.canAttach = canAttach
         self.attachEnabled = attachEnabled
         self.also = also
         self.onAttach = onAttach
-        self.button = button
+        self.button = button()
     }
 
     var body: some View {
@@ -753,10 +750,24 @@ struct ComposerBox<Trailing: View>: View {
         .padding(.horizontal, ComposerMetrics.inset)
         .padding(.vertical, ComposerMetrics.edge)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Behind the row, never over it: the text view's own touches (the caret, a selection, its scroll) and the
+        // controls' come first, and the padding and gaps they leave fall through to here.
+        .background {
+            if blocked == nil {
+                Color.clear
+                    .contentShape(RoundedRectangle.corner(ComposerMetrics.radius))
+                    .onTapGesture(perform: take)
+                    .accessibilityHidden(true)
+            }
+        }
         .modifier(ComposerSurface(off: blocked != nil))
-        .contentShape(RoundedRectangle.corner(ComposerMetrics.radius))
-        .onTapGesture { if blocked == nil { focus.take() } }
         .animation(Motion.crossFade, value: also?.picked.isEmpty ?? true)
+    }
+
+    /// A tap on the padding: the text view takes the keys in this touch, and the flag follows.
+    private func take() {
+        field.take()
+        if !focused { focused = true }
     }
 
     private var plus: some View {
@@ -800,12 +811,7 @@ struct ComposerBox<Trailing: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    switch focus {
-                    case .system(let focused):
-                        ComposerField(draft: draft, prompt: placeholder, label: "Message", focused: focused, off: false)
-                    case .flag(let focused):
-                        ComposerTextField(draft: draft, prompt: placeholder, label: "Message", focused: focused)
-                    }
+                    ComposerTextField(draft: draft, prompt: placeholder, label: "Message", focused: $focused, field: field)
                 }
             }
             .padding(.vertical, ComposerMetrics.fieldPad)
@@ -819,19 +825,38 @@ struct ComposerBox<Trailing: View>: View {
     }
 }
 
-/// Who holds a composer field's focus. SwiftUI's focus state reaches its own fields and not a text view's first
-/// responder, so the two fields are told apart by the binding the caller has: `system` is a `@FocusState`'s, over the
-/// system's field; `flag` is a plain flag the text view follows and writes.
-private enum ComposerFocus {
-    case system(FocusState<Bool>.Binding)
-    case flag(Binding<Bool>)
+/// The keys put away from anywhere: whichever field holds them lets them go, and the flag it follows hears it
+/// from the field (`ComposerTextView`). A call with no field holding them does nothing.
+@MainActor
+enum KeyboardAway {
+    static func now() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
 
-    /// A tap on the box's padding: the field takes the keys.
-    func take() {
-        switch self {
-        case .system(let focused): focused.wrappedValue = true
-        case .flag(let focused): focused.wrappedValue = true
-        }
+extension View {
+    /// A surface with nothing of its own to press, as iMessage's: a tap on it puts the keys away, and where it does
+    /// not scroll (`drags`) so does 16 pt of drag down (`KeyboardDrag`). A control or a link inside keeps its own
+    /// tap. Off while `on` is false, so a surface with the keys down costs nothing and takes no touch.
+    func keysAway(_ on: Bool = true, drags: Bool = false) -> some View {
+        modifier(KeysAway(on: on, drags: drags))
+    }
+}
+
+private struct KeysAway: ViewModifier {
+    let on: Bool
+    let drags: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .gesture(TapGesture().onEnded { KeyboardAway.now() }, including: on ? .all : .subviews)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: CGFloat(KeyboardDrag.distance)).onChanged { drag in
+                    if KeyboardDrag.dismisses(translation: Double(drag.translation.height), keyboardUp: true, dismissed: false) { KeyboardAway.now() }
+                },
+                including: on && drags ? .all : .subviews
+            )
     }
 }
 
@@ -850,64 +875,6 @@ private struct ComposerSurface: ViewModifier {
                 .hairlineBorder(shape, color: Edge.border)
         } else {
             content.tcGlass(in: shape)
-        }
-    }
-}
-
-/// The system's field, for a project's draft and a chat's reply (a thread's
-/// is `ComposerTextField`): the one view that reads the draft's text, so a
-/// key runs this body and nothing around it. The setter hands the draft what the
-/// system gave it, at once and as it is (`ComposerDraft.type`); a paste of
-/// more than one line eases the height and a keystroke snaps it
-/// (`ComposerHeight.eases`).
-private struct ComposerField: View {
-    let draft: ComposerDraft
-    let prompt: String
-    let label: String
-    let focused: FocusState<Bool>.Binding
-    let off: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private var text: Binding<String> {
-        Binding {
-            draft.text
-        } set: { new in
-            if ComposerHeight.eases(from: draft.text, to: new), !reduceMotion {
-                withAnimation(Motion.base) { draft.type(new) }
-            } else {
-                Motion.withoutAnimation { draft.type(new) }
-            }
-        }
-    }
-
-    var body: some View {
-        let large = typeSize.isAccessibilitySize
-        TextField(prompt, text: text, axis: .vertical)
-            .modifier(FieldType(lineBox: ComposerHeight.fieldLineBox(accessibilityText: large)))
-            .lineLimit(1...ComposerHeight.maxLines(accessibilityText: large))
-            .focused(focused)
-            .composerReturnKeys(focused: focused)
-            .disabled(off)
-            .accessibilityLabel(label)
-            #if DEBUG
-            // The Duo proof's fold run holds the typed draft (UTF-16 units) unchanged through every fold.
-            .onChange(of: draft.text, initial: true) { LayoutProbe.note("draftChars", String(draft.text.utf16.count)) }
-            #endif
-    }
-}
-
-/// The field's type: the prose token with its line box, or at the
-/// accessibility sizes its scaled font alone, so the two lines the cap counts
-/// are the two lines drawn (`ComposerHeight.fieldLineBox`).
-private struct FieldType: ViewModifier {
-    let lineBox: Bool
-
-    func body(content: Content) -> some View {
-        if lineBox {
-            content.transcriptType(TranscriptType.prose)
-        } else {
-            content.transcriptFont(TranscriptType.prose)
         }
     }
 }

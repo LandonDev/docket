@@ -126,7 +126,7 @@ belong to the phone and the desk must not change them for it:
   `Thread/FleetStyles.swift` (`AgentRowLink`, `FleetGather(narrow:)`),
   `Thread/TranscriptRows.swift` and `Thread/ImplementationBoardView.swift`
   (the one action for an edit row, the board's one line),
-  `Thread/Composer.swift` (`composerReturn`, `composerReturnKeys`), `Thread/Frame/ThreadToolbar.swift`
+  `Thread/Composer.swift` (`composerReturn`), `Desk/DeskCommands.swift` (`composerReturnKeys`, now unused), `Thread/Frame/ThreadToolbar.swift`
   (More's Results as a cue).
 - Work's readers (`Work/Reader/FileReaderPage.swift`, `ReaderSpread.swift`,
   `ReaderFrame.swift`, `CommentSheets.swift`, `Work/Items/PdfItemView.swift`,

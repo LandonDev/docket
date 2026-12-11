@@ -485,7 +485,10 @@ struct ThreadScreen: View {
         }
         .onChange(of: page) { _, now in
             // A report while the pager settles after a resize, or from two-pane, is the layout's, not the person's.
-            if let now, now != segment, !pagerSettling, !twoPaneShown { model.choose(now) }
+            if let now, now != segment, !pagerSettling, !twoPaneShown {
+                leaveComposer(for: now)
+                model.choose(now)
+            }
         }
         .task(id: "\(session.planPath ?? "")|\(phase.running)") {
             await model.poll(client: client, path: session.planPath, running: phase.running)
@@ -650,9 +653,18 @@ struct ThreadScreen: View {
     }
 
     private func select(_ segment: ThreadSegment) {
+        leaveComposer(for: segment)
         model.choose(segment)
         supersedePhoneSettle()
         withAnimation(reduceMotion ? nil : Motion.drawer) { page = segment }
+    }
+
+    /// His move to a page that is not the transcript, outside two panes (where the chat stays beside it): the
+    /// keyboard goes, as it does when he leaves an iMessage conversation.
+    private func leaveComposer(for segment: ThreadSegment) {
+        guard composerFocused, !segment.isTranscript, !twoPaneShown else { return }
+        composerFocused = false
+        KeyboardAway.now()
     }
 
     /// His own move of the pager, a tap on a segment or a swipe, supersedes a settle the phone has pending (the initial
@@ -822,6 +834,7 @@ struct ThreadScreen: View {
         }
         // The board's own select foot supplies the bottom fade while it has the page.
         .scrollEdgeEffectHidden(hidesDock, for: .bottom)
+        // The dock leaves and the keys with it: the flag reaches the field now that the dock compares it (`BottomDock.==`).
         .onChange(of: hidesDock) { _, hidden in if hidden { composerFocused = false } }
         // A paging scroll view's offset does not follow a container resize on its own: the page is re-asserted.
         .onChange(of: width) { settlePager(on: segment) }
@@ -1076,6 +1089,9 @@ struct ThreadScreen: View {
                     // above the bottom bar's inset (894 pt on the 13-inch iPad) while the board's list runs on to
                     // 1,012 pt, which hid a rule in plain view (R3-S6).
                     let page = body(for: segment, kind: kind, phase: phase, onScreen: onScreen && !covered, atRest: atRest, edge: twoPane ? nil : dockEdge, lone: lone)
+                        // A page that is not the transcript (the list does this itself, `ListScroll`): with the composer
+                        // open, its scroll's drag down and a tap on its space put the keyboard away.
+                        .modifier(PageKeysAway(on: composerFocused && !segment.isTranscript))
                     if DeskDevice.pad {
                         page
                             .environment(\.boardCardLine, cardLine)
@@ -1464,6 +1480,23 @@ private struct WithSession<Content: View>: View {
     var body: some View {
         content(client.session(sessionId))
     }
+}
+
+/// A page beside the transcript with the composer open: its scroll's drag puts the keyboard away as the
+/// transcript's does, and so does a tap on its space (`keysAway`). Off, the page is as it was.
+private struct PageKeysAway: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .scrollDismissesKeyboard(on ? .interactively : .automatic)
+            .keysAway(on)
+    }
+}
+
+private extension ThreadSegment {
+    /// The pages the transcript is: the composer belongs to them.
+    var isTranscript: Bool { self == .chat || self == .log }
 }
 
 /// The dock with what it draws of the session read here: the chrome from the meta, the dock state from the

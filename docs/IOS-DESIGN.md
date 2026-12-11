@@ -1115,15 +1115,24 @@ runs no SwiftUI body; the first key and the last one deleted run the send
 button's own small view and one watcher (`ComposerSend`). The field tells
 the layout its height only when a line is added or taken (`FieldHeight`,
 `ComposerHeight.moved`: more than half a point), and scrolls past six lines,
-two at the accessibility text sizes (`ComposerHeight.fieldHeight`). The
-thread screen holds the field's focus as a plain `Bool` the text view follows
-and writes; a drag that starts in the focused field makes the back swipe
-wait. Return, ⇧Return and Escape on a hardware keyboard are the text view's
-own presses, by the same rule as before (`DeskKeys.returnAct`), and never
-during marked text. `ComposerBox` has two initializers: `focused:
-Binding<Bool>` draws the text view, and `focused: FocusState<Bool>.Binding`
-keeps the SwiftUI field, which the project draft and the chat reply still
-use. A master's copies to other masters go out in a task of their own and no
+two at the accessibility text sizes (`ComposerHeight.fieldHeight`). TextKit
+lays the whole draft out (no non-contiguous layout, a container as tall as
+any text), so the field counts every line and a drag down and back up passes
+each one; past the cap it bounces and shows its indicator, and after a key,
+a paste or a named write the caret's line is brought into sight once the
+bounds settle (`ComposerHeight.caretOffset`, `endOffset`), never against the
+person's own scroll. The thread, the project draft and the chat reply all
+hold the field's focus as a plain `Bool` the text view follows and writes
+(`ComposerBox(focused:)`); the dock compares it (`BottomDock.==`), the field
+keeps what it wants in step with its own begin and end of editing and
+ignores a flag that has not yet heard, so a keyboard put away by any road
+never blocks the next tap. A tap on the box's padding gives the text view
+the keys in that touch (`FieldFocus`); the tap target lies behind the row,
+so the words, `+` and the button keep their own touches. A sideways drag
+that starts in the focused field makes the back swipe wait; a drag up or
+down is the field's scroll. Return, ⇧Return and Escape on a hardware
+keyboard are the text view's own presses, by the same rule as before
+(`DeskKeys.returnAct`), and never during marked text. A master's copies to other masters go out in a task of their own and no
 longer hold the Send button, and the row under the box opens on the thread's
 own model with no spinner first.
 
@@ -1168,7 +1177,12 @@ the reason in the field in place of the placeholder, in muted; the field is
 off, `+` and the button leave, and the box is flat (`card` with an
 `Edge.border` hairline, no glass), quieter than a box that takes words. A light impact on send and on a queue, a selection
 tick when the hold turns into a queue, never on typing; the field clears
-without animation. The list behind it dismisses the keyboard interactively.
+without animation. The list behind it dismisses the keyboard interactively,
+and with the keyboard up it bounces at any length, so a short thread takes
+that drag too; a tap on its words or empty space puts the keyboard away,
+a control, a field or a link keeping its own tap (`ListScroll`). A page
+beside the chat, the empty draft canvas and a Work chat do the same
+(`keysAway`), and moving to a page that is not the transcript puts it away.
 
 **The composer's `@` in a Work thread.** Typing `@` at the start of a word opens a
 list over the box on the same glass as the box, its own shape: up to four and a half

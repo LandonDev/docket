@@ -20,6 +20,21 @@ final class FieldHeight {
     var value: CGFloat?
 }
 
+/// The box's line to its field's text view: a tap on the box's padding gives the field the keys in that touch,
+/// with no SwiftUI update between, so no comparison that skips the dock and no stale flag can drop it. Plain
+/// storage, outside observation.
+@MainActor
+final class FieldFocus {
+    weak var view: FieldTextView?
+
+    /// The text view takes the keys now; false when it is not on screen to take them.
+    @discardableResult
+    func take() -> Bool {
+        guard let view, view.window != nil else { return false }
+        return view.isFirstResponder || view.becomeFirstResponder()
+    }
+}
+
 /// The thread composer's field: the text view, at the height it last told. This body reads the draft's count of
 /// named writes, the screen's focus flag and that height, and nothing of the text, so it runs on a send's clear,
 /// a focus change and a wrapped line, never on a key. On an iPad it also carries the composer's keys
@@ -29,6 +44,8 @@ struct ComposerTextField: View {
     let prompt: String
     let label: String
     @Binding var focused: Bool
+    /// The box's line to the text view (`FieldFocus`).
+    let field: FieldFocus
     @State private var height = FieldHeight()
     @Environment(\.composerReturn) private var action
     /// At a regular width alone.
@@ -39,7 +56,7 @@ struct ComposerTextField: View {
     private var keys: ComposerReturnAction? { frame == .stack ? nil : action }
 
     var body: some View {
-        ComposerTextView(draft: draft, revision: draft.revision, prompt: prompt, label: label, focus: $focused, asked: focused, height: height, eases: !reduceMotion, keys: keys)
+        ComposerTextView(draft: draft, revision: draft.revision, prompt: prompt, label: label, focus: $focused, asked: focused, field: field, height: height, eases: !reduceMotion, keys: keys)
             // The lines the text view counted; while a paste eases the box open, the view shows its last lines.
             .frame(height: height.value, alignment: .bottom)
             .clipped()
@@ -74,6 +91,8 @@ struct ComposerTextView: UIViewRepresentable {
     let focus: Binding<Bool>
     /// What the flag asks for now.
     let asked: Bool
+    /// Handed the text view, for a tap on the box's padding.
+    let field: FieldFocus
     let height: FieldHeight
     /// A paste of more than one line eases the height (off under Reduce Motion).
     let eases: Bool
@@ -91,6 +110,7 @@ struct ComposerTextView: UIViewRepresentable {
     func updateUIView(_ view: FieldTextView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
+        if field.view !== view { field.view = view }
         view.prompt = prompt
         if view.accessibilityLabel != label { view.accessibilityLabel = label }
         coordinator.takeDraft(into: view)
@@ -106,8 +126,15 @@ struct ComposerTextView: UIViewRepresentable {
         var parent: ComposerTextView
         /// The draft's named writes this field has taken.
         private var taken: Int
-        /// The focus last asked of the field, or last told by it: the flag is acted on only when it leaves this.
+        /// The focus last asked of the field, or last told by it, kept in step at once with the view's own begin and
+        /// end of editing: a new ask is one that differs from this.
         private var wanted = false
+        /// The flag write the field has scheduled and not yet made: a flag that still says otherwise is stale.
+        private var telling: Bool?
+        private var tellTask: Task<Void, Never>?
+        /// The focus asked and not yet acted on: a newer ask replaces it, so an open, a close and an open again
+        /// never land out of order.
+        private var settleTask: Task<Void, Never>?
         /// The height last told to the layout: what `sizeThatFits` answers.
         private(set) var height: CGFloat = 0
         /// The insert in hand is a paste of more than one line: the height eases this once.
@@ -127,6 +154,7 @@ struct ComposerTextView: UIViewRepresentable {
         /// shown again), and one line's height until the first layout counts the lines.
         func adopt(_ view: FieldTextView) {
             field = view
+            parent.field.view = view
             view.setUp()
             view.delegate = self
             view.textDropDelegate = self
@@ -142,8 +170,13 @@ struct ComposerTextView: UIViewRepresentable {
             }
             view.onWindow = { [weak self, weak view] in
                 guard let self, let view else { return }
+                if view.window == nil {
+                    // Gone from the screen with the keys asked and not taken: the flag must not stay true.
+                    if self.wanted, !view.isFirstResponder { self.tell(false) }
+                    return
+                }
                 // Out of the pass that moved the view: taking the keys lays the keyboard out.
-                Task { self.settleFocus(view) }
+                self.settle(view)
             }
             let hold = UIPanGestureRecognizer(target: nil, action: nil)
             hold.cancelsTouchesInView = false
@@ -181,6 +214,7 @@ struct ComposerTextView: UIViewRepresentable {
             if view.text != text {
                 write(text, into: view)
                 measure(view, eased: false)
+                view.revealCaret()
             }
             writing = false
             // Words a dictation added after the write are the person's own: the draft hears them as typed.
@@ -230,12 +264,17 @@ struct ComposerTextView: UIViewRepresentable {
             }
             parent.draft.typeFromField(view.text)
             measure(view, eased: eased)
+            // The line typed on stays in sight past the cap, after the bounds and content size settle.
+            view.revealCaret()
             note()
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
-            guard !writing else { return }
-            (textView as? FieldTextView)?.holdType()
+            guard !writing, let view = textView as? FieldTextView else { return }
+            view.holdType()
+            // The caret moved by a key or a tap: its line is shown. A drag through the words moves no caret, so
+            // the person's own scroll up to the first lines is never pulled back.
+            if !view.isDragging, !view.isDecelerating { view.revealCaret() }
         }
 
         /// The Duo proof's fold run holds the typed draft (UTF-16 units) unchanged through every fold.
@@ -254,12 +293,14 @@ struct ComposerTextView: UIViewRepresentable {
             guard view.bounds.width > 0 else { return }
             let typing = view.typing
             let laid = view.lines(upTo: typing.maxLines)
-            let scrolls = laid.count > typing.maxLines
+            let scrolls = ComposerHeight.scrolls(lines: laid.count, maxLines: typing.maxLines)
             if view.isScrollEnabled != scrolls {
-                view.isScrollEnabled = scrolls
-                // Turned on, the view starts at its top: the caret's line is brought back into it.
-                if scrolls { view.scrollRangeToVisible(view.selectedRange) }
+                view.scrolls(scrolls)
+                // Turned on, the view starts at its top: the caret's line is brought back into it once the new
+                // bounds and content size are laid out.
+                if scrolls { view.revealCaret() }
             }
+            if scrolls { view.fitContent() }
             let counted = typing.box.map { CGFloat(ComposerHeight.fieldHeight(lines: laid.count, maxLines: typing.maxLines, line: Double($0))) }
             let new = counted ?? max(laid.bottom, typing.line)
             guard ComposerHeight.moved(from: Double(height), to: Double(new)) else { return }
@@ -275,13 +316,24 @@ struct ComposerTextView: UIViewRepresentable {
 
         // MARK: focus
 
-        /// The screen's flag changed: the field takes the keys or lets them go, out of the update pass. Only a
-        /// change of the flag acts, so a flag not yet told of a keyboard the person put away never brings it back.
+        /// The screen's flag changed: the field takes the keys or lets them go, out of the update pass. A flag that
+        /// still says what the field told it before its last change (a write not yet made) is stale and does
+        /// nothing, so a keyboard the person put away never comes back by it. A flag the view disagrees with is
+        /// acted on even when it asks what was last asked: a keyboard put away by Escape, a swipe or a tap
+        /// elsewhere leaves nothing behind that blocks the next tap.
         func takeFocus(_ view: FieldTextView) {
-            guard parent.asked != wanted else { return }
-            wanted = parent.asked
-            Task { [weak view] in
-                guard let view else { return }
+            if let telling, parent.asked != telling { return }
+            let asked = parent.asked
+            guard asked != wanted || asked != view.isFirstResponder else { return }
+            wanted = asked
+            settle(view)
+        }
+
+        /// What was asked, acted on at the next turn; a newer ask cancels the older.
+        private func settle(_ view: FieldTextView) {
+            settleTask?.cancel()
+            settleTask = Task { [weak self, weak view] in
+                guard let self, let view, !Task.isCancelled else { return }
                 self.settleFocus(view)
             }
         }
@@ -290,31 +342,36 @@ struct ComposerTextView: UIViewRepresentable {
             if wanted, !view.isFirstResponder {
                 // Not in a window yet: asked again when it joins one (`onWindow`).
                 guard view.window != nil else { return }
-                if !view.becomeFirstResponder() { tellFocus(of: view) }
+                if !view.becomeFirstResponder() { tell(false) }
             } else if !wanted, view.isFirstResponder {
                 view.resignFirstResponder()
             }
         }
 
-        /// The field took or lost the keys (a tap in it, the keyboard put away, the view gone): the flag follows,
-        /// written only when it differs. Deferred, since a view can lose the keys inside a SwiftUI update.
-        private func tellFocus(of view: FieldTextView?) {
-            Task { [weak view] in
-                let has = view?.isFirstResponder ?? false
-                self.wanted = has
+        /// The field took or lost the keys (a tap in it, the keyboard put away, the view gone): what it wants
+        /// follows at once, and the flag on the next turn, since a view can lose the keys inside a SwiftUI update.
+        /// The latest of a burst is the one written.
+        private func tell(_ has: Bool) {
+            wanted = has
+            telling = has
+            tellTask?.cancel()
+            tellTask = Task { [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                self.telling = nil
                 if self.parent.focus.wrappedValue != has { self.parent.focus.wrappedValue = has }
             }
         }
 
         func textViewDidBeginEditing(_ textView: UITextView) {
-            tellFocus(of: textView as? FieldTextView)
+            settleTask?.cancel()
+            tell(true)
         }
 
         func textViewDidEndEditing(_ textView: UITextView) {
-            let view = textView as? FieldTextView
-            tellFocus(of: view)
+            settleTask?.cancel()
+            tell(false)
             // The keys went, and any dictation with them: a named write that waited is taken.
-            if let view { takeDraft(into: view) }
+            if let view = textView as? FieldTextView { takeDraft(into: view) }
         }
 
         // MARK: Return and Escape from a hardware keyboard
@@ -370,9 +427,13 @@ struct ComposerTextView: UIViewRepresentable {
         // MARK: the back swipe
 
         /// The hold begins only while the field has the keys: with the keyboard down a drag from the field is a
-        /// back swipe like any other.
+        /// back swipe like any other. A drag up or down is the text view's own scroll through a long draft: the hold stays out of it, and
+        /// only a sideways drag, the one a back swipe could take, holds the stack's back gestures.
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            field?.isFirstResponder == true
+            guard let field, field.isFirstResponder else { return false }
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: field)
+            return ComposerHeight.sideways(dx: Double(velocity.x), dy: Double(velocity.y))
         }
 
         /// The hold stands beside the text view's own gestures and takes nothing from them.
@@ -463,8 +524,10 @@ final class FieldTextView: UITextView {
     var onKey: ((UIKey, DeskKeys.KeyPhase) -> Bool)?
     /// The width moved (the first layout, a fold, a rotation) or the text size did: the lines are counted again.
     var onMeasure: (() -> Void)?
-    /// The view joined a window: a focus asked for before it could be taken is taken now.
+    /// The view joined a window (a focus asked for before it could be taken is taken now) or left one.
     var onWindow: (() -> Void)?
+    /// The caret's line is to be brought into sight at the next layout, once the bounds and content size settle.
+    private var caretWaits = false
 
     private(set) var typing = FieldTyping(traits: .current)
     /// The placeholder's words, drawn while the field is empty and read by VoiceOver as its value.
@@ -483,6 +546,9 @@ final class FieldTextView: UITextView {
     init() {
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
+        // Laid out whole, never only the lines in sight: a draft past the cap laid out in part had no content
+        // below its first lines to scroll to, and counted too few lines to grow.
+        layout.allowsNonContiguousLayout = false
         storage.addLayoutManager(layout)
         let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
@@ -511,10 +577,9 @@ final class FieldTextView: UITextView {
         backgroundColor = .clear
         textContainerInset = .zero
         textContainer.lineFragmentPadding = 0
-        isScrollEnabled = false
+        scrolls(false)
         // Scrolling a long draft never puts the keyboard away: the transcript above owns that drag.
         keyboardDismissMode = .none
-        alwaysBounceVertical = false
         // The words start at the view's own corner wherever the dock stands: no inset for a safe area or the keys.
         contentInsetAdjustmentBehavior = .never
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -607,20 +672,90 @@ final class FieldTextView: UITextView {
         // Below the cap nothing scrolls, yet UIKit moves the content after the caret in the moment before a new
         // line's height lands, and leaves it there: put back, or the first line stays cut off.
         if !isScrollEnabled, contentOffset != .zero { contentOffset = .zero }
-        guard ComposerHeight.moved(from: Double(laidWidth), to: Double(bounds.width)) else { return }
-        laidWidth = bounds.width
-        onMeasure?()
+        if ComposerHeight.moved(from: Double(laidWidth), to: Double(bounds.width)) {
+            laidWidth = bounds.width
+            onMeasure?()
+        }
+        // Only an edit or the turn into scrolling asks for this: a person's own scroll is left where it is.
+        if caretWaits {
+            caretWaits = false
+            scrollCaretToVisible()
+        }
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { onWindow?() }
+        onWindow?()
     }
 
-    /// The lines the text is laid out in, counted no further than one past `cap` (a long draft costs what its
-    /// first lines cost), and the bottom of the last one shown.
-    func lines(upTo cap: Int) -> (count: Int, bottom: CGFloat) {
+    // MARK: scrolling past the cap
+
+    /// Past the cap the view scrolls, bounces and shows where it is; under it, none of the three.
+    func scrolls(_ on: Bool) {
+        isScrollEnabled = on
+        alwaysBounceVertical = on
+        showsVerticalScrollIndicator = on
+        if !on { caretWaits = false }
+    }
+
+    /// The content reaches the last line, the empty one after a closing line break included, so a drag down
+    /// and back up passes every line.
+    func fitContent() {
+        openContainer()
         let manager = layoutManager
+        manager.ensureLayout(for: textContainer)
+        var bottom = manager.usedRect(for: textContainer).maxY
+        if manager.extraLineFragmentTextContainer != nil { bottom = max(bottom, manager.extraLineFragmentRect.maxY) }
+        let needed = (bottom + textContainerInset.top + textContainerInset.bottom).rounded(.up)
+        if contentSize.height < needed || contentSize.width != bounds.width {
+            contentSize = CGSize(width: bounds.width, height: max(needed, contentSize.height))
+        }
+    }
+
+    /// The caret's line brought into sight at the next layout, while the view scrolls.
+    func revealCaret() {
+        guard isScrollEnabled else { return }
+        caretWaits = true
+        setNeedsLayout()
+    }
+
+    /// The caret's line in sight with a little room around it; a caret at the very end shows the bottom, where
+    /// a closing line break's empty line has no caret rect of its own yet.
+    private func scrollCaretToVisible() {
+        guard isScrollEnabled, bounds.height > 0 else { return }
+        fitContent()
+        let content = Double(contentSize.height), viewport = Double(bounds.height), offset = Double(contentOffset.y)
+        let target: Double?
+        if selectedRange.location >= textStorage.length {
+            target = ComposerHeight.endOffset(offset: offset, viewport: viewport, content: content)
+        } else if let end = selectedTextRange?.end {
+            let caret = caretRect(for: end)
+            guard caret.minY.isFinite, caret.maxY.isFinite else { return }
+            target = ComposerHeight.caretOffset(caretTop: Double(caret.minY), caretBottom: Double(caret.maxY), offset: offset,
+                                                viewport: viewport, content: content, margin: Double(typing.line) / 4)
+        } else {
+            return
+        }
+        guard let target else { return }
+        setContentOffset(CGPoint(x: contentOffset.x, y: CGFloat(target)), animated: false)
+    }
+
+    /// The container is as tall as any text: UIKit sets it to the view's height while the view does not scroll,
+    /// and a container two lines tall lays out two lines however many were typed.
+    private func openContainer() {
+        let width = bounds.width
+        if textContainer.size.height < CGFloat.greatestFiniteMagnitude || (width > 0 && textContainer.size.width != width) {
+            textContainer.size = CGSize(width: width > 0 ? width : textContainer.size.width, height: CGFloat.greatestFiniteMagnitude)
+        }
+    }
+
+    /// The lines the text is laid out in, counted no further than one past `cap`, and the bottom of the last one
+    /// shown. The whole text is laid out first, in a container as tall as any text, so a line past the view's
+    /// own height is counted and the content can reach it.
+    func lines(upTo cap: Int) -> (count: Int, bottom: CGFloat) {
+        openContainer()
+        let manager = layoutManager
+        manager.ensureLayout(for: textContainer)
         var count = 0
         var bottom: CGFloat = 0
         manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) { rect, _, _, _, stop in

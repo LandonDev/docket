@@ -132,12 +132,33 @@ struct DraftPhotoStrip: View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(Array(photos.enumerated()), id: \.offset) { index, photo in
-                    AttachmentChip(thumbnail: UIImage(data: photo.data), bar: nil, sent: 0, failed: nil, position: index + 1, count: photos.count, onRemove: { onRemove(index) }, onRetry: {})
+                    DraftPhotoChip(photo: photo, position: index + 1, count: photos.count, onRemove: { onRemove(index) })
                         .transition(Motion.appear(reduced: reduceMotion))
                 }
             }
         }
         .scrollIndicators(.hidden)
+    }
+}
+
+/// One draft photo: its thumbnail decoded once, off the main thread, and kept, so a key in the draft or a
+/// photo added beside it never decodes the picture again in a body.
+private struct DraftPhotoChip: View {
+    let photo: DraftPhoto
+    let position: Int
+    let count: Int
+    let onRemove: () -> Void
+    @State private var thumbnail: UIImage?
+
+    /// The photo, told apart without comparing its bytes.
+    private var key: String { "\(photo.name)|\(photo.data.count)" }
+
+    var body: some View {
+        AttachmentChip(thumbnail: thumbnail, bar: nil, sent: 0, failed: nil, position: position, count: count, onRemove: onRemove, onRetry: {})
+            .task(id: key) {
+                let side = PhotoUpload.thumbnailPoints * 3
+                thumbnail = await UIImage(data: photo.data)?.byPreparingThumbnail(ofSize: CGSize(width: side, height: side))
+            }
     }
 }
 

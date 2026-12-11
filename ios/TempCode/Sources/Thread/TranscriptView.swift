@@ -122,23 +122,21 @@ struct TranscriptView: View {
                         .listRowBackground(Color.clear)
                 }
                 ForEach(shown) { row in
-                    VStack(alignment: .leading, spacing: 0) {
-                        TranscriptRow(row: row, client: client, sessionId: sessionId, forceOpen: openGroups.contains(row.id), born: bornRows.isUnclaimed(row))
-                            .equatable()
-                    }
-                    .modifier(BornMotion(born: bornRows.isUnclaimed(row), rises: row.isUserTurn))
-                    .id(row.id)
-                    .onAppear {
-                        bornRows.claim(row)
-                        noteOnScreen(row.id, true, from: start)
-                    }
-                    .onDisappear { noteOnScreen(row.id, false, from: start) }
-                    .environment(\.revealTurn, model.turnKey(of: row.id))
-                    .rowInitProbe(row.id)
-                    .accessibilityIdentifier("transcript-item")
-                    // The gap above each row is the boundary's (`RowGap`); the end
-                    // row carries its own inside its fold, so a folded line takes none.
-                    .listRowInsets(edge.map { deskGapInsets(row.id.end ? 0 : gaps[row.id].map { CGFloat($0) } ?? TranscriptMetrics.Gap.block, edge: $0) } ?? (row.id.end ? endInsets : gapInsets(gaps[row.id].map { CGFloat($0) } ?? TranscriptMetrics.Gap.block)))
+                    TranscriptRow(row: row, client: client, sessionId: sessionId, forceOpen: openGroups.contains(row.id), born: bornRows.isUnclaimed(row))
+                        .equatable()
+                        .modifier(BornMotion(born: bornRows.isUnclaimed(row), rises: row.isUserTurn))
+                        .id(row.id)
+                        .onAppear {
+                            bornRows.claim(row)
+                            noteOnScreen(row.id, true, from: start)
+                        }
+                        .onDisappear { noteOnScreen(row.id, false, from: start) }
+                        .environment(\.revealTurn, model.turnKey(of: row.id))
+                        .rowInitProbe(row.id)
+                        .accessibilityIdentifier("transcript-item")
+                        // The gap above each row is the boundary's (`RowGap`); the end
+                        // row carries its own inside its fold, so a folded line takes none.
+                        .listRowInsets(edge.map { deskGapInsets(row.id.end ? 0 : gaps[row.id].map { CGFloat($0) } ?? TranscriptMetrics.Gap.block, edge: $0) } ?? (row.id.end ? endInsets : gapInsets(gaps[row.id].map { CGFloat($0) } ?? TranscriptMetrics.Gap.block)))
                 }
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -1045,15 +1043,20 @@ struct TranscriptView: View {
 /// passes with nothing per frame: the reader's place a reflow keeps, a page
 /// joining above (`WindowJoin`), the bottom kept as the content grows
 /// (`FollowRule.bottomOffset`), and the reader's drag (it ends a glide, and
-/// 16 pt of it toward older rows puts the keyboard away). Plain storage,
-/// outside observation.
+/// 16 pt of it toward older rows puts the keyboard away). With the keyboard
+/// up a list shorter than the screen still takes that drag, and a tap on its
+/// words or empty space puts the keyboard away as iMessage's does. Plain
+/// storage, outside observation.
 @MainActor
-final class ListScroll: NSObject {
+final class ListScroll: NSObject, UIGestureRecognizerDelegate {
     weak var scroll: UIScrollView? {
         didSet {
             guard scroll !== oldValue else { return }
             oldValue?.panGestureRecognizer.removeTarget(self, action: #selector(panned(_:)))
             scroll?.panGestureRecognizer.addTarget(self, action: #selector(panned(_:)))
+            oldValue?.removeGestureRecognizer(awayTap)
+            scroll?.addGestureRecognizer(awayTap)
+            keyboardMoved()
             // The list's content size moves inside its layout pass: a held place is put back there, and the bottom kept.
             sizeWatch = scroll?.observe(\.contentSize) { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.laidOut() }
@@ -1079,6 +1082,16 @@ final class ListScroll: NSObject {
     private var speed = ScrollSpeed()
     private var keyboardUp = false
     private var keyboardDismissed = false
+    /// A tap on the list with the keyboard up: beside every other touch, taking none of them.
+    private lazy var awayTap: UITapGestureRecognizer = {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tappedAway))
+        tap.cancelsTouchesInView = false
+        tap.delaysTouchesBegan = false
+        tap.delaysTouchesEnded = false
+        tap.isEnabled = false
+        tap.delegate = self
+        return tap
+    }()
 
     override init() {
         super.init()
@@ -1086,8 +1099,43 @@ final class ListScroll: NSObject {
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardHidden), name: UIResponder.keyboardWillHideNotification, object: nil)
     }
 
-    @objc private func keyboardShown() { keyboardUp = true }
-    @objc private func keyboardHidden() { keyboardUp = false }
+    @objc private func keyboardShown() {
+        keyboardUp = true
+        keyboardMoved()
+    }
+
+    @objc private func keyboardHidden() {
+        keyboardUp = false
+        keyboardMoved()
+    }
+
+    /// With the keyboard up the list bounces whatever its length, so a thread of a few rows still takes the drag
+    /// that puts the keyboard away (`.basedOnSize` gave it none, and the keyboard stayed); with it down, back to
+    /// the list's own rule. The tap that puts it away listens only while it is up.
+    private func keyboardMoved() {
+        guard let scroll else { return }
+        if scroll.alwaysBounceVertical != keyboardUp { scroll.alwaysBounceVertical = keyboardUp }
+        awayTap.isEnabled = keyboardUp
+    }
+
+    @objc private func tappedAway() {
+        guard keyboardUp else { return }
+        scroll?.window?.endEditing(true)
+    }
+
+    /// A tap on a control, a field, a text view's words (its links and selection) or a bar is that thing's own.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        var view = touch.view
+        while let current = view, current !== scroll {
+            if current is UIControl || current is UITextView || current is UITextField || current is UINavigationBar || current is UIToolbar { return false }
+            view = current.superview
+        }
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
 
     /// The reader's drag. Its start ends a glide under way; 16 pt of it
     /// toward older rows with the keyboard up puts the keyboard away, once
@@ -1265,8 +1313,9 @@ final class ShadowCount {
 @MainActor @Observable
 final class TranscriptScrollState {
     var atBottom = true
-    /// The row at the top edge: the earliest row on screen (`noteOnScreen`); read by the reflow and the trace, never in a body.
-    var topRow: TranscriptRowID?
+    /// The row at the top edge: the earliest row on screen (`noteOnScreen`); read by the reflow and the trace, never in a
+    /// body, so no write of it is tracked.
+    @ObservationIgnored var topRow: TranscriptRowID?
     /// A reflow is open: `atBottom` holds its captured value.
     var reflowHeld = false
     /// The reader's finger is on the list or it is still decelerating from one.
@@ -1276,8 +1325,8 @@ final class TranscriptScrollState {
     /// The view scrolled to a row away from the bottom on purpose (a landing,
     /// a page above, a reflow's row); cleared by the reader's scroll or a write to the bottom.
     @ObservationIgnored var offBottomWrite = false
-    /// The anchor the last reflow restored (the proof reads it).
-    var reflowAnchor: TranscriptReflow.Anchor?
+    /// The anchor the last reflow restored (the proof reads it, never a body).
+    @ObservationIgnored var reflowAnchor: TranscriptReflow.Anchor?
 }
 
 /// Only this control reads the position flag in its body. The pill rises in
@@ -1511,6 +1560,9 @@ private struct BornMotion: ViewModifier {
     let born: Bool
     let rises: Bool
     @State private var arrived: Bool
+    /// Whether the row was born when it mounted, fixed for its life: a settled row (nearly all of them) carries
+    /// no opacity, offset or appear hook, and a born row's branch never changes under its arrival.
+    @State private var moves: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let rise: CGFloat = 16
@@ -1519,16 +1571,21 @@ private struct BornMotion: ViewModifier {
         self.born = born
         self.rises = rises
         _arrived = State(initialValue: !born)
+        _moves = State(initialValue: born)
     }
 
     func body(content: Content) -> some View {
-        content
-            .opacity(arrived ? 1 : 0)
-            .offset(y: arrived || reduceMotion || !rises ? 0 : Self.rise)
-            .onAppear {
-                guard !arrived else { return }
-                withAnimation(rises && !reduceMotion ? Motion.rise : Motion.fast) { arrived = true }
-            }
+        if moves {
+            content
+                .opacity(arrived ? 1 : 0)
+                .offset(y: arrived || reduceMotion || !rises ? 0 : Self.rise)
+                .onAppear {
+                    guard !arrived else { return }
+                    withAnimation(rises && !reduceMotion ? Motion.rise : Motion.fast) { arrived = true }
+                }
+        } else {
+            content
+        }
     }
 }
 

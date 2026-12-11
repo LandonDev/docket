@@ -31,7 +31,7 @@ struct DraftComposer: View {
     @Environment(ShellNavigator.self) private var navigator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @FocusState private var focused: Bool
+    @State private var focused = false
     /// The draft but for its message, which is `typed`'s (`current` joins them).
     @State private var draft = ProjectDraft()
     @State private var typed = ComposerDraft()

@@ -75,7 +75,8 @@ private struct ShellDraftBody: View {
 }
 
 /// The shell with no thread open: the project's name in the bar with its
-/// plan chip and menu, an empty body, and the draft composer.
+/// plan chip and menu, an empty body that puts the keyboard away when touched,
+/// and the draft composer.
 private struct ShellDraft: View {
     @Environment(AppModel.self) private var model
     @Environment(NewThreadPresenter.self) private var presenter
@@ -86,6 +87,8 @@ private struct ShellDraft: View {
         let lead = lead
         Color.clear
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The empty canvas over the draft: a tap or a drag down on it puts the keyboard away.
+            .keysAway(drags: true)
             .tcBottomBar(fade: false) {
                 DraftComposer(scope: scope)
                     .frame(maxWidth: ReadingMeasure.columnFrame(width: .infinity))

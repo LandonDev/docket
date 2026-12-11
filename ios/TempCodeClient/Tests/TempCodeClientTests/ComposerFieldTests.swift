@@ -175,3 +175,42 @@ private func hears(_ read: () -> Void, when change: () -> Void) -> Bool {
         #expect(facts != ComposerSend(status: .idle, sending: false, hasChips: true))
     }
 }
+
+/// The text view's scroll past its cap (ComposerTextView.swift): the caret's line kept in sight after an edit, the
+/// last line reachable, and only a sideways drag held from a back swipe.
+@Suite struct ComposerFieldScrollTests {
+    @Test func `a field scrolls only past its own cap`() {
+        #expect(!ComposerHeight.scrolls(lines: 6, maxLines: 6))
+        #expect(ComposerHeight.scrolls(lines: 7, maxLines: 6))
+        #expect(ComposerHeight.scrolls(lines: 3, maxLines: ComposerHeight.maxLines(accessibilityText: true)))
+        #expect(ComposerHeight.maxLines == 6)
+    }
+
+    @Test func `a caret below the viewport brings its line up with the margin under it`() {
+        // Six 22 pt lines in sight, the caret on the ninth.
+        let offset = ComposerHeight.caretOffset(caretTop: 176, caretBottom: 198, offset: 0, viewport: 132, content: 198, margin: 5.5)
+        #expect(offset == 66, "never past the content's end")
+        #expect(ComposerHeight.caretOffset(caretTop: 154, caretBottom: 176, offset: 0, viewport: 132, content: 220, margin: 5.5) == 49.5)
+    }
+
+    @Test func `a caret above the viewport brings its line down`() {
+        #expect(ComposerHeight.caretOffset(caretTop: 22, caretBottom: 44, offset: 88, viewport: 132, content: 220, margin: 5.5) == 16.5)
+        #expect(ComposerHeight.caretOffset(caretTop: 0, caretBottom: 22, offset: 88, viewport: 132, content: 220, margin: 5.5) == 0)
+    }
+
+    @Test func `a caret in sight leaves the scroll where the person put it`() {
+        #expect(ComposerHeight.caretOffset(caretTop: 66, caretBottom: 88, offset: 22, viewport: 132, content: 220, margin: 5.5) == nil)
+    }
+
+    @Test func `the end shows the last line, the empty one after a line break included`() {
+        #expect(ComposerHeight.endOffset(offset: 0, viewport: 132, content: 220) == 88)
+        #expect(ComposerHeight.endOffset(offset: 88, viewport: 132, content: 220) == nil)
+        #expect(ComposerHeight.endOffset(offset: 0, viewport: 132, content: 100) == nil, "content shorter than the view never scrolls")
+    }
+
+    @Test func `only a drag mostly across holds the back swipe`() {
+        #expect(ComposerHeight.sideways(dx: 300, dy: 20))
+        #expect(!ComposerHeight.sideways(dx: 10, dy: -400))
+        #expect(!ComposerHeight.sideways(dx: 0, dy: 0))
+    }
+}
