@@ -61,7 +61,7 @@ vi.mock('../batch', () => ({ masterEditRefusal: () => null }))
 const driverNotes = vi.fn<(body: string) => void>()
 vi.mock('../stalls', async (importOriginal) => ({ ...(await importOriginal<typeof import('../stalls')>()), recordDriverNote: (body: string) => driverNotes(body) }))
 
-const { codexDriver, codexWarm, bootOptions, codexInputs, codexErrorOf, codexBuckets, modelInputsOf, listedContextWindow, webSearchInput, CODEX_MAPPED_ITEMS } = await import('./codex')
+const { codexDriver, codexWarm, bootOptions, codexEffort, codexInputs, codexErrorOf, codexBuckets, modelInputsOf, listedContextWindow, webSearchInput, CODEX_MAPPED_ITEMS } = await import('./codex')
 
 const base = {
   id: 'sess-1',
@@ -218,6 +218,46 @@ describe('effort and speed ride each turn (G13)', () => {
     } finally {
       astra.speedTiers = tiers
     }
+  })
+
+  it('persistent goes only to a model that lists it; on any other the turn goes at that model\'s default', async () => {
+    // The pure rule: the one model with the rung, every other, and a model the catalog does not know.
+    expect(codexEffort({ provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'persistent' })).toBe('persistent')
+    expect(codexEffort({ provider: 'codex', model: 'gpt-6.2-sol', reasoning: 'persistent' })).toBe('medium')
+    expect(codexEffort({ provider: 'codex', model: 'gpt-5.5', reasoning: 'persistent' })).toBe(CATALOG.codex.models.find((m) => m.id === 'gpt-5.5')!.defaultReasoning)
+    expect(codexEffort({ provider: 'codex', model: 'gpt-next', reasoning: 'persistent' })).toBe('medium')
+    for (const m of CATALOG.codex.models.filter((m) => m.id !== 'gpt-6.3-astra')) expect(codexEffort({ provider: 'codex', model: m.id, reasoning: 'persistent' })).not.toBe('persistent')
+    // A step is sent as it is said, as before.
+    expect(codexEffort({ provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'ultra' })).toBe('ultra')
+    expect(codexEffort({ provider: 'codex', model: 'gpt-6-astra', reasoning: 'minimal' })).toBe('minimal')
+
+    // On the wire: a 6.3 thread's turn/start carries it, picked mid-thread with no new process, and dropped again.
+    const row = { ...base, model: 'gpt-6.3-astra' } as SessionMeta
+    const { handle, notify } = await boot(app(), { meta: () => row }, row)
+    const end = (id: string) => {
+      notify('turn/started', { turn: { id } })
+      notify('turn/completed', { turn: { id, status: 'completed', error: null } })
+    }
+    await handle.send('one')
+    end('a')
+    Object.assign(row, { reasoning: 'persistent' })
+    await handle.send('watch the deploy until it is green')
+    end('b')
+    Object.assign(row, { reasoning: 'high' })
+    await handle.send('three')
+    await settle(10)
+    expect(turnStarts().map((r) => r.params?.effort)).toEqual(['medium', 'persistent', 'high'])
+    expect(spawned).toHaveLength(1)
+    await handle.dispose()
+  })
+
+  it('a thread on a model without the rung never sends it, whatever its row says', async () => {
+    const row = { ...base, model: 'gpt-6.2-sol', reasoning: 'persistent' } as SessionMeta
+    const { handle } = await boot(app(), { meta: () => row }, row)
+    await handle.send('one')
+    await settle(10)
+    expect(turnStarts().map((r) => r.params?.effort)).toEqual(['medium'])
+    await handle.dispose()
   })
 
   it('the driver says so to the registry', () => {
@@ -424,9 +464,10 @@ describe('the transcript of 0.177.1 (G7-G11, G14)', () => {
   it('an item type the driver does not draw is a driver note, once per type', async () => {
     const { handle, notify } = await boot(app())
     for (let i = 0; i < 2; i++) notify('item/completed', { item: { type: 'dynamicToolCall', id: `d${i}`, tool: 'send_message_to_user_async' } })
-    notify('item/completed', { item: { type: 'agentMessage', id: 'm1', text: 'Still on it', delivery: 'async', questions: null } })
+    // A delivery the live turn did not show (`async` is drawn as a row: the persistent replay below).
+    notify('item/completed', { item: { type: 'agentMessage', id: 'm1', text: 'Still on it', delivery: 'queued', questions: null } })
     await settle(10)
-    expect(driverNotes.mock.calls.map((c) => c[0])).toEqual(['[codex] sess-1: unmapped item dynamicToolCall', '[codex] sess-1: unmapped agentMessage delivery=async questions=0'])
+    expect(driverNotes.mock.calls.map((c) => c[0])).toEqual(['[codex] sess-1: unmapped item dynamicToolCall', '[codex] sess-1: unmapped agentMessage delivery=queued questions=0'])
     await handle.dispose()
   })
 })
@@ -508,6 +549,66 @@ describe('the one real 6.3 turn (fixtures/codex/turn-astra-low-0177.jsonl)', () 
     expect(driverNotes.mock.calls.some((c) => c[0].includes('fallback'))).toBe(false)
     expect(of('turn-complete')).toHaveLength(1)
     expect(of('status').map((e) => e.status)).toEqual(['running', 'idle'])
+    await handle.dispose()
+  })
+})
+
+describe('the one real persistent turn (fixtures/codex/turn-astra-persistent-0177.jsonl)', () => {
+  // Recorded 2026-12-11 on codex 0.177.1 behind the gateway (scripts/e2e-codex-cli-gateway.ts gpt-6.3-astra:persistent):
+  // the model said what it would do, slept its 90 s, sent AWAKE while it worked, and ended with DONE. One turn.
+  const frames = readFileSync(join(__dirname, 'fixtures/codex/turn-astra-persistent-0177.jsonl'), 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as { dir: 'in' | 'out'; msg: Frame & { method?: string } })
+
+  it('the recording is one turn at effort persistent with one sleep, and names no account', () => {
+    const start = frames.find((f) => f.dir === 'out' && f.msg.method === 'turn/start')!
+    expect(start.msg.params).toMatchObject({ effort: 'persistent' })
+    const notes = frames.filter((f) => f.dir === 'in').map((f) => f.msg)
+    expect(notes.filter((m) => m.method === 'turn/started')).toHaveLength(1)
+    expect(notes.filter((m) => m.method === 'turn/completed')).toHaveLength(1)
+    const sleeps = notes.filter((m) => m.method === 'item/started' && (m.params?.item as { type?: string }).type === 'sleep')
+    expect(sleeps.map((m) => (m.params?.item as { durationMs?: number }).durationMs)).toEqual([90_000])
+    expect(JSON.stringify(frames)).not.toMatch(/account|email|installation|@/i)
+  })
+
+  it('replayed through the driver: the wait phase with its length, the message sent while it worked as a row, one turn end, no note', async () => {
+    const astra = { ...base, model: 'gpt-6.3-astra', reasoning: 'persistent' } as SessionMeta
+    const { handle } = await boot(app(), { meta: () => astra }, astra)
+    await handle.send('This is a test of persistent mode.')
+    expect(turnStarts()[0].params).toMatchObject({ effort: 'persistent' })
+    events.length = 0
+    for (const f of frames) if (f.dir === 'in') spawned[0].stdout.write(JSON.stringify(f.msg) + '\n')
+    await settle(30)
+    // The sleep is a phase of the turn, never a row: it starts with its length and ends when the item completes.
+    expect(of('phase').filter((e) => e.phase === 'sleeping' || e.phase === null)).toEqual([
+      { type: 'phase', phase: 'sleeping', sleepMs: 90_000 },
+      { type: 'phase', phase: null }
+    ])
+    // Three things said, in order, each a finished assistant row: what it would do, the message sent while it
+    // worked (delivery async, no deltas), the final word.
+    const said = of('assistant-text').filter((e) => !e.delta)
+    expect(said.map((e) => e.text)).toEqual(['I\u2019ll sleep for 90 seconds, send AWAKE, then check the time.', 'AWAKE', 'DONE'])
+    expect(new Set(said.map((e) => e.msgId)).size).toBe(3)
+    // AWAKE comes after the sleep ended and before the turn does.
+    const order = events.map((e) => (e.type === 'phase' ? `phase:${e.phase}` : e.type === 'assistant-text' && !e.delta ? `said:${e.text.slice(0, 5)}` : e.type === 'turn-complete' ? 'end' : null)).filter(Boolean)
+    expect(order.indexOf('phase:null')).toBeLessThan(order.indexOf('said:AWAKE'))
+    expect(order.indexOf('said:AWAKE')).toBeLessThan(order.indexOf('said:DONE'))
+    expect(order.at(-1)).toBe('end')
+    expect(of('turn-complete')).toHaveLength(1)
+    expect(of('status').map((e) => e.status)).toEqual(['idle'])
+    expect(of('error')).toEqual([])
+    // Nothing of it is unknown to the driver any more.
+    expect(driverNotes.mock.calls.filter((c) => c[0].includes('unmapped'))).toEqual([])
+    await handle.dispose()
+  })
+
+  it('a message with a delivery not yet seen is still written down', async () => {
+    const { handle, notify } = await boot(app())
+    notify('item/completed', { item: { type: 'agentMessage', id: 'm1', text: 'hi', phase: 'final_answer', delivery: 'push', questions: null } })
+    notify('item/completed', { item: { type: 'agentMessage', id: 'm2', text: 'hi', phase: 'final_answer', delivery: 'async', questions: null } })
+    await settle(10)
+    expect(driverNotes.mock.calls.map((c) => c[0])).toEqual(['[codex] sess-1: unmapped agentMessage delivery=push questions=0'])
     await handle.dispose()
   })
 })

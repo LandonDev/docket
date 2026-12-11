@@ -28,6 +28,8 @@ import { leftOf, Model, phiInv, subKey, SubModel, type Stats } from './model'
 import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild, type OutlookInput } from './outlook'
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
 import { askLine, askNow, askedNow, type Asked } from './restate'
+import { persistentEta } from './persistent'
+import { PERSISTENT_REFRESH_MS, runsPersistent } from '@shared/catalog'
 import { EtaHistory } from './history'
 import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldRefusal, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, landingKey, ownLevel, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
@@ -972,8 +974,11 @@ export class Etas {
       if (this.asking.has(id) || !this.wordsOf.has(id)) continue
       const meta = this.deps.meta(id)
       if (!meta || meta.parentId || meta.isMaster || meta.archived || meta.status !== 'running') continue
+      // Asleep by its own choice until a time it named (`busyWith.until`): an ask is input, and would end the sleep.
+      if (meta.busyWith?.until !== undefined) continue
       if (this.deps.landingLive?.(id)) continue
-      const ask = askNow(track, now, this.askedOf.get(id))
+      // A persistent turn is asked twelve hours apart at most (restate.ts): every ask is input to it.
+      const ask = askNow(track, now, this.askedOf.get(id), runsPersistent(meta.provider, meta.model, meta.reasoning) ? PERSISTENT_REFRESH_MS : undefined)
       const run = track.run?.startedAt
       if (!ask || run === undefined) continue
       // What the ask is of, as it stands when it leaves: it may be read after the thread has moved on.
@@ -1054,10 +1059,12 @@ export class Etas {
     const meta = this.deps.meta(sessionId)
     if (!meta) return
     const ctx = whoOf(meta)
+    // A persistent run's lengths teach nothing: a day's turn under its family's keys would stretch every time read there.
+    const persistent = runsPersistent(meta.provider, meta.model, meta.reasoning)
     for (const fact of facts) {
       // A run's record is written before it teaches: the level kept beside it is the one its minutes were read at.
       if (fact.fact === 'run') this.record(sessionId, fact, ctx)
-      this.teach(fact, ctx)
+      if (!persistent) this.teach(fact, ctx)
       if (fact.fact !== 'run') continue
       // A batch thread's run ended with its turn: the finish its expected times are set beside (history.ts). A
       // stop mid-turn ends nothing: the run goes on when it is taken up.
@@ -1067,14 +1074,14 @@ export class Etas {
       // length, each alike, and only of a run of five minutes or more, as the replay judges a finished run
       // (replay.ts). Only the answers given in this very run count: one left by a run that was given up is not
       // judged by the next one's end.
-      if (fact.clean && fact.took >= REPLAY_MIN_MS && kept?.run === fact.startedAt) {
+      if (!persistent && fact.clean && fact.took >= REPLAY_MIN_MS && kept?.run === fact.startedAt) {
         for (const shot of marksOf(kept.shots, fact.took)) calibrate((key, value) => this.sample(ctx.sub ? subKey(key) : key, value), shot.key, shot, fact.took - shot.worked)
         // Only of a run that truly ended: its turn over and no failure, as its history's finish is (`ended`). A
         // stop after the last task closed is no finish.
         if (fact.turned && !meta.failure) this.scorePercent(sessionId, fact, kept.shots, !!ctx.sub)
       }
       const minutes = ctx.sub ? undefined : this.plannedMinutes.get(sessionId)
-      if (fact.clean && minutes) this.sample(`planRatio/${ctx.type}`, Math.max(fact.took, 5_000) / (minutes * MIN))
+      if (!persistent && fact.clean && minutes) this.sample(`planRatio/${ctx.type}`, Math.max(fact.took, 5_000) / (minutes * MIN))
       if (fact.clean) {
         this.shots.delete(sessionId)
         this.shown.delete(sessionId)
@@ -1543,7 +1550,9 @@ export class Etas {
     const gate = gateAhead || gateRunning !== null ? { ahead: gateAhead, each: this.gateEach(this.gateKindOf({ label: 'land', owner: meta.id })), ...(gateRunning !== null ? { running: gateRunning } : {}), ...(aheadRuns?.length === gateAhead ? { aheadMs: this.gateAheadMs(aheadRuns) } : {}) } : null
     // A subagent lands nothing of its own: it waits in no line at the merge queue.
     const waits: KnownWaits = { gate, limit, ...(working && !gate && !meta.parentId ? { line: this.lineWait(meta, facts, work, now) } : {}), ...(agents ? { agents } : {}) }
-    const eta = threadEta({ now, status: meta.status, work, steps: track.steps, waits })
+    const read = threadEta({ now, status: meta.status, work, steps: track.steps, waits })
+    // A persistent turn at work is due inside its day (persistent.ts): the turn's start, the newest message's.
+    const eta = read && working && runsPersistent(meta.provider, meta.model, meta.reasoning) ? persistentEta(read, { now, turnAt: Math.max(track.run.startedAt, track.starts[track.starts.length - 1]?.at ?? 0), own: work?.from === 'estimates' }) : read
     // A time held from before stands only inside what the host knows: never before the merge queue or a limit's
     // reset allows, and while what the thread runs has gone quiet (runWatch.ts `quietSince`) never sooner than it was.
     // The start table's answer gives way to the running one after the first minute: its range goes with it, though

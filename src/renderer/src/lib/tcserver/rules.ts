@@ -15,6 +15,7 @@ import type { Link } from "../connection";
 import { whenOpen, withDeadline } from "../connection/openRead";
 import { scopeKey } from "./workspaces";
 import type { ProviderId, ProviderInfo } from "./types";
+import { stepRungs, type Reasoning } from "@server/shared/catalog";
 import { useRecheckWhileOffline, type SettingsHome } from "../settingsHome";
 
 /**
@@ -102,6 +103,34 @@ export function patchModelPolicy(
   if (!next.minReasoning) delete next.minReasoning;
   if (!next.maxReasoning) delete next.maxReasoning;
   return { ...rules, models: { ...rules.models, [key]: next } };
+}
+
+/**
+ * A model row's effort range as its two selects draw it. The range runs over
+ * the ladder's steps: `lows` and `highs` are what each select offers, and a
+ * pick at a step's end is stored as no bound. A mode (Persistent, catalog.ts
+ * MODE_RUNGS) is no step: it is never a lowest effort and never the top by
+ * default, so it is on only as the highest effort he picks, and stored by
+ * name.
+ */
+export function effortRange(
+  rules: OrchestrationRules,
+  provider: ProviderId,
+  model: { id: string; reasoning: Reasoning[] },
+): { min: Reasoning; max: Reasoning; lows: Reasoning[]; highs: Reasoning[]; bound: (end: "min" | "max", value: Reasoning) => Partial<ModelPolicy> } {
+  const ladder = model.reasoning;
+  const steps = stepRungs(ladder);
+  const open = sliceLadder(rules, provider, model.id, ladder);
+  const min = stepRungs(open)[0] ?? open[0];
+  const max = open[open.length - 1];
+  return {
+    min,
+    max,
+    lows: steps.includes(max) ? steps.slice(0, steps.indexOf(max) + 1) : steps,
+    highs: ladder.slice(ladder.indexOf(min)),
+    bound: (end, value) =>
+      end === "min" ? { minReasoning: value === steps[0] ? undefined : value } : { maxReasoning: value === steps[steps.length - 1] ? undefined : value },
+  };
 }
 
 export function upsertRoutingRule(rules: OrchestrationRules, rule: RoutingRule): OrchestrationRules {

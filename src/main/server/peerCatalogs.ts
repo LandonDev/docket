@@ -1,6 +1,7 @@
 import { PROBED_PROVIDERS, type ModelInfo, type ProviderId, type ProviderInfo } from '@shared/catalog'
 import type { ProbedRow } from '@shared/rules'
 import { ProviderInfoSchema } from '@shared/wireSchemas'
+import { softEfforts } from '@shared/softEfforts'
 
 /**
  * What the other hosts can run. The orchestration rules have one copy
@@ -39,7 +40,8 @@ export function readCatalog(raw: unknown): HostCatalog {
   const out: HostCatalog = {}
   if (!raw || typeof raw !== 'object') return out
   for (const value of Object.values(raw as Record<string, unknown>)) {
-    const parsed = ProviderInfoSchema.safeParse(value)
+    // A rung a newer host lists and this one does not know leaves its ladder, not its provider out (softEfforts.ts).
+    const parsed = ProviderInfoSchema.safeParse(softEfforts(value))
     if (parsed.success) out[parsed.data.id] = parsed.data as ProviderInfo
   }
   return out

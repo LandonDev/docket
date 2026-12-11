@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { REASONING_LEVELS } from './catalog'
+import { softEfforts } from './softEfforts'
 import type { ModelPolicy, OrchestrationRules, RoutingRule, ThreadRules } from './rulesValues'
 import { REVIEW_ROUNDS_MAX, RULE_ROLES, STANDING_LINES_MAX, STANDING_LINE_CHARS, cleanStanding, type EffectiveRules, type StandingPatch, type StandingRules } from './standingRules'
 
@@ -28,7 +29,8 @@ const ReasoningEnum = z.enum(REASONING_LEVELS)
  *  spawns, `false` for none (CLAUDE.md "Master threads"). */
 export const ModelPolicySchema = z.object({
   approved: z.union([z.boolean(), z.literal('orchestrators')]).default(true),
-  /** effort bounds, clamped to the model's ladder; absent = ladder end */
+  /** effort bounds, clamped to the model's ladder; absent = its lowest and highest step. A mode rung
+   *  (`persistent`) is open only when `maxReasoning` names it (rulesValues.ts sliceLadder). */
   minReasoning: ReasoningEnum.optional(),
   maxReasoning: ReasoningEnum.optional()
 })
@@ -166,7 +168,8 @@ export function parseThreadRules(raw: string | null): ThreadRules | null {
 export function parseRules(raw: string | null): OrchestrationRules | null {
   if (!raw) return null
   try {
-    return OrchestrationRulesSchema.parse(JSON.parse(raw))
+    // A rung a newer build saved and this one lacks is read as not set, never as a set that cannot be read (softEfforts.ts).
+    return OrchestrationRulesSchema.parse(softEfforts(JSON.parse(raw)))
   } catch {
     return null
   }

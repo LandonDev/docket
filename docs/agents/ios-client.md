@@ -593,7 +593,14 @@
   keeps its own model when the catalog lacks it (a newer host's model on
   an older phone: the chip reads the id by `ModelName`, an effort pick
   sends the level alone; `ComposerModel.settle`), and an effort word this
-  build does not know reads as the word capitalised (`effortWord`); on a
+  build does not know reads as the word capitalised (`effortWord`).
+  Persistent is a known effort from 2026-12-11 (`Reasoning.persistent`,
+  read "Persistent" by `Reasoning.label` and `.title`): the Effort menu
+  lists the levels of the host's own row in the host's order, so it is last
+  on GPT-6.3 Astra and absent elsewhere, with no mark of its own; the
+  plan's free ladder (`PlanBuild.allLevels`) leaves it out, as the
+  desktop's does; a time that is the end of a persistent turn's day says
+  so in its detail (`EtaWords.persistentBasis`, `EtaBasis.budget`); on a
   thread whose model row lists `speedTiers`, then Speed (Standard, Fast,
   Ultrafast as the desktop's lib/speed.ts reads them, `speedChoices`) over
   `session.tune`, shown at once and put back on a refusal; the context

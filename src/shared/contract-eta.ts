@@ -36,7 +36,9 @@ export const EtaBasisSchema = z.object({
   /** its review has no round limit: the far end of the range (`high`) was widened by this many ms for it. Not doubt about the time: a reader of the spread takes it off */
   noLimit: z.number().int().optional(),
   /** the time waits for subagents the thread has out: how many of them have a time, and when the last is due. Absent where its own work ends later than they do */
-  agents: z.object({ count: z.number().int(), until: z.number().int() }).optional()
+  agents: z.object({ count: z.number().int(), until: z.number().int() }).optional(),
+  /** the time is the end of the day a persistent turn may run (eta/persistent.ts), not a reading of the work left */
+  budget: z.boolean().optional()
 })
 export type EtaBasis = z.infer<typeof EtaBasisSchema>
 

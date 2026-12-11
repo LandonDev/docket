@@ -1,4 +1,5 @@
-import type { HostFeature } from '@shared/capabilities'
+import { PERSISTENT_FEATURE, type HostFeature } from '@shared/capabilities'
+import { softEfforts, withoutModes } from '@shared/softEfforts'
 import type { ServerPush, SettingsHome } from '@shared/contract'
 import type { WorkspaceMeta } from '@shared/domain'
 import { ThreadDefaultsSchema, type ThreadDefaults } from '@shared/defaults'
@@ -136,7 +137,7 @@ export class RulesSync {
         set: 'rules.set',
         field: 'rules',
         stored: (v) => v.overridden ? v.rules : null,
-        parse: (v) => OrchestrationRulesSchema.nullable().parse(v),
+        parse: (v) => OrchestrationRulesSchema.nullable().parse(softEfforts(v)),
         read: (ws) => r.getOrchestrationRules(ws),
         write: (ws, v) => r.setOrchestrationRules(ws, v as OrchestrationRules | null)
       },
@@ -145,7 +146,7 @@ export class RulesSync {
         set: 'defaults.set',
         field: 'defaults',
         stored: (v) => v.overridden ? v.defaults : null,
-        parse: (v) => ThreadDefaultsSchema.nullable().parse(v),
+        parse: (v) => ThreadDefaultsSchema.nullable().parse(softEfforts(v)),
         read: (ws) => r.getThreadDefaults(ws),
         write: (ws, v) => r.setThreadDefaults(ws, v as ThreadDefaults | null)
       },
@@ -155,7 +156,7 @@ export class RulesSync {
         field: 'settings',
         feature: 'rulesSync.plans',
         stored: (v) => v.overridden ? v.settings : null,
-        parse: (v) => PlanSettingsSchema.nullable().parse(v),
+        parse: (v) => PlanSettingsSchema.nullable().parse(softEfforts(v)),
         read: () => r.getPlanSettings(null),
         write: (_, v) => r.setPlanSettings(null, v as PlanSettings | null)
       },
@@ -165,7 +166,7 @@ export class RulesSync {
         field: 'settings',
         feature: 'rulesSync.review',
         stored: (v) => v.global,
-        parse: (v) => ReviewSettingsSchema.nullable().parse(v),
+        parse: (v) => ReviewSettingsSchema.nullable().parse(softEfforts(v)),
         read: () => r.getReviewSettings(null),
         write: (_, v) => r.setReviewSettings(null, v as ReviewSettings | null)
       },
@@ -335,7 +336,7 @@ export class RulesSync {
                 if (!kind.feature) unseeded.add(scope.key)
                 continue
               }
-              if (mine !== null) await link.request(kind.set, { ...this.params(kind, scope), [kind.field]: mine })
+              if (mine !== null) await link.request(kind.set, { ...this.params(kind, scope), [kind.field]: this.forPeer(link, mine) })
             }
             if (kind.feature && !seeded) this.markSeeded(link, kind.get)
           }
@@ -383,7 +384,7 @@ export class RulesSync {
     const { catalog, peerCatalogs } = this.deps
     if (!catalog || !peerCatalogs) return
     try {
-      const res = await link.request<{ catalog: unknown }>('catalog.exchange', { from: this.deps.environmentId, catalog: catalog() })
+      const res = await link.request<{ catalog: unknown }>('catalog.exchange', { from: this.deps.environmentId, catalog: this.forPeer(link, catalog()) })
       if (peerCatalogs.set(link.id, res.catalog)) this.log(`${link.env.name}: its catalog changed`)
     } catch (err) {
       // Said once per host and boot: an older build answers every pull the same.
@@ -424,6 +425,12 @@ export class RulesSync {
     const features = link.features ?? this.record(link.id)?.features ?? []
     const refused = this.unsupported.get(features)
     return refused ? features.filter((feature) => !refused.has(feature)) : features
+  }
+
+  /** What goes to a host: as it is, or with the mode rungs (`persistent`) left out for one that does not know them,
+   *  which would refuse the whole set or catalog over the one word (softEfforts.ts `withoutModes`). */
+  private forPeer<T>(link: Link, value: T): T {
+    return this.featuresOf(link).includes(PERSISTENT_FEATURE) ? value : withoutModes(value)
   }
 
   private supports(link: Link, kind: Kind): boolean {
@@ -503,7 +510,7 @@ export class RulesSync {
     const key = this.writeKey(kind, scope)
     this.writes.set(key, (this.writes.get(key) ?? 0) + 1)
     try {
-      await link.request(method, { ...this.params(kind, scope), [kind.field]: value })
+      await link.request(method, { ...this.params(kind, scope), [kind.field]: this.forPeer(link, value) })
     } catch (err) {
       if (!link.connected) throw new Error(refusal(link.env.name, method))
       if (this.markUnsupported(link, kind, err)) return false

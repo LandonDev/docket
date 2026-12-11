@@ -56,6 +56,7 @@ public enum Reasoning: RawRepresentable, Codable, Hashable, Sendable {
     case xhigh
     case max
     case ultra
+    case persistent
     /// A value this build does not know; `rawValue` keeps it.
     case unknown(String)
 
@@ -68,6 +69,7 @@ public enum Reasoning: RawRepresentable, Codable, Hashable, Sendable {
         case "xhigh": self = .xhigh
         case "max": self = .max
         case "ultra": self = .ultra
+        case "persistent": self = .persistent
         default: self = .unknown(rawValue)
         }
     }
@@ -81,6 +83,7 @@ public enum Reasoning: RawRepresentable, Codable, Hashable, Sendable {
         case .xhigh: "xhigh"
         case .max: "max"
         case .ultra: "ultra"
+        case .persistent: "persistent"
         case .unknown(let value): value
         }
     }

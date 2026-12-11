@@ -65,9 +65,13 @@ export const CONTRACT_VERSION = 1
  *  `bridge.forward`: it carries (the box) or sends (an asker) a Mac bridge call between his computers (lane N3,
  *  `BRIDGE_FORWARD_FEATURE`).
  *  `copy.there`: it takes `ui.open` and `copy.piece`, Open on… and Copy to… (lane N6, shared/copyThere.ts).
- *  `resume.push`: a dial that names the shown thread gets its page pushed after hello (shared/resumeAsk.ts). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', 'copy.there', 'resume.push', 'relay.rawFrames'] as const
+ *  `resume.push`: a dial that names the shown thread gets its page pushed after hello (shared/resumeAsk.ts).
+ *  `effort.persistent`: it knows the `persistent` effort (catalog.ts MODE_RUNGS); a host without it refuses a frame
+ *  that names the word, so one of his computers names it to another only where that one says this (PERSISTENT_FEATURE). */
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
+/** The host knows the `persistent` effort. */
+export const PERSISTENT_FEATURE: HostFeature = 'effort.persistent'
 
 /** Every contract method and the capability it needs. A new method without
  *  a row fails typecheck, so nothing reaches a remote caller ungated. */

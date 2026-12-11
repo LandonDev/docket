@@ -42,9 +42,29 @@ export function applyProbedCatalog(
 }
 
 /** Every effort rung, lowest first: the order `fitReasoning` clamps by and
- *  every enum of the wire, the rules and the app tools reads. */
-export const REASONING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
+ *  every enum of the wire, the rules and the app tools reads. `persistent`
+ *  is last and is a mode, not a step (MODE_RUNGS). */
+export const REASONING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] as const
 export type Reasoning = (typeof REASONING_LEVELS)[number]
+
+/** Efforts that name a way of working, not more or less thought: `persistent`
+ *  is a turn that may run a day, sleep and wake itself (provider-traffic.md
+ *  "Persistent mode"). A mode rung is off the ladder's order: nothing is
+ *  nearest to it, no range holds it unless it names it, and a thread moved to
+ *  a model without it takes that model's default. */
+export const MODE_RUNGS: ReadonlySet<Reasoning> = new Set<Reasoning>(['persistent'])
+/** A rung that is a step of the ladder: what a harness with no mode of its own takes. */
+export type StepRung = Exclude<Reasoning, 'persistent'>
+export const isModeRung = (level: string | null | undefined): boolean => MODE_RUNGS.has(level as Reasoning)
+/** A ladder's steps in order, its mode rungs left out. */
+export const stepRungs = (ladder: readonly Reasoning[]): Reasoning[] => ladder.filter((r) => !MODE_RUNGS.has(r))
+
+/** The longest a persistent turn runs: the budget Codex's catalog gives the
+ *  model (`persistent_turn_budget.budget_seconds`), and how often its
+ *  deadline is renewed (`refresh_interval_seconds`). The app-server reports
+ *  neither, so the host holds them. */
+export const PERSISTENT_BUDGET_MS = 86_400_000
+export const PERSISTENT_REFRESH_MS = 43_200_000
 
 export interface ModelInfo {
   id: string
@@ -200,7 +220,7 @@ export const CATALOG: Record<ProviderId, ProviderInfo> = {
       {
         id: 'gpt-6.3-astra',
         label: 'GPT-6.3 Astra',
-        reasoning: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+        reasoning: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'],
         defaultReasoning: 'medium',
         // A request past 272,000 input tokens bills whole at twice the rate: the large window is his to turn on.
         context: 272_000,
@@ -412,11 +432,32 @@ export function modelInfo(provider: ProviderId, modelId: string): ModelInfo | un
 /** An effort the model serves: `wanted` when its ladder has it (or it has none, or the
  *  catalog does not know it), else the model's own default. The host's twin of the
  *  window's `clampReasoning` (renderer lib/tcserver/defaults.ts): a thread started on
- *  another provider's model never carries an effort its harness refuses. */
+ *  another provider's model never carries an effort its harness refuses. A mode rung
+ *  stays only on a ladder that lists it: a model with no ladder, or one the catalog
+ *  does not know, never runs as persistent. */
 export function clampReasoning(provider: ProviderId, modelId: string, wanted: Reasoning, info: ModelInfo | undefined = modelInfo(provider, modelId)): Reasoning {
   const ladder = info?.reasoning ?? []
-  if (ladder.length === 0 || ladder.includes(wanted)) return wanted
+  if (ladder.includes(wanted)) return wanted
+  if (ladder.length === 0) return MODE_RUNGS.has(wanted) ? 'medium' : wanted
   return info?.defaultReasoning && ladder.includes(info.defaultReasoning) ? info.defaultReasoning : ladder[0]!
+}
+
+/** `wanted` as a step: itself unless it is a mode rung, then the model's own default (its first step where the
+ *  default is none). For work that runs inside minutes it was given (a review before a merge), where a turn that
+ *  may work a day is never meant. */
+export function stepReasoning(provider: ProviderId, modelId: string, wanted: Reasoning): Reasoning {
+  if (!MODE_RUNGS.has(wanted)) return wanted
+  const info = modelInfo(provider, modelId)
+  const steps = stepRungs(info?.reasoning ?? [])
+  return info?.defaultReasoning && steps.includes(info.defaultReasoning) ? info.defaultReasoning : (steps[0] ?? 'medium')
+}
+
+/** Whether a thread on this model at this effort runs in persistent mode: the
+ *  effort says so and the model's row lists it. The one question the driver,
+ *  the expected times and the host's long-turn rules ask. */
+export function runsPersistent(provider: ProviderId, modelId: string | null | undefined, reasoning: string | null | undefined): boolean {
+  if (reasoning !== 'persistent' || !modelId) return false
+  return !!modelInfo(provider, modelId)?.reasoning.includes('persistent')
 }
 
 /** Whether a provider's row is a Meta model (`vendor: 'meta'`). */

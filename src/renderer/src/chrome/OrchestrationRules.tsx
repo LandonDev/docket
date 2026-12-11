@@ -26,6 +26,7 @@ import {
   modelKey,
   moveRoutingRule,
   newRuleId,
+  effortRange,
   patchModelPolicy,
   removeRoutingRule,
   rulesStore,
@@ -528,10 +529,8 @@ function ModelRow({
   const policy = rules.models[modelKey(provider, id)]?.approved ?? false;
   const approved = policy !== false;
   const name = model ? modelName(provider, model.id, model.label) : id;
-  const range = ladderOf(rules, provider, model);
   const ladder = model?.reasoning ?? [];
-  const min = range[0];
-  const max = range[range.length - 1];
+  const range = model && ladder.length ? effortRange(rules, provider, model) : null;
   const change = (patch: Partial<ModelPolicy>) => {
     if (!held?.()) void saved.run(() => write(patchModelPolicy(rules, provider, id, patch)));
   };
@@ -567,27 +566,27 @@ function ModelRow({
         </span>
       </TableCell>
       <TableCell className={cn("text-end", MODEL_CONTROL)}>
-        {approved && ladder.length > 1 && readOnly ? (
-          <ValueWords>{`${EFFORT_LABELS[min]} to ${EFFORT_LABELS[max]}`}</ValueWords>
-        ) : approved && ladder.length > 1 ? (
+        {approved && range && ladder.length > 1 && readOnly ? (
+          <ValueWords>{`${EFFORT_LABELS[range.min]} to ${EFFORT_LABELS[range.max]}`}</ValueWords>
+        ) : approved && range && ladder.length > 1 ? (
           <span className="inline-flex items-center gap-2">
             <ChoiceSelect
               size="sm"
               label={`${name} lowest effort`}
-              value={min}
+              value={range.min}
               disabled={disabled}
-              options={effortChoices(ladder.slice(0, ladder.indexOf(max) + 1))}
-              onChange={(v) => change({ minReasoning: v === ladder[0] ? undefined : v })}
+              options={effortChoices(range.lows)}
+              onChange={(v) => change(range.bound("min", v))}
               className="w-28"
             />
             <span className="text-muted-foreground">to</span>
             <ChoiceSelect
               size="sm"
               label={`${name} highest effort`}
-              value={max}
+              value={range.max}
               disabled={disabled}
-              options={effortChoices(ladder.slice(ladder.indexOf(min)))}
-              onChange={(v) => change({ maxReasoning: v === ladder[ladder.length - 1] ? undefined : v })}
+              options={effortChoices(range.highs)}
+              onChange={(v) => change(range.bound("max", v))}
               className="w-28"
             />
           </span>

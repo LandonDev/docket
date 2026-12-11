@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CATALOG, type Reasoning } from './catalog'
-import { DEFAULT_RULES, ModelPolicySchema, OrchestrationRulesSchema, RoutingRuleSchema, ThreadRulesSchema, defaultApproval, explicitModels, fitReasoning, mergeSeen, withNewRowDefaults, sliceLadder, withProbedDefaults, modelApproved, parseRules, policyRoleOf, type OrchestrationRules } from './rules'
+import { CATALOG, modelInfo, type Reasoning } from './catalog'
+import { DEFAULT_RULES, ModelPolicySchema, OrchestrationRulesSchema, RoutingRuleSchema, ThreadRulesSchema, defaultApproval, explicitModels, fitReasoning, mergeSeen, modeRefusal, withNewRowDefaults, sliceLadder, withProbedDefaults, modelApproved, parseRules, policyRoleOf, type OrchestrationRules } from './rules'
 
 it('maxParallel runs up to 128 in both the rules and a thread tune', () => {
   const at = (maxParallel: number) =>
@@ -250,5 +250,65 @@ describe('a catalog row the saved rules have never seen', () => {
     // Two lists join; nothing stored yet keeps the new copy as it is.
     expect(mergeSeen({ ...stored, seen: ['a:x'] }, { ...stored, seen: ['b:y'] }).seen).toEqual(['a:x', 'b:y'])
     expect(mergeSeen(null, older)).toBe(older)
+  })
+})
+
+describe('the persistent rung', () => {
+  const ASTRA = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] as Reasoning[]
+  const astra = { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', reasoning: ASTRA, defaultReasoning: 'medium' as const }
+  const withPolicy = (policy: object): OrchestrationRules => ({ ...DEFAULT_RULES, models: { ...DEFAULT_RULES.models, 'codex:gpt-6.3-astra': { approved: true, ...policy } } })
+
+  it('no range holds it unless the highest effort names it', () => {
+    expect(sliceLadder(withPolicy({}), 'codex', 'gpt-6.3-astra', ASTRA)).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+    expect(sliceLadder(withPolicy({ minReasoning: 'medium', maxReasoning: 'ultra' }), 'codex', 'gpt-6.3-astra', ASTRA)).toEqual(['medium', 'high', 'xhigh', 'max', 'ultra'])
+    expect(sliceLadder(withPolicy({ maxReasoning: 'persistent' }), 'codex', 'gpt-6.3-astra', ASTRA)).toEqual(ASTRA)
+    expect(sliceLadder(withPolicy({ minReasoning: 'high', maxReasoning: 'persistent' }), 'codex', 'gpt-6.3-astra', ASTRA)).toEqual(['high', 'xhigh', 'max', 'ultra', 'persistent'])
+    // A lowest effort that names the mode bounds nothing: the steps stay open.
+    expect(sliceLadder(withPolicy({ minReasoning: 'persistent' }), 'codex', 'gpt-6.3-astra', ASTRA)).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+    // A policy that names it for a model without it opens nothing.
+    expect(sliceLadder(withPolicy({ maxReasoning: 'persistent' }), 'codex', 'gpt-6.3-astra', ['low', 'high'])).toEqual(['low', 'high'])
+    // A model with no policy has its steps alone.
+    expect(sliceLadder(DEFAULT_RULES, 'codex', 'unlisted', ASTRA)).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+  })
+
+  it('is kept where the policy names it and falls to the default where it does not, never to ultra', () => {
+    expect(fitReasoning(withPolicy({ maxReasoning: 'persistent' }), 'codex', 'gpt-6.3-astra', 'persistent', astra)).toBe('persistent')
+    expect(fitReasoning(withPolicy({}), 'codex', 'gpt-6.3-astra', 'persistent', astra)).toBe('medium')
+    // The default itself is fitted to the range.
+    expect(fitReasoning(withPolicy({ minReasoning: 'high' }), 'codex', 'gpt-6.3-astra', 'persistent', astra)).toBe('high')
+  })
+
+  it('a saved rule that names it for a model without it lands on that model\'s default, not its top rung', () => {
+    expect(fitReasoning(DEFAULT_RULES, 'codex', 'gpt-6.2-sol', 'persistent')).toBe('medium')
+    expect(fitReasoning(DEFAULT_RULES, 'claude', 'claude-opus-5-5', 'persistent')).toBe(modelInfo('claude', 'claude-opus-5-5')!.defaultReasoning)
+    expect(fitReasoning(DEFAULT_RULES, 'codex', 'gpt-5.5', 'persistent')).toBe(modelInfo('codex', 'gpt-5.5')!.defaultReasoning)
+  })
+
+  it('is never the nearest rung of another', () => {
+    const open = withPolicy({ maxReasoning: 'persistent' })
+    // ultra on a ladder that ends max, persistent: max, not the mode beside it.
+    const row = { id: 'gpt-6.3-astra', label: 'x', reasoning: ['low', 'max', 'persistent'] as Reasoning[], defaultReasoning: 'low' as const }
+    expect(fitReasoning(open, 'codex', 'gpt-6.3-astra', 'ultra', row)).toBe('max')
+    for (const level of ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const) expect(fitReasoning(open, 'codex', 'gpt-6.3-astra', level, astra)).not.toBe('persistent')
+    expect(fitReasoning(open, 'codex', 'gpt-6.3-astra', undefined, astra)).toBe('medium')
+    expect(fitReasoning(open, 'codex', 'gpt-6.3-astra', 'bogus', astra)).toBe('medium')
+  })
+
+  it('a start that names it where it is not open is refused in plain words; a step never is', () => {
+    expect(modeRefusal('gpt-6.3-astra', 'persistent', ASTRA)).toBeNull()
+    expect(modeRefusal('gpt-6.3-astra', 'ultra', ['low'])).toBeNull()
+    expect(modeRefusal('gpt-6.3-astra', undefined, [])).toBeNull()
+    expect(modeRefusal('gpt-6.2-sol', 'persistent', ['low', 'medium', 'high'])).toBe('gpt-6.2-sol has no persistent mode: only gpt-6.3-astra does. Pick one of low|medium|high, or name gpt-6.3-astra.')
+    // The row of another computer, on an older app, lacks what this host's row lists.
+    expect(modeRefusal('gpt-6.3-astra', 'persistent', ['low', 'medium', 'ultra'])).toBe("gpt-6.3-astra has no persistent mode on that computer: its Docket is older than this one's. Pick one of low|medium|ultra, or start it on this computer.")
+    expect(modeRefusal('auto', 'persistent', [])).toBe('auto has no persistent mode: only gpt-6.3-astra does. Leave reasoning out, or name gpt-6.3-astra.')
+    expect(modeRefusal('gpt-6.3-astra', 'persistent', ASTRA, ['low', 'medium'])).toBe(
+      'persistent mode on gpt-6.3-astra is not open to subagents: he opens it in Settings, Models, by setting its highest effort to Persistent. Pick one of low|medium, or start a thread with app_start_thread, which takes it.'
+    )
+  })
+
+  it('a policy and a routing rule may name it', () => {
+    expect(ModelPolicySchema.parse({ approved: true, maxReasoning: 'persistent' }).maxReasoning).toBe('persistent')
+    expect(RoutingRuleSchema.parse({ id: 'r', task: 'long runs', provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'persistent' }).reasoning).toBe('persistent')
   })
 })

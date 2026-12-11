@@ -160,4 +160,25 @@ describe('asking a thread about its minutes', () => {
     // What was asked in another run does not count in this one.
     expect(askNow(b.t, b.now(13), asked)).toMatchObject({ why: 'first' })
   })
+
+  it('a persistent turn is asked twelve hours apart at most, and about a long step or old minutes never inside its first twelve', () => {
+    const GAP = 12 * 60 * MIN
+    // A step far past its minutes: asked on any other thread, not here.
+    const b = build([10, 30, 10])
+    expect(askNow(b.t, b.now(60), undefined)).toMatchObject({ why: 'over' })
+    expect(askNow(b.t, b.now(60), undefined, GAP)).toBeNull()
+    expect(askNow(b.t, b.now(11 * 60), undefined, GAP)).toBeNull()
+    expect(askNow(b.t, b.now(12 * 60 + 1), undefined, GAP)).toMatchObject({ why: 'over' })
+    // Old minutes with the work moved: the same.
+    const s = build([10, 30, 10])
+    move(s, 12, '1', '2')
+    const first = askNow(s.t, s.now(13), undefined, GAP)!
+    // What it learned at its first step is asked once, as on any thread: the one ask its first twelve hours hold.
+    expect(first.why).toBe('first')
+    const asked = askedNow(s.t, s.now(13), undefined, first)
+    move(s, 40, '2', '3')
+    expect(askNow(s.t, s.now(120), asked)).not.toBeNull()
+    for (const minute of [120, 300, 600, 13 + 12 * 60 - 1]) expect(askNow(s.t, s.now(minute), asked, GAP)).toBeNull()
+    expect(askNow(s.t, s.now(13 + 12 * 60 + 1), asked, GAP)).not.toBeNull()
+  })
 })

@@ -621,6 +621,49 @@ a clock time he can read off the board. Read this before changing
   call to land, since the fixes are the time); the hour as a level of
   the landing's part of a run (the call-to-answer key carries the hour).
 
+- **A persistent turn** (2026-12-11; eta/persistent.ts `persistentEta`,
+  catalog.ts `runsPersistent`, `PERSISTENT_BUDGET_MS`,
+  `PERSISTENT_REFRESH_MS`). GPT-6.3 Astra's `persistent` effort is a turn
+  Codex gives a day (86,400 s, its deadline renewed every 43,200 s;
+  docs/agents/provider-traffic.md "Persistent mode"). A thread on a model
+  that lists the rung, at that effort, at work:
+  - **Its finish is `min(estimate, turn start + 24 h)`.** The turn's start
+    is the newest message's (`Track.starts`), never earlier than the run's.
+    Where the time rests on the thread's own minutes (`work.from ===
+    'estimates'`) it stands inside the day, and its range ends at the day's
+    end at the latest. With no minutes of its own the time is the day's end
+    itself: the lengths of other runs say nothing of a turn that works
+    until its goal is met, and a family's level would read "in 20 min" for
+    a day's work. Such a time carries `basis.budget`, and the hover says
+    "A persistent turn may run a day: this is when that day ends."
+    (`PERSISTENT_BASIS`, etaWords.ts; the phone's `EtaWords.persistentBasis`)
+    in place of what a reading rests on. The board's words are the ones
+    every time has: "about Sat 3:12 PM", 12-hour, in the reader's zone.
+    A turn past its day is left as worked out: Codex ends no turn at its
+    deadline, and the host knows no later bound. A restart's or a limit's
+    resume is a new turn with a new day.
+  - **Asked twelve hours apart at most** (`askNow`'s `gap`,
+    `Etas.checkMinutes`). Every ask is a line into the turn, input to a
+    model that may be asleep. On a persistent turn no two asks are closer
+    than the budget's refresh, and a step that runs long (`over`) or
+    minutes grown old (`stale`) is not asked about until the run, or the
+    last ask, is twelve hours behind it: both are its way of working. What
+    it learned at its first step, a review's start and a refused landing
+    are asked once, as on any thread. While the model sleeps by its own
+    choice (`busyWith.until`) nothing is asked: the ask would end the
+    sleep (the registry refuses the line too, sessions.ts `asleep`).
+  - **Its lengths teach nothing** (`Etas.learned`). A day's run kept under
+    `run/…/gpt/…/persistent/<version>` would also be a sample of every
+    parent key, the family's among them, and stretch each GPT thread's
+    time. A persistent run's steps, run, calibration shots and plan ratio
+    are sampled into no key; its history row is still written. With too
+    few such runs to read a level from, nothing is lost; a tree of its own
+    (as subagents have `sub-`) is the shape to add when there are.
+  - **Measured**: `bun scripts/eta-replay.ts` on this change and on master
+    printed the same 99 lines (5,217 threads; no scored run is persistent,
+    and the replay reads none of the changed paths). What it will be like
+    on real persistent runs is not known until some have finished.
+
 - **Minutes kept true** (2026-12-08; his order: "The threads should be
   constantly knowing to update the eta and percentage (as fine as
   possible) just as things go"). A thread could always rename a task's

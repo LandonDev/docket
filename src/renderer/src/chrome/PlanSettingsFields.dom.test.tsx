@@ -67,6 +67,15 @@ describe("Builds from plans", () => {
     for (const name of ["Build effort", "Build context"]) expect(screen.getByRole("combobox", { name })).toBeTruthy();
   });
 
+  it("with no build model fixed, Build effort offers the steps and never Persistent", async () => {
+    plans.scope = { settings: DEFAULT_PLAN_SETTINGS, overridden: false };
+    render(<PlanSettingsEditor />);
+    fireEvent.click(screen.getByRole("combobox", { name: "Build effort" }));
+    const words = (await screen.findAllByRole("option")).map((o) => o.textContent);
+    expect(words).toContain("Ultra");
+    expect(words).not.toContain("Persistent");
+  });
+
   it("saves a flip at once with its mark, and slides it back on a refusal with the reason under the row", async () => {
     plans.scope = { settings: { ...DEFAULT_PLAN_SETTINGS, autoImplement: true }, overridden: false };
     render(<PlanSettingsEditor />);

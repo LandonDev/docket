@@ -64,13 +64,19 @@ export interface Ask {
  * Whether to ask now, and why: null for a thread with no list, one whose
  * call to land is out (it is nearly done), one asked inside the last
  * twenty minutes, and one that gave or changed its minutes inside the
- * last ten. One cause at a time, the most pressing first.
+ * last ten. One cause at a time, the most pressing first. A persistent
+ * turn (`gap`: twelve hours, the refresh of its day) is asked that far
+ * apart at most, and about old minutes or a long step never inside its
+ * first twelve hours: each ask is input to a model that may be asleep.
  */
-export function askNow(t: Track, now: number, asked: Asked | undefined): Ask | null {
+export function askNow(t: Track, now: number, asked: Asked | undefined, /** a persistent turn's: asks this far apart */ gap?: number): Ask | null {
   const run = t.run
   if (!run || !t.steps.length || t.landing) return null
   const before = asked && asked.run === run.startedAt ? asked : undefined
-  if (before && now - before.at < ASK_GAP_MS) return null
+  if (before && now - before.at < (gap ?? ASK_GAP_MS)) return null
+  // On a persistent turn a step that runs long, or minutes grown old, is its way of working: neither is asked about
+  // until the run, or the last ask, is `gap` behind it.
+  const slow = gap === undefined || now - (before?.at ?? run.startedAt) >= gap
   if (t.estimatedAt && now - t.estimatedAt < RESTATE_QUIET_MS) return null
   const worked = workedAt(t, now)
   const used = (why: AskWhy): boolean => !!before?.whys.includes(why)
@@ -88,7 +94,7 @@ export function askNow(t: Track, now: number, asked: Asked | undefined): Ask | n
     const ran = worked - Math.max(step.est!.worked, step.began ?? 0)
     const allowed = step.est!.minutes * MIN
     const key = `${step.name}:${step.est!.at}`
-    if (ran > Math.max(allowed * OVER_SHARE, allowed + OVER_LEAST_MS) && !before?.overs?.includes(key)) return { why: 'over', step: step.name, minutes: step.est!.minutes, ran, key }
+    if (slow && ran > Math.max(allowed * OVER_SHARE, allowed + OVER_LEAST_MS) && !before?.overs?.includes(key)) return { why: 'over', step: step.name, minutes: step.est!.minutes, ran, key }
   }
   // A call of its to land was refused since it last said: there is work it did not count. Once for each refusal.
   if (run.heldAt !== undefined && run.heldAt > said && before?.held !== run.heldAt) return { why: 'held', heldAt: run.heldAt }
@@ -101,7 +107,7 @@ export function askNow(t: Track, now: number, asked: Asked | undefined): Ask | n
   if (run.reviewAt === undefined && first.status === 'completed' && first.began !== undefined && first.took !== undefined && said <= first.began + first.took && !used('first')) return { why: 'first' }
   // Its minutes are old and the work has moved since: a step ended, a review began or a landing was refused.
   const moved = t.steps.some((s) => s.status === 'completed' && s.began !== undefined && s.took !== undefined && s.began + s.took > said) || (run.reviewAt !== undefined && run.reviewAt > said)
-  if (worked - said >= STALE_EST_MS && moved && (!before || now - before.at >= STALE_EST_MS)) return { why: 'stale', old: worked - said }
+  if (slow && worked - said >= STALE_EST_MS && moved && (!before || now - before.at >= STALE_EST_MS)) return { why: 'stale', old: worked - said }
   return null
 }
 

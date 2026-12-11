@@ -212,6 +212,43 @@ describe('a thread time on the host', () => {
     expect(r.etas.eta({ ...meta, status: 'idle' } as SessionMeta)).toBeNull()
   })
 
+  it("bounds a persistent turn by its day: the day's end with no minutes of its own, its own minutes inside it, and teaches the model nothing", () => {
+    const astra = { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'persistent' } as Partial<SessionMeta>
+    const r = rig()
+    const meta = started(r, 'p', astra)
+    // No minutes of its own: not the minutes of runs like it, the end of the day its turn may run.
+    const eta = r.etas.eta(meta)!
+    expect(eta.at).toBe(T0 + 24 * 60 * MIN)
+    expect(eta.high).toBe(T0 + 24 * 60 * MIN)
+    expect(eta.basis.budget).toBe(true)
+    // The same thread at another effort reads minutes, as ever.
+    const plain = rig()
+    const other = started(plain, 'q', { ...astra, reasoning: 'ultra' })
+    expect(minutes(plain, plain.etas.eta(other)!.at)).toBeLessThan(12 * 60)
+    expect(plain.etas.eta(other)!.basis.budget).toBeUndefined()
+    // Persistent on a model that does not list it is no persistent run.
+    const sol = rig()
+    const wrong = started(sol, 's', { ...astra, model: 'gpt-6.2-sol' })
+    expect(minutes(sol, sol.etas.eta(wrong)!.at)).toBeLessThan(12 * 60)
+    // Its own minutes stand inside the day.
+    const own = rig()
+    const said = started(own, 'o', astra)
+    estimate(own, 'o', [120, 60, 30])
+    const given = own.etas.eta(said)!
+    expect(given.basis.from).toBe('estimates')
+    expect(given.at).toBeLessThan(T0 + 12 * 60 * MIN)
+    expect(given.basis.budget).toBeUndefined()
+    // A step that ends teaches the family's keys nothing.
+    const before = JSON.stringify(own.etas.model.dump())
+    own.row('o', 400, { type: 'tool-call', callId: 'u1', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } })
+    expect(JSON.stringify(own.etas.model.dump())).toBe(before)
+    // The same step on another effort does teach.
+    estimate(plain, 'q', [120, 60, 30])
+    const was = JSON.stringify(plain.etas.model.dump())
+    plain.row('q', 400, { type: 'tool-call', callId: 'u1', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } })
+    expect(JSON.stringify(plain.etas.model.dump())).not.toBe(was)
+  })
+
   it('counts the gate queue behind it', () => {
     const r = rig()
     const meta = started(r, 'a')

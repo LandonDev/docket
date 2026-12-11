@@ -208,6 +208,10 @@ const NEEDS_PARAM = {
     'Must have: `mac`, `windows`, `linux`, `xcode`, `simulator`, `signing`, `screen`. Alone: a Mac; `windows` or `linux`: any computer.'
 }
 
+/** The host's REASONING_LEVELS (src/shared/catalog.ts), held equal by app-bridge.test.ts: `persistent` is a
+ *  mode only some models take, and the host refuses it for the rest. */
+const REASONING_ENUM = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
+
 /** Fields a single spawn_agent and each batch entry share. */
 const SPAWN_SPEC = {
   provider: providerField('Which harness runs the agent (omit to derive from the model)'),
@@ -216,7 +220,7 @@ const SPAWN_SPEC = {
     description:
       'Model id — the full spawnable table is in your thread instructions. Loose names like "opus" resolve; a model of another provider auto-routes to it.'
   },
-  reasoning: { type: 'string', enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
+  reasoning: { type: 'string', enum: REASONING_ENUM },
   agentType: {
     type: 'string',
     enum: ['orchestrator', 'implementer', 'reviewer', 'explorer']
@@ -320,7 +324,7 @@ export const TOOLS = [
         },
         provider: providerField(),
         model: { type: 'string' },
-        reasoning: { type: 'string', enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
+        reasoning: { type: 'string', enum: REASONING_ENUM },
         context1m: {
           type: 'boolean',
           description:

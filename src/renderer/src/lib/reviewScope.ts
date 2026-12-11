@@ -5,6 +5,7 @@ import {
   type ReviewSettings,
 } from "@server/shared/review";
 import { modelApproved } from "@server/shared/rulesValues";
+import { stepRungs, type Reasoning } from "@server/shared/catalog";
 import type { HarnessId } from "./session";
 import { modelsFor, resolveModel } from "./models";
 import { readHome } from "./settingsHome";
@@ -49,3 +50,8 @@ export function reviewerModel(s: Pick<ReviewSettings, "provider" | "model">, env
   return model.harness === s.provider ? model : null;
 }
 
+/** The efforts a review may run at: its model's steps. A review runs inside its minutes (Wait at most), so a mode
+ *  that may work a day (Persistent, catalog.ts MODE_RUNGS) is never one of them, on any model. */
+export function reviewEfforts(ladder: readonly Reasoning[]): Reasoning[] {
+  return stepRungs(ladder);
+}

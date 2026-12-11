@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { capabilityRefusal, type Principal } from '@shared/capabilities'
 import { ClientRequestSchema, type ClientRequest, type ServerFrame, type ServerPush } from '@shared/contract'
+import { softRequest } from '@shared/softEfforts'
 import { REVEAL_INVALID } from '@shared/contract-work-reveal'
 import { actingKind, type Caller, type HostKind, type ManagedBy } from '@shared/computerKind'
 import { isManageMethod, manageRefusal } from '@shared/manage'
@@ -503,7 +504,7 @@ export class HostRelay {
     } catch {
       return
     }
-    const parsed = ClientRequestSchema.safeParse(raw)
+    const parsed = ClientRequestSchema.safeParse(softRequest(raw))
     if (!parsed.success) {
       const id = (raw as { id?: string })?.id
       if (id) this.send(lane, { id, ok: false, error: (raw as { method?: unknown })?.method === 'work.reveal' ? REVEAL_INVALID : `bad request: ${parsed.error.message}` })

@@ -54,7 +54,7 @@ import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf, narrowedToolRefusal } from '../work/narrowing'
 import { expandSlashRefs } from '../slash'
 import { claudeExecutable, resolveClaude, threadCaps, withoutHostKeys } from './binaries'
-import { isMetaModel, type ProviderId } from '@shared/catalog'
+import { clampReasoning, isMetaModel, isModeRung, type ProviderId, type Reasoning } from '@shared/catalog'
 import { claudeCompactWindow, claudeWindow, clampCompactWindow } from '@shared/compaction'
 import { routedEndpointFor } from '../endpoint'
 import { gateway } from '../gateway'
@@ -550,6 +550,19 @@ export function cacheNote(usage: { input_tokens?: number | null; cache_creation_
  * long one ended on "Prompt is too long": the switch also turns off the
  * CLI's own compact-and-retry when the API refuses a request.
  */
+
+/**
+ * The effort the SDK is given. Its ladder runs low..max: `ultra` and
+ * `minimal` are Codex's and clamp to the nearer end (a session switched
+ * harness mid-ladder clamps rather than erroring). A mode rung
+ * (`persistent`, Codex's day-long turn) is no step, so it takes the
+ * model's own default, never max.
+ */
+export function claudeEffort(provider: ProviderId, model: string, reasoning: Reasoning): 'low' | 'medium' | 'high' | 'xhigh' | 'max' {
+  const step = isModeRung(reasoning) ? clampReasoning(provider, model, reasoning) : reasoning
+  return step === 'ultra' ? 'max' : step === 'minimal' ? 'low' : step === 'persistent' ? 'medium' : step
+}
+
 /**
  * The Meta Model API through Claude Code: the CLI runs in token mode
  * (`ANTHROPIC_AUTH_TOKEN`, a Bearer the gateway replaces with the thread's
@@ -2046,10 +2059,7 @@ export const claudeDriver: HarnessDriver = {
       // A Meta row's window is native (catalog `vendor`): `[1m]` is never appended to it.
       model: session.context1m && !isMetaModel(session.provider, session.model) ? `${session.model}[1m]` : session.model,
       cwd: session.cwd,
-      // The SDK ladder runs low..max; 'ultra' and 'minimal' are codex-only
-      // (a session switched harness mid-ladder clamps rather than erroring).
-      effort:
-        session.reasoning === 'ultra' ? 'max' : session.reasoning === 'minimal' ? 'low' : session.reasoning,
+      effort: claudeEffort(session.provider, session.model, session.reasoning),
       includePartialMessages: true,
       permissionMode: PERMISSION_MODE[session.permission],
       ...(session.permission === 'auto' ? { allowDangerouslySkipPermissions: true } : {}),

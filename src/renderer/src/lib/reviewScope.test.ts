@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_RULES } from "@server/shared/rules";
 import { DEFAULT_REVIEW_SETTINGS } from "@server/shared/review";
-import { parseReviewScope, reviewerModelOptions } from "./reviewScope";
+import { parseReviewScope, reviewEfforts, reviewerModelOptions } from "./reviewScope";
 
 describe("review scope", () => {
   it("reads the server's answer and falls back to the defaults", () => {
@@ -25,5 +25,11 @@ describe("review scope", () => {
     expect(left.map((o) => o.value)).toEqual(
       all.map((o) => o.value).filter((v) => noHaiku.models[`claude:${v}`]?.approved === true),
     );
+  });
+
+  it("offers a review its model's steps, never Persistent", () => {
+    expect(reviewEfforts(["low", "medium", "high", "xhigh", "max", "ultra", "persistent"])).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
+    expect(reviewEfforts(["low", "high"])).toEqual(["low", "high"]);
+    expect(reviewEfforts([])).toEqual([]);
   });
 });

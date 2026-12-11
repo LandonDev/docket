@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { landingWords } from '@shared/runWords'
-import { modelInfo, resolveModel } from '@shared/catalog'
+import { modelInfo, resolveModel, stepReasoning } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
 import { GATE_TEXT_TAIL, gateLine, logTail, type GateNotice, type GateStep, gateFailureDetail } from '@shared/gate'
 import {
@@ -1257,7 +1257,8 @@ export class MergeReviews {
           projectId: session.projectId,
           provider,
           model,
-          reasoning: settings.reasoning,
+          // A review runs inside its minutes: a mode that may work a day (`persistent`) is never its effort.
+          reasoning: stepReasoning(provider, model, settings.reasoning),
           agentType: 'reviewer',
           permission: live.permission,
           title: `Review: ${bundle.branch} → ${bundle.target}`,

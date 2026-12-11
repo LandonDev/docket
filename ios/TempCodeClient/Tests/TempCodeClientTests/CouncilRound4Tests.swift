@@ -17,6 +17,14 @@ import TempCodeContract
         #expect(Reasoning(rawValue: "low").title == "Low")
         #expect(Reasoning(rawValue: "xhigh").title == "Extra high")
     }
+
+    @Test func `persistent is a known effort, read Persistent, and no step of the free ladder`() {
+        #expect(Reasoning(rawValue: "persistent") == .persistent)
+        #expect(Reasoning.persistent.rawValue == "persistent")
+        #expect(Reasoning.persistent.title == "Persistent")
+        #expect(!PlanBuild.allLevels.contains(.persistent))
+        #expect(PlanBuild.allLevels.last == .ultra)
+    }
 }
 
 /// A read key's review card leaves Merge anyway's place empty; the composer says who can, once.

@@ -1,6 +1,6 @@
 import type { StartOn } from "@server/shared/defaults"
 import { DEFAULT_THREAD_DEFAULTS } from "@server/shared/threadDefaults";
-import { REASONING_LEVELS as LEVELS } from "@server/shared/catalog";
+import { REASONING_LEVELS as LEVELS, isModeRung } from "@server/shared/catalog";
 import { HARNESSES, HARNESS_TITLE, RUNTIME_MODE_HINT, RUNTIME_MODE_LABEL, type HarnessId, type ModelSeed, type RuntimeMode } from "../session";
 import { loadLastModelSettings, mergeModelSettings, modelsFor, offeredHarnesses, resolveModel, type AgentModel } from "../models";
 import { modeForPolicy } from "./access";
@@ -39,6 +39,7 @@ export const EFFORT_LABELS: Record<Reasoning, string> = {
   xhigh: "Extra high",
   max: "Max",
   ultra: "Ultra",
+  persistent: "Persistent",
 };
 
 /** The composer's permission picker names the same three policies; one set of words for both. */
@@ -118,10 +119,12 @@ export function effortLadder(model: AgentModel): Reasoning[] {
   return effort.options.map((o) => o.value).filter((v): v is Reasoning => REASONING_LEVELS.includes(v as Reasoning));
 }
 
-/** The effort to use when the wanted one is off the ladder: the model's own default. */
+/** The effort to use when the wanted one is off the ladder: the model's own default. A mode rung
+ *  (`persistent`) is kept only by a model that lists it, so one with no ladder never carries it. */
 export function clampReasoning(model: AgentModel, reasoning: Reasoning): Reasoning {
   const ladder = effortLadder(model);
-  if (ladder.length === 0 || ladder.includes(reasoning)) return reasoning;
+  if (ladder.includes(reasoning)) return reasoning;
+  if (ladder.length === 0) return isModeRung(reasoning) ? DEFAULT_THREAD_DEFAULTS.reasoning : reasoning;
   const effort = model.settings?.find((s) => s.id === "effort");
   return REASONING_LEVELS.includes(effort?.value as Reasoning) ? (effort!.value as Reasoning) : ladder[0];
 }

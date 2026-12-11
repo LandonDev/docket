@@ -4,6 +4,8 @@ import { agentModelsFor } from "./catalog";
 import type { ProviderInfo } from "./types";
 import {
   BUILT_IN_SCOPE,
+  EFFORT_LABELS,
+  REASONING_LEVELS,
   PERMISSION_HINTS,
   PERMISSION_LABELS,
   clampReasoning,
@@ -112,6 +114,23 @@ describe("effort ladders", () => {
     expect(clampReasoning(opus, "ultra")).toBe("high");
     // No ladder: nothing to clamp against.
     expect(clampReasoning(modelForDefaults({ provider: "cursor", model: "" }), "ultra")).toBe("ultra");
+  });
+
+  it("every rung has its word, Persistent among them", () => {
+    for (const level of REASONING_LEVELS) expect(EFFORT_LABELS[level]).toBeTruthy();
+    expect(EFFORT_LABELS.persistent).toBe("Persistent");
+    expect(REASONING_LEVELS[REASONING_LEVELS.length - 1]).toBe("persistent");
+  });
+
+  it("a model without Persistent takes its own default for it, never its top rung; one with no ladder never carries it", () => {
+    live();
+    const opus = modelForDefaults({ provider: "claude", model: "claude-opus-5" });
+    expect(clampReasoning(opus, "persistent")).toBe("high");
+    expect(clampReasoning(modelForDefaults({ provider: "claude", model: "claude-sonnet-5-5" }), "persistent")).toBe("medium");
+    expect(clampReasoning(modelForDefaults({ provider: "cursor", model: "" }), "persistent")).toBe("medium");
+    // A saved set that names it for such a model is put right.
+    expect(normalizeDefaults({ provider: "claude", model: "claude-opus-5", reasoning: "persistent", permission: "safe" }).reasoning).toBe("high");
+    expect(coerceDefaults({ provider: "codex", model: "gpt-6.3-astra", reasoning: "persistent", permission: "safe" }).reasoning).toBe("persistent");
   });
 
   it("normalizeDefaults returns the same object when nothing changes", () => {

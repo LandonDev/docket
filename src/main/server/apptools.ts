@@ -1,7 +1,7 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { z, type ZodType } from 'zod'
 import { BatchStepSpecSchema, STATUS_MAX_CHARS } from '@shared/contract-batch'
-import { StandingPatchSchema } from '@shared/rules'
+import { StandingPatchSchema, modeRefusal } from '@shared/rules'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_MAX_CHARS, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
 import { PLAN_THREADS_DESCRIPTION, PLAN_THREADS_PARAMS, PLAN_THREADS_TOOL, PLANNED_MAX } from '@shared/contract-eta'
 import { etas } from './eta/host'
@@ -1005,6 +1005,9 @@ async function startThread(
     return `refused: no provider serves model "${requested}". Valid: ${(Object.keys(offered) as ProviderId[]).map((p) => `${p}: ${offered[p]!.models.map((m) => m.id).join(', ')}`).join('; ')}`
   }
   const asked = args.reasoning ?? info.defaultReasoning ?? 'medium'
+  // A thread is his choice, so the model's whole ladder is open: a mode it lacks is refused in plain words.
+  const mode = modeRefusal(model, asked, info.reasoning)
+  if (mode) return `refused: ${mode}`
   if (info.reasoning.length && !info.reasoning.includes(asked as (typeof info.reasoning)[number])) {
     return `refused: ${model} supports reasoning ${info.reasoning.join('|')}, not "${asked}".`
   }

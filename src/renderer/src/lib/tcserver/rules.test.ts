@@ -3,8 +3,10 @@ import { LOAD_DEADLINE_MS, NO_ANSWER } from "../connection/openRead";
 import { scopeKey } from "./workspaces";
 import type { Link } from "./store";
 import type { ProviderInfo, ServerPush } from "./types";
+import type { Reasoning } from "@server/shared/catalog";
 import {
   DEFAULT_RULES,
+  effortRange,
   moveRoutingRule,
   patchModelPolicy,
   removeRoutingRule,
@@ -69,6 +71,31 @@ describe("pure helpers", () => {
     expect(DEFAULT_RULES.models["claude:claude-fable-5-1"]).toEqual({ approved: "orchestrators" });
     expect(DEFAULT_RULES.models["claude:claude-sonnet-5-5"]).toEqual({ approved: true });
     expect(patchModelPolicy(DEFAULT_RULES, "claude", "claude-fable-5-1", { approved: false }).models["claude:claude-fable-5-1"]).toEqual({ approved: false });
+  });
+
+  it("a model row's range runs over the steps; Persistent is on only as the highest effort he picks", () => {
+    const astra = { id: "gpt-6.3-astra", reasoning: ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"] as Reasoning[] };
+    const base = patchModelPolicy(DEFAULT_RULES, "codex", "gpt-6.3-astra", { approved: true, minReasoning: undefined, maxReasoning: undefined });
+    const plain = effortRange(base, "codex", astra);
+    // By default the range ends at the top step, and the lowest select never offers the mode.
+    expect([plain.min, plain.max]).toEqual(["low", "ultra"]);
+    expect(plain.lows).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
+    expect(plain.highs).toEqual(astra.reasoning);
+    // The step ends are stored as no bound; Persistent is stored by name.
+    expect(plain.bound("max", "ultra")).toEqual({ maxReasoning: undefined });
+    expect(plain.bound("min", "low")).toEqual({ minReasoning: undefined });
+    expect(plain.bound("max", "persistent")).toEqual({ maxReasoning: "persistent" });
+    const named = effortRange(patchModelPolicy(base, "codex", "gpt-6.3-astra", plain.bound("max", "persistent")), "codex", astra);
+    expect([named.min, named.max]).toEqual(["low", "persistent"]);
+    expect(named.lows).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
+    // Back to a step turns it off again.
+    const off = effortRange(patchModelPolicy(base, "codex", "gpt-6.3-astra", named.bound("max", "high")), "codex", astra);
+    expect([off.min, off.max]).toEqual(["low", "high"]);
+    expect(off.lows).toEqual(["low", "medium", "high"]);
+    // A ladder of steps alone is as it was.
+    const sol = effortRange(DEFAULT_RULES, "codex", { id: "gpt-6.2-sol", reasoning: ["low", "medium", "high"] });
+    expect(sol.highs).toEqual(["low", "medium", "high"]);
+    expect(sol.bound("max", "high")).toEqual({ maxReasoning: undefined });
   });
 
   it("upserts, removes and reorders routing rules without touching the input", () => {

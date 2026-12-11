@@ -14,6 +14,7 @@ import {
 import { CITE_TOOL_DESCRIPTION, CITE_TOOL_PARAMS } from '@shared/research'
 import { NOTES_STREAK_STOP, POST_STATUS_DESCRIPTION, POST_STATUS_PARAMS, POST_STATUS_TOOL_NAME, UPDATE_NOTES_DESCRIPTION, UPDATE_NOTES_PARAMS, UPDATE_NOTES_TOOL_NAME } from '@shared/notes'
 import { ThreadTypeSchema } from '@shared/domain'
+import { REASONING_LEVELS } from '@shared/catalog'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
 import { EtaRequestSchemas, PLAN_THREADS_DESCRIPTION, PLAN_THREADS_PARAMS, PLAN_THREADS_TOOL, PLANNED_MAX } from '@shared/contract-eta'
 import {
@@ -106,6 +107,16 @@ describe('app-mcp-bridge cite_source and thread types', () => {
     expect(tool).toBeDefined()
     expect(Object.keys(tool.inputSchema.properties)).toEqual(['summary'])
     expect(tool.description).toContain('project plan gets `status: complete`')
+  })
+
+  it("the bridge's effort enums are the host's ladder, persistent last", () => {
+    const start = bridge.TOOLS.find((t) => t.name === 'app_start_thread')!
+    const spawn = bridge.TOOLS.find((t) => t.name === 'spawn_agent')!
+    const entry = (spawn.inputSchema.properties.agents as { items?: { properties?: Record<string, { enum?: string[] }> } }).items?.properties?.reasoning
+    for (const field of [start.inputSchema.properties.reasoning, spawn.inputSchema.properties.reasoning, entry]) {
+      expect((field as { enum?: string[] }).enum).toEqual([...REASONING_LEVELS])
+    }
+    expect(REASONING_LEVELS[REASONING_LEVELS.length - 1]).toBe('persistent')
   })
 
   it('app_start_thread offers every thread type, research included', () => {

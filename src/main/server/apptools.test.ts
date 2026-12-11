@@ -261,6 +261,19 @@ it('app_start_thread keeps the catalog refusals: an effort off the ladder, an un
   expect(created).toHaveLength(0)
 })
 
+it('app_start_thread takes persistent on the model that lists it and refuses it in plain words on one that does not', async () => {
+  policyRegistry(DEFAULT_RULES)
+  const sol = await appStartThread(policyFake, caller, { threadType: 'chat', provider: 'codex', model: 'gpt-6.2-sol', reasoning: 'persistent', firstMessage: 'go' })
+  expect(sol).toBe('refused: gpt-6.2-sol has no persistent mode: only gpt-6.3-astra does. Pick one of low|medium|high|xhigh|max|ultra, or name gpt-6.3-astra.')
+  const opus = await appStartThread(policyFake, caller, { threadType: 'chat', provider: 'claude', model: 'claude-opus-5-5', reasoning: 'persistent', firstMessage: 'go' })
+  expect(opus).toMatch(/^refused: claude-opus-5-5 has no persistent mode: only gpt-6\.3-astra does\./)
+  expect(created).toHaveLength(0)
+  // A thread is his choice: the model's whole ladder is open, whatever the subagent policy's range.
+  const ok = await appStartThread(policyFake, caller, { threadType: 'chat', provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'persistent', firstMessage: 'go' })
+  expect(ok).toEqual({ threadId: 'thread-1', title: 'a thread' })
+  expect(created[0]).toMatchObject({ provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'persistent' })
+})
+
 it('app_start_thread names minimal on a Meta codex row and refuses it on the claude one', async () => {
   policyRegistry(DEFAULT_RULES)
   const claude = await appStartThread(policyFake, caller, {

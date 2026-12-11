@@ -12,6 +12,7 @@ import {
 import { registry } from "../connection";
 import type { Link } from "./store";
 import type { ProviderInfo } from "./types";
+import { CATALOG as SHARED_CATALOG } from "@server/shared/catalog";
 
 const claude: ProviderInfo = {
   id: "claude",
@@ -129,6 +130,22 @@ describe("agentModelsFor", () => {
     ]);
     expect(astra.largeContextWindow).toBe(872_000);
     expect(sol.settings).toBeUndefined();
+  });
+
+  it("the Effort select ends in Persistent only on a row that lists it", () => {
+    const codex = SHARED_CATALOG.codex as ProviderInfo;
+    const efforts = (id: string) =>
+      agentModelsFor(codex)
+        .find((m) => m.nativeId === id)!
+        .settings!.find((s) => s.id === "effort")!
+        .options.map((o) => [o.value, o.label]);
+    const astra = efforts("gpt-6.3-astra");
+    expect(astra[astra.length - 1]).toEqual(["persistent", "Persistent"]);
+    expect(astra.map(([, label]) => label)).toEqual(["Low", "Medium", "High", "Extra high", "Max", "Ultra", "Persistent"]);
+    for (const id of codex.models.map((m) => m.id).filter((m) => m !== "gpt-6.3-astra")) expect(efforts(id).map(([value]) => value)).not.toContain("persistent");
+    // Persistent is a pick, never where the select lands.
+    const effort = agentModelsFor(codex).find((m) => m.nativeId === "gpt-6.3-astra")!.settings!.find((s) => s.id === "effort")!;
+    expect(effort.value).toBe("medium");
   });
 
   it("no setting carries a description", () => {

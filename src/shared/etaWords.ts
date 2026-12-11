@@ -228,11 +228,15 @@ const WAIT_WORDS: Record<string, (w: NonNullable<EtaBasis['waits']>[number], now
   steps: (w) => `${durationWords(w.ms)} for the steps before it`
 }
 
+/** What a persistent turn's time rests on where the thread gave no minutes inside its day (eta/persistent.ts). */
+export const PERSISTENT_BASIS = 'A persistent turn may run a day: this is when that day ends.'
+
 /** What a time rests on, in one or two plain sentences for the hover. */
 export function basisWords(basis: EtaBasis, now: number, zone?: string): string {
   const n = basis.samples
   let first: string
-  if (basis.from === 'estimates') {
+  if (basis.budget) first = PERSISTENT_BASIS
+  else if (basis.from === 'estimates') {
     const r = basis.ratio ?? 1
     const off = Math.round(Math.abs(r - 1) * 100)
     const ran = off < 8 ? 'which have run close' : r > 1 ? `which have run ${off}% over` : `which have run ${off}% under`

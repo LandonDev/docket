@@ -1,4 +1,4 @@
-import { CATALOG, PROBED_PROVIDERS, REASONING_LEVELS, modelInfo, type ModelInfo, type ProviderId, type Reasoning } from './catalog'
+import { CATALOG, MODE_RUNGS, PROBED_PROVIDERS, REASONING_LEVELS, modelInfo, stepRungs, type ModelInfo, type ProviderId, type Reasoning } from './catalog'
 import type { StandingRules } from './standingRules'
 
 /**
@@ -318,7 +318,10 @@ export function approvedLadder(
 
 /** `approvedLadder` over a ladder the caller holds: the renderer reads a
  *  probed row's ladder from the host's catalog, which its own copy of
- *  CATALOG never has. */
+ *  CATALOG never has. The range is over the ladder's steps; a mode rung
+ *  (catalog.ts MODE_RUNGS: `persistent`) is open only when the policy's
+ *  highest effort names it, so no range lets a day-long turn start by
+ *  default. */
 export function sliceLadder(
   rules: OrchestrationRules,
   provider: ProviderId,
@@ -326,22 +329,26 @@ export function sliceLadder(
   ladder: Reasoning[]
 ): Reasoning[] {
   const p = rules.models[modelKey(provider, modelId)]
-  if (!p || ladder.length === 0) return ladder
-  let lo = p.minReasoning ? ladder.indexOf(p.minReasoning) : 0
-  let hi = p.maxReasoning ? ladder.indexOf(p.maxReasoning) : ladder.length - 1
+  const steps = stepRungs(ladder)
+  if (steps.length === 0) return ladder
+  const named = p?.maxReasoning && MODE_RUNGS.has(p.maxReasoning) && ladder.includes(p.maxReasoning) ? [p.maxReasoning] : []
+  if (!p) return steps
+  let lo = p.minReasoning ? steps.indexOf(p.minReasoning) : 0
+  let hi = p.maxReasoning ? steps.indexOf(p.maxReasoning) : steps.length - 1
   if (lo < 0) lo = 0
-  if (hi < 0) hi = ladder.length - 1
-  return lo <= hi ? ladder.slice(lo, hi + 1) : ladder
+  if (hi < 0) hi = steps.length - 1
+  return [...(lo <= hi ? steps.slice(lo, hi + 1) : steps), ...named]
 }
 
 /** The rung of `ladder` nearest `requested` in REASONING_LEVELS order, the
  *  lower on a tie (`minimal` on a ladder from `low` → `low`); null for a
- *  word that is no rung. */
+ *  word that is no rung. A mode rung has no neighbours: it is nearest to
+ *  nothing and nothing is nearest to it. */
 function nearestRung(ladder: Reasoning[], requested: string): Reasoning | null {
   const at = REASONING_LEVELS.indexOf(requested as Reasoning)
-  if (at < 0 || ladder.length === 0) return null
+  if (at < 0 || MODE_RUNGS.has(requested as Reasoning)) return null
   let best: Reasoning | null = null
-  for (const r of ladder) {
+  for (const r of stepRungs(ladder)) {
     const d = Math.abs(REASONING_LEVELS.indexOf(r) - at)
     if (best === null || d < Math.abs(REASONING_LEVELS.indexOf(best) - at)) best = r
   }
@@ -352,9 +359,10 @@ function nearestRung(ladder: Reasoning[], requested: string): Reasoning | null {
  *  moved to the model's nearest rung when the model lacks it (a thread
  *  moved off a ladder with `minimal` lands on `low`), clamped to the
  *  nearer bound when the model serves it outside the approved range,
- *  else the default (itself fitted). `info` is the row of the host that
- *  runs it, this one's by default (another host's for a spawn there,
- *  server/peerCatalogs.ts). */
+ *  else the default (itself fitted). A mode rung (`persistent`) the
+ *  model or the policy does not open falls to the default, never to the
+ *  top step. `info` is the row of the host that runs it, this one's by
+ *  default (another host's for a spawn there, server/peerCatalogs.ts). */
 export function fitReasoning(
   rules: OrchestrationRules,
   provider: ProviderId,
@@ -362,14 +370,35 @@ export function fitReasoning(
   requested: string | undefined,
   info: ModelInfo | undefined = modelInfo(provider, modelId)
 ): Reasoning {
-  const full = info?.reasoning ?? []
-  const ladder = sliceLadder(rules, provider, modelId, full)
+  const all = info?.reasoning ?? []
+  const ladder = sliceLadder(rules, provider, modelId, all)
   if (ladder.length === 0) return 'medium'
   if (requested && ladder.includes(requested as Reasoning)) return requested as Reasoning
+  const full = stepRungs(all)
+  const open = stepRungs(ladder)
+  if (open.length === 0) return ladder[0]
   const want = requested ? nearestRung(full, requested) : null
-  const pick = want ?? info?.defaultReasoning ?? ladder[0]
+  const pick = want ?? (info?.defaultReasoning && !MODE_RUNGS.has(info.defaultReasoning) ? info.defaultReasoning : open[0])
   const ix = full.indexOf(pick)
-  if (ix >= 0 && ix < full.indexOf(ladder[0])) return ladder[0]
-  if (ix > full.indexOf(ladder[ladder.length - 1])) return ladder[ladder.length - 1]
-  return ladder.includes(pick) ? pick : ladder[0]
+  if (ix >= 0 && ix < full.indexOf(open[0])) return open[0]
+  if (ix > full.indexOf(open[open.length - 1])) return open[open.length - 1]
+  return open.includes(pick) ? pick : open[0]
+}
+
+/** Why a start cannot take the effort it names, or null: only a mode rung
+ *  is refused (a step off the ladder is fitted, as ever), because a call
+ *  that asks for a day-long turn must not get minutes in its place, nor a
+ *  day where none was approved. `ladder` is the model's own, `open` what
+ *  the caller may use of it. */
+export function modeRefusal(modelId: string, requested: string | undefined, ladder: readonly Reasoning[], open: readonly Reasoning[] = ladder): string | null {
+  if (!requested || !MODE_RUNGS.has(requested as Reasoning) || open.includes(requested as Reasoning)) return null
+  const steps = stepRungs(open.length ? open : ladder)
+  const pick = steps.length ? ` Pick one of ${steps.join('|')}` : ' Leave reasoning out'
+  if (!ladder.includes(requested as Reasoning)) {
+    const has = CATALOG.codex.models.filter((m) => m.reasoning.includes(requested as Reasoning)).map((m) => m.id)
+    // This host's row lists it and the row of the host that would run it does not: that computer's app is older.
+    if (has.includes(modelId)) return `${modelId} has no ${requested} mode on that computer: its Docket is older than this one's.${pick}, or start it on this computer.`
+    return `${modelId} has no ${requested} mode${has.length ? `: only ${has.join(', ')} ${has.length > 1 ? 'do' : 'does'}` : ''}.${pick}${has.length ? `, or name ${has[0]}` : ''}.`
+  }
+  return `${requested} mode on ${modelId} is not open to subagents: he opens it in Settings, Models, by setting its highest effort to ${requested[0].toUpperCase()}${requested.slice(1)}.${pick}, or start a thread with app_start_thread, which takes it.`
 }

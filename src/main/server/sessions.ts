@@ -53,7 +53,7 @@ import { AWAY_APPROVAL_REPLY, AWAY_MECHANICS, AWAY_QUESTION_REPLY, MESSAGE_QUEST
 import { decidedLine, recommendedOf } from '@shared/questions'
 import { approvalLine } from '@shared/approvalLine'
 import { CODE_CARD_TOOL, codeCardTitle, isCode, type CodeCardInput } from '@shared/computer/codeCard'
-import { CATALOG, clampReasoning, modelInfo, offersWiderWindow, resolveModel, visibleModels, type ProviderId } from '@shared/catalog'
+import { CATALOG, clampReasoning, isModeRung, modelInfo, offersWiderWindow, resolveModel, visibleModels, type ProviderId } from '@shared/catalog'
 import type {
   AgentEvent,
   Attachment,
@@ -5102,7 +5102,10 @@ export class SessionRegistry {
     const unfenced = this.runSettingsRefusal(meta, opts)
     if (unfenced) throw new WorkRefused(unfenced)
     const provider = routed.provider
-    const reasoning = opts?.reasoning ?? meta.reasoning
+    const asked = opts?.reasoning ?? meta.reasoning
+    // A mode rung (`persistent`) stays only on a model that lists it: a thread moved to another model or harness
+    // takes that one's own default, never its top step, and never runs a day there.
+    const reasoning = isModeRung(asked) ? clampReasoning(provider, routed.model ?? (provider !== meta.provider ? CATALOG[provider].defaultModel : meta.model), asked) : asked
     let handoff = ''
     if (provider !== meta.provider) {
       // Cross-harness switch: native resume can't follow, so the next
@@ -7498,7 +7501,9 @@ export class SessionRegistry {
       else await this.dropHandle(sessionId)
     }
     if (opts.still && !opts.still()) return
-    const next = this.store.updateSession(sessionId, modelChanged ? { ...rest, model } : rest)
+    // A model picked here keeps the thread's effort, except a mode rung the new model does not list (`persistent`).
+    const effort = modelChanged && isModeRung(meta.reasoning) ? { reasoning: clampReasoning(meta.provider, model!, meta.reasoning) } : {}
+    const next = this.store.updateSession(sessionId, modelChanged ? { ...rest, model, ...effort } : rest)
     if (next) this.notifyMeta(next)
     if (modelChanged) {
       this.expectAccount(sessionId, { fresh: true })
@@ -7803,6 +7808,7 @@ export class SessionRegistry {
       this.lastActivity.delete(id)
       this.activities.delete(id)
       this.phases.delete(id)
+      this.sleptLines.delete(id)
       this.compacting.delete(id)
       this.compactionTimes.delete(id)
       this.firstContexts.delete(id)
@@ -7895,6 +7901,7 @@ export class SessionRegistry {
       this.lastActivity.delete(id)
       this.activities.delete(id)
       this.phases.delete(id)
+      this.sleptLines.delete(id)
       this.compacting.delete(id)
       this.todoFolds.delete(id)
       this.warming.delete(id)
@@ -8959,8 +8966,11 @@ export class SessionRegistry {
     // A turn's phase before its first content is activity, never a row:
     // folded onto the meta and pushed, then dropped.
     if (event.type === 'phase') {
+      const slept = this.asleep(sessionId)
       if (event.phase === null) this.phases.delete(sessionId)
       else this.phases.set(sessionId, { ...event, at: Date.now() })
+      // The sleep is over: the lines held for it go now (`wake`).
+      if (slept && event.phase !== 'sleeping') this.wake(sessionId)
       const meta = this.row(sessionId)
       // On a row not yet in a turn (the eager boot's cold spawn) the phase
       // is kept for the send and shows nothing now.
@@ -9086,6 +9096,8 @@ export class SessionRegistry {
       if (!PHASE_STATUSES.has(event.status)) {
         this.phases.delete(sessionId)
         this.toolHolds.delete(sessionId)
+        // A turn that ended asleep: what was held for the sleep waits for the next message.
+        this.wake(sessionId, true)
       }
       // A turn starting: a request still open from before it is none of
       // this turn's (one a CLI abandoned, a stream a dead gateway child
@@ -9691,6 +9703,28 @@ export class SessionRegistry {
 
   // ── app lines to the harness (notes reminders, the post-compaction block) ──
 
+  /**
+   * Host lines that came while the model slept by its own choice (Codex's `clock.sleep`, a persistent turn's wait
+   * between checks). A line into the turn is input, and the sleep "ends early when new input arrives for the
+   * active turn" (the tool's own words in codex 0.177.1): a notes reminder would wake a model that meant to sleep
+   * four hours. So each waits for the sleep's end and goes then, into the turn or, if the turn ended with the
+   * sleep, ahead of the next message. His own message is not held: it is meant to wake it.
+   */
+  private sleptLines = new Map<string, { text: string; stillTrue: () => boolean }[]>()
+  private asleep(sessionId: string): boolean {
+    return this.phases.get(sessionId)?.phase === 'sleeping'
+  }
+  private wake(sessionId: string, /** the turn ended with the sleep: no turn is left to take a line */ ended = false): void {
+    const held = this.sleptLines.get(sessionId)
+    if (!held) return
+    this.sleptLines.delete(sessionId)
+    for (const line of held) {
+      if (!line.stillTrue()) continue
+      if (ended) this.holdNotice(sessionId, line.text)
+      else this.whisper(sessionId, line.text, line.stillTrue)
+    }
+  }
+
   /** A line from the app to the harness outside any user message (a notes
    *  reminder, the notes block, a dev-server line, a master pin notice):
    *  into the live turn when the driver can put it where the model reads it
@@ -9709,6 +9743,8 @@ export class SessionRegistry {
     const handle = this.handles.get(sessionId)
     const status = this.store.getSession(sessionId)?.status
     if (!handle?.whisper || !(running ? status === 'running' : isWorking(status))) return Promise.resolve(false)
+    // Asleep by its own choice: the line would end the sleep. Not taken; it is the sender's to send again.
+    if (this.asleep(sessionId)) return Promise.resolve(false)
     this.lastActivity.set(sessionId, Date.now())
     return handle.whisper(text, { untilRead: true }).catch(() => false)
   }
@@ -9716,6 +9752,12 @@ export class SessionRegistry {
   whisper(sessionId: string, text: string, stillTrue: () => boolean = () => true): void {
     const status = this.store.getSession(sessionId)?.status
     const handle = this.handles.get(sessionId)
+    if (this.asleep(sessionId)) {
+      const held = this.sleptLines.get(sessionId) ?? []
+      if (!held.some((l) => l.text === text)) held.push({ text, stillTrue })
+      this.sleptLines.set(sessionId, held)
+      return
+    }
     if (handle?.whisper && (status === 'running' || status === 'starting')) {
       this.lastActivity.set(sessionId, Date.now())
       // A line refused mid-turn waits for the next one, unless it stopped being true meanwhile.

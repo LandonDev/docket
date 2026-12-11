@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { REASONING_LEVELS, type ModelInfo, type Reasoning } from '@shared/catalog'
+import { REASONING_LEVELS, stepRungs, type ModelInfo, type Reasoning } from '@shared/catalog'
 import { version as appVersion } from '../../../../../package.json'
 import { agyAcpArgs, agyEnv, profileDir, profileSlots } from '../../antigravityProfiles'
 import { guardInstanceEnv } from '../../processGuard'
@@ -27,7 +27,9 @@ export interface AgyModelRead {
   current: string | null
 }
 
-const onLadder = (level: string): level is Reasoning => (REASONING_LEVELS as readonly string[]).includes(level)
+/** agy's thinking levels are steps: a level it names `persistent` is not Codex's mode (catalog.ts MODE_RUNGS). */
+const STEPS: readonly Reasoning[] = stepRungs(REASONING_LEVELS)
+const onLadder = (level: string): level is Reasoning => (STEPS as readonly string[]).includes(level)
 
 /**
  * Docket's default thinking level for agy's models, where the model offers it; his pick still wins. agy's own pick
@@ -56,7 +58,7 @@ export function agyModels(reads: readonly AgyModelRead[], current: string | null
   const models = reads
     .filter((r) => showForeign || !foreign.includes(r.id))
     .map((r) => {
-      const reasoning = REASONING_LEVELS.filter((l) => r.levels.includes(l))
+      const reasoning = STEPS.filter((l) => r.levels.includes(l))
       const level = defaultLevel(reasoning, r.current)
       const context = windowOf(r.id)
       return { id: r.id, label: r.name, reasoning, ...(level ? { defaultReasoning: level } : {}), ...(context ? { context } : {}) }
@@ -153,7 +155,7 @@ export async function probeCatalog(slots: readonly string[] = profileSlots()): P
     for (const m of rows.models) {
       const had = union.models.find((u) => u.id === m.id)
       if (!had) union.models.push(m)
-      else had.reasoning = REASONING_LEVELS.filter((l) => had.reasoning.includes(l) || m.reasoning.includes(l))
+      else had.reasoning = STEPS.filter((l) => had.reasoning.includes(l) || m.reasoning.includes(l))
     }
   }
   for (const slot of bySlot.keys()) if (!slots.includes(slot)) bySlot.delete(slot)

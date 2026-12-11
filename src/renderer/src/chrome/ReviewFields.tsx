@@ -7,7 +7,7 @@ import type { HarnessId } from "../lib/session";
 import { EFFORT_LABELS, effortLadder, type Reasoning } from "../lib/tcserver/defaults";
 import { resolveModel } from "../lib/models";
 import { useRulesScope } from "../lib/tcserver/rules";
-import { parseReviewScope, reviewerModel, reviewerModelOptions, type ReviewScope } from "../lib/reviewScope";
+import { parseReviewScope, reviewEfforts, reviewerModel, reviewerModelOptions, type ReviewScope } from "../lib/reviewScope";
 
 export { type ReviewScope } from "../lib/reviewScope";
 import { HARNESS_LABEL } from "../lib/session";
@@ -136,7 +136,8 @@ export function ReviewFields({
   const { scope } = useRulesScope(environmentId, null);
   const rules = scope?.rules;
   const model = reviewerModel(value, environmentId);
-  const ladder = model ? effortLadder(model) : [];
+  // A review runs inside its minutes (Wait at most): its efforts are the model's steps, never a mode that may work a day.
+  const ladder = model ? reviewEfforts(effortLadder(model)) : [];
   const current = model ? (model.nativeId ?? model.id) : value.model;
   // One list over every reviewer app, grouped by app; a value is `provider:model`.
   const options = REVIEWER_PROVIDERS.flatMap((provider) =>
@@ -147,7 +148,7 @@ export function ReviewFields({
   const set = (row: ReviewRow, patch: Partial<ReviewSettings>) => {
     const next = { ...value, ...patch };
     const m = resolveModel(next.provider as HarnessId, next.model || undefined, environmentId);
-    const steps = effortLadder(m);
+    const steps = reviewEfforts(effortLadder(m));
     if (steps.length && !steps.includes(next.reasoning as Reasoning)) {
       const effort = m.settings?.find((s) => s.id === "effort");
       next.reasoning = (steps.includes(effort?.value as Reasoning) ? effort!.value : steps[0]) as ReviewSettings["reasoning"];

@@ -1,4 +1,5 @@
 import type { PlanSettings } from "@server/shared/plans";
+import { stepRungs } from "@server/shared/catalog";
 import { useHeldLook } from "../surfaces/settings/parts/useHeldLook";
 import { registry } from "../lib/connection";
 import { HARNESS_LABEL } from "../lib/session";
@@ -59,7 +60,9 @@ export function PlanSettingsFields({
 }) {
   const set = (row: Row, patch: Partial<PlanSettings>) => onChange({ ...value, ...patch }, row);
   const fixed = value.implementModel ? findModel(value.implementModel) : undefined;
-  const ladder = fixed ? effortLadder(fixed) : [...REASONING_LEVELS];
+  // With no model fixed the build runs on the plan's own, so the free ladder is the steps every model can be
+  // fitted to: a mode (Persistent) is offered only by a model that lists it.
+  const ladder = fixed ? effortLadder(fixed) : stepRungs(REASONING_LEVELS);
   const models = allModels(environmentId);
   const known = !value.implementModel || models.some((m) => nativeModelId(m) === value.implementModel);
   const modelOptions = [

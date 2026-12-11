@@ -25,8 +25,27 @@
  *      row's large window (`largeWindowConfig`, the driver's own), and passes
  *      only when Codex reports a window past 800k.
  *
+ * A case at the `persistent` effort (`gpt-6.3-astra:persistent`) is the live
+ * proof of persistent mode (docs/agents/provider-traffic.md "Persistent mode",
+ * "What waits for a live turn"). No such turn could run before the one Codex
+ * account's reset (Mon Dec 14 2026, 10:04 PM Central); run it after. It asks
+ * the model to sleep 90 s, say AWAKE while it works, read the time and end
+ * with DONE, and records what was only read so far:
+ *   a. the `sleep` item and its `durationMs` (the driver's wait phase);
+ *   b. `--steer`: a `turn/steer` 20 s into the sleep, and how long after it
+ *      the sleep ended (does input wake it, as the tool's text says);
+ *   c. how the message it sends while working arrives (`send_message_to_user_async`:
+ *      an agentMessage with `delivery` or `phase`, another item, or a request
+ *      of the app-server's), every item type and server request by name;
+ *   d. `--stop`: `turn/interrupt` 20 s into the sleep ends the turn as
+ *      interrupted and no turn starts by itself in the 30 s after;
+ *   e. the stream held through the sleep: no request failed at the network,
+ *      and how long the longest /responses call stayed open.
+ * Its frames land in frames-<model>-persistent.jsonl, scrubbed: copy them to
+ * src/main/server/drivers/fixtures/codex/ and replay them in codex-astra.test.ts.
+ *
  * Run: bun --preload scripts/lib/electron-stub.ts scripts/e2e-codex-cli-gateway.ts \
- *        [--codex <bin>] [--auth <auth.json>] [--expect <model>] [model:effort[:large] ...]
+ *        [--codex <bin>] [--auth <auth.json>] [--expect <model>] [--steer] [--stop] [model:effort[:large] ...]
  * Defaults: `codex` on PATH, ~/.codex/auth.json, gpt-6.3-astra:low gpt-6.2-astra:low.
  * Install a CLI to try in a scratch prefix (npm i --prefix /tmp/codex-x @openai/codex@<v>).
  * Report: /tmp/tc-codex-cli-gateway/report.json and gateway.log. The sign-in
@@ -54,7 +73,14 @@ const arg = (name: string): string | null => {
 const CODEX = arg('--codex') ?? 'codex'
 const AUTH = arg('--auth') ?? join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'auth.json')
 const EXPECT = arg('--expect') ?? 'gpt-6.3-astra'
-const positional = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && !all[i - 1]?.startsWith('--'))
+/** A persistent case: steer into the sleep, or stop the turn in it. */
+const STEER = process.argv.includes('--steer')
+const STOP = process.argv.includes('--stop')
+const PERSISTENT_PROMPT =
+  'This is a test of persistent mode. Do exactly this, in order: 1) sleep for 90 seconds with your clock tool; 2) send me the single word AWAKE as a message while you keep working (not as your final answer); 3) read the current time with your clock tool; 4) end the turn with the single word DONE.'
+/** Flags that take no value: the word after one is a case, not its value. */
+const BARE = new Set(['--steer', '--stop'])
+const positional = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && (!all[i - 1]?.startsWith('--') || BARE.has(all[i - 1]!)))
 const CASES = (positional.length ? positional : ['gpt-6.3-astra:low', 'gpt-6.2-astra:low']).map((c) => {
   const [model, effort = 'low', size] = c.split(':')
   return { model: model!, effort, large: size === 'large' }
@@ -217,8 +243,48 @@ for (const { model, effort, large } of CASES) {
     if (threadId) await step('thread/goal/get', { threadId })
     check(`${model}: boot answered`, Object.values(boot).every((v) => v === 'ok') && !!threadId, JSON.stringify(boot))
     if (threadId) {
-      await step('turn/start', { threadId, input: [{ type: 'text', text: 'Reply with exactly: PONG' }], effort })
-      const ended = await until(() => notes.some((n) => n.method === 'turn/completed'), 120_000)
+      const persistent = effort === 'persistent'
+      check(`${model}: model/list offers the effort`, !persistent || !!out.efforts?.toString().includes('persistent'), String(out.efforts))
+      const turnAt = Date.now()
+      await step('turn/start', { threadId, input: [{ type: 'text', text: persistent ? PERSISTENT_PROMPT : 'Reply with exactly: PONG' }], effort })
+      if (persistent) {
+        const itemOf = (n: { method: string; params: Record<string, unknown> }) => n.params.item as { type?: string; id?: string; durationMs?: number } | undefined
+        const sleepStart = (): boolean => notes.some((n) => n.method === 'item/started' && itemOf(n)?.type === 'sleep')
+        const slept = await until(sleepStart, 180_000)
+        const sleepItem = itemOf(notes.find((n) => n.method === 'item/started' && itemOf(n)?.type === 'sleep') ?? { method: '', params: {} })
+        const sleepAt = Date.now()
+        out.sleep = slept ? { durationMs: sleepItem?.durationMs ?? null, afterMs: sleepAt - turnAt } : null
+        if (slept && (STEER || STOP)) {
+          await new Promise((r) => setTimeout(r, 20_000))
+          const turnId = String((notes.find((n) => n.method === 'turn/started')?.params.turn as { id?: string } | undefined)?.id ?? '')
+          const sentAt = Date.now()
+          if (STEER) await step('turn/steer', { threadId, expectedTurnId: turnId, input: [{ type: 'text', text: 'A note from the test while you sleep: carry on as asked.' }] })
+          else await step('turn/interrupt', { threadId, turnId })
+          const woke = await until(() => notes.some((n) => n.method === 'item/completed' && itemOf(n)?.type === 'sleep') || notes.some((n) => n.method === 'turn/completed'), 30_000)
+          out[STEER ? 'steer' : 'stop'] = { sentAfterSleepMs: sentAt - sleepAt, endedTheSleep: woke, afterMs: woke ? Date.now() - sentAt : null }
+        }
+      }
+      const ended = await until(() => notes.some((n) => n.method === 'turn/completed'), persistent ? 600_000 : 120_000)
+      if (persistent) {
+        const items = notes.filter((n) => n.method === 'item/completed').map((n) => n.params.item as Record<string, unknown>)
+        // Every item type by name, and each agent message with the fields that say how it was delivered.
+        out.itemTypes = [...new Set(items.map((i) => String(i.type)))]
+        out.messages = items.filter((i) => i.type === 'agentMessage').map((i) => ({ text: String(i.text ?? '').slice(0, 80), phase: i.phase ?? null, delivery: i.delivery ?? null, keys: Object.keys(i) }))
+        const selfStarted = notes.filter((n) => n.method === 'turn/started').length
+        const status = (notes.find((n) => n.method === 'turn/completed')?.params.turn as { status?: string } | undefined)?.status
+        check(`${model}: the model slept`, !!out.sleep, JSON.stringify(out.sleep))
+        if (STOP) {
+          // His Stop: the turn ends interrupted, and nothing goes on by itself after.
+          const again = await until(() => notes.filter((n) => n.method === 'turn/started').length > selfStarted, 30_000)
+          check(`${model}: a stop in the sleep ends the turn`, ended && status === 'interrupted', `status=${status}`)
+          check(`${model}: no turn starts by itself after the stop`, !again)
+        } else {
+          check(`${model}: the turn ended by itself`, ended && status === 'completed', `status=${status}`)
+          check(`${model}: it spoke while working`, (out.messages as { text: string }[]).some((m) => /AWAKE/.test(m.text)) || (out.itemTypes as string[]).some((t) => /message|dynamic/i.test(t) && t !== 'agentMessage'), JSON.stringify(out.messages))
+          if (STEER) check(`${model}: a steer ended the sleep early`, !!(out.steer as { endedTheSleep?: boolean } | undefined)?.endedTheSleep, JSON.stringify(out.steer))
+        }
+        out.turnMs = Date.now() - turnAt
+      }
       const done = notes.find((n) => n.method === 'turn/completed')?.params.turn as { status?: string; error?: { message?: string; codexErrorInfo?: unknown } } | undefined
       const error = notes.find((n) => n.method === 'error')?.params as { error?: { message?: string; codexErrorInfo?: unknown }; message?: string } | undefined
       const message = String(error?.message ?? error?.error?.message ?? done?.error?.message ?? '')
@@ -242,7 +308,7 @@ for (const { model, effort, large } of CASES) {
         out.window = Math.max(0, ...windows)
         check(`${model}: Codex runs the large window`, (out.window as number) > 800_000, `asked ${JSON.stringify(largeWindowConfig({ model, context1m: true }))}, reported ${out.window}`)
       }
-      if (/PONG/.test(answer)) check(`${model}: the turn answered`, true, answer)
+      if (/PONG/.test(answer) || (persistent && !message)) check(`${model}: the turn answered`, true, answer)
       else check(`${model}: the refusal reads as a limit`, ended && (kind === 'rate_limited' || kind === 'quota') && !!limit, `kind=${kind} limit=${JSON.stringify(limit)} info=${JSON.stringify(out.codexErrorInfo)} "${scrub(message).slice(0, 160)}"`)
     }
   } finally {
@@ -253,7 +319,7 @@ for (const { model, effort, large } of CASES) {
     out.gateway = gatewayLog.slice(firstLog)
     out.upgradesRefused = gatewayLog.slice(firstLog).filter((l) => l.includes('upgrade refused')).length
     out.stderrTail = stderr.join('').split('\n').filter(Boolean).slice(-8)
-    writeFileSync(join(OUT, `frames-${model}${large ? '-large' : ''}.jsonl`), frames.map((f) => scrub(JSON.stringify(f))).join('\n') + '\n')
+    writeFileSync(join(OUT, `frames-${model}${large ? '-large' : ''}${effort === 'persistent' ? '-persistent' : ''}.jsonl`), frames.map((f) => scrub(JSON.stringify(f))).join('\n') + '\n')
     ;(report.cases as unknown[]).push(out)
   }
   check(`${model}: no currentTime/read asked`, !(out.serverRequests as string[]).includes('currentTime/read'))

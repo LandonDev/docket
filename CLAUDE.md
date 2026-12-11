@@ -166,11 +166,11 @@ Read the file a task touches before changing that subject.
   gateway (gateway.ts, gatewayCore.ts, a utility process). A sync push
   adding a profile rebuilds routing and the gateway before the reply.
   It covers routing by headroom, usage resets, threads resuming (limitResume.ts), the limits strip (limitStrip.ts), Meta keys, failure kinds (failureKind.ts),
-  compaction (compaction.ts), wait words, warm harnesses, agent apps' versions, updates, their
+  compaction (compaction.ts), wait words, warm harnesses, agent apps' versions, updates,
   own updaters off (src/shared/agentApps.ts, `updatePlan`), launches held during an install
-  (installGate.ts), afar (heldUpdate.ts), each thread's starting version (`sessions.app_version`), GPT-6.3 Astra
-  and 6.2 (defaults unchanged), the request shape trace, codex's
-  model-metadata wait. [docs/agents/provider-traffic.md](docs/agents/provider-traffic.md)
+  (installGate.ts), afar (heldUpdate.ts), each thread's starting version (`sessions.app_version`), GPT-6.3 Astra,
+  persistent mode, 6.2 (defaults unchanged), the request trace, codex's
+  metadata wait. [docs/agents/provider-traffic.md](docs/agents/provider-traffic.md)
 - **The app bridge** — scripts/app-mcp-bridge.mjs, the app tools of Codex, Muse and Antigravity, served in
   process over loopback HTTP (appMcpHttp.ts, `httpRefusal`; the child is Codex's and Muse's fallback,
   `TEMP_CODE_APP_TOOLS_STDIO=1`) with `ask_user_question` (`TEMP_CODE_ASK`); every `app.*` call carries the thread's own `appToken`, checked by

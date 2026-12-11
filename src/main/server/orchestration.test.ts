@@ -312,6 +312,35 @@ it('spawn_agent refuses context1m on a codex model and creates nothing', async (
   expect(sent).toHaveLength(0)
 })
 
+it('the table lists persistent for GPT-6.3 Astra only once his policy names it', () => {
+  expect(spawnableModels(DEFAULT_RULES)).toContain('gpt-6.3-astra (low|medium|high|xhigh|max|ultra)\n')
+  const open: OrchestrationRules = { ...DEFAULT_RULES, models: { ...DEFAULT_RULES.models, 'codex:gpt-6.3-astra': { approved: true, maxReasoning: 'persistent' } } }
+  expect(spawnableModels(open)).toContain('gpt-6.3-astra (low|medium|high|xhigh|max|ultra|persistent)\n')
+  expect(spawnableModels(open)).not.toContain('gpt-6.2-sol (low|medium|high|xhigh|max|ultra|persistent)')
+})
+
+it('spawn_agent takes persistent where the model lists it and his policy opens it, and refuses it in plain words elsewhere', async () => {
+  // Not opened: refused, never fitted to a step.
+  const shut = await orchSpawnAgent(parent, { model: 'gpt-6.3-astra', reasoning: 'persistent', task: 'watch the deploy' })
+  expect(shut).toBe(
+    'refused: persistent mode on gpt-6.3-astra is not open to subagents: he opens it in Settings, Models, by setting its highest effort to Persistent. Pick one of low|medium|high|xhigh|max|ultra, or start a thread with app_start_thread, which takes it.'
+  )
+  // A model without the rung.
+  const sol = await orchSpawnAgent(parent, { model: 'gpt-6.2-sol', reasoning: 'persistent', task: 'watch the deploy' })
+  expect(sol).toBe('refused: gpt-6.2-sol has no persistent mode: only gpt-6.3-astra does. Pick one of low|medium|high|xhigh|max|ultra, or name gpt-6.3-astra.')
+  const opus = await orchSpawnAgent(parent, { agents: [{ model: 'claude-opus-5-5', task: 'a' }, { model: 'claude-opus-5-5', reasoning: 'persistent', task: 'b' }] })
+  expect(opus).toMatch(/^refused: agents\[1\]: claude-opus-5-5 has no persistent mode: only gpt-6\.3-astra does\./)
+  expect(created).toHaveLength(0)
+  // Opened by his policy.
+  rules = { ...DEFAULT_RULES, models: { ...DEFAULT_RULES.models, 'codex:gpt-6.3-astra': { approved: true, maxReasoning: 'persistent' } } }
+  const ok = await orchSpawnAgent(parent, { model: 'gpt-6.3-astra', reasoning: 'persistent', task: 'watch the deploy' })
+  expect(ok).toContain('child-1')
+  expect(created[0]).toMatchObject({ provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'persistent' })
+  // No effort named: the default, never the mode.
+  await orchSpawnAgent(parent, { model: 'gpt-6.3-astra', task: 'a small thing' })
+  expect(created[1].reasoning).toBe('medium')
+})
+
 const withConduct = (patch: Partial<OrchestrationRules['conduct']>): OrchestrationRules => ({
   ...DEFAULT_RULES,
   conduct: { ...DEFAULT_RULES.conduct, ...patch }
@@ -985,6 +1014,10 @@ it('a recipe row is checked before it is kept: a model some provider serves, an 
   expect(recipePickProblem({ model: 'no-such-model' })).toBe('no provider serves model "no-such-model"')
   expect(recipePickProblem({ model: 'claude-opus-5-5', reasoning: 'ultra' })).toMatch(/^claude-opus-5-5 supports reasoning .*, not "ultra"$/)
   expect(recipePickProblem({ model: 'gpt-6.2-sol', context1m: true })).toBe('gpt-6.2-sol does not offer the 1M context window')
+  // A master's recipe may name persistent for the model that lists it, and for no other.
+  expect(recipePickProblem({ model: 'gpt-6.3-astra', reasoning: 'persistent' })).toBeNull()
+  expect(recipePickProblem({ model: 'gpt-6.2-sol', reasoning: 'persistent' })).toBe('gpt-6.2-sol has no persistent mode: only gpt-6.3-astra does. Pick one of low|medium|high|xhigh|max|ultra, or name gpt-6.3-astra')
+  expect(recipePickProblem({ provider: 'cursor', model: 'auto', reasoning: 'persistent' })).toBe('auto has no persistent mode: only gpt-6.3-astra does. Leave reasoning out, or name gpt-6.3-astra')
 })
 
 it('pendingOf reads requests in order: a later question under an id an earlier answer used is pending (C R8-S2)', () => {

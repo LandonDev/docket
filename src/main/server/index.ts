@@ -29,6 +29,7 @@ import { bindingsStatus } from '@shared/syncStatus'
 import type { CheckoutsList } from '@shared/checkouts'
 import { lifeosAddress } from '@shared/pagePolicy'
 import { networkRefusalOf, refusalCodeOf } from './failureKind'
+import { softRequest, withoutModes } from '@shared/softEfforts'
 import { ClientRequestSchema, type ClientRequest, type CreateSessionReply, type ServerFrame, type ServerPush, type ServerResponse } from '@shared/contract'
 import { hasCreateSteps, runCreateSteps, type ItemFailed } from './createSteps'
 import type { SessionChanges, SessionPage } from '@shared/wire'
@@ -38,6 +39,7 @@ import {
   capabilityRefusal,
   CONTRACT_VERSION,
   HOST_FEATURES,
+  PERSISTENT_FEATURE,
   LOCAL_PRINCIPAL,
   accessCeiling,
   allows,
@@ -4685,7 +4687,8 @@ export async function startServer(
       } catch {
         return
       }
-      const parsed = ClientRequestSchema.safeParse(raw)
+      // An effort a newer client names and this host does not know is read as none given (softEfforts.ts).
+      const parsed = ClientRequestSchema.safeParse(softRequest(raw))
       if (!parsed.success) {
         const id = (raw as { id?: string })?.id
         if (id) sendFrame({ id, ok: false, error: (raw as { method?: unknown })?.method === 'work.reveal' ? REVEAL_INVALID : `bad request: ${parsed.error.message}` })
@@ -5399,7 +5402,8 @@ export async function startServer(
             break
           case 'catalog.exchange':
             peerCatalogs.set(req.params.from, req.params.catalog)
-            sendFrame({ id: req.id, ok: true, result: { catalog: visibleCatalog() } })
+            // A computer that does not know the mode rungs would drop a provider whose row lists one (softEfforts.ts).
+            sendFrame({ id: req.id, ok: true, result: { catalog: hostLinks.offers(req.params.from, PERSISTENT_FEATURE) ? visibleCatalog() : withoutModes(visibleCatalog()) } })
             break
           case 'doctor.get': {
             const live = registry.liveAppVersions()

@@ -376,6 +376,9 @@ private func held(_ title: String, _ more: Int, _ why: BatchEta.HeldBy.Why) -> B
     @Test("says what a time rests on, with the waits it counts") func basis() {
         #expect(EtaWords.basisWords(EtaBasis(from: .estimates, samples: 23, ratio: 1.4), now: NOW, zone: CT) == "From its own estimates, which have run 40% over (23 judged).")
         #expect(EtaWords.basisWords(EtaBasis(from: .estimates, samples: 0), now: NOW, zone: CT) == "From its own estimates, not yet judged against a finished step.")
+        // A persistent turn with no minutes of its own: the time is the end of its day.
+        #expect(EtaWords.basisWords(EtaBasis(from: .history, samples: 40, budget: true), now: NOW, zone: CT) == "A persistent turn may run a day: this is when that day ends.")
+        #expect(EtaWords.basisWords(EtaBasis(from: .history, samples: 40, budget: false), now: NOW, zone: CT) == "From 40 finished steps and threads like it, and its pace so far.")
         #expect(
             EtaWords.basisWords(EtaBasis(from: .history, samples: 412, waits: [EtaWait(kind: .gateQueue, ms: 16 * MIN, ahead: 2)]), now: NOW, zone: CT)
                 == "From hundreds of finished steps and threads like it, and its pace so far. Counts 16 min in the test queue behind 2."

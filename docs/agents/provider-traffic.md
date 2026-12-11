@@ -87,7 +87,8 @@ routed to (aliax-core's `forward`). Two listeners:
 - GPT-6.3 Astra (`gpt-6.3-astra`, 2026-12-11), then GPT-6.2 Sol
   (`gpt-6.2-sol`) and GPT-6.2 Astra (`gpt-6.2-astra`), lead the shared
   Codex catalog. All three offer low through ultra effort and start at
-  medium; the provider default stays GPT-5.6 Sol. The 6.2 rows need Codex
+  medium; 6.3 Astra lists Persistent after Ultra ("Persistent mode" below);
+  the provider default stays GPT-5.6 Sol. The 6.2 rows need Codex
   0.170.0; 6.3 Astra is listed only by Codex 0.177.0 and later, so an
   older install hides it. 6.3 Astra takes text, images and audio, runs a
   272k window in Codex (the API's is 1.05M), or 872k when the thread asks
@@ -207,20 +208,21 @@ routed to (aliax-core's `forward`). Two listeners:
     page in a research tree; reasoning streams its summary alone, a blank
     line between parts (`summaryPartAdded`), as the final item joins them.
   - An item type the driver does not draw (`CODEX_MAPPED_ITEMS`), and an
-    `agentMessage` with `delivery` or `questions` (persistent mode's
-    `send_message_to_user_async`, not yet seen live), is one driver note per
-    type per thread: `[codex] <id>: unmapped item <type>`.
+    `agentMessage` with `questions` or a `delivery` other than `async`, is
+    one driver note per type per thread: `[codex] <id>: unmapped item
+    <type>`. A message sent while the model works (`delivery: "async"`,
+    persistent mode's `send_message_to_user_async`) is an assistant row
+    ("Persistent mode" below, the live turn).
   - A command the model left running to poll later (a `commandExecution`
     that completes with a `processId` and no exit code) holds the harness
     (`DriverHandle.holdsHarness`, read by the sweep and the reclaim) until a
     later call on that process ends with a code; a dispose under one writes
     the `harness` notice "Background command stopped".
-  - Waits for a live 6.3 turn (the one Codex account is out until Mon Dec 14
-    10:04 PM Central): a persistent turn's stream, how
-    `send_message_to_user_async` arrives, whether `processId` marks a live
-    exec session as read here, a generated picture drawn in the row, and
-    the reply to a `localAudio` input. `fixtures/codex/` holds the one real
-    6.3 turn (refused) and one sample of each 0.177.1 item.
+  - Still waits for a live 6.3 turn: whether `processId` marks a live exec
+    session as read here, a generated picture drawn in the row, and the
+    reply to a `localAudio` input. `fixtures/codex/` holds the refused 6.3
+    turn, the one persistent turn that ran (2026-12-11) and one sample of
+    each 0.177.1 item.
 - Vendor rows: Meta's `muse-wonder-1.0` and `muse-spark-1.3` sit in the
   catalog under both the claude and codex harnesses with `vendor: 'meta'`
   (`isMetaModel`) and a native 1,048,576-token window, so
@@ -1675,6 +1677,201 @@ routed to (aliax-core's `forward`). Two listeners:
   burst all adopted (69–91 ms), cold 0.21 s with Starting the CLI at 35 ms,
   and a real low-effort Opus thread streamed its thought (model at 2.7 s,
   the summary at 5.2 s). docs/box.md "Warm start" has the tables.
+
+## Persistent mode
+
+OpenAI shipped it with GPT-6.3 Astra on 2026-12-11: a turn that may work
+for a day, sleep for hours and wake itself. Facts from OpenAI and from the
+0.177.1 CLI are in `.temp-code/reports/oO_aSBTE728f.md` and
+`.temp-code/reports/ktIzHyZId5Sc.md`; this is what Docket does with them.
+
+- **What it is on the wire.** An effort, nothing else: `effort:
+  "persistent"` on `turn/start`. Codex maps it to the Responses API's
+  `disabled`, gives the model `persistent_instructions` and a deadline line
+  from the catalog's `persistent_turn_budget` (86,400 s, renewed every
+  43,200 s), and serves the `clock` tools (`clock.sleep`, 12 h a call at
+  most; `clock.curr_time`). No app-server field, item or notification says
+  the mode, the budget or the deadline; the only sign in the stream is the
+  `sleep {durationMs}` item. Codex ends no turn at its deadline.
+- **One rung.** `persistent` is the last of `REASONING_LEVELS` and the one
+  member of `MODE_RUNGS` (src/shared/catalog.ts): a mode, not a step. Only
+  the `gpt-6.3-astra` row lists it, last. So the Effort select ends in
+  "Persistent" on that model alone, the composer's trigger reads "GPT-6.3
+  Astra Persistent", and every place that names a model's effort says the
+  word with no new part: no switch, chip, badge or id suffix. It is sticky
+  as any effort is: the turns after it run at it until he picks another.
+  A new thread never starts at it by default (`defaultReasoning` is never a
+  mode rung; catalog.test.ts).
+- **A mode rung is off the ladder's order** (`isModeRung`, `stepRungs`):
+  - Nothing is nearest to it and it is nearest to nothing (`nearestRung`,
+    rulesValues.ts): `ultra` asked of a ladder that ends `max, persistent`
+    is `max`.
+  - A thread moved to a model without it takes that model's own default,
+    never ultra or max: `clampReasoning` (shared and the window's twin), a
+    message that names another model or harness (`applyRunSettings`), a
+    model picked in the menu (`tune`), Claude's SDK effort (`claudeEffort`,
+    drivers/claude.ts), Muse (`reasoningEffortOf` sends nothing). A model
+    with no ladder, or one the catalog does not know, never holds it.
+  - A saved rule that names it for a model without it is fitted to that
+    model's default (`fitReasoning`); a master's recipe row is refused at
+    the save (`recipePickProblem`).
+  - Plans' "Build effort" with no model fixed offers the steps alone
+    (PlanSettingsFields.tsx; the phone's `PlanBuild.allLevels`).
+  - A review before a merge runs inside its minutes, so its efforts are
+    its model's steps: the pickers leave the mode out (`reviewEfforts`,
+    lib/reviewScope.ts; the phone's `Reviewers.ladder`) and the host starts
+    a reviewer whose set names it at the model's default (`stepReasoning`,
+    mergeReview.ts).
+  - A probed provider's level that happens to be named `persistent` is not
+    this mode (Antigravity's ladder reads the steps alone).
+- **What Docket gates.** The CLI checks no effort against the model: 0.177.1
+  took `persistent` on GPT-6.2 Sol and an effort named `bogus`, and the
+  server failed each mid-turn. So:
+  - The driver sends it only where the thread's model lists it
+    (`codexEffort`, drivers/codex.ts); on any other model the turn goes at
+    that model's default. `runsPersistent(provider, model, reasoning)` is
+    the one question the driver, the expected times and the long-turn rules
+    ask.
+  - **A subagent runs persistent only by his word.** A model policy's range
+    is over the ladder's steps; the mode is open to `spawn_agent` only when
+    the policy's highest effort names it (Settings, Models: the highest
+    select lists Persistent last; `sliceLadder`, `effortRange`). The spawn
+    table lists it then and not before. A thread is his choice, so
+    `app_start_thread` and his own picker take it on any model that lists
+    it. A master's recipe may name it for that model.
+  - A start that names it where it is not open is refused in plain words,
+    never fitted to a step (`modeRefusal`): a caller that asked for a day
+    must not get minutes. "gpt-6.2-sol has no persistent mode: only
+    gpt-6.3-astra does. Pick one of low|…|ultra, or name gpt-6.3-astra."
+    Where the row of another computer lacks what this one's lists, the line
+    says that computer's app is older.
+  - The bridge's two effort enums are the host's ladder (`REASONING_ENUM`,
+    scripts/app-mcp-bridge.mjs; app-bridge.test.ts holds them equal).
+- **Codex's feature switches.** Read from a scratch 0.177.1
+  (`codex features list`, kept beside the audit's artifacts as
+  `features-list-0.177.1.txt`): `sleep_tool` is stable and on;
+  `defer_current_time_tool` is under development and off, which means the
+  time tool is offered outright, not deferred; `send_message_to_user_async`
+  and `current_time_reminder` are under development and off as features,
+  while the 6.3 row names `clock`, `send_message_to_user_async` and
+  `request_user_input_async` in `experimental_supported_tools`. Features
+  are a thread's (`thread/start` config), not a turn's, so none can be set
+  for a persistent turn alone, and none needs to be: Docket sets neither,
+  and turns off none of them (CODEX_WORK_OFF has no such name). His own
+  `config.toml` with `sleep_tool = false` is left as he wrote it; such a
+  thread cannot sleep.
+- **What a day-long turn changes on the host.**
+  - *The sweep and the warm pool.* A running row is never swept. A turn
+    Codex starts by itself sets the row running (slice B), and a command
+    left to poll holds the harness.
+  - *Stuck and "no output".* The `sleep` item is the `sleeping` phase with
+    `busyWith.until`: the row reads "Waiting 4h", working, never quiet,
+    and the notifier sends no stuck (slice B). The board and the rail read
+    the same row.
+  - *Host lines wait out a sleep* (sessions.ts `sleptLines`, `asleep`,
+    `wake`). The tool's own text in 0.177.1: "The sleep ends early when new
+    input arrives for the active turn", and the binary answers "Sleep
+    interrupted by new input." A host line into the turn is input
+    (`turn/steer`), so a notes reminder or the estimator's ask would wake a
+    model that meant to sleep four hours. While the phase is `sleeping`, a
+    line (`whisper`) is held and goes when the sleep ends, into the turn, or
+    ahead of the next message if the turn ended with the sleep; a line that
+    owns its own life (`whisperLive`: the estimator's ask, a master's
+    standing-rules edit) is not taken, and its sender sends it again. A
+    subagent's report still goes in at once: it is what the thread waits
+    for.
+  - *His message wakes it.* A steer is `turn/steer` with the turn's id, as
+    for any Codex turn; by the tool's text it ends the sleep. Read, not
+    seen: the live script records it (`--steer`).
+  - *His Stop* is `turn/interrupt`, one press. After it a turn that starts
+    by itself is interrupted at once (slice B), the boot ledger and the
+    limit resumer owe the thread nothing, and the effort stays his pick.
+  - *A restart of the host.* The turn is in the `resume_after_boot`
+    ledger; the boot resume starts a fresh harness and one nudge, and that
+    turn goes at `persistent` because the effort is the row's. It is a new
+    turn: Codex gives it a new day, and the expected time counts from it.
+  - *A usage limit.* The stop and the resume are as for any thread
+    (limitResume.ts); the `<continue-run>` turn goes at `persistent`, on
+    the same account or another. `RESUME_CAP` (three a night) can run out
+    on a five-hour window inside one day's run; the thread then waits and
+    says why.
+  - *Compaction.* Codex compacts inside the turn by itself
+    (`contextCompaction`, drawn as any compaction). His Compact press and
+    `/compact` queue as the command and run at the turn's end, which may be
+    a day away; the composer says "Compact queued".
+  - *The first-output watchdog* ends at a send's first output; a long turn
+    never meets it again. *The gateway's deadlines* for a long stream are
+    slice D's (upstream.ts).
+  - *Keep awake* holds a Mac's display while a thread is live, never on
+    battery: a MacBook on battery sleeps under a persistent run.
+  - *The running cap.* A persistent thread holds one running slot for as
+    long as it runs.
+- **Expected times** are in docs/agents/etas.md "A persistent turn": the
+  finish is the thread's own minutes inside the day, else the day's end;
+  asks are twelve hours apart; its lengths teach the model nothing.
+- **Across versions** (src/shared/softEfforts.ts; capabilities.ts
+  `effort.persistent`). An older build's enum lacks the word and refuses
+  the frame or the saved set that carries it. What this build does:
+  - Every host says `effort.persistent` in its hello and its registration.
+  - To one of his computers that does not say it, a catalog and a saved
+    set (rules, thread defaults, plan and review settings) go with the
+    mode rungs left out (`withoutModes`: rulesSync.ts `forPeer`, the
+    `catalog.exchange` answer by `hostLinks.offers`), so the older build
+    reads the rest instead of dropping a whole provider or set.
+  - A start on another computer is checked against that computer's own
+    catalog row, which on an older build lacks the rung: refused in words.
+  - Reading is soft from now on: an effort word this build does not know,
+    in a request's params, a peer's start, a synced set, saved rules or a
+    peer's catalog, is read as none given (`softRequest`,
+    `softEffortFields`, `softEfforts`), so the default stands and nothing
+    throws. The next new rung costs an older build nothing.
+  - **What remains** for a Mac not yet restarted against a newer box: its
+    window reads the box's catalog as sent (the box cannot tell a window's
+    version), so 6.3's Effort select shows one option with no label, and
+    picking it works; a thread list from the box that holds a persistent
+    thread is refused by the old host-side parse where one host reads
+    another's rows (a master's batch across hosts, a move), until it
+    restarts; a set he saved on the new build that names Persistent is
+    answered to an old follower as saved, and that follower keeps its old
+    copy until it restarts. The batch ships the desktop and the box
+    together; restart closes all three.
+- **Proven, and how.** With fixtures and fake handles: the ladder and the
+  mode set (catalog.test.ts), fit and clamp both ways and the refusal words
+  (rules.test.ts, orchestration.test.ts, apptools.test.ts), the picker's
+  rows per model (lib/tcserver/catalog.test.ts, the ModelPicker preview's
+  two fixtures), the policy range (lib/tcserver/rules.test.ts), the bridge
+  parity (app-bridge.test.ts), the driver's effort on the wire
+  (codex-astra.test.ts), restart, limit resume, Stop, model moves and the
+  held host lines (sessions-persistent.test.ts), the expected time
+  (eta/persistent.test.ts, restate.test.ts, host.test.ts), the soft reads
+  (softEfforts.test.ts), the phone's words (`swift test`).
+- **One live turn** (2026-12-11, codex 0.177.1 behind the real gateway,
+  `scripts/e2e-codex-cli-gateway.ts … gpt-6.3-astra:persistent`, once the
+  account had room; its frames, with no account in them, are
+  `drivers/fixtures/codex/turn-astra-persistent-0177.jsonl`, replayed in
+  codex-astra.test.ts). The model was asked to sleep 90 s, say AWAKE while
+  it worked, read the time and end with DONE. What it showed:
+  - `model/list` offers `persistent` on 6.3 Astra, and `turn/start` took it.
+  - **One turn**: one `turn/started`, one `turn/completed` (`completed`),
+    102 s; five sampling calls through the gateway, all 200; no request of
+    the app-server's own; nothing failed at the network across the sleep.
+  - The sleep is one `sleep` item, `durationMs: 90000`, started 6 s in and
+    completed 90.0 s later: the driver's `sleeping` phase and its end.
+  - **The message it sends while it works** (`send_message_to_user_async`)
+    is an `agentMessage` item with `delivery: "async"` and `phase:
+    "final_answer"`, an id that starts `call_`, its text whole at
+    `item/started` and no deltas. The driver draws it as any assistant
+    row; only a delivery not yet seen, or questions on a message, is still
+    written down as a driver note.
+  - The time read (`clock.curr_time`) left no item.
+- **What waits.** The script's `--steer` (does a `turn/steer` end the sleep
+  early, as the tool's text says) and `--stop` (a stop in the sleep ends
+  the turn as interrupted and nothing starts by itself after) cases; a run
+  long enough to meet the 12-hour deadline renewal and a sleep of hours;
+  whether a longer run stays one turn; then, in the app on the box: the
+  wait line drawn during a sleep, the notifier quiet, the thread still
+  running after the idle sweep, the finish column reading the day's end,
+  and the phone's row.
 
 ## Agent apps: versions and updates
 

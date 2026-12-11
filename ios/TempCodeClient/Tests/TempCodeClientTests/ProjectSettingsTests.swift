@@ -161,6 +161,10 @@ private let plansOff = PlanSettings(autoImplement: false, archiveAfterStart: tru
     @Test func `the ladder, the minute choices and the summary`() {
         #expect(Reviewers.ladder(provider: .codex, model: "gpt-6.1-sol", catalog: catalog) == [.low, .medium, .high, .xhigh, .max])
         #expect(Reviewers.ladder(provider: .codex, model: "nope", catalog: catalog).isEmpty)
+        // A review runs inside its minutes: Persistent is never one of its efforts, on the model that lists it.
+        let astra: Catalog = ["codex": ProviderInfo(id: .codex, label: "Codex", models: [model("gpt-6.3-astra", "GPT-6.3 Astra", [.low, .ultra, .persistent])], defaultModel: "gpt-6.3-astra", experimental: nil)]
+        #expect(Reviewers.ladder(provider: .codex, model: "gpt-6.3-astra", catalog: astra) == [.low, .ultra])
+        #expect(PlanBuild.ladder(model: "gpt-6.3-astra", catalog: astra) == [.low, .ultra, .persistent])
         #expect(Reviewers.minuteChoices(current: 20) == [5, 10, 15, 20, 30, 60, 120, 240])
         #expect(Reviewers.minuteChoices(current: 15) == Reviewers.minutePresets)
         #expect(Reviewers.summary(ReviewDraft.defaults, catalog: catalog) == "Off")

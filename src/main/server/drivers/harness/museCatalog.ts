@@ -1,11 +1,11 @@
-import type { ModelInfo, Reasoning } from '@shared/catalog'
+import type { ModelInfo, StepRung } from '@shared/catalog'
 import type { ModelCatalogEntry, ModelListResult, ReasoningEffort } from '@muse-code/sdk/dist/src/msp'
 import { spawnMuseHost } from './museHost'
 
 /** The shared ladder; Muse's `none` is dropped (Meta's provider rejects it)
  *  and `minimal` until the ladder carries it. */
 const LADDER: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']
-const onLadder = (tier: ReasoningEffort | string): tier is Reasoning => LADDER.includes(tier)
+const onLadder = (tier: ReasoningEffort | string): tier is StepRung => LADDER.includes(tier)
 
 /** `variants` is the whole ladder; `reasoningEffortVariants` only the
  *  described tiers (spark-1.2 describes xhigh alone of its five), so it is

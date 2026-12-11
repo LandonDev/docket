@@ -121,9 +121,10 @@ export async function turnInput(text: string, attachments: Attachment[] = []): P
 }
 
 /** Our ladder is Muse's less `none` (refused by Meta's provider); a level
- *  the ladder lacks is not sent, so the session's own default applies. */
+ *  the ladder lacks is not sent, so the session's own default applies.
+ *  `persistent` is Codex's mode, not a level of Muse's: never sent. */
 export function reasoningEffortOf(reasoning: Reasoning | undefined): ReasoningEffort | undefined {
-  return reasoning
+  return reasoning === 'persistent' ? undefined : reasoning
 }
 
 // ── items → harness events ──────────────────────────────────────────

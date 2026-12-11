@@ -205,8 +205,9 @@ public enum Reviewers {
     }
 
     /// The ladder of the chosen model from the catalog, empty when unknown.
+    /// A review runs inside its minutes: its efforts are the model's steps, never Persistent (a turn that may work a day).
     public static func ladder(provider: ProviderId, model: String, catalog: Catalog?) -> [Reasoning] {
-        catalog?[provider.rawValue]?.models.first { $0.id == model }?.reasoning ?? []
+        (catalog?[provider.rawValue]?.models.first { $0.id == model }?.reasoning ?? []).filter { $0 != .persistent }
     }
 
     /// The model's own default effort, when the catalog knows it.
@@ -391,6 +392,7 @@ extension Reasoning {
         case .xhigh: "Extra high"
         case .max: "Max"
         case .ultra: "Ultra"
+        case .persistent: "Persistent"
         case .unknown(let value): value
         }
     }
@@ -434,6 +436,8 @@ public enum PlanBuild {
         return options
     }
 
+    /// The steps every model can be fitted to. Persistent is a mode only a model that lists it offers
+    /// (the desktop's PlanSettingsFields leaves it out too), so it is in a fixed model's own ladder alone.
     public static let allLevels: [Reasoning] = [.low, .medium, .high, .xhigh, .max, .ultra]
 
     /// The ladder of a fixed model; all six levels when none is fixed or the

@@ -252,3 +252,15 @@ it('a question nobody answers stays open: only an answer or the turn ending clos
     vi.useRealTimers()
   }
 })
+
+it("the SDK's effort: Codex's end rungs clamp, and persistent takes the model's default, never max", async () => {
+  const { claudeEffort } = await import('./claude')
+  expect(claudeEffort('claude', 'claude-opus-5-5', 'high')).toBe('high')
+  expect(claudeEffort('claude', 'claude-opus-5-5', 'ultra')).toBe('max')
+  expect(claudeEffort('claude', 'claude-opus-5-5', 'minimal')).toBe('low')
+  const own = CATALOG.claude.models.find((m) => m.id === 'claude-opus-5-5')!.defaultReasoning
+  expect(claudeEffort('claude', 'claude-opus-5-5', 'persistent')).toBe(own)
+  expect(claudeEffort('claude', 'claude-opus-5-5', 'persistent')).not.toBe('max')
+  // A model the catalog does not know.
+  expect(claudeEffort('claude', 'claude-next', 'persistent')).toBe('medium')
+})

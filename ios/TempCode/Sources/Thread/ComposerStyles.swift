@@ -255,6 +255,7 @@ extension Reasoning {
         case .xhigh: "Extra high"
         case .max: "Max"
         case .ultra: "Ultra"
+        case .persistent: "Persistent"
         case .unknown(let value): ComposerModel.effortWord(value)
         }
     }

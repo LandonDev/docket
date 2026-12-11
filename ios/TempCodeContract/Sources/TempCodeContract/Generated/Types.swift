@@ -3037,14 +3037,16 @@ public struct EtaBasis: Codable, Hashable, Sendable {
     public let waits: [EtaWait]?
     public let noLimit: Int?
     public let agents: Agents?
+    public let budget: Bool?
 
-    public init(from: From, samples: Int, ratio: Double? = nil, waits: [EtaWait]? = nil, noLimit: Int? = nil, agents: Agents? = nil) {
+    public init(from: From, samples: Int, ratio: Double? = nil, waits: [EtaWait]? = nil, noLimit: Int? = nil, agents: Agents? = nil, budget: Bool? = nil) {
         self.from = from
         self.samples = samples
         self.ratio = ratio
         self.waits = waits
         self.noLimit = noLimit
         self.agents = agents
+        self.budget = budget
     }
 }
 
@@ -3906,6 +3908,7 @@ public struct PlanSettings: Codable, Hashable, Sendable {
         case xhigh
         case max
         case ultra
+        case persistent
         /// A value this build does not know; `rawValue` keeps it.
         case unknown(String)
 
@@ -3919,6 +3922,7 @@ public struct PlanSettings: Codable, Hashable, Sendable {
             case "xhigh": self = .xhigh
             case "max": self = .max
             case "ultra": self = .ultra
+            case "persistent": self = .persistent
             default: self = .unknown(rawValue)
             }
         }
@@ -3933,6 +3937,7 @@ public struct PlanSettings: Codable, Hashable, Sendable {
             case .xhigh: "xhigh"
             case .max: "max"
             case .ultra: "ultra"
+            case .persistent: "persistent"
             case .unknown(let value): value
             }
         }

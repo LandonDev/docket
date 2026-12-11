@@ -289,10 +289,13 @@ public enum EtaWords {
         }
     }
 
+    /// What a persistent turn's time rests on where the thread gave no minutes inside its day.
+    public static let persistentBasis = "A persistent turn may run a day: this is when that day ends."
+
     /// What a time rests on, in one or two plain sentences for the hover: "From its last 12 runs."
     public static func basisWords(_ basis: EtaBasis, now: Int, zone: TimeZone = .autoupdatingCurrent) -> String {
         let n = basis.samples
-        let first: String
+        var first: String
         switch basis.from {
         case .estimates:
             let r = basis.ratio ?? 1
@@ -304,6 +307,8 @@ public enum EtaWords {
         default:
             first = n > 0 ? "From \(n >= 100 ? "hundreds of" : "\(n)") finished \(n == 1 ? "step" : "steps and threads") like it, and its pace so far." : "From its pace so far."
         }
+        // The end of the day a persistent turn may run, not a reading of the work left (the desktop's PERSISTENT_BASIS).
+        if basis.budget == true { first = persistentBasis }
         let waits = (basis.waits ?? []).filter { $0.ms >= min || ($0.until ?? 0) != 0 }.map { waitWords($0, now, zone) }.filter { !$0.isEmpty }
         let counted = waits.isEmpty ? first : "\(first) Counts \(waits.joined(separator: ", "))."
         return (basis.noLimit ?? 0) != 0 ? "\(counted) Its review has no round limit, so it may run well past this." : counted

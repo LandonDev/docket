@@ -1,14 +1,21 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   CATALOG,
+  MODE_RUNGS,
+  REASONING_LEVELS,
+  clampReasoning,
   compareVersions,
   isMetaModel,
+  isModeRung,
   modelInfo,
   resolveModel,
   runnableHere,
+  runsPersistent,
   setInstalledCodexVersion,
   largeWindowOf,
   offersWiderWindow,
+  stepReasoning,
+  stepRungs,
   supportsContext1m,
   visibleCatalog
 } from './catalog'
@@ -67,7 +74,7 @@ describe('gpt-6.3-astra', () => {
   it('routes to Codex from another provider with the full ladder, default medium, listed from codex 0.177.0', () => {
     const model = modelInfo('codex', 'gpt-6.3-astra')!
     expect(model.label).toBe('GPT-6.3 Astra')
-    expect(model.reasoning).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+    expect(model.reasoning).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
     expect(model.defaultReasoning).toBe('medium')
     expect(resolveModel('claude', 'gpt-6.3-astra')).toEqual({ provider: 'codex', model: 'gpt-6.3-astra' })
     expect(resolveModel('codex', 'gpt-6.3-astra')).toEqual({ provider: 'codex', model: 'gpt-6.3-astra' })
@@ -91,6 +98,51 @@ describe('gpt-6.3-astra', () => {
     setInstalledCodexVersion('0.176.9')
     expect(largeWindowOf('codex', 'gpt-6.3-astra')).toBeNull()
     setInstalledCodexVersion(null)
+  })
+})
+
+describe('persistent mode', () => {
+  it('is the last rung of the shared ladder and the one mode rung', () => {
+    expect(REASONING_LEVELS[REASONING_LEVELS.length - 1]).toBe('persistent')
+    expect(REASONING_LEVELS[REASONING_LEVELS.length - 2]).toBe('ultra')
+    expect([...MODE_RUNGS]).toEqual(['persistent'])
+    expect(isModeRung('persistent')).toBe(true)
+    expect(isModeRung('ultra')).toBe(false)
+    expect(isModeRung(undefined)).toBe(false)
+    expect(stepRungs(REASONING_LEVELS)).toEqual(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+  })
+
+  it('is listed by GPT-6.3 Astra alone, last, and is never a default', () => {
+    const rows = Object.values(CATALOG).flatMap((p) => p.models.map((m) => ({ provider: p.id, ...m })))
+    expect(rows.filter((m) => m.reasoning.includes('persistent')).map((m) => `${m.provider}:${m.id}`)).toEqual(['codex:gpt-6.3-astra'])
+    const astra = modelInfo('codex', 'gpt-6.3-astra')!
+    expect(astra.reasoning[astra.reasoning.length - 1]).toBe('persistent')
+    expect(rows.filter((m) => isModeRung(m.defaultReasoning))).toEqual([])
+  })
+
+  it('a thread moved off a persistent model takes the new model\'s default, never its top rung', () => {
+    expect(clampReasoning('codex', 'gpt-6.3-astra', 'persistent')).toBe('persistent')
+    expect(clampReasoning('codex', 'gpt-6.2-sol', 'persistent')).toBe('medium')
+    expect(clampReasoning('codex', 'gpt-5.5', 'persistent')).toBe(modelInfo('codex', 'gpt-5.5')!.defaultReasoning)
+    expect(clampReasoning('claude', 'claude-opus-5-5', 'persistent')).toBe(modelInfo('claude', 'claude-opus-5-5')!.defaultReasoning)
+    // No ladder, or a model the catalog does not know: a step is kept as asked, a mode never is.
+    expect(clampReasoning('cursor', 'auto', 'persistent')).toBe('medium')
+    expect(clampReasoning('cursor', 'auto', 'high')).toBe('high')
+    expect(clampReasoning('codex', 'no-such-model', 'persistent')).toBe('medium')
+  })
+
+  it('work that runs inside its minutes takes a step: the model default in place of the mode, on the very model that lists it', () => {
+    expect(stepReasoning('codex', 'gpt-6.3-astra', 'persistent')).toBe('medium')
+    expect(stepReasoning('codex', 'gpt-6.3-astra', 'ultra')).toBe('ultra')
+    expect(stepReasoning('codex', 'no-such-model', 'persistent')).toBe('medium')
+  })
+
+  it('a thread runs persistent only on a model that lists the rung', () => {
+    expect(runsPersistent('codex', 'gpt-6.3-astra', 'persistent')).toBe(true)
+    expect(runsPersistent('codex', 'gpt-6.3-astra', 'ultra')).toBe(false)
+    expect(runsPersistent('codex', 'gpt-6.2-sol', 'persistent')).toBe(false)
+    expect(runsPersistent('claude', 'claude-opus-5-5', 'persistent')).toBe(false)
+    expect(runsPersistent('codex', null, 'persistent')).toBe(false)
   })
 })
 

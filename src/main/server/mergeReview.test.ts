@@ -364,6 +364,17 @@ describe('merge_branch without a review', () => {
 })
 
 describe('merge_branch under review', () => {
+  it('a reviewer never runs at persistent: a set that names it reviews at the model default', async () => {
+    reg.setReview({ ...ON, provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'persistent' })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git: fakeGit().git })
+    const impl = reg.add({ cwd: '/wt' })
+    reg.append(impl.id, { type: 'user-text', text: 'Build the thing.' })
+    const pending = reviews.mergeBranch(impl, {})
+    await tick()
+    expect(reg.reviewer()).toMatchObject({ provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'medium' })
+    void pending.catch(() => undefined)
+  })
+
   it('sends the reviewer the diff against the merge-base, the commits, the files and the brief', async () => {
     reg.setReview(ON)
     const { git, bundle, made } = fakeGit()

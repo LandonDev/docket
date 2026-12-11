@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Attachment, LimitWindow, PermissionPolicy, SessionMeta, SessionStatus } from '@shared/events'
 import { limitField } from '../limitText'
-import { isMetaModel, largeWindowOf, type ProviderId, type Reasoning } from '@shared/catalog'
+import { clampReasoning, isMetaModel, isModeRung, largeWindowOf, type ProviderId, type Reasoning } from '@shared/catalog'
 import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
 import { SendStoodDown, SteerUncertain } from './types'
 import { harnessEnv, resolveBinary } from './binaries'
@@ -78,7 +78,18 @@ const EFFORT: Record<Reasoning, string> = {
   high: 'high',
   xhigh: 'xhigh',
   max: 'max',
-  ultra: 'ultra'
+  ultra: 'ultra',
+  persistent: 'persistent'
+}
+
+/**
+ * The effort a turn is sent at. `persistent` (a turn that may work a day, sleep and wake itself:
+ * docs/agents/provider-traffic.md "Persistent mode") goes only to a model whose row lists it. Codex checks no
+ * effort against the model (0.177.1 took `persistent` on GPT-6.2 Sol and an effort named `bogus`, and the server
+ * failed each mid-turn), so the app does: on any other model the turn goes at that model's own default.
+ */
+export function codexEffort(session: Pick<SessionMeta, 'provider' | 'model' | 'reasoning'>): string {
+  return EFFORT[isModeRung(session.reasoning) ? clampReasoning(session.provider, session.model, session.reasoning) : session.reasoning]
 }
 
 export type CodexComputerImages = 'parts' | 'steer' | 'view' | 'none'
@@ -1223,8 +1234,11 @@ export const codexDriver: HarnessDriver = {
           ctx.mark?.('first-content')
           const item = (params.item ?? {}) as Item
           if (!CODEX_MAPPED_ITEMS.has(String(item.type))) noteUnmapped(`item ${String(item.type)}`)
-          // A message the model sends while it works on (persistent mode's `send_message_to_user_async`, not yet seen live).
-          else if (item.type === 'agentMessage' && (item.delivery != null || (Array.isArray(item.questions) && item.questions.length)))
+          // A message the model sends while it works on (persistent mode's `send_message_to_user_async`) is an
+          // agentMessage with `delivery: "async"`, its text whole at its start and no deltas (the live turn of
+          // 2026-12-11, fixtures/codex/turn-astra-persistent-0177.jsonl): an assistant row like any other. Another
+          // delivery, or questions on a message, has not been seen and is written down.
+          else if (item.type === 'agentMessage' && ((item.delivery != null && item.delivery !== 'async') || (Array.isArray(item.questions) && item.questions.length)))
             noteUnmapped(`agentMessage delivery=${String(item.delivery)} questions=${Array.isArray(item.questions) ? item.questions.length : 0}`)
           if (method === 'item/started') itemStarted(item)
           else itemCompleted(item)
@@ -1854,7 +1868,7 @@ export const codexDriver: HarnessDriver = {
           const started = conn.request('turn/start', {
             threadId,
             input,
-            effort: EFFORT[tune.reasoning],
+            effort: codexEffort({ provider: session.provider, model: session.model, reasoning: tune.reasoning }),
             // Sent only when it moved from what the thread holds: null puts the standard tier back.
             ...(tierMoved ? { serviceTier: tier } : {}),
             ...(steerId ? { clientUserMessageId: steerId } : {})

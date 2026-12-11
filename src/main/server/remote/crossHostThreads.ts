@@ -1,3 +1,4 @@
+import { softEffortFields } from '@shared/softEfforts'
 import { randomUUID } from 'node:crypto'
 import type { ManagedBy } from '@shared/computerKind'
 import { nanoid } from 'nanoid'
@@ -784,7 +785,8 @@ export class CrossHostThreads {
     const args = params.args as Record<string, unknown>
     switch (method) {
       case 'thread.start': {
-        const start = ThreadStartArgsSchema.parse(args)
+        // An effort a newer host names and this one does not know: the model's own default (softEfforts.ts).
+        const start = ThreadStartArgsSchema.parse(softEffortFields(args))
         // Work's asks that start nothing (contract-crosshost.ts).
         if (start.work?.kind === 'probe') {
           const answer = this.workProbe(start.work, start.workRoot)

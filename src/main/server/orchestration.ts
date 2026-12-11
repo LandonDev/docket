@@ -18,6 +18,7 @@ import {
   AGENT_TYPES,
   CATALOG,
   REASONING_LEVELS,
+  isModeRung,
   modelInfo,
   offeredProviders,
   resolveModel,
@@ -30,6 +31,7 @@ import {
 import {
   DEFAULT_RULES,
   fitReasoning,
+  modeRefusal,
   sliceLadder,
   mergeThreadRules,
   modelApproved,
@@ -186,7 +188,8 @@ export function recipePickProblem(pick: RolePick): string | null {
   const routed = resolveModel(pick.provider ?? 'claude', pick.model)
   const info = modelInfo(routed.provider, routed.model)
   if (!info) return hostServing(pick.model) ? null : `no provider serves model "${pick.model}"`
-  if (pick.reasoning && info.reasoning.length && !info.reasoning.includes(pick.reasoning)) return `${routed.model} supports reasoning ${info.reasoning.join('|')}, not "${pick.reasoning}"`
+  if (pick.reasoning && !info.reasoning.includes(pick.reasoning) && (info.reasoning.length || isModeRung(pick.reasoning)))
+    return modeRefusal(routed.model, pick.reasoning, info.reasoning)?.replace(/\.$/, '') ?? `${routed.model} supports reasoning ${info.reasoning.join('|')}, not "${pick.reasoning}"`
   if (pick.context1m && !supportsContext1m(routed.provider, routed.model, info)) return `${routed.model} does not offer the 1M context window`
   return null
 }
@@ -1142,6 +1145,9 @@ export function resolveSpawnSpecs(
     if (spec.context1m && !supportsContext1m(target.provider, target.model, info)) {
       return `refused: ${where(i)}${target.model} does not offer the 1M context window — only Claude models do. Spawn it without context1m, or pick a model marked +1m. ${approvedTable(rules, role)}`
     }
+    // A mode asked for where it is not open is refused, never fitted: the caller meant a day-long turn.
+    const mode = modeRefusal(target.model, spec.reasoning, info?.reasoning ?? [], sliceLadder(rules, target.provider, target.model, info?.reasoning ?? []))
+    if (mode) return `refused: ${where(i)}${mode}`
     resolved.push({
       provider: target.provider,
       model: target.model,
