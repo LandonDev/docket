@@ -2823,7 +2823,8 @@ class SessionStore {
           break;
         }
         const socket = this.socketOf(entry);
-        if (entry.held && entry.heldOn === socket) break;
+        // Held already, or caught up on this socket (a late push after the ask its wait fell back to).
+        if ((entry.held && entry.heldOn === socket) || entry.caughtUp === socket) break;
         entry.held = [];
         entry.heldOn = socket;
         entry.resyncAt = undefined;

@@ -10,6 +10,7 @@ class FakeLink implements Link {
   calls: { method: string; params: unknown; resolve: (v: unknown) => void; reject: (e: Error) => void }[] = [];
   /** A local socket keeps subscribe and fetch apart; a remote one asks for both at once. */
   constructor(readonly profile: "local" | "remote" = "local") {}
+  private firstOpenListeners = new Set<() => void>();
   private openListeners = new Set<() => void>();
   private closeListeners = new Set<() => void>();
   request<T>(method: string, params?: unknown): Promise<T> {
@@ -20,9 +21,10 @@ class FakeLink implements Link {
   onPush(_l: (push: ServerPush) => void): () => void {
     return () => undefined;
   }
-  onOpen(l: () => void): () => void {
-    this.openListeners.add(l);
-    return () => this.openListeners.delete(l);
+  onOpen(l: () => void, options?: { first?: boolean }): () => void {
+    const listeners = options?.first ? this.firstOpenListeners : this.openListeners;
+    listeners.add(l);
+    return () => listeners.delete(l);
   }
   onClose(l: () => void): () => void {
     this.closeListeners.add(l);
@@ -31,7 +33,7 @@ class FakeLink implements Link {
   /** A replacement session came up. */
   reopen(): void {
     this.connected = true;
-    for (const l of this.openListeners) l();
+    for (const l of [...this.firstOpenListeners, ...this.openListeners]) l();
   }
   drop(): void {
     this.connected = false;
@@ -281,6 +283,27 @@ describe("Subscriptions", () => {
     link.answer("session.events", { rows: [row(8)], moreBefore: false, moreAfter: false, reset: false, subscribed: true });
     await p;
     expect(a.log).toEqual(["begin", "page reset=false rows=8", "end"]);
+  });
+
+  it("a swap of routes (a new socket, no close between): the first open listener's resume takes the pushed page", async () => {
+    const link = new FakeLink("remote");
+    const asked: [string, number][] = [];
+    const page = { rows: [row(8)], moreBefore: false, moreAfter: false, reset: false, subscribed: true };
+    const subs = new Subscriptions(link);
+    const a = owner(7);
+    subs.add("s1", a.handlers);
+    void subs.resume("s1");
+    await flush();
+    link.answer("session.events", { rows: [], moreBefore: false, moreAfter: false, reset: false, subscribed: true });
+    await flush();
+    expect(subs.isLive("s1")).toBe(true);
+    Object.assign(link, { given: (id: string, after: number) => (asked.push([id, after]), Promise.resolve(page)) });
+    let resumed: Promise<void> | undefined;
+    link.onOpen(() => (resumed = subs.resume("s1")), { first: true });
+    link.reopen();
+    await resumed;
+    expect(asked).toEqual([["s1", 7]]);
+    expect(subs.isLive("s1")).toBe(true);
   });
 
   it("a cold open never waits for a pushed page", async () => {

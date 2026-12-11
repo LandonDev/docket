@@ -79,8 +79,9 @@ const mirrorHydrated = launchRead.then(({ snapshot, mirror }) => {
     hydrateFromLaunchSnapshot(snapshot, windowSlot());
     performance.mark("tc:launch-mirror");
     performance.measure("tc:launch-mirror", "tc:launch-mirror:start", "tc:launch-mirror");
-    // Their panes' chunks, while main is idle: the first render waits for them (bounded), never a skeleton.
-    return paintsFromLaunch() ? launchPanesReady(snapshot, windowSlot()) : undefined;
+    // Their panes' chunks, while main is idle: the first render waits for them (bounded), never a skeleton. Boxed,
+    // so the boot workspace's read goes beside them, not after.
+    return { panes: paintsFromLaunch() ? launchPanesReady(snapshot, windowSlot()) : undefined };
   } finally {
     // Nothing to paint without the server: main loads its half now rather than wait for a frame.
     if (!paintsFromLaunch()) sendLaunchFirstPaint();
@@ -160,7 +161,7 @@ void listen("persist_requested", () => {
 // a failed install relaunches the old build with the marker still set.
 const runningVersion = getVersion().catch(() => "");
 
-const bootRead = mirrorHydrated.then(async (panes) => {
+const bootRead = mirrorHydrated.then(async ({ panes }) => {
   const boot = await loadBootWorkspace();
   await panes;
   return boot;

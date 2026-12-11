@@ -122,7 +122,9 @@ export class Subscriptions {
     private readonly timer: (ms: number) => Promise<void> = realTimer,
   ) {
     this.detach = [
-      link.onOpen(() => this.live.clear()),
+      // First, so a swap of routes (a new socket with no close between) has no subscription of the old one when the
+      // store's open replays the shown thread.
+      link.onOpen(() => this.live.clear(), { first: true }),
       link.onClose(() => this.live.clear()),
     ];
   }
