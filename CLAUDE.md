@@ -110,11 +110,11 @@ Read the file a task touches before changing that subject.
 - **Code-only updates** — a green commit's `out/` in the owner's Mac app in minutes, no signed
   bundle: release.ts packs it after the tag and the push (scripts/code-pack.ts, the base stamp
   `out/code-base.json`), the box offers it over the peer link (server/codeOffer.ts), the Mac takes it
-  from the one host its setting names, over TLS, checks and stages it under `<userData>/code/`
-  (server/codeUpdates.ts) and warms its compile cache (codeWarm.ts); it runs only after his Restart, on one trial that boot.js itself judges,
+  from the host its setting names, over TLS, checks and stages it under `<userData>/code/`
+  (server/codeUpdates.ts) and warms its compile cache (codeWarm.ts); it runs after his Restart alone, on one trial boot.js judges,
   else the bundle's code (src/main/codeChoice.ts; boot.ts shares no module with index.ts). Paths go
   through `appRoot()`, never `app.getAppPath()` or `__dirname`, and every `app.relaunch` names its arguments
-  (codePaths.test.ts). A base that differs needs a full release.
+  (codePaths.test.ts). Another base needs a full release.
   [docs/agents/code-only-updates.md](docs/agents/code-only-updates.md)
 - **A new thread's access and model** — his New threads set on every start path, one rule a side:
   `newThreadPermission` (src/shared/defaults.ts), `newThreadAccess` and `withNewThreadModel`
@@ -133,9 +133,9 @@ Read the file a task touches before changing that subject.
   old name (src/main/dataMove.ts). [docs/agents/docket-data-move.md](docs/agents/docket-data-move.md)
 - **Settings** — one home per setting. `lib/settings/map.ts` names rows for search, reveal and map tests. Sync is the
   Computers place's Sync view (surfaces/computers/SyncView.tsx), not a page.
-  `useSaved` handles feedback and `parts/hostRpc.ts` sends requests to the named computer. Another computer's page and
+  `useSaved` gives feedback; `parts/hostRpc.ts` asks the named computer. Another computer's page and
   the VM's open in the Computers place (`inComputersPlace`, surfaces/computers/ComputerDetail.tsx).
-  Run the two-instance proof with `bun run journeys --only J-computers`. [docs/agents/settings.md](docs/agents/settings.md)
+  The two-instance proof: `bun run journeys --only J-computers`. [docs/agents/settings.md](docs/agents/settings.md)
 - **UI standard** — docs/DESIGN.md wins every conflict; Kobra on Base UI under
   src/renderer/src/components/ui, mapped in components/README.md; guards in
   src/renderer/src/lib; a time he reads is `clockTime`/`clockWords`, 12-hour from an instant (lib/clockGuard.test.ts). Typecheck, run touched tests; `ui:preview` for parts (sweep:
@@ -162,15 +162,14 @@ Read the file a task touches before changing that subject.
 - **Launch mirror** — the rail paints from session summaries in the app
   database (src/main/server/launchMirror.ts), frame one from
   `launch-snapshot.json`. [docs/agents/launch-mirror.md](docs/agents/launch-mirror.md)
-- **Provider traffic** — every Claude and Codex child goes through the loopback
+- **Provider traffic** — every Claude and Codex child uses the loopback
   gateway (gateway.ts, gatewayCore.ts, a utility process). A sync push
   adding a profile rebuilds routing and the gateway before the reply.
-  The guide covers routing by
-  headroom, usage resets, threads resuming (limitResume.ts), the limits strip (limitStrip.ts), Meta keys, failure kinds (failureKind.ts),
-  compaction (compaction.ts), wait words, warm harnesses, agent apps' versions, updates and
-  own updaters off (src/shared/agentApps.ts, `updatePlan`), launches held while one installs
-  (installGate.ts), afar (heldUpdate.ts), the version each thread started on (`sessions.app_version`), GPT-6.2 Sol and Astra
-  (defaults unchanged), the request shape trace, the codex
+  It covers routing by headroom, usage resets, threads resuming (limitResume.ts), the limits strip (limitStrip.ts), Meta keys, failure kinds (failureKind.ts),
+  compaction (compaction.ts), wait words, warm harnesses, agent apps' versions, updates, their
+  own updaters off (src/shared/agentApps.ts, `updatePlan`), launches held during an install
+  (installGate.ts), afar (heldUpdate.ts), each thread's starting version (`sessions.app_version`), GPT-6.2 Sol and Astra
+  (defaults unchanged), the request shape trace, codex's
   model-metadata wait. [docs/agents/provider-traffic.md](docs/agents/provider-traffic.md)
 - **The app bridge** — scripts/app-mcp-bridge.mjs, the app tools of Codex, Muse and Antigravity, served in
   process over loopback HTTP (appMcpHttp.ts, `httpRefusal`; the child is Codex's and Muse's fallback,
@@ -184,16 +183,16 @@ Read the file a task touches before changing that subject.
 - **Muse Code** — provider `muse`, one `muse serve` per thread over the Muse
   Session Protocol (src/main/server/drivers/muse.ts), config dirs per account
   and skills scope. [docs/agents/muse-code.md](docs/agents/muse-code.md)
-- **Antigravity** — provider `antigravity`: Google's unmodified `agy acp` per thread over ACP; agy holds the
-  Google token and Docket never reads, syncs or logs it. Hidden until `agy` is installed and signed in on
-  that host (`antigravityOffered`, src/shared/antigravity.ts; `offeredProviders`); aliax-core's `antigravity`
-  rows hold no secret (`NoSecretError`). The driver (drivers/antigravity.ts, harness/antigravityEngine.ts) takes
-  no gateway lane; fixtures per agy version, played by harness/antigravityFakeAcp.mjs. Sign-in is agy's own
+- **Antigravity** — provider `antigravity`: Google's own `agy acp` per thread over ACP; agy holds the
+  Google token, which Docket never reads, syncs or logs. Hidden until `agy` is installed and signed in on
+  the host (`antigravityOffered`, src/shared/antigravity.ts; `offeredProviders`); aliax-core's `antigravity`
+  rows hold no secret (`NoSecretError`). The driver (drivers/antigravity.ts, harness/antigravityEngine.ts) skips
+  the gateway; fixtures per agy version, played by harness/antigravityFakeAcp.mjs. Sign-in is agy's own
   `--login` (server/antigravitySignIn.ts). A thread holds its Google account; failover (`limits.agySwitch`)
   never moves a pin (`chooseAccount`). Work threads run fenced (antigravityWork.ts). Its checklist counts as
   `update_plan` (`planItems`); a host line is a steer (`whisper`); a background command holds `watching`.
   agy's `invoke_subagent` and `ask_question` are refused (`agyHooksJson`): it asks through the bridge's
-  `ask_user_question`; subagent frames make no rows (`isSubagentCall`); a mid-stream 400 goes on in a fresh
+  `ask_user_question`; subagent frames add no rows (`isSubagentCall`); a mid-stream 400 goes on in a fresh
   session (`AGY_FRESH_SESSION`); answers cut at 40 KB (`capToolResult`).
   [docs/agents/antigravity.md](docs/agents/antigravity.md)
 - **The giver** — `give`, `device` (devices/), setup's checklist (shared/setupRun.ts); from nothing: `scripts/install/`,
@@ -201,26 +200,25 @@ Read the file a task touches before changing that subject.
   gh sign-in (server/hostTools.ts). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
 - **Several computers** — his Macs, PCs and the box as hosts. The hardware stamp (src/main/hardwareId.ts, `peer.register`,
   `peers.hardware.<envId>`): reported; refused only behind the box's `peers.identity.enforce` (off):
-  calls made as a computer its link is not (`BOUND_PEER_METHODS`, remote/peerBound.ts; `tc-local identity.*`). A copied Mac runs `scripts/mac/start-fresh.sh` before it opens. A copy asks before its data opens: its own
+  calls as a computer its link is not (`BOUND_PEER_METHODS`, remote/peerBound.ts; `tc-local identity.*`). A copied Mac runs `scripts/mac/start-fresh.sh` before it opens. A copy asks before its data opens: its own
   (the copy set aside, freshMove.ts) or Quit; a replace waits for his Allow (copyChoice.ts).
-  `mac` is the thread's own Mac, else placement's pick, never a PC; placement (`pickHost`,
+  `mac` is the thread's Mac, else placement's pick, never a PC; placement (`pickHost`,
   server/placement.ts) takes his own computers by `needs` (`mac`, `windows`, `linux`), his order and a free slot, `any` this host too, never a given or managed one, and
-  says why (`placed`, `list_hosts`; computer/chooseMac.ts for a box thread with no Mac); a thread on one of his computers starts threads on another via the box (`thread.forward`, remote/threadForward.ts, shared/forwarding.ts) and runs commands there (`bridge.forward`, remote/bridgeForward.ts; the target's policy for the asker); moves one between any two, the box relaying and keeping none (`session.move`, both ends by `mayAct`, shared/moving.ts; `move_thread`); his order of computers and release Mac
-  (`hosts.order`, `hosts.releaseMac`, on the box: rulesSync kind `hosts`; remote/hostComputers.ts; "his own" is `ownComputer`). One name a computer, kept on it: `host.name`, else its Computer Name or hostname
+  says why (`placed`, `list_hosts`; computer/chooseMac.ts for a box thread with no Mac); a thread on one of his computers starts threads on another through the box (`thread.forward`, remote/threadForward.ts, shared/forwarding.ts) and runs commands there (`bridge.forward`, remote/bridgeForward.ts; the target's policy for the asker); moves one between any two, the box relaying, keeping none (`session.move`, both ends by `mayAct`, shared/moving.ts; `move_thread`); his order of computers and release Mac
+  (`hosts.order`, `hosts.releaseMac`, on the box: rulesSync kind `hosts`; remote/hostComputers.ts; "his own" is `ownComputer`). One name per computer, kept there: `host.name`, else its Computer Name or hostname
   (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). Between Macs the box relays a workspace preamble (never to a managed one), memory nudges, harness
-  config newest file wins (harnessSync.ts, the giver's Take; a home each, peerHomes.ts) and a Mac's publish (`release.announce`); backups carry `mac-<short id>` (`shortEnvId`). A computer's kind (giver, own, given,
+  config (newest file wins ; harnessSync.ts, the giver's Take; a home each, peerHomes.ts) and a Mac's publish (`release.announce`); backups carry `mac-<short id>` (`shortEnvId`). A computer's kind (giver, own, given,
   managed) is on the box's binding, set only by `devices.kind` (give); `mayAct` answers who may act on whom
   (src/shared/computerKind.ts). `own` is admin less a deny list (src/shared/ownCaps.ts; never on a key
   row, held while the binding says so), and the giver's fence (`ownFenceRefusal`) waits for his switch (pc-setup.md). A managed
-  one is fenced on the box and on itself (devices/managedFence.ts: no thread from afar, no accounts or copies, Work rows
-  granted back by sector); an old full key becomes a managed device key on his press (devices/rekey.ts); every Mac and PC caps threads per caller. A Mac or PC keeps Docket open at login, after a crash
-  (src/main/keeper.ts, `keeper.set`; never the real app's label in a test). A computer's state is one fold, one
-  wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`; the phone's `HostState`; the guard lib/hostWordsGuard.test.ts).
+  one is fenced on the box and itself (devices/managedFence.ts: no thread from afar, no accounts or copies, Work rows
+  granted back by sector); an old full key turns managed on his press (devices/rekey.ts); every Mac and PC caps threads per caller. A Mac or PC keeps Docket open at login and after a crash
+  (src/main/keeper.ts, `keeper.set`; never the real app's label in a test). A computer's state is one fold and wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`; the phone's `HostState`; the guard lib/hostWordsGuard.test.ts).
   One status a sync kind: `SyncStatus` in the `sync` host-facts part; the box answers `sync.status`,
   `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per platform
   (src/shared/readiness.ts); `scripts/mac/first-setup.sh`. A window sees his other computers through the box, each a relayed lane in
   its registry (lib/farHosts.ts, `mayOpenLane`).
-  Threads see the fleet in their fence; branch claims (fleet/). Settings of another: the manage
+  Threads see the fleet in their fence; branch claims (fleet/). Another's settings: the manage
   table (shared/manage.ts) with Open on, Copy to (copyThere.ts); Remove's hooks (farewell.ts); `revokeWithMade`. [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
@@ -405,16 +403,16 @@ Read the file a task touches before changing that subject.
   Chats, the column's views (`WORK_VIEWS`), the canvas pane and Settings → Work
   ([docs/agents/work.md](docs/agents/work.md)). Scope and the fence: a Work
   thread is stamped once at create, follows its parent or starter on any host,
-  is a chat, research, plan or build (`WORK_THREAD_TYPES`), and loads no MCP server but the app's own on Claude Code, Codex, Muse and Antigravity
+  is a chat, research, plan or build (`WORK_THREAD_TYPES`), and loads only the app's MCP server on Claude Code, Codex, Muse and Antigravity
   ([work-scope.md](docs/agents/work-scope.md)). The hold: every act that sends,
   posts, shares, books or submits is a held kind made through
   `ctx.held.create`, as is an agent's change to a file others can open
-  (`office.edit`, `google.edit`), and runs only on his press (`mustBePerson`; one `decide` for many,
+  (`office.edit`, `google.edit`), and runs on his press alone (`mustBePerson`; one `decide` for many,
   Send later), a narrow grant (outbox/earned.ts) or a per-job "Approve everything automatically" (`setAuto`); a thread asks on a card (`outbox_request`); one count, `needsHim`; Away releases none; what it cannot catch (the
   shell, an unnamed control) is in the outbox's account. The
   Work service is
   [work-service.md](docs/agents/work-service.md); whole jobs proven end to end,
-  and what is still unproven, are [work-proofs.md](docs/agents/work-proofs.md);
+  and what is not yet, are [work-proofs.md](docs/agents/work-proofs.md);
   what we ship from others, and the tools run as separate processes, is
   `THIRD-PARTY-NOTICES.md`. Each pillar's account:
   [outbox](docs/agents/work-outbox.md), [canvas](docs/agents/work-canvas.md) (the pane beside a thread), [subagent files](docs/agents/work-subagent-file.md), [lifeos](docs/agents/work-lifeos.md), [routines](docs/agents/work-routines.md), [rules](docs/agents/work-rules.md), [mail](docs/agents/work-mail.md), [messages](docs/agents/work-messages.md) (Slack, Discord, iMessage, Teams), [tasks](docs/agents/work-tasks.md), [plays](docs/agents/work-plays.md) (a job's repeated work), [agenda](docs/agents/work-agenda.md), [meet](docs/agents/work-meet.md) (polls and booking pages), [people](docs/agents/work-people.md), [docs](docs/agents/work-docs.md), [history](docs/agents/work-history.md), [formats](docs/agents/work-formats.md), [sheets](docs/agents/work-sheets.md), [office](docs/agents/work-office.md) (Office tools and renderer), [Teams files](docs/agents/work-teams-files.md) (OneDrive and SharePoint), [google](docs/agents/work-google.md), [guests](docs/agents/work-guests.md), [pdf](docs/agents/work-pdf.md), [slides](docs/agents/work-slides.md) (decks: edit and present), [media](docs/agents/work-media.md), [frameio](docs/agents/work-frameio.md), [meetings](docs/agents/work-meetings.md), [prep](docs/agents/work-prep.md) (a meeting's page), [forms](docs/agents/work-forms.md), [dashboards](docs/agents/work-dashboards.md), [browser](docs/agents/work-browser.md), [projects](docs/agents/work-projects.md), [tracker](docs/agents/work-tracker.md) (the Projects place), [Connections](docs/agents/work-connections.md) (sign-ins and helpers, per computer), [capture](docs/agents/work-capture.md) (quick add from anywhere), [files](docs/agents/work-files.md) (the Files place), [search](docs/agents/work-search.md) (one search, ⌘⇧K), [clashes](docs/agents/work-clashes.md) (events across jobs collide), [templates](docs/agents/work-templates.md), [digest](docs/agents/work-digest.md) (how Work tells him), [review](docs/agents/work-review.md) (the weekly review), [today](docs/agents/work-today.md) (one page, every job)
