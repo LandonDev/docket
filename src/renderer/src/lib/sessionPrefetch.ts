@@ -27,6 +27,51 @@ export function tabSessionIds(tabId: string): string[] {
 const BOOT_WARM_WAIT_MS = 10_000;
 const BOOT_DRAW_WAIT_MS = 2_000;
 
+/** How many neighboring threads to warm into the tail cache per active view. */
+export const NEIGHBOR_WARM_COUNT = 2;
+
+let neighborSeq = 0;
+
+/** After `activeId` has drawn and the window is idle, warm up to `NEIGHBOR_WARM_COUNT`
+ *  adjacent unseen threads into the local tail cache (no subscriptions, no live state). */
+export function warmNeighborTails(activeId: string | null, orderedIds: readonly string[]): () => void {
+  if (!activeId || orderedIds.length < 2) return () => {};
+  const idx = orderedIds.indexOf(activeId);
+  const picks: string[] = [];
+  const push = (id: string | undefined) => {
+    if (id && id !== activeId && !picks.includes(id) && picks.length < NEIGHBOR_WARM_COUNT) picks.push(id);
+  };
+  if (idx >= 0) {
+    push(orderedIds[idx + 1]);
+    push(orderedIds[idx - 1]);
+  }
+  for (const id of orderedIds) push(id);
+  if (picks.length === 0) return () => {};
+  const seq = ++neighborSeq;
+  let cancelled = false;
+  void whenDrawn([activeId], 1_000).then(() => {
+    if (cancelled || seq !== neighborSeq) return;
+    requestAnimationFrame(() => {
+      if (cancelled || seq !== neighborSeq) return;
+      requestAnimationFrame(() => {
+        if (cancelled || seq !== neighborSeq) return;
+        whenIdle(() => {
+          if (cancelled || seq !== neighborSeq) return;
+          void (async () => {
+            for (const id of picks) {
+              if (cancelled || seq !== neighborSeq) return;
+              await sessionStore.warmTailCache(id);
+            }
+          })();
+        });
+      });
+    });
+  });
+  return () => {
+    cancelled = true;
+  };
+}
+
 /** Boot: once the active tab's sessions are in and their rows drawn, warm
  *  the two most recently used tabs in an idle slice. Their host may still be
  *  connecting, so the wait is on the loads themselves (`whenLoaded`), then on

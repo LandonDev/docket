@@ -20,6 +20,7 @@ import { askLaunchMirror, hydrateFromLaunchMirror, installLaunchMirror } from ".
 import { askLaunchSnapshot, hydrateFromLaunchSnapshot, launchPanesReady, paintsFromLaunch } from "./lib/tcserver/launchSnapshotHydrate";
 import { registry } from "./lib/connection";
 import { sessionStore } from "./lib/tcserver/store";
+import { transcriptTailCache } from "./lib/tcserver/tailCache";
 import { workspaceStore } from "./lib/tcserver/workspaces";
 import { inboxStore } from "./lib/inboxStore";
 import { rulesStore } from "./lib/tcserver/rules";
@@ -103,6 +104,9 @@ function dismissBootSplash() {
     // The shell has painted from the primary host: the second phase of every host's open may run now
     // (lib/tcserver/openPhase.ts); a saved host still listing never holds it.
     markUsable();
+    // Hydrate cached transcript tails from IndexedDB after first paint so clicks on
+    // previously viewed threads paint synchronously in 0 ms while reconciling with the host.
+    void transcriptTailCache.hydrate();
     // The rail's first full paint (scripts/e2e-launch-mirror.ts): every
     // host's rows are on screen, listed or painted from the launch mirror.
     void sessionStore.whenPainted().then(() => {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FOLD_SLICE_MS, GAP_BLOCK, JUMP_PAGES, olderRunDone, sessionStore, type Link } from "./store";
+import { FOLD_SLICE_MS, GAP_BLOCK, JUMP_PAGES, KEEP_RECENT, olderRunDone, sessionStore, type Link } from "./store";
+import { transcriptTailCache } from "./tailCache";
 import { HISTORY_PAGE_ROWS } from "@server/shared/wireBudgets";
 import { emptyFold, FoldBuilder, foldPage, foldProbe } from "./fold";
 import { perfThread } from "../../../../../scripts/lib/ios-perf-seeds";
@@ -1913,6 +1914,87 @@ describe("remote profile: a master woken only by reports", () => {
     expect(evIdx).toBeGreaterThanOrEqual(0);
     expect(qIdx).toBeGreaterThan(evIdx);
     expect(after[evIdx].params).toMatchObject({ sessionId: "s1", afterSeq: 0, tail: 60, subscribe: true });
+  });
+
+  it("local tail cache paints synchronously on reopen after unload and reconciles with afterSeq", async () => {
+    const ids = Array.from({ length: KEEP_RECENT + 2 }, (_, i) => `c${i}`);
+    link.pages = [ids.map((id) => wireMeta({ id }))];
+    for (const id of ids) link.events.set(id, turns(id, 3));
+    await boot(link);
+    for (const id of ids) {
+      sessionStore.pressOnScreen(id);
+      sessionStore.setMounted([id]);
+      await sessionStore.ensureLoaded(id, "open");
+    }
+    vi.useFakeTimers();
+    try {
+      sessionStore.setMounted([]);
+      await vi.advanceTimersByTimeAsync(3_100);
+    } finally {
+      vi.useRealTimers();
+    }
+    const evicted = ids[0]!;
+    expect(sessionStore.get(evicted)?.loaded).toBe(false);
+    expect(sessionStore.get(evicted)?.blocks).toEqual([]);
+    expect(transcriptTailCache.has(link.environmentId, evicted)).toBe(true);
+
+    // Add one new turn on the host while evicted.
+    const existing = link.events.get(evicted)!;
+    const nextSeq = existing[existing.length - 1]!.seq + 1;
+    link.events.set(evicted, [
+      ...existing,
+      { sessionId: evicted, seq: nextSeq, ts: 9_000, event: { type: "user-text", text: "after cache" } },
+      { sessionId: evicted, seq: nextSeq + 1, ts: 9_001, event: { type: "turn-complete" } },
+    ]);
+
+    // Hold the network response to verify synchronous 0-ms paint from cache before the host replies.
+    const gate: (() => void)[] = [];
+    link.holdEvents = gate;
+    const before = link.calls.length;
+    sessionStore.pressOnScreen(evicted);
+    const load = sessionStore.ensureLoaded(evicted, "open");
+    // Blocks are painted synchronously before any network reply!
+    expect(sessionStore.get(evicted)?.blocks.length).toBeGreaterThan(0);
+    expect(sessionStore.get(evicted)?.loaded).toBe(false);
+
+    await vi.waitFor(() => expect(gate.length).toBeGreaterThan(0));
+    link.holdEvents = null;
+    for (const release of gate) release();
+    await load;
+    expect(sessionStore.get(evicted)?.loaded).toBe(true);
+    expect(sessionStore.get(evicted)?.blocks.at(-1)).toMatchObject({ role: "user", text: "after cache" });
+    const evCall = link.calls.slice(before).find((c) => c.method === "session.events");
+    expect(evCall?.params).toMatchObject({ sessionId: evicted, afterSeq: nextSeq - 1, subscribe: true });
+  });
+
+  it("warmTailCache caches a remote thread without subscribing or marking it loaded, then opens synchronously", async () => {
+    link.pages = [[wireMeta({ id: "w1" }), wireMeta({ id: "w2" })]];
+    link.events.set("w1", turns("w1", 2));
+    link.events.set("w2", turns("w2", 2));
+    await boot(link);
+    sessionStore.setMounted(["w1"]);
+    await sessionStore.ensureLoaded("w1", "open");
+    expect(sessionStore.loadedCount()).toBe(1);
+
+    const warmed = await sessionStore.warmTailCache("w2");
+    expect(warmed).toBe(true);
+    expect(sessionStore.loadedCount()).toBe(1);
+    expect(sessionStore.get("w2")?.loaded).toBeFalsy();
+    expect(link.subscribed.has("w2")).toBe(false);
+    expect(transcriptTailCache.has(link.environmentId, "w2")).toBe(true);
+
+    const gate: (() => void)[] = [];
+    link.holdEvents = gate;
+    sessionStore.pressOnScreen("w2");
+    const load = sessionStore.ensureLoaded("w2", "open");
+    // Sync paint from warm cache before network answers!
+    expect(sessionStore.get("w2")?.blocks).toHaveLength(4);
+    await vi.waitFor(() => expect(gate.length).toBeGreaterThan(0));
+    link.holdEvents = null;
+    for (const release of gate) release();
+    await load;
+    expect(sessionStore.get("w2")?.loaded).toBe(true);
+    expect(sessionStore.get("w2")?.blocks).toHaveLength(4);
   });
 });
 

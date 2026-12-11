@@ -26,7 +26,7 @@ import { workspaceActions } from "../stores/workspaceActions";
 import { useEnvironments } from "../lib/connection/status";
 import { HARNESSES, UNTITLED_THREAD, sessionDisplayTitle, type HarnessId } from "../lib/session";
 import { sessionStore } from "../lib/tcserver/store";
-import { sessionPrefetch } from "../lib/sessionPrefetch";
+import { sessionPrefetch, warmNeighborTails } from "../lib/sessionPrefetch";
 import type { ThreadType } from "../lib/tcserver/types";
 import type { HeaderChip, HeaderModel } from "../lib/threadHeaderModel";
 import {
@@ -159,6 +159,13 @@ export function ThreadHeaderStrip({
   // A chip names its host only while the strip's threads span two or more.
   const hosts = spansHosts([...live, ...shelf].map((chip) => chip.thread.environmentId));
   useStripHoldRelease();
+  // Once the active chip's pane has drawn and the window is idle, warm up to two
+  // neighboring threads into the local tail cache (no subscriptions).
+  const neighborKey = [...live, ...shelf].map((c) => c.id).join("\0");
+  useEffect(() => {
+    if (!activeId || !neighborKey) return;
+    return warmNeighborTails(activeId, neighborKey.split("\0"));
+  }, [activeId, neighborKey]);
   // The shelf has no arrows: its cut edges fade over 24px instead (DESIGN "Shadow").
   const shelfEdges = useOverflowEdges<HTMLDivElement>();
   // Plain string keys: a cast inside a computed key stops the React Compiler from compiling the strip.

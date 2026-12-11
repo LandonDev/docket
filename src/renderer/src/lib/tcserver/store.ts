@@ -28,6 +28,7 @@ import { CatchUpLane } from "./catchUp";
 import { holdSecondPhase } from "./openPhase";
 import { whenDrawn } from "../perfMarks";
 import { openStamps } from "../openStamps";
+import { transcriptTailCache, type CachedTail } from "./tailCache";
 import type { EventRow, QueuedMessage, ServerPush, SessionMeta, SessionStatus, WireSessionMeta } from "./types";
 
 /**
@@ -685,7 +686,7 @@ class SessionStore {
     registry.setResumeHint?.((environmentId) => this.resumeHint(environmentId));
     this.offRegistry = registry.onLink((link, event) => {
       if (event === "added") this.attach(link);
-      else this.detach(link.environmentId);
+      else this.detach(link.environmentId, true);
     });
   }
 
@@ -693,7 +694,7 @@ class SessionStore {
   attach(link: Link): void {
     const current = this.attached.get(link.environmentId);
     if (current?.link === link) return;
-    if (current) this.detach(link.environmentId);
+    if (current) this.detach(link.environmentId, false);
     if (this.attached.size === 0) {
       this.opened = new Promise<void>((resolve) => {
         this.markOpen = resolve;
@@ -733,7 +734,7 @@ class SessionStore {
   }
 
   /** The environment is gone for good: its sessions leave the store. */
-  detach(environmentId: string): void {
+  detach(environmentId: string, forgetCache = false): void {
     const entry = this.attached.get(environmentId);
     if (!entry) return;
     for (const off of entry.detach) off();
@@ -744,8 +745,9 @@ class SessionStore {
     this.mirrored.delete(environmentId);
     this.cursors.delete(environmentId);
     for (const [id, e] of [...this.entries]) {
-      if (e.meta ? e.meta.environmentId === environmentId : e.session.environmentId === environmentId) this.drop(id);
+      if (e.meta ? e.meta.environmentId === environmentId : e.session.environmentId === environmentId) this.drop(id, forgetCache);
     }
+    if (forgetCache) transcriptTailCache.forgetHost(environmentId);
     this.bump();
     this.bumpMeta();
   }
@@ -846,6 +848,8 @@ class SessionStore {
     this.recent = [];
     this.rowBodies.clear();
     this.rowBodyLoads.clear();
+    this.warmingTail.clear();
+    transcriptTailCache.clear();
     if (this.unloadTimer) clearTimeout(this.unloadTimer);
     this.unloadTimer = null;
     this.burst = { since: 0, byWhy: new Map(), reported: false };
@@ -1672,6 +1676,15 @@ class SessionStore {
   private unload(entry: Entry): boolean {
     if (!entry.meta || entry.loading) return false;
     if (entry.session.blocks.some((b) => b.pending)) return false;
+    if (this.isRemote(entry)) {
+      if (entry.replaying) {
+        // An unload interrupted an in-flight replay fold: drop any cached tail so reopening starts cleanly from the host tail.
+        transcriptTailCache.forgetSession(entry.meta.environmentId, entry.meta.id);
+      } else if (entry.rows && entry.rows.length > 0 && entry.lastSeq > 0) {
+        // Save the newest rows before dropping live state so reopening this remote thread paints at once from cache.
+        transcriptTailCache.put(entry.meta.environmentId, entry.meta.id, entry.rows, !!entry.head);
+      }
+    }
     entry.unloads = (entry.unloads ?? 0) + 1;
     entry.hole = null;
     this.settleHead(entry);
@@ -1778,12 +1791,87 @@ class SessionStore {
    * opens (`kickWanted`), which also cuts a failed one's wait short without
    * resetting its count.
    */
+  private warmingTail = new Set<string>();
+  /** Optional listener invoked when a tail page or cached tail lands, used to pre-parse markdown off the main thread. */
+  private tailBlocksListener: ((blocks: readonly Block[]) => void) | null = null;
+  private tailRowsListener: ((rows: readonly EventRow[]) => void) | null = null;
+
+  onTailWarm(hooks: { blocks?: (blocks: readonly Block[]) => void; rows?: (rows: readonly EventRow[]) => void }): void {
+    this.tailBlocksListener = hooks.blocks ?? null;
+    this.tailRowsListener = hooks.rows ?? null;
+  }
+
+  /** Fetch the newest COLD_OPEN_TAIL_ROWS of a remote thread into the local tail cache
+   *  without subscribing or marking the session loaded (so live memory and D18 stay untouched). */
+  async warmTailCache(id: string): Promise<boolean> {
+    const entry = this.entries.get(id);
+    if (!entry?.meta || entry.provisional || entry.loaded || entry.loading || this.warmingTail.has(id)) return false;
+    if (!this.isRemote(entry)) return false;
+    const envId = entry.meta.environmentId;
+    if (transcriptTailCache.has(envId, id)) return false;
+    const link = this.linkOf(entry);
+    if (!link?.connected) return false;
+    this.warmingTail.add(id);
+    const run = async (): Promise<boolean> => {
+      if (this.entries.get(id) !== entry || entry.loaded || entry.loading || transcriptTailCache.has(envId, id)) return false;
+      const result = await link.request<EventsResult>("session.events", {
+        sessionId: id,
+        afterSeq: 0,
+        tail: COLD_OPEN_TAIL_ROWS,
+      });
+      if (this.entries.get(id) !== entry || !entry.meta) return false;
+      const page = asPage(result, true);
+      if (page.rows.length === 0) return false;
+      const stored = transcriptTailCache.put(envId, id, page.rows, page.moreBefore);
+      this.tailRowsListener?.(page.rows);
+      return stored;
+    };
+    const lane = link.profile === "remote" ? this.attached.get(envId)?.catchUp : undefined;
+    try {
+      return await (lane ? lane.run(id, run) : run());
+    } catch {
+      return false;
+    } finally {
+      this.warmingTail.delete(id);
+    }
+  }
+
+  /** Paint a cached tail synchronously before reconciling with the host (`startLoad`). */
+  private paintFromCache(entry: Entry, cached: CachedTail): boolean {
+    if (!entry.meta || entry.provisional || entry.lastSeq || entry.loaded || cached.rows.length === 0) return false;
+    if (this.isRemote(entry) && !entry.rows) entry.rows = [];
+    if (cached.moreBefore) {
+      entry.head = { beforeSeq: cached.rows[0].seq, since: [], previews: new Map(), fetching: false, waiters: [], page: null };
+    }
+    const base = foldStateOf(entry);
+    const builder = new FoldBuilder(base, entry.session.cwd);
+    for (const row of cached.rows) {
+      this.noteSinceHead(entry, row);
+      builder.add(row);
+      if (entry.rows && !row.ephemeral && row.seq > 0) entry.rows.push(row);
+    }
+    const after = builder.state();
+    if (this.landFold(entry, after, base.blocks)) {
+      entry.lastTs = cached.lastTs;
+      this.tailBlocksListener?.(entry.session.blocks);
+      this.bump();
+      return true;
+    }
+    return false;
+  }
+
   private startLoad(entry: Entry, why: string): Promise<void> {
     if (entry.loading) return entry.loading;
     this.clearRetry(entry);
     // A load nobody had asked for begins now; a retry keeps when it began.
     const fresh = !entry.wanted || entry.load.phase === "loaded";
     entry.wanted = true;
+    // Paint synchronously from the local tail cache for remote threads so frame 1 shows
+    // real content with zero network wait, then reconcile with the host via afterSeq + afterTs.
+    if (!entry.loaded && entry.lastSeq === 0 && !entry.provisional && entry.meta && this.isRemote(entry)) {
+      const cached = transcriptTailCache.getSync(entry.meta.environmentId, entry.session.id);
+      if (cached) this.paintFromCache(entry, cached);
+    }
     const link = this.linkOf(entry);
     if (!link?.connected) {
       const down = new ConnectionLostError("not connected");
@@ -1886,6 +1974,8 @@ class SessionStore {
       // left over): the meta leaves the lists, so its rail row goes, and the
       // entry stays to say so, as one no host answered for does. A meta that
       // comes back fills it again.
+      const envId = entry.meta?.environmentId ?? entry.session.environmentId;
+      if (envId) transcriptTailCache.forgetSession(envId, entry.session.id);
       this.indexMeta(entry.session.id, null);
       entry.meta = null;
       entry.provisional = true;
@@ -2050,6 +2140,19 @@ class SessionStore {
           entry.head = { beforeSeq: page.rows[0].seq, since: [], previews: new Map(), fetching: false, waiters: [], page: null };
         }
         await this.foldSliced(entry, page.rows);
+        if (this.entries.get(id) === entry && entry.meta && entry.lastSeq > 0) {
+          this.tailBlocksListener?.(entry.session.blocks);
+          if (this.isRemote(entry)) {
+            const fromEntry = entry.rows && entry.rows.length > 0 ? entry.rows : null;
+            if (fromEntry) {
+              transcriptTailCache.put(entry.meta.environmentId, id, fromEntry, !!entry.head || page.moreBefore);
+            } else if (page.rows.length > 0) {
+              const prev = !page.reset && !coldOpen ? transcriptTailCache.getSync(entry.meta.environmentId, id) : null;
+              const combined = prev ? [...prev.rows, ...page.rows.filter((r) => r.seq > prev.lastSeq)] : page.rows;
+              transcriptTailCache.put(entry.meta.environmentId, id, combined, !!entry.head || page.moreBefore || !!prev?.moreBefore);
+            }
+          }
+        }
         openStamps.folded(id);
       },
       end: (ok: boolean, error?: unknown) => {
@@ -3165,11 +3268,14 @@ class SessionStore {
     }
   }
 
-  private drop(id: string): void {
+  private drop(id: string, forgetCache = true): void {
     this.metasSnapshot = null;
     this.draftRules.delete(id);
     const entry = this.entries.get(id);
-    if (entry?.meta) this.indexMeta(id, null);
+    if (entry?.meta) {
+      if (forgetCache) transcriptTailCache.forgetSession(entry.meta.environmentId, id);
+      this.indexMeta(id, null);
+    }
     if (entry) {
       this.settleHead(entry);
       this.stopTimers(entry);
