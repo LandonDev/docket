@@ -97,8 +97,13 @@ a clock time he can read off the board. Read this before changing
   **It learns in trees of its own** (model.ts `SubModel`, `subKey`):
   every key a subagent teaches or is judged into is kept as `sub-<key>`
   (`sub-step/build/opus`, `sub-runAll/agent-reviewer/…`, `sub-calib/…`),
-  so nothing a subagent does is a sample of a thread's and no thread's
-  time moves for it. Read, a key answers from the subagents' tree pulled
+  so no key a thread is timed from takes a sample of a subagent's. They
+  are kept apart on disk too: the newest 20,000 `sub-` samples in a
+  window of their own (`SUB_SAMPLES_KEPT`), as a command's are, since
+  subagents outnumber threads many times over and in one window would
+  push out what a thread's time rests on; `eta_runs` and `eta_percent`
+  are pruned by the two kinds apart for the same reason. Read, a key
+  answers from the subagents' tree pulled
   toward the threads' reading of the same key by how few samples that
   tree has (SHRINK), so a host that has timed none starts from threads;
   a count (how the answer has missed, how a model's minutes run) is the
@@ -115,22 +120,41 @@ a clock time he can read off the board. Read this before changing
   minutes one writes are read. No review and no landing is counted
   after its list (`tailOf`), and it waits in no line at the merge queue:
   its result is its report.
-  **The thread above finishes no sooner** (`agentsDue`,
-  `KnownWaits.agents`; estimate.ts). A thread's live subagents are on
-  its own meta (`background.agents`); each one at work is timed by
-  `thread`, so the time counted is the one its own page shows, and a
-  subagent's own subagents are counted into it the same way. At work
-  (blocked in `wait_for_agent`, or working beside it), the thread's time
-  is the later of its own and the last subagent's, with that one's range
-  on the far end, and `earliest` holds it there; `EtaBasis.agents {
-  count, until }` says so only where the time is the subagent's. **At
-  rest behind one** (its turn over, the report still to wake it; the
-  batch's own rule says it is not done, batch.ts `done`): with steps
-  left open, what is left of its run begins when the subagent is due;
-  with its run over, its time is the subagent's (`behindAgents`). Either
-  way its row keeps a time and a percent (the wait counted as the work
-  it is), so its batch keeps a finish where it had "no estimate". A
-  subagent with no time says nothing: the thread keeps its own.
+  **The thread above finishes no sooner** (`agentsDue`, `agentIds`,
+  `KnownWaits.agents`; estimate.ts). A thread's subagents are read from
+  the index's own rows (`EtasDeps.agents`, registry.childRows: a status
+  each, nothing decorated; without that dep, the live ones its meta
+  lists): each one at work, and each at rest that has subagents of its
+  own, is timed by `thread`, so the time counted is the one its own page
+  shows, and a chain is counted through a subagent that sleeps behind
+  its own (a thread over an orchestrator at rest over three explorers
+  still has a time). At work (blocked in `wait_for_agent`, or working
+  beside it), the thread's time is the later of its own and the last
+  subagent's, with that one's range at both ends, and `earliest` holds
+  it there; `EtaBasis.agents { count, until }` says so only where the
+  time is the subagent's. **At rest behind one** (its turn over, the
+  report still to wake it; the batch's own rule says it is not done,
+  batch.ts `done`): with steps left open, what is left of its run begins
+  when the subagent is due, and its percent stands still through the
+  wait as its worked clock does (`withProgress`: the whole is the work
+  so far and everything to the finish as last worked out), then goes on
+  from there when the report wakes it; with its run over, its time is
+  the subagent's and it is said no percent (`behindAgents`: the report
+  begins another run, of which nothing is known), though its batch still
+  counts it. Either way its row keeps a time, so its batch keeps a
+  finish where it had "no estimate" (`outlookNow`'s `behind`: a thread
+  whose time is a subagent's is not done, at any depth; the batch's own
+  end, batch.ts `done`, reads a thread's live subagents alone, so over a
+  subagent that sleeps behind its own the forecast keeps a thread the
+  end would not wait for). A subagent with no time says nothing: the
+  thread keeps its own.
+  **No answer that is the subagent's teaches the thread** (`thread`'s
+  `shoot`): a run is judged by its own worked clock, which stops when the
+  thread ends its turn to wait, so an answer whose time was the
+  subagent's (`basis.agents`) is never remembered for the calibration or
+  the percent's score. Scored, a build that slept behind a 40-minute
+  subagent after eight minutes of work taught its own range a miss of
+  five times and scored "13% said, truly 100".
   **Kept current**: a subagent's row or meta that moves its time is
   looked at again in every thread above it (`touch`, `lineOf`), so the
   row of the thread at the top is sent again with it.
@@ -156,11 +180,27 @@ a clock time he can read off the board. Read this before changing
   37.3/19.8/27.2, the percent 12.3 points against 13.3. `--write-subs`
   put the subagents' 1,060 keys and that fit into seed.json and left
   every other key as it was.
+  **What is kept of a subagent** goes ten minutes after it comes to
+  rest (`sweepAgents`, `SUB_TRACK_REST_MS`, at the half-minute look; a
+  follow-up message reads its rows again), never one at rest behind
+  subagents of its own: a host starts thousands a day and archives few.
+  The half-minute look passes subagents by with no read of the registry
+  (`subs`).
+  **The review** (2026-12-11, Opus 5.5, one read: 7, two blockers). The
+  two: a thread's own calibration and percent score learned from answers
+  the subagent set, and subagents' samples shared the threads' window on
+  disk. Also: the percent counted on through the wait and fell at the
+  wake; a subagent at rest behind its own cut the chain; every lookup
+  decorated the family and tracks were never dropped; a time up to half
+  a minute in the past; the near end of the range left before the
+  subagent's. Each is fixed with a test (host.test.ts "subagents on the
+  host", estimate.test.ts).
   **Not built**: asking a subagent about its minutes (`checkMinutes`
   still asks root builds alone); a subagent on another host under a
   thread here (its time is its own host's, and this host's row says
   none for it); a slot a subagent holds counted as freeing when it is
-  due (`slotsFor` reads root threads).
+  due (`slotsFor` reads root threads); the replay playing a thread's
+  wait behind its subagent (it scores each alone).
 
 - **Kinds** (`eta/kinds.ts`). A step's kind is read from its name: `review`
   (review, council, sol-loop), `land` (land, merge, rebase, release, deploy),
@@ -1645,7 +1685,18 @@ a clock time he can read off the board. Read this before changing
   `STRIP_TIME` in WorkingStrip.tsx, so the finish starts on one edge), asked with `eta.get` while it
   works, each minute and when its tally moves (`useThreadEta`,
   `ThreadFinish`); its hover lists each step left with its time. Never for
-  a subagent, nor for a master, whose batch's finish is its board's head.
+  a master, whose batch's finish is its board's head. **A subagent** says
+  it in the same places a thread does (2026-12-11): its own view's strip
+  (the same `StripFinish`, in the board's place, a pane, or Work's
+  subagent view), its detail's header after its status word
+  (fleet/AgentDetailHeader.tsx, `DetailFinish`: the strip's part, muted
+  as a status detail is), and its line under its thread's row on a
+  master's board, on the row's own columns: its percent with a bar in
+  the percent's band on the Done column's edge and its finish on the
+  Done by edge, in 12px (MasterRow.tsx `AgentLines`, rowBody.ts
+  `agentTime`, from the row's `BoardDigest.agents`; docs/LAYOUT.md "The
+  rows"). The phone: its thread screen's finish line and the board's
+  line for a timed subagent (docs/agents/ios-client.md).
   The Masters page: the finish ahead of the status's age on a working
   master's row; the menu bar: "Done about 9:40 AM." before the master's
   line; both with how late after it, as the head says it (on a narrow

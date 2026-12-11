@@ -3527,6 +3527,9 @@ export async function startServer(
     db,
     meta: (id) => registry.get(id),
     children: (masterId) => registry.batchChildren(masterId),
+    // A thread's subagents and a session's parents, from the index's own rows: no decoration for a status or a parent id.
+    agents: (parentId) => registry.childRows(parentId),
+    row: (id) => registry.rowOf(id),
     // By the batch's own landing record, so a thread archived unfinished never stands for a landing; a landing on
     // another host (`<host>:<id>`) names no thread here.
     archived: (masterId) =>

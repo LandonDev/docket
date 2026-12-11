@@ -2721,6 +2721,12 @@ export class SessionRegistry {
     return this.indexOf().byId.get(sessionId) ?? null
   }
 
+  /** A session's direct children as the index holds them, undecorated, archived ones too: for a walk down a
+   *  thread's subagents that reads each one's status alone (eta/host.ts `agentsDue`). */
+  childRows(parentId: string): readonly SessionMeta[] {
+    return this.indexOf().byParent.get(parentId) ?? []
+  }
+
   /** Whether this host shows the id: a row of the index, so not a move's
    *  tombstone or a landing still hidden (what `session.list` lists). */
   knows(sessionId: string): boolean {

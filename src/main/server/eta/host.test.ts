@@ -41,6 +41,8 @@ function rig(over: Partial<EtasDeps> & { /** false: the model as the host starts
     db,
     meta: (id) => metas.get(id) ?? null,
     children: (masterId) => [...metas.values()].filter((m) => m.masterId === masterId && !m.parentId),
+    agents: (parentId) => [...metas.values()].filter((m) => m.parentId === parentId),
+    row: (id) => metas.get(id) ?? null,
     readRows: async (id) => stored.get(id) ?? [],
     onEvent: (l) => {
       listeners.push(l)
@@ -4707,13 +4709,16 @@ describe('the percent scored on live threads', () => {
 })
 
 describe('subagents on the host', () => {
-  /** A subagent of `parent`, as the registry decorates the two: the parent's meta lists it while it is live. */
-  const agent = (r: Rig, id: string, parent: string, over: Partial<SessionMeta> = {}): SessionMeta => {
-    const meta = r.meta(id, { parentId: parent, threadType: undefined, agentType: 'implementer', ...over } as unknown as Partial<SessionMeta>)
-    const above = r.metas.get(parent)
-    if (above) r.metas.set(parent, { ...above, background: { tasks: [], agents: [...(above.background?.agents ?? []), id], batch: null, watchingSince: null } } as SessionMeta)
-    return meta
+  /** A subagent of `parent`: the host finds it by the index's rows of its parent (the rig's `agents`). */
+  const agent = (r: Rig, id: string, parent: string, over: Partial<SessionMeta> = {}): SessionMeta =>
+    r.meta(id, { parentId: parent, threadType: undefined, agentType: 'implementer', ...over } as unknown as Partial<SessionMeta>)
+  /** A subagent's turn ends and it comes to rest. */
+  const rests = (r: Rig, id: string, minute: number): void => {
+    r.row(id, minute, { type: 'turn-complete' })
+    r.row(id, minute, { type: 'status', status: 'idle' })
+    r.metas.set(id, { ...r.metas.get(id)!, status: 'idle' } as SessionMeta)
   }
+  const samples = (r: Rig): string[] => (r.db.prepare(`SELECT key FROM eta_samples`).all() as { key: string }[]).map((k) => k.key)
   /** A subagent at work for `minute` minutes with no task list. */
   const bare = (r: Rig, id: string, parent: string, over: Partial<SessionMeta> = {}): SessionMeta => {
     const meta = agent(r, id, parent, over)
@@ -4855,13 +4860,15 @@ describe('subagents on the host', () => {
     const child = r.etas.eta(kid)!
     const eta = r.etas.eta(r.metas.get('a')!)!
     expect(eta.at).toBe(child.at)
+    expect(eta.low).toBeLessThanOrEqual(eta.at)
     expect(eta.basis.agents).toEqual({ count: 1, until: child.at })
-    expect(r.etas.batch('m').finish?.at).toBe(child.at)
+    // Its run is over and the report will begin another: no percent is said of it, and its batch still has one.
+    expect(eta.progress).toBeUndefined()
+    const batch = r.etas.batch('m')
+    expect(batch.finish?.at).toBe(child.at)
+    expect(batch.progress).toBeDefined()
     // The subagent done, the thread at rest has its result: no time.
-    r.row('kid', 9, { type: 'turn-complete' })
-    r.row('kid', 9, { type: 'status', status: 'idle' })
-    r.set('kid', { status: 'idle' })
-    r.metas.set('a', { ...r.metas.get('a')!, background: null } as SessionMeta)
+    rests(r, 'kid', 9)
     expect(r.etas.eta(r.metas.get('a')!)).toBeNull()
     expect(meta.masterId).toBe('m')
   })
@@ -4898,12 +4905,195 @@ describe('subagents on the host', () => {
   })
 
   it('drops an archived subagent track, and its parent is looked at again', () => {
+    vi.useFakeTimers()
+    try {
+      const r = rig()
+      started(r, 'a')
+      const kid = agent(r, 'kid', 'a')
+      started(r, 'kid', kid)
+      r.set('kid', { status: 'running' })
+      vi.advanceTimersByTime(600)
+      const told: string[] = []
+      r.etas.onThreads((ids) => void told.push(...ids))
+      r.set('kid', { archived: true })
+      vi.advanceTimersByTime(600)
+      expect(r.etas.workedOf('kid')).toBeNull()
+      expect(told).toContain('a')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives a thread with no subagent the very time it had: the new path adds nothing', () => {
+    const plain = rig()
+    const withList = rig()
+    for (const r of [plain, withList]) {
+      started(r, 'a')
+      estimate(r, 'a', [30, 20, 10])
+    }
+    // One whose meta lists no live subagent, one whose index has only a subagent long at rest.
+    agent(withList, 'old', 'a', { status: 'idle' } as Partial<SessionMeta>)
+    expect(JSON.stringify(withList.etas.thread(withList.metas.get('a')!))).toBe(JSON.stringify(plain.etas.thread(plain.metas.get('a')!)))
+  })
+
+  it('reads the live subagents off the thread meta where the host gives no rows of the index', () => {
+    const r = rig({ agents: undefined })
+    taught(r, 240)
+    started(r, 'a')
+    estimate(r, 'a', [5, 5, 5])
+    const kid = bare(r, 'kid', 'a')
+    r.clock.now = T0 + 2 * MIN
+    expect(r.etas.thread(r.metas.get('a')!)!.basis.agents).toBeUndefined()
+    r.metas.set('a', { ...r.metas.get('a')!, background: { tasks: [], agents: ['kid'], batch: null, watchingSince: null } } as SessionMeta)
+    expect(r.etas.thread(r.metas.get('a')!)!.at).toBe(r.etas.eta(kid)!.at)
+  })
+
+  it("never judges a thread by an answer whose time was its subagent's: no key of its own learns the wait, and no percent of it is scored", () => {
+    const r = rig()
+    taught(r, 240)
+    const root = r.meta('a')
+    r.row('a', 0, { type: 'user-text', text: 'x'.repeat(1_200) })
+    r.row('a', 0, { type: 'status', status: 'running' })
+    const kid = bare(r, 'kid', 'a')
+    // It works beside the subagent for six minutes: every answer it is given is the subagent's time.
+    for (const minute of [1, 2, 3, 4, 5, 6]) {
+      r.clock.now = T0 + minute * MIN
+      expect(r.etas.thread(root)!.basis.agents).toBeDefined()
+    }
+    // Then its turn ends and it sleeps until the report: its run is eight minutes of work, not the subagent's hours.
+    r.row('a', 8, { type: 'turn-complete' })
+    r.row('a', 8, { type: 'status', status: 'idle' })
+    expect(samples(r).filter((key) => key.startsWith('calib'))).toEqual([])
+    expect(r.db.prepare(`SELECT count(*) AS n FROM eta_percent`).get()).toEqual({ n: 0 })
+    expect(kid.id).toBe('kid')
+  })
+
+  it('holds a thread percent through its wait behind a subagent and goes on from there when the report wakes it', () => {
+    const r = rig()
+    taught(r, 40)
+    started(r, 'a')
+    estimate(r, 'a', [10, 10, 10])
+    bare(r, 'kid', 'a')
+    r.clock.now = T0 + 5 * MIN
+    const working = r.etas.thread(r.metas.get('a')!)!
+    const before = percentOf(working.progress!, working.asOf, r.clock.now)
+    // Its turn ends with steps left open and the subagent still out: its clock stands still, and so does its percent.
+    r.row('a', 6, { type: 'turn-complete' })
+    r.row('a', 6, { type: 'status', status: 'idle' })
+    r.metas.set('a', { ...r.metas.get('a')!, status: 'idle' } as SessionMeta)
+    const said: number[] = []
+    for (const minute of [7, 12, 20]) {
+      r.clock.now = T0 + minute * MIN
+      const eta = r.etas.thread(r.metas.get('a')!)!
+      expect(eta.progress!.rate).toBe(0)
+      said.push(percentOf(eta.progress!, eta.asOf, r.clock.now))
+    }
+    // Never counted on between looks (rate 0): it moves only when the time is worked out again. Coming to rest moved
+    // the time itself (what its list has left now follows the subagent, where it ran beside it), so the percent
+    // may stand lower than it did at work: a told move, as the slipping rule has it.
+    expect(before).toBeGreaterThan(0)
+    // The report wakes it: the same run goes on, and its percent is no less than it stood at.
+    rests(r, 'kid', 21)
+    r.row('a', 21, { type: 'user-text', text: 'The subagent is done.' })
+    r.row('a', 21, { type: 'status', status: 'running' })
+    r.metas.set('a', { ...r.metas.get('a')!, status: 'running' } as SessionMeta)
+    r.clock.now = T0 + 22 * MIN
+    const woken = r.etas.thread(r.metas.get('a')!)!
+    expect(woken.basis.agents).toBeUndefined()
+    expect(percentOf(woken.progress!, woken.asOf, r.clock.now)).toBeGreaterThanOrEqual(said[said.length - 1])
+  })
+
+  it('leaves a batch thread history open while a subagent of it still works: its result is not in', () => {
+    const r = rig()
+    taught(r, 40)
+    r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
+    estimate(r, 'a', [5, 5, 5])
+    r.etas.tick()
+    bare(r, 'kid', 'a')
+    for (const id of ['1', '2', '3']) r.row('a', 4, { type: 'tool-call', callId: `done${id}`, name: 'TaskUpdate', input: { taskId: id, status: 'completed' } })
+    r.row('a', 5, { type: 'turn-complete' })
+    r.row('a', 5, { type: 'status', status: 'idle' })
+    r.set('a', { status: 'idle' })
+    // At rest with the subagent out it has a time, and no finish is written of it.
+    expect(r.etas.eta(r.metas.get('a')!)!.basis.agents).toBeDefined()
+    expect(r.etas.past(r.metas.get('a')!)?.finish).toBeUndefined()
+  })
+
+  it('counts through a subagent at rest behind its own subagents: the thread at the top still has a time', async () => {
+    const r = rig()
+    taught(r, 40, 'agent-explorer')
+    r.meta('m', { isMaster: true, status: 'watching' } as Partial<SessionMeta>)
+    r.meta('a', { masterId: 'm' } as Partial<SessionMeta>)
+    r.row('a', 0, { type: 'user-text', text: 'x'.repeat(1_200) })
+    r.row('a', 0, { type: 'status', status: 'running' })
+    bare(r, 'boss', 'a', { agentType: 'orchestrator' } as Partial<SessionMeta>)
+    const deep = bare(r, 'scout', 'boss', { agentType: 'explorer' } as Partial<SessionMeta>)
+    // The orchestrator ends its turn to wait for its explorer, and so does the thread above it.
+    rests(r, 'boss', 2)
+    r.row('a', 3, { type: 'turn-complete' })
+    r.row('a', 3, { type: 'status', status: 'idle' })
+    r.set('a', { status: 'idle' })
+    await flushed()
+    const scout = r.etas.eta(deep)!
+    expect(r.etas.eta(r.metas.get('boss')!)!.at).toBe(scout.at)
+    expect(r.etas.eta(r.metas.get('a')!)!.at).toBe(scout.at)
+    expect(r.etas.batch('m').finish?.at).toBe(scout.at)
+    // The board row's lines: the one at work has its time; the one at rest behind it draws no line and has none.
+    expect(Object.keys(r.etas.agentTimes(r.metas.get('a')!)!)).toEqual(['scout'])
+  })
+
+  it('never says a time in the past for a thread behind a subagent due any second', () => {
+    const r = rig()
+    taught(r, 3)
+    r.meta('a')
+    r.row('a', 0, { type: 'user-text', text: 'x'.repeat(1_200) })
+    r.row('a', 0, { type: 'status', status: 'running' })
+    bare(r, 'kid', 'a')
+    r.row('a', 1, { type: 'turn-complete' })
+    r.row('a', 1, { type: 'status', status: 'idle' })
+    r.metas.set('a', { ...r.metas.get('a')!, status: 'idle' } as SessionMeta)
+    for (const second of [70, 100, 130, 170, 200, 290]) {
+      r.clock.now = T0 + second * 1_000
+      const eta = r.etas.thread(r.metas.get('a')!)
+      if (eta) expect(eta.at).toBeGreaterThan(r.clock.now)
+    }
+  })
+
+  it("keeps subagents' samples in a window of their own: however many, a thread key keeps its history across a prune and a restart", () => {
+    const db = new DatabaseSync(':memory:')
+    const r = rig({}, db)
+    const add = db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, ?, ?)`)
+    db.exec('BEGIN')
+    for (let i = 0; i < 50; i++) add.run(T0 + i, 'step/build/opus/default/opus-5-5', 9 * MIN)
+    // Far more of the subagents' than one window holds, every one newer than the thread's.
+    for (let i = 0; i < 20_500; i++) add.run(T0 + 1_000 + i, 'sub-step/build/opus/default/opus-5-5', 2 * MIN)
+    db.exec('COMMIT')
+    r.etas.prune()
+    expect(db.prepare(`SELECT count(*) AS n FROM eta_samples WHERE key NOT LIKE 'sub-%'`).get()).toEqual({ n: 50 })
+    expect(db.prepare(`SELECT count(*) AS n FROM eta_samples WHERE key LIKE 'sub-%'`).get()).toEqual({ n: 20_000 })
+    const before = r.etas.model.get('step/build/opus/default/opus-5-5')?.n ?? 0
+    const again = rig({}, db)
+    expect((again.etas.model.get('step/build/opus/default/opus-5-5')?.n ?? 0) - before).toBeGreaterThan(40)
+  })
+
+  it('lets go of a subagent long at rest, and keeps one at work or at rest behind its own', () => {
     const r = rig()
     started(r, 'a')
     const kid = agent(r, 'kid', 'a')
     started(r, 'kid', kid)
-    r.set('kid', { status: 'running' })
-    r.set('kid', { archived: true })
+    const boss = agent(r, 'boss', 'a')
+    started(r, 'boss', boss)
+    bare(r, 'scout', 'boss')
+    rests(r, 'kid', 4)
+    rests(r, 'boss', 4)
+    r.clock.now = T0 + 9 * MIN
+    r.etas.tick()
+    expect(r.etas.workedOf('kid')).not.toBeNull()
+    r.clock.now = T0 + 20 * MIN
+    r.etas.tick()
     expect(r.etas.workedOf('kid')).toBeNull()
+    expect(r.etas.workedOf('boss')).not.toBeNull()
+    expect(r.etas.workedOf('scout')).not.toBeNull()
   })
 })

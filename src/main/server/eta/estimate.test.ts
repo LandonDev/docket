@@ -99,6 +99,8 @@ describe('a thread time', () => {
     const eta = threadEta({ now: NOW, status: 'running', work: work(60), steps, waits: { agents } })!
     expect(eta.at).toBe(NOW + 90 * MIN)
     expect(eta.high).toBe(NOW + 150 * MIN)
+    // No sooner than the near end of the subagent's own range: the thread's own near end was 36 minutes.
+    expect(eta.low).toBe(NOW + 70 * MIN)
     expect(eta.basis.agents).toEqual({ count: 2, until: NOW + 90 * MIN })
     // No step ends after the result, and none is moved by the wait.
     expect(eta.steps!.map((s) => s.at)).toEqual([NOW + 24 * MIN, NOW + 57 * MIN])

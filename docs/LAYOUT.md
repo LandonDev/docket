@@ -2156,7 +2156,8 @@ prototypes", with Retry.
   thread: the elapsed time and Stop mid-turn (and, once its host can say
   it, when its result is expected, "Done about 3:40 PM", after the time,
   which stands in a column of its own so the finish starts on one edge:
-  `ThreadFinish`, never for a master or a subagent), Paused with Stop and
+  `ThreadFinish`, never for a master; a subagent's own view says its
+  own), Paused with Stop and
   Continue; while it waits on its agents the slot is empty and the
   transcript's closing line says what it waits on ("Waiting on Review the
   perf pass and 1 more") with the wait's age.
@@ -2198,7 +2199,7 @@ prototypes", with Retry.
   Nothing in the list moves.
 - **A row opens the agent's detail**, a 672px Sheet from the window's
   right edge (fleet/AgentDetail.tsx, its content
-  fleet/AgentDetailBody.tsx, its header fleet/AgentDetailHeader.tsx): the title, the status in full (a working agent's is the word on a still dot: the transcript's working line holds the phase and the one moving mark), one muted
+  fleet/AgentDetailBody.tsx, its header fleet/AgentDetailHeader.tsx): the title, the status in full (a working agent's is the word on a still dot: the transcript's working line holds the phase and the one moving mark; after the word, muted, when its host expects its result and how far through it is, "Done about 3:40 PM, 62%", the strip's own part and hover, `DetailFinish` in ThreadFinish.tsx, asked with `eta.get` while it works), one muted
   tabular line (the model line and host glyph, then one comma run: branch,
   +a −d, tasks, context, cost), the transcript (its skeleton while the
   sheet slides in), and a field that steers a live agent and messages a
@@ -2854,7 +2855,21 @@ switch in the head; the diagram below still shows that head.)
   Under 28rem, where those columns leave an ask no room ("Needs you
   Approv…"), the state's word and what it is about stand under the title
   on the title's edge, whole, wrapping to a second line where they must
-  (`AGENT_WHAT_CLASS`). Its
+  (`AGENT_WHAT_CLASS`). **A subagent at work that its host has a time
+  for** (the row's digest, `BoardDigest.agents`; rowBody.ts `agentTime`)
+  says it on the same line, each fact in the row's own column, all in
+  12px muted with tabular figures: what it does keeps to the Model
+  column (cut there, and gone under 38rem, where that column is the
+  model's mark alone); its percent stands on the Done column's left
+  edge, under the row's own, with a bar after it in the percent's band
+  (`doneBand`: red, orange, yellow, green at 25, 50, 75), where the row
+  stacks the two; its finish ends the line on the Done by edge, in the
+  words the row's finish is said in (`dueClock`). Under 28rem the finish
+  ends the title's line and the percent and its bar stand under the
+  title on its edge. A line with no time is as above; one whose time has
+  passed with no new one goes back to it; and no subagent's time is
+  drawn where the row's own is not (a row under a heading with no "Done
+  by", a host out of reach). Its
   whole tree by the parentId chain (archived ones left out, a far child's
   from that host's rows in the store), the person's first (waiting,
   failed, working, then paused or queued, oldest first within each), at

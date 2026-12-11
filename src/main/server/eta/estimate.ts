@@ -119,7 +119,8 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
   if (tail?.land) after.push({ kind: 'landing', status: tail.land.on ? 'in_progress' : 'pending', at: shown })
   return {
     at: shown,
-    low: minute(base + Math.max(work.low, floor * 0.8)),
+    // Behind a subagent, no sooner than the near end of that one's own range.
+    low: Math.min(Math.max(minute(base + Math.max(work.low, floor * 0.8)), behind ? minute(agents.low) : 0), shown),
     // The no-limit allowance goes on last: past any wait, and never taken up by the gate's floor. The line at the
     // merge queue moves the far end with the time; the near end stays, since a line may be gone by then.
     high: Math.max(minute(base + Math.max(work.high, floor * 1.3) + queue + (work.allowance ?? 0)), behind ? minute(agents.high) : 0, at),

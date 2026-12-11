@@ -1341,6 +1341,9 @@ this is the short one.
   `/council` and `/sol-loop` post where a review stands in plain words
   ("In review: …"), then how it ended (docs/master-threads.md "A review in
   the status").
+  **A row's subagents' times**: its digest carries `agents`, each subagent at work under it by id with its
+  finish and what its percent is made of ([etas.md](etas.md) "Subagents"), and the line under the row says them on
+  the row's own columns (docs/LAYOUT.md "The rows"); a subagent's time that moves sends its thread's row again.
   **Expected times** ([etas.md](etas.md)): each child's digest carries `eta`
   (when its result and each step left is expected), `batch.board` answers
   `eta` (the batch's finish and what has not started: the threads the master
