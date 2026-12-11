@@ -3292,8 +3292,11 @@ when it is not plain online, "In use" while he is at it, "Managed by Purdue", wh
 "Update ready" trails while its Docket waits for a restart. A relayed row says the same sentence; its carrier is on its
 page. The bar's secondary actions, gathered behind the system's More, are **Update All…** and **Sync All**, shown only
 where the box's key may manage it. The fleet is read from the box (`fleetSource`: the paired host that is not a Mac)
-while the list is on screen: `hosts.facts` with its `hosts` and `hosts-order` pushes, `sync.status` and `fleet.wants`
-every 15 s (`HostExtras.run(.fleet)`); each computer's agent apps are its own `doctor.get {updates}` once a minute
+while the list or a computer's page is on screen (`HostExtras.run(.fleet)`, one `FleetPoller` on each): `hosts.facts`
+at open, after a reconnect and every 5 minutes, its `hosts` and `hosts-order` pushes between, `sync.status` and
+`fleet.wants` every 15 s; the last loop to end sends `hosts.unwatch`, so the box stops pushing once he leaves. An answer
+or a push that says what the phone holds changes nothing, and each row draws again only when its own computer's entry
+moved (`HostRow`, `RelayedHostRow`: an `.equatable()` body); each computer's agent apps are its own `doctor.get {updates}` once a minute
 while its page shows. Update all… is a confirm sheet (`UpdateAllSheet`): per computer what changes ("Docket 1.0.512 →
 1.0.515"), what is skipped and why, "Offline: it updates when it is back", Docket's When Idle / Now, the threads Now
 pauses, one Update; the box last in the order (`UpdatePlan.make`, the desktop's `planUpdate` with the phone as the

@@ -559,7 +559,10 @@
   `host.device.openXcode`, `host.deployStatus`/`deploy`/`log` (admin),
   and `macBridge.activity`/`stop` (the harness and memory Sync section went in J2, for the box's
   one record a kind, below), with the `host.devices` and `host-log`
-  pushes in the subset. The test server seeds a saved host "box", two Mac
+  pushes in the subset. The fleet (J2; `run(.fleet)`) asks `hosts.facts` at
+  open, after a reconnect and every 5 minutes, takes the `hosts` pushes
+  between, and the last loop to end sends `hosts.unwatch`; a read or push
+  that changes nothing leaves `fleet` unwritten (HostExtrasTests). The test server seeds a saved host "box", two Mac
   bridge calls for it (`MacBridge.seed`, behind `TEMP_CODE_E2E_SEED`), a
   finished deploy (`TEMP_CODE_DEPLOY_DIR`) and an admin key
   (`adminPairing`), beside thread 26's fake devices;

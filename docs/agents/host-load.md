@@ -242,7 +242,8 @@ slow parts, since its load, threads and here are no longer true.
 (`own`, link up), then each relay row with its presence (link, since,
 screen, power) and its newest facts, and his order of computers, the
 setting `hosts.order` (a JSON list of environment ids; empty until he sets
-one). A `hosts` push, to the sockets that asked `hosts.facts` alone, carries
+one). A `hosts` push, to the sockets that asked `hosts.facts` alone (until one sends `hosts.unwatch`, as the phone
+does when it leaves Computers, or closes), carries
 one computer's entry when its presence moved
 (a row that only changed its last-seen time has not) or its facts did, once
 for both when they move together.
