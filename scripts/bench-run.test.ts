@@ -17,6 +17,7 @@ import {
   readRun,
   runStamp,
   scanRun,
+  spentLoginSkip,
   unionMs,
   waitForQuiet,
   type HostCall,
@@ -408,5 +409,25 @@ describe('the box mode merge: box rows beside the Mac host times', () => {
     // the bridge's share of each call
     expect(facts.calls.map((c) => c.rowMs! - c.hostMs!)).toEqual([500, 600])
     expect(facts.wallMs).toBe(5000)
+  })
+})
+
+describe('spentLoginSkip', () => {
+  const failed = (kind: 'rate_limited' | 'quota' | 'network'): EventRow => ({
+    sessionId: 's',
+    seq: 2,
+    ts: 2,
+    event: { type: 'error', message: 'stopped', failure: { kind, account: null, summary: 'OpenAI answered with a 5-hour limit', cause: 'the login is spent' } } as AgentEvent
+  })
+  const running: EventRow = { sessionId: 's', seq: 1, ts: 1, event: { type: 'status', status: 'running' } }
+
+  it('skips a run its provider refused for usage, naming the lane', () => {
+    expect(spentLoginSkip([running, failed('rate_limited')], 'codex')).toBe("codex's own login is out of usage: OpenAI answered with a 5-hour limit")
+    expect(spentLoginSkip([running, failed('quota')], 'codex')).toBe("codex's own login is out of usage: OpenAI answered with a 5-hour limit")
+  })
+
+  it('leaves any other run to its checks', () => {
+    expect(spentLoginSkip([running], 'codex')).toBeNull()
+    expect(spentLoginSkip([running, failed('network')], 'codex')).toBeNull()
   })
 })

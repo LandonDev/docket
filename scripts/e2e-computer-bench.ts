@@ -57,6 +57,7 @@ import {
   readRun,
   macReady,
   musePreflightSkip,
+  spentLoginSkip,
   runStamp,
   scanRun,
   type BenchArgs,
@@ -326,7 +327,7 @@ const lanes = wanted.flatMap((m, index) => {
   const skipped = skips[index]
   if (!skipped) {
     report.models.push({ model: m.model })
-    return [{ model: m, index, name: m.provider, queuedMs: 0 }]
+    return [{ model: m, index, name: m.provider, queuedMs: 0, spent: null as string | null }]
   }
   report.models.push({ model: m.model, skipped })
   log(`skip ${m.model}: ${skipped}`)
@@ -623,6 +624,8 @@ async function oneRun(lane: Lane, task: ComputerTask, attempt: number): Promise<
     await sleep(30_000)
   }
   lane.queuedMs += Date.now() - heldFrom
+  // A lane whose login ran out of usage skips its other runs: each would end the same way, in seconds.
+  if (lane.spent) return { ...run, reason: lane.spent }
   // Codex's own computer use may take the pointer or the front: the reference waits for the Mac to be idle 2 minutes.
   if (args.mode === 'reference') {
     const held = await macReady(probe, UNGATED, { quietMs: 120_000, everyMs: 30_000, maxMs: 30 * 60_000, skip: 'the person is active' })
@@ -801,6 +804,12 @@ async function drive(lane: Lane, task: ComputerTask, start: TaskStart, run: Benc
     }
     if (settle.kind === 'timeout') await registry.interrupt(id).catch(() => undefined)
     const rows = registry.eventsAfter(id, 0)
+    const spent = spentLoginSkip(rows, lane.model.provider)
+    if (spent) {
+      lane.spent = spent
+      log(`skip ${lane.model.model}: ${spent}`)
+      return { ...run, reason: spent }
+    }
     const facts = readRun(rows, R.calls(id), from, settle.at, args.mode === 'reference' ? isCua : undefined)
     if (settle.kind === 'timeout') check = { ok: false, detail: 'timed out' }
     else if (settle.kind === 'question') check = { ok: false, detail: 'asked the person a question' }
@@ -939,6 +948,12 @@ async function driveBox(lane: Lane, task: ComputerTask, start: TaskStart, run: B
     scan = scanRun(rows, after)
   }
   const settleTs = scan.question && scan.settledAt === null ? (scan.questionAt ?? Date.now()) : (scan.settledAt ?? rows.at(-1)?.ts ?? firstRunningTs)
+  const spent = spentLoginSkip(rows, lane.model.provider)
+  if (spent) {
+    lane.spent = spent
+    log(`skip ${lane.model.model}: ${spent}`)
+    return { ...run, reason: spent }
+  }
   const facts = readRun(rows, R.calls(key), firstRunningTs, settleTs)
   let check: CheckResult
   if (scan.question) check = { ok: false, detail: 'asked the person a question' }

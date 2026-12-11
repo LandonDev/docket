@@ -378,6 +378,21 @@ export function musePreflightSkip(inventory: MuseInventory, version: string): st
   return app?.state === 'withheld' ? `Muse ${version} withholds the app's MCP server in a workspace it does not trust, so its threads get no computer tool` : null
 }
 
+/**
+ * A run its provider refused because the lane's own login has no usage left (a spent 5-hour or weekly window,
+ * or no credits): its skip line, else null. The codex lane runs on codex's own login, not the account pool
+ * (`TEMP_CODE_DIRECT_PROVIDERS=codex`), so a spent login ended every GPT-6.1 Sol run of 2026-12-10 in seconds with
+ * no call, and the publish read it as a computer regression. The login, not the computer tools, decided those runs.
+ */
+export function spentLoginSkip(rows: readonly EventRow[], provider: string): string | null {
+  for (const r of rows) {
+    const e = r.event
+    if (e.type !== 'error' || (e.failure?.kind !== 'rate_limited' && e.failure?.kind !== 'quota')) continue
+    return `${provider}'s own login is out of usage: ${e.failure.summary}`
+  }
+  return null
+}
+
 // ── the person keeps the Mac ────────────────────────────────────────────
 
 /** Seconds since the person's last input, the app in front and the screen. */
