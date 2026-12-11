@@ -1700,7 +1700,11 @@ a clock time he can read off the board. Read this before changing
   the percent's band on the Done column's edge and its finish on the
   Done by edge, in 12px (MasterRow.tsx `AgentLines`, rowBody.ts
   `agentTime`, from the row's `BoardDigest.agents`; docs/LAYOUT.md "The
-  rows").
+  rows"). The phone says both too: its thread screen's finish line, with
+  the percent after the time for any thread ("Done about 2:12 PM, 62%",
+  `ThreadFinishLine`), and on a master's board one line for each
+  subagent at work that its host has a time for (`MasterBoard.agentTime`,
+  `agentLines`, BoardRows.swift `AgentTimeLine`; docs/agents/ios-client.md).
   The Masters page: the finish ahead of the status's age on a working
   master's row; the menu bar: "Done about 9:40 AM." before the master's
   line; both with how late after it, as the head says it (on a narrow

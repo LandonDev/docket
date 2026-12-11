@@ -679,7 +679,10 @@ extension MasterBoard {
     /// (`agentLines`). A row with neither is absent.
     public static func boardAgents(_ rows: [Row], sessionsOf: (String?) -> [SessionMeta]) -> [String: [AgentLine]] {
         rowAgentLines(rows, cap: .max, sessionsOf: sessionsOf).compactMapValues { agents in
-            let kept = agents.lines.filter { $0.status == .waiting } + agents.lines.filter(\.works)
+            // A working line never draws what it does (its time, or no line at all): carried without those words,
+            // a push of a subagent's activity changes nothing a row is given, and the row is not drawn again for it.
+            let working = agents.lines.filter(\.works).map { AgentLine(id: $0.id, environmentId: $0.environmentId, title: $0.title, status: $0.status, agentType: $0.agentType, what: nil) }
+            let kept = agents.lines.filter { $0.status == .waiting } + working
             return kept.isEmpty ? nil : kept
         }
     }

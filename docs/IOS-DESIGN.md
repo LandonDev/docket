@@ -2669,8 +2669,13 @@ host that has not yet said its platform is of no known kind.
   accessibility size the title takes the line and the percent, the bar
   and the finish stand under it on its edge. VoiceOver reads one element:
   "Read the sync code, working, 62 percent done, done by 7:19 AM". It
-  opens the agent's own thread. A working subagent with no time is not
-  listed: it is in the thread.
+  opens the agent's own thread. Neither agent line draws the list's
+  disclosure chevron (`AgentOpens`, `navigationLinkIndicatorVisibility`):
+  a timed line's finish ends on the row's own finish edge, and the line
+  of one that asks him matches it. A working subagent with no time is not
+  listed: it is in the thread, and its line is carried to the row without
+  the words of what it does (`boardAgents`), so its activity draws no row
+  again.
 - **A row that waits or landed** keeps the same edges, with no status
   mark (the heading says the state): the type glyph and the title, whole
   on up to two lines; under the title on its edge its cause in the stamp

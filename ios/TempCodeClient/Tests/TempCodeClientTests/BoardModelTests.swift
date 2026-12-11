@@ -300,6 +300,9 @@ private let evening = 1_796_614_260_000
         let agents = MasterBoard.boardAgents(rows) { _ in metas }
         #expect(agents["r"]?.map(\.id) == ["asks", "works", "watches"])
         #expect(agents["quiet"] == nil)
+        // A working subagent's line is carried without the words of what it does: the row draws its time or no
+        // line, so a push of its activity leaves what the row is given equal, and the row is not drawn again.
+        #expect(agents["r"]?.filter(\.works).allSatisfy { $0.what == nil } == true)
     }
 
     @Test("a subagent's time is its percent on the row's clock and its finish in the row's words, and none once passed") func agentTime() {
