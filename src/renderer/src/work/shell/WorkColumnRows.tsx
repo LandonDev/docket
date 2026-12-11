@@ -18,6 +18,7 @@ import { loadToast } from "../../components/ui/toaster";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { cn } from "../../lib/cn";
 import { whenIdle } from "../../lib/hoverPrefetch";
+import { bareKey } from "../../lib/keys";
 import { sessionPrefetch } from "../../lib/sessionPrefetch";
 import { windowRows } from "../../lib/sidebarRows";
 import { setSessionArchived } from "../../lib/sessionStore";
@@ -356,7 +357,7 @@ export const WorkThreadRow = memo(function WorkThreadRow({ row, project, actions
                 aria-current={selected || undefined}
                 aria-label={label}
                 onPointerDown={(event) => {
-                  if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) sessionPrefetch.press(row.id);
+                  if (event.button === 0 && bareKey(event)) sessionPrefetch.press(row.id);
                 }}
                 onFocus={() => sessionPrefetch.request(row.id)}
                 onClick={() => actions.onOpen(row.id)}

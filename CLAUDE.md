@@ -326,8 +326,8 @@ Read the file a task touches before changing that subject.
   [docs/agents/background-work-and-watching.md](docs/agents/background-work-and-watching.md)
 - **Review before merge** — `merge_branch`: review and gate in the app's own checkouts of the commit (`treeAt`), steer, `cancel`, a ref-bound fast-forward; the gate queue keeps a line per repo (`lineOf`) and a waiting landing's place across a restart. The box keeps global Reviews. [docs/agents/review-before-merge.md](docs/agents/review-before-merge.md)
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx), a
-  master's report fold, the streaming reveal, markdown in a worker, a far
-  jump's window with one gap (`openWindow`, LaterPager).
+  master's report fold, the streaming reveal, markdown in a worker, remote
+  tail cache (`tailCache.ts`), a far jump's window (`openWindow`, LaterPager).
   [docs/agents/desktop-transcript.md](docs/agents/desktop-transcript.md)
 - **Send to thread** — a message into another thread; Report to Docket.
   [docs/agents/send-to-thread.md](docs/agents/send-to-thread.md)

@@ -15,7 +15,13 @@
   turn, a `more` row for the remote profile's "Load earlier messages"), laid
   out by `lib/transcriptWindow.ts` (`RowLayout`: estimates until a
   ResizeObserver measures, offsets as prefix sums, the window range, the
-  reader's anchor row, `anchorShift`). A measurement writes the container
+  reader's anchor row, `anchorShift`). Newly mounted rows with laid-out width
+  are also measured synchronously in a `useLayoutEffect` before paint so the
+  first frame lands at exact offsets rather than painting estimates; while
+  following (`mode === "follow" && pinBottom`), `applyMeasurements` pins
+  `scrollTop` to `scrollHeight` in the same layout/ResizeObserver pass before
+  paint (eliminating the one-frame jump when rows resize inside the viewport).
+  Otherwise a measurement writes the container
   height and the offsets below it to the DOM and moves the scroll offset by
   the growth above the anchor row; the tail row growing while streaming
   touches its own box and the container height only. A reader who scrolled
@@ -173,7 +179,12 @@
   block split and plugin chain, shared through `lib/markdownPipeline.ts`);
   the answer fills the hast cache under each block's text and the row
   mounts the cached tree with no parse on the main thread
-  (`lib/markdownParse.ts`, `useMarkdownReady`). Streaming rows keep the
+  (`lib/markdownParse.ts`, `useMarkdownReady`). `main.tsx` boots the worker
+  while idle after first paint (`warmParseWorker`) and hooks
+  `sessionStore.onTailWarm` (`prewarmMarkdownTexts`) to pre-parse up to 12
+  newest non-plain settled assistant/plan blocks (8 on neighbor cache warms)
+  as soon as a tail lands, so rows mount parsed trees on Frame 1 instead of
+  holding an invisible `<pre>`. Streaming rows keep the
   incremental main-thread path. With no `Worker` (tests, node), or one that
   fails, throws or never gives a first answer (8 s), every text is ready at
   once and the main thread parses as before; once the worker has answered,
@@ -223,9 +234,29 @@
   it settles.
 - Opening a box thread is round trips (about 200 ms each from the Mac),
   not bytes: over a remote link a cold open is ONE request,
-  `session.events { tail, subscribe: true }`, answered `subscribed: true`
-  (an older host omits it and the client subscribes and folds the gap).
-  That ask has a deadline matched to its size, COLD_OPEN_DEADLINE_MS (8 s,
+  `session.events { tail: COLD_OPEN_TAIL_ROWS (60), subscribe: true }`,
+  answered `subscribed: true` in one un-parted frame under 128 KiB (with
+  `queue.list` deferred until after `session.events` lands so nothing shares
+  the first RTT; an older host omits `subscribed` and the client subscribes
+  and folds the gap). On the host, `db.ts` `eventPageQueries` grows its
+  tail-scan stretch geometrically (4x per pass, capped at `TAIL_SCAN`) so
+  heavily streamed 60-block tails avoid over-reading 5,760 rows on the second
+  pass. Local cold opens also fetch 60 blocks first and defer `fetchHead`
+  until after `whenDrawn` + 2 rAF + idle (`scheduleHeadFetch`, bypassing the
+  delay in `ensureComplete` and non-DOM tests).
+  Previously seen remote tails live in a bounded renderer cache
+  (`lib/tcserver/tailCache.ts`, `TranscriptTailCache`: 64 threads, 180 rows /
+  160 KiB per entry, 4 MiB RAM / 8 MiB IndexedDB `docket-tail-cache`, 14-day
+  TTL, hydrated after `markUsable()`). A cold open of a cached remote thread
+  paints synchronously from the cache and reconciles immediately via
+  `session.events { afterSeq, afterTs, subscribe: true }` (server `reset: true`
+  replaces stale entries). Clicking starts fetching on primary `pointerdown`
+  (`sessionPrefetch.press` -> `pressOnScreen`, plus keyboard focus and 80 ms
+  hover on `ThreadHeaderStrip`, `WorkspaceSessions` and `WorkColumnRows`);
+  once the active pane draws and is idle, `warmNeighborTails` warms up to 2
+  adjacent strip chips into `TranscriptTailCache` without subscribing or
+  changing `KEEP_RECENT` (so `soakDay` D18 stays untouched).
+  That cold-open ask has a deadline matched to its size, COLD_OPEN_DEADLINE_MS (8 s,
   lib/connection/subscriptions.ts): past it a second ask goes at once
   without `subscribe`, the first kept, and whichever answers first is
   folded, the other dropped (`firstOfTwo`); a winning page that does not

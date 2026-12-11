@@ -268,6 +268,21 @@ What keeps SQLite off the loop and a long thread off an agent's tool call. The n
 - **What the bench shows.** `perf:host --scene read` is unchanged beyond noise (tail p95 7.6 → 7.3 ms, history
   4.8 → 4.5 ms, resume 2.2 → 2.8 ms). `--scene flush` logged no flush over 50 ms on either tree that day (three
   in the baseline run), so it cannot tell them apart on a calm disk; the transaction counts above can.
+- **Cold open of local and remote threads (2026-12-10).** Cold opens now ask for `COLD_OPEN_TAIL_ROWS = 60` blocks
+  (fitting in one un-parted frame under 128 KiB, with remote `queue.list` deferred until after `session.events`
+  lands and local `fetchHead` deferred until idle after `whenDrawn`), `db.ts` grows its tail-scan stretch
+  geometrically (4x per pass), `ThreadHeaderStrip` and thread rows start loading on primary `pointerdown`, focus,
+  or 80 ms hover (`HOVER_MS = 80`), `TranscriptTailCache` (`lib/tcserver/tailCache.ts`; owner `sessionStore`,
+  bound 64 remote threads / 180 rows / 160 KiB per entry / 4 MiB RAM / 8 MiB IndexedDB / 14 d TTL, dropped on
+  session delete/forget or host removal, reconciled every open via `afterSeq`+`afterTs` with server `reset`)
+  paints returning or neighbor-warmed (`warmNeighborTails`, up to 2 adjacent strip chips, no subscription) remote
+  threads synchronously, `markdownParse.ts` pre-boots the worker while idle and pre-parses newest tail blocks on
+  arrival (`onTailWarm`), and `AgentTranscript.tsx` measures mounted rows synchronously before paint and re-pins
+  `scrollTop` in the same pass while following. Isolated xvfb desktop paired to headless box over `60/10/j8`
+  SlowLink (pointerdown → first readable paint / settled / jumps): short local 78–95 → 58–79 ms (0 jumps);
+  30k-row local 163–184 → 64 ms (0 jumps); short far cold miss 196–279 → 137 ms (cached 64 ms, 0 jumps);
+  30k-row far cold miss 199–330 → 192 ms (single frame, 63–69 vs 323–331 kB, 0 jumps), hover 150 ms 200–204 →
+  56 ms, neighbor-warmed 54–65 ms, relaunch-cached 67–71 ms (0 jumps).
 
 ## Rules a change keeps
 

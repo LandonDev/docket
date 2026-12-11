@@ -15,6 +15,7 @@ import {
   type ReactNode,
 } from "react";
 import { restoreScrollTop } from "../lib/scrollActivity";
+import { bareKey } from "../lib/keys";
 import { RowsContextMenu, RowsMenu, tidy, type MenuRow } from "./menuRows";
 import { useThreadMenu } from "./useThreadMenu";
 import { HostGlyph } from "./HostGlyph";
@@ -528,7 +529,7 @@ export function ThreadRowView({
       // The popover's row draws its state in words; a reader hears them as the row's description.
       aria-description={word && marksAtRest(mark.state) ? mark.label : undefined}
       onPointerDown={(event) => {
-        if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) sessionPrefetch.press(row.id);
+        if (event.button === 0 && bareKey(event)) sessionPrefetch.press(row.id);
       }}
       onFocus={() => sessionPrefetch.request(row.id)}
       onClick={() => onOpen?.()}

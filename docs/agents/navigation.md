@@ -44,6 +44,11 @@ hold, which keeps a picker a menu opens from taking focus before the menu gives 
   a Work view's row, Today, Projects, Review, the Chats rows. The click of the same gesture is ignored.
 - Workspace rows keep the release (they drag); their rest of 150 ms, focus and press warm the place
   (lib/placeIntent.ts, off the first paint): the landing thread's rows, a job's saved view chunk and LifeOS session.
+- Header strip chips (`ThreadHeaderStrip`) and thread rows (`WorkspaceSessions`, `WorkColumnRows`) prefetch on
+  primary `pointerdown` (`sessionPrefetch.press`, raising `pressOnScreen` and bypassing `MAX_IN_FLIGHT`),
+  keyboard focus, and 80 ms hover (`HOVER_MS = 80`, lib/hoverPrefetch.ts). Once the active pane has drawn and the
+  window is idle, `warmNeighborTails` warms up to 2 adjacent strip chips into `TranscriptTailCache` without
+  subscribing or raising `KEEP_RECENT`.
 - The idle warm, once a launch (lib/idleWarm.ts): Settings' chunk and the last Work job not on screen.
 - Today, Review and Projects read ahead on their row's intent (`warm` in each place's module).
 
