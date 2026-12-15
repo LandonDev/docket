@@ -3019,6 +3019,9 @@ switch in the head; the diagram below still shows that head.)
   the entry plain. Its heading is "Updates" with one press at its end, at rest:
   Show thread lines (a `Toggle`: one name, pressed while they show). The heading
   stands while the timeline holds anything the switch can show.
+  **Batch actions → Hide updates** hides the whole Updates section. The
+  current status and Needs you stay in view. Show updates brings the list
+  back with its filters intact. Each device remembers the choice per board.
   **His own messages.** Landon: "Add an option to hide messages from the
   update timeline.", and when the first build hid it in a menu: "When I
   asked for the toggle 'Show thread lines' I meant my responses not the

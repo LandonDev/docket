@@ -2818,7 +2818,11 @@ host that has not yet said its platform is of no known kind.
   stay listed and the fold is "Earlier updates"; it opens in
   place with his own messages to the master as "You …" lines (a tap brings
   the chat forward at that message) and Older, which pages back about ten
-  lines a press. **His own messages can be left out** (Landon: "Add an option to
+  lines a press.
+  **Batch actions → Hide updates** hides the whole Updates section. The
+  current status and Needs you stay in view. Show updates brings the list
+  back with its filters intact. Each device remembers the choice per board.
+  **His own messages can be left out** (Landon: "Add an option to
   hide messages from the update timeline", then "When I asked for the
   toggle 'Show thread lines' I meant my responses not the models"):
   beside Show thread lines the heading holds a second press of the same

@@ -351,7 +351,7 @@ struct MasterView: View, Equatable {
         // summary that took the head.
         let headUnseen = BoardAccount.headUnseen(at: headAt, seen: seen, summary: summary)
         let input = accountInput(status, headAt: headAt, seen: seen)
-        let account = BoardAccount.items(input, moveWords: BoardFeed.moveWords)
+        let account = feed.updates ? BoardAccount.items(input, moveWords: BoardFeed.moveWords) : []
         let session = client.session(sessionId)
         let failed = board?.failed == true && batch == nil
         // Each host a row runs on, named where another linked host draws the same glyph. A row with no host of
@@ -384,6 +384,7 @@ struct MasterView: View, Equatable {
             stale: stale,
             headAt: headAt,
             headUnseen: headUnseen,
+            updates: feed.updates,
             account: account,
             heldUpdates: Set(input.entries.filter { $0.kind == .status }.map(\.at)),
             hidden: BoardAccount.showUnseen(account, ruleShown: feed.ruleShown),
@@ -783,6 +784,7 @@ private struct BoardSnapshot: Equatable {
     var stale = false
     var headAt: Int?
     var headUnseen = false
+    var updates = true
     /// The master's account, as the list's Updates section draws it.
     var account: [BoardAccount.Item] = []
     /// The times of the master's updates the timeline holds.
@@ -943,6 +945,8 @@ private struct BoardBody: View, Equatable {
                 onPause: { presses.send(.pause) },
                 onResume: { presses.send(.resume) },
                 onArchive: { presses.send(.archive($0)) },
+                updates: snap.updates,
+                onUpdates: { feed.toggleUpdates() },
                 // The sheet edits the batch's own rules: before they are read it would save the defaults over them.
                 onRules: snap.batchLoaded ? { presses.send(.rules) } : nil,
                 // A status is posted when something happens, so an old one is no call on him; he may still ask.
@@ -1451,6 +1455,8 @@ private struct BoardMenu: View {
     let onPause: () -> Void
     let onResume: () -> Void
     let onArchive: (BoardActions.Which) -> Void
+    let updates: Bool
+    let onUpdates: () -> Void
     /// nil until the batch's rules are read.
     let onRules: (() -> Void)?
     /// His order to the master for a fresh status; nil while its status is current.
@@ -1478,7 +1484,10 @@ private struct BoardMenu: View {
                 .init(title: "Archive done…", icon: .archivebox, disabled: done.isEmpty || block != nil, action: { onArchive(.done) }),
                 .init(title: "Archive all…", icon: .archivebox, disabled: rows.isEmpty || block != nil, action: { onArchive(.all) })
             ],
-            [.init(title: "When done…", icon: .checklist, disabled: onRules == nil, action: { onRules?() })],
+            [
+                .init(title: updates ? "Hide updates" : "Show updates", icon: updates ? .eyeSlashFill : .eye, action: onUpdates),
+                .init(title: "When done…", icon: .checklist, disabled: onRules == nil, action: { onRules?() })
+            ],
             onAsk.map { [MenuPress.Row(title: askLook.line != nil ? OrderReceipts.checkWords : askLook.title ?? "Ask for a status", icon: .arrowClockwise, disabled: askLook.line == nil && (block != nil || askLook.rests), id: "board-ask", action: $0)] } ?? [],
             // Why its rows are off, as the menu's last line.
             block.map { [MenuPress.Row(title: $0.text(now: Date().timeIntervalSince1970 * 1000))] } ?? []

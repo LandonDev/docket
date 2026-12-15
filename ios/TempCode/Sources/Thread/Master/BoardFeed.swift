@@ -28,6 +28,7 @@ final class BoardFeed {
     var earlier = false
     /// He asked for the thread lines. Kept across visits, as he left it.
     var lines = false
+    private(set) var updates: Bool
     /// His own messages are listed in Updates ("You …"). His choice for this board, kept on the device across
     /// launches; not on the wire.
     private(set) var messages: Bool
@@ -109,6 +110,7 @@ final class BoardFeed {
         self.masterId = masterId
         self.reader = reader
         sort = UserDefaults.standard.string(forKey: Self.sortKey(client, masterId)).flatMap(MasterBoard.WorkingSort.init(rawValue:)) ?? .board
+        updates = !UserDefaults.standard.bool(forKey: Self.noUpdatesKey(client, masterId))
         let showMessages = !UserDefaults.standard.bool(forKey: Self.noMessagesKey(client, masterId))
         messages = showMessages
         reader.messages = showMessages
@@ -454,7 +456,16 @@ final class BoardFeed {
         if openTasks.contains(key) { openTasks.remove(key) } else { openTasks.insert(key) }
     }
 
-    // MARK: his own messages
+    // MARK: Updates
+
+    private static func noUpdatesKey(_ client: EnvironmentClient, _ masterId: String) -> String {
+        "board.noUpdates.\(client.environment.id).\(masterId)"
+    }
+
+    func toggleUpdates() {
+        updates.toggle()
+        UserDefaults.standard.set(!updates, forKey: Self.noUpdatesKey(client, masterId))
+    }
 
     private static func noMessagesKey(_ client: EnvironmentClient, _ masterId: String) -> String {
         "board.noMessages.\(client.environment.id).\(masterId)"

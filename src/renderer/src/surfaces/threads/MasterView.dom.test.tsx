@@ -154,6 +154,7 @@ const { startThread, batch, link, boxLink, hosts, catalog, rowReads, shellRender
 vi.mock("../../lib/connection", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/connection")>()),
   registry: {
+    environments: () => hosts.environments,
     link: (id: string) => (id === "box" ? boxLink : link),
     linkOf: (id: string) => (id === "box" ? boxLink : link),
     primaryEnvironmentId: "local",
@@ -3564,6 +3565,33 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     fireEvent.click(press());
     expect(press().getAttribute("aria-pressed")).toBe("false");
     expect(document.querySelector("[data-account='said']")).toBeNull();
+  });
+
+  it("Batch actions hides the whole Updates list and restores it with its filters", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    nightAccount();
+    onTestFinished(() => localStorage.removeItem("docket.boardNoUpdates"));
+    const toggle = (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "Batch actions" }));
+      fireEvent.click(screen.getByRole("menuitem", { name }));
+    };
+    renderView();
+    await flush();
+    await flush();
+    fireEvent.click(document.querySelector<HTMLElement>("[data-thread-lines]")!);
+    const before = accountKinds();
+    expect(before).toContain("said");
+    toggle("Hide updates");
+    await flush();
+    expect(updates()).toBeNull();
+    expect(accountKinds()).toEqual([]);
+    expect(document.querySelector("[data-show-unseen]")).toBeNull();
+    expect(head().textContent).toContain("Home is half done.");
+    expect(document.querySelector("[data-group-header='working']")).toBeTruthy();
+    toggle("Show updates");
+    await flush();
+    expect(updates()).toBeTruthy();
+    expect(accountKinds()).toEqual(before);
   });
 
   it("the Updates heading holds two toggles, Show thread lines then Show my messages, each ruling its own thing; his messages hidden, the choice outlives the app's memory", async () => {

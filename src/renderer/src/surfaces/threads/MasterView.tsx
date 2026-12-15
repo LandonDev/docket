@@ -994,7 +994,8 @@ function MasterBoardView(props: ThreadViewProps) {
     }),
     [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.olderFailed, timeline.state.loading, timeline.state.failed, timeline.state.stale, boardStale, hostHeld],
   );
-  const account = useMemo(() => accountItems(accountInput), [accountInput]);
+  // Keep the timeline to confirm the visible status. Only rows on screen can count as read.
+  const account = useMemo(() => boardView.updates ? accountItems(accountInput) : [], [boardView.updates, accountInput]);
   const accountRef = useRef(account);
   accountRef.current = account;
   const savedScroll = useRef(0);
@@ -1263,6 +1264,7 @@ function MasterBoardView(props: ThreadViewProps) {
     else if (id === "new" || id === "adopt") setAdding(id);
     else if (id === "plan-each") setEach("plan");
     else if (id === "build-each") setEach("build");
+    else if (id === "updates") setBoardView({ updates: !boardView.updates });
     else if (id === "rules") setEditingRules(true);
   };
 
@@ -1301,7 +1303,7 @@ function MasterBoardView(props: ThreadViewProps) {
             label="Batch actions"
             icon={<MoreHorizontal />}
             held={hostHeld}
-            rows={() => boardMenuItems({ pausable: pausableCount, paused: pausedCount, done: doneCount, all: rowCount }, { rules: mayEditRules })}
+            rows={() => boardMenuItems({ pausable: pausableCount, paused: pausedCount, done: doneCount, all: rowCount }, { rules: mayEditRules }, boardView.updates)}
             onPick={pick}
             onOpenChange={(open) => setMenu(open ? "board" : null)}
           />
@@ -1325,7 +1327,7 @@ function MasterBoardView(props: ThreadViewProps) {
         </Tooltip>
       </>
     ),
-    [candidateCount, doneCount, pausableCount, pausedCount, pick, rowCount, mayBatch, mayCreate, mayAdopt, maySend, mayEditRules, hostHeld, foldBoard],
+    [candidateCount, doneCount, pausableCount, pausedCount, pick, rowCount, mayBatch, mayCreate, mayAdopt, maySend, mayEditRules, hostHeld, foldBoard, boardView.updates],
   );
 
   // The presses of the rows that are not threads, stable across board renders: all go to the master's host.

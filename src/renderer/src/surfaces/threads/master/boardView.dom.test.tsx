@@ -12,12 +12,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const START = { board: true, queue: false, landed: false, lines: false, more: false, earlier: false, sort: "board", messages: true };
+const START = { board: true, queue: false, landed: false, lines: false, more: false, earlier: false, sort: "board", updates: true, messages: true };
 
 describe("useBoardView", () => {
   it("a board never touched starts shown, with every fold closed and the threads' lines hidden", () => {
     const { result } = renderHook(() => useBoardView("m1"));
     expect(result.current[0]).toEqual(START);
+  });
+
+  it("hides Updates on just that board without changing its filters", () => {
+    const view = renderHook(() => useBoardView("m1"));
+    act(() => view.result.current[1]({ messages: false, updates: false }));
+    resetBoardViews();
+    expect(renderHook(() => useBoardView("m2")).result.current[0]).toEqual(START);
+    const again = renderHook(() => useBoardView("m1"));
+    expect(again.result.current[0]).toEqual({ ...START, messages: false, updates: false });
+    act(() => again.result.current[1]({ updates: true }));
+    expect(again.result.current[0]).toEqual({ ...START, messages: false });
   });
 
   it("keeps the fold, the open folds and the Updates section's state across an unmount, as a tab switch does", () => {

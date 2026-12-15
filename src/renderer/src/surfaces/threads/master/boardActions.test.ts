@@ -56,10 +56,10 @@ describe("the board's menus", () => {
   it("offers When done… after the switches only to a key that may set the batch's rules, as the board shows a step only while it runs or once it failed", () => {
     const counts = { pausable: 1, paused: 1, done: 1, all: 1 };
     const ids = (may?: { rules?: boolean }) => boardMenuItems(counts, may).map((i) => (i.kind === "item" ? i.id : i.kind));
-    expect(ids({ rules: true })).toEqual(["pause", "resume", "sep", "archive-done", "archive-all", "sep", "rules"]);
+    expect(ids({ rules: true })).toEqual(["pause", "resume", "sep", "archive-done", "archive-all", "sep", "updates", "rules"]);
     expect(boardMenuItems(counts, { rules: true }).find((i) => i.kind === "item" && i.id === "rules")).toMatchObject({ label: "When done…" });
-    expect(ids({ rules: false })).toEqual(["pause", "resume", "sep", "archive-done", "archive-all"]);
-    expect(ids()).toEqual(["pause", "resume", "sep", "archive-done", "archive-all"]);
+    expect(ids({ rules: false })).toEqual(["pause", "resume", "sep", "archive-done", "archive-all", "sep", "updates"]);
+    expect(ids()).toEqual(["pause", "resume", "sep", "archive-done", "archive-all", "sep", "updates"]);
   });
 
   it("draws no + row the key may not use, and names the new one as the thread menu does", () => {
