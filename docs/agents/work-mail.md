@@ -527,6 +527,15 @@ mailbox mounts, work-kit draws its own waits (`ThreadListSkeleton`,
 `PaneSkeleton` and `BodySkeleton` in its mail folder, and its settings'): those
 are the package's, grey bars on the `skeleton` fill, not Skullet's.
 
+**Calendar files.** LifeOS sometimes supplies only an attachment. When you
+open the mail, `invitationReader` asks for the first `.ics` or `text/calendar`
+part of each message that lacks an event. It skips mail that the list loads
+ahead. The reader loads `ical.js` on demand and shows one event in work-kit's
+invitation card. It leaves files over 256 KiB, unreadable files and calendars
+with several events as attachments. A file alone cannot link to Agenda or
+send an RSVP. If LifeOS supplies an event later, that event takes precedence.
+The Mail preview scenes `invite-file` and `invite` cover both paths.
+
 Keys, selection, bulk acts with one Undo, search operators, Snooze, Delete
 and Trash, Report spam, Unsubscribe and the invitation card are work-kit's
 (its mail README); an invitation is answered by LifeOS's own calendar act

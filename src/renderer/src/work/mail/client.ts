@@ -8,6 +8,7 @@ import { mayMarkRevealRead, onRevealReadChange } from "../../lib/revealRead";
 import { registry } from "../../lib/connection";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { workOpenPort } from "../../lib/workSwitch";
+import { useInvitations } from "./invitations";
 import { saveOriginal } from "./original";
 import { mailPeopleFor } from "./people";
 import { lastSentFrom, newMailFrom, rememberSentFrom } from "./newMailFrom";
@@ -135,6 +136,16 @@ export const failedLine = (failed: string): string => `Did not ${failed}`;
 
 export const MailReadThread = createContext<string | null>(null);
 
+/** Mailbox also reads ahead one thread in each direction. Only the open one needs its calendar files. */
+export function invitationReader(inner: MailClient, convexUrl: string): MailClient["useMailThread"] {
+  return function useMailThread(id, from) {
+    const view = inner.useMailThread(id, from);
+    const actions = inner.useMailActions();
+    const open = useContext(MailReadThread);
+    return useInvitations(view, !!id && id === open, actions, convexUrl);
+  };
+}
+
 /** Scope a deferred read mark to the Mailbox that still has that thread open. */
 export function RevealMailbox(props: ComponentProps<typeof Mailbox>) {
   return createElement(MailReadThread.Provider, { value: props.nav.threadId }, createElement(Mailbox, props));
@@ -155,11 +166,12 @@ export function jobFrom(inner: MailClient, job: string): Required<Pick<MailClien
  * `scope`: the sector the client reads, or "all". A sector's client starts a new mail from the job's own
  * account (newMailFrom.ts) and keeps the one he last sent from for that job alone; "all" keeps the kit's rule.
  */
-function wrapClient(env: string, inner: MailClient, scope: string): MailClient {
+function wrapClient(env: string, inner: MailClient, scope: string, convexUrl: string): MailClient {
   const job = scope === "all" ? null : scope;
   const sentFrom = job ? (accountId: string) => rememberSentFrom(job, accountId) : undefined;
   return {
     ...inner,
+    useMailThread: invitationReader(inner, convexUrl),
     ...(job ? jobFrom(inner, job) : {}),
     useMailActions() {
       const actions = inner.useMailActions();
@@ -213,7 +225,7 @@ export function mailClientFor(env: string, convexUrl: string, scope: string): Ma
   if (!client) {
     // A sender or recipient who is one of the sector's people is a press into People (people.ts).
     const people = mailPeopleFor(scope);
-    client = wrapClient(env, createLifeosMailClient({ convexUrl, write, ...(people ? { people } : {}) }), scope);
+    client = wrapClient(env, createLifeosMailClient({ convexUrl, write, ...(people ? { people } : {}) }), scope, convexUrl);
     clients.set(key, client);
   }
   return client;

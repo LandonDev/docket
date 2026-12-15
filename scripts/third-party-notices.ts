@@ -27,7 +27,7 @@ export const BUNDLED = [
   '@codemirror/language', '@codemirror/lint', '@codemirror/merge', '@codemirror/search', '@codemirror/state',
   '@codemirror/view', '@hugeicons/core-free-icons', '@hugeicons/react', '@lezer/common', '@lezer/highlight',
   '@shikijs/monaco', '@tanstack/react-virtual', '@xterm/xterm',
-  'aliax-core', 'class-variance-authority', 'clsx', 'codemirror', 'cuelume', 'mermaid', 'monaco-editor',
+  'aliax-core', 'class-variance-authority', 'clsx', 'codemirror', 'cuelume', 'ical.js', 'mermaid', 'monaco-editor',
   'motion', 'prettier', 'qrcode', 'react-material-icon-theme', 'recharts', 'rehype-harden', 'shiki',
   'simple-icons', 'sonner', 'streamdown', 'tailwind-merge', 'tailwindcss', 'tw-animate-css', 'unified',
   'zustand'
@@ -118,7 +118,8 @@ export function shippedPackages(): Pkg[] {
       version: String(pkg.version ?? ''),
       licence: licenceOf(pkg, dir),
       dir,
-      copyright: copyrightLines(licenceText(dir)),
+      // ical.js puts its credit in dist/ical.js. Its licence file has only the MPL terms.
+      copyright: name === 'ical.js' ? ['Portions Copyright (C) Philipp Kewisch'] : copyrightLines(licenceText(dir)),
       notice: notice ? readFileSync(notice, 'utf8').trim() : null
     })
     // Optional dependencies are a package's builds for each platform, under the package's own licence; which are

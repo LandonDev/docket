@@ -10,7 +10,7 @@ import { changeScheme } from "../../../lib/placeScheme";
 import { nameOrigins, tempcodeMailKit } from "../kit";
 import { MailScreen, patch, type MailPage } from "../MailView";
 import { MailSettingsBody } from "../MailSettingsSection";
-import { jobFrom, write } from "../client";
+import { invitationReader, jobFrom, write } from "../client";
 import { ChatActions, ChatSide, chatClient, chatDrafts, CHAT_WORKSPACE, prepareChat } from "./chat";
 
 /**
@@ -64,14 +64,18 @@ const client = createFixtureMailClient({
   write: params.get("chat") ? write : async ({ run }) => run(),
   instant: params.get("late") !== "1",
   // `waits=0`: Waiting on with nothing in it.
-  threads: [...corpusThreads().map((t) => (params.get("waits") === "0" ? { ...t, wait: undefined } : t)), ...(bulk ? generateThreads(bulk) : [])],
+  threads: [...corpusThreads().map((t) => {
+    if (t.id === "c-invite" && params.has("ics")) return { ...t, messages: t.messages.map((m) => ({ ...m, invite: undefined })) };
+    return params.get("waits") === "0" ? { ...t, wait: undefined } : t;
+  }), ...(bulk ? generateThreads(bulk) : [])],
   settings: { pictures: (params.get("pictures") as "ask" | "show" | "never" | null) ?? "show", density: params.get("density") === "two" ? "two" : "three" },
   signatures: corpusSignatures,
   outbox: [...corpusOutbox(), ...(params.get("chat") ? chatDrafts() : []), ...(links ? [linksDraft()] : [])],
 });
 // `chat=1`: the chat beside the mail on, its dock on a stand-in host, and its cards beside the page (preview/chat.tsx).
 const chat = params.get("chat") ? prepareChat() : null;
-const shown = withJob(chat ? chatClient(client) : client, params.get("job"));
+const inner = chat ? chatClient(client) : client;
+const shown = withJob({ ...inner, useMailThread: invitationReader(inner, location.origin) }, params.get("job"));
 
 /**
  * `job=<sector>`: Mail as one job's workspace draws it, a new mail's From by the job's rule (client.ts `jobFrom`);

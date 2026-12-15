@@ -45,7 +45,7 @@ The speech models credit their makers as CC BY 4.0 asks: Parakeet TDT 0.6B v2 by
 
 ## Packages shipped in the app
 
-709 packages. A package's builds for each platform (its optional dependencies) ship under its own licence and are not listed apart.
+710 packages. A package's builds for each platform (its optional dependencies) ship under its own licence and are not listed apart.
 
 | Package | Version | Licence | Copyright |
 |---|---|---|---|
@@ -453,6 +453,7 @@ The speech models credit their makers as CC BY 4.0 asks: Parakeet TDT 0.6B v2 by
 | html-void-elements | 3.0.0 | MIT | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com> |
 | http-errors | 2.0.1 | MIT | Copyright (c) 2014 Jonathan Ong me@jongleberry.com; Copyright (c) 2016 Douglas Christopher Wilson doug@somethingdoug.com |
 | https | 1.0.0 | ISC |  |
+| ical.js | 2.2.1 | MPL-2.0 | Portions Copyright (C) Philipp Kewisch |
 | iconv-lite | 0.6.3 | MIT | Copyright (c) 2011 Alexander Shtuchkin |
 | iconv-lite | 0.7.3 | MIT | Copyright (c) 2011 Alexander Shtuchkin |
 | image-size | 1.2.1 | MIT | Copyright © 2013-Present Aditya Yadav, http://netroy.in |
