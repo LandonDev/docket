@@ -3037,15 +3037,17 @@ public struct EtaBasis: Codable, Hashable, Sendable {
     public let waits: [EtaWait]?
     public let noLimit: Int?
     public let agents: Agents?
+    public let persistent: Bool?
     public let budget: Bool?
 
-    public init(from: From, samples: Int, ratio: Double? = nil, waits: [EtaWait]? = nil, noLimit: Int? = nil, agents: Agents? = nil, budget: Bool? = nil) {
+    public init(from: From, samples: Int, ratio: Double? = nil, waits: [EtaWait]? = nil, noLimit: Int? = nil, agents: Agents? = nil, persistent: Bool? = nil, budget: Bool? = nil) {
         self.from = from
         self.samples = samples
         self.ratio = ratio
         self.waits = waits
         self.noLimit = noLimit
         self.agents = agents
+        self.persistent = persistent
         self.budget = budget
     }
 }
@@ -3196,6 +3198,7 @@ public struct ThreadEta: Codable, Hashable, Sendable {
     public let slip: Int?
     public let late: Int?
     public let basis: EtaBasis
+    public let finishing: Bool?
     public let step: Step?
     public let steps: [EtaStep]?
     public let more: Int?
@@ -3203,7 +3206,7 @@ public struct ThreadEta: Codable, Hashable, Sendable {
     public let startAt: Int?
     public let progress: Progress?
 
-    public init(at: Int, low: Int, high: Int, asOf: Int, slip: Int? = nil, late: Int? = nil, basis: EtaBasis, step: Step? = nil, steps: [EtaStep]? = nil, more: Int? = nil, after: [After]? = nil, startAt: Int? = nil, progress: Progress? = nil) {
+    public init(at: Int, low: Int, high: Int, asOf: Int, slip: Int? = nil, late: Int? = nil, basis: EtaBasis, finishing: Bool? = nil, step: Step? = nil, steps: [EtaStep]? = nil, more: Int? = nil, after: [After]? = nil, startAt: Int? = nil, progress: Progress? = nil) {
         self.at = at
         self.low = low
         self.high = high
@@ -3211,6 +3214,7 @@ public struct ThreadEta: Codable, Hashable, Sendable {
         self.slip = slip
         self.late = late
         self.basis = basis
+        self.finishing = finishing
         self.step = step
         self.steps = steps
         self.more = more
@@ -3622,12 +3626,14 @@ public struct BoardDigest: Codable, Hashable, Sendable {
             }
         }
 
+        public let finishing: Bool?
         public let at: Int
         public let asOf: Int
         public let slip: Int?
         public let progress: Progress?
 
-        public init(at: Int, asOf: Int, slip: Int? = nil, progress: Progress? = nil) {
+        public init(finishing: Bool? = nil, at: Int, asOf: Int, slip: Int? = nil, progress: Progress? = nil) {
+            self.finishing = finishing
             self.at = at
             self.asOf = asOf
             self.slip = slip

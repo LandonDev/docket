@@ -66,6 +66,14 @@ export function useThreadEta(sessionId: string, environmentId: string | undefine
     asked.current = tally;
     again.current?.();
   }, [tally]);
+  // Ask once when a newly closed list can first have a fresh forecast.
+  // A repeated finishing answer must not rearm the timeout.
+  const finishing = on && held.of === of && !!held.eta?.finishing;
+  useEffect(() => {
+    if (!finishing) return;
+    const timer = setTimeout(() => again.current?.(), 30_000);
+    return () => clearTimeout(timer);
+  }, [finishing, of]);
   // Read by the thread and host it was asked for: a strip handed another thread never draws the last one's time.
   return on && held.of === of ? held.eta : null;
 }

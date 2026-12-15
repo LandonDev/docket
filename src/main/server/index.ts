@@ -3632,7 +3632,11 @@ export async function startServer(
   })
   // The merge queue moved, or the checks left after a landing did: the batches' times rest on both.
   gateQueue().onChange(() => etas.waitsChanged())
-  batchRuns.onTimesMoved((masterId) => etas.waitsChanged(masterId))
+  batchRuns.onTimesMoved((masterId) => {
+    const finished = batchRuns.peek(masterId).finishedAt
+    if (finished) etas.batchFinished(masterId, finished)
+    etas.waitsChanged(masterId)
+  })
   const boardDigests = hostBoardDigests(
     registry,
     store,

@@ -321,3 +321,31 @@ describe("the strip above the composer", () => {
     expect(h.asks).toHaveLength(3);
   });
 });
+
+it("keeps the clock and percent visible while finishing", () => {
+  const now = Date.now();
+  const forecast = eta(now, 20, { finishing: true, progress: { worked: 19, total: 20, rate: 0 } });
+  render(<TooltipProvider><ThreadFinish now={now} eta={forecast} /></TooltipProvider>);
+  expect(finish()?.textContent).toBe(`Finishing · ${dueClock(forecast.at, now)}, 95%`);
+});
+
+it("shows the renewable allowance separately when Persistent has no estimate", async () => {
+  host({ eta: null });
+  const active = session({ id: "p1", status: "running", harness: "codex", model: "codex:gpt-6.3-astra", modelSettings: { effort: "persistent" }, busySince: Date.now() - 92_000 });
+  render(<WorkingStrip session={active} onStop={() => {}} onResume={() => {}} />);
+  await settle();
+  expect(finish()?.textContent).toBe("Estimating");
+  expect(finish()?.getAttribute("aria-description")).toContain("renews every 12 hours");
+});
+
+it("refreshes a finishing strip after the grace period even when the tally stands still", async () => {
+  vi.useFakeTimers();
+  const now = Date.now();
+  const h = host({ eta: eta(now, 1, { finishing: true }) });
+  render(<WorkingStrip session={session({ id: "closing", status: "running", busySince: now - 60_000 })} onStop={() => {}} onResume={() => {}} />);
+  await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+  h.held.answer = { eta: eta(now, 20, { finishing: true }) };
+  await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+  expect(h.asks.length).toBe(2);
+  expect(finish()?.textContent).toContain(dueClock(now + 20 * MIN, now));
+});

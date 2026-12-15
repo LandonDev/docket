@@ -522,3 +522,13 @@ describe("the host's percent", () => {
     expect(bar(container)?.getAttribute("data-fill")).toBe("muted");
   });
 });
+
+it("shows Finishing beside the forecast, and Estimating with no percent on an untimed Persistent row", () => {
+  const v = view(meta(), { todos: seven(7), eta: { ...hosted(97), finishing: true } });
+  expect(v.container.querySelector("[data-forecast-state]")?.textContent).toBe("Finishing");
+  expect(v.container.querySelector("[data-percent]")?.textContent).toContain("97%");
+  v.unmount();
+  const waiting = view(meta({ provider: "codex", model: "gpt-6.3-astra", reasoning: "persistent" }), { todos: seven(1) });
+  expect(waiting.container.querySelector("[data-forecast-state]")?.textContent).toBe("Estimating");
+  expect(waiting.container.querySelector("[data-percent]")).toBeNull();
+});

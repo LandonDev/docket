@@ -37,7 +37,9 @@ export const EtaBasisSchema = z.object({
   noLimit: z.number().int().optional(),
   /** the time waits for subagents the thread has out: how many of them have a time, and when the last is due. Absent where its own work ends later than they do */
   agents: z.object({ count: z.number().int(), until: z.number().int() }).optional(),
-  /** the time is the end of the day a persistent turn may run (eta/persistent.ts), not a reading of the work left */
+  /** Renewable Persistent allowance. It never determines a finish. */
+  persistent: z.boolean().optional(),
+  /** Older hosts used the end of the allowance as the forecast. */
   budget: z.boolean().optional()
 })
 export type EtaBasis = z.infer<typeof EtaBasisSchema>
@@ -112,6 +114,8 @@ export const ETA_STEPS_MAX = 12
 
 /** A thread's result, the step it is on and every step left. */
 export const ThreadEtaSchema = EtaSchema.extend({
+  /** The last task closed but the turn is still running. */
+  finishing: z.boolean().optional(),
   /** the step it is on, with when that ends */
   step: z.object({ name: z.string(), at: z.number().int().optional() }).optional(),
   /** every step not done, ETA_STEPS_MAX at most; `more` counts the rest */
@@ -131,6 +135,8 @@ export type ThreadEta = z.infer<typeof ThreadEtaSchema>
  * its result is expected, and what its percent is made of (`percentOf(progress, asOf, now)`).
  */
 export const AgentEtaSchema = z.object({
+  /** The last task closed but the turn is still running. */
+  finishing: z.boolean().optional(),
   at: z.number().int(),
   asOf: z.number().int(),
   /** as `Eta.slip` */
@@ -141,6 +147,8 @@ export type AgentEta = z.infer<typeof AgentEtaSchema>
 
 /** A thread's time, short, on its own meta: its header, the rail, a notice. */
 export const MetaEtaSchema = z.object({
+  /** The last task closed but the turn is still running. */
+  finishing: z.boolean().optional(),
   at: z.number().int(),
   /** as `Eta.slip` */
   slip: z.number().int().optional(),
@@ -314,8 +322,25 @@ export const EtaReportRestateSchema = z.object({
 })
 export type EtaReportRestate = z.infer<typeof EtaReportRestateSchema>
 
+/** Absolute errors, in minutes for a finish and percentage points for progress. */
+const FinishScoreSchema = z.object({ miss: z.number(), withinTen: z.number(), onTime: z.number() })
+export const EtaAccuracySchema = z.object({
+  scope: z.enum(['board', 'threads', 'persistent', 'agents', 'batches']),
+  /** Absent on totals. */
+  tier: z.string().optional(),
+  family: z.string().optional(),
+  finishes: z.number().int(),
+  first: FinishScoreSchema.optional(),
+  half: FinishScoreSchema.optional(),
+  last: FinishScoreSchema.optional(),
+  /** One observation nearest each actual active-time mark, within ten points. */
+  marks: z.array(z.object({ point: z.number(), runs: z.number().int(), displayed: z.number().int(), miss: z.number() }))
+})
+export type EtaAccuracy = z.infer<typeof EtaAccuracySchema>
+
 /** How good the times were over the last `days` days, from what the host kept: numbers only (the reader says them: etaReportWords.ts). */
 export const EtaReportSchema = z.object({
+  accuracy: z.array(EtaAccuracySchema).optional(),
   days: z.number().int(),
   own: z.array(EtaReportOwnSchema),
   /** the runs whose times the board kept and that finished in the window (a thread taken up again is two); null with none */

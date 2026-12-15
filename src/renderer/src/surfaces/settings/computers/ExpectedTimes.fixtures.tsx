@@ -29,7 +29,19 @@ export const FULL_REPORTS: EtaReport[] = [
 /** Nothing kept over either span. */
 export const NOTHING_REPORTS: EtaReport[] = span((days) => ({ days, own: [], board: null, bootsPerDay: null }));
 
+const score = (miss: number, withinTen: number, onTime: number) => ({ miss, withinTen, onTime });
+export const ACCURACY_REPORTS = span((days) => ({
+  ...SAMPLE_REPORTS[0], days,
+  accuracy: [
+    { scope: "board", finishes: days === 7 ? 490 : 760, first: score(24.1, 0.23, 0.59), half: score(10, 0.5, 0.49), last: score(11.9, 0.47, 0.89), marks: [] },
+    { scope: "threads", finishes: 0, marks: [{ point: 50, runs: 245, displayed: 0, miss: 12 }] },
+    { scope: "agents", finishes: 0, marks: [{ point: 50, runs: 105, displayed: 0, miss: 11 }] },
+    { scope: "threads", family: "gpt", tier: "high/gpt-6.3-astra", finishes: 10, first: score(2.7, 1, 0.3), half: score(2.2, 1, 0.3), last: score(2.5, 1, 0.5), marks: [] },
+  ],
+}));
+
 export const ExpectedTimesViewFixtures: { name: string; props: { reports: EtaReport[] | null } }[] = [
+  { name: "accuracy by run", props: { reports: ACCURACY_REPORTS } },
   { name: "the box's reading", props: { reports: BOX_REPORTS } },
   { name: "a model's minutes and the host's restarts", props: { reports: MODEL_REPORTS } },
   { name: "two models, minutes kept true, the percent, and a week with less than the month", props: { reports: FULL_REPORTS } },

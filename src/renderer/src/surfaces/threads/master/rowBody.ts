@@ -320,11 +320,11 @@ export function rowPercent(eta: BoardDigest["eta"] | null | undefined, now: numb
  * as `rowPercent` says a row's, and its finish in the row's own words (`rowDue`). Null with no time, and for one
  * whose moment has passed with no new one: then the line says what it does, as it did.
  */
-export function agentTime(eta: NonNullable<BoardDigest["agents"]>[string] | undefined, now: number, zone?: string): { percent: number | null; due: string } | null {
+export function agentTime(eta: NonNullable<BoardDigest["agents"]>[string] | undefined, now: number, zone?: string): { percent: number | null; due: string; finishing?: boolean } | null {
   if (!eta) return null;
   const at = now > 0 ? now : eta.asOf;
   if (!etaLive(eta, at)) return null;
-  return { percent: eta.progress ? percentOf(eta.progress, eta.asOf, at) : null, due: dueClock(eta.at, at, zone) };
+  return { ...(eta.finishing ? { finishing: true } : {}), percent: eta.progress ? percentOf(eta.progress, eta.asOf, at) : null, due: dueClock(eta.at, at, zone) };
 }
 
 /** "15 of 16 tasks": the tally in words, under the bar and as the fold's handle. */

@@ -38,7 +38,18 @@ export interface TrackStep {
   said?: number
 }
 
+export interface Milestone {
+  kind: 'resume' | 'review'
+  worked: number
+  round: number
+  capped: boolean
+  resumed: boolean
+}
+
 export interface TrackRun {
+  milestones?: Milestone[]
+  /** Last open task closed. Repeating a completed list cannot renew the grace period. */
+  closedAt?: number
   startedAt: number
   /** it is the thread's first run: the work its first message asks for, where a later run is most often a follow-up */
   first: boolean
@@ -112,7 +123,7 @@ export interface Track {
 /** What a fold may report: a step that ended, a run that ended. */
 export type TrackFact =
   | { fact: 'step'; kind: StepKind; took: number; at: number; position: number; total: number; est?: number; estTook?: number; /** the estimate judged was a restatement, and which words asked the thread for its minutes */ re?: true; words?: number }
-  | { fact: 'run'; first: boolean; /** the minutes the thread first gave its steps, summed (ms), when every one had some; and the words that asked for them */ said?: number; words: number; startedAt: number; took: number; wall: number; at: number; /** the turn that ended it completed (a stop mid-turn did not) */ turned: boolean; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean; /** the worked clock when its review began and when it first called to land, and whether its messages named a round limit */ reviewAt?: number; landAt?: number; capped?: boolean }
+  | { fact: 'run'; first: boolean; /** the minutes the thread first gave its steps, summed (ms), when every one had some; and the words that asked for them */ said?: number; words: number; startedAt: number; took: number; wall: number; at: number; /** the turn that ended it completed (a stop mid-turn did not) */ turned: boolean; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean; /** the worked clock when its review began and when it first called to land, and whether its messages named a round limit */ reviewAt?: number; landAt?: number; capped?: boolean; milestones?: Milestone[] }
   | { fact: 'landing'; took: number; at: number; ok: boolean }
   | { fact: 'round'; took: number; at: number }
 
@@ -275,6 +286,10 @@ function syncSteps(t: Track, ts: number, facts: TrackFact[], whole: boolean): vo
     }
     return step
   })
+  if (t.run) {
+    if (!next.length || next.some((s) => s.status !== 'completed')) delete t.run.closedAt
+    else if (t.steps.some((s) => s.status !== 'completed')) t.run.closedAt = ts
+  }
   t.steps = next
   if (t.run) t.run.peak = Math.max(t.run.peak, next.length)
 }
@@ -288,6 +303,7 @@ function endRun(t: Track, ts: number, facts: TrackFact[], cut = false): void {
   const said = t.steps.length && t.steps.every((s) => s.said !== undefined) ? t.steps.reduce((sum, s) => sum + s.said!, 0) * 60_000 : 0
   facts.push({
     fact: 'run',
+    ...(run.milestones ? { milestones: [...run.milestones] } : {}),
     first: run.first,
     ...(said > 0 ? { said } : {}),
     words: t.words,
@@ -358,6 +374,10 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
     case 'status': {
       const was = t.status
       t.status = event.status
+      // Only time already excluded from the worked clock counts. A queue before work began isn't a restart.
+      if (t.run && isWorking(t.status) && !isWorking(was) && t.worked > 0 && ts - t.run.startedAt - t.worked >= STALE_MS) {
+        markPhase(t.run, 'resume', t.worked)
+      }
       // A settle the registry stamped as his Stop (`stopped` on the row, sessions.ts) ends no turn, whatever the harness
       // reported of it (Codex reports a stopped turn complete): live, and in a track rebuilt from the rows.
       const cut = event.stopped === true
@@ -427,6 +447,7 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
         // A line that names no pass is the first, or says more of the pass the review is in.
         const round = said.round ?? t.review?.round ?? 1
         if (t.run && t.run.reviewAt === undefined) t.run.reviewAt = t.worked
+        if (t.run) markPhase(t.run, 'review', t.worked, round)
         if (!t.review || round !== t.review.round) {
           // The round before it is over: what it took, the fixes after the read included.
           if (t.review && round === t.review.round + 1 && t.worked > t.review.worked) facts.push({ fact: 'round', took: t.worked - t.review.worked, at: ts })
@@ -476,7 +497,17 @@ export function foldReviewer(t: Track, ts: number): void {
   if (t.landing) return
   if (ts - t.lastReviewer > ROUND_BURST_MS && t.run) t.run.rounds++
   if (t.run && t.run.reviewAt === undefined) t.run.reviewAt = workedAt(t, ts)
+  if (t.run) markPhase(t.run, 'review', workedAt(t, ts), Math.max(t.run.rounds, 1))
   t.lastReviewer = ts
+}
+
+// Record the policy at the event, never the final round count. A status and
+// its reviewer spawns can name the same round. Keep one observation per run and phase.
+function markPhase(run: TrackRun, kind: Milestone['kind'], worked: number, round = 0): void {
+  if (run.landAt !== undefined || round > 8 || round < 0) return
+  const marks = run.milestones ??= []
+  if (marks.some((m) => m.kind === kind && m.round >= round)) return
+  marks.push({ kind, worked, round, capped: !!run.capped, resumed: marks.some((m) => m.kind === 'resume') })
 }
 
 /**

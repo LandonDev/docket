@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { stripEstimate } from './kinds'
 import { Model, type Stats } from './model'
-import { batchLooks, batchShots, outlookAllDone, percentMiss, percentRows, replay, START_POINT, statedPercent, summarize, summarizeBatches, type ReplayShot, type Trace } from './replay'
+import { learn, batchLooks, batchShots, outlookAllDone, percentMiss, percentRows, replay, START_POINT, statedPercent, summarize, summarizeBatches, type ReplayShot, type Trace } from './replay'
 import type { Blend } from './work'
 
 /**
@@ -223,6 +223,18 @@ describe('subagents in the replay', () => {
     expect(model.get('sub-run/agent-explorer/opus/t1/default/opus-5-5')!.n).toBe(30)
   })
 
+  it('scores Persistent turns without fitting either blend to their answers', () => {
+    const persistent = { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'persistent' }
+    const model = new Model()
+    model.add('run', 20 * 60_000)
+    const before = JSON.stringify(model.dump())
+    const got = replay([{ ...threads[1], ...persistent }], model, { subs: [{ ...subs[1], ...persistent }], refit: 1, subFit: true })
+    expect(got.shots.length).toBeGreaterThan(0)
+    expect(got.rows).toEqual([])
+    expect(got.subRows).toEqual([])
+    expect(JSON.stringify(model.dump())).toBe(before)
+  })
+
   it('scores a subagent from the subagents before it, by its role', () => {
     const scored: ReplayShot[] = []
     replay(threads, new Model(), { subs, onSub: (i, shots) => void (i >= 10 && scored.push(...shots)) })
@@ -231,4 +243,20 @@ describe('subagents in the replay', () => {
     // Ten minutes every time: by the tenth, the answer is within a minute or two of the truth at each mark.
     for (const row of [quarter, half, three]) expect(row.medianMinutes).toBeLessThan(2.5)
   })
+})
+
+it('learns time to finish only from past completed phases and keeps Persistent out of replay training', () => {
+  const model = new Model()
+  const fact = {
+    fact: 'run' as const, first: true, clean: true, took: 900000, at: 1000000, startedAt: 100000, wall: 900000,
+    turned: true, words: 1, tasks: 2, brief: 100, steers: 0, rounds: 1, heldLandings: 0,
+    milestones: [{ kind: 'review' as const, round: 1, worked: 600000, capped: true, resumed: true }]
+  }
+  const ctx = { family: 'gpt', type: 'implementation' }
+  learn(model, fact, { ...ctx, tier: 'persistent/gpt-6.3-astra' })
+  expect(model.dump()).toEqual({})
+  learn(model, { ...fact, turned: false }, ctx)
+  expect(model.get('remaining-review-1')).toBeUndefined()
+  learn(model, fact, ctx)
+  expect(model.read('remaining-review-1/capped/resumed/gpt')?.median).toBeCloseTo(300000)
 })

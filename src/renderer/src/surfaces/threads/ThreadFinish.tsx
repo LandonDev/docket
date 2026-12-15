@@ -1,6 +1,6 @@
 import type { EtaPast, ThreadEta } from "@server/shared/contract-eta";
 import { percentWords } from "@shared/etaPercent";
-import { afterWords, dueClock, etaHover, etaLive, pastFinish, pastSentence } from "@shared/etaWords";
+import { PERSISTENT_ALLOWANCE, afterWords, dueClock, etaHover, etaLive, pastFinish, pastSentence } from "@shared/etaWords";
 import { FinishWords } from "../../components/finishWords";
 import { Button } from "../../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
@@ -62,11 +62,20 @@ export function FinishHover({ eta, now }: { eta: ThreadEta; now: number }) {
  * The strip's part, in a chunk of its own (surfaces/chunks.ts `threadFinishChunk`: the time's words stay out of
  * the first paint): asks the thread's host while `on` and draws its finish once there is one.
  */
-export function StripFinish({ sessionId, environmentId, on, tally, now }: { sessionId: string; environmentId: string | undefined; on: boolean; tally: string; now: number }) {
+export function StripFinish({ sessionId, environmentId, on, tally, now, persistent, closed }: { persistent?: boolean; closed?: boolean; sessionId: string; environmentId: string | undefined; on: boolean; tally: string; now: number }) {
   const eta = useThreadEta(sessionId, environmentId, on, tally);
   const at = now || Date.now();
   // A time that outlived its moment (a sleep, a silent link) is no time: nothing until the host answers again.
-  return eta && etaLive(eta, at) ? <ThreadFinish eta={eta} now={at} /> : null;
+  if (eta && !eta.basis.budget && etaLive(eta, at)) return <ThreadFinish eta={eta} now={at} />;
+  if (!on || !persistent) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="ms-2 truncate text-xs text-muted-foreground" aria-description={PERSISTENT_ALLOWANCE} data-thread-finish />}>
+        {closed ? "Finishing" : "Estimating"}
+      </TooltipTrigger>
+      <TooltipContent>{PERSISTENT_ALLOWANCE}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 /**
@@ -86,7 +95,7 @@ export function ThreadFinish({ eta, now, className }: { eta: ThreadEta; now: num
     <Tooltip>
       {/* The range and what the time rests on are a screen reader's too: a hover is the pointer's alone. */}
       <TooltipTrigger render={<span className={cn("ms-2 min-w-0 truncate text-xs text-foreground tabular-nums", className)} aria-description={hover} data-thread-finish data-late={eta.slip ? true : undefined} />}>
-        <FinishWords at={eta.at} now={now} />
+        {eta.finishing ? <>Finishing · {dueClock(eta.at, now)}</> : <FinishWords at={eta.at} now={now} />}
         {eta.progress ? (
           <span className="text-muted-foreground" data-finish-percent>
             , {percentWords(eta.progress, eta.asOf, now)}

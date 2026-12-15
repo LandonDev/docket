@@ -24,6 +24,7 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import { hasRunningTurn } from "../../../lib/threadBatch";
 import { actionFailed } from "../../../lib/threadActionToast";
 import { marksAtRest } from "../../../lib/threadStripModel";
+import { PERSISTENT_ALLOWANCE } from "@shared/etaWords";
 import { detailText, plainStatus } from "@shared/statusWords";
 import { ModelMark, modelMarkName, modelMarkTip, storeHostGlyph, type HostGlyphOf } from "../ModelMark";
 import { tasksOf } from "../implementationBoard";
@@ -472,6 +473,8 @@ export function MasterRowView({
     </CutTip>
   );
   const unsure = due && !!facts.quiet;
+  const estimating = due && !host?.offline && group === "working" && !finish && meta.provider === "codex" && meta.reasoning === "persistent";
+  const finishing = finish?.finishing || (estimating && tasks.length > 0 && tasks.every((t) => t.status === "completed"));
   const clockMark = (
     <span className={cn(CLOCK_COLUMN_CLASS, dense && YIELDS, due && (unsure ? DUE_UNSURE_CLASS : DUE_CLOCK_CLASS))} data-clock data-due={due || undefined} data-unsure={unsure || undefined} aria-description={group === "landed" ? pastDescription(digest.past, now) : undefined}>
       {due && clock ? <span className="sr-only">{DONE_BY} </span> : null}
@@ -482,7 +485,12 @@ export function MasterRowView({
   // The finish, and under it on the same right edge how late it is, then the amber quiet fact.
   const dueCell = (
     <span className="flex min-w-0 flex-col items-end" data-due-cell>
-      {clockMark}
+      {estimating ? null : clockMark}
+      {finishing || estimating ? (
+        <span className="text-xs leading-4 text-muted-foreground" data-forecast-state aria-description={estimating ? PERSISTENT_ALLOWANCE : undefined}>
+          {finishing ? "Finishing" : "Estimating"}
+        </span>
+      ) : null}
       {lateMark}
       {quietMark}
     </span>
@@ -817,7 +825,7 @@ function AgentLines({ agents, times, now, hostGlyph, onOpen }: { agents: RowAgen
 export const AGENT_WHAT_CLASS = "min-w-0 flex-1 @max-[28rem]:py-0.5 @max-[28rem]:leading-4 @max-[28rem]:[&_[data-slot=status-detail]]:whitespace-normal @max-[28rem]:[&_[data-slot=status-detail]]:text-pretty";
 
 function AgentLineRow({ line, time, hostGlyph, onOpen }: { line: AgentLine; time: ReturnType<typeof agentTime>; hostGlyph: HostGlyphOf; onOpen: (id: string) => void }) {
-  const what = <StatusMark state={line.state} word={line.state !== "working"} glyph={false} detail={line.detail || undefined} className={AGENT_WHAT_CLASS} data-agent-what />;
+  const what = <StatusMark state={line.state} word={line.state !== "working"} glyph={false} detail={time?.finishing ? "Finishing" : line.detail || undefined} className={AGENT_WHAT_CLASS} data-agent-what />;
   return (
     <li>
       <Button

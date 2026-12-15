@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import type { EtaReport } from "@server/shared/contract-eta";
 import type { Link } from "../../../lib/connection";
 import type { Host } from "../parts/hostRpc";
 import { ExpectedTimes } from "./ExpectedTimes";
-import { BOX_REPORTS, FULL_REPORTS, MODEL_REPORTS, NOTHING_REPORTS } from "./ExpectedTimes.fixtures";
+import { ACCURACY_REPORTS, BOX_REPORTS, FULL_REPORTS, MODEL_REPORTS, NOTHING_REPORTS } from "./ExpectedTimes.fixtures";
 
 /** Expected times on a computer's page: asked once as it opens, one table of `reportTable`'s rows, a row a measure and
  *  a column a window, the 7 days then the 30; bones while the read is out; nothing at all from a computer that does
@@ -140,4 +140,17 @@ describe("Expected times", () => {
     expect(container.innerHTML).toBe("");
     expect(asked).toEqual(["eta.report"]);
   });
+});
+
+it("separates absolute error from on-time rate and discloses effort and version", async () => {
+  const v = render(<ExpectedTimes host={hostAnswering({ reports: ACCURACY_REPORTS })} />);
+  await flush();
+  expect(drawn().accuracy).toContain("Last forecast miss | 11.9 min | 11.9 min");
+  expect(drawn().accuracy).toContain("Within 10 min of last forecast | 47% | 47%");
+  expect(drawn().accuracy).toContain("Done by last forecast | 89% | 89%");
+  expect(drawn().accuracy).toContain("Progress miss at 50% | 12 pt (245) | 12 pt (245)");
+  const toggle = v.getByRole("button", { name: "By model and effort" });
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(drawn().tiers).toContain("GPT 6.3 Astra · High");
 });

@@ -1,7 +1,7 @@
 import { leftOf, type Model } from './model'
 import type { Length } from './outlook'
 import type { StepKind } from './kinds'
-import type { TrackStep } from './track'
+import type { Milestone, TrackStep } from './track'
 
 /**
  * How much work a thread has left, as worked time (docs/agents/etas.md
@@ -31,6 +31,7 @@ import type { TrackStep } from './track'
  */
 
 export interface WorkFacts {
+  milestone?: Milestone
   /** the thread type ('implementation', 'planning', …) */
   type: string
   /** the model's family (kinds.ts `familyOf`) */
@@ -521,6 +522,7 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
     up = sideSpread(model, sideKey(key, 'Up', f.worked)) ?? sd
     down = sideSpread(model, sideKey(key, 'Down', f.worked)) ?? sd
   }
+  left = phaseEstimate(f, model, left)
   const base = left
   left += more
   // Its review and its landing, where they are counted after its list: the listed steps end that much sooner. The
@@ -730,4 +732,33 @@ export function fitBlend(rows: readonly BlendRow[]): Blend | null {
   const bare = ridge(rows.filter((r) => !r.listed && r.features[3] !== 0))
   if (!listed || !bare) return null
   return { listed: listed.weights, bare: bare.weights, sd: { listed: listed.sd, bare: bare.sd } }
+}
+
+// One duration from each event to a clean finish. Keep events in distinct
+// trees so a rare later round cannot inherit the duration of the entire job.
+export function remainingKey(m: Milestone, family: string): string {
+  return `remaining-${m.kind}-${m.round}/${m.capped ? 'capped' : 'free'}/${m.resumed ? 'resumed' : 'active'}/${family}`
+}
+
+export function phaseEstimate(f: WorkFacts, model: Model, left: number): number {
+  const m = f.milestone
+  if (!m || !f.first || f.type !== 'implementation' || f.sub || f.noLimit || f.landing || f.phase?.tried !== undefined ||
+      f.tier?.startsWith('persistent/') || !f.steps.some((s) => s.status !== 'completed')) return left
+  if (left < 5 * 60_000 || f.worked > 2 * left) return left
+  const prior = model.read(remainingKey(m, f.family))
+  // Until four comparable finishes, borrow the review duration the host
+  // already knows. Only do so when the review is required or has begun.
+  const known = prior && prior.n >= 4
+  // For an uninterrupted first review, require both a long build and
+  // comparable finishes. A requested review alone says little about length.
+  if (m.kind === 'review' && !m.resumed && m.round === 1 && (!known || m.worked < 20 * 60_000)) return left
+  const fallback = !known && (m.kind === 'review' || m.capped) ? model.read(phaseKey('review', f)) : null
+  const length = known ? prior : fallback
+  if (!length) return left
+  const elapsed = Math.max(f.worked - m.worked, 0)
+  const remaining = leftOf(length.median, length.sd, elapsed)
+  // A phase is a second reading, never an extra task. Its influence fades
+  // as the work outlasts the phase.
+  const weight = (known ? Math.min(prior.n / (prior.n + 8), 0.6) : 0.35) * Math.max(0, 1 - elapsed / length.median)
+  return left * Math.pow(Math.min(2, Math.max(1, remaining / left)), weight)
 }

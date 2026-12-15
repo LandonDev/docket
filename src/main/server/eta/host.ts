@@ -30,6 +30,7 @@ import { factsOf, learn, REPLAY_MIN_MS } from './replay'
 import { askLine, askNow, askedNow, type Asked } from './restate'
 import { persistentEta } from './persistent'
 import { PERSISTENT_REFRESH_MS, runsPersistent } from '@shared/catalog'
+import { Observations } from './observations'
 import { EtaHistory } from './history'
 import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldRefusal, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, landingKey, ownLevel, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
@@ -48,6 +49,7 @@ import seed from './seed.json'
  */
 
 const MIN = 60_000
+const FINISH_GRACE_MS = 30_000
 const Z90 = phiInv(0.9)
 
 /** How often every thread still out is looked at again with no row to prompt it. */
@@ -300,6 +302,7 @@ export class Etas {
   /** what each master was last told of a thread's time (`''` is the batch's own), and what the thread looked like then */
   private readonly told = new Map<string, { told: Told; glance: Glance }>()
   /** what was said of each batch thread's finish, kept: the time first said, each told move, its end (history.ts) */
+  private readonly observations: Observations
   private readonly history: EtaHistory
   /** the answers remembered along each thread's run, with the run they belong to (its start) */
   private readonly shots = new Map<string, { run: number; shots: Shot[] }>()
@@ -442,6 +445,7 @@ export class Etas {
       // A start not noted is one start.
     }
     for (const r of deps.db.prepare(`SELECT session_id, words FROM eta_words`).all() as unknown as { session_id: string; words: number }[]) this.wordsOf.set(r.session_id, r.words)
+    this.observations = new Observations(deps.db, this.now(), (err) => this.failed(err))
     this.history = new EtaHistory(deps.db, (err) => this.failed(err))
     for (const r of deps.db.prepare(`SELECT session_id, turn FROM eta_landed`).all() as unknown as { session_id: string; turn: number }[]) this.landedTurn.set(r.session_id, r.turn)
     const now = this.now()
@@ -604,6 +608,7 @@ export class Etas {
 
   /** Everything kept of a subagent goes: its track is read from its rows again if it is ever asked after. */
   private dropAgent(sessionId: string): void {
+    this.observations.forget(sessionId)
     this.tracks.delete(sessionId)
     this.progress.delete(sessionId)
     this.percents.delete(sessionId)
@@ -664,6 +669,11 @@ export class Etas {
       if (!batches.has(id) && (this.planned.has(id) || this.deps.children(id).some((c) => c.status === 'queued' && !c.archived))) batches.add(id)
     }
     return batches
+  }
+
+  /** Only the engine can declare a whole batch finished. */
+  batchFinished(masterId: string, at: number): void {
+    this.observations.finish(masterId, null, at, null)
   }
 
   /**
@@ -803,6 +813,7 @@ export class Etas {
   forget(sessionIds: readonly string[]): void {
     this.history.forget(sessionIds)
     for (const id of sessionIds) {
+      this.observations.forget(id)
       this.tracks.delete(id)
       this.loading.delete(id)
       this.startShown.delete(id)
@@ -1068,14 +1079,17 @@ export class Etas {
       if (fact.fact !== 'run') continue
       // A batch thread's run ended with its turn: the finish its expected times are set beside (history.ts). A
       // stop mid-turn ends nothing: the run goes on when it is taken up.
-      if (fact.turned) this.ended(meta, fact.at)
+      if (fact.turned) {
+        this.ended(meta, fact.at)
+        if (!meta.isMaster && !meta.failure && !this.agentsOut(meta)) this.observations.finish(sessionId, fact.startedAt, fact.at, fact.took)
+      }
       const kept = this.shots.get(sessionId)
       // What the answers given along this run missed by: those nearest a quarter, half and three quarters of its
       // length, each alike, and only of a run of five minutes or more, as the replay judges a finished run
       // (replay.ts). Only the answers given in this very run count: one left by a run that was given up is not
       // judged by the next one's end.
-      if (!persistent && fact.clean && fact.took >= REPLAY_MIN_MS && kept?.run === fact.startedAt) {
-        for (const shot of marksOf(kept.shots, fact.took)) calibrate((key, value) => this.sample(ctx.sub ? subKey(key) : key, value), shot.key, shot, fact.took - shot.worked)
+      if (fact.clean && fact.took >= REPLAY_MIN_MS && kept?.run === fact.startedAt) {
+        if (!persistent) for (const shot of marksOf(kept.shots, fact.took)) calibrate((key, value) => this.sample(ctx.sub ? subKey(key) : key, value), shot.key, shot, fact.took - shot.worked)
         // Only of a run that truly ended: its turn over and no failure, as its history's finish is (`ended`). A
         // stop after the last task closed is no finish.
         if (fact.turned && !meta.failure) this.scorePercent(sessionId, fact, kept.shots, !!ctx.sub)
@@ -1184,6 +1198,7 @@ export class Etas {
   prune(): void {
     this.history.prune(this.now())
     this.deps.db.exec(`
+      DELETE FROM eta_observations WHERE id <= (SELECT MAX(id) - 120000 FROM eta_observations);
       DELETE FROM eta_samples WHERE key LIKE 'command/%';
       DELETE FROM eta_runs WHERE type NOT LIKE 'agent-%' AND id NOT IN (SELECT id FROM eta_runs WHERE type NOT LIKE 'agent-%' ORDER BY ended_at DESC, id DESC LIMIT ${RUNS_KEPT});
       DELETE FROM eta_runs WHERE type LIKE 'agent-%' AND id NOT IN (SELECT id FROM eta_runs WHERE type LIKE 'agent-%' ORDER BY ended_at DESC, id DESC LIMIT ${RUNS_KEPT});
@@ -1535,6 +1550,9 @@ export class Etas {
     }
     const limit = this.limitOf(meta, now)
     if (!isWorking(meta.status) && !limit && !behind) {
+      if (track.run && !meta.isMaster && !queued && !track.rest?.turned) {
+        this.observations.sample(meta.id, track.run.startedAt, now, null, meta.status, this.facts(meta, track, now))
+      }
       this.shown.delete(meta.id)
       return null
     }
@@ -1550,15 +1568,33 @@ export class Etas {
     const gate = gateAhead || gateRunning !== null ? { ahead: gateAhead, each: this.gateEach(this.gateKindOf({ label: 'land', owner: meta.id })), ...(gateRunning !== null ? { running: gateRunning } : {}), ...(aheadRuns?.length === gateAhead ? { aheadMs: this.gateAheadMs(aheadRuns) } : {}) } : null
     // A subagent lands nothing of its own: it waits in no line at the merge queue.
     const waits: KnownWaits = { gate, limit, ...(working && !gate && !meta.parentId ? { line: this.lineWait(meta, facts, work, now) } : {}), ...(agents ? { agents } : {}) }
+    const before = this.shown.get(meta.id)
+    const closed = working ? track.run.closedAt : undefined
+    const grace = closed !== undefined && now >= closed && now - closed < FINISH_GRACE_MS && before?.run === track.run.startedAt
+    // With no open step the whole-run prior can replace the last few seconds by hours.
+    // Reuse the finish only, never the completed steps or the wait that used to set it.
     const read = threadEta({ now, status: meta.status, work, steps: track.steps, waits })
-    // A persistent turn at work is due inside its day (persistent.ts): the turn's start, the newest message's.
-    const eta = read && working && runsPersistent(meta.provider, meta.model, meta.reasoning) ? persistentEta(read, { now, turnAt: Math.max(track.run.startedAt, track.starts[track.starts.length - 1]?.at ?? 0), own: work?.from === 'estimates' }) : read
+    const persistent = runsPersistent(meta.provider, meta.model, meta.reasoning)
+    const planned = !facts.steps.length && this.plannedMinutes.has(meta.id)
+    let eta = read && persistent ? persistentEta(read, planned || !!gate || !!agents) : read
+    if (closed !== undefined && read && !gate && !agents && !read.basis.waits?.length) {
+      if (grace && (!eta || eta.at > before.eta.at) && !before.eta.basis.agents && !before.eta.basis.waits?.length) {
+        const { at, low, high, asOf, basis } = before.eta
+        // A parent must still see a live dependency when the previous finish has passed.
+        const due = closed + FINISH_GRACE_MS
+        eta = at > now ? { at, low, high, asOf, basis } : { at: due, low: now, high: Math.max(due, high), asOf: now, basis }
+      }
+      if (eta) eta.finishing = true
+    }
+    if (persistent && !eta) {
+      this.progress.delete(meta.id)
+      this.percents.delete(meta.id)
+    }
     // A time held from before stands only inside what the host knows: never before the merge queue or a limit's
     // reset allows, and while what the thread runs has gone quiet (runWatch.ts `quietSince`) never sooner than it was.
     // The start table's answer gives way to the running one after the first minute: its range goes with it, though
     // the time may be held.
     const freshRange = this.startShown.has(meta.id) && !work?.start
-    const before = this.shown.get(meta.id)
     const settled = settle(before, eta, track.run?.startedAt ?? 0, now, { floor: earliest({ now, status: meta.status, waits }), noSooner: !!meta.busyWith?.quietSince, ...(freshRange ? { freshRange } : {}) })
     // A held time says the waits it was worked out with: a line at the merge queue that came, went or changed by
     // less than a move worth showing is in neither the time nor its words (a hover never names minutes the time
@@ -1576,6 +1612,7 @@ export class Etas {
     // The answer is remembered as it was shown (held, and past the gate's floor): that is what the range is judged
     // around. One shown for a thread at rest on a limit counts a wait, not work, and is not remembered.
     const out = settled && track.run ? this.withProgress(meta, track, facts, work, settled.eta, now, behind && !working && !limit) : (settled?.eta ?? null)
+    if (!meta.isMaster) this.observations.sample(meta.id, track.run.startedAt, now, out, meta.status, facts, work)
     // With it, the percent this very answer says, where it says one to a reader (a master's own turn is said none:
     // its row is its batch's): what the percent's live score is read from, to the point a reader was shown.
     const pct = out?.progress && !meta.isMaster ? percentOf({ ...out.progress, floor: undefined }, out.asOf, now) : undefined
@@ -1676,7 +1713,7 @@ export class Etas {
         stack.push(kid)
         // A line is drawn for one at work: one at rest behind its own subagents is passed through to them.
         const eta = isWorking(kid.status) ? this.thread(kid) : null
-        if (eta) out[id] = { at: eta.at, asOf: eta.asOf, ...(eta.slip ? { slip: eta.slip } : {}), ...(eta.progress ? { progress: eta.progress } : {}) }
+        if (eta) out[id] = { ...(eta.finishing ? { finishing: true } : {}), at: eta.at, asOf: eta.asOf, ...(eta.slip ? { slip: eta.slip } : {}), ...(eta.progress ? { progress: eta.progress } : {}) }
       }
     }
     return Object.keys(out).length ? out : null
@@ -1829,7 +1866,7 @@ export class Etas {
   /** The thread's time, short, for its own header and a master's brief. */
   metaEta(sessionId: string): MetaEta | null {
     const eta = this.shown.get(sessionId)?.eta
-    return eta ? { at: eta.at, ...(eta.slip ? { slip: eta.slip } : {}), ...(eta.step ? { step: eta.step.name } : {}) } : null
+    return eta ? { ...(eta.finishing ? { finishing: true } : {}), at: eta.at, ...(eta.slip ? { slip: eta.slip } : {}), ...(eta.step ? { step: eta.step.name } : {}) } : null
   }
 
   /** The batch's finish as last shown, for a brief that must change nothing (mastersBrief.ts). */
@@ -2329,7 +2366,9 @@ export class Etas {
       // One that worked before and waits to go on holds its percent by the same rule as when it works.
       const progress = track?.run && worked > 0 ? this.heldProgress(c.id, track.run.startedAt, whole, q.eta.asOf, q.eta, now, this.planOf(c)) : whole
       this.progress.set(c.id, { progress, asOf: q.eta.asOf })
-      look.times.set(c.id, { ...q.eta, startAt: q.startAt, ...(worked === 0 || track?.steps.length ? { progress } : {}) })
+      const row = { ...q.eta, startAt: q.startAt, ...(worked === 0 || track?.steps.length ? { progress } : {}) }
+      look.times.set(c.id, row)
+      if (track?.run && !c.isMaster) this.observations.sample(c.id, track.run.startedAt, now, row, c.status, this.facts(c, track, now))
     }
     const withHeld = heldBy ? { ...settled, heldBy } : settled
     let progress: EtaProgress | null = null
@@ -2339,6 +2378,9 @@ export class Etas {
       this.failed(err)
     }
     const batch = progress ? { ...withHeld, progress } : withHeld
+    if (master && this.deps.openMasters?.().includes(masterId)) {
+      this.observations.sample(masterId, null, now, batch.finish ? { ...batch.finish, progress: batch.progress } : null, 'batch')
+    }
     // No answer is kept past the first moment it names: read then, that time would be one already gone.
     // The same for a time another host gave, which this look counted on: past its moment it is dropped (`outlookOf`).
     const far = look.given.children.flatMap((c) => (c.far && c.eta ? [c.eta.at] : []))
@@ -3226,7 +3268,7 @@ const ARCHIVED = 'archived'
 
 /** A row's time as a board shows it, for telling whether a new forecast moved it. */
 const rowMark = (eta: ThreadEta | null | undefined): string =>
-  eta ? `${eta.at}:${eta.startAt ?? ''}:${eta.slip ?? 0}:${(eta.steps ?? []).map((s) => s.at ?? '').join(',')}:${eta.progress ? `${eta.progress.worked}/${eta.progress.total}/${eta.progress.rate}/${eta.progress.floor ?? ''}` : ''}` : ''
+  eta ? `${eta.finishing ?? false}:${eta.at}:${eta.startAt ?? ''}:${eta.slip ?? 0}:${(eta.steps ?? []).map((s) => s.at ?? '').join(',')}:${eta.progress ? `${eta.progress.worked}/${eta.progress.total}/${eta.progress.rate}/${eta.progress.floor ?? ''}` : ''}` : ''
 
 function stateOf(meta: SessionMeta): string {
   const f = meta.failure

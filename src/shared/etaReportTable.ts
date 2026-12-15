@@ -1,5 +1,5 @@
-import type { EtaReport, EtaReportOwn, EtaReportRestate } from './contract-eta'
-import { minutes, modelWords, PERCENT_LOOKS, times, wording } from './etaReportWords'
+import type { EtaAccuracy, EtaReport, EtaReportOwn, EtaReportRestate } from './contract-eta'
+import { accuracyName, minutes, modelWords, PERCENT_LOOKS, times, wording } from './etaReportWords'
 
 /**
  * The report of how good the expected times are as a table (docs/agents/
@@ -16,7 +16,7 @@ export type ReportRow = { label: string; cells: ReportCell[] }
 /** Rows that belong together: a model's (its name, the harness whose mark it wears, and a line under the name), or a section's own. */
 export type ReportGroup = { key: string; who?: { name: string; harness: string; note: string }; rows: ReportRow[] }
 export type ReportSection = {
-  key: 'own' | 'board' | 'restate' | 'percent' | 'host'
+  key: 'accuracy' | 'tiers' | 'own' | 'board' | 'restate' | 'percent' | 'host'
   title: string
   groups: ReportGroup[]
   /** said in the rows' place when no window kept anything for the section */
@@ -27,7 +27,7 @@ export type ReportSection = {
 export type ReportTable = { windows: string[]; sections: ReportSection[] }
 
 /** Every part of an `EtaReport` the table reads: a part added to the report is added here with its rows (etaReportTable.test.ts). */
-export const TABLE_READS = ['days', 'own', 'board', 'bootsPerDay', 'restate', 'percent'] as const satisfies readonly (keyof EtaReport)[]
+export const TABLE_READS = ['days', 'accuracy', 'own', 'board', 'bootsPerDay', 'restate', 'percent'] as const satisfies readonly (keyof EtaReport)[]
 
 const ofTen = (x: number): string => `${Math.round(x * 10)} in 10`
 const fold = (x: number): string => `${times(x)}×`
@@ -126,10 +126,53 @@ function percentSection(reports: EtaReport[], windows: string[]): ReportSection 
   return { key: 'percent', title: 'The percent done', groups: rows.length ? [{ key: 'percent', rows }] : [], none: 'No run that was said a percent has finished', notes }
 }
 
+/** Scored once per run, with an explicit count for each progress mark. */
+function accuracyGroups(reports: EtaReport[], detail: boolean): ReportGroup[] {
+  const groups = byKey(reports.map(r => (r.accuracy ?? []).filter(g => !!g.tier === detail)),
+    g => [g.scope, g.family, g.tier].join('|'))
+  const order = ['board', 'threads', 'persistent', 'agents', 'batches']
+  const first = (per: (EtaAccuracy | undefined)[]) => per.find(g => g !== undefined)!
+  return groups.sort((a, b) => order.indexOf(first(a.per).scope) - order.indexOf(first(b.per).scope)).map(({ key, per }) => {
+    const g = first(per)
+    const minutesOff = (at: 'first' | 'half' | 'last') => (x: EtaAccuracy) => x[at] ? `${x[at].miss.toFixed(1)} min` : null
+    const note = g.scope === 'board' || g.scope === 'batches' ? '' :
+      per.some(x => x?.marks.some(m => m.displayed < m.runs)) ? 'Includes earlier readings before display holds' : ''
+    return {
+      key, who: { name: accuracyName(g), harness: '', note },
+      rows: kept([
+        across(per, 'Recorded finishes', x => x.finishes ? String(x.finishes) : null),
+        across(per, 'First forecast miss', minutesOff('first')),
+        across(per, 'Halfway forecast miss', minutesOff('half')),
+        across(per, 'Last forecast miss', minutesOff('last')),
+        ...(g.scope === 'board' ? [
+          across(per, 'Within 10 min of first forecast', x => x.first ? points(x.first.withinTen * 100) : null),
+          across(per, 'Done by first forecast', x => x.first ? points(x.first.onTime * 100) : null)
+        ] : []),
+        across(per, 'Within 10 min of last forecast', x => x.last ? points(x.last.withinTen * 100) : null),
+        across(per, 'Done by last forecast', x => x.last ? points(x.last.onTime * 100) : null),
+        ...[25, 50, 75].map(point => across(per, `Progress miss at ${point}%`, x => {
+          const m = x.marks.find(mark => mark.point === point)
+          return m ? `${Number(m.miss.toFixed(1))} pt (${m.runs})` : null
+        }))
+      ])
+    }
+  })
+}
+
 /** The reports of one host, each a window, as one table: its sections in the order the lines are said. A section no window has a record for is left out. */
 export function reportTable(reports: EtaReport[]): ReportTable {
   const windows = reports.map((r) => `${r.days} days`)
   const sections: ReportSection[] = []
+  const summary = accuracyGroups(reports, false)
+  if (summary.length) {
+    sections.push({
+      key: 'accuracy', title: 'Forecast accuracy', groups: summary, none: '',
+      notes: ['Miss is the median distance either way. Halfway uses the clock from first forecast to finish.',
+        'Progress uses one reading near each share of active time. Counts in parentheses show runs. Parallel batches have no progress score.']
+    })
+    const tiers = accuracyGroups(reports, true)
+    if (tiers.length) sections.push({ key: 'tiers', title: 'By model and effort', groups: tiers, none: '', notes: ['A model appears with at least five finishes or five readings at one mark.'] })
+  }
   sections.push({ key: 'own', title: "Threads' own minutes", groups: ownGroups(reports), none: 'No build that gave minutes for every step has finished', notes: [] })
   const board = kept([
     across(reports.map((r) => r.board ?? undefined), 'Finished runs', (b) => `${b.runs}`),
@@ -137,9 +180,13 @@ export function reportTable(reports: EtaReport[]): ReportTable {
     across(reports.map((r) => r.board ?? undefined), 'Done by the time last said', (b) => ofTen(b.heldLast)),
     across(reports.map((r) => r.board ?? undefined), 'In the middle a run took, of what the first time allowed', (b) => (b.ratio !== null ? fold(b.ratio) : null))
   ])
-  sections.push({ key: 'board', title: "The board's times", groups: board.length ? [{ key: 'board', rows: board }] : [], none: 'No run with a kept time has finished', notes: [] })
+  if (!reports.some(r => r.accuracy?.some(g => g.scope === 'board'))) sections.push({ key: 'board', title: "The board's times", groups: board.length ? [{ key: 'board', rows: board }] : [], none: 'No run with a kept time has finished', notes: [] })
   if (reports.some((r) => r.restate)) sections.push({ key: 'restate', title: 'Minutes kept true', groups: restateGroups(reports), none: 'No build was asked about its minutes, and none restated them', notes: [] })
-  if (reports.some((r) => r.percent)) sections.push(percentSection(reports, windows))
+  if (reports.some((r) => r.percent)) {
+    const section = percentSection(reports, windows)
+    if (summary.length) section.title = 'All readings before holds'
+    sections.push(section)
+  }
   const boots = kept([across(reports.map((r) => r.bootsPerDay ?? undefined), 'Starts a day', (n) => times(n))])
   if (boots.length) sections.push({ key: 'host', title: 'The host', groups: [{ key: 'host', rows: boots }], none: '', notes: [] })
   return { windows, sections }

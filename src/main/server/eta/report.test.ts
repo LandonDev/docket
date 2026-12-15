@@ -268,3 +268,28 @@ describe('the percent, in the report', () => {
   })
 })
 
+
+it('scores absolute minutes, two-sided accuracy and one reading per active mark with separate tiers', () => {
+  const d = db()
+  d.exec('CREATE TABLE eta_percent (id INTEGER PRIMARY KEY, session_id TEXT, started_at INTEGER, ended_at INTEGER, said INTEGER, truth INTEGER, sub INTEGER)')
+  for (let i = 0; i < 6; i++) {
+    const id = String(i)
+    run(d, { id, daysAgo: 0, worked: 40, family: 'gpt' })
+    d.prepare('UPDATE eta_runs SET tier=? WHERE session_id=?').run(i === 5 ? 'persistent/astra' : 'high/astra', id)
+    for (const [kind, at, delta] of [['first', -40, -10], ['move', -30, 20], ['move', -1, 12], ['finish', 0, null]] as const) {
+      d.prepare('INSERT INTO eta_history(session_id, at, kind, eta) VALUES (?,?,?,?)').run(id, NOW + at * MIN, kind, delta === null ? null : NOW + delta * MIN)
+    }
+    for (const truth of [39, 41, 44, 50, 51]) {
+      d.prepare('INSERT INTO eta_percent(session_id, started_at, ended_at, said, truth, sub) VALUES (?,?,?,?,?,0)').run(id, NOW - 40 * MIN, NOW, i === 5 ? 90 : 57, truth)
+    }
+  }
+  const report = EtaReportSchema.parse(etaReport(d, NOW))
+  expect(report.accuracy?.find(x => x.scope === 'board')).toMatchObject({
+    finishes: 6, first: { miss: 10, withinTen: 1, onTime: 0 }, half: { miss: 20 }, last: { miss: 12, withinTen: 0, onTime: 1 }
+  })
+  expect(report.accuracy?.find(x => x.tier === 'high/astra')).toMatchObject({
+    family: 'gpt', finishes: 5, marks: [{ point: 50, runs: 5, displayed: 0, miss: 7 }]
+  })
+  expect(report.accuracy?.find(x => x.scope === 'persistent')).toMatchObject({ finishes: 1, marks: [{ miss: 40 }] })
+  expect(report.percent?.runs).toBe(5)
+})

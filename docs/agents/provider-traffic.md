@@ -1830,7 +1830,7 @@ for a day, sleep for hours and wake itself. Facts from OpenAI and from the
   - *A restart of the host.* The turn is in the `resume_after_boot`
     ledger; the boot resume starts a fresh harness and one nudge, and that
     turn goes at `persistent` because the effort is the row's. It is a new
-    turn: Codex gives it a new day, and the expected time counts from it.
+    turn. Codex renews the allowance. The estimate still uses work and waits.
   - *A usage limit.* The stop and the resume are as for any thread
     (limitResume.ts); the `<continue-run>` turn goes at `persistent`, on
     the same account or another. `RESUME_CAP` (three a night) can run out
@@ -1847,9 +1847,9 @@ for a day, sleep for hours and wake itself. Facts from OpenAI and from the
     battery: a MacBook on battery sleeps under a persistent run.
   - *The running cap.* A persistent thread holds one running slot for as
     long as it runs.
-- **Expected times** are in docs/agents/etas.md "A persistent turn": the
-  finish is the thread's own minutes inside the day, else the day's end;
-  asks are twelve hours apart; its lengths teach the model nothing.
+- **Expected times** use task or plan minutes and known waits. Without
+  those, Docket says “Estimating”. The renewable allowance sets no finish.
+  Asks stay twelve hours apart. See “A persistent turn” in [etas.md](etas.md).
 - **Across versions** (src/shared/softEfforts.ts; capabilities.ts
   `effort.persistent`). An older build's enum lacks the word and refuses
   the frame or the saved set that carries it. What this build does:
@@ -1911,7 +1911,7 @@ for a day, sleep for hours and wake itself. Facts from OpenAI and from the
   long enough to meet the 12-hour deadline renewal and a sleep of hours;
   whether a longer run stays one turn; then, in the app on the box: the
   wait line drawn during a sleep, the notifier quiet, the thread still
-  running after the idle sweep, the finish column reading the day's end,
+  running after the idle sweep, the finish column while the allowance renews,
   and the phone's row.
 
 ## Agent apps: versions and updates

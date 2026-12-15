@@ -1,6 +1,8 @@
 import type { EtaReport, EtaReportResult } from "@shared/contract-eta";
 import { reportTable, type ReportGroup, type ReportSection } from "@shared/etaReportTable";
 import { HarnessIcon, HARNESS_ICONS, type MarkId } from "../../../chrome/HarnessIcon";
+import { ChevronRight } from "../../../chrome/icons";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger, DISCLOSURE_CHEVRON } from "../../../components/ui/collapsible";
 import { Loaded } from "../../../components/bones";
 import { cn } from "../../../lib/cn";
 import { Table, TableBody, TableCell, TableHead, TableRow } from "../../../components/ui/table";
@@ -34,6 +36,7 @@ const WORDS = "h-8 py-1.5 whitespace-normal text-muted-foreground";
 
 /** A model's name with its provider's mark, and the line under the name on the name's own edge. */
 function Who({ who }: { who: NonNullable<ReportGroup["who"]> }) {
+  if (!who.harness) return <span className="flex flex-col"><span>{who.name}</span>{who.note ? <span className="text-xs font-normal text-muted-foreground">{who.note}</span> : null}</span>;
   const mark = who.harness in HARNESS_ICONS ? <HarnessIcon harness={who.harness as MarkId} className="size-3.5 shrink-0" /> : null;
   return (
     <span className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-1.5 [&>:first-child]:mt-[3px]">
@@ -130,12 +133,28 @@ export function ExpectedTimesView({ reports }: { reports: EtaReport[] | null }) 
       <Loaded data={reports} sample={SAMPLE_REPORTS} label="">
         {(drawn) => {
           const table = reportTable(drawn);
-          return (
+          const draw = (sections: ReportSection[]) => (
             <Table>
-              {table.sections.map((section) => (
-                <Section key={section.key} section={section} windows={table.windows} />
-              ))}
+              {sections.map((section) => <Section key={section.key} section={section} windows={table.windows} />)}
             </Table>
+          );
+          const summary = table.sections.filter((s) => s.key === "accuracy");
+          if (!summary.length) return draw(table.sections);
+          const models = table.sections.filter((s) => s.key === "tiers");
+          return (
+            <div className="min-w-0">
+              {draw(summary)}
+              {models.length ? (
+                <Collapsible>
+                  <CollapsibleTrigger className="group/fold flex min-h-9 w-full items-center gap-1.5 rounded-sm text-left text-[13px] font-medium">
+                    <ChevronRight aria-hidden className={cn("size-3 text-muted-foreground group-data-[panel-open]/fold:rotate-90", DISCLOSURE_CHEVRON)} />
+                    By model and effort
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>{draw(models)}</CollapsibleContent>
+                </Collapsible>
+              ) : null}
+              {draw(table.sections.filter((s) => s.key !== "tiers" && s.key !== "accuracy"))}
+            </div>
           );
         }}
       </Loaded>

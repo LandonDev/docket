@@ -5,6 +5,88 @@ a clock time he can read off the board. Read this before changing
 `src/main/server/eta/`, `src/shared/contract-eta.ts` or
 `src/shared/etaWords.ts`.
 
+## Finish and progress checks, December 15
+
+**When the last task closes**, `track.ts` records the change from open work
+to a complete, nonempty list. A repeated list leaves that instant alone.
+For 30 seconds `Etas.thread` prevents a new whole-run estimate from moving
+the finish out. It keeps only a live time from this run. If that time has
+passed, the remaining grace gives the parent a live dependency. The same
+answer sets progress. A real wait takes effect at once. Reopening work
+clears the close time. “Finishing” can stay beside a fresh time after
+30 seconds, and only the end of the turn counts as a finish.
+
+**After a pause or review**, keep the first return to work after at least
+30 minutes off the active clock, and each observed review round through
+eight. Use the policy known then. A clean first build teaches how much
+active time followed each event. `work.ts` looks for four prior examples
+by event, round, cap, resume and family. With less data it can use the
+usual review length for a capped resume or an observed review. An
+uninterrupted first review needs both four examples and 20 minutes of
+work before review. A request alone changes nothing. The effect fades as
+work continues. Skip short remainders, work near its end, open-ended
+reviews, landings, Persistent, subagents and turns without open steps.
+
+**What Settings measures.** `eta/accuracy.ts` and `eta/report.ts` supply
+the 7 and 30 day views and the report command. Compare the first forecast,
+the one in force halfway from that reading to the finish, and the last.
+Show median absolute minutes, the share within ten minutes either way,
+and the share finished by the forecast. The board total includes rows
+with no exact match. Split by thread and exact end time, then show model
+version and effort where at least five finishes or five runs at a progress
+mark support a split. Keep ordinary threads, Persistent, subagents and
+whole batches apart. The batch engine supplies the finish. Parallel work
+has no single active-time total, so omit batch percent error.
+
+For runs of at least five active minutes, choose one reading nearest each
+of 25%, 50% and 75% of actual work, within ten points. Take the median
+absolute error in points. `eta_observations` keeps up to 120,000 recent
+samples at pruning. The host samples on a read after 30 seconds or a
+change of forecast or state. It records percent after holds, the floor,
+work, raw and adjusted time left, missing readings, waits, review and
+restart context, and host start. It records no task text. This samples
+host answers. It cannot tell whether a window was open or reproduce every
+tick. Older runs use `eta_percent` before holds and omit some waits. The
+report counts the sources separately and keeps its older fields for
+earlier clients. Missing history stays missing.
+
+**Read-only checks.** The seven days ending 2026-12-15 18:41 UTC gave
+490 board finishes. The median miss was 24.09 minutes at first, 9.98
+halfway and 11.88 at last. The last forecast was within ten minutes
+47.35% of the time and 88.98% finished by it. The 245 ordinary midpoint
+readings missed by 12 points, the 105 subagent readings by 11. There
+were no old whole-batch or subagent finish series. The audit's 30-second
+simulation on 202 matched first builds cut the last miss from 15.94 to
+4.38 minutes and raised within-ten from 44.6% to 79.7%. On-time fell
+from 85.6% to 77.7%. That simulation cannot check live wait overrides.
+
+Run `bun scripts/eta-phase-replay.ts /path/to/docket.db` with the adjacent
+cold database. Both sides use the same seed. Only events known at each
+reading enter the estimate. Only earlier finishes teach the new phase
+keys. Match clean first runs of five minutes or more by start, end and
+active time within a minute, with all three readings. Groups overlap.
+The table gives median absolute misses before → after.
+
+| Group | Runs | Quarter minutes | Quarter points | Midpoint minutes | Midpoint points |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Builds | 205 | 11.31 → 11.03 | 10.64 → 10.49 | 7.60 → 7.13 | 13.74 → 13.74 |
+| Astra without Persistent | 68 | 7.35 → 5.84 | 9.70 → 9.16 | 4.98 → 4.70 | 12.50 → 11.99 |
+| Astra, at most one review | 41 | 3.76 → 3.76 | 6.76 → 6.18 | 1.95 → 2.34 | 8.07 → 8.04 |
+| Astra, multiple reviews | 27 | 27.53 → 26.75 | 24.18 → 22.83 | 14.55 → 14.55 | 20.98 → 20.98 |
+| Resumed | 37 | 17.18 → 16.92 | 22.01 → 17.57 | 11.58 → 11.58 | 19.79 → 19.79 |
+| Multiple reviews | 52 | 17.76 → 16.99 | 16.27 → 14.26 | 11.59 → 11.59 | 16.09 → 16.09 |
+| Last three days | 63 | 8.06 → 7.73 | 10.19 → 9.59 | 5.92 → 4.95 | 12.27 → 11.89 |
+
+All readings held steady for 30 Astra builds under 20 minutes and 90
+subagents, including 55 reviewers. At three quarters the build miss rose
+from 8.61 to 8.64 points, and multiple-review time error rose from 5.91
+to 6.07 minutes. The 27 multi-review Astra builds came from one batch.
+The last three days cover three masters and overlap the study period.
+These are active-time estimates before display holds. Test again on
+fresh batches before drawing conclusions about a model or effort.
+
+## How the host estimates work
+
 - **The one idea.** A thread's steps are its task list, the list the row's
   bar already counts (todos.ts). The thread adds its own estimate by ending
   a task's name with its minutes: "Fix the parser (40m)", "(1h 30m)",
@@ -15,7 +97,7 @@ a clock time he can read off the board. Read this before changing
   costs none. The host does the rest: it corrects the minutes by how such
   estimates have run, adds the waits it knows, and keeps a clock time for
   each step and for the result, with no further word from the thread. A
-  thread that gives no minutes still gets a time, from finished threads
+  thread outside Persistent that gives no minutes can get a time from finished threads
   like it and its pace so far. A step's name on the wire is the task's
   without the estimate (`stripEstimate`); its minutes ride beside it.
 
@@ -621,27 +703,13 @@ a clock time he can read off the board. Read this before changing
   call to land, since the fixes are the time); the hour as a level of
   the landing's part of a run (the call-to-answer key carries the hour).
 
-- **A persistent turn** (2026-12-11; eta/persistent.ts `persistentEta`,
-  catalog.ts `runsPersistent`, `PERSISTENT_BUDGET_MS`,
-  `PERSISTENT_REFRESH_MS`). GPT-6.3 Astra's `persistent` effort is a turn
-  Codex gives a day (86,400 s, its deadline renewed every 43,200 s;
-  docs/agents/provider-traffic.md "Persistent mode"). A thread on a model
-  that lists the rung, at that effort, at work:
-  - **Its finish is `min(estimate, turn start + 24 h)`.** The turn's start
-    is the newest message's (`Track.starts`), never earlier than the run's.
-    Where the time rests on the thread's own minutes (`work.from ===
-    'estimates'`) it stands inside the day, and its range ends at the day's
-    end at the latest. With no minutes of its own the time is the day's end
-    itself: the lengths of other runs say nothing of a turn that works
-    until its goal is met, and a family's level would read "in 20 min" for
-    a day's work. Such a time carries `basis.budget`, and the hover says
-    "A persistent turn may run a day: this is when that day ends."
-    (`PERSISTENT_BASIS`, etaWords.ts; the phone's `EtaWords.persistentBasis`)
-    in place of what a reading rests on. The board's words are the ones
-    every time has: "about Sat 3:12 PM", 12-hour, in the reader's zone.
-    A turn past its day is left as worked out: Codex ends no turn at its
-    deadline, and the host knows no later bound. A restart's or a limit's
-    resume is a new turn with a new day.
+- **A persistent turn** (2026-12-15, `eta/persistent.ts`).
+  Codex gives GPT-6.3 Astra Persistent 24 hours and renews that allowance
+  every 12 hours. The host uses neither deadline as a forecast or a cap.
+  It keeps task minutes, even on a partial list, plan minutes and real
+  waits. For a history estimate alone it sends no time or percent. The
+  desktop says “Estimating” or “Finishing” and explains the allowance on
+  hover. Older hosts can still send `basis.budget`.
   - **Asked twelve hours apart at most** (`askNow`'s `gap`,
     `Etas.checkMinutes`). Every ask is a line into the turn, input to a
     model that may be asleep. On a persistent turn no two asks are closer
@@ -652,17 +720,11 @@ a clock time he can read off the board. Read this before changing
     are asked once, as on any thread. While the model sleeps by its own
     choice (`busyWith.until`) nothing is asked: the ask would end the
     sleep (the registry refuses the line too, sessions.ts `asleep`).
-  - **Its lengths teach nothing** (`Etas.learned`). A day's run kept under
-    `run/…/gpt/…/persistent/<version>` would also be a sample of every
-    parent key, the family's among them, and stretch each GPT thread's
-    time. A persistent run's steps, run, calibration shots and plan ratio
-    are sampled into no key; its history row is still written. With too
-    few such runs to read a level from, nothing is lost; a tree of its own
-    (as subagents have `sub-`) is the shape to add when there are.
-  - **Measured**: `bun scripts/eta-replay.ts` on this change and on master
-    printed the same 99 lines (5,217 threads; no scored run is persistent,
-    and the replay reads none of the changed paths). What it will be like
-    on real persistent runs is not known until some have finished.
+  - **Score separately.** Keep the record and score progress. Skip
+    Persistent in live learning, replay learning, blend fitting and
+    calibration. The 13 finished Persistent board runs in the Dec 15
+    audit came from one batch. They had 22 forecasts over 12 hours out.
+    The old host kept no comparable Persistent percent series.
 
 - **Minutes kept true** (2026-12-08; his order: "The threads should be
   constantly knowing to update the eta and percentage (as fine as
@@ -1897,10 +1959,10 @@ a clock time he can read off the board. Read this before changing
   truth, the work behind it over what the run took. Only answers that
   said a percent count: none is said for a thread with no task list, nor
   for a master's own turn. A subagent's looks are kept with `sub` set
-  and left out of the report ("Subagents"). A run's looks go down in one statement, so a
+  and left out of the legacy figure. A run's looks go down in one statement, so a
   fault never leaves a run sampled only early, and a run is its thread
   and when it began (`started_at`). The newest
-  60,000 looks are kept. **The report** (`EtaReport.percent`,
+  60,000 looks are kept. **The legacy report** (`EtaReport.percent`,
   `reportWords`): of the looks at which the percent read within ten
   points of 25, 50 and 75, where the run truly was, in the middle and
   for 8 in 10, and the middle distance over every look: "The percent

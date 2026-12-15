@@ -131,3 +131,18 @@ describe('the report as a table', () => {
     expect(percent.notes).toEqual(['7 days: too few looks near 25, 50 or 75 to say where a thread truly was.'])
   })
 })
+
+it('keeps the legacy table when needed and reports the actual samples and misses when available', () => {
+  const score = { miss: 1.25, onTime: 0.87, withinTen: 0.52 }
+  const report: EtaReport = { ...week, accuracy: [
+    { scope: 'board', first: score, half: score, last: score, finishes: 8, marks: [] },
+    { scope: 'persistent', finishes: 0, marks: [{ point: 50, runs: 5, displayed: 3, miss: 8 }] },
+    { scope: 'batches', finishes: 2, marks: [], first: score, half: score, last: score }
+  ] }
+  expect(rows([report], 'accuracy')).toContain('Whole batches ()')
+  expect(rows([report], 'accuracy')).toContain('Within 10 min of last forecast: 52%')
+  expect(rows([report], 'accuracy')).toContain('Done by last forecast: 87%')
+  expect(rows([report], 'accuracy')).toContain('Progress miss at 50%: 8 pt (5)')
+  expect(reportWords(report).join(' ')).toContain('3 after display holds')
+  expect(rows([week], 'accuracy')).toEqual([])
+})

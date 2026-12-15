@@ -10,6 +10,7 @@
  * test read the same thing.
  */
 
+import { accuracy, type RunRow, type Finish, type Reading, type Observation } from './accuracy'
 import type { EtaReport, EtaReportOwn, EtaReportRestate } from '@shared/contract-eta'
 
 /** The part of a SQLite handle this reads through: node:sqlite's and bun:sqlite's both have it. */
@@ -39,9 +40,9 @@ function rows<T>(db: ReportDb, sql: string, ...params: (string | number)[]): T[]
 
 export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
   const since = now - days * DAY
-  const runs = rows<{ family: string; harness: string | null; words: number; worked: number; said: number | null; level: number | null; type: string; first: number; clean: number }>(
+  const runs = rows<RunRow & { family: string; harness: string | null; words: number; worked: number; said: number | null; level: number | null; type: string; first: number; clean: number }>(
     db,
-    `SELECT family, harness, words, worked, said, level, type, first, clean FROM eta_runs WHERE ended_at >= ? AND ended_at <= ?`,
+    `SELECT session_id, started_at, ended_at, tier, family, harness, words, worked, said, level, type, first, clean FROM eta_runs WHERE ended_at >= ? AND ended_at <= ?`,
     since,
     now
   )
@@ -74,7 +75,7 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
 
   // The board: each thread's kept times in order, a run from its first time said to its finish.
   const told = rows<{ session_id: string; at: number; kind: string; eta: number | null }>(db, `SELECT session_id, at, kind, eta FROM eta_history ORDER BY session_id, id`)
-  const ended: { first: number; firstAt: number; last: number; finish: number }[] = []
+  const ended: Finish[] = []
   let open: { id: string; first: number; firstAt: number; said: { eta: number; at: number }[] } | null = null
   for (const r of told) {
     if (open && open.id !== r.session_id) open = null
@@ -86,7 +87,11 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
     else if (r.kind === 'finish') {
       // Only a time said before the finish is set beside it: the last one said is the newest of those.
       const before = open?.said.filter((s) => s.at <= r.at) ?? []
-      if (open && before.length && before[0].at === open.firstAt && r.at >= since && r.at <= now) ended.push({ first: open.first, firstAt: open.firstAt, last: before.reduce((a, b) => (b.at >= a.at ? b : a)).eta, finish: r.at })
+      if (open && before.length && before[0].at === open.firstAt && r.at >= since && r.at <= now) {
+        const halfway = (open.firstAt + r.at) / 2
+        const last = (rows: typeof before): number => rows.reduce((a, b) => b.at >= a.at ? b : a).eta
+        ended.push({ id: open.id, first: open.first, firstAt: open.firstAt, half: last(before.filter(s => s.at <= halfway)), last: last(before), finish: r.at })
+      }
       open = null
     }
   }
@@ -149,7 +154,11 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
   const kept = rows<{ at: number }>(db, `SELECT MIN(at) AS at FROM eta_boots`)[0]?.at
   const span = kept ? (now - Math.max(kept, since)) / DAY : 0
   // The percent: each look at which a run was said one, beside where the run truly was.
-  const looks = rows<{ session_id: string; started_at: number; said: number; truth: number }>(db, `SELECT session_id, started_at, said, truth FROM eta_percent WHERE ended_at >= ? AND ended_at <= ?${subColumn(db) ? ' AND sub = 0' : ''}`, since, now)
+  const readings = rows<Reading>(db, `SELECT session_id, started_at, ended_at, said, truth, ${subColumn(db) ? 'sub' : '0 AS sub'} FROM eta_percent WHERE ended_at BETWEEN ? AND ? ORDER BY id`, since, now)
+  const observations = rows<Observation>(db, `SELECT session_id, started_at, ended_at, at, eta, batch, shown, worked, total FROM eta_observations WHERE ended_at BETWEEN ? AND ? ORDER BY id`, since, now)
+  const scores = accuracy(ended, runs, readings, observations)
+  const persistent = new Set(runs.filter(r => r.tier?.startsWith('persistent/')).map(r => `${r.session_id}:${r.started_at}`))
+  const looks = readings.filter(r => !r.sub && !persistent.has(`${r.session_id}:${r.started_at}`))
   const percent = {
     // A run is a thread and when it began: two of one thread may end at one recorded instant.
     runs: new Set(looks.map((l) => `${l.session_id}\u0000${l.started_at}`)).size,
@@ -163,7 +172,7 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
 
   // A host from before it kept a record says nothing of it, which is not "none".
   const has = (...tables: string[]): boolean => rows<{ n: number }>(db, `SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${tables.map(() => '?').join(', ')})`, ...tables)[0]?.n === tables.length
-  return { days, own, board, bootsPerDay: span >= 1 ? boots.length / span : null, ...(has('eta_asks', 'eta_restates') ? { restate } : {}), ...(has('eta_percent') ? { percent } : {}) }
+  return { days, own, board, ...(scores.length ? { accuracy: scores } : {}), bootsPerDay: span >= 1 ? boots.length / span : null, ...(has('eta_asks', 'eta_restates') ? { restate } : {}), ...(has('eta_percent') ? { percent } : {}) }
 }
 
 /** Whether the percent's table says which looks were a subagent's (host.ts adds the column): the report is of root threads. */

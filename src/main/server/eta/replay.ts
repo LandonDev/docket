@@ -2,7 +2,7 @@ import { whoOf, type Who } from './kinds'
 import { SubModel, type Model } from './model'
 import { outlook, type Length, type OutlookChild } from './outlook'
 import { foldReviewer, foldTrack, isWorking, newTrack, strideOf, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, calibrate, fitBlend, landingKey, levelKey, phaseKey, restateKey, ratioKey, runKey, shareSample, START_MIN_MS, startKey, startLength, stepKey, workLeft, type Blend, type BlendRow, type WorkFacts } from './work'
+import { remainingKey, calibKey, calibrate, fitBlend, landingKey, levelKey, phaseKey, restateKey, ratioKey, runKey, shareSample, START_MIN_MS, startKey, startLength, stepKey, workLeft, type Blend, type BlendRow, type WorkFacts } from './work'
 
 /**
  * The measure (docs/agents/etas.md "How far off it is"): finished threads
@@ -72,6 +72,7 @@ export interface ReplayShot {
 
 /** What the model takes from a thread's facts: the samples the live host records as they happen (host.ts). */
 export function learn(model: Model, fact: TrackFact, ctx: Who): void {
+  if (ctx.tier?.startsWith('persistent/')) return
   if (fact.fact === 'step') {
     model.add(stepKey(fact.kind, ctx, true), Math.max(fact.took, 5_000))
     if (fact.est && fact.estTook !== undefined) model.add(ratioKey(fact.kind, ctx, true), Math.max(fact.estTook, 5_000) / fact.est)
@@ -79,6 +80,11 @@ export function learn(model: Model, fact: TrackFact, ctx: Who): void {
     if (fact.re && fact.est && fact.estTook !== undefined) model.add(restateKey({ ...ctx, words: fact.words }), Math.max(fact.estTook, 5_000) / fact.est)
   } else if (fact.fact === 'run') {
     if (!fact.clean || fact.took < 20_000) return
+    if (fact.turned && fact.first && ctx.type === 'implementation' && !ctx.sub) {
+      for (const m of fact.milestones ?? []) {
+        if (m.worked < fact.took) model.add(remainingKey(m, ctx.family), Math.max(fact.took - m.worked, 5_000))
+      }
+    }
     const who = { ...ctx, brief: fact.brief, first: fact.first, capped: !!fact.capped }
     if (fact.took >= START_MIN_MS) model.add(startKey(who), fact.took)
     // How its own minutes ran, whole: what the run took over what it first said for its steps.
@@ -107,6 +113,7 @@ export function learn(model: Model, fact: TrackFact, ctx: Who): void {
 export const factsOf = (t: Track, ctx: Who, now: number): WorkFacts => ({
   ...ctx,
   worked: workedAt(t, now),
+  ...(t.run?.milestones?.length ? { milestone: t.run.milestones.at(-1) } : {}),
   steps: t.steps,
   brief: t.run?.brief ?? 0,
   // Its run is its first; with none yet, the one it will begin is.
@@ -200,7 +207,9 @@ export function scoreThread(
   blend: Blend | null,
   points: readonly number[] = REPLAY_POINTS,
   /** moments of the wall clock to ask it at as well, for its batch */
-  walls: readonly number[] = []
+  walls: readonly number[] = [],
+  /** Compare the frozen pre-milestone estimate on the very same folds. */
+  withoutMilestones = false
 ): { shots: ReplayShot[]; walls: WallShot[]; endedAt: number; teach: () => void } {
   const ctx = whoOf({ threadType: trace.type, model: trace.model, reasoning: trace.reasoning, masterId: trace.masterId, provider: trace.provider, isMaster: trace.master, parentId: trace.parentId, agentType: trace.agentType })
   // A subagent reads and teaches the table through its own trees, as on the host (model.ts `SubModel`).
@@ -247,6 +256,7 @@ export function scoreThread(
       const now = t.at + (target - t.worked)
       const total = totals.get(t.run!.startedAt)!
       const f = factsOf(t, ctx, now)
+      if (withoutMilestones) delete f.milestone
       const est = workLeft(f, model, blend)
       if (!est) continue
       const truth = total - target
@@ -270,6 +280,7 @@ export function scoreThread(
     walls: wallShots,
     endedAt: trace.events.length ? trace.events[trace.events.length - 1][0] : trace.createdAt,
     teach: () => {
+      if (ctx.tier?.startsWith('persistent/')) return
       // Each mark of each run counts alike.
       for (const j of judged) calibrate((key, value) => model.add(key, value), j.key, j, j.truth)
       for (const f of facts) learn(model, f, ctx)
@@ -428,7 +439,7 @@ export function replay(
       if (opts.subFit && opts.refit && nextSub > 0 && nextSub % opts.refit === 0) subBlend = fitBlend(subRows) ?? subBlend
       const got = scoreThread(trace, model, subBlend, [START_POINT, ...asks])
       const scored = got.shots.filter((s) => at(REPLAY_POINTS, s.point))
-      out.push({ endedAt: got.endedAt, teach: got.teach, rows: opts.refit ? got.shots.filter((s) => at(FIT_POINTS, s.point)).map(rowOf) : [], sub: true })
+      out.push({ endedAt: got.endedAt, teach: got.teach, rows: opts.refit && trace.reasoning !== 'persistent' ? got.shots.filter((s) => at(FIT_POINTS, s.point)).map(rowOf) : [], sub: true })
       opts.onSub?.(nextSub, scored, subBlend, got.shots.filter((s) => s.point === START_POINT), opts.percent ? got.shots.filter((s) => at(PERCENT_POINTS, s.point)) : undefined)
     }
   }
@@ -444,7 +455,7 @@ export function replay(
     shots.push(...scored)
     starts.push(...began)
     walls.push(...got.walls)
-    out.push({ endedAt: got.endedAt, teach: got.teach, rows: opts.refit ? got.shots.filter((s) => FIT_POINTS.some((p) => Math.abs(p - s.point) < 1e-6)).map(rowOf) : [] })
+    out.push({ endedAt: got.endedAt, teach: got.teach, rows: opts.refit && trace.reasoning !== 'persistent' ? got.shots.filter((s) => FIT_POINTS.some((p) => Math.abs(p - s.point) < 1e-6)).map(rowOf) : [] })
     opts.onThread?.(i, scored, blend, began, opts.percent ? got.shots.filter((s) => at(PERCENT_POINTS, s.point)) : undefined)
   })
   playSubs(Infinity)

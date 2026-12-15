@@ -228,7 +228,8 @@ const WAIT_WORDS: Record<string, (w: NonNullable<EtaBasis['waits']>[number], now
   steps: (w) => `${durationWords(w.ms)} for the steps before it`
 }
 
-/** What a persistent turn's time rests on where the thread gave no minutes inside its day (eta/persistent.ts). */
+export const PERSISTENT_ALLOWANCE = 'Persistent has a 24-hour allowance that renews every 12 hours.'
+/** Legacy hosts still send the budget as a time. */
 export const PERSISTENT_BASIS = 'A persistent turn may run a day: this is when that day ends.'
 
 /** What a time rests on, in one or two plain sentences for the hover. */
@@ -247,6 +248,7 @@ export function basisWords(basis: EtaBasis, now: number, zone?: string): string 
     first = n > 0 ? `From ${n >= 100 ? 'hundreds of' : n} finished ${n === 1 ? 'step' : 'steps and threads'} like it, and its pace so far.` : 'From its pace so far.'
   }
   const waits = (basis.waits ?? []).filter((w) => w.ms >= MIN || w.until).map((w) => WAIT_WORDS[w.kind]?.(w, now, zone) ?? '')
+  if (basis.persistent) first += ` ${PERSISTENT_ALLOWANCE}`
   const counted = waits.filter(Boolean).length ? `${first} Counts ${waits.filter(Boolean).join(', ')}.` : first
   return basis.noLimit ? `${counted} Its review has no round limit, so it may run well past this.` : counted
 }

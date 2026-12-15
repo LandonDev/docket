@@ -1,4 +1,4 @@
-import type { EtaReport, EtaReportOwn } from './contract-eta'
+import type { EtaAccuracy, EtaReport, EtaReportOwn } from './contract-eta'
 
 /**
  * The report of how good the expected times are, in the lines he reads
@@ -18,6 +18,18 @@ export const wording = (words: number): string => (words <= 1 ? 'asked with the 
 /** How few looks near a percent make a reading of it. */
 export const PERCENT_LOOKS = 5
 export const minutes = (ms: number): string => `${Math.max(1, Math.round(ms / 60_000))} min`
+
+const SCOPES: Record<EtaAccuracy['scope'], string> = {
+  board: 'All board runs', threads: 'Threads excluding Persistent', persistent: 'Persistent', agents: 'Subagents', batches: 'Whole batches'
+}
+
+export function accuracyName(g: EtaAccuracy): string {
+  if (!g.tier) return SCOPES[g.scope]
+  const [effort, version] = g.tier.split('/')
+  const name = version?.replace(/^gpt-/, 'GPT ').replace(/-astra$/, ' Astra')
+    .replace(/^(opus|fable|sonnet)-(\d+)-(\d+)$/, (_, model: string, a: string, b: string) => `${FAMILY[model]} ${a}.${b}`)
+  return `${name || g.family} · ${effort.charAt(0).toUpperCase()}${effort.slice(1)}${g.scope === 'agents' ? ' · Subagents' : ''}`
+}
 
 /** The report as the lines he reads: one a model, the board's, the restarts. Says so where nothing was kept. */
 export function reportWords(r: EtaReport): string[] {
@@ -62,6 +74,14 @@ export function reportWords(r: EtaReport): string[] {
       const said = marks.map((m, i) => `said ${m.said}, ${i === 0 ? 'a thread was truly ' : 'truly '}${Math.round(m.truth)}% through${i === 0 ? ' in the middle' : ''} (${Math.round(m.low)} to ${Math.round(m.high)}${i === 0 ? ' for 8 in 10' : ''})`)
       lines.push(`The percent done, ${span}: ${said.join('; ')}.${off ? ` Off by ${off} in the middle;` : ''} ${over}.`)
     }
+  }
+  for (const g of r.accuracy ?? []) {
+    const label = accuracyName(g)
+    if (g.first && g.half && g.last) {
+      const misses = [g.first, g.half, g.last].map(x => x.miss.toFixed(1)).join(', ')
+      lines.push(`${label} over ${r.days} days (${g.finishes} finishes). Median absolute miss at first, halfway and last was ${misses} min. ${Math.round(g.last.withinTen * 100)}% finished within 10 min of the last forecast and ${Math.round(g.last.onTime * 100)}% by it.`)
+    }
+    for (const m of g.marks) lines.push(`${label} at ${m.point}% of active time. Median miss of ${m.miss.toFixed(1)} points across ${m.runs} runs (${m.displayed} after display holds).`)
   }
   if (r.bootsPerDay !== null) lines.push(`The host started ${times(r.bootsPerDay)} times a day.`)
   return lines

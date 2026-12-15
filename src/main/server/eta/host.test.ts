@@ -26,8 +26,8 @@ interface Rig {
   set(id: string, over: Partial<SessionMeta>): void
 }
 
-function rig(over: Partial<EtasDeps> & { /** false: the model as the host starts it, with no level judged */ model?: false } = {}, db = new DatabaseSync(':memory:')): Rig {
-  const clock = { now: T0 }
+function rig(over: Partial<EtasDeps> & { /** false: the model as the host starts it, with no level judged */ model?: false } = {}, db = new DatabaseSync(':memory:'), boot = T0): Rig {
+  const clock = { now: boot }
   const metas = new Map<string, SessionMeta>()
   const listeners: ((row: EventRow) => void)[] = []
   const metaListeners: ((meta: SessionMeta) => void)[] = []
@@ -212,15 +212,16 @@ describe('a thread time on the host', () => {
     expect(r.etas.eta({ ...meta, status: 'idle' } as SessionMeta)).toBeNull()
   })
 
-  it("bounds a persistent turn by its day: the day's end with no minutes of its own, its own minutes inside it, and teaches the model nothing", () => {
+  it("keeps Persistent estimates apart from its allowance and teaches the model nothing", () => {
     const astra = { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'persistent' } as Partial<SessionMeta>
     const r = rig()
     const meta = started(r, 'p', astra)
-    // No minutes of its own: not the minutes of runs like it, the end of the day its turn may run.
-    const eta = r.etas.eta(meta)!
-    expect(eta.at).toBe(T0 + 24 * 60 * MIN)
-    expect(eta.high).toBe(T0 + 24 * 60 * MIN)
-    expect(eta.basis.budget).toBe(true)
+    expect(r.etas.eta(meta)).toBeNull()
+    r.gate.set(meta.id, 8)
+    expect(r.etas.eta(meta)?.basis.waits?.[0].kind).toBe('gate-queue')
+    r.gate.clear()
+    estimate(r, 'p', [4])
+    expect(r.etas.eta(meta)?.basis.persistent).toBe(true)
     // The same thread at another effort reads minutes, as ever.
     const plain = rig()
     const other = started(plain, 'q', { ...astra, reasoning: 'ultra' })
@@ -242,6 +243,11 @@ describe('a thread time on the host', () => {
     const before = JSON.stringify(own.etas.model.dump())
     own.row('o', 400, { type: 'tool-call', callId: 'u1', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } })
     expect(JSON.stringify(own.etas.model.dump())).toBe(before)
+    for (const taskId of ['2', '3']) own.row('o', 401, { type: 'tool-call', callId: taskId, name: 'TaskUpdate', input: { taskId, status: 'completed' } })
+    own.row('o', 402, { type: 'turn-complete' })
+    own.row('o', 402, { type: 'status', status: 'idle' })
+    expect(JSON.stringify(own.etas.model.dump())).toBe(before)
+    expect(own.db.prepare('SELECT said FROM eta_percent').all().length).toBeGreaterThan(0)
     // The same step on another effort does teach.
     estimate(plain, 'q', [120, 60, 30])
     const was = JSON.stringify(plain.etas.model.dump())
@@ -3349,6 +3355,7 @@ describe('the percent done', () => {
     expect(crept.at).toBeGreaterThan(before.at)
     expect(crept.at - before.at).toBeLessThan(10 * MIN)
     expect(crept.progress!.floor).toBe(stood)
+    expect(r.db.prepare('SELECT shown, floor FROM eta_observations ORDER BY id DESC LIMIT 1').get()).toEqual({ shown: stood, floor: stood })
     expect(percentOf(crept.progress!, crept.asOf, r.clock.now)).toBe(stood)
     // The work catches up: it rises past where it was held.
     expect(percentOf(crept.progress!, crept.asOf, crept.at - MIN)).toBeGreaterThan(stood)
@@ -4847,6 +4854,9 @@ describe('subagents on the host', () => {
     const rows = r.db.prepare(`SELECT sub FROM eta_percent`).all() as { sub: number }[]
     expect(rows.length).toBeGreaterThan(0)
     expect(rows.every((row) => row.sub === 1)).toBe(true)
+    const agents = r.etas.report()[0].accuracy?.find(x => x.scope === 'agents')
+    expect(agents?.finishes).toBe(1)
+    expect(agents?.marks.find(m => m.point === 50)).toMatchObject({ runs: 1, displayed: 1 })
     expect(r.etas.report()[0].percent?.looks ?? 0).toBe(0)
   })
 
@@ -5220,4 +5230,120 @@ describe('subagents on the host', () => {
     expect(r.etas.workedOf('boss')).not.toBeNull()
     expect(r.etas.workedOf('scout')).not.toBeNull()
   })
+})
+
+describe('the last open task', () => {
+  function closing(over: Partial<SessionMeta> = {}) {
+    const r = rig()
+    const meta = r.meta('closing', over)
+    r.row(meta.id, 0, { type: 'user-text', text: 'Build this' })
+    r.row(meta.id, 0, { type: 'status', status: 'running' })
+    const list = (at: number, status: string, minutes = 2) => r.row(meta.id, at, {
+      type: 'tool-call', name: 'update_plan', callId: String(at), input: { plan: [{ step: `Document (${minutes}m)`, status }] }
+    })
+    list(9, 'in_progress')
+    r.clock.now = T0 + 10 * MIN
+    const prev = r.etas.eta(meta)!
+    list(10, 'completed')
+    return { r, meta, prev, list }
+  }
+
+  it('holds the forecast and progress through 29 seconds, then recomputes, without calling the turn done', () => {
+    const { r, meta, prev, list } = closing()
+    const pct = percentOf(prev.progress!, prev.asOf, r.clock.now)
+    list(10 + 29 / 60, 'completed')
+    const eta = r.etas.eta(meta)!
+    expect(eta.finishing).toBe(true)
+    expect(eta.steps).toBeUndefined()
+    expect(eta.at).toBe(prev.at)
+    expect(percentOf(eta.progress!, eta.asOf, r.clock.now)).toBeGreaterThanOrEqual(pct)
+    expect(percentOf(eta.progress!, eta.asOf, r.clock.now)).toBeLessThan(100)
+    r.clock.now = T0 + 10.5 * MIN
+    expect(r.etas.eta(meta)!.at).toBeGreaterThan(prev.at)
+    r.row(meta.id, 11, { type: 'turn-complete' })
+    r.row(meta.id, 11, { type: 'status', status: 'idle' })
+    r.set(meta.id, { status: 'idle' })
+    expect(r.etas.eta(r.metas.get(meta.id)!)).toBeNull()
+  })
+
+  it('lets a real wait supersede finishing and lets new work change the result', () => {
+    const { r, meta, prev, list } = closing()
+    r.gate.set(meta.id, 12)
+    const waiting = r.etas.eta(meta)!
+    expect(waiting.at).toBeGreaterThan(prev.at)
+    expect(waiting.basis.waits?.[0].kind).toBe('gate-queue')
+    expect(waiting.finishing).toBeUndefined()
+    r.gate.clear()
+    list(10.1, 'in_progress', 90)
+    const open = r.etas.eta(meta)!
+    expect(open.finishing).toBeUndefined()
+    expect(open.step?.name).toBe('Document')
+    expect(open.at).toBeGreaterThan(prev.at)
+  })
+
+  it('keeps the last Persistent task forecast briefly and then drops the unsupported time', () => {
+    const { r, meta, prev } = closing({ provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'persistent' })
+    expect(r.etas.eta(meta)).toMatchObject({ finishing: true, at: prev.at })
+    r.clock.now += 30_000
+    expect(r.etas.eta(meta)).toBeNull()
+  })
+
+  it('replaces an expired finish so its parent still waits', () => {
+    const { r, meta, prev, list } = closing({ parentId: 'parent' })
+    list(11, 'in_progress')
+    list(20, 'completed')
+    expect(prev.at).toBeLessThan(r.clock.now)
+    const eta = r.etas.eta(meta)!
+    expect(eta.at).toBe(r.clock.now + 30_000)
+    expect(eta.asOf).toBeLessThanOrEqual(eta.at)
+    const parent = r.meta('parent', { status: 'idle' })
+    r.row(parent.id, 0, { type: 'user-text', text: 'Check' })
+    expect(r.etas.eta(parent)!.at).toBeGreaterThanOrEqual(eta.at)
+  })
+
+  it('carries the same time on the batch row and on a subagent', async () => {
+    const { r, meta, prev } = closing({ masterId: 'master' })
+    r.meta('master', { isMaster: true })
+    await flushed()
+    r.clock.now += 1000 // expire the board's one-second cache
+    expect(r.etas.eta(meta)).toMatchObject({ finishing: true, at: prev.at })
+    const sub = closing({ parentId: 'parent' })
+    expect(sub.r.etas.eta(sub.meta)).toMatchObject({ finishing: true, at: sub.prev.at })
+    const parent = sub.r.meta('parent')
+    expect(sub.r.etas.agentTimes(parent)?.[sub.meta.id]?.finishing).toBe(true)
+  })
+})
+
+it('uses the batch engine finish, never a missing forecast, to score a whole batch', () => {
+  const r = rig()
+  r.meta('master', { isMaster: true })
+  started(r, 'build', { masterId: 'master' })
+  const finish = r.etas.board('master').batch.finish!
+  expect(finish).toBeDefined()
+  expect(r.etas.report()[0].accuracy?.find(x => x.scope === 'batches')).toBeUndefined()
+  r.clock.now = finish.at + 10 * MIN
+  r.etas.batchFinished('master', r.clock.now)
+  r.etas.batchFinished('master', r.clock.now + MIN)
+  expect(r.etas.report()[0].accuracy?.find(x => x.scope === 'batches')).toMatchObject({
+    finishes: 1, marks: [], first: { miss: 10, withinTen: 1, onTime: 0 }
+  })
+})
+
+it('records gaps, waits and a new host start without mistaking missing percentages for zero', async () => {
+  const r = rig()
+  const a = started(r, 'a')
+  r.etas.eta(a)
+  r.row('a', 3, { type: 'status', status: 'paused' })
+  r.etas.thread({ ...a, status: 'paused' })
+  const again = rig({}, r.db, T0 + 40 * MIN)
+  again.stored.set('a', r.stored.get('a')!)
+  const resumed = again.meta('a')
+  again.gate.set('a', 5)
+  await again.etas.ensure('a')
+  again.row('a', 41, { type: 'status', status: 'running' })
+  again.etas.thread(resumed)
+  const rows = r.db.prepare('SELECT boot, shown, context FROM eta_observations ORDER BY id').all() as { boot: number; shown: number | null; context: string }[]
+  expect(new Set(rows.map(x => x.boot))).toEqual(new Set([T0, T0 + 40 * MIN]))
+  expect(rows.some(x => JSON.parse(x.context).status === 'paused' && x.shown === null)).toBe(true)
+  expect(JSON.parse(rows.at(-1)!.context)).toMatchObject({ waits: [{ kind: 'gate-queue' }], phase: { kind: 'resume' } })
 })

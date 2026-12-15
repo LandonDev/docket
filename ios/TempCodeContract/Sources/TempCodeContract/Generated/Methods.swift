@@ -1780,6 +1780,105 @@ public enum Methods {
 
         public struct Output: Codable, Hashable, Sendable {
             public struct Report: Codable, Hashable, Sendable {
+                public struct Accuracy: Codable, Hashable, Sendable {
+                    public enum Scope: RawRepresentable, Codable, Hashable, Sendable {
+                        case board
+                        case threads
+                        case persistent
+                        case agents
+                        case batches
+                        /// A value this build does not know; `rawValue` keeps it.
+                        case unknown(String)
+
+                        public init(rawValue: String) {
+                            switch rawValue {
+                            case "board": self = .board
+                            case "threads": self = .threads
+                            case "persistent": self = .persistent
+                            case "agents": self = .agents
+                            case "batches": self = .batches
+                            default: self = .unknown(rawValue)
+                            }
+                        }
+
+                        public var rawValue: String {
+                            switch self {
+                            case .board: "board"
+                            case .threads: "threads"
+                            case .persistent: "persistent"
+                            case .agents: "agents"
+                            case .batches: "batches"
+                            case .unknown(let value): value
+                            }
+                        }
+                    }
+                    public struct First: Codable, Hashable, Sendable {
+                        public let miss: Double
+                        public let withinTen: Double
+                        public let onTime: Double
+
+                        public init(miss: Double, withinTen: Double, onTime: Double) {
+                            self.miss = miss
+                            self.withinTen = withinTen
+                            self.onTime = onTime
+                        }
+                    }
+                    public struct Half: Codable, Hashable, Sendable {
+                        public let miss: Double
+                        public let withinTen: Double
+                        public let onTime: Double
+
+                        public init(miss: Double, withinTen: Double, onTime: Double) {
+                            self.miss = miss
+                            self.withinTen = withinTen
+                            self.onTime = onTime
+                        }
+                    }
+                    public struct Last: Codable, Hashable, Sendable {
+                        public let miss: Double
+                        public let withinTen: Double
+                        public let onTime: Double
+
+                        public init(miss: Double, withinTen: Double, onTime: Double) {
+                            self.miss = miss
+                            self.withinTen = withinTen
+                            self.onTime = onTime
+                        }
+                    }
+                    public struct Mark: Codable, Hashable, Sendable {
+                        public let point: Double
+                        public let runs: Int
+                        public let displayed: Int
+                        public let miss: Double
+
+                        public init(point: Double, runs: Int, displayed: Int, miss: Double) {
+                            self.point = point
+                            self.runs = runs
+                            self.displayed = displayed
+                            self.miss = miss
+                        }
+                    }
+
+                    public let scope: Scope
+                    public let tier: String?
+                    public let family: String?
+                    public let finishes: Int
+                    public let first: First?
+                    public let half: Half?
+                    public let last: Last?
+                    public let marks: [Mark]
+
+                    public init(scope: Scope, tier: String? = nil, family: String? = nil, finishes: Int, first: First? = nil, half: Half? = nil, last: Last? = nil, marks: [Mark]) {
+                        self.scope = scope
+                        self.tier = tier
+                        self.family = family
+                        self.finishes = finishes
+                        self.first = first
+                        self.half = half
+                        self.last = last
+                        self.marks = marks
+                    }
+                }
                 public struct Own: Codable, Hashable, Sendable {
                     public let family: String
                     public let harness: String
@@ -1943,6 +2042,7 @@ public enum Methods {
                     }
                 }
 
+                public let accuracy: [Accuracy]?
                 public let days: Int
                 public let own: [Own]
                 public let board: Board?
@@ -1950,7 +2050,8 @@ public enum Methods {
                 public let restate: [Restate]?
                 public let percent: Percent?
 
-                public init(days: Int, own: [Own], board: Board?, bootsPerDay: Double?, restate: [Restate]? = nil, percent: Percent? = nil) {
+                public init(accuracy: [Accuracy]? = nil, days: Int, own: [Own], board: Board?, bootsPerDay: Double?, restate: [Restate]? = nil, percent: Percent? = nil) {
+                    self.accuracy = accuracy
                     self.days = days
                     self.own = own
                     self.board = board
@@ -1960,11 +2061,12 @@ public enum Methods {
                 }
 
                 private enum CodingKeys: String, CodingKey {
-                    case days, own, board, bootsPerDay, restate, percent
+                    case accuracy, days, own, board, bootsPerDay, restate, percent
                 }
 
                 public func encode(to encoder: any Encoder) throws {
                     var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encodeIfPresent(accuracy, forKey: .accuracy)
                     try container.encode(days, forKey: .days)
                     try container.encode(own, forKey: .own)
                     try container.encode(board, forKey: .board)

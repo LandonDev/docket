@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Model } from './model'
 import type { TrackStep } from './track'
-import { calibKey, calibrate, fitBlend, landingKey, levelKey, NO_LIMIT_ROUNDS, ownLevel, phaseKey, phasesLeft, RANGE_DOWN_Z, RANGE_UP_Z, ratioKey, RESTATE_SD, restateKey, restateLevel, runKey, shareOf, shareSample, START_MS, startKey, startLength, stepKey, tailOf, workLeft, type BlendRow, type WorkFacts } from './work'
+import { phaseEstimate, remainingKey, calibKey, calibrate, fitBlend, landingKey, levelKey, NO_LIMIT_ROUNDS, ownLevel, phaseKey, phasesLeft, RANGE_DOWN_Z, RANGE_UP_Z, ratioKey, RESTATE_SD, restateKey, restateLevel, runKey, shareOf, shareSample, START_MS, startKey, startLength, stepKey, tailOf, workLeft, type BlendRow, type WorkFacts } from './work'
 
 const MIN = 60_000
 
@@ -561,5 +561,26 @@ describe('minutes a thread said again', () => {
     const b = workLeft(facts(none, 40 * MIN, who), m)!
     expect(a.ratio! / b.ratio!).toBeGreaterThan(0.9)
     expect(a.ratio! / b.ratio!).toBeLessThan(1.1)
+  })
+})
+
+describe('remaining time learned at a restart or review', () => {
+  it('borrows only for comparable work, and lets the estimate stand near the end', () => {
+    const m = new Model()
+    const milestone = { kind: 'review', round: 2, worked: 15 * MIN, capped: true, resumed: false } as const
+    const f = facts([step('Review', 'in_progress')], 16 * MIN, { first: true, milestone })
+    const left = 15 * MIN
+    for (let i = 0; i < 3; i++) m.add(remainingKey(milestone, f.family), 45 * MIN)
+    expect(phaseEstimate(f, m, left)).toBe(left)
+    m.add(remainingKey(milestone, f.family), 45 * MIN)
+    expect(phaseEstimate(f, m, left)).toBeGreaterThan(left)
+    for (const change of [{ sub: true }, { tier: 'persistent/gpt' }, { first: false }, { steps: [] }, { landing: true }, { noLimit: true }, { worked: 60 * MIN }, { milestone: undefined }]) {
+      expect(phaseEstimate({ ...f, ...change }, m, left)).toBe(left)
+    }
+    expect(phaseEstimate(f, m, 2 * MIN)).toBe(2 * MIN)
+    m.add(phaseKey('review', f), 60 * MIN, 10)
+    const resume = { ...milestone, kind: 'resume', round: 0 } as const
+    expect(phaseEstimate({ ...f, milestone: resume }, m, left)).toBeGreaterThan(left)
+    expect(phaseEstimate({ ...f, milestone: { ...milestone, round: 1 } }, m, left)).toBe(left)
   })
 })

@@ -86,6 +86,7 @@ describe("a Working row's percent and tally words", () => {
 
   it("says a subagent's time for its line as a row's is said: the host's percent on the row's clock, its finish in the row's words", () => {
     const sub = { at: T + 18 * 60_000, asOf: T, progress: { worked: 6 * 60_000, total: 24 * 60_000, rate: 1 } };
+    expect(agentTime({ ...sub, finishing: true }, T)?.finishing).toBe(true);
     expect(agentTime(sub, T)).toEqual({ percent: 25, due: rowDue({ eta: eta(undefined, T, sub.at) }, T) });
     // Counted on between pushes, as a row's is; with no clock, at the host's instant.
     expect(agentTime(sub, T + 6 * 60_000)!.percent).toBe(50);

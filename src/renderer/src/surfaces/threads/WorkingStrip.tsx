@@ -189,7 +189,7 @@ export const WorkingStrip = memo(function WorkingStrip({
       return (
         <>
           {elapsed >= 1000 ? time(elapsed) : null}
-          {elapsed >= 1000 && timed ? <StripFinish sessionId={session.id} environmentId={session.environmentId} on={!held} tally={shownStatus.tally ?? ""} now={now} /> : null}
+          {elapsed >= 1000 && timed ? <StripFinish persistent={session.harness === "codex" && session.modelSettings.effort === "persistent"} closed={!!session.tasks?.total && session.tasks.done === session.tasks.total} sessionId={session.id} environmentId={session.environmentId} on={!held} tally={shownStatus.tally ?? ""} now={now} /> : null}
           {may ? (
             <Actions>
               <HeldTip held={held}>
@@ -339,8 +339,8 @@ const ON_PLUS_AXIS = "*:data-[slot=status-glyph]:w-7";
 const HELD_WORD = "pl-9";
 /** A held row in a strip of 26rem or more: the status word in its 76px column and the detail 8px after it (`STATUS_COLUMN`'s two rules, under the strip's container). */
 const WIDE_COLUMN = "@min-[26rem]/working:[&>[data-slot=status-word]]:min-w-[4.75rem] @min-[26rem]/working:[&>[data-slot=status-detail]]:ms-0";
-/** The turn's time as a column: the word column's 36px and 72px, room for the longest time it reads short of a day ("59m 59s", "23h 59m"), so the finish after it stands on one edge in every strip, and on the edge a held row's detail keeps after its word's column (28px glyph box, 8px, the 76px word column, 8px). A longer one grows it. */
-const TIME_COLUMN = "min-w-[6.75rem]";
+/** The turn’s time as a column (at narrow widths it takes only the space it needs): the word column's 36px and 72px, room for the longest time it reads short of a day ("59m 59s", "23h 59m"), so the finish after it stands on one edge in every strip, and on the edge a held row's detail keeps after its word's column (28px glyph box, 8px, the 76px word column, 8px). A longer one grows it. */
+const TIME_COLUMN = "min-w-[6.75rem] @max-[26rem]/working:min-w-0";
 /** The turn's time in the strip: muted tabular figures on the word column, in its own column. */
 export const STRIP_TIME = cn("shrink-0 tabular-nums text-muted-foreground", HELD_WORD, TIME_COLUMN);
 

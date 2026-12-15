@@ -672,3 +672,21 @@ describe('the track', () => {
     expect(p.t.steps[0].status).toBe('pending')
   })
 })
+
+it('records each review and long resume on the active clock with the policy then in force', () => {
+  const p = play()
+  p.at(0, { type: 'user-text', text: 'Run council and stop after 2 rounds.' })
+  p.at(0, { type: 'status', status: 'running' })
+  p.at(5, { type: 'status', status: 'paused' })
+  expect(p.t.run?.milestones).toBeUndefined()
+  p.at(65, { type: 'status', status: 'running' })
+  foldReviewer(p.t, T0 + 70 * MIN)
+  foldReviewer(p.t, T0 + 70 * MIN + 1000)
+  p.at(71, { type: 'user-text', text: 'No round limit.' })
+  foldReviewer(p.t, T0 + 80 * MIN)
+  expect(p.t.run?.milestones).toEqual([
+    { kind: 'resume', worked: 5 * MIN, round: 0, capped: true, resumed: false },
+    { kind: 'review', worked: 10 * MIN, round: 1, capped: true, resumed: true },
+    { kind: 'review', worked: 20 * MIN, round: 2, capped: false, resumed: true }
+  ])
+})
