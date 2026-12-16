@@ -50,7 +50,11 @@ describe("the doors to a place", () => {
     // Held and cold threads use the same guard at the actual theme commit.
     expect(door).toContain('if (mine !== null && !stillChosen(mine, null, "")) return false;');
     expect(door).toContain('if (owner && !owner()) throw new Error("Thread owner changed");');
-    expect(door).toContain("const run = () => { if (current()) show(); };");
+    const guard = door.indexOf("if (!current()) return;", door.indexOf("const run = () => {"));
+    const linked = door.indexOf("if (o.owner?.linkId) project.enterWorkspace(");
+    expect(guard).toBeGreaterThan(-1);
+    expect(linked).toBeGreaterThan(guard);
+    expect(door.indexOf("show();")).toBeGreaterThan(linked);
     expect(door).toContain("if (!owner) return changePlace(kindOfSession(target), run);");
     const deferred = door.indexOf("changePlace(kindOfSession(target), () => {");
     expect(deferred).toBeGreaterThan(-1);

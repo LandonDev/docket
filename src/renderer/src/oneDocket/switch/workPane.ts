@@ -2,7 +2,7 @@ import { registry } from "../../lib/connection";
 import { sameProjectPath } from "../../lib/recents";
 import { focusedFileTab, type WorkspaceTab } from "../../lib/layout";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
-import { workspaceByPath, workspaceIdOf, workspaceStore, type WorkspaceCatalog } from "../../lib/tcserver/workspaces";
+import { WORK_CHATS, workspaceByPath, workspaceIdOf, workspaceStore, type WorkspaceCatalog } from "../../lib/tcserver/workspaces";
 import { draftKeyOf, projectDrafts, type DraftPlace } from "../../lib/projectDrafts";
 import { sessionStore, type SessionShell } from "../../lib/tcserver/store";
 
@@ -16,6 +16,18 @@ export function ownsPane(w: WorkspaceMeta, pane: Owner, catalog: WorkspaceCatalo
     return !!project && !project.archived && project.workspaceId === w.id;
   }
   return workspaceIdOf(pane, catalog.projects, catalog.workspaces) === w.id;
+}
+
+/** Resolve the same workspace that the native tab will follow. Undefined
+ * is a global chat, null means the native reader cannot select this copy. */
+export function threadWorkspace(session: Owner, catalog: WorkspaceCatalog) {
+  const id = workspaceIdOf(session, catalog.projects, catalog.workspaces);
+  if (!id || id === WORK_CHATS) return session.projectId || session.workspaceId ? null : undefined;
+  const w = catalog.workspaces.find(row => row.id === id && row.environmentId === session.environmentId);
+  if (!w || !ownsPane(w, session, catalog) || !currentCopy(w, catalog)) return null;
+  // A native follow looks up filed workspaces by ID as well as by path.
+  if (catalog.workspaces.some(row => row.id === w.id && row.environmentId !== w.environmentId)) return null;
+  return w;
 }
 
 /** A Work page can enter a job with no tabs. The previous tab stays mounted,
@@ -64,6 +76,7 @@ export function canOpenDraft(place: DraftPlace, catalog: WorkspaceCatalog) {
 export function threadOwner(id: string, workspace?: WorkspaceMeta) {
   const read = () => sessionStore.metaOf(id) ?? sessionStore.get(id);
   const first = read();
+  const selected = workspace ?? (first && threadWorkspace(first, workspaceStore.getSnapshot()));
   const env = first?.environmentId;
   const computer = env && registry.statusOf(env).lastHello?.environmentId;
   return () => {
@@ -72,8 +85,10 @@ export function threadOwner(id: string, workspace?: WorkspaceMeta) {
     const status = registry.statusOf(env);
     if (status.transport !== "open" || (computer && status.lastHello?.environmentId !== computer)) return false;
     const catalog = workspaceStore.getSnapshot();
-    if (!workspace) return true;
-    const copy = currentCopy(workspace, catalog);
-    return !!copy && ownsPane(copy, session, catalog);
+    const actual = threadWorkspace(session, catalog);
+    const live = sessionStore.get(id);
+    if (live && (live.environmentId !== env || threadWorkspace(live, catalog) !== actual)) return false;
+    if (!selected) return selected === undefined && actual === undefined;
+    return !!actual && currentCopy(selected, catalog) === actual;
   };
 }

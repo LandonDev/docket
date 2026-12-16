@@ -127,7 +127,7 @@ it("guards the native target, scopes and exact anchor", () => {
   openNative(route, actions, null, last);
   expect(actions.thread).toHaveBeenCalledWith("linked", undefined, undefined, expect.objectContaining({ id: job.id }));
   openNative({ version: 1, kind: "thread", thread, anchor: 23 }, actions, null, last);
-  expect(actions.thread).toHaveBeenLastCalledWith("linked", 23);
+  expect(actions.thread).toHaveBeenLastCalledWith("linked", 23, undefined, expect.objectContaining({ id: job.id }));
   expect(openNative({ version: 1, kind: "thread", thread: { ...thread, host: "mac" } }, actions, null, last)).toBeTruthy();
   expect(openNative({ ...route, target: { ...target, projectId: "wrong" } }, actions, null, last)).toBeTruthy();
   expect(openNative(route, actions, null, last, { resolveTarget: () => ({ status: "denied" }) } as never)).toBeTruthy();
@@ -178,7 +178,7 @@ it("supports keyboard workspace navigation, Space preview and instant full open 
   await act(async () => {
     fireEvent.click(row);
   });
-  expect(actions.thread).toHaveBeenCalledWith("linked", undefined, expect.any(Number), undefined);
+  expect(actions.thread).toHaveBeenCalledWith("linked", undefined, expect.any(Number), expect.objectContaining({ id: job.id }));
   expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Back to Overview" }));
   expect(document.activeElement).toBe(row);
@@ -604,6 +604,7 @@ it("keeps the selected linked computer for a thread and the following workspace 
   const local = { ...newSession("mac", "codex", b.path, undefined, undefined, { workspaceId: b.id }), id: "in-copy" };
   sessionStore.mutate([local]);
   actions.thread.mockImplementationOnce(async () => {
+    project.enterWorkspace(b.path);
     project.followWorkspace(b.path);
   });
   const tab = newTab(local.id);
@@ -919,6 +920,7 @@ it("accepts a normalized editor folder but requires a host when the same path is
 });
 
 it.each([undefined, null, "project"])("round-trips a native thread route with project ID %s", projectId => {
+  if (projectId) workspaceStore.hydrate([{ environmentId: "box", workspaces: [job], projects: [{ id: projectId, name: "Project", workspaceId: job.id, cwd: job.path }] }]);
   const session = { ...newSession("box", "codex", job.path, undefined, undefined, { workspaceId: job.id }), projectId };
   const tab = newTab(session.id);
   sessionStore.mutate([session]);
@@ -1399,4 +1401,96 @@ it.each(["refresh", "offline", "replacement", "moved", "removed"])("rechecks the
   if (change === "moved") vi.spyOn(sessionStore, "metaOf").mockReturnValue({ ...before, workspaceId: repo.id });
   if (change === "removed") workspaceStore.reset();
   expect(valid()).toBe(change === "refresh");
+});
+
+it.each([job, repo])("refuses a thread hidden by the first computer's $path before any open", row => {
+  const other = { ...row, id: "foreign" };
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [other], projects: [] }]);
+  sessionStore.adopt({ ...sessionStore.metaOf("linked")!, environmentId: "mac", id: "second", cwd: row.path, workspaceId: other.id });
+  const route = { version: 1, kind: "thread", thread: { host: "mac", sessionId: "second" } } as const;
+  expect(openNative(route, actions, null, () => undefined)).toBeTruthy();
+  expect(actions.thread).not.toHaveBeenCalled();
+  const session = { ...newSession("mac", "codex", row.path, undefined, undefined, { workspaceId: other.id }), id: "second" };
+  sessionStore.mutate([session]);
+  const tab = newTab(session.id);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  project.setProjectCwd(row.path);
+  const actual = renderHook(() => usePlaces()).result.current.route;
+  if (actual.kind === "thread") expect(actual.target).toBeUndefined();
+});
+
+it("keeps Overview covered through passive discovery and cancels its deferred workspace on switch-off", async () => {
+  const { frameCovered } = await import("../switch/cover");
+  project.setProjectCwd("/discovered");
+  vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
+  const frame = render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Operations on/ }));
+  expect(placeState.pending).toBeTruthy();
+  act(() => workspaceStore.hydrate([{ environmentId: "box", projects: [], workspaces: [job, { ...repo, path: "/discovered" }] }]));
+  expect(frameCovered()).toBe(true);
+  frame.unmount();
+  placeState.pending?.();
+  expect(actions.thread).not.toHaveBeenCalled();
+  expect(actions.draft).not.toHaveBeenCalled();
+  expect(projectStore.getState().projectCwd).toBe("/discovered");
+});
+
+it.each(["lookup", "load"])("lets a new Space preview supersede another thread's pending %s", async phase => {
+  sessionStore.adopt({ ...sessionStore.metaOf("linked")!, id: "second", title: "New preview" });
+  let finish!: () => void;
+  const wait = new Promise<void>(done => { finish = done; });
+  if (phase === "lookup") vi.spyOn(native, "loadThreadOwner").mockReturnValueOnce(wait.then(() => true));
+  const commit = vi.fn();
+  const thread = vi.fn(async (_id: string, _anchor?: number, choice?: number) => {
+    await wait;
+    if (choice !== undefined && stillChosen(choice, null, "")) commit();
+  });
+  render(<Frame {...props} actions={{ ...actions, thread }} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
+  fireEvent.keyDown(screen.getByRole("button", { name: /New preview/ }), { key: " " });
+  await act(async () => { finish(); await wait; });
+  expect(commit).not.toHaveBeenCalled();
+  expect(screen.getByText("Open thread")).toBeTruthy();
+  expect(screen.queryByText("Opening thread")).toBeNull();
+});
+
+it.each(["computer", "sector", "matching"])("checks the native saved event's %s before restoring it", async variant => {
+  const { RETURN_KEY, returnWindow } = await import("../../lib/workReturn");
+  const spot = { view: "agenda", event: "meeting", environmentId: variant === "computer" ? "mac" : "box", sector: variant === "sector" ? "other" : "purdue" };
+  localStorage.setItem(RETURN_KEY, JSON.stringify({ [returnWindow()]: { at: 1, spots: { job: spot } } }));
+  expect(openNative({ version: 1, kind: "workspace", target }, actions, null, () => undefined)).toBeNull();
+  expect(workViewNow()?.event).toBe(variant === "matching" ? "meeting" : undefined);
+});
+
+it("leaves the previous copy selected until a linked thread can commit", () => {
+  const copy = { ...job, linkId: "copies" };
+  workspaceStore.hydrate([{ environmentId: "box", projects: [], workspaces: [repo, copy] }]);
+  project.setProjectCwd(repo.path);
+  expect(openNative({ version: 1, kind: "workspace", target }, actions, null, () => ({ ...target, threadId: "linked" }))).toBeNull();
+  expect(actions.thread).toHaveBeenCalledOnce();
+  expect(projectStore.getState().projectCwd).toBe(repo.path);
+});
+
+it("does not reuse a remembered page after the workspace changes sectors", () => {
+  const last = () => ({ ...target, sector: "old", page: { view: "prep", event: "old-event" } });
+  expect(openNative({ version: 1, kind: "workspace", target }, actions, null, last)).toBeNull();
+  expect(workViewNow()).toBeNull();
+});
+
+it("rejects a thread with an explicit target on a different workspace", () => {
+  const route = { version: 1, kind: "thread", thread, target: { ...target, workspaceId: repo.id } } as const;
+  expect(openNative(route, actions, null, () => undefined)).toBeTruthy();
+  expect(actions.thread).not.toHaveBeenCalled();
+});
+
+it("cannot reuse a sent thread's tab when its live session is on another computer", async () => {
+  const { threadOwner } = await import("../switch/workPane");
+  const w = workspaceStore.getSnapshot().workspaces.find(row => row.id === job.id)!;
+  const current = threadOwner("linked", w);
+  expect(current()).toBe(true);
+  sessionStore.mutate([{ ...newSession("mac", "codex", job.path, undefined, undefined, { workspaceId: job.id }), id: "linked" }]);
+  expect(current()).toBe(false);
 });

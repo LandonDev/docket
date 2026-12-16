@@ -1,4 +1,4 @@
-import { canOpenDraft, currentCopy, draftDestination, localEditor, ownsPane } from "../switch/workPane";
+import { canOpenDraft, currentCopy, draftDestination, localEditor, ownsPane, threadWorkspace } from "../switch/workPane";
 import { reuseWorkPane, type RestorePane } from "../switch/places";
 import { isWebMode } from "../../lib/native";
 import { registry, type EnvironmentStatus } from "../../lib/connection";
@@ -9,7 +9,7 @@ import { loadArchivedProjects, normalizeProjectPath } from "../../lib/recents";
 import { sessionStore } from "../../lib/tcserver/store";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceByPath, workspaceStore } from "../../lib/tcserver/workspaces";
-import { returnOf } from "../../lib/workReturn";
+import { returnFor } from "../../lib/workReturn";
 import { choose, openWorkView, stillChosen, workSwitch } from "../../lib/workSwitch";
 import { project } from "../../stores/project";
 import { shell, type ShellState } from "../../stores/shell";
@@ -124,7 +124,12 @@ export function openNative(
     if (!matches(session.environmentId, owner)) return missing;
     const held = unavailable(session.environmentId);
     if (held) return held;
-    void actions.thread(sessionId, route.anchor);
+    const copy = threadWorkspace(session, catalog);
+    if (copy === null) return { reason: "This thread’s workspace is unavailable on this computer." };
+    if (route.target && (!copy || !matches(copy.environmentId, route.target.host) ||
+      route.target.workspaceId !== copy.id ||
+      (route.target.projectId !== undefined && route.target.projectId !== (session.projectId ?? null)))) return missing;
+    void actions.thread(sessionId, route.anchor, undefined, copy);
     return null;
   }
 
@@ -198,8 +203,9 @@ function landWorkspace(
   const liveProject = (id: string) =>
     catalog.projects.some((p) => p.id === id && p.workspaceId === w.id && p.environmentId === env && !p.archived);
   if (explicit && !liveProject(explicit)) return missing;
-  const last = route.kind === "workspace" && explicit === undefined ? recall(target) : undefined;
-  const spot = !last && w.kind === "work" && route.kind === "workspace" && explicit === undefined ? returnOf(w.id) : undefined;
+  const prior = route.kind === "workspace" && explicit === undefined ? recall(target) : undefined;
+  const last = prior?.sector === undefined || prior.sector === (w.sector ?? null) ? prior : undefined;
+  const spot = !last && w.kind === "work" && route.kind === "workspace" && explicit === undefined ? returnFor(w) : undefined;
   const page = pageOf(route.kind === "page" ? route.page : (last?.page ?? spot));
   if (route.kind === "page" && (!page || !allowedPage(w, page.view))) return missing;
 
@@ -212,13 +218,8 @@ function landWorkspace(
     !s.archived &&
     ownsPane(w, s, catalog) &&
     (explicit === undefined || (s.projectId ?? null) === explicit);
-  // Native followWorkspace treats linked paths as one folder. Commit the chosen
-  // copy first so an already-open thread cannot leave the previous computer selected.
-  const openHere = (id: string) => {
-    const open = () => void actions.thread(id, undefined, undefined, w);
-    if (w.linkId) enter(open);
-    else open();
-  };
+  // Keep the previous folder until the thread is ready, including linked copies.
+  const openHere = (id: string) => void actions.thread(id, undefined, undefined, w);
   const remembered = last?.threadId ?? spot?.thread;
   const session = remembered && (sessionStore.metaOf(remembered) ?? sessionStore.getSnapshot().find((s) => s.id === remembered));
   // A move into a job that already had a draft keeps a separate record.

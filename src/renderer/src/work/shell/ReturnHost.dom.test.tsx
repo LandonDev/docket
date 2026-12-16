@@ -99,3 +99,16 @@ describe("as he moves", () => {
     expect(returnOf("ws").view).toBeNull();
   });
 });
+
+it.each(["computer", "sector", "matching"])("checks a saved meeting's %s on frame launch", async change => {
+  const { setEnabled } = await import("../../oneDocket/switch");
+  setEnabled(true);
+  try {
+    keepReturn("ws", { view: "prep", event: "meeting", environmentId: change === "computer" ? "other" : "env_box", sector: change === "sector" ? "other" : "purdue" });
+    projectStore.setState({ projectCwd: "/w/purdue" });
+    render(<ReturnHost />);
+    expect(workViewNow()?.event).toBe(change === "matching" ? "meeting" : undefined);
+  } finally {
+    setEnabled(false);
+  }
+});

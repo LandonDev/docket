@@ -63,7 +63,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   const { slots, ...providers } = useFeatures();
   const catalog = readSnapshot(providers.catalog);
   const activity = readSnapshot(providers.activity);
-  const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, route, places, index } = usePlaces(catalog);
+  const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, places, index } = usePlaces(catalog);
   const lookup = useRef<number | null>(null);
   const openingId = useRef<string | null>(null);
   const [opening, setOpening] = useState(false);
@@ -80,7 +80,19 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   const transition = useRef<typeof placeState.pending>(null);
   const cancelled = useRef<typeof placeState.pending>(null);
   const pending = useRef<ReturnType<typeof pendingVisit>>(null);
-  const [previewed, preview] = useState<ThreadRef | null>(null);
+  const [previewed, setPreview] = useState<ThreadRef | null>(null);
+  function preview(next: ThreadRef | null) {
+    if (next) {
+      choose();
+      cancelLookup();
+      clearFailure();
+      pending.current = null;
+      remember(null);
+      if (transition.current) cancelled.current = transition.current;
+      transition.current = null;
+    }
+    setPreview(next);
+  }
   const focus = useRef<HTMLElement | null>(null);
   const alertOrigin = useRef<HTMLElement | null>(null);
   const alert = useRef<HTMLDivElement>(null);
@@ -179,13 +191,6 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   useLayoutEffect(() => {
     if (overview) leaveParked();
   }, [overview]);
-  // A provider resolving an alias or a reconnect updating host identity is not a navigation.
-  const location = JSON.stringify([
-    cwd,
-    route.kind,
-    nativeOverlay,
-    route.kind === "thread" ? route.thread.sessionId : route.kind === "page" ? route.page : route.kind === "utility" ? route.utility : null,
-  ]);
   useLayoutEffect(() => {
     // A passive refresh can resolve the previous pane while an open is
     // still pending. Only the requested thread or a newer action wins.
@@ -201,7 +206,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     remember((id) => (route.kind === "thread" && id === route.thread.sessionId ? id : null));
     showNavigation(false);
     clearFailure();
-  }, [location, showNavigation]);
+  }, [location, nativeOverlay, showNavigation]);
   useEffect(() => {
     const wide = window.matchMedia?.("(min-width: 761px)");
     const resize = () => {

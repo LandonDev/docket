@@ -5,6 +5,8 @@ import { sessionStore } from "../../lib/tcserver/store";
 import type { Session } from "../../lib/session";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { useWorkspaceCatalog, workspaceByPath } from "../../lib/tcserver/workspaces";
+import { enabled as oneDocketEnabled } from "../../oneDocket/switch";
+import { returnFor } from "../../lib/workReturn";
 import { keepReturn, returnOf } from "./returnRecord";
 import { openWorkView, useWorkView, type OpenWorkView } from "../../lib/workSwitch";
 import { projectStore, useProject } from "../../stores/project";
@@ -50,7 +52,7 @@ export function ReturnHost() {
       else if (!workspace) return;
       else {
         boot.current = null;
-        const spot = workspace.kind === "work" ? returnOf(workspace.id) : {};
+        const spot = workspace.kind !== "work" ? {} : oneDocketEnabled() ? returnFor(workspace) : returnOf(workspace.id);
         if (spot.view) {
           // The view's chunk and its LifeOS session start side by side, before the view mounts.
           const def = (WORK_VIEWS as Record<string, WorkViewDef | undefined>)[spot.view];

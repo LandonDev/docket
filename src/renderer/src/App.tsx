@@ -331,7 +331,7 @@ import { OnceOnSlot } from "./chrome/OnceOnSlot";
 import { planSuccessorDraft, successorDraftKey, successorDraftPort, successorPlace } from "./lib/successorDraft";
 import { choose, openWorkView, stillChosen, useKeptFrames, useWorkOn, useWorkView, workDockPort, workHome, workEnterPort, workFilePort, workOpenPort, workStartPort, workSwitch, workViewNow } from "./lib/workSwitch";
 import { warmWorkPlacesAtIdle, workPlaceLabel } from "./lib/workPlaces";
-import { returnOf } from "./lib/workReturn";
+import { returnFor, returnOf } from "./lib/workReturn";
 import { isBareSeed, onWorkSearch, openWorkSearch, type WorkSearchSeed } from "./lib/workSearchPort";
 import { onSendToThread, type SendToThreadAsk } from "./lib/sendToThreadPort";
 import { onBesidePicker, openBesidePicker, type BesideAsk } from "./lib/besidePort";
@@ -1520,6 +1520,7 @@ export default function App() {
 
   const onClosePane = useCallback(
     (sessionId?: string) => {
+      if (oneDocketEnabled()) choose();
       // Focus on the item side of a Work thread's pane: the item shown closes, never the thread.
       if (sessionId === undefined && canvasClosePort.run(document.activeElement)) return;
       if (sessionId === undefined && projectTerminalFocused) {
@@ -1809,7 +1810,13 @@ export default function App() {
       // The frame keeps its cover until the actual commit, including a
       // delayed theme change. Report a lost owner through the same promise.
       const commit = (target: Session, show: () => void) => {
-        const run = () => { if (current()) show(); };
+        const run = () => {
+          if (!current()) return;
+          // Native followWorkspace groups linked paths. Select the exact copy
+          // only once it can take the pane, never while a thread is loading.
+          if (o.owner?.linkId) project.enterWorkspace(normalizeProjectPath(o.owner.path));
+          show();
+        };
         if (!owner) return changePlace(kindOfSession(target), run);
         return new Promise<void>((resolve, reject) => {
           changePlace(kindOfSession(target), () => {
@@ -1851,7 +1858,7 @@ export default function App() {
       perfMark("open-ready", sessionId);
       // A tab may have landed during the await (a background open racing an
       // explicit ask for the same thread): show that one, never a second.
-      if (focusOpenSession(sessionId, o)) return;
+      if (!owner && focusOpenSession(sessionId, o)) return;
       // The thread takes the pane: a Work view over it (Tasks, Projects) leaves, as it does for a thread already open
       // (activateTab), so a press on a thread whose tab was closed never opens it under the view.
       // The page goes when the thread takes the pane, not at the press: the thread under it is never uncovered while
@@ -1877,7 +1884,10 @@ export default function App() {
           appendTab(tab, parent.cwd);
           setActiveTabId(tab.id);
         }
-        if (o.frameChoice !== undefined) takePane();
+        if (o.frameChoice !== undefined) {
+          if (o.owner?.linkId) project.enterWorkspace(normalizeProjectPath(o.owner.path));
+          takePane();
+        }
         openSessionBesideRef.current?.(parentId, session, session.cwd, true);
         return;
       }
@@ -2313,7 +2323,7 @@ export default function App() {
       if (here && project.alreadyIn(currentCwd, normalized)) return;
 
       // A Work workspace comes back where he left it (lib/workReturn.ts): its thread, if still there, wins the landing rule.
-      const spot = work?.kind === "work" ? returnOf(work.id) : {};
+      const spot = work?.kind !== "work" ? {} : pinned ? returnFor(pinned) : returnOf(work.id);
       // The one landing rule, else the workspace's own draft.
       const candidates = pinned ? sessionStore.metas().filter(s => ownsPane(pinned, s, catalog)) : sessionStore.metas();
       const landing = landingOf({ workspacePath: normalized }, candidates, catalog, seenNow(), spot.thread);
@@ -2398,6 +2408,7 @@ export default function App() {
   // kickoff line.
   useEffect(() => {
     successorDraftPort.set((draft) => {
+      if (oneDocketEnabled()) choose();
       const { environmentId, projectId, scope, title, pick } = draft;
       const catalog = workspaceStore.getSnapshot();
       // A Work master in Work Chats has no project: the draft sits in its workspace and folder, as the host starts it (R1-S9).

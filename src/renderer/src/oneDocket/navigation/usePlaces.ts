@@ -1,4 +1,4 @@
-import { foreignWorkPane, localEditor } from "../switch/workPane";
+import { foreignWorkPane, localEditor, ownsPane } from "../switch/workPane";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useEnvironmentStatuses } from "../../lib/connection";
 import { useSessionShells } from "../../lib/tcserver/store";
@@ -56,8 +56,11 @@ export function usePlaces(catalog?: CatalogSnapshot) {
           workspaceByPath(workspaces, w.path) === w,
       )) ||
     folder;
+  // Catalog discovery or a refreshed session title is not navigation.
+  const location = JSON.stringify([cwd, activeId, active?.focusedId, view, utility]);
   const target = current && { host: host(current.environmentId), workspaceId: current.id };
   const page = view && view.workspaceId === current?.id ? pageOf(view) : undefined;
+  const threadTarget = current && session && ownsPane(current, session, native) ? target : undefined;
   const thread = session && { host: host(session.environmentId), sessionId: session.id };
   const index = useMemo(
     () => new Map([...(catalog?.repos ?? []), ...(catalog?.workspaces ?? [])].flatMap((w) => w.copies.map((c) => [refKey(c), w] as const))),
@@ -79,7 +82,7 @@ export function usePlaces(catalog?: CatalogSnapshot) {
     : page && target
       ? { ...context, kind: "page", page, target }
       : thread
-        ? { ...context, kind: "thread", thread, target: target && session?.projectId !== undefined ? { ...target, projectId: session.projectId } : target }
+        ? { ...context, kind: "thread", thread, target: threadTarget && session?.projectId !== undefined ? { ...threadTarget, projectId: session.projectId } : threadTarget }
         : target
           ? { ...context, kind: "workspace", target }
           : { version: 1, kind: "chats", scope: cwd === WORK_CHATS ? "work" : "global", target: null };
@@ -93,12 +96,13 @@ export function usePlaces(catalog?: CatalogSnapshot) {
       return;
     }
     if (status?.transport !== "open" || provisional(w.host)) return;
-    const prior = places.get(w);
+    const saved = places.get(w);
+    const prior = saved?.sector === undefined || saved.sector === (current.sector ?? null) ? saved : undefined;
     if (view?.workspaceId === current.id) {
       const page = pageOf(view);
       // A page consumes its item on mount. Preserve that caller until a new item or another view wins.
       const consumed = page && page.view === prior?.page?.view && Object.keys(page).length === 1;
-      places.remember({ ...prior, ...w, page: consumed ? prior.page : page });
+      places.remember({ ...prior, ...w, sector: current.sector ?? null, page: consumed ? prior.page : page });
       return;
     }
     if (view) return;
@@ -108,7 +112,7 @@ export function usePlaces(catalog?: CatalogSnapshot) {
     }
     const here = new Set(
       sessions
-        .filter((s) => s.environmentId === current.environmentId && workspaceIdOf(s, projects, workspaces) === current.id)
+        .filter((s) => ownsPane(current, s, native))
         .map((s) => s.id),
     );
     const open = tabs.filter((t) => here.has(t.focusedId) || localEditor(t, current, native));
@@ -122,5 +126,5 @@ export function usePlaces(catalog?: CatalogSnapshot) {
       paneId: active.focusedId,
     });
   }, [places, current, native, statuses, host, projects, workspaces, selected, tabs, activeId, active, sessions, session, utility, view]);
-  return { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, route, places, index };
+  return { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, places, index };
 }
