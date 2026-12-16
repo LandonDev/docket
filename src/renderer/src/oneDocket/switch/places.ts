@@ -1,5 +1,5 @@
 import { changePlace } from "../../lib/placeScheme";
-import { choose, openWorkView, stillChosen, workViewNow } from "../../lib/workSwitch";
+import { choose, openWorkView, stillChosen } from "../../lib/workSwitch";
 import { workspaceByPath, workspaceIdOf, workspaceStore } from "../../lib/tcserver/workspaces";
 import { sessionStore } from "../../lib/tcserver/store";
 import { workspace as panes, workspaceTabsStore } from "../../stores/workspace";
@@ -55,9 +55,11 @@ export function reuseWorkPane(workspace: WorkspaceMeta, restore: RestorePane, sa
 export function enterWorkPage(path: string, open: () => void, restore: RestorePane) {
   shell.closeOverlays();
   project.enterWorkspace(normalizeProjectPath(path));
-  open();
+  // Files and Scheduling may wait before opening their view. Settle the
+  // workspace's pane first so the callback keeps its own choice token.
   const workspace = workspaceByPath(workspaceStore.getSnapshot().workspaces, path);
-  if (workspace && workViewNow()?.workspaceId === workspace.id) reuseWorkPane(workspace, restore);
+  if (workspace?.kind === "work") reuseWorkPane(workspace, restore);
+  open();
 }
 
 /** A rail visit can restore both the saved page and the exact thread under it.

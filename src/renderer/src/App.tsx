@@ -219,6 +219,7 @@ import { anyViewOpen, shell, shellStore, useShell } from "./stores/shell";
 import { placeVisitsModule } from "./stores/placeSteps";
 import {
   activeSessionOf,
+  selectedTab,
   currentActiveTab,
   currentDeckLayout,
   useWorkspaceTabs,
@@ -1662,7 +1663,8 @@ export default function App() {
   }, [activateTab]);
 
   const replaceBlankPaneWithSession = useCallback((session: Session) => {
-    const tab = currentActiveTab();
+    const { tabs, activeTabId } = workspaceTabsStore.getState();
+    const tab = selectedTab(tabs, activeTabId);
     if (!tab) return false;
 
     const paneId = isBlankSession(

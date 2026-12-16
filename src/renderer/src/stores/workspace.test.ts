@@ -14,6 +14,7 @@ import {
   setActiveTabId,
   setTabs,
   settleVisits,
+  selectedTab,
   stepVisits,
   workspace,
   workspaceTabsStore,
@@ -32,6 +33,13 @@ function state(ids: string[], activeTabId = ids[0]): WorkspaceTabsState {
 function visit(s: WorkspaceTabsState, id: string): WorkspaceTabsState {
   return settleVisits(setActiveTabId(s, id));
 }
+
+it("keeps every tab parked for an empty selection and falls back only for a stale ID", () => {
+  const tabs = [tab("a"), tab("b")];
+  expect(selectedTab(tabs, "")).toBeUndefined();
+  expect(selectedTab(tabs, "stale")).toBe(tabs[0]);
+  expect(selectedTab(tabs, "b")).toBe(tabs[1]);
+});
 
 describe("workspace tab reducers", () => {
   it("keep the state object when nothing changes", () => {

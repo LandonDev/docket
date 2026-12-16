@@ -287,6 +287,16 @@ function dropUnsentDrafts(
     if (!record || drafts.known?.(record.id)) {
       projectDrafts.put(key, { ...draftPicks(session), segments: [], attachments: [] });
     }
+    // When the workspace itself was on screen, all its tabs were parked.
+    // Keep each draft that still owns its record, including its picks.
+    if (!activeTabId) {
+      const parked = projectDrafts.get(key);
+      if (parked?.id === id && parked.environmentId === session.environmentId) {
+        sessions.set(id, sessionFromDraft(parked, null));
+        unsent.delete(id);
+        continue;
+      }
+    }
     sessions.delete(id);
   }
   // The window opens on the project's draft: the record's own when it has

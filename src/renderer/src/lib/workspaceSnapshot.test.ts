@@ -413,6 +413,22 @@ describe("restoring unsent drafts", () => {
   });
   const drafts = { keyOf: (s: Session) => s.projectId ?? "loose:" };
 
+  it("restores an empty workspace when every parked tab is an unsent draft", () => {
+    const first = draft("d1", "p1");
+    const second = draft("d2", "p2");
+    for (const s of [first, second]) {
+      projectDrafts.put(s.projectId!, { ...draftPicks(s), segments: [{ text: s.id }], attachments: [] });
+    }
+    const tabs = [newTab(first.id), newTab(second.id)];
+    const snapshot = collectWorkspaceSnapshot(tabs, [first, second], "", "/repo/p2");
+    const restored = hydrateWorkspaceSnapshot(snapshot, new Map(), undefined, drafts);
+    expect(restored).toMatchObject({ activeTabId: "", projectCwd: "/repo/p2" });
+    expect(restored?.tabs.map(t => t.focusedId)).toEqual(["d1", "d2"]);
+    expect(restored?.sessions.map(s => s.id)).toEqual(["d1", "d2"]);
+    expect(projectDrafts.get("p1")?.segments).toEqual([{ text: "d1" }]);
+    expect(projectDrafts.get("p2")?.segments).toEqual([{ text: "d2" }]);
+  });
+
   it("keeps none of three draft tabs in two projects and a draft in a split, but the active one, and files their picks", () => {
     const thread = chat("t1", "/repo/p1");
     const d1 = draft("d1", "p1");

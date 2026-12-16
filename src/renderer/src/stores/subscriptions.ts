@@ -561,10 +561,11 @@ export function installDraftTabSweep(): Teardown {
   let shown = workspaceTabsStore.getState().activeTabId;
   const sync = () => {
     const { activeTabId } = workspaceTabsStore.getState();
-    if (activeTabId === shown) return;
+    // Parking is temporary. Sweep the last real tab only when a different
+    // tab takes its place, so Back and Forward can still select it.
+    if (!activeTabId || activeTabId === shown) return;
     const leaving = shown;
     shown = activeTabId;
-    if (!activeTabId) return; // Parking every tab leaves its draft available to Forward.
     // Shelf Back can return to this exact pane, including in-memory attachments.
     const preserve = oneDocketEnabled();
     workspaceTabsStore.setState((state) => dropLeftDrafts(state, leaving, id => isUnsentDraft(id) && !(preserve && keepDraftPane(id))));

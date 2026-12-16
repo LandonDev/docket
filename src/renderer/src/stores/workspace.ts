@@ -167,6 +167,11 @@ function step(direction: "back" | "forward"): string | null {
   return tabId;
 }
 
+/** Empty means every tab is parked. A stale nonempty ID keeps the native fallback. */
+export function selectedTab(tabs: WorkspaceTab[], activeTabId: string) {
+  return activeTabId ? tabs.find((t) => t.id === activeTabId) ?? tabs[0] : undefined;
+}
+
 /**
  * The tab on screen and the session it shows: the focused pane's session,
  * else the first pane that is one. Callbacks and subscriptions read it off
@@ -178,8 +183,7 @@ export function activeSessionOf<S extends { id: string }>(
   activeTabId: string,
   sessions: S[],
 ): { activeTab: WorkspaceTab | undefined; active: S | undefined } {
-  // An empty ID means the workspace itself is current. All tabs are parked.
-  const activeTab = activeTabId ? tabs.find((t) => t.id === activeTabId) ?? tabs[0] : undefined;
+  const activeTab = selectedTab(tabs, activeTabId);
   const active =
     sessions.find((session) => session.id === activeTab?.focusedId) ??
     sessions.find(

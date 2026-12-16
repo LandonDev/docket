@@ -864,7 +864,7 @@ it.each(["top row", "rail", "Today", "explicit page"])("closes Tasks onto its ow
   const work = catalog.workspaces.find((w) => w.id === job.id)!;
   const restore = vi.fn((id: string, cwd: string, choice: number, behind: boolean) => {
     expect([id, cwd, stillChosen(choice, null, ""), behind]).toEqual(["linked", job.path, true, true]);
-    expect(workViewNow()?.view).toBe("tasks");
+    if (entry !== "Today") expect(workViewNow()?.view).toBe("tasks");
     workspace.setActiveTabId(b.id);
   });
   if (entry === "rail") enterSavedView(job.path, work, { view: "tasks", thread: "linked" }, own, restore);
@@ -879,6 +879,7 @@ it.each(["top row", "rail", "Today", "explicit page"])("closes Tasks onto its ow
     expect(openNative(route, { ...actions, restore }, null, () => ({ ...target, threadId: "linked", page: { view: "tasks" } }))).toBeNull();
   }
   expect(restore).toHaveBeenCalledOnce();
+  expect(workViewNow()?.view).toBe("tasks");
   expect(actions.draft).not.toHaveBeenCalled();
   openWorkView(null);
   expect(workspaceTabsStore.getState().activeTabId).toBe(b.id);

@@ -430,7 +430,7 @@ describe("installActiveSessionSync", () => {
     }
   });
 
-  it("keeps a parked thread unread across switch-off and window reactivation until explicitly selected", async () => {
+  it.each(["tasks", "files", "scheduling"])("keeps a parked thread unread through %s, switch-off and reactivation until selected", async view => {
     const { focusSignal } = await import("../lib/tcserver/commands");
     const { enterWorkPage } = await import("../oneDocket/switch/places");
     const { setEnabled } = await import("../oneDocket/switch");
@@ -452,8 +452,19 @@ describe("installActiveSessionSync", () => {
     const offLocal = installActiveSessionSync();
     const offHost = installReadMarks();
     try {
-      enterWorkPage("/job", () => openWorkView({ workspaceId: "job", view: "tasks" }), vi.fn());
+      const { choose, stillChosen } = await import("../lib/workSwitch");
+      const open = () => openWorkView({ workspaceId: "job", view });
+      let pending: number | undefined;
+      enterWorkPage("/job", () => {
+        if (view === "tasks") open();
+        else pending = choose();
+      }, vi.fn());
       await microtasks();
+      if (pending !== undefined) {
+        expect.soft(workspaceTabsStore.getState().activeTabId).toBe("");
+        expect(stillChosen(pending, null, "job")).toBe(true);
+        open();
+      }
       request.mockClear();
       sessionStore.adopt(meta({ updatedAt: 18, readAt: 7 }));
       openWorkView(null);
@@ -1145,6 +1156,22 @@ describe("installDraftTabSweep", () => {
       await microtasks();
       expect(workspaceTabsStore.getState().tabs.map(t => t.id)).toEqual(["b"]);
     } finally { vi.unstubAllGlobals(); }
+  });
+
+  it.each(["a", "b"])("defers starter cleanup while parked until the next real tab is %s", async (next) => {
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
+    projectDrafts.reload();
+    const draft = session("s-a", { projectId: "p1" });
+    sessionStore.mutate([draft]);
+    projectDrafts.put("p1", { ...draftPicksOf(draft), threadType: "chat", segments: [], attachments: [] });
+    setTabs([tab("a"), tab("b")], "a");
+    teardown = installDraftTabSweep();
+    workspace.setActiveTabId("");
+    await microtasks();
+    expect(workspaceTabsStore.getState().tabs.map(t => t.id)).toEqual(["a", "b"]);
+    workspace.setActiveTabId(next);
+    await microtasks();
+    expect(workspaceTabsStore.getState().tabs.map(t => t.id)).toEqual(next === "a" ? ["a", "b"] : ["b"]);
   });
 
   it("keeps the draft pane for Shelf Back and leaves the native record intact after switch-off", async () => {
