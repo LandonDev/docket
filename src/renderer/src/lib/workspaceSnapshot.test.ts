@@ -413,6 +413,30 @@ describe("restoring unsent drafts", () => {
   });
   const drafts = { keyOf: (s: Session) => s.projectId ?? "loose:" };
 
+  it.each([true, false])("restores the selected global draft at home with a Work thread (Work first %s)", workFirst => {
+    const work = chat("work", "/job");
+    const global = { ...newSession("local", "codex", "~"), id: "global" };
+    const sessions = workFirst ? [work, global] : [global, work];
+    const tabs = sessions.map(s => newTab(s.id));
+    const active = tabs.find(t => t.focusedId === global.id)!;
+    const keyOf = (s: Session) => draftKeyOf(s, { projects: [] });
+    projectDrafts.put(keyOf(global), { ...draftPicks(global), segments: [{ text: "unsent" }], attachments: [] });
+    const saved = collectWorkspaceSnapshot(tabs, sessions, active.id, "~", [], id => id === work.id);
+    const restored = hydrateWorkspaceSnapshot(saved, new Map([[work.id, work]]), undefined, { keyOf });
+    expect(restored).toMatchObject({ projectCwd: "~", activeTabId: active.id });
+    expect(restored?.tabs.find(t => t.id === active.id)?.focusedId).toBe(global.id);
+    expect(projectDrafts.get(keyOf(global))?.segments).toEqual([{ text: "unsent" }]);
+  });
+
+  it("uses the focused session for an old snapshot with no saved folder", () => {
+    const sessions = [chat("work", "/job"), chat("code", "/repo")];
+    const tabs = sessions.map(s => newTab(s.id));
+    const snapshot = collectWorkspaceSnapshot(tabs, sessions, tabs[1]!.id, "/repo");
+    Reflect.deleteProperty(snapshot, "projectCwd");
+    const parsed = parseWorkspaceSnapshot(snapshot)!;
+    expect(hydrateWorkspaceSnapshot(parsed, new Map())?.projectCwd).toBe("/repo");
+  });
+
   it.each(["legacy", "current", "no record"])("keeps parked Work Chats separate from global chats on %s reload", mode => {
     const work = { ...newSession("local", "codex", "~"), scope: "work" as const, id: "work" };
     const global = { ...newSession("local", "codex", "~"), id: "global" };

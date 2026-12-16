@@ -109,10 +109,13 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
   const activeTabId = value.activeTabId === "" || tabs.some((tab) => tab.id === value.activeTabId)
     ? value.activeTabId
     : tabs[0].id;
+  // Global Chats saves "~" as its own destination. Only infer a folder
+  // for older layouts that omitted it, using the selected pane first.
+  const focused = tabs.find(tab => tab.id === activeTabId)?.focusedId;
   const projectCwd =
     typeof value.projectCwd === "string" && value.projectCwd.trim()
       ? value.projectCwd.trim()
-      : "~";
+      : sessions.find(session => session.id === focused)?.cwd ?? sessions[0]?.cwd ?? "~";
   const projectTerminals = Array.isArray(value.projectTerminals)
     ? value.projectTerminals
         .map(sanitizeProjectTerminal)
@@ -224,16 +227,11 @@ export function hydrateWorkspaceSnapshot(
   const activeTabId = parsed.activeTabId === "" || tabs.some((tab) => tab.id === parsed.activeTabId)
     ? parsed.activeTabId
     : tabs[0].id;
-  const projectCwd =
-    parsed.projectCwd !== "~"
-      ? parsed.projectCwd
-      : sessions.values().next().value?.cwd ?? "~";
-
   return {
     tabs,
     sessions: [...sessions.values()],
     activeTabId,
-    projectCwd,
+    projectCwd: parsed.projectCwd,
     projectTerminals: parsed.projectTerminals,
   };
 }

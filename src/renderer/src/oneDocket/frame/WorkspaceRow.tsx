@@ -84,7 +84,7 @@ export function WorkspaceRow({
             <Button
               variant="ghost"
               size="sm"
-              className="one-choice min-w-0 max-w-40 shrink"
+              className={`one-choice min-w-0 max-w-40 ${active === key && visible.length > 1 ? "shrink-0" : "shrink"}`}
               aria-current={active === key || undefined}
               aria-label={row.choices ? row.label : label}
               onClick={row.choices ? undefined : () => onSelect(row)}

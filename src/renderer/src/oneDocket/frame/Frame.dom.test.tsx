@@ -222,6 +222,15 @@ it("returns focus to the thread row after opening its preview button", async () 
   expect(document.activeElement).toBe(row);
 });
 
+it("gives the selected workspace name room before shrinking its neighbors", () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
+  render(<Frame {...props} />);
+  const selected = screen.getByRole("button", { name: /Operations on/ });
+  expect(selected.getAttribute("aria-current")).toBe("true");
+  expect(selected.classList.contains("shrink-0")).toBe(true);
+  expect(screen.getByRole("button", { name: /Repository on/ }).classList.contains("shrink")).toBe(true);
+});
+
 it("keeps the active copy visible in a narrow window and groups only catalog copies", () => {
   const rows = ["box", "mac", "linux"].map((host) => ({
     label: "Same name",
