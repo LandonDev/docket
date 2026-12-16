@@ -87,7 +87,11 @@ export async function openTaskThread(id: string, start?: () => void): Promise<vo
   const current = () => mine === null || (oneDocketEnabled() && stillChosen(mine, before, before?.workspaceId ?? ""));
   const found = sessionStore.metaOf(id) ?? await sessionStore.ensureMeta(id).catch(() => null);
   if (!current()) return;
-  if (found) return workOpenPort.get()?.(id);
+  if (found) {
+    const open = workOpenPort.get();
+    if (!open) return abandon?.();
+    return abandon ? open(id, abandon) : open(id);
+  }
   abandon?.();
   const toast = await loadToast();
   if (current()) toast.error("Couldn't find the thread", start ? { action: { label: "Start thread", onClick: start } } : undefined);

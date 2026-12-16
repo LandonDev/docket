@@ -310,10 +310,11 @@ export const workStartPort = {
 };
 
 /** How Work's views open a thread (App registers it): a routine's run, the thread that set a watch. */
-let openPort: ((sessionId: string) => void) | null = null;
+type OpenWorkThread = (sessionId: string, failed?: () => void) => void;
+let openPort: OpenWorkThread | null = null;
 export const workOpenPort = {
   get: () => openPort,
-  set(next: ((sessionId: string) => void) | null): void {
+  set(next: OpenWorkThread | null): void {
     openPort = next;
   },
 };

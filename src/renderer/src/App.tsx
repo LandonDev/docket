@@ -208,6 +208,7 @@ import {
   gitCwdOf,
   project,
   projectStore,
+  visitWorkspace,
   selectedProjectOf,
   sidebarCwdOf,
   useProject,
@@ -467,7 +468,8 @@ async function openWindowFile(
   const { parked, job, cwd: folder } = destination;
   const mine = parked || oneDocketEnabled() ? choose() : undefined;
   const before = workViewNow();
-  const resolved = (await resolveOpenablePath(currentGitCwd(), path)) ?? path;
+  if (!destination.current()) return;
+  const resolved = (await resolveOpenablePath(parked ? folder : currentGitCwd(), path)) ?? path;
   if (!destination.current()) return;
   if (mine !== undefined) {
     if (!stillChosen(mine, before, job?.id ?? "")) return;
@@ -821,7 +823,7 @@ export default function App() {
         tab,
         rebaseToWorkspace(sessionStore.getSnapshot(), workspaceStore.getSnapshot()),
       );
-      // A linked project's Mac and box copies are one folder: no move.
+      // The frame follows a file tab to its own computer.
       if (cwd && looksLikeProject(cwd)) project.followWorkspace(normalizeProjectPath(cwd));
     }
     setComposerFocused(
@@ -962,7 +964,7 @@ export default function App() {
   );
 
   const selectedWorkspace = useProject(s => s.selectedWorkspace);
-  const emptyWorkspace = oneDocket && emptyJob ? selectedWorkspace ?? workspaceByPath(catalog.workspaces, projectCwd) : undefined;
+  const emptyWorkspace = emptyJob && (oneDocket || selectedWorkspace) ? visitWorkspace(projectCwd, selectedWorkspace, catalog) : undefined;
   const newInEmptyWorkspace = useCallback((projectId: string | null) => {
     choose();
     const place = emptyWorkspace && emptyDraft(emptyWorkspace, projectId);
@@ -979,7 +981,7 @@ export default function App() {
 
   const onNew = useCallback(() => {
     // A new thread is his latest choice, and its draft takes the pane: no Work view stays over it.
-    if (emptyWorkspace) return newInEmptyWorkspace(projectStore.getState().selectedProjectId);
+    if (emptyWorkspace !== undefined) return newInEmptyWorkspace(projectStore.getState().selectedProjectId);
     choose();
     openWorkView(null);
     shell.closeViews();
@@ -989,7 +991,7 @@ export default function App() {
   /** Sidebar: a chat in the given project (null = loose chat in this workspace). */
   const onNewChat = useCallback(
     (projectId: string | null, exactCopy = false) => {
-      if (emptyWorkspace) {
+      if (emptyWorkspace !== undefined) {
         newInEmptyWorkspace(projectId);
         return;
       }
@@ -2484,12 +2486,13 @@ export default function App() {
     return () => workEnterPort.set(null);
   }, [onSelectProject]);
   // Work's views open a thread here: a routine's run, the thread that set a watch (work/routines).
-  const openWorkThread = useCallback((sessionId: string) => {
+  const openWorkThread = useCallback((sessionId: string, failed?: () => void) => {
     // The history opener claims his choice at the press (a pending Files open yields to it) and clears a Work view or
     // a page over the threads only when the thread takes the pane, so the thread under them is never uncovered, and
     // marked read, while this one loads.
     const open = onSelectHistorySessionRef.current;
     if (oneDocketEnabled() && open) return openWorkLink(sessionId, open, () => {
+      failed?.();
       void import("./components/ui/toaster").then(({ loadToast }) => loadToast()).then(toast =>
         toast.error("This thread couldn’t open on the selected computer."));
     });
@@ -3296,7 +3299,7 @@ export default function App() {
   );
 
   const onHeaderNew = useCallback(() => {
-    if (emptyWorkspace) { onNew(); return; }
+    if (emptyWorkspace !== undefined) { onNew(); return; }
     if (oneDocketEnabled()) choose();
     shell.closeViews();
     // The project's one draft, at once: a chat when new, and as he left it
@@ -3986,7 +3989,7 @@ export default function App() {
               {/* A Work workspace's view (Mail, Tasks, Agenda, Docs) over the panes, the strip still above it. */}
               {workViewShown || workViewKept ? <WorkViewSurface /> : null}
               {emptyJob && !workViewShown && (
-                <EmptyWorkPane name={(emptyWorkspace ?? workspaceByPath(catalog.workspaces, projectCwd))?.name} open={() => onNewChat(null, true)} />
+                <EmptyWorkPane name={(emptyWorkspace === undefined ? workspaceByPath(catalog.workspaces, projectCwd) : emptyWorkspace)?.name} unavailable={emptyWorkspace === null} open={() => onNewChat(null, true)} />
               )}
               {tabs.map((tab) => mountedTabIds.has(tab.id) && (
                 <div

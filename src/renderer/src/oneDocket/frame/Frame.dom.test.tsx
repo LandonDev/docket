@@ -1717,7 +1717,10 @@ it.each(["dismiss", "follow", "refresh", "escape", "outside", "missing"])("recor
     placeVisits.record();
     keepPlace(job.id, "tasks", { task: "B" });
     const before = choose();
-    if (action === "follow") void openTaskThread("linked");
+    if (action === "follow") {
+      workOpenPort.set(actions.thread);
+      await openTaskThread("linked");
+    }
     const failed = action === "missing" ? (await import("../../work/shell/place")).followingTaskThread() : undefined;
     if (action === "missing") choose();
     if (action === "dismiss" || action === "escape" || action === "outside") {
@@ -1760,10 +1763,10 @@ it("keeps the selected Mac job when an earlier host adds that path, then refuses
   expect(read()?.environmentId).toBe("mac");
   expect(emptyDraft(read()!, null)?.workspaceId).toBe(copy.id);
   workspaceStore.hydrate([{ environmentId: "mac", workspaces: [job], projects: [] }]);
-  expect(projectStore.getState().selectedWorkspace).toEqual(selected);
-  expect(emptyDraft(projectStore.getState().selectedWorkspace!, null)).toBeNull();
+  expect(projectStore.getState().selectedWorkspace).toEqual({ id: selected.id, environmentId: selected.environmentId });
+  expect(renderHook(() => usePlaces()).result.current.current).toBeUndefined();
   const { placeNow } = await import("../../stores/placeVisits");
-  expect(placeNow()).toMatchObject({ workspaceId: copy.id, environmentId: "mac" });
+  expect(placeNow()).toBeNull();
 });
 
 it("uses the local twin of a project remembered from another linked job", async () => {
@@ -1831,4 +1834,122 @@ it("keeps a deferred open alive when a task disappears from the list", async () 
   placeState.pending?.();
   expect(actions.chats).toHaveBeenCalledOnce();
   forgetReturnWindow(true);
+});
+
+it("updates an empty workspace after rename, linking, sector change and removal", async () => {
+  const { setEnabled } = await import("../switch");
+  const { visitWorkspace } = await import("../../stores/project");
+  const { emptyDraft } = await import("../switch/workPane");
+  const { placeNow } = await import("../../stores/placeVisits");
+  setEnabled(true);
+  project.enterWorkspace(job.path);
+  const pinned = projectStore.getState().selectedWorkspace;
+  const updated = { ...job, name: "Renamed", sector: "cosmic", linkId: "new-link" };
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [updated], projects: [] }]);
+  const read = () => visitWorkspace(job.path, pinned, workspaceStore.getSnapshot());
+  expect(read()).toMatchObject(updated);
+  expect(emptyDraft(read()!, null)).toMatchObject({ workspaceId: job.id, environmentId: "box" });
+  const { result } = renderHook(() => usePlaces());
+  expect(result.current.current?.name).toBe("Renamed");
+  act(() => workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo], projects: [] }]));
+  expect(result.current.current).toBeUndefined();
+  expect(placeNow()).toBeNull();
+  expect(read()).toBeNull();
+});
+
+it("restores the computer for an empty job even when the other host answers first", async () => {
+  const { setEnabled } = await import("../switch");
+  const { collectWorkspaceSnapshot, hydrateWorkspaceSnapshot, parseWorkspaceSnapshot } = await import("../../lib/workspaceSnapshot");
+  const { bootstrapWorkspace } = await import("../../stores/bootstrap");
+  const { visitWorkspace } = await import("../../stores/project");
+  setEnabled(true);
+  const session = newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id });
+  const tab = newTab(session.id);
+  const owner = { id: "macJob", environmentId: "mac" };
+  const snapshot = collectWorkspaceSnapshot([tab], [session], "", job.path, [], undefined, owner);
+  expect(parseWorkspaceSnapshot({ ...snapshot, selectedWorkspace: { id: 2 } })?.selectedWorkspace).toBeUndefined();
+  expect(parseWorkspaceSnapshot({ ...snapshot, activeTabId: tab.id })?.selectedWorkspace).toBeUndefined();
+  const resumed = hydrateWorkspaceSnapshot(JSON.parse(JSON.stringify(snapshot)), new Map([[session.id, session]]));
+  expect(resumed?.selectedWorkspace).toEqual(owner);
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [{ ...job, id: owner.id }], projects: [] }]);
+  bootstrapWorkspace({ resumed, windowTransfer: null, installedUpdate: null, history: [], historyCwd: null });
+  const state = projectStore.getState();
+  expect(state.selectedWorkspace).toEqual(owner);
+  const read = () => visitWorkspace(state.projectCwd, state.selectedWorkspace, workspaceStore.getSnapshot());
+  expect(read()).toMatchObject(owner);
+  expect(fileDestination().job).toMatchObject(owner);
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [{ ...repo, id: "unrelated" }], projects: [] }]);
+  expect(read()).toBeNull();
+  render(<EmptyWorkPane unavailable open={actions.newThread} />);
+  const blocked = screen.getByRole("button", { name: "New chat" });
+  fireEvent.click(blocked);
+  expect(actions.newThread).not.toHaveBeenCalled();
+  expect(fileDestination().current()).toBe(false);
+  const { installActiveSessionSync } = await import("../../stores/subscriptions");
+  const stop = installActiveSessionSync();
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [{ ...job, id: owner.id }], projects: [] }]);
+  await waitFor(() => expect(read()).toMatchObject(owner));
+  stop();
+  expect(fileDestination().job).toMatchObject(owner);
+});
+
+it("returns to the exact tab between linked Work jobs and opens files on the selected computer", async () => {
+  const { setEnabled } = await import("../switch");
+  const { restorePlace } = await import("../../stores/placeVisits");
+  const { localEditor } = await import("../switch/workPane");
+  const { openFileInWorkspace } = await import("../../stores/workspaceActions");
+  setEnabled(true);
+  const box = { ...job, linkId: "shared" };
+  const mac = { ...box, id: "macJob", path: "/other" };
+  const p = { id: "p", workspaceId: job.id, cwd: job.path, linkId: "shared-project" };
+  workspaceStore.hydrate([
+    { environmentId: "box", workspaces: [box], projects: [p] },
+    { environmentId: "mac", workspaces: [mac], projects: [{ ...p, id: "twin", workspaceId: mac.id, cwd: mac.path }] },
+  ]);
+  const session = newSession("box", "codex", box.path, undefined, undefined, { workspaceId: job.id });
+  const tab = newTab(session.id);
+  sessionStore.mutate([session]);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  project.enterWorkspace(box.path);
+  project.selectProject(p.id);
+  project.enterWorkspace(mac.path);
+  expect(workspaceTabsStore.getState().activeTabId).toBe("");
+  const file = fileDestination();
+  expect(file.cwd).toBe(mac.path);
+  expect(file.job?.environmentId).toBe("mac");
+  const editor = newFileTab("/other/report", file.cwd, false, undefined, file.job?.environmentId);
+  const state = openFileInWorkspace(initialWorkspaceTabsState(), editor, false);
+  expect(localEditor(state.tabs[0]!, file.job!, workspaceStore.getSnapshot())).toBe(true);
+  expect(await restorePlace({ kind: "tab", tabId: tab.id }, id => {
+    workspace.setActiveTabId(id);
+    project.followSession(session);
+  })).toBe(true);
+  expect(projectStore.getState().projectCwd).toBe(job.path);
+  expect(workspaceTabsStore.getState().activeTabId).toBe(tab.id);
+  expect(foreignWorkPane(projectStore.getState().projectCwd, session, workspaceStore.getSnapshot())).toBe(false);
+});
+
+it("clears the task in Back when a known linked thread cannot open on its computer", async () => {
+  const { setEnabled } = await import("../switch");
+  const { keepPlace } = await import("../../work/shell/place");
+  const { openTaskThread } = await import("../../work/tasks/links");
+  const { placeVisits, placeVisitsStore } = await import("../../stores/placeVisits");
+  const { forgetReturnWindow } = await import("../../work/shell/returnRecord");
+  setEnabled(true);
+  forgetReturnWindow(true);
+  placeVisits.reset();
+  try {
+    openWorkView({ workspaceId: job.id, view: "tasks" });
+    placeVisits.record();
+    keepPlace(job.id, "tasks", { task: "B" });
+    let refused: (() => void) | undefined;
+    workOpenPort.set((_, failed?: () => void) => { refused = failed; });
+    await openTaskThread("linked");
+    keepPlace(job.id, "tasks", { task: undefined });
+    refused?.();
+    expect(placeVisitsStore.getState().entries[0]).toEqual(expect.objectContaining({ view: { workspaceId: job.id, view: "tasks" } }));
+  } finally {
+    placeVisits.reset();
+    forgetReturnWindow(true);
+  }
 });

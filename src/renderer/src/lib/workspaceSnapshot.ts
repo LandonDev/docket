@@ -2,7 +2,7 @@ import { LOCAL_ENVIRONMENT_ID } from "./connection";
 import { isPlaceholderTitle } from "@server/shared/placeholderTitles";
 import { collapseBlankTabs, isBlankSession } from "./blankTabs";
 import { draftPicks, isDockDraftKey, projectDrafts, sessionFromDraft, type DraftRecord } from "./projectDrafts";
-import { markTurnInterrupted, type ResumedWorkspace } from "./inFlight";
+import { markTurnInterrupted, type ResumedWorkspace, type WorkspaceOwner } from "./inFlight";
 import {
   closeLeaf,
   isTerminalTab,
@@ -54,6 +54,7 @@ export type WorkspaceSessionStub = {
 };
 
 export type WorkspaceSnapshot = {
+  selectedWorkspace?: WorkspaceOwner;
   tabs: WorkspaceTab[];
   sessions: WorkspaceSessionStub[];
   activeTabId: string;
@@ -70,8 +71,10 @@ export function collectWorkspaceSnapshot(
   /** Whether a thread exists on its host (the store has its meta, or it is
    *  a provisional entry), as opposed to an unsent draft. */
   persisted: (id: string) => boolean = () => false,
+  selectedWorkspace?: WorkspaceOwner,
 ): WorkspaceSnapshot {
   return {
+    ...(!activeTabId && selectedWorkspace && { selectedWorkspace }),
     tabs: tabs.map(sanitizeTab).filter((tab): tab is WorkspaceTab => tab != null),
     sessions: sessions
       .map((session) => sessionStub(session, persisted(session.id)))
@@ -91,6 +94,7 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
     sessions?: unknown;
     activeTabId?: unknown;
     projectCwd?: unknown;
+    selectedWorkspace?: Partial<WorkspaceOwner>;
     projectTerminals?: unknown;
   };
   if (!Array.isArray(value.tabs) || typeof value.activeTabId !== "string") {
@@ -120,7 +124,11 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
         .map(sanitizeProjectTerminal)
         .filter((dock): dock is ProjectTerminalDock => dock != null)
     : [];
-  return { tabs, sessions, activeTabId, projectCwd, projectTerminals };
+  const owner = value.selectedWorkspace;
+  const selectedWorkspace = !activeTabId && typeof owner?.id === "string" && owner.id &&
+    typeof owner.environmentId === "string" && owner.environmentId
+    ? { id: owner.id, environmentId: owner.environmentId } : undefined;
+  return { tabs, sessions, activeTabId, projectCwd, projectTerminals, ...(selectedWorkspace && { selectedWorkspace }) };
 }
 
 export function workspaceSnapshotKey(snapshot: WorkspaceSnapshot): string {
@@ -231,6 +239,7 @@ export function hydrateWorkspaceSnapshot(
     sessions: [...sessions.values()],
     activeTabId,
     projectCwd: parsed.projectCwd,
+    ...(parsed.selectedWorkspace && { selectedWorkspace: parsed.selectedWorkspace }),
     projectTerminals: parsed.projectTerminals,
   };
 }

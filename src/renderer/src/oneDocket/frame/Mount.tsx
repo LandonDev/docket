@@ -63,13 +63,13 @@ export function FrameMount(props: FrameProps) {
 }
 
 /** The job has no matching pane to uncover. The displaced tab remains parked. */
-export function EmptyWorkPane({ name, open }: { name?: string; open: () => void }) {
+export function EmptyWorkPane({ name, open, unavailable }: { name?: string; open: () => void; unavailable?: boolean }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-5 text-center">
       <p className="max-w-sm break-words text-balance text-[13px] text-muted-foreground">
-        {name ? `No thread open in ${name}` : "No thread open"}
+        {unavailable ? "Choose an available workspace to open a chat." : name ? `No thread open in ${name}` : "No thread open"}
       </p>
-      <Button size="sm" variant="outline" onClick={open}>
+      <Button size="sm" variant="outline" disabled={unavailable} onClick={open}>
         New chat
       </Button>
     </div>

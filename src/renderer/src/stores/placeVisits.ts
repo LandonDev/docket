@@ -1,4 +1,4 @@
-import { currentCopy } from "../oneDocket/switch/workPane";
+import { currentCopy, threadWorkspace } from "../oneDocket/switch/workPane";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import { createStore } from "zustand/vanilla";
 import {
@@ -18,7 +18,7 @@ import { normalizeProjectPath } from "../lib/recents";
 import { sessionStore } from "../lib/tcserver/store";
 import { workspaceByPath, workspaceStore } from "../lib/tcserver/workspaces";
 import { choose, openWorkView, stillChosen, workEnterPort, workSwitch, workViewNow } from "../lib/workSwitch";
-import { project, projectStore } from "./project";
+import { project, projectStore, visitWorkspace } from "./project";
 import { anyViewOpen, shell, shellStore } from "./shell";
 import { workspace as panes, workspaceTabsStore } from "./workspace";
 import { placeStepsStore } from "./placeSteps";
@@ -39,7 +39,7 @@ export function placeNow(): Place | null {
   if (shell.workPlace) return TOP_PAGES.has(shell.workPlace) && workSwitch.anyOn() ? { kind: "page", page: shell.workPlace } : null;
   const view = workViewNow();
   const { selectedWorkspace, projectCwd } = projectStore.getState();
-  const job = selectedWorkspace ?? workspaceByPath(workspaceStore.getSnapshot().workspaces, projectCwd);
+  const job = visitWorkspace(projectCwd, selectedWorkspace, workspaceStore.getSnapshot());
   // A way in that names Docs turns into Files at once (work/shell/WorkViewPage.tsx): Files is the place.
   if (view) {
     if (view.view === "docs") return null;
@@ -166,7 +166,12 @@ export function restorePlace(place: Place, activateTab: (tabId: string) => void)
       const tab = workspaceTabsStore.getState().tabs.find((entry) => entry.id === place.tabId);
       const session = tab ? sessionStore.get(tab.focusedId) : undefined;
       const at = session ? project.placeOfSession(session) : null;
-      changePlace(at === null ? null : placeKind(at, catalog), land(() => activateTab(place.tabId)));
+      changePlace(at === null ? null : placeKind(at, catalog), land(() => {
+        // A tab activation follows its exact copy. Do not report success
+        // for a thread the native path reader cannot currently show.
+        if (session && oneDocketEnabled() && threadWorkspace(session, workspaceStore.getSnapshot()) === null) return false;
+        activateTab(place.tabId);
+      }));
       return;
     }
     if (place.kind === "page") {

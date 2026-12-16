@@ -26,9 +26,10 @@ import {
   type WorkspaceCatalog,
 } from "../lib/tcserver/workspaces";
 import { choose } from "../lib/workSwitch";
-import type { ProjectMeta, WorkspaceMeta } from "../lib/tcserver/types";
+import type { WorkspaceOwner } from "../lib/inFlight";
+import type { ProjectMeta } from "../lib/tcserver/types";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
-import { currentCopy, draftDestination, foreignWorkPane, localEditor } from "../oneDocket/switch/workPane";
+import { currentCopy, draftDestination, foreignWorkPane, linkedDestination, localEditor } from "../oneDocket/switch/workPane";
 import { activeSessionOf, useWorkspaceTabs, workspace, workspaceTabsStore } from "./workspace";
 
 /**
@@ -44,7 +45,7 @@ export type ProjectState = {
   /** The workspace folder the window is on. */
   projectCwd: string;
   /** Empty visits have no session to identify the chosen computer during catalog changes. */
-  selectedWorkspace?: WorkspaceMeta | undefined;
+  selectedWorkspace?: WorkspaceOwner | undefined;
   recents: RecentProject[];
   /** The project picked in this workspace, remembered per folder. */
   selectedProjectId: string | null;
@@ -160,8 +161,9 @@ export function useProject<T>(selector: (state: ProjectState) => T): T {
 
 export function useSelectedWorkspaceId(): string | null {
   const projectCwd = useProject((s) => s.projectCwd);
-  const { workspaces } = useWorkspaceCatalog();
-  return workspaceByPath(workspaces, projectCwd)?.id ?? null;
+  const selected = useProject(s => s.selectedWorkspace);
+  const catalog = useWorkspaceCatalog();
+  return visitWorkspace(projectCwd, selected, catalog)?.id ?? null;
 }
 
 /** The selected workspace with its copies on other hosts, the link's leader
@@ -212,12 +214,21 @@ export function parkForeignWorkPane(cwd: string) {
   }
 }
 
+/** Undefined allows the native Chats fallback. Null means the selected
+ * computer is unavailable, even if another computer now owns the path. */
+export function visitWorkspace(cwd: string, owner: WorkspaceOwner | undefined, catalog: WorkspaceCatalog) {
+  const row = workspaceByPath(catalog.workspaces, cwd);
+  if (!owner) return row;
+  return row && row.environmentId === owner.environmentId && row.id === owner.id && currentCopy(row, catalog) ? row : null;
+}
+
 function changeWorkspace(cwd: string, remember: boolean) {
   if (oneDocketEnabled()) parkForeignWorkPane(cwd);
-  const selectedWorkspace = oneDocketEnabled() ? workspaceByPath(workspaceStore.getSnapshot().workspaces, cwd) : undefined;
+  const row = oneDocketEnabled() ? workspaceByPath(workspaceStore.getSnapshot().workspaces, cwd) : undefined;
   update(s => {
     const next = moveToWorkspace(s, cwd, selectionFor(s, cwd), remember ? rememberProject(cwd) : s.recents);
-    return selectedWorkspace === next.selectedWorkspace ? next : { ...next, selectedWorkspace };
+    if (row?.id === s.selectedWorkspace?.id && row?.environmentId === s.selectedWorkspace?.environmentId) return next;
+    return { ...next, selectedWorkspace: row && { id: row.id, environmentId: row.environmentId } };
   });
 }
 
@@ -227,13 +238,12 @@ export const project = {
   enterWorkspace: (cwd: string) => changeWorkspace(cwd, true),
   /** Move to `cwd` without touching the recents. */
   setProjectCwd: (cwd: string) => changeWorkspace(cwd, false),
-  /** Open the folder a tab or thread lives in, unless the window is on it
-   *  already or on a linked copy of it (lib/linkedRail.ts): a switch between
-   *  a project's Mac and box copies moves nothing, bumps no recent and
-   *  rewrites no memory. */
+  /** Follow the exact tab with the frame on. The old rail treats linked
+   * copies as a single folder (lib/linkedRail.ts). */
   followWorkspace: (cwd: string) => {
     const { projectCwd } = projectStore.getState();
-    if (!sameFolder(cwd, projectCwd, workspaceStore.getSnapshot())) project.enterWorkspace(cwd);
+    const same = oneDocketEnabled() ? sameProjectPath(cwd, projectCwd) : sameFolder(cwd, projectCwd, workspaceStore.getSnapshot());
+    if (!same) project.enterWorkspace(cwd);
   },
   /** A pick of the workspace the window's thread already lives in: nothing
    *  opens, but a header left on another folder follows the thread. True
@@ -302,7 +312,7 @@ export function fileWorkDraft(sessionId: string, to: DraftPlace): boolean {
     if (to.workspaceId) {
       if (!destination || !currentCopy(destination, catalog)) return false;
       const place = draftDestination(destination, catalog, to.projectId);
-      if (!place || !sameProjectPath(place.cwd, to.cwd)) return false;
+      if (!place || !sameProjectPath(destination.path, to.cwd)) return false;
     } else if (to.projectId) return false;
     choose();
   }
@@ -361,18 +371,26 @@ export function currentGitCwd(): string {
  * finishing in another folder must not attach to its editor. */
 export function fileDestination() {
   const { activeTabId } = workspaceTabsStore.getState();
-  const cwd = currentSidebarCwd();
   const folder = projectStore.getState().projectCwd;
-  const job = workspaceByPath(workspaceStore.getSnapshot().workspaces, folder);
+  const read = () => visitWorkspace(folder, !activeTabId ? projectStore.getState().selectedWorkspace : undefined, workspaceStore.getSnapshot());
+  const job = read();
+  const localCwd = () => {
+    const state = projectStore.getState();
+    if (!activeTabId && job && (oneDocketEnabled() || state.selectedWorkspace)) {
+      return linkedDestination(job, workspaceStore.getSnapshot(), state.selectedProjectId)?.cwd ?? job.path;
+    }
+    return currentSidebarCwd();
+  };
+  const cwd = localCwd();
   return {
     cwd,
     parked: !activeTabId,
     job,
     current() {
       if (workspaceTabsStore.getState().activeTabId !== activeTabId ||
-          projectStore.getState().projectCwd !== folder || currentSidebarCwd() !== cwd) return false;
-      const now = workspaceByPath(workspaceStore.getSnapshot().workspaces, folder);
-      return now?.id === job?.id && now?.environmentId === job?.environmentId;
+          projectStore.getState().projectCwd !== folder || localCwd() !== cwd) return false;
+      const now = read();
+      return job !== null && now !== null && now?.id === job?.id && now?.environmentId === job?.environmentId;
     },
   };
 }

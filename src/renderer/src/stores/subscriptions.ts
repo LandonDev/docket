@@ -261,7 +261,10 @@ export function installActiveSessionSync(): Teardown {
   let workspacesKey: readonly [boolean, string, unknown, string] | undefined;
   const ensureWorkspace = () => {
     const catalog = workspaceStore.getSnapshot();
-    const { projectCwd } = projectStore.getState();
+    const { projectCwd, selectedWorkspace } = projectStore.getState();
+    if (selectedWorkspace && !workspaceTabsStore.getState().activeTabId) {
+      workspaceStore.restorePathOwner(projectCwd, selectedWorkspace);
+    }
     const local = registry.primary().environmentId;
     const { currentId } = environmentStore.getState();
     const key = [catalog.loaded, projectCwd, catalog.workspaces, currentId] as const;
@@ -272,7 +275,7 @@ export function installActiveSessionSync(): Teardown {
     // Only a window on this machine opens local folders. On another host the
     // folder is that host's (its catalog may still be loading), and a local
     // workspace at its path would claim the folder for this Mac.
-    if (currentId !== local) return;
+    if (currentId !== local || selectedWorkspace) return;
     if (looksLikeProject(projectCwd) && !workspaceByPath(catalog.workspaces, projectCwd)) {
       void createWorkspace(local, projectCwd).catch(() => undefined);
     }
@@ -358,6 +361,7 @@ export function installAutosave(): Teardown {
         projectStore.getState().projectCwd,
         terminalsStore.getState().docks,
         isPersistedThread,
+        projectStore.getState().selectedWorkspace,
       ),
     key: workspaceSnapshotKey,
     // A window on its way out has persisted already; a late auto-save
@@ -385,6 +389,7 @@ export function installAutosave(): Teardown {
       { equalityFn: (a, b) => a[0] === b[0] && a[1] === b[1] },
     ),
     projectStore.subscribe((s) => s.projectCwd, () => autosave.touch()),
+    projectStore.subscribe((s) => s.selectedWorkspace, () => autosave.touch()),
     terminalsStore.subscribe((s) => s.docks, () => autosave.touch()),
     sessionStore.subscribe(onSessions),
   ];

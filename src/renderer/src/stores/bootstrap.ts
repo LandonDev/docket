@@ -127,8 +127,11 @@ export function bootstrapWorkspace(input: BootInput): BootWorkspace {
     historyStore.set(input.history);
   }
   shell.setUpdateNotice(input.installedUpdate);
+  const selectedWorkspace = !input.windowTransfer && !workspace.activeTabId ? input.resumed?.selectedWorkspace : undefined;
+  if (selectedWorkspace) workspaceStore.restorePathOwner(workspace.projectCwd, selectedWorkspace);
   projectStore.setState({
     projectCwd: workspace.projectCwd,
+    selectedWorkspace,
     recents: workspace.recents,
     selectedProjectId: loadSelectedProject(workspace.projectCwd, workspaceStore.getSnapshot()),
   });

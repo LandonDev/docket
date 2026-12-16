@@ -4,7 +4,7 @@ import { useEnvironmentStatuses } from "../../lib/connection";
 import { useSessionShells } from "../../lib/tcserver/store";
 import { useWorkspaceCatalog, workspaceByPath, workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
 import { useWorkHosts, useWorkView } from "../../lib/workSwitch";
-import { useProject } from "../../stores/project";
+import { useProject, visitWorkspace } from "../../stores/project";
 import { useShell } from "../../stores/shell";
 import { useWorkspaceTabs } from "../../stores/workspace";
 import { localHostId } from "../../work/shell/actions";
@@ -42,8 +42,7 @@ export function usePlaces(catalog?: CatalogSnapshot) {
   const view = useWorkView();
   const utility = useShell(utilityOf);
   const pinned = useProject(s => s.selectedWorkspace);
-  const resolved = workspaceByPath(workspaces, cwd);
-  const folder = !active && pinned && (resolved?.id !== pinned.id || resolved.environmentId !== pinned.environmentId) ? pinned : resolved;
+  const folder = visitWorkspace(cwd, active ? undefined : pinned, native) ?? undefined;
   // A thread opened from Overview or Back can be on a different linked copy
   // even when the legacy rail keeps its folder. Pages always own their target.
   const copyId = session && !view && folder?.linkId ? workspaceIdOf(session, projects, workspaces) : null;

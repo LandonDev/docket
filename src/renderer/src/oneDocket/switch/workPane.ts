@@ -43,7 +43,10 @@ export function foreignWorkPane(cwd: string, active: SessionShell | undefined, c
 /** A file-only editor has no session ID to establish its workspace. */
 export function localEditor(tab: WorkspaceTab, workspace: WorkspaceMeta, catalog: WorkspaceCatalog) {
   const file = focusedFileTab(tab);
-  if (!file || !sameProjectPath(file.cwd, workspace.path)) return false;
+  if (!file) return false;
+  if (!sameProjectPath(file.cwd, workspace.path) && !catalog.projects.some(p =>
+    p.workspaceId === workspace.id && p.environmentId === file.environmentId && file.environmentId === workspace.environmentId &&
+    !p.archived && sameProjectPath(p.cwd, file.cwd))) return false;
   if (file.environmentId) return file.environmentId === workspace.environmentId;
   return !catalog.workspaces.some(w => w.environmentId !== workspace.environmentId && sameProjectPath(w.path, workspace.path));
 }
@@ -81,6 +84,11 @@ export function emptyDraft(selected: WorkspaceMeta, projectId: string | null) {
   const catalog = workspaceStore.getSnapshot();
   const w = currentCopy(selected, catalog);
   if (!w) return null;
+  const place = linkedDestination(w, catalog, projectId);
+  return place && canOpenDraft(place, catalog) ? place : null;
+}
+
+export function linkedDestination(w: WorkspaceMeta, catalog: WorkspaceCatalog, projectId: string | null) {
   let place = draftDestination(w, catalog, projectId);
   if (!place && projectId && w.linkId) {
     // The native folder remembers one project across linked computers.
@@ -94,7 +102,7 @@ export function emptyDraft(selected: WorkspaceMeta, projectId: string | null) {
     if (twins.length > 1) return null;
     place = draftDestination(w, catalog, twins[0]?.id ?? null);
   }
-  return place && canOpenDraft(place, catalog) ? place : null;
+  return place;
 }
 
 /** A shared project key can point at a different computer's unsent draft. */

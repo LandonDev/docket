@@ -14,7 +14,10 @@ export type InFlightRef = {
   cwd: string;
 };
 
+export type WorkspaceOwner = { id: string; environmentId: string };
+
 export type ResumedWorkspace = {
+  selectedWorkspace?: WorkspaceOwner;
   sessions: Session[];
   tabs: WorkspaceTab[];
   activeTabId: string;
