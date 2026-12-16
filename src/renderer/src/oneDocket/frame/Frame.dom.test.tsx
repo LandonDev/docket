@@ -11,6 +11,7 @@ import { openWorkView, setWorkOn, workOpenPort, workSwitch, workViewNow } from "
 import { project } from "../../stores/project";
 import { shell } from "../../stores/shell";
 import { Tasks } from "../../work/tasks/TasksView";
+import * as native from "../navigation/native";
 import { openNative, loadThreadOwner, hostOf, provisional } from "../navigation/native";
 import { refKey } from "../navigation/routes";
 import Frame, { canEscape } from "./Frame";
@@ -322,4 +323,73 @@ it("does not signal an uncovered frame between Overview and Activity", async () 
   frame.unmount();
   off();
   expect(transitions).toEqual([true, false]);
+});
+
+it("keeps Escape for the active popup but not a Files list mounted behind Overview", () => {
+  render(
+    <>
+      <div data-parked>
+        <div role="listbox" aria-label="Files" />
+      </div>
+      <Frame {...props} />
+    </>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  const row = screen.getByRole("button", { name: /Review schedule/ });
+  fireEvent.keyDown(row, { key: " " });
+  const portal = document.createElement("div");
+  portal.dataset.baseUiPortal = "";
+  portal.innerHTML = '<div role="listbox"></div>';
+  document.body.appendChild(portal);
+  fireEvent.keyDown(row, { key: "Escape" });
+  portal.remove();
+  expect(screen.getByText("Open thread")).toBeTruthy();
+  fireEvent.keyDown(row, { key: "Escape" });
+  expect(screen.queryByText("Open thread")).toBeNull();
+  fireEvent.keyDown(row, { key: "Escape" });
+  expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
+});
+
+it.each(["Escape", "Back", "Cancel"])("cancels a delayed owner lookup with %s", async (action) => {
+  let finish!: (value: boolean) => void;
+  const request = new Promise<boolean>((resolve) => {
+    finish = resolve;
+  });
+  const load = vi.spyOn(native, "loadThreadOwner").mockReturnValueOnce(request);
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
+  expect(screen.getByRole("status", { name: "Opening thread" })).toBeTruthy();
+  if (action === "Escape") fireEvent.keyDown(window, { key: "Escape" });
+  else fireEvent.click(screen.getByRole("button", { name: action }));
+  await act(async () => finish(true));
+  expect(load).toHaveBeenCalledOnce();
+  expect(actions.thread).not.toHaveBeenCalled();
+  expect(screen.queryByText("Opening thread")).toBeNull();
+  expect(screen.getByRole("region", { name: "Overview" })).toBeTruthy();
+});
+
+it("retries a thread just once across status changes while its owner lookup runs", async () => {
+  const down = { ...online, transport: "offline" as const };
+  vi.mocked(registry.statusOf).mockReturnValue(down);
+  vi.mocked(registry.statuses).mockReturnValue(new Map([["box", down]]));
+  vi.spyOn(registry, "retry").mockImplementation(() => {});
+  const frame = render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  let finish!: (value: boolean) => void;
+  const request = new Promise<boolean>((resolve) => {
+    finish = resolve;
+  });
+  const load = vi.spyOn(native, "loadThreadOwner").mockReturnValueOnce(request);
+  vi.mocked(registry.statusOf).mockReturnValue(online);
+  for (let i = 0; i < 3; i++) {
+    vi.mocked(registry.statuses).mockReturnValue(new Map([["box", { ...online }]]));
+    frame.rerender(<Frame {...props} />);
+  }
+  expect(load).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("alert")).toBeNull();
+  await act(async () => finish(true));
+  expect(actions.thread).toHaveBeenCalledOnce();
 });

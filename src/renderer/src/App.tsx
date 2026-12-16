@@ -3913,7 +3913,7 @@ export default function App() {
                       tabId={tab.id}
                       // Live under a Work view too, parked by CSS alone: hidden panes freeze, and the way back would
                       // re-render everything they missed.
-                      visible={tab.id === shownTabId}
+                      visible={tab.id === shownTabId && !(oneDocket && (overview || navigationOpen))}
                       onFocus={onFocusPane}
                       onClose={onClosePane}
                       onSelectFile={onSelectFileSurface}

@@ -408,11 +408,13 @@ describe("installActiveSessionSync", () => {
     const { coverFrame } = await import("../oneDocket/switch/cover");
     vi.spyOn(focusSignal, "attended").mockReturnValue("s-a");
     vi.spyOn(focusSignal, "shown").mockReturnValue("s-a");
-    const request = vi.fn(async () => undefined);
+    const request = vi.fn(async (_method: string, _params: unknown, _options?: unknown) => undefined);
     vi.spyOn(registry, "link").mockReturnValue({ ...registry.primary(), connected: true, request } as never);
     vi.useFakeTimers();
     const reveal = coverFrame(() => {});
     try {
+      setTabs([tab("a")]);
+      sessionStore.mutate([session("s-a")]);
       sessionStore.adopt(meta({ updatedAt: 7, readAt: 1 }));
       teardown = installReadMarks();
       sessionStore.adopt(meta({ updatedAt: 8, readAt: 1 }));
@@ -427,6 +429,43 @@ describe("installActiveSessionSync", () => {
     }
   });
 
+  it("does not mark A on the host or locally when a covered update is followed by a visit to B", async () => {
+    const { focusSignal } = await import("../lib/tcserver/commands");
+    const { coverFrame } = await import("../oneDocket/switch/cover");
+    const request = vi.fn(async (_method: string, _params: unknown, _options?: unknown) => undefined);
+    vi.spyOn(registry, "link").mockReturnValue({ ...registry.primary(), connected: true, request } as never);
+    setTabs([tab("a"), tab("b")], "a");
+    sessionStore.mutate([session("s-a"), session("s-b")]);
+    sessionStore.adopt(meta({ id: "s-a", updatedAt: 7, readAt: 7 }));
+    sessionStore.adopt(meta({ id: "s-b", updatedAt: 10, readAt: 1 }));
+    focusSignal.pane("local", "s-a");
+    await microtasks();
+    vi.useFakeTimers();
+    const offLocal = installActiveSessionSync();
+    const offHost = installReadMarks();
+    const reveal = coverFrame(() => {});
+    try {
+      sessionStore.adopt(meta({ id: "s-a", updatedAt: 9, readAt: 7 }));
+      workspace.setActiveTabId("b");
+      focusSignal.pane("local", "s-b");
+      expect(focusSignal.attended()).toBe("s-a");
+      reveal();
+      await vi.advanceTimersByTimeAsync(5500);
+      expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 9);
+      expect(markSessionSeen).toHaveBeenCalledWith("s-b", 10);
+      expect(request.mock.calls.filter(([method]) => method === "session.markRead")).toEqual([
+        ["session.markRead", { items: [{ sessionId: "s-b", at: 10 }] }, { retry: false }],
+      ]);
+    } finally {
+      offHost();
+      offLocal();
+      reveal();
+      vi.useRealTimers();
+      focusSignal.left("s-b");
+      await microtasks();
+    }
+  });
+
   it("ignores incoming updates while the frame covers a thread and marks it on return", async () => {
     const { coverFrame, consumeCoveredCommand } = await import("../oneDocket/switch/cover");
     const reveal = vi.fn();
@@ -438,6 +477,9 @@ describe("installActiveSessionSync", () => {
     await flush();
     expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 7);
     expect(consumeCoveredCommand("back_tab")).toBe(false);
+    expect(consumeCoveredCommand("zoom_in")).toBe(false);
+    expect(consumeCoveredCommand("full_screen")).toBe(false);
+    expect(consumeCoveredCommand("away_work")).toBe(false);
     expect(reveal).not.toHaveBeenCalled();
     expect(consumeCoveredCommand("close_tab")).toBe(true);
     expect(consumeCoveredCommand("toggle_terminal")).toBe(false);

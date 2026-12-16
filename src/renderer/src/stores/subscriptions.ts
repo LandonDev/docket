@@ -1,3 +1,4 @@
+import { subagentPort } from "../lib/subagentPort";
 import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import type { Session } from "../lib/session";
@@ -566,6 +567,16 @@ export function installDraftTabSweep(): Teardown {
 /** The hosts' read marks over the seen map, and the writes back to them
  *  (lib/readMarks.ts; CLAUDE.md "Read and unread: the host's mark"). */
 export function installReadMarks(): Teardown {
+  // FocusSignal flushes in a microtask. On an A → cover → B visit the signal may
+  // still point at A when the cover leaves. Let B's own focus event resume marks.
+  const coverChanged = (listener: () => void) => onCoverChange(() => {
+    if (frameCovered()) return listener();
+    const root = currentActiveSession()?.id;
+    const destination = root && (subagentPort.shownOf(root)?.id ?? root);
+    const shown = shellStore.getState();
+    if (workViewNow() || anyViewOpen(shown) || shown.settingsOpen) return;
+    if (destination && (focusSignal.attended() ?? focusSignal.shown()) === destination) listener();
+  });
   const marks = createReadMarks({
     metas: () => sessionStore.metas(),
     metaOf: (id) => sessionStore.metaOf(id),
@@ -575,7 +586,7 @@ export function installReadMarks(): Teardown {
     mayRead: () => !frameCovered() && mayMarkRevealRead(),
     attended: () => frameCovered() ? null : focusSignal.attended(),
     shown: () => frameCovered() ? null : focusSignal.shown(),
-    onFocusChange: (listener) => teardownAll([focusSignal.onChange(listener), onRevealReadChange(listener), onCoverChange(listener)]),
+    onFocusChange: (listener) => teardownAll([focusSignal.onChange(listener), onRevealReadChange(listener), coverChanged(listener)]),
   });
   const uninstall = installHostMarks(marks);
   return () => {

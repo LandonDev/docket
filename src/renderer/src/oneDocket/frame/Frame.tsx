@@ -5,9 +5,9 @@ import { Blocks, ChevronLeft, Inbox, Layers, PanelLeft, Plus, Search, Settings }
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { IconButton, TrafficLightSpacer } from "../../chrome/TitleBar";
 import { WindowControls } from "../../chrome/WindowControls";
+import { Spinner } from "../../components/ui/spinner";
 import { Button } from "../../components/ui/button";
 import { useTabGroupLabels } from "../../hooks/useTabGroupLabels";
-
 import { registry } from "../../lib/connection";
 import { bareKey } from "../../lib/keys";
 import { isWebMode } from "../../lib/native";
@@ -44,11 +44,14 @@ export function canEscape(event: KeyboardEvent) {
     !event.isComposing &&
     !(
       event.target instanceof Element &&
-      event.target.closest("input,textarea,select,[contenteditable],.monaco-editor,.xterm,[role=combobox],[data-driving]")
+      event.target.closest("input,textarea,select,[contenteditable],.monaco-editor,.xterm,[role=combobox],[role=listbox],[data-driving]")
     ) &&
-    !document.querySelector(
-      "[role=dialog]:not([hidden]),[role=menu]:not([hidden]),[role=alertdialog],[role=listbox],[data-base-ui-portal] [data-open]",
-    )
+    // Files and Messages keep listboxes mounted. Only a popup or the focused list owns Escape.
+    !Array.from(
+      document.querySelectorAll(
+        "[role=dialog],[role=menu],[role=alertdialog],[data-base-ui-portal] [role=listbox],[data-base-ui-portal] [data-open]",
+      ),
+    ).some((node) => !node.closest("[hidden],[inert],[aria-hidden=true],[data-parked],[data-closed]"))
   );
 }
 
@@ -57,6 +60,12 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   const catalog = readSnapshot(providers.catalog);
   const activity = readSnapshot(providers.activity);
   const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, route, places, index } = usePlaces(catalog);
+  const lookup = useRef<number | null>(null);
+  const [opening, setOpening] = useState(false);
+  function cancelLookup() {
+    lookup.current = null;
+    setOpening(false);
+  }
   const [retrying, setRetrying] = useState(false);
   const [failure, fail] = useState<(Failure & { route: Route }) | null>(null);
   const [overview, showOverview] = useState(false);
@@ -132,6 +141,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   useLayoutEffect(() => {
     if (!covered) return;
     return coverFrame(() => {
+      cancelLookup();
       showOverview(false);
       showNavigation(false);
       preview(null);
@@ -158,6 +168,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   ]);
   useLayoutEffect(() => {
     // A native shortcut or rail click must also uncover the destination.
+    cancelLookup();
     pending.current?.(route);
     pending.current = null;
     showOverview(false);
@@ -180,7 +191,8 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   }, [showNavigation]);
 
   const intercept = () => {
-    if (failure) fail(null);
+    if (opening) cancelLookup();
+    else if (failure) fail(null);
     else if (navigationOpen) showNavigation(false);
     else if (previewed) preview(null);
     else if (overview) {
@@ -204,6 +216,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     };
     window.addEventListener("keydown", escape);
     return () => {
+      lookup.current = null;
       backRef.current = null;
       window.removeEventListener("keydown", escape);
     };
@@ -212,20 +225,25 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   function navigate(next: Route, mode: Mode = "push") {
     if (!validRoute(next)) return;
     const mine = choose();
+    pending.current = null;
+    cancelLookup();
+    setRetrying(false);
+    fail(null);
     if (next.kind === "thread") {
       const loading = loadThreadOwner(next.thread, local);
       if (loading) {
+        lookup.current = mine;
+        setOpening(true);
         void loading.then((found) => {
-          if (!backRef.current || !stillChosen(mine, null, "")) return;
+          if (lookup.current !== mine) return;
+          cancelLookup();
+          if (!stillChosen(mine, null, "")) return;
           if (found) navigate(next, mode);
           else fail({ reason: "This thread is no longer available on this computer.", route: next });
         });
         return;
       }
     }
-    pending.current = null;
-    setRetrying(false);
-    fail(null);
     showNavigation(false);
     preview(null);
     if (next.kind === "overview") {
@@ -359,7 +377,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
           <div className="one-tools flex items-center gap-1">
             {slot(
               "returnControls",
-              (overview || returnTo || failure || navigationOpen || previewed) && (
+              (overview || returnTo || failure || opening || navigationOpen || previewed) && (
                 <IconButton label={returnTo ? "Back to Overview" : "Back"} onClick={back}>
                   <ChevronLeft />
                 </IconButton>
@@ -371,6 +389,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
               className="one-compact"
               aria-pressed={navigationOpen}
               onClick={() => {
+                cancelLookup();
                 showOverview(false);
                 showNavigation(!navigationOpen);
               }}
@@ -438,6 +457,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
                 remember(null);
                 showNavigation(false);
                 choose();
+                cancelLookup();
                 fail(null);
                 shell.closeOverlays();
                 actions.newThread();
@@ -448,6 +468,15 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
           </div>
           <WindowControls />
         </header>
+        {opening && (
+          <div className="flex items-center gap-2 border-b border-border px-3 py-1">
+            <Spinner aria-label="Opening thread" />
+            <span className="flex-1">Opening thread</span>
+            <Button size="sm" variant="ghost" onClick={cancelLookup}>
+              Cancel
+            </Button>
+          </div>
+        )}
         {failure && (
           <div role="alert" className="flex items-center gap-2 border-b border-border px-3 py-1">
             <span className="min-w-0 flex-1 break-words">{failure.reason}</span>
