@@ -1703,7 +1703,7 @@ it.each(["workspace", "chats"])("lets closing the current Tasks page cancel an o
   expect(actions.draft).not.toHaveBeenCalled();
 });
 
-it.each(["dismiss", "follow"])("records a Tasks sheet close according to the user's action (%s)", async action => {
+it.each(["dismiss", "follow", "refresh", "escape", "outside", "missing"])("records a Tasks sheet close according to the user's action (%s)", async action => {
   const { setEnabled } = await import("../switch");
   const { keepPlace } = await import("../../work/shell/place");
   const { openTaskThread } = await import("../../work/tasks/links");
@@ -1718,8 +1718,20 @@ it.each(["dismiss", "follow"])("records a Tasks sheet close according to the use
     keepPlace(job.id, "tasks", { task: "B" });
     const before = choose();
     if (action === "follow") void openTaskThread("linked");
+    const failed = action === "missing" ? (await import("../../work/shell/place")).followingTaskThread() : undefined;
+    if (action === "missing") choose();
+    if (action === "dismiss" || action === "escape" || action === "outside") {
+      render(<><Frame {...props} /><div data-slot="sheet-content"><button data-slot="sheet-close">Close sheet</button></div>
+        <div data-slot="sheet-overlay" data-testid="scrim" /></>);
+      const close = screen.getByRole("button", { name: "Close sheet" });
+      if (action === "dismiss") fireEvent.click(close);
+      else if (action === "escape") fireEvent.keyDown(close, { key: "Escape" });
+      else fireEvent.pointerDown(screen.getByTestId("scrim"));
+    }
     keepPlace(job.id, "tasks", { task: undefined });
-    expect(stillChosen(before, null, "")).toBe(false);
+    failed?.();
+    expect(stillChosen(before, null, "")).toBe(action === "refresh");
+    cleanup();
     const tab = newTab("linked");
     workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
     openWorkView(null);
@@ -1732,4 +1744,91 @@ it.each(["dismiss", "follow"])("records a Tasks sheet close according to the use
     placeVisits.reset();
     forgetReturnWindow(true);
   }
+});
+
+it("keeps the selected Mac job when an earlier host adds that path, then refuses its replacement", async () => {
+  const { setEnabled } = await import("../switch");
+  const { emptyDraft } = await import("../switch/workPane");
+  const { workspaceByPath } = await import("../../lib/tcserver/workspaces");
+  setEnabled(true);
+  const copy = { ...job, id: "macJob", path: "/shared" };
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [copy], projects: [] }]);
+  project.enterWorkspace(copy.path);
+  const read = () => workspaceByPath(workspaceStore.getSnapshot().workspaces, copy.path);
+  const selected = read()!;
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo, { ...copy, id: "boxJob" }], projects: [] }]);
+  expect(read()?.environmentId).toBe("mac");
+  expect(emptyDraft(read()!, null)?.workspaceId).toBe(copy.id);
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [job], projects: [] }]);
+  expect(projectStore.getState().selectedWorkspace).toEqual(selected);
+  expect(emptyDraft(projectStore.getState().selectedWorkspace!, null)).toBeNull();
+  const { placeNow } = await import("../../stores/placeVisits");
+  expect(placeNow()).toMatchObject({ workspaceId: copy.id, environmentId: "mac" });
+});
+
+it("uses the local twin of a project remembered from another linked job", async () => {
+  const { emptyDraft } = await import("../switch/workPane");
+  const box = { ...job, linkId: "shared" };
+  const mac = { ...box, id: "macJob", path: "/other" };
+  const p = { id: "p", workspaceId: job.id, cwd: job.path, linkId: "shared-project" };
+  workspaceStore.hydrate([
+    { environmentId: "box", workspaces: [box], projects: [p] },
+    { environmentId: "mac", workspaces: [mac], projects: [{ ...p, id: "twin", workspaceId: mac.id, cwd: mac.path }] },
+  ]);
+  const selected = workspaceStore.getSnapshot().workspaces.find(w => w.id === mac.id)!;
+  expect(emptyDraft(selected, "p")).toMatchObject({ environmentId: "mac", projectId: "twin", workspaceId: mac.id });
+  expect(emptyDraft(selected, "unknown")).toBeNull();
+});
+
+it.each([true, false])("checks the destination before moving an unsent draft and taking the window (collision %s)", async collision => {
+  const { setEnabled } = await import("../switch");
+  const { draftPicks, projectDrafts } = await import("../../lib/projectDrafts");
+  setEnabled(true);
+  const mac = { ...job, id: "macJob", path: collision ? job.path : "/other" };
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [mac], projects: [] }]);
+  const draft = newSession("box", "codex", job.path, undefined, undefined, { workspaceId: job.id });
+  sessionStore.mutate([draft]);
+  const tab = newTab(draft.id);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  projectDrafts.put("loose:job", { ...draftPicks(draft), segments: [{ text: "Still here" }], attachments: [] });
+  const before = choose();
+  try {
+    expect(fileWorkDraft(draft.id, { environmentId: "mac", workspaceId: mac.id, cwd: mac.path, projectId: null })).toBe(!collision);
+    expect(stillChosen(before, null, "")).toBe(collision);
+    expect(sessionStore.get(draft.id)?.workspaceId).toBe(collision ? job.id : mac.id);
+    expect(workspaceTabsStore.getState().activeTabId).toBe(tab.id);
+    expect(projectDrafts.get(collision ? "loose:job" : "loose:macJob")?.segments).toEqual([{ text: "Still here" }]);
+  } finally {
+    projectDrafts.clear("loose:job");
+    projectDrafts.clear("loose:macJob");
+  }
+});
+
+it.each([true, false])("guards a native Work link to a same-path copy (collision %s)", async collision => {
+  const { openWorkLink } = await import("../switch/workPane");
+  const mac = { ...job, id: "macJob", path: collision ? job.path : "/other" };
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [mac], projects: [] }]);
+  sessionStore.hydrate([{ environmentId: "mac", sessions: [{ ...sessionStore.metaOf("linked")!, id: "macLink", workspaceId: mac.id, cwd: mac.path } as never] }]);
+  const open = vi.fn(async () => {});
+  const failed = vi.fn();
+  await openWorkLink("macLink", open, failed);
+  expect(failed).toHaveBeenCalledTimes(collision ? 1 : 0);
+  expect(open).toHaveBeenCalledTimes(collision ? 0 : 1);
+  if (!collision) expect(open.mock.calls[0]).toMatchObject(["macLink", undefined, { owner: { id: mac.id, environmentId: "mac" }, frameChoice: expect.any(Number) }]);
+});
+
+it("keeps a deferred open alive when a task disappears from the list", async () => {
+  const { keepPlace } = await import("../../work/shell/place");
+  const { setEnabled } = await import("../switch");
+  const { forgetReturnWindow } = await import("../../work/shell/returnRecord");
+  setEnabled(true);
+  forgetReturnWindow(true);
+  openWorkView({ workspaceId: job.id, view: "tasks" });
+  keepPlace(job.id, "tasks", { task: "gone" });
+  vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
+  changeChats(true, "code", actions.chats);
+  render(<Tasks client={fakeTasksClient([])} startThread={actions.newThread} workspaceId={job.id} />);
+  placeState.pending?.();
+  expect(actions.chats).toHaveBeenCalledOnce();
+  forgetReturnWindow(true);
 });

@@ -83,11 +83,12 @@ export function useLinkedThreads(taskId: string): readonly string[] {
 export async function openTaskThread(id: string, start?: () => void): Promise<void> {
   const mine = oneDocketEnabled() ? choose() : null;
   const before = workViewNow();
-  if (mine !== null) followingTaskThread();
+  const abandon = mine !== null ? followingTaskThread() : undefined;
   const current = () => mine === null || (oneDocketEnabled() && stillChosen(mine, before, before?.workspaceId ?? ""));
   const found = sessionStore.metaOf(id) ?? await sessionStore.ensureMeta(id).catch(() => null);
   if (!current()) return;
   if (found) return workOpenPort.get()?.(id);
+  abandon?.();
   const toast = await loadToast();
   if (current()) toast.error("Couldn't find the thread", start ? { action: { label: "Start thread", onClick: start } } : undefined);
 }

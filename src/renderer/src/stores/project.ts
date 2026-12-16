@@ -25,9 +25,10 @@ import {
   workspaceStore,
   type WorkspaceCatalog,
 } from "../lib/tcserver/workspaces";
-import type { ProjectMeta } from "../lib/tcserver/types";
+import { choose } from "../lib/workSwitch";
+import type { ProjectMeta, WorkspaceMeta } from "../lib/tcserver/types";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
-import { foreignWorkPane, localEditor } from "../oneDocket/switch/workPane";
+import { currentCopy, draftDestination, foreignWorkPane, localEditor } from "../oneDocket/switch/workPane";
 import { activeSessionOf, useWorkspaceTabs, workspace, workspaceTabsStore } from "./workspace";
 
 /**
@@ -42,6 +43,8 @@ import { activeSessionOf, useWorkspaceTabs, workspace, workspaceTabsStore } from
 export type ProjectState = {
   /** The workspace folder the window is on. */
   projectCwd: string;
+  /** Empty visits have no session to identify the chosen computer during catalog changes. */
+  selectedWorkspace?: WorkspaceMeta | undefined;
   recents: RecentProject[];
   /** The project picked in this workspace, remembered per folder. */
   selectedProjectId: string | null;
@@ -211,7 +214,11 @@ export function parkForeignWorkPane(cwd: string) {
 
 function changeWorkspace(cwd: string, remember: boolean) {
   if (oneDocketEnabled()) parkForeignWorkPane(cwd);
-  update(s => moveToWorkspace(s, cwd, selectionFor(s, cwd), remember ? rememberProject(cwd) : s.recents));
+  const selectedWorkspace = oneDocketEnabled() ? workspaceByPath(workspaceStore.getSnapshot().workspaces, cwd) : undefined;
+  update(s => {
+    const next = moveToWorkspace(s, cwd, selectionFor(s, cwd), remember ? rememberProject(cwd) : s.recents);
+    return selectedWorkspace === next.selectedWorkspace ? next : { ...next, selectedWorkspace };
+  });
 }
 
 /** The bound actions: each applies a reducer above to the live store. */
@@ -288,6 +295,17 @@ export function useActivePane(): {
 export function fileWorkDraft(sessionId: string, to: DraftPlace): boolean {
   const current = sessionStore.get(sessionId);
   if (!current || !sessionStore.isDraft(sessionId) || sessionStore.metaOf(sessionId)) return false;
+  const catalog = workspaceStore.getSnapshot();
+  const framed = oneDocketEnabled();
+  const destination = catalog.workspaces.find(w => w.id === to.workspaceId && w.environmentId === to.environmentId);
+  if (framed) {
+    if (to.workspaceId) {
+      if (!destination || !currentCopy(destination, catalog)) return false;
+      const place = draftDestination(destination, catalog, to.projectId);
+      if (!place || !sameProjectPath(place.cwd, to.cwd)) return false;
+    } else if (to.projectId) return false;
+    choose();
+  }
   const from = projectDrafts.keyOfDraft(sessionId);
   if (from) {
     const toScope = draftKeyOf(to, workspaceStore.getSnapshot());
@@ -296,7 +314,9 @@ export function fileWorkDraft(sessionId: string, to: DraftPlace): boolean {
   // The workspace change checks the pane's owner. Move the draft first
   // so that its tab and caret stay put, even during synchronous updates.
   sessionStore.mutate((prev) => prev.map((s) => (s.id === sessionId ? filedDraft(s, to) : s)));
-  if (to.workspaceId !== current.workspaceId) project.enterWorkspace(normalizeProjectPath(to.cwd));
+  if (to.workspaceId !== current.workspaceId || to.environmentId !== current.environmentId) {
+    project.enterWorkspace(normalizeProjectPath(framed && destination ? destination.path : to.cwd));
+  }
   return true;
 }
 

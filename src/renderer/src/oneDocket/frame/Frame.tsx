@@ -261,6 +261,19 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     backRef.current = intercept;
   });
   useLayoutEffect(() => {
+    // A missing task also closes the sheet. Only an actual dismissal
+    // supersedes an open that is waiting on a host or a theme change.
+    const dismiss = (event: Event) => {
+      if (workViewNow()?.view !== "tasks" || !(event.target instanceof Element)) return;
+      const target = event.target;
+      if (event instanceof KeyboardEvent) {
+        if (event.key === "Escape" && target.closest('[data-slot="sheet-content"]')) choose();
+      } else if (event.type === "click" ? target.closest('[data-slot="sheet-close"]') : target.closest('[data-slot="sheet-overlay"]')) {
+        choose();
+      }
+    };
+    const dismissEvents = ["click", "pointerdown", "keydown"];
+    for (const type of dismissEvents) window.addEventListener(type, dismiss, true);
     const escape = (e: KeyboardEvent) => {
       if (canEscape(e) && backRef.current?.()) e.preventDefault();
     };
@@ -271,6 +284,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
           (lookup.current !== null && stillChosen(lookup.current, null, ""))) choose();
       lookup.current = null;
       backRef.current = null;
+      for (const type of dismissEvents) window.removeEventListener(type, dismiss, true);
       window.removeEventListener("keydown", escape);
     };
   }, [backRef]);

@@ -1,4 +1,4 @@
-import { canOpenDraft, currentCopy, draftDestination, emptyDraft, entryWorkspace, foreignWorkPane, localEditor, ownsPane, threadOwner } from "./oneDocket/switch/workPane";
+import { canOpenDraft, currentCopy, draftDestination, emptyDraft, entryWorkspace, foreignWorkPane, localEditor, openWorkLink, ownsPane, threadOwner } from "./oneDocket/switch/workPane";
 import { changeChats, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
 import { EmptyWorkPane, FrameMount } from "./oneDocket/frame/Mount";
@@ -961,7 +961,8 @@ export default function App() {
     [activateTab, appendTab, resolveProjectDraft],
   );
 
-  const emptyWorkspace = oneDocket && emptyJob ? workspaceByPath(catalog.workspaces, projectCwd) : undefined;
+  const selectedWorkspace = useProject(s => s.selectedWorkspace);
+  const emptyWorkspace = oneDocket && emptyJob ? selectedWorkspace ?? workspaceByPath(catalog.workspaces, projectCwd) : undefined;
   const newInEmptyWorkspace = useCallback((projectId: string | null) => {
     choose();
     const place = emptyWorkspace && emptyDraft(emptyWorkspace, projectId);
@@ -2300,7 +2301,11 @@ export default function App() {
    */
   const onDraftFile = useCallback(
     (sessionId: string, to: DraftPlace) => {
-      if (!fileWorkDraft(sessionId, to)) return;
+      if (!fileWorkDraft(sessionId, to)) {
+        if (oneDocketEnabled()) void import("./components/ui/toaster").then(({ loadToast }) => loadToast()).then(toast =>
+          toast.error("This draft couldn’t move to the selected computer."));
+        return;
+      }
       workspaceActions.leaveGroupIfMoved(sessionId, projectName(to.cwd), projectOfTab);
     },
     [projectOfTab],
@@ -2483,7 +2488,12 @@ export default function App() {
     // The history opener claims his choice at the press (a pending Files open yields to it) and clears a Work view or
     // a page over the threads only when the thread takes the pane, so the thread under them is never uncovered, and
     // marked read, while this one loads.
-    return onSelectHistorySessionRef.current?.(sessionId) ?? Promise.resolve();
+    const open = onSelectHistorySessionRef.current;
+    if (oneDocketEnabled() && open) return openWorkLink(sessionId, open, () => {
+      void import("./components/ui/toaster").then(({ loadToast }) => loadToast()).then(toast =>
+        toast.error("This thread couldn’t open on the selected computer."));
+    });
+    return open?.(sessionId) ?? Promise.resolve();
   }, []);
   useEffect(() => {
     workOpenPort.set(openWorkThread);
@@ -3976,7 +3986,7 @@ export default function App() {
               {/* A Work workspace's view (Mail, Tasks, Agenda, Docs) over the panes, the strip still above it. */}
               {workViewShown || workViewKept ? <WorkViewSurface /> : null}
               {emptyJob && !workViewShown && (
-                <EmptyWorkPane name={workspaceByPath(catalog.workspaces, projectCwd)?.name} open={() => onNewChat(null, true)} />
+                <EmptyWorkPane name={(emptyWorkspace ?? workspaceByPath(catalog.workspaces, projectCwd))?.name} open={() => onNewChat(null, true)} />
               )}
               {tabs.map((tab) => mountedTabIds.has(tab.id) && (
                 <div

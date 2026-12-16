@@ -365,10 +365,22 @@ class WorkspaceStore {
     // Native path readers use the first matching computer. Refresh its
     // slice in place so a passive push cannot select a different copy.
     const stable = oneDocketEnabled();
-    function replace<T extends { environmentId: string }>(before: T[], fresh: T[]) {
-      const others = before.filter(row => row.environmentId !== environmentId);
-      const start = stable ? before.findIndex(row => row.environmentId === environmentId) : -1;
-      return start < 0 ? [...others, ...fresh] : [...others.slice(0, start), ...fresh, ...others.slice(start)];
+    function replace<T extends { id: string; environmentId: string }>(before: T[], fresh: T[]) {
+      if (!stable) return [...before.filter(row => row.environmentId !== environmentId), ...fresh];
+      // A new path on an earlier host must not displace an existing owner.
+      // Keep each unchanged row in its own position, append new addresses.
+      const key = (row: T) => JSON.stringify([row.id, "path" in row ? row.path : null]);
+      const added = new Map(fresh.map(row => [key(row), row]));
+      const next: T[] = [];
+      for (const row of before) {
+        if (row.environmentId !== environmentId) next.push(row);
+        else {
+          const current = added.get(key(row));
+          if (current) next.push(current);
+          added.delete(key(row));
+        }
+      }
+      return next.concat([...added.values()]);
     }
     this.set({
       ...this.state,

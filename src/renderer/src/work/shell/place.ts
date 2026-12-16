@@ -26,7 +26,12 @@ export function keptPlace<T>(workspaceId: string, key: string, shape: { [K in ke
 const followed = new WeakSet<object>();
 export function followingTaskThread() {
   const view = workViewNow();
-  if (view?.view === "tasks" && keptPlace<{ task: string }>(view.workspaceId, "tasks", { task: "string" }).task) followed.add(view);
+  if (view?.view !== "tasks" || !keptPlace<{ task: string }>(view.workspaceId, "tasks", { task: "string" }).task) return;
+  followed.add(view);
+  return () => {
+    followed.delete(view);
+    if (workViewNow() === view) selectTaskVisit(view.workspaceId, undefined);
+  };
 }
 
 /** Writes a view's place; undefined drops it. */
@@ -40,7 +45,9 @@ export function keepPlace(workspaceId: string, key: string, place: Record<string
         keptPlace<{ task: string }>(workspaceId, key, { task: "string" }).task !== task) {
       const leaving = followed.delete(view);
       if (task || !leaving) {
-        choose();
+        // Closing a sheet can be a passive change to the task list.
+        // Frame observes the actual Escape, close button or backdrop press.
+        if (task) choose();
         selectTaskVisit(workspaceId, task);
       }
     }

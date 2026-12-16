@@ -1,4 +1,4 @@
-import type { WorkEntry } from "../../lib/workSwitch";
+import { choose, stillChosen, workViewNow, type WorkEntry } from "../../lib/workSwitch";
 import { registry } from "../../lib/connection";
 import { sameProjectPath } from "../../lib/recents";
 import { focusedFileTab, type WorkspaceTab } from "../../lib/layout";
@@ -81,7 +81,19 @@ export function emptyDraft(selected: WorkspaceMeta, projectId: string | null) {
   const catalog = workspaceStore.getSnapshot();
   const w = currentCopy(selected, catalog);
   if (!w) return null;
-  const place = draftDestination(w, catalog, projectId);
+  let place = draftDestination(w, catalog, projectId);
+  if (!place && projectId && w.linkId) {
+    // The native folder remembers one project across linked computers.
+    // Resolve that selection only through an unambiguous linked project.
+    const sources = catalog.projects.filter(p => p.id === projectId && !p.archived &&
+      catalog.workspaces.some(other => other.id === p.workspaceId && other.environmentId === p.environmentId && other.linkId === w.linkId));
+    const source = sources.length === 1 ? sources[0] : undefined;
+    if (!source) return null;
+    const twins = catalog.projects.filter(p => !p.archived && p.workspaceId === w.id && p.environmentId === w.environmentId &&
+      source.linkId && p.linkId === source.linkId);
+    if (twins.length > 1) return null;
+    place = draftDestination(w, catalog, twins[0]?.id ?? null);
+  }
   return place && canOpenDraft(place, catalog) ? place : null;
 }
 
@@ -115,4 +127,23 @@ export function threadOwner(id: string, workspace?: WorkspaceMeta) {
     if (!selected) return selected === undefined && actual === undefined;
     return !!actual && currentCopy(selected, catalog) === actual;
   };
+}
+
+/** Work links have a thread ID, but no route. Resolve the owner before the
+ * history opener takes the pane, then use its usual commit-time check. */
+export async function openWorkLink(
+  id: string,
+  open: (id: string, seq: undefined, options: { frameChoice: number; owner?: WorkspaceMeta }) => Promise<void>,
+  failed: () => void,
+) {
+  const frameChoice = choose();
+  const before = workViewNow();
+  const current = () => stillChosen(frameChoice, before, before?.workspaceId ?? "");
+  const session = sessionStore.metaOf(id) ?? sessionStore.get(id) ?? await sessionStore.ensureMeta(id).catch(() => null);
+  if (!current()) return;
+  const owner = session && threadWorkspace(session, workspaceStore.getSnapshot());
+  if (!session || owner === null || !threadOwner(id, owner)()) return failed();
+  await open(id, undefined, { frameChoice, ...(owner && { owner }) }).catch(() => {
+    if (current()) failed();
+  });
 }

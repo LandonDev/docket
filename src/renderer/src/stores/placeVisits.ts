@@ -38,16 +38,16 @@ export function placeNow(): Place | null {
   if (shell.settingsOpen || shell.searchViewOpen || shell.inboxViewOpen || shell.outboxViewOpen || shell.computersViewOpen || shell.mastersViewOpen || shell.prototypesView || shell.notesViewOpen || shell.accountsPage) return null;
   if (shell.workPlace) return TOP_PAGES.has(shell.workPlace) && workSwitch.anyOn() ? { kind: "page", page: shell.workPlace } : null;
   const view = workViewNow();
+  const { selectedWorkspace, projectCwd } = projectStore.getState();
+  const job = selectedWorkspace ?? workspaceByPath(workspaceStore.getSnapshot().workspaces, projectCwd);
   // A way in that names Docs turns into Files at once (work/shell/WorkViewPage.tsx): Files is the place.
   if (view) {
     if (view.view === "docs") return null;
-    const job = oneDocketEnabled() && workspaceByPath(workspaceStore.getSnapshot().workspaces, projectStore.getState().projectCwd);
-    const owner = job && job.id === view.workspaceId ? { environmentId: job.environmentId, sector: job.sector ?? null } : {};
+    const owner = oneDocketEnabled() && job && job.id === view.workspaceId ? { environmentId: job.environmentId, sector: job.sector ?? null } : {};
     return { kind: "view", view: viewPlace(view), ...owner };
   }
   const { activeTabId } = workspaceTabsStore.getState();
   if (activeTabId) return { kind: "tab", tabId: activeTabId };
-  const job = workspaceByPath(workspaceStore.getSnapshot().workspaces, projectStore.getState().projectCwd);
   return job?.kind === "work" ? { kind: "workspace", workspaceId: job.id, environmentId: job.environmentId } : null;
 }
 
