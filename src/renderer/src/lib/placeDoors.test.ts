@@ -15,14 +15,32 @@ describe("the doors to a place", () => {
   it("wraps a workspace row (and Work's pages entering a job through workEnterPort) whole", () => {
     const door = body("onSelectProject");
     // The choice is claimed at the press; the writes, and a page's own view after them, land inside the one picture.
-    expect(door.indexOf("choose()")).toBeLessThan(door.indexOf("changePlace("));
-    expect(door).toMatch(/changePlace\(placeKind\(normalizeProjectPath\(path\), workspaceStore\.getSnapshot\(\)\), \(\) => \{\s*enterProject\(path\);\s*after\?\.\(\);/);
+    const press = door.indexOf("const mine = choose();");
+    const commit = door.indexOf("changePlace(placeKind(normalizeProjectPath(path), workspaceStore.getSnapshot()), () => {");
+    const guard = door.indexOf('if (oneDocket && !stillChosen(mine, null, "")) return;');
+    const direct = door.indexOf("if (oneDocket && after) return enterWorkPage(path, after);");
+    const rail = door.indexOf("enterProject(path, oneDocket ? mine : undefined);");
+    expect(press).toBeGreaterThan(-1);
+    expect(commit).toBeGreaterThan(press);
+    expect(guard).toBeGreaterThan(commit);
+    expect(direct).toBeGreaterThan(guard);
+    expect(rail).toBeGreaterThan(direct);
+    expect(door.indexOf("after?.();")).toBeGreaterThan(rail);
     expect(app).toContain("workEnterPort.set(onSelectProject)");
   });
 
   it("wraps the Chats and the Work Chats rows in their own kinds", () => {
-    expect(app).toContain('const onOpenChats = useCallback(() => changePlace("code", () => {');
-    expect(app).toContain('const onOpenWorkChats = useCallback(() => changePlace("work", () => {');
+    const places = readFileSync(join(__dirname, "../oneDocket/switch/places.ts"), "utf8");
+    const press = places.indexOf("const mine = frame ? choose() : undefined;");
+    const commit = places.indexOf("changePlace(kind, () => {");
+    const guard = places.indexOf('if (!stillChosen(mine, null, "")) return;');
+    expect(press).toBeGreaterThan(-1);
+    expect(commit).toBeGreaterThan(press);
+    expect(guard).toBeGreaterThan(commit);
+    expect(places.indexOf("shell.closeOverlays()")).toBeGreaterThan(guard);
+    expect(places.indexOf("enter(mine)")).toBeGreaterThan(guard);
+    expect(app).toContain('const onOpenChats = useCallback(() => changeChats(oneDocket, "code", (choice) => {');
+    expect(app).toContain('const onOpenWorkChats = useCallback(() => changeChats(oneDocket, "work", (choice) => {');
   });
 
   it("wraps a thread opened in another kind's place, seen or not, its view and page closing inside", () => {

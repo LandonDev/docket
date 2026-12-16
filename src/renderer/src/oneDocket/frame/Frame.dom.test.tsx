@@ -7,15 +7,16 @@ import { IDLE_STATUS, registry } from "../../lib/connection";
 import { HELLO } from "../../lib/connection/testing";
 import { sessionStore } from "../../lib/tcserver/store";
 import { workspaceStore } from "../../lib/tcserver/workspaces";
-import { choose, stillChosen, openWorkView, setWorkOn, workOpenPort, workSwitch, workViewNow } from "../../lib/workSwitch";
+import { choose, stillChosen, openWorkView, setWorkOn, workEnterPort, workOpenPort, workSwitch, workViewNow } from "../../lib/workSwitch";
 import { newTab } from "../../lib/layout";
 import * as scheme from "../../lib/placeScheme";
-import { changeChats, enterSavedView } from "../switch/places";
+import { changeChats, enterSavedView, enterWorkPage } from "../switch/places";
 import { placeState } from "../../lib/placeScheme";
 import { newSession } from "../../lib/session";
 import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from "../../stores/workspace";
 import { project, projectStore } from "../../stores/project";
 import { shell } from "../../stores/shell";
+import { goTo, openToday } from "../../work/today/open";
 import { Tasks } from "../../work/tasks/TasksView";
 import * as native from "../navigation/native";
 import { openNative, loadThreadOwner, hostOf, provisional } from "../navigation/native";
@@ -81,6 +82,7 @@ afterEach(() => {
   sessionStore.reset();
   shell.closeOverlays();
   workOpenPort.set(null);
+  workEnterPort.set(null);
   workSwitch.reset();
   workspaceStore.reset();
   vi.restoreAllMocks();
@@ -708,12 +710,47 @@ it("revalidates a provisional target on that link only, including a catalog refu
   expect(actions.enter).not.toHaveBeenCalled();
 });
 
-it("restores the rail's saved Work page directly whether or not its old thread is warm", () => {
-  expect(enterSavedView(job.path, job.id, { thread: "linked" })).toBe(false);
-  for (const id of ["linked", "cold"]) {
-    expect(enterSavedView(job.path, job.id, { view: "agenda", event: "meeting", thread: id })).toBe(true);
+it("restores the rail's saved thread behind its page without starting a draft or borrowing a different thread", () => {
+  const work = { id: job.id, environmentId: "box" };
+  const restore = vi.fn();
+  const spot = { view: "agenda", event: "meeting", thread: "linked" };
+  const landing = { id: "linked", environmentId: "box" };
+  expect(enterSavedView(job.path, work, { thread: "linked" }, landing, restore)).toBe(false);
+  for (const different of [null, { ...landing, id: "other" }, { ...landing, environmentId: "mac" }]) {
+    expect(enterSavedView(job.path, work, spot, different, restore)).toBe(true);
     expect(workViewNow()).toEqual({ workspaceId: job.id, view: "agenda", event: "meeting" });
     expect(workspaceTabsStore.getState().tabs).toHaveLength(0);
     openWorkView(null);
   }
+  expect(restore).not.toHaveBeenCalled();
+  expect(enterSavedView(job.path, work, spot, landing, restore)).toBe(true);
+  expect(restore).toHaveBeenCalledWith("linked", job.path, expect.any(Number), true);
+  const choice = restore.mock.calls[0]![2];
+  expect(stillChosen(choice, null, "")).toBe(true);
+  choose();
+  expect(stillChosen(choice, null, "")).toBe(false);
+});
+
+it("opens a task from Today in an empty job without creating a tab or replacing the existing draft", () => {
+  const original = newTab("unsent");
+  workspaceTabsStore.setState(initialWorkspaceTabsState([original], original.id), true);
+  sessionStore.reset();
+  project.setProjectCwd(repo.path);
+  workEnterPort.set((path, after) => enterWorkPage(path, after!));
+  openToday();
+  goTo({ path: job.path, workspaceId: job.id }, { view: "tasks", task: "t1" });
+  expect(projectStore.getState().projectCwd).toBe(job.path);
+  expect(workViewNow()).toEqual({ workspaceId: job.id, view: "tasks", task: "t1" });
+  expect(workspaceTabsStore.getState().tabs).toEqual([original]);
+  expect(workspaceTabsStore.getState().activeTabId).toBe(original.id);
+});
+
+it("uses only one Back to cancel a pending commit, then lets the next Back leave Overview", () => {
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  placeState.pending = () => {};
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.getByRole("region", { name: "Overview" })).toBeTruthy();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
 });

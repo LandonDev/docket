@@ -1,4 +1,4 @@
-import { changeChats, enterSavedView } from "./oneDocket/switch/places";
+import { changeChats, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
 import { FrameMount } from "./oneDocket/frame/Mount";
 import { useOneDocket } from "./oneDocket/switch";
@@ -1904,8 +1904,8 @@ export default function App() {
    *  blank chat takes the thread in place; any other tab still belongs to
    *  the workspace being left, so the thread gets a tab of its own. */
   const openLanding = useCallback(
-    async (sessionId: string, cwd: string, choice?: number) => {
-      if (focusOpenSession(sessionId)) return;
+    async (sessionId: string, cwd: string, choice?: number, behind = false) => {
+      if (focusOpenSession(sessionId, { behind })) return;
       // The first frame never waits: a thread the rail knows takes its tab in this task (the door's own commit).
       const held = heldSession(sessionId);
       const session = held ?? (await ensureOpenSession(sessionId));
@@ -1913,14 +1913,14 @@ export default function App() {
       // An answer that comes after he went elsewhere takes nothing: the later place wins.
       if (choice !== undefined && !stillChosen(choice, null, "")) return;
       if (!held && normalizeProjectPath(projectStore.getState().projectCwd) !== normalizeProjectPath(cwd)) return;
-      if (focusOpenSession(sessionId)) return;
+      if (focusOpenSession(sessionId, { behind })) return;
       const tab = currentActiveTab();
       const lone =
         !!tab &&
         leafIds(tab.layout).length === 1 &&
         tab.editorPanes.length === 0 &&
         tab.terminalPanes.length === 0;
-      if (lone && replaceBlankPaneWithSession(session)) return;
+      if (!behind && lone && replaceBlankPaneWithSession(session)) return;
       const next = newTab(session.id);
       appendTab(next, cwd);
       setActiveTabId(next.id);
@@ -2268,11 +2268,11 @@ export default function App() {
       // A Work workspace comes back where he left it (lib/workReturn.ts): its thread, if still there, wins the landing rule.
       const work = workspaceByPath(workspaceStore.getSnapshot().workspaces, normalized);
       const spot = work?.kind === "work" ? returnOf(work.id) : {};
-      if (choice !== undefined && work && enterSavedView(normalized, work.id, spot)) return;
       // The one landing rule, else the workspace's own draft.
-      const landing = landingOf({ workspacePath: normalized }, sessionStore.metas(), workspaceStore.getSnapshot(), seenNow(), spot.thread)?.id;
+      const landing = landingOf({ workspacePath: normalized }, sessionStore.metas(), workspaceStore.getSnapshot(), seenNow(), spot.thread);
+      if (choice !== undefined && work && enterSavedView(normalized, work, spot, landing, openLanding)) return;
       project.enterWorkspace(normalized);
-      if (landing) void openLanding(landing, normalized, choice);
+      if (landing) void openLanding(landing.id, normalized, choice);
       else openProjectDraft({ cwd: normalized }, { placement: "tab" });
       // After the landing: opening its tab leaves any view.
       if (work && spot.view) openWorkView({ workspaceId: work.id, view: spot.view, ...(spot.event ? { event: spot.event } : {}) });
@@ -2288,6 +2288,7 @@ export default function App() {
       // and `after` (a page's own view, workEnterPort) with it, so nothing the entry writes can land over it.
       changePlace(placeKind(normalizeProjectPath(path), workspaceStore.getSnapshot()), () => {
         if (oneDocket && !stillChosen(mine, null, "")) return;
+        if (oneDocket && after) return enterWorkPage(path, after);
         enterProject(path, oneDocket ? mine : undefined);
         after?.();
       });

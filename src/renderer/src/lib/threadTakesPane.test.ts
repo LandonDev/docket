@@ -18,9 +18,9 @@ const body = (name: string): string => {
 describe("a thread or a draft he opens takes the pane", () => {
   it("the history opener clears the Work view once its open still holds, and claims his choice at the press", () => {
     const opener = body("onSelectHistorySession");
-    expect(opener).toMatch(/const mine = o\.behind \? null : choose\(\)/);
+    expect(opener).toContain("const mine = o.behind ? null : (o.frameChoice ?? choose());");
     // The Work view and a page over the threads leave when the thread takes the pane, never at the press.
-    expect(opener).toMatch(/if \(!o\.behind\) \{\s*openWorkView\(null\);\s*shell\.closeOverlays\(\);\s*\}\s*selectWorkspaceOfSession/);
+    expect(opener).toMatch(/if \(!o\.behind\) \{\s*showNavigation\(false\);\s*openWorkView\(null\);\s*shell\.closeOverlays\(\);\s*\}\s*selectWorkspaceOfSession/);
     expect(opener.indexOf("shell.closeOverlays()")).toBeGreaterThan(opener.indexOf("await ensureOpenSession"));
     expect(opener.indexOf("openWorkView(null)")).toBeGreaterThan(opener.indexOf('stillChosen(mine, null, "")'));
   });

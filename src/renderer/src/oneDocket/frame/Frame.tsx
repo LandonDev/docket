@@ -73,6 +73,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   const [visited, visit] = useState(false);
   const [returnTo, remember] = useState<string | null>(null);
   const transition = useRef<typeof placeState.pending>(null);
+  const cancelled = useRef<typeof placeState.pending>(null);
   const pending = useRef<ReturnType<typeof pendingVisit>>(null);
   const [previewed, preview] = useState<ThreadRef | null>(null);
   const focus = useRef<HTMLElement | null>(null);
@@ -202,17 +203,21 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   }, [showNavigation]);
 
   function stopOpening() {
-    if (lookup.current !== null && stillChosen(lookup.current, null, "")) choose();
+    if (lookup.current !== null && stillChosen(lookup.current, null, "")) {
+      choose();
+      cancelled.current = placeState.pending;
+    }
     cancelLookup();
     pending.current = null;
     remember(null);
   }
   const intercept = () => {
     if (lookup.current !== null) stopOpening();
-    else if (placeState.pending && (covered || transition.current === placeState.pending)) {
+    else if (placeState.pending && cancelled.current !== placeState.pending && (covered || transition.current === placeState.pending)) {
       // Back cancels the outstanding change. Keep the page over the old pane
       // until another Back actually asks to see it.
       choose();
+      cancelled.current = placeState.pending;
       transition.current = null;
       pending.current = null;
     } else if (failure) clearFailure();

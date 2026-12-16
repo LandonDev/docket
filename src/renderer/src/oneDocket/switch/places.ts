@@ -1,5 +1,7 @@
 import { changePlace } from "../../lib/placeScheme";
 import { choose, openWorkView, stillChosen } from "../../lib/workSwitch";
+import type { SessionMeta, WorkspaceMeta } from "../../lib/tcserver/types";
+import { normalizeProjectPath } from "../../lib/recents";
 import { project } from "../../stores/project";
 import type { WorkSpot } from "../../lib/workReturn";
 import { shell } from "../../stores/shell";
@@ -22,10 +24,28 @@ export function changeChats(frame: boolean, kind: "code" | "work", enter: (choic
   });
 }
 
-/** Entering a saved Work page needs no intermediate thread or starter draft. */
-export function enterSavedView(path: string, workspaceId: string, spot: WorkSpot) {
+/** Today, search and native history supply the destination. The job's default
+ * thread, page and draft must not open on the way there. */
+export function enterWorkPage(path: string, open: () => void) {
+  shell.closeOverlays();
+  project.enterWorkspace(normalizeProjectPath(path));
+  open();
+}
+
+/** A rail visit can restore both the saved page and the exact thread under it.
+ * Take the choice after opening the page, which itself changes the choice. */
+export function enterSavedView(
+  path: string,
+  workspace: Pick<WorkspaceMeta, "id" | "environmentId">,
+  spot: WorkSpot,
+  landing: Pick<SessionMeta, "id" | "environmentId"> | null,
+  restore: (id: string, cwd: string, choice: number, behind: boolean) => void,
+) {
   if (!spot.view) return false;
   project.enterWorkspace(path);
-  openWorkView({ workspaceId, view: spot.view, ...(spot.event ? { event: spot.event } : {}) });
+  openWorkView({ workspaceId: workspace.id, view: spot.view, ...(spot.event ? { event: spot.event } : {}) });
+  if (landing && landing.id === spot.thread && landing.environmentId === workspace.environmentId) {
+    restore(landing.id, path, choose(), true);
+  }
   return true;
 }
