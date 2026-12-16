@@ -1,7 +1,6 @@
-import { foreignWorkPane } from "../switch/workPane";
+import { foreignWorkPane, localEditor } from "../switch/workPane";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useEnvironmentStatuses } from "../../lib/connection";
-import { focusedFileTab } from "../../lib/layout";
 import { useSessionShells } from "../../lib/tcserver/store";
 import { useWorkspaceCatalog, workspaceByPath, workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
 import { useWorkHosts, useWorkView } from "../../lib/workSwitch";
@@ -112,7 +111,7 @@ export function usePlaces(catalog?: CatalogSnapshot) {
         .filter((s) => s.environmentId === current.environmentId && workspaceIdOf(s, projects, workspaces) === current.id)
         .map((s) => s.id),
     );
-    const open = tabs.filter((t) => here.has(t.focusedId) || focusedFileTab(t)?.cwd === current.path);
+    const open = tabs.filter((t) => here.has(t.focusedId) || localEditor(t, current, native));
     if (!open.includes(active)) return;
     places.remember({
       ...w,
@@ -122,6 +121,6 @@ export function usePlaces(catalog?: CatalogSnapshot) {
       tabs: open.map((t) => t.id),
       paneId: active.focusedId,
     });
-  }, [places, current, statuses, host, projects, workspaces, selected, tabs, activeId, active, sessions, session, utility, view]);
+  }, [places, current, native, statuses, host, projects, workspaces, selected, tabs, activeId, active, sessions, session, utility, view]);
   return { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, route, places, index };
 }

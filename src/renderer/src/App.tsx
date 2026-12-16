@@ -659,8 +659,10 @@ export default function App() {
   // Opting in can find an already open legacy Work page over a foreign
   // pane. Apply the same rule as an ordinary workspace change.
   useLayoutEffect(() => {
-    if (oneDocket && emptyJob && activeTabId) parkForeignWorkPane(projectStore.getState().projectCwd);
-  }, [oneDocket, emptyJob, activeTabId]);
+    if (oneDocket && (emptyJob || !selectedPane.active) && activeTabId) {
+      parkForeignWorkPane(projectStore.getState().projectCwd);
+    }
+  }, [oneDocket, emptyJob, activeTabId, selectedPane.active, projectCwd]);
   const activeTab = emptyJob ? undefined : selectedPane.activeTab;
   const active = emptyJob ? undefined : selectedPane.active;
   // The window's title: the page that covers it, else the focused pane and its project.

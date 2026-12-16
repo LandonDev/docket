@@ -853,6 +853,71 @@ it.each([true, false])("keeps the active composer when filing into another job w
   }
 });
 
+it.each(["box", "mac"])("reopens only a retained draft from the chosen computer (owner %s)", async environmentId => {
+  const { draftPicks, projectDrafts } = await import("../../lib/projectDrafts");
+  const held = { ...newSession(environmentId, "codex", job.path, undefined, undefined, { workspaceId: job.id }), id: "retained" };
+  sessionStore.mutate([held]);
+  sessionStore.mutate([]);
+  projectDrafts.put("loose:job#draft:retained", { ...draftPicks(held), segments: [{ text: "keep" }], attachments: [] });
+  try {
+    expect(sessionStore.get(held.id)).toBeDefined();
+    expect(sessionStore.isOpen(held.id)).toBe(false);
+    openNative({ version: 1, kind: "workspace", target }, actions, null, () => ({ ...target, threadId: held.id }));
+    expect(sessionStore.isOpen(held.id)).toBe(environmentId === "box");
+    if (environmentId === "box") expect(actions.restore).toHaveBeenCalledWith(held.id, job.path, expect.any(Number), false);
+    else expect(actions.restore).not.toHaveBeenCalled();
+  } finally {
+    projectDrafts.clear("loose:job#draft:retained");
+  }
+});
+
+it.each([true, false])("returns to the moved draft after switching away and relaunching (under page %s)", async underPage => {
+  const { draftKeyOf, draftPicks, projectDrafts } = await import("../../lib/projectDrafts");
+  const { collectWorkspaceSnapshot, hydrateWorkspaceSnapshot } = await import("../../lib/workspaceSnapshot");
+  const { createPlaces } = await import("../navigation/routes");
+  const { installProjectDraftWriter } = await import("../../stores/subscriptions");
+  const { setEnabled } = await import("../switch");
+  setEnabled(true);
+  const draft = { ...newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id }), id: "moving" };
+  const other = { ...draft, cwd: job.path, workspaceId: job.id, id: "other" };
+  const away = { ...draft, id: "away" };
+  const tabs = [draft, other, away].map(s => newTab(s.id));
+  project.setProjectCwd(repo.path);
+  sessionStore.mutate([draft, other, away]);
+  workspaceTabsStore.setState(initialWorkspaceTabsState(tabs, tabs[0]!.id), true);
+  projectDrafts.put("loose:repo", { ...draftPicks(draft), segments: [{ text: "moved text" }], attachments: [] });
+  projectDrafts.put("loose:job", { ...draftPicks(other), segments: [{ text: "prior text" }], attachments: [] });
+  const stop = installProjectDraftWriter();
+  try {
+    expect(fileWorkDraft(draft.id, { workspaceId: job.id, projectId: null, cwd: job.path, environmentId: "box" })).toBe(true);
+    await Promise.resolve();
+    const memory = renderHook(() => usePlaces());
+    if (underPage) act(() => openWorkView({ workspaceId: job.id, view: "tasks" }));
+    expect(memory.result.current.places.get(target)?.threadId).toBe(draft.id);
+    memory.unmount();
+    openWorkView(null);
+    project.setProjectCwd(repo.path);
+    workspace.setActiveTabId(tabs[2]!.id);
+    const snap = collectWorkspaceSnapshot(tabs, sessionStore.getSnapshot(), tabs[2]!.id, repo.path);
+    const restored = hydrateWorkspaceSnapshot(snap, new Map(), undefined, {
+      keyOf: s => draftKeyOf(s, workspaceStore.getSnapshot()),
+    })!;
+    sessionStore.reset();
+    sessionStore.mutate(restored.sessions);
+    workspaceTabsStore.setState(initialWorkspaceTabsState(restored.tabs, restored.activeTabId), true);
+    expect(sessionStore.get(draft.id)).toBeUndefined();
+    expect(openNative({ version: 1, kind: "workspace", target }, actions, null, createPlaces().get)).toBeNull();
+    expect(actions.restore).toHaveBeenCalledWith(draft.id, job.path, expect.any(Number), underPage);
+    expect(sessionStore.get(draft.id)?.workspaceId).toBe(job.id);
+    expect(workViewNow()?.view).toBe(underPage ? "tasks" : undefined);
+    expect(projectDrafts.get("loose:job#draft:moving")?.segments).toEqual([{ text: "moved text" }]);
+    expect(projectDrafts.get("loose:job")?.segments).toEqual([{ text: "prior text" }]);
+  } finally {
+    stop();
+    for (const key of ["loose:repo", "loose:job", "loose:job#draft:moving"]) projectDrafts.clear(key);
+  }
+});
+
 it("keeps the job’s editor behind its page and parks an editor from another workspace", async () => {
   const { openFileInWorkspace } = await import("../../stores/workspaceActions");
   const { setEnabled } = await import("../switch");

@@ -4,7 +4,7 @@ import { isWebMode } from "../../lib/native";
 import { registry, type EnvironmentStatus } from "../../lib/connection";
 import { changePlace } from "../../lib/placeScheme";
 import { landingOf, seenNow } from "../../lib/projectLanding";
-import { projectDrafts, draftKeyOf } from "../../lib/projectDrafts";
+import { projectDrafts, draftKeyOf, isDockDraftKey, sessionFromDraft } from "../../lib/projectDrafts";
 import { normalizeProjectPath } from "../../lib/recents";
 import { sessionStore } from "../../lib/tcserver/store";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
@@ -195,11 +195,38 @@ export function openNative(
   };
   const remembered = last?.threadId ?? spot?.thread;
   const session = remembered && (sessionStore.metaOf(remembered) ?? sessionStore.getSnapshot().find((s) => s.id === remembered));
+  // A move into a job that already had a draft keeps a separate record.
+  // The native snapshot may drop its tab on relaunch. Recover only that
+  // exact unsent record, checking its owner again when the transition lands.
+  const savedDraft = () => {
+    if (!remembered || session || sessionStore.metaOf(remembered)) return;
+    const key = projectDrafts.keyOfDraft(remembered);
+    if (!key || isDockDraftKey(key)) return;
+    const record = projectDrafts.get(key);
+    if (!record || record.id !== remembered || record.workspaceId !== w.id || record.environmentId !== env) return;
+    const now = workspaceStore.getSnapshot();
+    const owner = workspaceByPath(now.workspaces, w.path);
+    if (owner?.id !== w.id || owner.environmentId !== env) return;
+    if (record.projectId && !now.projects.some(p => p.id === record.projectId && p.workspaceId === w.id && p.environmentId === env && !p.archived)) return;
+    return record;
+  };
+  const restoreDraft = (behind: boolean) => {
+    const draft = savedDraft();
+    if (!draft) return false;
+    const live = sessionStore.get(draft.id);
+    if (live && (!sessionStore.isDraft(draft.id) || !belongs(live))) return false;
+    if (!behind) openWorkView(null);
+    project.selectProject(draft.projectId);
+    if (!sessionStore.isOpen(draft.id)) sessionStore.mutate(prev => [...prev, live ?? sessionFromDraft(draft, null)]);
+    actions.restore(draft.id, w.path, choose(), behind);
+    return true;
+  };
   if (page && allowedPage(w, page.view)) {
     enter(() => {
       openWorkView({ workspaceId: w.id, ...page, view: WORK_VIEWS[page.view as WorkViewId].id });
       // A workspace return restores the saved pane behind its page. A direct
       // page visit can reuse an open tab but never starts a thread or draft.
+      if (route.kind === "workspace" && restoreDraft(true)) return;
       const saved = route.kind === "workspace" && session && !session.parentId && belongs(session);
       reuseWorkPane(w, actions.restore, saved ? session.id : undefined);
     });
@@ -216,6 +243,10 @@ export function openNative(
     openHere(session.id);
     return null;
   }
+  if (savedDraft()) {
+    enter(() => restoreDraft(false));
+    return null;
+  }
   const tab = last?.tabId && workspaceTabsStore.getState().tabs.find((tab) => tab.id === last.tabId && tab.focusedId === last.paneId);
   if (tab && localEditor(tab, w, catalog)) {
     enter(() => actions.activateTab(tab.id));
@@ -223,17 +254,6 @@ export function openNative(
   }
   const projectId = explicit === undefined ? (last?.projectId && liveProject(last.projectId) ? last.projectId : null) : explicit;
   const draft = projectDrafts.get(draftKeyOf({ workspaceId: w.id, environmentId: env, projectId }, catalog));
-  if (
-    remembered &&
-    draft?.id === remembered &&
-    draft.environmentId === env &&
-    draft.workspaceId === w.id &&
-    draft.projectId === projectId &&
-    !sessionStore.metaOf(remembered)
-  ) {
-    enter(() => actions.draft(projectId));
-    return null;
-  }
   // landingOf normally follows linked paths. A copy chosen by name must stay on that host.
   if (explicit !== undefined || w.linkId) {
     const landing = landingOf(
