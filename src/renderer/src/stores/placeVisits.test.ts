@@ -188,3 +188,14 @@ it("keeps the original Forward trail when Retry finishes a refused Back to a Wor
   expect(await placeVisits.step("forward", restore)).toBe(true);
   expect(where().page).toBe("today");
 });
+
+it.each(["sector", "computer"])("skips a stale view when a job changes %s", async change => {
+  placeVisitsStore.setState({ entries: [
+    { kind: "page", page: "today" },
+    { kind: "view", view: { view: "tasks", workspaceId: "w1" },
+      environmentId: change === "computer" ? "other" : "local", sector: change === "sector" ? "other" : null },
+    { kind: "tab", tabId: "t1" },
+  ], cursor: 2, restoring: null }, true);
+  expect(await placeVisits.step("back", restore)).toBe(true);
+  expect(where().page).toBe("today");
+});

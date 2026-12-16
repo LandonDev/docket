@@ -1,3 +1,4 @@
+import { enabled as oneDocketEnabled } from "../../oneDocket/switch";
 import { useEffect, useSyncExternalStore } from "react";
 import { normalizeProjectPath } from "../recents";
 import { aliasKeys } from "../linkedRail";
@@ -361,13 +362,21 @@ class WorkspaceStore {
 
   /** Replace one environment's slice of the lists; the other hosts' rows stay. */
   private merge(environmentId: string, workspaces?: WorkspaceMeta[], projects?: ProjectMeta[]): void {
+    // Native path readers use the first matching computer. Refresh its
+    // slice in place so a passive push cannot select a different copy.
+    const stable = oneDocketEnabled();
+    function replace<T extends { environmentId: string }>(before: T[], fresh: T[]) {
+      const others = before.filter(row => row.environmentId !== environmentId);
+      const start = stable ? before.findIndex(row => row.environmentId === environmentId) : -1;
+      return start < 0 ? [...others, ...fresh] : [...others.slice(0, start), ...fresh, ...others.slice(start)];
+    }
     this.set({
       ...this.state,
       ...(workspaces
-        ? { workspaces: [...this.state.workspaces.filter((w) => w.environmentId !== environmentId), ...workspaces] }
+        ? { workspaces: replace(this.state.workspaces, workspaces) }
         : {}),
       ...(projects
-        ? { projects: [...this.state.projects.filter((p) => p.environmentId !== environmentId), ...projects] }
+        ? { projects: replace(this.state.projects, projects) }
         : {}),
       loaded: true,
     });

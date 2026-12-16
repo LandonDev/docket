@@ -1600,3 +1600,77 @@ it.each(["B", undefined])("lets the native Tasks selection replace a consumed li
   expect(workViewNow()?.task).toBe(selected);
   forgetReturnWindow(true);
 });
+
+it.each([repo, job])("keeps the active computer when refreshing $path behind another copy", async row => {
+  const { setEnabled } = await import("../switch");
+  setEnabled(true);
+  project.setProjectCwd(row.path);
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [{ ...row, id: "second" }], projects: [] }]);
+  const session = newSession("box", "codex", row.path, undefined, undefined, { workspaceId: row.id });
+  sessionStore.mutate([session]);
+  const tab = newTab(session.id);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  const places = renderHook(() => usePlaces());
+  const before = places.result.current.route;
+  expect(before.kind).toBe("thread");
+  act(() => workspaceStore.hydrate([{ environmentId: "box", workspaces: [job, repo], projects: [] }]));
+  expect(places.result.current.route).toEqual(before);
+  expect(places.result.current.current?.environmentId).toBe("box");
+  expect(foreignWorkPane(row.path, session, workspaceStore.getSnapshot())).toBe(false);
+});
+
+it.each(["mac", "box"])("rejects duplicate Work IDs even on different paths on %s", host => {
+  setWorkOn("mac", true);
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [{ ...job, path: "/mac", sector: "other" }], projects: [] }]);
+  const route = { version: 1, kind: "page", target: { ...target, host }, page: { view: "tasks" } } as const;
+  project.setProjectCwd(repo.path);
+  expect(openNative(route, actions, null, () => undefined)).toBeTruthy();
+  expect(workViewNow()).toBeNull();
+  expect(projectStore.getState().projectCwd).toBe(repo.path);
+});
+
+it.each(["sector", "computer"])("does not read or merge a previous job's task across a changed %s", async change => {
+  const { setEnabled } = await import("../switch");
+  const { keepPlace, keptPlace } = await import("../../work/shell/place");
+  const { keepReturn, forgetReturnWindow, returnOf } = await import("../../work/shell/returnRecord");
+  forgetReturnWindow(true);
+  setEnabled(true);
+  keepReturn(job.id, { environmentId: "box", sector: job.sector, view: "tasks", places: { tasks: { task: "old" } } });
+  const next = { ...job, sector: change === "sector" ? "other" : job.sector };
+  const environmentId = change === "sector" ? "box" : "mac";
+  workspaceStore.reset();
+  workspaceStore.hydrate([{ environmentId, workspaces: [next], projects: [] }]);
+  expect(keptPlace(job.id, "tasks", { task: "string" })).toEqual({});
+  keepReturn(job.id, { environmentId, sector: next.sector, view: "agenda" });
+  keepPlace(job.id, "agenda", { view: "week" });
+  expect(returnOf(job.id).places).toEqual({ agenda: { view: "week" } });
+  forgetReturnWindow(true);
+});
+
+it("updates the native Tasks visit after a new selection so Back restores the latest task", async () => {
+  const { setEnabled } = await import("../switch");
+  const { keepPlace } = await import("../../work/shell/place");
+  const { placeVisits, placeVisitsStore, restorePlace } = await import("../../stores/placeVisits");
+  const { forgetReturnWindow } = await import("../../work/shell/returnRecord");
+  setEnabled(true);
+  forgetReturnWindow(true);
+  placeVisits.reset();
+  try {
+    openWorkView({ workspaceId: job.id, view: "tasks", task: "A" });
+    placeVisits.record();
+    openWorkView({ workspaceId: job.id, view: "tasks" });
+    keepPlace(job.id, "tasks", { task: "A", byId: true });
+    keepPlace(job.id, "tasks", { task: undefined });
+    keepPlace(job.id, "tasks", { task: "B" });
+    const tab = newTab("linked");
+    workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+    openWorkView(null);
+    placeVisits.record();
+    expect(placeVisitsStore.getState().entries).toHaveLength(2);
+    expect(await placeVisits.step("back", p => restorePlace(p, actions.activateTab))).toBe(true);
+    expect(workViewNow()?.task).toBe("B");
+  } finally {
+    placeVisits.reset();
+    forgetReturnWindow(true);
+  }
+});

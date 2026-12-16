@@ -47,8 +47,7 @@ export function returnWindow(): string {
 export const returnOf = (workspaceId: string): WorkSpot => windowSpots(returnWindow())[workspaceId] ?? {};
 
 /** An old window can name a job ID that now belongs to a different computer or sector. */
-export function returnFor(workspace: { id: string; environmentId: string; sector?: string | null }): WorkSpot {
-  const spot = returnOf(workspace.id);
+export function returnFor(workspace: { id: string; environmentId: string; sector?: string | null }, spot = returnOf(workspace.id)): WorkSpot {
   if (spot.environmentId !== undefined && spot.environmentId !== workspace.environmentId) return {};
   if (spot.sector !== undefined && spot.sector !== (workspace.sector ?? null)) return {};
   return spot;

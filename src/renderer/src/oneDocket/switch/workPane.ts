@@ -28,8 +28,6 @@ export function threadWorkspace(session: Owner, catalog: WorkspaceCatalog) {
   if (!id || id === WORK_CHATS) return session.projectId || session.workspaceId ? null : undefined;
   const w = catalog.workspaces.find(row => row.id === id && row.environmentId === session.environmentId);
   if (!w || !ownsPane(w, session, catalog, true) || !currentCopy(w, catalog)) return null;
-  // A native follow looks up filed workspaces by ID as well as by path.
-  if (catalog.workspaces.some(row => row.id === w.id && row.environmentId !== w.environmentId)) return null;
   return w;
 }
 
@@ -62,6 +60,8 @@ export function entryWorkspace(catalog: WorkspaceCatalog, path: string, owner?: 
 
 /** Path-based native controls can address only the copy that owns that path. */
 export function currentCopy(selected: WorkspaceMeta, catalog: WorkspaceCatalog) {
+  // Work pages and filed threads also look up the workspace by ID alone.
+  if (catalog.workspaces.some(w => w.id === selected.id && w.environmentId !== selected.environmentId)) return;
   const w = workspaceByPath(catalog.workspaces, selected.path);
   return catalog.loaded && w && w.id === selected.id && w.environmentId === selected.environmentId &&
     w.kind === selected.kind && w.linkId === selected.linkId && w.sector === selected.sector ? w : undefined;

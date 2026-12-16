@@ -1,5 +1,6 @@
 import { enabled as oneDocketEnabled } from "../../oneDocket/switch";
 import { choose, workViewNow } from "../../lib/workSwitch";
+import { selectTaskVisit } from "../../stores/placeVisits";
 import { keepReturn, returnOf } from "./returnRecord";
 
 type Field = "string" | "boolean" | "number";
@@ -24,10 +25,13 @@ export function keptPlace<T>(workspaceId: string, key: string, shape: { [K in ke
 export function keepPlace(workspaceId: string, key: string, place: Record<string, unknown> | undefined): void {
   // A list pick opens a sheet inside Tasks without changing the page.
   // Repainting the same sheet or consuming a link is not another choice.
-  if (key === "tasks" && place?.task && !place.byId && oneDocketEnabled()) {
+  if (key === "tasks" && typeof place?.task === "string" && !place.byId && oneDocketEnabled()) {
     const view = workViewNow();
     if (view?.workspaceId === workspaceId && view.view === key &&
-        keptPlace<{ task: string }>(workspaceId, key, { task: "string" }).task !== place.task) choose();
+        keptPlace<{ task: string }>(workspaceId, key, { task: "string" }).task !== place.task) {
+      choose();
+      selectTaskVisit(workspaceId, place.task);
+    }
   }
   keepReturn(workspaceId, { places: { [key]: place } });
 }
