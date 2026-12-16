@@ -650,7 +650,10 @@ const LOADING = { status: "loading" } as const;
  * One reader of one query on one client: what it reads now (the live result, else the kept one, else loading), one
  * object for as long as that does not change.
  */
-function queryReader<T>(client: ConvexReactClient | null, name: string, argsKey: string, cacheKey: string | null, failure: string | null, holdOn: string | null) {
+function queryReader<T>(client: ConvexReactClient | null, name: string, argsKey: string, cacheKey: string | null, failure: string | null, holdOn: string | null): {
+  get(): LifeosQuery<T>;
+  subscribe(fn: Listener): () => void;
+} {
   const watch = client && failure === null ? client.watchQuery(makeFunctionReference<"query">(name), JSON.parse(argsKey) as Record<string, unknown>) : null;
   let last: LifeosQuery<T> = LOADING;
   const same = (next: LifeosQuery<T>): LifeosQuery<T> => {
@@ -726,6 +729,43 @@ export function useLifeosQuery<T>(session: LifeosSession, name: string, args: Re
   // A layout effect: the region reads busy in the same frame the kept rows first paint.
   useLayoutEffect(() => (keptPaint && scope ? scope.add() : undefined), [keptPaint, scope]);
   return result;
+}
+
+/** Observe only a sector session Work already opened. This read neither opens a
+ * session nor keeps one alive. A client cannot supply rows for a second owner. */
+const projectOwners = new WeakMap<ConvexReactClient, string>();
+export function observeSectorProjects(environmentId: string, sector: string, changed: (ownerId: string | null, rows: unknown) => void): () => void {
+  let current: ConvexReactClient | null = null;
+  let unsubscribe: (() => void) | undefined;
+  const sync = (): void => {
+    const status = statuses.get(environmentId)?.lifeos;
+    const owner = status?.state === "connected" ? status.ownerId : null;
+    const session = sessions.get(keyOf(environmentId, sector));
+    const client = owner && session?.environmentId === environmentId && session.sector === sector ? session.client : null;
+    if (client && owner && !projectOwners.has(client)) projectOwners.set(client, owner);
+    const active = client && projectOwners.get(client) === owner ? client : null;
+    if (active === current) return;
+    unsubscribe?.();
+    current = active;
+    if (!active) return changed(null, []);
+    const query = queryReader<unknown>(active, "projects:list", JSON.stringify({ sector }), null, null, null);
+    const read = (): void => {
+      if (active !== current) return;
+      const result = query.get();
+      changed(owner, result.status === "ready" ? result.value : []);
+    };
+    unsubscribe = query.subscribe(read);
+    read();
+  };
+  statusListeners.add(sync);
+  sessionListeners.add(sync);
+  sync();
+  return () => {
+    current = null;
+    statusListeners.delete(sync);
+    sessionListeners.delete(sync);
+    unsubscribe?.();
+  };
 }
 
 /** Test seam. */
