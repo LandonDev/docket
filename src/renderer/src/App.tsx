@@ -927,7 +927,7 @@ export default function App() {
   );
 
   const onSelectHistorySessionRef = useRef<
-    ((sessionId: string, seq?: number, o?: { behind?: boolean }) => Promise<void>) | null
+    ((sessionId: string, seq?: number, o?: { behind?: boolean; frameChoice?: number }) => Promise<void>) | null
   >(null);
   /** Card click: select the project and bring its latest open tab forward. */
   const onSelectProjectCard = useCallback(
@@ -1760,7 +1760,7 @@ export default function App() {
      * `behind`: the app fills the pane under what is on screen (a neighbour after an archive or a delete): not his
      * choice, so no older door is cancelled and a Work view over the pane stays up.
      */
-    async (sessionId: string, seq?: number, o: { behind?: boolean } = {}) => {
+    async (sessionId: string, seq?: number, o: { behind?: boolean; frameChoice?: number } = {}) => {
       // A search hit's row: the transcript picks the request up once its
       // history holds that seq (lib/transcriptJump.ts), whether the thread is
       // already on screen or opens below.
@@ -1768,7 +1768,7 @@ export default function App() {
       openStamps.press(sessionId);
       // A thread he picks (the column, the rail, a list) is his latest choice, as a Work view is (lib/workSwitch.ts);
       // one that waits on its transcript opens only if nothing was chosen meanwhile.
-      const mine = o.behind ? null : choose();
+      const mine = o.behind ? null : (o.frameChoice ?? choose());
       if (seq !== undefined) requestTranscriptJump(sessionId, seq);
       // A thread in a place of the other kind: its tab, its place and their theme in one picture (lib/placeScheme.ts).
       const held = sessionStore.getSnapshot().find((entry) => entry.id === sessionId);
@@ -1784,7 +1784,8 @@ export default function App() {
       // pane of its own (an older split) was focused above. Skip the async microtask for non-Work-child clicks.
       const targetMeta = sessionStore.metaOf(sessionId);
       if (targetMeta?.scope === "work" && targetMeta.parentId) {
-        if (await openWorkChild(sessionId, (root) => onSelectHistorySessionRef.current?.(root, undefined, o))) return;
+        if (await openWorkChild(sessionId, (root) => onSelectHistorySessionRef.current?.(root, undefined, o),
+          o.frameChoice === undefined ? undefined : () => stillChosen(o.frameChoice!, null, ""))) return;
       }
       // On screen from the click: start fetching synchronously before React mounts the pane so the network RTT
       // overlaps with tab creation and pane render.
@@ -3759,7 +3760,7 @@ export default function App() {
       {oneDocket ? (
         <FrameMount
           actions={{
-            enter: onSelectProject, thread: onSelectHistorySession, draft: (id) => onNewChat(id, true), chats: onOpenChats,
+            enter: onSelectProject, thread: (id, seq) => onSelectHistorySession(id, seq, { frameChoice: choose() }), draft: (id) => onNewChat(id, true), chats: onOpenChats,
             workChats: onOpenWorkChats, back: nativeBack, newThread: onNew, activateTab,
           }}
           nativeOverlay={!!(accountsPage || prototypesView || filePickerOpen || symbolPickerOpen || workSearch)}
@@ -3914,7 +3915,7 @@ export default function App() {
                       tabId={tab.id}
                       // Live under a Work view too, parked by CSS alone: hidden panes freeze, and the way back would
                       // re-render everything they missed.
-                      visible={tab.id === shownTabId && !(oneDocket && (overview || navigationOpen))}
+                      visible={tab.id === shownTabId}
                       onFocus={onFocusPane}
                       onClose={onClosePane}
                       onSelectFile={onSelectFileSurface}

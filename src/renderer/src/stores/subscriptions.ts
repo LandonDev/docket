@@ -19,7 +19,7 @@ import { draftPicks, projectDrafts, projectDraftsStore } from "../lib/projectDra
 import { looksLikeProject } from "../lib/recents";
 import { replaceProjectHistory } from "../lib/sessionHistory";
 import { installHostMarks, markSessionSeen, pruneLastSeen } from "../lib/sessionSeen";
-import { mayMarkRevealRead, onRevealReadChange } from "../lib/revealRead";
+import { mayMarkRevealRead, onRevealHoldChange } from "../lib/revealRead";
 import { createReadMarks } from "../lib/readMarks";
 import { focusSignal } from "../lib/tcserver/commands";
 import {
@@ -319,7 +319,7 @@ export function installActiveSessionSync(): Teardown {
   const scheduled = afterWrites(sync);
   return teardownAll([
     onCoverChange(syncFocus),
-    onRevealReadChange(() => markId(focusedId)),
+    onRevealHoldChange(() => markId(focusedId)),
     workspaceTabsStore.subscribe(scheduled),
     sessionStore.subscribe(scheduled),
     sessionStore.onMetaChange(scheduled),
@@ -569,24 +569,31 @@ export function installDraftTabSweep(): Teardown {
 export function installReadMarks(): Teardown {
   // FocusSignal flushes in a microtask. On an A → cover → B visit the signal may
   // still point at A when the cover leaves. Let B's own focus event resume marks.
-  const coverChanged = (listener: () => void) => onCoverChange(() => {
-    if (frameCovered()) return listener();
-    const root = currentActiveSession()?.id;
-    const destination = root && (subagentPort.shownOf(root)?.id ?? root);
-    const shown = shellStore.getState();
-    if (workViewNow() || anyViewOpen(shown) || shown.settingsOpen) return;
-    if (destination && (focusSignal.attended() ?? focusSignal.shown()) === destination) listener();
-  });
+  const coverChanged = (listener: () => void) => {
+    const sync = () => {
+      if (frameCovered()) {
+        focusSignal.cover(true);
+        return listener();
+      }
+      const shown = shellStore.getState();
+      const root = workViewNow() || anyViewOpen(shown) || shown.settingsOpen ? undefined : currentActiveSession()?.id;
+      const destination = root && (subagentPort.shownOf(root)?.id ?? root);
+      focusSignal.cover(false, destination);
+      if (destination && (focusSignal.attended() ?? focusSignal.shown()) === destination) listener();
+    };
+    if (frameCovered()) sync();
+    return onCoverChange(sync);
+  };
   const marks = createReadMarks({
     metas: () => sessionStore.metas(),
     metaOf: (id) => sessionStore.metaOf(id),
     environmentOf: (id) => sessionStore.environmentOf(id),
     onMetaChange: (listener) => sessionStore.onMetaChange((changes) => listener(changes.ids)),
     linkOf: (environmentId) => registry.link(environmentId),
-    mayRead: () => !frameCovered() && mayMarkRevealRead(),
+    mayRead: mayMarkRevealRead,
     attended: () => frameCovered() ? null : focusSignal.attended(),
     shown: () => frameCovered() ? null : focusSignal.shown(),
-    onFocusChange: (listener) => teardownAll([focusSignal.onChange(listener), onRevealReadChange(listener), coverChanged(listener)]),
+    onFocusChange: (listener) => teardownAll([focusSignal.onChange(listener), onRevealHoldChange(listener), coverChanged(listener)]),
   });
   const uninstall = installHostMarks(marks);
   return () => {

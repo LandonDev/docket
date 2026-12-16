@@ -61,9 +61,11 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   const catalog = readSnapshot(providers.catalog);
   const activity = readSnapshot(providers.activity);
   const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, route, places, index } = usePlaces(catalog);
+  const selecting = useRef<number | null>(null);
   const lookup = useRef<number | null>(null);
   const [opening, setOpening] = useState(false);
   function cancelLookup() {
+    selecting.current = null;
     lookup.current = null;
     setOpening(false);
   }
@@ -75,6 +77,13 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   const pending = useRef<ReturnType<typeof pendingVisit>>(null);
   const [previewed, preview] = useState<ThreadRef | null>(null);
   const focus = useRef<HTMLElement | null>(null);
+  const alertOrigin = useRef<HTMLElement | null>(null);
+  const alert = useRef<HTMLDivElement>(null);
+  function clearFailure() {
+    if (alert.current?.contains(document.activeElement)) alertOrigin.current?.focus({ preventScroll: true });
+    fail(null);
+    setRetrying(false);
+  }
   const directory = useRef<HTMLDivElement>(null);
 
   const metas = useSessionMetas();
@@ -142,7 +151,9 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   useLayoutEffect(() => {
     if (!covered) return;
     return coverFrame(() => {
+      choose();
       cancelLookup();
+      clearFailure();
       showOverview(false);
       showNavigation(false);
       preview(null);
@@ -176,8 +187,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     preview(null);
     remember((id) => (route.kind === "thread" && id === route.thread.sessionId ? id : null));
     showNavigation(false);
-    fail(null);
-    setRetrying(false);
+    clearFailure();
   }, [location, showNavigation]);
   useEffect(() => {
     const wide = window.matchMedia?.("(min-width: 761px)");
@@ -192,8 +202,12 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   }, [showNavigation]);
 
   const intercept = () => {
+    if (selecting.current !== null) {
+      choose();
+      cancelLookup();
+    }
     if (opening) cancelLookup();
-    else if (failure) fail(null);
+    else if (failure) clearFailure();
     else if (navigationOpen) showNavigation(false);
     else if (previewed) preview(null);
     else if (overview) {
@@ -217,6 +231,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     };
     window.addEventListener("keydown", escape);
     return () => {
+      selecting.current = null;
       lookup.current = null;
       backRef.current = null;
       window.removeEventListener("keydown", escape);
@@ -231,8 +246,10 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     }
     pending.current = null;
     cancelLookup();
-    setRetrying(false);
-    fail(null);
+    if (document.activeElement instanceof HTMLElement && !alert.current?.contains(document.activeElement)) {
+      alertOrigin.current = document.activeElement;
+    }
+    clearFailure();
     if (next.kind === "thread") {
       const loading = loadThreadOwner(next.thread, local);
       if (loading) {
@@ -258,7 +275,24 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
       return;
     }
     pending.current = pendingVisit(next, mode);
-    const issue = openNative(next, actions, local, places.get, providers.catalog);
+    // A Work child or a cold session can await its owner before starting the
+    // theme change. Observe the native open as well as the location commit.
+    const open = covered
+      ? {
+          ...actions,
+          thread: async (id: string, anchor?: number) => {
+            selecting.current = mine;
+            await actions.thread(id, anchor);
+            if (selecting.current !== mine) return;
+            if (!placeState.pending || (route.kind === "thread" && route.thread.sessionId === id)) {
+              selecting.current = null;
+              showNavigation(false);
+              showOverview(false);
+            }
+          },
+        }
+      : actions;
+    const issue = openNative(next, open, local, places.get, providers.catalog);
     if (issue) {
       pending.current = null;
       fail({ ...issue, route: next, mode });
@@ -266,7 +300,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     }
     // A different theme takes its old picture before committing the new pane.
     // Keep the old pane covered until the native location effect sees that commit.
-    if (!placeState.pending) {
+    if (!placeState.pending && selecting.current === null) {
       showNavigation(false);
       showOverview(false);
     }
@@ -392,7 +426,11 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
               className="one-compact"
               aria-pressed={navigationOpen}
               onClick={() => {
+                choose();
                 cancelLookup();
+                clearFailure();
+                pending.current = null;
+                preview(null);
                 showOverview(false);
                 showNavigation(!navigationOpen);
               }}
@@ -461,7 +499,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
                 showNavigation(false);
                 choose();
                 cancelLookup();
-                fail(null);
+                clearFailure();
                 shell.closeOverlays();
                 actions.newThread();
               }}
@@ -481,12 +519,12 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
           </div>
         )}
         {failure && (
-          <div role="alert" className="flex items-center gap-2 border-b border-border px-3 py-1">
+          <div ref={alert} role="alert" className="flex items-center gap-2 border-b border-border px-3 py-1">
             <span className="min-w-0 flex-1 break-words">{failure.reason}</span>
             <Button size="sm" variant="ghost" onClick={retry}>
               Retry
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => fail(null)}>
+            <Button size="sm" variant="ghost" onClick={clearFailure}>
               Dismiss
             </Button>
           </div>

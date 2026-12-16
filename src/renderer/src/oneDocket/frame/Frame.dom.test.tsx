@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeTasksClient } from "work-kit/views";
 import { tooltipChunk } from "../../components/ui/tooltip";
@@ -17,6 +17,7 @@ import { shell } from "../../stores/shell";
 import { Tasks } from "../../work/tasks/TasksView";
 import * as native from "../navigation/native";
 import { openNative, loadThreadOwner, hostOf, provisional } from "../navigation/native";
+import { usePlaces } from "../navigation/usePlaces";
 import { refKey } from "../navigation/routes";
 import Frame, { canEscape } from "./Frame";
 import { groupedRows } from "./rows";
@@ -168,7 +169,9 @@ it("supports keyboard workspace navigation, Space preview and instant full open 
   expect(actions.thread).not.toHaveBeenCalled();
   expect(screen.getByText("Open thread")).toBeTruthy();
   fireEvent.keyDown(row, { key: "Escape" });
-  fireEvent.click(row);
+  await act(async () => {
+    fireEvent.click(row);
+  });
   expect(actions.thread).toHaveBeenCalledWith("linked", undefined);
   expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Back to Overview" }));
@@ -421,7 +424,11 @@ it("keeps the old thread covered until the theme callback commits the new pane",
   const stop = onCoverChange(() => {
     if (!frameCovered()) seen.push(workspaceTabsStore.getState().activeTabId);
   });
+  let release!: () => void;
   actions.thread.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
     placeState.pending = () => {
       placeState.pending = null;
       project.setProjectCwd(job.path);
@@ -434,6 +441,10 @@ it("keeps the old thread covered until the theme callback commits the new pane",
     const selected = screen.getByRole("button", { name: /Review schedule/ });
     selected.focus();
     fireEvent.click(selected);
+    expect(frameCovered()).toBe(true);
+    expect(seen).toEqual([]);
+    expect(placeState.pending).toBeNull();
+    await act(async () => release());
     expect(frameCovered()).toBe(true);
     expect(seen).toEqual([]);
     act(() => {
@@ -462,6 +473,12 @@ it("keeps the selected linked computer for a thread and the following workspace 
   actions.thread.mockImplementationOnce(async () => {
     project.followWorkspace(b.path);
   });
+  const tab = newTab(local.id);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  const places = renderHook(() => usePlaces());
+  expect(places.result.current.target).toEqual(copy);
+  expect(projectStore.getState().projectCwd).toBe(a.path);
+  places.unmount();
   const remembered = () => ({ ...copy, threadId: local.id });
   expect(openNative({ version: 1, kind: "workspace", target: copy }, actions, null, remembered)).toBeNull();
   expect(actions.thread).toHaveBeenCalledWith(local.id);
@@ -471,4 +488,45 @@ it("keeps the selected linked computer for a thread and the following workspace 
   ).toBeNull();
   expect(actions.draft).toHaveBeenCalledWith(null);
   expect(projectStore.getState().projectCwd).toBe(b.path);
+});
+
+it("cancels a retry when compact Activity takes over", () => {
+  const down = { ...online, transport: "offline" as const };
+  vi.mocked(registry.statusOf).mockReturnValue(down);
+  vi.mocked(registry.statuses).mockReturnValue(new Map([["box", down]]));
+  vi.spyOn(registry, "retry").mockImplementation(() => {});
+  const frame = render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Operations on Box/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  vi.mocked(registry.statusOf).mockReturnValue(online);
+  vi.mocked(registry.statuses).mockReturnValue(new Map([["box", online]]));
+  frame.rerender(<Frame {...props} navigationOpen />);
+  expect(actions.enter).not.toHaveBeenCalled();
+});
+
+it("returns focus to the workspace when dismissing an offline alert", () => {
+  vi.mocked(registry.statusOf).mockReturnValue({ ...online, transport: "offline" });
+  render(<Frame {...props} />);
+  const origin = screen.getByRole("button", { name: /Operations on Box/ });
+  origin.focus();
+  fireEvent.click(origin);
+  const dismiss = screen.getByRole("button", { name: "Dismiss" });
+  dismiss.focus();
+  fireEvent.click(dismiss);
+  expect(document.activeElement).toBe(origin);
+});
+
+it("opens the current thread even while an unrelated theme change is pending", async () => {
+  sessionStore.mutate([{ ...newSession("box", "codex", job.path, undefined, undefined, { workspaceId: job.id }), id: "linked" }]);
+  const tab = newTab("linked");
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  placeState.pending = () => {};
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
+  });
+  expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
 });

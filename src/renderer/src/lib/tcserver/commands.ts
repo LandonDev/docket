@@ -537,6 +537,7 @@ type FocusPair = { sessionId: string | null; shown: string | null };
  */
 export class FocusSignal {
   private active: { environmentId: string; sessionId: string } | null = null;
+  private covered = false;
   private windowFocused = true;
   /** The person is at the machine (unlocked, awake, input in the last two minutes). */
   private personPresent = true;
@@ -568,6 +569,15 @@ export class FocusSignal {
   left(sessionId: string): void {
     if (this.active?.sessionId !== sessionId) return;
     this.active = null;
+    this.schedule();
+  }
+
+  /** A frame above the live panes takes attention, but leaves the panel and its commands in place.
+   * On reveal the new pane's effect can still be pending. Never reannounce the old one. */
+  cover(covered: boolean, destination?: string): void {
+    if (covered === this.covered) return;
+    this.covered = covered;
+    if (!covered && this.active?.sessionId !== destination) this.active = null;
     this.schedule();
   }
 
@@ -633,8 +643,8 @@ export class FocusSignal {
 
   private flush(): void {
     if (!this.attentionKnown) return;
-    const want = this.windowFocused && this.personPresent ? this.active : null;
-    const onScreen = this.documentVisible ? this.active : null;
+    const want = !this.covered && this.windowFocused && this.personPresent ? this.active : null;
+    const onScreen = !this.covered && this.documentVisible ? this.active : null;
     const attended = want?.sessionId ?? null;
     const shown = onScreen?.sessionId ?? null;
     if (attended !== this.attendedNow || shown !== this.shownNow) {

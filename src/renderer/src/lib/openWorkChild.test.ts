@@ -28,6 +28,19 @@ describe("openWorkChild", () => {
     expect(subagentPort.shownOf("root")).toMatchObject({ id: "kid", environmentId: "box" });
   });
 
+  it("does not reopen a child after a newer frame choice while its canvas or parent loads", async () => {
+    row("kid", { parentId: "root", scope: "work" });
+    rule.roots.set("kid", "root");
+    let current = false;
+    const open = vi.fn(() => { current = false; });
+    await openWorkChild("kid", open, () => current);
+    expect(open).not.toHaveBeenCalled();
+    current = true;
+    await openWorkChild("kid", open, () => current);
+    expect(open).toHaveBeenCalledOnce();
+    expect(subagentPort.shownOf("root")).toBeNull();
+  });
+
   it("leaves a code child, a root thread, a child the rule does not place and one the store has not listed to today's path", async () => {
     row("codeKid", { parentId: "code" });
     row("lone", { scope: "work" });

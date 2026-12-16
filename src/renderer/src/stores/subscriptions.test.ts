@@ -430,6 +430,37 @@ describe("installActiveSessionSync", () => {
     }
   });
 
+  it("parks host focus while retaining the native panel and Work command target", async () => {
+    const { focusSignal } = await import("../lib/tcserver/commands");
+    const { coverFrame, consumeCoveredCommand } = await import("../oneDocket/switch/cover");
+    const { rightPanel } = await import("../lib/rightPanel");
+    const { codeCommandRefused } = await import("../lib/nativeMenuState");
+    setTabs([tab("a")]);
+    sessionStore.mutate([{ ...session("s-a"), scope: "work" }]);
+    sessionStore.adopt(meta({ id: "s-a", scope: "work" }));
+    focusSignal.pane("local", "s-a");
+    rightPanel.visible("s-a", true);
+    await microtasks();
+    teardown = installReadMarks();
+    const reveal = coverFrame(() => {});
+    try {
+      await microtasks();
+      expect(focusSignal.attended()).toBeNull();
+      expect(focusSignal.shown()).toBeNull();
+      expect(codeCommandRefused("new_terminal_tab")).toBe(true);
+      expect(consumeCoveredCommand("toggle_panel")).toBe(false);
+      expect(rightPanel.focused()).toBe("s-a");
+      reveal();
+      await microtasks();
+      expect(focusSignal.shown()).toBe("s-a");
+    } finally {
+      reveal();
+      rightPanel.visible("s-a", false);
+      focusSignal.left("s-a");
+      await microtasks();
+    }
+  });
+
   it("does not mark A on the host or locally when a covered update is followed by a visit to B", async () => {
     const { focusSignal } = await import("../lib/tcserver/commands");
     const { coverFrame } = await import("../oneDocket/switch/cover");

@@ -7,6 +7,8 @@
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { tooltipChunk } from "../../components/ui/tooltip";
+import { coverFrame } from "../../oneDocket/switch/cover";
 import { beginRevealNavigation } from "../../lib/revealRead";
 import { MessagesDataProvider } from "./data";
 import { CHATS, fixtureData, JOB, type FixtureOptions } from "./fixtures";
@@ -16,7 +18,8 @@ import { patchPage, resetPages, type MessagesPage } from "./page";
 const opened = vi.hoisted(() => ({ connections: 0 }));
 vi.mock("../shell/open", () => ({ openConnections: () => void opened.connections++ }));
 
-beforeAll(() => {
+beforeAll(async () => {
+  await tooltipChunk.load();
   if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
   globalThis.ResizeObserver ??= class {
     observe() {}
@@ -97,6 +100,25 @@ describe("the list", () => {
     expect(row("Dana Lee").dataset.unread).toBeUndefined();
     expect(row("Dana Lee").getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("log", { name: "Messages" })).toBeTruthy();
+  });
+
+  it("leaves a message that arrives behind the frame unread until the conversation returns", () => {
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const { data } = mount({}, { chatId: "c_dana" });
+    expect(data.log.read).toEqual(["c_dana"]);
+    let reveal!: () => void;
+    act(() => { reveal = coverFrame(() => {}); });
+    try {
+      act(() => data.deliver("c_dana", "Dana Lee", "Is this still open?"));
+      fireEvent.focus(window);
+      expect(row("Dana Lee").dataset.unread).toBe("true");
+      expect(data.log.read).toEqual(["c_dana"]);
+      act(reveal);
+      expect(data.log.read).toEqual(["c_dana", "c_dana"]);
+    } finally {
+      reveal();
+      focused.mockRestore();
+    }
   });
 
   it("keeps a conversation unread when the window reveals it", () => {

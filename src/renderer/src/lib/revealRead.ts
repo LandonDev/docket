@@ -1,3 +1,5 @@
+import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
+
 /** Covers the five-second prepare round trip and the three-second saver check. */
 export const REVEAL_READ_LIMIT_MS = 10_000;
 
@@ -6,9 +8,16 @@ const holds = new Map<string, Hold>();
 const listeners = new Set<() => void>();
 let inputTarget: EventTarget | null = null;
 
-export const mayMarkRevealRead = (): boolean => holds.size === 0;
+export const mayMarkRevealRead = (): boolean => holds.size === 0 && !frameCovered();
 
 export function onRevealReadChange(listener: () => void): () => void {
+  const offFrame = onCoverChange(listener);
+  const offHold = onRevealHoldChange(listener);
+  return () => { offFrame(); offHold(); };
+}
+
+/** Session tracking checks the newly shown pane before resuming after a cover. */
+export function onRevealHoldChange(listener: () => void): () => void {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
@@ -36,11 +45,11 @@ function release(token: string): void {
   if (!hold) return;
   clearTimeout(hold.timer);
   holds.delete(token);
-  if (mayMarkRevealRead()) resumed();
+  if (!holds.size) resumed();
 }
 
 function holdReads(window: EventTarget, token: string, phase: "prepared" | "opening"): Hold {
-  const first = mayMarkRevealRead();
+  const first = !holds.size;
   clearTimeout(holds.get(token)?.timer);
   const hold: Hold = { phase, timer: setTimeout(() => release(token), REVEAL_READ_LIMIT_MS) };
   holds.set(token, hold);
