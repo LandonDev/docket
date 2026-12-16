@@ -60,7 +60,7 @@ export function usePlaces(catalog?: CatalogSnapshot) {
   const location = JSON.stringify([cwd, activeId, active?.focusedId, view, utility]);
   const target = current && { host: host(current.environmentId), workspaceId: current.id };
   const page = view && view.workspaceId === current?.id ? pageOf(view) : undefined;
-  const threadTarget = current && session && ownsPane(current, session, native) ? target : undefined;
+  const threadTarget = current && session && ownsPane(current, session, native, true) ? target : undefined;
   const thread = session && { host: host(session.environmentId), sessionId: session.id };
   const index = useMemo(
     () => new Map([...(catalog?.repos ?? []), ...(catalog?.workspaces ?? [])].flatMap((w) => w.copies.map((c) => [refKey(c), w] as const))),

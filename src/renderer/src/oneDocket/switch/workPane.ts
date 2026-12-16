@@ -9,11 +9,13 @@ import { sessionStore, type SessionShell } from "../../lib/tcserver/store";
 type Owner = { environmentId: string; cwd: string; projectId?: string | null; workspaceId?: string | null; scope?: string };
 
 /** An ID on another computer, even under a linked folder, is a different destination. */
-export function ownsPane(w: WorkspaceMeta, pane: Owner, catalog: WorkspaceCatalog) {
+export function ownsPane(w: WorkspaceMeta, pane: Owner, catalog: WorkspaceCatalog, namedThread = false) {
   if (pane.environmentId !== w.environmentId) return false;
   if (pane.projectId) {
     const project = catalog.projects.find(p => p.id === pane.projectId && p.environmentId === w.environmentId);
-    return !!project && !project.archived && project.workspaceId === w.id;
+    // An archived project drops out of automatic landing. A live thread
+    // named by the user still belongs to it.
+    return !!project && (namedThread || !project.archived) && project.workspaceId === w.id;
   }
   return workspaceIdOf(pane, catalog.projects, catalog.workspaces) === w.id;
 }
@@ -24,7 +26,7 @@ export function threadWorkspace(session: Owner, catalog: WorkspaceCatalog) {
   const id = workspaceIdOf(session, catalog.projects, catalog.workspaces);
   if (!id || id === WORK_CHATS) return session.projectId || session.workspaceId ? null : undefined;
   const w = catalog.workspaces.find(row => row.id === id && row.environmentId === session.environmentId);
-  if (!w || !ownsPane(w, session, catalog) || !currentCopy(w, catalog)) return null;
+  if (!w || !ownsPane(w, session, catalog, true) || !currentCopy(w, catalog)) return null;
   // A native follow looks up filed workspaces by ID as well as by path.
   if (catalog.workspaces.some(row => row.id === w.id && row.environmentId !== w.environmentId)) return null;
   return w;
@@ -78,16 +80,17 @@ export function threadOwner(id: string, workspace?: WorkspaceMeta) {
   const first = read();
   const selected = workspace ?? (first && threadWorkspace(first, workspaceStore.getSnapshot()));
   const env = first?.environmentId;
+  const projectId = first?.projectId ?? null;
   const computer = env && registry.statusOf(env).lastHello?.environmentId;
   return () => {
     const session = read();
-    if (!env || !session || session.environmentId !== env || session.archived) return false;
+    if (!env || !session || session.environmentId !== env || (session.projectId ?? null) !== projectId || session.archived) return false;
     const status = registry.statusOf(env);
     if (status.transport !== "open" || (computer && status.lastHello?.environmentId !== computer)) return false;
     const catalog = workspaceStore.getSnapshot();
     const actual = threadWorkspace(session, catalog);
     const live = sessionStore.get(id);
-    if (live && (live.environmentId !== env || threadWorkspace(live, catalog) !== actual)) return false;
+    if (live && (live.environmentId !== env || (live.projectId ?? null) !== projectId || threadWorkspace(live, catalog) !== actual)) return false;
     if (!selected) return selected === undefined && actual === undefined;
     return !!actual && currentCopy(selected, catalog) === actual;
   };

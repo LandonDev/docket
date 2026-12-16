@@ -1494,3 +1494,55 @@ it("cannot reuse a sent thread's tab when its live session is on another compute
   sessionStore.mutate([{ ...newSession("mac", "codex", job.path, undefined, undefined, { workspaceId: job.id }), id: "linked" }]);
   expect(current()).toBe(false);
 });
+
+it("opens an active thread in an archived project by name, never as the default landing", async () => {
+  const { threadOwner } = await import("../switch/workPane");
+  const p = { id: "archive", name: "Archive", cwd: job.path, workspaceId: job.id, archived: true };
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [job], projects: [p] }]);
+  sessionStore.adopt({ ...sessionStore.metaOf("linked")!, projectId: p.id, updatedAt: 2 });
+  expect(openNative({ version: 1, kind: "workspace", target }, actions, null, () => undefined)).toBeNull();
+  expect(actions.thread).not.toHaveBeenCalled();
+  expect(openNative({ version: 1, kind: "thread", thread }, actions, null, () => undefined)).toBeNull();
+  expect(actions.thread).toHaveBeenCalledOnce();
+  expect(threadOwner("linked")()).toBe(true);
+});
+
+it("checks the exact project after a thread wait, including moves inside one job", async () => {
+  const { threadOwner } = await import("../switch/workPane");
+  const projects = ["p", "q"].map(id => ({ id, name: id, cwd: job.path, workspaceId: job.id }));
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [job], projects }]);
+  const row = sessionStore.metaOf("linked")!;
+  sessionStore.adopt({ ...row, projectId: "p", updatedAt: 2 });
+  const current = threadOwner("linked");
+  expect(current()).toBe(true);
+  sessionStore.adopt({ ...row, projectId: "q", updatedAt: 3 });
+  expect(current()).toBe(false);
+});
+
+it.each(["rail", "page"])("uses exact-host Retry for a native %s press delayed by the theme", entry => {
+  const w = workspaceStore.getSnapshot().workspaces.find(row => row.id === job.id)!;
+  const railRef = { current: null as null | ((workspace: typeof w, after?: () => void) => void) };
+  const after = vi.fn();
+  const down = { ...online, transport: "offline" as const };
+  const retry = vi.spyOn(registry, "retry").mockImplementation(() => {});
+  project.setProjectCwd(repo.path);
+  vi.spyOn(scheme, "changePlace").mockImplementationOnce((_, run) => { placeState.pending = run; });
+  const frame = render(<Frame {...props} railRef={railRef} />);
+  act(() => railRef.current!(w, entry === "page" ? after : undefined));
+  vi.mocked(registry.statusOf).mockReturnValue(down);
+  vi.mocked(registry.statuses).mockReturnValue(new Map([["box", down]]));
+  act(() => { const run = placeState.pending!; placeState.pending = null; run(); });
+  expect(projectStore.getState().projectCwd).toBe(repo.path);
+  expect(actions.thread).not.toHaveBeenCalled();
+  expect(actions.draft).not.toHaveBeenCalled();
+  expect(after).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Retry"));
+  expect(retry).toHaveBeenCalledWith("box");
+  vi.mocked(registry.statusOf).mockReturnValue(online);
+  vi.mocked(registry.statuses).mockReturnValue(new Map([["box", online]]));
+  frame.rerender(<Frame {...props} railRef={railRef} />);
+  expect(after).toHaveBeenCalledTimes(entry === "page" ? 1 : 0);
+  expect(actions.thread).toHaveBeenCalledTimes(entry === "rail" ? 1 : 0);
+  frame.unmount();
+  expect(railRef.current).toBeNull();
+});

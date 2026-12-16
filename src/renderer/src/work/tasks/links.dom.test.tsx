@@ -75,3 +75,24 @@ describe("a link whose thread was deleted", () => {
     listed.mockRestore();
   });
 });
+
+it.each(["Search", "unchanged", "off"])("respects the user's choice while a task link loads (%s)", async next => {
+  const { workOpenPort } = await import("../../lib/workSwitch");
+  const { shell } = await import("../../stores/shell");
+  const { setEnabled } = await import("../../oneDocket/switch");
+  const open = vi.fn();
+  workOpenPort.set(open);
+  setEnabled(next !== "off");
+  const ensure = vi.spyOn(sessionStore, "ensureMeta").mockResolvedValue({ id: "cold" } as never);
+  try {
+    const pending = openTaskThread("cold");
+    if (next !== "unchanged") shell.openSearchView();
+    await pending;
+    expect(open).toHaveBeenCalledTimes(next === "Search" ? 0 : 1);
+  } finally {
+    ensure.mockRestore();
+    workOpenPort.set(null);
+    shell.closeOverlays();
+    setEnabled(false);
+  }
+});

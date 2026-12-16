@@ -1,5 +1,5 @@
 import { canOpenDraft, currentCopy, draftDestination, localEditor, ownsPane, threadWorkspace } from "../switch/workPane";
-import { reuseWorkPane, type RestorePane } from "../switch/places";
+import { enterWorkPage, reuseWorkPane, type RestorePane } from "../switch/places";
 import { isWebMode } from "../../lib/native";
 import { registry, type EnvironmentStatus } from "../../lib/connection";
 import { changePlace } from "../../lib/placeScheme";
@@ -19,7 +19,10 @@ import { WORK_VIEWS, type WorkViewId } from "../../work/views/registry";
 import type { Providers } from "../ports";
 import { record, pageOf, type Place, type Route, type Utility, type NativeTarget, type WorkspaceRef } from "./routes";
 
+export type RailEntry = { workspace: WorkspaceMeta; after?: () => void };
+
 export interface Actions {
+  rail?: RailEntry;
   restore: RestorePane;
   thread(id: string, anchor?: number, choice?: number, owner?: WorkspaceMeta): Promise<void>;
   draft(place: DraftPlace): void;
@@ -199,6 +202,15 @@ function landWorkspace(
     }
   }
   if (w.kind === "work" && !workSwitch.hosts().has(env)) return missing;
+  if (actions.rail) {
+    // A native Work page supplies its own action. Retry must keep that
+    // action bound to the original job, including its computer and sector.
+    if (currentCopy(actions.rail.workspace, catalog) !== w) return missing;
+    if (actions.rail.after) {
+      enterWorkPage(path, actions.rail.after, actions.restore);
+      return null;
+    }
+  }
   const explicit = route.kind === "chats" ? null : route.kind === "workspace" ? route.target.projectId : undefined;
   const liveProject = (id: string) =>
     catalog.projects.some((p) => p.id === id && p.workspaceId === w.id && p.environmentId === env && !p.archived);

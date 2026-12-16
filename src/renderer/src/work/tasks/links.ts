@@ -3,7 +3,8 @@ import { useConvex } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { loadToast } from "../../components/ui/toaster";
 import { sessionStore } from "../../lib/tcserver/store";
-import { workOpenPort } from "../../lib/workSwitch";
+import { enabled as oneDocketEnabled } from "../../oneDocket/switch";
+import { choose, stillChosen, workOpenPort } from "../../lib/workSwitch";
 
 /**
  * Which thread works on a task: LifeOS's `workLinks:byEntity`, the read the
@@ -79,11 +80,13 @@ export function useLinkedThreads(taskId: string): readonly string[] {
 
 /** Open the thread a task's link names; one this window holds no meta for is asked of the hosts first (`ensureMeta`). Not found: a toast, with Start thread where `start` is given. */
 export async function openTaskThread(id: string, start?: () => void): Promise<void> {
-  if (!sessionStore.metaOf(id) && !(await sessionStore.ensureMeta(id).catch(() => null))) {
-    void loadToast().then((toast) => toast.error("Couldn't find the thread", start ? { action: { label: "Start thread", onClick: start } } : undefined));
-    return;
-  }
-  workOpenPort.get()?.(id);
+  const mine = oneDocketEnabled() ? choose() : null;
+  const current = () => mine === null || (oneDocketEnabled() && stillChosen(mine, null, ""));
+  const found = sessionStore.metaOf(id) ?? await sessionStore.ensureMeta(id).catch(() => null);
+  if (!current()) return;
+  if (found) return workOpenPort.get()?.(id);
+  const toast = await loadToast();
+  if (current()) toast.error("Couldn't find the thread", start ? { action: { label: "Start thread", onClick: start } } : undefined);
 }
 
 /** True once every host answered without the thread (deleted); false while one could not answer, or it was found. */

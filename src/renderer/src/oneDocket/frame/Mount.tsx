@@ -1,6 +1,7 @@
 import { Bones } from "../../components/bones";
 import { Component, lazy, Suspense, type ReactNode, type RefObject } from "react";
 import { Button } from "../../components/ui/button";
+import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import type { Actions } from "../navigation/native";
 import { setEnabled } from "../switch";
 
@@ -8,6 +9,7 @@ const Frame = lazy(() => import("./Frame"));
 
 export type FrameProps = {
   actions: Actions;
+  railRef?: RefObject<((workspace: WorkspaceMeta, after?: () => void) => void) | null>;
   backRef: RefObject<(() => boolean) | null>;
   park: (on: boolean) => void;
   showNavigation: (on: boolean) => void;

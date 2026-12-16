@@ -510,6 +510,7 @@ export default function App() {
   const oneDocket = useOneDocket();
   const [overview, parkBoard] = useState(false);
   const [navigationOpen, showNavigation] = useState(false);
+  const frameRail = useRef<((workspace: WorkspaceMeta, after?: () => void) => void) | null>(null);
   const frameBack = useRef<(() => boolean) | null>(null);
   const projectCwd = useProject((s) => s.projectCwd);
   const selectedProjectId = useProject((s) => s.selectedProjectId);
@@ -1617,6 +1618,7 @@ export default function App() {
 
   const onFocusPane = useCallback(
     (paneId: string) => {
+      if (oneDocketEnabled() && currentActiveTab()?.focusedId !== paneId) choose();
       setProjectTerminalFocused(false);
       workspaceActions.focusPane(paneId);
       setComposerFocused(
@@ -2347,9 +2349,13 @@ export default function App() {
       // and `after` (a page's own view, workEnterPort) with it, so nothing the entry writes can land over it.
       const catalog = workspaceStore.getSnapshot();
       const selected = oneDocket && workspaceByPath(catalog.workspaces, path);
+      // The top row and rail share one commit and one exact-host Retry.
+      // Keep the native path for a new folder or while the frame loads.
+      if (selected && frameRail.current) return frameRail.current(selected, after);
       changePlace(placeKind(normalizeProjectPath(path), catalog), () => {
         if (oneDocket && !stillChosen(mine, null, "")) return;
         if (selected && !currentCopy(selected, workspaceStore.getSnapshot())) return;
+        if (selected && registry.statusOf(selected.environmentId).transport !== "open") return;
         if (oneDocket && after) return enterWorkPage(path, after, openLanding);
         enterProject(path, oneDocket ? mine : undefined);
         after?.();
@@ -3800,6 +3806,7 @@ export default function App() {
             workChats: onOpenWorkChats, back: nativeBack, newThread: onNew, activateTab,
           }}
           nativeOverlay={!!(accountsPage || prototypesView || filePickerOpen || symbolPickerOpen || workSearch)}
+          railRef={frameRail}
           backRef={frameBack}
           park={parkBoard}
           navigationOpen={navigationOpen}

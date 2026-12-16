@@ -25,7 +25,7 @@ import { workPlaceRows } from "../../lib/workPlaces";
 import { TypeGlyph } from "../../surfaces/threads/TypeGlyph";
 import { workViewRows } from "../../work/views/registry";
 import { pendingVisit } from "../navigation/history";
-import { allowedPage, loadThreadOwner, provisional, openNative, type Failure } from "../navigation/native";
+import { allowedPage, loadThreadOwner, provisional, openNative, type Failure, type RailEntry } from "../navigation/native";
 import { refKey, threadKey, validRoute, type Mode, type Route, type ThreadRef, type Utility } from "../navigation/routes";
 import { usePlaces } from "../navigation/usePlaces";
 import type { FramePorts, SlotName } from "../ports";
@@ -59,7 +59,7 @@ export function canEscape(event: KeyboardEvent) {
   );
 }
 
-export default function Frame({ actions, park, backRef, nativeOverlay, navigationOpen, showNavigation }: FrameProps) {
+export default function Frame({ actions, park, railRef, backRef, nativeOverlay, navigationOpen, showNavigation }: FrameProps) {
   const { slots, ...providers } = useFeatures();
   const catalog = readSnapshot(providers.catalog);
   const activity = readSnapshot(providers.activity);
@@ -73,7 +73,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     setOpening(false);
   }
   const [retrying, setRetrying] = useState<number | null>(null);
-  const [failure, fail] = useState<(Failure & { route: Route; mode: Mode }) | null>(null);
+  const [failure, fail] = useState<(Failure & { route: Route; mode: Mode; rail?: RailEntry }) | null>(null);
   const [overview, showOverview] = useState(false);
   const [visited, visit] = useState(false);
   const [returnTo, remember] = useState<string | null>(null);
@@ -88,7 +88,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
       clearFailure();
       pending.current = null;
       remember(null);
-      if (transition.current) cancelled.current = transition.current;
+      cancelled.current = placeState.pending;
       transition.current = null;
     }
     setPreview(next);
@@ -275,7 +275,16 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     };
   }, [backRef]);
 
-  function navigate(next: Route, mode: Mode = "push") {
+  useLayoutEffect(() => {
+    if (!railRef) return;
+    railRef.current = (workspace, after) => {
+      const target = { host: host(workspace.environmentId), workspaceId: workspace.id };
+      navigate({ version: 1, kind: "workspace", target }, "push", { workspace, after });
+    };
+    return () => { railRef.current = null; };
+  });
+
+  function navigate(next: Route, mode: Mode = "push", rail?: RailEntry) {
     if (!validRoute(next)) return;
     const mine = choose();
     if (overview && document.activeElement instanceof HTMLElement && directory.current?.contains(document.activeElement)) {
@@ -316,6 +325,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     // theme change. Observe the native open as well as the location commit.
     const open = {
       ...actions,
+      rail,
       thread: async (id: string, anchor?: number, _choice?: number, owner?: WorkspaceMeta) => {
         const request = choose();
         lookup.current = request;
@@ -344,7 +354,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     const report = (issue: Failure) => {
       transition.current = null;
       pending.current = null;
-      fail({ ...issue, route: next, mode });
+      fail({ ...issue, route: next, mode, rail });
     };
     const issue = openNative(next, open, local, places.get, providers.catalog, report);
     transition.current = prior !== placeState.pending ? placeState.pending : null;
@@ -419,7 +429,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     if (!failure?.environmentId || retrying === null) return;
     if (!stillChosen(retrying, null, "")) return clearFailure();
     const status = statuses.get(failure.environmentId);
-    if (status?.transport === "open") navigate(failure.route, failure.mode);
+    if (status?.transport === "open") navigate(failure.route, failure.mode, failure.rail);
   }, [statuses, failure, retrying]);
 
   function retry() {
@@ -428,7 +438,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     if (env && registry.statusOf(env).transport !== "open") {
       setRetrying(choose());
       registry.retry(env);
-    } else navigate(failure.route, failure.mode);
+    } else navigate(failure.route, failure.mode, failure.rail);
   }
 
   return (

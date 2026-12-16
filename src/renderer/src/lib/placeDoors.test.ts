@@ -21,14 +21,26 @@ describe("the doors to a place", () => {
     const direct = door.indexOf("if (oneDocket && after) return enterWorkPage(path, after, openLanding);");
     const rail = door.indexOf("enterProject(path, oneDocket ? mine : undefined);");
     expect(press).toBeGreaterThan(-1);
-    expect(commit).toBeGreaterThan(press);
+    const frame = door.indexOf("return frameRail.current(selected, after);");
+    expect(frame).toBeGreaterThan(press);
+    expect(commit).toBeGreaterThan(frame);
     expect(guard).toBeGreaterThan(commit);
     const owner = door.indexOf("if (selected && !currentCopy(selected, workspaceStore.getSnapshot())) return;");
     expect(owner).toBeGreaterThan(guard);
-    expect(direct).toBeGreaterThan(owner);
+    const online = door.indexOf('if (selected && registry.statusOf(selected.environmentId).transport !== "open") return;');
+    expect(online).toBeGreaterThan(owner);
+    expect(direct).toBeGreaterThan(online);
     expect(rail).toBeGreaterThan(direct);
     expect(door.indexOf("after?.();")).toBeGreaterThan(rail);
     expect(app).toContain("workEnterPort.set(onSelectProject)");
+  });
+
+  it("claims navigation on an actual split focus change from pointer or keyboard", () => {
+    const focus = body("onFocusPane");
+    const press = focus.indexOf("if (oneDocketEnabled() && currentActiveTab()?.focusedId !== paneId) choose();");
+    expect(press).toBeGreaterThan(-1);
+    expect(focus.indexOf("workspaceActions.focusPane(paneId)")).toBeGreaterThan(press);
+    expect(body("onFocusDir")).toContain("if (next) onFocusPane(next);");
   });
 
   it("wraps the Chats and the Work Chats rows in their own kinds", () => {
