@@ -39,7 +39,21 @@ export function usePlaces(catalog?: CatalogSnapshot) {
   const session = sessions.find((s) => s.id === active?.focusedId);
   const view = useWorkView();
   const utility = useShell(utilityOf);
-  const current = workspaceByPath(workspaces, cwd);
+  const folder = workspaceByPath(workspaces, cwd);
+  // A thread opened from Overview or Back can be on a different linked copy
+  // even when the legacy rail keeps its folder. Pages always own their target.
+  const copyId = session && !view && folder?.linkId ? workspaceIdOf(session, projects, workspaces) : null;
+  const current =
+    (copyId &&
+      session &&
+      workspaces.find(
+        (w) =>
+          w.id === copyId &&
+          w.environmentId === session.environmentId &&
+          w.linkId === folder?.linkId &&
+          workspaceByPath(workspaces, w.path) === w,
+      )) ||
+    folder;
   const target = current && { host: host(current.environmentId), workspaceId: current.id };
   const page = view && view.workspaceId === current?.id ? pageOf(view) : undefined;
   const thread = session && { host: host(session.environmentId), sessionId: session.id };

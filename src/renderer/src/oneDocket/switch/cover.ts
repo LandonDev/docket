@@ -65,6 +65,10 @@ const needsPane = new Set<AppCommandId>([
   "prev_environment",
   "activate_environment",
   "files_command",
+  "print",
+  "export",
+  "save_word",
+  "share",
 ]);
 
 /** Closing a cover must never close its hidden tab. Reveal before other pane commands. */

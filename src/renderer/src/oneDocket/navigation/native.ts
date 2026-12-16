@@ -186,10 +186,17 @@ export function openNative(
     (!s.projectId || liveProject(s.projectId)) &&
     workspaceIdOf(s, catalog.projects, catalog.workspaces) === w.id &&
     (explicit === undefined || (s.projectId ?? null) === explicit);
+  // Native followWorkspace treats linked paths as one folder. Commit the chosen
+  // copy first so an already-open thread cannot leave the previous computer selected.
+  const openHere = (id: string) => {
+    const open = () => void actions.thread(id);
+    if (w.linkId) enter(open);
+    else open();
+  };
   const remembered = last?.threadId ?? spot?.thread;
   const session = remembered && (sessionStore.metaOf(remembered) ?? sessionStore.getSnapshot().find((s) => s.id === remembered));
   if (session && belongs(session)) {
-    void actions.thread(session.id);
+    openHere(session.id);
     return null;
   }
   const tab = last?.tabId && workspaceTabsStore.getState().tabs.find((tab) => tab.id === last.tabId && tab.focusedId === last.paneId);
@@ -223,7 +230,7 @@ export function openNative(
       catalog,
       seenNow(),
     );
-    if (landing) void actions.thread(landing.id);
+    if (landing) openHere(landing.id);
     else {
       if (
         draft &&

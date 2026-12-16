@@ -11,6 +11,7 @@ import { useTabGroupLabels } from "../../hooks/useTabGroupLabels";
 import { registry } from "../../lib/connection";
 import { bareKey } from "../../lib/keys";
 import { isWebMode } from "../../lib/native";
+import { placeState } from "../../lib/placeScheme";
 import { leaveParked } from "../../lib/parked";
 import { useLastSeen, useSeenFloor } from "../../lib/sessionSeen";
 import { useSessionMetas } from "../../lib/tcserver/store";
@@ -67,7 +68,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     setOpening(false);
   }
   const [retrying, setRetrying] = useState(false);
-  const [failure, fail] = useState<(Failure & { route: Route }) | null>(null);
+  const [failure, fail] = useState<(Failure & { route: Route; mode: Mode }) | null>(null);
   const [overview, showOverview] = useState(false);
   const [visited, visit] = useState(false);
   const [returnTo, remember] = useState<string | null>(null);
@@ -225,6 +226,9 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   function navigate(next: Route, mode: Mode = "push") {
     if (!validRoute(next)) return;
     const mine = choose();
+    if (overview && document.activeElement instanceof HTMLElement && directory.current?.contains(document.activeElement)) {
+      focus.current = document.activeElement;
+    }
     pending.current = null;
     cancelLookup();
     setRetrying(false);
@@ -239,14 +243,14 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
           cancelLookup();
           if (!stillChosen(mine, null, "")) return;
           if (found) navigate(next, mode);
-          else fail({ reason: "This thread is no longer available on this computer.", route: next });
+          else fail({ reason: "This thread is no longer available on this computer.", route: next, mode });
         });
         return;
       }
     }
-    showNavigation(false);
     preview(null);
     if (next.kind === "overview") {
+      showNavigation(false);
       if (!overview) focus.current = null;
       visit(true);
       showOverview(true);
@@ -257,14 +261,13 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     const issue = openNative(next, actions, local, places.get, providers.catalog);
     if (issue) {
       pending.current = null;
-      fail({ ...issue, route: next });
+      fail({ ...issue, route: next, mode });
       return;
     }
-    if (overview) {
-      focus.current =
-        document.activeElement instanceof HTMLElement && directory.current?.contains(document.activeElement)
-          ? document.activeElement
-          : null;
+    // A different theme takes its old picture before committing the new pane.
+    // Keep the old pane covered until the native location effect sees that commit.
+    if (!placeState.pending) {
+      showNavigation(false);
       showOverview(false);
     }
     remember(mode === "push" && overview && next.kind === "thread" ? next.thread.sessionId : null);
@@ -330,7 +333,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   useEffect(() => {
     if (!failure?.environmentId || !retrying) return;
     const status = statuses.get(failure.environmentId);
-    if (status?.transport === "open") navigate(failure.route, "restore");
+    if (status?.transport === "open") navigate(failure.route, failure.mode);
   }, [statuses, failure, retrying]);
 
   function retry() {
@@ -339,7 +342,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     if (env && registry.statusOf(env).transport !== "open") {
       setRetrying(true);
       registry.retry(env);
-    } else navigate(failure.route, "restore");
+    } else navigate(failure.route, failure.mode);
   }
 
   return (

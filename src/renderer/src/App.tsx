@@ -1651,6 +1651,7 @@ export default function App() {
     if (!tabId) return false;
     // activateTab brings the tab's workspace forward too (deck filter).
     activateTab(tabId, o);
+    if (!o.behind) showNavigation(false);
     setComposerFocused(true);
     return true;
   }, [activateTab]);
@@ -1768,7 +1769,6 @@ export default function App() {
       // A thread he picks (the column, the rail, a list) is his latest choice, as a Work view is (lib/workSwitch.ts);
       // one that waits on its transcript opens only if nothing was chosen meanwhile.
       const mine = o.behind ? null : choose();
-      if (!o.behind) showNavigation(false);
       if (seq !== undefined) requestTranscriptJump(sessionId, seq);
       // A thread in a place of the other kind: its tab, its place and their theme in one picture (lib/placeScheme.ts).
       const held = sessionStore.getSnapshot().find((entry) => entry.id === sessionId);
@@ -1802,6 +1802,7 @@ export default function App() {
       // this one loads.
       const takePane = (): void => {
         if (!o.behind) {
+          showNavigation(false);
           openWorkView(null);
           shell.closeOverlays();
         }

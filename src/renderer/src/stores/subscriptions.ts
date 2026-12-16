@@ -542,7 +542,7 @@ export function isUnsentDraft(sessionId: string): boolean {
 export function keepDraftPane(id: string): boolean {
   const key = projectDrafts.keyOfDraft(id);
   const draft = key && projectDrafts.get(key);
-  if (!draft) return true; // A reply or a standalone compose pane has a different owner.
+  if (!draft) return sessionStore.isDraft(id); // Preserve standalone drafts, but allow native reuse of blank host panes.
   return !!(draft.attachments.length || draft.segments.some(segment => !("text" in segment) || segment.text.length) ||
     draft.title || draft.accessPicked || draft.modelPicked || draft.master || draft.successor ||
     draft.threadRules || draft.threadType !== "chat");

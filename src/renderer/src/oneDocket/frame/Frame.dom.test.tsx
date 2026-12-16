@@ -8,7 +8,11 @@ import { HELLO } from "../../lib/connection/testing";
 import { sessionStore } from "../../lib/tcserver/store";
 import { workspaceStore } from "../../lib/tcserver/workspaces";
 import { openWorkView, setWorkOn, workOpenPort, workSwitch, workViewNow } from "../../lib/workSwitch";
-import { project } from "../../stores/project";
+import { newTab } from "../../lib/layout";
+import { placeState } from "../../lib/placeScheme";
+import { newSession } from "../../lib/session";
+import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from "../../stores/workspace";
+import { project, projectStore } from "../../stores/project";
 import { shell } from "../../stores/shell";
 import { Tasks } from "../../work/tasks/TasksView";
 import * as native from "../navigation/native";
@@ -69,6 +73,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  placeState.pending = null;
+  workspaceTabsStore.setState(initialWorkspaceTabsState(), true);
+  sessionStore.reset();
   shell.closeOverlays();
   workOpenPort.set(null);
   workSwitch.reset();
@@ -376,8 +383,12 @@ it("retries a thread just once across status changes while its owner lookup runs
   vi.spyOn(registry, "retry").mockImplementation(() => {});
   const frame = render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
-  fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  const selected = screen.getByRole("button", { name: /Review schedule/ });
+  selected.focus();
+  fireEvent.click(selected);
+  const retry = screen.getByRole("button", { name: "Retry" });
+  retry.focus();
+  fireEvent.click(retry);
   let finish!: (value: boolean) => void;
   const request = new Promise<boolean>((resolve) => {
     finish = resolve;
@@ -392,4 +403,72 @@ it("retries a thread just once across status changes while its owner lookup runs
   expect(screen.queryByRole("alert")).toBeNull();
   await act(async () => finish(true));
   expect(actions.thread).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "Back to Overview" }));
+  expect(document.activeElement).toBe(selected);
+});
+
+it("keeps the old thread covered until the theme callback commits the new pane", async () => {
+  const { frameCovered, onCoverChange } = await import("../switch/cover");
+  const a = newTab("previous"),
+    b = newTab("linked");
+  sessionStore.mutate([
+    { ...newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id }), id: "previous" },
+    { ...newSession("box", "codex", job.path, undefined, undefined, { workspaceId: job.id }), id: "linked" },
+  ]);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([a, b], a.id), true);
+  project.setProjectCwd(repo.path);
+  const seen: string[] = [];
+  const stop = onCoverChange(() => {
+    if (!frameCovered()) seen.push(workspaceTabsStore.getState().activeTabId);
+  });
+  actions.thread.mockImplementationOnce(async () => {
+    placeState.pending = () => {
+      placeState.pending = null;
+      project.setProjectCwd(job.path);
+      workspace.setActiveTabId(b.id);
+    };
+  });
+  try {
+    render(<Frame {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+    const selected = screen.getByRole("button", { name: /Review schedule/ });
+    selected.focus();
+    fireEvent.click(selected);
+    expect(frameCovered()).toBe(true);
+    expect(seen).toEqual([]);
+    act(() => {
+      placeState.pending?.();
+    });
+    expect(frameCovered()).toBe(false);
+    expect(seen).toEqual([b.id]);
+    fireEvent.click(screen.getByRole("button", { name: "Back to Overview" }));
+    expect(document.activeElement).toBe(selected);
+  } finally {
+    stop();
+  }
+});
+
+it("keeps the selected linked computer for a thread and the following workspace chat", () => {
+  const a = { ...repo, linkId: "pair" };
+  const b = { ...a, id: "mac-copy", path: "/mac" };
+  workspaceStore.hydrate([
+    { environmentId: "box", workspaces: [a], projects: [] },
+    { environmentId: "mac", workspaces: [b], projects: [] },
+  ]);
+  project.setProjectCwd(a.path);
+  const copy = { host: "mac", workspaceId: b.id };
+  const local = { ...newSession("mac", "codex", b.path, undefined, undefined, { workspaceId: b.id }), id: "in-copy" };
+  sessionStore.mutate([local]);
+  actions.thread.mockImplementationOnce(async () => {
+    project.followWorkspace(b.path);
+  });
+  const remembered = () => ({ ...copy, threadId: local.id });
+  expect(openNative({ version: 1, kind: "workspace", target: copy }, actions, null, remembered)).toBeNull();
+  expect(actions.thread).toHaveBeenCalledWith(local.id);
+  expect(projectStore.getState().projectCwd).toBe(b.path);
+  expect(
+    openNative({ version: 1, kind: "chats", scope: "workspace", target: { ...copy, projectId: null } }, actions, null, remembered),
+  ).toBeNull();
+  expect(actions.draft).toHaveBeenCalledWith(null);
+  expect(projectStore.getState().projectCwd).toBe(b.path);
 });

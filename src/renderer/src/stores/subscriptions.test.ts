@@ -26,6 +26,7 @@ import { initialProjectState, project, projectStore } from "./project";
 import {
   installActiveSessionSync,
   installReadMarks,
+  keepDraftPane,
   installAutosave,
   installBootTasks,
   installHistoryRefresh,
@@ -483,7 +484,8 @@ describe("installActiveSessionSync", () => {
     expect(reveal).not.toHaveBeenCalled();
     expect(consumeCoveredCommand("close_tab")).toBe(true);
     expect(consumeCoveredCommand("toggle_terminal")).toBe(false);
-    expect(reveal).toHaveBeenCalledTimes(2);
+    for (const command of ["print","export","save_word","share"] as const) expect(consumeCoveredCommand(command)).toBe(false);
+    expect(reveal).toHaveBeenCalledTimes(6);
     close();
     expect(markSessionSeen).toHaveBeenCalledWith("s-a", 7);
     expect(consumeCoveredCommand("close_tab")).toBe(false);
@@ -1018,6 +1020,13 @@ function draftPicksOf(s: Session) {
 }
 
 describe("installDraftTabSweep", () => {
+  it("allows reuse of an empty host pane while keeping standalone drafts", () => {
+    sessionStore.mutate([session("blank-host"), session("standalone")]);
+    sessionStore.adopt(meta({ id: "blank-host" }));
+    expect(keepDraftPane("blank-host")).toBe(false);
+    expect(keepDraftPane("standalone")).toBe(true);
+  });
+
   it("still drops a completely untouched starter tab with the frame enabled", async () => {
     vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
     try {
