@@ -15,7 +15,6 @@ vi.mock("./sessionStore", async (original) => ({
   ...(await original<typeof import("./sessionStore")>()),
   loadWorkspaceSnapshot: async () => saved.snapshot,
 }));
-vi.mock("./fs", () => ({ restoreSessionCheckout: (session: unknown) => session }));
 
 function wireMeta(over: Partial<SessionMeta>): Omit<SessionMeta, "environmentId"> {
   return {
@@ -96,7 +95,7 @@ it("a saved tab for an archived box thread restores as that thread and loads its
       // A layout saved before the stamp: its title says it was a thread.
       stub("legacy", { title: "Old build" }),
       stub("ghost", { title: "Deleted since", persisted: true }),
-      stub("draft", { persisted: false }),
+      stub("draft", { persisted: false, branch: "old", worktreeCwd: "/old", providerSessionId: "legacy-pin" }),
     ],
     activeTabId: tabs[3].id,
     projectCwd: "/repo",
@@ -113,6 +112,11 @@ it("a saved tab for an archived box thread restores as that thread and loads its
   expect(restored).toMatchObject({ title: "Plan: ship it", projectId: "p1" });
   expect(sessionStore.isProvisional("plan")).toBe(true);
   expect(sessionStore.get("plan")?.load?.phase).toBe("loading");
+  const draft = workspace?.sessions.find(s => s.id === "draft");
+  expect(draft?.cwd).toBe("/repo");
+  expect(draft?.branch).toBeUndefined();
+  expect(draft?.worktreeCwd).toBeUndefined();
+  expect(draft?.providerSessionId).toBeUndefined();
   expect(sessionStore.isDraft("draft")).toBe(true);
   expect(sessionStore.isProvisional("draft")).toBe(false);
 

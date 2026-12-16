@@ -236,6 +236,26 @@ it("hides locally archived workspaces until the native rail restores them", asyn
   expect(row()).toBeTruthy();
 });
 
+it("keeps the real workspace label on an Overview thread after a local archive", async () => {
+  const { archiveProject } = await import("../../lib/recents");
+  project.setProjectCwd(repo.path);
+  project.setRecents(archiveProject(job.path));
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  expect(screen.getByRole("button", { name: /Review schedule/ }).textContent).toContain(job.name);
+});
+
+it("drops a pending workspace change when the frame unmounts on switch-off", () => {
+  vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
+  const frame = render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Repository on/ }));
+  expect(placeState.pending).toBeTruthy();
+  frame.unmount();
+  placeState.pending?.();
+  expect(actions.enter).not.toHaveBeenCalled();
+});
+
 it("gives the selected workspace name room before shrinking its neighbors", () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
   render(<Frame {...props} />);
@@ -273,6 +293,63 @@ it("uncovers a native search shortcut even when Overview has parked the board", 
   act(() => shell.openSearchView());
   expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
   expect(props.park).toHaveBeenLastCalledWith(false);
+});
+
+it.each(["host", "workspace", "path", "offline", "project", "archive", "provider", "draft", "unchanged"])(
+  "rechecks the selected copy before committing a delayed draft (%s)",
+  async change => {
+    const { archiveProject } = await import("../../lib/recents");
+    const { projectDrafts, draftPicks } = await import("../../lib/projectDrafts");
+    const box = { ...repo, linkId: "linked-repo" };
+    const code = { id: "p", name: "Code", workspaceId: box.id, cwd: box.path, linkId: "shared" };
+    const hydrate = (environmentId = "box", w = box, projects = [code]) =>
+      workspaceStore.hydrate([{ environmentId, workspaces: [w], projects: projects as never }]);
+    hydrate();
+    const route = { kind: "workspace", version: 1, target: { host: "box", workspaceId: repo.id, projectId: code.id } } as const;
+    const resolveTarget = vi.fn(() => ({ status: "ready", environmentId: "box", ...route.target }));
+    let commit!: () => void;
+    vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { commit = run; });
+    expect(openNative(route, actions, null, () => undefined, { resolveTarget } as never)).toBeNull();
+    expect(actions.draft).not.toHaveBeenCalled();
+    if (change === "host") {
+      workspaceStore.reset();
+      hydrate("mac");
+    }
+    if (change === "workspace") hydrate("box", { ...box, id: "other" });
+    if (change === "path") hydrate("box", { ...box, path: "/moved" });
+    if (change === "offline") vi.mocked(registry.statusOf).mockReturnValue({ ...online, transport: "offline" });
+    if (change === "project") hydrate("box", box, []);
+    if (change === "archive") archiveProject(box.path);
+    if (change === "provider") resolveTarget.mockReturnValue({ status: "denied" } as never);
+    if (change === "draft") {
+      const mac = newSession("mac", "codex", "/mac", undefined, undefined, { workspaceId: "other", projectId: "macCode" });
+      vi.spyOn(projectDrafts, "get").mockReturnValue({ ...draftPicks(mac), segments: [{ text: "private" }] } as never);
+    }
+    commit();
+    expect(actions.draft).toHaveBeenCalledTimes(change === "unchanged" ? 1 : 0);
+    expect(projectStore.getState().projectCwd).toBe(change === "unchanged" ? repo.path : job.path);
+  },
+);
+
+it("keeps a delayed page and an ordinary workspace on the selected host and reports a late disconnect", () => {
+  let commit!: () => void;
+  vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { commit = run; });
+  project.setProjectCwd(repo.path);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
+  render(<Frame {...props} />);
+  const open = () => fireEvent.click(screen.getByRole("button", { name: /Operations on Box/ }));
+  openNative({ kind: "page", version: 1, target, page: { view: "tasks" } }, actions, null, () => undefined);
+  vi.mocked(registry.statusOf).mockReturnValue({ ...online, transport: "offline" });
+  act(() => commit());
+  expect(workViewNow()).toBeNull();
+  vi.mocked(registry.statusOf).mockReturnValue(online);
+  open();
+  expect(actions.enter).not.toHaveBeenCalled();
+  vi.mocked(registry.statusOf).mockReturnValue({ ...online, transport: "offline" });
+  act(() => commit());
+  expect(screen.getByRole("alert").textContent).toContain("offline");
+  expect(actions.enter).not.toHaveBeenCalled();
+  expect(projectStore.getState().projectCwd).toBe(repo.path);
 });
 
 it("keeps a selected linked checkout on its own host, including when the optional resolver fails", () => {

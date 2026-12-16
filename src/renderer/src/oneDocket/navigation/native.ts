@@ -5,7 +5,7 @@ import { registry, type EnvironmentStatus } from "../../lib/connection";
 import { changePlace } from "../../lib/placeScheme";
 import { landingOf, seenNow } from "../../lib/projectLanding";
 import { projectDrafts, draftKeyOf, isDockDraftKey, sessionFromDraft } from "../../lib/projectDrafts";
-import { normalizeProjectPath } from "../../lib/recents";
+import { loadArchivedProjects, normalizeProjectPath } from "../../lib/recents";
 import { sessionStore } from "../../lib/tcserver/store";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceByPath, workspaceIdOf, workspaceStore } from "../../lib/tcserver/workspaces";
@@ -17,7 +17,7 @@ import { workspace, workspaceTabsStore } from "../../stores/workspace";
 import { hostIdOfLink } from "../../work/shell/actions";
 import { WORK_VIEWS, type WorkViewId } from "../../work/views/registry";
 import type { Providers } from "../ports";
-import { record, pageOf, type Place, type Route, type Utility, type WorkspaceRef } from "./routes";
+import { record, pageOf, type Place, type Route, type Utility, type NativeTarget, type WorkspaceRef } from "./routes";
 
 export interface Actions {
   enter(path: string): void;
@@ -88,6 +88,7 @@ export function openNative(
   local: string | null,
   recall: (ref: WorkspaceRef) => Place | undefined,
   provider?: Providers["catalog"],
+  onLateFailure?: (issue: Failure) => void,
 ): Failure | null {
   const catalog = workspaceStore.getSnapshot();
   const host = (env: string) => hostOf(env, registry.statusOf(env), local);
@@ -138,6 +139,39 @@ export function openNative(
   const target = { ...route.target, host: host(env) };
   const held = unavailable(env);
   if (held) return { ...held, reason: w.name + " on " + held.reason };
+  // The old window can remain visible for a frame while the theme changes.
+  // Pin the chosen copy now, but read the landing, draft and permissions only
+  // when we can apply them. Never follow a folder to a replacement computer.
+  const mine = choose();
+  let deferred = false;
+  let issue: Failure | null = null;
+  changePlace(w.kind === "work" ? "work" : "code", () => {
+    if (!stillChosen(mine, null, "")) return;
+    const disconnected = unavailable(env);
+    if (disconnected) issue = { ...disconnected, reason: w.name + " on " + disconnected.reason };
+    else if (!matches(env, target.host)) issue = missing;
+    else issue = landWorkspace(route, actions, w, { ...target, host: host(env) }, recall, provider);
+    if (deferred && issue) onLateFailure?.(issue);
+  });
+  deferred = true;
+  return issue;
+}
+
+function landWorkspace(
+  route: Extract<Route, { kind: "workspace" | "page" | "chats" }>,
+  actions: Actions,
+  selected: WorkspaceMeta,
+  target: NativeTarget,
+  recall: (ref: WorkspaceRef) => Place | undefined,
+  provider?: Providers["catalog"],
+): Failure | null {
+  const catalog = workspaceStore.getSnapshot();
+  const env = selected.environmentId;
+  const w = workspaceByPath(catalog.workspaces, selected.path);
+  if (!w || w.id !== selected.id || w.environmentId !== env || w.kind !== selected.kind ||
+      w.linkId !== selected.linkId || w.sector !== selected.sector) return missing;
+  const path = normalizeProjectPath(w.path);
+  if (loadArchivedProjects().some(item => item.path === path)) return missing;
   if (provider && !provisional(target.host)) {
     let resolved: unknown;
     try {
@@ -172,13 +206,9 @@ export function openNative(
   if (route.kind === "page" && (!page || !allowedPage(w, page.view))) return missing;
 
   const enter = (after: () => void) => {
-    const mine = choose();
-    changePlace(w.kind === "work" ? "work" : "code", () => {
-      if (!stillChosen(mine, null, "")) return;
-      shell.closeOverlays();
-      project.enterWorkspace(normalizeProjectPath(w.path));
-      after();
-    });
+    shell.closeOverlays();
+    project.enterWorkspace(path);
+    after();
   };
   const belongs = (s: { environmentId: string; projectId?: string | null; workspaceId?: string | null; cwd: string; archived?: boolean }) =>
     s.environmentId === env &&
@@ -197,21 +227,18 @@ export function openNative(
   const session = remembered && (sessionStore.metaOf(remembered) ?? sessionStore.getSnapshot().find((s) => s.id === remembered));
   // A move into a job that already had a draft keeps a separate record.
   // The native snapshot may drop its tab on relaunch. Recover only that
-  // exact unsent record, checking its owner again when the transition lands.
-  const savedDraft = () => {
+  // exact unsent record after the transition checks its owner.
+  const savedDraft = (() => {
     if (!remembered || session || sessionStore.metaOf(remembered)) return;
     const key = projectDrafts.keyOfDraft(remembered);
     if (!key || isDockDraftKey(key)) return;
     const record = projectDrafts.get(key);
     if (!record || record.id !== remembered || record.workspaceId !== w.id || record.environmentId !== env) return;
-    const now = workspaceStore.getSnapshot();
-    const owner = workspaceByPath(now.workspaces, w.path);
-    if (owner?.id !== w.id || owner.environmentId !== env) return;
-    if (record.projectId && !now.projects.some(p => p.id === record.projectId && p.workspaceId === w.id && p.environmentId === env && !p.archived)) return;
+    if (record.projectId && !liveProject(record.projectId)) return;
     return record;
-  };
+  })();
   const restoreDraft = (behind: boolean) => {
-    const draft = savedDraft();
+    const draft = savedDraft;
     if (!draft) return false;
     const live = sessionStore.get(draft.id);
     if (live && (!sessionStore.isDraft(draft.id) || !belongs(live))) return false;
@@ -243,7 +270,7 @@ export function openNative(
     openHere(session.id);
     return null;
   }
-  if (savedDraft()) {
+  if (savedDraft) {
     enter(() => restoreDraft(false));
     return null;
   }

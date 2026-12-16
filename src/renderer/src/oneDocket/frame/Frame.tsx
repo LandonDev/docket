@@ -132,14 +132,14 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   }, [threads]);
   const recents = useRailRecents();
   const visiblePaths = useMemo(() => new Set(recents.map(row => row.path)), [recents]);
-  const native: Row[] = workspaces
-    .filter(w => visiblePaths.has(normalizeProjectPath(w.path)))
+  const native = workspaces
     .filter((w) => (w.kind !== "work" || workHosts.has(w.environmentId)) && workspaceByPath(workspaces, w.path) === w)
     .map((w) => {
       const target = { host: host(w.environmentId), workspaceId: w.id };
       const key = refKey(target);
       return {
         target,
+        path: normalizeProjectPath(w.path),
         label: index.get(key)?.label || workspaceNameAt(workspaces, w.path, labels) || w.name,
         glyph: workspaceLabelKey(workspaces, w.path, w.name),
         hostName: registry.environment(w.environmentId)?.name ?? w.environmentId,
@@ -148,7 +148,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
       };
     });
 
-  const rows = groupedRows(native, catalog, active);
+  const rows = groupedRows(native.filter(row => visiblePaths.has(row.path)), catalog, active);
 
   // Keep the same cover through an Overview to Activity switch. Even a synchronous
   // reveal between those screens could mark the hidden pane read on the host.
@@ -254,6 +254,9 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     };
     window.addEventListener("keydown", escape);
     return () => {
+      // A switch-off retires only this frame’s pending navigation.
+      if ((transition.current && transition.current === placeState.pending) ||
+          (lookup.current !== null && stillChosen(lookup.current, null, ""))) choose();
       lookup.current = null;
       backRef.current = null;
       window.removeEventListener("keydown", escape);
@@ -325,13 +328,14 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
       },
     };
     const prior = placeState.pending;
-    const issue = openNative(next, open, local, places.get, providers.catalog);
-    transition.current = prior !== placeState.pending ? placeState.pending : null;
-    if (issue) {
+    const report = (issue: Failure) => {
+      transition.current = null;
       pending.current = null;
       fail({ ...issue, route: next, mode });
-      return;
-    }
+    };
+    const issue = openNative(next, open, local, places.get, providers.catalog, report);
+    transition.current = prior !== placeState.pending ? placeState.pending : null;
+    if (issue) return report(issue);
     // A different theme takes its old picture before committing the new pane.
     // Keep the old pane covered until the native location effect sees that commit.
     if (!placeState.pending && lookup.current === null) {

@@ -3729,7 +3729,7 @@ export default function App() {
       {oneDocket ? (
         <FrameMount
           actions={{
-            enter: onSelectProject, restore: openLanding,
+            enter: path => enterProject(path, choose()), restore: openLanding,
             thread: (id, seq, frameChoice) => onSelectHistorySession(id, seq, { frameChoice }),
             draft: (id) => onNewChat(id, true), chats: onOpenChats,
             workChats: onOpenWorkChats, back: nativeBack, newThread: onNew, activateTab,
