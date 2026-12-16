@@ -25,7 +25,9 @@ import {
   type WorkspaceCatalog,
 } from "../lib/tcserver/workspaces";
 import type { ProjectMeta } from "../lib/tcserver/types";
-import { activeSessionOf, useWorkspaceTabs, workspaceTabsStore } from "./workspace";
+import { enabled as oneDocketEnabled } from "../oneDocket/switch";
+import { foreignWorkPane } from "../oneDocket/switch/workPane";
+import { activeSessionOf, useWorkspaceTabs, workspace, workspaceTabsStore } from "./workspace";
 
 /**
  * Where the window is: the workspace folder, the project picked inside it,
@@ -197,8 +199,14 @@ const selectionFor = (state: ProjectState, cwd: string) => {
 /** The bound actions: each applies a reducer above to the live store. */
 export const project = {
   /** Open `cwd` as the window's workspace and bump it to the top of the recents. */
-  enterWorkspace: (cwd: string) =>
-    update((s) => moveToWorkspace(s, cwd, selectionFor(s, cwd), rememberProject(cwd))),
+  enterWorkspace: (cwd: string) => {
+    // Search and Review can enter a job directly, before its file or
+    // thread resolves. The old job's pane must not become its fallback.
+    if (oneDocketEnabled() && foreignWorkPane(cwd, currentActivePane().active, workspaceStore.getSnapshot())) {
+      workspace.setActiveTabId("");
+    }
+    update((s) => moveToWorkspace(s, cwd, selectionFor(s, cwd), rememberProject(cwd)));
+  },
   /** Move to `cwd` without touching the recents. */
   setProjectCwd: (cwd: string) => update((s) => moveToWorkspace(s, cwd, selectionFor(s, cwd))),
   /** Open the folder a tab or thread lives in, unless the window is on it

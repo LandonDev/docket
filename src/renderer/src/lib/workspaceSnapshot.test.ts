@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
-import { dockDraftKey, draftPicks, projectDrafts } from "./projectDrafts";
+import { dockDraftKey, draftKeyOf, draftPicks, projectDrafts } from "./projectDrafts";
 import { INTERRUPT_MESSAGE } from "./inFlight";
 import {
   leaf,
@@ -412,6 +412,27 @@ describe("restoring unsent drafts", () => {
     ...over,
   });
   const drafts = { keyOf: (s: Session) => s.projectId ?? "loose:" };
+
+  it.each(["legacy", "current", "no record"])("keeps parked Work Chats separate from global chats on %s reload", mode => {
+    const work = { ...newSession("local", "codex", "~"), scope: "work" as const, id: "work" };
+    const global = { ...newSession("local", "codex", "~"), id: "global" };
+    const keyOf = (s: Session) => draftKeyOf(s, { projects: [] });
+    const sessions = [work, global];
+    for (const s of sessions) {
+      if (s === work && mode === "no record") continue;
+      projectDrafts.put(keyOf(s), { ...draftPicks(s), segments: [{ text: s.id }], attachments: [] });
+    }
+    const snapshot = collectWorkspaceSnapshot(sessions.map(s => newTab(s.id)), sessions, "", "/job");
+    if (mode === "legacy") for (const stub of snapshot.sessions) Reflect.deleteProperty(stub, "scope");
+    const restored = hydrateWorkspaceSnapshot(snapshot, new Map(), undefined, { keyOf });
+    expect(restored?.activeTabId).toBe("");
+    expect(restored?.tabs.map(t => t.focusedId)).toEqual(["work", "global"]);
+    expect(restored?.sessions.find(s => s.id === work.id)?.scope).toBe("work");
+    expect(restored?.sessions.find(s => s.id === global.id)?.scope).toBeUndefined();
+    expect(projectDrafts.keyOfDraft(work.id)).toBe("loose:~work");
+    expect(projectDrafts.get(keyOf(work))?.segments).toEqual(mode === "no record" ? [] : [{ text: "work" }]);
+    expect(projectDrafts.get(keyOf(global))?.segments).toEqual([{ text: "global" }]);
+  });
 
   it("restores an empty workspace when every parked tab is an unsent draft", () => {
     const first = draft("d1", "p1");

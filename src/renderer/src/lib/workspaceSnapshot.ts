@@ -48,6 +48,7 @@ export type WorkspaceSessionStub = {
   worktreeCwd?: string;
   projectId?: string | null;
   workspaceId?: string | null;
+  scope?: "work";
   /** The thread existed on its host when the layout was saved (not an
    *  unsent draft). Absent in layouts saved before the flag. */
   persisted?: boolean;
@@ -198,8 +199,12 @@ export function hydrateWorkspaceSnapshot(
 
   // One blank tab per project: a workspace that grew a fresh tab per visit
   // restores dozens of empty panes otherwise. The threads stay on the server.
+  // Drafts with their own records have separate composers even when both
+  // paths are "~" (Work Chats and global Chats).
   const blankIds = new Set(
-    [...sessions].filter(([id, s]) => isBlankSession(s, serverKnown.has(id))).map(([id]) => id),
+    [...sessions]
+      .filter(([id, s]) => isBlankSession(s, serverKnown.has(id)) && !(drafts && !parsed.activeTabId && projectDrafts.keyOfDraft(id)))
+      .map(([id]) => id),
   );
   const projectOf = (id: string): string => {
     const s = sessions.get(id);
@@ -278,11 +283,14 @@ function dropUnsentDrafts(
   for (const id of order) {
     const session = sessions.get(id)!;
     // A dock's draft (a file's Ask) is its subject's, under its own record: it never seeds the workspace's.
-    if (isDockDraftKey(projectDrafts.keyOfDraft(id) ?? "")) {
+    // Older layout stubs lack scope. The draft's own record also knows
+    // about source-specific and moved drafts that share a workspace.
+    const original = projectDrafts.keyOfDraft(id);
+    if (isDockDraftKey(original ?? "")) {
       sessions.delete(id);
       continue;
     }
-    const key = drafts.keyOf(session);
+    const key = original ?? drafts.keyOf(session);
     const record = projectDrafts.get(key);
     if (!record || drafts.known?.(record.id)) {
       projectDrafts.put(key, { ...draftPicks(session), segments: [], attachments: [] });
@@ -302,12 +310,13 @@ function dropUnsentDrafts(
   // The window opens on the project's draft: the record's own when it has
   // one (its text comes back), else the stub on screen, now its record.
   if (kept && active) {
-    const record = projectDrafts.get(drafts.keyOf(kept))!;
+    const record = projectDrafts.get(projectDrafts.keyOfDraft(kept.id) ?? drafts.keyOf(kept))!;
     // The stub knows no pick: the record's comes back with it, and a model it never picked is his defaults as they are now.
     const draft =
       record.id === kept.id
         ? withNewThreadModel({
             ...kept,
+            ...(record.scope === "work" ? { scope: "work" as const } : {}),
             ...(record.accessPicked ? { runtimeMode: record.runtimeMode, accessPicked: true as const } : {}),
             ...(record.modelPicked ? { modelPicked: true as const } : {}),
           })
@@ -330,7 +339,7 @@ function dropUnsentDrafts(
   }
 }
 
-function sessionStub(session: SessionShell, persisted: boolean): WorkspaceSessionStub | null {
+function sessionStub(session: SessionShell & Pick<Session, "scope">, persisted: boolean): WorkspaceSessionStub | null {
   if (!session.id) return null;
   return {
     id: session.id,
@@ -349,6 +358,7 @@ function sessionStub(session: SessionShell, persisted: boolean): WorkspaceSessio
     ...(session.worktreeCwd ? { worktreeCwd: session.worktreeCwd } : {}),
     ...(session.projectId ? { projectId: session.projectId } : {}),
     ...(session.workspaceId ? { workspaceId: session.workspaceId } : {}),
+    ...(session.scope === "work" ? { scope: "work" as const } : {}),
   };
 }
 
@@ -365,6 +375,7 @@ function sessionFromStub(stub: WorkspaceSessionStub): Session {
   return {
     ...session,
     id: stub.id,
+    ...(stub.scope === "work" ? { scope: "work" as const } : {}),
     // A saved thread's own mode; the meta, when it lands, says it again.
     runtimeMode: stub.runtimeMode,
     title: stub.title,
@@ -421,6 +432,7 @@ function sanitizeStub(raw: unknown): WorkspaceSessionStub | null {
     ...(typeof value.workspaceId === "string" && value.workspaceId
       ? { workspaceId: value.workspaceId }
       : {}),
+    ...(value.scope === "work" ? { scope: "work" as const } : {}),
     ...(typeof value.persisted === "boolean" ? { persisted: value.persisted } : {}),
   };
 }

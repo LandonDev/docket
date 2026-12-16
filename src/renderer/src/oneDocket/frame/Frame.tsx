@@ -254,7 +254,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     if (!validRoute(next)) return;
     const mine = choose();
     if (overview && document.activeElement instanceof HTMLElement && directory.current?.contains(document.activeElement)) {
-      focus.current = document.activeElement;
+      if (!document.activeElement.closest("[data-thread-preview]")) focus.current = document.activeElement;
     }
     pending.current = null;
     cancelLookup();
@@ -572,7 +572,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
           role="region"
         >
           {previewed && !slots.overview && (
-            <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-sidebar px-4 py-2 text-[13px]">
+            <div data-thread-preview="" className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-sidebar px-4 py-2 text-[13px]">
               <div className="min-w-0 flex-1 truncate">
                 {threads.find((t) => threadKey(t.ref) === threadKey(previewed))?.activity ||
                   threads.find((t) => threadKey(t.ref) === threadKey(previewed))?.title}
@@ -599,6 +599,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
                   onKeyDown={(e) => {
                     if (e.key === " ") {
                       e.preventDefault();
+                      focus.current = e.currentTarget;
                       preview(t.ref);
                     }
                   }}

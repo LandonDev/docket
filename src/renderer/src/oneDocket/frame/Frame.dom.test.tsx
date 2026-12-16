@@ -195,6 +195,19 @@ it("supports keyboard workspace navigation, Space preview and instant full open 
   });
 });
 
+it("returns focus to the thread row after opening its preview button", async () => {
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  const row = screen.getByRole("button", { name: /Review schedule/ });
+  row.focus();
+  fireEvent.keyDown(row, { key: " " });
+  const open = screen.getByRole("button", { name: "Open thread" });
+  open.focus();
+  await act(async () => { fireEvent.click(open); });
+  fireEvent.click(screen.getByRole("button", { name: "Back to Overview" }));
+  expect(document.activeElement).toBe(row);
+});
+
 it("keeps the active copy visible in a narrow window and groups only catalog copies", () => {
   const rows = ["box", "mac", "linux"].map((host) => ({
     label: "Same name",

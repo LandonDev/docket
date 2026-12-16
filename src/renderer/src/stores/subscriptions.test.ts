@@ -430,7 +430,7 @@ describe("installActiveSessionSync", () => {
     }
   });
 
-  it.each(["tasks", "files", "scheduling"])("keeps a parked thread unread through %s, switch-off and reactivation until selected", async view => {
+  it.each(["tasks", "files", "scheduling", "search"])("keeps a parked thread unread through %s, switch-off and reactivation until selected", async view => {
     const { focusSignal } = await import("../lib/tcserver/commands");
     const { enterWorkPage } = await import("../oneDocket/switch/places");
     const { setEnabled } = await import("../oneDocket/switch");
@@ -453,9 +453,13 @@ describe("installActiveSessionSync", () => {
     const offHost = installReadMarks();
     try {
       const { choose, stillChosen } = await import("../lib/workSwitch");
-      const open = () => openWorkView({ workspaceId: "job", view });
+      const open = () => openWorkView({ workspaceId: "job", view: view === "search" ? "files" : view });
       let pending: number | undefined;
-      enterWorkPage("/job", () => {
+      if (view === "search") {
+        // A direct Files hit enters the job before its host opens the file.
+        project.enterWorkspace("/job");
+        pending = choose();
+      } else enterWorkPage("/job", () => {
         if (view === "tasks") open();
         else pending = choose();
       }, vi.fn());
