@@ -66,3 +66,6 @@ export function useMastersMark(): "waiting" | null {
   const { state, now } = useMasters();
   return anyNeeds(heldOf(state), now) ? "waiting" : null;
 }
+
+/** Non-React readers share this window's existing watch with the Masters page. */
+export const masterFeed = { subscribe, getSnapshot: () => snapshot().state };

@@ -5254,6 +5254,9 @@ describe('the last open task', () => {
     list(10 + 29 / 60, 'completed')
     const eta = r.etas.eta(meta)!
     expect(eta.finishing).toBe(true)
+    expect(r.etas.summaries([meta.id]).rows[0]).toMatchObject({
+      phase: 'finishing', time: { finishing: true, at: eta.at, progress: eta.progress }
+    })
     expect(eta.steps).toBeUndefined()
     expect(eta.at).toBe(prev.at)
     expect(percentOf(eta.progress!, eta.asOf, r.clock.now)).toBeGreaterThanOrEqual(pct)
@@ -5346,4 +5349,51 @@ it('records gaps, waits and a new host start without mistaking missing percentag
   expect(new Set(rows.map(x => x.boot))).toEqual(new Set([T0, T0 + 40 * MIN]))
   expect(rows.some(x => JSON.parse(x.context).status === 'paused' && x.shown === null)).toBe(true)
   expect(JSON.parse(rows.at(-1)!.context)).toMatchObject({ waits: [{ kind: 'gate-queue' }], phase: { kind: 'resume' } })
+})
+
+describe('activity summaries', () => {
+  it('reads each live ID once, skips missing and archived rows and returns no detail or history', () => {
+    const readRows = vi.fn(async () => [])
+    const r = rig({ readRows, latestPost: () => ({ line: 'Running tests', at: T0 }) })
+    started(r, 'a', { busySince: T0 })
+    estimate(r, 'a', [40, 20, 10])
+    r.meta('old', { archived: true })
+    r.meta('idle', { status: 'done' })
+    const eta = vi.spyOn(r.etas, 'eta')
+    const result = r.etas.summaries(['a', 'gone', 'a', 'old', 'idle'])
+    expect(result.rows).toHaveLength(2)
+    expect(result.rows[0]).toMatchObject({ sessionId: 'a', run: T0, latestStep: 'Running tests', phase: 'thread', time: { step: { name: 'Build the estimator' }, progress: { rate: 1 } } })
+    expect(result.rows[0].time).not.toHaveProperty('steps')
+    expect(result.rows[0].time).not.toHaveProperty('basis')
+    expect(result.rows[1].time).toBeNull()
+    expect(eta).toHaveBeenCalledTimes(2)
+    expect(readRows).not.toHaveBeenCalled()
+  })
+
+  it('uses the indexed run anchor and skips posts from the last run', () => {
+    const summaryMeta = vi.fn((id: string) => ({ id, busySince: T0, status: 'done' }) as SessionMeta)
+    const r = rig({ summaryMeta, latestPost: () => ({ line: 'Last run', at: T0 - 1 }) })
+    const result = r.etas.summaries(['x', 'x'])
+    expect(summaryMeta).toHaveBeenCalledTimes(1)
+    expect(result.rows[0].run).toBe(T0)
+    expect(result.rows[0].latestStep).toBeUndefined()
+  })
+
+  it('pairs batch progress with its finish, then clears both when a child blocks the batch', () => {
+    const r = rig()
+    started(r, 'm', { isMaster: true })
+    estimate(r, 'm', [5, 5, 5])
+    started(r, 'a', { masterId: 'm' })
+    estimate(r, 'a', [40, 20, 10])
+    const batch = r.etas.batch('m')
+    expect(batch.progress).toBeDefined()
+    const board = vi.spyOn(r.etas, 'board')
+    const result = r.etas.summaries(['m', 'a'])
+    expect(result.rows[0]).toMatchObject({ phase: 'batch', time: { at: batch.finish!.at, progress: batch.progress } })
+    expect(result.rows[1].time?.step?.name).toBe('Build the estimator')
+    r.meta('wait', { masterId: 'm', status: 'waiting' })
+    r.clock.now += MIN
+    expect(r.etas.summaries(['m']).rows[0]).toMatchObject({ phase: 'held', time: null, heldBy: { title: 'wait' } })
+    expect(board).not.toHaveBeenCalled()
+  })
 })

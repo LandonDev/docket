@@ -229,6 +229,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'batch.masters': 'link',
   'batch.timeline': 'link',
   'eta.get': 'link',
+  'eta.summaries': 'link',
   'eta.board': 'link',
   'eta.usual': 'link',
   'eta.report': 'link',

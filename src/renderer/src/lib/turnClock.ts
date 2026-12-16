@@ -74,6 +74,7 @@ function makeClock(periodMs: number): Clock {
 const seconds = makeClock(1000);
 const halfMinutes = makeClock(30_000);
 const minutes = makeClock(60_000);
+export const subscribeMinute = minutes.subscribe;
 
 const idle = (): (() => void) => () => {};
 const zero = (): number => 0;

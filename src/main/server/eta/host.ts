@@ -1,6 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BatchStep } from '@shared/contract-batch'
 import {
+  ActivityTimeSchema,
+  ETA_SUMMARY_LIMIT,
+  type EtaSummariesResult,
   PLANNED_MAX,
   type AgentEta,
   type BatchEta,
@@ -126,6 +129,9 @@ export interface EtasDeps {
   db: DatabaseSync
   /** A thread's decorated meta (registry.get); null when gone. */
   meta(sessionId: string): SessionMeta | null
+  /** An indexed row with its failure fold. Avoid decorating a Work root or loading a watching master's batch. */
+  summaryMeta?(sessionId: string): SessionMeta | null
+  latestPost?(sessionId: string): { line: string; at: number } | null
   /** The master's unarchived root threads here (registry.batchChildren). */
   children(masterId: string): SessionMeta[]
   /** A session's own subagents as the index holds them, undecorated, archived ones too (registry.childRows): which
@@ -2443,6 +2449,29 @@ export class Etas {
   /** The batch's outlook as shown: its finish held steady and late like a thread's. */
   batch(masterId: string): BatchEta {
     return this.look(masterId, true).batch
+  }
+
+  /** Same cached look as the board. Reading the head alone never announces every child as seen. */
+  summaries(sessionIds: readonly string[]): EtaSummariesResult {
+    const rows: EtaSummariesResult['rows'] = []
+    for (const sessionId of new Set(sessionIds.slice(0, ETA_SUMMARY_LIMIT))) {
+      const meta = (this.deps.summaryMeta ?? this.deps.meta)(sessionId)
+      if (!meta || meta.archived) continue
+      const run = meta.busySince ?? null
+      const post = this.deps.latestPost?.(sessionId)
+      const latestStep = post && (run === null || post.at >= run) ? post.line : undefined
+      if (meta.isMaster) {
+        const { finish, progress, heldBy } = this.look(sessionId).batch
+        const time = finish && !heldBy ? ActivityTimeSchema.parse({ ...finish, progress }) : null
+        rows.push({ sessionId, run, latestStep, phase: heldBy ? 'held' : 'batch', time, heldBy })
+      } else {
+        const eta = this.eta(meta)
+        const after = eta?.after?.find((s) => s.status === 'in_progress')
+        const phase = meta.status === 'queued' ? 'queued' : eta?.finishing ? 'finishing' : after?.kind ?? 'thread'
+        rows.push({ sessionId, run, latestStep, phase, time: eta ? ActivityTimeSchema.parse(eta) : null })
+      }
+    }
+    return { asOf: this.now(), rows }
   }
 
   /** The board's part in one go: each child's time and the batch's. */

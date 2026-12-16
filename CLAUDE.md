@@ -279,7 +279,7 @@ Read the file a task touches before changing that subject.
   posted in plain words as a thing happens), the reminders, host
   lines that never start a turn (src/main/server/threadNotes.ts,
   notesPrompts.ts). [docs/agents/thread-notes.md](docs/agents/thread-notes.md)
-- **Expected times** — src/main/server/eta/ holds a finish for up to 30 seconds at task close, learns review and resume times, and keeps the Persistent allowance separate. Settings and `scripts/eta-report.ts` score runs. See [replay and limits](docs/agents/etas.md).
+- **Expected times** — src/main/server/eta/ holds a finish for up to 30 seconds at task close, learns review and resume times, and keeps the Persistent allowance separate. Settings and `scripts/eta-report.ts` score runs. One Docket reads visible rows through `eta.summaries`. See [activity, replay and limits](docs/agents/etas.md).
 - **Away from computer** — a Code and a Work switch per host, each thread by
   its kind's: questions take the recommended option, approvals allowed (away.ts); a master hears the night order at once, or at its running turn's end.
   A question card never expires and his message answers it ("Questions").

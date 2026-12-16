@@ -265,6 +265,28 @@ export type EtaPast = z.infer<typeof EtaPastSchema>
 
 // ── the reads ─────────────────────────────────────────────────────────
 
+/** One read for the visible activity rows on one host. Keep the detailed steps and basis on eta.get. */
+export const ETA_SUMMARY_LIMIT = 100
+export const ActivityTimeSchema = ThreadEtaSchema.pick({
+  at: true, low: true, high: true, asOf: true, slip: true, finishing: true, step: true, progress: true
+})
+export type ActivityTime = z.infer<typeof ActivityTimeSchema>
+export const EtaSummarySchema = z.object({
+  sessionId: z.string().min(1),
+  /** SessionMeta.busySince. Null for a queued thread or a batch whose master is at rest. */
+  run: z.number().int().nullable(),
+  phase: z.enum(['thread', 'queued', 'review', 'landing', 'finishing', 'batch', 'held']),
+  time: ActivityTimeSchema.nullable(),
+  latestStep: z.string().optional(),
+  heldBy: BatchEtaSchema.shape.heldBy
+})
+export type EtaSummary = z.infer<typeof EtaSummarySchema>
+export const EtaSummariesResultSchema = z.object({
+  asOf: z.number().int(),
+  rows: z.array(EtaSummarySchema).max(ETA_SUMMARY_LIMIT)
+})
+export type EtaSummariesResult = z.infer<typeof EtaSummariesResultSchema>
+
 /** What `eta.get` answers: a thread's time, null with no basis; and for a batch's thread at rest, how its times went. */
 export const EtaGetResultSchema = z.object({ eta: ThreadEtaSchema.nullable(), past: EtaPastSchema.optional() })
 export type EtaGetResult = z.infer<typeof EtaGetResultSchema>
@@ -384,6 +406,7 @@ const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
 export const EtaRequestSchemas = [
   // → EtaGetResult: one root thread's expected result and steps, for its own header.
   request('eta.get', z.object({ sessionId: z.string() })),
+  request('eta.summaries', z.object({ sessionIds: z.array(z.string().min(1).max(256)).min(1).max(ETA_SUMMARY_LIMIT) })),
   // → EtaBoardResult: a master's batch in one answer, for a client that does not ask `batch.board`.
   request('eta.board', z.object({ masterId: z.string() })),
   // → EtaUsualResult: how long a thing of a known kind has been taking here: `gate`, `landing`, `review-round`,

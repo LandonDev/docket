@@ -5,6 +5,44 @@ a clock time he can read off the board. Read this before changing
 `src/main/server/eta/`, `src/shared/contract-eta.ts` or
 `src/shared/etaWords.ts`.
 
+## One Docket activity
+
+The opt-in frame loads `src/renderer/src/oneDocket/features/activity/entry.ts`.
+Call `connect()` once per window. Read `getSnapshot()` and `subscribe(listener)`
+from the returned store. Pass `setInterest(refs)` the union of visible
+`{host, sessionId}` pairs from the sidebar and Overview. An empty list stops
+the reads and the shared minute clock. Call `dispose()` when the frame closes
+or the switch goes off. Importing the entry starts no work.
+
+`selectActivity(snapshot, filter, now)` uses the host, workspace, project,
+`needsYou` and `rootsOnly` filters. A row carries its native refs and
+`environmentId` for routing. Use `row.ref` as the key. Each thread supplies
+its own provider, model, reasoning and type. A linked child keeps its Code
+project and also matches the job in `linkFrom`. A master keeps remote
+`pendingChildren` until their own rows arrive. Use `rootsOnly` to collapse
+subagents and housed children. Keep all rows for direct access. This store
+passes through `readAt` and `updatedAt`. The existing unread rules own the
+counts and marks.
+
+`done` and `total` come from the current task list. Null means no list.
+`estimatedPercent` uses `percentOf` and tops out at 99, even when the last
+task has closed. A missing or expired forecast has no percent. A master
+uses its batch finish and progress together. `heldBy` explains a missing
+finish when the host knows why. Read `currentTask` separately from
+`latestStep`, which can carry a status post or a live command. The host's
+quiet and never-started signals distinguish stalls from planned waits.
+
+Hosts advertise `eta.summaries` in hello. This link read accepts 1 to 100
+session IDs, skips duplicates, missing and archived rows, and returns
+`{asOf, rows}`. It uses the session index, stored status facts and the same
+forecasts as the board. It opens no board or conversation. One request
+runs per host at a time. Changed tasks, runs, live children and the minute
+clock refresh visible work. The store also listens for board and master
+updates. It drops late replies after a change of run, owner or connection.
+Offline and stale clocks freeze. Older hosts keep their metadata and any
+available board times without a separate request per thread. The open
+thread still reads `eta.get`.
+
 ## Finish and progress checks, December 15
 
 **When the last task closes**, `track.ts` records the change from open work

@@ -1,0 +1,231 @@
+import { describe, expect, it } from 'vitest'
+import type { HeldMaster } from '@shared/mastersRules'
+import type { SessionMeta } from '../../../lib/tcserver/types'
+import {
+  projectActivity,
+  selectActivity,
+  threadKey,
+  type ActivityInput,
+  type ThreadRef,
+  type ActivitySnapshot
+} from './activity'
+
+const now = 1_000_000
+const host = {
+  environmentId: 'local',
+  host: 'mac',
+  state: 'online',
+  name: 'Desktop',
+  asOf: now
+} as const
+const ref = (sessionId: string): ThreadRef => ({ host: 'mac', sessionId })
+const meta = (id: string, extra: Partial<SessionMeta> = {}): SessionMeta =>
+  ({
+    id,
+    title: id,
+    environmentId: 'local',
+    status: 'running',
+    busySince: now - 100,
+    provider: 'codex',
+    model: 'astra',
+    reasoning: 'high',
+    threadType: 'implementation',
+    updatedAt: now,
+    readAt: 2,
+    ...extra
+  }) as SessionMeta
+const snapshot = (metas: SessionMeta[], extra: Partial<ActivityInput> = {}): ActivitySnapshot => {
+  const input: ActivityInput = {
+    hosts: [host],
+    metas,
+    projects: [],
+    briefs: new Map(),
+    summaries: new Map(),
+    digests: new Map(),
+    ...extra
+  }
+  return { version: 1 as const, revision: 1, hosts: input.hosts, rows: projectActivity(input, now) }
+}
+
+describe('activity rows', () => {
+  it("uses each thread's identity on one computer and leaves missing task counts unknown", () => {
+    const { rows } = snapshot([
+      meta('a'),
+      meta('b', {
+        provider: 'claude',
+        model: 'opus',
+        threadType: 'planning',
+        reasoning: 'medium',
+        tasks: { done: 2, total: 7, current: 'Check the data' },
+        statusDetail: 'Reading the report'
+      })
+    ])
+    expect(rows[0]).toMatchObject({
+      ref: ref('a'),
+      model: 'astra',
+      provider: 'codex',
+      reasoning: 'high',
+      threadType: 'implementation',
+      total: null,
+      done: null,
+      forecast: null,
+      estimatedPercent: null,
+      activeElapsed: 100
+    })
+    expect(rows[1]).toMatchObject({
+      ref: ref('b'),
+      model: 'opus',
+      provider: 'claude',
+      reasoning: 'medium',
+      threadType: 'planning',
+      total: 7,
+      done: 2,
+      currentTask: 'Check the data',
+      latestStep: 'Reading the report',
+      estimatedPercent: null
+    })
+  })
+
+  it('keeps measured completion separate from a finishing forecast, caps it and expires it', () => {
+    const time = {
+      at: now + 1000,
+      low: now,
+      high: now + 2000,
+      asOf: now,
+      finishing: true,
+      progress: { worked: 700, total: 1000, rate: 1 }
+    }
+    const s = snapshot([meta('a', { tasks: { done: 4, total: 4 } })], {
+      summaries: new Map([
+        [
+          threadKey(ref('a')),
+          {
+            sessionId: 'a',
+            phase: 'finishing',
+            run: now - 100,
+            time,
+            latestStep: 'Checking the result'
+          }
+        ]
+      ])
+    })
+    expect(s.rows[0]).toMatchObject({
+      phase: 'finishing',
+      done: 4,
+      total: 4,
+      estimatedPercent: 70,
+      latestStep: 'Checking the result'
+    })
+    expect(selectActivity(s, {}, now + 500)[0]).toMatchObject({
+      estimatedPercent: 99,
+      activeElapsed: 600
+    })
+    expect(selectActivity(s, {}, now + 300_000)[0]).toMatchObject({
+      estimatedPercent: null,
+      forecast: null
+    })
+  })
+
+  it('keeps a remote job under its master once, then resolves its native project and descendants', () => {
+    const master = meta('m', { isMaster: true, scope: 'work', workspaceId: 'job' })
+    const pointer = { host: 'box', id: 'b', status: 'waiting', title: 'Build' }
+    const brief = {
+      id: 'm',
+      status: 'running',
+      needs: [],
+      threads: [pointer, pointer],
+      line: 'Checking results'
+    } as HeldMaster
+    const extra = {
+      briefs: new Map([[threadKey(ref('m')), brief]]),
+      hosts: [host, { ...host, host: 'box', environmentId: 'box' }]
+    }
+    const before = snapshot([master], extra)
+    expect(before.rows).toHaveLength(1)
+    expect(before.rows[0].pendingChildren).toHaveLength(1)
+    const linkFrom = { host: 'mac', workspaceId: 'job', by: 'thread' } as const
+    const child = meta('b', {
+      environmentId: 'box',
+      projectId: 'p',
+      masterId: 'm',
+      startedBy: 'm',
+      linkFrom,
+      status: 'waiting'
+    })
+    const sub = meta('c', { environmentId: 'box', parentId: 'b', threadType: null })
+    const s = snapshot([master, child, sub, meta('hidden', { archived: true })], {
+      ...extra,
+      projects: [
+        { id: 'p', environmentId: 'local', workspaceId: 'other' },
+        { id: 'p', environmentId: 'box', workspaceId: 'repo' }
+      ] as ActivityInput['projects']
+    })
+    expect(s.rows[0]).toMatchObject({ pendingChildren: [], needsYou: true, latestStep: brief.line })
+    expect(s.rows[1]).toMatchObject({
+      master: ref('m'),
+      starter: ref('m'),
+      housed: true,
+      readAt: 2,
+      needsYou: true,
+      linkFrom
+    })
+    expect(s.rows[2]).toMatchObject({
+      master: ref('m'),
+      parent: { host: 'box', sessionId: 'b' },
+      housed: true
+    })
+    expect(selectActivity(s, { rootsOnly: true }, now).map((r) => r.title)).toEqual(['m'])
+    expect(selectActivity(s, { workspace: linkFrom }, now)).toHaveLength(3)
+    expect(
+      selectActivity(s, { project: { host: 'box', workspaceId: 'repo', projectId: 'p' } }, now)
+    ).toHaveLength(2)
+    expect(selectActivity(s, { host: 'mac' }, now)).toHaveLength(1)
+  })
+
+  it('freezes clocks and distinguishes a known wait from a stalled item', () => {
+    const s = snapshot(
+      [
+        meta('a', { status: 'paused', frozenActiveElapsed: 30, treeFrozenActiveElapsed: 50 }),
+        meta('b', { status: 'watching', busyWith: { line: 'Running tests', quietSince: now - 5 } }),
+        meta('c', { status: 'watching', busyWith: { line: 'Sleeping', until: now + 600_000 } }),
+        meta('d', { status: 'queued', after: 'b' })
+      ],
+      { hosts: [{ ...host, state: 'offline' }] }
+    )
+    const rows = selectActivity(s, {}, now + 5000)
+    expect(rows[0].activeElapsed).toBe(50)
+    expect(rows[1]).toMatchObject({ activeElapsed: 100, stalled: true })
+    expect(rows[2].stalled).toBe(false)
+    expect(rows[3].wait).toEqual({ kind: 'sibling', sessionId: 'b' })
+  })
+})
+
+it('retains unresolved source IDs without promoting an orphaned subagent to a global root', () => {
+  const s = snapshot([
+    meta('agent', {
+      parentId: 'gone',
+      projectId: 'unloaded',
+      startedBy: 'unknown',
+      threadType: null
+    })
+  ])
+  expect(s.rows[0]).toMatchObject({
+    parentId: 'gone',
+    parent: null,
+    projectId: 'unloaded',
+    project: null,
+    starter: null,
+    startedBy: 'unknown'
+  })
+  expect(selectActivity(s, { rootsOnly: true }, now)).toEqual([])
+})
+
+it('attributes a subagent question to its root and keeps the paused clock when only the pause stamp exists', () => {
+  const s = snapshot([
+    meta('root', { status: 'paused', pausedAt: now - 20 }),
+    meta('sub', { parentId: 'root', status: 'waiting' })
+  ])
+  expect(selectActivity(s, { rootsOnly: true, needsYou: true }, now + 500)).toMatchObject([
+    { title: 'root', activeElapsed: 80 }
+  ])
+})

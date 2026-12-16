@@ -3529,6 +3529,11 @@ export async function startServer(
   // reads at its next wake; nothing here wakes a thread or tells him.
   const etas = new Etas({
     db,
+    summaryMeta: (id) => {
+      const row = registry.rowOf(id)
+      return row && { ...row, failure: registry.foldOf(id)?.failure ?? null }
+    },
+    latestPost: (id) => store.statusFacts(id)?.post ?? null,
     meta: (id) => registry.get(id),
     children: (masterId) => registry.batchChildren(masterId),
     // A thread's subagents and a session's parents, from the index's own rows: no decoration for a status or a parent id.
@@ -6355,6 +6360,9 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result })
             break
           }
+          case 'eta.summaries':
+            sendFrame({ id: req.id, ok: true, result: etas.summaries(req.params.sessionIds) })
+            break
           case 'eta.get': {
             const meta = registry.get(req.params.sessionId)
             // A batch's thread at rest has no time: how its times went stands in its place.

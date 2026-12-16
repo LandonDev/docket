@@ -1,0 +1,334 @@
+import type { BoardDigest } from '@shared/contract-batch'
+import type { ActivityTime, EtaSummary } from '@shared/contract-eta'
+import { percentOf } from '@shared/etaPercent'
+import { etaLive } from '@shared/etaWords'
+import { finishOf, needsOf, threadOut, type HeldMaster } from '@shared/mastersRules'
+import { isStaleWatch } from '@shared/watch'
+import { sessionScopeOf } from '@shared/work/ids'
+import type { ProjectMeta, SessionMeta } from '../../../lib/tcserver/types'
+import { threadStatus } from '../../../lib/threadStripModel'
+import { turnElapsed } from '../../../lib/turnClock'
+import { housedIds } from '../../../lib/workspaceSessions'
+import { boardGroupOf, waitOf } from '../../../surfaces/threads/master/boardModel'
+
+export type ThreadRef = { host: string; sessionId: string }
+export type WorkspaceRef = { host: string; workspaceId: string }
+export type ProjectRef = WorkspaceRef & { projectId: string }
+export type ActivityHost = {
+  host: string
+  environmentId: string
+  name: string
+  state: 'online' | 'offline' | 'stale' | 'unsupported'
+  asOf: number
+}
+export const threadKey = ({ host, sessionId }: ThreadRef): string =>
+  JSON.stringify(['thread', host, sessionId])
+
+export type ActivityRow = Pick<
+  SessionMeta,
+  | 'parentId'
+  | 'startedBy'
+  | 'masterId'
+  | 'projectId'
+  | 'title'
+  | 'environmentId'
+  | 'provider'
+  | 'model'
+  | 'reasoning'
+  | 'threadType'
+  | 'agentType'
+  | 'status'
+  | 'updatedAt'
+  | 'readAt'
+  | 'busySince'
+  | 'frozenActiveElapsed'
+  | 'pausedAt'
+  | 'treeFrozenActiveElapsed'
+  | 'background'
+  | 'busyWith'
+> & {
+  ref: ThreadRef
+  workspace: WorkspaceRef | null
+  project: ProjectRef | null
+  scope: 'work' | 'code'
+  parent: ThreadRef | null
+  starter: ThreadRef | null
+  master: ThreadRef | null
+  linkFrom: NonNullable<SessionMeta['linkFrom']> | null
+  isMaster: boolean
+  housed: boolean
+  pendingChildren: readonly { ref: ThreadRef; title: string; status: string }[]
+  phase: EtaSummary['phase'] | SessionMeta['status'] | NonNullable<SessionMeta['activityKind']>
+  currentTask: string | null
+  latestStep: string | null
+  done: number | null
+  total: number | null
+  wait: ReturnType<typeof waitOf>
+  heldBy: EtaSummary['heldBy'] | null
+  forecast: ActivityTime | null
+  needsYou: boolean
+  stalled: boolean
+  activeElapsed: number | null
+  estimatedPercent: number | null
+}
+
+export type ActivitySnapshot = {
+  version: 1
+  revision: number
+  hosts: readonly ActivityHost[]
+  rows: readonly ActivityRow[]
+}
+
+export type ActivityFilter = {
+  host?: string
+  workspace?: WorkspaceRef
+  project?: ProjectRef
+  rootsOnly?: boolean
+  needsYou?: boolean
+}
+
+const sameWorkspace = (a: WorkspaceRef | null, b: WorkspaceRef): boolean =>
+  a?.host === b.host && a.workspaceId === b.workspaceId
+
+function timed(row: ActivityRow, host: ActivityHost | undefined, now: number): ActivityRow {
+  const disconnected = !host || host.state === 'offline' || host.state === 'stale'
+  const at = disconnected ? (host?.asOf ?? row.updatedAt) : now
+  const forecast = !disconnected && etaLive(row.forecast, now) ? row.forecast : null
+  const progress = forecast?.progress
+  const estimatedPercent =
+    forecast && progress && progress.total > 0 ? percentOf(progress, forecast.asOf, at) : null
+  const { status, busySince, treeFrozenActiveElapsed, frozenActiveElapsed, pausedAt } = row
+  const frozen =
+    frozenActiveElapsed ?? (pausedAt != null && busySince != null ? pausedAt - busySince : null)
+  const activeElapsed =
+    busySince == null && status !== 'paused'
+      ? null
+      : turnElapsed(
+          { status, busySince, treeFrozenActiveElapsed, frozenActiveElapsed: frozen, blocks: [] },
+          at
+        )
+  const stalled =
+    !!row.busyWith?.notStarted || row.busyWith?.quietSince != null || isStaleWatch(row, at)
+  if (
+    forecast === row.forecast &&
+    estimatedPercent === row.estimatedPercent &&
+    activeElapsed === row.activeElapsed &&
+    stalled === row.stalled
+  )
+    return row
+  return { ...row, forecast, estimatedPercent, activeElapsed, stalled }
+}
+
+/** Select once per native thread, even when its workspace is also its link origin. */
+export function selectActivity(
+  snapshot: ActivitySnapshot,
+  filter: ActivityFilter,
+  now: number
+): readonly ActivityRow[] {
+  const hosts = new Map(snapshot.hosts.map((h) => [h.host, h]))
+  return snapshot.rows
+    .filter(
+      (row) =>
+        (!filter.host || row.ref.host === filter.host) &&
+        (!filter.rootsOnly || (!row.parentId && !row.housed)) &&
+        (filter.needsYou === undefined || row.needsYou === filter.needsYou) &&
+        (!filter.workspace ||
+          sameWorkspace(row.workspace, filter.workspace) ||
+          sameWorkspace(row.linkFrom, filter.workspace)) &&
+        (!filter.project ||
+          (row.project?.projectId === filter.project.projectId &&
+            sameWorkspace(row.project, filter.project)))
+    )
+    .map((row) => timed(row, hosts.get(row.ref.host), now))
+}
+
+export type ActivityInput = {
+  metas: readonly SessionMeta[]
+  projects: readonly ProjectMeta[]
+  hosts: readonly ActivityHost[]
+  briefs: ReadonlyMap<string, HeldMaster>
+  summaries: ReadonlyMap<string, EtaSummary>
+  digests: ReadonlyMap<string, BoardDigest>
+}
+
+/** SessionStore resolves moves before publishing its index. A brief may still name the old host. */
+export function projectActivity(
+  input: ActivityInput,
+  now: number,
+  settled?: WeakMap<SessionMeta, ActivityRow>
+): readonly ActivityRow[] {
+  const { hosts, projects, briefs, summaries, digests } = input
+  const byEnv = new Map(hosts.map((h) => [h.environmentId, h]))
+  const workspaceOf = new Map(
+    projects.map((p) => [JSON.stringify([p.environmentId, p.id]), p.workspaceId])
+  )
+  const metas = input.metas.filter((m) => !m.archived)
+  const byId = new Map(metas.map((m) => [m.id, m]))
+  const housed = housedIds(metas)
+  const hostOf = (m: SessionMeta): string =>
+    byEnv.get(m.environmentId)?.host ??
+    (m.environmentId === 'local' || m.environmentId === 'web'
+      ? JSON.stringify(['pending', m.environmentId])
+      : m.environmentId)
+  const refOf = (m: SessionMeta): ThreadRef => ({
+    host: hostOf(m),
+    sessionId: m.id
+  })
+  const relation = (id: string | null | undefined): ThreadRef | null => {
+    const target = id && byId.get(id)
+    return target ? refOf(target) : null
+  }
+  const asks = new Set<string>()
+  for (const m of metas) {
+    if (m.status !== 'waiting') continue
+    let at: SessionMeta | undefined = m
+    for (let i = 0; at && i < 64; i++) {
+      const owner: string | null | undefined = at.parentId ?? at.masterId
+      if (!owner || asks.has(owner)) break
+      asks.add(owner)
+      at = byId.get(owner)
+    }
+  }
+  const pending = new Map<string, ActivityRow['pendingChildren']>()
+  for (const [key, brief] of briefs) {
+    const children = new Map<string, ActivityRow['pendingChildren'][number]>()
+    for (const t of brief.threads) {
+      if (!threadOut(t.status) || byId.has(t.id)) continue
+      const ref = { host: t.host, sessionId: t.id }
+      children.set(threadKey(ref), { ref, title: t.title, status: t.status })
+    }
+    pending.set(key, [...children.values()])
+  }
+
+  return metas.map((m) => {
+    const host = byEnv.get(m.environmentId)
+    let root = m
+    for (let i = 0; root.parentId && i < 64; i++) {
+      const parent = byId.get(root.parentId)
+      if (!parent) break
+      root = parent
+    }
+    const projectId = m.projectId ?? root.projectId
+    const workspaceId =
+      (projectId && workspaceOf.get(JSON.stringify([m.environmentId, projectId]))) ||
+      m.workspaceId ||
+      root.workspaceId
+    // SessionStore replaces a meta on change. Reuse settled history while other threads stream.
+    const cacheable =
+      settled &&
+      (m.status === 'done' || m.status === 'idle') &&
+      !m.isMaster &&
+      !m.parentId &&
+      !m.masterId &&
+      !m.startedBy &&
+      !m.treeHasLiveWork &&
+      !m.background &&
+      !asks.has(m.id)
+    const previous = cacheable && settled.get(m)
+    if (
+      previous &&
+      previous.ref.host === hostOf(m) &&
+      previous.workspace?.workspaceId === (workspaceId ?? undefined)
+    )
+      return previous
+    const ref = refOf(m)
+    const key = threadKey(ref)
+    const brief = m.isMaster ? briefs.get(key) : undefined
+    const digest = digests.get(key)
+    const summary = summaries.get(key)
+    const workspace = workspaceId ? { host: ref.host, workspaceId } : null
+    const master = m !== root && root.isMaster ? refOf(root) : relation(root.masterId)
+    const wait = waitOf(m, digest?.wait)
+    const blocked = master && briefs.get(threadKey(master))?.blocked
+    const needsYou =
+      boardGroupOf(m, {
+        wait: wait?.kind ?? null,
+        blocked: blocked?.id === m.id && (!blocked.host || blocked.host === ref.host),
+        asks: asks.has(m.id),
+        showing: digest?.looks?.showing
+      }) === 'needs' ||
+      (!!brief && needsOf(brief, now).length > 0)
+    const available: ActivityTime | null = summary ? summary.time : brief ? finishOf(brief) : null
+    const forecast =
+      summary?.heldBy || (m.isMaster && (m.failure || brief?.failure)) ? null : available
+    const currentTask = m.tasks?.current ?? null
+    const detail = threadStatus({
+      status: m.status,
+      statusDetail: m.statusDetail,
+      activity: m.activity,
+      busyWith: m.busyWith,
+      background: m.background,
+      failure: m.failure?.summary
+    }).detail
+    const latestStep =
+      brief?.runningStep?.name ||
+      brief?.line ||
+      digest?.state ||
+      summary?.latestStep ||
+      m.busyWith?.line ||
+      detail ||
+      currentTask ||
+      forecast?.step?.name ||
+      digest?.last ||
+      null
+    const phase =
+      summary && summary.phase !== 'thread'
+        ? summary.phase
+        : m.isMaster
+          ? 'batch'
+          : m.status === 'running'
+            ? (m.activityKind ?? m.status)
+            : m.status
+    const row = timed(
+      {
+        ref,
+        workspace,
+        project: workspace && projectId ? { ...workspace, projectId } : null,
+        parentId: m.parentId,
+        masterId: m.masterId,
+        startedBy: m.startedBy,
+        projectId: m.projectId,
+        scope: sessionScopeOf(m),
+        parent: relation(m.parentId),
+        starter: relation(m.startedBy),
+        master,
+        linkFrom: m.linkFrom ?? root.linkFrom ?? null,
+        isMaster: !!m.isMaster,
+        housed: housed.has(m.id),
+        pendingChildren: pending.get(key) ?? [],
+        title: m.title,
+        environmentId: m.environmentId,
+        provider: m.provider,
+        model: m.model,
+        reasoning: m.reasoning,
+        threadType: m.threadType,
+        agentType: m.agentType,
+        status: m.status,
+        phase,
+        currentTask,
+        latestStep,
+        done: m.tasks?.done ?? null,
+        total: m.tasks?.total ?? null,
+        wait,
+        heldBy: summary?.heldBy ?? null,
+        forecast,
+        needsYou,
+        stalled: false,
+        activeElapsed: null,
+        estimatedPercent: null,
+        busySince: m.busySince,
+        pausedAt: m.pausedAt,
+        frozenActiveElapsed: m.frozenActiveElapsed,
+        treeFrozenActiveElapsed: m.treeFrozenActiveElapsed,
+        background: m.background,
+        busyWith: m.busyWith,
+        updatedAt: m.updatedAt,
+        readAt: m.readAt
+      },
+      host,
+      now
+    )
+    if (cacheable) settled.set(m, row)
+    return row
+  })
+}
