@@ -18,7 +18,7 @@ describe("the doors to a place", () => {
     const press = door.indexOf("const mine = choose();");
     const commit = door.indexOf("changePlace(placeKind(normalizeProjectPath(path), workspaceStore.getSnapshot()), () => {");
     const guard = door.indexOf('if (oneDocket && !stillChosen(mine, null, "")) return;');
-    const direct = door.indexOf("if (oneDocket && after) return enterWorkPage(path, after);");
+    const direct = door.indexOf("if (oneDocket && after) return enterWorkPage(path, after, openLanding);");
     const rail = door.indexOf("enterProject(path, oneDocket ? mine : undefined);");
     expect(press).toBeGreaterThan(-1);
     expect(commit).toBeGreaterThan(press);

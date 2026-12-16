@@ -1,3 +1,4 @@
+import { foreignWorkPane } from "../oneDocket/switch/workPane";
 import { subagentPort } from "../lib/subagentPort";
 import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
@@ -91,6 +92,13 @@ export function teardownAll(offs: Teardown[]): Teardown {
 export function currentActiveSession() {
   const { tabs, activeTabId } = workspaceTabsStore.getState();
   return activeSessionOf(tabs, activeTabId, sessionStore.getSnapshot()).active;
+}
+
+/** A page in a job with no pane must never mark the previous job's tab read. */
+function readableSessionId() {
+  const active = currentActiveSession();
+  if (foreignWorkPane(projectStore.getState().projectCwd, active, workspaceStore.getSnapshot()) && oneDocketEnabled()) return undefined;
+  return active?.id;
 }
 
 /** The visit trail follows the active tab; closed tabs fall out of it. */
@@ -296,7 +304,7 @@ export function installActiveSessionSync(): Teardown {
     // A thread under a Work view or any full view (the board's own inert rule) is not seen: it is marked when the
     // cover leaves.
     const shown = shellStore.getState();
-    const id = frameCovered() || workViewNow() || anyViewOpen(shown) || shown.settingsOpen ? undefined : currentActiveSession()?.id;
+    const id = frameCovered() || workViewNow() || anyViewOpen(shown) || shown.settingsOpen ? undefined : readableSessionId();
     if (id === focusedId) return;
     const leaving = focusedId;
     focusedId = id;
@@ -576,7 +584,7 @@ export function installReadMarks(): Teardown {
         return listener();
       }
       const shown = shellStore.getState();
-      const root = workViewNow() || anyViewOpen(shown) || shown.settingsOpen ? undefined : currentActiveSession()?.id;
+      const root = workViewNow() || anyViewOpen(shown) || shown.settingsOpen ? undefined : readableSessionId();
       const destination = root && (subagentPort.shownOf(root)?.id ?? root);
       focusSignal.cover(false, destination);
       if (destination && (focusSignal.attended() ?? focusSignal.shown()) === destination) listener();

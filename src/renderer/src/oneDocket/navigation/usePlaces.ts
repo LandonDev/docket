@@ -1,3 +1,4 @@
+import { foreignWorkPane } from "../switch/workPane";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useEnvironmentStatuses } from "../../lib/connection";
 import { focusedFileTab } from "../../lib/layout";
@@ -29,14 +30,16 @@ export function usePlaces(catalog?: CatalogSnapshot) {
   }, [localStatus]);
   const host = useMemo(() => (env: string) => hostOf(env, statuses.get(env), local), [statuses, local]);
   const workHosts = useWorkHosts();
-  const { workspaces, projects } = useWorkspaceCatalog();
+  const native = useWorkspaceCatalog();
+  const { workspaces, projects } = native;
   const cwd = useProject((s) => s.projectCwd);
   const selected = useProject((s) => s.selectedProjectId);
   const tabs = useWorkspaceTabs((s) => s.tabs);
   const activeId = useWorkspaceTabs((s) => s.activeTabId);
   const sessions = useSessionShells();
   const active = tabs.find((t) => t.id === activeId);
-  const session = sessions.find((s) => s.id === active?.focusedId);
+  const selectedSession = sessions.find((s) => s.id === active?.focusedId);
+  const session = foreignWorkPane(cwd, selectedSession, native) ? undefined : selectedSession;
   const view = useWorkView();
   const utility = useShell(utilityOf);
   const folder = workspaceByPath(workspaces, cwd);

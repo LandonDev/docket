@@ -430,6 +430,25 @@ describe("installActiveSessionSync", () => {
     }
   });
 
+  it("keeps the previous workspace unread after a page closes in an empty job", async () => {
+    const { openWorkView } = await import("../lib/workSwitch");
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
+    workspaceStore.hydrate([{ environmentId: "local", workspaces: [{ id: "job", kind: "work", path: "/job", name: "Operations" }], projects: [] }]);
+    setTabs([tab("a")]);
+    sessionStore.mutate([session("s-a")]);
+    project.setProjectCwd("/job");
+    openWorkView({workspaceId: "job", view: "tasks"});
+    teardown = installActiveSessionSync();
+    sessionStore.adopt(meta({updatedAt: 17}));
+    await flush();
+    openWorkView(null);
+    await flush();
+    expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 17);
+    project.setProjectCwd("/repo");
+    await flush();
+    expect(markSessionSeen).toHaveBeenCalledWith("s-a", 17);
+  });
+
   it("parks host focus while retaining the native panel and Work command target", async () => {
     const { focusSignal } = await import("../lib/tcserver/commands");
     const { coverFrame, consumeCoveredCommand } = await import("../oneDocket/switch/cover");

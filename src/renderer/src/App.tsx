@@ -1,6 +1,7 @@
+import { foreignWorkPane } from "./oneDocket/switch/workPane";
 import { changeChats, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
-import { FrameMount } from "./oneDocket/frame/Mount";
+import { EmptyWorkPane, FrameMount } from "./oneDocket/frame/Mount";
 import { useOneDocket } from "./oneDocket/switch";
 import { APP_NAME } from "@shared/appName";
 import { NO_RELEASE_NOTES } from "./lib/releaseNotes";
@@ -623,7 +624,10 @@ export default function App() {
     [],
   );
 
-  const { activeTab, active } = activeSessionOf(tabs, activeTabId, sessions);
+  const selectedPane = activeSessionOf(tabs, activeTabId, sessions);
+  const emptyJob = oneDocket && foreignWorkPane(projectCwd, selectedPane.active, catalog);
+  const activeTab = emptyJob ? undefined : selectedPane.activeTab;
+  const active = emptyJob ? undefined : selectedPane.active;
   // The window's title: the page that covers it, else the focused pane and its project.
   const titleFile = activeTab ? focusedFileTab(activeTab) : undefined;
   // The project terminal dock, focused, names the window as a terminal of the selected project.
@@ -660,7 +664,7 @@ export default function App() {
   // The strip, sidebar, pane header and composer all move on the click;
   // only the transcript body, the heavy render, follows in a deferred pass
   // (SessionPane's DeferredMount), so the click paints at once.
-  const shownTabId = activeTabId;
+  const shownTabId = emptyJob ? null : activeTabId;
   const sessionDefaults = active ?? sessions[0];
   /** Ids and cwd for a new session: the given (else selected) project, else a loose chat here. */
   const sessionContext = useCallback(
@@ -912,8 +916,8 @@ export default function App() {
     choose();
     openWorkView(null);
     shell.closeViews();
-    return openProjectDraft({}, { placement: "tab", focus: true }).id;
-  }, [openProjectDraft]);
+    return openProjectDraft({}, { placement: "tab", focus: true, exactCopy: emptyJob }).id;
+  }, [openProjectDraft, emptyJob]);
 
   /** Sidebar: a chat in the given project (null = loose chat in this workspace). */
   const onNewChat = useCallback(
@@ -2288,12 +2292,12 @@ export default function App() {
       // and `after` (a page's own view, workEnterPort) with it, so nothing the entry writes can land over it.
       changePlace(placeKind(normalizeProjectPath(path), workspaceStore.getSnapshot()), () => {
         if (oneDocket && !stillChosen(mine, null, "")) return;
-        if (oneDocket && after) return enterWorkPage(path, after);
+        if (oneDocket && after) return enterWorkPage(path, after, openLanding);
         enterProject(path, oneDocket ? mine : undefined);
         after?.();
       });
     },
-    [enterProject, oneDocket],
+    [enterProject, oneDocket, openLanding],
   );
 
   /** Rail: the home, the chats outside every workspace. Its open tab stays
@@ -3495,6 +3499,7 @@ export default function App() {
       const a = actions.current;
       // A code command's keys with a Work thread in front do nothing (lib/nativeMenuState.ts).
       if (codeCommandRefused(cmd.id) || consumeCoveredCommand(cmd.id)) return;
+      if (emptyJob && (cmd.id === "close_tab" || cmd.id === "split_right" || cmd.id === "split_down")) return;
       const go = (fn: () => void) =>
         run(cmd.index !== undefined ? `${cmd.id}_${cmd.index}` : cmd.id, fn);
       switch (cmd.id) {
@@ -3590,7 +3595,7 @@ export default function App() {
         case "files_command": return go(() => (cmd.files ? filesPort.run(cmd.files) : false));
       }
     },
-    [run, onOpenWhatsNew],
+    [run, onOpenWhatsNew, emptyJob],
   );
 
   // Dev-only `window.__app` (lib/appFacade.ts): CDP scripts drive the app
@@ -3767,7 +3772,7 @@ export default function App() {
       {oneDocket ? (
         <FrameMount
           actions={{
-            enter: onSelectProject,
+            enter: onSelectProject, restore: openLanding,
             thread: (id, seq, frameChoice) => onSelectHistorySession(id, seq, { frameChoice }),
             draft: (id) => onNewChat(id, true), chats: onOpenChats,
             workChats: onOpenWorkChats, back: nativeBack, newThread: onNew, activateTab,
@@ -3911,6 +3916,9 @@ export default function App() {
                 <div className="relative min-h-0 min-w-0 flex-1">
               {/* A Work workspace's view (Mail, Tasks, Agenda, Docs) over the panes, the strip still above it. */}
               {workViewShown || workViewKept ? <WorkViewSurface /> : null}
+              {emptyJob && !workViewShown && (
+                <EmptyWorkPane name={workspaceByPath(catalog.workspaces, projectCwd)?.name} open={() => onNewChat(null, true)} />
+              )}
               {tabs.map((tab) => mountedTabIds.has(tab.id) && (
                 <div
                   key={tab.id}

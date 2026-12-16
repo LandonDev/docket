@@ -1,3 +1,4 @@
+import { reuseWorkPane, type RestorePane } from "../switch/places";
 import { isWebMode } from "../../lib/native";
 import { registry, type EnvironmentStatus } from "../../lib/connection";
 import { changePlace } from "../../lib/placeScheme";
@@ -19,6 +20,7 @@ import { record, pageOf, type Place, type Route, type Utility, type WorkspaceRef
 
 export interface Actions {
   enter(path: string): void;
+  restore: RestorePane;
   thread(id: string, anchor?: number, choice?: number): Promise<void>;
   draft(projectId: string | null): void;
   chats(): void;
@@ -177,11 +179,6 @@ export function openNative(
       after();
     });
   };
-  if (page && allowedPage(w, page.view)) {
-    // No landing draft or intermediate mark-read when a tool is the destination.
-    enter(() => openWorkView({ workspaceId: w.id, ...page, view: WORK_VIEWS[page.view as WorkViewId].id }));
-    return null;
-  }
   const belongs = (s: { environmentId: string; projectId?: string | null; workspaceId?: string | null; cwd: string; archived?: boolean }) =>
     s.environmentId === env &&
     !s.archived &&
@@ -197,6 +194,19 @@ export function openNative(
   };
   const remembered = last?.threadId ?? spot?.thread;
   const session = remembered && (sessionStore.metaOf(remembered) ?? sessionStore.getSnapshot().find((s) => s.id === remembered));
+  if (page && allowedPage(w, page.view)) {
+    enter(() => {
+      openWorkView({ workspaceId: w.id, ...page, view: WORK_VIEWS[page.view as WorkViewId].id });
+      // A workspace return restores the saved pane behind its page. A direct
+      // page visit can reuse an open tab but never starts a thread or draft.
+      if (route.kind === "workspace" && session && !session.parentId && belongs(session)) {
+        actions.restore(session.id, w.path, choose(), true);
+      } else {
+        reuseWorkPane(w, actions.restore);
+      }
+    });
+    return null;
+  }
   if (session && belongs(session)) {
     openHere(session.id);
     return null;

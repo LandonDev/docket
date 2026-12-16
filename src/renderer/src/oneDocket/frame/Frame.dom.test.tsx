@@ -22,6 +22,8 @@ import * as native from "../navigation/native";
 import { openNative, loadThreadOwner, hostOf, provisional } from "../navigation/native";
 import { usePlaces } from "../navigation/usePlaces";
 import { refKey } from "../navigation/routes";
+import { foreignWorkPane } from "../switch/workPane";
+import { EmptyWorkPane } from "./Mount";
 import Frame, { canEscape } from "./Frame";
 import { groupedRows } from "./rows";
 import { visibleRows } from "./WorkspaceRow";
@@ -31,6 +33,7 @@ const job = { id: "job", path: "/job", name: "Operations", kind: "work", sector:
 const repo = { id: "repo", path: "/repo", name: "Repository", git: true, createdAt: 2 };
 const actions = {
   enter: vi.fn(),
+  restore: vi.fn(),
   thread: vi.fn(async () => {}),
   activateTab: vi.fn(),
   chats: vi.fn(),
@@ -711,7 +714,7 @@ it("revalidates a provisional target on that link only, including a catalog refu
 });
 
 it("restores the rail's saved thread behind its page without starting a draft or borrowing a different thread", () => {
-  const work = { id: job.id, environmentId: "box" };
+  const work = workspaceStore.getSnapshot().workspaces.find((w) => w.id === job.id)!;
   const restore = vi.fn();
   const spot = { view: "agenda", event: "meeting", thread: "linked" };
   const landing = { id: "linked", environmentId: "box" };
@@ -735,14 +738,25 @@ it("opens a task from Today in an empty job without creating a tab or replacing 
   const original = newTab("unsent");
   workspaceTabsStore.setState(initialWorkspaceTabsState([original], original.id), true);
   sessionStore.reset();
+  const unsent = { ...newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id }), id: "unsent" };
+  sessionStore.mutate([unsent]);
   project.setProjectCwd(repo.path);
-  workEnterPort.set((path, after) => enterWorkPage(path, after!));
+  workEnterPort.set((path, after) => enterWorkPage(path, after!, actions.restore));
   openToday();
   goTo({ path: job.path, workspaceId: job.id }, { view: "tasks", task: "t1" });
   expect(projectStore.getState().projectCwd).toBe(job.path);
   expect(workViewNow()).toEqual({ workspaceId: job.id, view: "tasks", task: "t1" });
   expect(workspaceTabsStore.getState().tabs).toEqual([original]);
   expect(workspaceTabsStore.getState().activeTabId).toBe(original.id);
+  openWorkView(null);
+  expect(foreignWorkPane(job.path, unsent, workspaceStore.getSnapshot())).toBe(true);
+  expect(renderHook(() => usePlaces()).result.current.route.kind).toBe("workspace");
+  expect(actions.restore).not.toHaveBeenCalled();
+  render(<EmptyWorkPane name={job.name} open={actions.newThread} />);
+  expect(screen.getByText("No thread open in Operations")).toBeTruthy();
+  expect(actions.newThread).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+  expect(actions.newThread).toHaveBeenCalledOnce();
 });
 
 it("uses only one Back to cancel a pending commit, then lets the next Back leave Overview", () => {
@@ -753,4 +767,55 @@ it("uses only one Back to cancel a pending commit, then lets the next Back leave
   expect(screen.getByRole("region", { name: "Overview" })).toBeTruthy();
   fireEvent.keyDown(window, { key: "Escape" });
   expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
+});
+
+it.each(["top row", "rail", "Today", "explicit page"])("closes Tasks onto its own existing thread from %s", (entry) => {
+  const a = newTab("previous"),
+    b = newTab("linked");
+  const old = { ...newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id }), id: "previous" };
+  const own = { ...newSession("box", "codex", job.path, undefined, undefined, { workspaceId: job.id }), id: "linked" };
+  sessionStore.mutate([old, own]);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([a, b], a.id), true);
+  project.setProjectCwd(repo.path);
+  const catalog = workspaceStore.getSnapshot();
+  const work = catalog.workspaces.find((w) => w.id === job.id)!;
+  const restore = vi.fn((id: string, cwd: string, choice: number, behind: boolean) => {
+    expect([id, cwd, stillChosen(choice, null, ""), behind]).toEqual(["linked", job.path, true, true]);
+    expect(workViewNow()?.view).toBe("tasks");
+    workspace.setActiveTabId(b.id);
+  });
+  if (entry === "rail") enterSavedView(job.path, work, { view: "tasks", thread: "linked" }, own, restore);
+  else if (entry === "Today") {
+    workEnterPort.set((path, after) => enterWorkPage(path, after!, restore));
+    goTo({ path: job.path, workspaceId: job.id }, { view: "tasks", task: "id" });
+  } else {
+    const route =
+      entry === "top row"
+        ? ({ version: 1, kind: "workspace", target } as const)
+        : ({ version: 1, kind: "page", target, page: { view: "tasks" } } as const);
+    expect(openNative(route, { ...actions, restore }, null, () => ({ ...target, threadId: "linked", page: { view: "tasks" } }))).toBeNull();
+  }
+  expect(restore).toHaveBeenCalledOnce();
+  expect(actions.draft).not.toHaveBeenCalled();
+  openWorkView(null);
+  expect(workspaceTabsStore.getState().activeTabId).toBe(b.id);
+  expect(workspaceTabsStore.getState().tabs).toHaveLength(2);
+  expect(foreignWorkPane(job.path, own, catalog)).toBe(false);
+  expect(renderHook(() => usePlaces()).result.current.route).toMatchObject({ kind: "thread", thread });
+});
+
+it("uses only the saved thread of the chosen computer on a cold page return", () => {
+  const route = { version: 1, kind: "workspace", target } as const;
+  const last = () => ({ ...target, threadId: "linked", page: { view: "tasks" } });
+  expect(openNative(route, actions, null, last)).toBeNull();
+  expect(actions.restore).toHaveBeenCalledWith("linked", job.path, expect.any(Number), true);
+  openWorkView(null);
+  sessionStore.reset();
+  const wrong = { ...newSession("other", "codex", job.path, undefined, undefined, { workspaceId: job.id }), id: "linked" };
+  sessionStore.mutate([wrong]);
+  const tab = newTab("linked");
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  expect(openNative(route, actions, null, last)).toBeNull();
+  expect(actions.restore).toHaveBeenCalledOnce();
+  expect(foreignWorkPane(job.path, wrong, workspaceStore.getSnapshot())).toBe(true);
 });
