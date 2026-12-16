@@ -28,9 +28,11 @@ export interface Actions {
   activateTab(id: string): void;
 }
 
+const pendingHost = (env: string) => JSON.stringify(["pending", env]);
+
 export function hostOf(env: string, status: EnvironmentStatus | undefined, local: string | null) {
   const host = env === "web" ? status?.lastHello?.environmentId : hostIdOfLink(env, status?.lastHello?.environmentId ?? local);
-  return host && host !== "local" && host !== "web" ? host : JSON.stringify(["pending", env]);
+  return host && host !== "local" && host !== "web" ? host : pendingHost(env);
 }
 
 export const provisional = (host: string) => host === "local" || host === "web" || host.startsWith('["pending",');
@@ -86,6 +88,9 @@ export function openNative(
 ): Failure | null {
   const catalog = workspaceStore.getSnapshot();
   const host = (env: string) => hostOf(env, registry.statusOf(env), local);
+  // Before hello, a local or web copy has an address scoped to its link.
+  // A reconnect can promote only that link, never another copy with the same IDs.
+  const matches = (env: string, owner: string) => host(env) === owner || ((env === "local" || env === "web") && owner === pendingHost(env));
   const unavailable = (env: string): Failure | null => {
     const status = registry.statusOf(env);
     if (status.transport === "open") return null;
@@ -110,24 +115,24 @@ export function openNative(
     const { sessionId, host: owner } = route.thread;
     const session = sessionStore.metaOf(sessionId) ?? sessionStore.getSnapshot().find((s) => s.id === sessionId);
     if (!session) {
-      const env = registry.environmentsSnapshot().find((e) => host(e.id) === owner);
+      const env = registry.environmentsSnapshot().find((e) => matches(e.id, owner));
       return env ? (unavailable(env.id) ?? missing) : missing;
     }
-    if (host(session.environmentId) !== owner) return missing;
+    if (!matches(session.environmentId, owner)) return missing;
     const held = unavailable(session.environmentId);
     if (held) return held;
     void actions.thread(sessionId, route.anchor);
     return null;
   }
 
-  const target = route.target;
-  const w = catalog.workspaces.find((w) => w.id === target.workspaceId && host(w.environmentId) === target.host);
+  const w = catalog.workspaces.find((w) => w.id === route.target.workspaceId && matches(w.environmentId, route.target.host));
   // The native path reader must resolve to this exact copy too.
   if (!w) return missing;
   if (workspaceByPath(catalog.workspaces, w.path) !== w) {
     return { reason: "Two computers share this folder path. Open this copy from its computer." };
   }
   const env = w.environmentId;
+  const target = { ...route.target, host: host(env) };
   const held = unavailable(env);
   if (held) return { ...held, reason: w.name + " on " + held.reason };
   if (provider && !provisional(target.host)) {

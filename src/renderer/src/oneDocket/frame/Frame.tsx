@@ -72,6 +72,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   const [overview, showOverview] = useState(false);
   const [visited, visit] = useState(false);
   const [returnTo, remember] = useState<string | null>(null);
+  const transition = useRef<typeof placeState.pending>(null);
   const pending = useRef<ReturnType<typeof pendingVisit>>(null);
   const [previewed, preview] = useState<ThreadRef | null>(null);
   const focus = useRef<HTMLElement | null>(null);
@@ -178,6 +179,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   ]);
   useLayoutEffect(() => {
     // A native shortcut or rail click must also uncover the destination.
+    transition.current = null;
     cancelLookup();
     pending.current?.(route);
     pending.current = null;
@@ -207,7 +209,13 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   }
   const intercept = () => {
     if (lookup.current !== null) stopOpening();
-    else if (failure) clearFailure();
+    else if (placeState.pending && (covered || transition.current === placeState.pending)) {
+      // Back cancels the outstanding change. Keep the page over the old pane
+      // until another Back actually asks to see it.
+      choose();
+      transition.current = null;
+      pending.current = null;
+    } else if (failure) clearFailure();
     else if (navigationOpen) showNavigation(false);
     else if (previewed) preview(null);
     else if (overview) {
@@ -301,7 +309,9 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
         }
       },
     };
+    const prior = placeState.pending;
     const issue = openNative(next, open, local, places.get, providers.catalog);
+    transition.current = prior !== placeState.pending ? placeState.pending : null;
     if (issue) {
       pending.current = null;
       fail({ ...issue, route: next, mode });

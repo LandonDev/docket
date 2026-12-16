@@ -1,4 +1,4 @@
-import { changeChats } from "./oneDocket/switch/chats";
+import { changeChats, enterSavedView } from "./oneDocket/switch/places";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
 import { FrameMount } from "./oneDocket/frame/Mount";
 import { useOneDocket } from "./oneDocket/switch";
@@ -2268,6 +2268,7 @@ export default function App() {
       // A Work workspace comes back where he left it (lib/workReturn.ts): its thread, if still there, wins the landing rule.
       const work = workspaceByPath(workspaceStore.getSnapshot().workspaces, normalized);
       const spot = work?.kind === "work" ? returnOf(work.id) : {};
+      if (choice !== undefined && work && enterSavedView(normalized, work.id, spot)) return;
       // The one landing rule, else the workspace's own draft.
       const landing = landingOf({ workspacePath: normalized }, sessionStore.metas(), workspaceStore.getSnapshot(), seenNow(), spot.thread)?.id;
       project.enterWorkspace(normalized);

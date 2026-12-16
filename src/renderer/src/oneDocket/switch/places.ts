@@ -1,5 +1,7 @@
 import { changePlace } from "../../lib/placeScheme";
 import { choose, openWorkView, stillChosen } from "../../lib/workSwitch";
+import { project } from "../../stores/project";
+import type { WorkSpot } from "../../lib/workReturn";
 import { shell } from "../../stores/shell";
 
 /** Keep the current page in front until the Chats tab and its theme can take its place together.
@@ -18,4 +20,12 @@ export function changeChats(frame: boolean, kind: "code" | "work", enter: (choic
     }
     enter(mine);
   });
+}
+
+/** Entering a saved Work page needs no intermediate thread or starter draft. */
+export function enterSavedView(path: string, workspaceId: string, spot: WorkSpot) {
+  if (!spot.view) return false;
+  project.enterWorkspace(path);
+  openWorkView({ workspaceId, view: spot.view, ...(spot.event ? { event: spot.event } : {}) });
+  return true;
 }

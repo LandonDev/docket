@@ -10,7 +10,7 @@ import { workspaceStore } from "../../lib/tcserver/workspaces";
 import { choose, stillChosen, openWorkView, setWorkOn, workOpenPort, workSwitch, workViewNow } from "../../lib/workSwitch";
 import { newTab } from "../../lib/layout";
 import * as scheme from "../../lib/placeScheme";
-import { changeChats } from "../switch/chats";
+import { changeChats, enterSavedView } from "../switch/places";
 import { placeState } from "../../lib/placeScheme";
 import { newSession } from "../../lib/session";
 import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from "../../stores/workspace";
@@ -627,4 +627,93 @@ it("keeps Overview on a failed native open and retries the selected thread", asy
   });
   expect(actions.thread).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
+});
+
+it.each(["code", "work"] as const)("Back and Escape invalidate a pending %s Chats commit without uncovering the old thread", (kind) => {
+  const page = { workspaceId: job.id, view: "tasks" } as const;
+  openWorkView(page);
+  const enter = vi.fn();
+  vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => {
+    placeState.pending = () => {
+      placeState.pending = null;
+      run();
+    };
+  });
+  const chats = () => changeChats(true, kind, enter);
+  render(<Frame {...props} actions={{ ...actions, chats }} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  for (const key of ["Back", "Escape"]) {
+    fireEvent.click(screen.getByRole("button", { name: "Chats" }));
+    expect(placeState.pending).toBeTruthy();
+    if (key === "Back") fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    else fireEvent.keyDown(window, { key: "Escape" });
+    act(() => {
+      placeState.pending?.();
+    });
+    expect(enter).not.toHaveBeenCalled();
+    expect(workViewNow()).toEqual(page);
+    expect(screen.getByRole("region", { name: "Overview" })).toBeTruthy();
+    expect(props.park).toHaveBeenLastCalledWith(true);
+  }
+});
+
+it("keeps Activity in front when Escape cancels a delayed page change", () => {
+  vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => {
+    placeState.pending = () => {
+      placeState.pending = null;
+      run();
+    };
+  });
+  render(<Frame {...props} navigationOpen />);
+  props.showNavigation.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
+  expect(placeState.pending).toBeTruthy();
+  fireEvent.keyDown(window, { key: "Escape" });
+  act(() => {
+    placeState.pending?.();
+  });
+  expect(workViewNow()).toBeNull();
+  expect(props.showNavigation).not.toHaveBeenCalled();
+});
+
+it("retries a cached local workspace after hello gives its link a permanent host id", () => {
+  const down = { ...IDLE_STATUS, transport: "offline" as const };
+  vi.mocked(registry.statusOf).mockReturnValue(down);
+  vi.mocked(registry.statuses).mockReturnValue(new Map([["local", down]]));
+  const retry = vi.spyOn(registry, "retry").mockImplementation(() => {});
+  workspaceStore.reset();
+  workspaceStore.hydrate([{ environmentId: "local", workspaces: [repo], projects: [] }]);
+  const frame = render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Repository on Box/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(retry).toHaveBeenCalledWith("local");
+  vi.mocked(registry.statusOf).mockReturnValue(online);
+  vi.mocked(registry.statuses).mockReturnValue(new Map([["local", online]]));
+  frame.rerender(<Frame {...props} />);
+  expect(actions.enter).toHaveBeenCalledWith(repo.path);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("revalidates a provisional target on that link only, including a catalog refusal", () => {
+  const cold = { host: hostOf("local", undefined, null), workspaceId: repo.id };
+  const route = { version: 1, kind: "workspace", target: cold } as const;
+  const resolveTarget = vi.fn(() => ({ status: "denied" }));
+  expect(openNative(route, actions, null, () => undefined)).toBeTruthy();
+  expect(openNative({ version: 1, kind: "thread", thread: { ...thread, host: cold.host } }, actions, null, () => undefined)).toBeTruthy();
+  expect(actions.thread).not.toHaveBeenCalled();
+  workspaceStore.reset();
+  workspaceStore.hydrate([{ environmentId: "local", workspaces: [repo], projects: [] }]);
+  expect(openNative(route, actions, null, () => undefined, { resolveTarget } as never)).toBeTruthy();
+  expect(resolveTarget).toHaveBeenCalledWith({ ...cold, host: "box" });
+  expect(actions.enter).not.toHaveBeenCalled();
+});
+
+it("restores the rail's saved Work page directly whether or not its old thread is warm", () => {
+  expect(enterSavedView(job.path, job.id, { thread: "linked" })).toBe(false);
+  for (const id of ["linked", "cold"]) {
+    expect(enterSavedView(job.path, job.id, { view: "agenda", event: "meeting", thread: id })).toBe(true);
+    expect(workViewNow()).toEqual({ workspaceId: job.id, view: "agenda", event: "meeting" });
+    expect(workspaceTabsStore.getState().tabs).toHaveLength(0);
+    openWorkView(null);
+  }
 });
