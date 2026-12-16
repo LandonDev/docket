@@ -171,3 +171,20 @@ describe("Back and Forward to places", () => {
     expect(placeVisitsStore.getState().cursor).toBe(1);
   });
 });
+
+it("keeps the original Forward trail when Retry finishes a refused Back to a Work view", async () => {
+  await mailThreadToday();
+  expect(await placeVisits.step("back", restore)).toBe(true);
+  const before = placeVisitsStore.getState();
+  let retry!: () => void;
+  workEnterPort.set((_path, after) => { retry = after!; });
+  expect(await placeVisits.step("back", restore)).toBe(false);
+  expect(placeVisitsStore.getState()).toEqual(before);
+  retry();
+  await flush();
+  expect(placeVisitsStore.getState()).toEqual({ ...before, cursor: before.cursor - 1 });
+  expect(await placeVisits.step("forward", restore)).toBe(true);
+  expect(where().tab).toBe("t2");
+  expect(await placeVisits.step("forward", restore)).toBe(true);
+  expect(where().page).toBe("today");
+});

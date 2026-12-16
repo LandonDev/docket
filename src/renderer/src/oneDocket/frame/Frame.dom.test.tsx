@@ -1546,3 +1546,57 @@ it.each(["rail", "page"])("uses exact-host Retry for a native %s press delayed b
   frame.unmount();
   expect(railRef.current).toBeNull();
 });
+
+it("keeps Today's owner when another computer has the same folder", async () => {
+  const { setEnabled } = await import("../switch");
+  setEnabled(true);
+  const second = { ...job, id: "second" };
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [second], projects: [] }]);
+  const enter = vi.fn();
+  workEnterPort.set(enter);
+  const source = { workspaceId: second.id, path: job.path, environmentId: "mac", sector: "purdue" as const };
+  goTo(source, { view: "tasks", task: "B" });
+  expect(enter).toHaveBeenCalledWith(job.path, expect.any(Function), expect.objectContaining({ workspaceId: "second", environmentId: "mac" }));
+  const { entryWorkspace, currentCopy } = await import("../switch/workPane");
+  const catalog = workspaceStore.getSnapshot();
+  const selected = entryWorkspace(catalog, job.path, enter.mock.calls[0]![2]);
+  expect(selected?.environmentId).toBe("mac");
+  expect(currentCopy(selected!, catalog)).toBeUndefined();
+  expect(entryWorkspace(catalog, job.path, { ...source, sector: "other" })).toBeUndefined();
+  expect(entryWorkspace(catalog, job.path, { ...source, environmentId: "box" })).toBeUndefined();
+});
+
+it("keeps Forward and Today when a Back to Tasks cannot enter the job", async () => {
+  const { setEnabled } = await import("../switch");
+  const { placeVisits, placeVisitsStore, restorePlace } = await import("../../stores/placeVisits");
+  setEnabled(true);
+  shell.openWorkPlace("today");
+  const before = { entries: [
+    { kind: "view", view: { workspaceId: job.id, view: "tasks" } },
+    { kind: "page", page: "today" },
+    { kind: "page", page: "review" },
+  ], cursor: 1, restoring: null } as const;
+  placeVisitsStore.setState(before, true);
+  const enter = vi.fn();
+  workEnterPort.set(enter);
+  try {
+    expect(await placeVisits.step("back", p => restorePlace(p, actions.activateTab))).toBe(false);
+    expect(enter).toHaveBeenCalledOnce();
+    expect(placeVisitsStore.getState()).toEqual(before);
+    expect(await placeVisits.step("forward", p => restorePlace(p, actions.activateTab))).toBe(true);
+    expect(placeVisitsStore.getState().cursor).toBe(2);
+  } finally {
+    placeVisits.reset();
+  }
+});
+
+it.each(["B", undefined])("lets the native Tasks selection replace a consumed link on return (%s)", async selected => {
+  const { keepPlace } = await import("../../work/shell/place");
+  const { forgetReturnWindow } = await import("../../work/shell/returnRecord");
+  forgetReturnWindow(true);
+  keepPlace(job.id, "tasks", { task: selected });
+  const last = () => ({ ...target, page: { view: "tasks", task: "A" } });
+  expect(openNative({ version: 1, kind: "workspace", target }, actions, null, last)).toBeNull();
+  expect(workViewNow()?.task).toBe(selected);
+  forgetReturnWindow(true);
+});

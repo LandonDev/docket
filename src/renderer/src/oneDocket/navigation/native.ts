@@ -217,8 +217,16 @@ function landWorkspace(
   if (explicit && !liveProject(explicit)) return missing;
   const prior = route.kind === "workspace" && explicit === undefined ? recall(target) : undefined;
   const last = prior?.sector === undefined || prior.sector === (w.sector ?? null) ? prior : undefined;
-  const spot = !last && w.kind === "work" && route.kind === "workspace" && explicit === undefined ? returnFor(w) : undefined;
+  const saved = w.kind === "work" && route.kind === "workspace" && explicit === undefined ? returnFor(w) : undefined;
+  const spot = !last ? saved : undefined;
   const page = pageOf(route.kind === "page" ? route.page : (last?.page ?? spot));
+  // Tasks owns its sheet after consuming a link. An empty selection
+  // means the user closed the sheet. A direct page request always wins.
+  const selection = saved?.places?.tasks;
+  if (page?.view === "tasks" && record(selection)) {
+    if (typeof selection.task === "string") page.task = selection.task;
+    else delete page.task;
+  }
   if (route.kind === "page" && (!page || !allowedPage(w, page.view))) return missing;
 
   const enter = (after: () => void) => {

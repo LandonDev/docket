@@ -1,5 +1,5 @@
 import { normalizeProjectPath } from "../../lib/recents";
-import { openWorkView, workEnterPort, type OpenWorkView } from "../../lib/workSwitch";
+import { openWorkView, workEnterPort, type WorkEntry, type OpenWorkView } from "../../lib/workSwitch";
 import { project } from "../../stores/project";
 import { shell, shellStore } from "../../stores/shell";
 import type { TodayWorkspace } from "./types";
@@ -23,13 +23,13 @@ export function toggleToday(): void {
  * event}`, `{view: "mail", mail}`). Today closes; ⇧⌘T brings it back as it
  * was, since the store keeps its rows, folds and scroll.
  */
-export function goTo(workspace: Pick<TodayWorkspace, "path" | "workspaceId">, target: Omit<OpenWorkView, "workspaceId">): void {
+export function goTo(workspace: Pick<TodayWorkspace, "path"> & WorkEntry, target: Omit<OpenWorkView, "workspaceId">): void {
   // As a press on the job's rail row: the window's workspace, its column and its landing thread, Today closing inside
   // the entry's commit so the dissolve starts from Today. With no window to ask (a test, a preview) the workspace alone
   // is entered.
   const open = (): void => openWorkView({ ...target, workspaceId: workspace.workspaceId });
   const enter = workEnterPort.get();
-  if (enter) return enter(workspace.path, open);
+  if (enter) return enter(workspace.path, open, workspace);
   shell.closeViews();
   project.enterWorkspace(normalizeProjectPath(workspace.path));
   open();

@@ -1,3 +1,4 @@
+import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import { createStore } from "zustand/vanilla";
 import {
   beginStep,
@@ -37,7 +38,12 @@ export function placeNow(): Place | null {
   if (shell.workPlace) return TOP_PAGES.has(shell.workPlace) && workSwitch.anyOn() ? { kind: "page", page: shell.workPlace } : null;
   const view = workViewNow();
   // A way in that names Docs turns into Files at once (work/shell/WorkViewPage.tsx): Files is the place.
-  if (view) return view.view === "docs" ? null : { kind: "view", view: viewPlace(view) };
+  if (view) {
+    if (view.view === "docs") return null;
+    const job = oneDocketEnabled() && workspaceByPath(workspaceStore.getSnapshot().workspaces, projectStore.getState().projectCwd);
+    const owner = job && job.id === view.workspaceId ? { environmentId: job.environmentId, sector: job.sector ?? null } : {};
+    return { kind: "view", view: viewPlace(view), ...owner };
+  }
   const { activeTabId } = workspaceTabsStore.getState();
   if (activeTabId) return { kind: "tab", tabId: activeTabId };
   const job = workspaceByPath(workspaceStore.getSnapshot().workspaces, projectStore.getState().projectCwd);
@@ -118,12 +124,11 @@ export const placeVisits = {
 export function restorePlace(place: Place, activateTab: (tabId: string) => void): Promise<boolean> {
   const mine = choose();
   return new Promise((resolve) => {
-    const land = (write: () => void) => (): void => {
+    const land = (write: () => void | boolean) => (): void => {
       let landed = false;
       try {
         if (stillChosen(mine, null, "") && placeAlive(place)) {
-          write();
-          landed = true;
+          landed = write() !== false;
         }
       } finally {
         resolve(landed);
@@ -155,16 +160,35 @@ export function restorePlace(place: Place, activateTab: (tabId: string) => void)
       }));
       return;
     }
-    const workspace = catalog.workspaces.find((entry) => entry.id === place.view.workspaceId);
+    const workspace = catalog.workspaces.find(entry => entry.id === place.view.workspaceId &&
+      (place.environmentId === undefined || entry.environmentId === place.environmentId) &&
+      (place.sector === undefined || (entry.sector ?? null) === place.sector));
     if (!workspace) return resolve(false);
     const path = normalizeProjectPath(workspace.path);
+    const owner = { workspaceId: workspace.id, environmentId: workspace.environmentId, sector: workspace.sector ?? null };
     changePlace(placeKind(path, catalog), land(() => {
-      shell.closeOverlays();
-      const open = (): void => openWorkView({ ...place.view });
+      // Nested entries run inside this changePlace commit. Only the page
+      // callback proves the entry was accepted. A refusal must keep Forward.
+      let opened = false;
+      const open = (): void => {
+        shell.closeOverlays();
+        openWorkView({ ...place.view });
+        // Retry runs after the failed step has ended. Select the original
+        // entry before the recorder can append a visit and discard Forward.
+        const visits = placeVisitsStore.getState();
+        if (!visits.restoring) {
+          const cursor = visits.entries.indexOf(place);
+          if (cursor >= 0) set({ ...visits, cursor });
+        }
+        opened = true;
+      };
       const enter = workEnterPort.get();
-      if (enter) return enter(path, open);
-      project.enterWorkspace(path);
-      open();
+      if (enter) enter(path, open, owner);
+      else {
+        project.enterWorkspace(path);
+        open();
+      }
+      return opened;
     }));
   });
 }

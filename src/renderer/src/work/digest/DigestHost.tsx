@@ -123,7 +123,7 @@ export function DigestHost() {
         after?.();
       };
       const toRail = workEnterPort.get();
-      if (toRail) toRail(workspace.path, then);
+      if (toRail) toRail(workspace.path, then, { workspaceId, environmentId: workspace.environmentId, sector: workspace.sector });
       else {
         project.enterWorkspace(normalizeProjectPath(workspace.path));
         then();

@@ -1,3 +1,4 @@
+import type { WorkEntry } from "../../lib/workSwitch";
 import { registry } from "../../lib/connection";
 import { sameProjectPath } from "../../lib/recents";
 import { focusedFileTab, type WorkspaceTab } from "../../lib/layout";
@@ -47,6 +48,16 @@ export function localEditor(tab: WorkspaceTab, workspace: WorkspaceMeta, catalog
   if (!file || !sameProjectPath(file.cwd, workspace.path)) return false;
   if (file.environmentId) return file.environmentId === workspace.environmentId;
   return !catalog.workspaces.some(w => w.environmentId !== workspace.environmentId && sameProjectPath(w.path, workspace.path));
+}
+
+/** A page link names its job before the rail resolves a folder. Keep
+ * that identity all the way to the frame, even when two paths coincide. */
+export function entryWorkspace(catalog: WorkspaceCatalog, path: string, owner?: WorkEntry) {
+  if (!owner) return workspaceByPath(catalog.workspaces, path);
+  const matches = catalog.workspaces.filter(w => w.id === owner.workspaceId && w.kind === "work" &&
+    (owner.environmentId === undefined || owner.environmentId === w.environmentId) &&
+    (owner.sector === undefined || owner.sector === (w.sector ?? null)) && sameProjectPath(w.path, path));
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 /** Path-based native controls can address only the copy that owns that path. */

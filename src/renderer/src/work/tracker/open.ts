@@ -21,7 +21,7 @@ export function goToJob(workspaceId: string, target: Omit<OpenWorkView, "workspa
     // workspace alone is entered.
     // The entry closes the views inside its own commit, so the dissolve starts from the tracker.
     const enter = workEnterPort.get();
-    if (enter) return enter(workspace.path, open);
+    if (enter) return enter(workspace.path, open, { workspaceId, environmentId: workspace.environmentId, sector: workspace.sector });
     shell.closeViews();
     project.enterWorkspace(normalizeProjectPath(workspace.path));
     return open();

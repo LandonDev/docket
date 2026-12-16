@@ -1,4 +1,4 @@
-import { canOpenDraft, currentCopy, draftDestination, foreignWorkPane, localEditor, ownsPane, threadOwner } from "./oneDocket/switch/workPane";
+import { canOpenDraft, currentCopy, draftDestination, entryWorkspace, foreignWorkPane, localEditor, ownsPane, threadOwner } from "./oneDocket/switch/workPane";
 import { changeChats, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
 import { EmptyWorkPane, FrameMount } from "./oneDocket/frame/Mount";
@@ -329,7 +329,7 @@ import { aliaxChunk, awayReturnChunk, computersChunk, mastersChunk, prototypesCh
 import { beginRevealNavigation, cancelRevealReads, prepareRevealReads } from "./lib/revealRead";
 import { OnceOnSlot } from "./chrome/OnceOnSlot";
 import { planSuccessorDraft, successorDraftKey, successorDraftPort, successorPlace } from "./lib/successorDraft";
-import { choose, openWorkView, stillChosen, useKeptFrames, useWorkOn, useWorkView, workDockPort, workHome, workEnterPort, workFilePort, workOpenPort, workStartPort, workSwitch, workViewNow } from "./lib/workSwitch";
+import { type WorkEntry, choose, openWorkView, stillChosen, useKeptFrames, useWorkOn, useWorkView, workDockPort, workHome, workEnterPort, workFilePort, workOpenPort, workStartPort, workSwitch, workViewNow } from "./lib/workSwitch";
 import { warmWorkPlacesAtIdle, workPlaceLabel } from "./lib/workPlaces";
 import { returnFor, returnOf } from "./lib/workReturn";
 import { isBareSeed, onWorkSearch, openWorkSearch, type WorkSearchSeed } from "./lib/workSearchPort";
@@ -2342,13 +2342,14 @@ export default function App() {
   );
 
   const onSelectProject = useCallback(
-    (path: string, after?: () => void) => {
+    (path: string, after?: () => void, owner?: WorkEntry) => {
       // Entering a job is his latest choice, claimed at the press: an older door's wait no longer takes the window.
       const mine = choose();
       // One picture: where the place's theme differs, its whole commit lands inside the dissolve (lib/placeScheme.ts),
       // and `after` (a page's own view, workEnterPort) with it, so nothing the entry writes can land over it.
       const catalog = workspaceStore.getSnapshot();
-      const selected = oneDocket && workspaceByPath(catalog.workspaces, path);
+      const selected = oneDocket && entryWorkspace(catalog, path, owner);
+      if (oneDocket && owner && !selected) return;
       // The top row and rail share one commit and one exact-host Retry.
       // Keep the native path for a new folder or while the frame loads.
       if (selected && frameRail.current) return frameRail.current(selected, after);

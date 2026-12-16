@@ -96,3 +96,30 @@ it.each(["Search", "unchanged", "off"])("respects the user's choice while a task
     setEnabled(false);
   }
 });
+
+it.each(["another task", "close Tasks", "refresh"])("checks the active task during a cold lookup (%s)", async next => {
+  const { workOpenPort, openWorkView } = await import("../../lib/workSwitch");
+  const { keepPlace } = await import("../shell/place");
+  const { forgetReturnWindow } = await import("../shell/returnRecord");
+  const { setEnabled } = await import("../../oneDocket/switch");
+  setEnabled(true);
+  const open = vi.fn();
+  workOpenPort.set(open);
+  const ensure = vi.spyOn(sessionStore, "ensureMeta").mockResolvedValue({ id: "cold" } as never);
+  try {
+    openWorkView({ workspaceId: "job", view: "tasks" });
+    keepPlace("job", "tasks", { task: "A" });
+    const pending = openTaskThread("cold");
+    if (next === "close Tasks") openWorkView(null);
+    else keepPlace("job", "tasks", { task: next === "refresh" ? "A" : "B" });
+    await pending;
+    expect(open).toHaveBeenCalledTimes(next === "refresh" ? 1 : 0);
+  } finally {
+    ensure.mockRestore();
+    workOpenPort.set(null);
+    openWorkView(null);
+    forgetReturnWindow(true);
+    localStorage.clear();
+    setEnabled(false);
+  }
+});

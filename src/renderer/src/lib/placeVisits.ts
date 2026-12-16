@@ -29,7 +29,7 @@ export type ViewPlace = {
 export type Place =
   | { kind: "tab"; tabId: string }
   | { kind: "workspace"; workspaceId: string; environmentId: string }
-  | { kind: "view"; view: ViewPlace }
+  | { kind: "view"; view: ViewPlace; environmentId?: string; sector?: string | null }
   | { kind: "page"; page: string };
 
 export type PlaceVisits = {
@@ -74,6 +74,8 @@ export function samePlace(kept: Place, next: Place): boolean {
   }
   if (kept.kind === "page" && next.kind === "page") return kept.page === next.page;
   if (kept.kind === "view" && next.kind === "view") {
+    if (kept.environmentId !== undefined && next.environmentId !== undefined && kept.environmentId !== next.environmentId) return false;
+    if (kept.sector !== undefined && next.sector !== undefined && kept.sector !== next.sector) return false;
     if (kept.view.workspaceId !== next.view.workspaceId || kept.view.view !== next.view.view) return false;
     const target = targetOf(next.view);
     return target === "" || target === targetOf(kept.view);
