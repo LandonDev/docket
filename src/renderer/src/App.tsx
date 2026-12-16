@@ -1,3 +1,4 @@
+import { changeChats } from "./oneDocket/switch/chats";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
 import { FrameMount } from "./oneDocket/frame/Mount";
 import { useOneDocket } from "./oneDocket/switch";
@@ -1784,14 +1785,19 @@ export default function App() {
       // pane of its own (an older split) was focused above. Skip the async microtask for non-Work-child clicks.
       const targetMeta = sessionStore.metaOf(sessionId);
       if (targetMeta?.scope === "work" && targetMeta.parentId) {
-        if (await openWorkChild(sessionId, (root) => onSelectHistorySessionRef.current?.(root, undefined, o),
-          o.frameChoice === undefined ? undefined : () => stillChosen(o.frameChoice!, null, ""))) return;
+        const frameChoice = o.frameChoice;
+        if (await openWorkChild(
+          sessionId,
+          (root) => onSelectHistorySessionRef.current?.(root, undefined, o),
+          frameChoice === undefined ? undefined : () => stillChosen(frameChoice, null, ""),
+        )) return;
       }
       // On screen from the click: start fetching synchronously before React mounts the pane so the network RTT
       // overlaps with tab creation and pane render.
       sessionStore.pressOnScreen(sessionId);
       if (targetMeta) void sessionStore.ensureLoaded(sessionId, "press").catch(() => undefined);
       const session = heldSession(sessionId) ?? (await ensureOpenSession(sessionId));
+      if (!session && o.frameChoice !== undefined) throw new Error("Thread unavailable");
       if (!session || (mine !== null && !stillChosen(mine, null, ""))) return;
       perfMark("open-ready", sessionId);
       // A tab may have landed during the await (a background open racing an
@@ -1811,16 +1817,18 @@ export default function App() {
       };
       // A subagent splits beside its parent and never gets a tab of its own.
       if (session.parentId) {
-        takePane();
+        if (o.frameChoice === undefined) takePane();
         const parentId = session.parentId;
         const { tabs } = workspaceTabsStore.getState();
         if (!tabs.some((tab) => leafIds(tab.layout).includes(parentId))) {
           const parent = await ensureOpenSession(parentId);
+          if (!parent && o.frameChoice !== undefined) throw new Error("Parent unavailable");
           if (!parent || (mine !== null && !stillChosen(mine, null, ""))) return;
           const tab = newTab(parent.id);
           appendTab(tab, parent.cwd);
           setActiveTabId(tab.id);
         }
+        if (o.frameChoice !== undefined) takePane();
         openSessionBesideRef.current?.(parentId, session, session.cwd, true);
         return;
       }
@@ -1896,13 +1904,14 @@ export default function App() {
    *  blank chat takes the thread in place; any other tab still belongs to
    *  the workspace being left, so the thread gets a tab of its own. */
   const openLanding = useCallback(
-    async (sessionId: string, cwd: string) => {
+    async (sessionId: string, cwd: string, choice?: number) => {
       if (focusOpenSession(sessionId)) return;
       // The first frame never waits: a thread the rail knows takes its tab in this task (the door's own commit).
       const held = heldSession(sessionId);
       const session = held ?? (await ensureOpenSession(sessionId));
       if (!session) return;
       // An answer that comes after he went elsewhere takes nothing: the later place wins.
+      if (choice !== undefined && !stillChosen(choice, null, "")) return;
       if (!held && normalizeProjectPath(projectStore.getState().projectCwd) !== normalizeProjectPath(cwd)) return;
       if (focusOpenSession(sessionId)) return;
       const tab = currentActiveTab();
@@ -2237,8 +2246,9 @@ export default function App() {
 
   /** A workspace row's writes: the views close, the workspace, its landing thread or draft, its saved view. */
   const enterProject = useCallback(
-    (path: string) => {
-      shell.closeViews();
+    (path: string, choice?: number) => {
+      if (choice !== undefined) shell.closeOverlays();
+      else shell.closeViews();
       const normalized = normalizeProjectPath(path);
       if (!looksLikeProject(normalized)) return;
 
@@ -2261,7 +2271,7 @@ export default function App() {
       // The one landing rule, else the workspace's own draft.
       const landing = landingOf({ workspacePath: normalized }, sessionStore.metas(), workspaceStore.getSnapshot(), seenNow(), spot.thread)?.id;
       project.enterWorkspace(normalized);
-      if (landing) void openLanding(landing, normalized);
+      if (landing) void openLanding(landing, normalized, choice);
       else openProjectDraft({ cwd: normalized }, { placement: "tab" });
       // After the landing: opening its tab leaves any view.
       if (work && spot.view) openWorkView({ workspaceId: work.id, view: spot.view, ...(spot.event ? { event: spot.event } : {}) });
@@ -2277,7 +2287,7 @@ export default function App() {
       // and `after` (a page's own view, workEnterPort) with it, so nothing the entry writes can land over it.
       changePlace(placeKind(normalizeProjectPath(path), workspaceStore.getSnapshot()), () => {
         if (oneDocket && !stillChosen(mine, null, "")) return;
-        enterProject(path);
+        enterProject(path, oneDocket ? mine : undefined);
         after?.();
       });
     },
@@ -2286,8 +2296,7 @@ export default function App() {
 
   /** Rail: the home, the chats outside every workspace. Its open tab stays
    *  put; else the one landing rule, else the home's draft. */
-  const onOpenChats = useCallback(() => changePlace("code", () => {
-    shell.closeViews();
+  const onOpenChats = useCallback(() => changeChats(oneDocket, "code", (choice) => {
     project.setProjectCwd("~");
     const state = workspaceTabsStore.getState();
     const catalog = workspaceStore.getSnapshot();
@@ -2295,19 +2304,15 @@ export default function App() {
     if (open.some((tab) => tab.id === state.activeTabId)) return;
     const landing = landingOf({ workspacePath: "~" }, sessionStore.metas(), catalog, seenNow())?.id;
     if (landing) {
-      void openLanding(landing, "~");
+      void openLanding(landing, "~", choice);
       return;
     }
     project.selectProject(null);
     openProjectDraft({ projectId: null }, { placement: "tab" });
-  }), [openLanding, openProjectDraft]);
+  }), [oneDocket, openLanding, openProjectDraft]);
 
   /** Rail: the Work Chats, the Work threads outside every workspace (WORK_CHATS): the Chats' twin. */
-  const onOpenWorkChats = useCallback(() => changePlace("work", () => {
-    // Work Chats is his latest choice: a door still waiting on a host no longer takes the window.
-    choose();
-    shell.closeViews();
-    openWorkView(null);
+  const onOpenWorkChats = useCallback(() => changeChats(oneDocket, "work", (choice) => {
     project.setProjectCwd(WORK_CHATS);
     const state = workspaceTabsStore.getState();
     const catalog = workspaceStore.getSnapshot();
@@ -2315,12 +2320,12 @@ export default function App() {
     if (open.some((tab) => tab.id === state.activeTabId)) return;
     const landing = landingOf({ workspacePath: WORK_CHATS }, sessionStore.metas(), catalog, seenNow())?.id;
     if (landing) {
-      void openLanding(landing, WORK_CHATS);
+      void openLanding(landing, WORK_CHATS, choice);
       return;
     }
     project.selectProject(null);
     openProjectDraft({ projectId: null }, { placement: "tab" });
-  }), [openLanding, openProjectDraft]);
+  }), [oneDocket, openLanding, openProjectDraft]);
 
   // Work's views start a thread here: a new thread's draft in the window's workspace, or in the code workspace a task's code thread names, focused (work/shell/WorkColumn.tsx).
   useEffect(() => {
@@ -3760,7 +3765,9 @@ export default function App() {
       {oneDocket ? (
         <FrameMount
           actions={{
-            enter: onSelectProject, thread: (id, seq) => onSelectHistorySession(id, seq, { frameChoice: choose() }), draft: (id) => onNewChat(id, true), chats: onOpenChats,
+            enter: onSelectProject,
+            thread: (id, seq, frameChoice) => onSelectHistorySession(id, seq, { frameChoice }),
+            draft: (id) => onNewChat(id, true), chats: onOpenChats,
             workChats: onOpenWorkChats, back: nativeBack, newThread: onNew, activateTab,
           }}
           nativeOverlay={!!(accountsPage || prototypesView || filePickerOpen || symbolPickerOpen || workSearch)}

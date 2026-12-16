@@ -61,15 +61,13 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   const catalog = readSnapshot(providers.catalog);
   const activity = readSnapshot(providers.activity);
   const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, route, places, index } = usePlaces(catalog);
-  const selecting = useRef<number | null>(null);
   const lookup = useRef<number | null>(null);
   const [opening, setOpening] = useState(false);
   function cancelLookup() {
-    selecting.current = null;
     lookup.current = null;
     setOpening(false);
   }
-  const [retrying, setRetrying] = useState(false);
+  const [retrying, setRetrying] = useState<number | null>(null);
   const [failure, fail] = useState<(Failure & { route: Route; mode: Mode }) | null>(null);
   const [overview, showOverview] = useState(false);
   const [visited, visit] = useState(false);
@@ -82,7 +80,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   function clearFailure() {
     if (alert.current?.contains(document.activeElement)) alertOrigin.current?.focus({ preventScroll: true });
     fail(null);
-    setRetrying(false);
+    setRetrying(null);
   }
   const directory = useRef<HTMLDivElement>(null);
 
@@ -201,12 +199,14 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     };
   }, [showNavigation]);
 
+  function stopOpening() {
+    if (lookup.current !== null && stillChosen(lookup.current, null, "")) choose();
+    cancelLookup();
+    pending.current = null;
+    remember(null);
+  }
   const intercept = () => {
-    if (selecting.current !== null) {
-      choose();
-      cancelLookup();
-    }
-    if (opening) cancelLookup();
+    if (lookup.current !== null) stopOpening();
     else if (failure) clearFailure();
     else if (navigationOpen) showNavigation(false);
     else if (previewed) preview(null);
@@ -231,7 +231,6 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     };
     window.addEventListener("keydown", escape);
     return () => {
-      selecting.current = null;
       lookup.current = null;
       backRef.current = null;
       window.removeEventListener("keydown", escape);
@@ -277,21 +276,31 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     pending.current = pendingVisit(next, mode);
     // A Work child or a cold session can await its owner before starting the
     // theme change. Observe the native open as well as the location commit.
-    const open = covered
-      ? {
-          ...actions,
-          thread: async (id: string, anchor?: number) => {
-            selecting.current = mine;
-            await actions.thread(id, anchor);
-            if (selecting.current !== mine) return;
-            if (!placeState.pending || (route.kind === "thread" && route.thread.sessionId === id)) {
-              selecting.current = null;
-              showNavigation(false);
-              showOverview(false);
-            }
-          },
+    const open = {
+      ...actions,
+      thread: async (id: string, anchor?: number) => {
+        const request = choose();
+        lookup.current = request;
+        setOpening(true);
+        try {
+          await actions.thread(id, anchor, request);
+        } catch {
+          if (lookup.current !== request) return;
+          cancelLookup();
+          pending.current = null;
+          remember(null);
+          if (stillChosen(request, null, "")) fail({ reason: "This thread could not open on this computer.", route: next, mode });
+          return;
         }
-      : actions;
+        if (lookup.current !== request) return;
+        if (!stillChosen(request, null, "")) return stopOpening();
+        if (!placeState.pending || (route.kind === "thread" && route.thread.sessionId === id)) {
+          cancelLookup();
+          showNavigation(false);
+          showOverview(false);
+        }
+      },
+    };
     const issue = openNative(next, open, local, places.get, providers.catalog);
     if (issue) {
       pending.current = null;
@@ -300,7 +309,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     }
     // A different theme takes its old picture before committing the new pane.
     // Keep the old pane covered until the native location effect sees that commit.
-    if (!placeState.pending && selecting.current === null) {
+    if (!placeState.pending && lookup.current === null) {
       showNavigation(false);
       showOverview(false);
     }
@@ -365,7 +374,8 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     else navigate(utility(id as Utility));
   };
   useEffect(() => {
-    if (!failure?.environmentId || !retrying) return;
+    if (!failure?.environmentId || retrying === null) return;
+    if (!stillChosen(retrying, null, "")) return clearFailure();
     const status = statuses.get(failure.environmentId);
     if (status?.transport === "open") navigate(failure.route, failure.mode);
   }, [statuses, failure, retrying]);
@@ -374,7 +384,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     if (!failure) return;
     const env = failure.environmentId;
     if (env && registry.statusOf(env).transport !== "open") {
-      setRetrying(true);
+      setRetrying(choose());
       registry.retry(env);
     } else navigate(failure.route, failure.mode);
   }
@@ -415,7 +425,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
             {slot(
               "returnControls",
               (overview || returnTo || failure || opening || navigationOpen || previewed) && (
-                <IconButton label={returnTo ? "Back to Overview" : "Back"} onClick={back}>
+                <IconButton label={!opening && returnTo ? "Back to Overview" : "Back"} onClick={back}>
                   <ChevronLeft />
                 </IconButton>
               ),
@@ -513,7 +523,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
           <div className="flex items-center gap-2 border-b border-border px-3 py-1">
             <Spinner aria-label="Opening thread" />
             <span className="flex-1">Opening thread</span>
-            <Button size="sm" variant="ghost" onClick={cancelLookup}>
+            <Button size="sm" variant="ghost" onClick={stopOpening}>
               Cancel
             </Button>
           </div>

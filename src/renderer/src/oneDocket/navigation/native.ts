@@ -19,7 +19,7 @@ import { record, pageOf, type Place, type Route, type Utility, type WorkspaceRef
 
 export interface Actions {
   enter(path: string): void;
-  thread(id: string, anchor?: number): Promise<void>;
+  thread(id: string, anchor?: number, choice?: number): Promise<void>;
   draft(projectId: string | null): void;
   chats(): void;
   workChats(): void;
@@ -102,9 +102,6 @@ export function openNative(
   }
   if (route.kind === "chats" && route.scope !== "workspace") {
     if (route.scope === "work" && !workSwitch.anyOn()) return missing;
-    choose();
-    shell.closeOverlays();
-    openWorkView(null);
     if (route.scope === "work") actions.workChats();
     else actions.chats();
     return null;
@@ -243,7 +240,6 @@ export function openNative(
     }
     return null;
   }
-  shell.closeOverlays();
   actions.enter(w.path);
   return null;
 }

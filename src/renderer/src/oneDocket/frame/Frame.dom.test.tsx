@@ -7,8 +7,10 @@ import { IDLE_STATUS, registry } from "../../lib/connection";
 import { HELLO } from "../../lib/connection/testing";
 import { sessionStore } from "../../lib/tcserver/store";
 import { workspaceStore } from "../../lib/tcserver/workspaces";
-import { openWorkView, setWorkOn, workOpenPort, workSwitch, workViewNow } from "../../lib/workSwitch";
+import { choose, stillChosen, openWorkView, setWorkOn, workOpenPort, workSwitch, workViewNow } from "../../lib/workSwitch";
 import { newTab } from "../../lib/layout";
+import * as scheme from "../../lib/placeScheme";
+import { changeChats } from "../switch/chats";
 import { placeState } from "../../lib/placeScheme";
 import { newSession } from "../../lib/session";
 import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from "../../stores/workspace";
@@ -172,7 +174,7 @@ it("supports keyboard workspace navigation, Space preview and instant full open 
   await act(async () => {
     fireEvent.click(row);
   });
-  expect(actions.thread).toHaveBeenCalledWith("linked", undefined);
+  expect(actions.thread).toHaveBeenCalledWith("linked", undefined, expect.any(Number));
   expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Back to Overview" }));
   expect(document.activeElement).toBe(row);
@@ -528,5 +530,101 @@ it("opens the current thread even while an unrelated theme change is pending", a
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
   });
+  expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
+});
+
+it.each(["work", "code"] as const)("keeps the previous page covered until %s Chats commits, and drops a stale commit", (kind) => {
+  let commit!: () => void;
+  vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => {
+    commit = run;
+  });
+  const page = { workspaceId: job.id, view: "tasks" } as const;
+  openWorkView(page);
+  const enter = vi.fn();
+  const chats = () => changeChats(true, kind, enter);
+  const open = () =>
+    openNative(
+      { version: 1, kind: "chats", scope: kind === "code" ? "global" : "work", target: null },
+      { ...actions, chats, workChats: chats },
+      null,
+      () => undefined,
+    );
+  open();
+  expect(workViewNow()).toEqual(page);
+  const latest = choose();
+  commit();
+  expect(stillChosen(latest, null, "")).toBe(true);
+  expect(enter).not.toHaveBeenCalled();
+  expect(workViewNow()).toEqual(page);
+  open();
+  expect(workViewNow()).toEqual(page);
+  commit();
+  expect(enter).toHaveBeenCalledOnce();
+  expect(workViewNow()).toBeNull();
+});
+
+it("keeps native Chats behavior with the frame switched off", () => {
+  const enter = vi.fn();
+  const page = { workspaceId: job.id, view: "tasks" } as const;
+  openWorkView(page);
+  const active = choose();
+  changeChats(false, "code", enter);
+  expect(stillChosen(active, null, "")).toBe(true);
+  expect(workViewNow()).toEqual(page);
+  changeChats(false, "work", enter);
+  expect(stillChosen(active, null, "")).toBe(false);
+  expect(workViewNow()).toBeNull();
+  expect(enter).toHaveBeenCalledTimes(2);
+});
+
+it("ignores reconnect if a newer native choice is still awaiting its own commit", () => {
+  const down = { ...online, transport: "offline" as const };
+  vi.mocked(registry.statusOf).mockReturnValue(down);
+  vi.mocked(registry.statuses).mockReturnValue(new Map([["box", down]]));
+  vi.spyOn(registry, "retry").mockImplementation(() => {});
+  const frame = render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Operations on Box/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  const active = choose();
+  vi.mocked(registry.statusOf).mockReturnValue(online);
+  vi.mocked(registry.statuses).mockReturnValue(new Map([["box", online]]));
+  frame.rerender(<Frame {...props} />);
+  expect(stillChosen(active, null, "")).toBe(true);
+  expect(actions.enter).not.toHaveBeenCalled();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each(["Back", "Escape", "Cancel"])("keeps Overview open after %s cancels a delayed native thread open", async (how) => {
+  let finish!: () => void;
+  actions.thread.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
+  expect(screen.getByText("Opening thread")).toBeTruthy();
+  if (how === "Escape") fireEvent.keyDown(window, { key: "Escape" });
+  else fireEvent.click(screen.getByRole("button", { name: how }));
+  await act(async () => finish());
+  expect(screen.queryByText("Opening thread")).toBeNull();
+  expect(screen.getByRole("region", { name: "Overview" })).toBeTruthy();
+});
+
+it("keeps Overview on a failed native open and retries the selected thread", async () => {
+  actions.thread.mockRejectedValueOnce(new Error("missing"));
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
+  });
+  expect(screen.getByRole("alert").textContent).toContain("could not open");
+  expect(screen.getByRole("region", { name: "Overview" })).toBeTruthy();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  });
+  expect(actions.thread).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
 });
