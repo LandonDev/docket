@@ -78,9 +78,9 @@ export function draftDestination(w: WorkspaceMeta, catalog: WorkspaceCatalog, pr
   return { environmentId: w.environmentId, workspaceId: w.id, projectId: project?.id ?? null, cwd: project?.cwd ?? w.path };
 }
 
-/** The workspace may have changed while its empty page was visible.
+/** The workspace may have changed while its page or thread was visible.
  * Do not ask the legacy ID-only reader where a new draft belongs. */
-export function emptyDraft(selected: WorkspaceMeta, projectId: string | null) {
+export function workspaceDraft(selected: WorkspaceMeta, projectId: string | null) {
   const catalog = workspaceStore.getSnapshot();
   const w = currentCopy(selected, catalog);
   if (!w) return null;

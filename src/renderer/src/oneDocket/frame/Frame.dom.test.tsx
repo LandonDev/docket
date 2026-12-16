@@ -1678,16 +1678,16 @@ it("updates the native Tasks visit after a new selection so Back restores the la
 it("rejects an empty visit and New chat if a different host gains the job ID", async () => {
   const { setEnabled } = await import("../switch");
   const { restorePlace } = await import("../../stores/placeVisits");
-  const { emptyDraft } = await import("../switch/workPane");
+  const { workspaceDraft } = await import("../switch/workPane");
   setEnabled(true);
   const place = { kind: "workspace", workspaceId: job.id, environmentId: "box" } as const;
   const first = workspaceStore.getSnapshot().workspaces.find(w => w.id === job.id)!;
-  expect(emptyDraft(first, null)).toEqual({ workspaceId: job.id, environmentId: "box", projectId: null, cwd: job.path });
+  expect(workspaceDraft(first, null)).toEqual({ workspaceId: job.id, environmentId: "box", projectId: null, cwd: job.path });
   workspaceStore.hydrate([{ environmentId: "mac", workspaces: [{ ...job, path: "/other" }], projects: [] }]);
   project.setProjectCwd(repo.path);
   expect(await restorePlace(place, actions.activateTab)).toBe(false);
   expect(projectStore.getState().projectCwd).toBe(repo.path);
-  expect(emptyDraft(first, null)).toBeNull();
+  expect(workspaceDraft(first, null)).toBeNull();
 });
 
 it.each(["workspace", "chats"])("lets closing the current Tasks page cancel an outstanding %s change", kind => {
@@ -1751,7 +1751,7 @@ it.each(["dismiss", "follow", "refresh", "escape", "outside", "missing"])("recor
 
 it("keeps the selected Mac job when an earlier host adds that path, then refuses its replacement", async () => {
   const { setEnabled } = await import("../switch");
-  const { emptyDraft } = await import("../switch/workPane");
+  const { workspaceDraft } = await import("../switch/workPane");
   const { workspaceByPath } = await import("../../lib/tcserver/workspaces");
   setEnabled(true);
   const copy = { ...job, id: "macJob", path: "/shared" };
@@ -1761,7 +1761,7 @@ it("keeps the selected Mac job when an earlier host adds that path, then refuses
   const selected = read()!;
   workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo, { ...copy, id: "boxJob" }], projects: [] }]);
   expect(read()?.environmentId).toBe("mac");
-  expect(emptyDraft(read()!, null)?.workspaceId).toBe(copy.id);
+  expect(workspaceDraft(read()!, null)?.workspaceId).toBe(copy.id);
   workspaceStore.hydrate([{ environmentId: "mac", workspaces: [job], projects: [] }]);
   expect(projectStore.getState().selectedWorkspace).toEqual({ id: selected.id, environmentId: selected.environmentId });
   expect(renderHook(() => usePlaces()).result.current.current).toBeUndefined();
@@ -1770,7 +1770,7 @@ it("keeps the selected Mac job when an earlier host adds that path, then refuses
 });
 
 it("uses the local twin of a project remembered from another linked job", async () => {
-  const { emptyDraft } = await import("../switch/workPane");
+  const { workspaceDraft } = await import("../switch/workPane");
   const box = { ...job, linkId: "shared" };
   const mac = { ...box, id: "macJob", path: "/other" };
   const p = { id: "p", workspaceId: job.id, cwd: job.path, linkId: "shared-project" };
@@ -1779,8 +1779,8 @@ it("uses the local twin of a project remembered from another linked job", async 
     { environmentId: "mac", workspaces: [mac], projects: [{ ...p, id: "twin", workspaceId: mac.id, cwd: mac.path }] },
   ]);
   const selected = workspaceStore.getSnapshot().workspaces.find(w => w.id === mac.id)!;
-  expect(emptyDraft(selected, "p")).toMatchObject({ environmentId: "mac", projectId: "twin", workspaceId: mac.id });
-  expect(emptyDraft(selected, "unknown")).toBeNull();
+  expect(workspaceDraft(selected, "p")).toMatchObject({ environmentId: "mac", projectId: "twin", workspaceId: mac.id });
+  expect(workspaceDraft(selected, "unknown")).toBeNull();
 });
 
 it.each([true, false])("checks the destination before moving an unsent draft and taking the window (collision %s)", async collision => {
@@ -1839,7 +1839,7 @@ it("keeps a deferred open alive when a task disappears from the list", async () 
 it("updates an empty workspace after rename, linking, sector change and removal", async () => {
   const { setEnabled } = await import("../switch");
   const { visitWorkspace } = await import("../../stores/project");
-  const { emptyDraft } = await import("../switch/workPane");
+  const { workspaceDraft } = await import("../switch/workPane");
   const { placeNow } = await import("../../stores/placeVisits");
   setEnabled(true);
   project.enterWorkspace(job.path);
@@ -1848,7 +1848,7 @@ it("updates an empty workspace after rename, linking, sector change and removal"
   workspaceStore.hydrate([{ environmentId: "box", workspaces: [updated], projects: [] }]);
   const read = () => visitWorkspace(job.path, pinned, workspaceStore.getSnapshot());
   expect(read()).toMatchObject(updated);
-  expect(emptyDraft(read()!, null)).toMatchObject({ workspaceId: job.id, environmentId: "box" });
+  expect(workspaceDraft(read()!, null)).toMatchObject({ workspaceId: job.id, environmentId: "box" });
   const { result } = renderHook(() => usePlaces());
   expect(result.current.current?.name).toBe("Renamed");
   act(() => workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo], projects: [] }]));
@@ -1996,4 +1996,101 @@ it("drops the frame's saved owner at switch-off and ignores it on a legacy relau
     expect(projectStore.getState().selectedWorkspace).toBeUndefined();
     expect(workspaceByPath(workspaceStore.workspaces, job.path)?.environmentId).toBe("box");
   } finally { stop(); }
+});
+
+it.each(["file", "project", "older project"])("preserves the computer of a restored %s tab through late catalog data", async kind => {
+  const { setEnabled } = await import("../switch");
+  const { collectWorkspaceSnapshot, hydrateWorkspaceSnapshot } = await import("../../lib/workspaceSnapshot");
+  const { bootstrapWorkspace } = await import("../../stores/bootstrap");
+  const { installActiveSessionSync } = await import("../../stores/subscriptions");
+  const { openFileInWorkspace } = await import("../../stores/workspaceActions");
+  const { focusedFileTab } = await import("../../lib/layout");
+  setEnabled(true);
+  const mac = { ...job, id: "macJob" };
+  const owner = { id: mac.id, environmentId: "mac" };
+  const draft = newSession("mac", "codex", mac.path, undefined, undefined, { projectId: "p" });
+  const file = newFileTab("/job/report", job.path, false, undefined, "mac");
+  const tab = kind === "file" ? openFileInWorkspace(initialWorkspaceTabsState(), file, false).tabs[0]! : newTab(draft.id);
+  const sessions = kind === "file" ? [] : [draft];
+  const saved = collectWorkspaceSnapshot([tab], sessions, tab.id, mac.path, [], undefined, kind === "older project" ? undefined : owner);
+  const resumed = hydrateWorkspaceSnapshot(JSON.parse(JSON.stringify(saved)), new Map(sessions.map(s => [s.id, s])))!;
+  if (kind === "file") expect(focusedFileTab(resumed.tabs[0]!)?.environmentId).toBe("mac");
+  if (kind !== "older project") expect(resumed.selectedWorkspace).toEqual(owner);
+  bootstrapWorkspace({ resumed, windowTransfer: null, installedUpdate: null, history: [], historyCwd: null });
+  const stop = installActiveSessionSync();
+  try {
+    expect(projectStore.getState().selectedWorkspace?.environmentId).toBe("mac");
+    const { result } = renderHook(() => usePlaces());
+    expect(result.current.current).toBeUndefined();
+    act(() => workspaceStore.hydrate([{ environmentId: "mac", workspaces: [mac], projects: [{ id: "p", workspaceId: mac.id, cwd: mac.path }] }]));
+    await waitFor(() => expect(result.current.current).toMatchObject(owner));
+    expect(projectStore.getState().selectedWorkspace).toEqual(owner);
+    expect(workspaceTabsStore.getState().activeTabId).toBe(tab.id);
+  } finally { stop(); }
+});
+
+it("reconciles a legacy linked folder with the active session's own path on relaunch", async () => {
+  const { setEnabled } = await import("../switch");
+  const { bootstrapWorkspace } = await import("../../stores/bootstrap");
+  setEnabled(true);
+  const box = { ...repo, linkId: "linked" };
+  const mac = { ...box, path: "/macRepo", id: "mac" };
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [box], projects: [] }, { environmentId: "mac", workspaces: [mac], projects: [] }]);
+  const session = newSession("mac", "codex", mac.path, undefined, undefined, { workspaceId: mac.id });
+  const tab = newTab(session.id);
+  const resumed = { sessions: [session], tabs: [tab], activeTabId: tab.id, projectCwd: box.path };
+  bootstrapWorkspace({ resumed, windowTransfer: null, installedUpdate: null, history: [], historyCwd: null });
+  expect(projectStore.getState().projectCwd).toBe(mac.path);
+  expect(renderHook(() => usePlaces()).result.current.current?.id).toBe(mac.id);
+});
+
+it("moves to global Chats before showing a loose chat on a computer with no folders", async () => {
+  const { enterLooseChat } = await import("../switch/places");
+  const { setEnabled } = await import("../switch");
+  setEnabled(true);
+  project.enterWorkspace(job.path);
+  openWorkView({ workspaceId: job.id, view: "tasks" });
+  const create = vi.fn(() => {
+    expect(workViewNow()).toBeNull();
+    expect(projectStore.getState().projectCwd).toBe("~");
+    expect(projectStore.getState().selectedWorkspace).toBeUndefined();
+    expect(projectStore.getState().selectedProjectId).toBeNull();
+  });
+  enterLooseChat(create);
+  expect(create).toHaveBeenCalledOnce();
+});
+
+it("rejects a draft in an active Code visit after its owner leaves a shared path", async () => {
+  const { visitWorkspace } = await import("../../stores/project");
+  const { setEnabled } = await import("../switch");
+  setEnabled(true);
+  const session = newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id });
+  const tab = newTab(session.id);
+  sessionStore.mutate([session]);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  project.enterWorkspace(repo.path);
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [{ ...repo, id: "macRepo" }], projects: [] },
+    { environmentId: "box", workspaces: [job], projects: [] }]);
+  expect(visitWorkspace(repo.path, projectStore.getState().selectedWorkspace, workspaceStore.getSnapshot())).toBeNull();
+  expect(fileDestination().current()).toBe(false);
+});
+
+it("does not create a fallback draft on the first responding host when resuming a window", async () => {
+  const { setEnabled } = await import("../switch");
+  const { bootstrapWorkspace } = await import("../../stores/bootstrap");
+  const { rememberProject } = await import("../../lib/recents");
+  const { projectDrafts } = await import("../../lib/projectDrafts");
+  setEnabled(true);
+  const first = { ...repo, id: "first", path: "/same" };
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [first], projects: [] }]);
+  rememberProject(first.path);
+  const session = newSession("box", "codex", first.path, undefined, undefined, { workspaceId: "saved" });
+  const tab = newTab(session.id);
+  const resumed = { sessions: [session], tabs: [tab], activeTabId: tab.id, projectCwd: first.path };
+  try {
+    bootstrapWorkspace({ resumed, windowTransfer: null, installedUpdate: null, history: [], historyCwd: null });
+    expect(projectDrafts.get("loose:first")).toBeUndefined();
+  } finally {
+    projectDrafts.clear("loose:first");
+  }
 });

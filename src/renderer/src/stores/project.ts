@@ -219,7 +219,7 @@ export function parkForeignWorkPane(cwd: string) {
 export function visitWorkspace(cwd: string, owner: WorkspaceOwner | undefined, catalog: WorkspaceCatalog) {
   const row = workspaceByPath(catalog.workspaces, cwd);
   if (!owner || !oneDocketEnabled()) return row;
-  return row && row.environmentId === owner.environmentId && row.id === owner.id && currentCopy(row, catalog) ? row : null;
+  return row && row.environmentId === owner.environmentId && (!owner.id || row.id === owner.id) && currentCopy(row, catalog) ? row : null;
 }
 
 function changeWorkspace(cwd: string, remember: boolean) {
@@ -372,7 +372,7 @@ export function currentGitCwd(): string {
 export function fileDestination() {
   const { activeTabId } = workspaceTabsStore.getState();
   const folder = projectStore.getState().projectCwd;
-  const read = () => visitWorkspace(folder, !activeTabId ? projectStore.getState().selectedWorkspace : undefined, workspaceStore.getSnapshot());
+  const read = () => visitWorkspace(folder, projectStore.getState().selectedWorkspace, workspaceStore.getSnapshot());
   const job = read();
   const localCwd = () => {
     const state = projectStore.getState();

@@ -261,13 +261,13 @@ class WorkspaceStore {
 
   getSnapshot = (): WorkspaceCatalog => this.state;
 
-  /** A saved empty visit is the only source of its computer on startup.
-   * Keep native path readers on that copy even if another host answered first. */
-  restorePathOwner(path: string, owner: Pick<WorkspaceMeta, "id" | "environmentId">) {
+  /** Restore native path readers to the saved computer even if another host answered first. */
+  restorePathOwner(path: string, owner: { id?: string; environmentId: string }) {
     const rows = this.state.workspaces;
     const first = workspaceByPath(rows, path);
-    if (!first || (first.id === owner.id && first.environmentId === owner.environmentId)) return;
-    const matches = rows.filter(row => row.id === owner.id);
+    if (!first || ((!owner.id || first.id === owner.id) && first.environmentId === owner.environmentId)) return;
+    const matches = owner.id ? rows.filter(row => row.id === owner.id) :
+      rows.filter(row => row.environmentId === owner.environmentId && normalizeProjectPath(row.path) === normalizeProjectPath(path));
     const selected = matches.length === 1 ? matches[0] : undefined;
     if (!selected || selected.environmentId !== owner.environmentId || normalizeProjectPath(selected.path) !== normalizeProjectPath(path)) return;
     const workspaces = rows.filter(w => w !== selected);

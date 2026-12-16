@@ -2,7 +2,7 @@ import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import { registry } from "../lib/connection";
 import { historyStore } from "../lib/historyStore";
 import type { ResumedWorkspace } from "../lib/inFlight";
-import { newTab, type WorkspaceTab } from "../lib/layout";
+import { focusedFileTab, newTab, type WorkspaceTab } from "../lib/layout";
 import type { ProjectTerminalDock } from "../lib/projectTerminal";
 import {
   lastProjectPath,
@@ -17,7 +17,7 @@ import { sessionStore } from "../lib/tcserver/store";
 import { workspaceStore } from "../lib/tcserver/workspaces";
 import type { InstalledUpdate } from "../lib/updateNotice";
 import type { WindowTransferPayload } from "../lib/windowTransfer";
-import { contextForCwd, loadSelectedProject } from "../lib/projectContext";
+import { contextForCwd, loadSelectedProject, sameFolder } from "../lib/projectContext";
 import { draftKeyOf, draftPicks, projectDrafts, sessionFromDraft } from "../lib/projectDrafts";
 import { editorsStore, initialEditorsState } from "./editors";
 import { focusStore, initialFocusState } from "./focus";
@@ -70,32 +70,36 @@ export function newBootSeed(cwd: string = lastProjectPath() ?? "~"): BootSeed {
 }
 
 /**
- * A transfer outranks a resume, which outranks the seed. Pure: the sessions
+ * A transfer outranks a resume, which outranks the seed. The sessions
  * to seed the store with come back alongside the workspace so the caller
  * decides whether the store still needs them.
  */
 export function planBoot(
   input: Omit<BootInput, "installedUpdate">,
-  seed: BootSeed,
+  seed: BootSeed | (() => BootSeed),
   recents: RecentProject[] = loadRecents(),
 ): BootWorkspace & { sessions: Session[] } {
   const { windowTransfer, resumed } = input;
-  const activeTabId =
-    windowTransfer?.activeTabId ?? resumed?.activeTabId ?? seed.tab.id;
+  // A seed can write a draft. Do not ask for one while a saved window
+  // already owns the tabs, especially before its computer has answered.
+  function initial() {
+    const { session, tab } = typeof seed === "function" ? seed() : seed;
+    return { sessions: [session], tabs: [tab], activeTabId: tab.id, projectCwd: session.cwd };
+  }
+  const layout = windowTransfer ?? resumed ?? initial();
   const composerFocused = windowTransfer
     ? true
     : resumed
       ? resumedComposerFocused(resumed)
       : false;
   return {
-    projectCwd:
-      windowTransfer?.projectCwd ?? resumed?.projectCwd ?? seed.session.cwd,
+    projectCwd: layout.projectCwd,
     recents,
-    sessions: windowTransfer?.sessions ?? resumed?.sessions ?? [seed.session],
-    tabs: windowTransfer?.tabs ?? resumed?.tabs ?? [seed.tab],
+    sessions: layout.sessions,
+    tabs: layout.tabs,
     projectTerminals:
       windowTransfer?.projectTerminals ?? resumed?.projectTerminals ?? [],
-    activeTabId,
+    activeTabId: layout.activeTabId,
     composerFocused,
     dirtyFileIds: windowTransfer?.dirtyFileIds ?? [],
   };
@@ -117,29 +121,37 @@ function resumedComposerFocused(resumed: ResumedWorkspace): boolean {
  * either way.
  */
 export function bootstrapWorkspace(input: BootInput): BootWorkspace {
-  const seed = newBootSeed();
   const recents =
     input.resumed?.projectCwd && looksLikeProject(input.resumed.projectCwd)
       ? rememberProject(input.resumed.projectCwd)
       : loadRecents();
-  const { sessions, ...workspace } = planBoot(input, seed, recents);
+  const { sessions, ...workspace } = planBoot(input, newBootSeed, recents);
   if (sessionStore.getSnapshot().length === 0) sessionStore.mutate(sessions);
   if (historyStore.get().length === 0 && input.history.length > 0) {
     historyStore.set(input.history);
   }
   shell.setUpdateNotice(input.installedUpdate);
-  // An active tab already carries its computer in the saved session.
-  // Restore it before the rail, read marks or Work return see a path.
-  const focused = workspace.tabs.find(tab => tab.id === workspace.activeTabId)?.focusedId;
-  const active = focused && sessions.find(session => session.id === focused);
-  const project = active && active.projectId && workspaceStore.projects.find(p =>
-    p.id === active.projectId && p.environmentId === active.environmentId);
-  const id = active && ((project && project.workspaceId) || active.workspaceId);
-  const selectedWorkspace = oneDocketEnabled() && !input.windowTransfer && input.resumed
-    ? !workspace.activeTabId ? input.resumed.selectedWorkspace
-      : active && id && workspace.projectCwd !== "~" ? { id, environmentId: active.environmentId } : undefined
-    : undefined;
-  if (selectedWorkspace) workspaceStore.restorePathOwner(workspace.projectCwd, selectedWorkspace);
+  // A saved editor and a project-only thread can restore before the
+  // computer's catalog. Never infer their owner from another host's row.
+  let selectedWorkspace: ResumedWorkspace["selectedWorkspace"];
+  if (oneDocketEnabled() && input.resumed && !input.windowTransfer && workspace.projectCwd !== "~") {
+    const saved = input.resumed.selectedWorkspace;
+    const tab = workspace.tabs.find(t => t.id === workspace.activeTabId);
+    const active = sessions.find(s => s.id === tab?.focusedId);
+    const computer = active?.environmentId ?? (tab && focusedFileTab(tab)?.environmentId);
+    const catalog = workspaceStore.getSnapshot();
+    const project = active?.projectId ? catalog.projects.find(p =>
+      p.id === active.projectId && p.environmentId === computer) : undefined;
+    const id = project?.workspaceId ?? active?.workspaceId ?? (saved?.environmentId === computer ? saved?.id : undefined);
+    if (!workspace.activeTabId) selectedWorkspace = saved;
+    else if (computer && (id || active?.projectId || !active)) {
+      selectedWorkspace = { environmentId: computer, ...(id && { id }) };
+      const row = catalog.workspaces.find(w => w.id === id && w.environmentId === computer);
+      // Older layouts could leave a linked folder on its other path.
+      if (row?.linkId && sameFolder(row.path, workspace.projectCwd, catalog)) workspace.projectCwd = row.path;
+    } else if (!computer) selectedWorkspace = saved;
+    if (selectedWorkspace) workspaceStore.restorePathOwner(workspace.projectCwd, selectedWorkspace);
+  }
   projectStore.setState({
     projectCwd: workspace.projectCwd,
     selectedWorkspace,

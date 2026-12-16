@@ -5,6 +5,7 @@ import { draftPicks, isDockDraftKey, projectDrafts, sessionFromDraft, type Draft
 import { markTurnInterrupted, type ResumedWorkspace, type WorkspaceOwner } from "./inFlight";
 import {
   closeLeaf,
+  focusedFileTab,
   isTerminalTab,
   leafIds,
   replaceLeafId,
@@ -74,7 +75,7 @@ export function collectWorkspaceSnapshot(
   selectedWorkspace?: WorkspaceOwner,
 ): WorkspaceSnapshot {
   return {
-    ...(!activeTabId && selectedWorkspace && { selectedWorkspace }),
+    ...(selectedWorkspace && { selectedWorkspace }),
     tabs: tabs.map(sanitizeTab).filter((tab): tab is WorkspaceTab => tab != null),
     sessions: sessions
       .map((session) => sessionStub(session, persisted(session.id)))
@@ -114,7 +115,10 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
     : tabs[0].id;
   // Global Chats saves "~" as its own destination. Only infer a folder
   // for older layouts that omitted it, using the selected pane first.
-  const focused = tabs.find(tab => tab.id === activeTabId)?.focusedId;
+  const activeTab = tabs.find(tab => tab.id === activeTabId);
+  const focused = activeTab?.focusedId;
+  const active = sessions.find(session => session.id === focused);
+  const environmentId = active?.environmentId ?? (activeTab && focusedFileTab(activeTab)?.environmentId);
   const projectCwd =
     typeof value.projectCwd === "string" && value.projectCwd.trim()
       ? value.projectCwd.trim()
@@ -125,7 +129,9 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
         .filter((dock): dock is ProjectTerminalDock => dock != null)
     : [];
   const owner = value.selectedWorkspace;
-  const selectedWorkspace = !activeTabId && typeof owner?.id === "string" && owner.id &&
+  const selectedWorkspace = typeof owner?.id === "string" && owner.id &&
+    (!environmentId || environmentId === owner.environmentId) &&
+    (!active?.workspaceId || active.workspaceId === owner.id) &&
     typeof owner.environmentId === "string" && owner.environmentId
     ? { id: owner.id, environmentId: owner.environmentId } : undefined;
   return { tabs, sessions, activeTabId, projectCwd, projectTerminals, ...(selectedWorkspace && { selectedWorkspace }) };
@@ -566,6 +572,7 @@ function sanitizeFile(raw: unknown): FilePaneTab | null {
     id: value.id,
     path: value.path,
     cwd: value.cwd,
+    ...(typeof value.environmentId === "string" && value.environmentId && { environmentId: value.environmentId }),
     ...(releaseNotes ? { releaseNotes } : {}),
     ...(value.review === true ? { review: true } : {}),
     ...(value.terminal === true ? { terminal: true } : {}),

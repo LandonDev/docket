@@ -36,9 +36,9 @@ describe("a thread or a draft he opens takes the pane", () => {
   });
 
   it("checks the empty workspace before closing its page and opening the pinned draft", () => {
-    const handler = body("newInEmptyWorkspace");
+    const handler = body("newInWorkspace");
     expect(handler).toContain("choose();");
-    expect(handler).toContain("emptyDraft(emptyWorkspace, projectId)");
+    expect(handler).toContain("workspaceDraft(draftWorkspace, projectId)");
     expect(handler.indexOf("openWorkView(null)")).toBeGreaterThan(handler.indexOf("if (!place)"));
     expect(handler.indexOf("openProjectDraft(place,")).toBeGreaterThan(handler.indexOf("openWorkView(null)"));
   });
@@ -67,4 +67,11 @@ describe("a thread link in a Work view or page", () => {
     const port = body("openWorkThread");
     expect(port).not.toMatch(/closeOverlays|openWorkView\(null\)/);
   });
+});
+
+it("uses the current owner guard for active and parked panes, including the header shortcut", () => {
+  expect(app).toContain("const draftWorkspace = oneDocket ? visit : undefined;");
+  for (const name of ["onNew", "onNewChat", "onHeaderNew"]) {
+    expect(body(name)).toContain("if (draftWorkspace !== undefined)");
+  }
 });

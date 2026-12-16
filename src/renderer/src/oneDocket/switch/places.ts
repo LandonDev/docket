@@ -29,6 +29,16 @@ export function changeChats(frame: boolean, kind: "code" | "work", enter: (choic
   });
 }
 
+/** A computer without workspaces opens its own loose chat. Leave the
+ * current job before activating the tab so it cannot park that chat. */
+export function enterLooseChat(create: () => void) {
+  changeChats(true, "code", () => {
+    project.setProjectCwd("~");
+    project.selectProject(null);
+    create();
+  });
+}
+
 export type RestorePane = (id: string, cwd: string, choice: number, behind: boolean) => void;
 
 /** An explicit link never adds a tab. Reuse the job's own open pane if it has one. */

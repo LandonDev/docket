@@ -264,6 +264,12 @@ export function installActiveSessionSync(): Teardown {
     const { projectCwd, selectedWorkspace } = projectStore.getState();
     if (selectedWorkspace && oneDocketEnabled()) {
       workspaceStore.restorePathOwner(projectCwd, selectedWorkspace);
+      if (!selectedWorkspace.id) {
+        const row = workspaceByPath(workspaceStore.workspaces, projectCwd);
+        if (row?.environmentId === selectedWorkspace.environmentId) {
+          projectStore.setState({ selectedWorkspace: { id: row.id, environmentId: row.environmentId } });
+        }
+      }
     }
     const local = registry.primary().environmentId;
     const { currentId } = environmentStore.getState();

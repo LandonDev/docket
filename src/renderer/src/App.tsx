@@ -1,5 +1,5 @@
-import { canOpenDraft, currentCopy, draftDestination, emptyDraft, entryWorkspace, foreignWorkPane, localEditor, openWorkLink, ownsPane, threadOwner } from "./oneDocket/switch/workPane";
-import { changeChats, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
+import { canOpenDraft, currentCopy, draftDestination, workspaceDraft, entryWorkspace, foreignWorkPane, localEditor, openWorkLink, ownsPane, threadOwner } from "./oneDocket/switch/workPane";
+import { changeChats, enterLooseChat, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
 import { EmptyWorkPane, FrameMount } from "./oneDocket/frame/Mount";
 import { enabled as oneDocketEnabled, useOneDocket } from "./oneDocket/switch";
@@ -970,10 +970,10 @@ export default function App() {
     [activateTab, appendTab, resolveProjectDraft],
   );
 
-  const emptyWorkspace = emptyJob && oneDocket ? visit : undefined;
-  const newInEmptyWorkspace = useCallback((projectId: string | null) => {
+  const draftWorkspace = oneDocket ? visit : undefined;
+  const newInWorkspace = useCallback((projectId: string | null) => {
     choose();
-    const place = emptyWorkspace && emptyDraft(emptyWorkspace, projectId);
+    const place = draftWorkspace && workspaceDraft(draftWorkspace, projectId);
     if (!place) {
       void import("./components/ui/toaster").then(({ loadToast }) => loadToast()).then(toast =>
         toast.error("This chat couldn’t open on the selected computer."));
@@ -983,22 +983,22 @@ export default function App() {
     shell.closeViews();
     project.selectProject(place.projectId);
     return openProjectDraft(place, { placement: "tab", focus: true }).id;
-  }, [emptyWorkspace, openProjectDraft]);
+  }, [draftWorkspace, openProjectDraft]);
 
   const onNew = useCallback(() => {
     // A new thread is his latest choice, and its draft takes the pane: no Work view stays over it.
-    if (emptyWorkspace !== undefined) return newInEmptyWorkspace(projectStore.getState().selectedProjectId);
+    if (draftWorkspace !== undefined) return newInWorkspace(projectStore.getState().selectedProjectId);
     choose();
     openWorkView(null);
     shell.closeViews();
     return openProjectDraft({}, { placement: "tab", focus: true, exactCopy: emptyJob }).id;
-  }, [openProjectDraft, emptyJob, emptyWorkspace, newInEmptyWorkspace]);
+  }, [openProjectDraft, emptyJob, draftWorkspace, newInWorkspace]);
 
   /** Sidebar: a chat in the given project (null = loose chat in this workspace). */
   const onNewChat = useCallback(
     (projectId: string | null, exactCopy = false) => {
-      if (emptyWorkspace !== undefined) {
-        newInEmptyWorkspace(projectId);
+      if (draftWorkspace !== undefined) {
+        newInWorkspace(projectId);
         return;
       }
       choose();
@@ -1007,7 +1007,7 @@ export default function App() {
       project.selectProject(projectId);
       openProjectDraft({ projectId }, { placement: "tab", focus: true, exactCopy });
     },
-    [openProjectDraft, emptyWorkspace, newInEmptyWorkspace],
+    [openProjectDraft, draftWorkspace, newInWorkspace],
   );
 
   const onSelectHistorySessionRef = useRef<
@@ -3333,7 +3333,7 @@ export default function App() {
   );
 
   const onHeaderNew = useCallback(() => {
-    if (emptyWorkspace !== undefined) { onNew(); return; }
+    if (draftWorkspace !== undefined) { onNew(); return; }
     if (oneDocketEnabled()) choose();
     shell.closeViews();
     // The project's one draft, at once: a chat when new, and as he left it
@@ -3341,7 +3341,7 @@ export default function App() {
     // a type in the draft itself. Nothing reaches the host before the first
     // send, whose create carries the type.
     openProjectDraft({}, { placement: "tab", focus: true });
-  }, [openProjectDraft, emptyWorkspace, onNew]);
+  }, [openProjectDraft, draftWorkspace, onNew]);
   const onHeaderSetRules = useCallback((sessionId: string, threadRules: ThreadRules | null) => {
     setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, threadRules } : s)));
     void serverCommands.setThreadRules(sessionId, threadRules).catch(() => undefined);
@@ -3505,19 +3505,23 @@ export default function App() {
         if (!currentCopy(target, workspaceStore.getSnapshot())) return;
         return onSelectProject(target.path);
       }
-      environment.follow(id, target?.path ?? null);
       console.info(`[docket:environment] switch to ${id}${target ? ` at ${target.path}` : " (no workspace there: a loose chat)"}`);
       if (target) {
-        onSelectProject(target.path);
-        return;
+        environment.follow(id, target.path);
+        return onSelectProject(target.path);
       }
-      shell.closeViews();
-      const session = newDefaultSession(id, "~");
-      const tab = newTab(session.id);
-      setSessions((prev) => [...prev, session]);
-      appendTab(tab, session.cwd);
-      setActiveTabId(tab.id);
-      setComposerFocused(true);
+      const create = () => {
+        environment.follow(id, null);
+        shell.closeViews();
+        const session = newDefaultSession(id, "~");
+        const tab = newTab(session.id);
+        setSessions((prev) => [...prev, session]);
+        appendTab(tab, session.cwd);
+        setActiveTabId(tab.id);
+        setComposerFocused(true);
+      };
+      if (oneDocket) enterLooseChat(create);
+      else create();
     },
     [appendTab, onSelectProject, oneDocket, setActiveTabId, setSessions],
   );
@@ -4032,7 +4036,7 @@ export default function App() {
               {/* A Work workspace's view (Mail, Tasks, Agenda, Docs) over the panes, the strip still above it. */}
               {workViewShown || workViewKept ? <WorkViewSurface /> : null}
               {emptyJob && !workViewShown && (
-                <EmptyWorkPane name={(emptyWorkspace === undefined ? workspaceByPath(catalog.workspaces, projectCwd) : emptyWorkspace)?.name} unavailable={emptyWorkspace === null} open={() => onNewChat(null, true)} />
+                <EmptyWorkPane name={(draftWorkspace === undefined ? workspaceByPath(catalog.workspaces, projectCwd) : draftWorkspace)?.name} unavailable={draftWorkspace === null} open={() => onNewChat(null, true)} />
               )}
               {tabs.map((tab) => mountedTabIds.has(tab.id) && (
                 <div

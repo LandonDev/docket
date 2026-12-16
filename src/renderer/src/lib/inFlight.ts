@@ -14,7 +14,8 @@ export type InFlightRef = {
   cwd: string;
 };
 
-export type WorkspaceOwner = { id: string; environmentId: string };
+/** Old project-only tabs may know the computer before its catalog arrives. */
+export type WorkspaceOwner = { id?: string; environmentId: string };
 
 export type ResumedWorkspace = {
   selectedWorkspace?: WorkspaceOwner;
