@@ -1,7 +1,7 @@
 import { LOCAL_ENVIRONMENT_ID } from "./connection";
 import { isPlaceholderTitle } from "@server/shared/placeholderTitles";
 import { collapseBlankTabs, isBlankSession } from "./blankTabs";
-import { draftPicks, isDockDraftKey, projectDrafts, sessionFromDraft } from "./projectDrafts";
+import { draftPicks, isDockDraftKey, projectDrafts, sessionFromDraft, type DraftRecord } from "./projectDrafts";
 import { markTurnInterrupted, type ResumedWorkspace } from "./inFlight";
 import {
   closeLeaf,
@@ -261,6 +261,18 @@ function isUnsentStub(
   return !session.title || isPlaceholderTitle(session.title);
 }
 
+// Rebuild all choices before the draft writer starts. Only the
+// matching tab knows its checkout and provider session.
+function restoreDraft(record: DraftRecord, saved: Session): Session {
+  const draft = sessionFromDraft(record, null);
+  if (record.id === saved.id && record.environmentId === saved.environmentId && record.cwd === saved.cwd) {
+    if (saved.branch) draft.branch = saved.branch;
+    if (saved.worktreeCwd) draft.worktreeCwd = saved.worktreeCwd;
+    if (saved.providerSessionId) draft.providerSessionId = saved.providerSessionId;
+  }
+  return draft;
+}
+
 function dropUnsentDrafts(
   tabs: WorkspaceTab[],
   sessions: Map<string, Session>,
@@ -297,7 +309,7 @@ function dropUnsentDrafts(
     if (!activeTabId) {
       const parked = projectDrafts.get(key);
       if (parked?.id === id && parked.environmentId === session.environmentId) {
-        sessions.set(id, sessionFromDraft(parked, null));
+        sessions.set(id, restoreDraft(parked, session));
         unsent.delete(id);
         continue;
       }
@@ -308,14 +320,7 @@ function dropUnsentDrafts(
   // one (its text comes back), else the stub on screen, now its record.
   if (kept && active) {
     const record = projectDrafts.get(projectDrafts.keyOfDraft(kept.id) ?? drafts.keyOf(kept))!;
-    // Rebuild all choices before the draft writer starts. Only the
-    // matching tab knows its checkout and provider session.
-    const draft = sessionFromDraft(record, null);
-    if (record.id === kept.id && record.environmentId === kept.environmentId && record.cwd === kept.cwd) {
-      if (kept.branch) draft.branch = kept.branch;
-      if (kept.worktreeCwd) draft.worktreeCwd = kept.worktreeCwd;
-      if (kept.providerSessionId) draft.providerSessionId = kept.providerSessionId;
-    }
+    const draft = restoreDraft(record, kept);
     sessions.set(draft.id, draft);
     shownId = draft.id;
     if (draft.id !== kept.id) {

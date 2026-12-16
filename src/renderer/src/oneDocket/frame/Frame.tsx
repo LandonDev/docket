@@ -1,4 +1,6 @@
 import { coverFrame } from "../switch/cover";
+import { useRailRecents } from "../../stores/project";
+import { normalizeProjectPath } from "../../lib/recents";
 import { shell } from "../../stores/shell";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Blocks, ChevronLeft, Inbox, Layers, PanelLeft, Plus, Search, Settings } from "../../chrome/icons";
@@ -128,7 +130,10 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     }
     return { byKey, unread, running };
   }, [threads]);
+  const recents = useRailRecents();
+  const visiblePaths = useMemo(() => new Set(recents.map(row => row.path)), [recents]);
   const native: Row[] = workspaces
+    .filter(w => visiblePaths.has(normalizeProjectPath(w.path)))
     .filter((w) => (w.kind !== "work" || workHosts.has(w.environmentId)) && workspaceByPath(workspaces, w.path) === w)
     .map((w) => {
       const target = { host: host(w.environmentId), workspaceId: w.id };

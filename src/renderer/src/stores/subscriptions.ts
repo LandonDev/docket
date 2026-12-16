@@ -1,3 +1,4 @@
+import { chipPort } from "../lib/contextChips";
 import { foreignWorkPane } from "../oneDocket/switch/workPane";
 import { subagentPort } from "../lib/subagentPort";
 import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
@@ -548,6 +549,7 @@ export function isUnsentDraft(sessionId: string): boolean {
 
 /** Keep unsent content and user picks in place. Untouched starter panes can still be reclaimed. */
 export function keepDraftPane(id: string): boolean {
+  if (chipPort.get()?.count(id)) return true;
   const key = projectDrafts.keyOfDraft(id);
   const draft = key && projectDrafts.get(key);
   if (!draft) return sessionStore.isDraft(id); // Preserve standalone drafts, but allow native reuse of blank host panes.

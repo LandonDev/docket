@@ -222,6 +222,20 @@ it("returns focus to the thread row after opening its preview button", async () 
   expect(document.activeElement).toBe(row);
 });
 
+it("hides locally archived workspaces until the native rail restores them", async () => {
+  const { archiveProject, loadArchivedProjects, rememberProject } = await import("../../lib/recents");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
+  render(<Frame {...props} />);
+  const row = () => screen.queryByRole("button", { name: /Repository on/ });
+  expect(row()).toBeTruthy();
+  act(() => project.setRecents(archiveProject(repo.path)));
+  expect(row()).toBeNull();
+  expect(loadArchivedProjects().map(item => item.path)).toContain(repo.path);
+  expect(actions.enter).not.toHaveBeenCalled();
+  act(() => project.setRecents(rememberProject(repo.path)));
+  expect(row()).toBeTruthy();
+});
+
 it("gives the selected workspace name room before shrinking its neighbors", () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
   render(<Frame {...props} />);
@@ -985,6 +999,43 @@ it("remembers a closed page as an empty workspace on reactivation, even after a 
   expect(workViewNow()).toBeNull();
   expect(actions.draft).not.toHaveBeenCalled();
   expect(actions.thread).not.toHaveBeenCalled();
+});
+
+it("returns with Back to a draft holding only a task chip", async () => {
+  const { installPlaceVisits, placeVisits, restorePlace } = await import("../../stores/placeVisits");
+  const { installDraftTabSweep, keepDraftPane } = await import("../../stores/subscriptions");
+  const { projectDrafts, draftPicks } = await import("../../lib/projectDrafts");
+  const { addContextChip, contextChipsOf, removeContextChip } = await import("../../work/canvas/chips");
+  const { setEnabled } = await import("../switch");
+  setEnabled(true);
+  const draft = newSession("box", "codex", job.path, undefined, undefined, { workspaceId: job.id });
+  const [caller, next] = [newTab(draft.id), newTab("linked")];
+  sessionStore.mutate([draft]);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([caller, next], caller.id), true);
+  projectDrafts.put("loose:job", { ...draftPicks(draft), segments: [], attachments: [] });
+  const task = { kind: "task", label: "Agenda", ref: { at: "lifeos", table: "tasks", id: "t1" } } as const;
+  addContextChip(draft.id, task);
+  placeVisits.reset();
+  const stop = installPlaceVisits();
+  const sweep = installDraftTabSweep();
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  try {
+    await settle();
+    workspace.setActiveTabId(next.id);
+    await settle();
+    expect(await placeVisits.step("back", place => restorePlace(place, id => workspace.setActiveTabId(id)))).toBe(true);
+    expect(workspaceTabsStore.getState().activeTabId).toBe(caller.id);
+    expect(contextChipsOf(draft.id)).toEqual([task]);
+    expect(keepDraftPane(draft.id)).toBe(true);
+    removeContextChip(draft.id, 0);
+    expect(keepDraftPane(draft.id)).toBe(false);
+  } finally {
+    sweep();
+    stop();
+    placeVisits.reset();
+    removeContextChip(draft.id, 0);
+    projectDrafts.clear("loose:job");
+  }
 });
 
 it("returns from New chat to the empty job and keeps both drafts through Back, Forward and switch-off", async () => {
