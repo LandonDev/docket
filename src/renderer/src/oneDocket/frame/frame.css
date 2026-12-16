@@ -1,0 +1,113 @@
+.one-window .one-choice {
+  color: var(--muted-foreground);
+}
+.one-window .one-choice[aria-current="true"] {
+  background: var(--sidebar-group-selected);
+  font-weight: 600;
+  color: var(--foreground);
+}
+.one-window .app-shell :is([data-traffic-lights], [data-caption-space], [data-window-controls]) {
+  display: none;
+}
+.one-window [data-overview] [data-native-navigation],
+.one-window:has(.one-side:not(:empty)) [data-native-navigation] {
+  display: none;
+}
+.one-window .one-compact {
+  display: none;
+}
+@media (max-width: 980px) {
+  .one-window .one-count,
+  .one-window .one-extra {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  /* Activity owns the compact rail. Keep Back and Forward in the native bar. */
+  .one-window [data-rail-nav] > span,
+  .one-window [data-rail-nav] button[aria-label="Workspaces"],
+  .one-window .body-glass header button[aria-label="Sidebar"] {
+    display: none;
+  }
+  .one-window:has(.one-tools button[aria-label="Back to Overview"]) [data-rail-nav] button[aria-label="Back"] {
+    display: none;
+  }
+  .one-window .one-top {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .one-window .one-actions {
+    order: 2;
+    position: absolute;
+    right: 5px;
+    top: 43px;
+    height: 38px;
+  }
+  .one-window .one-top {
+    position: relative;
+  }
+  .one-window .one-top nav {
+    min-height: 42px;
+  }
+  .one-window .one-tools {
+    order: 1;
+    flex: 0 0 calc(100% + 16px);
+    margin-inline: -8px;
+    padding-inline: 4px 68px;
+    min-height: 38px;
+    border-top: 1px solid var(--border);
+  }
+  .one-window .one-wide {
+    display: none;
+  }
+  .one-window .one-compact {
+    display: flex;
+  }
+  .one-window .one-choice,
+  .one-window .one-more {
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  .one-window .app-shell:not([data-navigation]) [data-native-navigation],
+  .one-window:has(.app-shell:not([data-navigation])) .one-side {
+    display: none;
+  }
+  .one-window .app-shell[data-navigation] [data-native-navigation] {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    background: var(--sidebar);
+    z-index: 10;
+  }
+  .one-window [data-native-navigation] > div:only-child:has(.sidebar-glass),
+  .one-window [data-native-navigation] .sidebar-glass {
+    width: 100%;
+    flex: 1;
+  }
+  .one-window:has([data-native-navigation].hidden):not(:has(.one-side:not(:empty))) .one-compact {
+    display: none;
+  }
+  .one-window .app-shell[data-navigation]:has([data-native-navigation]:not(.hidden)) .body-glass {
+    visibility: hidden;
+  }
+  .one-window:has(.one-side:not(:empty)):has(.app-shell[data-navigation]) .one-side {
+    grid-column: 1 / -1;
+    z-index: 10;
+    background: var(--sidebar);
+  }
+}
+@media (max-width: 360px) {
+  .one-window .one-choice > svg:first-child {
+    display: none;
+  }
+}
+
+@media (max-width: 450px) {
+  .one-window .one-tools button {
+    padding-inline: 5px;
+  }
+  .one-window .one-tools button[data-size="sm"] > svg,
+  .one-window .one-tools .one-compact svg {
+    display: none;
+  }
+}

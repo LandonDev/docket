@@ -1,0 +1,242 @@
+import { isWebMode } from "../../lib/native";
+import { registry, type EnvironmentStatus } from "../../lib/connection";
+import { changePlace } from "../../lib/placeScheme";
+import { landingOf, seenNow } from "../../lib/projectLanding";
+import { projectDrafts, draftKeyOf } from "../../lib/projectDrafts";
+import { normalizeProjectPath } from "../../lib/recents";
+import { sessionStore } from "../../lib/tcserver/store";
+import type { WorkspaceMeta } from "../../lib/tcserver/types";
+import { workspaceByPath, workspaceIdOf, workspaceStore } from "../../lib/tcserver/workspaces";
+import { returnOf } from "../../lib/workReturn";
+import { choose, openWorkView, stillChosen, workSwitch } from "../../lib/workSwitch";
+import { project } from "../../stores/project";
+import { shell, type ShellState } from "../../stores/shell";
+import { workspaceTabsStore } from "../../stores/workspace";
+import { hostIdOfLink } from "../../work/shell/actions";
+import { WORK_VIEWS, type WorkViewId } from "../../work/views/registry";
+import type { Providers } from "../ports";
+import { record, pageOf, type Place, type Route, type Utility, type WorkspaceRef } from "./routes";
+
+export interface Actions {
+  enter(path: string): void;
+  thread(id: string, anchor?: number): Promise<void>;
+  draft(projectId: string | null): void;
+  chats(): void;
+  workChats(): void;
+  back(): void;
+  newThread(): void;
+  activateTab(id: string): void;
+}
+
+export function hostOf(env: string, status: EnvironmentStatus | undefined, local: string | null) {
+  const host = env === "web" ? status?.lastHello?.environmentId : hostIdOfLink(env, status?.lastHello?.environmentId ?? local);
+  return host && host !== "local" && host !== "web" ? host : JSON.stringify(["pending", env]);
+}
+
+export const provisional = (host: string) => host === "local" || host === "web" || host.startsWith('["pending",');
+
+/** A late lookup can only establish ownership. Recheck the chosen host again before opening. */
+export function loadThreadOwner(ref: { host: string; sessionId: string }, local: string | null): Promise<boolean> | null {
+  if (sessionStore.metaOf(ref.sessionId) || sessionStore.get(ref.sessionId) || provisional(ref.host)) return null;
+  const env = registry.environmentsSnapshot().find((e) => hostOf(e.id, registry.statusOf(e.id), local) === ref.host);
+  if (!env || registry.statusOf(env.id).transport !== "open") return null;
+  return sessionStore.ensureMeta(ref.sessionId, env.id).then(
+    (meta) => meta?.environmentId === env.id,
+    () => false,
+  );
+}
+
+export function utilityOf(s: ShellState): Utility | null {
+  if (s.settingsOpen) return "settings";
+  if (s.searchViewOpen) return "search";
+  if (s.inboxViewOpen) return "inbox";
+  if (s.outboxViewOpen) return "outbox";
+  if (s.computersViewOpen) return "computers";
+  if (s.mastersViewOpen) return "masters";
+  if (s.notesViewOpen) return "notes";
+  return s.workPlace === "today" || s.workPlace === "projects" || s.workPlace === "review" ? s.workPlace : null;
+}
+
+const utilities = {
+  settings: shell.openSettings,
+  search: shell.openSearchView,
+  inbox: shell.openInbox,
+  outbox: shell.openOutbox,
+  computers: shell.openComputers,
+  masters: shell.openMasters,
+  notes: shell.openNotes,
+  today: () => shell.openWorkPlace("today"),
+  projects: () => shell.openWorkPlace("projects"),
+  review: () => shell.openWorkPlace("review"),
+};
+
+export type Failure = { reason: string; environmentId?: string };
+const missing = { reason: "This place is no longer available." };
+export function allowedPage(w: WorkspaceMeta, view: string) {
+  return w.kind === "work" && !!w.sector && workSwitch.hosts().has(w.environmentId) && Object.hasOwn(WORK_VIEWS, view);
+}
+
+/** Resolve again at the press. A remembered thread may have been closed, archived or filed elsewhere. */
+export function openNative(
+  route: Exclude<Route, { kind: "overview" }>,
+  actions: Actions,
+  local: string | null,
+  recall: (ref: WorkspaceRef) => Place | undefined,
+  provider?: Providers["catalog"],
+): Failure | null {
+  const catalog = workspaceStore.getSnapshot();
+  const host = (env: string) => hostOf(env, registry.statusOf(env), local);
+  const unavailable = (env: string): Failure | null => {
+    const status = registry.statusOf(env);
+    if (status.transport === "open") return null;
+    const name = registry.environment(env)?.name ?? "This computer";
+    return { reason: status.transport === "unauthorized" ? `Sign in to ${name} to continue.` : `${name} is offline.`, environmentId: env };
+  };
+  if (route.kind === "utility") {
+    if (route.utility === "masters" && isWebMode()) return missing;
+    if (!workSwitch.anyOn() && ["outbox", "today", "projects", "review"].includes(route.utility)) return missing;
+    choose();
+    shell.closeOverlays();
+    utilities[route.utility]();
+    return null;
+  }
+  if (route.kind === "chats" && route.scope !== "workspace") {
+    if (route.scope === "work" && !workSwitch.anyOn()) return missing;
+    choose();
+    shell.closeOverlays();
+    openWorkView(null);
+    if (route.scope === "work") actions.workChats();
+    else actions.chats();
+    return null;
+  }
+  if (route.kind === "thread") {
+    const { sessionId, host: owner } = route.thread;
+    const session = sessionStore.metaOf(sessionId) ?? sessionStore.getSnapshot().find((s) => s.id === sessionId);
+    if (!session) {
+      const env = registry.environmentsSnapshot().find((e) => host(e.id) === owner);
+      return env ? (unavailable(env.id) ?? missing) : missing;
+    }
+    if (host(session.environmentId) !== owner) return missing;
+    const held = unavailable(session.environmentId);
+    if (held) return held;
+    void actions.thread(sessionId, route.anchor);
+    return null;
+  }
+
+  const target = route.target;
+  const w = catalog.workspaces.find((w) => w.id === target.workspaceId && host(w.environmentId) === target.host);
+  // The native path reader must resolve to this exact copy too.
+  if (!w) return missing;
+  if (workspaceByPath(catalog.workspaces, w.path) !== w) {
+    return { reason: "Two computers share this folder path. Open this copy from its computer." };
+  }
+  const env = w.environmentId;
+  const held = unavailable(env);
+  if (held) return { ...held, reason: w.name + " on " + held.reason };
+  if (provider && !provisional(target.host)) {
+    let resolved: unknown;
+    try {
+      resolved = provider.resolveTarget(target);
+    } catch {
+      /* The exact native workspace above remains available. */
+    }
+    if (
+      record(resolved) &&
+      resolved.status === "ready" &&
+      (resolved.environmentId !== env ||
+        resolved.workspaceId !== w.id ||
+        resolved.host !== target.host ||
+        ("projectId" in target && target.projectId != null && resolved.projectId !== target.projectId))
+    )
+      return missing;
+    if (
+      record(resolved) &&
+      (resolved.status === "missing" || resolved.status === "denied" || resolved.status === "offline" || resolved.status === "choose")
+    ) {
+      return { reason: typeof resolved.reason === "string" ? resolved.reason : missing.reason, environmentId: env };
+    }
+  }
+  if (w.kind === "work" && !workSwitch.hosts().has(env)) return missing;
+  const explicit = route.kind === "chats" ? null : route.kind === "workspace" ? route.target.projectId : undefined;
+  const liveProject = (id: string) =>
+    catalog.projects.some((p) => p.id === id && p.workspaceId === w.id && p.environmentId === env && !p.archived);
+  if (explicit && !liveProject(explicit)) return missing;
+  const last = route.kind === "workspace" && explicit === undefined ? recall(target) : undefined;
+  const spot = !last && w.kind === "work" && route.kind === "workspace" && explicit === undefined ? returnOf(w.id) : undefined;
+  const page = pageOf(route.kind === "page" ? route.page : (last?.page ?? spot));
+  if (route.kind === "page" && (!page || !allowedPage(w, page.view))) return missing;
+
+  const enter = (after: () => void) => {
+    const mine = choose();
+    changePlace(w.kind === "work" ? "work" : "code", () => {
+      if (!stillChosen(mine, null, "")) return;
+      shell.closeOverlays();
+      project.enterWorkspace(normalizeProjectPath(w.path));
+      after();
+    });
+  };
+  if (page && allowedPage(w, page.view)) {
+    // No landing draft or intermediate mark-read when a tool is the destination.
+    enter(() => openWorkView({ workspaceId: w.id, ...page, view: WORK_VIEWS[page.view as WorkViewId].id }));
+    return null;
+  }
+  const belongs = (s: { environmentId: string; projectId?: string | null; workspaceId?: string | null; cwd: string; archived?: boolean }) =>
+    s.environmentId === env &&
+    !s.archived &&
+    (!s.projectId || liveProject(s.projectId)) &&
+    workspaceIdOf(s, catalog.projects, catalog.workspaces) === w.id &&
+    (explicit === undefined || (s.projectId ?? null) === explicit);
+  const remembered = last?.threadId ?? spot?.thread;
+  const session = remembered && (sessionStore.metaOf(remembered) ?? sessionStore.getSnapshot().find((s) => s.id === remembered));
+  if (session && belongs(session)) {
+    void actions.thread(session.id);
+    return null;
+  }
+  const tab = last?.tabId && workspaceTabsStore.getState().tabs.find((tab) => tab.id === last.tabId && tab.focusedId === last.paneId);
+  if (
+    tab &&
+    tab.editorPanes.some(
+      (p) => p.id === tab.focusedId && p.files.some((f) => f.cwd === w.path && (!f.environmentId || f.environmentId === env)),
+    )
+  ) {
+    enter(() => actions.activateTab(tab.id));
+    return null;
+  }
+  const projectId = explicit === undefined ? (last?.projectId && liveProject(last.projectId) ? last.projectId : null) : explicit;
+  const draft = projectDrafts.get(draftKeyOf({ workspaceId: w.id, environmentId: env, projectId }, catalog));
+  if (
+    remembered &&
+    draft?.id === remembered &&
+    draft.environmentId === env &&
+    draft.workspaceId === w.id &&
+    draft.projectId === projectId &&
+    !sessionStore.metaOf(remembered)
+  ) {
+    enter(() => actions.draft(projectId));
+    return null;
+  }
+  // landingOf normally follows linked paths. A copy chosen by name must stay on that host.
+  if (explicit !== undefined || w.linkId) {
+    const landing = landingOf(
+      explicit ? { projectId: explicit } : { workspacePath: w.path },
+      sessionStore.metas().filter(belongs),
+      catalog,
+      seenNow(),
+    );
+    if (landing) void actions.thread(landing.id);
+    else {
+      if (
+        draft &&
+        !sessionStore.metaOf(draft.id) &&
+        (draft.environmentId !== env || draft.workspaceId !== w.id || draft.projectId !== projectId)
+      ) {
+        return { reason: "This project already has a draft on another computer. Open that copy to continue." };
+      }
+      enter(() => actions.draft(projectId));
+    }
+    return null;
+  }
+  shell.closeOverlays();
+  actions.enter(w.path);
+  return null;
+}

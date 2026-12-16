@@ -1,3 +1,5 @@
+import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
+import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import type { Session } from "../lib/session";
 import { registry } from "../lib/connection";
 import { isAppQuitting } from "../lib/appLifecycle";
@@ -293,7 +295,7 @@ export function installActiveSessionSync(): Teardown {
     // A thread under a Work view or any full view (the board's own inert rule) is not seen: it is marked when the
     // cover leaves.
     const shown = shellStore.getState();
-    const id = workViewNow() || anyViewOpen(shown) || shown.settingsOpen ? undefined : currentActiveSession()?.id;
+    const id = frameCovered() || workViewNow() || anyViewOpen(shown) || shown.settingsOpen ? undefined : currentActiveSession()?.id;
     if (id === focusedId) return;
     const leaving = focusedId;
     focusedId = id;
@@ -315,6 +317,7 @@ export function installActiveSessionSync(): Teardown {
   sync();
   const scheduled = afterWrites(sync);
   return teardownAll([
+    onCoverChange(syncFocus),
     onRevealReadChange(() => markId(focusedId)),
     workspaceTabsStore.subscribe(scheduled),
     sessionStore.subscribe(scheduled),
@@ -534,6 +537,16 @@ export function isUnsentDraft(sessionId: string): boolean {
   return !!session && session.blocks.length === 0 && !session.handoffCard;
 }
 
+/** Keep unsent content and user picks in place. Untouched starter panes can still be reclaimed. */
+export function keepDraftPane(id: string): boolean {
+  const key = projectDrafts.keyOfDraft(id);
+  const draft = key && projectDrafts.get(key);
+  if (!draft) return true; // A reply or a standalone compose pane has a different owner.
+  return !!(draft.attachments.length || draft.segments.some(segment => !("text" in segment) || segment.text.length) ||
+    draft.title || draft.accessPicked || draft.modelPicked || draft.master || draft.successor ||
+    draft.threadRules || draft.threadType !== "chat");
+}
+
 /** A tab holding only a project's draft closes once another tab is active. */
 export function installDraftTabSweep(): Teardown {
   let shown = workspaceTabsStore.getState().activeTabId;
@@ -542,7 +555,9 @@ export function installDraftTabSweep(): Teardown {
     if (activeTabId === shown) return;
     const leaving = shown;
     shown = activeTabId;
-    workspaceTabsStore.setState((state) => dropLeftDrafts(state, leaving, isUnsentDraft));
+    // Shelf Back can return to this exact pane, including in-memory attachments.
+    const preserve = oneDocketEnabled();
+    workspaceTabsStore.setState((state) => dropLeftDrafts(state, leaving, id => isUnsentDraft(id) && !(preserve && keepDraftPane(id))));
   };
   return workspaceTabsStore.subscribe(afterWrites(sync));
 }
@@ -557,10 +572,10 @@ export function installReadMarks(): Teardown {
     environmentOf: (id) => sessionStore.environmentOf(id),
     onMetaChange: (listener) => sessionStore.onMetaChange((changes) => listener(changes.ids)),
     linkOf: (environmentId) => registry.link(environmentId),
-    mayRead: mayMarkRevealRead,
-    attended: () => focusSignal.attended(),
-    shown: () => focusSignal.shown(),
-    onFocusChange: (listener) => teardownAll([focusSignal.onChange(listener), onRevealReadChange(listener)]),
+    mayRead: () => !frameCovered() && mayMarkRevealRead(),
+    attended: () => frameCovered() ? null : focusSignal.attended(),
+    shown: () => frameCovered() ? null : focusSignal.shown(),
+    onFocusChange: (listener) => teardownAll([focusSignal.onChange(listener), onRevealReadChange(listener), onCoverChange(listener)]),
   });
   const uninstall = installHostMarks(marks);
   return () => {

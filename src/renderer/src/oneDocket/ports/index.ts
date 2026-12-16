@@ -1,0 +1,75 @@
+import type { ComponentType } from "react";
+import type { Mode, ProjectRef, Route, ThreadRef, WorkspaceRef } from "../navigation/routes";
+export type { Mode, NativeTarget, Page, ProjectRef, Route, ThreadRef, WorkspaceKey, WorkspaceRef } from "../navigation/routes";
+
+export interface Store<T = unknown> {
+  getSnapshot(): T;
+  subscribe(listener: () => void): () => void;
+  dispose(): void;
+}
+export type CatalogRow = {
+  key: readonly [string, ...string[]];
+  label: string;
+  archived?: boolean;
+  copies: readonly WorkspaceRef[];
+  job: WorkspaceRef | null;
+  repoKeys: readonly unknown[];
+  projectKeys: readonly unknown[];
+  state: string;
+};
+export type CatalogSnapshot = {
+  version: 1;
+  revision: number | null;
+  workspaces: readonly CatalogRow[];
+  repos?: readonly CatalogRow[];
+  projects: readonly { key: readonly unknown[]; copies: readonly ProjectRef[] }[];
+  hosts: readonly unknown[];
+  links: readonly unknown[];
+  aliases: readonly unknown[];
+};
+export type ActivityRow = {
+  ref: ThreadRef;
+  workspace: WorkspaceRef | null;
+  project: ProjectRef | null;
+  master: ThreadRef | null;
+  linkFrom: unknown;
+  forecast: unknown;
+  currentTask?: string | null;
+  latestStep?: string | null;
+  needsYou?: boolean;
+};
+export type ActivitySnapshot = { version: 1; revision: number; hosts: readonly unknown[]; rows: readonly ActivityRow[] };
+export interface Providers {
+  catalog: (Store<CatalogSnapshot> & { resolveTarget(ref: unknown): unknown; setShared?(snapshot: unknown): void }) | null;
+  activity: (Store<ActivitySnapshot> & { setInterest(refs: readonly ThreadRef[]): void }) | null;
+  catalogSync: (Store & { apply(change: unknown, baseRevision: number, operationId: string): Promise<unknown> }) | null;
+  results: (Store & { set(ref: ThreadRef, saved: boolean, expectedRevision: number, operationId: string): Promise<unknown> }) | null;
+}
+
+export interface FramePorts extends Providers {
+  version: 1;
+  getRoute(): Route;
+  navigate(route: Route, mode?: Mode): void;
+  openThread(ref: ThreadRef, anchor?: number): void;
+  preview(ref: ThreadRef | null): void;
+  previewed: ThreadRef | null;
+  back(): void;
+  /** Register a visible list. Release on unmount or before replacing it. */
+  interest(refs: readonly ThreadRef[]): () => void;
+}
+
+export const owners = {
+  settings: ["settings"],
+  footer: ["footer", "chatPicker"],
+  pages: ["pages", "favorites"],
+  sidebar: ["sidebar"],
+  overview: ["overview"],
+  returnControls: ["returnControls"],
+  awayHistory: ["awayHistory"],
+  search: ["search"],
+} as const;
+export type SlotName = (typeof owners)[keyof typeof owners][number];
+export type Slots = Partial<Record<SlotName, ComponentType<{ ports: FramePorts }>>>;
+export type Entry =
+  | { version: 1; id: keyof typeof owners; slots: Slots }
+  | { [K in keyof Providers]: { version: 1; id: K; connect(): NonNullable<Providers[K]> } }[keyof Providers];

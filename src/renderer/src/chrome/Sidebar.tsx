@@ -405,6 +405,7 @@ function SidebarComponent({
 
   return (
     <div
+      data-native-navigation=""
       className={`flex h-full shrink-0 ${
         railVisible || sidebarVisible ? "" : "hidden"
       }`}

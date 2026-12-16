@@ -1,0 +1,325 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fakeTasksClient } from "work-kit/views";
+import { tooltipChunk } from "../../components/ui/tooltip";
+import { IDLE_STATUS, registry } from "../../lib/connection";
+import { HELLO } from "../../lib/connection/testing";
+import { sessionStore } from "../../lib/tcserver/store";
+import { workspaceStore } from "../../lib/tcserver/workspaces";
+import { openWorkView, setWorkOn, workOpenPort, workSwitch, workViewNow } from "../../lib/workSwitch";
+import { project } from "../../stores/project";
+import { shell } from "../../stores/shell";
+import { Tasks } from "../../work/tasks/TasksView";
+import { openNative, loadThreadOwner, hostOf, provisional } from "../navigation/native";
+import { refKey } from "../navigation/routes";
+import Frame, { canEscape } from "./Frame";
+import { groupedRows } from "./rows";
+import { visibleRows } from "./WorkspaceRow";
+
+const target = { host: "box", workspaceId: "job" };
+const job = { id: "job", path: "/job", name: "Operations", kind: "work", sector: "purdue", git: false, createdAt: 1 };
+const repo = { id: "repo", path: "/repo", name: "Repository", git: true, createdAt: 2 };
+const actions = {
+  enter: vi.fn(),
+  thread: vi.fn(async () => {}),
+  activateTab: vi.fn(),
+  chats: vi.fn(),
+  workChats: vi.fn(),
+  back: vi.fn(),
+  newThread: vi.fn(),
+  draft: vi.fn(),
+};
+const props = { actions, backRef: { current: null }, navigationOpen: false, showNavigation: vi.fn(), park: vi.fn() };
+const online = { ...IDLE_STATUS, transport: "open" as const, fresh: true, lastHello: { ...HELLO, environmentId: "box" } };
+const thread = { host: "box", sessionId: "linked" };
+
+beforeEach(() => {
+  const statuses = new Map([["box", online]]);
+  vi.spyOn(registry, "statuses").mockReturnValue(statuses);
+  vi.spyOn(registry, "statusOf").mockReturnValue(online);
+  vi.spyOn(registry, "environment").mockReturnValue({ id: "box", name: "Box", routes: [], credentialRef: null });
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [job, repo], projects: [] }]);
+  setWorkOn("box", true);
+  project.setProjectCwd(job.path);
+  sessionStore.hydrate([
+    {
+      environmentId: "box",
+      sessions: [
+        {
+          id: "linked",
+          workspaceId: job.id,
+          provider: "codex",
+          title: "Review schedule",
+          scope: "work",
+          cwd: job.path,
+          status: "idle",
+          threadType: "chat",
+          updatedAt: 1,
+          createdAt: 1,
+          parentId: null,
+          projectId: null,
+          archived: false,
+        } as never,
+      ],
+    },
+  ]);
+});
+
+afterEach(() => {
+  cleanup();
+  shell.closeOverlays();
+  workOpenPort.set(null);
+  workSwitch.reset();
+  workspaceStore.reset();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  localStorage.clear();
+});
+
+it("opens native Tasks and its existing linked thread without starting a second thread", async () => {
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
+  expect(workViewNow()).toEqual({ workspaceId: job.id, view: "tasks" });
+  workOpenPort.set(actions.thread);
+  render(
+    <Tasks
+      client={fakeTasksClient([{ _id: "task", title: "Review the schedule", sector: "purdue", status: "todo" }])}
+      useThread={(id) => (id === "task" ? "linked" : null)}
+      startThread={actions.newThread}
+    />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Open thread" }));
+  expect(actions.thread).toHaveBeenCalledWith("linked");
+  expect(actions.newThread).not.toHaveBeenCalled();
+  expect(actions.draft).not.toHaveBeenCalled();
+});
+
+it("restores a consumed task on workspace entry, while a direct page ignores memory", () => {
+  const route = { version: 1, kind: "workspace", target } as const;
+  const last = () => ({ ...target, page: { view: "tasks", task: "id" } });
+  expect(openNative(route, actions, null, last)).toBeNull();
+  expect(workViewNow()?.task).toBe("id");
+  openNative({ ...route, kind: "page", page: { view: "agenda", event: "event" } }, actions, null, last);
+  expect(workViewNow()).toEqual({ workspaceId: "job", view: "agenda", event: "event" });
+  expect(openNative({ ...route, kind: "page", page: { view: "removed" } }, actions, null, last)).toBeTruthy();
+  expect(actions.draft).not.toHaveBeenCalled();
+});
+
+it("guards the native target, scopes and exact anchor", () => {
+  const last = () => ({ ...target, threadId: "linked" });
+  const route = { version: 1, kind: "workspace", target } as const;
+  openNative(route, actions, null, last);
+  expect(actions.thread).toHaveBeenCalledWith("linked");
+  openNative({ version: 1, kind: "thread", thread, anchor: 23 }, actions, null, last);
+  expect(actions.thread).toHaveBeenLastCalledWith("linked", 23);
+  expect(openNative({ version: 1, kind: "thread", thread: { ...thread, host: "mac" } }, actions, null, last)).toBeTruthy();
+  expect(openNative({ ...route, target: { ...target, projectId: "wrong" } }, actions, null, last)).toBeTruthy();
+  expect(openNative(route, actions, null, last, { resolveTarget: () => ({ status: "denied" }) } as never)).toBeTruthy();
+  expect(actions.thread).toHaveBeenCalledTimes(2);
+  for (const scope of ["global", "work"] as const) openNative({ version: 1, kind: "chats", scope, target: null }, actions, null, last);
+  expect(actions.chats).toHaveBeenCalledOnce();
+  expect(actions.workChats).toHaveBeenCalledOnce();
+  openNative(
+    { version: 1, kind: "chats", scope: "workspace", target: { ...target, workspaceId: "repo", projectId: null } },
+    actions,
+    null,
+    last,
+  );
+  expect(actions.draft).toHaveBeenCalledWith(null);
+});
+
+it("keeps a failed destination through Retry, then opens that exact workspace", async () => {
+  vi.mocked(registry.statusOf).mockReturnValue({ ...online, transport: "offline" });
+  vi.mocked(registry.statuses).mockReturnValue(new Map([["box", { ...online, transport: "offline" }]]));
+  const retry = vi.spyOn(registry, "retry").mockImplementation(() => {});
+  const frame = render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Operations on Box/ }));
+  expect(screen.getByRole("alert").textContent).toContain("offline");
+  expect(actions.enter).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(retry).toHaveBeenCalledWith("box");
+  vi.mocked(registry.statusOf).mockReturnValue(online);
+  vi.mocked(registry.statuses).mockReturnValue(new Map([["box", online]]));
+  frame.rerender(<Frame {...props} />);
+  await waitFor(() => expect(actions.enter).toHaveBeenCalledWith("/job"));
+});
+
+it("supports keyboard workspace navigation, Space preview and instant full open with focus return", async () => {
+  render(<Frame {...props} />);
+  const home = screen.getByRole("button", { name: "Chats" });
+  home.focus();
+  fireEvent.keyDown(home, { key: "ArrowRight" });
+  expect(document.activeElement?.textContent).toContain("Operations");
+  fireEvent.keyDown(document.activeElement!, { key: "Home" });
+  expect(document.activeElement).toBe(home);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  const row = screen.getByRole("button", { name: /Review schedule/ });
+  row.focus();
+  fireEvent.keyDown(row, { key: " " });
+  expect(actions.thread).not.toHaveBeenCalled();
+  expect(screen.getByText("Open thread")).toBeTruthy();
+  fireEvent.keyDown(row, { key: "Escape" });
+  fireEvent.click(row);
+  expect(actions.thread).toHaveBeenCalledWith("linked", undefined);
+  expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Back to Overview" }));
+  expect(document.activeElement).toBe(row);
+  const edit = document.createElement("textarea");
+  document.body.appendChild(edit);
+  fireEvent.keyDown(edit, { key: "Escape" });
+  edit.remove();
+  expect(screen.getByRole("region", { name: "Overview" })).toBeTruthy();
+  expect(canEscape(new KeyboardEvent("keydown", { key: "Escape", isComposing: true }))).toBe(false);
+  await act(async () => {
+    await tooltipChunk.load();
+    openWorkView(null);
+  });
+});
+
+it("keeps the active copy visible in a narrow window and groups only catalog copies", () => {
+  const rows = ["box", "mac", "linux"].map((host) => ({
+    label: "Same name",
+    target: { ...target, host },
+    glyph: host,
+    hostName: host,
+    offline: false,
+    count: 1,
+  }));
+  const key = refKey(rows[2]!.target);
+  expect(visibleRows(rows, key, 160)).toEqual([rows[2]]);
+  expect(groupedRows(rows, undefined, key)).toEqual(rows);
+  const grouped = groupedRows(
+    rows,
+    { workspaces: [], repos: [{ label: "Shared", copies: rows.slice(1).map((r) => r.target) }] } as never,
+    key,
+  );
+  expect(grouped).toHaveLength(2);
+  expect(grouped[0]).toMatchObject({ label: "Shared", count: 2, target: rows[2]!.target });
+});
+
+it("uncovers a native search shortcut even when Overview has parked the board", () => {
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  expect(screen.getByRole("region", { name: "Overview" })).toBeTruthy();
+  act(() => shell.openSearchView());
+  expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
+  expect(props.park).toHaveBeenLastCalledWith(false);
+});
+
+it("keeps a selected linked checkout on its own host, including when the optional resolver fails", () => {
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [{ ...repo, linkId: "shared" }], projects: [] }]);
+  const route = { version: 1, kind: "workspace", target: { ...target, workspaceId: "repo" } } as const;
+  const other = { resolveTarget: () => ({ status: "ready", ...route.target, environmentId: "mac" }) };
+  expect(openNative(route, actions, null, () => undefined, other as never)).toBeTruthy();
+  expect(actions.enter).not.toHaveBeenCalled();
+  expect(actions.draft).not.toHaveBeenCalled();
+  const broken = {
+    resolveTarget: () => {
+      throw Error("provider failed");
+    },
+  };
+  expect(openNative(route, actions, null, () => undefined, broken as never)).toBeNull();
+  expect(actions.draft).toHaveBeenCalledWith(null);
+  expect(actions.enter).not.toHaveBeenCalled();
+});
+
+it("checks a cold thread against the named computer and leaves provisional hosts out of saved places", async () => {
+  vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([registry.environment("box")!]);
+  const ensure = vi.spyOn(sessionStore, "ensureMeta").mockResolvedValue({ environmentId: "other" } as never);
+  const cold = { host: "box", sessionId: "cold" };
+  expect(await loadThreadOwner(cold, null)).toBe(false);
+  expect(ensure).toHaveBeenCalledWith("cold", "box");
+  ensure.mockResolvedValue({ environmentId: "box" } as never);
+  expect(await loadThreadOwner(cold, null)).toBe(true);
+  expect(provisional(hostOf("local", undefined, null))).toBe(true);
+  expect(loadThreadOwner({ ...cold, host: hostOf("web", undefined, null) }, null)).toBeNull();
+});
+
+it("respects missing copies, permits a verified native copy on older hosts and rejects an ambiguous path", () => {
+  const route = { version: 1, kind: "workspace", target } as const;
+  const provider = (status: string) => ({ resolveTarget: () => ({ status }) }) as never;
+  expect(openNative(route, actions, null, () => undefined, provider("missing"))).toBeTruthy();
+  expect(actions.enter).not.toHaveBeenCalled();
+  expect(openNative(route, actions, null, () => undefined, provider("unsupported"))).toBeNull();
+  workspaceStore.hydrate([
+    { environmentId: "box", workspaces: [job], projects: [] },
+    { environmentId: "mac", workspaces: [{ ...job, id: "copy" }], projects: [] },
+  ]);
+  const other = { host: "mac", workspaceId: "copy" };
+  const collision = openNative({ ...route, target: other }, actions, null, () => undefined);
+  expect(collision?.reason).toContain("share this folder path");
+  expect(actions.draft).not.toHaveBeenCalled();
+});
+
+it("leaves Escape to a driven screen and uncovers native dialogs and new drafts", () => {
+  const frame = render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  const driven = document.createElement("div");
+  driven.dataset.driving = "";
+  document.body.appendChild(driven);
+  fireEvent.keyDown(driven, { key: "Escape" });
+  driven.remove();
+  expect(screen.getByRole("region", { name: "Overview" })).toBeTruthy();
+  frame.rerender(<Frame {...props} nativeOverlay />);
+  expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
+  const close = vi.spyOn(shell, "closeOverlays");
+  fireEvent.click(screen.getByRole("button", { name: "New thread" }));
+  expect(close).toHaveBeenCalled();
+  expect(actions.newThread).toHaveBeenCalled();
+});
+
+it("never borrows a linked draft from the other connected project copy", async () => {
+  const { projectDrafts } = await import("../../lib/projectDrafts");
+  const code = { id: "code", name: "Code", linkId: "shared", workspaceId: repo.id, cwd: repo.path };
+  workspaceStore.hydrate([
+    { environmentId: "box", workspaces: [repo], projects: [code as never] },
+    {
+      environmentId: "mac",
+      workspaces: [{ ...repo, path: "/other", id: "copy" }],
+      projects: [{ ...code, workspaceId: "copy", id: "macCode", cwd: "/other" } as never],
+    },
+  ]);
+  const route = { version: 1, kind: "workspace", target: { host: "box", workspaceId: repo.id, projectId: code.id } } as const;
+  const draft = vi
+    .spyOn(projectDrafts, "get")
+    .mockReturnValue({ id: "unsent", environmentId: "mac", projectId: "macCode", workspaceId: "copy" } as never);
+  expect(openNative(route, actions, null, () => undefined)?.reason).toContain("another computer");
+  expect(actions.draft).not.toHaveBeenCalled();
+  draft.mockReturnValue(undefined);
+  expect(openNative(route, actions, null, () => undefined)).toBeNull();
+  expect(actions.draft).toHaveBeenCalledWith("code");
+});
+
+it("returns to the remembered project draft when no live thread remains on a linked copy", async () => {
+  const { projectDrafts } = await import("../../lib/projectDrafts");
+  const code = { id: "p", name: "Code", workspaceId: repo.id, cwd: repo.path };
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [{ ...repo, linkId: "shared" }], projects: [code as never] }]);
+  vi.spyOn(projectDrafts, "get").mockReturnValue({ id: "unsent", environmentId: "box", workspaceId: repo.id, projectId: "p" } as never);
+  const copy = { host: "box", workspaceId: repo.id };
+  expect(openNative({ version: 1, kind: "workspace", target: copy }, actions, null, () => ({ ...copy, projectId: "p" }))).toBeNull();
+  expect(actions.draft).toHaveBeenCalledWith("p");
+});
+
+it("keeps the environment for an offline thread whose metadata has not loaded", () => {
+  vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([registry.environment("box")!]);
+  vi.mocked(registry.statusOf).mockReturnValue({ ...online, transport: "offline" });
+  const cold = { host: "box", sessionId: "not-loaded" };
+  expect(loadThreadOwner(cold, null)).toBeNull();
+  expect(openNative({ version: 1, kind: "thread", thread: cold }, actions, null, () => undefined)).toMatchObject({ environmentId: "box" });
+  expect(actions.thread).not.toHaveBeenCalled();
+});
+
+it("does not signal an uncovered frame between Overview and Activity", async () => {
+  const { frameCovered, onCoverChange } = await import("../switch/cover");
+  const transitions: boolean[] = [];
+  const off = onCoverChange(() => transitions.push(frameCovered()));
+  const frame = render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  frame.rerender(<Frame {...props} navigationOpen />);
+  fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+  expect(transitions).toEqual([true]);
+  frame.unmount();
+  off();
+  expect(transitions).toEqual([true, false]);
+});

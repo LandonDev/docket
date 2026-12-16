@@ -1,0 +1,525 @@
+import { coverFrame } from "../switch/cover";
+import { shell } from "../../stores/shell";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Blocks, ChevronLeft, Inbox, Layers, PanelLeft, Plus, Search, Settings } from "../../chrome/icons";
+import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
+import { IconButton, TrafficLightSpacer } from "../../chrome/TitleBar";
+import { WindowControls } from "../../chrome/WindowControls";
+import { Button } from "../../components/ui/button";
+import { useTabGroupLabels } from "../../hooks/useTabGroupLabels";
+
+import { registry } from "../../lib/connection";
+import { bareKey } from "../../lib/keys";
+import { isWebMode } from "../../lib/native";
+import { leaveParked } from "../../lib/parked";
+import { useLastSeen, useSeenFloor } from "../../lib/sessionSeen";
+import { useSessionMetas } from "../../lib/tcserver/store";
+import { workspaceByPath, workspaceIdOf, workspaceLabelKey, workspaceNameAt } from "../../lib/tcserver/workspaces";
+import { housedIds, threadRow } from "../../lib/workspaceSessions";
+import { choose, stillChosen } from "../../lib/workSwitch";
+import { workPlaceRows } from "../../lib/workPlaces";
+import { TypeGlyph } from "../../surfaces/threads/TypeGlyph";
+import { workViewRows } from "../../work/views/registry";
+import { pendingVisit } from "../navigation/history";
+import { allowedPage, loadThreadOwner, provisional, openNative, type Failure } from "../navigation/native";
+import { refKey, threadKey, validRoute, type Mode, type Route, type ThreadRef, type Utility } from "../navigation/routes";
+import { usePlaces } from "../navigation/usePlaces";
+import type { FramePorts, SlotName } from "../ports";
+import { joinActivity, readSnapshot } from "../ports/features";
+import { useFeatures } from "../ports/useFeatures";
+import { Boundary, type FrameProps } from "./Mount";
+import { groupedRows, type Row } from "./rows";
+import { WorkspaceRow } from "./WorkspaceRow";
+import "./frame.css";
+
+const overviewRoute = { version: 1, kind: "overview" } as const;
+const utility = (utility: Utility): Route => ({ version: 1, kind: "utility", utility });
+const chats: Route = { version: 1, kind: "chats", scope: "global", target: null };
+
+export function canEscape(event: KeyboardEvent) {
+  return (
+    event.key === "Escape" &&
+    bareKey(event) &&
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    !(
+      event.target instanceof Element &&
+      event.target.closest("input,textarea,select,[contenteditable],.monaco-editor,.xterm,[role=combobox],[data-driving]")
+    ) &&
+    !document.querySelector(
+      "[role=dialog]:not([hidden]),[role=menu]:not([hidden]),[role=alertdialog],[role=listbox],[data-base-ui-portal] [data-open]",
+    )
+  );
+}
+
+export default function Frame({ actions, park, backRef, nativeOverlay, navigationOpen, showNavigation }: FrameProps) {
+  const { slots, ...providers } = useFeatures();
+  const catalog = readSnapshot(providers.catalog);
+  const activity = readSnapshot(providers.activity);
+  const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, route, places, index } = usePlaces(catalog);
+  const [retrying, setRetrying] = useState(false);
+  const [failure, fail] = useState<(Failure & { route: Route }) | null>(null);
+  const [overview, showOverview] = useState(false);
+  const [visited, visit] = useState(false);
+  const [returnTo, remember] = useState<string | null>(null);
+  const pending = useRef<ReturnType<typeof pendingVisit>>(null);
+  const [previewed, preview] = useState<ThreadRef | null>(null);
+  const focus = useRef<HTMLElement | null>(null);
+  const directory = useRef<HTMLDivElement>(null);
+
+  const metas = useSessionMetas();
+  const seen = useLastSeen();
+  const floor = useSeenFloor();
+  const labels = useTabGroupLabels();
+  const active = target ? refKey(target) : "";
+  const joined = useMemo(() => {
+    if (!activity) return [];
+    if (catalog) return joinActivity(catalog, activity);
+    return activity.rows.map((row) => ({ row, workspace: undefined, project: undefined }));
+  }, [catalog, activity]);
+  const threads = useMemo(() => {
+    const housed = housedIds(metas);
+    const byThread = new Map(joined.map((item) => [threadKey(item.row.ref), item]));
+    return metas
+      .filter((m) => !m.archived && !m.parentId && !housed.has(m.id))
+      .map((m) => {
+        const ref = { host: host(m.environmentId), sessionId: m.id };
+        const match = byThread.get(threadKey(ref));
+        const workspaceId = workspaceIdOf(m, projects, workspaces);
+        const workspace = match?.workspace && match.row.workspace ? match.row.workspace : workspaceId && { host: ref.host, workspaceId };
+        const native = threadRow(m, seen, floor);
+        const step = match?.row.latestStep ?? match?.row.currentTask;
+        return {
+          ...native,
+          ref,
+          key: workspace ? refKey(workspace) : "",
+          needsYou: native.needsYou || match?.row.needsYou === true,
+          activity: typeof step === "string" && step ? step : native.activity,
+        };
+      });
+  }, [metas, joined, projects, workspaces, seen, floor, host]);
+  const counts = useMemo(() => {
+    const byKey = new Map<string, number>();
+    let unread = 0,
+      running = 0;
+    for (const t of threads) {
+      if (t.unread) unread++;
+      if (t.running) running++;
+      if (t.unread || t.running || t.needsYou) byKey.set(t.key, (byKey.get(t.key) ?? 0) + 1);
+    }
+    return { byKey, unread, running };
+  }, [threads]);
+  const native: Row[] = workspaces
+    .filter((w) => (w.kind !== "work" || workHosts.has(w.environmentId)) && workspaceByPath(workspaces, w.path) === w)
+    .map((w) => {
+      const target = { host: host(w.environmentId), workspaceId: w.id };
+      const key = refKey(target);
+      return {
+        target,
+        label: index.get(key)?.label || workspaceNameAt(workspaces, w.path, labels) || w.name,
+        glyph: workspaceLabelKey(workspaces, w.path, w.name),
+        hostName: registry.environment(w.environmentId)?.name ?? w.environmentId,
+        count: counts.byKey.get(key) ?? 0,
+        offline: statuses.get(w.environmentId)?.transport !== "open",
+      };
+    });
+
+  const rows = groupedRows(native, catalog, active);
+
+  // Keep the same cover through an Overview to Activity switch. Even a synchronous
+  // reveal between those screens could mark the hidden pane read on the host.
+  const covered = overview || navigationOpen;
+  useLayoutEffect(() => {
+    if (!covered) return;
+    return coverFrame(() => {
+      showOverview(false);
+      showNavigation(false);
+      preview(null);
+    });
+  }, [covered, showNavigation]);
+  useLayoutEffect(() => {
+    park(overview);
+    if (overview) {
+      const prior = focus.current;
+      const landing = prior?.isConnected ? prior : directory.current;
+      landing?.focus({ preventScroll: true });
+    }
+    return () => park(false);
+  }, [overview, park]);
+  useLayoutEffect(() => {
+    if (overview) leaveParked();
+  }, [overview]);
+  // A provider resolving an alias or a reconnect updating host identity is not a navigation.
+  const location = JSON.stringify([
+    cwd,
+    route.kind,
+    nativeOverlay,
+    route.kind === "thread" ? route.thread.sessionId : route.kind === "page" ? route.page : route.kind === "utility" ? route.utility : null,
+  ]);
+  useLayoutEffect(() => {
+    // A native shortcut or rail click must also uncover the destination.
+    pending.current?.(route);
+    pending.current = null;
+    showOverview(false);
+    preview(null);
+    remember((id) => (route.kind === "thread" && id === route.thread.sessionId ? id : null));
+    showNavigation(false);
+    fail(null);
+    setRetrying(false);
+  }, [location, showNavigation]);
+  useEffect(() => {
+    const wide = window.matchMedia?.("(min-width: 761px)");
+    const resize = () => {
+      if (wide?.matches) showNavigation(false);
+    };
+    wide?.addEventListener?.("change", resize);
+    return () => {
+      wide?.removeEventListener?.("change", resize);
+      showNavigation(false);
+    };
+  }, [showNavigation]);
+
+  const intercept = () => {
+    if (failure) fail(null);
+    else if (navigationOpen) showNavigation(false);
+    else if (previewed) preview(null);
+    else if (overview) {
+      showOverview(false);
+      remember(null);
+    } else if (returnTo && route.kind !== "utility") {
+      showOverview(true);
+      remember(null);
+    } else return false;
+    return true;
+  };
+  const back = () => {
+    if (!intercept()) actions.back();
+  };
+  useLayoutEffect(() => {
+    backRef.current = intercept;
+  });
+  useLayoutEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (canEscape(e) && backRef.current?.()) e.preventDefault();
+    };
+    window.addEventListener("keydown", escape);
+    return () => {
+      backRef.current = null;
+      window.removeEventListener("keydown", escape);
+    };
+  }, [backRef]);
+
+  function navigate(next: Route, mode: Mode = "push") {
+    if (!validRoute(next)) return;
+    const mine = choose();
+    if (next.kind === "thread") {
+      const loading = loadThreadOwner(next.thread, local);
+      if (loading) {
+        void loading.then((found) => {
+          if (!backRef.current || !stillChosen(mine, null, "")) return;
+          if (found) navigate(next, mode);
+          else fail({ reason: "This thread is no longer available on this computer.", route: next });
+        });
+        return;
+      }
+    }
+    pending.current = null;
+    setRetrying(false);
+    fail(null);
+    showNavigation(false);
+    preview(null);
+    if (next.kind === "overview") {
+      if (!overview) focus.current = null;
+      visit(true);
+      showOverview(true);
+      remember(null);
+      return;
+    }
+    pending.current = pendingVisit(next, mode);
+    const issue = openNative(next, actions, local, places.get, providers.catalog);
+    if (issue) {
+      pending.current = null;
+      fail({ ...issue, route: next });
+      return;
+    }
+    if (overview) {
+      focus.current =
+        document.activeElement instanceof HTMLElement && directory.current?.contains(document.activeElement)
+          ? document.activeElement
+          : null;
+      showOverview(false);
+    }
+    remember(mode === "push" && overview && next.kind === "thread" ? next.thread.sessionId : null);
+  }
+  const ports: FramePorts = {
+    ...providers,
+    version: 1,
+    back,
+    navigate,
+    preview,
+    previewed,
+    getRoute: () => (overview ? overviewRoute : route),
+    openThread: (thread, anchor) => navigate({ version: 1, kind: "thread", thread, anchor }),
+  };
+  function slot(name: SlotName, fallback: ReactNode = null) {
+    const Component = slots[name];
+    return Component ? (
+      <Boundary key={name} fallback={fallback}>
+        <Component ports={ports} />
+      </Boundary>
+    ) : (
+      fallback
+    );
+  }
+  const visible = overview && !slots.overview ? threads.slice(0, 50).map((t) => t.ref) : route.kind === "thread" ? [route.thread] : [];
+  const interests = visible.filter((t) => !provisional(t.host));
+  const interestKeys = interests.map(threadKey).join(",");
+  useEffect(() => providers.interest(interests), [providers.interest, interestKeys]);
+
+  const select = (row: Row) => navigate({ version: 1, kind: "workspace", target: row.target });
+  const openPage = (view: string) => target && navigate({ version: 1, kind: "page", target, page: { view } });
+  const pages = () => {
+    const items: MenuRow[] = [];
+    if (current && allowedPage(current, "tasks")) {
+      items.push({ kind: "label", label: current.name });
+      for (const view of workViewRows()) items.push({ kind: "item", id: "view:" + view.id, label: view.label, icon: view.icon });
+      items.push({ kind: "item", id: "loose", label: "Workspace chats" });
+    } else if (current) items.push({ kind: "item", id: "loose", label: "Workspace chats" });
+    if (workHosts.size) {
+      items.push({ kind: "label", label: "Across Work" });
+      for (const page of workPlaceRows())
+        items.push({ kind: "item", id: page.id, label: page.id === "projects" ? "All projects" : page.label, icon: page.icon });
+      items.push({ kind: "item", id: "workChats", label: "Work Chats" }, { kind: "item", id: "outbox", label: "Outbox" });
+    }
+    items.push(
+      { kind: "sep" },
+      ...(["inbox", "notes", "masters", "computers", "settings"] as const)
+        .filter((id) => id !== "masters" || !isWebMode())
+        .map((id) => ({
+          kind: "item" as const,
+          id,
+          label: id[0]!.toUpperCase() + id.slice(1),
+        })),
+    );
+    return items;
+  };
+  const pick = (id: string) => {
+    if (id.startsWith("view:")) openPage(id.slice(5));
+    else if (id === "workChats") navigate({ version: 1, kind: "chats", target: null, scope: "work" });
+    else if (id === "loose" && target) navigate({ version: 1, kind: "chats", scope: "workspace", target: { ...target, projectId: null } });
+    else navigate(utility(id as Utility));
+  };
+  useEffect(() => {
+    if (!failure?.environmentId || !retrying) return;
+    const status = statuses.get(failure.environmentId);
+    if (status?.transport === "open") navigate(failure.route, "restore");
+  }, [statuses, failure, retrying]);
+
+  function retry() {
+    if (!failure) return;
+    const env = failure.environmentId;
+    if (env && registry.statusOf(env).transport !== "open") {
+      setRetrying(true);
+      registry.retry(env);
+    } else navigate(failure.route, "restore");
+  }
+
+  return (
+    <>
+      <div className="col-span-full row-start-1 bg-sidebar text-[13px]">
+        <header
+          data-tauri-drag-region="deep"
+          className="one-top flex min-h-10 min-w-0 select-none items-center gap-1 border-b border-border px-2"
+        >
+          <TrafficLightSpacer />
+          <WorkspaceRow
+            rows={rows}
+            active={active}
+            home={cwd === "~"}
+            chatCount={counts.byKey.get("") ?? 0}
+            onChats={() => navigate(chats)}
+            onSelect={select}
+            empty={
+              <Button variant="ghost" size="sm" className="min-w-0 shrink truncate" onClick={() => navigate(utility("computers"))}>
+                Computers
+              </Button>
+            }
+          />
+          <div className="one-wide flex items-center gap-1">
+            {slot("favorites")}
+            {current && allowedPage(current, "tasks") && !slots.pages && (
+              <Button variant="ghost" size="sm" className="one-extra" onClick={() => openPage("tasks")}>
+                Tasks
+              </Button>
+            )}
+            <IconButton label="Inbox" onClick={() => navigate(utility("inbox"))}>
+              <Inbox />
+            </IconButton>
+          </div>
+          <div className="one-tools flex items-center gap-1">
+            {slot(
+              "returnControls",
+              (overview || returnTo || failure || navigationOpen || previewed) && (
+                <IconButton label={returnTo ? "Back to Overview" : "Back"} onClick={back}>
+                  <ChevronLeft />
+                </IconButton>
+              ),
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="one-compact"
+              aria-pressed={navigationOpen}
+              onClick={() => {
+                showOverview(false);
+                showNavigation(!navigationOpen);
+              }}
+            >
+              <PanelLeft />
+              Activity
+            </Button>
+            {slot(
+              "pages",
+              <RowsMenu
+                label="Pages"
+                rows={pages}
+                onPick={pick}
+                align="start"
+                trigger={
+                  <Button size="sm" variant="ghost">
+                    <Blocks />
+                    Pages
+                  </Button>
+                }
+              />,
+            )}
+            {slot("awayHistory")}
+            <div className="flex-1" />
+            <Button
+              size="sm"
+              variant="ghost"
+              className="one-choice"
+              aria-current={overview || undefined}
+              onClick={() => (overview ? back() : navigate(overviewRoute))}
+            >
+              <Layers />
+              Overview
+              {counts.running > 0 && (
+                <span className="one-extra ms-2 font-normal text-muted-foreground">
+                  <span className="font-medium tabular-nums text-foreground">{counts.running}</span> running
+                </span>
+              )}
+              {counts.unread > 0 && (
+                <span className="one-extra ms-2 font-normal text-muted-foreground">
+                  <span className="font-medium tabular-nums text-foreground">{counts.unread}</span> unread
+                </span>
+              )}
+            </Button>
+            <div className="one-wide">
+              {slot(
+                "settings",
+                <IconButton label="Settings" onClick={() => navigate(utility("settings"))}>
+                  <Settings />
+                </IconButton>,
+              )}
+            </div>
+          </div>
+          <div className="one-actions flex items-center">
+            {slot(
+              "search",
+              <IconButton label="Search" onClick={() => navigate(utility("search"))}>
+                <Search />
+              </IconButton>,
+            )}
+            <IconButton
+              label="New thread"
+              onClick={() => {
+                showOverview(false);
+                remember(null);
+                showNavigation(false);
+                choose();
+                fail(null);
+                shell.closeOverlays();
+                actions.newThread();
+              }}
+            >
+              <Plus />
+            </IconButton>
+          </div>
+          <WindowControls />
+        </header>
+        {failure && (
+          <div role="alert" className="flex items-center gap-2 border-b border-border px-3 py-1">
+            <span className="min-w-0 flex-1 break-words">{failure.reason}</span>
+            <Button size="sm" variant="ghost" onClick={retry}>
+              Retry
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => fail(null)}>
+              Dismiss
+            </Button>
+          </div>
+        )}
+      </div>
+      {!overview && route.kind !== "utility" && <div className="one-side col-start-1 row-start-2 min-h-0">{slot("sidebar")}</div>}
+      {!overview && route.kind === "thread" && (
+        <div className="col-start-2 row-start-3 flex min-w-0">
+          {slot("footer")}
+          {slot("chatPicker")}
+        </div>
+      )}
+      {visited && (
+        <div
+          ref={directory}
+          tabIndex={-1}
+          hidden={!overview}
+          className="z-10 col-span-full row-start-2 row-end-4 min-h-0 overflow-auto bg-background"
+          aria-label="Overview"
+          role="region"
+        >
+          {previewed && !slots.overview && (
+            <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-sidebar px-4 py-2 text-[13px]">
+              <div className="min-w-0 flex-1 truncate">
+                {threads.find((t) => threadKey(t.ref) === threadKey(previewed))?.activity ||
+                  threads.find((t) => threadKey(t.ref) === threadKey(previewed))?.title}
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => ports.openThread(previewed)}>
+                Open thread
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => preview(null)}>
+                Close
+              </Button>
+            </div>
+          )}
+          {slot(
+            "overview",
+            <div className="mx-auto max-w-2xl p-4">
+              <h2 className="mb-2 text-base font-semibold">Overview</h2>
+              {!threads.length && <span className="text-[13px] text-muted-foreground">No open threads</span>}
+              {threads.slice(0, 50).map((t) => (
+                <Button
+                  key={threadKey(t.ref)}
+                  variant="ghost"
+                  size="sm"
+                  className="flex w-full justify-start"
+                  onKeyDown={(e) => {
+                    if (e.key === " ") {
+                      e.preventDefault();
+                      preview(t.ref);
+                    }
+                  }}
+                  onClick={() => ports.openThread(t.ref)}
+                >
+                  <TypeGlyph type={t.threadType} className="size-4" />
+                  <span className="min-w-0 flex-1 truncate text-left">{t.title}</span>
+                  <span className="max-w-[32%] truncate text-muted-foreground sm:max-w-40">
+                    {native.find((r) => refKey(r.target) === t.key)?.label ?? "Chats"}
+                  </span>
+                </Button>
+              ))}
+            </div>,
+          )}
+        </div>
+      )}
+    </>
+  );
+}

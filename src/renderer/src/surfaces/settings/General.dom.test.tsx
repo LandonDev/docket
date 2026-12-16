@@ -137,8 +137,20 @@ describe("General", () => {
   it("lays its sections out in order, with no About: the version is Updates'", async () => {
     page();
     await flush();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Transcript", "Composer", "Sounds and power", "Inbox"]);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Window", "Transcript", "Composer", "Sounds and power", "Inbox"]);
     expect(screen.queryByText("Release notes")).toBeNull();
+  });
+
+  it("switches the window layout both ways on this device", async () => {
+    page();
+    await flush();
+    const toggle = screen.getByRole("switch", { name: "One Docket" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    expect(localStorage.getItem("docket.oneDocket.enabled.v1")).toBe("true");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    expect(localStorage.getItem("docket.oneDocket.enabled.v1")).toBe("false");
   });
 
   it("writes each row kept in this window to its own key at once, with no save mark", async () => {
@@ -279,7 +291,7 @@ describe("General", () => {
       const sets = asMac({ on: true });
       page();
       await flush();
-      expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Transcript", "Composer", "Sounds and power", "Menu bar", "Inbox"]);
+      expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Window", "Transcript", "Composer", "Sounds and power", "Menu bar", "Inbox"]);
       const toggle = screen.getByRole("switch", { name: "Show masters in the menu bar" });
       expect(toggle.getAttribute("aria-checked")).toBe("true");
       fireEvent.click(toggle);

@@ -25,6 +25,7 @@ import { invoke } from "../lib/native";
 import { initialProjectState, project, projectStore } from "./project";
 import {
   installActiveSessionSync,
+  installReadMarks,
   installAutosave,
   installBootTasks,
   installHistoryRefresh,
@@ -400,6 +401,50 @@ describe("installActiveSessionSync", () => {
     projectStore.setState({ projectCwd: "/repo" });
     await flush();
     expect(createWorkspace).toHaveBeenCalledWith("local", "/repo");
+  });
+
+  it("sends no host read mark under a cover, then marks the latest update on return", async () => {
+    const { focusSignal } = await import("../lib/tcserver/commands");
+    const { coverFrame } = await import("../oneDocket/switch/cover");
+    vi.spyOn(focusSignal, "attended").mockReturnValue("s-a");
+    vi.spyOn(focusSignal, "shown").mockReturnValue("s-a");
+    const request = vi.fn(async () => undefined);
+    vi.spyOn(registry, "link").mockReturnValue({ ...registry.primary(), connected: true, request } as never);
+    vi.useFakeTimers();
+    const reveal = coverFrame(() => {});
+    try {
+      sessionStore.adopt(meta({ updatedAt: 7, readAt: 1 }));
+      teardown = installReadMarks();
+      sessionStore.adopt(meta({ updatedAt: 8, readAt: 1 }));
+      await vi.advanceTimersByTimeAsync(5500);
+      expect(request).not.toHaveBeenCalled();
+      reveal();
+      await vi.advanceTimersByTimeAsync(5500);
+      expect(request).toHaveBeenCalledWith("session.markRead", { items: [{sessionId:"s-a", at:8}] }, {retry:false});
+    } finally {
+      reveal();
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores incoming updates while the frame covers a thread and marks it on return", async () => {
+    const { coverFrame, consumeCoveredCommand } = await import("../oneDocket/switch/cover");
+    const reveal = vi.fn();
+    const close = coverFrame(reveal);
+    setTabs([tab("a")]);
+    sessionStore.mutate([session("s-a")]);
+    teardown = installActiveSessionSync();
+    sessionStore.adopt(meta({ id: "s-a", updatedAt: 7 }));
+    await flush();
+    expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 7);
+    expect(consumeCoveredCommand("back_tab")).toBe(false);
+    expect(reveal).not.toHaveBeenCalled();
+    expect(consumeCoveredCommand("close_tab")).toBe(true);
+    expect(consumeCoveredCommand("toggle_terminal")).toBe(false);
+    expect(reveal).toHaveBeenCalledTimes(2);
+    close();
+    expect(markSessionSeen).toHaveBeenCalledWith("s-a", 7);
+    expect(consumeCoveredCommand("close_tab")).toBe(false);
   });
 
   it("a thread under a Work view is not marked seen until the view leaves", async () => {
@@ -931,6 +976,41 @@ function draftPicksOf(s: Session) {
 }
 
 describe("installDraftTabSweep", () => {
+  it("still drops a completely untouched starter tab with the frame enabled", async () => {
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
+    try {
+      projectDrafts.reload();
+      const draft = session("draft", { projectId: "p1" });
+      sessionStore.mutate([draft]);
+      projectDrafts.put("p1", { ...draftPicksOf(draft), threadType: "chat", segments: [], attachments: [] });
+      setTabs([tab("a", { layout: leaf("draft"), focusedId: "draft" }), tab("b")], "a");
+      teardown = installDraftTabSweep();
+      workspace.setActiveTabId("b");
+      await microtasks();
+      expect(workspaceTabsStore.getState().tabs.map(t => t.id)).toEqual(["b"]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("keeps the draft pane for Shelf Back and leaves the native record intact after switch-off", async () => {
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
+    projectDrafts.reload();
+    const draft = session("draft", { projectId: "p1" });
+    sessionStore.mutate([draft]);
+    projectDrafts.put("p1", { ...draftPicksOf(draft), segments: [{ text: "unsent" }], attachments: [] });
+    setTabs([tab("a", { layout: leaf("draft"), focusedId: "draft" }), tab("b")], "a");
+    teardown = installDraftTabSweep();
+    workspace.setActiveTabId("b");
+    await microtasks();
+    expect(workspaceTabsStore.getState().tabs.map(t => t.id)).toEqual(["a", "b"]);
+    vi.unstubAllGlobals();
+    workspace.setActiveTabId("a");
+    await microtasks();
+    workspace.setActiveTabId("b");
+    await microtasks();
+    expect(workspaceTabsStore.getState().tabs.map(t => t.id)).toEqual(["b"]);
+    expect(projectDrafts.get("p1")?.segments).toEqual([{ text: "unsent" }]);
+  });
+
   it("switching projects twice and back leaves no extra tab and no extra session", async () => {
     projectDrafts.reload();
     const thread = session("s-b", { projectId: "p2" });

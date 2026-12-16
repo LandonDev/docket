@@ -94,7 +94,7 @@ function DrawnControls() {
   return (
     <TooltipProvider>
       {/* The live row's 40px at the bar's top, as Windows' own sit: never stretched down the shelf. */}
-      <div className="flex h-10 shrink-0 self-start items-stretch border-l border-border" data-tauri-drag-region="false">
+      <div data-window-controls="" className="flex h-10 shrink-0 self-start items-stretch border-l border-border" data-tauri-drag-region="false">
         <Tip label="Minimize" side="bottom">
           <Button
             variant="ghost"

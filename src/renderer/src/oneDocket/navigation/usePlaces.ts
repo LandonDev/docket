@@ -1,0 +1,106 @@
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEnvironmentStatuses } from "../../lib/connection";
+import { focusedFileTab } from "../../lib/layout";
+import { useSessionShells } from "../../lib/tcserver/store";
+import { useWorkspaceCatalog, workspaceByPath, workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
+import { useWorkHosts, useWorkView } from "../../lib/workSwitch";
+import { useProject } from "../../stores/project";
+import { useShell } from "../../stores/shell";
+import { useWorkspaceTabs } from "../../stores/workspace";
+import { localHostId } from "../../work/shell/actions";
+import type { CatalogSnapshot } from "../ports";
+import { createPlaces, pageOf, refKey, type Route } from "./routes";
+import { hostOf, provisional, utilityOf } from "./native";
+
+export function usePlaces(catalog?: CatalogSnapshot) {
+  const [places] = useState(() => createPlaces());
+  const [local, setLocal] = useState<string | null>(null);
+  const statuses = useEnvironmentStatuses();
+  const localStatus = statuses.get("local");
+  useEffect(() => {
+    if (localStatus?.transport !== "open" || localStatus.lastHello?.environmentId) return;
+    let current = true;
+    void localHostId().then((id) => {
+      if (current) setLocal(id);
+    });
+    return () => {
+      current = false;
+    };
+  }, [localStatus]);
+  const host = useMemo(() => (env: string) => hostOf(env, statuses.get(env), local), [statuses, local]);
+  const workHosts = useWorkHosts();
+  const { workspaces, projects } = useWorkspaceCatalog();
+  const cwd = useProject((s) => s.projectCwd);
+  const selected = useProject((s) => s.selectedProjectId);
+  const tabs = useWorkspaceTabs((s) => s.tabs);
+  const activeId = useWorkspaceTabs((s) => s.activeTabId);
+  const sessions = useSessionShells();
+  const active = tabs.find((t) => t.id === activeId);
+  const session = sessions.find((s) => s.id === active?.focusedId);
+  const view = useWorkView();
+  const utility = useShell(utilityOf);
+  const current = workspaceByPath(workspaces, cwd);
+  const target = current && { host: host(current.environmentId), workspaceId: current.id };
+  const page = view && view.workspaceId === current?.id ? pageOf(view) : undefined;
+  const thread = session && { host: host(session.environmentId), sessionId: session.id };
+  const index = useMemo(
+    () => new Map([...(catalog?.repos ?? []), ...(catalog?.workspaces ?? [])].flatMap((w) => w.copies.map((c) => [refKey(c), w] as const))),
+    [catalog],
+  );
+  const workspaceKey = target && index.get(refKey(target))?.key;
+  const projectId = session?.projectId ?? selected;
+  const projectKey = useMemo(() => {
+    if (!projectId || !current) return;
+    return catalog?.projects.find((row) =>
+      row.copies.some(
+        (copy) => copy.projectId === projectId && copy.workspaceId === current.id && copy.host === host(current.environmentId),
+      ),
+    )?.key;
+  }, [catalog, current, projectId, host]);
+  const context = { version: 1 as const, workspaceKey, projectKey };
+  const route: Route = utility
+    ? { ...context, kind: "utility", utility }
+    : page && target
+      ? { ...context, kind: "page", page, target }
+      : thread
+        ? { ...context, kind: "thread", thread, target: target && { ...target, projectId: session?.projectId } }
+        : target
+          ? { ...context, kind: "workspace", target }
+          : { version: 1, kind: "chats", scope: cwd === WORK_CHATS ? "work" : "global", target: null };
+
+  useLayoutEffect(() => {
+    if (!current || utility) return;
+    const w = { host: host(current.environmentId), workspaceId: current.id };
+    const status = statuses.get(current.environmentId);
+    if (status?.transport === "unauthorized") {
+      places.forget(w);
+      return;
+    }
+    if (status?.transport !== "open" || provisional(w.host)) return;
+    const prior = places.get(w);
+    if (view?.workspaceId === current.id) {
+      const page = pageOf(view);
+      // A page consumes its item on mount. Preserve that caller until a new item or another view wins.
+      const consumed = page && page.view === prior?.page?.view && Object.keys(page).length === 1;
+      places.remember({ ...prior, ...w, page: consumed ? prior.page : page });
+      return;
+    }
+    if (view || !active) return;
+    const here = new Set(
+      sessions
+        .filter((s) => s.environmentId === current.environmentId && workspaceIdOf(s, projects, workspaces) === current.id)
+        .map((s) => s.id),
+    );
+    const open = tabs.filter((t) => here.has(t.focusedId) || focusedFileTab(t)?.cwd === current.path);
+    if (!open.includes(active)) return;
+    places.remember({
+      ...w,
+      threadId: session?.id,
+      projectId: session?.projectId ?? selected ?? undefined,
+      tabId: active.id,
+      tabs: open.map((t) => t.id),
+      paneId: active.focusedId,
+    });
+  }, [places, current, statuses, host, projects, workspaces, selected, tabs, active, sessions, session, utility, view]);
+  return { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, route, places, index };
+}

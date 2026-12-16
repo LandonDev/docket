@@ -383,11 +383,10 @@ Read the file a task touches before changing that subject.
   browser's carrier drives Forms (`CARRIER_ONLY_HOSTS`),
   `msform.make`, `.publish` and `.move` are held, answers live in memory only, Purdue's withhold.
   [docs/agents/work-msforms.md](docs/agents/work-msforms.md)
-- **Speed** — the budgets (D, H, G, L, P, Work's B), `bun run perf` (scripts/perf),
-  the soak's scenes, stamps, a cache's rules; the host's background work (sync hash caches, rate pushes,
-  `saveIndexRefresh`, the board's answers, /ui compression) and database (pieces flushed together, agent tools'
-  bounded history reads in historyReadGate.ts, remote pages without replaced pieces, the reader pool). [docs/agents/docket-perf.md](docs/agents/docket-perf.md),
-  [work-perf.md](docs/agents/work-perf.md); [navigation.md](docs/agents/navigation.md)
+- **Speed** — budgets D, H, G, L, P and Work’s B, `bun run perf`, soak, stamps, caches, sync hashes,
+  `saveIndexRefresh`, rate pushes, board, /ui compression, database writes, `historyReadGate.ts`, reader pool.
+  [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
+- **One Docket** — [switch, routes and slots](docs/agents/one-docket.md), [catalog](docs/agents/one-docket-catalog.md)
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.

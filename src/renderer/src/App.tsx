@@ -1,3 +1,6 @@
+import { consumeCoveredCommand } from "./oneDocket/switch/cover";
+import { FrameMount } from "./oneDocket/frame/Mount";
+import { useOneDocket } from "./oneDocket/switch";
 import { APP_NAME } from "@shared/appName";
 import { NO_RELEASE_NOTES } from "./lib/releaseNotes";
 import { markKeyNav } from "./lib/navByKey";
@@ -221,7 +224,7 @@ import {
   workspaceTabsStore,
 } from "./stores/workspace";
 import { openSessionIds, tabShowsProject, workspaceActions } from "./stores/workspaceActions";
-import { refreshHistory, skipForgetSessionIds } from "./stores/subscriptions";
+import { keepDraftPane, refreshHistory, skipForgetSessionIds } from "./stores/subscriptions";
 import { editors, useEditors } from "./stores/editors";
 import { headerStore, tabProjectOf } from "./stores/header";
 import { currentDock, currentDocks, terminals, useTerminals } from "./stores/terminals";
@@ -472,6 +475,10 @@ function kindOfSession(session: Pick<Session, "cwd" | "projectId" | "workspaceId
 
 export default function App() {
   tallyRender("app");
+  const oneDocket = useOneDocket();
+  const [overview, parkBoard] = useState(false);
+  const [navigationOpen, showNavigation] = useState(false);
+  const frameBack = useRef<(() => boolean) | null>(null);
   const projectCwd = useProject((s) => s.projectCwd);
   const selectedProjectId = useProject((s) => s.selectedProjectId);
   const catalog = useWorkspaceCatalog();
@@ -806,10 +813,10 @@ export default function App() {
   const resolveProjectDraft = useCallback(
     (
       scope: { projectId?: string | null } | { cwd: string },
-      opts: { threadType?: ThreadType; threadRules?: ThreadRules | null; source?: DraftSource } = {},
+      opts: { threadType?: ThreadType; threadRules?: ThreadRules | null; source?: DraftSource; exactCopy?: boolean } = {},
     ): { kind: "focus"; id: string } | { kind: "session"; session: Session } => {
       const base = "cwd" in scope ? cwdContext(scope.cwd) : sessionContext(scope.projectId);
-      const ctx = newThreadContext(base, workspaceStore.projects, currentActivePane().active);
+      const ctx = opts.exactCopy ? base : newThreadContext(base, workspaceStore.projects, currentActivePane().active);
       const catalog = workspaceStore.getSnapshot();
       const scopeKey = draftKeyOf(
         { projectId: ctx.projectId, environmentId: environmentForContext(ctx), workspaceId: ctx.workspaceId, scope: ctx.scope },
@@ -862,6 +869,7 @@ export default function App() {
       scope: { projectId?: string | null } | { cwd: string },
       opts: {
         placement: "tab" | "beside" | "replace";
+        exactCopy?: boolean;
         focus?: boolean;
         dir?: SplitDir;
         threadType?: ThreadType;
@@ -908,12 +916,12 @@ export default function App() {
 
   /** Sidebar: a chat in the given project (null = loose chat in this workspace). */
   const onNewChat = useCallback(
-    (projectId: string | null) => {
+    (projectId: string | null, exactCopy = false) => {
       choose();
       openWorkView(null);
       shell.closeViews();
       project.selectProject(projectId);
-      openProjectDraft({ projectId }, { placement: "tab", focus: true });
+      openProjectDraft({ projectId }, { placement: "tab", focus: true, exactCopy });
     },
     [openProjectDraft],
   );
@@ -1536,7 +1544,10 @@ export default function App() {
 
   // Back and Forward walk the places he saw, the rail's, the title bar's and the menu's alike (stores/placeVisits.ts).
   // The trail loads off the first paint (stores/placeSteps.ts); it is in hand long before a first Back.
-  const onVisitBack = useCallback(() => void placeVisitsModule().then((m) => m.goBack((place) => m.restorePlace(place, activateTab))), [activateTab]);
+  const nativeBack = useCallback(() => void placeVisitsModule().then((m) => m.goBack((place) => m.restorePlace(place, activateTab))), [activateTab]);
+  const onVisitBack = useCallback(() => {
+    if (!frameBack.current?.()) nativeBack();
+  }, [nativeBack]);
   const onVisitForward = useCallback(() => void placeVisitsModule().then((m) => m.goForward((place) => m.restorePlace(place, activateTab))), [activateTab]);
 
   /** ⌘1–9: the nth chip as drawn (⌘9 the last), selected as a click on it is. */
@@ -1655,7 +1666,7 @@ export default function App() {
       : leafIds(tab.layout).find((id) =>
           isBlankSession(sessionStore.getSnapshot().find((entry) => entry.id === id)),
         );
-    if (!paneId || paneId === session.id) return false;
+    if (!paneId || paneId === session.id || (oneDocket && keepDraftPane(paneId))) return false;
 
     {
       const blank = sessionStore.getSnapshot().find((entry) => entry.id === paneId);
@@ -1670,7 +1681,7 @@ export default function App() {
     workspaceActions.replacePane(tab.id, paneId, session.id);
     setComposerFocused(true);
     return true;
-  }, []);
+  }, [oneDocket]);
 
   /** A thread open already, or one whose meta the rail holds, opened in this task with no wait on its host: its
    *  rows load under the pane's own bones (PaneTree). Null for a thread only a host can name. */
@@ -1757,6 +1768,7 @@ export default function App() {
       // A thread he picks (the column, the rail, a list) is his latest choice, as a Work view is (lib/workSwitch.ts);
       // one that waits on its transcript opens only if nothing was chosen meanwhile.
       const mine = o.behind ? null : choose();
+      if (!o.behind) showNavigation(false);
       if (seq !== undefined) requestTranscriptJump(sessionId, seq);
       // A thread in a place of the other kind: its tab, its place and their theme in one picture (lib/placeScheme.ts).
       const held = sessionStore.getSnapshot().find((entry) => entry.id === sessionId);
@@ -2258,15 +2270,16 @@ export default function App() {
   const onSelectProject = useCallback(
     (path: string, after?: () => void) => {
       // Entering a job is his latest choice, claimed at the press: an older door's wait no longer takes the window.
-      choose();
+      const mine = choose();
       // One picture: where the place's theme differs, its whole commit lands inside the dissolve (lib/placeScheme.ts),
       // and `after` (a page's own view, workEnterPort) with it, so nothing the entry writes can land over it.
       changePlace(placeKind(normalizeProjectPath(path), workspaceStore.getSnapshot()), () => {
+        if (oneDocket && !stillChosen(mine, null, "")) return;
         enterProject(path);
         after?.();
       });
     },
-    [enterProject],
+    [enterProject, oneDocket],
   );
 
   /** Rail: the home, the chats outside every workspace. Its open tab stays
@@ -3472,7 +3485,7 @@ export default function App() {
     (cmd: AppCommand) => {
       const a = actions.current;
       // A code command's keys with a Work thread in front do nothing (lib/nativeMenuState.ts).
-      if (codeCommandRefused(cmd.id)) return;
+      if (codeCommandRefused(cmd.id) || consumeCoveredCommand(cmd.id)) return;
       const go = (fn: () => void) =>
         run(cmd.index !== undefined ? `${cmd.id}_${cmd.index}` : cmd.id, fn);
       switch (cmd.id) {
@@ -3740,9 +3753,25 @@ export default function App() {
   const menuPlace = menuBarPlace();
   return (
     <SessionActionsContext.Provider value={sessionActions}>
-    <div
-      className="app-shell flex h-full bg-background text-foreground">
+    <div className={oneDocket ? "one-window grid h-full min-h-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-background text-foreground" : "contents"}>
       <TooltipHost />
+      {oneDocket ? (
+        <FrameMount
+          actions={{
+            enter: onSelectProject, thread: onSelectHistorySession, draft: (id) => onNewChat(id, true), chats: onOpenChats,
+            workChats: onOpenWorkChats, back: nativeBack, newThread: onNew, activateTab,
+          }}
+          nativeOverlay={!!(accountsPage || prototypesView || filePickerOpen || symbolPickerOpen || workSearch)}
+          backRef={frameBack}
+          park={parkBoard}
+          navigationOpen={navigationOpen}
+          showNavigation={showNavigation}
+        />
+      ) : null}
+    <div
+      data-overview={oneDocket && overview || undefined}
+      data-navigation={oneDocket && navigationOpen || undefined}
+      className={`app-shell flex h-full bg-background text-foreground${oneDocket ? " relative col-start-2 row-start-2 min-h-0 min-w-0" : ""}`}>
       <Sidebar
         onOpenFilesSearch={onFindInProject}
         onSelectSession={onSelectHistorySession}
@@ -3776,7 +3805,9 @@ export default function App() {
         onOpenWhatsNew={onOpenWhatsNew}
       />
 
-      <div className="body-glass relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        data-parked={oneDocket && overview || undefined}
+        className={`body-glass relative flex min-h-0 min-w-0 flex-1 flex-col${oneDocket && overview ? " tab-parked" : ""}`}>
         <div
           className={boardClass(boardParked)}
           data-parked={boardParked || undefined}
@@ -4062,6 +4093,7 @@ export default function App() {
           }}
         />
       ) : null}
+    </div>
     </div>
     </SessionActionsContext.Provider>
   );
