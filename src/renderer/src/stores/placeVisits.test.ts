@@ -81,6 +81,21 @@ async function mailThreadToday(): Promise<void> {
 }
 
 describe("Back and Forward to places", () => {
+  it("skips an empty job if its computer disappears before the transition commits", async () => {
+    holding = true;
+    const pending = restore({ kind: "workspace", workspaceId: "w1", environmentId: "local" });
+    expect(held).toHaveLength(1);
+    const original = workspaces;
+    try {
+      workspaces = original.map(w => ({ ...w, environmentId: "elsewhere" }));
+      land();
+      expect(await pending).toBe(false);
+      expect(where().tab).toBe("t1");
+    } finally {
+      workspaces = original;
+    }
+  });
+
   it("walks Mail → a thread → Today back twice and forward twice, recording nothing of its own", async () => {
     await mailThreadToday();
     expect(placeVisitsStore.getState().entries).toHaveLength(4);

@@ -66,6 +66,7 @@ export function validRoute(value: unknown): value is Route {
 }
 
 export type Place = WorkspaceRef & {
+  empty?: true;
   page?: Page;
   projectId?: string;
   threadId?: string;
@@ -82,6 +83,7 @@ function clean(raw: unknown): Place | null {
     if (id(raw[key])) spot[key] = raw[key];
   }
   if (Array.isArray(raw.tabs)) spot.tabs = raw.tabs.filter(id).slice(-LIMIT);
+  if (raw.empty === true) spot.empty = true;
   if (raw.page) spot.page = pageOf(raw.page);
   return spot;
 }

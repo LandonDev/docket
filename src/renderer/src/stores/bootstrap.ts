@@ -101,9 +101,7 @@ export function planBoot(
 }
 
 function resumedComposerFocused(resumed: ResumedWorkspace): boolean {
-  const tab =
-    resumed.tabs.find((entry) => entry.id === resumed.activeTabId) ??
-    resumed.tabs[0];
+  const tab = resumed.tabs.find((entry) => entry.id === resumed.activeTabId);
   return (
     !!tab && resumed.sessions.some((session) => session.id === tab.focusedId)
   );

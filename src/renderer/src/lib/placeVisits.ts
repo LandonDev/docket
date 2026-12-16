@@ -1,6 +1,6 @@
 /**
  * Back and Forward over the places he saw (docs/agents/menu-bar.md "Back and
- * Forward"): a tab, a Work view of a workspace with the thing it was opened on,
+ * Forward"): a tab, an empty workspace, a Work view of a workspace with the thing it was opened on,
  * or one of the pages above the Work workspaces (Today, Projects, Review).
  * Settings, the Inbox, Search and the other pages over a place are not places:
  * Back closes one first. `lib/tabVisitHistory.ts` keeps its own trail of tabs,
@@ -28,6 +28,7 @@ export type ViewPlace = {
 
 export type Place =
   | { kind: "tab"; tabId: string }
+  | { kind: "workspace"; workspaceId: string; environmentId: string }
   | { kind: "view"; view: ViewPlace }
   | { kind: "page"; page: string };
 
@@ -68,6 +69,9 @@ function targetOf(view: ViewPlace): string {
  */
 export function samePlace(kept: Place, next: Place): boolean {
   if (kept.kind === "tab" && next.kind === "tab") return kept.tabId === next.tabId;
+  if (kept.kind === "workspace" && next.kind === "workspace") {
+    return kept.workspaceId === next.workspaceId && kept.environmentId === next.environmentId;
+  }
   if (kept.kind === "page" && next.kind === "page") return kept.page === next.page;
   if (kept.kind === "view" && next.kind === "view") {
     if (kept.view.workspaceId !== next.view.workspaceId || kept.view.view !== next.view.view) return false;

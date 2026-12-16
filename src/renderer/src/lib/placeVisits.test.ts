@@ -52,6 +52,10 @@ describe("placeVisits", () => {
     expect(samePlace(opened, view("mail", { mail: "m2" }))).toBe(false);
     expect(samePlace(opened, view("mail", {}, "w2"))).toBe(false);
     expect(samePlace(tab("a"), page("a"))).toBe(false);
+    const empty = { kind: "workspace", workspaceId: "w1", environmentId: "box" } as const;
+    expect(samePlace(empty, { ...empty })).toBe(true);
+    expect(samePlace(empty, { ...empty, environmentId: "local" })).toBe(false);
+    expect(samePlace(empty, { ...empty, workspaceId: "w2" })).toBe(false);
     const v = recordPlace(trail(opened), view("mail"));
     expect(v.entries).toEqual([opened]);
   });

@@ -28,6 +28,13 @@ function chat(id: string, cwd: string): Session {
 }
 
 describe("collectWorkspaceSnapshot", () => {
+  it("keeps parked tabs unselected when restoring an empty workspace", () => {
+    const s = chat("s1", "/repo");
+    const snapshot = collectWorkspaceSnapshot([newTab(s.id)], [s], "", "/job");
+    expect(parseWorkspaceSnapshot(snapshot)?.activeTabId).toBe("");
+    expect(hydrateWorkspaceSnapshot(snapshot, new Map([[s.id, s]]))?.activeTabId).toBe("");
+  });
+
   it("stores tabs, stubs, and the focused tab — not transcripts", () => {
     const session = chat("s1", "/tmp/a");
     session.blocks.push({ id: "a1", role: "assistant", text: "hi" });

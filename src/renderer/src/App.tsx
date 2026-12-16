@@ -625,7 +625,7 @@ export default function App() {
   );
 
   const selectedPane = activeSessionOf(tabs, activeTabId, sessions);
-  const emptyJob = oneDocket && foreignWorkPane(projectCwd, selectedPane.active, catalog);
+  const emptyJob = !activeTabId || (oneDocket && foreignWorkPane(projectCwd, selectedPane.active, catalog));
   const activeTab = emptyJob ? undefined : selectedPane.activeTab;
   const active = emptyJob ? undefined : selectedPane.active;
   // The window's title: the page that covers it, else the focused pane and its project.
@@ -1662,7 +1662,7 @@ export default function App() {
   }, [activateTab]);
 
   const replaceBlankPaneWithSession = useCallback((session: Session) => {
-    const tab = currentActiveTab() ?? workspaceTabsStore.getState().tabs[0];
+    const tab = currentActiveTab();
     if (!tab) return false;
 
     const paneId = isBlankSession(

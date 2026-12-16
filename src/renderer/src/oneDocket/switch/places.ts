@@ -2,7 +2,7 @@ import { changePlace } from "../../lib/placeScheme";
 import { choose, openWorkView, stillChosen, workViewNow } from "../../lib/workSwitch";
 import { workspaceByPath, workspaceIdOf, workspaceStore } from "../../lib/tcserver/workspaces";
 import { sessionStore } from "../../lib/tcserver/store";
-import { workspaceTabsStore } from "../../stores/workspace";
+import { workspace as panes, workspaceTabsStore } from "../../stores/workspace";
 import type { SessionMeta, WorkspaceMeta } from "../../lib/tcserver/types";
 import { normalizeProjectPath } from "../../lib/recents";
 import { project } from "../../stores/project";
@@ -30,7 +30,7 @@ export function changeChats(frame: boolean, kind: "code" | "work", enter: (choic
 export type RestorePane = (id: string, cwd: string, choice: number, behind: boolean) => void;
 
 /** An explicit link never adds a tab. Reuse the job's own open pane if it has one. */
-export function reuseWorkPane(workspace: WorkspaceMeta, restore: RestorePane) {
+export function reuseWorkPane(workspace: WorkspaceMeta, restore: RestorePane, savedId?: string) {
   const { tabs, activeTabId } = workspaceTabsStore.getState();
   const catalog = workspaceStore.getSnapshot();
   const sessions = new Map(sessionStore.getSnapshot().map((s) => [s.id, s]));
@@ -43,9 +43,13 @@ export function reuseWorkPane(workspace: WorkspaceMeta, restore: RestorePane) {
       workspaceIdOf(session, catalog.projects, catalog.workspaces) === workspace.id
     );
   };
-  if (tabs.some((tab) => tab.id === activeTabId && owns(tab.focusedId))) return;
-  const tab = tabs.find((tab) => owns(tab.focusedId));
-  if (tab) restore(tab.focusedId, workspace.path, choose(), true);
+  // A saved thread may load later or never arrive. Park the old workspace
+  // immediately so closing the page cannot reveal a foreign composer.
+  const here = tabs.some((tab) => tab.id === activeTabId && owns(tab.focusedId));
+  if (!here) panes.setActiveTabId("");
+  if (here && !savedId) return;
+  const id = savedId ?? tabs.find((tab) => owns(tab.focusedId))?.focusedId;
+  if (id) restore(id, workspace.path, choose(), true);
 }
 
 export function enterWorkPage(path: string, open: () => void, restore: RestorePane) {
@@ -68,10 +72,7 @@ export function enterSavedView(
   if (!spot.view) return false;
   project.enterWorkspace(path);
   openWorkView({ workspaceId: workspace.id, view: spot.view, ...(spot.event ? { event: spot.event } : {}) });
-  if (landing && landing.id === spot.thread && landing.environmentId === workspace.environmentId) {
-    restore(landing.id, path, choose(), true);
-  } else {
-    reuseWorkPane(workspace, restore);
-  }
+  const saved = landing && landing.id === spot.thread && landing.environmentId === workspace.environmentId;
+  reuseWorkPane(workspace, restore, saved ? landing.id : undefined);
   return true;
 }

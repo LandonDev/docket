@@ -102,7 +102,11 @@ export function usePlaces(catalog?: CatalogSnapshot) {
       places.remember({ ...prior, ...w, page: consumed ? prior.page : page });
       return;
     }
-    if (view || !active) return;
+    if (view) return;
+    if (!active) {
+      if (tabs.length && !activeId && current.kind === "work") places.remember({ ...w, empty: true });
+      return;
+    }
     const here = new Set(
       sessions
         .filter((s) => s.environmentId === current.environmentId && workspaceIdOf(s, projects, workspaces) === current.id)
@@ -118,6 +122,6 @@ export function usePlaces(catalog?: CatalogSnapshot) {
       tabs: open.map((t) => t.id),
       paneId: active.focusedId,
     });
-  }, [places, current, statuses, host, projects, workspaces, selected, tabs, active, sessions, session, utility, view]);
+  }, [places, current, statuses, host, projects, workspaces, selected, tabs, activeId, active, sessions, session, utility, view]);
   return { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, route, places, index };
 }

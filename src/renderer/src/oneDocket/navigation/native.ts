@@ -12,7 +12,7 @@ import { returnOf } from "../../lib/workReturn";
 import { choose, openWorkView, stillChosen, workSwitch } from "../../lib/workSwitch";
 import { project } from "../../stores/project";
 import { shell, type ShellState } from "../../stores/shell";
-import { workspaceTabsStore } from "../../stores/workspace";
+import { workspace, workspaceTabsStore } from "../../stores/workspace";
 import { hostIdOfLink } from "../../work/shell/actions";
 import { WORK_VIEWS, type WorkViewId } from "../../work/views/registry";
 import type { Providers } from "../ports";
@@ -199,11 +199,15 @@ export function openNative(
       openWorkView({ workspaceId: w.id, ...page, view: WORK_VIEWS[page.view as WorkViewId].id });
       // A workspace return restores the saved pane behind its page. A direct
       // page visit can reuse an open tab but never starts a thread or draft.
-      if (route.kind === "workspace" && session && !session.parentId && belongs(session)) {
-        actions.restore(session.id, w.path, choose(), true);
-      } else {
-        reuseWorkPane(w, actions.restore);
-      }
+      const saved = route.kind === "workspace" && session && !session.parentId && belongs(session);
+      reuseWorkPane(w, actions.restore, saved ? session.id : undefined);
+    });
+    return null;
+  }
+  if (last?.empty && w.kind === "work") {
+    enter(() => {
+      workspace.setActiveTabId("");
+      openWorkView(null);
     });
     return null;
   }

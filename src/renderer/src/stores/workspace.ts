@@ -178,7 +178,8 @@ export function activeSessionOf<S extends { id: string }>(
   activeTabId: string,
   sessions: S[],
 ): { activeTab: WorkspaceTab | undefined; active: S | undefined } {
-  const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  // An empty ID means the workspace itself is current. All tabs are parked.
+  const activeTab = activeTabId ? tabs.find((t) => t.id === activeTabId) ?? tabs[0] : undefined;
   const active =
     sessions.find((session) => session.id === activeTab?.focusedId) ??
     sessions.find(

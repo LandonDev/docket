@@ -288,7 +288,7 @@ export function installActiveSessionSync(): Teardown {
   let markTimer: ReturnType<typeof setTimeout> | null = null;
   const markId = (id: string | undefined) => {
     const meta = id ? sessionStore.metaOf(id) : null;
-    if (!id || !meta || !mayMarkRevealRead()) return;
+    if (!id || !meta || !workspaceTabsStore.getState().activeTabId || !mayMarkRevealRead()) return;
     if (marked?.id === id && marked.updatedAt === meta.updatedAt) return;
     marked = { id, updatedAt: meta.updatedAt };
     markSessionSeen(id, meta.updatedAt);
@@ -564,6 +564,7 @@ export function installDraftTabSweep(): Teardown {
     if (activeTabId === shown) return;
     const leaving = shown;
     shown = activeTabId;
+    if (!activeTabId) return; // Parking every tab leaves its draft available to Forward.
     // Shelf Back can return to this exact pane, including in-memory attachments.
     const preserve = oneDocketEnabled();
     workspaceTabsStore.setState((state) => dropLeftDrafts(state, leaving, id => isUnsentDraft(id) && !(preserve && keepDraftPane(id))));
@@ -577,9 +578,11 @@ export function installDraftTabSweep(): Teardown {
 export function installReadMarks(): Teardown {
   // FocusSignal flushes in a microtask. On an A → cover → B visit the signal may
   // still point at A when the cover leaves. Let B's own focus event resume marks.
+  const parked = () => !workspaceTabsStore.getState().activeTabId;
+  const covered = () => frameCovered() || parked();
   const coverChanged = (listener: () => void) => {
     const sync = () => {
-      if (frameCovered()) {
+      if (covered()) {
         focusSignal.cover(true);
         return listener();
       }
@@ -589,8 +592,12 @@ export function installReadMarks(): Teardown {
       focusSignal.cover(false, destination);
       if (destination && (focusSignal.attended() ?? focusSignal.shown()) === destination) listener();
     };
-    if (frameCovered()) sync();
-    return onCoverChange(sync);
+    if (covered()) sync();
+    return teardownAll([
+      onCoverChange(sync),
+      workspaceTabsStore.subscribe((s) => !s.activeTabId, sync),
+      () => focusSignal.cover(false),
+    ]);
   };
   const marks = createReadMarks({
     metas: () => sessionStore.metas(),
@@ -598,9 +605,9 @@ export function installReadMarks(): Teardown {
     environmentOf: (id) => sessionStore.environmentOf(id),
     onMetaChange: (listener) => sessionStore.onMetaChange((changes) => listener(changes.ids)),
     linkOf: (environmentId) => registry.link(environmentId),
-    mayRead: mayMarkRevealRead,
-    attended: () => frameCovered() ? null : focusSignal.attended(),
-    shown: () => frameCovered() ? null : focusSignal.shown(),
+    mayRead: () => !parked() && mayMarkRevealRead(),
+    attended: () => covered() ? null : focusSignal.attended(),
+    shown: () => covered() ? null : focusSignal.shown(),
     onFocusChange: (listener) => teardownAll([focusSignal.onChange(listener), onRevealHoldChange(listener), coverChanged(listener)]),
   });
   const uninstall = installHostMarks(marks);

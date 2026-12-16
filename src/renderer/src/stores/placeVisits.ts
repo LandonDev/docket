@@ -14,11 +14,11 @@ import {
 import { changePlace, placeKind } from "../lib/placeScheme";
 import { normalizeProjectPath } from "../lib/recents";
 import { sessionStore } from "../lib/tcserver/store";
-import { workspaceStore } from "../lib/tcserver/workspaces";
+import { workspaceByPath, workspaceStore } from "../lib/tcserver/workspaces";
 import { choose, openWorkView, stillChosen, workEnterPort, workSwitch, workViewNow } from "../lib/workSwitch";
-import { project } from "./project";
+import { project, projectStore } from "./project";
 import { anyViewOpen, shell, shellStore } from "./shell";
-import { workspaceTabsStore } from "./workspace";
+import { workspace as panes, workspaceTabsStore } from "./workspace";
 import { placeStepsStore } from "./placeSteps";
 import { afterWrites, teardownAll, type Teardown } from "./subscriptions";
 
@@ -30,7 +30,7 @@ import { afterWrites, teardownAll, type Teardown } from "./subscriptions";
  */
 export const placeVisitsStore = createStore<PlaceVisits>()(() => emptyPlaceVisits());
 
-/** The place on screen: a top page, else a Work view, else the active tab. Null under a page that is no place. */
+/** The place on screen: a top page, else a Work view, else the tab or the workspace itself. Null under a page that is no place. */
 export function placeNow(): Place | null {
   const shell = shellStore.getState();
   if (shell.settingsOpen || shell.searchViewOpen || shell.inboxViewOpen || shell.outboxViewOpen || shell.computersViewOpen || shell.mastersViewOpen || shell.prototypesView || shell.notesViewOpen || shell.accountsPage) return null;
@@ -39,12 +39,21 @@ export function placeNow(): Place | null {
   // A way in that names Docs turns into Files at once (work/shell/WorkViewPage.tsx): Files is the place.
   if (view) return view.view === "docs" ? null : { kind: "view", view: viewPlace(view) };
   const { activeTabId } = workspaceTabsStore.getState();
-  return activeTabId ? { kind: "tab", tabId: activeTabId } : null;
+  if (activeTabId) return { kind: "tab", tabId: activeTabId };
+  const job = workspaceByPath(workspaceStore.getSnapshot().workspaces, projectStore.getState().projectCwd);
+  return job?.kind === "work" ? { kind: "workspace", workspaceId: job.id, environmentId: job.environmentId } : null;
+}
+
+function emptyJob(place: Extract<Place, { kind: "workspace" }>) {
+  const { workspaces } = workspaceStore.getSnapshot();
+  const job = workspaces.find(w => w.kind === "work" && w.id === place.workspaceId && w.environmentId === place.environmentId);
+  return job && workspaceByPath(workspaces, job.path) === job ? job : undefined;
 }
 
 /** Whether an entry is gone for good: its tab closed, its workspace removed. */
 function placeKept(place: Place): boolean {
   if (place.kind === "tab") return workspaceTabsStore.getState().tabs.some((tab) => tab.id === place.tabId);
+  if (place.kind === "workspace") return !workspaceStore.getSnapshot().loaded || !!emptyJob(place);
   if (place.kind === "view") {
     const catalog = workspaceStore.getSnapshot();
     return !catalog.loaded || catalog.workspaces.some((workspace) => workspace.id === place.view.workspaceId);
@@ -54,6 +63,7 @@ function placeKept(place: Place): boolean {
 
 /** Whether a step may land on an entry now: kept, and for Work's places, Work on. */
 export function placeAlive(place: Place): boolean {
+  if (place.kind === "workspace") return workSwitch.hosts().has(place.environmentId) && !!emptyJob(place);
   return placeKept(place) && (place.kind === "tab" || workSwitch.anyOn());
 }
 
@@ -132,6 +142,19 @@ export function restorePlace(place: Place, activateTab: (tabId: string) => void)
       changePlace(null, land(() => shell.openWorkPlace(place.page)));
       return;
     }
+    if (place.kind === "workspace") {
+      const job = emptyJob(place);
+      if (!job) return resolve(false);
+      changePlace("work", land(() => {
+        // Resolve again after a delayed change. A tab opened since this visit
+        // (including one in this job) must stay parked until chosen.
+        shell.closeOverlays();
+        project.enterWorkspace(normalizeProjectPath(emptyJob(place)!.path));
+        panes.setActiveTabId("");
+        openWorkView(null);
+      }));
+      return;
+    }
     const workspace = catalog.workspaces.find((entry) => entry.id === place.view.workspaceId);
     if (!workspace) return resolve(false);
     const path = normalizeProjectPath(workspace.path);
@@ -177,6 +200,7 @@ export function installPlaceVisits(): Teardown {
       settle,
       { equalityFn: (a, b) => a[0] === b[0] && a[1] === b[1] },
     ),
+    projectStore.subscribe((s) => s.projectCwd, settle),
     shellStore.subscribe((s) => (anyViewOpen(s) || s.settingsOpen ? `cover ${s.workPlace ?? ""}` : ""), settle),
     workSwitch.subscribe(settle),
     workspaceStore.subscribe(settle),

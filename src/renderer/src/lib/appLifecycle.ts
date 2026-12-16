@@ -228,8 +228,7 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
   // other tabs restore from the server's meta (no blocks) and fetch their
   // history when their pane mounts, one per idle slice after paint, so
   // launch does not scale with how many heavy tabs the workspace holds.
-  const activeTab =
-    snapshot.tabs.find((tab) => tab.id === snapshot.activeTabId) ?? snapshot.tabs[0];
+  const activeTab = snapshot.tabs.find((tab) => tab.id === snapshot.activeTabId);
   const activeIds = new Set(activeTab ? leafIds(activeTab.layout) : []);
 
   const loaded = new Map<string, Session>();

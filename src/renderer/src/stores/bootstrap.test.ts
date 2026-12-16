@@ -64,6 +64,10 @@ describe("planBoot", () => {
     expect(plan.tabs).toBe(resumed.tabs);
     expect(plan.composerFocused).toBe(true);
     expect(plan.dirtyFileIds).toEqual([]);
+    const parked = { ...resumed, activeTabId: "" };
+    const empty = planBoot({ windowTransfer: null, resumed: parked, history: [], historyCwd: null }, seed, []);
+    expect(empty.activeTabId).toBe("");
+    expect(empty.composerFocused).toBe(false);
     const orphan = { ...resumed, sessions: [] };
     expect(
       planBoot({ windowTransfer: null, resumed: orphan, history: [], historyCwd: null }, seed, [])

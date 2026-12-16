@@ -430,6 +430,61 @@ describe("installActiveSessionSync", () => {
     }
   });
 
+  it("keeps a parked thread unread across switch-off and window reactivation until explicitly selected", async () => {
+    const { focusSignal } = await import("../lib/tcserver/commands");
+    const { enterWorkPage } = await import("../oneDocket/switch/places");
+    const { setEnabled } = await import("../oneDocket/switch");
+    const { openWorkView, setWorkOn } = await import("../lib/workSwitch");
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v) });
+    setEnabled(true);
+    setWorkOn("local", true);
+    workspaceStore.hydrate([{ environmentId: "local", workspaces: [{ id: "job", kind: "work", path: "/job", name: "Operations" }], projects: [] }]);
+    const request = vi.fn(async (_method: string, _params: unknown, _options?: unknown) => undefined);
+    vi.spyOn(registry, "link").mockReturnValue({ ...registry.primary(), connected: true, request } as never);
+    setTabs([tab("a")]);
+    project.setProjectCwd("/repo");
+    sessionStore.mutate([session("s-a")]);
+    sessionStore.adopt(meta({ updatedAt: 7, readAt: 7 }));
+    focusSignal.pane("local", "s-a");
+    await microtasks();
+    vi.useFakeTimers();
+    const offLocal = installActiveSessionSync();
+    const offHost = installReadMarks();
+    try {
+      enterWorkPage("/job", () => openWorkView({ workspaceId: "job", view: "tasks" }), vi.fn());
+      await microtasks();
+      request.mockClear();
+      sessionStore.adopt(meta({ updatedAt: 18, readAt: 7 }));
+      openWorkView(null);
+      await microtasks();
+      shell.openSettings();
+      setEnabled(false);
+      shell.closeOverlays();
+      focusSignal.window(false);
+      await microtasks();
+      focusSignal.window(true);
+      await vi.advanceTimersByTimeAsync(5500);
+      expect.soft(markSessionSeen).not.toHaveBeenCalledWith("s-a", 18);
+      expect.soft(request.mock.calls.filter(([method]) => method === "session.markRead")).toEqual([]);
+      expect.soft(focusSignal.shown()).toBeNull();
+      expect.soft(workspaceTabsStore.getState().activeTabId).toBe("");
+      project.setProjectCwd("/repo");
+      workspace.setActiveTabId("a");
+      focusSignal.pane("local", "s-a");
+      await vi.advanceTimersByTimeAsync(5500);
+      expect(markSessionSeen).toHaveBeenCalledWith("s-a", 18);
+      expect(request).toHaveBeenCalledWith("session.markRead", { items: [{ sessionId: "s-a", at: 18 }] }, { retry: false });
+    } finally {
+      offLocal();
+      offHost();
+      focusSignal.left("s-a");
+      await microtasks();
+      setWorkOn("local", false);
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the previous workspace unread after a page closes in an empty job", async () => {
     const { openWorkView } = await import("../lib/workSwitch");
     vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });

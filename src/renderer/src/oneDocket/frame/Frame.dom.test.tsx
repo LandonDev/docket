@@ -747,7 +747,7 @@ it("opens a task from Today in an empty job without creating a tab or replacing 
   expect(projectStore.getState().projectCwd).toBe(job.path);
   expect(workViewNow()).toEqual({ workspaceId: job.id, view: "tasks", task: "t1" });
   expect(workspaceTabsStore.getState().tabs).toEqual([original]);
-  expect(workspaceTabsStore.getState().activeTabId).toBe(original.id);
+  expect(workspaceTabsStore.getState().activeTabId).toBe("");
   openWorkView(null);
   expect(foreignWorkPane(job.path, unsent, workspaceStore.getSnapshot())).toBe(true);
   expect(renderHook(() => usePlaces()).result.current.route.kind).toBe("workspace");
@@ -757,6 +757,89 @@ it("opens a task from Today in an empty job without creating a tab or replacing 
   expect(actions.newThread).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "New chat" }));
   expect(actions.newThread).toHaveBeenCalledOnce();
+});
+
+it("remembers a closed page as an empty workspace on reactivation, even after a reload", async () => {
+  const { createPlaces } = await import("../navigation/routes");
+  const original = newTab("unsent");
+  workspaceTabsStore.setState(initialWorkspaceTabsState([original], ""), true);
+  const memory = renderHook(() => usePlaces());
+  expect(memory.result.current.places.get(target)).toEqual({ ...target, empty: true });
+  memory.unmount();
+  project.setProjectCwd(repo.path);
+  workspace.setActiveTabId(original.id);
+  expect(openNative({ version: 1, kind: "workspace", target }, actions, null, createPlaces().get)).toBeNull();
+  expect(projectStore.getState().projectCwd).toBe(job.path);
+  expect(workspaceTabsStore.getState().activeTabId).toBe("");
+  expect(workViewNow()).toBeNull();
+  expect(actions.draft).not.toHaveBeenCalled();
+  expect(actions.thread).not.toHaveBeenCalled();
+});
+
+it("returns from New chat to the empty job and keeps both drafts through Back, Forward and switch-off", async () => {
+  const { installPlaceVisits, placeNow, placeVisits, restorePlace } = await import("../../stores/placeVisits");
+  const { installDraftTabSweep } = await import("../../stores/subscriptions");
+  const { projectDrafts, draftPicks } = await import("../../lib/projectDrafts");
+  const { setEnabled } = await import("../switch");
+  setEnabled(true);
+  const original = newTab("unsent");
+  const chat = newTab("new");
+  const drafts = [repo, job].map((w, i) => ({
+    ...newSession("box", "codex", w.path, undefined, undefined, { workspaceId: w.id }),
+    id: i ? "new" : "unsent",
+  }));
+  sessionStore.reset();
+  sessionStore.mutate(drafts);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([original], original.id), true);
+  project.setProjectCwd(repo.path);
+  workEnterPort.set((path, after) => enterWorkPage(path, after!, actions.restore));
+  placeVisits.reset();
+  const stop = installPlaceVisits();
+  const sweep = installDraftTabSweep();
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  const step = (dir: "back" | "forward") => placeVisits.step(dir, place => restorePlace(place, id => {
+    openWorkView(null);
+    project.setProjectCwd(id === chat.id ? job.path : repo.path);
+    workspace.setActiveTabId(id);
+  }));
+  const empty = { kind: "workspace", workspaceId: job.id, environmentId: "box" };
+  try {
+    projectDrafts.put(repo.id, { ...draftPicks(drafts[0]!), segments: [{ text: "finish this" }], attachments: [] });
+    await settle();
+    openToday();
+    await settle();
+    goTo({ path: job.path, workspaceId: job.id }, { view: "tasks", task: "t1" });
+    await settle();
+    openWorkView(null);
+    await settle();
+    expect.soft(placeNow()).toEqual(empty);
+    workspace.setTabs([original, chat]);
+    workspace.setActiveTabId(chat.id);
+    projectDrafts.put(job.id, { ...draftPicks(drafts[1]!), segments: [{ text: "second draft" }], attachments: [] });
+    await settle();
+    expect(await step("back")).toBe(true);
+    expect.soft(placeNow()).toEqual(empty);
+    expect.soft(projectStore.getState().projectCwd).toBe(job.path);
+    expect(await step("forward")).toBe(true);
+    expect(placeNow()).toEqual({ kind: "tab", tabId: chat.id });
+    shell.openSettings();
+    setEnabled(false);
+    shell.closeOverlays();
+    expect(await step("back")).toBe(true);
+    await settle();
+    expect(placeNow()).toEqual(empty);
+    expect(workspaceTabsStore.getState().tabs).toEqual([original, chat]);
+    expect(projectDrafts.get(repo.id)?.segments).toEqual([{ text: "finish this" }]);
+    expect(projectDrafts.get(job.id)?.segments).toEqual([{ text: "second draft" }]);
+    expect(await step("forward")).toBe(true);
+    expect(workspaceTabsStore.getState().activeTabId).toBe(chat.id);
+  } finally {
+    stop();
+    sweep();
+    placeVisits.reset();
+    projectDrafts.clear(repo.id);
+    projectDrafts.clear(job.id);
+  }
 });
 
 it("uses only one Back to cancel a pending commit, then lets the next Back leave Overview", () => {

@@ -105,7 +105,7 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
         .map(sanitizeStub)
         .filter((stub): stub is WorkspaceSessionStub => stub != null)
     : [];
-  const activeTabId = tabs.some((tab) => tab.id === value.activeTabId)
+  const activeTabId = value.activeTabId === "" || tabs.some((tab) => tab.id === value.activeTabId)
     ? value.activeTabId
     : tabs[0].id;
   const projectCwd =
@@ -216,7 +216,7 @@ export function hydrateWorkspaceSnapshot(
   }
 
   if (tabs.length === 0) return null;
-  const activeTabId = tabs.some((tab) => tab.id === parsed.activeTabId)
+  const activeTabId = parsed.activeTabId === "" || tabs.some((tab) => tab.id === parsed.activeTabId)
     ? parsed.activeTabId
     : tabs[0].id;
   const projectCwd =
