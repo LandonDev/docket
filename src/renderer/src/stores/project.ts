@@ -218,7 +218,7 @@ export function parkForeignWorkPane(cwd: string) {
  * computer is unavailable, even if another computer now owns the path. */
 export function visitWorkspace(cwd: string, owner: WorkspaceOwner | undefined, catalog: WorkspaceCatalog) {
   const row = workspaceByPath(catalog.workspaces, cwd);
-  if (!owner) return row;
+  if (!owner || !oneDocketEnabled()) return row;
   return row && row.environmentId === owner.environmentId && row.id === owner.id && currentCopy(row, catalog) ? row : null;
 }
 

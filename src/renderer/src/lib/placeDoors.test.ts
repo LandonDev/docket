@@ -111,3 +111,21 @@ describe("a landing's first frame", () => {
     expect(readFileSync(join(__dirname, "../surfaces/PaneTree.tsx"), "utf8")).toContain('if (!loaded) void sessionStore.ensureLoaded(id, "pane")');
   });
 });
+
+describe("one computer through native choices", () => {
+  const app = readFileSync(join(__dirname, "../App.tsx"), "utf8");
+  it("passes the selected row to the frame before changing the active environment", () => {
+    const door = app.slice(app.indexOf("const switchToEnvironment ="), app.indexOf("const onStepEnvironment ="));
+    const route = door.indexOf("return frameRail.current(target)");
+    expect(route).toBeGreaterThan(door.indexOf("const target ="));
+    expect(door.indexOf("environment.follow(id,")).toBeGreaterThan(route);
+    expect(door.indexOf("choose();")).toBeGreaterThan(0);
+  });
+  it("a new draft folder choice cancels every older open before any write", () => {
+    const door = app.slice(app.indexOf("const onCwdChange ="), app.indexOf("const onDraftFile ="));
+    const claim = door.indexOf("choose();");
+    expect(claim).toBeGreaterThan(0);
+    expect(door.indexOf("project.enterWorkspace")).toBeGreaterThan(claim);
+    expect(door.indexOf("setSessions")).toBeGreaterThan(claim);
+  });
+});

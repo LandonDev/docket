@@ -1,3 +1,4 @@
+import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import { registry } from "../lib/connection";
 import { historyStore } from "../lib/historyStore";
 import type { ResumedWorkspace } from "../lib/inFlight";
@@ -127,7 +128,17 @@ export function bootstrapWorkspace(input: BootInput): BootWorkspace {
     historyStore.set(input.history);
   }
   shell.setUpdateNotice(input.installedUpdate);
-  const selectedWorkspace = !input.windowTransfer && !workspace.activeTabId ? input.resumed?.selectedWorkspace : undefined;
+  // An active tab already carries its computer in the saved session.
+  // Restore it before the rail, read marks or Work return see a path.
+  const focused = workspace.tabs.find(tab => tab.id === workspace.activeTabId)?.focusedId;
+  const active = focused && sessions.find(session => session.id === focused);
+  const project = active && active.projectId && workspaceStore.projects.find(p =>
+    p.id === active.projectId && p.environmentId === active.environmentId);
+  const id = active && ((project && project.workspaceId) || active.workspaceId);
+  const selectedWorkspace = oneDocketEnabled() && !input.windowTransfer && input.resumed
+    ? !workspace.activeTabId ? input.resumed.selectedWorkspace
+      : active && id && workspace.projectCwd !== "~" ? { id, environmentId: active.environmentId } : undefined
+    : undefined;
   if (selectedWorkspace) workspaceStore.restorePathOwner(workspace.projectCwd, selectedWorkspace);
   projectStore.setState({
     projectCwd: workspace.projectCwd,

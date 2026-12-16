@@ -23,12 +23,12 @@ function storage(event: StorageEvent) {
   }
 }
 
-function subscribe(notify: () => void) {
-  if (!listeners.size) window.addEventListener("storage", storage);
+export function subscribe(notify: () => void) {
+  if (!listeners.size && typeof window !== "undefined") window.addEventListener("storage", storage);
   listeners.add(notify);
   return () => {
     listeners.delete(notify);
-    if (!listeners.size) window.removeEventListener("storage", storage);
+    if (!listeners.size && typeof window !== "undefined") window.removeEventListener("storage", storage);
   };
 }
 

@@ -1,3 +1,4 @@
+import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import { projectStore } from "../stores/project";
 import { APP_NAME } from "@shared/appName";
 import { invoke, ask, windowPersisted } from "./native";
@@ -322,7 +323,7 @@ export async function persistQuitState(
         projectCwd,
         projectTerminals,
         isPersistedThread,
-        owner,
+        oneDocketEnabled() ? owner : undefined,
       ),
     ).catch(() => undefined),
   ]);

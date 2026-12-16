@@ -42,7 +42,7 @@ export function usePlaces(catalog?: CatalogSnapshot) {
   const view = useWorkView();
   const utility = useShell(utilityOf);
   const pinned = useProject(s => s.selectedWorkspace);
-  const folder = visitWorkspace(cwd, active ? undefined : pinned, native) ?? undefined;
+  const folder = visitWorkspace(cwd, pinned, native) ?? undefined;
   // A thread opened from Overview or Back can be on a different linked copy
   // even when the legacy rail keeps its folder. Pages always own their target.
   const copyId = session && !view && folder?.linkId ? workspaceIdOf(session, projects, workspaces) : null;

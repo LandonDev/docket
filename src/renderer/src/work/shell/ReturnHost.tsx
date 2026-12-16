@@ -4,10 +4,10 @@ import { aliasKeys } from "../../lib/linkedRail";
 import { sessionStore } from "../../lib/tcserver/store";
 import type { Session } from "../../lib/session";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
-import { useWorkspaceCatalog, workspaceByPath } from "../../lib/tcserver/workspaces";
+import { useWorkspaceCatalog } from "../../lib/tcserver/workspaces";
 import { keepReturn, returnOf } from "./returnRecord";
 import { openWorkView, useWorkView, type OpenWorkView } from "../../lib/workSwitch";
-import { projectStore, useProject } from "../../stores/project";
+import { projectStore, useProject, visitWorkspace } from "../../stores/project";
 import type { SectorKey } from "@shared/work";
 import { WORK_VIEWS, type WorkViewDef } from "../views/registry";
 import { keepLifeosOf, startLifeosSession } from "./lifeos";
@@ -35,7 +35,8 @@ export function spotOfWindow(open: OpenWorkView | null, workspaceId: string, thr
 export function ReturnHost() {
   const catalog = useWorkspaceCatalog();
   const cwd = useProject((s) => s.projectCwd);
-  const workspace = catalog.loaded ? workspaceByPath(catalog.workspaces, cwd) : undefined;
+  const selected = useProject(s => s.selectedWorkspace);
+  const workspace = catalog.loaded ? visitWorkspace(cwd, selected, catalog) : undefined;
   const open = useWorkView();
   const focused = useWorkspaceTabs((s) => s.tabs.find((t) => t.id === s.activeTabId)?.focusedId ?? null);
   // The launch's own folder: until its workspace is known the window has not come back yet; once he leaves it, it never will.

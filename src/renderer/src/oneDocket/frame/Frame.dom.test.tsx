@@ -1953,3 +1953,47 @@ it("clears the task in Back when a known linked thread cannot open on its comput
     forgetReturnWindow(true);
   }
 });
+
+it.each(["now", "later"])("restores an active draft to its computer when a competing host answers first (%s)", async timing => {
+  const { setEnabled } = await import("../switch");
+  const { bootstrapWorkspace } = await import("../../stores/bootstrap");
+  const { installActiveSessionSync } = await import("../../stores/subscriptions");
+  const { workspaceByPath } = await import("../../lib/tcserver/workspaces");
+  setEnabled(true);
+  const mac = { ...job, id: "macJob" };
+  const draft = newSession("mac", "codex", mac.path, undefined, undefined, { workspaceId: mac.id });
+  const tab = newTab(draft.id);
+  const add = () => workspaceStore.hydrate([{ environmentId: "mac", workspaces: [mac], projects: [] }]);
+  if (timing === "now") add();
+  const resumed = { sessions: [draft], tabs: [tab], activeTabId: tab.id, projectCwd: mac.path };
+  bootstrapWorkspace({ resumed, windowTransfer: null, installedUpdate: null, history: [], historyCwd: null });
+  const stop = installActiveSessionSync();
+  try {
+    expect(projectStore.getState().selectedWorkspace).toEqual({ id: mac.id, environmentId: "mac" });
+    if (timing === "later") add();
+    await waitFor(() => expect(workspaceByPath(workspaceStore.workspaces, mac.path)?.environmentId).toBe("mac"));
+    expect(workspaceTabsStore.getState().activeTabId).toBe(tab.id);
+    expect(foreignWorkPane(mac.path, draft, workspaceStore.getSnapshot())).toBe(false);
+  } finally { stop(); }
+});
+
+it("drops the frame's saved owner at switch-off and ignores it on a legacy relaunch", async () => {
+  const { setEnabled } = await import("../switch");
+  const { bootstrapWorkspace } = await import("../../stores/bootstrap");
+  const { installActiveSessionSync } = await import("../../stores/subscriptions");
+  const { workspaceByPath } = await import("../../lib/tcserver/workspaces");
+  setEnabled(true);
+  project.enterWorkspace(job.path);
+  const stop = installActiveSessionSync();
+  try {
+    expect(projectStore.getState().selectedWorkspace?.id).toBe(job.id);
+    setEnabled(false);
+    expect(projectStore.getState().selectedWorkspace).toBeUndefined();
+    const owner = { environmentId: "mac", id: "macJob" };
+    workspaceStore.hydrate([{ environmentId: "mac", workspaces: [{ ...job, id: owner.id }], projects: [] }]);
+    const resumed = { sessions: [], tabs: [], activeTabId: "", projectCwd: job.path, selectedWorkspace: owner };
+    bootstrapWorkspace({ resumed, windowTransfer: null, installedUpdate: null, history: [], historyCwd: null });
+    expect(projectStore.getState().selectedWorkspace).toBeUndefined();
+    expect(workspaceByPath(workspaceStore.workspaces, job.path)?.environmentId).toBe("box");
+  } finally { stop(); }
+});

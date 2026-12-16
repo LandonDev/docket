@@ -2,7 +2,7 @@ import { chipPort } from "../lib/contextChips";
 import { foreignWorkPane } from "../oneDocket/switch/workPane";
 import { subagentPort } from "../lib/subagentPort";
 import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
-import { enabled as oneDocketEnabled } from "../oneDocket/switch";
+import { enabled as oneDocketEnabled, subscribe as onFrameSwitch } from "../oneDocket/switch";
 import type { Session } from "../lib/session";
 import { registry } from "../lib/connection";
 import { isAppQuitting } from "../lib/appLifecycle";
@@ -262,7 +262,7 @@ export function installActiveSessionSync(): Teardown {
   const ensureWorkspace = () => {
     const catalog = workspaceStore.getSnapshot();
     const { projectCwd, selectedWorkspace } = projectStore.getState();
-    if (selectedWorkspace && !workspaceTabsStore.getState().activeTabId) {
+    if (selectedWorkspace && oneDocketEnabled()) {
       workspaceStore.restorePathOwner(projectCwd, selectedWorkspace);
     }
     const local = registry.primary().environmentId;
@@ -275,7 +275,7 @@ export function installActiveSessionSync(): Teardown {
     // Only a window on this machine opens local folders. On another host the
     // folder is that host's (its catalog may still be loading), and a local
     // workspace at its path would claim the folder for this Mac.
-    if (currentId !== local || selectedWorkspace) return;
+    if (currentId !== local || (oneDocketEnabled() && selectedWorkspace && !workspaceTabsStore.getState().activeTabId)) return;
     if (looksLikeProject(projectCwd) && !workspaceByPath(catalog.workspaces, projectCwd)) {
       void createWorkspace(local, projectCwd).catch(() => undefined);
     }
@@ -330,6 +330,12 @@ export function installActiveSessionSync(): Teardown {
   sync();
   const scheduled = afterWrites(sync);
   return teardownAll([
+    onFrameSwitch(() => {
+      if (!oneDocketEnabled() && projectStore.getState().selectedWorkspace) {
+        projectStore.setState({ selectedWorkspace: undefined });
+      }
+      scheduled();
+    }),
     onCoverChange(syncFocus),
     onRevealHoldChange(() => markId(focusedId)),
     workspaceTabsStore.subscribe(scheduled),
@@ -361,7 +367,7 @@ export function installAutosave(): Teardown {
         projectStore.getState().projectCwd,
         terminalsStore.getState().docks,
         isPersistedThread,
-        projectStore.getState().selectedWorkspace,
+        oneDocketEnabled() ? projectStore.getState().selectedWorkspace : undefined,
       ),
     key: workspaceSnapshotKey,
     // A window on its way out has persisted already; a late auto-save

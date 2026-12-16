@@ -667,14 +667,21 @@ export default function App() {
   );
 
   const selectedPane = activeSessionOf(tabs, activeTabId, sessions);
+  const selectedWorkspace = useProject(s => s.selectedWorkspace);
+  const visit = visitWorkspace(projectCwd, selectedWorkspace, catalog);
+  // Keep a restored tab parked in place while its computer is still
+  // loading. A conflicting catalog row must not clear that selection.
+  const awaitingOwner = oneDocket && visit === null && selectedWorkspace &&
+    (selectedPane.active?.environmentId === selectedWorkspace.environmentId ||
+      (selectedPane.activeTab && focusedFileTab(selectedPane.activeTab)?.environmentId === selectedWorkspace.environmentId));
   const emptyJob = !activeTabId || (oneDocket && foreignWorkPane(projectCwd, selectedPane.active, catalog));
   // Opting in can find an already open legacy Work page over a foreign
   // pane. Apply the same rule as an ordinary workspace change.
   useLayoutEffect(() => {
-    if (oneDocket && (emptyJob || !selectedPane.active) && activeTabId) {
+    if (oneDocket && !awaitingOwner && (emptyJob || !selectedPane.active) && activeTabId) {
       parkForeignWorkPane(projectStore.getState().projectCwd);
     }
-  }, [oneDocket, emptyJob, activeTabId, selectedPane.active, projectCwd]);
+  }, [oneDocket, awaitingOwner, emptyJob, activeTabId, selectedPane.active, projectCwd]);
   const activeTab = emptyJob ? undefined : selectedPane.activeTab;
   const active = emptyJob ? undefined : selectedPane.active;
   // The window's title: the page that covers it, else the focused pane and its project.
@@ -705,7 +712,7 @@ export default function App() {
   }, [titleText]);
   // The window's environment: the thread on screen's, else the workspace's, else this machine.
   const activeEnvironmentId =
-    active?.environmentId ?? (projectCwd !== "~" ? environmentOfCwd(projectCwd) : undefined) ?? registry.primaryEnvironmentId;
+    active?.environmentId ?? (oneDocket ? selectedWorkspace?.environmentId : undefined) ?? (projectCwd !== "~" ? environmentOfCwd(projectCwd) : undefined) ?? registry.primaryEnvironmentId;
   useEffect(() => {
     const here = projectCwd !== "~" && (environmentOfCwd(projectCwd) ?? registry.primaryEnvironmentId) === activeEnvironmentId;
     environment.follow(activeEnvironmentId, here ? projectCwd : null);
@@ -963,8 +970,7 @@ export default function App() {
     [activateTab, appendTab, resolveProjectDraft],
   );
 
-  const selectedWorkspace = useProject(s => s.selectedWorkspace);
-  const emptyWorkspace = emptyJob && (oneDocket || selectedWorkspace) ? visitWorkspace(projectCwd, selectedWorkspace, catalog) : undefined;
+  const emptyWorkspace = emptyJob && oneDocket ? visit : undefined;
   const newInEmptyWorkspace = useCallback((projectId: string | null) => {
     choose();
     const place = emptyWorkspace && emptyDraft(emptyWorkspace, projectId);
@@ -2240,10 +2246,24 @@ export default function App() {
   );
 
   const onCwdChange = useCallback(
-    (sessionId: string, cwd: string) => {
+    (sessionId: string, cwd: string, computer?: string) => {
+      const framed = oneDocketEnabled();
+      if (framed) choose();
       const normalized = normalizeProjectPath(cwd);
       const current = sessionStore.getSnapshot().find((s) => s.id === sessionId);
       const previous = current?.cwd;
+      const moved = cwdContext(normalized);
+      if (framed) {
+        const catalog = workspaceStore.getSnapshot();
+        const row = workspaceByPath(catalog.workspaces, normalized);
+        const host = environmentForContext(moved);
+        const wrongComputer = (computer && computer !== host) || (row && (row.environmentId !== host || !currentCopy(row, catalog)));
+        if (wrongComputer || (current && !isBlankSession(current) && host !== current.environmentId && !looksLikeProject(current.cwd))) {
+          void import("./components/ui/toaster").then(({ loadToast }) => loadToast()).then(toast =>
+            toast.error("This folder couldn’t open on the selected computer."));
+          return;
+        }
+      }
       // Threads stay bound to their project. Switching from the composer opens a
       // new tab instead of retargeting the conversation.
       if (
@@ -2263,7 +2283,6 @@ export default function App() {
         setComposerFocused(true);
         return;
       }
-      const moved = cwdContext(normalized);
       // A blank draft moving between workspaces takes the new one's defaults.
       const fresh = current && isBlankSession(current) ? seededSession(moved, normalized) : null;
       setSessions((prev) =>
@@ -2530,6 +2549,7 @@ export default function App() {
       // A folder the catalog knows just comes forward; a new one gets the
       // New Workspace dialog (turn pass) before it joins.
       const known = workspaceStore.workspaces.find((w) => w.environmentId === environmentId && sameProjectPath(w.path, path));
+      if (known && oneDocketEnabled() && frameRail.current) return frameRail.current(known);
       if (known) onSelectProject(known.path);
       else shell.setNewWorkspacePath(path, environmentId === registry.primaryEnvironmentId ? null : environmentId);
     },
@@ -2558,12 +2578,26 @@ export default function App() {
   const onAddWorkspaceOn = useCallback((environmentId: string) => pickProject(environmentId, ADD_WORKSPACE), [pickProject]);
   /** A draft's "Choose folder…": the picked folder becomes its project, as a recent one would. */
   const onChooseFolder = useCallback(
-    (sessionId: string) =>
-      void chooseFolder(sessionStore.environmentOf(sessionId), (path) => onCwdChange(sessionId, path), "Choose folder"),
+    (sessionId: string) => {
+      const mine = oneDocketEnabled() ? choose() : undefined;
+      void chooseFolder(sessionStore.environmentOf(sessionId), (path, computer) => {
+        if (mine === undefined || stillChosen(mine, null, "")) onCwdChange(sessionId, path, computer);
+      }, "Choose folder");
+    },
     [chooseFolder, onCwdChange],
   );
   const onChooseProjectFolder = useCallback(
-    () => void chooseFolder(undefined, (path) => onSelectProject(path), "Choose folder"),
+    () => {
+      const mine = oneDocketEnabled() ? choose() : undefined;
+      void chooseFolder(undefined, (path, computer) => {
+        if (mine !== undefined) {
+          if (!stillChosen(mine, null, "")) return;
+          const selected = workspaceByPath(workspaceStore.workspaces, path);
+          if (selected && selected.environmentId !== computer) return;
+        }
+        onSelectProject(path);
+      }, "Choose folder");
+    },
     [chooseFolder, onSelectProject],
   );
 
@@ -3451,7 +3485,9 @@ export default function App() {
    *  loose chat on that machine. */
   const switchToEnvironment = useCallback(
     (id: string) => {
-      if (!registry.has(id) || id === environmentStore.getState().currentId) return;
+      if (!registry.has(id)) return;
+      if (oneDocket) choose();
+      if (id === environmentStore.getState().currentId) return;
       const { workspaces } = workspaceStore.getSnapshot();
       const remembered = environmentStore.getState().lastWorkspace[id];
       // The window is keyed by folder, and the catalog's path policy hands a
@@ -3462,6 +3498,13 @@ export default function App() {
       const pool = unshared.length > 0 ? unshared : own;
       const from = workspaceByPath(workspaces, projectStore.getState().projectCwd);
       const target = workspaceToLandOn(pool, from, remembered, sameProjectPath);
+      if (oneDocket && target) {
+        // The rail validates this exact row again at commit. Only the
+        // resulting pane or workspace may change the current computer.
+        if (frameRail.current) return frameRail.current(target);
+        if (!currentCopy(target, workspaceStore.getSnapshot())) return;
+        return onSelectProject(target.path);
+      }
       environment.follow(id, target?.path ?? null);
       console.info(`[docket:environment] switch to ${id}${target ? ` at ${target.path}` : " (no workspace there: a loose chat)"}`);
       if (target) {
@@ -3476,7 +3519,7 @@ export default function App() {
       setActiveTabId(tab.id);
       setComposerFocused(true);
     },
-    [appendTab, onSelectProject, setActiveTabId, setSessions],
+    [appendTab, onSelectProject, oneDocket, setActiveTabId, setSessions],
   );
   useEffect(() => subscribeEnvironmentSwitch(switchToEnvironment), [switchToEnvironment]);
   const onStepEnvironment = useCallback(

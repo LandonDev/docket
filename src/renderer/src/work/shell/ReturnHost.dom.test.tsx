@@ -112,3 +112,30 @@ it.each(["computer", "sector", "matching"])("checks a saved meeting's %s on fram
     setEnabled(false);
   }
 });
+
+it("waits for the saved computer before reading or replacing a Work page at a shared path", async () => {
+  const { setEnabled } = await import("../../oneDocket/switch");
+  setEnabled(true);
+  const box = catalog.workspaces[0]!;
+  const mac = { ...box, id: "mac-job", environmentId: "mac" };
+  try {
+    projectStore.setState({ projectCwd: box.path, selectedWorkspace: { id: mac.id, environmentId: "mac" } });
+    keepReturn(box.id, { view: "mail", environmentId: "env_box", sector: "purdue" });
+    keepReturn(mac.id, { view: "tasks", environmentId: "mac", sector: "purdue" });
+    const preload = vi.spyOn(WORK_VIEWS.mail.chunk, "preload").mockImplementation(() => {});
+    vi.spyOn(WORK_VIEWS.tasks.chunk, "preload").mockImplementation(() => {});
+    const view = render(<ReturnHost />);
+    expect(preload).not.toHaveBeenCalled();
+    expect(workViewNow()).toBeNull();
+    catalog.workspaces = [mac, ...catalog.workspaces];
+    view.rerender(<ReturnHost />);
+    expect(workViewNow()).toEqual({ workspaceId: mac.id, view: "tasks" });
+    expect(returnOf(mac.id).view).toBe("tasks");
+    expect(returnOf(box.id).view).toBe("mail");
+  } finally {
+    cleanup();
+    catalog.workspaces = catalog.workspaces.filter(w => w.id !== mac.id);
+    projectStore.setState({ selectedWorkspace: undefined });
+    setEnabled(false);
+  }
+});
