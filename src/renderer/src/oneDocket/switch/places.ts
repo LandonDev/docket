@@ -46,7 +46,7 @@ export function reuseWorkPane(workspace: WorkspaceMeta, restore: RestorePane, sa
   };
   // A saved thread may load later or never arrive. Park the old workspace
   // immediately so closing the page cannot reveal a foreign composer.
-  const here = tabs.some((tab) => tab.id === activeTabId && (owns(tab.focusedId) || localEditor(tab, workspace)));
+  const here = tabs.some((tab) => tab.id === activeTabId && (owns(tab.focusedId) || localEditor(tab, workspace, catalog)));
   if (!here) panes.setActiveTabId("");
   if (here && !savedId) return;
   const id = savedId ?? tabs.find((tab) => owns(tab.focusedId))?.focusedId;

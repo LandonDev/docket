@@ -1,3 +1,4 @@
+import { localEditor } from "../switch/workPane";
 import { reuseWorkPane, type RestorePane } from "../switch/places";
 import { isWebMode } from "../../lib/native";
 import { registry, type EnvironmentStatus } from "../../lib/connection";
@@ -216,12 +217,7 @@ export function openNative(
     return null;
   }
   const tab = last?.tabId && workspaceTabsStore.getState().tabs.find((tab) => tab.id === last.tabId && tab.focusedId === last.paneId);
-  if (
-    tab &&
-    tab.editorPanes.some(
-      (p) => p.id === tab.focusedId && p.files.some((f) => f.cwd === w.path && (!f.environmentId || f.environmentId === env)),
-    )
-  ) {
+  if (tab && localEditor(tab, w, catalog)) {
     enter(() => actions.activateTab(tab.id));
     return null;
   }

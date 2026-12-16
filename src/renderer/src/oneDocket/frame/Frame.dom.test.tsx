@@ -14,7 +14,7 @@ import { changeChats, enterSavedView, enterWorkPage } from "../switch/places";
 import { placeState } from "../../lib/placeScheme";
 import { newSession } from "../../lib/session";
 import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from "../../stores/workspace";
-import { project, projectStore } from "../../stores/project";
+import { fileDestination, fileWorkDraft, parkForeignWorkPane, project, projectStore } from "../../stores/project";
 import { shell } from "../../stores/shell";
 import { goTo, openToday } from "../../work/today/open";
 import { Tasks } from "../../work/tasks/TasksView";
@@ -784,6 +784,73 @@ it("opens a task from Today in an empty job without creating a tab or replacing 
   expect(actions.newThread).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "New chat" }));
   expect(actions.newThread).toHaveBeenCalledOnce();
+});
+
+it("parks a legacy Work page’s foreign tab on opt-in and rejects a late file in either direction", () => {
+  const draft = { ...newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id }), id: "moving" };
+  const tab = newTab(draft.id);
+  sessionStore.mutate([draft]);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  project.setProjectCwd(repo.path);
+  const inRepo = fileDestination();
+  expect(inRepo.current()).toBe(true);
+  project.setProjectCwd(job.path);
+  expect(inRepo.current()).toBe(false);
+  expect(workspaceTabsStore.getState().activeTabId).toBe(tab.id);
+  parkForeignWorkPane(job.path);
+  const empty = fileDestination();
+  expect(empty.parked).toBe(true);
+  expect(empty.current()).toBe(true);
+  workspace.setActiveTabId(tab.id);
+  expect(empty.current()).toBe(false);
+});
+
+it("accepts a normalized editor folder but requires a host when the same path is on two computers", async () => {
+  const { localEditor } = await import("../switch/workPane");
+  const { openFileInWorkspace } = await import("../../stores/workspaceActions");
+  const file = newFileTab("/job/notes.md", "/job/");
+  const state = openFileInWorkspace(initialWorkspaceTabsState(), file, false);
+  const catalog = workspaceStore.getSnapshot();
+  const work = catalog.workspaces.find(w => w.id === job.id)!;
+  expect(localEditor(state.tabs[0]!, work, catalog)).toBe(true);
+  const copies = { ...catalog, workspaces: [work, { ...work, environmentId: "mac" }] };
+  expect(localEditor(state.tabs[0]!, work, copies)).toBe(false);
+  file.environmentId = "box";
+  expect(localEditor(state.tabs[0]!, work, copies)).toBe(true);
+});
+
+it.each([true, false])("keeps the active composer when filing into another job with its own draft (frame %s)", async enabled => {
+  const { setEnabled } = await import("../switch");
+  const { draftPicks, projectDrafts } = await import("../../lib/projectDrafts");
+  const { installProjectDraftWriter } = await import("../../stores/subscriptions");
+  setEnabled(enabled);
+  const source = { ...job, id: "source", path: "/source", name: "Source" };
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [source, job], projects: [] }]);
+  const draft = { ...newSession("box", "codex", source.path, undefined, undefined, { workspaceId: source.id }), id: "moving" };
+  const other = { ...draft, cwd: job.path, workspaceId: job.id, id: "other" };
+  const tab = newTab(draft.id);
+  sessionStore.mutate([draft, other]);
+  project.setProjectCwd(source.path);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab, newTab(other.id)], tab.id), true);
+  projectDrafts.put("loose:source", { ...draftPicks(draft), segments: [{ text: "moving" }], attachments: [] });
+  projectDrafts.put("loose:job", { ...draftPicks(other), segments: [{ text: "already here" }], attachments: [] });
+  const stop = installProjectDraftWriter();
+  const changes = vi.fn();
+  const off = workspaceTabsStore.subscribe(s => s.activeTabId, changes);
+  try {
+    expect(fileWorkDraft(draft.id, { workspaceId: job.id, projectId: null, cwd: job.path, environmentId: "box" })).toBe(true);
+    await Promise.resolve();
+    expect(changes).not.toHaveBeenCalled();
+    expect(workspaceTabsStore.getState().activeTabId).toBe(tab.id);
+    expect(projectStore.getState().projectCwd).toBe(job.path);
+    expect(sessionStore.get(draft.id)?.workspaceId).toBe(job.id);
+    expect(projectDrafts.get("loose:job#draft:moving")).toMatchObject({ id: draft.id, workspaceId: job.id, segments: [{ text: "moving" }] });
+    expect(projectDrafts.get("loose:job")?.segments).toEqual([{ text: "already here" }]);
+  } finally {
+    off();
+    stop();
+    for (const key of ["loose:source", "loose:job", "loose:job#draft:moving"]) projectDrafts.clear(key);
+  }
 });
 
 it("keeps the job’s editor behind its page and parks an editor from another workspace", async () => {

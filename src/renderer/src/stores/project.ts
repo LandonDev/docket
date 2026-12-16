@@ -1,3 +1,4 @@
+import { draftKeyOf, filedDraft, movedDraftKey, projectDrafts, type DraftPlace } from "../lib/projectDrafts";
 import { useMemo } from "react";
 import { useStore } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
@@ -198,17 +199,18 @@ const selectionFor = (state: ProjectState, cwd: string) => {
 
 /** Search, Review and window reveals can enter a job before its file or
  * thread resolves. Park the old pane whether or not the visit updates recents. */
-function changeWorkspace(cwd: string, remember: boolean) {
-  if (oneDocketEnabled()) {
-    const catalog = workspaceStore.getSnapshot();
-    const job = workspaceByPath(catalog.workspaces, cwd);
-    if (job?.kind === "work") {
-      const { activeTab, active } = currentActivePane();
-      if (activeTab && (active ? foreignWorkPane(cwd, active, catalog) : !localEditor(activeTab, job))) {
-        workspace.setActiveTabId("");
-      }
-    }
+export function parkForeignWorkPane(cwd: string) {
+  const catalog = workspaceStore.getSnapshot();
+  const job = workspaceByPath(catalog.workspaces, cwd);
+  if (job?.kind !== "work") return;
+  const { activeTab, active } = currentActivePane();
+  if (activeTab && (active ? foreignWorkPane(cwd, active, catalog) : !localEditor(activeTab, job, catalog))) {
+    workspace.setActiveTabId("");
   }
+}
+
+function changeWorkspace(cwd: string, remember: boolean) {
+  if (oneDocketEnabled()) parkForeignWorkPane(cwd);
   update(s => moveToWorkspace(s, cwd, selectionFor(s, cwd), remember ? rememberProject(cwd) : s.recents));
 }
 
@@ -282,6 +284,22 @@ export function useActivePane(): {
   );
 }
 
+/** File a live draft without changing its ID, tab or composer. */
+export function fileWorkDraft(sessionId: string, to: DraftPlace): boolean {
+  const current = sessionStore.get(sessionId);
+  if (!current || !sessionStore.isDraft(sessionId) || sessionStore.metaOf(sessionId)) return false;
+  const from = projectDrafts.keyOfDraft(sessionId);
+  if (from) {
+    const toScope = draftKeyOf(to, workspaceStore.getSnapshot());
+    projectDrafts.move(from, movedDraftKey({ fromKey: from, toScope, id: sessionId, record: (k) => projectDrafts.get(k), sent: (id) => !!sessionStore.metaOf(id) }));
+  }
+  // The workspace change checks the pane's owner. Move the draft first
+  // so that its tab and caret stay put, even during synchronous updates.
+  sessionStore.mutate((prev) => prev.map((s) => (s.id === sessionId ? filedDraft(s, to) : s)));
+  if (to.workspaceId !== current.workspaceId) project.enterWorkspace(normalizeProjectPath(to.cwd));
+  return true;
+}
+
 /** The active pane and the two folders the chrome derives from it, as React state. */
 export function useProjectCwds(): {
   activeTab: WorkspaceTab | undefined;
@@ -317,4 +335,24 @@ export function currentSidebarCwd(): string {
 /** The checkout git commands run in, as of now. */
 export function currentGitCwd(): string {
   return gitCwdOf(currentActivePane().active, currentSidebarCwd());
+}
+
+/** Resolve a file for the tab and computer that requested it. A lookup
+ * finishing in another folder must not attach to its editor. */
+export function fileDestination() {
+  const { activeTabId } = workspaceTabsStore.getState();
+  const cwd = currentSidebarCwd();
+  const folder = projectStore.getState().projectCwd;
+  const job = workspaceByPath(workspaceStore.getSnapshot().workspaces, folder);
+  return {
+    cwd,
+    parked: !activeTabId,
+    job,
+    current() {
+      if (workspaceTabsStore.getState().activeTabId !== activeTabId ||
+          projectStore.getState().projectCwd !== folder || currentSidebarCwd() !== cwd) return false;
+      const now = workspaceByPath(workspaceStore.getSnapshot().workspaces, folder);
+      return now?.id === job?.id && now?.environmentId === job?.environmentId;
+    },
+  };
 }

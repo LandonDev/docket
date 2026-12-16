@@ -13,8 +13,6 @@ import { copiesOf, newThreadContext, preferredHost } from "./lib/projectHostChoi
 import {
   draftKeyOf,
   draftPicks,
-  filedDraft,
-  movedDraftKey,
   planProjectDraft,
   projectDrafts,
   sessionFromDraft,
@@ -204,7 +202,9 @@ import {
   currentActivePane,
   currentDockCwd,
   currentGitCwd,
-  currentSidebarCwd,
+  fileDestination,
+  fileWorkDraft,
+  parkForeignWorkPane,
   gitCwdOf,
   project,
   projectStore,
@@ -463,25 +463,20 @@ async function openWindowFile(
   options: OpenFileOptions | undefined,
   mode: "open" | "beside" | "diff",
 ) {
-  const parked = !workspaceTabsStore.getState().activeTabId;
+  const destination = fileDestination();
+  const { parked, job, cwd: folder } = destination;
   const mine = parked ? choose() : undefined;
   const before = workViewNow();
-  const cwd = currentSidebarCwd();
-  const job = parked ? workspaceByPath(workspaceStore.getSnapshot().workspaces, projectStore.getState().projectCwd) : undefined;
   const resolved = (await resolveOpenablePath(currentGitCwd(), path)) ?? path;
-  // A later selection wins over a slow lookup in an empty workspace.
-  if (parked !== !workspaceTabsStore.getState().activeTabId) return;
+  if (!destination.current()) return;
   if (mine !== undefined) {
-    const current = workspaceByPath(workspaceStore.getSnapshot().workspaces, projectStore.getState().projectCwd);
-    if (!stillChosen(mine, before, job?.id ?? "") || current?.id !== job?.id ||
-        current?.environmentId !== job?.environmentId || currentSidebarCwd() !== cwd) return;
+    if (!stillChosen(mine, before, job?.id ?? "")) return;
     openWorkView(null);
   }
-  const folder = currentSidebarCwd();
   rememberOpenedFile(folder, resolved);
   const editor = (mode === "diff" ? undefined : options?.editor) ?? editorForPath(resolved);
   const file = {
-    ...newFileTab(resolved, folder, mode === "diff", editor === "monaco" ? "monaco" : undefined, fileHost(resolved, options) ?? job?.environmentId),
+    ...newFileTab(resolved, folder, mode === "diff", editor === "monaco" ? "monaco" : undefined, fileHost(resolved, options) ?? (parked ? job?.environmentId : undefined)),
     ...(options?.readOnly ? { readOnly: true as const } : {}),
     ...(options?.note ? { note: options.note } : {}),
   };
@@ -661,6 +656,11 @@ export default function App() {
 
   const selectedPane = activeSessionOf(tabs, activeTabId, sessions);
   const emptyJob = !activeTabId || (oneDocket && foreignWorkPane(projectCwd, selectedPane.active, catalog));
+  // Opting in can find an already open legacy Work page over a foreign
+  // pane. Apply the same rule as an ordinary workspace change.
+  useLayoutEffect(() => {
+    if (oneDocket && emptyJob && activeTabId) parkForeignWorkPane(projectStore.getState().projectCwd);
+  }, [oneDocket, emptyJob, activeTabId]);
   const activeTab = emptyJob ? undefined : selectedPane.activeTab;
   const active = emptyJob ? undefined : selectedPane.active;
   // The window's title: the page that covers it, else the focused pane and its project.
@@ -2181,7 +2181,6 @@ export default function App() {
         setComposerFocused(true);
         return;
       }
-      project.enterWorkspace(normalized);
       const moved = cwdContext(normalized);
       // A blank draft moving between workspaces takes the new one's defaults.
       const fresh = current && isBlankSession(current) ? seededSession(moved, normalized) : null;
@@ -2207,6 +2206,7 @@ export default function App() {
             : s,
         ),
       );
+      project.enterWorkspace(normalized);
       // The session's project just moved in place; a group only holds tabs that
       // share one project, so drop this tab out if it no longer matches.
       workspaceActions.leaveGroupIfMoved(sessionId, projectName(normalized), projectOfTab);
@@ -2221,15 +2221,7 @@ export default function App() {
    */
   const onDraftFile = useCallback(
     (sessionId: string, to: DraftPlace) => {
-      const current = sessionStore.get(sessionId);
-      if (!current || !sessionStore.isDraft(sessionId) || sessionStore.metaOf(sessionId)) return;
-      const from = projectDrafts.keyOfDraft(sessionId);
-      if (from) {
-        const toScope = draftKeyOf(to, workspaceStore.getSnapshot());
-        projectDrafts.move(from, movedDraftKey({ fromKey: from, toScope, id: sessionId, record: (k) => projectDrafts.get(k), sent: (id) => !!sessionStore.metaOf(id) }));
-      }
-      if (to.workspaceId !== current.workspaceId) project.enterWorkspace(normalizeProjectPath(to.cwd));
-      setSessions((prev) => prev.map((s) => (s.id === sessionId ? filedDraft(s, to) : s)));
+      if (!fileWorkDraft(sessionId, to)) return;
       workspaceActions.leaveGroupIfMoved(sessionId, projectName(to.cwd), projectOfTab);
     },
     [projectOfTab],

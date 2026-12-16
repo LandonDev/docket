@@ -1,3 +1,4 @@
+import { sameProjectPath } from "../../lib/recents";
 import { focusedFileTab, type WorkspaceTab } from "../../lib/layout";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceByPath, workspaceIdOf, type WorkspaceCatalog } from "../../lib/tcserver/workspaces";
@@ -13,7 +14,9 @@ export function foreignWorkPane(cwd: string, active: SessionShell | undefined, c
 }
 
 /** A file-only editor has no session ID to establish its workspace. */
-export function localEditor(tab: WorkspaceTab, workspace: WorkspaceMeta) {
+export function localEditor(tab: WorkspaceTab, workspace: WorkspaceMeta, catalog: WorkspaceCatalog) {
   const file = focusedFileTab(tab);
-  return file?.cwd === workspace.path && (!file.environmentId || file.environmentId === workspace.environmentId);
+  if (!file || !sameProjectPath(file.cwd, workspace.path)) return false;
+  if (file.environmentId) return file.environmentId === workspace.environmentId;
+  return !catalog.workspaces.some(w => w.environmentId !== workspace.environmentId && sameProjectPath(w.path, workspace.path));
 }
