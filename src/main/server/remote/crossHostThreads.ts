@@ -106,8 +106,8 @@ import type { CallerCap } from '../scheduler'
 import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
 import { materialLineOf } from '@shared/forward'
-import { LINK_PULL_WAIT_MS, OUTSIDE_LINKS, checkLinked, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
-import { notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
+import { LINK_PULL_WAIT_MS, OUTSIDE_LINKS, checkLinked, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
+import { briefAllowed, taskChip, notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
 /**
@@ -447,12 +447,18 @@ export type LinkAskHandler = (from: string, ask: Extract<ThreadWork, { kind: 'li
 /** A row another host's thread wrote here: that thread, on that host (events.ts UserTextBySchema). */
 const farBy = (caller: CrossHostCaller): UserTextBy => ({ kind: 'thread', sessionId: caller.sessionId, environmentId: caller.environmentId, ...(caller.master !== undefined ? { master: caller.master } : {}) })
 
+class GrantUnavailable extends Error {}
+
 export class CrossHostThreads {
+  // A task can resume before Work mounts, or while its job host is offline. The kept start
+  // owns its brief. Retry the check on mount or the owner's next read, without a timer.
+  private readonly awaitingGrant = new Set<string>()
   private workCalls: WorkCallHandler | null = null
   /** Workspace links' asks from another host (work/links/index.ts `serveLinkAsk`): answered by the link, not the bridge policy. */
   private linkAsks: LinkAskHandler | null = null
   serveLinks(handler: LinkAskHandler | null): void {
     this.linkAsks = handler
+    if (handler) for (const id of this.awaitingGrant) this.retryGrant(id)
     // A marked thread's own start here confirms its link through the same pull (sessions.ts `create`).
     this.deps.registry.setLinkPull?.(this.linkPull(), (host) => this.hostName(host))
   }
@@ -818,6 +824,14 @@ export class CrossHostThreads {
         // host. One aimed back at its master's host (this one), or naming a third, is refused before anything is made.
         if (start.masterId && start.masterHost && start.masterHost !== caller.environmentId)
           throw new Error(start.masterHost === this.deps.environmentId ? OWN_HOST_ONLY : farMasterWords(this.hostName(start.masterHost)))
+        if (start.link?.kind === 'task') {
+          if (!caller.master || !caller.fenced || start.masterId !== caller.sessionId || start.link.from.host !== caller.environmentId ||
+              start.link.task.host !== this.deps.environmentId || this.deps.registry.get(caller.sessionId) ||
+              (caller.workspace && caller.workspace.id !== start.link.from.workspaceId) || !briefAllowed(start.link.message, start.title))
+            throw new Error('refused: invalid linked task start')
+          const { bindReceivedTask } = await import('../work/links/task')
+          bindReceivedTask(this.deps.store, start)
+        }
         // The master's standing rules come with its thread (masterRules.ts): kept here, so the first message carries them and so does everything the thread starts.
         // A newer word heard since (an edit between a lost answer and this start sent again) stands (`rulesAt`).
         if (start.masterId && start.rules) this.deps.registry.masterRules?.setMirror(start.masterId, start.rules, start.rulesAt)
@@ -865,6 +879,7 @@ export class CrossHostThreads {
           .flatMap((id): CrossHostThreadState[] => {
             // Placement is the kept record's to say, until the brief is stored (its row may be made already).
             const kept = this.startingOf(id)
+            if (kept) this.retryGrant(id)
             // A refusal is said to every read that names its id, until its owner stops asking (it drops the child as it
             // hears it), so a lost reply cannot hide it; a read that names none lists it once.
             if (kept && (!kept.heard || (!!kept.refused && !!a.sessionIds))) {
@@ -966,6 +981,7 @@ export class CrossHostThreads {
         const kept = this.startingOf(a.sessionId)
         if (kept && this.ownerOf(a.sessionId) === caller.environmentId) {
           if (kept.refused) throw new Error(kept.refused)
+          this.retryGrant(a.sessionId)
           return { ...this.startingState(a.sessionId, kept), currentTurn: { toolCalls: [], lastText: '' }, pending: null, tasks: null }
         }
         const meta = this.own(caller, a.sessionId)
@@ -1233,7 +1249,7 @@ export class CrossHostThreads {
   /** The start path a start takes: a code start, a code start across a link, or a Work start. */
   private dispatchStart(caller: CrossHostCaller, start: ThreadStartArgs, id?: string): Promise<ThreadStartResult> {
     const { link, work } = start
-    if (link?.kind === 'code') return this.startLinkedCode(caller, start, link, id)
+    if (link && link.kind !== 'work') return this.startLinkedCode(caller, start, link, id)
     return work?.kind === 'start' ? this.startWork(caller, start, work, id) : this.start(caller, start, id)
   }
 
@@ -1296,6 +1312,10 @@ export class CrossHostThreads {
       (err: unknown) => {
         const why = err instanceof Error ? err.message : String(err)
         const kept = this.startingOf(childId)
+        if (err instanceof GrantUnavailable && kept && !this.deps.store.getSetting(`${TOMB_PREFIX}${childId}`)) {
+          this.awaitingGrant.add(childId)
+          return { sessionId: childId, title: kept.args.title ?? '', cwd: kept.args.cwd, projectId: null, starting: true as const }
+        }
         if (this.deps.registry.get(childId) || !kept || this.deps.store.getSetting(`${TOMB_PREFIX}${childId}`)) this.saveStarting(childId, null)
         else this.saveStarting(childId, { ...kept, refused: why })
         this.log(`start ${childId} refused while it was placed: ${why}`)
@@ -1337,29 +1357,41 @@ export class CrossHostThreads {
    *  its brief until the brief is stored (`keptBy`): one whose row was made and whose brief was not gets that brief,
    *  once, under its id; one whose brief is stored is done; one never made is placed and made. */
   resumeStarts(): void {
-    for (const [childId, entry] of Object.entries(this.startings())) {
-      const row = this.deps.registry.get(childId)
-      if (row && this.deps.registry.hasUserText(childId)) {
-        this.saveStarting(childId, null)
-        continue
-      }
-      // Taken out while it was kept: no brief goes, and a row made for it goes too. The kept entry stays until the row
-      // is gone, so a boot cut while the delete runs finds it again (as `dropUnbriefed` keeps its own).
-      if (this.deps.store.getSetting(`${TOMB_PREFIX}${childId}`)) {
-        if (!row) this.saveStarting(childId, null)
-        else
-          void this.deps.registry.delete?.(childId).then(
-            () => {
-              if (!this.deps.registry.get(childId)) this.saveStarting(childId, null)
-            },
-            () => {}
-          )
-        continue
-      }
-      if (entry.refused) continue
-      if (this.deps.registry.get(childId)) void this.makeStarting(childId, () => this.briefKept(childId, entry))
-      else void this.makeStarting(childId, (id) => this.dispatchStart(entry.caller, entry.args, id))
+    for (const [childId, entry] of Object.entries(this.startings())) this.resumeStart(childId, entry)
+  }
+
+  private retryGrant(id: string): void {
+    if (!this.linkAsks || !this.awaitingGrant.delete(id)) return
+    const entry = this.startingOf(id)
+    if (entry) this.resumeStart(id, entry)
+  }
+
+  private resumeStart(childId: string, entry: StartingEntry): void {
+    const row = this.deps.registry.get(childId)
+    if (row && this.deps.registry.hasUserText(childId)) {
+      this.saveStarting(childId, null)
+      return
     }
+    // Taken out while it was kept: no brief goes, and a row made for it goes too. The kept entry stays until the row
+    // is gone, so a boot cut while the delete runs finds it again (as `dropUnbriefed` keeps its own).
+    if (this.deps.store.getSetting(`${TOMB_PREFIX}${childId}`)) {
+      if (!row) this.saveStarting(childId, null)
+      else
+        void this.deps.registry.delete?.(childId).then(
+          () => {
+            if (!this.deps.registry.get(childId)) this.saveStarting(childId, null)
+          },
+          () => {}
+        )
+      return
+    }
+    if (entry.refused) return
+    if (entry.args.link?.kind === 'task' && !this.linkAsks) {
+      this.awaitingGrant.add(childId)
+      return
+    }
+    if (this.deps.registry.get(childId)) void this.makeStarting(childId, () => this.briefKept(childId, entry))
+    else void this.makeStarting(childId, (id) => this.dispatchStart(entry.caller, entry.args, id))
   }
 
   /** What a kept start's row is told: the receiver owns its brief until it is stored, and its entry goes in that step. */
@@ -1376,10 +1408,12 @@ export class CrossHostThreads {
    *  kept goes to that row once, as the start would have sent it. Not stored, the row goes, as `startWith` takes one. */
   private async briefKept(childId: string, entry: StartingEntry): Promise<ThreadStartResult> {
     const { link, work, firstMessage } = entry.args
-    const text = link?.kind === 'code' ? link.message : work?.kind === 'start' ? work.message : firstMessage
+    const text = link && link.kind !== 'work' ? link.message : work?.kind === 'start' ? work.message : firstMessage
     try {
+      if (link?.kind === 'task') await this.linkedDestination(entry.caller, link)
       await this.deps.registry.send(childId, text, { by: farBy(entry.caller), gate: () => this.unlessTakenOut(childId), owed: true, onStored: () => this.saveStarting(childId, null) })
     } catch (err) {
+      if (err instanceof GrantUnavailable) throw err
       if (this.deps.registry.get(childId) && !this.deps.registry.hasUserText(childId)) await this.deps.registry.delete?.(childId)
       throw err
     }
@@ -1578,7 +1612,9 @@ export class CrossHostThreads {
    * in a code workspace of this host the job is linked to, by this host's copy of the links, at his New threads
    * access for that workspace, marked. Its message came inside `link`, so a host from before links refused it.
    */
-  private async startLinkedCode(caller: CrossHostCaller, args: ThreadStartArgs, link: Extract<ThreadLink, { kind: 'code' }>, id?: string): Promise<ThreadStartResult> {
+  private async linkedDestination(caller: CrossHostCaller, link: Exclude<ThreadLink, { kind: 'work' }>) {
+    const task = link.kind === 'task' ? link.task : null
+    if (task && !workEnabled(this.deps.store)) throw new Error(WORK_OFF)
     const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
     const code = (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === link.workspaceId)
     if (!code || workspaceKindOf(code) === 'work') throw new Error(`this host has no code workspace ${link.workspaceId}`)
@@ -1586,12 +1622,24 @@ export class CrossHostThreads {
     // This host's rows are a copy of the job host's, which can lag his unlink while this start was on its way: the job
     // host confirms the link before the start (work/scope.ts checkLinked `confirm`, Sol R3-S2).
     const found = await checkLinked(facts, link.from, sideOf(facts, code), link.from.host, this.linkPull(), {}, { confirm: true })
+    if (task && found === 'unasked') throw new GrantUnavailable()
+    if (task && found === 'not-linked') throw new Error('refused: the task target is not linked')
     if (found === 'unasked') throw new Error(unaskedWords(code.name, 'the calling job', this.hostName(link.from.host)))
     if (found === 'not-linked') throw new Error(notLinkedWords(code.name, 'the calling job'))
     const project = link.projectId ? this.deps.registry.listProjects().find((p) => p.id === link.projectId) : null
     // A project id of another host's copy (app_linked_workspaces lists each host's own): the answer names this host's, so one more call is right.
+    if (task && link.projectId != null && (!project || project.workspaceId !== code.id)) throw new Error('refused: the selected project is unavailable')
     if (link.projectId && (!project || project.workspaceId !== code.id))
       throw new Error(notItsProjectWords(link.projectId, code.name, this.deps.registry.listProjects().filter((p) => p.workspaceId === code.id)))
+    if (task && (project?.archived || !linksOf(facts).some((row) => row.id === task.grant &&
+        row.workHost === caller.environmentId && row.workWorkspaceId === link.from.workspaceId &&
+        row.codeHost === this.deps.environmentId && row.codeWorkspaceId === code.id)))
+      throw new Error('refused: the linked target changed')
+    return { code, project }
+  }
+
+  private async startLinkedCode(caller: CrossHostCaller, args: ThreadStartArgs, link: Exclude<ThreadLink, { kind: 'work' }>, id?: string): Promise<ThreadStartResult> {
+    const { code, project } = await this.linkedDestination(caller, link)
     const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
         id,
@@ -1604,6 +1652,7 @@ export class CrossHostThreads {
         parentId: null,
         startedBy: caller.sessionId,
         ...(project ? { projectId: project.id } : { workspaceId: code.id }),
+        ...(link.kind === 'task' ? { about: taskChip(link.task.taskId) } : {}),
         // The batch follows the starter (docs/master-threads.md): a Work master's code thread sits in its batch, on whichever
         // host it runs. The id is the job host's own: one that names a thread of this host otherwise is dropped, so no
         // other host files a marked thread under a master of his here.

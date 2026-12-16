@@ -4,6 +4,7 @@ import type { LinkJob } from './reach'
 import { hostLabel } from '../../../hostLabel'
 import type { WorkPartDeps } from '../ctx'
 import type { WorkCtx } from '../modules'
+import { mountLinkedTasks } from './task'
 
 /**
  * What the links pillar needs of the host that `WorkCtx` does not carry:
@@ -27,6 +28,7 @@ export const linksHostOf = (ctx: WorkCtx): LinksHost | undefined => hosts.get(ct
 export const setLinksHost = (ctx: WorkCtx, host: LinksHost): void => void hosts.set(ctx, host)
 
 export function linksHostPart(ctx: WorkCtx, deps: WorkPartDeps): void {
+  mountLinkedTasks({ registry: deps.registry, store: deps.store, ctx })
   setLinksHost(ctx, {
     workspaces: () => deps.registry.listWorkspaces(),
     hostName: (id) => (id === deps.environmentId ? hostLabel() : (deps.peers?.get(id)?.env.name ?? deps.peerCalls?.info(id)?.name ?? id))

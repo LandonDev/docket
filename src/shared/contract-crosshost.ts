@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { LinkedTaskSchema } from './contract-work-links'
 import { ProjectLinkFactsSchema } from './projectLinks'
 import { AGENT_TYPES, REASONING_LEVELS } from './catalog'
 import { ThreadTypeSchema } from './domain'
@@ -216,8 +217,17 @@ export const LinkSideSchema = z.object({ host: z.string().min(1).max(200), works
  * than start an unmarked thread. `work`: a code thread (`from`) starts a Work thread in a linked job here, `jobId`,
  * beside `work: {kind: 'start'}`, which carries the message.
  */
+const CodeLinkSchema = z.object({
+  kind: z.literal('code'), message: z.string().min(1).max(200_000), from: LinkSideSchema,
+  workspaceId: z.string().min(1).max(200), projectId: z.string().max(200).nullable().optional()
+})
 export const ThreadLinkSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('code'), message: z.string().min(1).max(200_000), from: LinkSideSchema, workspaceId: z.string().min(1).max(200), projectId: z.string().max(200).nullable().optional() }),
+  CodeLinkSchema,
+  // A separate discriminator makes a peer from before task starts reject the call even after a downgrade.
+  CodeLinkSchema.extend({
+    kind: z.literal('task'),
+    task: LinkedTaskSchema.extend({ host: z.string().min(1).max(200), grant: z.string().min(1).max(200) })
+  }),
   z.object({ kind: z.literal('work'), from: LinkSideSchema, jobId: z.string().min(1).max(200) })
 ])
 export type ThreadLink = z.infer<typeof ThreadLinkSchema>
@@ -264,7 +274,10 @@ export const ThreadStartArgsSchema = z
   })
   .superRefine((args, ctx) => {
     if (args.work && args.firstMessage !== '') ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a Work call leaves firstMessage empty' })
-    if (args.link?.kind === 'code' && (args.work || args.firstMessage !== '')) ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a start across a link leaves firstMessage empty' })
+    if (args.link && args.link.kind !== 'work' && (args.work || args.firstMessage !== '')) ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a start across a link leaves firstMessage empty' })
+    if (args.link?.kind === 'task' &&
+        (!args.masterId || !args.childId || args.masterHost !== args.link.from.host || args.planPath || args.wip || args.project || args.workRoot || args.cwd !== '/'))
+      ctx.addIssue({ code: 'custom', path: ['link'], message: 'a linked task needs a batch child and carries no local paths' })
     if (args.link?.kind === 'work' && args.work?.kind !== 'start') ctx.addIssue({ code: 'custom', path: ['link'], message: "a code thread's start of a Work thread rides work: {kind: 'start'}" })
     if (!args.work && !args.link && args.firstMessage.length < 1) ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a thread starts with a message' })
   })

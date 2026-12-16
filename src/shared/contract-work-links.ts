@@ -11,6 +11,31 @@ import { request, type CapsOf, type RelayOf } from './work/wire'
 
 const id = z.string().min(1).max(200)
 
+// Opt-in on the existing start tool. The host supplies the job, sector, task chip and batch identity.
+export const LinkedTaskSchema = z.object({
+  oneDocket: z.literal(true),
+  operationId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
+  taskId: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/)
+}).strict()
+export type LinkedTask = z.infer<typeof LinkedTaskSchema>
+
+export interface LinkedTarget {
+  host: string
+  workspaceId: string
+  projectId: string | null
+}
+
+export interface LinkedTaskReceipt {
+  operationId: string
+  taskId: string
+  master: { host: string; sessionId: string }
+  child: { host: string; sessionId: string }
+  state: 'pending' | 'starting' | 'running' | 'settled' | 'refused'
+  reason?: string
+  status?: string
+  result?: { sourceSeq: number; material: string }
+}
+
 /** One link: a Work workspace and a code workspace. A code workspace linked across hosts counts as one by `codeLinkId`. */
 export const WorkspaceLinkSchema = z.object({
   id,

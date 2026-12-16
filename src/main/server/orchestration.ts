@@ -58,6 +58,9 @@ import { foldTodo, newTodoFold, tallyOf } from './todos'
 import { computerActivity } from '@shared/computer/words'
 import { FENCED_TITLE, fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
 import { materialLineOf } from '@shared/forward'
+import { taskAccess } from './work/links/rows'
+import { taskReport } from './work/links/rule'
+export { taskChip } from './work/links/rule'
 import { acrossLink, oneJob, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, withinFence, type Reach } from './work/scope'
 import { defaultBranchOf } from './mergeBranch'
 import { hasUserText, historyReads, PENDING_TAIL_MAX_ROWS, readTail, type TailRegistry } from './historyReadGate'
@@ -676,10 +679,14 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
     // thread that loads his own servers: its report there is status alone. The fence is the source's, not its scope
     // (docs/agents/workspace-links.md "Reach between threads").
     // A marked reader takes another job's marked thread's settle as its state alone (R2-S8).
-    if (!wordsReach(parent, fencedSession(child)) || !oneJob(parent, child)) {
+    const access = child.linkFrom?.by === 'thread' && child.masterId === targetId ? taskAccess.get(reg) : undefined
+    const task = access?.local(child.id)
+    if (task && !access?.firstReport(child.id, turn.findLast((r) => r.event.type === 'status' && !('parentCallId' in r.event && r.event.parentCallId))?.seq)) continue
+    if (!wordsReach(parent, fencedSession(child)) || !oneJob(parent, child) ||
+        (task && (task.master.sessionId !== targetId || !access?.stillLinked(task) || reach(scopeFactsOf(reg), { session: parent }, child) !== 'words'))) {
       reg.deliverAgentReport(targetId, {
         agentId: child.id,
-        title: child.title,
+        title: FENCED_TITLE,
         status: child.status,
         settle: true,
         fenced: fencedSession(child),
@@ -695,7 +702,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
       status: child.status,
       settle: true,
       fenced: fencedSession(child),
-      text: `<subagent-report>\nAutomatic notification: ${what} settled with status ${child.status}.\n${material}${body}${batchTimes(child, targetId)}\nUse check_agent for detail, send_to_agent to follow up. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
+      text: `<subagent-report>\nAutomatic notification: ${what} settled with status ${child.status}.\n${task ? taskReport(task) : ''}${material}${body}${batchTimes(child, targetId)}\nUse check_agent for detail, send_to_agent to follow up. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
     }, opts)
   }
 }

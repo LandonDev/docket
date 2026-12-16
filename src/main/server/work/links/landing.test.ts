@@ -13,7 +13,9 @@ import { GateQueue } from '../../gateQueue'
 import type { GateRunResult } from '../../gateRun'
 import { MergeReviews, setMergeReviews } from '../../mergeReview'
 import { cancelMirrors } from '../../mirror'
-import { CODE_REPLY_IS_MATERIAL, JOB_MASTER_NOTE, masterMechanicsFor, masterPinNotice, mechanicsFor, setOrchestrationRegistry } from '../../orchestration'
+import { mountLinkedTasks } from './task'
+import { ensureOutboxTables, HeldStore } from '../outbox/store'
+import { notifyParentOfSettle, CODE_REPLY_IS_MATERIAL, JOB_MASTER_NOTE, masterMechanicsFor, masterPinNotice, mechanicsFor, setOrchestrationRegistry } from '../../orchestration'
 import { SessionRegistry } from '../../sessions'
 import { linkPreambleHead } from '../preamble'
 import { batchMayHold, marked, scopeFactsOf, setLinkSource } from '../scope'
@@ -198,8 +200,12 @@ describe('what a marked code thread keeps', () => {
 
   it('the bridge lists a Work master its batch rules alone of the code tools, and a marked thread every one', async () => {
     const bridge = (await import(join(import.meta.dirname, '..', '..', '..', '..', '..', 'scripts', 'app-mcp-bridge.mjs'))) as {
-      listedTools: (macToken?: string, addons?: boolean, work?: boolean, linked?: boolean, master?: boolean, marked?: boolean) => { name: string }[]
+      listedTools: (macToken?: string, addons?: boolean, work?: boolean, linked?: boolean, master?: boolean, marked?: boolean) => { name: string; inputSchema: { properties: Record<string, unknown> } }[]
     }
+    const linked = (work: boolean, master: boolean) => bridge.listedTools('', false, work, true, master).find((t) => t.name === 'app_start_thread')!.inputSchema.properties.linkedTask
+    expect(linked(true, true)).toBeDefined()
+    expect(linked(false, true)).toBeUndefined()
+    expect(linked(true, false)).toBeUndefined()
     const names = (work: boolean, master: boolean, marked = false): string[] => bridge.listedTools('', false, work, true, master, marked).map((t) => t.name)
     const code = ['merge_branch', 'report_findings', 'plan_complete', 'batch_gate', 'deploy_watch', 'batch_rules']
     // A code master lists every code tool but report_findings, a reviewer's alone.
@@ -207,9 +213,9 @@ describe('what a marked code thread keeps', () => {
     // plan_complete is a Work plan's as a code plan's; the app refuses it to any thread that is not a plan (planFlow.ts)
     expect(names(true, false).filter((n) => code.includes(n))).toEqual(['plan_complete'])
     expect(names(true, true).filter((n) => code.includes(n))).toEqual(['plan_complete', 'batch_rules'])
-    // A marked thread: every code tool but the gate early and the box's deploy, and nothing else taken from a code thread's list.
-    expect(names(false, false, true)).toEqual(names(false, false).filter((n) => n !== 'batch_gate' && n !== 'deploy_watch'))
-    expect(names(false, true, true)).toEqual(names(false, true).filter((n) => n !== 'batch_gate' && n !== 'deploy_watch'))
+    // A marked thread: every code tool but the gate early, the box's deploy and moving a thread, and nothing else taken from a code thread's list.
+    expect(names(false, false, true)).toEqual(names(false, false).filter((n) => n !== 'batch_gate' && n !== 'deploy_watch' && n !== 'move_thread'))
+    expect(names(false, true, true)).toEqual(names(false, true).filter((n) => n !== 'batch_gate' && n !== 'deploy_watch' && n !== 'move_thread'))
   })
 
   it('its first message says how its branch lands, and still that nothing leaves by shell', () => {
@@ -280,6 +286,59 @@ describe("the Work master's batch", () => {
 })
 
 describe('a marked thread lands through merge_branch', () => {
+  it('lands the linked task once, keeps a held mail unsent and returns the source result to its master', async () => {
+    const { code, project, job, master } = await setup()
+    const query = vi.fn(async () => ({ task: { sector: 'unify' } }))
+    mountLinkedTasks({ registry, store, ctx: { db, host: HERE, enabled: () => true, lifeos: { owner: () => ({ query }) } as never } })
+    ensureOutboxTables(db)
+    const outbox = new HeldStore(db)
+    const held = outbox.insert({ workspaceId: job.id, sessionId: master.id, sector: 'unify', kind: 'mail.send',
+      origin: 'lifeos:outbox/ob_1', why: 'lifeos', summary: 'Reply', verb: 'Send', payload: { body: 'Draft' }, pressOnly: true })
+    const about = vi.fn()
+    registry.onAbout(about)
+    const args = {
+      threadType: 'implementation', provider: 'claude', firstMessage: 'Fix the form', projectId: project.id, workspaceId: code.id,
+      linkedTask: { oneDocket: true, operationId: 'op1', taskId: 'form' }
+    } as const
+    const start = (over: Partial<typeof args> = {}) => appStartThread(registry, master, { ...args, ...over })
+    const [first, concurrent] = await Promise.all([start(), start()])
+    if (typeof first === 'string') throw new Error(first)
+    expect(concurrent).toMatchObject({ child: first.child })
+    const build = registry.get(first.threadId)!
+    expect(build).toMatchObject({ masterId: master.id, startedBy: master.id, linkFrom: { host: HERE, workspaceId: job.id, by: 'thread' } })
+    expect(about).toHaveBeenCalledTimes(1)
+    expect(about).toHaveBeenCalledWith(expect.objectContaining({ id: build.id }), expect.objectContaining({ ref: { at: 'lifeos', table: 'tasks', id: 'form' } }))
+    await vi.waitFor(() => expect(emits.has(build.id)).toBe(true))
+    commit(build, 'src/task.ts')
+    expect(await reviews.mergeBranch(build, {})).toMatch(/Merged tc\/link-.* into staging/)
+    expect(batches.get(master.id).landed).toEqual([build.id])
+    finish(build.id, 'Fixed on staging.')
+    await vi.waitFor(() => expect(reports.some((r) => r.text.includes('Work task form'))).toBe(true))
+    notifyParentOfSettle(registry, registry.get(build.id)!)
+    expect(reports.filter((r) => r.to === master.id && r.text.includes('Work task form'))).toHaveLength(1)
+    expect(await start()).toMatchObject({ child: first.child, state: 'settled', result: { sourceSeq: expect.any(Number), material: 'Fixed on staging.' } })
+    expect(outbox.get(held.id)).toEqual(held)
+    expect(about).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires a linked Work master, rejects a mismatched project and keeps deliberate starts distinct', async () => {
+    const { code, project, job, master } = await setup()
+    mountLinkedTasks({ registry, store, ctx: { db, host: HERE, enabled: () => true,
+      lifeos: { owner: () => ({ query: async () => ({ task: { sector: 'unify' } }) }) } as never } })
+    const args = { threadType: 'chat', provider: 'claude', firstMessage: 'Same', workspaceId: code.id,
+      linkedTask: { oneDocket: true, operationId: 'first', taskId: 'form' } } as const
+    const plain = await registry.startWith({ threadType: 'chat', workspaceId: job.id }, 'go')
+    expect(await appStartThread(registry, plain, args)).toMatch(/refused/)
+    expect(await appStartThread(registry, master, { ...args, projectId: 'unknown' })).toMatch(/refused/)
+    const first = await appStartThread(registry, master, { ...args, projectId: project.id })
+    if (typeof first === 'string') throw new Error(first)
+    const second = await appStartThread(registry, master, { ...args, projectId: project.id, after: first.threadId,
+      linkedTask: { ...args.linkedTask, operationId: 'second' } })
+    if (typeof second === 'string') throw new Error(second)
+    expect(first.threadId).not.toEqual(second.threadId)
+    expect(registry.get(second.threadId)).toMatchObject({ masterId: master.id, after: first.threadId })
+  })
+
   it('its branch merges into the project branch, the Work master\'s batch counts it, and the batch ends with the master told', async () => {
     const { code, project, master } = await setup()
     const build = await startCode(master.id, project)

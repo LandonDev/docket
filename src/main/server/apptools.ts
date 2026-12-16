@@ -1,3 +1,5 @@
+import { LinkedTaskSchema, type LinkedTask, type LinkedTaskReceipt } from '@shared/contract-work-links'
+import type { TaskBinding } from './work/links/task'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { z, type ZodType } from 'zod'
 import { BatchStepSpecSchema, STATUS_MAX_CHARS } from '@shared/contract-batch'
@@ -153,6 +155,10 @@ import type { CrossHostAgents } from './crossHostAgents'
 import type { ProjectPlans } from './projectPlan'
 import { successorPlan, successorRefusal } from './masterSuccessor'
 import {
+  latestTurnRows,
+  turnTail,
+  turnText,
+  taskChip,
   batchMembershipOf,
   farSpawnHost,
   chatPinsItself,
@@ -186,7 +192,7 @@ import {
   harnessDeniedOf,
   narrowedMethodRefusal
 } from './orchestration'
-import { CROSS_HOST_EVENTS_MAX, decodeAgentId, FLEET_HITS_MAX, type FleetMissed, type FleetThreadRow, type ThreadEventsResult } from '@shared/contract-crosshost'
+import { CROSS_HOST_EVENTS_MAX, encodeAgentId, decodeAgentId, FLEET_HITS_MAX, type FleetMissed, type FleetThreadRow, type ThreadEventsResult } from '@shared/contract-crosshost'
 import type { FleetThreads } from './fleet/threads'
 
 /**
@@ -827,6 +833,7 @@ function remoteLines(rows: ThreadEventsResult['rows']): { lines: string[]; writt
 }
 
 export interface StartThreadArgs {
+  linkedTask?: LinkedTask
   threadType: ThreadType
   provider: ProviderId
   model?: string
@@ -888,7 +895,7 @@ export const MASTER_HERE_ONLY = 'refused: a master starts on this host only; lea
 /** What app_start_thread answers when it does not refuse: a thread started, or a start whose answer never came
  *  (`pending`, crossHostAgents.ts `startThread`: it may have started, and its words say to check it), which no answer
  *  may call created. */
-export interface StartedThread {
+export interface StartedThread extends Partial<LinkedTaskReceipt> {
   threadId: string
   title: string
   host?: string
@@ -904,11 +911,48 @@ export interface StartedThread {
   placed?: string
 }
 
+async function linkedTaskTool(reg: SessionRegistry, caller: SessionMeta, args: StartThreadArgs): Promise<StartedThread | string> {
+  const { startLinkedTask, receiptOf, taskStatus, stillLinkedForRegistry } = await import('./work/links/task')
+  const here = hostOf(scopeFactsOf(reg))
+  const target = { host: args.environmentId ?? here, workspaceId: args.workspaceId ?? '', projectId: args.projectId ?? null }
+  const local = target.host === here
+  const request = { caller: { registry: reg, sessionId: caller.id }, task: args.linkedTask!, target, brief: args.firstMessage, run: args }
+  const reconcileLinkedTask = async (entry: TaskBinding): Promise<LinkedTaskReceipt> => {
+    if (!local) return crossHost ? crossHost.reconcileLinkedTask(entry) : receiptOf(entry, 'pending', 'The host is offline.')
+    const parent = reg.get(caller.id)
+    const child = reg.get(entry.childId)
+    if (!child || !parent || child.masterId !== parent.id || child.startedBy !== parent.id || !marked(child) ||
+        child.linkFrom?.workspaceId !== entry.job || child.linkFrom?.host !== here || child.projectId !== target.projectId ||
+        workspaceOfSession(scopeFactsOf(reg), child)?.id !== target.workspaceId)
+      return receiptOf(entry, 'refused', 'The linked child is no longer in this batch.')
+    if ((await reg.reachOf(parent, child)) !== 'words' || !stillLinkedForRegistry(reg, entry)) return taskStatus(entry, child.status)
+    if (child.status === 'running' || child.status === 'starting' || child.status === 'queued') return taskStatus(entry, child.status)
+    const turn = latestTurnRows(turnTail(reg, child.id))
+    const seq = turn.findLast((row) => row.event.type === 'status' && !('parentCallId' in row.event && row.event.parentCallId))?.seq
+    return taskStatus(entry, child.status, seq, turnText(turn))
+  }
+  const result = await startLinkedTask(request, async (entry) => {
+    const now = reg.get(caller.id)
+    if (!now || !stillLinkedForRegistry(reg, entry)) return receiptOf(entry, 'refused', 'The job or its link changed.')
+    if (!local && !crossHost?.takesLinkedTasks(target.host))
+      return receiptOf(entry, 'refused', 'The host is offline or does not support linked tasks. Nothing started.')
+    const started = await startThreadAs(reg, now, { ...args, environmentId: local ? undefined : target.host }, entry)
+    if (typeof started === 'string') return receiptOf(entry, 'refused', started)
+    if (started.pending) return receiptOf(entry, 'pending', started.pending)
+    if (started.starting) return receiptOf(entry, 'starting')
+    return local ? reconcileLinkedTask(entry) : receiptOf(entry, 'running')
+  }, reconcileLinkedTask)
+  if (typeof result === 'string') return result
+  const id = result.child.sessionId
+  return { ...result, threadId: local ? id : encodeAgentId(target.host, id), host: target.host, title: '' }
+}
+
 export async function appStartThread(
   reg: SessionRegistry,
   caller: SessionMeta,
   asked: StartThreadArgs
 ): Promise<StartedThread | string> {
+  if (asked.linkedTask !== undefined) return linkedTaskTool(reg, caller, asked)
   // Orchestration threads are retired: a brief or batch file that still names the type gets an implementation thread, and the result says so.
   if (asked.threadType !== 'orchestration') return startThreadAs(reg, caller, asked)
   const started = await startThreadAs(reg, caller, { ...asked, threadType: 'implementation' })
@@ -931,7 +975,8 @@ export const ORCHESTRATION_RETIRED = 'Orchestration threads are retired: this st
 async function startThreadAs(
   reg: SessionRegistry,
   caller: SessionMeta,
-  wanted: StartThreadArgs
+  wanted: StartThreadArgs,
+  binding?: TaskBinding
 ): Promise<StartedThread | string> {
   // `mac` and `needs` are placed once, here: the catalog check and the start read the host it picked.
   const at = placeStart(crossHost, caller.id, wanted.environmentId, wanted.needs)
@@ -949,7 +994,7 @@ async function startThreadAs(
   const view = hostCatalogView(caller.id, asked.environmentId)
   if (typeof view === 'string') return view
   const recipe = recipeFill(reg, caller, asked, view)
-  const started = placed(await startThread(reg, caller, recipe.args, view))
+  const started = placed(await startThread(reg, caller, recipe.args, view, binding))
   if (typeof started === 'string' || !recipe.note) return started
   // A pending start's recipe note says what was asked, never that it started.
   return { ...started, recipe: started.pending || started.starting ? recipe.note.replace(/started as called$/, 'asked for as called') : recipe.note }
@@ -986,7 +1031,8 @@ async function startThread(
   reg: SessionRegistry,
   caller: SessionMeta,
   args: StartThreadArgs,
-  view: Exclude<ReturnType<typeof hostCatalogView>, string>
+  view: Exclude<ReturnType<typeof hostCatalogView>, string>,
+  binding?: TaskBinding
 ): Promise<StartedThread | string> {
   // A thread is a person's choice, whoever starts it: the model policy
   // (shared/rules.ts) governs subagents only. What is checked here is the
@@ -1030,7 +1076,7 @@ async function startThread(
     if (sessionScopeOf(reg.get(caller.id) ?? caller) !== sessionScopeOf(from!)) return `refused: "${from!.title}" is ${sessionScopeOf(from!) === 'work' ? 'a Work master' : 'a code master'} and this thread is not; start its successor from its own side.`
   }
   // Across a workspace link (docs/agents/workspace-links.md): a Work thread into a linked code workspace, a code thread into a linked job.
-  if (args.workspaceId) return startAcrossLink(reg, caller, args, { provider, model, reasoning })
+  if (args.workspaceId) return startAcrossLink(reg, caller, args, { provider, model, reasoning }, binding)
   // Scope follows the starter (work/scope.ts): what a Work thread starts is a
   // Work thread of its own workspace, here or on another host, or nothing.
   // SessionRegistry.create holds the rule; these are its refusals in words.
@@ -1188,7 +1234,8 @@ async function startAcrossLink(
   reg: SessionRegistry,
   caller: SessionMeta,
   args: StartThreadArgs,
-  run: { provider: ProviderId; model: string; reasoning: SessionMeta['reasoning'] }
+  run: { provider: ProviderId; model: string; reasoning: SessionMeta['reasoning'] },
+  binding?: TaskBinding
 ): Promise<{ threadId: string; title: string; host?: string; cwd?: string; status?: string } | string> {
   const callerNow = reg.get(caller.id) ?? caller
   const facts = scopeFactsOf(reg)
@@ -1206,13 +1253,20 @@ async function startAcrossLink(
     if (args.after) return AFTER_HERE_ONLY
     // A plan file is this host's; a linked start on another host cannot carry it, and the build would run with no plan (Sol R9-S4).
     if (args.planPath) return 'refused: the plan file is on this host, and a thread started across a link on another host cannot read it; start it here (leave environmentId out), or without planPath. Nothing was started.'
-    const common = { threadType: args.threadType, provider: run.provider, model: run.model, reasoning: run.reasoning, ...(args.context1m ? { context1m: true } : {}), ...(args.title ? { title: args.title } : {}), firstMessage: '', projectId: null, cwd: callerNow.cwd }
+    const common = { threadType: args.threadType, provider: run.provider, model: run.model, reasoning: run.reasoning, ...(args.context1m ? { context1m: true } : {}), ...(args.title ? { title: args.title } : {}), firstMessage: '', projectId: null, cwd: binding ? '/' : callerNow.cwd }
     try {
       return await crossHost.startThread(
         callerNow,
         far,
         fromWork
-          ? { ...common, link: { kind: 'code', message: args.firstMessage, from, workspaceId: args.workspaceId!, projectId: args.projectId ?? null } }
+          ? {
+              ...common,
+              ...(binding ? { childId: binding.childId, binding } : {}),
+              link: {
+                message: args.firstMessage, from, workspaceId: args.workspaceId!, projectId: args.projectId ?? null,
+                ...(binding ? { kind: 'task' as const, task: { ...binding.task, grant: binding.grant, host: binding.target.host } } : { kind: 'code' as const })
+              }
+            }
           : { ...common, work: { kind: 'start', message: args.firstMessage, sector: null, workspaceLinkId: null, workspaceName: null }, link: { kind: 'work', from, jobId: args.workspaceId! } }
       )
     } catch (err) {
@@ -1239,10 +1293,13 @@ async function startAcrossLink(
   const membership = batchMembershipOf(callerNow)
   const afterRefused = afterRefusal(reg, membership, args.after)
   if (afterRefused) return afterRefused
+  const task = binding ? await import('./work/links/task') : null
+  if (binding && !task?.stillLinkedForRegistry(reg, binding)) return 'refused: the linked target changed.'
   let thread: SessionMeta
   try {
     thread = await reg.startWith(
       {
+        ...(binding ? { id: binding.childId, about: taskChip(binding.task.taskId) } : {}),
         provider: run.provider,
         model: run.model,
         reasoning: run.reasoning,
@@ -1775,6 +1832,9 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
         'app_start_thread',
         'Create a new thread and send its first message — it starts working immediately, visibly. Use ONLY when the user asked for a handoff or agreed to one (e.g. plan approved → implementation thread; chat crystallized → planning thread seeded from it; a research-shaped ask → research thread, which runs on claude). A thread is the person\'s choice: any catalog model may run one, whatever the subagent model policy says.',
         {
+          ...(sessionScopeOf(session) === 'work' && master && registry && hasLinks(registry, session) ? {
+            linkedTask: LinkedTaskSchema.optional().describe('One Docket Work master only. Use the chosen workspace and host. Repeat the same operation to check it.')
+          } : {}),
           threadType: ThreadTypeSchema,
           provider: z.enum(providerIds()),
           model: z
@@ -1826,6 +1886,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           if (!registry) return text('app registry not ready')
           const result = await appStartThread(registry, session, args)
           if (typeof result === 'string') return text(result)
+          if (result.operationId) return text(JSON.stringify(result))
           return text(
             JSON.stringify({
               ...result,

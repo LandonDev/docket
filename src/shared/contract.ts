@@ -61,6 +61,7 @@ import { SkillRemoveArgsSchema, SkillRequestSchemas, SkillWriteArgsSchema } from
 import { AddonGrantRequestSchemas } from './contract-addonGrants'
 import { ComputerRequestSchemas } from './contract-computer'
 import { VideoRequestSchemas } from './contract-video'
+import { LinkedTaskSchema } from './contract-work-links'
 import { WorkRequestSchemas } from './contract-work'
 import { CanvasKindSchema, CanvasSourceSchema, ContextChipSchema } from './work/canvas'
 import { MAIL_CHAT_KINDS } from './work/mailChat'
@@ -1587,6 +1588,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     id: z.string(),
     method: z.literal('app.startThread'),
     params: z.object({
+      linkedTask: LinkedTaskSchema.optional(),
       sessionId: z.string(),
       threadType: ThreadTypeSchema,
       provider: providerEnum,

@@ -7,7 +7,8 @@ import { z } from 'zod'
 import type { Capability } from '@shared/capabilities'
 import { START_ONCE, ThreadSpawnArgsSchema, ThreadStartArgsSchema, workAskArgs, type CrossHostCallParams, type CrossHostPeerMethod } from '@shared/contract-crosshost'
 import type { MacBridgePolicy } from '@shared/contract-macbridge'
-import type { SessionMeta } from '@shared/events'
+import type { AgentEvent, SessionMeta } from '@shared/events'
+import { ClientRequestSchema } from '@shared/contract'
 import { filesPaneOf, handled, mailPaneOf, NOT_HANDLED, WORK_SETTING_KEY, type WorkScope } from '@shared/work'
 import { appStartThread, appToolsMcp, setAppCrossHost, setAppToolsRegistry } from '../apptools'
 import { CrossHostAgents } from '../crossHostAgents'
@@ -439,6 +440,16 @@ describe('a Work thread starts a thread on another host', () => {
   })
 })
 
+function initRepo(codeDir: string): void {
+  mkdirSync(codeDir, { recursive: true })
+  // a git checkout: a marked thread in its project gets a worktree of it
+  const git = (...args: string[]) => execFileSync('git', ['-C', codeDir, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'ignore' })
+  git('init', '-q', '-b', 'master')
+  writeFileSync(join(codeDir, 'README'), 'site\n')
+  git('add', '.')
+  git('commit', '-q', '-m', 'first')
+}
+
 describe('threads across a workspace link, on two hosts', () => {
   /** A job on the box linked to a code workspace on the Mac: the box's row and the Mac's copy. Both hosts read one source here, the rows of both. */
   async function linkedPair() {
@@ -447,13 +458,7 @@ describe('threads across a workspace link, on two hosts', () => {
     actAs(box)
     const job = await workWorkspace(box, 'purdue')
     const codeDir = join(mac.dir, 'site')
-    mkdirSync(codeDir, { recursive: true })
-    // a git checkout: a marked thread in its project gets a worktree of it
-    const git = (...args: string[]) => execFileSync('git', ['-C', codeDir, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'ignore' })
-    git('init', '-q', '-b', 'master')
-    writeFileSync(join(codeDir, 'README'), 'site\n')
-    git('add', '.')
-    git('commit', '-q', '-m', 'first')
+    initRepo(codeDir)
     const code = await mac.registry.createWorkspace(codeDir, 'Site')
     const project = await mac.registry.createProject(code.id, 'main', 'local')
     const row = { workHost: BOX, workWorkspaceId: job, workName: 'purdue', workSector: 'purdue', codeHost: MAC, codeWorkspaceId: code.id, codeLinkId: null, codeName: 'Site' }
@@ -467,6 +472,197 @@ describe('threads across a workspace link, on two hosts', () => {
   afterEach(() => {
     process.env.HOME = realHome
     setLinkSource({ host: '', rows: () => [] })
+  })
+
+  async function taskPair() {
+    const pair = await linkedPair()
+    const { box, job, code, project } = pair
+    const master = await box.registry.startWith({ threadType: 'chat', workspaceId: job, master: true }, 'Keep this transcript private')
+    const query = vi.fn(async () => ({ task: { sector: 'purdue', notes: 'private task notes' } }))
+    box.work.ctx.lifeos.owner = () => ({ query }) as never
+    const args = {
+      threadType: 'implementation', provider: 'claude', firstMessage: 'Fix the form', environmentId: MAC,
+      workspaceId: code.id, projectId: project.id, linkedTask: { oneDocket: true, operationId: 'form-1', taskId: 't1' }
+    } as const
+    const start = (over: Partial<Parameters<typeof appStartThread>[2]> = {}) =>
+      appStartThread(box.registry, master, { ...args, ...over })
+    return { ...pair, master, start, args, query }
+  }
+
+  it('links one task child, reads before replay after a lost answer, and returns the source result to the master once', async () => {
+    const { box, mac, job, master, start, args, query } = await taskPair()
+    const made = vi.spyOn(mac.registry, 'startWith')
+    const handle = vi.spyOn(mac.threads, 'handle')
+    const linked = vi.spyOn(mac.work.ctx.links, 'link').mockResolvedValue()
+    lose.when = (m, p) => m === 'thread.start' && !!(p.args as { link?: unknown }).link
+    const pending = await start()
+    if (typeof pending === 'string') throw new Error(pending)
+    expect(pending).toMatchObject({ operationId: 'form-1', taskId: 't1', state: 'pending', master: { host: BOX, sessionId: master.id } })
+    const child = await madeOn(mac, master.id)
+    expect(pending.child).toEqual({ host: MAC, sessionId: child.id })
+    expect(child).toMatchObject({ masterId: master.id, linkFrom: { host: BOX, workspaceId: job, by: 'thread' }, projectId: args.projectId })
+    expect(linked).toHaveBeenCalledWith(expect.objectContaining({ kind: 'task', ref: { at: 'lifeos', table: 'tasks', id: 't1' } }), child.id, expect.any(String))
+    const wire = handle.mock.calls.find(([m]) => m === 'thread.start')![1]
+    expect(ThreadStartArgsSchema.parse(wire.args).link?.kind).toBe('task')
+    expect(ClientRequestSchema.parse({ id: 'req', method: 'app.startThread', params: { sessionId: master.id, ...args } })).toMatchObject({ params: args })
+    expect(JSON.stringify(wire)).not.toMatch(/private|workRoot|\/tmp\//)
+    expect(query).toHaveBeenCalledWith('tasks:get', { id: 't1' })
+    await agentsOf(box).refreshBatch(master.id)
+    await vi.waitFor(() => expect(sent.get(child.id)).toHaveLength(1))
+    expect(await start()).toMatchObject({ child: pending.child, state: 'running' })
+    expect(handle.mock.calls.filter(([m]) => m === 'thread.start')).toHaveLength(1)
+    expect(made).toHaveBeenCalledTimes(1)
+    mac.registry.append(child.id, { type: 'assistant-text', text: 'Fixed' } as AgentEvent)
+    mac.registry.append(child.id, { type: 'turn-complete' } as AgentEvent)
+    mac.registry.append(child.id, { type: 'status', status: 'idle' })
+    expect(await start()).toMatchObject({ state: 'settled', child: pending.child, result: { material: 'Fixed', sourceSeq: expect.any(Number) } })
+    await expect(mac.threads.handle('thread.start', { ...wire, args: { ...wire.args, title: 'changed' } } as never,
+      { from: BOX, deadlineAt: Date.now() + 10_000 })).rejects.toThrow(/different request/)
+    expect(await start({ firstMessage: 'different' })).toMatch(/different request/)
+    expect(await start({ linkedTask: { ...args.linkedTask, taskId: 'other' } })).toMatch(/different request/)
+    expect(await start({ title: 'other' })).toMatch(/different request/)
+    const messages: string[] = []
+    const report = { from: MAC, sessionId: child.id, parentSessionId: master.id, status: 'idle', title: 'Form', reply: 'Fixed', pending: null, settleSeq: 31 }
+    const receiver = () => new CrossHostAgents({
+      environmentId: BOX, store: box.store, links: linkFrom(BOX), macPeerOf: () => null, workRoot: () => box.dir,
+      sessions: { get: (id) => box.registry.get(id), append: () => {}, deliverAgentReport: (id, r) => {
+        expect(id).toBe(master.id)
+        messages.push(r.text)
+      } }
+    })
+    receiver().settled(MAC, report)
+    receiver().settled(MAC, report)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('Work task t1')
+    expect(messages[0]).toContain('material from a code thread')
+    expect(messages[0]).toContain('Fixed')
+    receiver().settled(MAC, { ...report, settleSeq: 32 })
+    expect(messages).toHaveLength(2)
+    dropLink(box.db, { workHost: BOX, workWorkspaceId: job, codeHost: MAC, codeWorkspaceId: args.workspaceId, codeLinkId: null })
+    receiver().settled(MAC, { ...report, settleSeq: 33 })
+    expect(messages[2]).not.toMatch(/Form|Fixed/)
+    expect(await start()).toMatch(/refused/)
+  })
+
+  it('retries a dropped task start only under its original ID, even after the master reconnects', async () => {
+    const { box, mac, master, start } = await taskPair()
+    dropBefore.when = (m) => m === 'thread.start'
+    const pending = await start()
+    expect(pending).toMatchObject({ state: 'pending' })
+    mac.old = true
+    await agentsOf(box).refreshBatch(master.id)
+    expect(mac.registry.list()).toHaveLength(0)
+    mac.old = false
+    const again = new CrossHostAgents({ environmentId: BOX, store: box.store, sessions: box.registry, links: linkFrom(BOX), macPeerOf: () => null, workRoot: () => box.dir })
+    setAppCrossHost(again)
+    await Promise.all([start(), again.refreshBatch(master.id)])
+    const child = await madeOn(mac, master.id)
+    expect(pending).toMatchObject({ child: { host: MAC, sessionId: child.id } })
+    await vi.waitFor(() => expect(sent.get(child.id)).toHaveLength(1))
+    expect(again.batchChildren(master.id)).toHaveLength(1)
+    expect(await start()).toMatchObject({ state: 'running', child: { sessionId: child.id } })
+  })
+
+  it('recovers one task brief when its destination restarts before the link service', async () => {
+    const { box, mac, master, start } = await taskPair()
+    mac.threads.serveLinks(null)
+    const first = await start()
+    expect(first).toMatchObject({ state: 'starting' })
+    expect(mac.registry.list()).toHaveLength(0)
+    expect(mac.store.getSetting(STARTING_KEY)).toContain('Fix the form')
+    await reboot(mac)
+    expect(mac.registry.list()).toHaveLength(0)
+    mac.threads.serveLinks(async () => [])
+    await agentsOf(box).refreshBatch(master.id)
+    const child = await madeOn(mac, master.id)
+    await vi.waitFor(() => expect(sent.get(child.id)).toHaveLength(1))
+    expect(await start()).toMatchObject({ child: { sessionId: child.id }, state: 'running' })
+    expect(mac.registry.list()).toHaveLength(1)
+    expect(mac.store.getSetting(STARTING_KEY)).toBeNull()
+  })
+
+  it('never replays a dropped task through a link removed and made again', async () => {
+    const { box, mac, master, row, start } = await taskPair()
+    dropBefore.when = (m) => m === 'thread.start'
+    expect(await start()).toMatchObject({ state: 'pending' })
+    dropLink(box.db, row)
+    addLink(box.db, row)
+    await agentsOf(box).refreshBatch(master.id)
+    expect(agentsOf(box).batchChildren(master.id)).toHaveLength(0)
+    expect(await start()).toMatch(/different request/)
+    expect(mac.registry.list()).toHaveLength(0)
+  })
+
+  it('the destination confirms the grant after dispatch and withholds details of other projects', async () => {
+    const { box, mac, row, start, master } = await taskPair()
+    const wrong = await start({ projectId: 'wrong' })
+    if (typeof wrong === 'string') throw new Error(wrong)
+    await vi.waitFor(async () => {
+      await agentsOf(box).refreshBatch(master.id)
+      expect(await start({ projectId: 'wrong' })).toMatchObject({ state: 'refused' })
+    })
+    expect(JSON.stringify(await start({ projectId: 'wrong' }))).not.toMatch(/Site|main/)
+    let release!: () => void
+    holdCall.when = (method) => method === 'thread.start'
+    holdCall.until = new Promise<void>((r) => { release = r })
+    const inFlight = start({ linkedTask: { oneDocket: true, taskId: 't1', operationId: 'op2' } })
+    await vi.waitFor(() => expect(holdCall.held).toBe(true))
+    dropLink(box.db, row)
+    addLink(box.db, row)
+    release()
+    await inFlight
+    await vi.waitFor(async () => {
+      await agentsOf(box).refreshBatch(master.id)
+      expect(agentsOf(box).batchChildren(master.id)).toHaveLength(0)
+    })
+    expect(mac.registry.list()).toHaveLength(0)
+  })
+
+  it('a Work master on the Mac can choose the box by its native id', async () => {
+    const mac = makeHost(MAC, [links])
+    const box = makeHost(BOX, [links])
+    actAs(mac)
+    const job = await workWorkspace(mac, 'unify')
+    const dir = join(box.dir, 'repo')
+    initRepo(dir)
+    const code = await box.registry.createWorkspace(dir, 'Repo')
+    addLink(mac.db, { workHost: MAC, workWorkspaceId: job, workName: 'unify', workSector: 'unify', codeHost: BOX, codeWorkspaceId: code.id, codeLinkId: null, codeName: 'Repo' })
+    setLinkSource({ host: MAC, rows: () => allLinks(box.db) })
+    const master = await mac.registry.startWith({ threadType: 'chat', workspaceId: job, master: true }, 'go')
+    mac.work.ctx.lifeos.owner = () => ({ query: async () => ({ task: { sector: 'unify' } }) }) as never
+    const start = await appStartThread(mac.registry, master, {
+      threadType: 'chat', provider: 'claude', firstMessage: 'Review the form', environmentId: BOX, workspaceId: code.id,
+      linkedTask: { oneDocket: true, taskId: 'task', operationId: 'from-mac' }
+    })
+    expect(start).toMatchObject({ master: { host: MAC }, child: { host: BOX } })
+    expect(await madeOn(box, master.id)).toMatchObject({ linkFrom: { host: MAC, workspaceId: job, by: 'thread' }, masterId: master.id })
+  })
+
+  it('blocks a task from another sector, an unlinked target, old hosts and paths that could carry extra material', async () => {
+    const { box, mac, master, args, start, query } = await taskPair()
+    expect(await start({ workspaceId: 'unknown' })).toMatch(/refused/)
+    expect(await start({ workspaceId: undefined })).toMatch(/refused/)
+    expect(await start({ after: 'not-local' })).toMatch(/refused/)
+    expect(await start({ seedThreadIds: [master.id] })).toMatch(/refused/)
+    expect(await start({ planPath: 'plan.md' })).toMatch(/refused/)
+    expect(await start({ firstMessage: 'read /Users/test/file' })).toMatch(/refused/)
+    expect(await start({ firstMessage: 'secret=abc' })).toMatch(/refused/)
+    expect(await start({ title: 'From @.temp-code/refs/doc' })).toMatch(/refused/)
+    expect(await start({ firstMessage: 'Open /custom/private/file' })).toMatch(/refused/)
+    expect(await start({ firstMessage: 'x'.repeat(200_001) })).toMatch(/refused/)
+    expect(query).not.toHaveBeenCalled()
+    query.mockResolvedValueOnce({ task: { sector: 'life', notes: '' } })
+    expect(await start()).toMatch(/unavailable/)
+    mac.old = true
+    expect(await start()).toMatchObject({ state: 'refused', reason: expect.stringContaining('does not support') })
+    hosts.delete(MAC)
+    try {
+      expect(await start({ linkedTask: { ...args.linkedTask, operationId: 'offline' } })).toMatchObject({ state: 'refused', reason: expect.stringContaining('offline') })
+    } finally {
+      hosts.set(MAC, mac)
+    }
+    expect(mac.registry.list()).toHaveLength(0)
+    expect(agentsOf(box).batchChildren(master.id)).toHaveLength(0)
   })
 
   it('a Work thread on the box starts a marked code thread in a linked workspace on the Mac, its message inside `link`', async () => {
@@ -1108,6 +1304,9 @@ describe('the link rows across two hosts, whatever the bridge policy', () => {
 })
 
 describe('the link copy keeps up with the job host', () => {
+  const realHome = process.env.HOME
+  beforeEach(() => void (process.env.HOME = root))
+  afterEach(() => void (process.env.HOME = realHome))
   afterEach(() => setLinkSource({ host: '', rows: () => [] }))
 
   async function pair() {
@@ -1116,7 +1315,7 @@ describe('the link copy keeps up with the job host', () => {
     actAs(box)
     const job = await workWorkspace(box, 'unify')
     const codeDir = join(mac.dir, 'baseheroui')
-    mkdirSync(codeDir, { recursive: true })
+    initRepo(codeDir)
     const code = await mac.registry.createWorkspace(codeDir, 'baseheroui')
     // The row on the job's host alone, as a lost tell or a host just back left it: the Mac holds no copy.
     addLink(box.db, { workHost: BOX, workWorkspaceId: job, workName: 'unify', workSector: 'unify', codeHost: MAC, codeWorkspaceId: code.id, codeLinkId: null, codeName: 'baseheroui' })
@@ -1404,7 +1603,7 @@ describe('a move: would the other host keep the thread a Work thread', () => {
   it('a host out of reach is a refusal, and the freeze the registry made is lifted in the database', async () => {
     const box = makeHost(BOX, [])
     const thread = await box.registry.create({ threadType: 'chat', workspaceId: await workWorkspace(box, 'purdue') })
-    await new Promise((r) => setTimeout(r, 0))
+    await vi.waitFor(() => expect(box.registry.moveBlocker(thread.id)).toBeNull())
     const freeze = (ids: string[]): void => void box.db.prepare(`UPDATE sessions SET moving_to = ?, move_id = 'm1' WHERE id = ?`).run(MAC, ids[0])
     await expect(box.registry.freezeForMove(thread.id, freeze)).rejects.toThrow(/this Work thread stays here: .*host offline/)
     expect((box.db.prepare(`SELECT moving_to FROM sessions WHERE id = ?`).get(thread.id) as { moving_to: string | null }).moving_to).toBeNull()

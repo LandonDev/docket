@@ -1,3 +1,7 @@
+import type { LinkedTaskReceipt } from '@shared/contract-work-links'
+import type { TaskBinding } from './work/links/task'
+import { taskAccess } from './work/links/rows'
+import { taskReport } from './work/links/rule'
 import type { ServerPush } from '@shared/contract'
 import { queuedNote } from './deliver'
 import { gaveUpReport } from '@shared/limitResume'
@@ -132,6 +136,7 @@ export interface RemoteChildRecord {
   masterId?: string
   /** A code thread a Work thread here started across a workspace link: its reply reaches that thread as material. */
   linkCode?: boolean
+  linkedTask?: TaskBinding
   /** Its scope as known here: true a Work thread (a Work start, a code thread's start into a linked job, a Work
    *  planner's build): it lands no branch; false a code thread; absent not known (a child an older host registered),
    *  and its words reach no master that loads his own servers until its host's read says (`touch`). Never coerced. */
@@ -318,6 +323,8 @@ export interface CrossHostAgentsDeps {
 }
 
 export interface StartOnHostArgs extends Omit<ThreadStartArgs, 'cwd' | 'workRoot' | 'project'> {
+  /** Local operation binding. Only the task ref and grant ride the wire. */
+  binding?: TaskBinding
   /** The path here the thread would work in (the caller's project cwd). */
   cwd: string
   /** The project here the thread belongs to: its link facts ride along. */
@@ -755,8 +762,8 @@ export class CrossHostAgents {
       const first = this.batchCaller(masterId, list[0])
       if (!first) continue
       try {
-        // A start its host has not answered goes again first, the same start under the same id.
-        await this.resendStarts(masterId, host, list)
+        // A task start checks the host and the current batch pointer before any retry.
+        await this.resendStarts(masterId, host, list.filter((r) => !r.linkedTask))
         const states = await this.deps.links.call<CrossHostThreadState[]>(
           host,
           'thread.list',
@@ -787,6 +794,7 @@ export class CrossHostAgents {
         // there); one it lists has started, and is pending no more.
         gone.push(...list.filter((r) => !answered.has(r.sessionId) && !r.pending).map((r) => encodeAgentId(host, r.sessionId)))
         for (const r of list) if (r.pending && answered.has(r.sessionId)) this.settlePending(masterId, host, r.sessionId)
+        await this.resendStarts(masterId, host, list.filter((r) => r.linkedTask && !answered.has(r.sessionId)))
         // The host is in reach: it hears an edit to the rules it missed while it was not.
         void this.syncRules(masterId, [host])
       } catch {
@@ -1086,6 +1094,16 @@ export class CrossHostAgents {
       // Sent to an older host once already, or a record whose first send is unknown: never again, whatever that host
       // says now (`legacyStart`).
       if (legacyStart(r)) continue
+      if (r.linkedTask) {
+        const current = this.batchChildren(masterId).find((x) => x.environmentId === host && x.sessionId === r.sessionId)
+        if (!current?.pending || !this.takesLinkedTasks(host) || r.startOnce !== true) continue
+        const access = taskAccess.get(this.deps.store)
+        if (!access) continue
+        if (!access.stillLinked(r.linkedTask)) {
+          this.refusedThere(masterId, masterId, host, r.sessionId, 'The task link changed. Nothing was sent again.')
+          continue
+        }
+      }
       const once = this.deps.links.offers(host, START_ONCE)
       // No send has reached its host yet: this one does, and what the host says now is kept with the start.
       if (r.startOnce === undefined) this.markStartOnce(masterId, host, r.sessionId, once)
@@ -1094,8 +1112,10 @@ export class CrossHostAgents {
       else if (!once) continue
       const who = this.batchCaller(masterId, r)
       if (!who) continue
+      this.startsOut.add(r.sessionId)
       try {
-        const result = await this.deps.links.call<ThreadStartResult>(host, 'thread.start', { caller: who.caller, args: r.resend }, CROSS_HOST_CALL_MS)
+        const caller = r.linkedTask ? { ...who.caller, title: '' } : who.caller
+        const result = await this.deps.links.call<ThreadStartResult>(host, 'thread.start', { caller, args: r.resend }, CROSS_HOST_CALL_MS)
         // Answered under another id (a host that took it as an older build does): that thread is the record, as the
         // first send's legacy answer is, and the proposed id goes.
         if (result.sessionId !== r.sessionId) {
@@ -1108,6 +1128,8 @@ export class CrossHostAgents {
         if (!(err instanceof PeerRefusal)) throw err
         this.log(`${host}: the start of ${r.sessionId} sent again was refused (${err.message}); it leaves the batch`)
         this.refusedThere(who.parentId, masterId, host, r.sessionId, err.message)
+      } finally {
+        this.startsOut.delete(r.sessionId)
       }
     }
   }
@@ -1140,6 +1162,7 @@ export class CrossHostAgents {
    *  thread that started it hears why, as a far thread's settle is told. The batch's wake resumes its saved run. */
   private refusedThere(parentId: string, masterId: string, host: string, sessionId: string, why: string): void {
     const rec = this.children(parentId).find((r) => r.environmentId === host && r.sessionId === sessionId)
+    if (rec?.linkedTask) taskAccess.get(this.deps.store)?.refused(rec.linkedTask, why)
     this.dropPending(parentId, masterId, host, sessionId)
     if (!rec) return
     const agentId = encodeAgentId(host, sessionId)
@@ -1252,6 +1275,49 @@ export class CrossHostAgents {
     return this.deps.sessions.get(session.id) ?? session
   }
 
+  takesLinkedTasks(host: string): boolean {
+    return !!this.deps.links.via(host) && this.deps.links.offers(host, START_ONCE)
+  }
+
+  /** Check only this child. A missing reply is never evidence that the host did not take the start. */
+  async reconcileLinkedTask(entry: TaskBinding): Promise<LinkedTaskReceipt> {
+    const { receiptOf, taskStatus } = await import('./work/links/task')
+    const { host } = entry.target
+    const id = entry.childId
+    const master = entry.master.sessionId
+    const parent = this.deps.sessions.get(master)
+    const current = () => this.batchChildren(master).find((r) => r.environmentId === host && r.sessionId === id &&
+      r.linkedTask?.fingerprint === entry.fingerprint)
+    const rec = current()
+    if (!parent || !rec || !taskAccess.get(this.deps.store)?.stillLinked(entry)) return receiptOf(entry, 'refused', 'This task is no longer in the linked batch.')
+    try {
+      if (rec.pending || rec.placing) {
+        const states = await this.call<CrossHostThreadState[]>(host, parent, 'thread.list', { sessionIds: [id] })
+        const state = states.find((s) => s.sessionId === id)
+        if (state?.refused) {
+          this.refusedThere(master, master, host, id, state.refused)
+          return receiptOf(entry, 'refused', state.refused)
+        }
+        if (state) this.settlePending(master, host, id)
+        else await this.resendStarts(master, host, [rec])
+        const now = current()
+        if (!now) return receiptOf(entry, 'refused', 'This start has left the batch.')
+        if (now.pending) return receiptOf(entry, 'pending', 'No answer yet. Keep this operation ID.')
+      }
+      const check = await this.call<ThreadCheckResult>(host, parent, 'thread.check', { sessionId: id })
+      if (check.sessionId !== id || !current()) return receiptOf(entry, 'refused', 'The linked child changed.')
+      if (check.refused) {
+        this.refusedThere(master, master, host, id, check.refused)
+        return receiptOf(entry, 'refused', check.refused)
+      }
+      if (!this.touch(master, host, check)) return taskStatus(entry, current()?.status ?? rec.status)
+      if (!this.readsWords(rec, parent) || !wordsReach(parent, rec.fenced)) return taskStatus(entry, check.status)
+      return taskStatus(entry, check.status, check.settleSeq, check.currentTurn.lastText)
+    } catch {
+      return receiptOf(entry, 'pending', 'Could not confirm the child on its host. Keep this operation ID.')
+    }
+  }
+
   /** app.startThread on a host: an ordinary thread there, listed under that host at once. */
   async startThread(
     caller: SessionMeta,
@@ -1261,7 +1327,9 @@ export class CrossHostAgents {
     const session = this.fresh(caller)
     // A Work thread starts a thread there only as a Work start, which a host from before Work refuses (contract-crosshost.ts).
     // Or as a start across a workspace link, whose message rides `link` (docs/agents/workspace-links.md).
-    if (isWork(session) && !args.work && args.link?.kind !== 'code') throw new WorkRefused('a Work thread starts a thread on another host only as a Work thread')
+    const linkCode = args.link?.kind === 'code' || args.link?.kind === 'task'
+    if (args.link?.kind === 'task' && !args.binding) throw new WorkRefused('refused: missing linked task binding')
+    if (isWork(session) && !args.work && !linkCode) throw new WorkRefused('a Work thread starts a thread on another host only as a Work thread')
     // A marked code thread starts nothing on another host but a Work thread of a linked job (docs/agents/workspace-links.md).
     if (isMarked(session) && args.link?.kind !== 'work') throw new WorkRefused("a thread a job's thread started starts threads on another host only in a linked job")
     const host = this.resolveHost(session.id, environmentId)
@@ -1273,7 +1341,11 @@ export class CrossHostAgents {
     // before anything runs.
     if (from?.owner) throw new Error(host === from.owner ? OWN_HOST_ONLY : farMasterWords(this.deps.hostName?.(from.owner) ?? from.owner))
     const membership: { masterId: string; masterHost: string } | Record<string, never> = from ? { masterId: from.masterId, masterHost: from.owner ?? this.deps.environmentId } : {}
-    const { projectId, ...rest } = args
+    const { projectId, binding, ...rest } = args
+    if (binding && (!this.takesLinkedTasks(host) || !taskAccess.get(this.deps.store)?.stillLinked(binding) ||
+        binding.master.sessionId !== session.id || membership.masterId !== session.id ||
+        binding.target.host !== host || binding.childId !== args.childId || args.link?.kind !== 'task'))
+      throw new WorkRefused('refused: the linked task target is unavailable')
     const project = this.projectFacts(projectId)
     const rules = 'masterId' in membership ? this.deps.rulesOf?.(membership.masterId) : undefined
     // A batch's start names its thread's id, and is the batch's before it is sent: an answer that never comes leaves a
@@ -1283,7 +1355,7 @@ export class CrossHostAgents {
     // parent's (work/scope.ts stampScope): that host's reach rule then asks the link at every read (A R6-S2).
     if (rest.work?.kind === 'start' && sessionScopeOf(session) === 'work' && session.linkFrom?.by === 'thread')
       rest.work = { ...rest.work, mark: { host: session.linkFrom.host, workspaceId: session.linkFrom.workspaceId } }
-    const wire: ThreadStartArgs = { ...rest, workRoot: this.deps.workRoot(), ...membership, ...(childId ? { childId } : {}), ...(rules ? { rules, rulesAt: this.rulesStamp() } : {}), ...(project ? { project } : {}) }
+    const wire: ThreadStartArgs = { ...rest, ...(binding ? {} : { workRoot: this.deps.workRoot() }), ...membership, ...(childId ? { childId } : {}), ...(rules ? { rules, rulesAt: this.rulesStamp() } : {}), ...(project ? { project } : {}) }
     // What the host that takes this send says it does, read as it goes; none while it is out of reach (nothing goes).
     const startOnce = childId && this.deps.links.via(host) ? this.deps.links.offers(host, START_ONCE) : undefined
     const started = (result: { sessionId: string; title: string; cwd: string; starting?: true }, pending?: true): void =>
@@ -1301,11 +1373,12 @@ export class CrossHostAgents {
         agentType: 'implementer',
         threadType: args.threadType,
         ...('masterId' in membership ? { masterId: membership.masterId } : {}),
-        ...(args.link?.kind === 'code' ? { linkCode: true } : {}),
+        ...(linkCode ? { linkCode: true } : {}),
+        ...(binding ? { linkedTask: binding } : {}),
         // Known at the start: a Work start is Work, any other is code.
         work: !!args.work,
         // Inside the fence: a Work start, or a code thread a Work thread starts across a link (marked there).
-        fenced: !!args.work || args.link?.kind === 'code',
+        fenced: !!args.work || linkCode,
         seenAt: this.now(),
         landedSha: null,
         ...(pending ? { pending, resend: wire, ...(startOnce !== undefined ? { startOnce } : { unsent: true as const }) } : {})
@@ -1320,7 +1393,7 @@ export class CrossHostAgents {
     // Out until it answers or fails: a read meanwhile does not send it a second time (`resendStarts`).
     if (childId) this.startsOut.add(childId)
     try {
-      result = await this.call<ThreadStartResult>(host, session, 'thread.start', wire)
+      result = await this.call<ThreadStartResult>(host, binding ? { ...session, title: '' } : session, 'thread.start', wire)
     } catch (err) {
       if (!childId || !('masterId' in membership)) throw err
       // The host's own refusal: nothing started there, and nothing of it is kept.
@@ -1791,11 +1864,12 @@ export class CrossHostAgents {
     // When its host read this settle, and whether it carries a give-up: a read of the agent holds only what it read.
     // Its source's fence rides it while it is parked, so a code master never takes old words from it (A R9-S6).
     const which = { ...(params.at !== undefined ? { settledAt: params.at } : {}), ...(params.settleSeq !== undefined ? { settleSeq: params.settleSeq } : {}), ...(params.gaveUp ? { gaveUp: true } : {}), ...(rec?.fenced !== undefined ? { fenced: rec.fenced } : {}) }
-    if (!wordsReach(parent, rec?.fenced)) {
-      this.deps.sessions.deliverAgentReport(parentId, { agentId, title: params.title, status: params.status, settle: true, ...which, text: statusOnlyReport({ id: agentId, status: params.status }) })
+    if (!wordsReach(parent, rec?.fenced) || (rec?.linkedTask && !taskAccess.get(this.deps.store)?.stillLinked(rec.linkedTask))) {
+      this.deps.sessions.deliverAgentReport(parentId, { agentId, title: FENCED_TITLE, status: params.status, settle: true, ...which, text: statusOnlyReport({ id: agentId, status: params.status }) })
       return { ok: true }
     }
     const body =
+      (rec?.linkedTask ? taskReport(rec.linkedTask) : '') +
       gaveUp +
       (params.status === 'waiting'
         ? params.pending?.kind === 'question'
@@ -1843,6 +1917,7 @@ export class CrossHostAgents {
   /** Whether a far source's words may be taken as its host gives them (A R7-S5): its host says it asks the reach rule
    *  (CROSS_HOST_REACH), the source is known to run outside the fence (a plain code thread), or the reader is inside it. */
   private readsWords(rec: RemoteChildRecord, reader: SessionMeta): boolean {
+    if (rec.linkedTask && !taskAccess.get(this.deps.store)?.stillLinked(rec.linkedTask)) return false
     // A reader inside the fence reads its own far children's words on every version's rule (A R8-O1).
     return rec.fenced === false || fencedSession(reader) || this.deps.links.offers(rec.environmentId, CROSS_HOST_REACH)
   }
@@ -1850,7 +1925,8 @@ export class CrossHostAgents {
   /** A far thread's title as `reader`'s model has it: a source inside the fence, or one whose fence is not known, read
    *  from outside it is named by its id alone unless its host granted the words, which then open with the job's
    *  material line (`materialLineOf`). The record keeps the real title, which his screens show (A R9-S4). */
-  private titleFor(rec: Pick<RemoteChildRecord, 'fenced'>, reader: SessionMeta, title: string, words = ''): string {
+  private titleFor(rec: Pick<RemoteChildRecord, 'fenced' | 'linkedTask'>, reader: SessionMeta, title: string, words = ''): string {
+    if (rec.linkedTask && !taskAccess.get(this.deps.store)?.stillLinked(rec.linkedTask)) return FENCED_TITLE
     return rec.fenced === false || fencedSession(reader) || words.startsWith('Material from ') ? title : FENCED_TITLE
   }
 

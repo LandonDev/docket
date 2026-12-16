@@ -1,3 +1,4 @@
+import type { TaskBinding } from './task'
 import type { DatabaseSync } from 'node:sqlite'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 
@@ -42,3 +43,12 @@ export function allLinks(db: DatabaseSync): WorkspaceLink[] {
     return []
   }
 }
+
+/** The Work mount binds these reads to the job's database. The host can check a report or a pending
+ *  start synchronously without loading the Work mount at boot. */
+export const taskAccess = new WeakMap<object, {
+  stillLinked(entry: TaskBinding): boolean
+  refused(entry: TaskBinding, reason: string): void
+  local(id: string): TaskBinding | undefined
+  firstReport(id: string, seq?: number): boolean
+}>()

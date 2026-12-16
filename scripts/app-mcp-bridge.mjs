@@ -1266,6 +1266,20 @@ function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, 
     ...(addons ? ADDON_CALL_TOOLS : []),
     ...(macToken ? [...mac, ...MAC_JOB_TOOLS] : [])
   ]
+  if (work && master && linked) {
+    const at = tools.findIndex((t) => t.name === 'app_start_thread')
+    if (at !== -1) {
+      const tool = tools[at]
+      const linkedTask = {
+        type: 'object',
+        description: 'One Docket Work master only. Use the chosen workspace and host. Repeat the same operation to check it.',
+        properties: { oneDocket: { type: 'boolean', enum: [true] }, operationId: { type: 'string' }, taskId: { type: 'string' } },
+        required: ['oneDocket', 'operationId', 'taskId'],
+        additionalProperties: false
+      }
+      tools[at] = { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, linkedTask } } }
+    }
+  }
   if (marked) return tools.filter((t) => !MARKED_HIDDEN.has(t.name))
   return work ? tools.filter((t) => !workHides(t.name, master)) : tools
 }
@@ -1490,7 +1504,7 @@ export function bridgeFor(env, send) {
   }
 
   async function callTool(name, args, id) {
-    const refused = (list.work && workHides(name, list.master) ? `refused: ${name} is not a Work thread's tool` : null) ?? argumentRefusal(name, args)
+    const refused = (list.work && workHides(name, list.master) ? `refused: ${name} is not a Work thread's tool` : null) ?? argumentRefusal(name, args, name === 'app_start_thread' ? listFor(list) : ALL_LISTED)
     if (refused) return { content: [{ type: 'text', text: refused }], isError: true }
     if (name === 'update_plan') return { content: [{ type: 'text', text: 'task list updated' }] }
     // A question holds until he answers (no client deadline); a cancelled call withdraws its card (app.askCancel).

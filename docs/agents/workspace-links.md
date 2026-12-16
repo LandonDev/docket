@@ -87,6 +87,49 @@ code→Work start rides `work: {kind: 'start'}` beside `link: {kind: 'work', job
 its own rows (crossHostThreads.ts `startLinkedCode`, `startWork`). A host that is away: "refused: <host> is offline;
 nothing was started. Retry when it is back."
 
+### One Docket task handoffs
+
+Only an enabled caller should pass `linkedTask` to `app_start_thread`. The layout switch lives on the device.
+The host takes the explicit opt-in on the call and checks access itself. Without that field the tool keeps its
+usual behavior. Opening a task or picking a repository sends nothing. The person's own draft still uses
+`CodeThreadDialog`, `workStartPort` and `fromJob`. A failed master start never opens that draft.
+
+A Work master can name a task in its job. Show the chosen host, repository and project before sending.
+Use the native IDs from `app_linked_workspaces` and the destination's project ID. Omit `environmentId` for
+this host and `projectId` for the workspace alone. Use a new operation ID for each deliberate start.
+
+```ts
+{
+  linkedTask: { oneDocket: true, operationId, taskId },
+  workspaceId, environmentId, projectId,
+  threadType, provider, model, reasoning, firstMessage
+}
+```
+
+- `work/links/task.ts` checks the current master, its job's own link row and the task's sector through
+  `tasks:get` on the job host. A sector alone grants no repository access. The tool takes a text brief of
+  up to 200,000 characters and an optional title of up to 300. It rejects plan files, seeds, host aliases,
+  automatic placement and remote `after`. Local `after` still names a sibling. Send only selected material.
+  The guard rejects absolute paths and common credential forms. It cannot detect every secret in prose.
+- The job host saves the operation, grant, master, child and request hash before dispatch. A repeat with the
+  same arguments reads the receipt. Changed inputs fail. Across hosts the batch keeps the brief and child ID.
+  `thread.start` carries `link.kind = 'task'` with an empty outer message. Older hosts reject that kind.
+  The destination checks the job host's current grant and its own project, then calls `startWith` with the
+  task chip. LifeOS links the child through the same `onAbout` path as other task threads.
+- An unanswered call stays pending. The batch reads the target before retrying. Only a host that advertised
+  `START_ONCE` on the first send and still offers it can receive the same start again. If Work loads late
+  or the job host cannot confirm a grant, the destination keeps the brief for the next check. Unlinking and
+  linking again creates a different grant.
+- The receipt names the operation, task, master and child. Its state is `pending`, `starting`, `running`,
+  `settled` or `refused`. The child host and session ID open the original thread. An allowed result names
+  its source sequence and carries reply text as material. Master reports use the child and source sequence
+  to drop repeats. A reader with status access alone gets no title or reply.
+- Landing still checks the child's worktree, branch, commit, access and batch rules. No step approves mail,
+  completes the task or changes an Outbox hold. A reply stays a draft until the person approves it.
+
+`work/hosts.test.ts` covers both host directions, lost calls, boot order, revocation and repeat reports.
+`work/links/landing.test.ts` checks a real local merge with a held mail on the same database.
+
 ## The fence on a marked thread
 
 `fencedSession` (src/shared/work/ids.ts) is true for a Work thread and a marked code thread. Every check that keeps a

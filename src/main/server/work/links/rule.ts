@@ -1,3 +1,4 @@
+import type { TaskBinding } from './task'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 
 /**
@@ -115,3 +116,20 @@ export const markedLandsOwnBranch = (assigned: string, own: string | null, asked
 /** A marked thread's landing pushes its own commits, never his: a project branch ahead of origin waits for him. */
 export const markedUnpushedWords = (target: string, ahead: number): string =>
   `refused: ${target} holds ${ahead} commit${ahead === 1 ? '' : 's'} that origin does not have, and they are not this thread's to push. Say in your reply that the branch is ready; it lands once he has pushed ${target}.`
+
+export const taskChip = (id: string) => ({
+  kind: 'task' as const, label: 'Task', ref: { at: 'lifeos' as const, table: 'tasks' as const, id }
+})
+
+// Text only. No chip excerpts, file references, host folders or implicit context expansion.
+export function briefAllowed(text: string, title = ''): boolean {
+  if (!text.trim() || text.length > 200_000 || title.length > 300) return false
+  const selected = text + '\n' + title
+  const file = /(?:^|[\s("'=`])@?(?:file:\/\/|~\/|[A-Z]:[\\/]|\\\\|\/[^\s/]|\.temp-code\/)/im
+  const credential = /-----BEGIN [^\n]*PRIVATE KEY-----|\b(?:bearer\s+\S+|(?:password|api[_-]?key|access[_-]?token|secret)\s*[:=]\s*\S+|sk-[\w-]{16,}|gh[pousr]_[\w]{16,})/i
+  return !selected.includes('\0') && !file.test(selected) && !credential.test(selected)
+}
+
+export function taskReport(entry: TaskBinding): string {
+  return 'Work task ' + entry.task.taskId + ' (operation ' + entry.task.operationId + ').\n'
+}
