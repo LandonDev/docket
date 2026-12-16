@@ -79,7 +79,7 @@ export function usePlaces(catalog?: CatalogSnapshot) {
     : page && target
       ? { ...context, kind: "page", page, target }
       : thread
-        ? { ...context, kind: "thread", thread, target: target && { ...target, projectId: session?.projectId } }
+        ? { ...context, kind: "thread", thread, target: target && session?.projectId !== undefined ? { ...target, projectId: session.projectId } : target }
         : target
           ? { ...context, kind: "workspace", target }
           : { version: 1, kind: "chats", scope: cwd === WORK_CHATS ? "work" : "global", target: null };

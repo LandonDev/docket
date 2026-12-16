@@ -27,7 +27,6 @@ import {
   RUNTIME_MODES,
   newSession,
   newThreadAccess,
-  withNewThreadModel,
   type HarnessId,
   type RuntimeMode,
   type Session,
@@ -309,16 +308,14 @@ function dropUnsentDrafts(
   // one (its text comes back), else the stub on screen, now its record.
   if (kept && active) {
     const record = projectDrafts.get(projectDrafts.keyOfDraft(kept.id) ?? drafts.keyOf(kept))!;
-    // The stub knows no pick: the record's comes back with it, and a model it never picked is his defaults as they are now.
-    const draft =
-      record.id === kept.id
-        ? withNewThreadModel({
-            ...kept,
-            ...(record.scope === "work" ? { scope: "work" as const } : {}),
-            ...(record.accessPicked ? { runtimeMode: record.runtimeMode, accessPicked: true as const } : {}),
-            ...(record.modelPicked ? { modelPicked: true as const } : {}),
-          })
-        : sessionFromDraft(record, null);
+    // Rebuild all choices before the draft writer starts. Only the
+    // matching tab knows its checkout and provider session.
+    const draft = sessionFromDraft(record, null);
+    if (record.id === kept.id && record.environmentId === kept.environmentId && record.cwd === kept.cwd) {
+      if (kept.branch) draft.branch = kept.branch;
+      if (kept.worktreeCwd) draft.worktreeCwd = kept.worktreeCwd;
+      if (kept.providerSessionId) draft.providerSessionId = kept.providerSessionId;
+    }
     sessions.set(draft.id, draft);
     shownId = draft.id;
     if (draft.id !== kept.id) {

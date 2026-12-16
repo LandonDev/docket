@@ -21,7 +21,7 @@ import { Tasks } from "../../work/tasks/TasksView";
 import * as native from "../navigation/native";
 import { openNative, loadThreadOwner, hostOf, provisional } from "../navigation/native";
 import { usePlaces } from "../navigation/usePlaces";
-import { refKey } from "../navigation/routes";
+import { refKey, validRoute } from "../navigation/routes";
 import { foreignWorkPane } from "../switch/workPane";
 import { EmptyWorkPane } from "./Mount";
 import Frame, { canEscape } from "./Frame";
@@ -828,6 +828,18 @@ it("accepts a normalized editor folder but requires a host when the same path is
   expect(localEditor(state.tabs[0]!, work, copies)).toBe(true);
 });
 
+it.each([undefined, null, "project"])("round-trips a native thread route with project ID %s", projectId => {
+  const session = { ...newSession("box", "codex", job.path, undefined, undefined, { workspaceId: job.id }), projectId };
+  const tab = newTab(session.id);
+  sessionStore.mutate([session]);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  const { route } = renderHook(() => usePlaces()).result.current;
+  expect(route.kind).toBe("thread");
+  expect(validRoute(route)).toBe(true);
+  expect(JSON.parse(JSON.stringify(route))).toEqual(route);
+  if (route.kind === "thread") expect(route.target).toStrictEqual(projectId === undefined ? target : { ...target, projectId });
+});
+
 it.each([true, false])("keeps the active composer when filing into another job with its own draft (frame %s)", async enabled => {
   const { setEnabled } = await import("../switch");
   const { draftPicks, projectDrafts } = await import("../../lib/projectDrafts");
@@ -835,7 +847,9 @@ it.each([true, false])("keeps the active composer when filing into another job w
   setEnabled(enabled);
   const source = { ...job, id: "source", path: "/source", name: "Source" };
   workspaceStore.hydrate([{ environmentId: "box", workspaces: [source, job], projects: [] }]);
-  const draft = { ...newSession("box", "codex", source.path, undefined, undefined, { workspaceId: source.id }), id: "moving" };
+  const { collectWorkspaceSnapshot, hydrateWorkspaceSnapshot } = await import("../../lib/workspaceSnapshot");
+  const picks = { draftTitle: "Typed title", draftMaster: true, threadType: "chat" as const, threadRules: { instructions: "Keep notes" } };
+  const draft = { ...newSession("box", "codex", source.path, undefined, undefined, { workspaceId: source.id }), id: "moving", ...picks };
   const other = { ...draft, cwd: job.path, workspaceId: job.id, id: "other" };
   const tab = newTab(draft.id);
   sessionStore.mutate([draft, other]);
@@ -843,7 +857,7 @@ it.each([true, false])("keeps the active composer when filing into another job w
   workspaceTabsStore.setState(initialWorkspaceTabsState([tab, newTab(other.id)], tab.id), true);
   projectDrafts.put("loose:source", { ...draftPicks(draft), segments: [{ text: "moving" }], attachments: [] });
   projectDrafts.put("loose:job", { ...draftPicks(other), segments: [{ text: "already here" }], attachments: [] });
-  const stop = installProjectDraftWriter();
+  let stop = installProjectDraftWriter();
   const changes = vi.fn();
   const off = workspaceTabsStore.subscribe(s => s.activeTabId, changes);
   try {
@@ -854,6 +868,19 @@ it.each([true, false])("keeps the active composer when filing into another job w
     expect(projectStore.getState().projectCwd).toBe(job.path);
     expect(sessionStore.get(draft.id)?.workspaceId).toBe(job.id);
     expect(projectDrafts.get("loose:job#draft:moving")).toMatchObject({ id: draft.id, workspaceId: job.id, segments: [{ text: "moving" }] });
+    expect(projectDrafts.get("loose:job")?.segments).toEqual([{ text: "already here" }]);
+
+    const tabs = workspaceTabsStore.getState().tabs;
+    const saved = collectWorkspaceSnapshot(tabs, sessionStore.getSnapshot(), tab.id, job.path);
+    const restored = hydrateWorkspaceSnapshot(saved, new Map(), undefined, { keyOf: s => "loose:" + s.workspaceId })!;
+    stop();
+    sessionStore.reset();
+    sessionStore.mutate(restored.sessions);
+    stop = installProjectDraftWriter();
+    expect(projectDrafts.get("loose:job#draft:moving")).toMatchObject({
+      title: picks.draftTitle, master: true, threadRules: picks.threadRules, segments: [{ text: "moving" }],
+    });
+    expect(sessionStore.get(draft.id)).toMatchObject(picks);
     expect(projectDrafts.get("loose:job")?.segments).toEqual([{ text: "already here" }]);
   } finally {
     off();

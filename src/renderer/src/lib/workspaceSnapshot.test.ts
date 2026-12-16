@@ -533,6 +533,16 @@ describe("restoring unsent drafts", () => {
     expect(projectDrafts.get(dockDraftKey("w1/tab1"))!.segments).toEqual([{ text: "about this file" }]);
   });
 
+  it("restores the active draft's type, rules and title alongside its checkout", () => {
+    const picks = { threadType: "planning" as const, threadRules: { instructions: "Plan only" }, draftTitle: "Milestones" };
+    const active = draft("plan", "p1", { ...picks, branch: "feature", worktreeCwd: "/checkout" });
+    projectDrafts.put("p1", { ...draftPicks(active), segments: [], attachments: [] });
+    const tab = newTab(active.id);
+    const snapshot = collectWorkspaceSnapshot([tab], [active], tab.id, active.cwd);
+    const restored = hydrateWorkspaceSnapshot(snapshot, new Map(), undefined, drafts);
+    expect(restored?.sessions[0]).toMatchObject({ ...picks, branch: "feature", worktreeCwd: "/checkout" });
+  });
+
   it("the draft on screen keeps the access he picked on it: the stub knows no pick, its record does", () => {
     const picked = draft("d", "p1", { runtimeMode: "supervised", accessPicked: true });
     // The draft writer (stores/subscriptions.ts) has filed its picks as he made them.
