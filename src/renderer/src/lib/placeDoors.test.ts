@@ -16,14 +16,16 @@ describe("the doors to a place", () => {
     const door = body("onSelectProject");
     // The choice is claimed at the press; the writes, and a page's own view after them, land inside the one picture.
     const press = door.indexOf("const mine = choose();");
-    const commit = door.indexOf("changePlace(placeKind(normalizeProjectPath(path), workspaceStore.getSnapshot()), () => {");
+    const commit = door.indexOf("changePlace(placeKind(normalizeProjectPath(path), catalog), () => {");
     const guard = door.indexOf('if (oneDocket && !stillChosen(mine, null, "")) return;');
     const direct = door.indexOf("if (oneDocket && after) return enterWorkPage(path, after, openLanding);");
     const rail = door.indexOf("enterProject(path, oneDocket ? mine : undefined);");
     expect(press).toBeGreaterThan(-1);
     expect(commit).toBeGreaterThan(press);
     expect(guard).toBeGreaterThan(commit);
-    expect(direct).toBeGreaterThan(guard);
+    const owner = door.indexOf("if (selected && !currentCopy(selected, workspaceStore.getSnapshot())) return;");
+    expect(owner).toBeGreaterThan(guard);
+    expect(direct).toBeGreaterThan(owner);
     expect(rail).toBeGreaterThan(direct);
     expect(door.indexOf("after?.();")).toBeGreaterThan(rail);
     expect(app).toContain("workEnterPort.set(onSelectProject)");
@@ -45,25 +47,22 @@ describe("the doors to a place", () => {
 
   it("wraps a thread opened in another kind's place, seen or not, its view and page closing inside", () => {
     const door = body("onSelectHistorySession");
-    const seen = door.indexOf("changePlace(kindOfSession(held), () => {");
-    expect(seen).toBeGreaterThan(-1);
-    const seenCommit = door.slice(seen, door.indexOf("});", seen));
-    const seenGuard = seenCommit.indexOf('if (mine !== null && !stillChosen(mine, null, "")) return;');
-    expect(seenGuard).toBeGreaterThan(-1);
-    expect(seenCommit.indexOf("focusOpenSession(sessionId, o);")).toBeGreaterThan(seenGuard);
-    const last = door.lastIndexOf("changePlace(kindOfSession(session), () => {");
+    // Held and cold threads use the same guard at the actual theme commit.
+    expect(door).toContain('if (mine !== null && !stillChosen(mine, null, "")) return false;');
+    expect(door).toContain('if (owner && !owner()) throw new Error("Thread owner changed");');
+    expect(door).toContain("const run = () => { if (current()) show(); };");
+    expect(door).toContain("if (!owner) return changePlace(kindOfSession(target), run);");
+    const deferred = door.indexOf("changePlace(kindOfSession(target), () => {");
+    expect(deferred).toBeGreaterThan(-1);
+    const run = door.indexOf("run();", deferred);
+    expect(run).toBeGreaterThan(deferred);
+    expect(door.indexOf("resolve();", deferred)).toBeGreaterThan(run);
+    expect(door).toContain("return commit(held, () => focusOpenSession(sessionId, o));");
+    const last = door.indexOf("return commit(session, () => {");
     expect(last).toBeGreaterThan(-1);
-    expect(door.indexOf("takePane();", last)).toBeGreaterThan(last);
-    // The commit may come a frame later: it checks his choice and an existing tab again before it writes.
-    const commit = door.slice(last);
-    const take = commit.indexOf("takePane();");
-    const chosen = commit.indexOf('if (mine !== null && !stillChosen(mine, null, "")) return;');
-    const open = commit.indexOf("if (focusOpenSession(sessionId, o)) return;");
-    // Each guard is there (an absent one reads -1 and would pass a bare order check), and before the writes.
-    expect(chosen).toBeGreaterThan(-1);
-    expect(open).toBeGreaterThan(-1);
-    expect(chosen).toBeLessThan(take);
-    expect(open).toBeLessThan(take);
+    const open = door.indexOf("if (focusOpenSession(sessionId, o)) return;", last);
+    expect(open).toBeGreaterThan(last);
+    expect(door.indexOf("takePane();", last)).toBeGreaterThan(open);
   });
 });
 

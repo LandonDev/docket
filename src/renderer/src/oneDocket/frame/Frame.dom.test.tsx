@@ -32,7 +32,6 @@ const target = { host: "box", workspaceId: "job" };
 const job = { id: "job", path: "/job", name: "Operations", kind: "work", sector: "purdue", git: false, createdAt: 1 };
 const repo = { id: "repo", path: "/repo", name: "Repository", git: true, createdAt: 2 };
 const actions = {
-  enter: vi.fn(),
   restore: vi.fn(),
   thread: vi.fn(async () => {}),
   activateTab: vi.fn(),
@@ -126,7 +125,7 @@ it("guards the native target, scopes and exact anchor", () => {
   const last = () => ({ ...target, threadId: "linked" });
   const route = { version: 1, kind: "workspace", target } as const;
   openNative(route, actions, null, last);
-  expect(actions.thread).toHaveBeenCalledWith("linked");
+  expect(actions.thread).toHaveBeenCalledWith("linked", undefined, undefined, expect.objectContaining({ id: job.id }));
   openNative({ version: 1, kind: "thread", thread, anchor: 23 }, actions, null, last);
   expect(actions.thread).toHaveBeenLastCalledWith("linked", 23);
   expect(openNative({ version: 1, kind: "thread", thread: { ...thread, host: "mac" } }, actions, null, last)).toBeTruthy();
@@ -142,7 +141,7 @@ it("guards the native target, scopes and exact anchor", () => {
     null,
     last,
   );
-  expect(actions.draft).toHaveBeenCalledWith(null);
+  expect(actions.draft).toHaveBeenCalledWith({ environmentId: "box", workspaceId: repo.id, projectId: null, cwd: repo.path });
 });
 
 it("keeps a failed destination through Retry, then opens that exact workspace", async () => {
@@ -152,13 +151,13 @@ it("keeps a failed destination through Retry, then opens that exact workspace", 
   const frame = render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /Operations on Box/ }));
   expect(screen.getByRole("alert").textContent).toContain("offline");
-  expect(actions.enter).not.toHaveBeenCalled();
+  expect(actions.thread).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(retry).toHaveBeenCalledWith("box");
   vi.mocked(registry.statusOf).mockReturnValue(online);
   vi.mocked(registry.statuses).mockReturnValue(new Map([["box", online]]));
   frame.rerender(<Frame {...props} />);
-  await waitFor(() => expect(actions.enter).toHaveBeenCalledWith("/job"));
+  await waitFor(() => expect(actions.thread).toHaveBeenCalledWith("linked", undefined, expect.any(Number), expect.objectContaining({ id: job.id })));
 });
 
 it("supports keyboard workspace navigation, Space preview and instant full open with focus return", async () => {
@@ -179,7 +178,7 @@ it("supports keyboard workspace navigation, Space preview and instant full open 
   await act(async () => {
     fireEvent.click(row);
   });
-  expect(actions.thread).toHaveBeenCalledWith("linked", undefined, expect.any(Number));
+  expect(actions.thread).toHaveBeenCalledWith("linked", undefined, expect.any(Number), undefined);
   expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Back to Overview" }));
   expect(document.activeElement).toBe(row);
@@ -231,7 +230,7 @@ it("hides locally archived workspaces until the native rail restores them", asyn
   act(() => project.setRecents(archiveProject(repo.path)));
   expect(row()).toBeNull();
   expect(loadArchivedProjects().map(item => item.path)).toContain(repo.path);
-  expect(actions.enter).not.toHaveBeenCalled();
+  expect(actions.thread).not.toHaveBeenCalled();
   act(() => project.setRecents(rememberProject(repo.path)));
   expect(row()).toBeTruthy();
 });
@@ -253,7 +252,7 @@ it("drops a pending workspace change when the frame unmounts on switch-off", () 
   expect(placeState.pending).toBeTruthy();
   frame.unmount();
   placeState.pending?.();
-  expect(actions.enter).not.toHaveBeenCalled();
+  expect(actions.draft).not.toHaveBeenCalled();
 });
 
 it("gives the selected workspace name room before shrinking its neighbors", () => {
@@ -344,11 +343,11 @@ it("keeps a delayed page and an ordinary workspace on the selected host and repo
   expect(workViewNow()).toBeNull();
   vi.mocked(registry.statusOf).mockReturnValue(online);
   open();
-  expect(actions.enter).not.toHaveBeenCalled();
+  expect(actions.thread).not.toHaveBeenCalled();
   vi.mocked(registry.statusOf).mockReturnValue({ ...online, transport: "offline" });
   act(() => commit());
   expect(screen.getByRole("alert").textContent).toContain("offline");
-  expect(actions.enter).not.toHaveBeenCalled();
+  expect(actions.thread).not.toHaveBeenCalled();
   expect(projectStore.getState().projectCwd).toBe(repo.path);
 });
 
@@ -357,7 +356,7 @@ it("keeps a selected linked checkout on its own host, including when the optiona
   const route = { version: 1, kind: "workspace", target: { ...target, workspaceId: "repo" } } as const;
   const other = { resolveTarget: () => ({ status: "ready", ...route.target, environmentId: "mac" }) };
   expect(openNative(route, actions, null, () => undefined, other as never)).toBeTruthy();
-  expect(actions.enter).not.toHaveBeenCalled();
+  expect(actions.thread).not.toHaveBeenCalled();
   expect(actions.draft).not.toHaveBeenCalled();
   const broken = {
     resolveTarget: () => {
@@ -365,8 +364,8 @@ it("keeps a selected linked checkout on its own host, including when the optiona
     },
   };
   expect(openNative(route, actions, null, () => undefined, broken as never)).toBeNull();
-  expect(actions.draft).toHaveBeenCalledWith(null);
-  expect(actions.enter).not.toHaveBeenCalled();
+  expect(actions.draft).toHaveBeenCalledWith({ environmentId: "box", workspaceId: repo.id, projectId: null, cwd: repo.path });
+  expect(actions.thread).not.toHaveBeenCalled();
 });
 
 it("checks a cold thread against the named computer and leaves provisional hosts out of saved places", async () => {
@@ -385,7 +384,7 @@ it("respects missing copies, permits a verified native copy on older hosts and r
   const route = { version: 1, kind: "workspace", target } as const;
   const provider = (status: string) => ({ resolveTarget: () => ({ status }) }) as never;
   expect(openNative(route, actions, null, () => undefined, provider("missing"))).toBeTruthy();
-  expect(actions.enter).not.toHaveBeenCalled();
+  expect(actions.thread).not.toHaveBeenCalled();
   expect(openNative(route, actions, null, () => undefined, provider("unsupported"))).toBeNull();
   workspaceStore.hydrate([
     { environmentId: "box", workspaces: [job], projects: [] },
@@ -433,7 +432,7 @@ it("never borrows a linked draft from the other connected project copy", async (
   expect(actions.draft).not.toHaveBeenCalled();
   draft.mockReturnValue(undefined);
   expect(openNative(route, actions, null, () => undefined)).toBeNull();
-  expect(actions.draft).toHaveBeenCalledWith("code");
+  expect(actions.draft).toHaveBeenCalledWith({ environmentId: "box", workspaceId: repo.id, projectId: "code", cwd: repo.path });
 });
 
 it("returns to the remembered project draft when no live thread remains on a linked copy", async () => {
@@ -443,7 +442,7 @@ it("returns to the remembered project draft when no live thread remains on a lin
   vi.spyOn(projectDrafts, "get").mockReturnValue({ id: "unsent", environmentId: "box", workspaceId: repo.id, projectId: "p" } as never);
   const copy = { host: "box", workspaceId: repo.id };
   expect(openNative({ version: 1, kind: "workspace", target: copy }, actions, null, () => ({ ...copy, projectId: "p" }))).toBeNull();
-  expect(actions.draft).toHaveBeenCalledWith("p");
+  expect(actions.draft).toHaveBeenCalledWith({ environmentId: "box", workspaceId: repo.id, projectId: "p", cwd: repo.path });
 });
 
 it("keeps the environment for an offline thread whose metadata has not loaded", () => {
@@ -615,12 +614,12 @@ it("keeps the selected linked computer for a thread and the following workspace 
   places.unmount();
   const remembered = () => ({ ...copy, threadId: local.id });
   expect(openNative({ version: 1, kind: "workspace", target: copy }, actions, null, remembered)).toBeNull();
-  expect(actions.thread).toHaveBeenCalledWith(local.id);
+  expect(actions.thread).toHaveBeenCalledWith(local.id, undefined, undefined, expect.objectContaining({ id: b.id }));
   expect(projectStore.getState().projectCwd).toBe(b.path);
   expect(
     openNative({ version: 1, kind: "chats", scope: "workspace", target: { ...copy, projectId: null } }, actions, null, remembered),
   ).toBeNull();
-  expect(actions.draft).toHaveBeenCalledWith(null);
+  expect(actions.draft).toHaveBeenCalledWith({ environmentId: "mac", workspaceId: b.id, projectId: null, cwd: b.path });
   expect(projectStore.getState().projectCwd).toBe(b.path);
 });
 
@@ -637,7 +636,7 @@ it("cancels a retry when compact Activity takes over", () => {
   vi.mocked(registry.statusOf).mockReturnValue(online);
   vi.mocked(registry.statuses).mockReturnValue(new Map([["box", online]]));
   frame.rerender(<Frame {...props} navigationOpen />);
-  expect(actions.enter).not.toHaveBeenCalled();
+  expect(actions.thread).not.toHaveBeenCalled();
 });
 
 it("returns focus to the workspace when dismissing an offline alert", () => {
@@ -722,7 +721,7 @@ it("ignores reconnect if a newer native choice is still awaiting its own commit"
   vi.mocked(registry.statuses).mockReturnValue(new Map([["box", online]]));
   frame.rerender(<Frame {...props} />);
   expect(stillChosen(active, null, "")).toBe(true);
-  expect(actions.enter).not.toHaveBeenCalled();
+  expect(actions.thread).not.toHaveBeenCalled();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -822,7 +821,7 @@ it("retries a cached local workspace after hello gives its link a permanent host
   vi.mocked(registry.statusOf).mockReturnValue(online);
   vi.mocked(registry.statuses).mockReturnValue(new Map([["local", online]]));
   frame.rerender(<Frame {...props} />);
-  expect(actions.enter).toHaveBeenCalledWith(repo.path);
+  expect(actions.draft).toHaveBeenCalledWith({ environmentId: "local", workspaceId: repo.id, projectId: null, cwd: repo.path });
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -837,7 +836,7 @@ it("revalidates a provisional target on that link only, including a catalog refu
   workspaceStore.hydrate([{ environmentId: "local", workspaces: [repo], projects: [] }]);
   expect(openNative(route, actions, null, () => undefined, { resolveTarget } as never)).toBeTruthy();
   expect(resolveTarget).toHaveBeenCalledWith({ ...cold, host: "box" });
-  expect(actions.enter).not.toHaveBeenCalled();
+  expect(actions.thread).not.toHaveBeenCalled();
 });
 
 it("restores the rail's saved thread behind its page without starting a draft or borrowing a different thread", () => {
@@ -1241,4 +1240,163 @@ it("uses only the saved thread of the chosen computer on a cold page return", ()
   expect(openNative(route, actions, null, last)).toBeNull();
   expect(actions.restore).toHaveBeenCalledOnce();
   expect(foreignWorkPane(job.path, wrong, workspaceStore.getSnapshot())).toBe(true);
+});
+
+it.each(["box", "mac"])("keeps ordinary Work and Code landings on the first same-path copy (%s)", async first => {
+  const other = first === "box" ? "mac" : "box";
+  setWorkOn("mac", true);
+  for (const source of [repo, job]) {
+    const path = source.path;
+    const rows = [first, other].map(environmentId => ({
+      environmentId, projects: [], workspaces: [{ ...source, id: environmentId, path: environmentId === first ? path : path + "/" }],
+    }));
+    workspaceStore.reset();
+    workspaceStore.hydrate(rows);
+    const meta = sessionStore.metaOf("linked")!;
+    const candidates = [first, other].map((environmentId, i) => ({
+      ...meta, id: environmentId + "-thread", environmentId, workspaceId: environmentId, cwd: path, updatedAt: 1000 + i,
+    }));
+    const list = vi.spyOn(sessionStore, "metas").mockReturnValue(candidates);
+    const opened: string[] = [];
+    const ports = {
+      ...actions,
+      thread: async (id: string) => { opened.push(id); },
+    };
+    const route = (host: string) => ({ version: 1, kind: "workspace", target: { host, workspaceId: host } } as const);
+    expect(openNative(route(other), ports, null, () => undefined)?.reason).toContain("share this folder path");
+    expect(opened).toEqual([]);
+    expect(openNative(route(first), ports, null, () => undefined)).toBeNull();
+    expect(opened).toEqual([first + "-thread"]);
+    list.mockRestore();
+  }
+});
+
+it.each(["box", "mac"])("uses the exact copy for a fresh draft when only the other computer has a thread (%s)", first => {
+  const other = first === "box" ? "mac" : "box";
+  workspaceStore.reset();
+  workspaceStore.hydrate([first, other].map(environmentId => ({
+    environmentId, workspaces: [{ ...repo, id: environmentId }], projects: [],
+  })));
+  vi.spyOn(sessionStore, "metas").mockReturnValue([
+    { ...sessionStore.metaOf("linked")!, environmentId: other, workspaceId: other, cwd: repo.path },
+  ]);
+  const copy = { host: first, workspaceId: first };
+  expect(openNative({ version: 1, kind: "workspace", target: copy }, actions, null, () => ({ ...copy, threadId: "linked" }))).toBeNull();
+  expect(actions.thread).not.toHaveBeenCalled();
+  expect(actions.draft).toHaveBeenCalledWith({ environmentId: first, workspaceId: first, projectId: null, cwd: repo.path });
+});
+
+it.each(["Search", "Settings", "Inbox", "Files", "Today", "refresh"])(
+  "honors a newer native destination during a delayed workspace open (%s)",
+  async next => {
+    const { setEnabled } = await import("../switch");
+    const { shellStore } = await import("../../stores/shell");
+    setEnabled(true);
+    project.setProjectCwd(repo.path);
+    vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
+    render(<Frame {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: /Operations on/ }));
+    expect(placeState.pending).toBeTruthy();
+    act(() => {
+      if (next === "Search") shell.openSearchView();
+      if (next === "Settings") shell.openSettings();
+      if (next === "Inbox") shell.openInbox();
+      if (next === "Files") shell.openFilePicker();
+      if (next === "Today") shell.openWorkPlace("today");
+      if (next === "refresh") workspaceStore.hydrate([{ environmentId: "box", workspaces: [job, repo], projects: [] }]);
+    });
+    act(() => { placeState.pending?.(); });
+    if (next === "refresh") expect(actions.draft.mock.calls.length + actions.thread.mock.calls.length).toBe(1);
+    else {
+      expect(actions.thread).not.toHaveBeenCalled();
+      expect(actions.draft).not.toHaveBeenCalled();
+      expect(projectStore.getState().projectCwd).toBe(repo.path);
+      if (next === "Search") expect(shellStore.getState().searchViewOpen).toBe(true);
+    }
+  },
+);
+
+it("uses only the chosen workspace's folder project, even with matching foreign paths and linked aliases", () => {
+  const local = { ...repo, linkId: "pair" };
+  const copy = { ...local, id: "copy", path: "/other" };
+  const folder = { id: "folder", workspaceId: repo.id, cwd: repo.path + "/", name: "Folder" };
+  workspaceStore.reset();
+  workspaceStore.hydrate([
+    { environmentId: "mac", workspaces: [copy], projects: [{ ...folder, id: "foreign", workspaceId: copy.id }] },
+    { environmentId: "box", workspaces: [local], projects: [folder] },
+  ]);
+  const route = { version: 1, kind: "workspace", target: { host: "box", workspaceId: repo.id } } as const;
+  expect(openNative(route, actions, null, () => undefined)).toBeNull();
+  expect(actions.draft).toHaveBeenCalledWith({ environmentId: "box", workspaceId: repo.id, projectId: folder.id, cwd: folder.cwd });
+});
+
+it("does not open a shared draft when the local session belongs to a foreign computer", async () => {
+  const { projectDrafts, draftPicks } = await import("../../lib/projectDrafts");
+  const own = newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id });
+  sessionStore.mutate([{ ...own, environmentId: "mac" }]);
+  projectDrafts.put("loose:repo", { ...draftPicks(own), segments: [{ text: "other" }], attachments: [] });
+  try {
+    const route = { version: 1, kind: "workspace", target: { host: "box", workspaceId: repo.id } } as const;
+    expect(openNative(route, actions, null, () => undefined)?.reason).toContain("another computer");
+    expect(actions.draft).not.toHaveBeenCalled();
+    expect(projectStore.getState().projectCwd).toBe(job.path);
+  } finally {
+    projectDrafts.clear("loose:repo");
+  }
+});
+
+it.each(["lookup", "load"] as const)("keeps Search in front of a pending thread %s, even in the same tick", async phase => {
+  const { shellStore } = await import("../../stores/shell");
+  const { setEnabled } = await import("../switch");
+  setEnabled(true);
+  let release!: () => void;
+  const wait = new Promise<void>(done => { release = done; });
+  if (phase === "lookup") vi.spyOn(native, "loadThreadOwner").mockReturnValueOnce(wait.then(() => true));
+  const commit = vi.fn();
+  const thread = vi.fn(async (_id: string, _anchor?: number, choice?: number) => {
+    await wait;
+    if (choice !== undefined && stillChosen(choice, null, "")) commit();
+  });
+  render(<Frame {...props} actions={{ ...actions, thread }} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
+  expect(screen.getByText("Opening thread")).toBeTruthy();
+  await act(async () => {
+    shell.openSearchView();
+    release();
+    await wait;
+  });
+  expect(thread).toHaveBeenCalledTimes(phase === "load" ? 1 : 0);
+  expect(commit).not.toHaveBeenCalled();
+  expect(shellStore.getState().searchViewOpen).toBe(true);
+  expect(screen.queryByText("Opening thread")).toBeNull();
+});
+
+it("keeps a pending lookup through passive catalog discovery", async () => {
+  let finish!: (found: boolean) => void;
+  vi.spyOn(native, "loadThreadOwner").mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  project.setProjectCwd("/discovered");
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
+  act(() => workspaceStore.hydrate([{ environmentId: "box", projects: [], workspaces: [job, { ...repo, path: "/discovered" }] }]));
+  expect(screen.getByText("Opening thread")).toBeTruthy();
+  await act(async () => finish(true));
+  expect(actions.thread).toHaveBeenCalledOnce();
+  expect(screen.queryByText("Opening thread")).toBeNull();
+});
+
+it.each(["refresh", "offline", "replacement", "moved", "removed"])("rechecks the landing owner after a thread wait (%s)", async change => {
+  const { threadOwner } = await import("../switch/workPane");
+  const selected = workspaceStore.getSnapshot().workspaces.find(w => w.id === job.id)!;
+  const valid = threadOwner("linked", selected);
+  expect(valid()).toBe(true);
+  const before = sessionStore.metaOf("linked")!;
+  if (change === "refresh") workspaceStore.hydrate([{ environmentId: "box", workspaces: [{ ...job, name: "Updated" }], projects: [] }]);
+  if (change === "offline") vi.mocked(registry.statusOf).mockReturnValue({ ...online, transport: "offline" });
+  if (change === "replacement") vi.mocked(registry.statusOf).mockReturnValue({ ...online, lastHello: { ...HELLO, environmentId: "other" } });
+  if (change === "moved") vi.spyOn(sessionStore, "metaOf").mockReturnValue({ ...before, workspaceId: repo.id });
+  if (change === "removed") workspaceStore.reset();
+  expect(valid()).toBe(change === "refresh");
 });

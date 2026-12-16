@@ -1,14 +1,14 @@
-import { localEditor } from "../switch/workPane";
+import { canOpenDraft, currentCopy, draftDestination, localEditor, ownsPane } from "../switch/workPane";
 import { reuseWorkPane, type RestorePane } from "../switch/places";
 import { isWebMode } from "../../lib/native";
 import { registry, type EnvironmentStatus } from "../../lib/connection";
 import { changePlace } from "../../lib/placeScheme";
 import { landingOf, seenNow } from "../../lib/projectLanding";
-import { projectDrafts, draftKeyOf, isDockDraftKey, sessionFromDraft } from "../../lib/projectDrafts";
+import { projectDrafts, isDockDraftKey, sessionFromDraft, type DraftPlace } from "../../lib/projectDrafts";
 import { loadArchivedProjects, normalizeProjectPath } from "../../lib/recents";
 import { sessionStore } from "../../lib/tcserver/store";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
-import { workspaceByPath, workspaceIdOf, workspaceStore } from "../../lib/tcserver/workspaces";
+import { workspaceByPath, workspaceStore } from "../../lib/tcserver/workspaces";
 import { returnOf } from "../../lib/workReturn";
 import { choose, openWorkView, stillChosen, workSwitch } from "../../lib/workSwitch";
 import { project } from "../../stores/project";
@@ -20,10 +20,9 @@ import type { Providers } from "../ports";
 import { record, pageOf, type Place, type Route, type Utility, type NativeTarget, type WorkspaceRef } from "./routes";
 
 export interface Actions {
-  enter(path: string): void;
   restore: RestorePane;
-  thread(id: string, anchor?: number, choice?: number): Promise<void>;
-  draft(projectId: string | null): void;
+  thread(id: string, anchor?: number, choice?: number, owner?: WorkspaceMeta): Promise<void>;
+  draft(place: DraftPlace): void;
   chats(): void;
   workChats(): void;
   back(): void;
@@ -167,9 +166,8 @@ function landWorkspace(
 ): Failure | null {
   const catalog = workspaceStore.getSnapshot();
   const env = selected.environmentId;
-  const w = workspaceByPath(catalog.workspaces, selected.path);
-  if (!w || w.id !== selected.id || w.environmentId !== env || w.kind !== selected.kind ||
-      w.linkId !== selected.linkId || w.sector !== selected.sector) return missing;
+  const w = currentCopy(selected, catalog);
+  if (!w) return missing;
   const path = normalizeProjectPath(w.path);
   if (loadArchivedProjects().some(item => item.path === path)) return missing;
   if (provider && !provisional(target.host)) {
@@ -211,15 +209,13 @@ function landWorkspace(
     after();
   };
   const belongs = (s: { environmentId: string; projectId?: string | null; workspaceId?: string | null; cwd: string; archived?: boolean }) =>
-    s.environmentId === env &&
     !s.archived &&
-    (!s.projectId || liveProject(s.projectId)) &&
-    workspaceIdOf(s, catalog.projects, catalog.workspaces) === w.id &&
+    ownsPane(w, s, catalog) &&
     (explicit === undefined || (s.projectId ?? null) === explicit);
   // Native followWorkspace treats linked paths as one folder. Commit the chosen
   // copy first so an already-open thread cannot leave the previous computer selected.
   const openHere = (id: string) => {
-    const open = () => void actions.thread(id);
+    const open = () => void actions.thread(id, undefined, undefined, w);
     if (w.linkId) enter(open);
     else open();
   };
@@ -234,8 +230,8 @@ function landWorkspace(
     if (!key || isDockDraftKey(key)) return;
     const record = projectDrafts.get(key);
     if (!record || record.id !== remembered || record.workspaceId !== w.id || record.environmentId !== env) return;
-    if (record.projectId && !liveProject(record.projectId)) return;
-    return record;
+    const place = draftDestination(w, catalog, record.projectId ?? null);
+    if (place) return { ...record, ...place };
   })();
   const restoreDraft = (behind: boolean) => {
     const draft = savedDraft;
@@ -279,29 +275,25 @@ function landWorkspace(
     enter(() => actions.activateTab(tab.id));
     return null;
   }
-  const projectId = explicit === undefined ? (last?.projectId && liveProject(last.projectId) ? last.projectId : null) : explicit;
-  const draft = projectDrafts.get(draftKeyOf({ workspaceId: w.id, environmentId: env, projectId }, catalog));
-  // landingOf normally follows linked paths. A copy chosen by name must stay on that host.
-  if (explicit !== undefined || w.linkId) {
-    const landing = landingOf(
-      explicit ? { projectId: explicit } : { workspacePath: w.path },
-      sessionStore.metas().filter(belongs),
-      catalog,
-      seenNow(),
-    );
-    if (landing) openHere(landing.id);
-    else {
-      if (
-        draft &&
-        !sessionStore.metaOf(draft.id) &&
-        (draft.environmentId !== env || draft.workspaceId !== w.id || draft.projectId !== projectId)
-      ) {
-        return { reason: "This project already has a draft on another computer. Open that copy to continue." };
-      }
-      enter(() => actions.draft(projectId));
-    }
+  // Rank only sessions that the selected copy owns. A folder by itself
+  // cannot identify a computer, including on ordinary unlinked rows.
+  const landing = landingOf(
+    explicit ? { projectId: explicit } : { workspacePath: w.path },
+    sessionStore.metas().filter(belongs),
+    catalog,
+    seenNow(),
+  );
+  if (landing) {
+    openHere(landing.id);
     return null;
   }
-  actions.enter(w.path);
+
+  const rememberedProject = last?.projectId && liveProject(last.projectId) ? last.projectId : undefined;
+  const place = draftDestination(w, catalog, explicit !== undefined ? explicit : rememberedProject);
+  if (!place) return missing;
+  if (!canOpenDraft(place, catalog)) {
+    return { reason: "This project already has a draft on another computer. Open that copy to continue." };
+  }
+  enter(() => actions.draft(place));
   return null;
 }

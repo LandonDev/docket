@@ -1,7 +1,7 @@
-import { localEditor } from "./workPane";
+import { localEditor, ownsPane } from "./workPane";
 import { changePlace } from "../../lib/placeScheme";
 import { choose, openWorkView, stillChosen } from "../../lib/workSwitch";
-import { workspaceByPath, workspaceIdOf, workspaceStore } from "../../lib/tcserver/workspaces";
+import { workspaceByPath, workspaceStore } from "../../lib/tcserver/workspaces";
 import { sessionStore } from "../../lib/tcserver/store";
 import { workspace as panes, workspaceTabsStore } from "../../stores/workspace";
 import type { SessionMeta, WorkspaceMeta } from "../../lib/tcserver/types";
@@ -37,12 +37,7 @@ export function reuseWorkPane(workspace: WorkspaceMeta, restore: RestorePane, sa
   const sessions = new Map(sessionStore.getSnapshot().map((s) => [s.id, s]));
   const owns = (id: string) => {
     const session = sessions.get(id);
-    return (
-      session &&
-      !session.archived &&
-      session.environmentId === workspace.environmentId &&
-      workspaceIdOf(session, catalog.projects, catalog.workspaces) === workspace.id
-    );
+    return session && !session.archived && ownsPane(workspace, session, catalog);
   };
   // A saved thread may load later or never arrive. Park the old workspace
   // immediately so closing the page cannot reveal a foreign composer.

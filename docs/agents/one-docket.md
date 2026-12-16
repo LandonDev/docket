@@ -10,6 +10,8 @@ The top row keeps the current workspace in view. More workspaces lists the rest.
 
 ## Code and state
 
+The frame keeps the chosen computer and workspace together through a theme change or thread load. Only their own threads and drafts qualify, even when two computers share a folder path. At the last step the frame checks the owner again. A newer command such as Search cancels the open. A catalog refresh alone leaves the choice in place.
+
 All paths below start at `src/renderer/src`. `App.tsx` mounts `oneDocket/frame/Mount.tsx` beside the existing shell. Both layouts keep the same pane tree, Work hosts and native actions. Only the enabled frame loads its feature modules. Switching off removes their listeners, releases stores and restores the native navigation. A slot that throws while rendering falls back to the native control.
 
 - `oneDocket/navigation/routes.ts` defines Route v1. Use a host and native workspace, project or session ID. Global and Work Chats have null targets. Workspace chats require an explicit null project. An explicit native destination takes precedence over memory.

@@ -1,8 +1,8 @@
-import { foreignWorkPane } from "./oneDocket/switch/workPane";
+import { canOpenDraft, currentCopy, draftDestination, foreignWorkPane, localEditor, ownsPane, threadOwner } from "./oneDocket/switch/workPane";
 import { changeChats, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
 import { EmptyWorkPane, FrameMount } from "./oneDocket/frame/Mount";
-import { useOneDocket } from "./oneDocket/switch";
+import { enabled as oneDocketEnabled, useOneDocket } from "./oneDocket/switch";
 import { APP_NAME } from "@shared/appName";
 import { NO_RELEASE_NOTES } from "./lib/releaseNotes";
 import { markKeyNav } from "./lib/navByKey";
@@ -189,7 +189,7 @@ import {
   type ResolvedContext,
 } from "./lib/projectContext";
 import { deleteWorkspace, hostOfPath, projectForCwd } from "./lib/tcserver/projects";
-import type { ProjectMeta } from "./lib/tcserver/types";
+import type { ProjectMeta, WorkspaceMeta } from "./lib/tcserver/types";
 import {
   useWorkspaceCatalog,
   workspaceByPath,
@@ -465,13 +465,13 @@ async function openWindowFile(
 ) {
   const destination = fileDestination();
   const { parked, job, cwd: folder } = destination;
-  const mine = parked ? choose() : undefined;
+  const mine = parked || oneDocketEnabled() ? choose() : undefined;
   const before = workViewNow();
   const resolved = (await resolveOpenablePath(currentGitCwd(), path)) ?? path;
   if (!destination.current()) return;
   if (mine !== undefined) {
     if (!stillChosen(mine, before, job?.id ?? "")) return;
-    openWorkView(null);
+    if (parked) openWorkView(null);
   }
   rememberOpenedFile(folder, resolved);
   const editor = (mode === "diff" ? undefined : options?.editor) ?? editorForPath(resolved);
@@ -559,15 +559,24 @@ export default function App() {
   // Work search (lib/workSearchPort.ts): the key, the menu row, the rail's mark and any screen open it here. The
   // key pressed again while it is open is the picker's own to hear: it flips its scope.
   const [workSearch, setWorkSearch] = useState<{ seed: WorkSearchSeed; opened: number } | null>(null);
-  useEffect(() => onWorkSearch((seed) => setWorkSearch((open) => (open && isBareSeed(seed) ? open : { seed, opened: (open?.opened ?? 0) + 1 }))), []);
+  useEffect(() => onWorkSearch((seed) => {
+    if (oneDocketEnabled()) choose();
+    setWorkSearch((open) => (open && isBareSeed(seed) ? open : { seed, opened: (open?.opened ?? 0) + 1 }));
+  }), []);
   const closeWorkSearch = useCallback(() => setWorkSearch(null), []);
   // Open beside chat… (lib/besidePort.ts): the File menu's row and its key, the canvas pane's ⋯ and the composer's + open it here, for one thread.
   const [beside, setBeside] = useState<{ ask: BesideAsk; opened: number } | null>(null);
-  useEffect(() => onBesidePicker((ask) => setBeside((open) => ({ ask, opened: (open?.opened ?? 0) + 1 }))), []);
+  useEffect(() => onBesidePicker((ask) => {
+    if (oneDocketEnabled()) choose();
+    setBeside((open) => ({ ask, opened: (open?.opened ?? 0) + 1 }));
+  }), []);
   const closeBeside = useCallback(() => setBeside(null), []);
   // Send to thread… and Report to Docket (lib/sendToThreadPort.ts): a message's menu, a closing line and Settings open the one picker here.
   const [sendAsk, setSendAsk] = useState<{ ask: SendToThreadAsk; opened: number } | null>(null);
-  useEffect(() => onSendToThread((ask) => setSendAsk((open) => ({ ask, opened: (open?.opened ?? 0) + 1 }))), []);
+  useEffect(() => onSendToThread((ask) => {
+    if (oneDocketEnabled()) choose();
+    setSendAsk((open) => ({ ask, opened: (open?.opened ?? 0) + 1 }));
+  }), []);
   const closeSendAsk = useCallback(() => setSendAsk(null), []);
   // Work turned off under it: it closes, and does not come back when Work is turned on again.
   useEffect(() => {
@@ -854,14 +863,15 @@ export default function App() {
    */
   const resolveProjectDraft = useCallback(
     (
-      scope: { projectId?: string | null } | { cwd: string },
+      scope: { projectId?: string | null } | { cwd: string } | DraftPlace,
       opts: { threadType?: ThreadType; threadRules?: ThreadRules | null; source?: DraftSource; exactCopy?: boolean } = {},
     ): { kind: "focus"; id: string } | { kind: "session"; session: Session } => {
-      const base = "cwd" in scope ? cwdContext(scope.cwd) : sessionContext(scope.projectId);
-      const ctx = opts.exactCopy ? base : newThreadContext(base, workspaceStore.projects, currentActivePane().active);
+      const pinned = "environmentId" in scope ? scope : null;
+      const base: ResolvedContext = pinned ?? ("cwd" in scope ? cwdContext(scope.cwd) : sessionContext(scope.projectId));
+      const ctx = pinned || opts.exactCopy ? base : newThreadContext(base, workspaceStore.projects, currentActivePane().active);
       const catalog = workspaceStore.getSnapshot();
       const scopeKey = draftKeyOf(
-        { projectId: ctx.projectId, environmentId: environmentForContext(ctx), workspaceId: ctx.workspaceId, scope: ctx.scope },
+        { projectId: ctx.projectId, environmentId: pinned?.environmentId ?? environmentForContext(ctx), workspaceId: ctx.workspaceId, scope: ctx.scope },
         catalog,
       );
       // A start about a thing never takes another start's unsent words: it opens a draft of its own (lib/sourceDraft.ts).
@@ -869,7 +879,7 @@ export default function App() {
         ? draftKeyForSource({ scopeKey, ...opts.source, record: (k) => projectDrafts.get(k), sent: (id) => !!sessionStore.metaOf(id) })
         : scopeKey;
       const linkId = ctx.projectId ? catalog.projects.find((p) => p.id === ctx.projectId)?.linkId : null;
-      const copies = copiesOf(catalog.projects, linkId);
+      const copies = pinned ? [] : copiesOf(catalog.projects, linkId);
       const plan = planProjectDraft({
         record: projectDrafts.get(key),
         inPane: (id) => openSessionIds(workspaceTabsStore.getState().tabs).has(id),
@@ -887,8 +897,10 @@ export default function App() {
       }
       let session =
         plan.kind === "rebuild"
-          ? sessionFromDraft(plan.record, plan.place)
-          : seededSession(ctx, ctx.cwd, opts.threadType, opts.threadRules ?? null);
+          ? sessionFromDraft(plan.record, pinned ?? plan.place)
+          : pinned
+            ? newDefaultSession(pinned.environmentId, pinned.cwd, pinned)
+            : seededSession(ctx, ctx.cwd, opts.threadType, opts.threadRules ?? null);
       if (plan.kind === "rebuild" && plan.retype) session = retypedDraft(session, plan.retype);
       projectDrafts.put(
         key,
@@ -908,7 +920,7 @@ export default function App() {
    */
   const openProjectDraft = useCallback(
     (
-      scope: { projectId?: string | null } | { cwd: string },
+      scope: { projectId?: string | null } | { cwd: string } | DraftPlace,
       opts: {
         placement: "tab" | "beside" | "replace";
         exactCopy?: boolean;
@@ -969,11 +981,12 @@ export default function App() {
   );
 
   const onSelectHistorySessionRef = useRef<
-    ((sessionId: string, seq?: number, o?: { behind?: boolean; frameChoice?: number }) => Promise<void>) | null
+    ((sessionId: string, seq?: number, o?: { behind?: boolean; frameChoice?: number; owner?: WorkspaceMeta }) => Promise<void>) | null
   >(null);
   /** Card click: select the project and bring its latest open tab forward. */
   const onSelectProjectCard = useCallback(
     (projectId: string | null) => {
+      if (oneDocketEnabled()) choose();
       perfMark("project-select", projectId ?? undefined);
       project.selectProject(projectId);
       if (!projectId) return;
@@ -1128,6 +1141,7 @@ export default function App() {
   const onSplit = useCallback(
     (dir: SplitDir) => {
       if (!activeTab) return;
+      if (oneDocketEnabled()) choose();
       openProjectDraft({}, { placement: "beside", dir, focus: true });
     },
     [activeTab, openProjectDraft],
@@ -1571,12 +1585,14 @@ export default function App() {
   }, [tabs]);
 
   const onNext = useCallback(() => {
+    if (oneDocketEnabled()) choose();
     const scope = cycleScope();
     const index = scope.findIndex((t) => t.id === activeTabId);
     if (index >= 0) activateTab(scope[(index + 1) % scope.length].id);
   }, [activateTab, activeTabId, cycleScope]);
 
   const onPrev = useCallback(() => {
+    if (oneDocketEnabled()) choose();
     const scope = cycleScope();
     const index = scope.findIndex((t) => t.id === activeTabId);
     if (index >= 0) {
@@ -1775,7 +1791,7 @@ export default function App() {
      * `behind`: the app fills the pane under what is on screen (a neighbour after an archive or a delete): not his
      * choice, so no older door is cancelled and a Work view over the pane stays up.
      */
-    async (sessionId: string, seq?: number, o: { behind?: boolean; frameChoice?: number } = {}) => {
+    async (sessionId: string, seq?: number, o: { behind?: boolean; frameChoice?: number; owner?: WorkspaceMeta } = {}) => {
       // A search hit's row: the transcript picks the request up once its
       // history holds that seq (lib/transcriptJump.ts), whether the thread is
       // already on screen or opens below.
@@ -1784,27 +1800,46 @@ export default function App() {
       // A thread he picks (the column, the rail, a list) is his latest choice, as a Work view is (lib/workSwitch.ts);
       // one that waits on its transcript opens only if nothing was chosen meanwhile.
       const mine = o.behind ? null : (o.frameChoice ?? choose());
+      const owner = o.frameChoice === undefined ? undefined : threadOwner(sessionId, o.owner);
+      const current = () => {
+        if (mine !== null && !stillChosen(mine, null, "")) return false;
+        if (owner && !owner()) throw new Error("Thread owner changed");
+        return true;
+      };
+      // The frame keeps its cover until the actual commit, including a
+      // delayed theme change. Report a lost owner through the same promise.
+      const commit = (target: Session, show: () => void) => {
+        const run = () => { if (current()) show(); };
+        if (!owner) return changePlace(kindOfSession(target), run);
+        return new Promise<void>((resolve, reject) => {
+          changePlace(kindOfSession(target), () => {
+            try {
+              run();
+              resolve();
+            } catch (error) {
+              reject(error);
+            }
+          });
+        });
+      };
+      if (!current()) return;
       if (seq !== undefined) requestTranscriptJump(sessionId, seq);
       // A thread in a place of the other kind: its tab, its place and their theme in one picture (lib/placeScheme.ts).
       const held = sessionStore.getSnapshot().find((entry) => entry.id === sessionId);
       if (held && workspaceTabsStore.getState().tabs.some((tab) => leafIds(tab.layout).includes(sessionId))) {
-        changePlace(kindOfSession(held), () => {
-          // The commit may come a frame later: a newer choice wins.
-          if (mine !== null && !stillChosen(mine, null, "")) return;
-          focusOpenSession(sessionId, o);
-        });
-        return;
+        return commit(held, () => focusOpenSession(sessionId, o));
       }
       // A Work subagent opens in its thread's chat place: the thread's pane, then the subagent in it. One already in a
       // pane of its own (an older split) was focused above. Skip the async microtask for non-Work-child clicks.
       const targetMeta = sessionStore.metaOf(sessionId);
       if (targetMeta?.scope === "work" && targetMeta.parentId) {
-        const frameChoice = o.frameChoice;
+        const guard = o.frameChoice !== undefined || (oneDocketEnabled() && mine !== null);
         if (await openWorkChild(
           sessionId,
-          (root) => onSelectHistorySessionRef.current?.(root, undefined, o),
-          frameChoice === undefined ? undefined : () => stillChosen(frameChoice, null, ""),
+          (root) => onSelectHistorySessionRef.current?.(root, undefined, guard ? { ...o, frameChoice: mine! } : o),
+          guard ? current : undefined,
         )) return;
+        if (!current()) return;
       }
       // On screen from the click: start fetching synchronously before React mounts the pane so the network RTT
       // overlaps with tab creation and pane render.
@@ -1812,7 +1847,7 @@ export default function App() {
       if (targetMeta) void sessionStore.ensureLoaded(sessionId, "press").catch(() => undefined);
       const session = heldSession(sessionId) ?? (await ensureOpenSession(sessionId));
       if (!session && o.frameChoice !== undefined) throw new Error("Thread unavailable");
-      if (!session || (mine !== null && !stillChosen(mine, null, ""))) return;
+      if (!session || !current()) return;
       perfMark("open-ready", sessionId);
       // A tab may have landed during the await (a background open racing an
       // explicit ask for the same thread): show that one, never a second.
@@ -1837,7 +1872,7 @@ export default function App() {
         if (!tabs.some((tab) => leafIds(tab.layout).includes(parentId))) {
           const parent = await ensureOpenSession(parentId);
           if (!parent && o.frameChoice !== undefined) throw new Error("Parent unavailable");
-          if (!parent || (mine !== null && !stillChosen(mine, null, ""))) return;
+          if (!parent || !current()) return;
           const tab = newTab(parent.id);
           appendTab(tab, parent.cwd);
           setActiveTabId(tab.id);
@@ -1846,10 +1881,7 @@ export default function App() {
         openSessionBesideRef.current?.(parentId, session, session.cwd, true);
         return;
       }
-      changePlace(kindOfSession(session), () => {
-        // Checked again inside the commit, which may come a frame later: a newer choice, or a tab another open made
-        // meanwhile, wins.
-        if (mine !== null && !stillChosen(mine, null, "")) return;
+      return commit(session, () => {
         if (focusOpenSession(sessionId, o)) return;
         takePane();
         if (replaceBlankPaneWithSession(session)) return;
@@ -1875,9 +1907,10 @@ export default function App() {
     async (sessionId: string, seq?: number) => {
       openStamps.press(sessionId);
       if (seq !== undefined) requestTranscriptJump(sessionId, seq);
+      const mine = oneDocketEnabled() ? choose() : undefined;
       const sourceId = currentActiveTab()?.focusedId;
       const session = await ensureOpenSession(sessionId);
-      if (!session) return;
+      if (!session || (mine !== undefined && !stillChosen(mine, null, ""))) return;
       // A Work subagent never splits: it opens in its thread's chat place.
       if (!sourceId || !openSessionBesideRef.current || (session.parentId && sessionStore.metaOf(sessionId)?.scope === "work")) {
         await onSelectHistorySession(sessionId, seq);
@@ -1919,13 +1952,17 @@ export default function App() {
    *  the workspace being left, so the thread gets a tab of its own. */
   const openLanding = useCallback(
     async (sessionId: string, cwd: string, choice?: number, behind = false) => {
+      const copy = choice !== undefined && workspaceByPath(workspaceStore.getSnapshot().workspaces, cwd);
+      const owner = copy && threadOwner(sessionId, copy);
+      const current = () => choice === undefined || (stillChosen(choice, null, "") && (!owner || owner()));
+      if (!current()) return;
       if (focusOpenSession(sessionId, { behind })) return;
       // The first frame never waits: a thread the rail knows takes its tab in this task (the door's own commit).
       const held = heldSession(sessionId);
       const session = held ?? (await ensureOpenSession(sessionId));
       if (!session) return;
       // An answer that comes after he went elsewhere takes nothing: the later place wins.
-      if (choice !== undefined && !stillChosen(choice, null, "")) return;
+      if (!current()) return;
       if (!held && normalizeProjectPath(projectStore.getState().projectCwd) !== normalizeProjectPath(cwd)) return;
       if (focusOpenSession(sessionId, { behind })) return;
       const tab = currentActiveTab();
@@ -2269,17 +2306,23 @@ export default function App() {
       const currentCwd =
         current?.cwd ??
         (activeWorkspace ? focusedFileTab(activeWorkspace)?.cwd : undefined);
-      if (project.alreadyIn(currentCwd, normalized)) return;
+      const catalog = workspaceStore.getSnapshot();
+      const work = workspaceByPath(catalog.workspaces, normalized);
+      const pinned = choice !== undefined && work;
+      const here = !pinned || (current ? ownsPane(pinned, current, catalog) : activeWorkspace && localEditor(activeWorkspace, pinned, catalog));
+      if (here && project.alreadyIn(currentCwd, normalized)) return;
 
       // A Work workspace comes back where he left it (lib/workReturn.ts): its thread, if still there, wins the landing rule.
-      const work = workspaceByPath(workspaceStore.getSnapshot().workspaces, normalized);
       const spot = work?.kind === "work" ? returnOf(work.id) : {};
       // The one landing rule, else the workspace's own draft.
-      const landing = landingOf({ workspacePath: normalized }, sessionStore.metas(), workspaceStore.getSnapshot(), seenNow(), spot.thread);
-      if (choice !== undefined && work && enterSavedView(normalized, work, spot, landing, openLanding)) return;
+      const candidates = pinned ? sessionStore.metas().filter(s => ownsPane(pinned, s, catalog)) : sessionStore.metas();
+      const landing = landingOf({ workspacePath: normalized }, candidates, catalog, seenNow(), spot.thread);
+      if (pinned && enterSavedView(normalized, pinned, spot, landing, openLanding)) return;
+      const destination = pinned && !landing ? draftDestination(pinned, catalog) : null;
+      if (destination && !canOpenDraft(destination, catalog)) return;
       project.enterWorkspace(normalized);
       if (landing) void openLanding(landing.id, normalized, choice);
-      else openProjectDraft({ cwd: normalized }, { placement: "tab" });
+      else openProjectDraft(destination ?? { cwd: normalized }, { placement: "tab" });
       // After the landing: opening its tab leaves any view.
       if (work && spot.view) openWorkView({ workspaceId: work.id, view: spot.view, ...(spot.event ? { event: spot.event } : {}) });
     },
@@ -2292,8 +2335,11 @@ export default function App() {
       const mine = choose();
       // One picture: where the place's theme differs, its whole commit lands inside the dissolve (lib/placeScheme.ts),
       // and `after` (a page's own view, workEnterPort) with it, so nothing the entry writes can land over it.
-      changePlace(placeKind(normalizeProjectPath(path), workspaceStore.getSnapshot()), () => {
+      const catalog = workspaceStore.getSnapshot();
+      const selected = oneDocket && workspaceByPath(catalog.workspaces, path);
+      changePlace(placeKind(normalizeProjectPath(path), catalog), () => {
         if (oneDocket && !stillChosen(mine, null, "")) return;
+        if (selected && !currentCopy(selected, workspaceStore.getSnapshot())) return;
         if (oneDocket && after) return enterWorkPage(path, after, openLanding);
         enterProject(path, oneDocket ? mine : undefined);
         after?.();
@@ -2338,6 +2384,7 @@ export default function App() {
   // Work's views start a thread here: a new thread's draft in the window's workspace, or in the code workspace a task's code thread names, focused (work/shell/WorkColumn.tsx).
   useEffect(() => {
     workStartPort.set((projectId, cwd, source) => {
+      if (oneDocketEnabled()) choose();
       shell.closeViews();
       if (cwd) project.enterWorkspace(normalizeProjectPath(cwd));
       project.selectProject(projectId);
@@ -3193,6 +3240,7 @@ export default function App() {
   );
 
   const onHeaderNew = useCallback(() => {
+    if (oneDocketEnabled()) choose();
     shell.closeViews();
     // The project's one draft, at once: a chat when new, and as he left it
     // when he had set it (its type, its Master pick, its options). He picks
@@ -3729,9 +3777,15 @@ export default function App() {
       {oneDocket ? (
         <FrameMount
           actions={{
-            enter: path => enterProject(path, choose()), restore: openLanding,
-            thread: (id, seq, frameChoice) => onSelectHistorySession(id, seq, { frameChoice }),
-            draft: (id) => onNewChat(id, true), chats: onOpenChats,
+            restore: openLanding,
+            thread: (id, seq, frameChoice, owner) => onSelectHistorySession(id, seq, { frameChoice, owner }),
+            draft: place => {
+              choose();
+              openWorkView(null);
+              project.selectProject(place.projectId);
+              openProjectDraft(place, { placement: "tab", focus: true });
+            },
+            chats: onOpenChats,
             workChats: onOpenWorkChats, back: nativeBack, newThread: onNew, activateTab,
           }}
           nativeOverlay={!!(accountsPage || prototypesView || filePickerOpen || symbolPickerOpen || workSearch)}

@@ -16,6 +16,7 @@ import { isWebMode } from "../../lib/native";
 import { placeState } from "../../lib/placeScheme";
 import { leaveParked } from "../../lib/parked";
 import { useLastSeen, useSeenFloor } from "../../lib/sessionSeen";
+import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { useSessionMetas } from "../../lib/tcserver/store";
 import { workspaceByPath, workspaceIdOf, workspaceLabelKey, workspaceNameAt } from "../../lib/tcserver/workspaces";
 import { housedIds, threadRow } from "../../lib/workspaceSessions";
@@ -64,8 +65,10 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
   const activity = readSnapshot(providers.activity);
   const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, route, places, index } = usePlaces(catalog);
   const lookup = useRef<number | null>(null);
+  const openingId = useRef<string | null>(null);
   const [opening, setOpening] = useState(false);
   function cancelLookup() {
+    openingId.current = null;
     lookup.current = null;
     setOpening(false);
   }
@@ -184,6 +187,10 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     route.kind === "thread" ? route.thread.sessionId : route.kind === "page" ? route.page : route.kind === "utility" ? route.utility : null,
   ]);
   useLayoutEffect(() => {
+    // A passive refresh can resolve the previous pane while an open is
+    // still pending. Only the requested thread or a newer action wins.
+    if (lookup.current !== null && stillChosen(lookup.current, null, "") &&
+        !(route.kind === "thread" && route.thread.sessionId === openingId.current)) return;
     // A native shortcut or rail click must also uncover the destination.
     transition.current = null;
     cancelLookup();
@@ -304,12 +311,13 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     // theme change. Observe the native open as well as the location commit.
     const open = {
       ...actions,
-      thread: async (id: string, anchor?: number) => {
+      thread: async (id: string, anchor?: number, _choice?: number, owner?: WorkspaceMeta) => {
         const request = choose();
         lookup.current = request;
+        openingId.current = id;
         setOpening(true);
         try {
-          await actions.thread(id, anchor, request);
+          await actions.thread(id, anchor, request, owner);
         } catch {
           if (lookup.current !== request) return;
           cancelLookup();
