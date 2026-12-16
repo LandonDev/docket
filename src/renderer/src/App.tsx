@@ -106,8 +106,6 @@ import {
   newTerminalWorkspaceTab,
   nextTerminalTitle,
   openDebugTab,
-  openEditorTab,
-  openEditorTabBeside,
   openTerminalTab,
   removePane,
   siblingLeafId,
@@ -331,7 +329,7 @@ import { aliaxChunk, awayReturnChunk, computersChunk, mastersChunk, prototypesCh
 import { beginRevealNavigation, cancelRevealReads, prepareRevealReads } from "./lib/revealRead";
 import { OnceOnSlot } from "./chrome/OnceOnSlot";
 import { planSuccessorDraft, successorDraftKey, successorDraftPort, successorPlace } from "./lib/successorDraft";
-import { choose, openWorkView, stillChosen, useKeptFrames, useWorkOn, useWorkView, workDockPort, workHome, workEnterPort, workFilePort, workOpenPort, workStartPort, workSwitch } from "./lib/workSwitch";
+import { choose, openWorkView, stillChosen, useKeptFrames, useWorkOn, useWorkView, workDockPort, workHome, workEnterPort, workFilePort, workOpenPort, workStartPort, workSwitch, workViewNow } from "./lib/workSwitch";
 import { warmWorkPlacesAtIdle, workPlaceLabel } from "./lib/workPlaces";
 import { returnOf } from "./lib/workReturn";
 import { isBareSeed, onWorkSearch, openWorkSearch, type WorkSearchSeed } from "./lib/workSearchPort";
@@ -455,6 +453,42 @@ function retypedDraft(session: Session, retype: DraftRetype): Session {
 /** The host a file tab reads from: decided once at open when a thread named the path (lib/pathHost.ts). */
 function fileHost(path: string, options?: OpenFileOptions): string | undefined {
   return options?.environmentId ? hostOfPath(path, options.environmentId, options.bridgeMac) : undefined;
+}
+
+/** File links, search splits and diffs share the same destination, even
+ * when a Work page had no thread underneath it. */
+async function openWindowFile(
+  path: string,
+  navigation: EditorNavigation | undefined,
+  options: OpenFileOptions | undefined,
+  mode: "open" | "beside" | "diff",
+) {
+  const parked = !workspaceTabsStore.getState().activeTabId;
+  const mine = parked ? choose() : undefined;
+  const before = workViewNow();
+  const cwd = currentSidebarCwd();
+  const job = parked ? workspaceByPath(workspaceStore.getSnapshot().workspaces, projectStore.getState().projectCwd) : undefined;
+  const resolved = (await resolveOpenablePath(currentGitCwd(), path)) ?? path;
+  // A later selection wins over a slow lookup in an empty workspace.
+  if (parked !== !workspaceTabsStore.getState().activeTabId) return;
+  if (mine !== undefined) {
+    const current = workspaceByPath(workspaceStore.getSnapshot().workspaces, projectStore.getState().projectCwd);
+    if (!stillChosen(mine, before, job?.id ?? "") || current?.id !== job?.id ||
+        current?.environmentId !== job?.environmentId || currentSidebarCwd() !== cwd) return;
+    openWorkView(null);
+  }
+  const folder = currentSidebarCwd();
+  rememberOpenedFile(folder, resolved);
+  const editor = (mode === "diff" ? undefined : options?.editor) ?? editorForPath(resolved);
+  const file = {
+    ...newFileTab(resolved, folder, mode === "diff", editor === "monaco" ? "monaco" : undefined, fileHost(resolved, options) ?? job?.environmentId),
+    ...(options?.readOnly ? { readOnly: true as const } : {}),
+    ...(options?.note ? { note: options.note } : {}),
+  };
+  workspaceActions.openFile(file, mode === "beside");
+  if (navigation) editors.navigateTo({ path: resolved, ...navigation });
+  if (mode === "diff") rightPanel.show("changes");
+  focus.composer(false);
 }
 
 function environmentForContext(ctx: ResolvedContext): string {
@@ -1575,37 +1609,9 @@ export default function App() {
 
   const onOpenDiff = useCallback(
     (path?: string, navigation?: EditorNavigation, options?: OpenFileOptions) => {
-      void (async () => {
-        const resolved = path
-          ? ((await resolveOpenablePath(currentGitCwd(), path)) ?? path)
-          : undefined;
-        if (resolved) rememberOpenedFile(currentSidebarCwd(), resolved);
-        const extra = {
-          ...(options?.readOnly ? { readOnly: true as const } : {}),
-          ...(options?.note ? { note: options.note } : {}),
-        };
-        setTabs((prev) =>
-          prev.map((tab) => {
-            if (tab.id !== workspaceTabsStore.getState().activeTabId) return tab;
-            const opened = resolved
-              ? openEditorTab(tab, {
-                  ...newFileTab(
-                    resolved,
-                    currentSidebarCwd(),
-                    true,
-                    editorForPath(resolved) === "monaco" ? "monaco" : undefined,
-                    fileHost(resolved, options),
-                  ),
-                  ...extra,
-                })
-              : tab;
-            return opened;
-          }),
-        );
-        if (resolved && navigation) editors.navigateTo({ path: resolved, ...navigation });
-        rightPanel.show("changes");
-        setComposerFocused(false);
-      })();
+      if (path) return void openWindowFile(path, navigation, options, "diff");
+      rightPanel.show("changes");
+      setComposerFocused(false);
     },
     [],
   );
@@ -2613,36 +2619,7 @@ export default function App() {
   }, []);
 
   const onOpenFile = useCallback<OpenFileFn>(
-    (path, navigation, options) => {
-      void (async () => {
-        const resolved =
-          (await resolveOpenablePath(currentGitCwd(), path)) ?? path;
-        rememberOpenedFile(currentSidebarCwd(), resolved);
-        const tab = currentActiveTab();
-        if (!tab) return;
-        const editor = options?.editor ?? editorForPath(resolved);
-        const file = {
-          ...newFileTab(
-            resolved,
-            currentSidebarCwd(),
-            false,
-            editor === "monaco" ? "monaco" : undefined,
-            fileHost(resolved, options),
-          ),
-          ...(options?.readOnly ? { readOnly: true as const } : {}),
-          ...(options?.note ? { note: options.note } : {}),
-        };
-        setTabs((prev) =>
-          prev.map((entry) =>
-            entry.id === tab.id ? openEditorTab(entry, file) : entry,
-          ),
-        );
-        if (navigation) editors.navigateTo({ path: resolved, ...navigation });
-        setComposerFocused(false);
-      })();
-    },
-    // Reads the active tab through its ref: the identity stays put across
-    // tab switches, so the memoised transcripts under it do too.
+    (path, navigation, options) => void openWindowFile(path, navigation, options, "open"),
     [],
   );
 
@@ -2654,38 +2631,22 @@ export default function App() {
 
   /** ⌘↩ on a search hit: the file in a new editor pane beside the focused one. */
   const onOpenFileBeside = useCallback<OpenFileFn>(
-    (path, navigation, options) => {
-      void (async () => {
-        const resolved =
-          (await resolveOpenablePath(currentGitCwd(), path)) ?? path;
-        rememberOpenedFile(currentSidebarCwd(), resolved);
-        const tab = currentActiveTab();
-        if (!tab) return;
-        const editor = options?.editor ?? editorForPath(resolved);
-        const file = newFileTab(
-          resolved,
-          currentSidebarCwd(),
-          false,
-          editor === "monaco" ? "monaco" : undefined,
-          fileHost(resolved, options),
-        );
-        setTabs((prev) =>
-          prev.map((entry) =>
-            entry.id === tab.id ? openEditorTabBeside(entry, file) : entry,
-          ),
-        );
-        if (navigation) editors.navigateTo({ path: resolved, ...navigation });
-        setComposerFocused(false);
-      })();
-    },
+    (path, navigation, options) => void openWindowFile(path, navigation, options, "beside"),
     [],
   );
   // A chat docked beside a file in Files: a draft of the workspace, placed nowhere and recorded nowhere (work/files/dockThread.ts).
   useEffect(() => {
     workDockPort.set({
       draft: (workspace, id) => ({ ...seededSession({ projectId: null, workspaceId: workspace.id, cwd: workspace.path }, workspace.path), environmentId: workspace.environmentId, ...(id ? { id } : {}) }),
-      openFile: (...args) => (openWorkView(null), onOpenFile(...args)),
-      openDiff: (path) => (openWorkView(null), onOpenDiff(path)),
+      // With no pane selected, keep Files up until the editor takes its place.
+      openFile: (...args) => {
+        if (workspaceTabsStore.getState().activeTabId) openWorkView(null);
+        onOpenFile(...args);
+      },
+      openDiff: (path) => {
+        if (!path || workspaceTabsStore.getState().activeTabId) openWorkView(null);
+        onOpenDiff(path);
+      },
     });
     return () => workDockPort.set(null);
   }, [seededSession, onOpenFile, onOpenDiff]);

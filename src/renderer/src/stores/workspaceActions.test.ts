@@ -26,6 +26,7 @@ import {
   isolateTerminals,
   leaveGroupIfMoved,
   openInBackground,
+  openFileInWorkspace,
   openSessionIds,
   replacePane,
   splitBeside,
@@ -55,6 +56,25 @@ function row(...ids: string[]): LayoutNode {
 }
 
 const noProject = () => undefined;
+
+describe("opening a file in a workspace with no current pane", () => {
+  it.each(["open", "beside", "diff"])("opens %s in an editor without a new chat or a change to the parked tab", mode => {
+    const parked = tab("draft");
+    const file = { ...newFileTab("/job/main.ts", "/job", mode === "diff", "monaco", "box"), readOnly: true as const };
+    const next = openFileInWorkspace(state([parked], ""), file, mode === "beside");
+    expect(next.tabs).toHaveLength(2);
+    expect(next.tabs[0]).toBe(parked);
+    const editor = next.tabs[1]!;
+    expect(next.activeTabId).toBe(editor.id);
+    expect(leafIds(editor.layout)).toEqual([editor.focusedId]);
+    expect(editor.editorPanes).toEqual([{ id: editor.focusedId, activeFileId: file.id, files: [file] }]);
+    const other = newFileTab("/job/next.ts", "/job");
+    const again = openFileInWorkspace(next, other, mode === "beside");
+    expect(again.tabs).toHaveLength(2);
+    expect(again.tabs[1]?.editorPanes).toHaveLength(mode === "beside" ? 2 : 1);
+    expect(again.tabs[0]).toBe(parked);
+  });
+});
 
 describe("workspace actions keep the state object on a no-op", () => {
   const s = state([tab("a"), tab("b")]);

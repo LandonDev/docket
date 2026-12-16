@@ -8,7 +8,7 @@ import { HELLO } from "../../lib/connection/testing";
 import { sessionStore } from "../../lib/tcserver/store";
 import { workspaceStore } from "../../lib/tcserver/workspaces";
 import { choose, stillChosen, openWorkView, setWorkOn, workEnterPort, workOpenPort, workSwitch, workViewNow } from "../../lib/workSwitch";
-import { newTab } from "../../lib/layout";
+import { newTab, newFileTab } from "../../lib/layout";
 import * as scheme from "../../lib/placeScheme";
 import { changeChats, enterSavedView, enterWorkPage } from "../switch/places";
 import { placeState } from "../../lib/placeScheme";
@@ -193,6 +193,20 @@ it("supports keyboard workspace navigation, Space preview and instant full open 
     await tooltipChunk.load();
     openWorkView(null);
   });
+});
+
+it.each(["Close", "Escape"])("returns keyboard focus to the row on preview %s", command => {
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  const row = screen.getByRole("button", { name: /Review schedule/ });
+  row.focus();
+  fireEvent.keyDown(row, { key: " " });
+  const close = screen.getByRole("button", { name: "Close" });
+  close.focus();
+  if (command === "Escape") fireEvent.keyDown(close, { key: "Escape" });
+  else fireEvent.click(close);
+  expect(document.activeElement).toBe(row);
+  expect(screen.queryByText("Open thread")).toBeNull();
 });
 
 it("returns focus to the thread row after opening its preview button", async () => {
@@ -770,6 +784,22 @@ it("opens a task from Today in an empty job without creating a tab or replacing 
   expect(actions.newThread).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "New chat" }));
   expect(actions.newThread).toHaveBeenCalledOnce();
+});
+
+it("keeps the job’s editor behind its page and parks an editor from another workspace", async () => {
+  const { openFileInWorkspace } = await import("../../stores/workspaceActions");
+  const { setEnabled } = await import("../switch");
+  setEnabled(true);
+  const state = openFileInWorkspace(initialWorkspaceTabsState(), newFileTab("/job/notes.md", "/job", false, undefined, "box"), false);
+  workspaceTabsStore.setState(state, true);
+  enterWorkPage(job.path, () => openWorkView({ workspaceId: job.id, view: "files" }), actions.restore);
+  expect(workspaceTabsStore.getState().activeTabId).toBe(state.activeTabId);
+  openWorkView(null);
+  const other = openFileInWorkspace(initialWorkspaceTabsState(), newFileTab("/repo/log.md", "/repo"), false);
+  workspaceTabsStore.setState(other, true);
+  project.setProjectCwd(job.path);
+  expect(workspaceTabsStore.getState().activeTabId).toBe("");
+  expect(workspaceTabsStore.getState().tabs).toEqual(other.tabs);
 });
 
 it("remembers a closed page as an empty workspace on reactivation, even after a reload", async () => {

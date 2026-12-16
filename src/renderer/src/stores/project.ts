@@ -26,7 +26,7 @@ import {
 } from "../lib/tcserver/workspaces";
 import type { ProjectMeta } from "../lib/tcserver/types";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
-import { foreignWorkPane } from "../oneDocket/switch/workPane";
+import { foreignWorkPane, localEditor } from "../oneDocket/switch/workPane";
 import { activeSessionOf, useWorkspaceTabs, workspace, workspaceTabsStore } from "./workspace";
 
 /**
@@ -196,19 +196,28 @@ const selectionFor = (state: ProjectState, cwd: string) => {
     : loadSelectedProject(cwd, catalog);
 };
 
+/** Search, Review and window reveals can enter a job before its file or
+ * thread resolves. Park the old pane whether or not the visit updates recents. */
+function changeWorkspace(cwd: string, remember: boolean) {
+  if (oneDocketEnabled()) {
+    const catalog = workspaceStore.getSnapshot();
+    const job = workspaceByPath(catalog.workspaces, cwd);
+    if (job?.kind === "work") {
+      const { activeTab, active } = currentActivePane();
+      if (activeTab && (active ? foreignWorkPane(cwd, active, catalog) : !localEditor(activeTab, job))) {
+        workspace.setActiveTabId("");
+      }
+    }
+  }
+  update(s => moveToWorkspace(s, cwd, selectionFor(s, cwd), remember ? rememberProject(cwd) : s.recents));
+}
+
 /** The bound actions: each applies a reducer above to the live store. */
 export const project = {
   /** Open `cwd` as the window's workspace and bump it to the top of the recents. */
-  enterWorkspace: (cwd: string) => {
-    // Search and Review can enter a job directly, before its file or
-    // thread resolves. The old job's pane must not become its fallback.
-    if (oneDocketEnabled() && foreignWorkPane(cwd, currentActivePane().active, workspaceStore.getSnapshot())) {
-      workspace.setActiveTabId("");
-    }
-    update((s) => moveToWorkspace(s, cwd, selectionFor(s, cwd), rememberProject(cwd)));
-  },
+  enterWorkspace: (cwd: string) => changeWorkspace(cwd, true),
   /** Move to `cwd` without touching the recents. */
-  setProjectCwd: (cwd: string) => update((s) => moveToWorkspace(s, cwd, selectionFor(s, cwd))),
+  setProjectCwd: (cwd: string) => changeWorkspace(cwd, false),
   /** Open the folder a tab or thread lives in, unless the window is on it
    *  already or on a linked copy of it (lib/linkedRail.ts): a switch between
    *  a project's Mac and box copies moves nothing, bumps no recent and

@@ -211,6 +211,11 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
     pending.current = null;
     remember(null);
   }
+  function closePreview() {
+    preview(null);
+    const row = focus.current;
+    (row?.isConnected ? row : directory.current)?.focus({ preventScroll: true });
+  }
   const intercept = () => {
     if (lookup.current !== null) stopOpening();
     else if (placeState.pending && cancelled.current !== placeState.pending && (covered || transition.current === placeState.pending)) {
@@ -222,7 +227,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
       pending.current = null;
     } else if (failure) clearFailure();
     else if (navigationOpen) showNavigation(false);
-    else if (previewed) preview(null);
+    else if (previewed) closePreview();
     else if (overview) {
       showOverview(false);
       remember(null);
@@ -580,7 +585,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, navigatio
               <Button variant="ghost" size="sm" onClick={() => ports.openThread(previewed)}>
                 Open thread
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => preview(null)}>
+              <Button variant="ghost" size="sm" onClick={closePreview}>
                 Close
               </Button>
             </div>

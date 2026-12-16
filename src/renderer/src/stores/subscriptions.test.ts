@@ -430,7 +430,7 @@ describe("installActiveSessionSync", () => {
     }
   });
 
-  it.each(["tasks", "files", "scheduling", "search"])("keeps a parked thread unread through %s, switch-off and reactivation until selected", async view => {
+  it.each(["tasks", "files", "scheduling", "search", "reveal"])("keeps a parked thread unread through %s, switch-off and reactivation until selected", async view => {
     const { focusSignal } = await import("../lib/tcserver/commands");
     const { enterWorkPage } = await import("../oneDocket/switch/places");
     const { setEnabled } = await import("../oneDocket/switch");
@@ -455,7 +455,10 @@ describe("installActiveSessionSync", () => {
       const { choose, stillChosen } = await import("../lib/workSwitch");
       const open = () => openWorkView({ workspaceId: "job", view: view === "search" ? "files" : view });
       let pending: number | undefined;
-      if (view === "search") {
+      if (view === "reveal") {
+        const { revealInWindow } = await import("../lib/revealPort");
+        await revealInWindow({ target: { view: "tasks", workspaceId: "job" }, workspace: { id: "job", path: "/job" } }, vi.fn());
+      } else if (view === "search") {
         // A direct Files hit enters the job before its host opens the file.
         project.enterWorkspace("/job");
         pending = choose();
@@ -515,6 +518,9 @@ describe("installActiveSessionSync", () => {
     await flush();
     expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 17);
     project.setProjectCwd("/repo");
+    await flush();
+    expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 17);
+    workspace.setActiveTabId("a");
     await flush();
     expect(markSessionSeen).toHaveBeenCalledWith("s-a", 17);
   });

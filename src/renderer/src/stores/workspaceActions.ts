@@ -1,6 +1,11 @@
 import {
   closeLeaf,
   isolateTerminalPanes,
+  newEditorPane,
+  newTab,
+  openEditorTab,
+  openEditorTabBeside,
+  type FilePaneTab,
   leafIds,
   movePane,
   placePane,
@@ -48,6 +53,18 @@ export function appendTab(
   projectOf?: TabProjectLookup,
 ): WorkspaceTabsState {
   return setTabs(state, (tabs) => insertTabBesideActive(tabs, tab, state.activeTabId, projectOf));
+}
+
+/** A parked workspace needs its first editor, with no chat under it.
+ * When a pane is selected the native open and split rules still apply. */
+export function openFileInWorkspace(state: WorkspaceTabsState, file: FilePaneTab, beside: boolean): WorkspaceTabsState {
+  if (!state.activeTabId) {
+    const pane = newEditorPane(file);
+    const tab = { ...newTab(pane.id), editorPanes: [pane] };
+    return activateTab(appendTab(state, tab), tab.id);
+  }
+  const open = beside ? openEditorTabBeside : openEditorTab;
+  return setTabs(state, tabs => tabs.map(tab => tab.id === state.activeTabId ? open(tab, file) : tab));
 }
 
 /** Drop a tab. The caller picks and activates what comes next. */
@@ -249,6 +266,7 @@ const apply = (reduce: (state: WorkspaceTabsState) => WorkspaceTabsState) =>
 
 /** The actions bound to the window's tabs store. */
 export const workspaceActions = {
+  openFile: (file: FilePaneTab, beside: boolean) => apply(s => openFileInWorkspace(s, file, beside)),
   activateTab: (id: string) => apply((s) => activateTab(s, id)),
   focusPane: (paneId: string) => apply((s) => focusPane(s, paneId)),
   appendTab: (tab: WorkspaceTab, projectOf?: TabProjectLookup) =>
