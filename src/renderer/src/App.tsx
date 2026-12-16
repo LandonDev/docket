@@ -1,4 +1,4 @@
-import { canOpenDraft, currentCopy, draftDestination, entryWorkspace, foreignWorkPane, localEditor, ownsPane, threadOwner } from "./oneDocket/switch/workPane";
+import { canOpenDraft, currentCopy, draftDestination, emptyDraft, entryWorkspace, foreignWorkPane, localEditor, ownsPane, threadOwner } from "./oneDocket/switch/workPane";
 import { changeChats, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
 import { EmptyWorkPane, FrameMount } from "./oneDocket/frame/Mount";
@@ -961,24 +961,44 @@ export default function App() {
     [activateTab, appendTab, resolveProjectDraft],
   );
 
+  const emptyWorkspace = oneDocket && emptyJob ? workspaceByPath(catalog.workspaces, projectCwd) : undefined;
+  const newInEmptyWorkspace = useCallback((projectId: string | null) => {
+    choose();
+    const place = emptyWorkspace && emptyDraft(emptyWorkspace, projectId);
+    if (!place) {
+      void import("./components/ui/toaster").then(({ loadToast }) => loadToast()).then(toast =>
+        toast.error("This chat couldn’t open on the selected computer."));
+      return "";
+    }
+    openWorkView(null);
+    shell.closeViews();
+    project.selectProject(place.projectId);
+    return openProjectDraft(place, { placement: "tab", focus: true }).id;
+  }, [emptyWorkspace, openProjectDraft]);
+
   const onNew = useCallback(() => {
     // A new thread is his latest choice, and its draft takes the pane: no Work view stays over it.
+    if (emptyWorkspace) return newInEmptyWorkspace(projectStore.getState().selectedProjectId);
     choose();
     openWorkView(null);
     shell.closeViews();
     return openProjectDraft({}, { placement: "tab", focus: true, exactCopy: emptyJob }).id;
-  }, [openProjectDraft, emptyJob]);
+  }, [openProjectDraft, emptyJob, emptyWorkspace, newInEmptyWorkspace]);
 
   /** Sidebar: a chat in the given project (null = loose chat in this workspace). */
   const onNewChat = useCallback(
     (projectId: string | null, exactCopy = false) => {
+      if (emptyWorkspace) {
+        newInEmptyWorkspace(projectId);
+        return;
+      }
       choose();
       openWorkView(null);
       shell.closeViews();
       project.selectProject(projectId);
       openProjectDraft({ projectId }, { placement: "tab", focus: true, exactCopy });
     },
-    [openProjectDraft],
+    [openProjectDraft, emptyWorkspace, newInEmptyWorkspace],
   );
 
   const onSelectHistorySessionRef = useRef<
@@ -1804,8 +1824,10 @@ export default function App() {
       // one that waits on its transcript opens only if nothing was chosen meanwhile.
       const mine = o.behind ? null : (o.frameChoice ?? choose());
       const owner = o.frameChoice === undefined ? undefined : threadOwner(sessionId, o.owner);
+      let before = mine !== null && oneDocketEnabled() ? workViewNow() : null;
       const current = () => {
         if (mine !== null && !stillChosen(mine, null, "")) return false;
+        if (before && !workViewNow()) return false;
         if (owner && !owner()) throw new Error("Thread owner changed");
         return true;
       };
@@ -1845,7 +1867,12 @@ export default function App() {
         const guard = o.frameChoice !== undefined || (oneDocketEnabled() && mine !== null);
         if (await openWorkChild(
           sessionId,
-          (root) => onSelectHistorySessionRef.current?.(root, undefined, guard ? { ...o, frameChoice: mine! } : o),
+          async (root) => {
+            await onSelectHistorySessionRef.current?.(root, undefined, guard ? { ...o, frameChoice: mine! } : o);
+            // A successful root open closes its own page. Only a dismissal
+            // before that commit should cancel the child that follows it.
+            if (currentActiveTab()?.focusedId === root) before = null;
+          },
           guard ? current : undefined,
         )) return;
         if (!current()) return;
@@ -1866,6 +1893,7 @@ export default function App() {
       // The page goes when the thread takes the pane, not at the press: the thread under it is never uncovered while
       // this one loads.
       const takePane = (): void => {
+        before = null;
         if (!o.behind) {
           showNavigation(false);
           openWorkView(null);
@@ -3258,6 +3286,7 @@ export default function App() {
   );
 
   const onHeaderNew = useCallback(() => {
+    if (emptyWorkspace) { onNew(); return; }
     if (oneDocketEnabled()) choose();
     shell.closeViews();
     // The project's one draft, at once: a chat when new, and as he left it
@@ -3265,7 +3294,7 @@ export default function App() {
     // a type in the draft itself. Nothing reaches the host before the first
     // send, whose create carries the type.
     openProjectDraft({}, { placement: "tab", focus: true });
-  }, [openProjectDraft]);
+  }, [openProjectDraft, emptyWorkspace, onNew]);
   const onHeaderSetRules = useCallback((sessionId: string, threadRules: ThreadRules | null) => {
     setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, threadRules } : s)));
     void serverCommands.setThreadRules(sessionId, threadRules).catch(() => undefined);

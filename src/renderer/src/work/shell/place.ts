@@ -21,16 +21,28 @@ export function keptPlace<T>(workspaceId: string, key: string, shape: { [K in ke
   return out as Partial<T>;
 }
 
+// A sheet closes both on dismissal and on Open thread. Only the latter
+// needs its current history item intact for the return trip.
+const followed = new WeakSet<object>();
+export function followingTaskThread() {
+  const view = workViewNow();
+  if (view?.view === "tasks" && keptPlace<{ task: string }>(view.workspaceId, "tasks", { task: "string" }).task) followed.add(view);
+}
+
 /** Writes a view's place; undefined drops it. */
 export function keepPlace(workspaceId: string, key: string, place: Record<string, unknown> | undefined): void {
   // A list pick opens a sheet inside Tasks without changing the page.
   // Repainting the same sheet or consuming a link is not another choice.
-  if (key === "tasks" && typeof place?.task === "string" && !place.byId && oneDocketEnabled()) {
+  if (key === "tasks" && !place?.byId && oneDocketEnabled()) {
     const view = workViewNow();
+    const task = typeof place?.task === "string" ? place.task : undefined;
     if (view?.workspaceId === workspaceId && view.view === key &&
-        keptPlace<{ task: string }>(workspaceId, key, { task: "string" }).task !== place.task) {
-      choose();
-      selectTaskVisit(workspaceId, place.task);
+        keptPlace<{ task: string }>(workspaceId, key, { task: "string" }).task !== task) {
+      const leaving = followed.delete(view);
+      if (task || !leaving) {
+        choose();
+        selectTaskVisit(workspaceId, task);
+      }
     }
   }
   keepReturn(workspaceId, { places: { [key]: place } });

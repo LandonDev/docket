@@ -3,6 +3,7 @@ import { useConvex } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { loadToast } from "../../components/ui/toaster";
 import { sessionStore } from "../../lib/tcserver/store";
+import { followingTaskThread } from "../shell/place";
 import { enabled as oneDocketEnabled } from "../../oneDocket/switch";
 import { choose, stillChosen, workOpenPort, workViewNow } from "../../lib/workSwitch";
 
@@ -82,6 +83,7 @@ export function useLinkedThreads(taskId: string): readonly string[] {
 export async function openTaskThread(id: string, start?: () => void): Promise<void> {
   const mine = oneDocketEnabled() ? choose() : null;
   const before = workViewNow();
+  if (mine !== null) followingTaskThread();
   const current = () => mine === null || (oneDocketEnabled() && stillChosen(mine, before, before?.workspaceId ?? ""));
   const found = sessionStore.metaOf(id) ?? await sessionStore.ensureMeta(id).catch(() => null);
   if (!current()) return;

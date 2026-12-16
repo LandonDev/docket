@@ -10,7 +10,7 @@ import { sessionStore } from "../../lib/tcserver/store";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceByPath, workspaceStore } from "../../lib/tcserver/workspaces";
 import { returnFor } from "../../lib/workReturn";
-import { choose, openWorkView, stillChosen, workSwitch } from "../../lib/workSwitch";
+import { choose, openWorkView, stillChosen, workSwitch, workViewNow } from "../../lib/workSwitch";
 import { project } from "../../stores/project";
 import { shell, type ShellState } from "../../stores/shell";
 import { workspace, workspaceTabsStore } from "../../stores/workspace";
@@ -150,10 +150,11 @@ export function openNative(
   // Pin the chosen copy now, but read the landing, draft and permissions only
   // when we can apply them. Never follow a folder to a replacement computer.
   const mine = choose();
+  const before = workViewNow();
   let deferred = false;
   let issue: Failure | null = null;
   changePlace(w.kind === "work" ? "work" : "code", () => {
-    if (!stillChosen(mine, null, "")) return;
+    if (!stillChosen(mine, before, before?.workspaceId ?? "")) return;
     const disconnected = unavailable(env);
     if (disconnected) issue = { ...disconnected, reason: w.name + " on " + disconnected.reason };
     else if (!matches(env, target.host)) issue = missing;

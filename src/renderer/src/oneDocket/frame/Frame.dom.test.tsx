@@ -1674,3 +1674,62 @@ it("updates the native Tasks visit after a new selection so Back restores the la
     forgetReturnWindow(true);
   }
 });
+
+it("rejects an empty visit and New chat if a different host gains the job ID", async () => {
+  const { setEnabled } = await import("../switch");
+  const { restorePlace } = await import("../../stores/placeVisits");
+  const { emptyDraft } = await import("../switch/workPane");
+  setEnabled(true);
+  const place = { kind: "workspace", workspaceId: job.id, environmentId: "box" } as const;
+  const first = workspaceStore.getSnapshot().workspaces.find(w => w.id === job.id)!;
+  expect(emptyDraft(first, null)).toEqual({ workspaceId: job.id, environmentId: "box", projectId: null, cwd: job.path });
+  workspaceStore.hydrate([{ environmentId: "mac", workspaces: [{ ...job, path: "/other" }], projects: [] }]);
+  project.setProjectCwd(repo.path);
+  expect(await restorePlace(place, actions.activateTab)).toBe(false);
+  expect(projectStore.getState().projectCwd).toBe(repo.path);
+  expect(emptyDraft(first, null)).toBeNull();
+});
+
+it.each(["workspace", "chats"])("lets closing the current Tasks page cancel an outstanding %s change", kind => {
+  openWorkView({ workspaceId: job.id, view: "tasks" });
+  vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
+  if (kind === "workspace") {
+    openNative({ version: 1, kind: "workspace", target: { host: "box", workspaceId: repo.id } }, actions, null, () => undefined);
+  } else changeChats(true, "code", actions.chats);
+  openWorkView(null);
+  placeState.pending?.();
+  expect(projectStore.getState().projectCwd).toBe(job.path);
+  expect(actions.chats).not.toHaveBeenCalled();
+  expect(actions.draft).not.toHaveBeenCalled();
+});
+
+it.each(["dismiss", "follow"])("records a Tasks sheet close according to the user's action (%s)", async action => {
+  const { setEnabled } = await import("../switch");
+  const { keepPlace } = await import("../../work/shell/place");
+  const { openTaskThread } = await import("../../work/tasks/links");
+  const { placeVisits, placeVisitsStore, restorePlace } = await import("../../stores/placeVisits");
+  const { forgetReturnWindow } = await import("../../work/shell/returnRecord");
+  setEnabled(true);
+  forgetReturnWindow(true);
+  placeVisits.reset();
+  try {
+    openWorkView({ workspaceId: job.id, view: "tasks" });
+    placeVisits.record();
+    keepPlace(job.id, "tasks", { task: "B" });
+    const before = choose();
+    if (action === "follow") void openTaskThread("linked");
+    keepPlace(job.id, "tasks", { task: undefined });
+    expect(stillChosen(before, null, "")).toBe(false);
+    const tab = newTab("linked");
+    workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+    openWorkView(null);
+    placeVisits.record();
+    expect(placeVisitsStore.getState().entries).toHaveLength(2);
+    expect(await placeVisits.step("back", p => restorePlace(p, actions.activateTab))).toBe(true);
+    expect(workViewNow()?.view).toBe("tasks");
+    expect(workViewNow()?.task).toBe(action === "follow" ? "B" : undefined);
+  } finally {
+    placeVisits.reset();
+    forgetReturnWindow(true);
+  }
+});

@@ -47,7 +47,7 @@ describe("the doors to a place", () => {
     const places = readFileSync(join(__dirname, "../oneDocket/switch/places.ts"), "utf8");
     const press = places.indexOf("const mine = frame ? choose() : undefined;");
     const commit = places.indexOf("changePlace(kind, () => {");
-    const guard = places.indexOf('if (!stillChosen(mine, null, "")) return;');
+    const guard = places.indexOf('if (!stillChosen(mine, before, before?.workspaceId ?? "")) return;');
     expect(press).toBeGreaterThan(-1);
     expect(commit).toBeGreaterThan(press);
     expect(guard).toBeGreaterThan(commit);

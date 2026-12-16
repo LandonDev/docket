@@ -1,3 +1,4 @@
+import { currentCopy } from "../oneDocket/switch/workPane";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import { createStore } from "zustand/vanilla";
 import {
@@ -51,15 +52,19 @@ export function placeNow(): Place | null {
 }
 
 function emptyJob(place: Extract<Place, { kind: "workspace" }>) {
-  const { workspaces } = workspaceStore.getSnapshot();
+  const catalog = workspaceStore.getSnapshot();
+  const { workspaces } = catalog;
   const job = workspaces.find(w => w.kind === "work" && w.id === place.workspaceId && w.environmentId === place.environmentId);
+  if (job && oneDocketEnabled()) return currentCopy(job, catalog);
   return job && workspaceByPath(workspaces, job.path) === job ? job : undefined;
 }
 
 function viewWorkspace(place: Extract<Place, { kind: "view" }>) {
-  return workspaceStore.getSnapshot().workspaces.find(entry => entry.id === place.view.workspaceId &&
+  const catalog = workspaceStore.getSnapshot();
+  const job = catalog.workspaces.find(entry => entry.id === place.view.workspaceId &&
     (place.environmentId === undefined || entry.environmentId === place.environmentId) &&
     (place.sector === undefined || (entry.sector ?? null) === place.sector));
+  return job && oneDocketEnabled() ? currentCopy(job, catalog) : job;
 }
 
 /** Whether an entry is gone for good: its tab closed, its workspace removed. */
@@ -87,13 +92,16 @@ placeVisitsStore.subscribe((next) => placeStepsStore.setState({ canBack: canStep
 
 /** A new sheet is a selection inside the current Tasks visit. Keep
  * Back pointing to that sheet without adding another step. */
-export function selectTaskVisit(workspaceId: string, task: string) {
+export function selectTaskVisit(workspaceId: string, task: string | undefined) {
   const visits = placeVisitsStore.getState();
   const here = visits.entries[visits.cursor];
   if (visits.restoring || here?.kind !== "view" || here.view.view !== "tasks" ||
       here.view.workspaceId !== workspaceId || here.view.task === task || !viewWorkspace(here)) return;
   const entries = visits.entries.slice();
-  entries[visits.cursor] = { ...here, view: { ...here.view, task } };
+  const view = { ...here.view };
+  if (task) view.task = task;
+  else delete view.task;
+  entries[visits.cursor] = { ...here, view };
   set({ ...visits, entries });
 }
 

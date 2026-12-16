@@ -75,6 +75,16 @@ export function draftDestination(w: WorkspaceMeta, catalog: WorkspaceCatalog, pr
   return { environmentId: w.environmentId, workspaceId: w.id, projectId: project?.id ?? null, cwd: project?.cwd ?? w.path };
 }
 
+/** The workspace may have changed while its empty page was visible.
+ * Do not ask the legacy ID-only reader where a new draft belongs. */
+export function emptyDraft(selected: WorkspaceMeta, projectId: string | null) {
+  const catalog = workspaceStore.getSnapshot();
+  const w = currentCopy(selected, catalog);
+  if (!w) return null;
+  const place = draftDestination(w, catalog, projectId);
+  return place && canOpenDraft(place, catalog) ? place : null;
+}
+
 /** A shared project key can point at a different computer's unsent draft. */
 export function canOpenDraft(place: DraftPlace, catalog: WorkspaceCatalog) {
   const draft = projectDrafts.get(draftKeyOf(place, catalog));

@@ -35,6 +35,14 @@ describe("a thread or a draft he opens takes the pane", () => {
     expect(body("onSelectHistorySession").match(/focusOpenSession\(sessionId, o\)/g)).toHaveLength(3);
   });
 
+  it("checks the empty workspace before closing its page and opening the pinned draft", () => {
+    const handler = body("newInEmptyWorkspace");
+    expect(handler).toContain("choose();");
+    expect(handler).toContain("emptyDraft(emptyWorkspace, projectId)");
+    expect(handler.indexOf("openWorkView(null)")).toBeGreaterThan(handler.indexOf("if (!place)"));
+    expect(handler.indexOf("openProjectDraft(place,")).toBeGreaterThan(handler.indexOf("openWorkView(null)"));
+  });
+
   it("New thread and a project's New chat clear the Work view and claim his choice", () => {
     for (const name of ["onNew", "onNewChat"]) {
       const handler = body(name);

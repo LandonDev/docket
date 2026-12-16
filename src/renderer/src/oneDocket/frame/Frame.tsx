@@ -20,7 +20,7 @@ import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { useSessionMetas } from "../../lib/tcserver/store";
 import { workspaceByPath, workspaceIdOf, workspaceLabelKey, workspaceNameAt } from "../../lib/tcserver/workspaces";
 import { housedIds, threadRow } from "../../lib/workspaceSessions";
-import { choose, stillChosen } from "../../lib/workSwitch";
+import { choose, stillChosen, workViewNow } from "../../lib/workSwitch";
 import { workPlaceRows } from "../../lib/workPlaces";
 import { TypeGlyph } from "../../surfaces/threads/TypeGlyph";
 import { workViewRows } from "../../work/views/registry";
@@ -297,6 +297,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     }
     clearFailure();
     if (next.kind === "thread") {
+      const before = workViewNow();
       const loading = loadThreadOwner(next.thread, local);
       if (loading) {
         lookup.current = mine;
@@ -304,7 +305,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
         void loading.then((found) => {
           if (lookup.current !== mine) return;
           cancelLookup();
-          if (!stillChosen(mine, null, "")) return;
+          if (!stillChosen(mine, before, before?.workspaceId ?? "")) return;
           if (found) navigate(next, mode);
           else fail({ reason: "This thread is no longer available on this computer.", route: next, mode });
         });

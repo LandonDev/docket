@@ -1,6 +1,6 @@
 import { localEditor, ownsPane } from "./workPane";
 import { changePlace } from "../../lib/placeScheme";
-import { choose, openWorkView, stillChosen } from "../../lib/workSwitch";
+import { choose, openWorkView, stillChosen, workViewNow } from "../../lib/workSwitch";
 import { workspaceByPath, workspaceStore } from "../../lib/tcserver/workspaces";
 import { sessionStore } from "../../lib/tcserver/store";
 import { workspace as panes, workspaceTabsStore } from "../../stores/workspace";
@@ -14,9 +14,10 @@ import { shell } from "../../stores/shell";
  * A newer choice can flush this callback before its own commit. */
 export function changeChats(frame: boolean, kind: "code" | "work", enter: (choice?: number) => void) {
   const mine = frame ? choose() : undefined;
+  const before = workViewNow();
   changePlace(kind, () => {
     if (mine !== undefined) {
-      if (!stillChosen(mine, null, "")) return;
+      if (!stillChosen(mine, before, before?.workspaceId ?? "")) return;
       shell.closeOverlays();
       openWorkView(null);
     } else {
