@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, memo, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, X } from "../../../chrome/icons";
 import { Tip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
@@ -8,7 +8,7 @@ import { bareKey, keyHint, modOrCtrl } from "../../../lib/keys";
 import { lastWord, TabName } from "../../../work/canvas/TabName";
 import { tabEnds } from "../../../work/canvas/tabShrink";
 import type { FramePorts } from "../../ports";
-import { fitTabs, readClosed, saveClosed, useChats, type Chat } from "./chats";
+import { useFooterPorts, type FooterPorts, fitTabs, readClosed, saveClosed, useChats, type Chat } from "./chats";
 import { details } from "./details";
 
 const picker = defineChunk("chatSearch", () => import("./Search"));
@@ -37,10 +37,13 @@ function useFit(names: string[], active: number) {
     const layout = () => {
       // clientWidth rounds up. A fraction of a pixel matters at the last close target.
       const space = Math.floor(parseFloat(getComputedStyle(el).width) || el.clientWidth);
-      const widths = Array.from(text.children, (span) =>
-        Math.min(240, Math.ceil(parseFloat(getComputedStyle(span).width) || 0) + 40),
-      );
-      resize({ space, widths, phone: window.innerWidth < 680, compact: el.closest("nav")!.parentElement!.clientWidth < 760 });
+      const widths = Array.from(text.children, (span) => Math.min(240, Math.ceil(parseFloat(getComputedStyle(span).width) || 0) + 40));
+      resize({
+        space,
+        widths,
+        phone: window.innerWidth < 680,
+        compact: el.closest("nav")!.parentElement!.clientWidth < 760,
+      });
     };
     layout();
     const observer = new ResizeObserver(layout);
@@ -61,6 +64,11 @@ function useFit(names: string[], active: number) {
 }
 
 export function ChatPicker({ ports }: { ports: FramePorts }) {
+  const footer = useFooterPorts(ports);
+  return <Strip ports={footer} />;
+}
+
+const Strip = memo(function Strip({ ports }: { ports: FooterPorts }) {
   const [searching, search] = useState(false);
   const [closed, setClosed] = useState(readClosed);
   const { active, open, all } = useChats(ports, searching);
@@ -114,7 +122,10 @@ export function ChatPicker({ ports }: { ports: FramePorts }) {
       }
     }
     function shortcut(e: globalThis.KeyboardEvent) {
-      cancel();
+      // A modifier during an async switch is not a new selection.
+      if (["Shift", "Alt", "Control", "Meta"].includes(e.key)) return;
+      keyboard.current = false;
+      if (e.key === "Escape" || e.key === "Tab") pending.current = null;
       if (e.isComposing || e.defaultPrevented || e.altKey || e.shiftKey || !modOrCtrl(e) || e.key.toLowerCase() !== "j") return;
       if (!(e.target instanceof Element && e.target.closest("[data-chat-footer]"))) return;
       e.preventDefault();
@@ -146,11 +157,12 @@ export function ChatPicker({ ports }: { ports: FramePorts }) {
   function move(e: KeyboardEvent, i: number) {
     if (!bareKey(e) || e.nativeEvent.isComposing) return;
     const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: tabs.length - 1 }[e.key];
-    if (e.key === "Delete") {
+    if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       close(tabs[i]!, true);
     } else if (next !== undefined) {
       e.preventDefault();
+      pending.current = null;
       const tab = tabs[(next + tabs.length) % tabs.length]!;
       keyboard.current = true;
       if (tab === active) focusCurrent();
@@ -177,7 +189,7 @@ export function ChatPicker({ ports }: { ports: FramePorts }) {
               <Tip
                 side="top"
                 label={
-                  <span className="break-words">
+                  <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
                     {chat.title}
                     <br />
                     {description}
@@ -186,6 +198,7 @@ export function ChatPicker({ ports }: { ports: FramePorts }) {
               >
                 <ItemButton
                   className="od-chat-tab"
+                  tabIndex={chat === active ? 0 : -1}
                   aria-label={"Chat " + chat.title}
                   aria-description={description}
                   aria-current={chat === active || undefined}
@@ -206,6 +219,7 @@ export function ChatPicker({ ports }: { ports: FramePorts }) {
                   size="icon-sm"
                   variant="ghost"
                   className="od-chat-close"
+                  tabIndex={-1}
                   aria-label={"Close tab " + chat.title}
                   onClick={(e) => close(chat, e.detail === 0)}
                 >
@@ -245,4 +259,4 @@ export function ChatPicker({ ports }: { ports: FramePorts }) {
       )}
     </nav>
   );
-}
+});

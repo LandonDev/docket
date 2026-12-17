@@ -83,7 +83,7 @@
 .od-chat-tab :is([data-tab-name], [data-middle-cut]) {
   max-width: 100%;
 }
-.od-chat-strip .od-chat-tab[aria-current="true"] {
+.od-chat-strip .od-chat-tab[aria-current='true'] {
   background: var(--sidebar-group-selected);
   color: var(--foreground);
 }
@@ -120,6 +120,12 @@
     background: var(--hover-fill);
   }
 }
+@media (hover: none) and (min-width: 680px) {
+  .od-chat-slot .od-chat-close {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
 @media (max-width: 679px) {
   .od-chat-strip,
   .od-chat-scope {
@@ -127,7 +133,7 @@
     gap: 2px;
   }
   .od-chat-scope {
-    max-width: 24%;
+    max-width: 32%;
     padding-inline: 4px 2px;
   }
   .od-chat-strip {

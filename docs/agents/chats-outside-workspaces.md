@@ -35,7 +35,7 @@ current checkout. An unavailable copy never falls back to a recent repo.
 The bar shows titles from the open panes in that scope. Hover or focus a
 title for the full name, computer, model and run details. Left and Right
 cycle through open chats, including those that do not fit. Home and End go
-to the first and last. Delete closes a tab when another remains. The next
+to the first and last. Delete or Backspace closes a tab when another remains. The next
 tab takes its place, or the previous one at the end. A failed switch keeps
 the current tab.
 

@@ -132,7 +132,7 @@ it("fits whole tabs around the active one, even after shrinking below one title"
 it("uses the live slots, cycles nine chats and holds focus through a late composer mount", async () => {
   await setup(9);
   expect(titles()).toHaveLength(9);
-  expect(selected().getAttribute("aria-description")).toContain("Alpha in Source on Box");
+  expect(selected().getAttribute("aria-description")).toBe("Chat with gpt-5 on Box\nAlpha in Source\nIdle");
   for (const [key, number] of [
     ["End", 8],
     ["ArrowRight", 0],
@@ -156,6 +156,26 @@ it("uses the live slots, cycles nine chats and holds focus through a late compos
   await waitFor(() => expect(selected()).toBe(button("Chat Title 2")));
   expect(document.activeElement).toBe(selected());
   expect(titles()).toHaveLength(8);
+});
+
+it("tabs straight to the selection and accepts Mac Delete while switching asynchronously", async () => {
+  const { actions, tabs } = await setup(3);
+  expect(titles().map((b) => b.tabIndex)).toEqual([0, -1, -1]);
+  expect(button("Close tab Title 1").tabIndex).toBe(-1);
+  let finish!: () => void;
+  actions.thread.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    workspace.setActiveTabId(tabs[1]!.id);
+  });
+  fireEvent.keyDown(selected(), { key: "Backspace" });
+  fireEvent.keyDown(selected(), { key: "Shift", shiftKey: true });
+  await act(async () => finish());
+  await waitFor(() => expect(titles()).toHaveLength(2));
+  expect(selected()).toBe(button("Chat Title 1"));
+  expect(selected().tabIndex).toBe(0);
+  expect(document.activeElement).toBe(selected());
 });
 
 it("closes and reopens without losing the native tab, thread, reply or first draft", async () => {

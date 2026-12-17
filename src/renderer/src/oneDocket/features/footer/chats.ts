@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useLayoutEffect, useRef } from "react";
 import { registry, useEnvironmentStatuses } from "../../../lib/connection";
 import { leafIds } from "../../../lib/layout";
 import { useSessionMetasWhere } from "../../../lib/tcserver/metaSelect";
@@ -11,7 +11,7 @@ import { useWorkspaceTabs } from "../../../stores/workspace";
 import { hostOf } from "../../navigation/native";
 import { record, threadKey } from "../../navigation/routes";
 import { readSnapshot } from "../../ports/features";
-import type { FramePorts, ThreadRef } from "../../ports";
+import type { CatalogSnapshot, FramePorts, ThreadRef } from "../../ports";
 import { scopeIndex, type Scope } from "./scopes";
 
 export type Chat = {
@@ -26,29 +26,57 @@ export type Chat = {
   meta?: SessionMeta;
 };
 
-export function useChatScope(ports: FramePorts) {
-  const native = useWorkspaceCatalog();
-  const statuses = useEnvironmentStatuses();
+export type FooterPorts = Pick<FramePorts, "navigate" | "openThread"> & {
+  current?: ThreadRef;
+  catalog?: CatalogSnapshot;
+};
+
+// Frame recreates its ports on every navigation step. Keep the controls stable
+// between route commits, but always call the latest navigation handlers.
+export function useFooterPorts(ports: FramePorts): FooterPorts {
+  const latest = useRef(ports);
+  useLayoutEffect(() => {
+    latest.current = ports;
+  }, [ports]);
   const catalog = readSnapshot(ports.catalog);
   const route = ports.getRoute();
   const current = route.kind === "thread" ? route.thread : undefined;
+  const host = current?.host;
+  const sessionId = current?.sessionId;
+  return useMemo<FooterPorts>(
+    () => ({
+      current: host && sessionId ? { host, sessionId } : undefined,
+      catalog,
+      navigate: (...args) => latest.current.navigate(...args),
+      openThread: (...args) => latest.current.openThread(...args),
+    }),
+    [host, sessionId, catalog],
+  );
+}
+
+export function useChatScope({ current, catalog }: FooterPorts) {
+  const native = useWorkspaceCatalog();
+  const statuses = useEnvironmentStatuses();
   const index = useMemo(() => {
     const computers = new Map<string, string>();
+    const names = new Map<string, string>();
     for (const entry of catalog?.hosts ?? []) {
       if (record(entry) && typeof entry.environmentId === "string" && typeof entry.host === "string") {
         computers.set(entry.environmentId, entry.host);
+        if (typeof entry.name === "string" && entry.name) names.set(entry.host, entry.name);
       }
     }
     const host = (env: string) => hostOf(env, statuses.get(env), computers.get(env) ?? null);
-    return { host, ...scopeIndex(native.workspaces, native.projects, host, catalog) };
+    const name = (id: string, env = id) => names.get(id) ?? registry.environment(env)?.name ?? id;
+    return { host, name, ...scopeIndex(native.workspaces, native.projects, host, catalog) };
   }, [native, statuses, catalog]);
   return { ...index, current, statuses };
 }
 
 /** A split can hold more than one chat. Read its leaves, never its editor or dock drafts.
  * Only the open picker needs the full list of retained threads. */
-export function useChats(ports: FramePorts, searching: boolean) {
-  const { scopeOf, host, current, statuses } = useChatScope(ports);
+export function useChats(ports: FooterPorts, searching: boolean) {
+  const { scopeOf, host, name, current, statuses } = useChatScope(ports);
   const tabs = useWorkspaceTabs((s) => s.tabs);
   const work = useWorkHosts();
   const shells = useSessionShells();
@@ -78,7 +106,7 @@ export function useChats(ports: FramePorts, searching: boolean) {
         environmentId: env,
         title: title || "New chat",
         meta: meta ?? undefined,
-        computer: registry.environment(env)?.name ?? env,
+        computer: name(ref.host, env),
         offline: status?.transport !== "open",
       });
     }
@@ -86,7 +114,7 @@ export function useChats(ports: FramePorts, searching: boolean) {
     const open = Array.from(all.values());
     for (const meta of history) if (!all.has(meta.id)) add(meta.id, meta);
     return { all, open };
-  }, [scopeOf, host, work, statuses, shells, history, openIds]);
+  }, [scopeOf, host, name, work, statuses, shells, history, openIds]);
   const active = current && rows.all.get(current.sessionId);
   return { ...rows, active };
 }

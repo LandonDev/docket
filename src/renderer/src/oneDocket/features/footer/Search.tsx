@@ -10,8 +10,7 @@ import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
 import { housedIds, threadRow } from "../../../lib/workspaceSessions";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
-import type { FramePorts } from "../../ports";
-import type { Chat } from "./chats";
+import type { Chat, FooterPorts } from "./chats";
 import { details, statusOf } from "./details";
 
 const filters = ["All", "Here", "Masters", "Running", "Waiting", "Unread"] as const;
@@ -30,7 +29,7 @@ export default function Search({
   active: Chat;
   all: Map<string, Chat>;
   tabs: Chat[];
-  ports: FramePorts;
+  ports: FooterPorts;
   close(chat: Chat): void;
   dismiss(): void;
   trigger: RefObject<HTMLButtonElement | null>;
@@ -89,7 +88,7 @@ export default function Search({
         className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0"
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-border px-2.5 py-1.5">
-          <DialogTitle className="min-w-0 flex-1 truncate text-sm text-nowrap">{active.scope.place}</DialogTitle>
+          <DialogTitle className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere] line-clamp-2">{active.scope.place}</DialogTitle>
           <Button variant="ghost" size="icon-sm" aria-label="Close search" onClick={dismiss}>
             <X />
           </Button>
