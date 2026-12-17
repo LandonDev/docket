@@ -1,4 +1,5 @@
 import { canOpenDraft, cardLanding, currentCopy, draftDestination, entryWorkspace, foreignWorkPane, localEditor, ownsPane, paneOwner, threadOwner } from "./oneDocket/switch/paneOwnership";
+import { BesideFocus, besideTab, useSplit } from "./oneDocket/features/pages/beside";
 import { changeChats, enterLooseChat, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
 import { EmptyWorkPane, FrameMount } from "./oneDocket/frame/Mount";
@@ -569,7 +570,9 @@ export default function App() {
   const prototypesView = useShell((s) => s.prototypesView);
   const fullWindowOpen = useFullWindow() !== null;
   const popOutOpen = usePopOut() !== null;
-  const workViewShown = useWorkView() !== null;
+  const workView = useWorkView();
+  const workViewShown = workView !== null;
+  const pageSplit = useSplit();
   // A Work view frame kept hidden (lib/keptPlaces.ts) keeps its surface mounted with no view shown.
   const workViewKept = useKeptFrames();
   const workOn = useWorkOn();
@@ -735,6 +738,8 @@ export default function App() {
   // only the transcript body, the heavy render, follows in a deferred pass
   // (SessionPane's DeferredMount), so the click paints at once.
   const shownTabId = emptyJob ? null : activeTabId;
+  const besidePage = oneDocket && !!active && besideTab(pageSplit, workView, activeTab);
+  const parkForPage = workViewShown && !besidePage;
   const sessionDefaults = active ?? sessions[0];
   /** Ids and cwd for a new session: the given (else selected) project, else a loose chat here. */
   const sessionContext = useCallback(
@@ -3891,10 +3896,10 @@ export default function App() {
   // A page over the board parks it, as a tab behind another or under a Work view is parked (lib/parked.ts): focus
   // inside what was just parked lets go, in the commit that parked it.
   const boardParked = searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || mastersViewOpen || !!prototypesView || !!workPlace || notesViewOpen || !!accountsPage;
-  useLayoutEffect(leaveParked, [boardParked, shownTabId, workViewShown]);
+  useLayoutEffect(leaveParked, [boardParked, shownTabId, parkForPage]);
   // A page over the board (or a Work view over the panes) parks the focused footer: the toast stack asks again
   // and takes the window's corner, and finds the footer once the page closes (lib/toastAnchor.ts).
-  useLayoutEffect(refreshToastAnchor, [boardParked, workViewShown]);
+  useLayoutEffect(refreshToastAnchor, [boardParked, parkForPage]);
 
   const sessionActions = useMemo<SessionActions>(
     () => ({
@@ -4100,9 +4105,10 @@ export default function App() {
               className="relative flex min-h-0 min-w-0 flex-row [contain:layout_style]"
               style={{ gridArea: "main" }}
             >
-                <div className="relative min-h-0 min-w-0 flex-1">
+                <div className="relative min-h-0 min-w-0 flex-1" data-page-space={oneDocket ? (besidePage ? "split" : "full") : undefined}>
               {/* A Work workspace's view (Mail, Tasks, Agenda, Docs) over the panes, the strip still above it. */}
               {workViewShown || workViewKept ? <WorkViewSurface /> : null}
+              {besidePage && active && <BesideFocus thread={active} />}
               {emptyJob && !workViewShown && (
                 <EmptyWorkPane name={(draftWorkspace === undefined ? workspaceByPath(catalog.workspaces, projectCwd) : draftWorkspace)?.name} unavailable={draftWorkspace === null} open={() => onNewChat(null, true)} />
               )}
@@ -4111,8 +4117,9 @@ export default function App() {
                   key={tab.id}
                   // A tab behind the shown one, or the shown one under a Work view, is parked: kept mounted, out of
                   // reach and undrawn, with no attribute that restyles it whole (lib/parked.ts).
-                  data-parked={tab.id !== shownTabId || workViewShown || undefined}
-                  className={`${tab.id !== shownTabId || workViewShown ? "tab-parked " : ""}absolute inset-0 flex h-full min-h-0 flex-col`}
+                  data-beside-page={besidePage && tab.id === shownTabId || undefined}
+                  data-parked={tab.id !== shownTabId || parkForPage || undefined}
+                  className={`${tab.id !== shownTabId || parkForPage ? "tab-parked " : ""}absolute inset-0 flex h-full min-h-0 flex-col`}
                 >
                   <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
                     <PaneTree

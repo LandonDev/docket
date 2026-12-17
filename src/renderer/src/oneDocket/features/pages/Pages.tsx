@@ -1,0 +1,154 @@
+import { useRef, useState } from "react";
+import { Blocks, ChevronRight, Folder } from "../../../chrome/icons";
+import { Button } from "../../../components/ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "../../../components/ui/dialog";
+import { Input } from "../../../components/ui/input";
+import type { FramePorts } from "../../ports";
+import { jobPages, matches, selected, type Item } from "./directory";
+import { useDirectory } from "./useDirectory";
+import { PageControls } from "./PageControls";
+import { FavoriteStar, SaveStatus, useFavorites } from "./favorites";
+import "./pages.css";
+
+export function Pages({ ports }: { ports: FramePorts }) {
+  const model = useDirectory(ports);
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [chosen, setChosen] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const other = model.jobs.find((c) => c.key === chosen);
+  const across = model.groups.slice(model.current ? 1 : 0);
+  const groups = other ? [{ name: other.name, items: jobPages(other.ref) }, ...across] : model.groups;
+  const stars = useFavorites(ports, other ?? model.current, !!(other || model.job));
+  const visible = groups.map((group) => ({ ...group, items: group.items.filter((item) => matches(item, filter)) }));
+  const first = visible.flatMap((group) => group.items)[0];
+  const jobs = other
+    ? []
+    : model.jobs.filter(
+        (job) =>
+          job !== model.job &&
+          ((job.name + " " + job.computer + " pages").toLowerCase().includes(filter.trim().toLowerCase()) ||
+            (!model.job && jobPages(job.ref).some((item) => matches(item, filter)))),
+      );
+
+  function browse(key: string | null) {
+    setChosen(key);
+    if (list.current) list.current.scrollTop = 0;
+    const job = model.jobs.find((c) => c.key === key);
+    if (!job || !jobPages(job.ref).some((item) => matches(item, filter))) setFilter("");
+    field.current?.focus();
+  }
+  function visit(item: Item) {
+    setOpen(false);
+    model.open(item);
+  }
+  return (
+    <>
+      <PageControls model={model} />
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (next) {
+            setFilter("");
+            setChosen(null);
+          }
+        }}
+      >
+        <DialogTrigger render={<Button size="sm" variant="ghost" />}>
+          <Blocks /> Pages
+        </DialogTrigger>
+        <DialogContent
+          instant
+          initialFocus={field}
+          className="page-directory flex max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] flex-col gap-3 p-4 sm:max-w-[480px]"
+        >
+          <DialogTitle>Pages</DialogTitle>
+          <Input
+            ref={field}
+            aria-label="Find a page"
+            placeholder="Find a page"
+            value={filter}
+            onChange={(event) => {
+              setFilter(event.target.value);
+              if (list.current) list.current.scrollTop = 0;
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && !event.repeat) {
+                // Search opens destinations. Marking all threads read needs its own button press.
+                if (!filter.trim() || first?.to === "read") return;
+                if (first) visit(first);
+                else if (jobs.length === 1) browse(jobs[0]!.key);
+              }
+            }}
+          />
+          <SaveStatus stars={stars} />
+          <div
+            ref={list}
+            className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-1"
+          >
+            {other && (
+              <Button className="self-start" variant="ghost" size="sm" onClick={() => browse(null)}>
+                All pages
+              </Button>
+            )}
+            {visible.map(
+              (group, index) =>
+                group.items.length > 0 && (
+                  <section key={index} className="shrink-0">
+                    <h3 className="mb-1 truncate px-1 text-xs font-medium text-muted-foreground" title={group.name}>
+                      {group.name}
+                    </h3>
+                    <div className="page-items grid grid-cols-2 gap-x-2 gap-y-0.5">
+                      {group.items.map((item) => (
+                        <div key={item.id} className="flex min-w-0 items-center rounded-md has-aria-current:bg-foreground/7">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={"Open " + item.label}
+                            aria-current={selected(item, model.route) || undefined}
+                            className="h-8 min-w-0 flex-1 justify-start gap-1.5 px-1 font-normal"
+                            onClick={() => visit(item)}
+                          >
+                            <item.icon className="text-muted-foreground" />
+                            <span className="truncate">{item.label}</span>
+                          </Button>
+                          {item.favorite && <FavoriteStar stars={stars} id={item.favorite} label={item.label} />}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ),
+            )}
+            {jobs.length > 0 && (
+              <section className="shrink-0">
+                <h3 className="mb-1 px-1 text-xs font-medium text-muted-foreground">Workspaces</h3>
+                {jobs.map((job) => (
+                  <Button
+                    key={job.key}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => browse(job.key)}
+                    className="flex h-8 w-full justify-start px-1 font-normal"
+                    aria-label={job.name + " pages on " + job.computer}
+                  >
+                    <Folder />
+                    <span className="truncate">{job.name}</span>
+                    <span className="ms-auto truncate text-muted-foreground">{job.computer}</span>
+                    <ChevronRight />
+                  </Button>
+                ))}
+              </section>
+            )}
+            {!first && !jobs.length && (
+              <p role="status" className="py-2 text-[13px] text-muted-foreground">
+                No matching pages
+              </p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
