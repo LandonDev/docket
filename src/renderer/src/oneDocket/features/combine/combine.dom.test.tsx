@@ -255,7 +255,7 @@ it("retries only the remaining pair after a partial removal", async () => {
   click("Remove");
   await removeOldCopy(box, [grant]);
   await act(async () => box.requests.shift()!.reject(new Error("refused: access changed.")));
-  expect(within(screen.getByRole("alertdialog")).getByText("Couldn't remove the repo. Try again.")).toBeTruthy();
+  expect(within(screen.getByRole("alertdialog")).getByText("Couldn’t remove the repo. Try again.")).toBeTruthy();
   expect(box.requests).toEqual([]);
   click("Remove");
   await reply(box, [], false);
@@ -274,7 +274,7 @@ it("skips a pair that has already gone away during removal", async () => {
   expect(box.requests).toEqual([]);
 });
 
-it("requires another press when a new grant arrives during removal", async () => {
+it("removes a grant that arrives during removal without another press", async () => {
   const box = connect("box");
   render(<Window />);
   await reply(box, [oldCopy]);
@@ -282,7 +282,37 @@ it("requires another press when a new grant arrives during removal", async () =>
   click("Remove");
   act(() => box.deliver({ push: "work.links", links: [grant] }));
   await removeOldCopy(box, []);
-  expect(within(screen.getByRole("alertdialog")).getByText("Couldn't remove the repo. Try again.")).toBeTruthy();
+  expect(box.pendingMethods()).toEqual(["work.links.set"]);
+  await reply(box, [], false);
+  expect(tabs()).toBe("code:wl_site,job:campus");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(box.requests).toEqual([]);
+});
+
+it("stops after two passes when the link keeps changing", async () => {
+  const box = connect("box");
+  render(<Window />);
+  await reply(box, [oldCopy]);
+  click("Remove Site");
+  click("Remove");
+  await removeOldCopy(box, [grant]);
+  await reply(box, [{ ...oldCopy, id: "new" }], false);
+  expect(box.requests).toEqual([]);
+  expect(within(screen.getByRole("alertdialog")).getByText("The link changed. Check the list again.")).toBeTruthy();
+  click("Remove");
+  await removeOldCopy(box, []);
+  expect(tabs()).toBe("code:wl_site,job:campus");
+});
+
+it("names the project if the connection fails partway through removing two pairs", async () => {
+  const box = connect("box");
+  render(<Window />);
+  await reply(box, [oldCopy, grant]);
+  click("Remove Site");
+  click("Remove");
+  await removeOldCopy(box, [grant]);
+  await act(async () => box.requests.shift()!.reject(new Error("connection closed")));
+  expect(within(screen.getByRole("alertdialog")).getByText("Campus is out of reach.")).toBeTruthy();
   expect(box.requests).toEqual([]);
   click("Remove");
   await reply(box, [], false);

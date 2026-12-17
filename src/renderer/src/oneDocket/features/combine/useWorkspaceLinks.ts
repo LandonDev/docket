@@ -106,31 +106,41 @@ function projectLinks(
   return { home, source, matches };
 }
 
-export const removeFailed = "Couldn't remove the repo. Try again.";
+export const removeFailed = "Couldn’t remove the repo. Try again.";
 
 // Remove covers the whole repo. Undo covers just the grant returned by Add.
 // A push or a single server deletion can clear more than one saved pair.
 async function removeRepo(pair: Pair, model: WorkspaceLinks, active: ReadonlyMap<string, Home>, undo?: WorkspaceLink) {
   const { job, code } = pair;
   const { home, source, matches } = projectLinks(pair, model, active);
-  const rows = undo ? [undo] : source.rows.filter(matches);
-  for (const row of rows) {
-    const exact = (other: WorkspaceLink) => other.id === row.id && other.codeHost === row.codeHost
-      && other.codeWorkspaceId === row.codeWorkspaceId && other.codeLinkId === row.codeLinkId && matches(other);
-    if (!source.rows.some(exact)) {
-      if (undo) throw new Error("This link changed. Check the list again.");
-      continue;
+  // Recheck once for pairs that arrived while the first requests were in flight.
+  const passes = undo ? 1 : 2;
+  for (let pass = 0; pass < passes; pass++) {
+    const rows = undo ? [undo] : source.rows.filter(matches);
+    for (const row of rows) {
+      const exact = (other: WorkspaceLink) => other.id === row.id && other.codeHost === row.codeHost
+        && other.codeWorkspaceId === row.codeWorkspaceId && other.codeLinkId === row.codeLinkId && matches(other);
+      if (!source.rows.some(exact)) {
+        if (undo) throw new Error("This link changed. Check the list again.");
+        continue;
+      }
+      if (!source.link.connected || active.get(home.environmentId) !== source) {
+        throw new Error(`${job.label} is out of reach.`);
+      }
+      const answer = await source.set({
+        workWorkspaceId: home.id,
+        code: { host: row.codeHost, workspaceId: row.codeWorkspaceId, linkId: row.codeLinkId, name: row.codeName },
+        linked: false,
+      }).catch((error) => {
+        const failure = linkError(error, job);
+        if (failure.kind === "offline") throw new Error(failure.message);
+        throw new Error(pass > 0 || rows.length > 1 ? removeFailed : failure.message);
+      });
+      if (answer.confirmed.some(exact) || answer.latest.some(exact)) throw new Error(removeFailed);
     }
-    if (active.get(home.environmentId) !== source) throw new Error(removeFailed);
-    const answer = await source.set({
-      workWorkspaceId: home.id,
-      code: { host: row.codeHost, workspaceId: row.codeWorkspaceId, linkId: row.codeLinkId, name: row.codeName },
-      linked: false,
-    }).catch((error) => { throw new Error(rows.length > 1 ? removeFailed : linkError(error, job).message); });
-    if (answer.confirmed.some(exact) || answer.latest.some(exact)) throw new Error(removeFailed);
+    if (!source.rows.some(matches)) return;
   }
-  if (!source.rows.some(matches)) return;
-  if (!undo) throw new Error(removeFailed);
+  if (!undo) throw new Error("The link changed. Check the list again.");
   void loadToast().then((toast) => toast(`${code.label} is still in ${job.label}.`));
 }
 
