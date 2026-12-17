@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const app = vi.hoisted(() => ({ launch: "first", restart: vi.fn(async () => true) }));
 vi.mock("../lib/native", () => ({ layoutLaunch: () => app.launch, restartApp: app.restart }));
-const key = ["docket", "oneDocket", "enabled", "v1"].join(".");
+const key = ["docket", "oneDocket", "enabled", "v2"].join(".");
 
 async function openWindow(launch = "first") {
   app.launch = launch;
@@ -18,6 +18,27 @@ beforeEach(() => {
   app.restart.mockClear();
 });
 afterEach(() => vi.restoreAllMocks());
+
+it("discards a 1.0.524 opt-in without ever reading it", async () => {
+  const legacy = ["docket", "oneDocket", "enabled", "v1"].join(".");
+  localStorage.setItem(legacy, "true");
+  const reads = vi.spyOn(Storage.prototype, "getItem");
+  const first = await openWindow();
+  expect(first.runningLayout()).toBe(false);
+  expect(first.nextLayout()).toBe(false);
+  expect(reads).not.toHaveBeenCalledWith(legacy);
+  expect(localStorage.getItem(legacy)).toBeNull();
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(first.setNext(true)).toBe(true);
+  expect((await openWindow("second")).runningLayout()).toBe(true);
+});
+
+it("only accepts a literal true for the new launch preference", async () => {
+  for (const raw of ["1", '"true"', "TRUE", "false", "{"]) {
+    localStorage.setItem(key, raw);
+    expect((await openWindow(raw)).runningLayout()).toBe(false);
+  }
+});
 
 it("reads the preference only once across toggles, reloads and later windows of one launch", async () => {
   const reads = vi.spyOn(Storage.prototype, "getItem");

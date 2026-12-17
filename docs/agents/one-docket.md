@@ -1,10 +1,14 @@
 # One Docket on desktop
 
-Packaged builds open the classic app and leave a saved opt-in alone.
+Packaged builds open the classic app. An opt-in from 1.0.524 never enables
+the new layout. On the first eligible launch, `root/choice.ts` removes the
+old preference without reading it. Only this module reads and writes
+`docket.oneDocket.enabled.v2`.
 To try the switch, run an unpackaged preview with its own
 `TEMP_CODE_USER_DATA`, `TEMP_CODE_ALIAX_DATA_DIR` and
 `TEMP_CODE_ONE_DOCKET_PROOF=1`. Keep the hub and APNS variables out of
-that process. The web app has no switch. Keep `LAYOUT_SWITCH_RELEASED` in
+that process. The installed data directory and links to it cannot enable
+the preview switch, even with `dev:prod`. The web app has no switch. Keep `LAYOUT_SWITCH_RELEASED` in
 `src/main/windowFrame.ts` false until acceptance.
 
 In Settings → General → Window, change **One Docket**. The row says

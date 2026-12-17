@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { channels, resolve, themes } from '../renderer/src/lib/colourMath'
@@ -125,10 +126,26 @@ describe('where the data lives', () => {
   })
 })
 
-it('keeps the layout choice out of a package, even with the proof flag', () => {
-  const env = { TEMP_CODE_USER_DATA: '/tmp/scratch', TEMP_CODE_ONE_DOCKET_PROOF: '1' }
-  expect(layoutSwitchAvailable(true, env)).toBe(false)
-  expect(layoutSwitchAvailable(false, {})).toBe(false)
-  expect(layoutSwitchAvailable(false, { TEMP_CODE_ONE_DOCKET_PROOF: '1' })).toBe(false)
-  expect(layoutSwitchAvailable(false, env)).toBe(true)
+it('offers the proof switch only to a separate, unpackaged profile', () => {
+  const root = mkdtempSync(join(tmpdir(), 'layout-switch-'))
+  try {
+    const installed = join(root, 'installed')
+    const preview = join(root, 'preview')
+    const alias = join(root, 'old-name')
+    mkdirSync(installed)
+    mkdirSync(preview)
+    symlinkSync(installed, alias, 'junction')
+    const env = { TEMP_CODE_USER_DATA: preview, TEMP_CODE_ONE_DOCKET_PROOF: '1' }
+    expect(layoutSwitchAvailable(true, env, preview, installed)).toBe(false)
+    expect(layoutSwitchAvailable(false, {}, preview, installed)).toBe(false)
+    expect(layoutSwitchAvailable(false, { TEMP_CODE_ONE_DOCKET_PROOF: '1' }, preview, installed)).toBe(false)
+    expect(layoutSwitchAvailable(false, env, preview, installed)).toBe(true)
+    for (const dir of [installed, installed + '/', alias]) {
+      expect(layoutSwitchAvailable(false, { ...env, TEMP_CODE_USER_DATA: dir }, dir, installed)).toBe(false)
+    }
+    expect(layoutSwitchAvailable(false, env, installed, installed)).toBe(false)
+    expect(layoutSwitchAvailable(false, env, preview, alias)).toBe(true)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

@@ -42,7 +42,7 @@ const MIN_WIDTH = 800
 const MIN_HEIGHT = 520
 export const MAIN_SLOT = 'main'
 // A single id for every window and reload of this process.
-const layoutLaunch = layoutSwitchAvailable(app.isPackaged, process.env) ? randomUUID() : null
+let layoutLaunch: string | null = null
 const CASCADE = 24
 const PERSIST_TIMEOUT_MS = 2_000
 
@@ -507,7 +507,10 @@ export function showAllWindows(): void {
 
 // ── IPC ──────────────────────────────────────────────────────────────────
 
-export function registerWindows(hooks: { dropSnapshot?: (slot: string) => void; onMounted?: () => void } = {}): void {
+export function registerWindows(hooks: { defaultUserData: string; dropSnapshot?: (slot: string) => void; onMounted?: () => void }): void {
+  if (layoutSwitchAvailable(app.isPackaged, process.env, app.getPath('userData'), hooks.defaultUserData)) {
+    layoutLaunch = randomUUID()
+  }
   if (hooks.dropSnapshot) dropSnapshot = hooks.dropSnapshot
 
   ipcMain.handle('window:minimize', (e) => windowOf(e)?.minimize())

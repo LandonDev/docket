@@ -8,7 +8,7 @@ import { bootChoice } from "../root/choice";
 const root = resolve(__dirname, "..");
 const repo = resolve(root, "../../..");
 const layout = join(root, "oneDocket");
-const key = ["docket", "oneDocket", "enabled", "v1"].join(".");
+const key = ["docket", "oneDocket", "enabled", "v2"].join(".");
 
 function sharedFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
@@ -56,6 +56,16 @@ it("keeps shared renderer files independent of the layout and its preference", (
   expect(violations.map(path => relative(root, path))).toEqual([]);
 });
 
+it("keeps both preference versions inside the launch choice", () => {
+  const retired = key.replace(/v2$/, "v1");
+  const files = [...sharedFiles(root), ...sharedFiles(layout), join(root, "main.tsx")];
+  const hits = files.filter(path => {
+    const source = readFileSync(path, "utf8");
+    return source.includes(key) || source.includes(retired);
+  });
+  expect(hits.map(path => relative(root, path))).toEqual([]);
+});
+
 it("rejects lazy imports and type-only exports as well as static imports", () => {
   for (const source of [
     'import("../oneDocket/frame/Frame")',
@@ -68,6 +78,8 @@ it("rejects lazy imports and type-only exports as well as static imports", () =>
 it("keeps the classic root's static graph clear of the other layout", () => {
   const graph = entryGraph(repo, "src/renderer/src/App.tsx");
   expect(graph.has("src/renderer/src/chrome/Sidebar.tsx")).toBe(true);
+  expect(graph.has("src/renderer/src/chrome/MacBridgeCards.tsx")).toBe(true);
+  expect(graph.has("src/renderer/src/chrome/ComputerAskToasts.tsx")).toBe(true);
   const hits = [...graph.keys()].filter(path => path.startsWith("src/renderer/src/oneDocket/"));
   expect(hits.map(path => chainTo(graph, path))).toEqual([]);
 });

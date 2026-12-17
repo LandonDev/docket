@@ -225,13 +225,11 @@ void Promise.all([bootRead, runningVersion]).then(
       onCaughtError: (error) => reportRendererError("caught", error),
     }).render(
       <React.StrictMode>
-        <Suspense fallback={null}>
-          <RootBoundary onFailure={dismissBootSplash} restartClassic={alternateLayout ? restartClassic : undefined}>
-            <MotionRoot>
-              <Root />
-            </MotionRoot>
-          </RootBoundary>
-        </Suspense>
+        <RootBoundary onFailure={dismissBootSplash} restartClassic={alternateLayout ? restartClassic : undefined}>
+          <MotionRoot>
+            {alternateLayout ? <Suspense fallback={null}><Root /></Suspense> : <Root />}
+          </MotionRoot>
+        </RootBoundary>
       </React.StrictMode>,
     );
     warmRecentTabsAtBoot();

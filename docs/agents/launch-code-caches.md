@@ -122,8 +122,7 @@
   composer's first `/` or `@` on), a box
   thread's waiting Mac bridge card (`macBridgeChunk`), the return from Away
   (`awayReturnChunk`: chrome/AwayReturn.tsx, mounted at boot, loaded after
-  the first paint), the computer request toasts
-  (`shell/ComputerNotices.tsx`, loaded together on mount), a review's notice
+  the first paint), a review's notice
   (`reviewChunk`, ReviewCard and GateCard behind a 28px skeleton line, warmed with the
   first thread's chunks) and the
   rail's virtualizer (`virtualChunk`; the rail lists its cards plainly until it

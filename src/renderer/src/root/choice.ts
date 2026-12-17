@@ -1,6 +1,7 @@
 import { layoutLaunch, restartApp } from "../lib/native";
 
-const preference = "docket.oneDocket.enabled.v1";
+const preference = "docket.oneDocket.enabled.v2";
+const retiredPreference = "docket.oneDocket.enabled.v1";
 const stamp = "docket.layout.launch";
 const launch = layoutLaunch();
 export const layoutAvailable = !!launch;
@@ -29,6 +30,8 @@ export function bootChoice(): boolean {
     current = saved.current;
     return current;
   }
+  // A 1.0.524 opt-in never selects this layout. Cleanup cannot block a fresh choice.
+  try { localStorage.removeItem(retiredPreference); } catch { /* Storage may be read-only. */ }
   try {
     current = localStorage.getItem(preference) === "true";
     writeStamp(current);

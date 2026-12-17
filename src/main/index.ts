@@ -284,6 +284,7 @@ function prepare(): void {
   registerAssetProtocol()
   registerAppProtocol()
   registerWindows({
+    defaultUserData,
     dropSnapshot: (slot) => void serverMainLoaded.promise.then((m) => m.dropSnapshot(slot)),
     onMounted: () => void serverUp.promise.then((s) => s.codeWindowMounted()).catch(() => undefined)
   })

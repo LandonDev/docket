@@ -9,7 +9,6 @@ import { newSession } from '../../lib/session'
 import { sessionStore } from '../../lib/tcserver/store'
 import { workspaceStore } from '../../lib/tcserver/workspaces'
 import { collectWorkspaceSnapshot, hydrateWorkspaceSnapshot } from '../../lib/workspaceSnapshot'
-import { setEnabled } from '../switch'
 import { canOpenDraft, paneOwner } from '../switch/paneOwnership'
 import { restoreRefusedDraft } from '../switch/refusedDraft'
 import { openNative } from './native'
@@ -48,9 +47,8 @@ const repo = (host: string) => {
 }
 
 it.each(['box', 'mac'])(
-  'keeps a refused split draft on %s through host loss, rollback and return from Overview',
+  'keeps a refused split draft on %s through host loss, reload and return from Overview',
   (host) => {
-    setEnabled(true)
     const other = host === 'box' ? 'mac' : 'box'
     workspaceStore.hydrate([repo(host), repo(other)])
     const owner = { environmentId: host, id: 'w-' + host }
@@ -160,9 +158,7 @@ it.each(['box', 'mac'])(
       )
     ).toBe(false)
     projectDrafts.flush()
-    setEnabled(false)
     projectDrafts.reload()
-    setEnabled(true)
     const restored = hydrateWorkspaceSnapshot(snap, new Map([[neighbor.id, neighbor]]), undefined, {
       keyOf: (s) => draftKeyOf(s, surviving)
     })!

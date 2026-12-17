@@ -1,4 +1,5 @@
-import { join } from 'node:path'
+import { statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import type { BrowserWindowConstructorOptions, TitleBarOverlayOptions } from 'electron'
 
 /**
@@ -133,6 +134,22 @@ export const APP_USER_MODEL_ID = 'dev.landon.tempcode'
 
 /** Until acceptance, only an isolated, unpackaged preview can offer the layout switch. */
 const LAYOUT_SWITCH_RELEASED = false
-export function layoutSwitchAvailable(packaged: boolean, env: NodeJS.ProcessEnv): boolean {
-  return LAYOUT_SWITCH_RELEASED || (!packaged && !!env.TEMP_CODE_USER_DATA && env.TEMP_CODE_ONE_DOCKET_PROOF === '1')
+export function layoutSwitchAvailable(
+  packaged: boolean,
+  env: NodeJS.ProcessEnv,
+  userData: string,
+  defaultUserData: string
+): boolean {
+  if (LAYOUT_SWITCH_RELEASED) return true
+  if (packaged || env.TEMP_CODE_ONE_DOCKET_PROOF !== '1' || !env.TEMP_CODE_USER_DATA) return false
+  // dev:prod supplies the installed directory. The move to Docket can also
+  // leave a symlink or junction at its old name. Compare the directories too.
+  if (resolve(userData) === resolve(defaultUserData)) return false
+  try {
+    const installed = statSync(defaultUserData, { throwIfNoEntry: false })
+    const preview = statSync(userData)
+    return preview.isDirectory() && (!installed || installed.dev !== preview.dev || installed.ino !== preview.ino)
+  } catch {
+    return false
+  }
 }

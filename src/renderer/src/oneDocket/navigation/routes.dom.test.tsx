@@ -1,32 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
-import { enabled, ENABLED_KEY, setEnabled } from "../switch";
+import { afterEach, expect, it } from "vitest";
 import { createPlaces, validRoute } from "./routes";
 
 const target = { workspaceId: "job", host: "box" };
 afterEach(() => {
-  vi.restoreAllMocks();
   localStorage.clear();
-});
-
-it("requires literal opt-in, handles blocked storage and always allows escape", () => {
-  for (const raw of ["1", '"true"', "TRUE", "false", "{"]) {
-    localStorage.setItem(ENABLED_KEY, raw);
-    expect(enabled()).toBe(false);
-  }
-  expect(setEnabled(true)).toBe(true);
-  expect(enabled()).toBe(true);
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-    throw Error();
-  });
-  expect(setEnabled(false)).toBe(false);
-  expect(enabled()).toBe(false);
-  vi.restoreAllMocks();
-  setEnabled(true);
-  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-    throw Error();
-  });
-  expect(enabled()).toBe(false);
 });
 
 it("distinguishes chat scopes and refuses incomplete or unversioned targets", () => {

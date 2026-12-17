@@ -965,11 +965,9 @@ it.each([undefined, null, "project"])("round-trips a native thread route with pr
   if (route.kind === "thread") expect(route.target).toStrictEqual(projectId === undefined ? target : { ...target, projectId });
 });
 
-it.each([true, false])("keeps the active composer when filing into another job with its own draft (frame %s)", async enabled => {
-  const { setEnabled } = await import("../switch");
+it("keeps the active composer when filing into another job with its own draft", async () => {
   const { draftPicks, projectDrafts } = await import("../../lib/projectDrafts");
   const { installProjectDraftWriter } = await import("../../stores/subscriptions");
-  setEnabled(enabled);
   const source = { ...job, id: "source", path: "/source", name: "Source" };
   workspaceStore.hydrate([{ environmentId: "box", workspaces: [source, job], projects: [] }]);
   const { collectWorkspaceSnapshot, hydrateWorkspaceSnapshot } = await import("../../lib/workspaceSnapshot");
@@ -1037,8 +1035,6 @@ it.each([true, false])("returns to the moved draft after switching away and rela
   const { collectWorkspaceSnapshot, hydrateWorkspaceSnapshot } = await import("../../lib/workspaceSnapshot");
   const { createPlaces } = await import("../navigation/routes");
   const { installProjectDraftWriter } = await import("../../stores/subscriptions");
-  const { setEnabled } = await import("../switch");
-  setEnabled(true);
   const draft = { ...newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id }), id: "moving" };
   const other = { ...draft, cwd: job.path, workspaceId: job.id, id: "other" };
   const away = { ...draft, id: "away" };
@@ -1205,8 +1201,6 @@ it.each(["box", "mac"])("uses the exact copy for a fresh draft when only the oth
 it.each(["Today", "refresh"])(
   "honors a newer native destination during a delayed workspace open (%s)",
   async next => {
-    const { setEnabled } = await import("../switch");
-    setEnabled(true);
     project.setProjectCwd(repo.path);
     vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
     render(<Frame {...props} />);
@@ -1427,8 +1421,6 @@ it.each(["rail", "page"])("uses exact-host Retry for a native %s press delayed b
 });
 
 it("keeps Today's owner when another computer has the same folder", async () => {
-  const { setEnabled } = await import("../switch");
-  setEnabled(true);
   const second = { ...job, id: "second" };
   workspaceStore.hydrate([{ environmentId: "mac", workspaces: [second], projects: [] }]);
   const enter = vi.fn();
@@ -1446,9 +1438,7 @@ it("keeps Today's owner when another computer has the same folder", async () => 
 });
 
 it("keeps Forward and Today when a Back to Tasks cannot enter the job", async () => {
-  const { setEnabled } = await import("../switch");
   const { placeVisits, placeVisitsStore, restorePlace } = await import("../../stores/placeVisits");
-  setEnabled(true);
   shell.openWorkPlace("today");
   const before = { entries: [
     { kind: "view", view: { workspaceId: job.id, view: "tasks" } },
@@ -1504,11 +1494,9 @@ it.each(["workspace", "chats"])("lets closing the current Tasks page cancel an o
 });
 
 it.each(["dismiss", "refresh", "escape", "outside"])("records a Tasks sheet close according to the user's action (%s)", async action => {
-  const { setEnabled } = await import("../switch");
   const { keepPlace } = await import("../../work/shell/place");
   const { placeVisits, placeVisitsStore, restorePlace } = await import("../../stores/placeVisits");
   const { forgetReturnWindow } = await import("../../work/shell/returnRecord");
-  setEnabled(true);
   forgetReturnWindow(true);
   placeVisits.reset();
   try {
@@ -1575,9 +1563,7 @@ it.each([true, false])("guards a native Work link to a same-path copy (collision
 
 it("keeps a deferred open alive when a task disappears from the list", async () => {
   const { keepPlace } = await import("../../work/shell/place");
-  const { setEnabled } = await import("../switch");
   const { forgetReturnWindow } = await import("../../work/shell/returnRecord");
-  setEnabled(true);
   forgetReturnWindow(true);
   openWorkView({ workspaceId: job.id, view: "tasks" });
   keepPlace(job.id, "tasks", { task: "gone" });
@@ -1591,8 +1577,6 @@ it("keeps a deferred open alive when a task disappears from the list", async () 
 
 it("moves to global Chats before showing a loose chat on a computer with no folders", async () => {
   const { enterLooseChat } = await import("../switch/places");
-  const { setEnabled } = await import("../switch");
-  setEnabled(true);
   project.enterWorkspace(job.path);
   openWorkView({ workspaceId: job.id, view: "tasks" });
   const create = vi.fn(() => {
@@ -1606,11 +1590,9 @@ it("moves to global Chats before showing a loose chat on a computer with no fold
 });
 
 it("does not create a fallback draft on the first responding host when resuming a window", async () => {
-  const { setEnabled } = await import("../switch");
   const { bootstrapWorkspace } = await import("../../stores/bootstrap");
   const { rememberProject } = await import("../../lib/recents");
   const { projectDrafts } = await import("../../lib/projectDrafts");
-  setEnabled(true);
   const first = { ...repo, id: "first", path: "/same" };
   workspaceStore.hydrate([{ environmentId: "mac", workspaces: [first], projects: [] }]);
   rememberProject(first.path);
@@ -1650,9 +1632,7 @@ it("a linked card may open its existing thread even without a local project twin
 });
 
 it("restores a saved empty job even when the window never had a tab", async () => {
-  const { setEnabled } = await import("../switch");
   const { collectWorkspaceSnapshot, hydrateWorkspaceSnapshot } = await import("../../lib/workspaceSnapshot");
-  setEnabled(true);
   const owner = { environmentId: "box", id: job.id };
   const snap = collectWorkspaceSnapshot([], [], "", job.path, [], undefined, owner);
   expect(hydrateWorkspaceSnapshot(snap, new Map())).toMatchObject({ selectedWorkspace: owner, activeTabId: "", tabs: [], sessions: [] });

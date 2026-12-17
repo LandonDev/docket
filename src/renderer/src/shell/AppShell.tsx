@@ -55,10 +55,8 @@ const EVERYWHERE: BatchScope = { kind: "all" };
 import { ThreadBatchToasts } from "../chrome/ThreadBatchToasts";
 import { GoalDialogHost } from "../chrome/GoalDialog";
 import { toggleAway } from "../lib/away";
-import { defineChunk } from "../lib/lazyChunk";
-
-// These notices read the current queues on mount, alongside the other toast hosts.
-const ComputerNotices = defineChunk("computerNotices", () => import("./ComputerNotices")).surface("ComputerNotices");
+import { FarAskToasts, MacBridgeToasts } from "../chrome/MacBridgeCards";
+import { ComputerAskToasts } from "../chrome/ComputerAskToasts";
 import { environment, environmentAt, environmentStore, stepEnvironment } from "../stores/environment";
 import { subscribeEnvironmentSwitch, workspaceToLandOn } from "../lib/environmentSwitch";
 import { markAllSeen } from "../lib/sessionSeen";
@@ -4054,7 +4052,9 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
             onApproval={onApproval}
           />
           <HiddenQuestionToast activeSessionId={activeTab?.focusedId} onOpen={onOpenApprovalSession} />
-          <ComputerNotices />
+          <MacBridgeToasts />
+          <FarAskToasts />
+          <ComputerAskToasts />
           {/* The setup link's Allow notice and first screen: local methods, so the desktop alone. */}
           {isWebMode() ? null : <SetupHost />}
           <HtmlRenderOverlay />
