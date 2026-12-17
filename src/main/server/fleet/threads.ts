@@ -7,6 +7,7 @@ import {
   type CrossHostCaller,
   type FleetAnswer,
   type FleetArgs,
+  type FleetReadArgs,
   type FleetHit,
   type FleetMissed,
   type FleetReader,
@@ -124,7 +125,7 @@ export class FleetThreads {
    * A thread's ask of the fleet, this host's own threads left out (its tool lists those): from a computer, through
    * its link to the box; on the box, the box's fan-out to the others.
    */
-  async ask(session: SessionMeta, args: FleetArgs): Promise<FleetAnswer> {
+  async ask(session: SessionMeta, args: FleetReadArgs): Promise<FleetAnswer> {
     const box = this.deps.box?.() ?? null
     const self = this.self(session)
     if (box) return this.deps.call<FleetAnswer>(box, this.callerOf(session), { ...args, reader: { scope: self.scope, sector: self.sector ?? null } }, FLEET_CALL_MS * 2)
@@ -174,7 +175,7 @@ export class FleetThreads {
   }
 
   /** This host's own answer for `reader`. */
-  async own(reader: FleetReader, args: FleetArgs): Promise<FleetAnswer> {
+  async own(reader: FleetReader, args: FleetReadArgs): Promise<FleetAnswer> {
     if (args.op === 'read') {
       const meta = this.deps.session(args.sessionId)
       const sees = meta ? await fleetSees(this.deps.facts(), reader, meta, this.deps.pull()) : null
@@ -239,7 +240,7 @@ export class FleetThreads {
    * The box: its own answer (when the reader is on another computer) and each other computer's that the reader may
    * read, the asker's own left out. A given or managed computer is not asked, nor named: the reader sees none of it.
    */
-  private async fan(reader: FleetReader, args: FleetArgs, except: string, caller: CrossHostCaller, withOwn: boolean): Promise<FleetAnswer> {
+  private async fan(reader: FleetReader, args: FleetReadArgs, except: string, caller: CrossHostCaller, withOwn: boolean): Promise<FleetAnswer> {
     const peers = (this.deps.peers?.() ?? []).filter((p) => p.id !== except && p.kind && mayRead(reader, actingKind(p.kind)))
     const relayed: CrossHostCaller = { ...caller, environmentId: this.deps.environmentId }
     if (args.op === 'read') {

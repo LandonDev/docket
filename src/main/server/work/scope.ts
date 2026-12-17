@@ -14,6 +14,8 @@ import type { ScopePart, WorkDeps } from './ctx'
 import { rowOf } from './sessionRow'
 import { codeSideIs, keySectorsOf, linked, notLinkedWords, type LinkSide } from './links/rule'
 import { scopeLinks } from './links/rows'
+import { MSFORM_UNATTENDED_WITHHELD } from '@shared/work/msforms'
+import { everyThreadOf } from '../fleet/everyThread'
 
 export { notItsProjectWords, notLinkedWords } from './links/rule'
 
@@ -294,7 +296,7 @@ export type Reach = 'words' | { job: string } | 'state'
 /** Who reads: a thread of this host, or one of another host, described by its host (the peer the call came from), its
  *  fence and its workspace there (`CrossHostCaller`: `fenced` and `workspace` as its host stamped the caller; absent
  *  from an older host: not fenced, and no workspace, so no grant). */
-export type Reader = { session: SessionMeta } | { host: string; fenced?: boolean; workspace?: { id: string; linkId?: string | null } }
+export type Reader = { session: SessionMeta } | { host: string; fenced?: boolean; workspace?: { id: string; linkId?: string | null }; routine?: boolean }
 
 /** The job a thread inside the Work fence belongs to, as a link names it: a Work thread's own workspace here; a marked
  *  code thread's, the job its mark names (`linkFrom`, on the host the mark names). Null for a source outside the fence,
@@ -353,6 +355,19 @@ export async function reachConfirmed(
   thread: SessionMeta,
   pull: ((host: string) => Promise<readonly { host: string }[] | null>) | null
 ): Promise<Reach> {
+  const reached = await linkReach(facts, reader, thread, pull)
+  if (reached !== 'state' || !fencedSession(thread)) return reached
+  const grant = await everyThreadGrant(facts, reader)
+  return grant ? everyThreadSees(facts, grant, thread) : 'state'
+}
+
+/** `reachConfirmed` by the links alone. */
+async function linkReach(
+  facts: ScopeFacts,
+  reader: Reader,
+  thread: SessionMeta,
+  pull: ((host: string) => Promise<readonly { host: string }[] | null>) | null
+): Promise<Reach> {
   // A stand-in has no grant to consult on disk. Ask its home for this
   // read alone. If it cannot answer, no words cross the link.
   const readingWork = 'session' in reader && sessionScopeOf(reader.session) === 'work'
@@ -371,6 +386,58 @@ export async function reachConfirmed(
   if (!own) return 'state'
   const found = await checkLinked(facts, own, { host: mark.host, workspaceId: mark.workspaceId }, mark.host, pull, { tries: 1 }, { confirm: true })
   return found === 'linked' ? reached : 'state'
+}
+
+/** A reader of a workspace he turned Read every Work thread on for: whether a routine runs above it. */
+export interface EveryThreadGrant {
+  routine: boolean
+}
+
+/** The jobs whose threads' words a routine's thread never reads through the switch: Purdue's, by the rule that keeps
+ *  its form and poll answers from routine threads (msforms.ts; meet/withhold.ts holds the same list, everyThreadReach.test.ts). */
+export const EVERY_THREAD_UNATTENDED_WITHHELD: readonly string[] = MSFORM_UNATTENDED_WITHHELD
+
+/**
+ * Read every Work thread (fleet/everyThread.ts, docs/agents/workspace-links.md "Read every Work thread"): a reader
+ * outside the fence whose own workspace he turned the switch on for, as the box says now. A fenced reader (a Work
+ * thread, or a code thread a job started, and its subagents and starts with it) never has it; nor does a reader from
+ * another host whose host does not say it is unfenced. Null: no grant.
+ */
+export async function everyThreadGrant(facts: ScopeFacts, reader: Reader): Promise<EveryThreadGrant | null> {
+  const every = everyThreadOf()
+  if (!every) return null
+  if ('session' in reader) {
+    if (fencedSession(reader.session)) return null
+    const w = workspaceOfSession(facts, reader.session)
+    if (!w || !(await every.granted({ host: hostOf(facts), workspace: { id: w.id, linkId: w.linkId ?? null } }))) return null
+    return { routine: routineRunUp((id) => facts.session(id), reader.session.id) !== null }
+  }
+  if (reader.fenced !== false || !reader.workspace) return null
+  if (!(await every.granted({ host: reader.host, workspace: reader.workspace }))) return null
+  return { routine: reader.routine !== false }
+}
+
+/** What a granted reader has of a fenced thread: its words under the line naming its job; a routine's thread, a
+ *  withheld job's (or one whose job it cannot name) state alone. */
+export function everyThreadSees(facts: ScopeFacts, grant: EveryThreadGrant, thread: SessionMeta): Reach {
+  const job = everyThreadJob(facts, thread)
+  if (grant.routine && (job.sector === undefined || EVERY_THREAD_UNATTENDED_WITHHELD.includes(job.sector ?? ''))) return 'state'
+  return { job: job.name }
+}
+
+/** A fenced thread's job by name, and its sector: undefined when this host cannot say it. */
+function everyThreadJob(facts: ScopeFacts, thread: SessionMeta): { name: string; sector: string | null | undefined } {
+  if (sessionScopeOf(thread) === 'work') {
+    const home = workHomeOfSession(facts, thread)
+    if (home === 'chat') return { name: 'Work Chats', sector: undefined }
+    if (home === 'orphan') return { name: 'a Work thread', sector: undefined }
+    return { name: home.name, sector: home.sector ?? null }
+  }
+  const mark = thread.linkFrom
+  if (!mark) return { name: 'a Work thread', sector: undefined }
+  const here = mark.host === hostOf(facts) ? facts.workspaces().find((w) => w.id === mark.workspaceId) : undefined
+  const row = linksOf(facts).find((l) => l.workHost === mark.host && l.workWorkspaceId === mark.workspaceId)
+  return { name: linkedWorkspaceName(facts, mark, 'work'), sector: here ? (here.sector ?? null) : row ? row.workSector : undefined }
 }
 
 /**
@@ -396,6 +463,8 @@ export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: Ses
 export const OUTSIDE_FENCE = "is outside this Work thread's workspace; a Work thread reaches only the threads of its own workspace and of the code workspaces linked to it"
 /** Why a code thread may not reach a Work thread: no link joins their workspaces. */
 export const OUTSIDE_LINKS = "is in a job this thread's workspace is not linked to; he links them in the job's settings"
+/** Why a code thread may not read a Work thread: no link, and no Read every Work thread for its workspace. */
+export const OUTSIDE_READ = `${OUTSIDE_LINKS}, or turns on Read every Work thread in this workspace's settings`
 
 /** The rows the rule reads, from a registry. */
 export const scopeFactsOf = (registry: { listWorkspaces(): WorkspaceMeta[]; getProject(id: string): ProjectMeta | null; get(id: string): SessionMeta | null | undefined }): ScopeFacts => ({

@@ -174,7 +174,7 @@ import {
   notLinkedWords,
   notWorkTypeWords,
   OUTSIDE_FENCE,
-  OUTSIDE_LINKS,
+  OUTSIDE_READ,
   hostOf,
   linksOf,
   marked,
@@ -184,6 +184,8 @@ import {
   sideOf,
   reach,
   withinFence,
+  everyThreadGrant,
+  everyThreadSees,
   WORK_THREAD_TYPES,
   workHomeOf,
   workHomeOfSession,
@@ -638,6 +640,28 @@ export function appListThreads(
     .map((s) => threadRow(s, caller, facts))
 }
 
+/**
+ * app_list_threads on this host, with Read every Work thread (work/scope.ts `everyThreadGrant`): the threads inside the
+ * reader's fence as `appListThreads` lists them, then each Work thread the switch lets it read, its job named.
+ */
+export async function appListThreadsRead(reg: SessionRegistry, caller: SessionMeta, allProjects: boolean): Promise<Record<string, unknown>[]> {
+  const rows = appListThreads(reg, caller, allProjects)
+  const facts = scopeFactsOf(reg)
+  const grant = await everyThreadGrant(facts, { session: reg.get(caller.id) ?? caller })
+  if (!grant) return rows
+  const listed = new Set(rows.map((r) => r.threadId))
+  const more = reg
+    .list()
+    .filter((s) => !s.parentId && !s.archived && !listed.has(s.id) && fencedSession(s))
+    .filter((s) => allProjects || (caller.projectId && s.projectId === caller.projectId))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .flatMap((s) => {
+      const r = everyThreadSees(facts, grant, s)
+      return typeof r === 'object' ? [{ ...threadRow(s, caller, facts), title: s.title, material: materialLineOf(r.job) }] : []
+    })
+  return [...rows, ...more]
+}
+
 /** A far thread's row: its computer named, no transcript path (the file is on that computer). */
 const fleetRow = (r: FleetThreadRow): Record<string, unknown> => ({
   threadId: r.threadId,
@@ -659,7 +683,7 @@ const missedRows = (missed: readonly FleetMissed[]): string[] => missed.map((m) 
  * project with `allProjects`; a project with no copy on another computer has no far rows.
  */
 export async function appListFleetThreads(reg: SessionRegistry, caller: SessionMeta, allProjects: boolean): Promise<Record<string, unknown>> {
-  const here = appListThreads(reg, caller, allProjects)
+  const here = await appListThreadsRead(reg, caller, allProjects)
   const linkId = caller.projectId ? (reg.getProject(caller.projectId)?.linkId ?? null) : null
   if (!fleet || (!allProjects && !linkId)) return { threads: here }
   try {
@@ -682,7 +706,11 @@ export async function appSearchThreads(reg: SessionRegistry, caller: SessionMeta
   if (!fleet) return { hits: [], notReached: ['search is not ready on this host'] }
   const reader = reg.get(caller.id) ?? caller
   const facts = scopeFactsOf(reg)
-  const mine = reg.list().filter((s) => !s.parentId && !s.archived && withinFence(facts, reader, s))
+  // With Read every Work thread, the Work threads it lets this reader read are searched too.
+  const grant = await everyThreadGrant(facts, { session: reader })
+  const mine = reg
+    .list()
+    .filter((s) => !s.parentId && !s.archived && (withinFence(facts, reader, s) || (!!grant && fencedSession(s) && everyThreadSees(facts, grant, s) !== 'state')))
   const byId = new Map(mine.map((s) => [s.id, s]))
   const [found, far] = await Promise.all([
     fleet.searchHere(q, [...byId.keys()]),
@@ -744,7 +772,7 @@ async function readThreadDigest(
   // A grant for a job on another host is confirmed with that host first (A R9-S2).
   const reached = caller ? await reg.reachOf(caller, meta) : 'words'
   if (reached === 'state')
-    return `refused: thread "${threadId}" ${fencedSession(caller!) ? OUTSIDE_FENCE : OUTSIDE_LINKS}. app_list_threads lists the threads it may read.`
+    return `refused: thread "${threadId}" ${fencedSession(caller!) ? OUTSIDE_FENCE : OUTSIDE_READ}. app_list_threads lists the threads it may read.`
   let digest = seq === null ? threadDigest(reg, meta) : threadDigestAround(reg, meta, seq, INLINE_DIGEST_MAX_CHARS)
   if (digest.length > INLINE_DIGEST_MAX_CHARS) {
     digest = `_[earlier turns trimmed]_\n\n…${digest.slice(-INLINE_DIGEST_MAX_CHARS)}`
@@ -1832,7 +1860,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           if (!registry) return text('app registry not ready')
           if (args.query?.trim()) return text(JSON.stringify(await appSearchThreads(registry, session, args.query.slice(0, 500))))
           if (args.hosts === 'all') return text(JSON.stringify(await appListFleetThreads(registry, session, args.allProjects)))
-          return text(JSON.stringify(appListThreads(registry, session, args.allProjects)))
+          return text(JSON.stringify(await appListThreadsRead(registry, session, args.allProjects)))
         }
       ),
       tool(

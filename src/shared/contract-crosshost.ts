@@ -498,6 +498,8 @@ export const FleetArgsSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('everyThread'), host: z.string().min(1).max(200), workspace: z.object({ id: z.string().min(1).max(200), linkId: z.string().max(200).nullable() }) })
 ])
 export type FleetArgs = z.infer<typeof FleetArgsSchema>
+/** The reads a thread asks for: every op but the box's `everyThread` answer. */
+export type FleetReadArgs = Exclude<FleetArgs, { op: 'everyThread' }>
 
 /** A thread as the fleet lists it. `job`: the line its words come under for this reader (`materialLineOf`). */
 export interface FleetThreadRow {

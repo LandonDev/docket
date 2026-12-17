@@ -351,7 +351,7 @@ import {
   appHtmlPreview,
   appHtmlRender,
   appLinkedWorkspaces,
-  appListThreads,
+  appListThreadsRead,
   appReadThread,
   appNoteDecision,
   appPostStatus,
@@ -7018,7 +7018,7 @@ export async function startServer(
                 ? await appSearchThreads(registry, caller, req.params.query)
                 : req.params.hosts === 'all'
                   ? await appListFleetThreads(registry, caller, req.params.allProjects)
-                  : appListThreads(registry, caller, req.params.allProjects)
+                  : await appListThreadsRead(registry, caller, req.params.allProjects)
             })
             break
           }

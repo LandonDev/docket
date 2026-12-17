@@ -233,12 +233,13 @@ describe('the rule is the host\'s own, not a pillar', () => {
   // nothing that can fail the way a pillar can: no pillar, not the registry, not the mount, not the other parts.
   const eager = (file: string): string[] =>
     [...readFileSync(resolve(import.meta.dirname, file), 'utf8').matchAll(/^import (type )?[^\n]*? from '([^']+)'/gm)].filter((m) => !m[1]).map((m) => m[2])
-  it('scope.ts and preamble.ts load only node, the shared types, two host files, the link rows and the row read', () => {
+  it('scope.ts and preamble.ts load only node, the shared types, three host files, the link rows and the row read', () => {
     // links/rule.ts is pure, and links/rows.ts (the read of the link rows apart from their writers in store.ts) imports only types and never throws (docs/agents/workspace-links.md).
-    expect(eager('scope.ts').sort()).toEqual(['../addons/scope', '../workRoot', './links/rows', './links/rule', './sessionRow', '@shared/antigravity', '@shared/catalog', '@shared/work', '@shared/work/providers', 'node:fs', 'node:path'])
+    expect(eager('scope.ts').sort()).toEqual(['../addons/scope', '../fleet/everyThread', '../workRoot', './links/rows', './links/rule', './sessionRow', '@shared/antigravity', '@shared/catalog', '@shared/work', '@shared/work/msforms', '@shared/work/providers', 'node:fs', 'node:path'])
     expect(eager('sessionRow.ts')).toEqual([])
     expect(eager('links/rule.ts')).toEqual([])
     expect(eager('links/rows.ts')).toEqual([])
+    expect(eager('../fleet/everyThread.ts')).toEqual([])
     expect(eager('preamble.ts')).toEqual([])
   })
   it('the app tools reach it through orchestration.ts and load nothing else under work/', () => {
