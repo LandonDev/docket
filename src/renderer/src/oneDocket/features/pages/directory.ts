@@ -1,3 +1,4 @@
+import type { CodeKey, WorkspaceTab } from "../../identity";
 import {
   ChartBar,
   Desktop,
@@ -27,6 +28,7 @@ export type Item = {
   icon: IconComponent;
   to: Route | Action;
   favorite?: string;
+  repo?: CodeKey;
   aliases?: string[];
 };
 export type Group = { name: string; items: Item[] };
@@ -125,4 +127,19 @@ export function selected(item: Item, route: Route) {
     );
   }
   return route.kind === "utility" && item.to.kind === "utility" && route.utility === item.to.utility;
+}
+
+/** Keep one Changes destination for each repo, including repos without an
+ * open thread. A solo repo keeps its original shortcut when it stands alone. */
+export function projectPages(tab: WorkspaceTab): Item[] {
+  const items = tab.job ? jobPages(tab.job.key) : [];
+  for (const repo of tab.code) {
+    const id = tab.job ? "changes:" + repo.key : "changes";
+    items.push({
+      ...changes, id, favorite: id, repo: repo.key,
+      label: tab.job ? "Changes in " + repo.label : changes.label,
+      aliases: [repo.label],
+    });
+  }
+  return [...items, workspaceChats(tab.key)];
 }

@@ -9,7 +9,7 @@ import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import type { FramePorts, ResultRef } from '../../ports'
 import type { ResultsSnapshot } from '../results/entry'
 import type { Item } from './model'
-import { Host, Timing, Title, attention, detail } from './Thread'
+import { Timing, Title, attention, detail } from './Thread'
 
 function owner({ row }: Item) {
   const { sessionId, host } = row.ref
@@ -188,10 +188,6 @@ export function Preview({
             <dd>{item.master}</dd>
           </>
         )}
-        <dt>Host</dt>
-        <dd>
-          <Host item={item} />
-        </dd>
         {row.model && (
           <>
             <dt>Model</dt>

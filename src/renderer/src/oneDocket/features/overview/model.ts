@@ -1,7 +1,11 @@
 import { activityRoots, section as sidebarSection, finished, type Item as ActivityItem } from '../sidebar/scope'
 import { modelLabel } from '../../../lib/threads/agents'
-import { refKey, threadKey } from '../../navigation/routes'
-import type { CatalogSnapshot, WorkspaceRef } from '../../ports'
+import { threadKey } from '../../navigation/routes'
+import type { WorkspaceRef } from '../../ports'
+import type { WorkspaceIdentity, WorkspaceKey } from '../../identity'
+import type { ProjectMeta } from '../../../lib/tcserver/types'
+import type { HostItem } from '../../../work/outbox/store'
+import { needsHim } from '@shared/work/outboxCount'
 import type { ActivityHost, ActivityRow, ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
 
@@ -12,14 +16,15 @@ export type Filter = (typeof filters)[number]
 export type Sort = 'Activity' | 'Newest' | 'Oldest'
 export type Criteria = { query: string; scope: string; filter: Filter; minutes: number; sort: Sort }
 export const initial: Criteria = { query: '', scope: '', filter: 'All', minutes: 0, sort: 'Activity' }
-type Space = { computer?: string; key: string; name: string; target?: WorkspaceRef }
+type Space = { key: WorkspaceKey; name: string; target?: WorkspaceRef }
 type Pin = ResultsSnapshot['pins'][number]
 export type Item = {
   key: string
   row: ActivityRow
   host?: ActivityHost
   space: Space
-  linked?: Space
+  repo?: string
+  held?: number
   project?: string
   master?: string
   pins: Pin[]
@@ -33,20 +38,46 @@ export type Item = {
 
 export function dataset(
   activity: ActivitySnapshot,
-  catalog: CatalogSnapshot | undefined,
+  identity: WorkspaceIdentity | undefined,
   results: ResultsSnapshot | undefined,
   seen: Record<string, number>,
-  floor: number
+  floor: number,
+  projects: readonly ProjectMeta[] = [],
+  waiting: readonly HostItem[] = []
 ) {
-  const spaces = new Map<string, Space>()
-  for (const group of [...(catalog?.repos ?? []), ...(catalog?.workspaces ?? [])]) {
-    if (group.archived) continue
-    for (const target of group.copies) {
-      spaces.set(refKey(target), { key: JSON.stringify(group.key), name: group.label, target })
-    }
+  const spaces = new Map<WorkspaceKey, Space>()
+  for (const tab of identity?.tabs ?? []) {
+    const row = tab.job ? tab.job.home ?? tab.job.copies[0] : tab.code[0].leader
+    spaces.set(tab.key, { key: tab.key, name: tab.label, target: { host: row.environmentId, workspaceId: row.id } })
   }
-  function spaceOf(target: WorkspaceRef): Space {
-    return spaces.get(refKey(target)) ?? { key: JSON.stringify(['native', refKey(target)]), name: target.workspaceId, target }
+  function spaceOf(row: ActivityRow): Space {
+    if (!row.workspace) return row.scope === 'work' ? { key: 'workChats', name: 'Work Chats' } : { key: 'chats', name: 'Chats' }
+    const owners = identity?.tabsFor(row.workspace) ?? []
+    const from = row.linkFrom && identity?.groupFor(row.linkFrom)
+    const tab = owners.find(t => t.job === from) ?? owners[0]
+    if (tab) return spaces.get(tab.key)!
+    // Activity can precede the workspace list during a reconnect.
+    const { host, workspaceId } = row.workspace
+    return { key: row.scope === 'work' ? `job:${host}:${workspaceId}` : `code:${host}:${workspaceId}`,
+      name: workspaceId, target: row.workspace }
+  }
+  const labels = new Map(projects.map(p => [JSON.stringify([p.environmentId, p.workspaceId, p.id]), p.name]))
+  // A job's home may hold a send from a thread running elsewhere.
+  // A cross-host match needs both the project and an unambiguous thread.
+  const writers = new Map<string, string | null>()
+  if (waiting.length) for (const row of activity.rows) {
+    const key = JSON.stringify([spaceOf(row).key, row.ref.sessionId])
+    const writer = threadKey(row.ref)
+    writers.set(key, !writers.has(key) || writers.get(key) === writer ? writer : null)
+  }
+  const held = new Map<string, number>()
+  for (const item of waiting) {
+    if (!item.sessionId || !needsHim(item)) continue
+    const host = identity?.wireHost(item.environmentId) ?? item.environmentId
+    const job = item.workspaceId && identity?.groupFor({ host, workspaceId: item.workspaceId })
+    const project = item.sector ? 'job:' + item.sector : job && job.kind === 'job' ? job.key : null
+    const key = (project && writers.get(JSON.stringify([project, item.sessionId]))) ?? threadKey({ host, sessionId: item.sessionId })
+    held.set(key, (held.get(key) ?? 0) + 1)
   }
   const pins = new Map<string, Map<number, Pin>>()
   for (const pin of results?.pins ?? []) {
@@ -55,31 +86,28 @@ export function dataset(
     pins.get(key)!.set(pin.ref.seq, pin)
   }
   const hosts = new Map(activity.hosts.map((h) => [h.host, h]))
-  const roots = activityRoots(catalog, activity, results, seen, floor)
-  const options = new Map<string, Space>()
+  const rows = held.size ? activity.rows.map(row => held.has(threadKey(row.ref)) ? { ...row, needsYou: true } : row) : activity.rows
+  const roots = activityRoots(undefined, { ...activity, rows }, results, seen, floor)
+
   function build(source: ActivityItem, master?: Item): Item {
-    const { row, unread, pending, project } = source
+    const { row, unread, pending } = source
     const key = threadKey(row.ref)
-    const space =
-      master?.space ??
-      (row.workspace
-        ? spaceOf(row.workspace)
-        : row.scope === 'work'
-          ? { key: 'work', name: 'Work Chats' }
-          : { key: 'global', name: 'Chats' })
-    const linked = master ? master.linked : row.linkFrom ? spaceOf(row.linkFrom) : undefined
-    options.set(space.key, space)
-    if (linked) options.set(linked.key, linked)
+    const space = master?.space ?? spaceOf(row)
+    spaces.set(space.key, space)
+    const native = row.workspace && identity?.groupFor(row.workspace)
+    const repo = native?.kind === 'code' && native.key !== space.key ? native.label : undefined
+    const project = row.project && labels.get(JSON.stringify([row.environmentId, row.project.workspaceId, row.project.projectId]))
     const group = sidebarSection(source)
     const item: Item = {
       key,
       row,
       group,
-      project,
+      project: project && project !== space.name ? project : repo,
       unread,
       pending,
       space,
-      linked,
+      repo,
+      held: held.get(key),
       host: hosts.get(row.ref.host),
       master: master?.row.title,
       state: group === 'Needs you' || group === 'Running' || group === 'Waiting' ? group : 'Finished',
@@ -91,12 +119,7 @@ export function dataset(
     return item
   }
   const items = [...roots.values()].map((root) => build(root))
-  const names = new Map<string, number>()
-  for (const space of options.values()) names.set(space.name, (names.get(space.name) ?? 0) + 1)
-  for (const space of options.values()) {
-    if (space.target && names.get(space.name)! > 1) space.computer = hosts.get(space.target.host)?.name ?? space.target.host
-  }
-  return { items, spaces: [...options.values()] }
+  return { items, spaces: [...spaces.values()] }
 }
 
 export function flatten(items: Item[], expanded?: Set<string>): Item[] {
@@ -110,14 +133,14 @@ export function flatten(items: Item[], expanded?: Set<string>): Item[] {
 }
 
 function matches(item: Item, terms: string[]) {
-  const { row, host, space, linked, project, master } = item
+  const { row, host, space, repo, project, master } = item
   const text = [
     row.title,
     row.currentTask,
     row.latestStep,
     project,
     space.name,
-    linked?.name,
+    repo,
     master,
     host?.name,
     row.ref.host,
@@ -144,7 +167,7 @@ export function select(items: Item[], criteria: Criteria, now: number) {
   // the actual child directly, including a child on a different computer.
   const candidates = terms.length ? flatten(items) : items
   for (const item of candidates) {
-    if (scope && item.space.key !== scope && item.linked?.key !== scope) continue
+    if (scope && item.space.key !== scope) continue
     if (terms.length && !matches(item, terms)) continue
     const saved = terms.length ? [item] : flatten([item])
     for (const owner of saved) {

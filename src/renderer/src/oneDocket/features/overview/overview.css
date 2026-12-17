@@ -133,7 +133,7 @@
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) fit-content(60%);
-  grid-template-areas: 'title model' 'step step' 'context host' 'time time' 'progress progress';
+  grid-template-areas: 'title model' 'step step' 'context context' 'time time' 'progress progress';
   align-items: start;
   gap: 2px 8px;
   padding: 8px;
@@ -142,7 +142,6 @@
   line-height: 20px;
 }
 .ov-title,
-.ov-host,
 .ov-time,
 .ov-model {
   display: flex;
@@ -186,7 +185,6 @@
   margin-left: 24px;
 }
 .ov-time,
-.ov-host,
 .ov-detail,
 .ov-space,
 .ov-context,
@@ -194,10 +192,6 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--muted-foreground);
-}
-.ov-host {
-  grid-area: host;
-  justify-content: flex-end;
 }
 .ov-time {
   grid-area: time;
@@ -209,7 +203,7 @@
   white-space: nowrap;
 }
 .ov[data-view='Workspaces'] .ov-row {
-  grid-template-areas: 'title title' 'step step' 'context context' 'model host' 'time time' 'progress progress';
+  grid-template-areas: 'title title' 'step step' 'context context' 'model model' 'time time' 'progress progress';
 }
 .ov[data-view='Workspaces'] .ov-model {
   margin-left: 24px;
@@ -230,7 +224,7 @@
   background: var(--muted-foreground);
 }
 .ov:not([data-view='Workspaces']) .ov-row {
-  grid-template-areas: 'title model' 'step step' 'space host' 'time time';
+  grid-template-areas: 'title model' 'step step' 'space space' 'time time';
 }
 .ov:not([data-view='Workspaces']) .ov-context {
   display: none;
@@ -258,15 +252,11 @@
   }
 }
 @container results (min-width: 650px) {
-  .ov[data-view='Inspector'] .ov-row {
-    grid-template-columns: 14% minmax(0, 1fr) minmax(0, 12%) min(20%, 160px) 20%;
-    grid-template-areas: 'space title model host time' 'space step model host time';
-    align-items: center;
-  }
-  .ov[data-view='Inspector'][data-single-host] :is(.ov-row, .ov-inspector-head) {
+  .ov[data-view='Inspector'] :is(.ov-row, .ov-inspector-head) {
     grid-template-columns: 14% minmax(0, 1fr) 20% 22%;
   }
-  .ov[data-view='Inspector'][data-single-host] .ov-row {
+  .ov[data-view='Inspector'] .ov-row {
+    align-items: center;
     grid-template-areas: 'space title model time' 'space step model time';
   }
   .ov[data-view='Inspector'] .ov-batch {
@@ -275,7 +265,7 @@
   .ov[data-view='Inspector'] .ov-space {
     margin-left: 0;
   }
-  .ov[data-view='Inspector'] :is(.ov-host, .ov-model) {
+  .ov[data-view='Inspector'] .ov-model {
     justify-content: flex-start;
   }
 }
@@ -301,13 +291,13 @@
 }
 .ov[data-view='Timeline'] .ov-row {
   grid-template-columns: minmax(0, 1fr) fit-content(60%);
-  grid-template-areas: 'title time' 'model time' 'space host' 'axis axis';
+  grid-template-areas: 'title time' 'model time' 'space space' 'axis axis';
   align-items: center;
 }
 .ov[data-view='Timeline'] .ov-detail {
   display: none;
 }
-.ov[data-view='Timeline'] :is(.ov-space, .ov-model, .ov-host) {
+.ov[data-view='Timeline'] :is(.ov-space, .ov-model) {
   justify-content: flex-start;
   margin-left: 0;
 }
@@ -354,7 +344,6 @@
 @container results (min-width: 650px) {
   .ov-inspector-head {
     display: grid;
-    grid-template-columns: 14% minmax(0, 1fr) minmax(0, 12%) min(20%, 160px) 20%;
   }
 }
 .ov-axis {
@@ -399,7 +388,6 @@
   .ov-axis-head > span:not(.ov-ticks) {
     display: none;
   }
-  .ov[data-view='Timeline'] .ov-host { justify-content: flex-end; }
   .ov-axis {
     height: 16px;
   }
@@ -421,7 +409,7 @@
   }
   .ov[data-view='Timeline'] .ov-row {
     grid-template-columns: 24% min(22%, 164px) minmax(0, 1fr) 20%;
-    grid-template-areas: 'title space axis time' 'model host step time';
+    grid-template-areas: 'title space axis time' 'model model step time';
   }
   .ov[data-view='Timeline'] .ov-detail {
     display: block;
@@ -448,8 +436,7 @@
 .ov-preview .ov-title > span:first-of-type {
   display: block;
 }
-.ov-preview .ov-time,
-.ov-preview .ov-host {
+.ov-preview .ov-time {
   justify-content: flex-start;
 }
 .ov-preview dl {
@@ -514,7 +501,7 @@
   }
   .ov[data-view='Inspector'] .ov-row {
     grid-template-columns: minmax(0, 1fr) fit-content(60%);
-    grid-template-areas: 'title time' 'step time' 'model host' 'space space';
+    grid-template-areas: 'title time' 'step time' 'model model' 'space space';
   }
   .ov[data-view='Inspector'] .ov-model {
     margin-left: 24px;

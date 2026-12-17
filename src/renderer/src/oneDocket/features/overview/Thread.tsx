@@ -1,5 +1,4 @@
 import { dueClock, noFinishWords } from '@shared/etaWords'
-import { HostGlyph } from '../../../chrome/HostGlyph'
 import { Info, Pin, Star } from '../../../chrome/icons'
 import { Tip, TruncateTip } from '../../../components/tip'
 import { StatusMark, threadStateOf, STATUS_WORD } from '../../../components/ui/status'
@@ -28,17 +27,8 @@ export function Title({ item }: { item: Item }) {
   )
 }
 
-export function Host({ item }: { item: Item }) {
-  const { host, row } = item
-  return (
-    <span className="ov-host">
-      <HostGlyph environmentId={row.environmentId} bare />
-      <span className="truncate">{host?.name || row.ref.host}</span>
-    </span>
-  )
-}
-
-export function detail({ row, state }: Item) {
+export function detail({ row, state, held }: Item) {
+  if (held) return held === 1 ? '1 item in Outbox' : held + ' items in Outbox'
   if (row.heldBy) return noFinishWords(row.heldBy)
   if (row.wait) return causeWords(row.wait, row.model ?? '')
   return row.currentTask || row.latestStep || state
@@ -126,7 +116,6 @@ export function Thread({
   now,
   scale,
   active,
-  showHost,
   open,
   preview
 }: {
@@ -134,7 +123,6 @@ export function Thread({
   view: View
   now: number
   scale: number
-  showHost: boolean
   active: boolean
   open: () => void
   preview: () => void
@@ -168,7 +156,6 @@ export function Thread({
           </TruncateTip>
         )}
         {context && <span className="ov-context truncate">{context}</span>}
-        {showHost && <Host item={item} />}
         {view === 'Timeline' && <Axis item={item} scale={scale} now={now} />}
         <Timing item={item} now={now} />
         {grouped && liveForecast(item) && row.estimatedPercent != null && (

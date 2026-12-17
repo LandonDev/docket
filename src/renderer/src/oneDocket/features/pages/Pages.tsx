@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Blocks, ChevronRight, Folder } from "../../../chrome/icons";
 import { Tip, TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
@@ -6,23 +6,37 @@ import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Dialog, DialogTrigger } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import type { FramePorts } from "../../ports";
-import { jobPages, matches, selected, type Item } from "./directory";
+import { CodeSection } from "../combine";
+import type { CodeKey, JobKey } from "../../identity";
+import { addedRoute } from "./project";
+import { RepoChanges } from "./RepoChanges";
+import { projectPages, matches, selected, type Item } from "./directory";
 import { useDirectory } from "./useDirectory";
 import { PageControls } from "./PageControls";
-import { FavoriteStar, SaveStatus, useFavorites } from "./favorites";
+import { FavoriteStar, useFavorites, usePageLayout } from "./favorites";
 import "./pages.css";
 
 export function Pages({ ports }: { ports: FramePorts }) {
+  usePageLayout(ports);
   const model = useDirectory(ports);
+  const [added, setAdded] = useState<{ project: JobKey; repo: CodeKey } | null>(null);
+  useLayoutEffect(() => {
+    if (!added) return;
+    const route = addedRoute(ports.identity.tabs, added.project, added.repo);
+    setAdded(null);
+    ports.navigate(route ?? { version: 2, kind: "workspace", workspaceKey: added.project });
+  }, [added, ports]);
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const other = model.jobs.find((c) => c.address === chosen);
+  const other = model.jobs.find((c) => c.key === chosen);
   const across = model.groups.slice(model.current ? 1 : 0);
-  const groups = other ? [{ name: other.name, items: jobPages(other.address) }, ...across] : model.groups;
-  const stars = useFavorites(ports, other ?? model.current, !!(other || model.job));
+  const groups = other ? [{ name: other.name, items: projectPages(other.tab) }, ...across] : model.groups;
+  const stars = useFavorites(other ?? model.current);
+  const job = (other ?? model.job)?.tab.job;
+  const code = job && ports.workspaceLinks && (!filter.trim() || "add code".includes(filter.trim().toLowerCase()));
   const visible = groups.map((group) => ({ ...group, items: group.items.filter((item) => matches(item, filter)) }));
   const first = visible.flatMap((group) => group.items)[0];
   const jobs = other
@@ -31,14 +45,14 @@ export function Pages({ ports }: { ports: FramePorts }) {
         (job) =>
           job !== model.job &&
           ((job.name + " pages").toLowerCase().includes(filter.trim().toLowerCase()) ||
-            (!model.job && jobPages(job.address).some((item) => matches(item, filter)))),
+            (!model.job && projectPages(job.tab).some((item) => matches(item, filter)))),
       );
 
   function browse(key: string | null) {
     setChosen(key);
     if (list.current) list.current.scrollTop = 0;
-    const job = model.jobs.find((c) => c.address === key);
-    if (!job || !jobPages(job.address).some((item) => matches(item, filter))) setFilter("");
+    const job = model.jobs.find((c) => c.key === key);
+    if (!job || !projectPages(job.tab).some((item) => matches(item, filter))) setFilter("");
     field.current?.focus();
   }
   function visit(item: Item) {
@@ -48,6 +62,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
   return (
     <>
       <PageControls model={model} />
+      {model.changes && <RepoChanges {...model.changes} />}
       <Dialog
         open={open}
         onOpenChange={(next) => {
@@ -86,7 +101,6 @@ export function Pages({ ports }: { ports: FramePorts }) {
                 }
               }}
             />
-            <SaveStatus stars={stars} />
           </ModalBody>
           <div
             ref={list}
@@ -125,15 +139,21 @@ export function Pages({ ports }: { ports: FramePorts }) {
                   </section>
                 ),
             )}
+            {code && job && (
+              <CodeSection model={ports.workspaceLinks} jobKey={job.key} onAdded={(project, repo) => {
+                setOpen(false);
+                setAdded({ project, repo });
+              }} />
+            )}
             {jobs.length > 0 && (
               <section className="shrink-0">
                 <h3 className="mb-1 px-1 text-xs font-medium text-muted-foreground">Workspaces</h3>
                 {jobs.map((job) => (
                   <Button
-                    key={job.address}
+                    key={job.key}
                     variant="ghost"
                     size="sm"
-                    onClick={() => browse(job.address)}
+                    onClick={() => browse(job.key)}
                     className="flex h-7 w-full justify-start gap-2 px-1 font-normal"
                     aria-label={job.name + " pages"}
                   >
@@ -144,7 +164,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                 ))}
               </section>
             )}
-            {!first && !jobs.length && (
+            {!code && !first && !jobs.length && (
               <p role="status" className="px-1 py-2 text-[13px] text-muted-foreground">
                 No matching pages
               </p>

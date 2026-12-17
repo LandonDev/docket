@@ -309,7 +309,7 @@ it('restores a pending child by identity even when it starts running during the 
   fireEvent.keyDown(screen.getByText('Compile'), { key: ' ' })
   const preview = within(screen.getByRole('complementary'))
   expect(preview.getByText('Queued')).toBeTruthy()
-  expect(preview.getByText('Office Box')).toBeTruthy()
+  expect(preview.queryByText('Office Box')).toBeNull()
   expect(openThread).not.toHaveBeenCalled()
   expect(marks.markSessionsSeen).not.toHaveBeenCalled()
   fireEvent.click(preview.getByText('Close'))
@@ -485,14 +485,27 @@ it('keeps counts stable across filters and expanded batches', () => {
   counts()
 })
 
-it('reserves the Host column for a second computer beyond the first page', () => {
+it('keeps computer names out of Inspector across pages', () => {
   localStorage.setItem('docket.overview.view', 'Inspector')
   const list = Array.from({ length: 101 }, (_, i) => item('Item ' + i, { updatedAt: 2000 - i }))
   list[100] = item('Last', { ref: { host: 'other', sessionId: 'last' }, updatedAt: 100 })
   setup(list)
-  expect(document.querySelector('.ov')?.hasAttribute('data-single-host')).toBe(false)
+  expect(screen.queryByText('Host')).toBeNull()
+  expect(screen.queryByText('Office Box')).toBeNull()
   expect(document.querySelectorAll('.ov-row')).toHaveLength(100)
   fireEvent.click(screen.getByText('Show more threads'))
   expect(row('Last')).toBeTruthy()
-  expect(document.querySelector('.ov')?.hasAttribute('data-single-host')).toBe(false)
+  expect(screen.queryByText('Host')).toBeNull()
+  expect(screen.queryByText('Office Box')).toBeNull()
+})
+
+it('reserves room for a quiet project on the first page and keeps the full rank on open', () => {
+  const busy = Array.from({ length: 110 }, (_, i) => item('Busy ' + i))
+  const quiet = item('Quiet report', { workspace: { host: 'server', workspaceId: 'Quiet' }, updatedAt: 1 })
+  const { ports } = setup([...busy, quiet])
+  expect(document.querySelectorAll('.ov-row')).toHaveLength(100)
+  expect(screen.getByRole('button', { name: 'Quiet 1' })).toBeTruthy()
+  fireEvent.click(row('Quiet report'))
+  const position = overviewPosition(ports)!
+  expect(position.ranks?.[position.index]).toBe(111)
 })

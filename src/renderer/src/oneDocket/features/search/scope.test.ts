@@ -75,3 +75,28 @@ it("uses the active host for Open Project unless the picker names a computer", (
   expect(projectPickerHost("local", "box", true)).toBe("local");
   expect(projectPickerHost(undefined, "box", false)).toBeUndefined();
 });
+
+it("builds checkout scope from stamped members, excludes unavailable copies and resolves a job page by key", async () => {
+  const { workspaceIdentity } = await import("../../identity");
+  const { searchScope } = await import("./scope");
+  const { searchPorts } = await import("../../ports/search");
+  const workspaces = ["local", "box", "gone"].map((environmentId, i) =>
+    ({ id: String(i), environmentId, name: "Tools", path: "/tools", linkId: "wl_tools", createdAt: i }));
+  const identity = workspaceIdentity({
+    primary: "local", box: "box", ownOrder: [], reachable: new Set(["box"]), workOn: new Set(["box"]),
+    hostIds: new Map([["local", "mac"]]), links: [],
+    workspaces: [...workspaces, { id: "job", environmentId: "box", kind: "work", sector: "school" }] as never,
+  });
+  const projects = workspaces.map(w => ({ environmentId: w.environmentId, workspaceId: w.id, id: "p" + w.id,
+    name: "Parser", linkId: "pl_parser", cwd: "/tools" }));
+  const scope = searchScope(identity, projects as never, env => env !== "gone");
+  expect(scope.repos?.map(r => r.key)).toEqual([["code:wl_tools"]]);
+  expect(checkoutPairs(scope, { environmentId: "local", workspaceId: "0", projectId: "p0" }, "/tools")[0].members
+    .map(m => m.environmentId)).toEqual(["local", "box"]);
+  const navigate = vi.fn();
+  const frame = searchPorts({ identity, navigate } as unknown as FramePorts);
+  frame.navigate({ version: 1, kind: "workspace", target: projectResults(scope, "local", "parser")[0].target });
+  expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "workspace", workspaceKey: "code:wl_tools", projectId: "p0" });
+  frame.navigate({ version: 1, kind: "page", target: { host: "box", workspaceId: "job" }, page: { view: "mail" } });
+  expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "page", workspaceKey: "job:school", page: { view: "mail" } });
+});

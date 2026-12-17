@@ -51,3 +51,27 @@ export function BesideFocus({ thread }: { thread: { id: string; environmentId: s
   }, [frame, covered, environmentId, id]);
   return null;
 }
+
+// AppShell already keeps the current pane live under a Work view. Locate
+// only that leaf, never another editor or a second copy of the composer.
+export function pageSpace(id: string) {
+  const leaves = Array.from(document.querySelectorAll<HTMLElement>(".one-window .app-shell [data-pane-id]"))
+    .filter(node => node.dataset.paneId === id);
+  const pane = leaves.length === 1 ? leaves[0].closest<HTMLElement>(".tab-parked") : null;
+  const body = pane?.parentElement;
+  if (!body || !pane || pane.querySelectorAll("[data-pane-id]").length !== 1) return;
+  return { body, pane };
+}
+
+export function sharePage({ body, pane }: NonNullable<ReturnType<typeof pageSpace>>) {
+  const parked = pane.dataset.parked;
+  body.dataset.pageSpace = "split";
+  pane.dataset.besidePage = "";
+  delete pane.dataset.parked;
+  return () => {
+    delete body.dataset.pageSpace;
+    delete pane.dataset.besidePage;
+    // React may already have returned this tab to the foreground.
+    if (parked !== undefined && pane.classList.contains("tab-parked")) pane.dataset.parked = parked;
+  };
+}

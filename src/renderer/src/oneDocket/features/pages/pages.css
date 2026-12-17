@@ -5,6 +5,8 @@
   inset-inline-end: var(--page-chat);
 }
 .one-window [data-page-space="split"] > [data-beside-page] {
+  content-visibility: visible;
+  pointer-events: auto;
   inset-inline-start: auto;
   width: var(--page-chat);
   border-inline-start: 1px solid var(--border);

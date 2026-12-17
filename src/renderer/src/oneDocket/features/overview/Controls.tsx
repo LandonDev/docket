@@ -42,9 +42,9 @@ function label<T extends string>(options: Record<T, number>, minutes: number) {
   return (Object.keys(options) as T[]).find((key) => options[key] === minutes)!
 }
 
-function workspaceLabel(scope: string, selected?: { name: string; computer?: string }) {
+function workspaceLabel(scope: string, selected?: { name: string }) {
   if (!scope) return 'All workspaces'
-  const label = selected ? [selected.name, selected.computer].filter(Boolean).join(', ') : ''
+  const label = selected?.name
   return label || 'Unavailable workspace'
 }
 
@@ -63,7 +63,7 @@ export function Controls({
   criteria: Criteria
   edit: (patch: Partial<Criteria>) => void
   counts: Record<Filter, number>
-  spaces: { computer?: string; name: string; key: string }[]
+  spaces: { name: string; key: string }[]
   scale: number
   resize: (scale: number) => void
 }) {
@@ -87,7 +87,7 @@ export function Controls({
             <SelectItem value="">All workspaces</SelectItem>
             {spaces.map((s) => (
               <SelectItem key={s.key} value={s.key}>
-                {s.name}{s.computer && <span className="ms-auto text-xs text-muted-foreground">{s.computer}</span>}
+                {s.name}
               </SelectItem>
             ))}
           </SelectContent>

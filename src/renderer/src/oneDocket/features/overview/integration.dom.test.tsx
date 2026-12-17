@@ -11,7 +11,8 @@ import { project } from '../../../stores/project'
 import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from '../../../stores/workspace'
 import Frame from '../../frame/Frame'
 import { dataset, initial, select } from './model'
-import { scope } from '../sidebar/scope'
+import { workspaceIdentity } from '../../identity'
+import type { WorkspaceMeta } from '../../../lib/tcserver/types'
 import type { ActivitySnapshot, ActivityRow } from '../activity/activity'
 
 afterEach(() => {
@@ -54,12 +55,17 @@ it('shares batch priority with the sidebar and keeps global counts independent o
     item('Pending', { isMaster: true, pendingChildren: [{ ref: { host: 'mac', sessionId: 'q' }, title: 'Soon', status: 'queued' }] })
   ]
   const activity: ActivitySnapshot = { version: 1, revision: 1, hosts: [], rows }
-  const local = scope(target, undefined, activity, undefined, {}, 0)!
-  const data = dataset(activity, undefined, undefined, {}, 0)
+  const identity = workspaceIdentity({
+    primary: 'mac', box: 'box', ownOrder: [], workOn: new Set(['box']), reachable: new Set(['mac', 'box']),
+    workspaces: [{ id: 'a', environmentId: 'box', name: 'a', kind: 'work', sector: 'school' },
+      { id: 'b', environmentId: 'mac', name: 'b', path: '/b' }] as WorkspaceMeta[],
+    links: [{ workHost: 'box', workWorkspaceId: 'a', codeHost: 'mac', codeWorkspaceId: 'b' } as never]
+  })
+  const data = dataset(activity, identity, undefined, {}, 0)
   const criteria = { ...initial, scope: data.spaces.find((s) => s.name === 'a')!.key }
   const { counts } = select(data.items, criteria, 20)
-  expect(counts).toMatchObject({ All: 5, Running: 1, Waiting: 2, 'Needs you': 1, Unread: 1 })
-  for (const [name, items] of local.groups) expect(counts[name]).toBe(items.length)
+  expect(counts).toMatchObject({ All: 6, Running: 2, Waiting: 2, 'Needs you': 1, Unread: 1 })
+  expect(data.spaces.map(s => s.key)).toEqual(['job:school'])
   expect(select(data.items, initial, 20).counts.Running).toBe(2)
   expect(select(data.items, { ...criteria, query: 'model-only-on-child' }, 20).selected.map((i) => i.row)).toEqual([child])
 })

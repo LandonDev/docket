@@ -1,5 +1,4 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { HostGlyph } from '../../../chrome/HostGlyph'
 import { WorkspaceGlyph, workspaceLook } from '../../../chrome/WorkspaceGlyph'
 import { ChevronRight, Info, MessageMultiple } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
@@ -9,7 +8,10 @@ import { ItemButton } from '../../../components/ui/item'
 import { cn } from '../../../lib/cn'
 import { clockTime } from '../../../lib/duration'
 import { aliasKeys } from '../../../lib/linkedRail'
-import { useWorkspaces } from '../../../lib/tcserver/workspaces'
+import { useProjects, useWorkspaces } from '../../../lib/tcserver/workspaces'
+import { loadHost, useOutbox } from '../../../work/outbox/store'
+import { useOutboxWaiting, useWorkHosts } from '../../../lib/workSwitch'
+import { registry } from '../../../lib/connection'
 import { useLastSeen, useSeenFloor } from '../../../lib/sessionSeen'
 import { useMinuteClock } from '../../../lib/turnClock'
 import { provisional } from '../../navigation/host'
@@ -82,7 +84,14 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const visible = ports.getRoute().kind === 'overview'
   const activity = useSnapshot(ports.activity) as ActivitySnapshot | undefined
   const results = useSnapshot(ports.results) as ResultsSnapshot | undefined
-  const catalog = useSnapshot(ports.catalog)
+  const projects = useProjects()
+  const hosts = useWorkHosts()
+  const count = useOutboxWaiting()
+  const { waiting } = useOutbox()
+  useEffect(() => {
+    if (!visible || !count) return
+    for (const env of hosts) if (registry.holds(env)) void loadHost(env)
+  }, [visible, hosts, !!count])
   const seen = useLastSeen()
   const floor = useSeenFloor()
   const [view, setView] = useState(preferred)
@@ -106,39 +115,56 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const workspaces = useWorkspaces()
   const aliases = useMemo(() => aliasKeys(workspaces), [workspaces])
   const data = useMemo(
-    () => (activity ? dataset(activity, catalog, results, seen, floor) : { items: [], spaces: [] }),
-    [activity, catalog, results, seen, floor]
+    () => (activity ? dataset(activity, ports.identity, results, seen, floor, projects, waiting) : { items: [], spaces: [] }),
+    [activity, ports.identity, results, seen, floor, projects, waiting]
   )
   const { selected, counts } = useMemo(() => select(data.items, criteria, now), [data, criteria, now])
   // Reading a result can move it below the loaded pages in Activity order.
   // Keep just its root at the old position while it still matches. Never
   // subscribe to the intervening pages or bring back a filtered-out row.
-  const page = selected.slice(0, limit)
+  let page = selected.slice(0, limit)
+  // A busy workspace must not push every other workspace off the first page.
+  if (view === 'Workspaces' && selected.length > limit) {
+    const first = new Map<string, Item>()
+    for (const item of selected) if (!first.has(item.space.key)) first.set(item.space.key, item)
+    let remaining = limit - first.size
+    page = []
+    for (const item of selected) {
+      if (first.get(item.space.key) !== item) {
+        if (remaining <= 0) continue
+        remaining -= 1
+      }
+      page.push(item)
+    }
+  }
   if (retained && selected.length > limit) {
     const index = selected.findIndex((item) => nested ? containsThread(item, retained.key) : item.key === retained.key)
-    if (index >= limit) page.splice(retained.index, 0, selected[index])
+    if (index >= 0 && !page.includes(selected[index])) page.splice(retained.index, 0, selected[index])
   }
   const columns = layouts(view, page, collapsed)
+  if (view === 'Workspaces' && criteria.filter === 'All' && !criteria.query.trim() && !criteria.minutes) {
+    const present = new Set(columns.map(c => c.id))
+    for (const { key, name } of data.spaces) {
+      if (!present.has(key) && (!criteria.scope || criteria.scope === key)) columns.push({ id: key, label: name, count: 0, groups: [] })
+    }
+  }
   const roots = columns.flatMap((c) => c.groups.flatMap(([, items]) => items))
   const shown = nested ? flatten(roots, expanded) : roots
   // Group the whole filter before assigning positions. The page cut can
   // split a workspace, so a loaded row's DOM index is not its rank.
-  const { ranks, showHost } = useMemo(() => {
-    const hosts = new Set<string>()
+  const ranks = useMemo(() => {
     const positions = new Map<string, number>()
     function visit(item: Item) {
-      hosts.add(item.row.ref.host)
       positions.set(item.key, positions.size + 1)
       if (!nested || !expanded.has(item.key)) return
       item.children.forEach(visit)
       for (const child of item.pending) {
-        hosts.add(child.ref.host)
         positions.set(threadKey(child.ref), positions.size + 1)
       }
     }
     for (const column of layouts(view, selected, []))
       for (const [, rows] of column.groups) rows.forEach(visit)
-    return { ranks: positions, showHost: hosts.size > 1 }
+    return positions
   }, [view, selected, nested, expanded])
   const previewKey = ports.previewed && threadKey(ports.previewed)
   const explicit = previewKey && shown.find((i) => i.key === previewKey)
@@ -149,7 +175,6 @@ export function Overview({ ports }: { ports: FramePorts }) {
           .flatMap((item) => item.pending)
           .find((child) => threadKey(child.ref) === previewKey)
       : undefined
-  const queuedHost = queued && activity?.hosts.find((host) => host.host === queued.ref.host)
   const preview = explicit || (view === 'Inspector' ? shown[0] : undefined)
   const refs = visible ? shown.map((i) => i.row.ref).filter((r) => !provisional(r.host)) : []
   const refKeys = JSON.stringify(refs.map(threadKey).sort())
@@ -289,8 +314,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
       const { title, threadType, isMaster, environmentId, provider, model } = item.row
       const workspaceId = item.space.target?.workspaceId
       const identity = { title, threadType, isMaster, environmentId, provider, model, space: item.space.name,
-        workspaceId, glyph: workspaceId ? aliases.workspaceId(workspaceId) : undefined,
-        host: activity && activity.hosts.length > 1 ? item.host?.name ?? item.row.ref.host : undefined }
+        workspaceId, glyph: workspaceId ? aliases.workspaceId(workspaceId) : undefined }
       identities.set(item.key, identity)
       const event = item.key === key ? seq : anchor(item)
       links.set(item.key, {
@@ -306,8 +330,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
           const host = activity?.hosts.find(h => h.host === child.ref.host)
           links.set(threadKey(child.ref), { thread: child.ref })
           identities.set(threadKey(child.ref), { ...identity, title: child.title, threadType: null, isMaster: false,
-            environmentId: host?.environmentId ?? child.ref.host, provider: undefined, model: undefined,
-            host: activity && activity.hosts.length > 1 ? host?.name ?? child.ref.host : undefined })
+            environmentId: host?.environmentId ?? child.ref.host, provider: undefined, model: undefined })
         }
       }
     }
@@ -349,7 +372,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
         className={depth ? 'ov-child' : undefined}
         style={depth ? ({ '--ov-indent': Math.min(depth, 3) * 12 + 'px' } as CSSProperties) : undefined}
       >
-        <Thread {...{ item, now, scale, view, showHost }} active={preview === item} open={() => open(item)} preview={() => inspect(item.row.ref)} />
+        <Thread {...{ item, now, scale, view }} active={preview === item} open={() => open(item)} preview={() => inspect(item.row.ref)} />
         {nested && total > 0 && (
           <>
             <ItemButton
@@ -394,7 +417,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
     )
   }
   return (
-    <div className="ov" data-view={view} data-single-host={!showHost || undefined}>
+    <div className="ov" data-view={view}>
       <Controls {...{ view, choose, criteria, edit, scale, resize }} counts={counts} spaces={data.spaces} />
       <div className="ov-body">
         <div
@@ -407,7 +430,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
           }}
           {...keys}
         >
-          {selected.length === 0 ? (
+          {selected.length === 0 && !(view === 'Workspaces' && columns.length) ? (
             <Empty>
               <EmptyHeader>
                 <EmptyTitle>
@@ -441,7 +464,6 @@ export function Overview({ ports }: { ports: FramePorts }) {
                   <span>Workspace</span>
                   <span>Thread</span>
                   <span>Model</span>
-                  {showHost && <span>Host</span>}
                   <span>Finish</span>
                 </div>
               )}
@@ -451,18 +473,18 @@ export function Overview({ ports }: { ports: FramePorts }) {
                     {view === 'Workspaces' ? (
                       <ItemButton
                         className="ov-group"
-                        aria-label={[label, data.spaces.find(s => s.key === id)?.computer, count].filter(Boolean).join(' ')}
+                        aria-label={label + ' ' + count}
                         aria-expanded={!collapsed.includes(id)}
                         onClick={() => fold(collapsed.includes(id) ? collapsed.filter((k) => k !== id) : [...collapsed, id])}
                       >
                         {glyph(id)}
                         <span className="truncate">{label}</span>
-                        <span className="truncate text-xs font-normal text-muted-foreground">{data.spaces.find(s => s.key === id)?.computer}</span>
                         <ChevronRight aria-hidden className={cn(DISCLOSURE_CHEVRON, !collapsed.includes(id) && 'rotate-90')} />
                       </ItemButton>
                     ) : (
                       label && <h3>{label}</h3>
                     )}
+                    {!count && !collapsed.includes(id) && <p className="p-2 text-muted-foreground">No open threads</p>}
                     {groups.map(([name, items]) => (
                       <div key={name}>
                         {name && (
@@ -488,10 +510,6 @@ export function Overview({ ports }: { ports: FramePorts }) {
         {visible && queued && (
           <aside data-thread-preview="" aria-label="Thread preview" className="ov-preview" data-explicit="true">
             <div className="flex items-center justify-between gap-2">
-              <span className="ov-host">
-                {queuedHost && <HostGlyph environmentId={queuedHost.environmentId} bare />}
-                <span className="truncate">{queuedHost?.name || queued.ref.host}</span>
-              </span>
               <Button size="sm" variant="ghost" onClick={() => ports.preview(null)}>
                 Close
               </Button>

@@ -17,20 +17,22 @@ import { WORK_PLACES } from "../../../work/places/registry";
 import { forgetReturnWindow } from "../../../work/shell/returnRecord";
 import { openRoute, type Actions } from "../../navigation/resolve";
 import { workspaceIdentity } from "../../identity";
-import type { CatalogSnapshot, FramePorts, Route } from "../../ports";
+import type { FramePorts, Route } from "../../ports";
 import { focusSignal } from "../../../lib/tcserver/commands";
 import { subagentPort } from "../../../lib/subagentPort";
 import { coverFrame } from "../../../lib/paneCover";
 import { BesideFocus, besideTab, useSplit } from "./beside";
 import { directory, jobPages, matches, selected } from "./directory";
-import { Favorites, preferences } from "./favorites";
+import { Favorites } from "./favorites";
+import { createWorkspaceLayoutStore, workspaceLayout } from "../layout";
 import { Pages } from "./Pages";
+import { checkoutFor, reachable } from "./RepoChanges";
 import { useDirectory } from "./useDirectory";
 
 const job = { id: "job", name: "Operations", path: "/job", kind: "work", git: false, sector: "purdue", createdAt: 1 };
 const repo = { id: "repo", name: "Code", path: "/repo", git: true, createdAt: 1 };
 const target = { host: "box", workspaceId: job.id };
-const key = ["workspace", "one"] as const;
+
 const workspaceKey = "job:purdue";
 const actions = {
   onSelectProject: vi.fn((_path: string, after?: () => void) => after?.()),
@@ -209,7 +211,7 @@ it("hides job pages and shared edits when unavailable, keeping native shortcuts 
   fireEvent.click(button("Tasks"));
   expect(workViewNow()?.view).toBe("tasks");
   await show();
-  expect(screen.queryByLabelText("Pin Files")).toBeNull();
+  expect(button("Pin Files")).toBeTruthy();
   act(() => setWorkOn("box", false));
   expect(screen.queryByLabelText("Open Files")).toBeNull();
   expect(screen.queryByLabelText("Open Today")).toBeNull();
@@ -231,7 +233,9 @@ it("opens Changes on the owning Code thread only while the native panel fits", (
   act(() => result.current.open(change));
   expect(rightPanel.get("code")).toMatchObject({ open: true, section: "changes" });
   act(() => rightPanel.setRoom("code", false));
-  expect(result.current.groups[0]!.items).not.toContain(change);
+  act(() => result.current.open(change));
+  expect(result.current.changes?.repo.key).toBe("code:box:repo");
+  expect(result.current.changes?.beside).toBe(false);
 });
 
 it("keeps the native draft, Agenda position and Files tabs on return", async () => {
@@ -280,10 +284,12 @@ it("shares only the matching single pane and parks it when the page changes", ()
   const api = ports({ version: 2, kind: "page", workspaceKey, page });
   const body = document.createElement("div");
   body.className = "one-window";
-  body.innerHTML = "<div data-page-space></div>";
+  body.innerHTML = `<div class="app-shell"><div data-parked="true" class="tab-parked"><div data-pane-id="${session.id}"></div></div></div>`;
   Object.defineProperty(body.firstElementChild, "clientWidth", { value: 1000 });
   document.body.appendChild(body);
   try {
+    vi.spyOn(focusSignal, "pane").mockImplementation(() => {});
+    vi.spyOn(focusSignal, "left").mockImplementation(() => {});
     const { result } = renderHook(useSplit);
     render(<Pages ports={api} />);
     fireEvent.click(button("Show thread beside page"));
@@ -291,6 +297,7 @@ it("shares only the matching single pane and parks it when the page changes", ()
     expect(besideTab(result.current, page, newTab(session.id))).toBe(false);
     act(() => openWorkView({ workspaceId: job.id, view: "mail" }));
     expect(result.current).toBeNull();
+    expect(button("Return to thread").closest(".one-wide")).toBeNull();
     expect(button("Return to thread").textContent).toContain("Thread");
     fireEvent.click(button("Return to thread"));
     expect(workViewNow()).toBeNull();
@@ -300,128 +307,70 @@ it("shares only the matching single pane and parks it when the page changes", ()
   }
 });
 
-function shared(ids = ["mail"]) {
-  const api = ports();
-  const listeners = new Set<() => void>();
-  const subscribe = (fn: () => void) => {
-    listeners.add(fn);
-    return () => {
-      listeners.delete(fn);
-    };
-  };
-  const make = (revision: number, favorites: string[]) => ({
-    version: 1,
-    revision,
-    workspaces: [
-      { key, favorites },
-      { key: ["workspace", "two"], favorites: ["people"] },
-    ],
-  });
-  const projection = (revision: number): CatalogSnapshot => ({
-    version: 1,
-    revision,
-    hosts: [],
-    aliases: [],
-    links: [],
-    projects: [],
-    workspaces: [{ key, label: "Team", job: target, copies: [target], projectKeys: [], repoKeys: [], state: "online" }],
-  });
-  let layout = make(4, ids);
-  let catalog = projection(4);
-  let status = { state: "ready" };
-  const apply = vi.fn(async (): Promise<unknown> => ({ ok: true, revision: 5 }));
-  const sync = { subscribe, dispose() {}, getSnapshot: () => layout, getStatus: () => status, apply };
-  api.catalogSync = sync;
-  api.catalog = { subscribe, dispose() {}, getSnapshot: () => catalog, resolveTarget: () => ({ status: "ready" }) };
-  return {
-    api,
-    apply,
-    publish(state: string, revision = 4, favorites = ids) {
-      act(() => {
-        layout = make(revision, favorites);
-        catalog = projection(revision);
-        status = { state };
-        for (const notify of listeners) notify();
-      });
+it("stars a job page locally and reads its removal in a second window", async () => {
+  const left = createWorkspaceLayoutStore();
+  const right = createWorkspaceLayoutStore();
+  const peers = [left, right];
+  const notify = new Set<(value: unknown) => void>();
+  let workspaceLayout = {};
+  const stop = peers.map(peer => peer.start({
+    connected: true, onOpen: () => () => {},
+    onPush(fn: (value: unknown) => void) { notify.add(fn); return () => notify.delete(fn); },
+    async request(method: string, params: { workspaceLayout?: object }) {
+      if (method === "workspaceLayout.set") {
+        workspaceLayout = params.workspaceLayout!;
+        for (const push of notify) push({ push: "workspaceLayout", workspaceLayout, follow: false });
+      }
+      return { workspaceLayout, follow: false };
     },
-  };
-}
-
-it("waits for a confirmed revision, edits only this workspace and follows later pushes", async () => {
-  const { api, apply, publish } = shared();
-  render(
-    <>
-      <Favorites ports={api} />
-      <Pages ports={api} />
-    </>,
-  );
-  expect(button("Mail")).toBeTruthy();
-  await show();
-  await act(async () => fireEvent.click(button("Pin Files")));
-  expect(apply).toHaveBeenCalledWith(
-    { type: "workspace.update", key, patch: { favorites: ["mail", "files"] } },
-    4,
-    expect.any(String),
-  );
-  expect(button("Pin Files").getAttribute("aria-pressed")).toBe("false");
-  publish("ready", 5, ["mail", "files"]);
-  expect(button("Unpin Files")).toBeTruthy();
-  await act(async () => fireEvent.click(button("Unpin Mail")));
-  expect(apply).toHaveBeenLastCalledWith(
-    { type: "workspace.update", key, patch: { favorites: ["files"] } },
-    5,
-    expect.any(String),
-  );
-  publish("ready", 6, ["files"]);
-  fireEvent.click(button("Open Files"));
-  await waitFor(() => expect(button("Files")).toBeTruthy());
-  expect(screen.queryByRole("button", { name: "Mail" })).toBeNull();
-  publish("ready", 7, []);
-  expect(screen.queryByLabelText("Favorite pages")).toBeNull();
+  } as never));
+  await act(async () => {});
+  left.star(workspaceKey, "files");
+  expect(right.getSnapshot().favorites(workspaceKey)).toEqual(["files"]);
+  right.unstar(workspaceKey, "files");
+  expect(left.getSnapshot().favorites(workspaceKey)).toEqual([]);
+  stop.forEach(close => close());
 });
 
-it("keeps confirmed favorites offline and retries the same operation only on request", async () => {
-  const { api, apply, publish } = shared();
-  apply.mockRejectedValueOnce(new Error("offline"));
+it("mixes job pages and repo changes and only writes stars under the project", async () => {
+  const api = ports();
+  const links = [{ workHost: "box", workWorkspaceId: job.id, codeHost: "box", codeWorkspaceId: repo.id }] as never;
+  api.identity = workspaceIdentity({
+    workspaces: workspaceStore.getSnapshot().workspaces, links, primary: "local", box: "box",
+    workOn: workSwitch.hosts(), reachable: new Set(["box"]), ownOrder: [],
+  });
+  api.workspaceLinks = { identity: api.identity, links, state: () => "ready", add: vi.fn(), remove: vi.fn(), retry: vi.fn() };
+  render(<><Favorites ports={api} /><Pages ports={api} /></>);
+  await show();
+  expect(button("Open Changes in Code")).toBeTruthy();
+  expect(button("Open Mail")).toBeTruthy();
+  expect(button("Add code…")).toBeTruthy();
+  fireEvent.click(button("Pin Changes in Code"));
+  expect(workspaceLayout.getSnapshot().favorites(workspaceKey)).toContain("changes:code:box:repo");
+  expect(workspaceLayout.getSnapshot().favorites("code:box:repo")).toEqual([]);
+  fireEvent.click(button("Unpin Changes in Code"));
+  expect(workspaceLayout.getSnapshot().favorites(workspaceKey)).not.toContain("changes:code:box:repo");
+});
+
+it("uses the Code section to add a repo and enter the folded tab", async () => {
+  const api = ports();
+  const navigate = vi.fn();
+  api.navigate = navigate;
+  const add = vi.fn(async () => {
+    api.identity = workspaceIdentity({
+      workspaces: workspaceStore.getSnapshot().workspaces,
+      links: [{ workHost: "box", workWorkspaceId: job.id, codeHost: "box", codeWorkspaceId: repo.id }] as never,
+      primary: "local", box: "box", workOn: workSwitch.hosts(), reachable: new Set(["box"]), ownOrder: [],
+    });
+  });
+  api.workspaceLinks = { identity: api.identity, links: [], state: () => "ready", add, remove: vi.fn(), retry: vi.fn() };
   render(<Pages ports={api} />);
   await show();
-  await act(async () => fireEvent.click(button("Pin Tasks")));
-  publish("offline");
-  expect(button("Unpin Mail").hasAttribute("disabled")).toBe(true);
-  expect(button("Retry").hasAttribute("disabled")).toBe(true);
-  publish("ready");
-  expect(apply).toHaveBeenCalledOnce();
-  await act(async () => fireEvent.click(button("Retry")));
-  expect(apply.mock.calls[1]).toEqual(apply.mock.calls[0]);
-});
-
-it("keeps a concurrent change and asks for a fresh choice after a conflict", async () => {
-  const { api, apply, publish } = shared();
-  apply.mockResolvedValueOnce({ ok: false, reason: "conflict" });
-  render(<Pages ports={api} />);
-  await show();
-  await act(async () => fireEvent.click(button("Pin Files")));
-  publish("ready", 5, ["agenda"]);
-  expect(screen.getByText(/changed elsewhere/)).toBeTruthy();
-  expect(button("Unpin Agenda")).toBeTruthy();
-  fireEvent.click(button("Dismiss"));
-  await act(async () => fireEvent.click(button("Pin Files")));
-  expect(apply).toHaveBeenLastCalledWith(
-    { type: "workspace.update", key, patch: { favorites: ["agenda", "files"] } },
-    5,
-    expect.any(String),
-  );
-  expect(apply.mock.calls[0]).not.toEqual(apply.mock.calls[1]);
-});
-
-it("does not infer a writable workspace from an old schema, an ambiguous key or a native ID", () => {
-  const one = { key, favorites: ["mail"] };
-  const layout = { version: 1, revision: 8, workspaces: [one] };
-  expect(preferences(layout, key, true)).toEqual({ revision: 8, ids: ["mail"] });
-  expect(preferences({ ...layout, version: 2 }, key, true).revision).toBeNull();
-  expect(preferences({ ...layout, workspaces: [one, one] }, key, true).revision).toBeNull();
-  expect(preferences(layout, ["job", "box", "one"], true).revision).toBeNull();
-  expect(preferences({ ...layout, workspaces: [{ ...one, archived: true }] }, key, true).revision).toBeNull();
+  fireEvent.click(button("Add code…"));
+  fireEvent.click(await screen.findByRole("radio", { name: "Code" }));
+  fireEvent.click(button("Add"));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "workspace", workspaceKey: "code:box:repo" }));
+  expect(add).toHaveBeenCalledOnce();
 });
 
 it("uses the native Work search, connection, load and account actions", async () => {
@@ -444,9 +393,11 @@ it("uses the native Work search, connection, load and account actions", async ()
 });
 
 it("offers the remaining favorites after the four shortcuts", () => {
-  const { api } = shared(["tasks", "mail", "agenda", "messages", "files"]);
+  const api = ports();
+  workspaceLayout.star(workspaceKey, "files");
   render(<Favorites ports={api} />);
   expect(button("More favorites")).toBeTruthy();
+  act(() => workspaceLayout.unstar(workspaceKey, "files"));
   expect(button("Tasks")).toBeTruthy();
 });
 
@@ -468,7 +419,7 @@ it("shows the native shortcuts and directory without a layout provider", async (
   for (const name of ["Mail", "Tasks", "Agenda", "Messages"]) expect(button(name)).toBeTruthy();
   await show();
   expect(button("Open Files")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /^(Unpin|Pin) / })).toBeNull();
+  expect(button("Pin Files")).toBeTruthy();
 });
 
 it("reports only the visible beside thread or its shown child and yields to full views", () => {
@@ -512,4 +463,43 @@ it("keeps empty search and Mark all read out of Enter navigation", async () => {
   fireEvent.keyDown(input, { key: "Enter" });
   expect(button("Open Mark all read")).toBeTruthy();
   expect(screen.getByRole("textbox")).toBe(input);
+});
+
+it("rechecks the repo owner when a computer drops out of the window", () => {
+  const code = ports().identity.groups.get("code:box:repo");
+  if (!code || code.kind !== "code") throw new Error("Missing repo");
+  const copy = checkoutFor(code)!;
+  expect(copy).toEqual({ environmentId: "box", workspaceId: repo.id, cwd: repo.path });
+  expect(reachable(code, { ...copy, cwd: job.path })).toBe(false);
+  vi.mocked(registry.holds).mockReturnValue(false);
+  expect(reachable(code, copy)).toBe(false);
+  expect(checkoutFor(code)).toBeUndefined();
+});
+
+it("keeps the repo thread behind a page when the native job selects a different tab", () => {
+  const code = newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id });
+  const work = newSession("box", "codex", job.path, undefined, undefined, { workspaceId: job.id });
+  sessionStore.mutate([code, work]);
+  const tabs = [newTab(code.id), newTab(work.id)];
+  workspaceTabsStore.setState(initialWorkspaceTabsState(tabs, tabs[0].id), true);
+  let route: Route = { version: 2, kind: "thread", workspaceKey, target: { host: "box", workspaceId: repo.id },
+    thread: { host: "box", sessionId: code.id } };
+  const api = ports(route);
+  api.getRoute = () => route;
+  api.identity = workspaceIdentity({
+    workspaces: workspaceStore.getSnapshot().workspaces,
+    links: [{ workHost: "box", workWorkspaceId: job.id, codeHost: "box", codeWorkspaceId: repo.id }] as never,
+    primary: "local", box: "box", workOn: workSwitch.hosts(), reachable: new Set(["box"]), ownOrder: [],
+  });
+  const view = render(<Pages ports={api} />);
+  act(() => {
+    const page = { workspaceId: job.id, view: "files" };
+    route = { version: 2, kind: "page", workspaceKey, page };
+    workspaceTabsStore.setState(initialWorkspaceTabsState(tabs, tabs[1].id), true);
+    openWorkView(page);
+    view.rerender(<Pages ports={api} />);
+  });
+  expect(workspaceTabsStore.getState().activeTabId).toBe(tabs[0].id);
+  fireEvent.click(button("Return to thread"));
+  expect(api.openThread).toHaveBeenCalledWith({ host: "box", sessionId: code.id });
 });

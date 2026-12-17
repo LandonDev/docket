@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
-import type { CatalogSnapshot } from '../../ports'
+import { workspaceIdentity } from '../../identity'
+import type { WorkspaceMeta, ProjectMeta } from '../../../lib/tcserver/types'
+import type { HostItem } from '../../../work/outbox/store'
 import type { ActivityRow } from '../activity/activity'
 import { dataset, groupBy, initial, select, timeline } from './model'
 
@@ -8,16 +10,21 @@ const box = { host: 'server', environmentId: 'server', name: 'Studio Box', state
 const workspace = { host: box.host, workspaceId: 'a' }
 const copy = { host: 'mac', workspaceId: 'b' }
 const linked = { host: 'mac', workspaceId: 'a' }
-const catalog = {
+const identity = workspaceIdentity({
+  primary: 'mac', box: 'server', ownOrder: [], workOn: new Set(['mac']), reachable: new Set(['mac', 'server']),
   workspaces: [
-    { copies: [workspace, copy], key: ['shared'], label: 'Research' },
-    { copies: [linked], key: ['job'], label: 'School' }
-  ],
-  projects: [{ copies: [{ ...workspace, projectId: 'p' }], label: 'Drafts' }]
-} as unknown as CatalogSnapshot
+    { id: 'a', environmentId: 'server', name: 'Research', path: '/src', linkId: 'wl_shared' },
+    { id: 'b', environmentId: 'mac', name: 'Research', path: '/src', linkId: 'wl_shared' },
+    { id: 'a', environmentId: 'mac', name: 'School', kind: 'work', sector: 'school' },
+    { id: 'c', environmentId: 'server', name: 'School copy', kind: 'work', sector: 'school' }
+  ] as WorkspaceMeta[],
+  links: [{ workHost: 'mac', workWorkspaceId: 'a', codeHost: 'server', codeWorkspaceId: 'a' } as never]
+})
+const projects = [{ environmentId: 'server', workspaceId: 'a', id: 'p', name: 'Drafts' }] as ProjectMeta[]
 function activity(id: string, extra: Partial<ActivityRow> = {}): ActivityRow {
   return {
     ref: { host: 'server', sessionId: id },
+    environmentId: 'server',
     title: id,
     status: 'done',
     scope: 'code',
@@ -51,11 +58,11 @@ const rows = [
   activity('notes', { workspace: null, scope: 'work', updatedAt: 1 }),
   activity('hi', { workspace: null, housed: true })
 ]
-const data = dataset({ version: 1, revision: 0, hosts: [box], rows }, catalog, { version: 1, hosts: [], pins, changes: [] }, {}, 0)
+const data = dataset({ version: 1, revision: 0, hosts: [box], rows }, identity, { version: 1, hosts: [], pins, changes: [] }, {}, 0, projects)
 it('groups explicit copies, separates loose homes, and counts a linked thread just once', () => {
-  expect(data.spaces.map((s) => s.name)).toEqual(['Research', 'School', 'Work Chats', 'Chats'])
-  expect(groupBy(data.items, (i) => i.space.key).get('["shared"]')).toHaveLength(5)
-  expect(select(data.items, { ...initial, scope: '["job"]' }, now).selected.map((i) => i.row)).toEqual([run])
+  expect(data.spaces.map((s) => s.name)).toEqual(['School', 'Work Chats', 'Chats'])
+  expect(groupBy(data.items, (i) => i.space.key).get('job:school')).toHaveLength(5)
+  expect(select(data.items, { ...initial, scope: 'job:school' }, now).selected).toHaveLength(5)
 })
 it('keeps saves by host and event, independent of the native unread rule', () => {
   const { counts } = select(data.items, initial, now)
@@ -72,7 +79,7 @@ it('keeps saves by host and event, independent of the native unread rule', () =>
   )
   expect(seen.items[0]).toMatchObject({ unread: false, pins: [pins[1], pins[0]] })
 })
-it('searches the model label and id, actual host, command and catalog names', () => {
+it('searches the model label and id, actual host, command and project names', () => {
   for (const query of ['SOL Studio Box', 'gpt-6.1-sol server', 'drafts testing school', 'research fonts']) {
     const { selected, counts } = select(data.items, { ...initial, query }, now)
     expect(selected.map((i) => i.row)).toEqual([run])
@@ -94,4 +101,33 @@ it('clips elapsed time and forecasts to the axis and never invents a finish', ()
 it('drops the future stripe when the host goes stale, even if the last snapshot had an estimate', () => {
   const item = data.items[0]
   expect(timeline({ ...item, host: { ...box, state: 'stale' } }, now, 30).forecast).toBe(0)
+})
+
+it('attributes shared repo threads to the job they came from and includes every job copy', () => {
+  const other = { ...identity.tabs[0], key: 'job:other' as const, job: null }
+  const both = { ...identity, tabsFor: (ref: typeof workspace) => [other, ...identity.tabsFor(ref)] }
+  const job = activity('mail', { workspace: { host: 'server', workspaceId: 'c' }, scope: 'work' })
+  const mixed = dataset({ version: 1, revision: 1, hosts: [], rows: [run, job] },
+    { ...both, tabs: [...identity.tabs, other], tabsFor: ref => ref.workspaceId === 'c' ? identity.tabsFor(ref) : both.tabsFor(ref) },
+    undefined, {}, 0)
+  expect(mixed.items.map(i => i.space.key)).toEqual(['job:school', 'job:school'])
+})
+it('shows held acts only on the originating thread and rolls a child up once', () => {
+  const parent = activity('batch', { isMaster: true })
+  const child = { ...done, master: parent.ref }
+  const other = activity('report', { readAt: now })
+  const waiting = [
+    { sessionId: 'report', state: 'held', environmentId: 'mac' },
+    { sessionId: 'report', state: 'sending', environmentId: 'server' },
+    { sessionId: 'report', state: 'held', scheduledFor: 1, environmentId: 'server' }
+  ] as HostItem[]
+  const live = dataset({ version: 1, revision: 1, hosts: [], rows: [parent, child, other] }, identity, undefined, {}, 0, [], waiting)
+  expect(select(live.items, initial, now).counts['Needs you']).toBe(1)
+  expect(live.items[0].children[0]).toMatchObject({ held: 1, state: 'Needs you' })
+  expect(live.items[1].state).toBe('Finished')
+})
+it('finds a send on the job home while its repo thread runs elsewhere', () => {
+  const waiting = [{ sessionId: 'first', sector: 'school', state: 'held', environmentId: 'mac' }] as HostItem[]
+  const data = dataset({ version: 1, revision: 1, hosts: [], rows: [run] }, identity, undefined, {}, 0, [], waiting)
+  expect(data.items[0]).toMatchObject({ state: 'Needs you', held: 1 })
 })
