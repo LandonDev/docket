@@ -10,7 +10,7 @@ import { VideoPublishing } from './published'
  * kind, its name for the sign, and `owner` for a machine before S1 (F-default-allow.md row 24).
  */
 describe('a publish ask names its viewer', () => {
-  const ask = async (viewer: Viewer | null, o: { kind?: HostKind | null; principal?: Principal; turnedOn?: boolean } = {}): Promise<{ args: VideoPublishArgs | undefined; reason: string | null }> => {
+  const ask = async (viewer: Viewer | null, o: { kind?: HostKind | null; principal?: Principal; turnedOn?: boolean; env?: string } = {}): Promise<{ args: VideoPublishArgs | undefined; reason: string | null }> => {
     const calls: VideoPublishArgs[] = []
     const publishing = new VideoPublishing({
       auth: { mintStreamTicket: () => ({ ticket: 't'.repeat(16) }), consumeStreamTicket: () => null } as never,
@@ -23,7 +23,7 @@ describe('a publish ask names its viewer', () => {
       turnedOn: () => o.turnedOn === true
     })
     const principal = o.principal ?? key(['read', 'operate', 'approve', 'admin'])
-    const answer = await publishing.open({ thread: 't1', maxEdge: 1280, take: false, drive: false, principal, local: false, ...(viewer ? { viewer: { kind: viewer, sector: null, name: 'MacBook Pro' } } : {}) })
+    const answer = await publishing.open({ thread: 't1', maxEdge: 1280, take: false, drive: false, principal, local: false, ...(viewer ? { viewer: { kind: viewer, sector: null, name: 'MacBook Pro', ...(o.env ? { env: o.env } : {}) } } : {}) })
     return { args: calls[0], reason: answer && !answer.ok ? answer.reason : null }
   }
   const key = (caps: Capability[]): Principal => ({ kind: 'remote', keyId: 'k', name: 'K', audience: 'client', caps })
@@ -57,7 +57,10 @@ describe('a publish ask names its viewer', () => {
 
   it("an own window watches the giver only once he turned it on there", async () => {
     expect((await ask('own', { kind: 'giver' })).reason).toBe('refused')
-    expect((await ask('own', { kind: 'giver', turnedOn: true })).args?.viewer).toBe('own')
+    // a giver that judges the cell itself is asked, told which computer watches
+    expect((await ask('own', { kind: 'giver', turnedOn: true, env: 'mini-env' })).args).toMatchObject({ viewer: 'own', viewerEnv: 'mini-env' })
+    // no computer known for the viewer's key: never asked
+    expect((await ask('own', { kind: 'giver', turnedOn: true })).reason).toBe('refused')
     expect((await ask('giver', { kind: 'giver' })).args?.viewer).toBe('giver')
   })
 })

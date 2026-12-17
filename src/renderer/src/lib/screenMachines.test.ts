@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HostKind } from "@server/shared/computerKind";
 import { mayAskToWatch, shownKind } from "@server/shared/video/watchRule";
-import { screenMachines, windowViewer, type ScreenHost } from "./screenMachines";
+import { giverJudges, screenMachines, windowViewer, type ScreenHost } from "./screenMachines";
 
 const host = (id: string, kind: HostKind | null, over: Partial<ScreenHost> = {}): ScreenHost => ({ id, platform: "darwin", kind, mayOpen: true, ...over });
 const GIVE = ["read", "operate", "approve", "admin", "give"];
@@ -52,3 +52,19 @@ describe("who Screens lists", () => {
     expect(screenMachines({ hosts: [host("env_mini", "own", { platform: null })], caps: GIVE, desktop: true })).toEqual([]);
   });
 });
+
+describe("an own window and the giver", () => {
+  it("lists the giver when its lane says it judges an own window itself, and never an older giver", () => {
+    const hosts = [host("env_giver", "giver"), host("env_mini", "own")];
+    const judges = (features: Record<string, string[]>) => giverJudges(hosts, (id) => features[id]);
+    expect(judges({ env_giver: ["masters", "watch.own"] })).toBe(true);
+    expect(judges({ env_giver: ["masters"] })).toBe(false);
+    // another computer's word is not the giver's
+    expect(judges({ env_mini: ["watch.own"] })).toBe(false);
+    expect(giverJudges([host("env_mini", "own")], () => ["watch.own"])).toBe(false);
+    const turnedOn = judges({ env_giver: ["watch.own"] });
+    expect(screenMachines({ hosts, caps: OWN, desktop: true, turnedOn })).toEqual(["env_giver", "env_mini"]);
+    expect(screenMachines({ hosts, caps: OWN, desktop: true, turnedOn: judges({}) })).toEqual(["env_mini"]);
+  });
+});
+

@@ -278,6 +278,8 @@ export const DevicesRequestSchemas = [
   request('devices.setKind', z.object({ envId: z.string().min(1).max(64), kind: SetupKindSchema })),
   /** → { ok }: the giver's fence (devices/hostRules.ts): one of his own computers may start threads on this Mac. */
   request('devices.setOpen', z.object({ envId: z.string().min(1).max(64), on: z.boolean() })),
+  /** → { ok }: one of his own computers may watch this Mac's screen, under this Mac's own watch switch (giverDevices.ts `watchOpen`). */
+  request('devices.setWatch', z.object({ envId: z.string().min(1).max(64), on: z.boolean() })),
   /** → { ok }: his pick of a computer's accounts (`service:account`; null: every one), sent to it at once (devices/giverDevices.ts). */
   request('devices.setAccounts', z.object({ envId: z.string().min(1).max(64), accounts: z.array(z.string().min(1).max(200)).max(200).nullable() })),
   // The setup link (docs/agents/pc-setup.md "The setup link"), the giver's window (local).
@@ -406,6 +408,8 @@ export interface ComputerRow {
   managed?: ManagedBy | null
   /** One of his own computers he turned on at this Mac (the giver's fence, devices/hostRules.ts): it may start threads here. */
   open?: boolean
+  /** One of his own computers he let watch this Mac's screen (the watch rule's "if turned on", shared/video/watchRule.ts). */
+  watch?: boolean
   /** His pick of the accounts it holds (`service:account`); absent: every account the giver can give. */
   picked?: string[]
   /** What it last wrote that stays, as the box named it at Remove (devices/farewell.ts); absent before a Remove. */
@@ -462,6 +466,7 @@ export const DEVICES_CAPS = {
   'devices.computer': 'local',
   'devices.setKind': 'local',
   'devices.setOpen': 'local',
+  'devices.setWatch': 'local',
   'devices.setAccounts': 'local',
   'devices.setup.make': 'local',
   'devices.setup.cancel': 'local',

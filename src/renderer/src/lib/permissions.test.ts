@@ -52,4 +52,5 @@ describe("what the others may do to it", () => {
 it("says whether it may be watched: its own switch where its kind may be, else never", () => {
   expect(watchWords("own", "Mac mini")).toBe("Set on Mac mini itself, in Computer use");
   expect(watchWords("managed", "PURDUE-LT")).toBe("Never");
+  expect(watchWords("giver", "MacBook Pro")).toBe("Set on MacBook Pro itself, in Computer use. Your own computers only once you turn them on there");
 });

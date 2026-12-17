@@ -43,6 +43,7 @@ import {
   WORKSPACE_CATALOG_FEATURE,
   SECTOR_DIRECTORY_FEATURE,
   PERSISTENT_FEATURE,
+  WATCH_OWN_FEATURE,
   LOCAL_PRINCIPAL,
   accessCeiling,
   allows,
@@ -166,7 +167,7 @@ import { ComputerPreviews, handleComputerPreview } from './computer/preview'
 import { VideoRelay } from './video/relay'
 import { VideoRpc, handleVideo } from './video/rpc'
 import { VideoWatchersRpc, handleVideoWatchers } from './video/watchers'
-import { mayWatchShown, watchSwitchOf, type KeyKind, type PublishViewer } from '@shared/video/watchRule'
+import type { KeyKind, PublishViewer } from '@shared/video/watchRule'
 import { VideoSockets, refuseVideoUpgrade } from './video/sockets'
 import { VIDEO_PATH } from '@shared/contract-video'
 import { VIDEO_PUBLISH_PATH } from '@shared/contract-videopublish'
@@ -179,7 +180,7 @@ import { VideoPublishing } from './video/published'
 import { ScreenDrive, ScreenVideo } from './computer/screenVideo'
 import { ScreenWheel } from './video/screenWheel'
 import { screenEnvOf } from '@shared/video/screen'
-import { VideoPublisher, videoOffers } from './video/publisher'
+import { VideoPublisher, judgeWatch, machineKind, videoOffers } from './video/publisher'
 import { ComputerService } from './computer/service'
 import { ComputerSessions } from './computer/sessions'
 import { configureHeldComputer, configureScreenDriven } from './computer/run'
@@ -3083,6 +3084,7 @@ export async function startServer(
       const b = deviceBindings.byKey(keyId)
       return (b ? hostNameOf(b.envId) : null) ?? (givers.isGiver(keyId) ? (givers.giver()?.name ?? null) : null)
     },
+    envOf: (keyId) => deviceBindings.byKey(keyId)?.envId ?? null,
     // a tile's sector is its holder's: a Work thread's workspace's
     sectorOf: (thread) => {
       const meta = store.getSession(thread)
@@ -3111,16 +3113,24 @@ export async function startServer(
       const mac = macTools.macPeerOf(thread).macPeer
       return mac ? { mac, key: macComputerKey(environmentId, thread) } : null
     },
-    kindOf: (mac) => kindHere(mac)?.kind ?? null
+    kindOf: (mac) => kindHere(mac)?.kind ?? null,
+    // an own window's picture of the giver is asked only of a giver that judges it itself (giverDevices.ts `watchOpen`)
+    turnedOn: (mac) => !!peers.get(mac)?.features?.includes(WATCH_OWN_FEATURE)
   })
   videoRpc.addSource(videoPublishing, 'last')
   // His Take over of a computer's whole screen, asked of that computer, and the relay's gate for his input there.
-  const screenWheel = new ScreenWheel({ call: (mac, args, deadlineMs) => peerCalls.call(mac, 'video.drive', { from: environmentId, args }, deadlineMs), relay: videoRelay })
-  // This machine by the watch rule: a given computer, else one of his own (the giver's manifest says which, B1). It
-  // cannot tell the giver from another of his own; that cell (an own window watching the giver) the box refuses before it asks.
-  const watchSelf = (): ComputerKind => (actsAsGiven() ? 'given' : 'own')
+  const screenWheel = new ScreenWheel({
+    call: (mac, args, deadlineMs) => peerCalls.call(mac, 'video.drive', { from: environmentId, args }, deadlineMs),
+    relay: videoRelay,
+    mayAsk: (mac, viewer) => videoPublishing.mayAsk(mac, viewer)
+  })
+  // This machine by the watch rule: a given computer, else the giver (it set computers up and is set up from none), else
+  // one of his own (the giver's manifest says which, B1). On the giver an own window is the rule's "if turned on" cell:
+  // he turned that computer on here (`watchOpen`, by the `viewerEnv` the box sends), and this Mac's own switch admits it.
+  const watchSelf = (): ComputerKind => machineKind({ given: actsAsGiven(), setUp: givenHost.current(), gave: giverDevices.list().length > 0 })
   configureManagedKey((keyId) => watchKindOfKey(keyId)?.kind === 'managed')
-  const watchHere = (viewer: PublishViewer): boolean => mayWatchShown(viewer, watchSelf(), { switch: watchSwitchOf(store.getSetting(VIDEO_REMOTE_SETTING), watchSelf()) })
+  const watchHere = (viewer: PublishViewer, viewerEnv?: string): boolean =>
+    judgeWatch(viewer, viewerEnv, { kind: watchSelf(), switchValue: store.getSetting(VIDEO_REMOTE_SETTING), watchOpen: (envId) => giverDevices.watchOpen(envId) })
   // This computer's whole screen for his other computers, and his Take over of it, judged here (computer/screenVideo.ts).
   const screenDrive = new ScreenDrive({
     name: () => hostLabel(),
@@ -5115,6 +5125,7 @@ export async function startServer(
           return sendFrame({ id: req.id, ok: true, result: { ok: done } })
         }
         if (req.method === 'devices.setOpen') return sendFrame({ id: req.id, ok: true, result: { ok: giverDevices.setOpen(req.params.envId, req.params.on) } })
+        if (req.method === 'devices.setWatch') return sendFrame({ id: req.id, ok: true, result: { ok: giverDevices.setWatch(req.params.envId, req.params.on) } })
         if (req.method === 'devices.setAccounts') {
           // His press in this Mac's window, never a thread's.
           const refused = forwardRefusal(req.method, principal.kind === 'local' && !principal.thread)

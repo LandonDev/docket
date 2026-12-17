@@ -424,4 +424,32 @@ describe('one of his own computers', () => {
     expect(r.devices.opened('env_pc')).toBe(false)
     expect(r.devices.rows([]).find((c) => c.envId === 'env_pc')?.open).toBeUndefined()
   })
+
+  it("lets an own computer watch this Mac only by his press: off by default, closed again when it is no longer own", async () => {
+    const r = rig()
+    expect(r.devices.setWatch('env_pc', true)).toBe(false)
+    expect(r.devices.watchOpen('env_pc')).toBe(false)
+    await r.devices.setKind('env_pc', 'own')
+    expect(r.devices.watchOpen('env_pc')).toBe(false)
+    expect(r.devices.setWatch('env_pc', true)).toBe(true)
+    expect(r.devices.watchOpen('env_pc')).toBe(true)
+    // the fence and the watch are two presses
+    expect(r.devices.opened('env_pc')).toBe(false)
+    expect(r.devices.rows([]).find((c) => c.envId === 'env_pc')).toMatchObject({ kind: 'own', watch: true })
+    await r.devices.setKind('env_pc', 'given')
+    expect(r.devices.watchOpen('env_pc')).toBe(false)
+    expect(r.devices.rows([]).find((c) => c.envId === 'env_pc')?.watch).toBeUndefined()
+    // back to own: off until he presses again
+    await r.devices.setKind('env_pc', 'own')
+    expect(r.devices.watchOpen('env_pc')).toBe(false)
+  })
+
+  it('closes the watch when the box says the computer is no longer own', async () => {
+    const r = rig()
+    await r.devices.setKind('env_pc', 'own')
+    r.devices.setWatch('env_pc', true)
+    await r.devices.heardKind('env_pc', 'given', null)
+    await r.devices.heardKind('env_pc', 'own', null)
+    expect(r.devices.watchOpen('env_pc')).toBe(false)
+  })
 })

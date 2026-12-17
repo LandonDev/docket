@@ -451,7 +451,9 @@ computer is `command` (operate), `answer` (approve) or `manage` (admin) on the h
 devices/hostRules.ts), and "if turned on" is his switch on the giver for that computer (`devices.setOpen`). L2's
 `sync.policy.set` and L4's `checkouts.pick.set` ask `syncPolicy` on the box ("Sync options" below). Watching is
 not a row: it has its own table, the watch rule (src/shared/video/watchRule.ts), since its cells read the watched
-computer's switch and a Work tile's sector.
+computer's switch and a Work tile's sector. Its own "if turned on" cell, an `own` window watching or taking over the
+giver's screen, is a second switch on the giver for that computer (`devices.setWatch`, giverDevices.ts `watchOpen`),
+judged on the giver itself (live-video.md "Who may watch").
 
 `ports` is asked by lane N4 (docs/box.md "Dev servers on his other computers"): an `own` computer's dev servers are
 offered through the box to the giver's and `own` windows, never back to it, never to a given or managed computer or

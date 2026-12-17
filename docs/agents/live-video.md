@@ -127,8 +127,23 @@ Windows VM and the box's browser; `mayAskToWatch` on the box and
 - **An old full key** that is not the giver's counts as a given computer's
   when it watches. A Mac on such a key reads as `own` when it is watched
   (`shownKind`), so his own Macs stay watchable until he marks them.
-- **Turned on at the giver**: no switch says so yet, so an `own` window
-  never watches the giver; the box refuses that cell before it asks.
+- **Turned on at the giver**: "Watches this Mac's screen" on that `own`
+  computer's page in the giver's window (`devices.setWatch`, local, off by
+  default, closed again when the computer stops being `own`; giverDevices.ts
+  `watchOpen`, beside the fence's `opened`). The giver judges the cell itself:
+  the box sends the viewer's computer as `viewerEnv` in `video.publish` and
+  `video.drive` (`VideoRpc.viewerOf` reads it from the key's binding,
+  `envOf`), and the giver asks `mayWatchShown('own', 'giver', { turnedOn:
+  watchOpen(viewerEnv), switch })` before it publishes a picture or takes a
+  Take over (publisher.ts `judgeWatch`, `machineKind`: the giver is the Mac set
+  up from none that set computers up). Its own watch switch still counts. The
+  box asks only a giver whose presence lists `watch.own` (HOST_FEATURES,
+  published.ts `turnedOn` and `mayAsk`; screenWheel.ts asks `mayAsk` before a
+  Take over too), so an older giver is never asked, as before. A phone and a
+  given window are judged as they were. An `own` window cannot know his switch
+  before it asks, so Screens lists the giver there whenever the giver's lane
+  names `watch.own` (lib/screenMachines.ts `giverJudges`), and a giver that has
+  not turned it on answers `off`, which the stage says.
 - **A Work tile is asked again** once its engine is in hand, so a VM that
   changed hands while one started never gives the old holder's viewer a frame.
 - **A tile's sector** is the Work sector of the Work home of the thread that

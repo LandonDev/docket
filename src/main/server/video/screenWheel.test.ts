@@ -35,3 +35,22 @@ describe('a Take over of a whole screen from the phone', () => {
     await expect(w.drive(MAC, KEY, 'owner', giver)).resolves.toEqual({ computer: KEY, driver: 'owner' })
   })
 })
+
+describe("an own computer's Take over of the giver", () => {
+  const own: AskViewer = { kind: 'own', sector: null, name: 'Mac mini', env: 'env_mini' }
+
+  it('is refused on the box where the watch rule refuses it, and names the viewer to a giver that judges it', async () => {
+    const call = vi.fn(async () => ({ ok: true }))
+    const asks = { ok: false }
+    const w = new ScreenWheel({ call, relay: { setDriver: vi.fn() }, mayAsk: () => asks.ok })
+    await expect(w.drive(MAC, KEY, 'owner', own)).rejects.toThrow(/refused/)
+    expect(call).not.toHaveBeenCalled()
+    // Hand back always goes
+    await w.drive(MAC, KEY, 'agent', own)
+    expect(call).toHaveBeenCalledTimes(1)
+    asks.ok = true
+    await w.drive(MAC, KEY, 'owner', own)
+    expect(call).toHaveBeenLastCalledWith(MAC, expect.objectContaining({ viewer: 'own', viewerEnv: 'env_mini', driver: 'owner' }), expect.any(Number))
+  })
+})
+

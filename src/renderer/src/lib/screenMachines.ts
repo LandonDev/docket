@@ -39,7 +39,7 @@ export interface ScreenMachinesInput {
   caps: readonly string[];
   /** a desktop, not the browser's /ui: only a desktop draws a picture */
   desktop: boolean;
-  /** he turned this window on at the giver: an `own` window may then ask for the giver's screen */
+  /** an `own` window may ask for the giver's screen: the giver judges that itself (`giverJudges`), and its refusal is the stage's plate */
   turnedOn?: boolean;
 }
 
@@ -66,19 +66,32 @@ function boxHello(): { kinds: HostKinds; caps: readonly string[] } {
   return { kinds: {}, caps: [] };
 }
 
+/**
+ * Whether the giver judges an `own` window's ask itself: its lane's hello names `watch.own` (shared/capabilities.ts
+ * WATCH_OWN_FEATURE). This window cannot know before it asks whether he turned it on there, so an `own` window lists
+ * the giver whenever it judges, and a giver that has not turned it on refuses with `off` (the stage's plate). An older
+ * giver is never listed, as the box never asks it.
+ */
+export function giverJudges(hosts: readonly { id: string; kind?: HostKind | null }[], features: (id: string) => readonly string[] | undefined): boolean {
+  const giver = hosts.find((h) => h.kind === "giver");
+  return !!giver && (features(giver.id) ?? []).includes("watch.own");
+}
+
 /** The rule's input as this window's registry says it now. */
 export function screenMachinesNow(): ScreenMachinesInput {
   const { kinds, caps } = boxHello();
-  return {
-    hosts: registry.environmentsSnapshot().map((e) => ({
+  const hosts = registry.environmentsSnapshot().map((e) => ({
       id: e.id,
       platform: platformOf(e.id) ?? null,
       kind: kinds[e.id]?.kind ?? null,
       own: e.id === LOCAL_ENVIRONMENT_ID,
       mayOpen: linkMay(e.id, "video.open"),
-    })),
+  }));
+  return {
+    hosts,
     caps,
     desktop: previewContext().desktop,
+    turnedOn: giverJudges(hosts, (id) => registry.statusOf(id).lastHello?.features),
   };
 }
 

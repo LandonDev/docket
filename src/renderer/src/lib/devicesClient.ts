@@ -31,6 +31,8 @@ export const setComputerKind = (envId: string, kind: SetupKind): Promise<{ ok: b
 export const previewManaged = (envId: string): Promise<RekeyPreview> => call("devices.managed", { op: "preview", envId });
 export const startManaged = (params: RekeyStart): Promise<RekeyOutcome> => call("devices.managed", { op: "start", ...params });
 export const setComputerOpen = (envId: string, on: boolean): Promise<{ ok: boolean }> => call("devices.setOpen", { envId, on });
+/** The giver's own window: one of his own computers may watch this Mac's screen (giverDevices.ts `watchOpen`). */
+export const setComputerWatch = (envId: string, on: boolean): Promise<{ ok: boolean }> => call("devices.setWatch", { envId, on });
 /** Sign-ins his own computers offered this Mac, and his press on one: Add to all computers (`add`) or Decline. */
 export const readOffered = (): Promise<OfferedSignIn[]> => readComputers().then((a) => a.offers ?? []);
 export const answerOffer = (offer: Pick<OfferedSignIn, "envId" | "id">, add: boolean): Promise<{ ok: true } | { ok: false; reason: string }> =>

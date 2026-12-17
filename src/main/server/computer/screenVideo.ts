@@ -31,8 +31,8 @@ export interface ScreenDriveDeps {
   idleS(): number | null
   /** he allowed Take over while he uses this Mac (`computer.screen.takeover`) */
   allowWhileHere(): boolean
-  /** the watch rule with this Mac's own switch and kind (video/publisher.ts `watch`) */
-  watch(viewer: PublishViewer): boolean
+  /** the watch rule with this Mac's own switch and kind, and the viewer's computer for the giver (video/publisher.ts `watch`) */
+  watch(viewer: PublishViewer, viewerEnv?: string): boolean
   /** stops every thread's computer session here (computer/rpc.ts), as a Take over of the VM does */
   stopSessions?(): void
   /** tells a thread it turned away that the screen is free */
@@ -66,7 +66,7 @@ export class ScreenDrive {
       return { ok: true }
     }
     const name = this.deps.name()
-    if (!this.deps.watch(args.viewer)) return { ok: false, reason: screenDriveRefusal.watch(name) }
+    if (!this.deps.watch(args.viewer, args.viewerEnv)) return { ok: false, reason: screenDriveRefusal.watch(name) }
     if (this.deps.locked()) return { ok: false, reason: screenDriveRefusal.locked(name) }
     if (!this.driven) {
       const idle = this.deps.idleS()

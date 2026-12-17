@@ -70,14 +70,18 @@ export const CONTRACT_VERSION = 1
  *  `reviewPins`: save individual results and watch for changes.
  *  `eta.summaries`: a single read of expected times for visible activity rows.
  *  `effort.persistent`: it knows the `persistent` effort (catalog.ts MODE_RUNGS); a host without it refuses a frame
- *  that names the word, so one of his computers names it to another only where that one says this (PERSISTENT_FEATURE). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'reviewPins', 'away.history'] as const
+ *  that names the word, so one of his computers names it to another only where that one says this (PERSISTENT_FEATURE).
+ *  `watch.own`: the giver judges an `own` computer's window itself (`viewerEnv`, giverDevices.ts `watchOpen`), so the box
+ *  asks it for that cell of the watch rule; a giver without it is never asked (video/published.ts `turnedOn`). */
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'reviewPins', 'away.history', 'watch.own'] as const
 export const SECTOR_DIRECTORY_FEATURE = 'lifeos.sectors.v1'
 /** Direct owner lane on a headless box only. */
 export const WORKSPACE_CATALOG_FEATURE = 'workspaceCatalog.v1'
 export type HostFeature = (typeof HOST_FEATURES)[number]
 /** The host knows the `persistent` effort. */
 export const PERSISTENT_FEATURE: HostFeature = 'effort.persistent'
+/** The giver judges an `own` computer's window by his switch there (docs/agents/live-video.md "Who may watch"). */
+export const WATCH_OWN_FEATURE: HostFeature = 'watch.own'
 
 /** Every contract method and the capability it needs. A new method without
  *  a row fails typecheck, so nothing reaches a remote caller ungated. */

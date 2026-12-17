@@ -13,7 +13,7 @@ import { ComputerVideo } from '../computer/videoFeed'
 import { openDb } from '../db'
 import { RemoteAuth } from '../remote/auth'
 import { PublishedFeed, VideoPublishing, publishIdOf } from './published'
-import { VideoPublisher, publishUrl, videoOffers } from './publisher'
+import { VideoPublisher, judgeWatch, machineKind, publishUrl, videoOffers } from './publisher'
 import { VideoRelay } from './relay'
 import { VideoRpc } from './rpc'
 import { VideoSockets, refuseVideoUpgrade } from './sockets'
@@ -41,13 +41,17 @@ afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close()
 })
 
-async function hosts(opts: { remote?: boolean; knows?: boolean } = {}) {
+/** `giver`: the Mac is the giver, with `watch.own` in its presence when `feature`, and the own computers he turned on there. */
+type GiverOpts = { feature: boolean; open: Set<string> }
+
+async function hosts(opts: { remote?: boolean; knows?: boolean; giver?: GiverOpts; viewer?: 'giver' | 'own' | 'given' | 'phone' } = {}) {
   // ── the Mac: a session that read a window, and the publisher over its service ──
   const h = computerHarness({ env: { FAKE_VIDEO_FPS: '100' } })
   await h.run('computer_observe', { app: 'TextEdit' }, 'box-env:t1')
   const mac = { remote: opts.remote ?? true, port: 0 }
   const publisher = new VideoPublisher({
     remote: () => mac.remote,
+    ...(opts.giver ? { watch: (viewer, viewerEnv) => judgeWatch(viewer, viewerEnv, { kind: 'giver', switchValue: mac.remote ? null : '0', watchOpen: (env) => opts.giver!.open.has(env) }) } : {}),
     source: new ComputerVideo({ service: h.service, sessions: h.sessions, remote: () => mac.remote }),
     urlOf: (envId) => (envId === 'box-env' && opts.knows !== false ? `ws://127.0.0.1:${mac.port}/ws?ticket=old` : null),
     link: () => null
@@ -58,7 +62,8 @@ async function hosts(opts: { remote?: boolean; knows?: boolean } = {}) {
   const auth = new RemoteAuth(db, { resolveHost: async () => [] })
   const relay = new VideoRelay()
   // the box knows the viewer's key as the giver's and the Mac as one of his own (shared/video/watchRule.ts)
-  const rpc = new VideoRpc(relay, auth, () => false, { kindOfKey: () => ({ kind: 'giver' }) })
+  const viewer = opts.viewer ?? 'giver'
+  const rpc = new VideoRpc(relay, auth, () => false, { kindOfKey: () => (viewer === 'phone' ? null : { kind: viewer }), envOf: () => (viewer === 'phone' ? null : 'viewer-env') })
   const sockets = new VideoSockets(relay, auth)
   const calls: VideoPublishArgs[] = []
   const publishing = new VideoPublishing({
@@ -69,7 +74,8 @@ async function hosts(opts: { remote?: boolean; knows?: boolean } = {}) {
       return publisher.publish('box-env', args)
     },
     macOf: (thread) => (thread === 't1' ? { mac: 'mac-env', key: 'box-env:t1' } : null),
-    kindOf: () => 'own',
+    kindOf: () => (opts.giver ? 'giver' : 'own'),
+    turnedOn: () => opts.giver?.feature === true,
     joinMs: 1_000
   })
   rpc.addSource(publishing, 'last')
@@ -95,7 +101,7 @@ async function hosts(opts: { remote?: boolean; knows?: boolean } = {}) {
     }
   )
   // ── his phone: a key that may watch ──
-  const phone = (await auth.verifyToken((await auth.createKey({ name: 'Phone', audience: 'client', caps: ['read', 'approve'], createdBy: 'local' })).token))! as Principal & { kind: 'remote' }
+  const phone = (await auth.verifyToken((await auth.createKey({ name: 'Phone', audience: 'client', caps: ['read', 'approve'], createdBy: 'local', ...(viewer === 'phone' ? { client: 'phone' as const } : {}) })).token))! as Principal & { kind: 'remote' }
   const me = { principal: phone, connection: {}, connectionId: 'c1' }
   const open = (threadId = 't1'): Promise<VideoOpenAnswer> => rpc.open({ threadId, maxEdge: 2560 }, me)
   /** the phone's own socket to the stream */
@@ -234,5 +240,64 @@ describe('a published feed', () => {
     expect(gone).toBe(1)
     // and takes no socket after
     expect(feed.attach({ send: () => undefined, close: () => undefined, on: () => undefined })).toBe(false)
+  })
+})
+
+describe('an own computer watches the giver once he turned it on there', () => {
+  const giver = (feature = true, open: string[] = []): GiverOpts => ({ feature, open: new Set(open) })
+
+  it('is the giver only on a Mac set up from none that set computers up', () => {
+    expect(machineKind({ given: false, setUp: false, gave: true })).toBe('giver')
+    // an old full key's Mac with nothing given stays one of his own, and an own computer is never the giver
+    expect(machineKind({ given: false, setUp: false, gave: false })).toBe('own')
+    expect(machineKind({ given: false, setUp: true, gave: true })).toBe('own')
+    expect(machineKind({ given: true, setUp: true, gave: false })).toBe('given')
+  })
+
+  it("judges an own viewer by his switch for that computer and the giver's own watch switch", () => {
+    const here = (open: boolean, switchValue: string | null = null) => ({ kind: 'giver' as const, switchValue, watchOpen: (env: string) => open && env === 'viewer-env' })
+    expect(judgeWatch('own', 'viewer-env', here(false))).toBe(false)
+    expect(judgeWatch('own', 'viewer-env', here(true))).toBe(true)
+    expect(judgeWatch('own', 'viewer-env', here(true, '0'))).toBe(false)
+    // no computer named, nothing turned on
+    expect(judgeWatch('own', undefined, here(true))).toBe(false)
+    // the giver's window and the phone keep their switch alone
+    expect(judgeWatch('giver', undefined, here(false))).toBe(true)
+    expect(judgeWatch('phone', undefined, here(false, '1'))).toBe(true)
+    expect(judgeWatch('phone', undefined, here(false))).toBe(false)
+  })
+
+  it('off: the giver refuses, and its service is asked for nothing', async () => {
+    const r = await hosts({ viewer: 'own', giver: giver(true) })
+    expect(await r.open()).toEqual({ ok: false, reason: 'off' })
+    expect(r.calls[0]).toMatchObject({ viewer: 'own', viewerEnv: 'viewer-env' })
+    expect(r.starts()).toEqual([])
+  })
+
+  it("on: the picture plays, and the giver's own switch still ends it", async () => {
+    const r = await hosts({ viewer: 'own', giver: giver(true, ['viewer-env']) })
+    const answer = await r.open()
+    if (!answer.ok) throw new Error(`refused: ${answer.reason}`)
+    const viewer = r.watch(answer)
+    await until(() => viewer.frames.length > 0)
+    r.mac.remote = false
+    r.publisher.closeAll()
+    expect(await r.open()).toEqual({ ok: false, reason: 'off' })
+  })
+
+  it('an older giver is never asked, turned on or not', async () => {
+    const r = await hosts({ viewer: 'own', giver: giver(false, ['viewer-env']) })
+    expect(await r.open()).toEqual({ ok: false, reason: 'refused' })
+    expect(r.calls).toEqual([])
+  })
+
+  it("the giver's window, the phone and a given window are as before", async () => {
+    expect((await (await hosts({ viewer: 'giver', giver: giver() })).open()).ok).toBe(true)
+    const phone = await hosts({ viewer: 'phone', giver: giver() })
+    expect(await phone.open()).toEqual({ ok: false, reason: 'off' })
+    expect(phone.calls[0]?.viewerEnv).toBeUndefined()
+    const given = await hosts({ viewer: 'given', giver: giver(true, ['viewer-env']) })
+    expect(await given.open()).toEqual({ ok: false, reason: 'refused' })
+    expect(given.calls).toEqual([])
   })
 })

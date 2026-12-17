@@ -22,6 +22,8 @@ export interface AskViewer {
   kind: Viewer
   sector: string | null
   name: string
+  /** the viewer's computer, as the box's binding of its key says (`envOf`): the giver judges an `own` one by it */
+  env?: string
   /** the Work sector of a thread of this host, for a tile it holds; absent where this host has no Work */
   sectorOf?: (thread: string) => string | null
 }
@@ -70,6 +72,8 @@ export interface VideoWatchDeps {
   kindOfKey?: (keyId: string) => KeyKind
   /** a key's computer's name, for the sign on the watched computer */
   nameOf?: (keyId: string) => string | null
+  /** a key's computer, as the box's binding says; null for a key bound to none */
+  envOf?: (keyId: string) => string | null
   sectorOf?: (thread: string) => string | null
 }
 
@@ -206,7 +210,8 @@ export class VideoRpc {
   viewerOf(principal: Principal): AskViewer {
     const { viewer, sector } = viewerOf(principal, { desktop: this.desktop(), ...(this.watch.kindOfKey ? { kindOfKey: this.watch.kindOfKey } : {}) })
     const name = principal.kind === 'remote' ? (this.watch.nameOf?.(principal.keyId) ?? principal.name) : 'This computer'
-    return { kind: viewer, sector, name, ...(this.watch.sectorOf ? { sectorOf: this.watch.sectorOf } : {}) }
+    const env = principal.kind === 'remote' ? (this.watch.envOf?.(principal.keyId) ?? null) : null
+    return { kind: viewer, sector, name, ...(env ? { env } : {}), ...(this.watch.sectorOf ? { sectorOf: this.watch.sectorOf } : {}) }
   }
 
   close(stream: string, caller: VideoCaller): null {

@@ -267,7 +267,8 @@ through `useSaved`.
   computer itself (`work.get`: bones until it answers, then On or Off as the `work` push keeps it; out of reach, "On
   when last seen" from the last answer, kept in `docket.settings.workSeen`, or no state), opening the Work page at its
   switch (`work.on`), the switch's one home; Set up from this Mac for a computer set up with a link (`SetUpHere.tsx`:
-  what it was given with Stop… or Start, then "This Mac's setup of it" with Remove…; its shape held while read, a
+  what it was given with Stop… or Start, its kind with Change…, for an `own` computer "Starts threads on this Mac"
+  (`pc.setupOpen`) and "Watches this Mac's screen" (`pc.setupWatch`, `devices.setWatch`), then "This Mac's setup of it" with Remove…; its shape held while read, a
   failure said with Retry); Expected times (`ExpectedTimes.tsx`, row `pc.times`: how good that computer's times have been, one table
   of `reportTable`'s rows, a column for the 7 days and one for the 30, from one `eta.report` read as the page opens, bones while it is read, no section for a computer
   that does not answer the method; docs/agents/etas.md "The report"); Sync (`pc.sync`, `SyncSection` in
@@ -277,7 +278,8 @@ through `useSaved`.
   (`pc.kind`, words from the box's host list, "Managed by Purdue", "Holds a full key"; in Set up from this Mac instead
   where this window set it up), What <computer> may do (`pc.mayDo`) and What your other computers may do to it
   (`pc.othersDo`), a line per set of computers from `mayAct`, May be watched from my other computers (`pc.watch`: its own
-  switch, set on it, or "Never" for a kind that is never watched), and What <computer> may do on this Mac (`pc.may`,
+  switch, set on it, or "Never" for a kind that is never watched; on the giver, that his own computers watch it only
+  once he turns each on there), and What <computer> may do on this Mac (`pc.may`,
   the sheet); Load; Advanced; On this Mac: Addresses this Mac tries (`RoutesDialog`), held in their shape and
   said once with Retry on a failure ("This Mac did not answer."), and "This Mac's link to the box" with Forget… (asks first; this Mac drops its link and the
   computer still lets it in until removed there). At /ui the one computer is the one serving the page: no version and

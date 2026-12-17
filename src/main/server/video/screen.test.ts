@@ -15,7 +15,7 @@ import { configureScreenDriven, ownerDrivesLine } from '../computer/run'
 import { openDb } from '../db'
 import { RemoteAuth } from '../remote/auth'
 import { PublishedFeed, VideoPublishing } from './published'
-import { SCREEN_DRIVE_GRACE_MS, VideoPublisher } from './publisher'
+import { SCREEN_DRIVE_GRACE_MS, VideoPublisher, judgeWatch } from './publisher'
 import { VideoRelay } from './relay'
 import { VideoRpc } from './rpc'
 import { ScreenWheel } from './screenWheel'
@@ -44,17 +44,20 @@ afterEach(async () => {
 
 const KEY = 'screen:mac-env'
 
-async function hosts() {
+/** `giver`: the Mac is the giver, `watch.own` in its presence when `feature`, with the own computers he turned on there. */
+async function hosts(opts: { giver?: { feature: boolean; open: Set<string> }; viewer?: 'giver' | 'own' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-screen-'))
   const inputLog = join(dir, 'inputs.log')
   // ── the Mac: its screen, its judge of a Take over, and the publisher ──
   const h = computerHarness({ env: { FAKE_VIDEO_FPS: '100', FAKE_VIDEO_INPUT_LOG: inputLog } })
   const mac = { remote: true, locked: false, idleS: 600 as number | null, allow: false, port: 0 }
-  const drive = new ScreenDrive({ name: () => 'Mac mini', locked: () => mac.locked, idleS: () => mac.idleS, allowWhileHere: () => mac.allow, watch: () => mac.remote })
+  const giver = opts.giver
+  const watch = giver ? (viewer: 'giver' | 'phone' | 'own', viewerEnv?: string) => judgeWatch(viewer, viewerEnv, { kind: 'giver', switchValue: mac.remote ? null : '0', watchOpen: (env) => giver.open.has(env) }) : () => mac.remote
+  const drive = new ScreenDrive({ name: () => 'Mac mini', locked: () => mac.locked, idleS: () => mac.idleS, allowWhileHere: () => mac.allow, watch })
   const screen = new ScreenVideo({ service: h.service, sessions: h.sessions, remote: () => mac.remote, envId: 'mac-env', drive })
   const publisher = new VideoPublisher({
     remote: () => mac.remote,
-    watch: () => mac.remote,
+    watch,
     source: screen,
     drive,
     urlOf: (envId) => (envId === 'box-env' ? `ws://127.0.0.1:${mac.port}/ws` : null),
@@ -64,7 +67,7 @@ async function hosts() {
   const db = openDb(join(dir, 'app.db'))
   const auth = new RemoteAuth(db, { resolveHost: async () => [] })
   const relay = new VideoRelay()
-  const rpc = new VideoRpc(relay, auth, () => false, { kindOfKey: () => ({ kind: 'giver' }) })
+  const rpc = new VideoRpc(relay, auth, () => false, { kindOfKey: () => ({ kind: opts.viewer ?? 'giver' }), envOf: () => 'desk-env' })
   const sockets = new VideoSockets(relay, auth)
   const calls: VideoPublishArgs[] = []
   const publishing = new VideoPublishing({
@@ -74,10 +77,12 @@ async function hosts() {
       return publisher.publish('box-env', args)
     },
     macOf: () => null,
-    kindOf: () => 'own',
+    kindOf: () => (giver ? 'giver' : 'own'),
+    turnedOn: () => giver?.feature === true,
     joinMs: 1_000
   })
-  const wheel = new ScreenWheel({ call: async (_mac, args) => publisher.drive(args), relay })
+  const drives: unknown[] = []
+  const wheel = new ScreenWheel({ call: async (_mac, args) => (drives.push(args), publisher.drive(args)), relay, mayAsk: (m, v) => publishing.mayAsk(m, v) })
   const server: Server = createServer((_req, res) => res.writeHead(404).end())
   server.on('upgrade', (req, socket, head) => {
     const path = (req.url ?? '').split('?')[0]
@@ -105,7 +110,7 @@ async function hosts() {
     rpc.open({ threadId: o.key ?? KEY, computer: o.key ?? KEY, maxEdge: o.maxEdge ?? 1920, ...(o.drive ? { drive: true } : {}) }, me, (ask) => wheel.open('mac-env', ask, publishing))
   const takeOver = () => wheel.drive('mac-env', KEY, 'owner', rpc.viewerOf(desk))
   const handBack = () => wheel.drive('mac-env', KEY, 'agent', rpc.viewerOf(desk))
-  const watch = (answer: VideoOpenAnswer & { ok: true }) => {
+  const watchStream = (answer: VideoOpenAnswer & { ok: true }) => {
     const frames: Frame[] = []
     const ws = new WebSocket(`ws://127.0.0.1:${mac.port}/video/${answer.stream}?ticket=${answer.ticket}`, ['nsl1'])
     ws.binaryType = 'arraybuffer'
@@ -130,7 +135,7 @@ async function hosts() {
     }
   }
   const starts = () => h.requests().filter((r) => r.method === 'capture.screen.start')
-  return { mac, drive, publisher, relay, calls, open, takeOver, handBack, watch, inputs, starts }
+  return { mac, drive, publisher, relay, calls, drives, open, takeOver, handBack, watch: watchStream, inputs, starts }
 }
 
 describe('a whole screen across a link', () => {
@@ -216,6 +221,44 @@ describe('a whole screen across a link', () => {
     r.mac.remote = true
     const again = await r.open({ drive: true })
     expect(again.ok && r.relay.list().at(-1)!.scope).toBe('watch')
+  })
+})
+
+describe("an own computer and the giver's screen", () => {
+  const giver = (feature: boolean, open: string[] = []) => ({ feature, open: new Set(open) })
+
+  it('off: the giver refuses both the picture and a Take over, and nothing of his is stopped', async () => {
+    const r = await hosts({ viewer: 'own', giver: giver(true) })
+    expect(await r.open()).toEqual({ ok: false, reason: 'off' })
+    expect(r.calls[0]).toMatchObject({ viewer: 'own', viewerEnv: 'desk-env' })
+    await expect(r.takeOver()).rejects.toThrow(screenDriveRefusal.watch('Mac mini'))
+    expect(r.drive.driving()).toBe(false)
+    expect(r.starts()).toEqual([])
+  })
+
+  it("on: both, under the giver's own watch switch", async () => {
+    const r = await hosts({ viewer: 'own', giver: giver(true, ['desk-env']) })
+    const answer = await r.open()
+    if (!answer.ok) throw new Error(`refused: ${answer.reason}`)
+    await expect(r.takeOver()).resolves.toMatchObject({ driver: 'owner' })
+    expect(r.drive.driving()).toBe(true)
+    await r.handBack()
+    r.mac.remote = false
+    await expect(r.takeOver()).rejects.toThrow(screenDriveRefusal.watch('Mac mini'))
+  })
+
+  it('an older giver is refused on the box: neither is asked of it', async () => {
+    const r = await hosts({ viewer: 'own', giver: giver(false, ['desk-env']) })
+    expect(await r.open()).toEqual({ ok: false, reason: 'refused' })
+    await expect(r.takeOver()).rejects.toThrow(/refused/)
+    expect(r.calls).toEqual([])
+    expect(r.drives).toEqual([])
+  })
+
+  it("the giver's own window is as before", async () => {
+    const r = await hosts({ viewer: 'giver', giver: giver(true) })
+    expect((await r.open()).ok).toBe(true)
+    await expect(r.takeOver()).resolves.toMatchObject({ driver: 'owner' })
   })
 })
 

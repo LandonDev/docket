@@ -80,5 +80,8 @@ export function othersMayLines(kind: ComputerKind, others: readonly Party[], pho
   );
 }
 
-/** "May be watched from my other computers": its own switch, set on that computer, where its kind may be watched at all. */
-export const watchWords = (kind: ComputerKind, name: string): string => (KIND_RULES[kind].watched ? `Set on ${name} itself, in Computer use` : "Never");
+/** "May be watched from my other computers": its own switch, set on that computer, where its kind may be watched at all.
+ *  The giver adds the watch rule's "if turned on": one of his own computers watches it only once turned on there
+ *  (Watches this Mac's screen, on that computer's page in the giver's window). */
+export const watchWords = (kind: ComputerKind, name: string): string =>
+  !KIND_RULES[kind].watched ? "Never" : kind === "giver" ? `Set on ${name} itself, in Computer use. Your own computers only once you turn them on there` : `Set on ${name} itself, in Computer use`;

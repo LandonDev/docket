@@ -13,7 +13,7 @@ import { LOCAL_ENVIRONMENT_ID, registry } from "../../../lib/connection";
 import { useHostRead, type HostRead } from "../../../lib/connection/hostRead";
 import { ReadFailure } from "../parts/ReadFailure";
 import { confirmAction } from "../../../chrome/ConfirmDialog";
-import { actOnComputer, onDevicesPush, readComputers, setComputerKind, setComputerOpen } from "../../../lib/devicesClient";
+import { actOnComputer, onDevicesPush, readComputers, setComputerKind, setComputerOpen, setComputerWatch } from "../../../lib/devicesClient";
 import { thisDesktopInLine } from "../../../lib/native";
 import { refusalWords } from "../../../lib/settingsHome";
 import { computerParts } from "../hosts/computersText";
@@ -76,6 +76,10 @@ export function SetUpHere({ environmentId }: { environmentId: string }) {
         await setComputerOpen(row.envId, on);
         await computers.refresh();
       }}
+      onWatch={async (on) => {
+        await setComputerWatch(row.envId, on);
+        await computers.refresh();
+      }}
     />
   ) : null;
 }
@@ -91,16 +95,19 @@ export function SetUpView({
   onAct,
   onKind = async () => {},
   onOpen = async () => {},
+  onWatch = async () => {},
   now = Date.now(),
 }: {
   row: ComputerRow;
   onAct: (action: ComputerAction) => Promise<void>;
   onKind?: (kind: NonNullable<ReturnType<typeof kindOfDraft>>) => Promise<void>;
   onOpen?: (on: boolean) => Promise<void>;
+  onWatch?: (on: boolean) => Promise<void>;
   now?: number;
 }) {
   const [kindOpen, setKindOpen] = useState(false);
   const saved = useSaved();
+  const watchSaved = useSaved();
   const mac = thisDesktopInLine();
   const kind = row.kind ?? "given";
   const [busy, setBusy] = useState<ComputerAction | null>(null);
@@ -135,11 +142,16 @@ export function SetUpView({
           </Button>
         )}
       </SettingRow>
-      {/* The giver's fence: one of his own computers starts threads here only once he says so. */}
+      {/* The giver's fence: one of his own computers starts threads here, and watches this Mac's screen, only once he says so. */}
       {kind === "own" ? (
-        <SettingRow id="pc.setupOpen" vars={{ mac }} saved={saved}>
-          <SettingSwitch label={`Starts threads on ${mac}`} on={!!row.open} onChange={(on) => saved.run(() => onOpen(on))} />
-        </SettingRow>
+        <>
+          <SettingRow id="pc.setupOpen" vars={{ mac }} saved={saved}>
+            <SettingSwitch label={`Starts threads on ${mac}`} on={!!row.open} onChange={(on) => saved.run(() => onOpen(on))} />
+          </SettingRow>
+          <SettingRow id="pc.setupWatch" vars={{ mac }} saved={watchSaved}>
+            <SettingSwitch label={`Watches ${mac}'s screen`} on={!!row.watch} onChange={(on) => watchSaved.run(() => onWatch(on))} />
+          </SettingRow>
+        </>
       ) : null}
       {kindOpen ? <KindDialog row={row} onKind={onKind} onClose={() => setKindOpen(false)} /> : null}
       {/* While it leaves: what it wrote that stays (skills, add-ons, harness files), so he can look. */}

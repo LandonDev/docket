@@ -157,13 +157,16 @@ device key it is, refused every admin row but `DEVICE_METHODS`; a row of the
 manage table reaches it only once he turned that computer on here
 (`manageRule`), and the Mac bridge's policy rows never do. A box thread an
 `own` window started that reaches the giver through the bridge is lane E4's
-to fence by its asker.
+to fence by its asker. Watching the giver's screen is not the fence's: an `own` computer watches it, and takes it
+over, only once he turned on "Watches this Mac's screen" for it there (`devices.setWatch`, the line under "Starts
+threads on this Mac", off by default, closed again when it stops being `own`), and under the giver's own watch switch
+(live-video.md "Who may watch").
 
 **The screens.** The setup link's dialog asks the kind: Given, One of my own
 computers, or Managed by someone else (who, and the Work job it serves);
 Allow sets it on the box. On the giver, the computer's page says its kind
 once, in its "Set up from this Mac" section, with Change…, and for an `own`
-one the fence's switch.
+one the fence's switch and, under it, "Watches this Mac's screen".
 
 **Who may command whom** (plan one's table; `mayAct` rows in src/shared/computerKind.ts, the manage table in
 src/shared/manage.ts, several-computers.md "Managing another computer"):

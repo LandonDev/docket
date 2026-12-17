@@ -82,6 +82,7 @@ describe("its kind and the giver's fence", () => {
     expect(document.querySelector("[data-setting='pc.setupKind']")?.textContent).toContain("Given");
     // A given computer has no fence row: it may start nothing here.
     expect(document.querySelector("[data-setting='pc.setupOpen']")).toBeNull();
+    expect(document.querySelector("[data-setting='pc.setupWatch']")).toBeNull();
     fireEvent.click(screen.getByText("Change…"));
     await flush();
     fireEvent.click(screen.getByText("One of my own computers"));
@@ -99,5 +100,20 @@ describe("its kind and the giver's fence", () => {
     fireEvent.click(fence);
     await flush();
     expect(opens).toEqual([true]);
+  });
+
+  it("an own computer gets the watch switch under the fence's, off until he turns it on", async () => {
+    const watches: boolean[] = [];
+    render(<SetUpView row={row({ kind: "own" })} onAct={async () => {}} onWatch={async (on) => void watches.push(on)} />);
+    const rows = [...document.querySelectorAll("[data-setting]")].map((el) => el.getAttribute("data-setting"));
+    expect(rows.indexOf("pc.setupWatch")).toBe(rows.indexOf("pc.setupOpen") + 1);
+    const watch = screen.getByRole("switch", { name: "Watches this Mac's screen" });
+    expect(watch.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(watch);
+    await flush();
+    expect(watches).toEqual([true]);
+    cleanup();
+    render(<SetUpView row={row({ kind: "own", watch: true })} onAct={async () => {}} />);
+    expect(screen.getByRole("switch", { name: "Watches this Mac's screen" }).getAttribute("aria-checked")).toBe("true");
   });
 });

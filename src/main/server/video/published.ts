@@ -140,7 +140,11 @@ export interface PublishingDeps {
   macOf(thread: string): { mac: string; key: string } | null
   /** a machine's kind on the box's host list (index.ts `kindHere`), for the watch rule; null when the box knows none */
   kindOf?(mac: string): HostKind | null
-  /** he turned this viewer's computer on at the giver. No switch says so yet and index.ts wires none, so an own window never watches the giver */
+  /**
+   * Whether the box may ask `mac` for an own window's picture of the giver: only a giver that judges the cell itself
+   * (`watch.own` in its presence, shared/capabilities.ts WATCH_OWN_FEATURE), for a viewer whose computer is known. The
+   * giver then asks whether he turned that computer on there; an older giver is never asked.
+   */
   turnedOn?(mac: string, viewer: AskViewer): boolean
   joinMs?: number
   log?: (line: string) => void
@@ -166,8 +170,7 @@ export class VideoPublishing implements VideoSource {
    * stream that takes his input, which the machine gives only while its Take over holds.
    */
   async from(mac: string, key: string, maxEdge: number, viewer: AskViewer, drive = false): Promise<VideoOpening> {
-    const shown = shownKind(this.deps.kindOf?.(mac) ?? null)
-    if (!isPublishViewer(viewer.kind) || !mayAskToWatch(viewer.kind, shown, { turnedOn: this.deps.turnedOn?.(mac, viewer) === true })) return { ok: false, reason: 'refused' }
+    if (!isPublishViewer(viewer.kind) || !this.mayAsk(mac, viewer)) return { ok: false, reason: 'refused' }
     // a machine before S1 reads only `owner`: its unset switch admits his windows, never the phone
     const owner = viewer.kind !== 'phone'
     const screen = screenEnvOf(key)
@@ -183,7 +186,7 @@ export class VideoPublishing implements VideoSource {
       answer = VideoPublishAnswerSchema.parse(
         await this.deps.call(
           mac,
-          { key, publish: id, ticket, maxEdge: edge, ...(owner ? { owner: true } : {}), viewer: viewer.kind, viewerName: viewer.name.slice(0, 120) || 'Another computer', ...(screen !== null && drive ? { drive: true } : {}) },
+          { key, publish: id, ticket, maxEdge: edge, ...(owner ? { owner: true } : {}), viewer: viewer.kind, viewerName: viewer.name.slice(0, 120) || 'Another computer', ...(viewer.env ? { viewerEnv: viewer.env } : {}), ...(screen !== null && drive ? { drive: true } : {}) },
           VIDEO_PUBLISH_MS
         )
       )
@@ -202,6 +205,12 @@ export class VideoPublishing implements VideoSource {
       return { ok: true, feed, width: answer.width, height: answer.height, fps: answer.fps, scope: 'drive', group: key, tag: key }
     }
     return { ok: true, feed, width: answer.width, height: answer.height, fps: answer.fps, scope: 'watch', ...(screen !== null ? { group: key } : {}), tag: screen !== null ? key : `published:${mac}` }
+  }
+
+  /** Whether the watch rule lets this viewer ask `mac` at all: its window's picture, or his Take over of its screen (video/screenWheel.ts). */
+  mayAsk(mac: string, viewer: AskViewer): boolean {
+    const shown = shownKind(this.deps.kindOf?.(mac) ?? null)
+    return isPublishViewer(viewer.kind) && mayAskToWatch(viewer.kind, shown, { turnedOn: !!viewer.env && this.deps.turnedOn?.(mac, viewer) === true })
   }
 
   /** Upgrades a publishing machine's request, or answers the status to refuse it with. The ticket is spent whatever the answer. */

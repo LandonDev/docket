@@ -21,6 +21,8 @@ export interface ScreenWheelDeps {
   /** `video.drive` on the computer, over its peer link */
   call(mac: string, args: VideoDriveArgs, deadlineMs: number): Promise<unknown>
   relay: Pick<VideoRelay, 'setDriver'>
+  /** the watch rule as the box can ask it before the computer (video/published.ts `mayAsk`): a Take over it refuses is never asked */
+  mayAsk?(mac: string, viewer: AskViewer): boolean
   log?: (line: string) => void
 }
 
@@ -63,7 +65,9 @@ export class ScreenWheel {
     if (screenEnvOf(key) !== mac) throw new Error(unknownComputer(key))
     if (!isPublishViewer(viewer.kind)) throw new Error('refused: this window may not drive that screen')
     if (driver === 'owner' && viewer.kind === 'phone' && opts.faceId !== true) throw new Error(SCREEN_FACE_ID)
-    const args: VideoDriveArgs = { key, driver, viewer: viewer.kind, viewerName: viewer.name.slice(0, 120) || 'Another computer' }
+    // an own window's Take over of the giver goes only to a giver that judges that cell itself; Hand back always goes
+    if (driver === 'owner' && this.deps.mayAsk && !this.deps.mayAsk(mac, viewer)) throw new Error('refused: this window may not drive that screen')
+    const args: VideoDriveArgs = { key, driver, viewer: viewer.kind, viewerName: viewer.name.slice(0, 120) || 'Another computer', ...(viewer.env ? { viewerEnv: viewer.env } : {}) }
     if (driver === 'agent') {
       this.forget(key)
       try {

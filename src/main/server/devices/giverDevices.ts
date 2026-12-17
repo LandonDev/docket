@@ -56,6 +56,8 @@ export interface GivenComputer {
   kind?: BoundKind
   /** He turned this `own` computer on at the giver: it may start threads here (`opened`). */
   open?: boolean
+  /** He let this `own` computer watch this Mac's screen (`watchOpen`), under this Mac's own watch switch. */
+  watch?: boolean
   managed?: ManagedBy | null
   /** His pick of accounts for it (`service:account`, shared/syncPolicy.ts ACCOUNT_PICK); absent: every account this Mac
    *  can give, later ones too. */
@@ -408,7 +410,8 @@ export class GiverDevices {
     const c = this.list().find((x) => x.envId === envId)
     if (!c) return Promise.resolve(false)
     if (c.kind === kind && JSON.stringify(c.managed ?? null) === JSON.stringify(managed)) return Promise.resolve(false)
-    this.update(envId, { kind, managed })
+    // leaving `own` closes the watch here too: a kind he turns back gets it again only by his press
+    this.update(envId, { kind, managed, ...(kind === 'own' ? {} : { watch: false }) })
     return this.manifest(envId)
   }
 
@@ -420,7 +423,7 @@ export class GiverDevices {
     // His press is the record this Mac keeps (an offered sign-in is judged by it, giverOffers.ts): a box that answers
     // another kind is refused, and the row keeps what it held.
     if (binding.computerKind !== kind) throw new Error(`the box answered ${binding.computerKind} for ${kind}`)
-    this.update(envId, { kind, managed: kind === 'managed' ? (managed ?? null) : null, ...(kind === 'own' ? {} : { open: false }) })
+    this.update(envId, { kind, managed: kind === 'managed' ? (managed ?? null) : null, ...(kind === 'own' ? {} : { open: false, watch: false }) })
     await this.manifest(envId)
     return true
   }
@@ -439,6 +442,24 @@ export class GiverDevices {
     if (!c || c.kind !== 'own') return false
     this.update(envId, { open: on })
     this.log(`${c.name}: ${on ? 'may' : 'may not'} start threads here`)
+    return true
+  }
+
+  /**
+   * The watch rule's "if turned on" (shared/video/watchRule.ts): whether he let this `own` computer watch this Mac's
+   * screen, its window's and its Take over's alike, under this Mac's own watch switch. Off by default; only his press on
+   * this Mac sets it, and it closes when the computer stops being `own` or is being removed.
+   */
+  watchOpen(envId: string): boolean {
+    const c = this.list().find((x) => x.envId === envId)
+    return !!c && c.state !== 'removing' && c.kind === 'own' && c.watch === true
+  }
+
+  setWatch(envId: string, on: boolean): boolean {
+    const c = this.list().find((x) => x.envId === envId)
+    if (!c || c.kind !== 'own') return false
+    this.update(envId, { watch: on })
+    this.log(`${c.name}: ${on ? 'may' : 'may not'} watch this screen`)
     return true
   }
 
@@ -530,6 +551,7 @@ export class GiverDevices {
         kind: b?.computerKind ?? c.kind ?? 'given',
         managed: b?.computerKind ? (b.managed ?? null) : (c.managed ?? null),
         ...(c.open && (b?.computerKind ?? c.kind) === 'own' ? { open: true } : {}),
+        ...(c.watch && (b?.computerKind ?? c.kind) === 'own' ? { watch: true } : {}),
         ...(c.picked ? { picked: c.picked } : {}),
         ...(c.state === 'removing' && c.wrote?.length ? { wrote: c.wrote } : {})
       })

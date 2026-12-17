@@ -5,7 +5,8 @@ import { VIDEO_CLOSE, type VideoCloseReason, type VideoWatcher } from '@shared/c
 import { VIDEO_PUBLISH_PATH, VideoDriveParamsSchema, VideoPublishParamsSchema, isVideoPeerMethod, type VideoDriveAnswer, type VideoDriveArgs, type VideoPublishAnswer, type VideoPublishArgs } from '@shared/contract-videopublish'
 import { MESSAGE_TYPES, SUBPROTOCOL, messageType } from '@shared/video/nsl1'
 import { screenEnvOf } from '@shared/video/screen'
-import type { PublishViewer } from '@shared/video/watchRule'
+import { mayWatchShown, watchSwitchOf, type PublishViewer } from '@shared/video/watchRule'
+import type { ComputerKind } from '@shared/computerKind'
 import { servePeerCall, type LinkRequest } from '../remote/peerCalls'
 import type { VideoFeed } from './feed'
 import type { VideoSource } from './rpc'
@@ -33,8 +34,9 @@ export interface UpSocket {
 export interface VideoPublisherDeps {
   /** `computer.video.remote`, for a viewer on his own desktop's key or another (`videoRemoteOn`): a box before S1 names no viewer */
   remote(owner?: boolean): boolean
-  /** the watch rule on this machine, with its own switch and kind (shared/video/watchRule.ts); absent, the switch as `remote` reads it */
-  watch?(viewer: PublishViewer): boolean
+  /** the watch rule on this machine, with its own switch and kind (shared/video/watchRule.ts), and on the giver whether he
+   *  turned the viewer's computer on here (`viewerEnv`); absent, the switch as `remote` reads it */
+  watch?(viewer: PublishViewer, viewerEnv?: string): boolean
   /** this machine's windows as a source (computer/videoFeed.ts), and its whole screen (computer/screenVideo.ts) */
   source: Pick<VideoSource, 'open'>
   /** his Take over or Hand back of this machine's whole screen (computer/screenVideo.ts `ScreenDrive`); absent, refused */
@@ -45,6 +47,21 @@ export interface VideoPublisherDeps {
   dial?: (url: string, protocols: string[]) => UpSocket
   log?: (line: string) => void
   now?: () => number
+}
+
+/**
+ * This machine by the watch rule: a given computer; else the giver, set up from no other and having set computers up
+ * (devices/giverDevices.ts); else one of his own. A Mac with an old full key and nothing given stays one of his own.
+ */
+export const machineKind = (o: { given: boolean; setUp: boolean; gave: boolean }): ComputerKind => (o.given ? 'given' : !o.setUp && o.gave ? 'giver' : 'own')
+
+/**
+ * The watch rule as this machine asks it before it publishes or takes a Take over: its own kind and switch
+ * (`computer.video.remote`), and, for an `own` viewer of the giver, whether he turned that computer on here
+ * (`watchOpen`, by the `viewerEnv` the box sent). No `viewerEnv`, no turned on.
+ */
+export function judgeWatch(viewer: PublishViewer, viewerEnv: string | undefined, here: { kind: ComputerKind; switchValue: string | null; watchOpen(envId: string): boolean }): boolean {
+  return mayWatchShown(viewer, here.kind, { switch: watchSwitchOf(here.switchValue, here.kind), turnedOn: !!viewerEnv && here.watchOpen(viewerEnv) })
 }
 
 /** The address of the socket to dial on a host whose RPC socket is at `rpcUrl`. */
@@ -96,7 +113,7 @@ export class VideoPublisher {
     // a box before S1 names no viewer: its owner flag says his window or another of his, and the rule is asked all the same
     const viewer = args.viewer ?? (args.owner ? 'giver' : 'phone')
     const owner = viewer !== 'phone'
-    const allowed = (): boolean => (this.deps.watch ? this.deps.watch(viewer) : this.deps.remote(owner))
+    const allowed = (): boolean => (this.deps.watch ? this.deps.watch(viewer, args.viewerEnv) : this.deps.remote(owner))
     if (!allowed()) return { ok: false, reason: 'off' }
     const base = this.deps.urlOf(from)
     if (!base) return { ok: false, reason: 'refused' }

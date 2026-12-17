@@ -37,6 +37,8 @@ export const VideoPublishArgsSchema = z.object({
   viewer: z.enum(PUBLISH_VIEWERS).optional(),
   /** the viewer's computer or phone by name, for the sign on the watched machine ("Being watched from MacBook Pro") */
   viewerName: z.string().min(1).max(120).optional(),
+  /** the viewer's computer, for an `own` viewer: the giver asks whether he turned it on there (giverDevices.ts `watchOpen`) */
+  viewerEnv: z.string().min(1).max(64).optional(),
   /** a whole screen (`screen:<envId>`) he drives: the machine takes the viewer's input on it while its own Take over holds */
   drive: z.boolean().optional()
 })
@@ -67,7 +69,9 @@ export const VideoDriveArgsSchema = z.object({
   key: z.string().min(1).max(256),
   driver: z.enum(['owner', 'agent']),
   viewer: z.enum(PUBLISH_VIEWERS),
-  viewerName: z.string().min(1).max(120)
+  viewerName: z.string().min(1).max(120),
+  /** as `video.publish`'s: the giver judges an `own` viewer by its computer */
+  viewerEnv: z.string().min(1).max(64).optional()
 })
 export type VideoDriveArgs = z.infer<typeof VideoDriveArgsSchema>
 export const VideoDriveParamsSchema = z.object({ from: z.string().min(1), args: VideoDriveArgsSchema })
