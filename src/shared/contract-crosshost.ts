@@ -194,6 +194,8 @@ export const ThreadWorkSchema = z.discriminatedUnion('kind', [
   WorkHomeSchema.extend({
     kind: z.literal('start'),
     message: z.string().min(1).max(200_000),
+    /** The caller's host checks the whole line. Absence proves nothing. An ordinary grant also needs a line free of routines. */
+    starter: z.object({ projectPress: z.boolean(), noRoutine: z.literal(true).optional() }).optional(),
     /** The link mark of the Work thread that starts it, which a Work child keeps on any host (work/scope.ts stampScope):
      *  the host and code workspace the chain was started for. Its host's reach rule then asks that link at every read. */
     mark: z.object({ host: z.string().min(1).max(200), workspaceId: z.string().min(1).max(200) }).optional()

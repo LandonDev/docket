@@ -238,6 +238,8 @@ export interface CrossHostThreadsDeps {
   link: (envId: string) => LinkRequest | null
   /** How a report reaches the owner of a thread here, whichever way its socket runs (remote/hostLinks.ts); absent: the link alone. */
   links?: HostTransport
+  /** The live registration or the pinned link to the box, checked before saving a Work start for replay. */
+  trustWorkStarter?: (from: string) => boolean
   /** This Mac's path map: its own paths → the box's (remote/harnessSync.ts pathMap). */
   pathMap: () => HistoryMapping
   /** Where this Mac's checkouts live (workRoot.ts). */
@@ -801,6 +803,9 @@ export class CrossHostThreads {
       case 'thread.start': {
         // An effort a newer host names and this one does not know: the model's own default (softEfforts.ts).
         const start = ThreadStartArgsSchema.parse(softEffortFields(args))
+        // Only a direct, verified peer can clear the press requirement. Keep that decision across a retry.
+        if (start.work?.kind === 'start' && start.work.starter?.projectPress === false &&
+            (params.forwarded !== undefined || !this.deps.trustWorkStarter?.(ctx.from))) delete start.work.starter
         // Work's asks that start nothing (contract-crosshost.ts).
         if (start.work?.kind === 'probe') {
           const answer = await this.workProbe(start.work, ctx.from)
@@ -1548,6 +1553,8 @@ export class CrossHostThreads {
     if (across && job && (await (job.home && this.deps.registry.withJobLinks ? this.deps.registry.withJobLinks(job, linked) : linked())) !== 'linked')
       throw new Error(notLinkedWords('the calling workspace', job.name))
     const home = job ? { chat: false as const, workspace: job } : await this.workHome(work, from)
+    const origin = across?.from ?? work.mark
+    const starter = work.starter
     if (!home) throw new Error(`this host has no Work workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
     const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
@@ -1569,13 +1576,12 @@ export class CrossHostThreads {
       {
         farWork: true,
         by: farBy(caller),
-        // Started for a code workspace across a link, or by a Work thread that was (its mark, A R6-S2): marked, so the
-        // reach rule asks that link at every read of it here.
-        ...(across
-          ? { linkFrom: { host: across.from.host, workspaceId: across.from.workspaceId, by: 'thread' as const } }
-          : work.mark
-            ? { linkFrom: { host: work.mark.host, workspaceId: work.mark.workspaceId, by: 'thread' as const } }
-            : {}),
+        farStarter: !starter ? 'unknown' : starter.projectPress ? 'project' : starter.noRoutine ? 'clean' : 'no-project',
+        // Keep the link on a Work child without granting a link to an ordinary far start.
+        ...(origin ? { linkFrom: {
+          host: origin.host, workspaceId: origin.workspaceId, by: 'thread' as const,
+          ...(starter?.projectPress ? { projectPress: true as const } : {})
+        } } : {}),
         ...this.keptBy(id)
       }
     ))

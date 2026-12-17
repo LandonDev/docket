@@ -870,6 +870,8 @@ export interface SessionMeta {
   scope?: SessionScope
   /** Work: the routine run that started the thread (`sessions.routine_run_id`); absent otherwise. */
   routineRunId?: string | null
+  /** A Work start from another host. Only 'clean' also rules out a routine. Never read from a create request. */
+  farStarter?: 'clean' | 'no-project' | 'project' | 'unknown'
   /** The other side of a workspace link the thread came across (`sessions.link_from`, docs/agents/workspace-links.md), stamped once; absent otherwise. */
   linkFrom?: LinkFrom
   /** Work: a root's outcome line ("1 mail to send") and its tone, folded by the host from what the thread left him

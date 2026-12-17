@@ -130,6 +130,7 @@ import { APPEARANCE_REFUSAL, AppearanceBook, AppearanceSync, writesAppearance } 
 import { LAYOUT_REFUSED, mayReadLayout, WorkspaceLayoutBook, WorkspaceLayoutSync } from './remote/workspaceLayoutSync'
 import { SessionMover, handleSessionMove, onMovePeerPush, type MoveLink } from './remote/sessionMover'
 import { PROJECT_THREAD_FEATURE } from '@shared/moveFeature'
+import { trustedWorkStarter } from './remote/workStarter'
 import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
 import { createAwayHistory } from './awayHistory'
 import { createReviewPins } from './reviewPins'
@@ -1927,6 +1928,9 @@ export async function startServer(
     environments: knownHosts,
     link: peerRequest,
     links: hostLinks,
+    trustWorkStarter: id => trustedWorkStarter(id, peerCalls, kindOfRef?.(id) ?? null, key =>
+      deviceBindings.byKey(key)?.envId === id && deviceBindings.ownKey(key),
+      peers.get(id), () => givenHost.current() ? !!given?.isBox(id) : givesOn(id) && !!peers.get(id)?.build?.headless),
     pathMap: () => harnessSync.pathMap(),
     workRoot: () => workRoot(store).root,
     homes: peerHomes,

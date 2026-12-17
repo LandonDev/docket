@@ -403,7 +403,7 @@ Read the file a task touches before changing that subject.
   ([docs/agents/work.md](docs/agents/work.md)). Work and project threads
   keep their birth fence on Claude Code, Codex, Muse and Antigravity.
   In a linked repo, `scope: 'work'` plus `fromJob` grants one job’s tools
-  with review per diff and his press for held acts, even when delegated
+  with review per diff and his press for held acts, including local and far delegates
   ([work-scope.md](docs/agents/work-scope.md)). The hold: every act that sends,
   posts, shares, books or submits is a held kind made through
   `ctx.held.create`, as is an agent's change to a file others can open

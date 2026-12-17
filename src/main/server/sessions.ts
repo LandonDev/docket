@@ -523,6 +523,8 @@ export type StartWithOpts = RunSettings & {
   routineRunId?: string
   /** Work: a Work thread on another host starts this one (remote/crossHostThreads.ts, which checked the caller's scope): its preamble reads as a child's, and a master this host does not hold may own it. */
   farWork?: boolean
+  /** The receiver's decision about the caller's line, taken before storing a far start. */
+  farStarter?: SessionMeta['farStarter']
   /** The most access the asker may give the thread (`newThreadPermission`): a paired key without approve. */
   ceiling?: SessionMeta['permission']
   /** A thread of another host started this one across a workspace link (remote/crossHostThreads.ts, which checked the link): the stamp its row carries. */
@@ -4761,11 +4763,11 @@ export class SessionRegistry {
    *  handoff (link, handoff row, archive) waits for that row too. */
   async startWith(raw: CreateSessionInput, text: string, opts: StartWithOpts = {}): Promise<SessionMeta> {
     if (this.closed) throw new BootStopped()
-    const { routineRunId, farWork, ceiling, before, linkFrom, kept, ...sendOpts } = opts
+    const { routineRunId, farWork, farStarter, ceiling, before, linkFrom, kept, ...sendOpts } = opts
     // The promise holds across a restart: the thread is owed its brief from its row's write until the brief is stored
     // (`create`'s `owesBrief`), so a host that exits in between removes it at its next boot (`dropUnbriefed`) rather
     // than keep an empty thread a batch waits on.
-    const created = await this.create(raw, { handoff: false, routineRunId, farWork, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}) })
+    const created = await this.create(raw, { handoff: false, routineRunId, farWork, farStarter, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}) })
     if (this.closed) throw new BootStopped()
     if (before) {
       try {
@@ -4869,7 +4871,7 @@ export class SessionRegistry {
     return after
   }
 
-  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean } = {}): Promise<SessionMeta> {
+  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean } = {}): Promise<SessionMeta> {
     if (raw.id && this.store.getSession(raw.id)) throw new Error(`session id already taken: ${raw.id}`)
     // "New master from this…": pinned, in the old project or the next folder, with the old rules (masterSuccessor.ts).
     const successor = raw.successor ? await successorCreate(this.successorDeps(), SuccessorPickSchema.parse(raw.successor), raw) : null
@@ -5040,6 +5042,7 @@ export class SessionRegistry {
       // Absent on a code thread, so its row and meta are what they were.
       ...(stamp ? { scope: 'work' as const, ...(internal.routineRunId ? { routineRunId: internal.routineRunId } : {}) } : {}),
       ...(linkFrom ? { linkFrom } : {}),
+      ...(stamp && internal.farWork && internal.farStarter ? { farStarter: internal.farStarter } : {}),
       createdAt: now,
       updatedAt: now
     }

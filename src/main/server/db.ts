@@ -499,6 +499,8 @@ export function openDb(path: string): DatabaseSync {
     `ALTER TABLE sessions ADD COLUMN scope TEXT NOT NULL DEFAULT 'code'`,
     // The routine run that started the thread (started_by is a session id and stays null).
     `ALTER TABLE sessions ADD COLUMN routine_run_id TEXT`,
+    // What this host could prove about the far starter at birth. NULL for local and older rows.
+    `ALTER TABLE sessions ADD COLUMN far_starter TEXT`,
     // JSON LinkFrom: the other side of a workspace link this thread came across, stamped once (docs/agents/workspace-links.md).
     `ALTER TABLE sessions ADD COLUMN link_from TEXT`,
     // JSON: what a Work subagent works on, with each thing's private source (work/working.ts); host-only, never on the row's meta.
@@ -737,6 +739,7 @@ interface SessionRowRaw {
   unread_version: number
   scope: string | null
   routine_run_id: string | null
+  far_starter?: SessionMeta['farStarter'] | null
   link_from?: string | null
   created_at: number
   updated_at: number
@@ -811,6 +814,7 @@ function toMeta(r: SessionRowRaw): SessionMeta {
     // Work's two fields ride only a row that has them, so a code thread's meta is what it was.
     ...(r.scope === 'work' ? { scope: 'work' as const } : {}),
     ...(r.routine_run_id ? { routineRunId: r.routine_run_id } : {}),
+    ...(r.far_starter ? { farStarter: r.far_starter } : {}),
     ...(r.link_from ? { linkFrom: parseLinkFrom(r.link_from) } : {}),
     createdAt: r.created_at,
     updatedAt: r.updated_at
@@ -1100,8 +1104,8 @@ export class Store {
     this.turnIndex.markReady(meta.id)
     this
       .stmt(
-        `INSERT INTO sessions (id, parent_id, project_id, workspace_id, thread_type, plan_path, provider, model, reasoning, agent_type, title, cwd, status, archived, pinned, permission, fast, ultrafast, context_1m, busy_since, paused_at, frozen_active_elapsed, thread_rules, native_id, account_current, plan_completed_at, implementation_id, plan_thread_id, started_by, is_master, master_id, after_id, scope, routine_run_id, link_from, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO sessions (id, parent_id, project_id, workspace_id, thread_type, plan_path, provider, model, reasoning, agent_type, title, cwd, status, archived, pinned, permission, fast, ultrafast, context_1m, busy_since, paused_at, frozen_active_elapsed, thread_rules, native_id, account_current, plan_completed_at, implementation_id, plan_thread_id, started_by, is_master, master_id, after_id, scope, routine_run_id, far_starter, link_from, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         meta.id,
@@ -1138,6 +1142,7 @@ export class Store {
         meta.after ?? null,
         meta.scope === 'work' ? 'work' : 'code',
         meta.routineRunId ?? null,
+        meta.farStarter ?? null,
         meta.linkFrom ? JSON.stringify(meta.linkFrom) : null,
         meta.createdAt,
         meta.updatedAt

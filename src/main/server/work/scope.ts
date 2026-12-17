@@ -921,8 +921,7 @@ export const scopePart: ScopePart = (ctx, deps, homes) => {
 /** The run a thread acts for when this host cannot follow its line to the end (a parent on another host, or past 32 links). */
 export const ROUTINE_UNKNOWN = 'unknown-run'
 
-/** What the walk reads of a thread's row: a `SessionMeta`, or a stand-in with the same three fields. */
-type ProvenanceRow = { routineRunId?: string | null; parentId?: string | null; startedBy?: string | null }
+type ProvenanceRow = Partial<Pick<SessionMeta, 'routineRunId' | 'parentId' | 'startedBy' | 'farStarter'>>
 
 /** Follow both parent and starter for older rows that predate the birth stamp.
  * Null means the host cannot prove a complete line. A missing row or a cycle cannot earn automatic release. */
@@ -936,9 +935,12 @@ export function projectPressUp(get: (id: string) => (ProvenanceRow & Pick<Sessio
       complete = false
       continue
     }
-    if (projectPressRequired(row)) return true
+    if (projectPressRequired(row) || row.farStarter === 'project') return true
     if (row.parentId) pending.push(row.parentId)
-    if (row.startedBy && row.startedBy !== row.parentId) pending.push(row.startedBy)
+    // A far starter's id belongs to its host. Never substitute a local row of the same name.
+    if (row.farStarter) {
+      if (row.farStarter !== 'clean' && row.farStarter !== 'no-project') complete = false
+    } else if (row.startedBy && row.startedBy !== row.parentId) pending.push(row.startedBy)
   }
   return complete ? false : null
 }
@@ -949,6 +951,7 @@ export function routineRunUp(get: (sessionId: string) => ProvenanceRow | null | 
   if (!at) return ROUTINE_UNKNOWN
   for (let hops = 0; at; hops++) {
     if (at.routineRunId) return at.routineRunId
+    if (!at.parentId && at.farStarter) return at.farStarter === 'clean' ? null : ROUTINE_UNKNOWN
     const up = at.parentId ?? at.startedBy
     if (!up) return null
     if (hops >= 32) return ROUTINE_UNKNOWN

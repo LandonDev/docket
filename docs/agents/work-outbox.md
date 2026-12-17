@@ -22,11 +22,25 @@ including items waiting when he turns on the switch.
 The same rule covers threads the project starts or spawns, including a
 Work child in the same job and its children. `stampScope` keeps
 `linkFrom.projectPress` on the new row so the rule survives a deleted
-parent. For older rows, `projectPressUp` checks both `parentId` and
-`startedBy` on host acts and LifeOS mail and calendar drafts. A missing
-row or a line the host cannot verify within 32 links requires his press.
-Ordinary Work threads with no project ancestor still use his grants and
-the job’s automatic approval setting.
+parent. For host acts and LifeOS mail and calendar drafts, `projectPressUp`
+checks both `parentId` and `startedBy`. A missing local row or a line the
+host cannot verify within 32 links requires his press.
+
+On a Work `thread.start` across computers, the caller’s host checks its
+own line. When it knows the answer, it sets `starter.projectPress` in
+the request’s `work` field.
+The receiver accepts `false` only over a direct connection to the giver,
+an active or stopped `own` binding on the box, or the pinned box itself.
+That connection must advertise `threads.projectSector`. The receiver
+records the result in `sessions.far_starter` at birth, so it never looks
+up the far starter’s id as a local thread. A project ancestor, an absent
+answer or an unverified caller leaves the act waiting for his press.
+This includes older starts whose far starter the host cannot verify.
+
+With a verified line free of project threads, the Work thread and its
+children can use the job’s automatic approval. An ordinary grant also
+requires the caller’s host to rule out a routine (`noRoutine`).
+A far start alone gives the thread no link to a repo.
 
 ## Only what leaves him
 
@@ -993,9 +1007,9 @@ same workspace and kind, made after it. A grant made from a routine's act
 carries that routine and fits its runs alone; a routine's act fits no other
 grant. A thread acts for the nearest routine run above it, by parent or
 starter, so a run's subagent is the run (`routineRunOf`). A thread whose
-line this host cannot follow to its end (a parent on another host, or more
-than 32 links) acts for an unknown run (`ROUTINE_UNKNOWN`) and takes no
-grant. For an add-on call the host seals the server's digest and the tool's
+line this host cannot verify within 32 links acts for an unknown run
+(`ROUTINE_UNKNOWN`) and takes no grant. For a far starter, the receiver
+needs the verified `noRoutine` flag above. For an add-on call the host seals the server's digest and the tool's
 (its description and input as listed, `toolDigest`) into the call and the
 matcher: a server that redefines the tool gets neither the grant nor the
 press, and a matcher that names arguments fixes the rest: a call that

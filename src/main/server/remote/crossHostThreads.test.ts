@@ -227,6 +227,7 @@ function service(
     landing?: (sessionId: string) => string | null
     forwarded?: ConstructorParameters<typeof CrossHostThreads>[0]['forwarded']
     links?: ConstructorParameters<typeof CrossHostThreads>[0]['links']
+    trustWorkStarter?: (host: string) => boolean
     /** the store of a host restarting on the same disk */
     settings?: Map<string, string>
     /** its threads' rows, there before it boots */
@@ -248,6 +249,7 @@ function service(
     ...(opts.landing ? { landing: opts.landing } : {}),
     ...(opts.forwarded ? { forwarded: opts.forwarded } : {}),
     ...(opts.links ? { links: opts.links } : {}),
+    trustWorkStarter: opts.trustWorkStarter,
     environmentId: MAC,
     store: {
       getSetting: (k) => settings.get(k) ?? null,
@@ -1790,6 +1792,44 @@ describe('CrossHostThreads: a far read of a Work thread a code thread started ac
     }
     // The linked repo's thread reads it under the line.
     expect((await events(svc, sessionId)).material).toBe(MATERIAL)
+  })
+
+  it('checks a far Work start against the registered peer and keeps the decision on its own row', async () => {
+    let trusted = false
+    const { svc, registry, settings } = service({ trustWorkStarter: from => trusted && from === BOX })
+    settings.set('work', JSON.stringify({ enabled: true }))
+    setLinkSource({ host: MAC, rows: () => [{ ...link, workSector: 'purdue' }] })
+    const start = async (starter?: { projectPress: boolean; noRoutine?: true }, source?: 'delegated' | 'across') => {
+      const work = { kind: 'start', message: 'Tally the roster.', sector: 'purdue', workspaceLinkId: null, workspaceName: null,
+        starter, ...(source === 'delegated' ? { mark: { host: BOX, workspaceId: 'w-site' } } : {}) }
+      const args = { ...startArgs, firstMessage: '', work, ...(source === 'across' ?
+        { link: { kind: 'work', from: { host: BOX, workspaceId: 'w-site' }, jobId: 'job' } } : {}) }
+      const { sessionId } = await svc.handleRequest('thread.start', { caller, args }, BOX) as { sessionId: string }
+      return registry.get(sessionId)!
+    }
+    Object.assign(registry, {
+      listWorkspaces: () => [{ id: 'job', sector: 'purdue', name: 'Purdue', kind: 'work' }],
+      startWith: async (raw: SessionMeta, _text: string, opts: Pick<SessionMeta, 'farStarter' | 'linkFrom'>) => {
+        registry.sessions.set(raw.id, { ...raw, ...opts })
+        return registry.get(raw.id)
+      }
+    })
+    const clear = { projectPress: false, noRoutine: true as const }
+    expect(await start(clear)).toMatchObject({ farStarter: 'unknown', startedBy: caller.sessionId })
+    trusted = true
+    expect(await start()).toMatchObject({ farStarter: 'unknown' })
+    const ordinary = await start(clear)
+    expect(ordinary.farStarter).toBe('clean')
+    expect(ordinary.linkFrom).toBeUndefined()
+    expect((await start({ projectPress: false })).farStarter).toBe('no-project')
+    expect(await start(clear, 'across')).toMatchObject({
+      farStarter: 'clean', linkFrom: { host: BOX, workspaceId: 'w-site', by: 'thread' }
+    })
+    for (const source of ['delegated', 'across'] as const) {
+      expect(await start({ projectPress: true }, source)).toMatchObject({
+        farStarter: 'project', linkFrom: { host: BOX, workspaceId: 'w-site', by: 'thread', projectPress: true }
+      })
+    }
   })
 
   it("a Work start that carries its starter's mark is marked here, and read by the link it names (A R6-S2)", async () => {

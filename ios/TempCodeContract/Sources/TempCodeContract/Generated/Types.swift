@@ -1318,6 +1318,34 @@ public struct SessionMeta: Codable, Hashable, Sendable {
             try container.encode(window, forKey: .window)
         }
     }
+    public enum FarStarter: RawRepresentable, Codable, Hashable, Sendable {
+        case clean
+        case noProject
+        case project
+        case unknown
+        /// A value this build does not know; `rawValue` keeps it.
+        case unrecognized(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "clean": self = .clean
+            case "no-project": self = .noProject
+            case "project": self = .project
+            case "unknown": self = .unknown
+            default: self = .unrecognized(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .clean: "clean"
+            case .noProject: "no-project"
+            case .project: "project"
+            case .unknown: "unknown"
+            case .unrecognized(let value): value
+            }
+        }
+    }
     public struct LinkFrom: Codable, Hashable, Sendable {
         public enum By: RawRepresentable, Codable, Hashable, Sendable {
             case thread
@@ -1561,13 +1589,14 @@ public struct SessionMeta: Codable, Hashable, Sendable {
     public let unreadVersion: Int?
     public let scope: SessionScope?
     public let routineRunId: String?
+    public let farStarter: FarStarter?
     public let linkFrom: LinkFrom?
     public let workOutcome: WorkOutcome?
     public let working: Working?
     public let createdAt: Int
     public let updatedAt: Int
 
-    public init(id: String, parentId: String?, projectId: String?, workspaceId: String?, threadType: ThreadType?, planPath: String?, provider: ProviderId, model: String, reasoning: Reasoning, agentType: AgentType, title: String, cwd: String, status: SessionStatus, pinned: Bool, archived: Bool, permission: PermissionPolicy, fast: Bool, ultrafast: Bool, context1m: Bool, busySince: Int?, pausedAt: Int?, frozenActiveElapsed: Int?, nativeId: String?, account: String? = nil, activity: String? = nil, statusDetail: String? = nil, activityKind: ActivityKind? = nil, background: Background? = nil, busyWith: BusyWith? = nil, awaiting: [String]? = nil, lastEventAt: Int? = nil, tasks: Tasks? = nil, goal: Goal? = nil, context: Context? = nil, canContinue: Bool? = nil, failure: Failure? = nil, treeCanContinue: Bool? = nil, treeHasLiveWork: Bool? = nil, treeHasPaused: Bool? = nil, treeFrozenActiveElapsed: Int? = nil, threadRules: JSONValue? = nil, planCompletedAt: Int? = nil, implementationId: String? = nil, planThreadId: String? = nil, startedBy: String? = nil, isMaster: Bool? = nil, masterId: String? = nil, after: String? = nil, readAt: Int? = nil, unreadVersion: Int? = nil, scope: SessionScope? = nil, routineRunId: String? = nil, linkFrom: LinkFrom? = nil, workOutcome: WorkOutcome? = nil, working: Working? = nil, createdAt: Int, updatedAt: Int) {
+    public init(id: String, parentId: String?, projectId: String?, workspaceId: String?, threadType: ThreadType?, planPath: String?, provider: ProviderId, model: String, reasoning: Reasoning, agentType: AgentType, title: String, cwd: String, status: SessionStatus, pinned: Bool, archived: Bool, permission: PermissionPolicy, fast: Bool, ultrafast: Bool, context1m: Bool, busySince: Int?, pausedAt: Int?, frozenActiveElapsed: Int?, nativeId: String?, account: String? = nil, activity: String? = nil, statusDetail: String? = nil, activityKind: ActivityKind? = nil, background: Background? = nil, busyWith: BusyWith? = nil, awaiting: [String]? = nil, lastEventAt: Int? = nil, tasks: Tasks? = nil, goal: Goal? = nil, context: Context? = nil, canContinue: Bool? = nil, failure: Failure? = nil, treeCanContinue: Bool? = nil, treeHasLiveWork: Bool? = nil, treeHasPaused: Bool? = nil, treeFrozenActiveElapsed: Int? = nil, threadRules: JSONValue? = nil, planCompletedAt: Int? = nil, implementationId: String? = nil, planThreadId: String? = nil, startedBy: String? = nil, isMaster: Bool? = nil, masterId: String? = nil, after: String? = nil, readAt: Int? = nil, unreadVersion: Int? = nil, scope: SessionScope? = nil, routineRunId: String? = nil, farStarter: FarStarter? = nil, linkFrom: LinkFrom? = nil, workOutcome: WorkOutcome? = nil, working: Working? = nil, createdAt: Int, updatedAt: Int) {
         self.id = id
         self.parentId = parentId
         self.projectId = projectId
@@ -1620,6 +1649,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
         self.unreadVersion = unreadVersion
         self.scope = scope
         self.routineRunId = routineRunId
+        self.farStarter = farStarter
         self.linkFrom = linkFrom
         self.workOutcome = workOutcome
         self.working = working
@@ -1628,7 +1658,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, parentId, projectId, workspaceId, threadType, planPath, provider, model, reasoning, agentType, title, cwd, status, pinned, archived, permission, fast, ultrafast, context1m, busySince, pausedAt, frozenActiveElapsed, nativeId, account, activity, statusDetail, activityKind, background, busyWith, awaiting, lastEventAt, tasks, goal, context, canContinue, failure, treeCanContinue, treeHasLiveWork, treeHasPaused, treeFrozenActiveElapsed, threadRules, planCompletedAt, implementationId, planThreadId, startedBy, isMaster, masterId, after, readAt, unreadVersion, scope, routineRunId, linkFrom, workOutcome, working, createdAt, updatedAt
+        case id, parentId, projectId, workspaceId, threadType, planPath, provider, model, reasoning, agentType, title, cwd, status, pinned, archived, permission, fast, ultrafast, context1m, busySince, pausedAt, frozenActiveElapsed, nativeId, account, activity, statusDetail, activityKind, background, busyWith, awaiting, lastEventAt, tasks, goal, context, canContinue, failure, treeCanContinue, treeHasLiveWork, treeHasPaused, treeFrozenActiveElapsed, threadRules, planCompletedAt, implementationId, planThreadId, startedBy, isMaster, masterId, after, readAt, unreadVersion, scope, routineRunId, farStarter, linkFrom, workOutcome, working, createdAt, updatedAt
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -1685,6 +1715,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
         try container.encodeIfPresent(unreadVersion, forKey: .unreadVersion)
         try container.encodeIfPresent(scope, forKey: .scope)
         try container.encodeIfPresent(routineRunId, forKey: .routineRunId)
+        try container.encodeIfPresent(farStarter, forKey: .farStarter)
         try container.encodeIfPresent(linkFrom, forKey: .linkFrom)
         try container.encodeIfPresent(workOutcome, forKey: .workOutcome)
         try container.encodeIfPresent(working, forKey: .working)

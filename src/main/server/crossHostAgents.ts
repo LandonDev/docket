@@ -62,7 +62,7 @@ import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from '
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
 import { isOpen, hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, PLATFORM_NEEDS, type ListedHost } from './placement'
 import type { HostsAnswer } from '@shared/hostFacts'
-import { WorkRefused } from './work/scope'
+import { projectPressUp, routineRunUp, WorkRefused } from './work/scope'
 
 /**
  * The asking side of threads on another host (docs/box.md "Threads across
@@ -1400,8 +1400,20 @@ export class CrossHostAgents {
     const childId = 'masterId' in membership ? (args.childId ?? nanoid(12)) : undefined
     // A Work thread that carries a link mark hands it to the Work thread it starts there, as a Work child here keeps its
     // parent's (work/scope.ts stampScope): that host's reach rule then asks the link at every read (A R6-S2).
-    if (rest.work?.kind === 'start' && sessionScopeOf(session) === 'work' && session.linkFrom?.by === 'thread')
-      rest.work = { ...rest.work, mark: { host: session.linkFrom.host, workspaceId: session.linkFrom.workspaceId } }
+    if (rest.work?.kind === 'start') {
+      const get = (id: string) => this.deps.sessions.get(id)
+      const projectPress = projectPressUp(get, session.id)
+      const from = sessionScopeOf(session) === 'work' && session.linkFrom?.by === 'thread' ? session.linkFrom : null
+      // Replace any supplied answer with our own, including when we cannot trace the caller.
+      rest.work = {
+        ...rest.work,
+        mark: from ? { host: from.host, workspaceId: from.workspaceId } : undefined,
+        starter: projectPress === null ? undefined : {
+          projectPress,
+          ...(!projectPress && routineRunUp(get, session.id) === null ? { noRoutine: true as const } : {})
+        }
+      }
+    }
     if ((rest.link?.kind === 'code' || rest.link?.kind === 'task') && isWork(session)) {
       const job = this.standInJob?.(session)
       if (job) rest.link = { ...rest.link, standIn: job }

@@ -19,6 +19,13 @@ describe('the run a thread acts for', () => {
     expect(routineRunUp(get, 'grandchild')).toBe('run-1')
   })
 
+  it('accepts a far starter as free of routines only when its host has proved that separately', () => {
+    for (const farStarter of ['clean', 'no-project', 'project', 'unknown'] as const) {
+      const read = (id: string) => id === 'far' ? { farStarter, startedBy: 'his' } : get(id)
+      expect(routineRunUp(read, 'far')).toBe(farStarter === 'clean' ? null : ROUTINE_UNKNOWN)
+    }
+  })
+
   it('is none for his own threads, and unknown when the line cannot be followed', () => {
     expect(routineRunUp(get, 'his')).toBeNull()
     expect(routineRunUp(get, 'his-child')).toBeNull()

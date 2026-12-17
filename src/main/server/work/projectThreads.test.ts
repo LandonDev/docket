@@ -81,6 +81,13 @@ it('stamps a private project tree only by request, and keeps children and later 
     expect(next.cwd).not.toBe(stored.cwd)
     await expect(registry.create({ threadType: 'chat', scope: 'work', startedBy: thread.id })).rejects.toThrow(/own job/)
     await expect(registry.send(thread.id, 'no', { provider: 'cursor', model: 'composer-2.5' })).rejects.toThrow(/Cursor/i)
+    const farSpec = { workspaceId: job.id, threadType: 'chat' as const, startedBy: 'on-another-computer' }
+    const far = await registry.create(farSpec, { farWork: true, farStarter: 'clean' })
+    expect(SessionMetaSchema.parse(store.getSession(far.id))).toMatchObject({ farStarter: 'clean', startedBy: farSpec.startedBy })
+    expect(projectPressUp(id => store.getSession(id), far.id)).toBe(false)
+    const local = await registry.create({ ...farSpec, farStarter: 'clean' } as typeof farSpec)
+    expect(store.getSession(local.id)?.farStarter).toBeUndefined()
+    expect(projectPressUp(id => store.getSession(id), local.id)).toBeNull()
     const delegate = await registry.create({ workspaceId: job.id, threadType: 'chat', startedBy: thread.id })
     const grandchild = await registry.create({ parentId: delegate.id })
     const workLink = { host: here, workspaceId: code.id, by: 'thread', projectPress: true }
@@ -269,17 +276,28 @@ describe('two jobs share a repo', () => {
       const orphan = rig.thread('orphan', {
         ...work, startedBy: 'gone', linkFrom: { host: here, workspaceId: 'ws-code', by: 'thread', projectPress: true }
       })
-      for (const row of [t, child, grandchild, orphan]) {
+      const far = { ...work, startedBy: 'on-another-computer' }
+      const delegated = rig.thread('far-project', { ...far, farStarter: 'project',
+        linkFrom: { host: 'mac', workspaceId: 'code', by: 'thread', projectPress: true } })
+      const unverified = rig.thread('far-unknown', { ...far, farStarter: 'unknown' })
+      const protectedRows = [t, child, grandchild, orphan, delegated, unverified,
+        rig.thread('far-child', { ...work, parentId: delegated.id }),
+        rig.thread('unknown-child', { ...work, startedBy: unverified.id })]
+      for (const row of protectedRows) {
         await call(row.id)
         draft(row.id)
       }
-      await call('t-work')
-      const ordinary = draft('t-work')
+      const clean = rig.thread('far-work', { ...far, farStarter: 'clean' })
+      const ordinary: string[] = []
+      for (const id of ['t-work', clean.id, rig.thread('clean-child', { ...work, startedBy: clean.id }).id]) {
+        await call(id)
+        ordinary.push(draft(id))
+      }
       rig.lifeos.fire()
-      await vi.waitFor(() => expect(rig.lifeos.calls.filter(c => c.fn === 'compose:send').map(c => c.args.id)).toEqual([ordinary]))
-      expect(rig.downstream.map(c => c.tool)).toEqual(['echo'])
+      await vi.waitFor(() => expect(rig.lifeos.calls.filter(c => c.fn === 'compose:send').map(c => c.args.id).sort()).toEqual(ordinary.sort()))
+      expect(rig.downstream.map(c => c.tool)).toEqual(['echo', 'echo', 'echo'])
       const waiting = await rig.waiting()
-      for (const row of [t, child, grandchild, orphan]) {
+      for (const row of protectedRows) {
         const held = waiting.filter(item => item.sessionId === row.id)
         expect(held, row.id).toHaveLength(row === t && mode === 'automatic approval' ? 4 : 2)
         expect(held.every(item => item.pressOnly && item.state === 'held'), row.id).toBe(true)
@@ -287,7 +305,7 @@ describe('two jobs share a repo', () => {
       }
       const post = waiting.find(item => item.sessionId === grandchild.id && item.kind === 'addon.call')!
       await rig.rpc('work.outbox.send', { ref: post.ref, rev: post.updatedAt })
-      expect(rig.downstream.map(c => c.tool)).toEqual(['echo', 'echo'])
+      expect(rig.downstream.map(c => c.tool)).toEqual(['echo', 'echo', 'echo', 'echo'])
     } finally {
       await rig.close()
     }
@@ -300,6 +318,11 @@ describe('two jobs share a repo', () => {
       rig.thread('both', { parentId: 't-work', startedBy: t.id })
       expect(projectPressUp(id => rig.sessions.get(id), 'both')).toBe(true)
       expect(projectPressUp(id => rig.sessions.get(id), 't-work')).toBe(false)
+      // A far id can also exist locally. Neither host's answer can be replaced by that local row.
+      rig.thread('unverified', { farStarter: 'unknown', startedBy: 't-work' })
+      rig.thread('verified', { farStarter: 'clean', startedBy: t.id })
+      expect(projectPressUp(id => rig.sessions.get(id), 'unverified')).toBeNull()
+      expect(projectPressUp(id => rig.sessions.get(id), 'verified')).toBe(false)
       const loop = vi.fn((id: string) => ({ parentId: id }))
       expect(projectPressUp(loop, 'loop')).toBeNull()
       expect(loop).toHaveBeenCalledTimes(33)

@@ -242,7 +242,7 @@ export interface LifeosHeldDeps {
   ctx: WorkCtx
   outbox: Outbox
   /** the thread a LifeOS origin names, when this host still has it */
-  session(id: string): Pick<SessionMeta, 'id' | 'linkFrom' | 'parentId' | 'startedBy'> | null
+  session(id: string): Pick<SessionMeta, 'id' | 'linkFrom' | 'parentId' | 'startedBy' | 'farStarter'> | null
 }
 
 export class LifeosHeldItems implements LifeosHeld {

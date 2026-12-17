@@ -160,10 +160,32 @@ describe('CrossHostAgents: a Work start carries its starter\'s link mark (A R6-S
     const sent = a.seen.find((c) => c.method === 'thread.start')!
     expect((sent.params.args as { work: { mark?: unknown } }).work.mark).toEqual({ host: BOX, workspaceId: 'w-site' })
     expect(sent.params.caller).toMatchObject({ fenced: true })
+    expect(sent.params.args).toMatchObject({ work: { starter: { projectPress: false, noRoutine: true } } })
     const plainWork = { ...parent, id: 'w2', scope: 'work' } as unknown as SessionMeta
     const b = setup({ parent: plainWork })
     await b.agents.startThread(plainWork, 'mac', { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/x', work } as never)
     expect((b.seen.find((c) => c.method === 'thread.start')!.params.args as { work: { mark?: unknown } }).work.mark).toBeUndefined()
+  })
+
+  it('answers for the caller from its own rows even when the start supplies a clean answer', async () => {
+    const mark = { host: BOX, workspaceId: 'code', by: 'thread' as const }
+    const across = { kind: 'work' as const, from: { host: BOX, workspaceId: 'code' }, jobId: 'job' }
+    const start = async (row: Partial<SessionMeta>) => {
+      const me: SessionMeta = { ...parent, scope: 'work', ...row }
+      const { agents, seen } = setup({ parent: me })
+      await agents.startThread(me, 'mac', {
+        threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/x',
+        ...(me.scope === 'code' ? { link: across } : {}),
+        work: { kind: 'start', message: 'Tally the roster.', sector: 'purdue', workspaceLinkId: null, workspaceName: null,
+          starter: { projectPress: false, noRoutine: true } }
+      })
+      return (seen.find(c => c.method === 'thread.start')!.params.args as { work: { starter?: unknown } }).work.starter
+    }
+    expect(await start({ scope: 'code' })).toEqual({ projectPress: false, noRoutine: true })
+    expect(await start({ scope: 'code', linkFrom: { ...mark, projectSector: 'purdue' } })).toEqual({ projectPress: true })
+    expect(await start({ linkFrom: { ...mark, projectPress: true }, startedBy: 'gone' })).toEqual({ projectPress: true })
+    expect(await start({ startedBy: 'gone' })).toBeUndefined()
+    expect(await start({ routineRunId: 'run-1' })).toEqual({ projectPress: false })
   })
 })
 
