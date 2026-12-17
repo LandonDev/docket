@@ -197,28 +197,40 @@ Read the file a task touches before changing that subject.
 - **The giver** — `give`, `device` (devices/), setup's checklist (shared/setupRun.ts); from nothing: `scripts/install/`,
   `--setup-link`, `docket://setup` (setup/launchLink.ts), over SSH (setup/overSsh.ts); tools,
   gh sign-in (server/hostTools.ts). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
-- **Several computers** — his Macs, PCs and the box as hosts. The hardware stamp (src/main/hardwareId.ts, `peer.register`,
-  `peers.hardware.<envId>`): reported; refused only behind the box's `peers.identity.enforce` (off):
-  calls as a computer its link is not (`BOUND_PEER_METHODS`, remote/peerBound.ts; `tc-local identity.*`). A copied Mac runs `scripts/mac/start-fresh.sh` before it opens. A copy asks before its data opens: its own
-  (the copy set aside, freshMove.ts) or Quit; a replace waits for his Allow (copyChoice.ts).
-  `mac` prefers the attached Mac. `pickHost` (server/placement.ts) ranks his own computers by `needs`, order and free slots.
-  `any` includes this host. `work` requires Work on and LifeOS connected. See `placed`, `list_hosts` and computer/chooseMac.ts.
-  A thread on one of his computers starts threads on another through the box (`thread.forward`, remote/threadForward.ts, shared/forwarding.ts) and runs commands there (`bridge.forward`, remote/bridgeForward.ts; the target's policy for the asker); moves one between any two, the box relaying, keeping none (`session.move`, both ends by `mayAct`, shared/moving.ts; `move_thread`); his order of computers and release Mac
-  (`hosts.order`, `hosts.releaseMac`, on the box: rulesSync kind `hosts`; remote/hostComputers.ts; "his own" is `ownComputer`). One name per computer, kept there: `host.name`, else its Computer Name or hostname
-  (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). Between Macs the box relays a workspace preamble (never to a managed one), memory nudges, harness
-  config (newest file wins ; harnessSync.ts, the giver's Take; a home each, peerHomes.ts) and a Mac's publish (`release.announce`); backups carry `mac-<short id>` (`shortEnvId`). A computer's kind (giver, own, given,
-  managed) is on the box's binding, set only by `devices.kind` (give); `mayAct` answers who may act on whom
-  (src/shared/computerKind.ts). `own` is admin less a deny list (src/shared/ownCaps.ts; never on a key
-  row, held while the binding says so), and the giver's fence (`ownFenceRefusal`) waits for his switch (pc-setup.md). A managed
-  one is fenced on the box and itself (devices/managedFence.ts: no thread from afar, no accounts or copies, Work rows
-  granted back by sector); an old full key turns managed on his press (devices/rekey.ts); every Mac and PC caps threads per caller. A Mac or PC keeps Docket open at login and after a crash
-  (src/main/keeper.ts, `keeper.set`; never the real app's label in a test). A computer's state is one fold and wording (`hostState`, `hostWords`, src/shared/hostState.ts; `useHostState`; the phone's `HostState`; the guard lib/hostWordsGuard.test.ts).
-  One status a sync kind: `SyncStatus` in the `sync` host-facts part; the box answers `sync.status`,
-  `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per platform
-  (src/shared/readiness.ts); `scripts/mac/first-setup.sh`. A window sees his other computers through the box, each a relayed lane in
-  its registry (lib/farHosts.ts, `mayOpenLane`); Screens lists the ones it may watch (lib/screenMachines.ts).
-  Threads see the fleet in their fence; branch claims (fleet/). Another's settings: the manage
-  table (shared/manage.ts) with Open on, Copy to (copyThere.ts); Remove's hooks (farewell.ts); `revokeWithMade`. [docs/agents/several-computers.md](docs/agents/several-computers.md)
+- **Several computers** — the window reaches Macs and PCs through the box
+  (`lib/farHosts.ts`, `mayOpenLane`). Code copies share `linkId`. Jobs share a sector.
+  The box syncs `workspaceLayout` with the giver and verified own computers.
+  `peer.register` reports the hardware stamp (`src/main/hardwareId.ts`,
+  `peers.hardware.<envId>`). Only `peers.identity.enforce` (off) checks
+  `BOUND_PEER_METHODS` against the link (`remote/peerBound.ts`, `tc-local identity.*`).
+  On a copied Mac run `scripts/mac/start-fresh.sh` before launch. Keep the copy aside
+  or quit (`freshMove.ts`). Replacement needs Allow (`copyChoice.ts`).
+  `pickHost` in `server/placement.ts` ranks his computers by `needs`, order and free slots.
+  `mac` prefers the attached Mac. `any` includes this host. `work` needs Work and LifeOS.
+  See `placed`, `list_hosts` and `computer/chooseMac.ts`.
+  The box relays starts (`thread.forward`, `remote/threadForward.ts`, `shared/forwarding.ts`),
+  commands under the target’s policy (`bridge.forward`, `remote/bridgeForward.ts`)
+  and moves (`session.move`, `move_thread`, `shared/moving.ts`). Both ends check `mayAct`.
+  The box keeps `hosts.order` and `hosts.releaseMac` (rulesSync kind `hosts`,
+  `remote/hostComputers.ts`). `host.name.set` sets `host.name`, else use the computer name
+  or hostname (`src/main/hostLabel.ts`). Fold by stamp (`pastIdentities`).
+  Macs share preambles (except managed), memory nudges, harness config
+  (`harnessSync.ts`, newest file wins, giver’s Take, `peerHomes.ts`) and `release.announce`.
+  Backups use `mac-<short id>` (`shortEnvId`).
+  `devices.kind` sets giver, own, given or managed on the box. See `ownComputer` in
+  `src/shared/hostOrderRules.ts` and `mayAct` in `src/shared/computerKind.ts`.
+  The binding grants `own` while it holds,
+  subject to `src/shared/ownCaps.ts` and `ownFenceRefusal` (pc-setup.md). Never store `own` on a key row.
+  `devices/managedFence.ts` restricts both ends. No far starts, accounts or copies.
+  Work grants use sectors. `devices/rekey.ts` needs his press. Macs and PCs cap threads
+  per caller. `keeper.set` covers login and crashes (`src/main/keeper.ts`, use a test label).
+  Use `hostState` and `hostWords` (`src/shared/hostState.ts`, `useHostState`, phone `HostState`,
+  `lib/hostWordsGuard.test.ts`). Host facts carry `SyncStatus`. The box answers `sync.status`
+  and `sync.now` nudges the keepers (`src/shared/syncStatus.ts`, `remote/syncBook.ts`).
+  See `host.readiness`, `src/shared/readiness.ts` and `scripts/mac/first-setup.sh`.
+  Screens uses `lib/screenMachines.ts`. Threads see allowed hosts and branch claims (`fleet/`).
+  See `shared/manage.ts`, Open on, Copy to (`copyThere.ts`), Remove (`farewell.ts`)
+  and `revokeWithMade`. [Several computers](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
   pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
   Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)
@@ -386,33 +398,30 @@ Read the file a task touches before changing that subject.
 - **Speed** — budgets D, H, G, L, P and Work’s B, `bun run perf`, soak, stamps, caches, sync hashes,
   `saveIndexRefresh`, rate pushes, board, /ui compression, database writes, `historyReadGate.ts`, reader pool.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
-- [One Docket](docs/agents/one-docket.md) syncs tab order by workspace key, with one list per job. Restart switch off in packages. [524 pilot](docs/agents/one-docket-pilot.md).
+- [One Docket](docs/agents/one-docket.md) — restart selects a layout for `AppShell`.
+  Packages keep classic. One tab per job with its repos, one per standalone repo.
+  Order, hidden tabs and page stars sync by workspace key. [524 pilot](docs/agents/one-docket-pilot.md).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.
   [docs/agents/work-kit.md](docs/agents/work-kit.md)
   [Excel checkboxes](docs/agents/excel-controls.md).
-- **Work** — the box checks job homes by sector. Stand-ins ask home for rules, settings and links. Held acts wait for a press. Each host turns Work
-  on at desktop pairing (`work.set`). Code checks `workspaces.kind` and `sessions.scope`.
-  `WORK_MODULES` and `WorkCtx` share one tool mount
-  (`withWorkTools`, `app.workTools`); the composer's `@` for Work's things, a
-  pillar's `mentions` within `mentionReachOf` (work-canvas.md "Mentions"); a pillar fills its own folder, edits no
-  shared file and reaches the frame only through `WorkCtx`
-  (`work/pillarReach.test.ts`); the screens are the rail's Work heading, Work
-  Chats, the column's views (`WORK_VIEWS`), the canvas pane and Settings → Work
-  ([docs/agents/work.md](docs/agents/work.md)). Work and project threads
-  keep their birth fence on Claude Code, Codex, Muse and Antigravity.
-  In a linked repo, `scope: 'work'` plus `fromJob` grants one job’s tools
-  with review per diff and his press for held acts, including local and far delegates
-  ([work-scope.md](docs/agents/work-scope.md)). The hold: every act that sends,
-  posts, shares, books or submits is a held kind made through
-  `ctx.held.create`, as is an agent's change to a file others can open
-  (`office.edit`, `google.edit`), and runs on his press alone (`mustBePerson`; one `decide` for many,
-  Send later), a narrow grant (outbox/earned.ts) or a per-job "Approve everything automatically" (`setAuto`); a thread asks on a card (`outbox_request`); one count, `needsHim`; Away releases none; what it cannot catch (the
-  shell, an unnamed control) is in the outbox's account. The
-  Work service is
-  [work-service.md](docs/agents/work-service.md); whole jobs proven end to end,
-  and what is not yet, are [work-proofs.md](docs/agents/work-proofs.md);
-  what we ship from others, and the tools run as separate processes, is
-  `THIRD-PARTY-NOTICES.md`. Each pillar's account:
+- **Work** ([guide](docs/agents/work.md)) — the box records one home per sector (`work/home/`).
+  Stand-ins ask home for rules, settings and links. Desktop pairing enables Work (`work.set`).
+  Check `workspaces.kind` and `sessions.scope`. `WORK_MODULES` and `WorkCtx` share
+  `withWorkTools` and `app.workTools`. Each pillar owns its folder and reaches the frame
+  through `WorkCtx` (`work/pillarReach.test.ts`). The composer uses `mentions` within
+  `mentionReachOf` (work-canvas.md). Find `WORK_VIEWS` in the classic column or Pages.
+  Work and project threads keep their birth fence on Claude Code, Codex, Muse and
+  Antigravity. In a linked repo, `scope: 'work'` and `fromJob` request one job’s tools.
+  Each diff needs review. Each held project act needs his press, including delegated
+  acts here or elsewhere ([work-scope.md](docs/agents/work-scope.md)).
+  Use `ctx.held.create` for sends, posts, shares, bookings, submissions and edits to
+  files others can open (`office.edit`, `google.edit`). The Outbox checks `mustBePerson`,
+  `decide`, Send later, narrow grants (`outbox/earned.ts`) and job approval (`setAuto`).
+  Threads ask via `outbox_request`. Count `needsHim` once. Away releases nothing.
+  The Outbox guide covers shell and unnamed control limits.
+  See [work-service.md](docs/agents/work-service.md) and
+  [work-proofs.md](docs/agents/work-proofs.md) for service and end-to-end checks.
+  `THIRD-PARTY-NOTICES.md` lists what ships and which tools run separately. Each pillar's account:
   [outbox](docs/agents/work-outbox.md), [canvas](docs/agents/work-canvas.md) (the pane beside a thread), [subagent files](docs/agents/work-subagent-file.md), [LifeOS and sector bindings](docs/agents/work-lifeos.md), [routines](docs/agents/work-routines.md), [rules](docs/agents/work-rules.md), [mail](docs/agents/work-mail.md), [messages](docs/agents/work-messages.md) (Slack, Discord, iMessage, Teams), [tasks](docs/agents/work-tasks.md), [plays](docs/agents/work-plays.md) (a job's repeated work), [agenda](docs/agents/work-agenda.md), [meet](docs/agents/work-meet.md) (polls and booking pages), [people](docs/agents/work-people.md), [docs](docs/agents/work-docs.md), [history](docs/agents/work-history.md), [formats](docs/agents/work-formats.md), [sheets](docs/agents/work-sheets.md), [office](docs/agents/work-office.md) (Office tools and renderer), [Teams files](docs/agents/work-teams-files.md) (OneDrive and SharePoint), [google](docs/agents/work-google.md), [guests](docs/agents/work-guests.md), [pdf](docs/agents/work-pdf.md), [slides](docs/agents/work-slides.md) (decks: edit and present), [media](docs/agents/work-media.md), [frameio](docs/agents/work-frameio.md), [meetings](docs/agents/work-meetings.md), [prep](docs/agents/work-prep.md) (a meeting's page), [forms](docs/agents/work-forms.md), [dashboards](docs/agents/work-dashboards.md), [browser](docs/agents/work-browser.md), [projects](docs/agents/work-projects.md), [tracker](docs/agents/work-tracker.md) (the Projects place), [Connections](docs/agents/work-connections.md) (sign-ins and helpers, per computer), [capture](docs/agents/work-capture.md) (quick add from anywhere), [files](docs/agents/work-files.md) (the Files place), [search](docs/agents/work-search.md) (one search, ⌘⇧K), [clashes](docs/agents/work-clashes.md) (events across jobs collide), [templates](docs/agents/work-templates.md), [digest](docs/agents/work-digest.md) (how Work tells him), [review](docs/agents/work-review.md) (the weekly review), [today](docs/agents/work-today.md) (one page, every job)

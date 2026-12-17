@@ -8,7 +8,7 @@ removes a link. Nothing reaches a workspace that is not linked. The plan was `.t
 
 ## The row (src/main/server/work/links/)
 
-- `work_links_rows` lives on the job's host (the box). A row whose `work_host` is this host is its own; any other is
+- `work_links_rows` lives on the job’s home computer. A row whose `work_host` is this host is its own; any other is
   a copy pulled from that job's host. `store.ts` writes it; its one read, `allLinks`, is `rows.ts`, the only part the
   host's static graph holds (work/scope.ts, scripts/mainEntryGraph.test.ts), and never throws: a host with no table
   has no links.
@@ -135,7 +135,7 @@ nothing was started. Retry when it is back."
 
 ### One Docket task handoffs
 
-Only an enabled caller should pass `linkedTask` to `app_start_thread`. The [classic layout](one-docket.md) makes no such request.
+Only an enabled caller should pass `linkedTask` to `app_start_thread`. The [desktop switch](one-docket.md#switch-at-restart) changes no tool permissions.
 The host takes the explicit opt-in on the call and checks access itself. Without that field the tool keeps its
 usual behavior. Opening a task or picking a repository sends nothing. The person's own draft still uses
 `CodeThreadDialog`, `workStartPort` and `fromJob`. A failed master start never opens that draft.
@@ -441,7 +441,34 @@ caller finds the job's scope, and its own cross-host calls go as the job's Files
 and no other.
 `mustBePerson` refuses any caller kind it does not know.
 
+## Add code
+
+In [One Docket](one-docket.md#workspace-routes), open a job and choose
+**Pages → Code → Add code…**. Pick the repo. Starting from a standalone
+repo, open its tab menu, choose **Add to a project…** and pick the job.
+The dialog names both sides and says what the threads can do. Press **Add**
+to grant access. Leaving the dialog changes nothing.
+
+Both paths use `work.links.set`. The job’s home saves the grant. The
+repo appears under the job, and the window selects it there. A repo can
+appear under several jobs. When it has an owner, its separate tab goes
+away. Undo removes just the new grant. To unlink later, choose **Remove**
+beside that repo in Pages and confirm. If several copies have grants and
+one removal fails, retry to remove the rest. Other jobs keep their links.
+The checkout and existing threads stay in place. See
+[project threads](#project-threads) for what changes on the next Work call.
+
+Under `src/renderer/src/oneDocket/`, `features/pages/ProjectCode.tsx`
+and `frame/WorkspaceRow.tsx` open `features/combine/AddDialog.tsx`.
+`useWorkspaceLinks` reads the home’s list and takes replacement pushes.
+`rememberedLinks.ts` keeps the last confirmed links by wire host for
+display. When the home is out of reach, wait for a fresh answer before
+changing a link. **Retry** reads again. A confirmed empty list clears
+the saved links.
+
 ## In the window
+
+The classic layout keeps these controls.
 
 - A job's page (work/shell/JobSettings.tsx) lists Linked code workspaces, each with Unlink, and Link a code
   workspace… on the heading. A code workspace's Jobs lists its jobs with Unlink and Link to a job…; with none its old

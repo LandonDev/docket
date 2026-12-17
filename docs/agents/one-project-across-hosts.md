@@ -10,7 +10,7 @@ When computers share a folder path, the window uses the first workspace
 at that path. A refresh updates each matching workspace in place. New or
 moved rows follow the existing ones (lib/tcserver/workspaces.ts).
 
-A window's rail lists every computer it reaches: its own, the box, and his
+The classic rail lists every computer it reaches: its own, the box, and his
 other computers through the box (several-computers.md "A window sees every
 computer"); a linked project's copies there fold into it as the box's do.
 
@@ -36,15 +36,19 @@ names the far child).
   different → the settings home's wins) and stamps through
   `registry.linkCatalog` here and `catalog.link` (admin) there. It never
   unlinks and never gives one id to a second row on a host; a wrong link is
-  undone by deleting one copy, not by renaming it. One exception (F1,
-  architecture §19): **a Work workspace is never linked**. It pairs with
-  nothing (`pairable`), `linkCatalog` stamps none whoever asks, and each run
-  first clears a link a Work workspace carries from before
-  (`registry.unlinkWorkWorkspaces`): two hosts' Work workspaces of one folder
-  name may be two jobs of different sectors, and a link would let one job's
-  threads use the other's key. The box records [one home per job sector](work.md#one-home-for-a-job).
-  A far Work start finds the sector there and makes a [stand-in](work.md#running-a-job-elsewhere)
-  if needed. A custom sector must have the same LifeOS owner. The same run makes the
+  undone by deleting one copy, not by renaming it.
+- **The job row.** `pairable` excludes Work. `registry.unlinkWorkWorkspaces`
+  clears old stamps. Two jobs can have the same folder name and different
+  sectors. Matching them by folder could give one job the other’s key.
+  The box records [one home per sector](work.md#one-home-for-a-job).
+  A far start can create a [stand-in](work.md#running-a-job-elsewhere).
+  A custom sector also needs the same LifeOS owner.
+  In [One Docket](one-docket.md#workspace-routes), `workspaceKey` uses
+  `job:<sector>` for the job and `code:<linkId>` for the repo’s copies.
+  A job with no sector keeps its own host and row ID. `jobHome` skips
+  stand-ins. A [job’s grant](workspace-links.md#add-code) puts the repo
+  under that job’s tab. This leaves the repo’s `linkId` alone.
+- **Missing code projects.** The linker also makes the
   copies still missing, both ways (`makeCopies`): a project with no link id,
   not archived, in a paired workspace whose other copy has no project of
   its name, gets a fresh id and `project.ensureLinked` there with
@@ -123,7 +127,7 @@ names the far child).
   unlinked one's, is written on its own host alone. The peer record keeps
   no design system: the follower reads the home's `workspace.list`. Test:
   `remote/workspaceDesignSystem.pair.test.ts`.
-- **One rail.** `lib/linkedRail.ts` (`mergeRailSections`, restored from
+- **The classic rail.** `lib/linkedRail.ts` (`mergeRailSections`, restored from
   a39cc107 and keyed by `linkId`) joins copies into one row led by this
   machine's copy, the other copies aliased to the leader's keys
   (`aliasKeys`) so order, pins, recents, labels, logos, colours, mascots, the

@@ -6586,14 +6586,24 @@ add"). It wears Work's theme and follows it.
 
 ## One Docket
 
-Packaged builds keep the classic layout during the rebuild. In an isolated
-preview the switch lives in Settings → General → Window. A pending change
-shows Restart to apply and a Restart button. All windows keep the same
-layout until restart. If One Docket fails to open, show one line and
-Restart in the old layout.
-In One Docket the frame owns the top row and the only space for the Mac
-window controls. Native pages keep Back. The classic sidebar never mounts. Above the pane, a wait longer than 300 ms or a failed open uses
-one 32px line over the content. It moves no rows.
+Use the [launch switch](agents/one-docket.md#switch-at-restart) in an
+isolated desktop preview. Packaged builds keep the classic layout.
+Settings → General → Window shows **Restart to apply** after a change.
+All windows keep their layout until restart. If One Docket fails to
+open, give one reason and **Restart in the old layout**.
+
+Each root supplies its own layout to the shared shell. The first frame
+includes the pane. Keep the conversation, composer, master board and Work
+screens intact. One Docket owns the space for the Mac window controls.
+It never draws the classic sidebar. Start the top row with Back, then
+Forward when available, then Activity on wide screens. Keep the Panel
+toggle at the pane’s top right. Native pages keep Back.
+
+Show Update, Watched, Sign in and Limits below the top row when needed.
+Keep a single stopped limit and its count on one line with Resume at the
+right. Preserve reset times when they explain an automatic retry.
+An open that takes over 300 ms or fails uses one 32px line over the pane.
+It moves no rows.
 
 The top row is 40px plus a hairline. Leave 12px between the workspace,
 favorite, tool and action groups and 4px within each. Measure names at
@@ -6608,11 +6618,30 @@ Use the rail’s drag gesture. A right-click or Shift+F10 opens tab actions.
 Use the same gestures on overflow rows. Only show the name above actions
 opened from More workspaces. List hidden entries under Hidden. Omit More
 when all tabs fit and none are hidden. A thread update keeps the order.
-Offer layout edits only after the host confirms the window may write.
-Keep computer names, glyphs and letters out of both. Only unread counts
+Tab order, visibility and page stars share the workspace layout record.
+Offer edits only after the host confirms the window may write. Keep
+computer names and glyphs out of tabs and More workspaces. Only unread counts
 add digits. If a job is out of reach, keep its tab and offer Retry.
-At 760px and below use two rows. Activity
-covers the pane until dismissed.
+At 760px and below use two rows. Activity opens a drawer over the pane.
+Closing it or widening the window preserves the desktop fold.
+
+Use one activity list for a job and its repos across computers. Show
+the step and model on each thread. Add a host glyph only when the list
+spans computers. Keep that choice through filters and folds. Chats and
+Work Chats use plain headings. An empty Work Chats list needs one muted
+line. Leave off the zero.
+
+Put Away, Usage and the thread menu at the foot of the list. Usage opens
+a popover. Keep the thread menu in the title bar when the foot is out of
+view. Never show both triggers at once. Put Agents, Computer and Open
+beside in the thread footer. The draft picker leads with the project,
+then its code projects. Keep All chats distinct from the current choice.
+Leave room for notices above the controls.
+
+Pages groups Changes, Files, Terminal and Plan under each repo name.
+Keep Go to file and Find in Files on the tree toolbar. Dim Terminal and
+explain why when the repo has no local copy. Workspace, chat tab and
+keyboard moves take effect without animation.
 
 An Overview result adds a 36px return line and hairline. Back, type and
 title come first. Workspace, computer and model yield in that order.
