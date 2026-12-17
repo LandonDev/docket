@@ -84,7 +84,7 @@
 }
 .one-top .one-name {
   display: grid;
-  max-width: 160px;
+  max-width: 184px;
   white-space: nowrap;
 }
 .one-name::before {
@@ -165,9 +165,12 @@
   }
 }
 
-.one-back {
+.one-back, .one-toggle {
   width: 28px;
   flex: none;
+}
+.one-window[data-show-away] .one-leading button {
+  visibility: hidden;
 }
 @media (max-width: 760px) {
   .one-leading:not(:has(.one-back button, > button)),

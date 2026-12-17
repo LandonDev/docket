@@ -37,6 +37,9 @@
 .local-entry[data-current] {
   background: var(--sidebar-group-selected);
 }
+.local-entry[data-offline] :is(.local-title, .local-details, .local-details .text-foreground) {
+  color: var(--faint-foreground);
+}
 @media (hover: hover) {
   .local-activity [data-slot="item"]:hover {
     background: var(--sidebar-group-hover);

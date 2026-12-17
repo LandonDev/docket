@@ -664,15 +664,14 @@ out connects to the live box's port 7677. The script presses Skip on the fresh
 profile's setup dialog. It checks the paired hello for read alone and refuses
 a relayed lane. The window can read the box. Test writes on the copy.
 
+Turn on One Docket in the fresh profile. Wait for the reload before the
+second check. Expect `true` for the new shell and `false` for the old sidebar.
+
 ```bash
 cat "$W/ready.json"
+"$P" eval 19643 'localStorage.setItem("docket.oneDocket.enabled.v2","true"); localStorage.removeItem("docket.layout.launch"); location.reload()'
+"$P" eval 19643 '!!document.querySelector(".one-window")'
 "$P" eval 19643 '!!document.querySelector("[data-native-navigation]")'
-"$P" eval 19643 '(async () => {
-  const remote = __docket.registry.links().find(l => l !== __docket.registry.primary())
-  const rows = await remote.request("workspace.list", {})
-  const nav = document.querySelector("[data-native-navigation] nav")
-  return {total: rows.length, classic: rows.filter(w => nav?.innerText.includes(w.name)).length}
-})()'
 "$P" shot 19643
 "$P" stop window-19643
 cat "$W/evidence.json" "$W/revoked.json"

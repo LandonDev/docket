@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { unreadByTab, workspaceIdentity } from "../../identity";
+import { dayTime } from "../../../lib/duration";
 import { setWorkOn, workSwitch } from "../../../lib/workSwitch";
 import { mixedWorkspaces } from "../activity/membership";
 import type { FramePorts, Route } from "../../ports";
@@ -209,6 +210,35 @@ it("folds a remote child, replaces its pointer and keeps its saved anchors disti
   fireEvent.click(screen.getByText("Running"));
   expect(interest).toHaveBeenLastCalledWith([]);
 });
+it("places the finish time beside the project or alone at the right", () => {
+  const { ports } = setup([
+    row("With project", { status: "done", projectName: "Pine" }),
+    row("Without project", { status: "idle" }),
+  ]);
+  render(<Sidebar ports={ports} />);
+  const times = screen.getAllByText(dayTime(200));
+  expect(times).toHaveLength(2);
+  expect(screen.getByText("Pine").closest(".local-pair")?.textContent).toBe("Pine" + dayTime(200));
+  const alone = screen.getByText("Without project").closest("button")!.querySelector(".local-details")!;
+  expect(alone.textContent).toBe(dayTime(200));
+  expect(alone.querySelector(".local-pair > .ml-auto:only-child")).toBeTruthy();
+});
+
+it("drops only a finished checklist and keeps a completed batch fold", () => {
+  const parent = row("Release", { status: "done", isMaster: true });
+  const { ports } = setup([
+    row("Full", { status: "done", done: 7, total: 7 }),
+    row("Partial", { status: "idle", done: 8, total: 9 }),
+    parent,
+    row("Child", { status: "done", master: parent.ref, housed: true }),
+  ]);
+  render(<Sidebar ports={ports} />);
+  expect(screen.queryByText("7 of 7 tasks")).toBeNull();
+  expect(screen.getByText("8 of 9 tasks")).toBeTruthy();
+  fireEvent.click(screen.getByText("1 of 1 thread"));
+  expect(screen.getByText("Child")).toBeTruthy();
+});
+
 it("renders both models on one host and separates a closed checklist from a finishing forecast", () => {
   const task = row("Test", {
     currentTask: "Run checks",
@@ -223,10 +253,12 @@ it("renders both models on one host and separates a closed checklist from a fini
   for (const text of ["Check status", "4 of 4 tasks", "Finishing", "93%", "Opus 5.5", /Astra/])
     expect(screen.getByText(text)).toBeTruthy();
   expect(view.container.querySelectorAll("[data-type-glyph]")).toHaveLength(2);
-  const offline = { ...snap, hosts: [{ ...snap.hosts[0], state: "offline" }] };
+  const offline = { ...snap, hosts: [{ ...snap.hosts[0], name: "The box", state: "offline" }] };
   view.rerender(<Sidebar ports={{ ...ports, activity: { ...ports.activity!, getSnapshot: () => offline } }} />);
   expect(screen.queryByText("93%")).toBeNull();
-  expect(screen.getAllByText("Offline")).toHaveLength(2);
+  expect(screen.queryByText("Offline")).toBeNull();
+  expect(screen.getByText("The box is offline")).toBeTruthy();
+  expect(view.container.querySelectorAll(".local-entry[data-offline]")).toHaveLength(2);
   expect(screen.getByText("4 of 4 tasks")).toBeTruthy();
 });
 it("says a job's stage on its line and a weak forecast as a range", () => {
@@ -244,6 +276,19 @@ it("says a job's stage on its line and a weak forecast as a range", () => {
   expect(screen.getAllByText("~3:40 PM")).toHaveLength(2);
   vi.restoreAllMocks();
 });
+it("names only the offline row when chats span computers", () => {
+  const { ports, snap } = setup([
+    row("Local", { workspace: null }),
+    row("Remote", { workspace: null, environmentId: "mac", ref: { host: "mac", sessionId: "far" } }),
+  ]);
+  const mixed = { ...snap, hosts: [...snap.hosts, { host: "mac", name: "Studio", state: "stale" }] };
+  const { container } = render(<Sidebar ports={{ ...ports, activity: { ...ports.activity!, getSnapshot: () => mixed },
+    getRoute: () => ({ kind: "chats", workspaceKey: "chats", version: 2 }) }} />);
+  expect(screen.getByText("Offline").closest("button")).toBe(screen.getByText("Remote").closest("button"));
+  expect(screen.queryByText(/is offline/)).toBeNull();
+  expect(container.querySelector("[data-offline]")).toBeNull();
+});
+
 it("puts each read thread in Recent once and drops removed rows", () => {
   const done = row("Done", { status: "done", readAt: 100 });
   const { snap } = setup([

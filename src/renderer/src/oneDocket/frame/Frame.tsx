@@ -538,13 +538,13 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
             {rail?.onGoForward && canGoForward && !covered && (
               <IconButton label="Forward" onClick={rail.onGoForward}><ChevronRight /></IconButton>
             )}
-            {rail && hasList && !overview && (
-              <div className="one-wide">
+            <div className="one-wide one-toggle">
+              {rail && hasList && !overview && (
                 <IconButton label={columnOpen ? "Hide activity" : "Show activity"} onClick={shell.toggleProjectRail}>
                   <Activity />
                 </IconButton>
-              </div>
-            )}
+              )}
+            </div>
           </div>
           <WorkspaceRow
             ports={ports}

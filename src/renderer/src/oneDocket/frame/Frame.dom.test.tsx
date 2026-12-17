@@ -890,6 +890,15 @@ it("keeps the active composer when filing into another job with its own draft", 
   }
 });
 
+it("holds the activity slot while Overview covers the list", () => {
+  render(<Frame {...props} rail={{} as never} />);
+  const slot = screen.getByLabelText("Hide activity").closest(".one-toggle");
+  expect(slot).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  expect(document.querySelector(".one-leading .one-toggle")).toBe(slot);
+  expect(slot?.querySelector("button")).toBeNull();
+});
+
 it("folds only One Docket’s activity column and sends a phone sidebar command to its drawer", () => {
   const original = shell.toggleProjectRail;
   const release = bindActivityCommand();

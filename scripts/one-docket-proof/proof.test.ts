@@ -32,6 +32,13 @@ import { jobFolder, verifyPeer } from './pair.mjs'
 import { steps } from './drive.mjs'
 import { invoke, scriptId } from './scripted.mjs'
 
+it('enables the layout switch only in the read-only window launch environment', () => {
+  const launcher = readFileSync(new URL('./inside.mjs', import.meta.url), 'utf8')
+  expect(launcher).toContain("const copy = mode !== 'window'")
+  expect(launcher).toMatch(/!copy && \{[^}]*TEMP_CODE_ONE_DOCKET_PROOF: '1'/)
+  expect(launcher.match(/TEMP_CODE_ONE_DOCKET_PROOF/g)).toHaveLength(1)
+})
+
 function pendingDatabase(db: DatabaseSync) {
   const clear = [
     'resume_after_boot',

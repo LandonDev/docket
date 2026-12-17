@@ -6607,7 +6607,7 @@ It moves no rows.
 
 The top row is 40px plus a hairline. Leave 12px between the workspace,
 favorite, tool and action groups and 4px within each. Measure names at
-the selected weight. A workspace name gets up to 160px before a middle
+the selected weight. A workspace name gets up to 184px before a middle
 cut. Give up Overview counts, the Away history label, favorite labels
 and the Pages label in that order, only as far as needed to fit another
 whole workspace. Put remaining tabs under More workspaces,

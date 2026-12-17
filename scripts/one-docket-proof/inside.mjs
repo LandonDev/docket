@@ -67,7 +67,7 @@ function launch(base, role) {
           WINVM_DIR: base + '/no-vm'
         }),
         ...(role === 'giver' && { TEMP_CODE_BUILD_PLATFORM: 'darwin' }),
-        ...(!copy && { TEMP_CODE_DEBUG_PORT: rawPort })
+        ...(!copy && { TEMP_CODE_DEBUG_PORT: rawPort, TEMP_CODE_ONE_DOCKET_PROOF: '1' })
       }
     }
   )

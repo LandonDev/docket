@@ -22,6 +22,7 @@ function Counts({ item }: { item: Item }) {
   const total = batch ? children.length + pending.length : row.total;
   const done = batch ? children.filter(finished).length : row.done;
   if (total == null || total <= 0 || done == null) return null;
+  if (!batch && done === total && finished(item)) return null;
   return (
     <span className="local-pair">
       <span className="local-segments" aria-hidden style={{ maskSize: 100 / Math.min(total, 48) + "% 100%" }}>
@@ -32,6 +33,10 @@ function Counts({ item }: { item: Item }) {
       </span>
     </span>
   );
+}
+
+export function isOffline(host?: ActivityHost) {
+  return !host || host.state === "offline" || host.state === "stale";
 }
 
 export function ActivityLine({
@@ -57,7 +62,7 @@ export function ActivityLine({
 }) {
   const [editing, edit] = useState(false);
   const { row, unread, pins } = item;
-  const offline = !host || host.state === "offline" || host.state === "stale";
+  const offline = isOffline(host);
   const eta = !offline && !row.heldBy && row.forecast;
   const title = row.title || "Untitled thread";
   const wait = row.wait && causeWords(row.wait, row.model ?? "");
@@ -75,6 +80,7 @@ export function ActivityLine({
   lines.delete(title);
   lines.delete(section);
   const done = finished(item);
+  const finishTime = done && <span className="ml-auto shrink-0 tabular-nums">{dayTime(row.updatedAt)}</span>;
   if (editing && rename) return (
     <div className="px-2 py-2" data-thread-row="">
       <InlineRename
@@ -87,7 +93,7 @@ export function ActivityLine({
   );
   return (
     <>
-      <div className="local-entry" data-thread-row="" data-current={current || undefined}>
+      <div className="local-entry" data-thread-row="" data-current={current || undefined} data-offline={offline && !showHost || undefined}>
         <ItemButton className="local-thread" data-menu-id={row.ref.sessionId} aria-current={current || undefined} onDoubleClick={() => rename && edit(true)} onClick={() => open(row.ref)}>
           <span className="local-pair local-heading">
             {row.isMaster ? (
@@ -119,10 +125,10 @@ export function ActivityLine({
                 );
               })
             )}
-            {(done || row.activeElapsed != null || eta) && (
+            {(row.activeElapsed != null || eta) && (
               <span className="local-pair flex-wrap">
                 {row.activeElapsed != null && <span>{duration(row.activeElapsed)}</span>}
-                {done && <span className="ml-auto">{dayTime(row.updatedAt)}</span>}
+                {finishTime}
                 {eta && (
                   <span className="ml-auto inline-flex gap-1">
                     {row.estimatedPercent != null && (
@@ -139,15 +145,20 @@ export function ActivityLine({
                 )}
               </span>
             )}
-            {(item.project || offline || showHost) && (
+            {(item.project || showHost || (done && row.activeElapsed == null)) && (
               <span className="local-pair">
                 {item.project && (
                   <TruncateTip text={item.project}>
                     <span className="truncate text-foreground">{item.project}</span>
                   </TruncateTip>
                 )}
-                {offline && <span className="shrink-0">Offline</span>}
-                {showHost && <HostGlyph environmentId={row.environmentId} className="ml-auto" />}
+                {showHost && (
+                  <span className="ml-auto inline-flex shrink-0 items-center gap-1">
+                    {offline && "Offline"}
+                    <HostGlyph environmentId={row.environmentId} />
+                  </span>
+                )}
+                {row.activeElapsed == null && finishTime}
               </span>
             )}
             {!batch && <Counts item={item} />}

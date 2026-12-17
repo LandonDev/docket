@@ -9,7 +9,8 @@ import { cn } from "../../../lib/cn";
 import { Region } from "../../../components/bones";
 import { useWorkOn } from "../../../lib/workSwitch";
 import { threadWorkspace } from "../../identity";
-import { mixedWorkspaces } from "../activity/membership";
+import { awaySentence } from "@shared/hostState";
+import { spansHosts } from "../../../lib/hostSpan";
 import { Input } from "../../../components/ui/input";
 import { ItemButton } from "../../../components/ui/item";
 import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
@@ -20,7 +21,7 @@ import type { ActivitySnapshot } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
 import { scope, type Item, type ListSection } from "./scope";
 import { PendingStatus } from "../PendingStatus";
-import { ActivityLine } from "./ActivityLine";
+import { ActivityLine, isOffline } from "./ActivityLine";
 import { ThreadActions } from "../doors/ThreadActions";
 import "./sidebar.css";
 
@@ -96,8 +97,18 @@ function List({
   }, []);
   const edges = useOverflowEdges<HTMLDivElement>("y", { content: true });
   const keys = useRowKeys(container, "button:not(.local-section)", "section");
-  const mixed = mixedWorkspaces(ports.identity, activity.rows);
   const hosts = new Map(activity.hosts.map((host) => [host.host, host]));
+  // Include folded batches and later pages before applying the title filter.
+  const listHosts = new Set<string>();
+  function collect(item: Item) {
+    listHosts.add(item.row.ref.host);
+    for (const child of item.pending) listHosts.add(child.ref.host);
+    item.children.forEach(collect);
+  }
+  for (const roots of groups.values()) roots.forEach(collect);
+  const showHost = spansHosts([...listHosts].map(id => ports.identity.wireHost(id)));
+  const listed = activity.hosts.filter(host => listHosts.has(host.host));
+  const offline = listed.length === listHosts.size && listed.every(isOffline) ? awaySentence(listed) : null;
   const refs: ThreadRef[] = [];
   const sections = [];
   function line(item: Item, section: ListSection): React.ReactNode {
@@ -113,7 +124,7 @@ function List({
           rename={env && registry.holds(env) && linkMay(env, "session.rename") ? ports.rail?.onRenameSession : undefined}
           section={section}
           host={hosts.get(ref.host)}
-          showHost={!!owner && mixed.has(owner)}
+          showHost={showHost}
           current={key === selected}
           open={(thread, anchor) => {
             if (owner) ports.navigate({ version: 2, kind: "thread", thread, workspaceKey: owner, anchor });
@@ -190,6 +201,7 @@ function List({
       <ThreadActions rail={ports.rail}>
         <div ref={edges} {...keys} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", OVERFLOW_FADE_Y_EDGE)}>
           <div className="p-2">
+            {offline && <p className="p-2 text-xs text-muted-foreground">{offline}</p>}
             {searchable && (
               <Input
                 className="mb-2"

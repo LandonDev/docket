@@ -15,6 +15,7 @@ import { stopWatchers, useVideoWatchers } from "../../../lib/videoWatchers";
 import { useProjectCwds } from "../../../stores/project";
 import { limitStripChunk } from "../../../surfaces/chunks";
 import type { FramePorts } from "../../ports";
+import "./doors.css";
 
 const LimitStrip = limitStripChunk.surface("LimitStrip");
 
