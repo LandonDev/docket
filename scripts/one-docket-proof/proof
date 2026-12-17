@@ -7,9 +7,13 @@ mkdir -p "$base"
 [[ $(realpath "$base") == "$base" && -O $base ]]
 chmod 700 "$base"
 export PATH=/usr/sbin:/usr/bin:/bin
+require_owner() {
+  [[ ${OD_PROOF_OWNER:-} =~ ^[a-f0-9]{32}$ ]] ||
+    { echo 'Set OD_PROOF_OWNER to your own run marker.' >&2; exit 1; }
+}
 case ${1:-} in
   copy|pair|window)
-    [[ $# == 3 && $3 =~ ^[1-9][0-9]{3,4}$ && $3 -ge 1024 && $3 -le 65535 && $3 -ne 7677 ]]
+    [[ $# -ge 3 && $3 =~ ^[1-9][0-9]{3,4}$ && $3 -ge 1024 && $3 -le 65535 && $3 -ne 7677 ]]
     tree=$(realpath "$2")
     if [[ $1 == copy ]]; then
       [[ $tree == /srv/agents/work/temp-code/.claude/worktrees/?* ]] ||
@@ -18,26 +22,32 @@ case ${1:-} in
         { echo 'Use a private node_modules directory.' >&2; exit 1; }
     fi
     [[ -x "$tree/node_modules/electron/dist/electron" && -f "$tree/out/main/boot.js" ]]
-    name=box-copy
+    require_owner
+    name=${4:-}
     if [[ $1 == window ]]; then
+      [[ $# == 3 ]]
       name=window-$3
-      exec 9>"$base/window.lock"
+      exec 9>>"$base/window.lock"
       flock -n 9 || { echo "A proof window is already running" >&2; exit 1; }
+    else
+      [[ $# == 4 && ( $name =~ ^$1-[a-z0-9][a-z0-9-]{0,19}$ || ( $1 == copy && $name == mac-rehearsal-box ) ) ]] ||
+        { echo "Use a unique $1-NAME for this run." >&2; exit 1; }
     fi
-    exec env -i PATH="$PATH" OD_RUN="$name" flock -n -F "$base/$name.lock" node "$bin/run.mjs" "$1" "$tree" "$3"
+    # Other runs can share a read-only build. Rebuilding requires exclusive use.
+    exec 8<"$tree"
+    lock=-s
+    if [[ $1 == copy ]]; then lock=-x; fi
+    flock -n "$lock" 8 || { echo "Build in use. Use another worktree." >&2; exit 1; }
+    exec env -i PATH="$PATH" OD_RUN="$name" OD_PROOF_OWNER="$OD_PROOF_OWNER" \
+      flock -n -F "$base/$name.lock" node "$bin/run.mjs" "$1" "$tree" "$3"
     ;;
   stop|clean)
-    name=${2:-box-copy}
-    [[ $name == box-copy || $name =~ ^window-[1-9][0-9]{3,4}$ ]]
+    require_owner
+    [[ $# == 2 && $2 =~ ^[a-z0-9-]{1,25}$ ]] || { echo 'Specify your run name.' >&2; exit 1; }
+    name=$2
     cd "$base" || exit 1
     [[ ! -L $name ]]
-    if [[ -f $name/pid ]]; then
-      pid=$(cat "$name/pid")
-      [[ $pid =~ ^[1-9][0-9]+$ ]]
-      if [[ -r /proc/$pid/environ ]] && grep -Fzxq "OD_RUN=$name" "/proc/$pid/environ"; then
-        kill -TERM "$pid"
-      fi
-    fi
+    node "$bin/finish.mjs" signal "$name"
     exec flock -w 45 -F "$name.lock" node "$bin/finish.mjs" "$1" "$name"
     ;;
   dump) shift; exec flock -w 30 -F "$base/catalog.lock" node "$bin/dump.mjs" "$@" ;;
@@ -45,5 +55,5 @@ case ${1:-} in
   mac-info|mac-key) exec node "$bin/mac-key.mjs" "$1" ;;
   audit|revoke) exec node "$bin/audit.mjs" "$@" ;;
   shot|eval) exec node "$bin/window.mjs" "$@" ;;
-  *) echo 'proof copy|pair|window TREE PORT, stop|clean [box-copy|window-PORT], drive box|far|own SECTOR|- [JSON], dump [computer=file ...], audit [box-copy|window-PORT], mac-info|mac-key, shot PORT, eval PORT JS' >&2; exit 2 ;;
+  *) echo 'proof copy|pair TREE PORT NAME, window TREE PORT, stop|clean NAME, drive NAME box|far|own SECTOR|- [JSON], dump [computer=file ...], audit [NAME], mac-info|mac-key, shot PORT, eval PORT JS' >&2; exit 2 ;;
 esac

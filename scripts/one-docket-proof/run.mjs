@@ -4,20 +4,23 @@ import { once } from 'node:events'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { checkWindows, checkRun } from './audit.mjs'
-import { read, root, save } from './data.mjs'
+import { macRun, read, root, runMode, save } from './data.mjs'
+import { claim } from './owner.mjs'
 import { boxNative } from './native.mjs'
 import { pinHelper, revision } from './revision.mjs'
 import { bridge, get } from './bridge.mjs'
 
 const [mode, tree, rawPort] = process.argv.slice(2)
 const port = Number(rawPort)
-const name = mode !== 'window' ? 'box-copy' : 'window-' + port
-if (process.env.OD_RUN !== name) throw Error('Use ./proof')
+const name = process.env.OD_RUN
+if (runMode(name) !== mode || (mode === 'window' && name !== 'window-' + port))
+  throw Error('Use ./proof')
+const ownerHash = claim(name)
 const dir = root + '/' + name
 if (mode === 'window') checkWindows(root)
 mkdirSync(dir) // Never reuse a profile or overwrite a running instance.
 const client = 'od-' + randomBytes(10).toString('hex')
-const run = { client, started: Date.now(), port, mode }
+const run = { name, ownerHash, client, started: Date.now(), port, mode }
 save(dir + '/run.json', run)
 writeFileSync(dir + '/pid', String(process.pid))
 let stopped = false
@@ -32,7 +35,11 @@ try {
     run.commit = revision()
     save(dir + '/run.json', run)
     boxNative(tree)
-    pinHelper(run.commit)
+    if (name === macRun) {
+      pinHelper(run.commit)
+      run.pinned = true
+      save(dir + '/run.json', run)
+    }
   }
   if (mode !== 'window') {
     // Bound synchronous SQLite work too. A JS timer cannot interrupt VACUUM.
@@ -91,8 +98,8 @@ try {
     evidence = await win.pair(dir, run, () => stopped)
   }
   if (stopped || Date.now() >= until) throw Error('App exited or missed the Ready deadline')
-  save(dir + '/evidence.json', { ...evidence, port })
-  save(dir + '/ready.json', { ...evidence, port })
+  save(dir + '/evidence.json', { ...evidence, name, port })
+  save(dir + '/ready.json', { ...evidence, name, port })
   console.log('Ready', dir, port, evidence.workspaces, 'workspaces')
   while (!stopped && (mode !== 'window' || Date.now() - run.started < 60 * 60 * 1000))
     await sleep(300)

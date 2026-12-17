@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { once } from 'node:events'
+import { ownedRun } from './owner.mjs'
 import { client, until } from './pair.mjs'
 import { root, save, read } from './data.mjs'
 
@@ -128,8 +129,9 @@ export async function control(dir, peer) {
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const [target, sector, raw = '[{"tool":"files_places"}]'] = process.argv.slice(2)
-  const dir = root + '/box-copy'
+  const [name, target, sector, raw = '[{"tool":"files_places"}]'] = process.argv.slice(2)
+  if (ownedRun(name).mode !== 'pair') throw Error('Expected a named pair')
+  const dir = root + '/' + name
   if (!read(dir + '/ready.json').peer) throw Error('Start proof pair first')
   const req = request({ socketPath: dir + '/drive.sock', method: 'POST' }, (res) => {
     res.pipe(process.stdout)

@@ -1,7 +1,7 @@
 import { createServer, request } from 'node:http'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
-import { helperDir, read, root, rpc } from './data.mjs'
+import { helperDir, macRun, read, root, rpc } from './data.mjs'
 
 // Only the copy namespace can reach its admin socket. No caller supplies RPC
 // methods, capabilities, connection details or key material.
@@ -41,8 +41,9 @@ export async function macSocket(dir, environmentId, call = rpc) {
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const dir = root + '/box-copy'
-  const { environmentId, commit } = read(dir + '/ready.json')
+  const dir = root + '/' + macRun
+  const { environmentId, commit, name } = read(dir + '/ready.json')
+  if (name !== macRun) throw Error('Wrong Mac rehearsal run')
   if (import.meta.dirname !== helperDir(commit)) throw Error('Use the pinned helper')
   const liveId = read('/srv/agents/temp-code-data/environment.json').id
   const mint = process.argv[2] === 'mac-key'

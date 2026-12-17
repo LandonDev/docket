@@ -16,7 +16,7 @@ import { createServer } from 'node:net'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { read, save } from './data.mjs'
+import { macRun, read, root, save } from './data.mjs'
 import { scratchName, sourceOf, stateDir, verifyEntries } from './mac-copy.mjs'
 import { windowLists } from './mac-paths.mjs'
 import { checkTunnel, profileStep } from './mac-profile.mjs'
@@ -25,7 +25,7 @@ import { helperPath, revision } from './revision.mjs'
 import { ssh, sshArgs, login, remote, guardClean } from './mac-access.mjs'
 export { verifySsh } from './mac-access.mjs'
 
-const socket = '/srv/agents/home/.one-docket-proof/box-copy/in.sock'
+const socket = root + '/' + macRun + '/in.sock'
 const ps = '/bin/ps'
 const support = join(userInfo().homedir, 'Library/Application Support')
 const dir = join(support, scratchName)

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import WebSocket from 'ws'
+import { ownedRun } from './owner.mjs'
 import { get } from './bridge.mjs'
 import { read, root, rpc, save } from './data.mjs'
 
@@ -148,6 +149,7 @@ export async function pair(dir, run, stopped) {
 if (process.argv[1] === import.meta.filename) {
   const [action, port, expression] = process.argv.slice(2)
   if (!/^[1-9]\d{3,4}$/.test(port)) throw Error('Expected window port')
+  ownedRun('window-' + port)
   const dir = root + '/window-' + port
   if (read(dir + '/ready.json').port !== Number(port)) throw Error('Wrong window')
   const cdp = await page(dir)

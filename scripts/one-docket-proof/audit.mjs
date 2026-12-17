@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { root, read, rpc, save } from './data.mjs'
+import { root, read, rpc, runMode, save } from './data.mjs'
 
 export function checkWindows(base) {
   for (const item of readdirSync(base, { withFileTypes: true })) {
@@ -80,8 +80,7 @@ if (process.argv[1] === import.meta.filename) {
     rpc('remote.keys.revoke', { id })
     if (audit().proofKeys.some((k) => k.id === id)) throw Error('Key still active')
   } else {
-    if (arg && !/^(box-copy|window-[1-9]\d{3,4})$/.test(arg))
-      throw Error('Expected run directory name')
+    if (arg) runMode(arg)
     const report = audit(arg ? read(root + '/' + arg + '/run.json') : undefined)
     console.log(JSON.stringify(report, null, 2))
     if ((!arg && report.count) || report.liveKeys || report.livePairings) process.exitCode = 1

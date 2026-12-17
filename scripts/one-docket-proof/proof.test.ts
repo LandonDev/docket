@@ -662,8 +662,8 @@ describe('Mac launch without a device', () => {
   })
   it('only uses a commit-specific helper and refuses configured SSH commands and forwards', () => {
     const rev = 'a'.repeat(40)
-    expect(helperPath(rev)).toContain('/box-helper-' + rev + '/proof')
-    expect(helperPath(rev)).not.toContain('/box-copy/')
+    expect(helperPath(rev)).toContain('/mac-helper-' + rev + '/proof')
+    expect(helperPath(rev)).not.toContain('/mac-rehearsal-box/')
     expect(() => helperPath('master')).toThrow()
     const config = 'hostname box\npermitlocalcommand no\nclearallforwardings no'
     expect(() => verifySsh(config)).not.toThrow()

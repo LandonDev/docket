@@ -4,7 +4,7 @@ Run on the Linux box as the checkout owner. Pick a dedicated proof worktree
 under `/srv/agents/work/temp-code/.claude/worktrees/` with its own installed
 `node_modules` and an existing build. Replace the example worktree below
 with yours. Never rebuild in the main checkout or under `/srv/agents/docket-builds/`.
-Set `P` to the script in the proof worktree if your branch lacks it.
+Use the reviewed scripts for the whole run. An older launcher may share a directory with other builders.
 
 ```bash
 set -e
@@ -12,20 +12,49 @@ umask 077
 cd /srv/agents/work/temp-code/.claude/worktrees/one-docket-kit-preflight || exit 1
 TREE=$(pwd -P)
 P="$TREE/scripts/one-docket-proof/proof"
-if [[ ! -x "$P" ]]; then
-  P=/srv/agents/work/temp-code/.claude/worktrees/build-the-real-data-proof-rig/scripts/one-docket-proof/proof
-fi
 R=/srv/agents/home/.one-docket-proof
 test -x "$P"
+test -f "$(dirname "$P")/owner.mjs"
 test -s "$TREE/out/main/boot.js"
 "$P" dump
 ```
 
 The scripts use Node 22, the checkout's Electron and ws, Xvfb, xauth, ip, ss,
 flock, setpriv and unshare. Keep all output under `$R`. Logs, dumps, screenshots and
-profiles contain private data. Never add them to git. The script takes a lock
-per run and refuses to replace a profile. Run one window or one copy at a time.
-A window holds the lock across all ports. Stop and clean your own run before a repeat.
+profiles contain private data. Never add them to git.
+
+## Keep each run separate
+
+Each run has its own directory, lock, log, PID and private namespaces.
+Use one shell per run. A copy needs exclusive use of its build while it
+holds the lock. Use a different worktree for a concurrent copy. A window
+also holds the live pairing lock across all ports.
+
+Before **each** launch, make a fresh owner marker. Save the printed file
+path privately so you can recover after losing your shell. Never print
+the marker or reuse one from another run.
+
+```bash
+OWNER_FILE=$(mktemp "$R/owner-XXXXXXXXXXXX")
+openssl rand -hex 16 > "$OWNER_FILE"
+export OD_PROOF_OWNER
+OD_PROOF_OWNER=$(cat "$OWNER_FILE")
+printf '%s\n' "$OWNER_FILE"
+```
+
+For recovery, set `OWNER_FILE` to the exact path you saved and repeat the
+export and assignment above. The run stores a digest tied to its name.
+`stop` and `clean` check the marker before signalling the PID and again
+after taking the run lock. Both require the name. `drive`, `shot` and
+`eval` also check ownership. Never use a legacy script to stop a named run.
+After a successful clean, remove your marker with
+`unlink "$OWNER_FILE"` and `unset OD_PROOF_OWNER`. Keep the log private.
+
+The old shared `box-copy` let one checkout stop another's run. On December
+17, PID 130469 stopped abruptly after the last app log entry at 19:58:19 UTC.
+The PID and readiness files remained. The service recorded no OOM kill.
+The journals were inaccessible and the builders' commands showed no matching
+stop, so the cause remains unknown. Verify the socket even if `ready.json` exists.
 
 ## Refresh the catalog
 
@@ -67,14 +96,18 @@ node_modules/.bin/electron-builder install-app-deps
 ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron -e "require('node-pty')"
 ```
 
-To launch with the checks built in, run
+Pick a unique name. For the approved Mac rehearsal only, use
+`NAME=mac-rehearsal-box` in place of the first line. Keep that name
+reserved even when the rehearsal is idle.
 
 ```bash
-C="$R/box-copy"
-nohup "$P" copy "$TREE" 18643 > "$R/copy.log" 2>&1 </dev/null &
+NAME=copy-$(openssl rand -hex 6)
+C="$R/$NAME"
+printf '%s\n' "$NAME"
+nohup "$P" copy "$TREE" 18643 "$NAME" > "$OWNER_FILE.log" 2>&1 </dev/null &
 ```
 
-Require `Ready` in `$R/copy.log` within ten minutes. The script allows
+Require `Ready` in `$OWNER_FILE.log` within ten minutes. The script allows
 three minutes for native dependencies, five minutes for SQLite and two more for startup and health. A timeout or
 early exit ends the attempt. Check the log and sockets before connecting.
 
@@ -108,12 +141,17 @@ workspace reply and health. Only the remote listener reaches `in.sock`.
 The implicit admin socket stays inside. Never run tc-local on the host against
 the copy's server.json. Its port belongs to another network namespace.
 
+When finished, use `"$P" stop "$NAME"`, save your evidence and run
+`"$P" clean "$NAME"`. Keep the Mac copy running until the Mac disconnects
+and the master asks you to stop it.
+
 ## Mac rehearsal checklist
 
 Keep the Mac disconnected until the master approves this revision.
 Use the same clean, reviewed Git revision of the scripts on the box and
-Mac. Run `copy` on the box first. It
-pins the SSH helper at `$R/box-helper-<commit>/proof` beside the run
+Mac. Run the copy steps above with `NAME=mac-rehearsal-box` first.
+Only this name opens the Mac key socket and pins the SSH helper at
+`$R/mac-helper-<commit>/proof` beside the run
 directory, outside the copy's mount. Check the commit
 in `$C/ready.json` against the Mac script checkout's `git rev-parse HEAD`.
 Use Node 22.16 or newer and Bun. Leave the installed app running.
@@ -219,7 +257,7 @@ test "$(git rev-parse HEAD)" = "$REV"
 TREE=$(pwd -P)
 M="$TREE/scripts/one-docket-proof/mac.mjs"
 W="$TREE/scripts/one-docket-proof/mac-walk.mjs"
-SOCKET=/srv/agents/home/.one-docket-proof/box-copy/in.sock
+SOCKET=/srv/agents/home/.one-docket-proof/mac-rehearsal-box/in.sock
 D="$HOME/Library/Application Support/temp-code-od-proof"
 df -k "$HOME/Library/Application Support"
 plutil -p "$TREE/node_modules/electron/dist/Electron.app/Contents/Info.plist"
@@ -415,21 +453,23 @@ node "$M" clean
 ```
 
 Clean refuses a locked profile. Stop and clean the box copy with
-`"$P" stop box-copy` and `"$P" clean box-copy`. Only a Mac run can prove
+`"$P" stop mac-rehearsal-box` and `"$P" clean mac-rehearsal-box`. Only a Mac run can prove
 APFS cloning, the real profile, SSH forwarding, Electron startup and
 restart, permissions, CDP, folder safety, the six rows and shutdown.
 
 ## Run a Work thread on a second computer
 
 Use `pair` in place of `copy`. Start with the variables and fresh dump above.
-Stop and clean any copy you started first. Leave the Mac tunnel closed.
+Use a fresh owner marker in your own shell. Leave the Mac copy alone.
 
 ```bash
-C="$R/box-copy"
-nohup "$P" pair "$TREE" 18643 > "$R/pair.log" 2>&1 </dev/null &
+NAME=pair-$(openssl rand -hex 6)
+C="$R/$NAME"
+printf '%s\n' "$NAME"
+nohup "$P" pair "$TREE" 18643 "$NAME" > "$OWNER_FILE.log" 2>&1 </dev/null &
 ```
 
-Require `Ready` in `$R/pair.log` within nine minutes (five to copy, four to start). A temporary giver in the same private
+Require `Ready` in `$OWNER_FILE.log` within nine minutes (five to copy, four to start). A temporary giver in the same private
 network uses the app's setup link, compares all three words and grants
 `own` with no accounts, folders or workspaces. The script removes that link,
 revokes the giver key and stops the giver. The peer keeps one saved host,
@@ -458,9 +498,9 @@ test -d "$C/work/Work/$folder"
 test ! -L "$C/work/Work/$folder"
 ( set -C; printf 'Private file check\n' > "$C/work/Work/$folder/proof.txt" )
 script='[{"tool":"files_places"},{"tool":"files_list","args":{"place":"folder"}}]'
-"$P" drive box "$job" "$script" > "$E/home.json"
+"$P" drive "$NAME" box "$job" "$script" > "$E/home.json"
 jq -e '.results[1].result.structuredContent.entries | tostring | contains("proof.txt")' "$E/home.json"
-"$P" drive far - '[]' > "$E/far-chat.json"
+"$P" drive "$NAME" far - '[]' > "$E/far-chat.json"
 jq -e '.peer and .scope=="work" and .servers==["app"] and (.tools|index("files_places")!=null)' "$E/far-chat.json"
 ```
 
@@ -470,7 +510,7 @@ with the peer's environment ID. The driver checks the returned thread ID,
 Work scope and sector on the peer. Only the peer runs the requested script.
 
 ```bash
-if "$P" drive far "$job" "$script" > "$E/far-job.json"; then
+if "$P" drive "$NAME" far "$job" "$script" > "$E/far-job.json"; then
   jq -e '.peer and .scope=="work" and .servers==["app"] and
     (.results[1].result.structuredContent.entries|tostring|contains("proof.txt"))' "$E/far-job.json"
 else
@@ -488,28 +528,30 @@ seed a job on the peer to bypass the refusal.
 the link. Use `-` for a Work Chat. Omit the script for `files_places`, or
 pass `'[]'` to inspect tools alone. A script can request up to 20 calls to
 `files_*`, `repo_open`, `app_linked_workspaces` or `list_hosts`. A refusal or
-a tool error gives a nonzero exit. For example, `"$P" drive far -` should
+a tool error gives a nonzero exit. For example, `"$P" drive "$NAME" far -` should
 report that a Work Chat has no files place. Keep replies private.
 
 Stop both hosts together, save the evidence and confirm that the audit skipped
 the live box. Start a fresh pair for each test that needs an empty peer.
 
 ```bash
-"$P" stop box-copy
-"$P" audit box-copy
+"$P" stop "$NAME"
+"$P" audit "$NAME"
 cp "$C"/{audit,evidence}.json "$E/"
-"$P" clean box-copy
+"$P" clean "$NAME"
 ```
 
 ## Open a read-only window
 
+Make a fresh owner marker as above. The port sets the run name.
+
 ```bash
 "$P" audit
 W="$R/window-19643"
-nohup "$P" window "$TREE" 19643 > "$R/window-19643.log" 2>&1 </dev/null &
+nohup "$P" window "$TREE" 19643 > "$OWNER_FILE.log" 2>&1 </dev/null &
 ```
 
-Require `Ready` in `$R/window-19643.log` within two minutes. CDP listens on the chosen port inside
+Require `Ready` in `$OWNER_FILE.log` within two minutes. CDP listens on the chosen port inside
 the private network. The helpers reach it through `$W/in.sock`. The only bridge
 out connects to the live box's port 7677. The script presses Skip on the fresh
 profile's setup dialog. It checks the paired hello for read alone and refuses
@@ -553,7 +595,8 @@ revokes it. Check that `revoked.json` lists the evidence's `createdAt` and
 `remaining` is zero. A crash can leave the key active indefinitely.
 Every new window refuses to start while any `window-*` directory lacks
 `revoked.json`. Run the first command even if the old process is gone.
-Use the interrupted window's own port in the next commands.
+Restore your own marker and use the interrupted window's port. If another
+builder owns the window, report the audit result to them and leave it alone.
 
 ```bash
 "$P" audit || true
@@ -569,4 +612,4 @@ verify the key belongs to the interrupted run and use its printed command.
 Repeat the audit. Keep any remaining directory until cleanup succeeds.
 
 Run the safety tests from the proof checkout with
-`NODE_ENV=test ./node_modules/.bin/vitest run scripts/one-docket-proof/proof.test.ts`.
+`NODE_ENV=test ./node_modules/.bin/vitest run scripts/one-docket-proof/{proof,mac,owner}.test.ts`.
