@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "@renderer/components/ui/button";
+import { tagRendererError } from "./rendererErrors";
 
 /**
  * A loading boundary around one dynamic import: the renderer's index bundle
@@ -32,10 +33,46 @@ import { Button } from "@renderer/components/ui/button";
  * A surface that throws (its import failed, or it threw while rendering)
  * stays inside its own boundary (`ChunkBoundary`): the fallback stays, still,
  * with "Couldn't load" and Retry over it, and everything beside it (the
- * rail, the other panes) keeps running. React.lazy remembers a rejection for
- * good, so Retry drops the surface's lazy and the chunk's promise and mounts
- * a fresh one, which calls the loader again.
+ * rail, the other panes) keeps running. A surface with no fallback is a host
+ * that draws nothing until it has something to show (a dialog's, the Work
+ * rail's): failed, it still draws nothing, and its line in stalls.log names
+ * it (`chunk=<chunk>.<surface>`). React.lazy remembers a rejection for
+ * good, so a catch drops the surface's lazy and the chunk's promise: Retry,
+ * or the next mount, calls the loader again.
+ *
+ * An import cannot always be had again. A module that threw while it was
+ * evaluated stays failed for the life of the window, and so does every chunk
+ * that imports it: each later import rejects with the same error object, and
+ * no address of ours fetches the graph anew (a query on the chunk's own
+ * address would run it a second time over the same failed module). Only a
+ * reload does. So an import that hands back an error already seen is `spent`,
+ * and Retry on a spent import reloads the window. This file reloads nothing
+ * without his press (a chunk file's first failure reloads once on its own:
+ * preloadReload.ts).
  */
+
+/** Import rejections seen once, and the ones a later import handed back: those no import can mend. */
+const rejected = new WeakSet<object>();
+const spent = new WeakSet<object>();
+const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
+
+function noteRejection(error: unknown): void {
+  if (!isObject(error)) return;
+  if (rejected.has(error)) spent.add(error);
+  else rejected.add(error);
+}
+
+/** The surfaces that caught `error` in this commit: one error can fail many, and its lines name them all. */
+const caughtBy = new WeakMap<object, string[]>();
+
+function tagChunk(error: unknown, surface: string): void {
+  if (!isObject(error)) return;
+  const names = caughtBy.get(error) ?? [];
+  if (!names.length) queueMicrotask(() => caughtBy.delete(error));
+  names.push(surface);
+  caughtBy.set(error, names);
+  tagRendererError(error, { chunk: names.join(",") });
+}
 
 type AnyProps = Record<string, unknown>;
 type ComponentKeys<M> = {
@@ -74,9 +111,17 @@ function settled<T>(value: T): PromiseLike<T> {
   } as PromiseLike<T>;
 }
 
-export function defineChunk<M extends object>(name: string, load: () => Promise<M>): Chunk<M> {
+export function defineChunk<M extends object>(
+  name: string,
+  load: () => Promise<M>,
+  reload: () => void = () => window.location.reload(),
+): Chunk<M> {
   let promise: Promise<M> | null = null;
   let module: M | null = null;
+  /** The last import's rejection, and whether his Retry is what asked for the import now running. */
+  let failure: unknown = null;
+  let pressed = false;
+  const stuck = (): boolean => !module && isObject(failure) && spent.has(failure);
   const surfaces = new Map<PropertyKey, ComponentType<AnyProps>>();
   const start = (): Promise<M> => {
     promise ??= load().then(
@@ -88,6 +133,8 @@ export function defineChunk<M extends object>(name: string, load: () => Promise<
         // A failed import (a chunk missing from disk, say) may be retried by
         // the next mount; the promise would otherwise stay rejected forever.
         promise = null;
+        failure = error;
+        noteRejection(error);
         throw error;
       },
     );
@@ -122,6 +169,7 @@ export function defineChunk<M extends object>(name: string, load: () => Promise<
         Current = makeLazy();
         if (!module) promise = null;
       };
+      const label = `${name}.${String(key)}`;
       function Surface(props: AnyProps) {
         "use no memo";
         // The lazy this mount renders, read again after each retry.
@@ -129,11 +177,24 @@ export function defineChunk<M extends object>(name: string, load: () => Promise<
         const Rendered = Current;
         return (
           <ChunkBoundary
-            name={`${name}.${String(key)}`}
+            name={label}
             fallback={fallback}
             failed={failed}
-            onRetry={() => {
+            onError={(error) => {
+              tagChunk(error, label);
+              // The next mount, like Retry, asks the loader again.
               if (Rendered === Current) retry();
+              const again = pressed;
+              pressed = false;
+              if (again && stuck()) reload();
+            }}
+            onRetry={() => {
+              if (stuck()) {
+                reload();
+                return false;
+              }
+              if (Rendered === Current) retry();
+              pressed = true;
               setAttempt((n) => n + 1);
             }}
           >
@@ -143,7 +204,7 @@ export function defineChunk<M extends object>(name: string, load: () => Promise<
           </ChunkBoundary>
         );
       }
-      Surface.displayName = `Chunk(${name}.${String(key)})`;
+      Surface.displayName = `Chunk(${label})`;
       surfaces.set(key, Surface);
       return Surface as ComponentType<PropsOf<M[typeof key]>>;
     },
@@ -155,7 +216,8 @@ interface BoundaryProps {
   /** The chunk and surface, for the element's data attribute. */
   name: string;
   fallback: ReactNode;
-  onRetry: () => void;
+  /** `false` keeps the failed view: the owner is reloading the window. */
+  onRetry: () => void | false;
   /** The error held, as React hands it to componentDidCatch (a board row tags it with its place). */
   onError?: (error: unknown) => void;
   /** Drawn in the fallback's place, overlay and all, when the surface has its own (the master view's board; a canvas
@@ -167,8 +229,8 @@ interface BoundaryProps {
 /**
  * One surface's error boundary: on a throw, the surface's fallback held
  * still (its bones do not sweep: nothing is loading) with one line and Retry over it, or
- * what `failed` draws. Retry asks the owner to replace the lazy, then
- * remounts the children.
+ * what `failed` draws; with no fallback and no `failed`, nothing (a marker the eye
+ * never meets). Retry asks the owner to replace the lazy, then remounts the children.
  */
 export class ChunkBoundary extends Component<BoundaryProps, { failed: boolean; attempt: number; error: unknown }> {
   state = { failed: false, attempt: 0, error: null as unknown };
@@ -182,13 +244,14 @@ export class ChunkBoundary extends Component<BoundaryProps, { failed: boolean; a
   }
 
   private retry = (): void => {
-    this.props.onRetry();
+    if (this.props.onRetry() === false) return;
     this.setState((s) => ({ failed: false, attempt: s.attempt + 1 }));
   };
 
   render(): ReactNode {
     if (!this.state.failed) return <ChunkAttempt key={this.state.attempt}>{this.props.children}</ChunkAttempt>;
     if (this.props.failed) return this.props.failed(this.retry, this.state.error);
+    if (this.props.fallback == null) return <span hidden data-chunk-failed={this.props.name} />;
     return (
       <div
         data-chunk-failed={this.props.name}

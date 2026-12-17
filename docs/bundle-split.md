@@ -15,8 +15,10 @@ on intent so the skeleton is rarely seen.
   handlers for a trigger), and `surface(name, fallback)`: the module's
   component behind `React.lazy`, a Suspense boundary and a `ChunkBoundary`
   (a failed import or a render throw holds the skeleton with "Couldn't
-  load" and Retry, which replaces the lazy and the chunk's promise; the
-  rail and the other panes stay). Once the module
+  load" and Retry, which calls the loader again and reloads the window
+  when the import hands back the same error; a surface with no fallback
+  stays invisible when it fails; the rail and the other panes stay: see
+  docs/agents/launch-code-caches.md). Once the module
   has landed the lazy initializer gets a settled thenable, so the first
   mount after a preload commits in one pass with no fallback at all.
   `preloadWhenIdle(chunk)` runs the import in a `requestIdleCallback` slot.

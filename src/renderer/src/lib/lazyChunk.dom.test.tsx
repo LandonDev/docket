@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChunkBoundary, defineChunk, PRESS_QUIET_MS, preloadInTurn, preloadQueue, preloadWhenIdle, resetPreloadQueue } from "./lazyChunk";
+import { rendererErrorLine } from "./rendererErrors";
 
 type Mod = { Thing: (props: { label: string }) => React.JSX.Element };
 
@@ -214,6 +215,142 @@ describe("a surface that fails", () => {
     broken = false;
     fireEvent.click(screen.getByRole("button", { name: "Again" }));
     expect(container.querySelector("[data-thing]")?.textContent).toBe("back");
+  });
+});
+
+/** A chunk whose every import settles as `next` says: an error to reject with, or nothing to land. */
+function scripted(name = "test") {
+  const calls = { n: 0 };
+  const reload = vi.fn();
+  const mod: Mod = { Thing: ({ label }) => <div data-thing>{label}</div> };
+  const script = { next: undefined as unknown };
+  const chunk = defineChunk<Mod>(name, () => ((calls.n += 1), script.next === undefined ? Promise.resolve(mod) : Promise.reject(script.next)), reload);
+  return { chunk, calls, reload, script };
+}
+
+describe("an import the window keeps failed", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("Retry asks the loader again, and the same error handed back reloads the window", async () => {
+    const { chunk, calls, reload, script } = scripted();
+    // A module that threw while it was evaluated: every import of it rejects with this one object.
+    script.next = new Error("unknown environment: env_far");
+    const Thing = chunk.surface("Thing", <div data-fallback />);
+    render(<Thing label="x" />);
+    await tick();
+    expect(screen.getByRole("alert").textContent).toContain("Couldn't load");
+    expect(calls.n).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await tick();
+    expect(calls.n).toBe(2);
+    expect(reload).toHaveBeenCalledTimes(1);
+    // Known spent, a further press asks nothing of the loader.
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(calls.n).toBe(2);
+    expect(reload).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert")).toBeTruthy();
+  });
+
+  it("a failure that is new each time (a file not fetched) is retried in place, with no reload", async () => {
+    const { chunk, calls, reload, script } = scripted();
+    script.next = new TypeError("Failed to fetch dynamically imported module");
+    const Thing = chunk.surface("Thing", <div data-fallback />);
+    const { container } = render(<Thing label="back" />);
+    await tick();
+    script.next = new TypeError("Failed to fetch dynamically imported module");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await tick();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    script.next = undefined;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await tick();
+    expect(container.querySelector("[data-thing]")?.textContent).toBe("back");
+    expect(calls.n).toBe(3);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("a warm-up that meets the same error reloads nothing: only his press does", async () => {
+    const { chunk, calls, reload, script } = scripted();
+    script.next = new Error("threw while evaluated");
+    const Thing = chunk.surface("Thing", <div data-fallback />);
+    render(<Thing label="x" />);
+    await tick();
+    chunk.preload();
+    await tick();
+    expect(calls.n).toBe(2);
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(calls.n).toBe(2);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("a chunk that imports a module another chunk already failed on reloads at the first press", async () => {
+    const first = scripted("first");
+    const second = scripted("second");
+    first.script.next = second.script.next = new Error("threw while evaluated");
+    const One = first.chunk.surface("Thing", <div data-fallback />);
+    const Two = second.chunk.surface("Thing", <div data-fallback />);
+    render(<One label="x" />);
+    await tick();
+    const two = render(<Two label="x" />);
+    await tick();
+    fireEvent.click(two.container.querySelector("button")!);
+    expect(first.reload).not.toHaveBeenCalled();
+    expect(second.calls.n).toBe(1);
+    expect(second.reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a host with no fallback", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("draws nothing when it fails, and its next mount asks the loader again", async () => {
+    const { chunk, calls, reload, script } = scripted();
+    script.next = new TypeError("Failed to fetch dynamically imported module");
+    const Host = chunk.surface("Thing");
+    const first = render(
+      <div data-page>
+        <Host label="here" />
+      </div>,
+    );
+    await tick();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    const page = first.container.querySelector("[data-page]")!;
+    expect(page.textContent).toBe("");
+    expect([...page.children].map((el) => [el.tagName, (el as HTMLElement).hidden, el.getAttribute("data-chunk-failed")])).toEqual([["SPAN", true, "test.Thing"]]);
+    first.unmount();
+    script.next = undefined;
+    const second = render(<Host label="here" />);
+    await tick();
+    expect(calls.n).toBe(2);
+    expect(second.container.querySelector("[data-thing]")?.textContent).toBe("here");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("names itself on the error's line, with every surface the one error failed", async () => {
+    const first = scripted("work-shell");
+    const second = scripted("work-digest");
+    const error = new Error("unknown environment: env_far");
+    first.script.next = second.script.next = error;
+    const One = first.chunk.surface("Thing");
+    const Two = second.chunk.surface("Thing");
+    let line = "";
+    render(
+      <>
+        <One label="x" />
+        <Two label="x" />
+      </>,
+      { onCaughtError: () => queueMicrotask(() => (line = rendererErrorLine("caught", error))) },
+    );
+    await tick();
+    expect(line).toBe("caught Error: unknown environment: env_far chunk=work-shell.Thing,work-digest.Thing");
   });
 });
 

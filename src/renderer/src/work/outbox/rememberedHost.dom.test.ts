@@ -4,9 +4,12 @@
  * landed, asked the registry for that computer's link before its lane had joined. The throw failed the chunk and
  * every chunk that imports it. A remembered computer is no host to ask until this window holds its link.
  */
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
-afterEach(() => localStorage.clear());
+afterEach(() => {
+  localStorage.clear();
+  vi.resetModules();
+});
 
 it("loads the Outbox and digest stores while a remembered computer has no link yet", async () => {
   localStorage.setItem("work.on.v1", JSON.stringify(["env_far"]));
@@ -23,4 +26,14 @@ it("loads the Outbox and digest stores while a remembered computer has no link y
   } finally {
     off();
   }
+});
+
+it("loads them when the switch itself still names the computer: each store asks the registry first", async () => {
+  localStorage.setItem("work.on.v1", JSON.stringify(["env_far"]));
+  const { workSwitch } = await import("../../lib/workSwitch");
+  // Never connected, the switch counts every remembered computer: only the stores' own checks stand.
+  expect([...workSwitch.hosts()]).toEqual(["env_far"]);
+  await expect(import("./store")).resolves.toBeDefined();
+  await expect(import("./requests")).resolves.toBeDefined();
+  await expect(import("../digest/store")).resolves.toBeDefined();
 });
