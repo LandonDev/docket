@@ -1,0 +1,37 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+base=/srv/agents/home/.one-docket-proof
+bin=$(realpath "$(dirname "$0")")
+mkdir -p "$base"
+[[ $(realpath "$base") == "$base" && -O $base ]]
+chmod 700 "$base"
+export PATH=/usr/sbin:/usr/bin:/bin
+case ${1:-} in
+  copy|window)
+    [[ $# == 3 && $3 =~ ^[1-9][0-9]{3,4}$ && $3 -ge 1024 && $3 -le 65535 && $3 -ne 7677 ]]
+    tree=$(realpath "$2")
+    [[ -x "$tree/node_modules/electron/dist/electron" && -f "$tree/out/main/boot.js" ]]
+    name=box-copy
+    if [[ $1 == window ]]; then name=window-$3; fi
+    exec env -i PATH="$PATH" OD_RUN="$name" flock -n -F "$base/$name.lock" node "$bin/run.mjs" "$1" "$tree" "$3"
+    ;;
+  stop|clean)
+    name=${2:-box-copy}
+    [[ $name == box-copy || $name =~ ^window-[1-9][0-9]{3,4}$ ]]
+    cd "$base" || exit 1
+    [[ ! -L $name ]]
+    if [[ -f $name/pid ]]; then
+      pid=$(cat "$name/pid")
+      [[ $pid =~ ^[1-9][0-9]+$ ]]
+      if [[ -r /proc/$pid/environ ]] && grep -Fzxq "OD_RUN=$name" "/proc/$pid/environ"; then
+        kill -TERM "$pid"
+      fi
+    fi
+    exec flock -w 45 -F "$name.lock" node "$bin/finish.mjs" "$1" "$name"
+    ;;
+  dump) shift; exec flock -w 30 -F "$base/catalog.lock" node "$bin/dump.mjs" "$@" ;;
+  audit) exec node "$bin/data.mjs" ;;
+  shot|eval) exec node "$bin/window.mjs" "$@" ;;
+  *) echo 'proof copy|window TREE PORT, stop|clean [box-copy|window-PORT], dump [computer=file ...], audit, shot PORT, eval PORT JS' >&2; exit 2 ;;
+esac

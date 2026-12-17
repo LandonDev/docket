@@ -1,0 +1,21 @@
+#!/bin/bash
+# Enter only through unshare. Nothing below may alter the host mount table.
+set -euo pipefail
+[[ $$ == 1 && $(id -u) == 0 ]]
+cd "$1" || exit 1
+mount --make-rprivate /
+mount --bind "$1" "$1"
+mount -o remount,bind,ro /
+for place in /tmp /run /dev/shm /srv/agents/docket-data /srv/agents/win-vm; do
+  mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs "$place"
+done
+# Hide sibling runs (including a window's live socket) and the real home.
+mkdir /tmp/od-run
+mount --bind "$1" /tmp/od-run
+mount -t tmpfs -o mode=700,nosuid,nodev tmpfs /srv/agents/home
+mkdir -p "$1"
+mount --move /tmp/od-run "$1"
+cd "$1" || exit 1
+ip link set lo up
+hostname "$2"
+exec node "$3" "$4" "$5" "$6"

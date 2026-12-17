@@ -1,0 +1,92 @@
+import { spawn } from 'node:child_process'
+import { mkdirSync, openSync, writeFileSync, existsSync, unlinkSync } from 'node:fs'
+import { once } from 'node:events'
+import { randomBytes } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { audit, read, root, save, snapshot } from './data.mjs'
+import { bridge, get } from './bridge.mjs'
+
+const [mode, tree, rawPort] = process.argv.slice(2)
+const port = Number(rawPort)
+const name = mode === 'copy' ? 'box-copy' : 'window-' + port
+if (process.env.OD_RUN !== name) throw Error('Use ./proof')
+const dir = root + '/' + name
+mkdirSync(dir) // Never reuse a profile or overwrite a running instance.
+const client = 'od-' + randomBytes(10).toString('hex')
+const run = { client, started: Date.now(), port, mode }
+save(dir + '/run.json', run)
+writeFileSync(dir + '/pid', String(process.pid))
+let stopped = false
+let child, revoke
+const stop = () => {
+  stopped = true
+}
+process.on('SIGTERM', stop).on('SIGINT', stop).on('SIGHUP', stop)
+try {
+  for (const folder of ['home', 'data', 'aliax']) mkdirSync(dir + '/' + folder)
+  save(dir + '/before.json', audit())
+  if (mode === 'copy') snapshot()
+  else await bridge(dir + '/live.sock', 7677)
+  if (stopped) throw Error('Stopped')
+  const log = openSync(dir + '/app.log', 'wx')
+  const here = import.meta.dirname
+  child = spawn(
+    'setpriv',
+    [
+      '--pdeathsig',
+      'KILL',
+      'unshare',
+      '-Urnumpf',
+      '--mount-proc',
+      '--kill-child',
+      here + '/isolate',
+      dir,
+      client,
+      here + '/inside.mjs',
+      mode,
+      tree,
+      rawPort
+    ],
+    { stdio: ['ignore', log, log] }
+  )
+  child.on('exit', () => {
+    if (!stopped) process.exitCode = 1
+    stop()
+  })
+  const until = Date.now() + 120000
+  while (!existsSync(dir + '/in.sock')) {
+    if (stopped || Date.now() > until) throw Error('Launch failed. Check ' + dir + '/app.log')
+    await sleep(200)
+  }
+  let evidence
+  if (mode === 'copy') {
+    const health = await get(dir, '/healthz')
+    if (health !== 'ok') throw Error('Copy failed health check')
+    evidence = read(dir + '/isolation.json')
+  } else {
+    const win = await import('./window.mjs')
+    revoke = win.revoke
+    evidence = await win.pair(dir, run, () => stopped)
+  }
+  if (stopped) throw Error('App exited during launch')
+  save(dir + '/evidence.json', { ...evidence, port })
+  save(dir + '/ready.json', { ...evidence, port })
+  console.log('Ready', dir, port, evidence.workspaces, 'workspaces')
+  while (!stopped && (mode === 'copy' || Date.now() - run.started < 60 * 60 * 1000))
+    await sleep(300)
+  stop()
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
+} finally {
+  if (existsSync(dir + '/ready.json')) unlinkSync(dir + '/ready.json')
+  if (child?.pid && child.exitCode === null && !child.signalCode) {
+    const exited = once(child, 'exit')
+    child.kill('SIGKILL') // unshare --kill-child tears down only this PID namespace.
+    await exited
+  }
+  if (revoke) revoke(dir, run)
+  save(dir + '/after.json', audit())
+  unlinkSync(dir + '/pid')
+  process.exit(process.exitCode || (stopped ? 0 : 1))
+}

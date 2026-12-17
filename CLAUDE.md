@@ -228,7 +228,7 @@ Read the file a task touches before changing that subject.
   window asks on connect and focus waits on no child or queue (heldAnswer.ts); file trees cost a watch per folder, under a
   ceiling (treewatch.ts, `watches` in doctor.get); a loop stopped 5 s gets its stack in stalls.log, 120 s a
   restart (loopWatch.ts `watchdogFor`).
-  [docs/agents/linux-agent-host.md](docs/agents/linux-agent-host.md)
+  [docs/agents/linux-agent-host.md](docs/agents/linux-agent-host.md) [Box proof](scripts/one-docket-proof/README.md)
 - **The Windows build** — an NSIS installer and a zip for x64, unsigned, per user with no admin
   (`%LOCALAPPDATA%\Programs\Docket`, an old install `TempCode`; data in `%LOCALAPPDATA%\Docket`); the app is one `app.asar`,
   what the OS starts beside it (`asarUnpack`, `unpacked()` in server/appRoot.ts); every Windows build passes `--config build/electron-builder.win.yml` and stages the win32 Claude CLI first
