@@ -18,6 +18,7 @@ const ANSWERS: Record<string, Ran> = {
   '/usr/bin/defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser': { ok: true, out: 'landon\n' },
   '/usr/sbin/system_profiler SPDisplaysDataType -json': { ok: true, out: JSON.stringify({ SPDisplaysDataType: [{}] }) },
   '/usr/bin/xcode-select -p': { ok: true, out: '/Library/Developer/CommandLineTools' },
+  'brew --version': { ok: false, out: '', missing: true },
   'bun --version': { ok: true, out: '1.3.4' },
   'node --version': { ok: true, out: 'v24.11.1' },
   'git --version': { ok: true, out: 'git version 2.50.1' },
@@ -108,11 +109,15 @@ describe('ReadinessReader', () => {
     const { run, calls } = fake()
     const read = await new ReadinessReader({ platform: 'linux', run, home: home(false), checkouts: async () => null }).read()
     expect(read.rows.map((r) => r.check)).toEqual(['bun', 'node', 'git', 'gh'])
-    expect(calls.every((c) => /^(bun|node|git|gh) /.test(c))).toBe(true)
+    expect(calls.sort()).toEqual(['brew --version', 'bun --version', 'gh --version', 'gh auth status', 'git --version', 'node --version'])
+    const gh = read.rows.find((r) => r.check === 'gh')
+    expect(gh?.line).toBe('Not installed. Asks for an admin password there: sudo apt-get install -y gh')
+    expect(gh?.fix).toBeUndefined()
   })
 
-  it("reads a Windows PC's rows from powercfg, PowerShell and its staged binaries, with winget's way for a missing tool", async () => {
+  it.each([true, false])("reads a Windows PC's rows with winget available = %s", async (winget) => {
     const answers: Record<string, Ran> = {
+      'winget --version': winget ? { ok: true, out: 'v1.10.0' } : { ok: false, out: '', missing: true },
       'powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE': { ok: true, out: 'Current AC Power Setting Index: 0x00000000\n' },
       'powershell -NoProfile -NonInteractive -Command Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens.Count': { ok: true, out: '1\r\n' },
       'C:\\Docket\\claude.exe --version': { ok: true, out: '2.1.4 (Claude Code)' },
@@ -149,7 +154,15 @@ describe('ReadinessReader', () => {
       ['node', 'ready'],
       ['bun', 'needs']
     ])
-    expect(read.rows.find((r) => r.check === 'bun')?.line).toBe('Not installed: winget install Oven-sh.Bun')
+    expect(calls.filter((c) => c === 'winget --version')).toHaveLength(1)
+    const bun = read.rows.find((r) => r.check === 'bun')
+    if (winget) {
+      expect(bun?.line).toBe('Not installed')
+      expect(bun?.fix).toEqual({ method: 'host.tools.install', params: { tool: 'bun' }, label: 'Install' })
+    } else {
+      expect(bun?.line).toBe('Not installed. Needs winget (App Installer, from the Microsoft Store), then: winget install --id Oven-sh.Bun -e')
+      expect(bun?.fix).toBeUndefined()
+    }
     expect(calls.some((c) => c.startsWith('/usr/'))).toBe(false)
   })
 
