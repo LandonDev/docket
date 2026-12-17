@@ -565,6 +565,33 @@ describe("the window's streams", () => {
     expect(offline.streams.acquire("mac", "t1", { edge: 640, take: true }).view()).toEqual({ status: "over", face: "picture" });
   });
 
+  it("keeps a whole screen's refusal to say, and never gives a screen way to a picture it does not have", async () => {
+    const refused = rig([{ ok: false, reason: "permission" }]);
+    const a = refused.streams.acquire("env_mini", "screen:env_mini", { edge: 1280, take: false });
+    await settle();
+    expect(refused.opens()).toEqual([{ threadId: "screen:env_mini", computer: "screen:env_mini", maxEdge: 1280, accepts: ["pong"] }]);
+    expect(a.view()).toEqual({ status: "over", face: "refused", reason: "permission" });
+    expect(refused.posted).toEqual([]);
+    // a host that does not know the call: stopped, with Retry
+    const old = rig([new Error("unknown method video.open")]);
+    const b = old.streams.acquire("env_mini", "screen:env_mini", { edge: 1280, take: false });
+    await settle();
+    expect(b.view()).toEqual({ status: "over", face: "stopped", retry: true });
+    // the retries spent
+    const r = rig();
+    const c = r.streams.acquire("env_mini", "screen:env_mini", { edge: 1280, take: false });
+    await settle();
+    for (let i = 0; i <= VIDEO_RETRIES; i++) {
+      r.say({ t: "closed", stream: 1, code: 1006 });
+      await vi.runOnlyPendingTimersAsync();
+    }
+    expect(c.view()).toEqual({ status: "over", face: "stopped", retry: true });
+    // no link at all
+    const offline = rig();
+    offline.state.link = null;
+    expect(offline.streams.acquire("env_mini", "screen:env_mini", { edge: 1280, take: false }).view()).toEqual({ status: "over", face: "stopped", retry: true });
+  });
+
   it("asks nothing more once this machine cannot decode a stream, or the worker fails", async () => {
     const r = rig();
     const a = r.streams.acquire("box", "t1", { edge: 640, take: true });

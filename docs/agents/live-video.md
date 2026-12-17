@@ -678,7 +678,9 @@ first wanted; nothing of it is in the first paint.
   plate over the last picture with Retry as its press (`stoppedPlate`,
   ComputersView.tsx), in full screen and the pop-out a line with Retry. A
   machine that cannot decode the stream asks for no video again in that
-  window.
+  window. A whole screen has no picture to give way to: its refusals keep
+  their reason, and every way to the picture is "stopped" with Retry ("A
+  whole screen", "No picture to give way to").
 - **`useLiveStream`** (surfaces/threads/computer/Viewport.tsx) is video
   first (`useComputerVideo`, lib/computerVideo.ts) and the preview when
   video gives way: `video.open` refused or unknown to the host, no
@@ -873,8 +875,12 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   closes it (`lib/screens.ts`, kept in `docket.computers.screens`); no host
   lists a row for it. Its bar is the Mac's name, "Whole screen", Sharper,
   Take over and Close.
-- **The way it goes.** The window asks the box on the lane relayed to that
-  Mac, `video.open { threadId: key, computer: key }`. The box asks the Mac by
+- **The way it goes.** The tile's entry is drawable (`screenTile` gives it
+  `previewable`, `previewHost` the computer, `previewKey` its screen key), so
+  `useComputerVideo` asks the box on the lane relayed to that Mac,
+  `video.open { threadId: key, computer: key }`. Before 2026-12-17 the entry
+  was not drawable and no screen tile ever sent the ask
+  (`lib/computerVideo.screen.dom.test.tsx` failed until it was). The box asks the Mac by
   the publish leg (`video/screenWheel.ts` `open`, `VideoPublishing.from`), and
   the Mac's `ScreenVideo` (`computer/screenVideo.ts`) starts
   `capture.screen.start` on its service: the main display, the pointer drawn
@@ -913,6 +919,20 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   goes (`SCREEN_DRIVE_GRACE_MS`), so a window that closed never leaves the Mac
   driven. While it holds the Mac says he is not at it (`here` false), since
   the picture's input is his from elsewhere.
+- **No picture to give way to.** A screen never runs the 4 fps preview
+  (`useLiveStream` asks it for nothing on a screen key). A refused
+  `video.open` keeps its reason (`StreamView` `face: 'refused'`, then
+  `PreviewState` `{ status: 'ended', reason: 'refused', refused }`), and the
+  stage's plate says it in `screenRefusedWords` (src/shared/video/screen.ts),
+  with no Retry: `unsupported` "Mac mini can't show its screen", "Update
+  Docket there"; `permission` "Screen Recording is off on Mac mini", "Turn it
+  on for Docket in System Settings there"; `off` and `refused` "Mac mini
+  doesn't let this computer watch its screen", "Change it on Mac mini, in
+  Settings, Computer use". Full screen and the pop-out say "This screen can't
+  be shown here" (`ENDED_WORDS.refused`). Where another stream would give way
+  to the picture (the host does not know the call, no link, the retries
+  spent, `moved`, `busy`, `held`) a screen's stopped, with Retry; a window
+  that cannot decode video says "The preview stopped".
 - **Locked.** A Mac or a PC at its lock screen (the box's presence says
   `locked`, from Electron's `lock-screen` on both) is one "Locked" plate, no
   stream asked and no Take over: nothing there unlocks from the picture.
@@ -1678,9 +1698,10 @@ is first seen in the owner's own use:
   alone.
 - **A Mac's whole screen driven for real.** The leg is proven between two
   hosts in one process with the fake service (`screen.test.ts`), the Swift
-  side by its tests, and the capture alone on the owner's Mac. No input was
-  posted on a real Mac, and no screen has crossed the real box to a real
-  window.
+  side by its tests, and the capture alone on the owner's Mac. The desktop's
+  tile is proven to ask for it (`computerVideo.screen.dom.test.tsx`, over a
+  fake link). No input was posted on a real Mac, and no screen has crossed
+  the real box to a real window.
 - **Screen Recording turned off while a stream plays.** A stream that
   starts with the grant off is refused with `permission`. Whether macOS
   stops a running capture with the code the service reads as `permission`
@@ -1752,7 +1773,12 @@ is first seen in the owner's own use:
   every key let go, the refusals while he is there, locked or the switch is
   off, the grace after the last stream, the judge's order);
   `src/renderer/src/lib/screens.test.ts`, `ScreenBar.dom.test.tsx`, the
-  Locked plate in `ComputersView.dom.test.tsx`, Show screen in
+  Locked plate and a refusal's words in `ComputersView.dom.test.tsx`; the
+  tile's real `useLiveStream` asking `video.open` at 1,920 at most and a
+  refusal kept, never the 4 fps picture, in
+  `lib/computerVideo.screen.dom.test.tsx`; a screen's refusal and its
+  stopped faces in `lib/video/streams.test.ts`; `screenRefusedWords` in
+  `src/shared/video/screen.test.ts`; Show screen in
   `ComputerMenu.dom.test.tsx`, ⌘ on a Mac's screen in `videoInput.test.ts`;
   the Mac's `ScreenInputTests` and `ScreenServiceTests`
 - `src/main/server/video/relay.test.ts`: the relay and the RPC, with fakes;

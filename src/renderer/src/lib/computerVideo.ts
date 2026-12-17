@@ -62,6 +62,7 @@ export function videoState(view: StreamView, app: string, window: string | null)
   // the display went elsewhere, or an act is held: the picture shows what there is
   if (view.face === "picture" || view.face === "kept") return null;
   if (view.face === "permission") return { status: "ended", reason: "permission" };
+  if (view.face === "refused") return { status: "ended", reason: "refused", refused: view.reason };
   return { status: "ended", reason: view.retry ? "error" : "closed" };
 }
 

@@ -1708,7 +1708,9 @@ place, opened by a key many times a day: no motion on open or close.
   where it has one), over the last picture washed back (`Plate`,
   Viewport.tsx), or over the bare box where there is no picture to keep.
   A Mac's or a PC's whole screen at its lock screen: "Locked", on the bare box, with
-  no stream asked. A PC's secure desktop that is not its lock (a UAC prompt,
+  no stream asked. One the computer would not show says why and what to do there,
+  no press ("Screen Recording is off on Mac mini", "Turn it on for Docket in
+  System Settings there"; `screenRefusedWords`). A PC's secure desktop that is not its lock (a UAC prompt,
   Ctrl+Alt+Del) comes in the picture itself: the service's plate, the last
   picture dimmed with a padlock. Asleep: the desk the VM slept on, "Asleep", "Since 1:14 PM". Waking:
   "Waking the Windows VM", "6 s of about 13", counted against the keeper's

@@ -1,6 +1,10 @@
+import { APP_NAME, OS_APP_NAME } from '../appName'
+import type { VideoRefusal } from '../contract-video'
+
 /**
  * A computer's whole display as video (docs/agents/live-video.md "A whole screen"): one key a machine, any platform,
- * `screen:<envId>`, never a thread. A leaf with no imports: the renderer's tiles and the hosts read it alike.
+ * `screen:<envId>`, never a thread. A leaf that imports only the app's names (and a type): the renderer's tiles and the
+ * hosts read it alike.
  */
 
 const PREFIX = 'screen:'
@@ -25,5 +29,24 @@ export const screenDriveRefusal = {
   locked: (name: string): string => `${name} is locked. Its screen can't be unlocked from the picture.`,
   here: (name: string): string => `You're using ${name} right now. To take over anyway, allow it on ${name} in Settings → Computer use.`,
   watch: (name: string): string => `${name} doesn't let this computer watch its screen.`,
-  unsupported: (name: string): string => `${name} can't be driven from the picture. Update Docket there.`
+  unsupported: (name: string): string => `${name} can't be driven from the picture. Update ${APP_NAME} there.`
 } as const
+
+/**
+ * Why a whole screen shows no picture when the computer said no to `video.open`: the plate's title and its one line,
+ * what to do there. A screen has no 4 fps picture to give way to, so the refusal is said.
+ */
+export function screenRefusedWords(reason: VideoRefusal, name: string): { title: string; line?: string } {
+  switch (reason) {
+    case 'unsupported':
+      return { title: `${name} can't show its screen`, line: `Update ${APP_NAME} there` }
+    case 'permission':
+      return { title: `Screen Recording is off on ${name}`, line: `Turn it on for ${OS_APP_NAME} in System Settings there` }
+    case 'off':
+    case 'refused':
+      return { title: `${name} doesn't let this computer watch its screen`, line: `Change it on ${name}, in Settings, Computer use` }
+    default:
+      // the box's own refusals (no engine, its one display busy) never answer a screen; said plainly all the same
+      return { title: `${name} can't show its screen` }
+  }
+}

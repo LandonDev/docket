@@ -176,8 +176,8 @@ export function screenTile(env: string, name: string, state: Pick<ScreensState, 
   return {
     // computers.ts `tileId`'s shape: the host, then the key
     id: screenRowKey(env),
-    // the lane relayed to that computer answers its stream and its Take over
-    entry: { host: env, row, previewable: false },
+    // the lane relayed to that computer answers its stream and its Take over; the stream is asked by the screen's key
+    entry: { host: env, row, previewable: true, previewHost: env, previewKey: key },
     title: name,
     doing: null,
     // the title names the computer; its line says it is the whole of it, not one window there

@@ -13,7 +13,7 @@ import { tile } from "./threads/computer/FullWindow.fixtures";
 import { restingVmTiles } from "../lib/winvmWake";
 import { pickScreen, resetScreens, screenTiles, screensStore } from "../lib/screens";
 
-const h = vi.hoisted(() => ({ tiles: [] as ComputerTile[], desktop: true, streams: [] as { key: string; take: boolean | undefined; run: boolean }[], ended: null as string | null, retried: 0, readings: {} as Record<string, BarReading> }));
+const h = vi.hoisted(() => ({ tiles: [] as ComputerTile[], desktop: true, streams: [] as { key: string; take: boolean | undefined; run: boolean }[], ended: null as string | null, refused: null as string | null, retried: 0, readings: {} as Record<string, BarReading> }));
 const lock = vi.hoisted(() => ({ locked: false }));
 vi.mock("../lib/screens", async (original) => ({ ...(await original<typeof import("../lib/screens")>()), useScreenLocked: (env: string) => !!env && lock.locked }));
 vi.mock("../lib/computers", async (original) => ({ ...(await original<typeof import("../lib/computers")>()), useComputers: () => h.tiles }));
@@ -25,7 +25,7 @@ vi.mock("./threads/computer/Viewport", async (original) => {
     // the stream itself is the viewport tests' business: here, what a tile asks of it
     useLiveStream: (entry: { previewKey?: string } | null, run: boolean, _box: unknown, _measure: unknown, opts?: { take?: boolean; read?: boolean }) => {
       h.streams.push({ key: entry?.previewKey ?? "", take: opts?.take, run });
-      const state = h.ended ? { status: "ended", reason: h.ended } : { status: "live", app: "Chromium", window: "Concur", width: 1280, height: 800, drawn: true };
+      const state = h.refused ? { status: "ended", reason: "refused", refused: h.refused } : h.ended ? { status: "ended", reason: h.ended } : { status: "live", app: "Chromium", window: "Concur", width: 1280, height: 800, drawn: true };
       return { state, retry: () => void h.retried++, canvas: { current: null }, ring: { current: null }, mode: "video", reading: opts?.read ? h.readings[entry?.previewKey ?? ""] : null };
     },
   };
@@ -39,6 +39,7 @@ beforeEach(() => {
   h.desktop = true;
   h.streams.length = 0;
   h.ended = null;
+  h.refused = null;
   h.retried = 0;
   h.readings = {};
 });
@@ -324,6 +325,18 @@ describe("the Computers page", () => {
     expect(h.streams.every((s) => !s.run)).toBe(true);
     expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
     lock.locked = false;
+    resetScreens();
+  });
+
+  it("says why a whole screen the computer would not show has no picture, with no Retry", () => {
+    pickScreen("env_mini");
+    h.tiles = screenTiles(screensStore.getState(), () => "Mac mini");
+    h.refused = "permission";
+    render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
+    const plate = document.querySelector<HTMLElement>('[data-slot="computer-plate"]')!;
+    expect(plate.textContent).toContain("Screen Recording is off on Mac mini");
+    expect(plate.textContent).toContain("Turn it on for Docket in System Settings there");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     resetScreens();
   });
 

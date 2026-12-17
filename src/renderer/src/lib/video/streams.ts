@@ -1,6 +1,6 @@
 import type { ServerPush } from "@server/shared/contract";
 import type { CursorShape, InputEvent } from "@server/shared/video/nsl1";
-import { VIDEO_MIN_EDGE, type VideoCloseFace, type VideoCopyAnswer, type VideoOpenAnswer, type VideoSizeAnswer, type VideoSizeParams } from "@server/shared/contract-video";
+import { VIDEO_MIN_EDGE, type VideoCloseFace, type VideoCopyAnswer, type VideoRefusal, type VideoOpenAnswer, type VideoSizeAnswer, type VideoSizeParams } from "@server/shared/contract-video";
 import { SIZE_REST_MS, sizeAskDue } from "@server/shared/video/guestSize";
 import { registry } from "../connection/registry";
 import { screenAskEdge } from "../screens";
@@ -29,7 +29,9 @@ export type StreamView =
   /** a frame is on the canvases */
   | { status: "live"; width: number; height: number }
   /** no video: what stands in its place */
-  | { status: "over"; face: Exclude<VideoCloseFace, "again">; retry?: true };
+  | { status: "over"; face: Exclude<VideoCloseFace, "again">; retry?: true }
+  /** a whole screen the computer would not show: it has no 4 fps picture to give way to, so its reason is kept to say */
+  | { status: "over"; face: "refused"; reason: VideoRefusal };
 
 export interface StreamWant {
   /** the long edge, in frame pixels, this place can show */
@@ -370,6 +372,8 @@ export class VideoStreams {
   }
 
   private set(entry: Entry, view: StreamView): void {
+    // a whole screen has no 4 fps picture and no kept one: where another stream would give way, it stopped, with Retry
+    if (view.status === "over" && (view.face === "picture" || view.face === "kept") && screenEnvOf(entry.key)) view = { status: "over", face: "stopped", retry: true };
     entry.view = view;
     if (view.status === "over" && entry.reading) this.setReading(entry, null);
     for (const fn of [...entry.listeners]) fn();
@@ -430,8 +434,9 @@ export class VideoStreams {
           if (answer.ok) void link.request("video.close", { stream: answer.stream }).catch(() => undefined);
           return;
         }
-        // every refusal gives way to the picture, which says what there is to say (Screen Recording off, no window)
-        if (!answer.ok) return this.set(entry, { status: "over", face: "picture" });
+        // a refusal gives way to the picture, which says what there is to say (Screen Recording off, no window); a whole
+        // screen has none, so its reason is kept for the words (`screenRefusedWords`)
+        if (!answer.ok) return this.set(entry, screenEnvOf(entry.key) ? { status: "over", face: "refused", reason: answer.reason } : { status: "over", face: "picture" });
         const drives = this.want(entry).drive;
         const drive = !!want.drive && !!drives;
         entry.opened = { stream: answer.stream, edge: want.edge, take: want.take, drive, long: Math.max(answer.width, answer.height), ready: false };

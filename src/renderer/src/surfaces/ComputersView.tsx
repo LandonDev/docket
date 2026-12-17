@@ -29,6 +29,7 @@ import { usePageEscape } from "../lib/pageEscape";
 import { IS_MAC } from "../lib/platform";
 import { restingVm, restingVmTiles, useVmStates, vmPlate, wakeVm, type VmState } from "../lib/winvmWake";
 import { SCREEN_LOCKED, useScreenLocked, useStagePick } from "../lib/screens";
+import { screenRefusedWords } from "@server/shared/video/screen";
 import { useVmStill } from "../work/winvm/vmPresses";
 import { hostName } from "../lib/threadResources";
 import { EmptyState } from "./SurfaceSkeleton";
@@ -153,7 +154,7 @@ function LivePicture({ tile, place, focusOnDrive, readStage, onReading }: { tile
       <Viewport
         ref={box}
         fill
-        face={face ? { ...face, ...(cover ? { cover } : {}) } : over ? { kind: "plate", plate: stoppedPlate(state, still?.src, place.stage ? stream.retry : undefined) } : { kind: "none" }}
+        face={face ? { ...face, ...(cover ? { cover } : {}) } : over ? { kind: "plate", plate: stoppedPlate(state, still?.src, place.stage ? stream.retry : undefined, tile.title) } : { kind: "none" }}
         label={label}
         size={frame}
       />
@@ -208,7 +209,12 @@ function RetryButton({ onRetry, held = null }: { onRetry: () => void; held?: str
  * plate of words over the last picture washed back, Retry its press where retrying can help. A strip tile is one press
  * that puts it on the stage, so its plate has none.
  */
-export function stoppedPlate(state: Extract<PreviewState, { status: "ended" | "failed" }>, still: string | null | undefined, retry: (() => void) | undefined): PlateProps {
+export function stoppedPlate(state: Extract<PreviewState, { status: "ended" | "failed" }>, still: string | null | undefined, retry: (() => void) | undefined, name?: string): PlateProps {
+  // a whole screen the computer would not show says why, and what to do there; Retry cannot change its answer
+  if (state.status === "ended" && state.reason === "refused") {
+    const words = name ? screenRefusedWords(state.refused, name) : { title: ENDED_WORDS.refused };
+    return { title: words.title, detail: words.line, still };
+  }
   const again = state.status === "failed" || RETRY_ENDS.has(state.reason);
   return { title: state.status === "ended" ? ENDED_WORDS[state.reason] : ENDED_WORDS.error, still, action: again && retry ? <RetryButton onRetry={retry} /> : undefined };
 }

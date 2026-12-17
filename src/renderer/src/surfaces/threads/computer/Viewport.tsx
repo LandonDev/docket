@@ -1,6 +1,7 @@
 import { OS_APP_NAME } from "@shared/appName";
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
-import type { ComputerPreviewEndReason, HistoryPictureNone } from "@server/shared/contract-computer";
+import type { HistoryPictureNone } from "@server/shared/contract-computer";
+import { screenEnvOf } from "@server/shared/video/screen";
 import { Button } from "@renderer/components/ui/button";
 import { CONSOLE } from "@renderer/components/ui/console";
 import { Bone } from "@renderer/components/bones";
@@ -47,23 +48,29 @@ export const VIEWPORT_MAX_HEIGHT = 400;
 export const VIEWPORT_MAX = `min(${VIEWPORT_MAX_HEIGHT}px, 45cqh)`;
 /** The section's 12px insets either side of the box. */
 export const VIEWPORT_INSETS = 24;
+/** A whole screen's video gave way (this machine cannot decode it): there is no picture to give way to. */
+const SCREEN_GAVE_WAY: PreviewState = { status: "ended", reason: "closed" };
 /** The shape until a picture says its own. */
 const DEFAULT_SIZE = { width: 16, height: 10 };
 
+/** Why a live picture ended: the preview's reasons, and a whole screen's refusal (its words name the computer: `screenRefusedWords`). */
+export type EndReason = Extract<PreviewState, { status: "ended" }>["reason"];
+
 /** Why the live preview ended, as the line under the box says it. */
-export const ENDED_WORDS: Record<ComputerPreviewEndReason, string> = {
+export const ENDED_WORDS: Record<EndReason, string> = {
   closed: "The preview stopped",
   "window-closed": "The window closed",
   minimized: "The window is minimized",
   permission: `Turn on Screen Recording for ${OS_APP_NAME} in System Settings`,
   restarted: "The preview stopped",
   error: "The preview stopped",
+  refused: "This screen can't be shown here",
 };
 /**
  * The ends the person can retry; the rest name what to do instead. A minimized window is one: the host starts the
  * stream again when the service says the window was restored, and Retry is there for a restore it did not hear.
  */
-export const RETRY_ENDS: ReadonlySet<ComputerPreviewEndReason> = new Set(["restarted", "error", "minimized"]);
+export const RETRY_ENDS: ReadonlySet<EndReason> = new Set(["restarted", "error", "minimized"]);
 
 /** Why a step kept no picture, where that is worth a line: nothing for a switch that was off, a call with no read, or a capture that failed. */
 export const NO_PICTURE_WORDS: Partial<Record<HistoryPictureNone, string>> = {
@@ -529,7 +536,9 @@ export function useLiveStream(
   const hostSize = entry?.row.computer === "vm:windows" ? guestSizeSettingOf(vms[entry.host]?.display) : undefined;
   // he drives the page of a row kept for him: its stream is the one his input goes down
   const video = useComputerVideo(entry ?? NO_ENTRY, { run: on, boxWidth, canvas: videoCanvas, box, onClick, take, drive: drive && entry?.row.driver === "owner", room, guestSize: guestSize ?? hostSize, onReading: read ? setTiming : undefined });
-  const picture = useComputerPreview(entry ?? NO_ENTRY, { run: on && video.gaveWay, boxWidth, canvas: pictureCanvas, box, onClick });
+  // a whole screen has no 4 fps picture: the preview is never asked for one, and video that gave way there has stopped
+  const screen = !!screenEnvOf(entry?.previewKey);
+  const picture = useComputerPreview(entry ?? NO_ENTRY, { run: on && video.gaveWay && !screen, boxWidth, canvas: pictureCanvas, box, onClick });
   const frame = streamSize(video.state);
   usePictureCursor(videoCanvas, video.drive && !video.gaveWay ? video.cursor : null, frame?.width);
   const width = frame?.width;
@@ -538,6 +547,7 @@ export function useLiveStream(
     () => read && on && !video.gaveWay && timing && video.state.status === "live" ? barReading(timing, width && height ? { width, height } : null) : null,
     [read, on, timing, video.state.status, video.gaveWay, width, height],
   );
+  if (video.gaveWay && screen) return { state: SCREEN_GAVE_WAY, retry: video.retry, canvas: videoCanvas, ring, mode: "video", drive: null };
   if (video.gaveWay) return { state: picture.state, retry: picture.retry, canvas: pictureCanvas, ring, mode: "picture", drive: null };
   return { state: video.state, retry: video.retry, canvas: videoCanvas, ring, mode: "video", drive: video.drive, reading };
 }
