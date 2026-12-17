@@ -1804,7 +1804,8 @@ describe('CrossHostThreads: a far read of a Work thread a code thread started ac
         starter, ...(source === 'delegated' ? { mark: { host: BOX, workspaceId: 'w-site' } } : {}) }
       const args = { ...startArgs, firstMessage: '', work, ...(source === 'across' ?
         { link: { kind: 'work', from: { host: BOX, workspaceId: 'w-site' }, jobId: 'job' } } : {}) }
-      const { sessionId } = await svc.handleRequest('thread.start', { caller, args }, BOX) as { sessionId: string }
+      const sourceCaller = source === 'across' ? reader : { ...caller, fenced: true }
+      const { sessionId } = await svc.handleRequest('thread.start', { caller: sourceCaller, args }, BOX) as { sessionId: string }
       return registry.get(sessionId)!
     }
     Object.assign(registry, {

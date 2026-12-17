@@ -231,6 +231,22 @@ describe('a move between two computers, through the box', () => {
     expect(pc.store.getSession(ROOT)?.linkFrom).toEqual(mark)
   })
 
+  it.each(['source', 'destination'])('keeps a far project starter without a link when the %s is older', async end => {
+    seed(mini, true)
+    seed(pc)
+    mini.db.prepare("UPDATE sessions SET far_starter = 'project' WHERE id = ?").run(ROOT)
+    const older = end === 'source' ? mini : pc
+    older.features = HOST_FEATURES.filter(feature => feature !== PROJECT_THREAD_FEATURE)
+    const move = () => mini.mover.move({ sessionId: ROOT, to: pc.env })
+    await expect(move()).rejects.toThrow(/Both computers must support project threads/)
+    expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
+    expect(row(pc)).toBeUndefined()
+    older.features = HOST_FEATURES
+    await move()
+    expect(pc.store.getSession(ROOT)?.farStarter).toBe('project')
+    expect(pc.store.getSession(ROOT)?.linkFrom).toBeUndefined()
+  })
+
   it('refuses to export a delegated press requirement to a host that would discard it', async () => {
     seed(mini, true)
     seed(box)

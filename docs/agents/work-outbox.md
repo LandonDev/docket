@@ -40,7 +40,9 @@ This includes older starts whose far starter the host cannot verify.
 With a verified line free of project threads, the Work thread and its
 children can use the job’s automatic approval. An ordinary grant also
 requires the caller’s host to rule out a routine (`noRoutine`).
-A far start alone gives the thread no link to a repo.
+A far start alone gives the thread no link to a repo. Even without a
+link, a row with `far_starter = 'project'` can move only if both
+computers support project threads.
 
 ## Only what leaves him
 
