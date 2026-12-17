@@ -1,0 +1,146 @@
+import { aliasKeys, linkIndex } from "../../lib/linkedRail";
+import type { WorkspaceMeta } from "../../lib/tcserver/types";
+
+export type CodeKey = `code:${string}`;
+export type JobKey = `job:${string}`;
+export type WorkspaceKey = CodeKey | JobKey | "chats" | "workChats";
+export type MemberRef = { host: string; workspaceId: string };
+
+export type Computers = {
+  /** Window environment IDs, as used by workspaceStore and workSwitch.hosts(). */
+  primary: string;
+  box: string | null;
+  ownOrder: readonly string[];
+  workOn: ReadonlySet<string>;
+  /** An open connection. A remembered switch alone cannot serve a page. */
+  reachable: ReadonlySet<string>;
+  /** Window ID → wire ID, in particular for "local" and "web". */
+  hostIds?: ReadonlyMap<string, string>;
+};
+
+export type GroupInput = Computers & {
+  workspaces: readonly WorkspaceMeta[];
+  sectors?: readonly { key: string; label: string }[];
+};
+
+type Group = {
+  label: string;
+  copies: readonly WorkspaceMeta[];
+};
+export type CodeGroup = Group & {
+  kind: "code";
+  key: CodeKey;
+  leader: WorkspaceMeta;
+  path: string;
+};
+export type JobGroup = Group & {
+  kind: "job";
+  key: JobKey;
+  home: WorkspaceMeta | null;
+};
+export type WorkspaceGroup = CodeGroup | JobGroup;
+
+const singleCodeKey = (host: string, id: string): CodeKey => `code:${host}:${id}`;
+const codeKey = (row: WorkspaceMeta, host: string): CodeKey =>
+  row.linkId ? `code:${row.linkId}` : singleCodeKey(host, row.id);
+const jobKey = (row: WorkspaceMeta, host: string): JobKey =>
+  row.sector ? `job:${row.sector}` : `job:${host}:${row.id}`;
+
+export function workspaceKey(row: WorkspaceMeta, host = row.environmentId): CodeKey | JobKey {
+  if (row.kind === "work") return jobKey(row, host);
+  return codeKey(row, host);
+}
+
+export function jobHome(copies: readonly WorkspaceMeta[], computers: Computers): WorkspaceMeta | null {
+  const { box, primary, ownOrder, workOn, reachable } = computers;
+  for (const env of [box, primary, ...ownOrder]) {
+    if (env === null || !workOn.has(env) || !reachable.has(env)) continue;
+    const copy = copies.find((w) => w.kind === "work" && w.environmentId === env);
+    if (copy) return copy;
+  }
+  return null;
+}
+
+const memberId = ({ host, workspaceId }: MemberRef): string => JSON.stringify([host, workspaceId]);
+
+/** Scope native ids for the rail, which indexes by bare id. Reserve each
+ * stamp for the oldest copy per computer even before a second one arrives. */
+function codeRail(rows: readonly WorkspaceMeta[], primary: string) {
+  const idOf = (w: WorkspaceMeta): string => JSON.stringify([w.id, w.environmentId]);
+  const slot = (w: WorkspaceMeta): string => JSON.stringify([w.environmentId, w.linkId]);
+  const code = rows.filter((w) => w.kind !== "work");
+  const oldest = new Map<string, WorkspaceMeta>();
+  for (const w of code) {
+    if (!w.linkId) continue;
+    const prev = oldest.get(slot(w));
+    if (!prev || w.createdAt < prev.createdAt || (w.createdAt === prev.createdAt && w.id < prev.id)) {
+      oldest.set(slot(w), w);
+    }
+  }
+  const original = new Map(code.map((w) => [idOf(w), w]));
+  const rail = code.map((w) => ({
+    ...w, id: idOf(w), linkId: oldest.get(slot(w)) === w ? w.linkId : null,
+  }));
+  const { copies } = linkIndex(rail, primary);
+  const aliases = aliasKeys(rail, primary);
+  return (w: WorkspaceMeta, host: string): CodeGroup => {
+    const id = idOf(w);
+    const leader = original.get(aliases.workspaceId(id))!;
+    return {
+      kind: "code",
+      key: oldest.get(slot(w)) === w ? codeKey(w, host) : singleCodeKey(host, w.id),
+      label: leader.name,
+      leader,
+      path: leader.path,
+      copies: copies.get(id)?.map((copy) => original.get(copy.id)!) ?? [w],
+    };
+  };
+}
+
+export type WorkspaceGroups = {
+  groups: ReadonlyMap<CodeKey | JobKey, WorkspaceGroup>;
+  moves: ReadonlyMap<WorkspaceKey, CodeKey>;
+  groupFor(ref: MemberRef): WorkspaceGroup | undefined;
+};
+
+export function workspaceGroups(input: GroupInput): WorkspaceGroups {
+  const { workspaces, primary, hostIds, sectors } = input;
+  const hostOf = (w: WorkspaceMeta): string => hostIds?.get(w.environmentId) ?? w.environmentId;
+  const codeGroup = codeRail(workspaces, primary);
+  const jobs = new Map<JobKey, WorkspaceMeta[]>();
+  const groups = new Map<CodeKey | JobKey, WorkspaceGroup>();
+  const byMember = new Map<string, WorkspaceGroup>();
+  const moves = new Map<WorkspaceKey, CodeKey>();
+  for (const w of workspaces) {
+    const host = hostOf(w);
+    if (w.kind === "work") {
+      const key = jobKey(w, host);
+      const copies = jobs.get(key) ?? [];
+      copies.push(w);
+      jobs.set(key, copies);
+      continue;
+    }
+    if (byMember.has(memberId({ host, workspaceId: w.id }))) continue;
+    const group = codeGroup(w, host);
+    groups.set(group.key, group);
+    for (const copy of group.copies) {
+      const host = hostOf(copy);
+      byMember.set(memberId({ host, workspaceId: copy.id }), group);
+      const solo = singleCodeKey(host, copy.id);
+      if (group.key !== solo) {
+        moves.set(solo, group.key);
+        // A window may have saved a place before hello named this computer.
+        if (host !== copy.environmentId) moves.set(singleCodeKey(copy.environmentId, copy.id), group.key);
+      }
+    }
+  }
+  for (const [key, copies] of jobs) {
+    const home = jobHome(copies, input);
+    const row = home ?? copies[0];
+    const label = sectors?.find((s) => s.key === row.sector)?.label ?? row.name;
+    const group: JobGroup = { kind: "job", key, label, copies, home };
+    groups.set(key, group);
+    for (const w of copies) byMember.set(memberId({ host: hostOf(w), workspaceId: w.id }), group);
+  }
+  return { groups, moves, groupFor: (ref: MemberRef) => byMember.get(memberId(ref)) };
+}
