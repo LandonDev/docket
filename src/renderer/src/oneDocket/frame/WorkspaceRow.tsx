@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, MessageMultiple, Minus } from "../../chrome/icons";
+import { ChevronDown, ChevronLeft, ChevronRight, MessageMultiple, Minus, PanelLeft, PanelRight } from "../../chrome/icons";
 import { RowsMenu, type MenuRow, type RowsMenuProps } from "../../chrome/menuRows";
 import { WorkspaceGlyph, workspaceLook } from "../../chrome/WorkspaceGlyph";
 import { Tip, useTruncated } from "../../components/tip";
@@ -288,10 +288,10 @@ export function WorkspaceRow({
     const actions: MenuRow[] = tab.fromMore ? [{ kind: "label", label: row.label }] : [];
     if (!readOnly && ids.length > 1) {
       actions.push(
-        { kind: "item", id: "first", label: "Move to start", disabled: index === 0 },
+        { kind: "item", id: "first", label: "Move to start", icon: PanelLeft, disabled: index === 0 },
         { kind: "item", id: "left", label: "Move left", icon: ChevronLeft, disabled: index === 0 },
         { kind: "item", id: "right", label: "Move right", icon: ChevronRight, disabled: index === ids.length - 1 },
-        { kind: "item", id: "last", label: "Move to end", disabled: index === ids.length - 1 },
+        { kind: "item", id: "last", label: "Move to end", icon: PanelRight, disabled: index === ids.length - 1 },
         { kind: "sep" },
       );
     }

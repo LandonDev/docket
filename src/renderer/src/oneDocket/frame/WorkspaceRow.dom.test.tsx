@@ -205,7 +205,7 @@ it("omits More when every tab fits and omits the heading on a visible tab", asyn
   fireEvent.contextMenu(screen.getByRole("button", { name: "First" }));
   const menu = await screen.findByRole("menu");
   expect(menu.textContent).not.toContain("First");
-  expect(menu.querySelector('[data-menu-row="hide"] svg')).toBeTruthy();
+  for (const item of menu.querySelectorAll("[data-menu-row]")) expect(item.querySelector("svg")).toBeTruthy();
 });
 
 it("omits Add on an owner’s repo when no job is writable", async () => {
