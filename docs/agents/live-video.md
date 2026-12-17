@@ -1665,6 +1665,47 @@ stream whose SPS says nothing of reordering (0 out of 6 until `flush()`, at
 three seconds after `video.open` is ended the same way, with `error`: the
 app's viewer opens its socket as soon as `video.open` answers.
 
+### A whole screen, on the Mac
+
+`bun run script:e2e-video-viewer -- --screen`: a Mac's whole screen through
+the box to the viewer's worker, watch only. The box and the Mac are two
+hosts in one process, as `screen.test.ts` has them, with the real
+tc-computer in place of the fake service (scripts/lib/screenRig.ts): the
+Mac's `ScreenVideo`, `ScreenDrive` and `VideoPublisher`, and the box's
+`RemoteAuth` on a database of its own, relay, `VideoPublishing` and
+`ScreenWheel`. A key named "MacBook Pro" asks `video.open { threadId: key,
+computer: key, maxEdge: 1920 }`. The worker plays in the same Electron
+window, never shown: a window on screen, even a see-through one, puts each
+frame it draws back into the screen it captures, and the stream never rests
+(69 frames a second with nothing moving). A stage window covers the main
+display above every other window, square and 40 points past each edge, so
+the screen moves only when the proof moves it: a bar a step each refresh,
+then no frame asked at all. The run posts no input; the wheel refuses a Take
+over. It keeps the idle gate, since the stage covers his screen.
+
+2026-12-17, Mac17,11, the built-in display at 120 Hz (1800×1182 points),
+load 4 to 6; runs 5 and 6, the same each time:
+
+| | Rule | Run 5 | Run 6 |
+|---|---|---|---|
+| `video.open` to the worker's first draw | a first frame | 297 ms | 296 ms |
+| The picture | long edge at most 1,920 | 1920×1260 | 1920×1260 |
+| The box's stream, the Mac's sign | `watch`, group `screen:<envId>`; `screen: true`, not driving | yes | yes |
+| Drawn while the stage moves, 10 s | 30 a second | 108.1 (the service sent 108.1) | 108.5 (sent 108.6) |
+| Still, 10 s after 2 s to settle | 8 seconds with no frame | 8 of 10: 39 frames, a burst of 35 over 291 ms at 0.9 s and 4 at 1.4 s | 8 of 10: 38 frames, 34 over 288 ms at 0.9 s and 4 at 1.4 s |
+| His Stop on the Mac | `closed` 4100 at the viewer | 3 ms later | 3 ms later |
+
+Two findings. The service drops a picture with the same pixels as the last
+only after a rest of 150 ms (`sharpenAfterMs`); samples that come closer
+together are all sent, changed or not, so the still screen is silent only
+because macOS sends no sample. And each still phase has one burst, about
+2.9 s after the bar stops, on the same schedule each run; its source is not
+found (the stage's own page after its motion ends is the first suspect; a
+run without `will-change` on the bar was cut short when he came back).
+Before the stage was squared, his windows showed past its rounded corners
+and a strip at the right edge, and their motion kept it at 36 frames.
+macOS's screen recording dot sits above every window and is in the picture.
+
 ## What is unproven
 
 Each layer has its own proof above. These joints have none yet, and each
@@ -1696,12 +1737,15 @@ is first seen in the owner's own use:
   Mac reached through the box. The failed re-read line in the browser item
   was built after the proof's shots and is covered by its model's test
   alone.
-- **A Mac's whole screen driven for real.** The leg is proven between two
-  hosts in one process with the fake service (`screen.test.ts`), the Swift
-  side by its tests, and the capture alone on the owner's Mac. The desktop's
-  tile is proven to ask for it (`computerVideo.screen.dom.test.tsx`, over a
-  fake link). No input was posted on a real Mac, and no screen has crossed
-  the real box to a real window.
+- **A Mac's whole screen driven for real.** Watching is proven on a real
+  Mac: the real capture through the box's and the Mac's host code, in one
+  process, to the viewer's own worker (`e2e-video-viewer.ts --screen`). The
+  Take over leg is proven between two hosts with the fake service
+  (`screen.test.ts`) and the Swift side by its tests. The desktop's tile is
+  proven to ask for it (`computerVideo.screen.dom.test.tsx`, over a fake
+  link). No input was posted on a real Mac, no screen has crossed the real
+  box or a real link between two machines, and no window of the app has
+  drawn one.
 - **Screen Recording turned off while a stream plays.** A stream that
   starts with the grant off is refused with `permission`. Whether macOS
   stops a running capture with the code the service reads as `permission`
@@ -1780,7 +1824,9 @@ is first seen in the owner's own use:
   stopped faces in `lib/video/streams.test.ts`; `screenRefusedWords` in
   `src/shared/video/screen.test.ts`; Show screen in
   `ComputerMenu.dom.test.tsx`, ⌘ on a Mac's screen in `videoInput.test.ts`;
-  the Mac's `ScreenInputTests` and `ScreenServiceTests`
+  the Mac's `ScreenInputTests` and `ScreenServiceTests`;
+  `scripts/lib/screenQuiet.test.ts`, the `--screen` proof's measure of a
+  still screen (quiet seconds and bursts)
 - `src/main/server/video/relay.test.ts`: the relay and the RPC, with fakes;
   the stream his last input came on, `accepts`, and `video.size`'s gate
 - `src/main/server/video/video.server.test.ts`: two real servers, one with no

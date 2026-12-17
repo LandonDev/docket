@@ -78,7 +78,7 @@ export async function startVideoRig(opts: { root: string; work: string; trace: s
   const sessions = new ComputerSessions({
     service,
     registry: { get: () => null, requestApproval: async () => true, awayFor: () => false },
-    store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)) },
+    store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)), settingsWithPrefix: (p) => new Map([...settings].filter(([k]) => k.startsWith(p))) },
     dataDir: join(work, 'data'),
     landing: (id) => join(work, 'landing', id),
     resolveApp: (q) => (q.toLowerCase() === PROBE_APP_NAME.toLowerCase() ? { pid: probePid } : null),
