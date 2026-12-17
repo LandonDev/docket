@@ -213,4 +213,20 @@ describe("the pop-out, live", () => {
     expect(back).toHaveBeenCalledWith({ host: "box", threadId: "t1" });
     expect(popOutTarget()).toBeNull();
   });
+
+  it("finds a whole screen by its key, and Back to the page hands the page that key, with no Stop watching of its own", async () => {
+    const { screenTile } = await import("../../../lib/screens");
+    h.tile = screenTile("env_mini", "Mac mini", { sharp: {}, driving: {} });
+    const child = childWindow();
+    vi.spyOn(window, "open").mockReturnValue(child.w);
+    const back = vi.fn();
+    render(<PopOut onBack={back} />);
+    act(() => openPopOut({ host: "env_mini", threadId: "screen:env_mini", name: "Live view of Mac mini" }));
+    expect(h.streams.at(-1)).toEqual({ key: "screen:env_mini", run: true });
+    const body = within(child.doc.body);
+    expect(body.queryByRole("button", { name: "Stop watching" })).toBeNull();
+    fireEvent.click(body.getByRole("button", { name: "Back to the page" }));
+    expect(back).toHaveBeenCalledWith({ host: "env_mini", threadId: "screen:env_mini" });
+  });
 });
+

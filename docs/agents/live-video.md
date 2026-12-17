@@ -923,11 +923,20 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   is ⌘ (`drivenScreen` `mac`, `macKeyDown`): in the window ⌘C, ⌘X, ⌘A, ⌘Z
   and ⌘V cross as ⌘ chords, in full screen every chord but the Mac's own.
   ⌘V pastes the far Mac's own clipboard; his text is not carried.
-- **Hand back.** The box lets go first (every key and button he holds goes
+- **Hand back.** Picking another row in Screens hands it back 1.5 s later
+  (`HAND_BACK_AFTER_MS`): the stage alone holds his drive (`Stage`'s
+  `useDriveHold`, surfaces/ComputersView.tsx), and a pick back within the
+  moment keeps it. The box lets go first (every key and button he holds goes
   up), then tells the Mac. The Take over also ends with the switch turned
   off, his Stop on the Mac, and five seconds after the last screen stream
   goes (`SCREEN_DRIVE_GRACE_MS`), so a window that closed never leaves the Mac
-  driven. While it holds the Mac says he is not at it (`here` false), since
+  driven. A screen has no host row that says who drives it, so the window
+  keeps it (`setScreenDriving`) and drops it when the Take over ends
+  elsewhere: when the screen's stream ends (his Stop there closes it with
+  `ended`), and when a stream asked with `drive` opens only to watch, which
+  `video.open`'s answer says (`drive: false`, sent only to an ask with
+  `drive`; lib/video/streams.ts `dropScreenDrive`). Then the bar's "You are
+  driving" goes and Take over is back. While it holds the Mac says he is not at it (`here` false), since
   the picture's input is his from elsewhere.
 - **No picture to give way to.** A screen never runs the 4 fps preview
   (`useLiveStream` asks it for nothing on a screen key). A refused

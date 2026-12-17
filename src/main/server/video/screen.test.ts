@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import type { Principal } from '@shared/capabilities'
-import type { VideoOpenAnswer } from '@shared/contract-video'
+import { VIDEO_CLOSE, type VideoOpenAnswer } from '@shared/contract-video'
 import { VIDEO_PUBLISH_PATH, type VideoPublishArgs } from '@shared/contract-videopublish'
 import { encodeAck, encodeInput, parseFrame, parseInput, type Frame } from '@shared/video/nsl1'
 import { screenDriveRefusal } from '@shared/video/screen'
@@ -221,6 +221,32 @@ describe('a whole screen across a link', () => {
     r.mac.remote = true
     const again = await r.open({ drive: true })
     expect(again.ok && r.relay.list().at(-1)!.scope).toBe('watch')
+  })
+})
+
+describe('his Stop on the watched computer', () => {
+  it("ends the viewer's stream with `ended` and his Take over, and the next drive ask is told it watches", async () => {
+    const r = await hosts()
+    await r.takeOver()
+    const answer = await r.open({ drive: true })
+    if (!answer.ok) throw new Error(`refused: ${answer.reason}`)
+    // a viewer that asked to drive hears that it does (contract-video.ts `drive`)
+    expect(answer.drive).toBe(true)
+    const viewer = r.watch(answer)
+    await until(() => viewer.frames.length > 0)
+    let closed: number | null = null
+    viewer.ws.on('close', (code) => void (closed = code))
+    // his Stop on the sign there
+    r.publisher.stop()
+    await until(() => closed !== null)
+    expect(closed).toBe(VIDEO_CLOSE.ended)
+    expect(r.drive.driving()).toBe(false)
+    // the window asks again to drive: the box hears no drive from the Mac and says the stream only watches
+    const again = await r.open({ drive: true })
+    expect(again).toMatchObject({ ok: true, drive: false })
+    // a watch ask is not told either way
+    const watch = await r.open()
+    expect(watch.ok && 'drive' in watch).toBe(false)
   })
 })
 

@@ -201,7 +201,8 @@ export class VideoRpc {
       this.origin.set(stream, source)
       opening.opened?.(stream)
       const { ticket } = this.auth.mintStreamTicket({ stream, scope: opening.scope, holder })
-      return { ok: true, stream, ticket, width: opening.width, height: opening.height, fps: opening.fps }
+      // a viewer that asked to drive learns whether it does: a whole screen's Take over may have ended on that computer
+      return { ok: true, stream, ticket, width: opening.width, height: opening.height, fps: opening.fps, ...(ask.drive ? { drive: opening.scope === 'drive' } : {}) }
     }
     return { ok: false, reason: 'unsupported' }
   }

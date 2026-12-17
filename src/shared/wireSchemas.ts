@@ -1521,6 +1521,7 @@ export const VideoOpenWireSchema = z.object({
   width: z.number().int().optional(),
   height: z.number().int().optional(),
   fps: z.number().int().optional(),
+  drive: z.boolean().optional(),
   reason: z.enum(VIDEO_REFUSALS).optional()
 })
 /** `computer.sessions`: this host's service and every thread being driven on it, as the `computer` push carries them. */

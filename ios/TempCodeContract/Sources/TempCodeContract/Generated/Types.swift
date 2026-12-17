@@ -16299,15 +16299,17 @@ public struct VideoOpenAnswer: Codable, Hashable, Sendable {
     public let width: Int?
     public let height: Int?
     public let fps: Int?
+    public let drive: Bool?
     public let reason: Reason?
 
-    public init(ok: Bool, stream: String? = nil, ticket: String? = nil, width: Int? = nil, height: Int? = nil, fps: Int? = nil, reason: Reason? = nil) {
+    public init(ok: Bool, stream: String? = nil, ticket: String? = nil, width: Int? = nil, height: Int? = nil, fps: Int? = nil, drive: Bool? = nil, reason: Reason? = nil) {
         self.ok = ok
         self.stream = stream
         self.ticket = ticket
         self.width = width
         self.height = height
         self.fps = fps
+        self.drive = drive
         self.reason = reason
     }
 }

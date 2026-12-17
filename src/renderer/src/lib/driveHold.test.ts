@@ -46,4 +46,21 @@ describe("the places that hold his drive", () => {
     vi.advanceTimersByTime(HAND_BACK_AFTER_MS);
     expect(back).toHaveBeenCalledTimes(1);
   });
+
+  it("hand a screen back after the moment when he picks another computer in Screens, and keep it when he picks it back within it", () => {
+    const mini = vi.fn(async () => undefined);
+    // the stage held Mac mini's drive; his pick of another row unmounts it
+    const stage = holdDrive("env_mini\nscreen:env_mini", mini);
+    stage(true);
+    vi.advanceTimersByTime(HAND_BACK_AFTER_MS - 1);
+    expect(mini).not.toHaveBeenCalled();
+    // picked back within the moment: the drive is kept
+    const again = holdDrive("env_mini\nscreen:env_mini", mini);
+    vi.advanceTimersByTime(HAND_BACK_AFTER_MS * 2);
+    expect(mini).not.toHaveBeenCalled();
+    // picked away for good: handed back once
+    again(true);
+    vi.advanceTimersByTime(HAND_BACK_AFTER_MS);
+    expect(mini).toHaveBeenCalledTimes(1);
+  });
 });

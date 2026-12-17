@@ -6,7 +6,7 @@ import { OverlayNav } from "../chrome/TitleBar";
 import { WindowControls } from "../chrome/WindowControls";
 import { useDocumentVisible } from "../hooks/paneVisibility";
 import { cn } from "../lib/cn";
-import { driveName, handBack, screenRows, tileKey, tileScreen, viewKey, type ComputerTile, type ScreenGroup } from "../lib/computers";
+import { driveName, findComputer, handBack, screenRows, tileKey, tileScreen, viewKey, type ComputerTile, type ScreenGroup } from "../lib/computers";
 import { useComputers } from "../lib/computerTiles";
 import { registry } from "../lib/connection/registry";
 import { useHostHeld } from "../lib/connection/degraded";
@@ -510,13 +510,16 @@ export function ComputersPage({ tiles, groups: given, onOpenSession, pictureOf, 
   }, []);
   const tileOf = new Map(tiles.map((tile) => [tileKey(tile, tiles), tile] as const));
   const rows = groups.flatMap((g) => g.rows).filter((r) => tileOf.has(r.key));
-  // back from the pop-out: that computer has the stage, as his pick
+  // back from the pop-out: that computer has the stage, as his pick, found by its key as full screen and the pop-out
+  // find it (a whole screen's and the VM's by their own names)
   const asked = useStageRequest();
   useEffect(() => {
     if (!asked) return;
-    const found = tiles.find((tile) => tile.entry.host === asked.host && (tile.entry.row.threadId === asked.threadId || tile.pane === asked.threadId || tile.computer === asked.threadId));
+    const found = findComputer(tiles, asked.host, asked.threadId, asked.threadId);
     takeStageRequest();
-    if (found) setPick(tileKey(found, tiles));
+    if (!found) return;
+    setPick(tileKey(found, tiles));
+    pickRow(tileKey(found, tiles));
   }, [asked, tiles]);
   const loading = state.kind === "reading";
   const front = stageOf(rows, { pick, kept, remembered, opened: opening, late });

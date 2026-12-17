@@ -1644,7 +1644,9 @@ place, opened by a key many times a day: no motion on open or close.
   - **A whole screen's presses**: Sharper (a `Toggle`, 2,560 pixels in
     place of 1,920; it gives way under 640px), Take over (none while the Mac
     is locked; the Mac may refuse while he is using it, its words the
-    toast's), and Stop watching, a quiet icon button with an ✕, in Stop's
+    toast's; while he drives, Hand back alone; a Take over that ended on that
+    computer, his Stop there or its switch, takes "You are driving" away
+    here too), and Stop watching, a quiet icon button with an ✕, in Stop's
     place: nothing runs on it to stop. It clears his pick, so the stage says
     "Pick a computer" and the stream closes. The pop-out and full screen
     have their own way out and no Stop watching.
@@ -1663,7 +1665,8 @@ place, opened by a key many times a day: no motion on open or close.
   leave chord: Hand back wears it. While he drives, Escape is the
   computer's key and never closes the page. Leaving the page with nothing
   else of his showing that computer hands it back by itself 1.5 seconds
-  later (lib/driveHold.ts).
+  later (lib/driveHold.ts); so does picking another row in Screens, unless
+  he picks it back within the moment.
 - **The stage.** One computer has the page (`ComputersPage`, the layout
   in `lib/stageLayout.ts`). Its picture has all the room under the bar,
   16px in, and sits in the middle of it both ways, in its own shape

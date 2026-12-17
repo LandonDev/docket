@@ -11,13 +11,16 @@ import fixtures from "./ComputersView.fixtures";
 import type { BarReading } from "./threads/computer/ComputerBar";
 import { tile } from "./threads/computer/FullWindow.fixtures";
 import { restingVmTiles } from "../lib/winvmWake";
-import { pickScreen, resetScreens, screenRowKey, screenTile, screensStore } from "../lib/screens";
+import { HAND_BACK_AFTER_MS } from "../lib/driveHold";
+import { pickScreen, resetScreens, screenRowKey, screenTile, screensStore, setScreenDriving } from "../lib/screens";
 import { tileKey } from "../lib/computers";
 import { hostState, type HostLink, type HostState } from "@shared/hostState";
 import { shellStore } from "../stores/shell";
 
 const h = vi.hoisted(() => ({
   tiles: [] as ComputerTile[],
+  // whole screens drawn from the window's own stage record, as lib/computerTiles.ts draws them: env → name
+  screens: {} as Record<string, string>,
   // the computers Screens lists (lib/screenMachines.ts), and every computer's state in his order
   machines: [] as string[],
   hosts: [] as HostState[],
@@ -33,7 +36,17 @@ const h = vi.hoisted(() => ({
 }));
 const lock = vi.hoisted(() => ({ locked: false }));
 vi.mock("../lib/screens", async (original) => ({ ...(await original<typeof import("../lib/screens")>()), useScreenLocked: (env: string) => !!env && lock.locked }));
-vi.mock("../lib/computerTiles", async (original) => ({ ...(await original<typeof import("../lib/computerTiles")>()), useComputers: () => h.tiles }));
+vi.mock("../lib/computerTiles", async (original) => {
+  const screens = await import("../lib/screens");
+  return {
+    ...(await original<typeof import("../lib/computerTiles")>()),
+    useComputers: () => {
+      const state = screens.useScreensState();
+      const shown = Object.entries(h.screens);
+      return shown.length ? [...h.tiles, ...shown.map(([env, name]) => screens.screenTile(env, name, state))] : h.tiles;
+    },
+  };
+});
 vi.mock("../lib/screenMachines", async (original) => ({ ...(await original<typeof import("../lib/screenMachines")>()), useScreenMachines: () => h.machines }));
 vi.mock("../lib/hostState", async (original) => ({ ...(await original<typeof import("../lib/hostState")>()), useHostStates: () => h.hosts, useHostState: (id: string | null | undefined) => h.hosts.find((x) => x.id === id) ?? null }));
 vi.mock("../lib/computerSessions", async (original) => ({ ...(await original<typeof import("../lib/computerSessions")>()), previewContext: () => ({ desktop: h.desktop, localId: null }) }));
@@ -68,6 +81,7 @@ vi.mock("../chrome/TitleBar", () => ({ OverlayNav: () => null }));
 
 beforeEach(() => {
   h.tiles = [];
+  h.screens = {};
   h.machines = [];
   h.hosts = [];
   h.open.clear();
@@ -760,6 +774,65 @@ describe("the Windows VM as his remembered pick", () => {
     expect(screen.getByText(PICK_A_COMPUTER)).not.toBeNull();
     view.rerender(page([mini, ...vmRow]));
     expect(document.querySelector("[data-stage]")).toBeNull();
+  });
+});
+
+describe("a whole screen he drives", () => {
+  /** Mac mini and the MacBook Pro listed, Mac mini on the stage, as his remembered pick. */
+  function two() {
+    h.screens = { env_mini: "Mac mini", env_pro: "MacBook Pro 16" };
+    h.machines = ["env_mini", "env_pro"];
+    h.hosts = [hostState({ id: "env_mini", name: "Mac mini" }), hostState({ id: "env_pro", name: "MacBook Pro 16" })];
+    pickScreen("env_mini");
+  }
+  const page = () => <ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />;
+
+  it("is handed back 1.5 s after he picks another computer, and the stage he moved to holds nothing of it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const calls: { method: string; params: unknown }[] = [];
+      vi.spyOn(registry, "link").mockReturnValue({ request: async (method: string, params: unknown) => void calls.push({ method, params }) } as never);
+      two();
+      setScreenDriving("env_mini", true);
+      render(page());
+      expect(within(bar()).getByText("You are driving")).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "MacBook Pro 16" }));
+      expect(document.querySelector("[data-stage]")!.getAttribute("aria-label")).toBe("MacBook Pro 16");
+      await act(async () => void vi.advanceTimersByTime(HAND_BACK_AFTER_MS - 1));
+      expect(calls).toEqual([]);
+      await act(async () => void vi.advanceTimersByTime(1));
+      expect(calls).toEqual([{ method: "computer.drive", params: { computer: "screen:env_mini", driver: "agent" } }]);
+      expect(screensStore.getState().driving).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops saying You are driving once the window hears his Take over ended there (lib/video/streams.ts)", () => {
+    two();
+    setScreenDriving("env_mini", true);
+    render(page());
+    expect(within(bar()).getByText("You are driving")).not.toBeNull();
+    expect(within(bar()).getByRole("button", { name: "Hand back" })).not.toBeNull();
+    // his Stop on that Mac ended the stream: the stream store drops the drive, and the bar follows
+    act(() => setScreenDriving("env_mini", false));
+    expect(within(bar()).queryByText("You are driving")).toBeNull();
+    expect(within(bar()).getByRole("button", { name: "Take over" })).not.toBeNull();
+  });
+
+  it("comes back from the pop-out to the stage by its key, as his pick, and full screen takes it by the same key", () => {
+    two();
+    pickScreen("env_pro");
+    requestStage({ host: "env_mini", threadId: "screen:env_mini" });
+    render(page());
+    expect(document.querySelector("[data-stage]")!.getAttribute("aria-label")).toBe("Mac mini");
+    expect(screensStore.getState().pick).toBe(screenRowKey("env_mini"));
+    fireEvent.click(within(bar()).getByRole("button", { name: "Pop out" }));
+    expect(popOutTarget()).toMatchObject({ host: "env_mini", threadId: "screen:env_mini" });
+    act(() => closePopOut());
+    toggleFullScreen();
+    expect(fullWindowTarget()).toEqual({ host: "env_mini", threadId: "screen:env_mini", name: "Live view of Mac mini" });
+    closeFullWindow();
   });
 });
 

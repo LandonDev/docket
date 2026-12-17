@@ -708,6 +708,37 @@ describe("the window's streams", () => {
     expect(r.posted.at(-1)).toMatchObject({ t: "open", stream: 2 });
   });
 
+  it("stops saying he drives a whole screen when its stream ends, or opens to watch after asking to drive", async () => {
+    const { resetScreens, screensStore, setScreenDriving } = await import("../screens");
+    resetScreens();
+    // he drives it from here; the computer opened it to watch: his Take over ended there (his Stop, its switch)
+    setScreenDriving("env_mini", true);
+    const watch = rig([{ ok: true, stream: "w1", ticket: "t", width: 1920, height: 1200, fps: 60, drive: false }]);
+    const a = watch.streams.acquire("env_mini", "screen:env_mini", drive);
+    await settle();
+    expect(screensStore.getState().driving).toEqual({});
+    a.release();
+    // an older host says nothing of it: who drives is left as it was
+    setScreenDriving("env_mini", true);
+    const old = rig();
+    const b = old.streams.acquire("env_mini", "screen:env_mini", drive);
+    await settle();
+    expect(screensStore.getState().driving).toEqual({ env_mini: true });
+    // the stream ended there (his Stop on that Mac): he no longer drives it from here
+    old.say({ t: "closed", stream: 1, code: VIDEO_CLOSE.revoked });
+    expect(b.view().status).toBe("over");
+    expect(screensStore.getState().driving).toEqual({});
+    b.release();
+    // a window's stream ending touches no screen
+    setScreenDriving("env_mini", true);
+    const page = rig();
+    page.streams.acquire("box", "t1", drive);
+    await settle();
+    page.say({ t: "closed", stream: 1, code: VIDEO_CLOSE.revoked });
+    expect(screensStore.getState().driving).toEqual({ env_mini: true });
+    resetScreens();
+  });
+
   it("closes a whole screen as its last place goes, with no linger, yet keeps it through a place that asks again at once", async () => {
     const r = rig();
     const a = r.streams.acquire("env_mini", "screen:env_mini", { edge: 1920, take: true });

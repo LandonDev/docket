@@ -43,7 +43,9 @@ export const VideoOpenAnswerSchema = z.discriminatedUnion('ok', [
     ticket: z.string(),
     width: z.number().int().positive(),
     height: z.number().int().positive(),
-    fps: z.number().int().positive()
+    fps: z.number().int().positive(),
+    /** set when the ask had `drive`: whether the stream takes his input; false when his Take over ended elsewhere (a whole screen's, live-video.md "A whole screen") */
+    drive: z.boolean().optional()
   }),
   z.object({ ok: z.literal(false), reason: z.enum(VIDEO_REFUSALS) })
 ])

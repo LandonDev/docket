@@ -305,6 +305,20 @@ describe("the full window, live", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("takes a whole screen full screen by its key: its stream, its presses, and no Stop watching of its own", async () => {
+    const { screenTile } = await import("../../../lib/screens");
+    h.tile = screenTile("env_mini", "Mac mini", { sharp: {}, driving: {} });
+    render(<FullWindow onOpenSession={noop} />);
+    act(() => openFullWindow({ host: "env_mini", threadId: "screen:env_mini", name: "Live view of Mac mini" }));
+    expect(h.streams.at(-1)).toEqual({ key: "screen:env_mini", run: true });
+    const dialog = screen.getByRole("dialog", { name: "Live view of Mac mini" });
+    expect(within(dialog).getByText("Whole screen")).not.toBeNull();
+    // the bar rests away from the eye until called: its presses are there, hidden
+    expect(within(dialog).getByRole("button", { name: "Sharper", hidden: true })).not.toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Stop watching", hidden: true })).toBeNull();
+    act(() => closeFullWindow());
+  });
+
   it("leaves Escape to the page while the picture he drives holds the keyboard", () => {
     h.tile = tile({ driving: true, doing: null });
     render(

@@ -3,7 +3,7 @@ import type { CursorShape, InputEvent } from "@server/shared/video/nsl1";
 import { VIDEO_MIN_EDGE, type VideoCloseFace, type VideoCopyAnswer, type VideoRefusal, type VideoOpenAnswer, type VideoSizeAnswer, type VideoSizeParams } from "@server/shared/contract-video";
 import { SIZE_REST_MS, sizeAskDue } from "@server/shared/video/guestSize";
 import { registry } from "../connection/registry";
-import { screenAskEdge } from "../screens";
+import { screenAskEdge, setScreenDriving } from "../screens";
 import { screenEnvOf } from "@server/shared/video/screen";
 import type { GuestSizeAsk } from "../guestSize";
 import { afterClose, streamUrl, type FromWorker, type StreamReading, type ToWorker } from "./messages";
@@ -76,6 +76,12 @@ export const LINGER_MS = 1500;
  * the next microtask when only its size or drive changed), so three quick picks in Screens never hold three captures
  * and three signs (scripts/perf/budgets.ts P06); any other `LINGER_MS`.
  */
+/** A whole screen's key: this window no longer drives it (lib/screens.ts keeps who drives a screen, as no host row does). */
+function dropScreenDrive(key: string): void {
+  const env = screenEnvOf(key);
+  if (env) setScreenDriving(env, false);
+}
+
 export const lingerOf = (key: string): number => (screenEnvOf(key) ? 0 : LINGER_MS);
 
 export interface StreamLink {
@@ -382,6 +388,8 @@ export class VideoStreams {
     // a whole screen has no 4 fps picture and no kept one: where another stream would give way, it stopped, with Retry
     if (view.status === "over" && (view.face === "picture" || view.face === "kept") && screenEnvOf(entry.key)) view = { status: "over", face: "stopped", retry: true };
     entry.view = view;
+    // a whole screen's stream that ended (his Stop there, its switch off, the link gone) ends his drive of it from here
+    if (view.status === "over") dropScreenDrive(entry.key);
     if (view.status === "over" && entry.reading) this.setReading(entry, null);
     for (const fn of [...entry.listeners]) fn();
   }
@@ -444,6 +452,8 @@ export class VideoStreams {
         // a refusal gives way to the picture, which says what there is to say (Screen Recording off, no window); a whole
         // screen has none, so its reason is kept for the words (`screenRefusedWords`)
         if (!answer.ok) return this.set(entry, screenEnvOf(entry.key) ? { status: "over", face: "refused", reason: answer.reason } : { status: "over", face: "picture" });
+        // asked to drive, opened to watch: his Take over of that screen ended elsewhere, so this window stops saying he drives
+        if (want.drive && answer.drive === false) dropScreenDrive(entry.key);
         const drives = this.want(entry).drive;
         const drive = !!want.drive && !!drives;
         entry.opened = { stream: answer.stream, edge: want.edge, take: want.take, drive, long: Math.max(answer.width, answer.height), ready: false };
