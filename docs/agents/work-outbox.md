@@ -67,7 +67,15 @@ children can use the job’s automatic approval. An ordinary grant also
 requires the caller’s host to rule out a routine (`noRoutine`).
 A far start alone gives the thread no link to a repo. Even without a
 link, a row with `far_starter = 'project'` can move only if both
-computers support project threads.
+computers support `threads.projectMove`.
+
+A protected thread carries waiting host acts with their ids and payloads.
+The source locks them during the move. The receiver maps them to the local
+job and sets `press_only`. The move carries no grants, decisions or schedules.
+The source gives up the waiting rows when it records the move. If the move
+fails, the source keeps them and the receiver drops its hidden copy.
+A live, scheduled, failed or in-flight act must settle or be cancelled first.
+LifeOS keeps its drafts. Docket tells it which computer now has the thread.
 
 ## Only what leaves him
 

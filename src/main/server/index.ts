@@ -129,7 +129,7 @@ import { AwaySync } from './remote/awaySync'
 import { APPEARANCE_REFUSAL, AppearanceBook, AppearanceSync, writesAppearance } from './remote/appearanceSync'
 import { LAYOUT_REFUSED, mayReadLayout, WorkspaceLayoutBook, WorkspaceLayoutSync } from './remote/workspaceLayoutSync'
 import { SessionMover, handleSessionMove, onMovePeerPush, type MoveLink } from './remote/sessionMover'
-import { PROJECT_THREAD_FEATURE } from '@shared/moveFeature'
+import { PROJECT_MOVE_FEATURE } from '@shared/moveFeature'
 import { trustedWorkStarter } from './remote/workStarter'
 import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
 import { createAwayHistory } from './awayHistory'
@@ -1694,6 +1694,20 @@ export async function startServer(
   registerMoveModule(db, limitMoveModule())
   // The first message's rules his Stop left owed go with it too; an older host refuses by name (firstRulesMove.ts).
   registerMoveModule(db, firstRulesMoveModule())
+  // Only a bound owner route may carry a protected thread. The box checks
+  // both registrations again when it carries a move between two peers.
+  const projectMoves = (id: string): boolean => {
+    if (fenced() || selfKind() === 'given' || !hostLinks.offers(id, PROJECT_MOVE_FEATURE)) return false
+    if (hostLinks.via(id) === 'relay') {
+      const box = hostLinks.relayBox()
+      return !!box && hostLinks.offers(box, PROJECT_MOVE_FEATURE) && trustedPeer(box)
+    }
+    return trustedPeer(id)
+  }
+  const trustedPeer = (id: string) => trustedWorkStarter(id, peerCalls, kindOfRef?.(id) ?? null, key =>
+    deviceBindings.byKey(key)?.envId === id && deviceBindings.ownKey(key),
+    peers.get(id), () => givenHost.current() ? !!given?.isBox(id) : givesOn(id) && !!peers.get(id)?.build?.headless)
+  registry.projectMovePeer = id => ({ name: hostNameOf(id) ?? id, allowed: projectMoves(id), relay: hostLinks.via(id) === 'relay' })
   const sessionMover = new SessionMover({
     host: {
       db,
@@ -1711,10 +1725,9 @@ export async function startServer(
       claudeDir: claudeConfigDir,
       codexDir: codexHomeDir,
       forget: (ids) => store.forgetSessions(ids),
-      projectMoves: (id) => {
-        const link = peers.get(id)
-        return link?.connected ? !!link.features?.includes(PROJECT_THREAD_FEATURE) : peerCalls.online(id, PROJECT_THREAD_FEATURE)
-      },
+      projectMoves,
+      peerName: id => hostNameOf(id) ?? id,
+      projectSites: () => registry.projectSites,
       projectLink: (projectId) => registry.projectLinkFacts(projectId),
       ensureLinked: (args) => ensureLinked(linkedCopies, args)
     },
@@ -1962,9 +1975,7 @@ export async function startServer(
     environments: knownHosts,
     link: peerRequest,
     links: hostLinks,
-    trustWorkStarter: id => trustedWorkStarter(id, peerCalls, kindOfRef?.(id) ?? null, key =>
-      deviceBindings.byKey(key)?.envId === id && deviceBindings.ownKey(key),
-      peers.get(id), () => givenHost.current() ? !!given?.isBox(id) : givesOn(id) && !!peers.get(id)?.build?.headless),
+    trustWorkStarter: trustedPeer,
     pathMap: () => harnessSync.pathMap(),
     workRoot: () => workRoot(store).root,
     homes: peerHomes,
@@ -4404,9 +4415,9 @@ export async function startServer(
       // The listener's own fence, so a module that reaches a file through an id judges a remote key as the listener would.
       remoteFence: { roots: () => remoteRoots(), denied: () => [computerHistoryRoot], secret: isOwnerSecret },
       hostLive: (envId) => deviceBindings.mayRoute(envId),
-      fetchJobRepo: async (host, linkId) => {
+      fetchJobRepo: async (host, linkId, projectLink) => {
         // Fetch only the linked workspace from the computer named by the job.
-        const candidates = (await projectLinker.uncopied(host))?.projects.filter(p => p.workspaceLinkId === linkId)
+        const candidates = (await projectLinker.uncopied(host))?.projects.filter(p => p.workspaceLinkId === linkId && (!projectLink || projectLink === p.projectLinkId))
         const copy = candidates?.find(p => p.mode === 'local') ?? candidates?.[0]
         if (!copy?.workspaceGithubRepo) throw new Error('No linked checkout or GitHub repo is available on this computer.')
         const args = { ...copy, clone: true }

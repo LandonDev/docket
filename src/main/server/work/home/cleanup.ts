@@ -99,8 +99,10 @@ export class StandInCleanup {
     // Check synchronously after any network wait. Workspace deletion also
     // closes pending acts and cancels scheduled sends.
     if (this.deps.db.prepare(
-      'SELECT 1 FROM sessions WHERE workspace_id=? OR project_id IN (SELECT id FROM projects WHERE workspace_id=?) LIMIT 1'
-    ).get(row.id, row.id) || this.hasOpenActs(row.id)) return false
+      `SELECT 1 FROM sessions WHERE workspace_id=? OR project_id IN (SELECT id FROM projects WHERE workspace_id=?)
+       OR (moved_to IS NULL AND json_valid(link_from) AND json_extract(link_from,'$.workspaceId')=?
+           AND json_extract(link_from,'$.projectSector')=?) LIMIT 1`
+    ).get(row.id, row.id, row.id, row.sector ?? null) || this.hasOpenActs(row.id)) return false
     clearScratch(this.deps, row)
     const key = this.deps.addons?.byName(row.id, 'lifeos')
     this.deps.registry.retireStandIn(row.id)

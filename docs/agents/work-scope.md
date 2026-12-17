@@ -30,11 +30,13 @@ The third is "scope follows the parent". A thread a Work thread spawns or
 starts is a Work thread of the parent's own workspace (a Work Chat's is a
 Work Chat). A start across a link into a repo makes a marked code thread.
 
-**Where a project thread lives.** A repo-side project start needs a local
-job for `linkedJob`. A job-side [repo_open](workspace-links.md#a-job-opens-a-repo)
-also works from a stand-in when the box and job home confirm the link.
-Neither kind can move. `freezeForMove` refuses the tree. Export and import
-also refuse the job’s opened checkout and rows carrying its press rule.
+**Where a project thread lives.** A project thread can start on any of
+his own computers with the linked checkout or a way to fetch it. The box
+identifies the home. The home confirms the live link before the computer
+creates a stand-in. Both a repo-side thread and a Work thread after
+[repo_open](workspace-links.md#a-job-opens-a-repo) can
+[move](workspace-links.md#moving-a-project-thread) with their private tree.
+A given or managed computer cannot take one.
 
 **What the app enforces for [project threads](workspace-links.md#project-threads).**
 The local window or a remote key with `approve` can request a linked repo
@@ -42,7 +44,8 @@ with `scope: 'work'` and `fromJob`. A remote create that names a project
 parent or starter needs `approve` too. The host refuses a model or a
 thread’s local socket. A plain code parent or starter does not require
 Work to load. The project row keeps the mark and one job’s sector.
-`projectJob` checks the current link for tools, mentions and add-ons.
+`projectJob` identifies the pinned job for discovery. `JobRepos` asks the
+home for the current link on each Work tool call, add-on call and landing.
 Children keep the fence. A plan’s build must still match the job and link.
 The provider fence excludes Cursor, user MCP servers and plugins. Reviewers
 get no Work tools, token or LifeOS key. Held acts need his press regardless
@@ -220,8 +223,10 @@ all other peer files.
   probe. Without Work or an answer the thread stays. The manifest names
   each Work thread’s job in `workHomes`. The digest covers those entries,
   including the owner tag for a custom sector. `MoveImports.begin` uses the
-  destination’s Work row and folder for the sector. It rejects a branch or
-  code project link for that job. `workLandingRefusal` checks every Work
+  destination’s Work row and folder for the sector. Only a verified
+  `repo_open` ticket can carry a private branch alongside that folder.
+  On a move through the box both ends check the box and the far computer.
+  Import prepares the stand-in before it takes the thread. `workLandingRefusal` checks every Work
   thread in the tree against the landing job. A Work Chat cannot gain a
   job. Only two older rows that both lack sectors can match by folder.
 

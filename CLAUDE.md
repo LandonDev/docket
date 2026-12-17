@@ -418,6 +418,7 @@ Read the file a task touches before changing that subject.
   Work and project threads keep their birth fence on Claude Code, Codex, Muse and
   Antigravity. In a linked repo, `scope: 'work'` and `fromJob` request one job’s tools.
   A job thread can open a linked repo with `repo_open`. Each diff needs review.
+  Project moves need `threads.projectMove`, his own computers and a live home link.
   Each held project act needs his press. The rule follows children and messages
   on every computer ([work-scope.md](docs/agents/work-scope.md)).
   Use `ctx.held.create` for sends, posts, shares, bookings, submissions and edits to

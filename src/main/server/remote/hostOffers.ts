@@ -1,5 +1,5 @@
 import { PORTS_OFFER } from '@shared/contract-ports'
-import { MOVE_FEATURE, PROJECT_THREAD_FEATURE } from '@shared/moveFeature'
+import { MOVE_FEATURE, PROJECT_MOVE_FEATURE, PROJECT_THREAD_FEATURE } from '@shared/moveFeature'
 import { addonSignInOffers } from '../addons/signInPeer'
 import { hostDevicesOffers } from '../devices/hostDevices'
 import { videoOffers } from '../video/publisher'
@@ -21,5 +21,6 @@ export const hostOffers = (has: { addonSignIn: boolean; video: boolean }, platfo
   ...videoOffers(has.video),
   PORTS_OFFER,
   MOVE_FEATURE,
-  PROJECT_THREAD_FEATURE
+  PROJECT_THREAD_FEATURE,
+  PROJECT_MOVE_FEATURE
 ]

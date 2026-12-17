@@ -4,7 +4,7 @@ import { ClientRequestSchema, type ClientRequest } from '@shared/contract'
 import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, workAskArgs, type CrossHostCaller, type ThreadWork, type WorkCallResult, type WorkProbeResult } from '@shared/contract-crosshost'
 import type { MacBridgePolicy } from '@shared/contract-macbridge'
 import type { SessionMeta } from '@shared/events'
-import { filesPaneWorkspace, isPillarId, NotBuilt, PILLAR_MILESTONE, sessionScopeOf, workspaceKindOf, type HostId, type PillarId, type WorkScope } from '@shared/work'
+import { filesPaneWorkspace, isPillarId, NotBuilt, PILLAR_MILESTONE, projectPressRequired, sessionScopeOf, workspaceKindOf, type HostId, type PillarId, type WorkScope } from '@shared/work'
 import { HostLinks, type HostTransport } from '../remote/hostLinks'
 import type { LinkRequest } from '../remote/peerCalls'
 import { setMovingTo } from '../sessionMove'
@@ -108,7 +108,7 @@ export const oneLine = (err: unknown): string => {
 }
 
 /** What a move needs to know of the destination, in words when it would not keep the thread a Work thread. */
-export async function moveRefusal(ask: (work: Extract<ThreadWork, { kind: 'probe' }>) => Promise<WorkProbeResult>, home: ReturnType<typeof workHomeOf>, hostName: string): Promise<string | null> {
+export async function moveRefusal(ask: (work: Extract<ThreadWork, { kind: 'probe' }>) => Promise<WorkProbeResult>, home: ReturnType<typeof workHomeOf>, hostName: string, project = false): Promise<string | null> {
   let answer: WorkProbeResult
   try {
     answer = await ask({ kind: 'probe', ...home })
@@ -118,6 +118,7 @@ export async function moveRefusal(ask: (work: Extract<ThreadWork, { kind: 'probe
   }
   if (!answer?.work || typeof answer.work.enabled !== 'boolean') return `${hostName} runs a build from before Work; it would take the thread as a code thread.`
   if (!answer.work.enabled) return `Work is off on ${hostName}.`
+  if (project && answer.work.projectMove !== 1) return `Update Docket on ${hostName} and use one of your own computers.`
   if (!answer.work.home) return answer.work.why ? `${hostName}: ${answer.work.why}.` : `${hostName} has no Work workspace for this thread.`
   return null
 }
@@ -199,9 +200,11 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
   // A move: the destination says it keeps Work threads, or the thread stays (sessions.ts freezeForMove).
   deps.registry.workMove = {
     refusal: async (to, root) => {
-      const home = workHomeOfSession(facts, root)
+      const job = root.linkFrom?.projectSector ? await deps.registry.projectSites?.confirm(root) : undefined
+      const home = job ?? workHomeOfSession(facts, root)
       if (home === 'orphan') return 'it has no Work workspace on this host to match on the other'
-      return moveRefusal((work) => ask<WorkProbeResult>(to, callerOf(root), work), workHomeOf(home === 'chat' ? null : home), deps.peers?.get(to)?.env.name ?? to)
+      return moveRefusal((work) => ask<WorkProbeResult>(to, callerOf(root), work), workHomeOf(home === 'chat' ? null : home),
+        deps.registry.projectMovePeer?.(to)?.name ?? deps.peers?.get(to)?.env.name ?? to, projectPressRequired(root) || root.farStarter === 'project')
     },
     thaw: (ids) => setMovingTo(deps.db, ids, null, null)
   }

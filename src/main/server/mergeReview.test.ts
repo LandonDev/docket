@@ -2994,6 +2994,20 @@ describe('a marked thread lands only while it may: its access and its link, read
     reg.registry.checkOpenedRepo = vi.fn(async () => {})
   }
 
+  it('lands a project workspace chat from its private tree into the local linked checkout', async () => {
+    const { reviews, impl, merge } = markedSetup()
+    projectSide(impl, 'repo')
+    impl.projectId = null
+    impl.workspaceId = 'local-copy'
+    reg.registry.listWorkspaces = () => [{ id: 'local-copy', name: 'Copy', path: '/repo', git: true, createdAt: 0 }]
+    expect(await reviews.mergeBranch({ ...impl, agentType: 'reviewer' }, {})).toContain('cannot land')
+    const pending = reviews.mergeBranch(impl, { push: false })
+    await tick()
+    reviews.reportFindings(reg.reviewer()!, { findings: [] })
+    await pending
+    expect(merge.mock.calls[0]?.slice(0, 4)).toEqual(['/repo', `tc/link-${impl.id}`, 'master', false])
+  })
+
   it('checks the job repo again under the lock, and refuses even the assigned branch after unlink', async () => {
     const { reviews, impl, calls } = markedSetup()
     impl.scope = 'work'

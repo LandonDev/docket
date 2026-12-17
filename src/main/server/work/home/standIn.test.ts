@@ -1,3 +1,9 @@
+import { claimLanding, dropLanding, MoveExport, MoveImports, setMovingTo, tombstone, type MoveHost } from '../../sessionMove'
+import { prepareBranch } from '../../sessionMoveBranch'
+import { snapshot } from '../../remote/wipRefs'
+import { ensureMovedTable } from '../canvas/move'
+import { ensureCanvasTables } from '../canvas/store'
+import { HeldStore } from '../outbox/store'
 import { execFileSync } from 'node:child_process'
 import { loadClaudeSdk } from '../../claudeSdk'
 import { appToolsMcp, withWorkTools, setAppWork, setAppToolsRegistry, workBridgeRefusal, workScopeEnv } from '../../apptools'
@@ -85,6 +91,7 @@ function host(environmentId: string, route: HomeRoute) {
 let box: ReturnType<typeof host>
 let peer: typeof box
 const ask = vi.fn(async (method: string, request: StandInRequest) => {
+  if (method === 'work.home.list') return { homes: [{ ...job, home: 'box', name: 'Purdue' }], copies: [] }
   expect(method).toBe('work.standIn.ensure')
   return box.service.receive(request, by, 'peer')
 })
@@ -507,6 +514,50 @@ const localGit = (cwd: string, ...args: string[]) => execFileSync('git', [
   '-C', cwd, '-c', 'user.name=Test', '-c', 'user.email=owner@example.invalid', ...args
 ], { encoding: 'utf8' }).trim()
 
+it.each([true, false])('starts a project through its home and confirms calls after birth (checkout here %s)', async present => {
+  vi.stubEnv('HOME', root)
+  try {
+    const owner = box.store.listWorkspaces()[0]!
+    const linkId = 'wl_us6SyCKUcKhm'
+    const tree = join(root, 'code')
+    mkdirSync(tree)
+    localGit(tree, 'init', '-q', '-b', 'master')
+    localGit(tree, 'commit', '--allow-empty', '-qm', 'first')
+    const fetch = vi.fn(async () => (await peer.registry.createWorkspace(tree, 'Site', { linkId })).id)
+    const local = present ? await fetch() : 'home-repo'
+    fetch.mockClear()
+    peer.deps.fetchJobRepo = fetch
+    const request = { threadType: 'chat' as const, scope: 'work' as const,
+      fromJob: { host: 'box', workspaceId: owner.id }, workspaceId: local }
+    await expect(peer.registry.create(request, { eager: false })).rejects.toThrow(/confirm/)
+    expect(peer.registry.listWorkspaces().some(w => w.kind === 'work')).toBe(false)
+    const link = addLink(box.db, { workHost: 'box', workWorkspaceId: owner.id, workSector: job.sector,
+      workName: owner.name, codeHost: 'box', codeWorkspaceId: 'home-repo', codeName: 'Site', codeLinkId: linkId })
+    peer.route.ownHost = () => false
+    await expect(peer.registry.create(request, { eager: false })).rejects.toThrow()
+    peer.route.ownHost = () => true
+    const thread = await peer.registry.create(request, { eager: false })
+    const standIn = peer.registry.listWorkspaces().find(w => w.kind === 'work')!
+    expect(standIn.home).toBe('box')
+    // The thread's workspace_id belongs to the repo. The stamp keeps the stand-in alive.
+    await peer.service.cleanup.sweep(Date.now() + UNUSED_MS + 1)
+    expect(peer.registry.listWorkspaces().some(w => w.id === standIn.id)).toBe(true)
+    expect(thread.linkFrom).toEqual({ host: 'peer', workspaceId: standIn.id, by: 'thread', projectSector: 'purdue' })
+    expect(localGit(thread.cwd, 'branch', '--show-current')).toBe('tc/link-' + thread.id)
+    expect(fetch).toHaveBeenCalledTimes(present ? 0 : 1)
+    expect(peer.work.tools.of(thread)?.scope).toMatchObject({ workspaceId: standIn.id, sector: job.sector })
+    const list = () => peer.work.tools.call(thread, 'files_list', {}, new AbortController().signal)
+    await expect(list()).resolves.toHaveProperty('content')
+    await peer.registry.projectSites!.confirm(thread)
+    const follow = await peer.registry.create({ workspaceId: standIn.id, startedBy: thread.id, threadType: 'chat' }, { eager: false })
+    expect(follow.scope).toBe('work')
+    expect(projectPressUp(key => peer.store.getSession(key), follow.id)).toBe(true)
+    dropLink(box.db, link)
+    await expect(list()).rejects.toThrow(/link/)
+    await expect(peer.registry.projectSites!.confirm(thread)).rejects.toThrow(/link/)
+  } finally { vi.unstubAllEnvs() }
+})
+
 async function linkedRepo() {
   const owner = box.store.listWorkspaces()[0]!
   const tree = join(root, 'site')
@@ -531,7 +582,7 @@ async function linkedRepo() {
   return { owner, tree, ws, thread, call, link, list }
 }
 
-it('opens only the live job link, keeps its private tree and press rule through later turns and never moves it', async () => {
+it('opens only the live job link, keeps its private tree and press rule through later turns and refuses to move it to an older peer', async () => {
   vi.stubEnv('HOME', root)
   try {
     const { tree, thread, ws, call, link } = await linkedRepo()
@@ -574,7 +625,8 @@ it('opens only the live job link, keeps its private tree and press rule through 
     expect(peer.work.tools.of(reviewer)).toBeNull()
     expect(peer.work.ctx.scopeOf(reviewer.id)).toBeNull()
     expect(workBridgeRefusal('app.reportFindings', { sessionId: reviewer.id }, get)).toBeNull()
-    await expect(registry.freezeForMove(thread.id, () => { throw Error('unexpected freeze') })).rejects.toThrow(/stay on this computer/)
+    registry.projectMovePeer = () => ({ name: 'Old PC', allowed: false, relay: false })
+    await expect(registry.freezeForMove(thread.id, ids => setMovingTo(peer.db, ids, 'pc', 'move'))).rejects.toThrow(/Update Docket on Old PC/)
     await registry.checkOpenedRepo!(updated)
     dropLink(box.db, link)
     await expect(registry.checkOpenedRepo!(updated)).rejects.toThrow(/changed/)
@@ -871,4 +923,115 @@ it('keeps the independent row while offline and rolls the press mark back if the
   await expect(peer.service.fold(target, LOCAL_PRINCIPAL)).rejects.toThrow('test failure')
   expect(peer.registry.listWorkspaces()[0]?.home).toBeUndefined()
   expect(store.get(item.id)).toMatchObject({ state: 'held', pressOnly: false })
+})
+
+function moveHost(h: typeof box): MoveHost {
+  ensureCanvasTables(h.db)
+  ensureMovedTable(h.db)
+  const here = join(root, h.deps.environmentId)
+  return {
+    environmentId: h.deps.environmentId, db: h.db, dataDir: here, home: () => here,
+    projectSites: () => h.registry.projectSites, projectMoves: () => true,
+    workRoot: () => here, pathMap: () => ({ roots: {}, prefixes: {} }),
+    claudeDir: () => join(here, '.claude'), codexDir: () => join(here, '.codex'),
+    forget: ids => h.store.forgetSessions(ids)
+  }
+}
+
+it.each([false, true])('moves a private branch and a waiting act to a fresh stand-in (repo_open %s)', async opened => {
+  vi.stubEnv('HOME', root)
+  try {
+    const owner = box.store.listWorkspaces()[0]!
+    const linkId = 'wl_us6SyCKUcKhm'
+    const base = join(root, 'base')
+    mkdirSync(base)
+    localGit(base, 'init', '-q', '-b', 'master')
+    writeFileSync(join(base, 'old.txt'), 'old')
+    localGit(base, 'add', '.')
+    localGit(base, 'commit', '-qm', 'first')
+    const local = await box.registry.createWorkspace(base, 'Local', { linkId })
+    const copy = join(root, 'copy')
+    localGit(root, 'clone', '-q', base, copy)
+    const remote = await peer.registry.createWorkspace(copy, 'Copy', { linkId })
+    const link = addLink(box.db, { workHost: 'box', workWorkspaceId: owner.id, workSector: job.sector,
+      workName: owner.name, codeHost: 'box', codeWorkspaceId: local.id, codeName: 'Local', codeLinkId: linkId })
+    const thread = await box.registry.create({ threadType: 'chat', scope: 'work', workspaceId: opened ? owner.id : local.id,
+      ...(!opened ? { fromJob: { host: 'box', workspaceId: owner.id } } : {}) }, { eager: false })
+    const id = thread.id
+    if (opened) await box.work.tools.call(thread, 'repo_open', { workspaceId: local.id }, new AbortController().signal)
+    const child = await box.registry.create({ parentId: id }, { eager: false })
+    const held = new HeldStore(box.db)
+    const item = held.insert({ workspaceId: owner.id, sessionId: id, sector: job.sector, kind: 'office.mail.send',
+      summary: 'Draft', origin: 'app', why: 'pillar', verb: 'Send', payload: { text: 'only when approved' } })
+    const src = moveHost(box)
+    const dst = moveHost(peer)
+    const { ticket, cwd } = await box.registry.projectSites!.departure(id)
+    localGit(cwd, 'commit', '--allow-empty', '-qm', 'private')
+    writeFileSync(join(cwd, 'old.txt'), 'changed')
+    writeFileSync(join(cwd, 'new.txt'), 'untracked')
+    const wip = (await snapshot(cwd))!
+    const ref = 'refs/docket/wip/' + id
+    localGit(cwd, 'update-ref', ref, wip.commit)
+    const branch = (await prepareBranch(cwd, join(root, 'stage'), { project: { ticket, head: wip.head, commit: wip.commit } }))!
+    setMovingTo(box.db, [id, child.id], 'peer', 'move')
+    expect(() => held.claim(item.id, 'owner')).toThrow(/moving/)
+    if (!opened) {
+      setMovingTo(box.db, [id, child.id], null, null)
+      box.db.prepare("UPDATE work_held_acts SET state='sending' WHERE id=?").run(item.id)
+      setMovingTo(box.db, [id, child.id], 'peer', 'move')
+      await expect(MoveExport.build(src, id, 'move', 'peer', branch)).rejects.toThrow(/pending send/)
+      box.db.prepare("UPDATE work_held_acts SET state='held' WHERE id=?").run(item.id)
+    }
+    const exp = await MoveExport.build(src, id, 'move', 'peer', branch)
+    const incoming = new MoveImports(dst)
+    for (const denied of ['given', 'managed'] as const) {
+      kind = denied
+      await expect(incoming.begin(exp.manifest)).rejects.toThrow()
+      expect(peer.store.getSession(id)).toBeNull()
+    }
+    kind = 'own'
+    const waiting = new HeldStore(peer.db)
+    if (opened) {
+      await incoming.begin(exp.manifest)
+      expect(() => waiting.claim(item.id, 'owner')).toThrow(/moving/)
+      await incoming.forget('move')
+      dropLanding(dst, { moveId: 'move' })
+      expect(waiting.get(item.id)).toBeNull()
+      expect(held.get(item.id)?.state).toBe('held')
+    }
+    const answer = await incoming.begin(exp.manifest)
+    expect(() => waiting.claim(item.id, 'owner')).toThrow(/moving/)
+    const bundle = await branch.makeBundle(answer.branchPlan!.have)
+    for (let c = 0; c < bundle!.chunks; c++) incoming.branchChunk(exp.branchFrame('bundle', c))
+    await incoming.branchCommit('move', { transport: 'bundle', bundle, patch: null })
+    for (let i = 0; i < exp.manifest.parts; i++) incoming.part(exp.part(i))
+    incoming.commit('move', exp.digest())
+    tombstone(src, exp.ids, 'peer')
+    claimLanding(dst, { moveId: 'move' })
+    expect(held.get(item.id)).toBeNull()
+    const row = peer.store.getSession(id)!
+    const standIn = peer.registry.listWorkspaces().find(w => w.kind === 'work')!
+    expect(standIn.home).toBe('box')
+    expect(waiting.get(item.id)).toMatchObject({ pressOnly: true, state: 'held', workspaceId: standIn.id, grantId: null, decidedBy: null })
+    const fresh = row.openedRepo?.cwd ?? row.cwd
+    expect(fresh).not.toBe(copy)
+    expect(localGit(copy, 'status', '--porcelain')).toBe('')
+    expect(localGit(copy, 'rev-parse', ref)).toBe(wip.commit)
+    expect(localGit(fresh, 'rev-parse', 'HEAD')).toBe(wip.head)
+    expect(localGit(fresh, 'branch', '--show-current')).toBe('tc/link-' + id)
+    expect(readFileSync(join(fresh, 'old.txt'), 'utf8')).toBe('changed')
+    expect(readFileSync(join(fresh, 'new.txt'), 'utf8')).toBe('untracked')
+    if (opened) {
+      expect(row.cwd).toBe(standIn.path)
+      expect(row.openedRepo?.workspaceId).toBe(remote.id)
+    } else {
+      expect(row.linkFrom).toMatchObject({ projectSector: job.sector, workspaceId: standIn.id, host: 'peer' })
+      expect(row.workspaceId).toBe(remote.id)
+    }
+    expect(projectPressUp(key => peer.store.getSession(key), child.id)).toBe(true)
+    const confirm = () => opened ? peer.registry.checkOpenedRepo!(row) : peer.registry.projectSites!.confirm(row)
+    await confirm()
+    dropLink(box.db, link)
+    await expect(confirm()).rejects.toThrow(/link|changed/)
+  } finally { vi.unstubAllEnvs() }
 })

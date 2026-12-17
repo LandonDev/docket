@@ -232,7 +232,7 @@ export interface CrossHostThreadsDeps {
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite'>>
+    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite' | 'projectSites' | 'projectMovePeer'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** How to send on the link to a host, while it is up: the reply path of a `peer.call` served here. */
@@ -1535,7 +1535,8 @@ export class CrossHostThreads {
     try {
       const found = await this.workHome(home, from)
       if (!found) throw new Error(`this host has no Work workspace for ${home.sector ?? home.workspaceName ?? 'that job'}`)
-      return { work: { enabled: true, home: true } }
+      const supports = this.deps.registry.projectMovePeer?.(from)?.allowed
+      return { work: { enabled: true, home: true, ...(supports ? { projectMove: 1 as const } : {}) } }
     } catch (err) {
       return { work: { enabled: true, home: false, why: err instanceof Error ? err.message : String(err) } }
     }
@@ -2562,6 +2563,13 @@ export class CrossHostThreads {
    * first; a copy that says not linked is checked with the job's host once more, as a start is (`checkLinked`).
    */
   async landingLink(session: SessionMeta): Promise<string | null> {
+    if (session.linkFrom?.projectSector) {
+      const sites = this.deps.registry.projectSites
+      if (!sites) return 'refused: this computer cannot confirm the job’s repo link.'
+      try { await sites.confirm(session) }
+      catch (err) { return `refused: ${err instanceof Error ? err.message : String(err)}` }
+      return null
+    }
     const from = session.linkFrom
     if (!from) return 'refused: this thread names no job that started it, so no link lets it land; nothing was merged'
     const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }

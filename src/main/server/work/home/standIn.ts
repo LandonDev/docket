@@ -5,7 +5,7 @@ import { hasJobFiles, StandInCleanup } from './cleanup'
 import { foldedHere, jobName, jobNames } from '../../jobAuthority'
 import { mkdirSync, mkdtempSync, rmdirSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Principal } from '@shared/capabilities'
+import { LOCAL_PRINCIPAL, type Principal } from '@shared/capabilities'
 import { StandInRequest, type Fold, type Home, type Job } from '@shared/contract-work-home'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import { codeSideIs, type LinkSide } from '../links/rule'
@@ -236,10 +236,39 @@ export class StandIns {
     return row ? { host: claim.home, workspaceId: row.workWorkspaceId } : null
   }
 
+  /** Resolve the job id from the home’s own links. A list of homes only
+   * narrows the search. A cached link on the code computer grants nothing. */
+  async projectJob(from: LinkSide, matches: (link: WorkspaceLink) => boolean): Promise<WorkspaceMeta> {
+    this.ready()
+    if (from.host === this.ctx.host) {
+      const row = this.deps.registry.listWorkspaces().find(w => w.kind === 'work' && w.id === from.workspaceId)
+      if (!row) throw new Error(wrong)
+      return row
+    }
+    const { homes } = await this.homes.list(LOCAL_PRINCIPAL)
+    for (const home of homes) {
+      if (home.home !== from.host) continue
+      const job: Job = { sector: home.sector, ...(home.sectorOwner ? { sectorOwner: home.sectorOwner } : {}) }
+      const answer = await this.ask({ job, read: 'links' }).catch(() => null)
+      if (answer?.claim.home !== from.host || !answer.links?.some(l => l.workHost === from.host &&
+          l.workWorkspaceId === from.workspaceId && l.workSector === job.sector &&
+          (builtInSector(job.sector) || l.sectorOwner === job.sectorOwner) && matches(l))) continue
+      const row = await this.ensureHere(job)
+      if (row.home !== from.host) throw new Error(wrong)
+      return row
+    }
+    throw new Error('The job’s home could not confirm its link to this repo.')
+  }
+
   async ensure(raw: Job, from: string): Promise<WorkspaceMeta> {
+    if (!from) throw new Error(denied)
+    return this.ensureHere(raw, from)
+  }
+
+  private async ensureHere(raw: Job, from?: string): Promise<WorkspaceMeta> {
     const { job } = StandInRequest.parse({ job: raw, read: 'claim' })
     const check = () => {
-      if (this.route.box ? !this.route.ownedPeer?.(from) : this.route.link?.()?.id !== from) throw new Error(denied)
+      if (from && (this.route.box ? !this.route.ownedPeer?.(from) : this.route.link?.()?.id !== from)) throw new Error(denied)
       this.ready()
     }
     check()

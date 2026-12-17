@@ -107,7 +107,7 @@ export class HostLinks implements HostTransport {
   }
 
   /** The box that carries forwards: a host linked from here, up, that names the feature. */
-  private relayBox(): string | null {
+  relayBox(): string | null {
     if (!this.deps.listed) return null
     return this.deps.linkIds().find((id) => !!this.deps.link(id) && !!this.deps.features?.(id)?.includes(FORWARD_FEATURE)) ?? null
   }

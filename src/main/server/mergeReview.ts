@@ -146,7 +146,7 @@ export interface MergeReviewDeps {
     | 'lastTurnStopped'
   > &
     // The thread's line says where its landing stands (absent in tests that give a bare registry).
-    Partial<Pick<SessionRegistry, 'setLanding' | 'checkOpenedRepo'>>
+    Partial<Pick<SessionRegistry, 'setLanding' | 'checkOpenedRepo' | 'listWorkspaces'>>
   store: {
     getSetting(key: string): string | null
     setSetting(key: string, value: string | null): void
@@ -682,6 +682,8 @@ export class MergeReviews {
    *  aborting, or the turn ending any other way, cancels the landing
    *  before its merge. A call while a landing is in flight joins it. */
   mergeBranch(session: SessionMeta, args: { branch?: string; push?: boolean; cancel?: boolean }, signal?: AbortSignal): Promise<string> {
+    if (repoThread(session) && session.agentType === 'reviewer')
+      return Promise.resolve('refused: a project reviewer reports findings and cannot land a branch.')
     if (session.scope === 'work' && (!session.openedRepo || session.agentType === 'reviewer'))
       return Promise.resolve('refused: open a linked repo in this Work thread first.')
     // A prototype shows looks and never lands, nor does a subagent under it, here or spawned here from another host (landsNothing.ts).
@@ -1114,7 +1116,12 @@ export class MergeReviews {
     const projectId = opened ? opened.projectId : session.projectId
     const project = projectId ? this.deps.registry.getProject(projectId) : null
     const cwd = opened?.cwd ?? session.cwd
-    const repoCwd = opened?.base ?? project?.cwd ?? cwd
+    // A workspace chat has no project row. Its private tree is the source.
+    // The linked checkout here holds the target, including after a move.
+    const workspace = !projectId && !opened && repoThread(session)
+      ? this.deps.registry.listWorkspaces?.().find(w => w.id === session.workspaceId && w.kind !== 'work') : null
+    if (repoThread(session) && !project && !workspace) return notLanded('refused: this project has no linked checkout here.')
+    const repoCwd = opened?.base ?? project?.cwd ?? workspace?.path ?? cwd
     const target = opened?.target ?? project?.branch ?? (await this.git.defaultBranchOf(repoCwd))
     if (!target) return notLanded(`refused: ${repoCwd} has no project branch and no master or main to merge into`)
     // A marked code thread (docs/agents/workspace-links.md "What a marked thread keeps") lands the branch its own

@@ -1,6 +1,6 @@
 import { builtInSector } from '@shared/work/ids'
 import { workHomeOf } from './work/scope'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import {
   closeSync,
@@ -31,13 +31,13 @@ import {
   type SessionMovePart,
   type SessionMoveRowState
 } from '@shared/contract-session-move'
-import { projectPressRequired } from '@shared/work/ids'
+import { projectPressRequired, projectThread } from '@shared/work/ids'
 import type { WorkHome } from '@shared/contract-crosshost'
 import type { EnsureLinkedArgs, ProjectLinkFacts } from '@shared/projectLinks'
 import type { EnsureLinkedResult } from '@shared/wireSchemas'
 import { stripSlash, type HistoryMapping } from './pathMap'
 import { landedWorking } from './historyImport'
-import { BlobLanding, landBranch, planBranchLanding, runGit, undoBranchLanding, type GitRunner, type PreparedBranch } from './sessionMoveBranch'
+import { BlobLanding, landBranch, landProjectBranch, planProjectBranch, planBranchLanding, runGit, undoBranchLanding, type GitRunner, type PreparedBranch } from './sessionMoveBranch'
 
 /**
  * Moving one thread between hosts: the data half (docs/box.md "Moving a
@@ -79,6 +79,8 @@ import { BlobLanding, landBranch, planBranchLanding, runGit, undoBranchLanding, 
 export interface MoveHost {
   /** Direct hello or registered peer offer for the other end, never just the carrier. */
   projectMoves?(id: string): boolean
+  peerName?(id: string): string
+  projectSites?(): Pick<import('./work/repoOpen').JobRepos, 'departure' | 'arrival'> | undefined
   db: DatabaseSync
   environmentId: string
   /** <userData>: html-renders/, checkpoints/ and the staging dir live under it. */
@@ -457,6 +459,8 @@ export class MoveExport {
     })
     checkProjectMove(host, to, sessions)
     const root = sessions[0]
+    if (privateProject(root) !== !!branch?.project || (sessions.some(privateProject) && !branch?.project))
+      throw new MoveRefused('A project thread must travel with its private checkout.')
     const folds = ids.flatMap((id) => {
       const f = db.prepare(`SELECT * FROM session_folds WHERE session_id = ?`).get(id) as Row | undefined
       return f ? [{ ...f }] : []
@@ -510,6 +514,7 @@ export class MoveExport {
     const workHomes = workHomesOf(db, sessions)
     // The move modules: their rows in the manifest, their files under `<id>/`.
     const modules: Record<string, unknown[]> = {}
+    if (branch?.project) modules.project = [branch.project]
     for (const m of modulesOf(db)) {
       const rows = m.rows?.(host, ids) ?? []
       if (rows.length) modules[m.id] = rows
@@ -570,7 +575,7 @@ export class MoveExport {
       folds,
       project,
       workspace,
-      projectLink: project && root.scope !== 'work' ? (host.projectLink?.(project.id) ?? null) : null,
+      projectLink: project && !branch?.project && root.scope !== 'work' ? (host.projectLink?.(project.id) ?? null) : null,
       events,
       files,
       transcriptMissing,
@@ -716,16 +721,18 @@ export function matchForm(path: string): string {
 
 export class MoveRefused extends Error {}
 
+const markOf = (row: Row) => typeof row.link_from === 'string' && row.link_from ? JSON.parse(row.link_from) : null
+export const privateProject = (row: Row) => !!row.opened_repo || projectThread({ linkFrom: markOf(row) })
+
 /** Older hosts discard the pinned job and the press requirement on delegated Work. */
 export function checkProjectMove(host: MoveHost, peer: string, rows: readonly Row[]): void {
-  if (rows.some(row => row.opened_repo || row.project_press))
-    throw new MoveRefused('A thread that opened a repo and its children stay on this computer.')
-  if (rows.some(row => row.far_starter === 'project' ||
+  if (rows.some(row => row.opened_repo || row.project_press || row.far_starter === 'project' ||
       (typeof row.link_from === 'string' && row.link_from && projectPressRequired({ linkFrom: JSON.parse(row.link_from) }))) &&
-      !host.projectMoves?.(peer)) throw new MoveRefused('Both computers must support project threads to move this thread.')
+      !host.projectMoves?.(peer)) throw new MoveRefused(`Both computers must support project threads. Update Docket on ${host.peerName?.(peer) ?? peer} and use one of your own computers.`)
 }
 
 interface BranchState {
+  project?: PreparedBranch['project']
   plan: SessionMoveBranchPlan
   /** The checkout the branch lands in or under. */
   repo: string
@@ -844,7 +851,29 @@ export class MoveImports {
     const root = manifest.sessions[0]
     // The branch: planned now, so the rows land at the path the thread will run in (a worktree may not exist yet).
     let branch: BranchState | null = null
-    if (manifest.branch) {
+    const carried = manifest.modules?.project?.[0] as PreparedBranch['project']
+    if (!!carried !== privateProject(root) || (!carried && manifest.sessions.some(privateProject)))
+      throw new MoveRefused('The private branch must travel with its project thread.')
+    const site = carried && await this.host.projectSites?.()?.arrival(carried.ticket)
+    if (carried) {
+      const descriptor = manifest.branch
+      const t = site?.ticket
+      if (!site || !t || t.id !== manifest.rootId || !descriptor || descriptor.head !== carried.head ||
+          descriptor.branch !== `tc/link-${t.id}` || descriptor.transport === 'origin' || descriptor.patch ||
+          manifest.projectLink || t.opened !== !!root.opened_repo || t.opened !== (root.scope === 'work'))
+        throw new MoveRefused('The destination could not verify the private branch for this thread.')
+      for (const s of manifest.sessions) {
+        const mark = markOf(s)
+        const saved = s.opened_repo && JSON.parse(String(s.opened_repo))
+        if (t.opened ? (s.scope !== 'work' || (saved && (s !== root || saved.linkId !== t.grant || saved.sector !== t.sector ||
+          saved.target !== t.target)) || manifest.workHomes?.[String(s.id)]?.sector !== t.sector) :
+          (s.scope === 'work' || !projectThread({ linkFrom: mark }) || mark.projectSector !== t.sector || saved))
+          throw new MoveRefused('The thread and its children must belong to the same job and branch.')
+      }
+      const cwd = join(this.host.home(), '.temp-code', 'worktrees', `link-${t.id}-${randomUUID()}`)
+      const plan = await planProjectBranch(site.base, cwd, this.git)
+      branch = { plan, project: carried, repo: site.base, blobs: {}, previousBranch: null, landing: null }
+    } else if (manifest.branch) {
       const repo = [manifest.branch.mainCheckout, manifest.project?.cwd, manifest.workspace?.path]
         .filter((p): p is string => !!p)
         .map(land)
@@ -857,7 +886,8 @@ export class MoveImports {
     const sector = job && job.sector
     const matched = sector && tableColumns(db, 'workspaces').has('kind')
       ? db.prepare("SELECT id, path FROM workspaces WHERE kind = 'work' AND sector = ?").get(sector) as { id: string; path: string } | undefined : undefined
-    if (sector && (branch || manifest.projectLink)) throw new MoveRefused('A Work job cannot move by a code project link or branch.')
+    if (site?.ticket.opened && matched?.id !== site.job.id) throw new MoveRefused('The job changed during the move.')
+    if (sector && !site && (branch || manifest.projectLink)) throw new MoveRefused('A Work job cannot move by a code project link or branch.')
     const linked = await this.linkedCopy(manifest.projectLink ?? null, manifest.workRoot)
     let rootCwd = matched?.path ?? (branch ? branch.plan.cwd : land(String(root.cwd)))
     // No branch to carry (an empty thread, or no checkout): a folder missing here is the linked copy's.
@@ -867,7 +897,7 @@ export class MoveImports {
     // The workspace: the linked copy's, else the one at the remapped workspace path, else the deepest one holding the cwd.
     const workspaces = db.prepare(`SELECT id, path FROM workspaces`).all() as { id: string; path: string }[]
     const byPath = new Map(workspaces.map((w) => [stripSlash(w.path), w.id]))
-    let workspaceId: string | null = matched?.id ?? linked?.workspaceId ?? null
+    let workspaceId: string | null = matched?.id ?? site?.code.id ?? linked?.workspaceId ?? null
     if (!workspaceId && manifest.workspace) {
       for (const c of landingCandidates(manifest.workspace.path, ctx)) {
         const hit = byPath.get(stripSlash(c))
@@ -905,7 +935,7 @@ export class MoveImports {
 
     const projects = db.prepare(`SELECT id, cwd FROM projects WHERE workspace_id = ?`).all(workspaceId) as { id: string; cwd: string }[]
     const projectAt = (cwd: string): string | null => projects.find((p) => stripSlash(p.cwd) === stripSlash(cwd))?.id ?? null
-    const rootProject = matched ? null : linked?.id ?? (manifest.project ? (projectAt(land(manifest.project.cwd)) ?? projectAt(rootCwd)) : projectAt(rootCwd))
+    const rootProject = matched ? null : site ? site.projectId : linked?.id ?? (manifest.project ? (projectAt(land(manifest.project.cwd)) ?? projectAt(rootCwd)) : projectAt(rootCwd))
 
     const missing = new Set(manifest.transcriptMissing)
     const cols = tableColumns(db, 'sessions')
@@ -913,7 +943,7 @@ export class MoveImports {
     const landed = new Map<string, string>()
     const rows: Row[] = manifest.sessions.map((s) => {
       const id = String(s.id)
-      const cwd = matched || id === manifest.rootId || s.cwd === root.cwd ? rootCwd : land(String(s.cwd))
+      const cwd = site || matched || id === manifest.rootId || s.cwd === root.cwd ? rootCwd : land(String(s.cwd))
       landed.set(id, cwd)
       const plan = typeof s.plan_path === 'string' && isAbsolute(s.plan_path) ? land(s.plan_path) : s.plan_path
       const project =
@@ -924,9 +954,13 @@ export class MoveImports {
             : projectAt(cwd)
       return {
         ...s,
+        ...(site && !site.ticket.opened ? { link_from: JSON.stringify({ ...markOf(s), host: this.host.environmentId, workspaceId: site.job.id }) } : {}),
+        ...(site && s.opened_repo ? { opened_repo: JSON.stringify({ linkId: site.ticket.grant, sector: site.ticket.sector, workspaceId: site.code.id,
+          projectId: site.projectId, target: site.ticket.target, base: site.base, cwd: branch!.plan.cwd }) } : {}),
+        ...(site ? { project_press: 1 } : {}),
         cwd,
         plan_path: plan ?? null,
-        project_id: project,
+        project_id: site ? rootProject : project,
         workspace_id: workspaceId,
         native_id: missing.has(id) ? null : (s.native_id ?? null),
         cold: 0,
@@ -957,6 +991,9 @@ export class MoveImports {
     if (prior) await this.discard(prior)
     db.exec('BEGIN')
     try {
+      // A retried import may replace a hidden landing with pending acts.
+      const stale = ids.filter(id => moveCols(db, id)?.moving_from)
+      if (stale.length) mods.get('project-held')?.drop?.(this.host, stale)
       dropRows(db, ids)
       for (const row of rows) {
         // A Work subagent's record keeps only what means the same here (historyImport.ts `landedWorking`).
@@ -1028,9 +1065,11 @@ export class MoveImports {
     const patchPath = declared.patch ? (b.blobs.patch?.finish(declared.patch) ?? null) : null
     if (declared.patch && !patchPath) throw new Error('session.import.branch.commit: the patch did not arrive whole')
     b.previousBranch = (await this.git(b.repo, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => ({ stdout: '' }))).stdout.trim() || null
-    const landing = await landBranch({ projectCwd: b.repo, plan: b.plan, branch: m, transport: declared.transport, bundlePath, patchPath, git: this.git })
+    if (b.project && (declared.transport === 'origin' || declared.patch)) throw new MoveRefused('Use the private project snapshot.')
+    const landing = b.project ? await landProjectBranch(b.plan, b.project, bundlePath, this.git)
+      : await landBranch({ projectCwd: b.repo, plan: b.plan, branch: m, transport: declared.transport, bundlePath, patchPath, git: this.git })
     b.landing = landing
-    if (landing.cwd !== l.answer.cwd) {
+    if (!b.project?.ticket.opened && landing.cwd !== l.answer.cwd) {
       const st = this.host.db.prepare(`UPDATE sessions SET cwd = ? WHERE id = ? AND cwd = ?`)
       for (const id of l.ids) st.run(landing.cwd, id, l.answer.cwd)
       l.answer = { ...l.answer, cwd: landing.cwd }
@@ -1174,8 +1213,8 @@ export function dropLanding(host: MoveHost, opts: { sessionId?: string; moveId?:
   if (ids.length === 0) return []
   db.exec('BEGIN')
   try {
-    dropRows(db, ids)
     for (const m of modulesOf(db)) m.drop?.(host, ids)
+    dropRows(db, ids)
     db.exec('COMMIT')
   } catch (err) {
     db.exec('ROLLBACK')

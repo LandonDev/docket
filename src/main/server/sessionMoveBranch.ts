@@ -191,6 +191,7 @@ export async function writePatch(cwd: string, untracked: readonly string[], out:
 
 export interface PreparedBranch {
   inspection: BranchInspection
+  project?: { ticket: import('./work/repoOpen').ProjectTicket; commit: string; head: string }
   /** The manifest's entry. `transport` is 'bundle' until `bundle()` finds nothing to send. */
   descriptor: SessionMoveBranch
   patchPath: string | null
@@ -231,7 +232,7 @@ function readChunk(path: string, chunk: number, size: number): Buffer {
 export async function prepareBranch(
   cwd: string,
   staging: string,
-  opts: { git?: GitRunner; push?: boolean; pushTimeoutMs?: number } = {}
+  opts: { git?: GitRunner; push?: boolean; pushTimeoutMs?: number; project?: PreparedBranch['project'] } = {}
 ): Promise<PreparedBranch | null> {
   const git = opts.git ?? runGit
   const inspection = await inspectBranch(cwd, git)
@@ -240,7 +241,11 @@ export async function prepareBranch(
 
   let transport: SessionMoveBranch['transport'] = 'bundle'
   let pushError: string | null = null
-  if (inspection.branch && inspection.hasOrigin && opts.push !== false) {
+  const project = opts.project
+  if (project && (inspection.branch !== `tc/link-${project.ticket.id}` || project.head !== inspection.head || !inspection.worktree))
+    throw new Error('The private branch changed during the move.')
+  if (project) transport = 'bundle'
+  else if (inspection.branch && inspection.hasOrigin && opts.push !== false) {
     try {
       await git(cwd, ['push', '-u', 'origin', `${inspection.branch}:${inspection.branch}`], { timeoutMs: opts.pushTimeoutMs ?? 120_000 })
       transport = 'origin'
@@ -253,7 +258,7 @@ export async function prepareBranch(
   let patch: SessionMoveBlob | null = null
   let patchPath: string | null = null
   let patchSkipped: string | null = null
-  if (inspection.dirty.length) {
+  if (!project && inspection.dirty.length) {
     // Untracked files are the `??` entries; `writePatch` diffs each against /dev/null.
     const status = (await tryGit(git, cwd, ['status', '--porcelain', '-z', '--untracked-files=all'], { maxBuffer: 64 * 1024 * 1024 })) ?? ''
     const untrackedOnly = parsePorcelain(status.split('\0').filter((e) => e.startsWith('?? ')).join('\0') + '\0')
@@ -288,13 +293,13 @@ export async function prepareBranch(
   }
 
   const prepared: PreparedBranch = {
-    inspection,
+    inspection, project,
     descriptor,
     patchPath,
     bundlePath: null,
     bundle: null,
     async makeBundle(have) {
-      if (have.includes(inspection.head)) {
+      if (have.includes(project?.commit ?? inspection.head)) {
         prepared.descriptor = { ...prepared.descriptor, transport: 'none' }
         return null
       }
@@ -302,7 +307,7 @@ export async function prepareBranch(
       const known: string[] = []
       for (const sha of have) if (COMMIT.test(sha) && (await tryGit(git, cwd, ['cat-file', '-e', `${sha}^{commit}`])) !== null) known.push(sha)
       const out = join(staging, 'branch.bundle')
-      const ref = inspection.branch ? `refs/heads/${inspection.branch}` : 'HEAD'
+      const ref = project ? `refs/docket/wip/${project.ticket.id}` : inspection.branch ? `refs/heads/${inspection.branch}` : 'HEAD'
       try {
         await git(cwd, ['bundle', 'create', out, ref, ...known.map((s) => `^${s}`)], { timeoutMs: 300_000 })
       } catch (err) {
@@ -614,5 +619,48 @@ export async function undoBranchLanding(projectCwd: string, landing: SessionMove
   } else if (landing.mode === 'checkout' && previousBranch && previousBranch !== landing.branch) {
     // The applied patch is the thread's work: it stays; only a clean checkout goes back.
     if (await isClean(git, projectCwd)) await tryGit(git, projectCwd, ['checkout', '-q', previousBranch])
+  }
+}
+
+/** A project move carries one private ref. Its checkout and target come
+ * from this computer's live link, never a path in the manifest. */
+export async function planProjectBranch(repo: string, cwd: string, git: GitRunner): Promise<SessionMoveBranchPlan> {
+  const head = (await git(repo, ['rev-parse', '--verify', 'HEAD^{commit}'])).stdout.trim()
+  if (!COMMIT.test(head) || existsSync(cwd)) throw new Error('Cannot create the private checkout for this move.')
+  return { mode: 'worktree', cwd, project: repo, have: [head], why: null }
+}
+
+export async function landProjectBranch(plan: SessionMoveBranchPlan, project: NonNullable<PreparedBranch['project']>,
+  bundle: string | null, git: GitRunner): Promise<SessionMoveBranchLanding> {
+  const { project: repo, cwd } = plan
+  const { ticket: { id }, head, commit } = project
+  const branch = `tc/link-${id}`
+  const ref = `refs/docket/wip/${id}`
+  if (!COMMIT.test(head) || !COMMIT.test(commit) || existsSync(cwd)) throw new Error('Invalid project move.')
+  if (bundle) await git(repo, ['bundle', 'unbundle', bundle], { timeoutMs: 300_000 })
+  const parents = (await git(repo, ['rev-list', '--parents', '-n1', commit])).stdout.trim()
+  if (commit !== head && parents !== `${commit} ${head}`) throw new Error('The work in progress is not based on this branch.')
+  // On a return trip retain the old checkout, including any later edits.
+  // Only rename a private branch this computer already saved for this id.
+  const old = (await tryGit(git, repo, ['rev-parse', '--verify', `refs/heads/${branch}`]))?.trim()
+  if (old) {
+    const prior = (await tryGit(git, repo, ['rev-list', '--parents', '-n1', ref]))?.trim().split(' ')
+    const tree = (await checkoutsOf(git, repo)).find(c => c.branch === branch)
+    if ((!prior?.includes(old) && old !== head) || (tree && (realpathSync(tree.dir) === realpathSync(repo) ||
+        !basename(tree.dir).match(/^link-[\w-]+$/) || !prior?.includes(old))))
+      throw new Error('The private branch is in use here. Save it before moving the thread.')
+    await git(tree?.dir ?? repo, ['branch', '-m', branch, `docket/previous/${basename(cwd)}`])
+  }
+  mkdirSync(dirname(cwd), { recursive: true, mode: 0o700 })
+  const result: SessionMoveBranchLanding = { branch, head, mode: 'worktree', cwd, created: true,
+    patch: head === commit ? 'none' : 'applied', patchPath: null, note: null }
+  await git(repo, ['worktree', 'add', '-b', branch, cwd, head])
+  try {
+    if (head !== commit) await git(cwd, ['restore', '--worktree', `--source=${commit}`, '--', '.'])
+    await git(repo, ['update-ref', ref, commit])
+    return result
+  } catch (err) {
+    await undoBranchLanding(repo, result, null, git)
+    throw err
   }
 }

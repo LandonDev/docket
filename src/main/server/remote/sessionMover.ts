@@ -14,11 +14,13 @@ import type {
   SessionMoveRowState
 } from '@shared/contract-session-move'
 import { SessionMoveRequestSchemas, isMovePeerMethod } from '@shared/contract-session-move'
+import { snapshot } from './wipRefs'
 import type { AgentEvent } from '@shared/events'
 import { moveRoute, type MoveAsker } from '@shared/moving'
 import {
   MoveExport,
   checkProjectMove,
+  privateProject,
   MoveImports,
   chainNext,
   chainStart,
@@ -247,11 +249,24 @@ export class SessionMover {
     // Refuse before prepareBranch can push to origin, then recheck on export.
     const ids = subtreeIds(this.deps.host.db, rootId)
     const mark = this.deps.host.db.prepare('SELECT link_from, far_starter, opened_repo, project_press FROM sessions WHERE id = ?')
-    checkProjectMove(this.deps.host, to, ids.map(id => mark.get(id) as Record<string, string | number | null>))
+    const rows = ids.map(id => mark.get(id) as Record<string, string | number | null>)
+    const host = this.deps.host
+    checkProjectMove(host, to, rows)
+    const staging = join(host.dataDir, 'session-move', `${moveId.replace(/[^A-Za-z0-9_-]/g, '_')}-out`)
+    if (privateProject(rows[0])) {
+      const source = await host.projectSites?.()?.departure(rootId)
+      if (!source) throw new Error('This computer cannot verify the project’s job and private checkout.')
+      const { cwd, ticket } = source
+      const wip = await snapshot(cwd)
+      if (!wip || wip.branch !== `tc/link-${rootId}` || wip.leftOut.length)
+        throw new Error('Cannot move the whole private branch. Save any excluded changes and try again.')
+      const git = host.git ?? runGit
+      await git(cwd, ['update-ref', `refs/docket/wip/${rootId}`, wip.commit])
+      return prepareBranch(cwd, staging, { git, push: false, project: { ticket, commit: wip.commit, head: wip.head } })
+    }
     const row = this.deps.host.db.prepare(`SELECT cwd FROM sessions WHERE id = ?`).get(rootId) as { cwd: string } | undefined
     // A thread nobody wrote to yet carries nothing: no push, bundle or patch; it lands in the project copy there.
     if (!row || !hasUserText(this.deps.host.db, ids)) return null
-    const staging = join(this.deps.host.dataDir, 'session-move', `${moveId.replace(/[^A-Za-z0-9_-]/g, '_')}-out`)
     return prepareBranch(row.cwd, staging, { git: this.deps.host.git ?? runGit })
   }
 
@@ -406,6 +421,8 @@ export class SessionMover {
     let landing: SessionMoveBranchLanding | null = null
     let digest: string
     try {
+      checkProjectMove(this.deps.host, manifest.from, manifest.sessions)
+      checkProjectMove(this.deps.host, manifest.to, manifest.sessions)
       landed = await dst.request<SessionImportBeginAnswer>('session.import.begin', { manifest, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
       if (manifest.branch && landed.branchPlan) landing = await this.relayBranch(src, dst, moveId, landed.branchPlan.have)
       let chain = chainStart(moveId, manifest.rootId)
@@ -544,7 +561,8 @@ export class SessionMover {
       if (hub) return hub.request<SessionMovePreview>('session.move.preview', { sessionId: params.sessionId, from: params.from }, { timeoutMs: STEP_TIMEOUT_MS })
       return this.link(params.from).request<SessionMovePreview>('session.move.preview', { sessionId: params.sessionId }, { timeoutMs: STEP_TIMEOUT_MS })
     }
-    const row = this.deps.host.db.prepare(`SELECT cwd FROM sessions WHERE id = ?`).get(params.sessionId) as { cwd: string } | undefined
+    const row = this.deps.host.db.prepare(`SELECT COALESCE(json_extract(opened_repo, '$.cwd'), cwd) AS cwd FROM sessions WHERE id = ?`)
+      .get(params.sessionId) as { cwd: string } | undefined
     if (!row) throw new Error(`unknown session: ${params.sessionId}`)
     return previewBranch(row.cwd, this.deps.host.git ?? runGit)
   }

@@ -87,7 +87,27 @@ The same app controls and shell limits as for a repo-side project thread
 apply below. The host checks the link and private branch again at landing.
 The thread gets the job material rule and checkout path at open and on
 later messages. His grants stop releasing its acts and its children’s acts.
-A move cannot take the checkout or drop that rule.
+The rule follows the thread and its children when they move.
+
+## Moving a project thread
+
+`freezeForMove` checks the other computer’s offer and owner binding.
+The host names the computer to update if it cannot verify support for
+`threads.projectMove`. A box that carries the move checks both peers.
+A direct probe asks the destination for the job. The destination asks
+the home for the exact grant again at import. It finds or creates the
+stand-in and resolves the checkout by `linkId`. It can fetch a linked
+checkout with `project.ensureLinked`. A sender cannot choose a local path.
+
+The source saves the thread’s work in `refs/docket/wip/<thread>` and
+sends a Git bundle over the move connection. It does not push to origin.
+If Git would omit a changed secret from the snapshot the move stops.
+The receiver restores the saved tree on `tc/link-<thread>`, with the
+original branch tip and uncommitted edits. A return trip leaves the old
+tree in place under a different branch name. Work keeps its job folder
+and a separate checkout for `repo_open`. A project thread runs in its
+private tree. Each computer’s other full-access threads can still read
+that tree. The [Outbox](work-outbox.md) keeps pending acts waiting.
 
 ## Project threads
 
@@ -96,17 +116,16 @@ To start one, pass the repo’s `workspaceId` or `projectId`, `scope: 'work'` an
 A remote key needs `approve` even if it names a project parent or starter.
 A model or a thread’s local socket cannot request this create. The request
 cannot name a parent or starter alongside these two fields. The host checks
-the job here, its sector and its live link
-to this checkout or its `linkId`. A custom sector also needs its owner’s grant.
+the job’s sector and asks its home for the live link
+to this checkout or its `linkId`. When the home is elsewhere, the host
+creates or reuses a stand-in and stores its local id in the stamp. A custom sector also needs its owner’s grant.
 An older host rejects a Work create in a repo.
 
 The row keeps code scope and `by: 'thread'` with the job’s `projectSector`.
 Code children inherit it and use the parent’s private checkout. A build
 from a plan must still match the planner’s job, sector and live link at birth.
-`freezeForMove` keeps marked rows here. An older host drops the sector
-and could grant reads of every job linked to the repo. The move protocol
-also checks both ends for `threads.projectSector` in the hello or peer
-offers. An unverified endpoint stops the move. A separate start in Work
+Older marks without a pinned sector stay on their original host.
+The move protocol checks both ends for `threads.projectMove`. A separate start in Work
 can name only this job. The host checks the link and sector again for each
 Work call. Turning Work off, unlinking or changing sector removes access.
 The fence stays. Linking a repo never changes a thread already in it.
@@ -232,7 +251,8 @@ thread inside the fence asks it:
   His own send or steer is refused in the words "This thread ran in a folder code threads share. Start a new one from
   the job."; a host-made try (a boot resume, a report drain, a limit's resume) writes that line on the thread, once,
   where he reads it (`LEGACY_SHARED_MARKED`, sessions.ts `handleFor` and `send`; R2-S4, R3-O2, R4-S6);
-- it starts nothing on another host but a Work thread of a linked job, spawns no subagent there and never moves host;
+- it starts only a Work thread of a linked job on another host and spawns no subagent there.
+  A move needs a pinned project sector and both computers’ consent.
 - its first message opens with `linkPreambleHead` (work/preamble.ts), which tells it to land with `merge_branch`
   and never to push by hand.
 

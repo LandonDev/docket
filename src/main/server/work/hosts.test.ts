@@ -197,6 +197,8 @@ function makeHost(id: string, modules: WorkModule[], opts: { work?: boolean; old
       macBridge: { policyOf: () => host.policy } as never,
       // the Work part builds its own transport from these two; here every other host has registered
       peerCalls: {
+        onRegister: () => () => {},
+        onDrop: () => () => {},
         online: (env: string) => hosts.has(env) && env !== id,
         registeredIds: () => [...hosts.keys()].filter((e) => e !== id),
         info: (env: string) => (hosts.has(env) && env !== id ? { name: `registered ${env}` } : null),
@@ -1841,6 +1843,14 @@ describe('a move: would the other host keep the thread a Work thread', () => {
     expect(mac.registry.list()).toEqual([])
     // an answer that is not Work's is one too (a build that answered thread.start some other way)
     expect(await moveRefusal(async () => ({ sessionId: 's1' }) as never, { sector: 'purdue', workspaceLinkId: null, workspaceName: 'purdue', workspacePath: null }, 'The Mac')).toMatch(/runs a build from before Work/)
+  })
+
+  it('requires a current project answer from the named computer on a protected move only', async () => {
+    const home = { sector: 'purdue', workspaceLinkId: null, workspaceName: 'purdue', workspacePath: null }
+    const old = async () => ({ work: { enabled: true, home: true } })
+    expect(await moveRefusal(old, home, 'The Mac')).toBeNull()
+    expect(await moveRefusal(old, home, 'The Mac', true)).toContain('Update Docket on The Mac')
+    expect(await moveRefusal(async () => ({ work: { enabled: true, home: true, projectMove: 1 } }), home, 'The Mac', true)).toBeNull()
   })
 
   it('a host out of reach is a refusal, and the freeze the registry made is lifted in the database', async () => {

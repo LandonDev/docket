@@ -172,7 +172,11 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       return { app: 'tempcode', threadId: root.id, host: ctx.host, ...(workspaceId ? { workspaceId } : {}), ...(routineRunOf(sessionId) ? { routineRunId: routineRunOf(sessionId)! } : {}) }
     }
     const gate = makeAddonGate({ outbox, store, addons, sessions: deps.registry, mcpUrl, isWorkScope, originOf: origin, modules: () => WORK_MODULES, ctx, log: ctx.log })
-    const door = deps.addonHost.setGate(gate)
+    const door = deps.addonHost.setGate({ ...gate, async decide(call) {
+      const row = call.sessionId && rowOf(deps.registry, call.sessionId)
+      if (row && row.linkFrom?.projectSector) await deps.registry.projectSites?.confirm(row)
+      return gate.decide(call)
+    } })
     // What a Work subagent's LifeOS write made, read from LifeOS's own answer, kept by the subagent (work/working.ts).
     deps.addonHost.observe((call, result) => {
       if (!call.work || !call.sessionId || !isLifeosRow(addons, call.row, mcpUrl())) return

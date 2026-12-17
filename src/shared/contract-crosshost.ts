@@ -301,6 +301,8 @@ export const workAskArgs = (work: Extract<ThreadWork, { kind: 'probe' | 'call' |
 /** What a `probe` answers. */
 export interface WorkProbeResult {
   work: {
+    /** This receiver recognises both the project stamp and the sender's owner binding. */
+    projectMove?: 1
     /** The Work switch there. */
     enabled: boolean
     /** Whether that host has the Work workspace the probe named (always true for a Work Chat). */

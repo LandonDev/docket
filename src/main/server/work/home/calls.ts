@@ -1,3 +1,4 @@
+import { registerMoveModule } from '../../sessionMove'
 import { StandInGuidance } from './guidance'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { z } from 'zod'
@@ -16,6 +17,10 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   jobLinkReaders.set(deps.db, () => links.getStore()?.rows ?? [])
   const registry = deps.registry
   const repos = new JobRepos(work, deps, service)
+  registry.projectSites = repos
+  // MoveImports resolves this module before accepting the rows. Older hosts
+  // refuse the unknown module even if the connection changes after the probe.
+  registerMoveModule(deps.db, { id: 'project', land: () => {} })
   registry.prepareRepoTools = id => repos.prepare(id)
   registry.checkOpenedRepo = session => repos.check(session)
   const rowOf = (id?: string | null) => id ? registry.listWorkspaces().find(w => w.id === id && w.kind === 'work' && w.home) : undefined
@@ -73,8 +78,12 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
     return mounted
   }
   tools.call = async (session, name, args, signal) => {
-    const run = () => call(session, name, args, signal)
-    const row = session.scope === 'work' && forThread(session.id)
+    const run = async () => {
+      const live = registry.rowOf(session.id)
+      if (live?.linkFrom?.projectSector) await repos.confirm(live)
+      return call(session, name, args, signal)
+    }
+    const row = forThread(session.id)
     if (!row || !/^(files|office|windows|word|sheet|slides|excel|powerpoint)_/.test(name)) return run()
     if (name.startsWith('windows_')) return settings(row, run)
     return optionalSettings(row, async missing => {

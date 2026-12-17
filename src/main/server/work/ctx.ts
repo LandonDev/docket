@@ -112,7 +112,7 @@ const SIGN_IN_PILLARS: ReadonlySet<string> = new Set(['browser', 'office', 'msfo
 
 export interface WorkDeps {
   homeRoute?: HomeRoute
-  fetchJobRepo?: (host: string, linkId: string) => Promise<string>
+  fetchJobRepo?: (host: string, linkId: string, projectLink?: string | null) => Promise<string>
   db: DatabaseSync
   store: Store
   registry: SessionRegistry

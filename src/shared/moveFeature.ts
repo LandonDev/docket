@@ -7,3 +7,6 @@ export const PROJECT_THREAD_FEATURE = 'threads.projectSector'
 
 /** The receiving host stores the writer’s approval rule before delivery. */
 export const CROSS_HOST_PRESS = 'threads.projectPress'
+
+/** Both endpoints can keep project approvals, the job and the private worktree. */
+export const PROJECT_MOVE_FEATURE = 'threads.projectMove'

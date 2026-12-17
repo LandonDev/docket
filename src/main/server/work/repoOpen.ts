@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { realpathSync } from 'node:fs'
-import type { SessionMeta } from '@shared/events'
+import { projectThread } from '@shared/work/ids'
+import type { LinkFrom, SessionMeta } from '@shared/events'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import { branchOf, defaultBranchOf, worktreeOf } from '../mergeBranch'
@@ -13,6 +14,13 @@ import { codeSideIs, linkBranch, notItsProjectWords, notLinkedWords } from './li
 import { repoNotice } from './preamble'
 
 const input = z.object({ workspaceId: z.string().min(1), projectId: z.string().min(1).optional() }).strict()
+// No paths cross this boundary. Both computers resolve the grant and checkout themselves.
+const name = z.string().min(1).max(255)
+const ticket = z.object({
+  id: z.string().regex(/^[\w-]+$/), home: name, job: name, sector: name, grant: name, workspaceLink: name,
+  projectLink: name.nullable(), target: name, opened: z.boolean()
+}).strict()
+export type ProjectTicket = z.infer<typeof ticket>
 type Asked = z.infer<typeof input>
 type Repo = NonNullable<SessionMeta['openedRepo']>
 const own = 'Only your own computers can open a job repo.'
@@ -23,7 +31,85 @@ const one = 'This thread already opened a repo. Use a separate thread for anothe
 export class JobRepos {
   private readonly linked = new Set<string>()
   private readonly opening = new Set<string>()
-  constructor(private work: Work, private deps: WorkDeps, private homes: Pick<StandIns, 'repoLinks'>) {}
+  constructor(private work: Work, private deps: WorkDeps, private homes: Pick<StandIns, 'repoLinks' | 'projectJob'>) {}
+
+  /** Resolve a remote job first. Only its home may name a checkout to fetch.
+   * The stamp sees the local id and only this grant for this operation. */
+  async birth(from: Pick<LinkFrom, 'host' | 'workspaceId'>, workspaceId: string) {
+    const { registry, environmentId: host } = this.deps
+    const codes = () => registry.listWorkspaces().filter(w => w.kind !== 'work')
+    const local = codes().find(w => w.id === workspaceId)
+    const matches = (l: WorkspaceLink) => local ? this.matches(l, local) : l.codeWorkspaceId === workspaceId
+    const job = await this.homes.projectJob(from, matches)
+    const links = (await this.homes.repoLinks(job)).filter(l => (from.host === host || l.workWorkspaceId === from.workspaceId) && matches(l))
+    if (links.length !== 1) throw new Error(changed)
+    const link = links[0]
+    let code = local ?? codes().find(w => this.matches(link, w))
+    if (!code && link.codeLinkId && this.deps.fetchJobRepo) {
+      const id = await this.deps.fetchJobRepo(link.codeHost, link.codeLinkId)
+      code = codes().find(w => w.id === id && this.matches(link, w))
+    }
+    if (!code || !this.deps.homeRoute?.ownHost?.()) throw new Error(changed)
+    return { code, from: { host, workspaceId: job.id }, links: [{ ...link, workHost: host, workWorkspaceId: job.id }] }
+  }
+
+  async confirm(session: SessionMeta) {
+    if (!projectThread(session)) return
+    const { registry, environmentId } = this.deps
+    const from = session.linkFrom!
+    const job = registry.listWorkspaces().find(w => w.id === from.workspaceId && w.kind === 'work')
+    const workspaceId = session.projectId ? registry.getProject(session.projectId)?.workspaceId : session.workspaceId
+    const code = registry.listWorkspaces().find(w => w.id === workspaceId)
+    if (!job || !code || from.host !== environmentId || job.sector !== from.projectSector ||
+        !(await this.homes.repoLinks(job)).some(l => this.matches(l, code))) throw new Error(changed)
+    return job
+  }
+
+  async departure(id: string) {
+    const { registry } = this.deps
+    const row = registry.rowOf(id)
+    if (!row || !this.deps.homeRoute?.ownHost?.() || !this.work.ctx.enabled()) throw new Error(own)
+    const opened = row.openedRepo
+    if (opened) await this.check(row)
+    const job = opened ? this.job(id) : await this.confirm(row)
+    const projectId = opened ? opened.projectId : row.projectId
+    const project = projectId ? registry.getProject(projectId) : null
+    const code = registry.listWorkspaces().find(w => w.id === (opened?.workspaceId ?? project?.workspaceId ?? row.workspaceId))
+    if (!job || !code || (projectId && !project?.linkId)) throw new Error(changed)
+    const links = await this.homes.repoLinks(job)
+    const link = links.find(l => this.matches(l, code) && (!opened || opened.linkId === l.id))
+    if (!link?.codeLinkId || code.linkId !== link.codeLinkId) throw new Error('Link this checkout across your computers before moving the thread.')
+    const { base, branch } = this.checkout(code, projectId)
+    const cwd = opened?.cwd ?? row.cwd
+    const tree = await worktreeOf(base, linkBranch(id))
+    if (!tree || realpathSync(tree) !== realpathSync(cwd) || realpathSync(base) === realpathSync(cwd) ||
+        await branchOf(cwd) !== linkBranch(id)) throw new Error('Move this thread from its own branch and private checkout.')
+    const target = branch ?? await defaultBranchOf(base)
+    return { cwd, ticket: ticket.parse({ id, home: link.workHost, job: link.workWorkspaceId, sector: job.sector, grant: link.id,
+      workspaceLink: link.codeLinkId, projectLink: project?.linkId ?? null, target, opened: !!opened }) }
+  }
+
+  async arrival(value: unknown) {
+    const t = ticket.parse(value)
+    const { registry, homeRoute } = this.deps
+    if (!homeRoute?.ownHost?.() || !this.work.ctx.enabled()) throw new Error(own)
+    const matches = (l: WorkspaceLink) => l.id === t.grant && l.workHost === t.home && l.workWorkspaceId === t.job &&
+      l.workSector === t.sector && l.codeLinkId === t.workspaceLink
+    const job = await this.homes.projectJob({ host: t.home, workspaceId: t.job }, matches)
+    const link = (await this.homes.repoLinks(job)).find(matches)
+    if (!link || job.sector !== t.sector || (job.home ?? this.deps.environmentId) !== t.home) throw new Error(changed)
+    const copy = () => registry.listWorkspaces().find(w => w.kind !== 'work' && w.linkId === t.workspaceLink)
+    const project = () => registry.listProjects().find(p => p.linkId === t.projectLink && p.workspaceId === copy()?.id && !p.archived)
+    if ((!copy() || (t.projectLink && !project())) && this.deps.fetchJobRepo)
+      await this.deps.fetchJobRepo(link.codeHost, t.workspaceLink, t.projectLink)
+    const code = copy()
+    const local = t.projectLink ? project() : null
+    if (!code || (t.projectLink && !local)) throw new Error('This computer has no matching checkout for the linked repo.')
+    const { base, branch } = this.checkout(code, local?.id)
+    if ((branch ?? await defaultBranchOf(base)) !== t.target || t.target === linkBranch(t.id) ||
+        !homeRoute.ownHost() || !(await this.homes.repoLinks(job)).some(matches)) throw new Error(changed)
+    return { ticket: t, code, job, base, projectId: local?.id ?? null }
+  }
 
   private job(id: string): WorkspaceMeta | undefined {
     const row = this.deps.registry.rowOf(id)

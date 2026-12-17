@@ -27,6 +27,13 @@ describe('the offers of peer.register', () => {
     expect(new Set(offers).size).toBe(offers.length)
   })
 
+  it('offers project moves alongside the project stamp on each computer', () => {
+    for (const platform of ['darwin', 'linux', 'win32'] as const) {
+      const offers = hostOffers({ addonSignIn: false, video: false }, platform)
+      expect(offers).toEqual(expect.arrayContaining(['threads.projectSector', 'threads.projectMove']))
+    }
+  })
+
   it('a list past the cap is still refused', () => {
     expect(register(Array.from({ length: PEER_OFFERS_MAX + 1 }, (_, i) => `offer-${i}`)).success).toBe(false)
   })

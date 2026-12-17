@@ -579,7 +579,7 @@ export interface Stamp {
 function linkedJob(facts: ScopeFacts, from: Pick<LinkFrom, 'host' | 'workspaceId'>, code: WorkspaceMeta): WorkspaceMeta | null {
   if (from.host !== hostOf(facts) || workspaceKindOf(code) !== 'code') return null
   const job = facts.workspaces().find(w => w.id === from.workspaceId)
-  if (!job?.sector || workspaceKindOf(job) !== 'work' || job.home) return null
+  if (!job?.sector || workspaceKindOf(job) !== 'work') return null
   const side = sideOf(facts, code)
   const link = linksOf(facts).find(r => r.workHost === from.host && r.workWorkspaceId === job.id &&
     r.workSector === job.sector && codeSideIs(r, side))
@@ -592,6 +592,10 @@ export function projectJob(facts: ScopeFacts, session: SessionMeta): WorkspaceMe
   const from = session.linkFrom
   if (!from || !projectThread(session) || session.agentType === 'reviewer') return null
   const code = workspaceOfSession(facts, session)
+  // A stand-in never stores a copy of the grant. The stamp identifies the
+  // scope for discovery. Calls and landings recheck the live home separately.
+  const local = facts.workspaces().find(w => w.id === from.workspaceId && w.kind === 'work')
+  if (local?.home && from.host === hostOf(facts) && code?.kind !== 'work' && code && local.sector === from.projectSector) return local
   const job = code && linkedJob(facts, from, code)
   return job && job.sector === from.projectSector ? job : null
 }

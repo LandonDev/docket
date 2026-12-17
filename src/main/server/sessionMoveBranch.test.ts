@@ -8,6 +8,9 @@ import {
   BlobLanding,
   inspectBranch,
   landBranch,
+  landProjectBranch,
+  planProjectBranch,
+  runGit,
   parsePorcelain,
   planBranchLanding,
   prepareBranch,
@@ -424,4 +427,24 @@ describe('landBranch: the round trip', () => {
     expect(landing.note).toMatch(/moved-changes\.patch/)
     void head
   })
+})
+
+it('returns the private branch without overwriting a later edit on the old computer', async () => {
+  const base = repo('local')
+  const old = join(T, 'link-one')
+  git(base, 'worktree', 'add', '-b', 'tc/link-one', old)
+  const head = git(base, 'rev-parse', 'HEAD')
+  git(base, 'update-ref', 'refs/docket/wip/one', head)
+  put(join(old, 'keep'), 'edit after departure')
+  const plan = await planProjectBranch(base, join(T, 'link-one-fresh'), runGit)
+  const ticket = { id: 'one', home: 'box', job: 'work', sector: 'life', grant: 'link', workspaceLink: 'site',
+    projectLink: null, target: 'master', opened: false }
+  const move = (commit: string) => landProjectBranch(plan, { head, commit, ticket }, null, runGit)
+  await expect(move(git(base, 'rev-parse', 'HEAD^'))).rejects.toThrow(/not based/)
+  expect(git(old, 'branch', '--show-current')).toBe('tc/link-one')
+  const landing = await move(head)
+  expect(git(landing.cwd, 'branch', '--show-current')).toBe('tc/link-one')
+  expect(readFileSync(join(old, 'keep'), 'utf8')).toBe('edit after departure')
+  expect(git(base, 'branch', '--show-current')).toBe('master')
+  expect(status(base)).toEqual([])
 })

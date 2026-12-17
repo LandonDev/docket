@@ -207,9 +207,9 @@ export const statusOnlyReport = (child: { id: string; status: string }): string 
  * Its reviewer may report findings. A marked code thread keeps the code tools inside its fence.
  */
 export const codeToolsHidden = (
-  session: { scope?: SessionScope | null; openedRepo?: unknown; agentType?: string | null },
+  session: { scope?: SessionScope | null; openedRepo?: unknown; agentType?: string | null; linkFrom?: { by: string; projectSector?: string } | null },
   method?: string
-): boolean => sessionScopeOf(session) === 'work' &&
+): boolean => (sessionScopeOf(session) === 'work' || (session.agentType === 'reviewer' && projectThread(session))) &&
   !(method === 'app.mergeBranch' && session.openedRepo && session.agentType !== 'reviewer') &&
   !(method === 'app.reportFindings' && session.agentType === 'reviewer')
 

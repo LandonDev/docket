@@ -235,7 +235,7 @@ import type { ForeignThreadRead } from './crossHostAgents'
 import { removePages } from './htmlRender'
 import { composePreambled, decidePreamble, normalizePreamble } from './projectPreamble'
 import { MasterRules } from './masterRules'
-import { fencedSession, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
+import { fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
 import { batchMayHold, checkLinked, writerNeedsPress, hostOf, linkedWorkspaceName, linkReach, marked, oneJob, reachConfirmed, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
@@ -4917,6 +4917,21 @@ export class SessionRegistry {
     const membership = batchMembershipOf(successor || !params.startedBy ? null : this.store.getSession(params.startedBy))
     const id = params.id ?? nanoid(12)
     const project = params.projectId ? this.store.getProject(params.projectId) : null
+    const parent = [params.parentId, params.startedBy].map(key => key ? this.store.getSession(key) : null)
+      .find(row => row && projectThread(row))
+    const requestedJob = params.scope === 'work' && params.fromJob && !params.parentId && !params.startedBy ? params.fromJob : null
+    const source = requestedJob ?? (internal.linkFrom?.projectSector ? internal.linkFrom : parent?.linkFrom)
+    const named = project?.workspaceId ?? params.workspaceId
+    const intoJob = parent && this.store.listWorkspaces().some(w => w.id === named && w.kind === 'work')
+    const repoId = intoJob || (params.parentId && !named)
+      ? (parent?.projectId ? this.store.getProject(parent.projectId)?.workspaceId : parent?.workspaceId)
+      : named
+    const site = this.projectSites && source && repoId && (!params.projectId || project)
+      ? await this.projectSites.birth(source, repoId) : null
+    if (site && requestedJob) {
+      params.fromJob = site.from
+      if (!project) params.workspaceId = site.code.id
+    }
     // One-off chats: a workspace chat runs at the workspace root, a fully
     // loose chat in the home directory.
     let workspace =
@@ -4935,7 +4950,12 @@ export class SessionRegistry {
     // Work workspace, a Work Chat, and any thread a Work thread spawns or
     // starts is a Work thread; a create Work cannot honour is refused, never
     // made as a code thread. A code create gets null and goes on as before.
-    const stamped = stampScope(this.scopeFacts(), {
+    const facts = this.scopeFacts()
+    if (site) {
+      facts.host = site.from.host
+      facts.links = () => site.links
+    }
+    const stamped = stampScope(facts, {
       inherited: internal.linkFrom,
       asked: { scope: params.scope, parentId: params.parentId, startedBy: params.startedBy, threadType: params.threadType, workspaceId: params.workspaceId, fromJob: params.fromJob ?? null },
       project: project ?? null,
@@ -4945,10 +4965,9 @@ export class SessionRegistry {
     const stamp = stamped?.scope === 'work' ? stamped : null
     // A marked thread's own start in a code workspace, for a job of another host: this host's rows are a copy that can
     // lag his unlink, so the link is confirmed with the job's host first, and refused when it cannot be (Sol R3-S2).
-    if (stamped?.scope === 'code' && stamped.linkFrom?.by === 'thread' && !params.parentId && stamped.linkFrom.host !== hostOf(this.scopeFacts())) {
+    if (stamped?.scope === 'code' && stamped.linkFrom?.by === 'thread' && !params.parentId && stamped.linkFrom.host !== hostOf(facts)) {
       const named = project ? this.store.listWorkspaces().find((w) => w.id === project.workspaceId) : workspace
       if (named) {
-        const facts = this.scopeFacts()
         const from = stamped.linkFrom
         // Named before the pull, which may take this host's copy of the row away.
         const job = linkedWorkspaceName(facts, from, 'work')
@@ -5081,6 +5100,7 @@ export class SessionRegistry {
       createdAt: now,
       updatedAt: now
     }
+    if (projectThread(meta)) await this.projectSites?.confirm(meta)
     if (stamp?.workspace?.home) {
       if (!this.checkStandIn) throw new WorkRefused('Work could not check this job.')
       await this.checkStandIn(stamp.workspace)
@@ -7874,6 +7894,8 @@ export class SessionRegistry {
   jobGuidance?: Pick<import('./work/home/guidance').StandInGuidance, 'prepare' | 'changed'>
   withJobSettings?: <T>(row: WorkspaceMeta, run: () => T | Promise<T>) => Promise<T>
   checkStandIn?: (row: WorkspaceMeta) => Promise<void>
+  projectMovePeer?: (id: string) => { name: string; allowed: boolean; relay: boolean }
+  projectSites?: Pick<import('./work/repoOpen').JobRepos, 'birth' | 'confirm' | 'departure' | 'arrival'>
   prepareRepoTools?: (sessionId: string) => Promise<void>
   checkOpenedRepo?: (session: SessionMeta) => Promise<void>
 
@@ -7897,10 +7919,9 @@ export class SessionRegistry {
     if (blocker) throw new Error(blocker)
     const tree = this.sessionTree(rootId)
     const ids = tree.map((s) => s.id)
-    // A marked code thread stays on its host: another host's build might not keep its fence (docs/agents/workspace-links.md).
-    if (tree.some(s => s.openedRepo || s.projectPress)) throw new WorkRefused('A thread that opened a repo and its children stay on this computer.')
-    if (tree.some((s) => marked(s))) throw new WorkRefused("refused: a thread a job's thread started stays on its host; the thread stays here.")
-    const work = tree.some((s) => sessionScopeOf(s) === 'work')
+    // A legacy link has no pinned sector or checked destination.
+    if (tree.some(s => marked(s) && (!projectThread(s) || !projectThread(tree[0])))) throw new WorkRefused("refused: a thread a job's thread started stays on its host; the thread stays here.")
+    const work = tree.some(s => sessionScopeOf(s) === 'work' || projectThread(s))
     const gate = this.workMove
     if (work && !gate) throw new WorkRefused('refused: this host cannot check that the other host keeps a Work thread a Work thread; the thread stays here.')
     freeze(ids)
@@ -7908,7 +7929,10 @@ export class SessionRegistry {
       const to = this.store.movingTo(rootId)
       let refusal: string | null
       try {
-        refusal = to ? await gate.refusal(to, tree[0]) : 'the move names no host'
+        const peer = to && tree.some(s => projectPressRequired(s) || s.farStarter === 'project') ? this.projectMovePeer?.(to) : undefined
+        refusal = peer && !peer.allowed ? `Update Docket on ${peer.name} and use one of your own computers.`
+          : peer?.relay ? null // The box checks both ends. Import asks the home before it takes any rows.
+          : to ? await gate.refusal(to, tree[0]) : 'the move names no host'
       } catch (err) {
         refusal = err instanceof Error ? err.message : String(err)
       }
@@ -8919,7 +8943,7 @@ export class SessionRegistry {
     const startP = (noKey ? Promise.reject(new Error(NO_META_KEY_MESSAGE)) : cleared().then(() => this.ensureCwd(meta)))
       // While the app's installer runs, the launch waits for it (drivers/installGate.ts).
       .then(() => launchGate(meta.provider))
-      .then(() => {
+      .then(async () => {
         if (this.closed) throw new BootStopped()
         // The app's version this launch boots, for "threads still on" (Settings → Agent apps); never waited on.
         void launchVersion(meta.provider).then((version) => {
@@ -8994,7 +9018,8 @@ export class SessionRegistry {
             this.settleGoneHarness(sessionId)
           }
         })
-        const job = meta.scope === 'work' && workHomeOfSession(this.scopeFacts(), meta)
+        const job = meta.scope === 'work' ? workHomeOfSession(this.scopeFacts(), meta)
+          : projectThread(meta) ? await this.projectSites?.confirm(meta) : null
         if (!job || typeof job === 'string' || !job.home || !this.withJobSettings) return start()
         return this.withJobSettings(job, async () => {
           if (meta.agentType !== 'reviewer') await this.prepareRepoTools?.(sessionId)

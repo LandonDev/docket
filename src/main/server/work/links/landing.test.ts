@@ -165,6 +165,10 @@ describe('what a marked code thread keeps', () => {
     expect(marked(build)).toBe(true)
     expect(fencedSession(build)).toBe(true)
     expect(codeToolsHidden(build)).toBe(false)
+    const reviewer = { ...build, agentType: 'reviewer' as const, linkFrom: { ...build.linkFrom!, projectSector: 'purdue' } }
+    expect(workScopeEnv(reviewer)).toEqual({ TEMP_CODE_SCOPE: 'work' })
+    expect(codeToolsHidden(reviewer, 'app.mergeBranch')).toBe(true)
+    expect(codeToolsHidden(reviewer, 'app.reportFindings')).toBe(false)
     expect(toolNames(build)).toContain('merge_branch')
     const plan = await startCode(master.id, project, { threadType: 'planning' })
     expect(toolNames(plan)).toEqual(expect.arrayContaining(['merge_branch', 'plan_complete']))

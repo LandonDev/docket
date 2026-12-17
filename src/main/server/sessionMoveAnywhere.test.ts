@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ClientRequestSchema, type ClientRequest, type ServerPush } from '@shared/contract'
 import type { SessionMoveResult } from '@shared/contract-session-move'
 import { HOST_FEATURES } from '@shared/capabilities'
-import { PROJECT_THREAD_FEATURE } from '@shared/moveFeature'
+import { PROJECT_MOVE_FEATURE } from '@shared/moveFeature'
 import type { ComputerKind } from '@shared/computerKind'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { moveRefusal, moveTermsHere, type MoveAsker } from '@shared/moving'
@@ -105,7 +105,8 @@ function makeHost(env: string, name: string, kind: ComputerKind | 'box'): Host {
   const moveHost: MoveHost = {
     db,
     environmentId: env,
-    projectMoves: id => !!hosts.get(id)?.features.includes(PROJECT_THREAD_FEATURE),
+    projectMoves: id => !!hosts.get(env)?.features.includes(PROJECT_MOVE_FEATURE) && !!hosts.get(id)?.features.includes(PROJECT_MOVE_FEATURE),
+    peerName: id => hosts.get(id)?.name ?? id,
     dataDir: dir,
     home: () => home,
     workRoot: () => work,
@@ -220,22 +221,24 @@ describe('a move between two computers, through the box', () => {
     expect(mini.store.getSession(ROOT)?.linkFrom).toBeUndefined()
     mini.db.prepare('UPDATE sessions SET link_from = ? WHERE id = ?').run(JSON.stringify(mark), ROOT)
     const older = end === 'source' ? mini : pc
-    older.features = HOST_FEATURES.filter(feature => feature !== PROJECT_THREAD_FEATURE)
+    older.features = HOST_FEATURES.filter(feature => feature !== PROJECT_MOVE_FEATURE)
     const move = () => mini.mover.move({ sessionId: ROOT, to: pc.env })
     await expect(move()).rejects.toThrow(/Both computers must support project threads/)
     expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
     expect(row(pc)).toBeUndefined()
     expect(relays(box)).toBe(0)
     older.features = HOST_FEATURES
-    await move()
-    expect(pc.store.getSession(ROOT)?.linkFrom).toEqual(mark)
+    // Support alone is not authority to install a raw stamp without its live grant.
+    await expect(move()).rejects.toThrow(/verify the project/)
+    expect(row(pc)).toBeUndefined()
   })
 
-  it.each(['opened_repo', 'project_press'])('refuses %s before a move even when both hosts support project threads', async column => {
+  it.each(['opened_repo', 'project_press'])('refuses %s by name when the receiver cannot keep the approval rule', async column => {
     seed(mini, true)
     seed(pc)
     mini.db.prepare(`UPDATE sessions SET ${column} = ? WHERE id = ?`).run(column === 'project_press' ? 1 : '{}', ROOT)
-    await expect(mini.mover.move({ sessionId: ROOT, to: pc.env })).rejects.toThrow(/stay on this computer/)
+    pc.features = HOST_FEATURES.filter(f => f !== PROJECT_MOVE_FEATURE)
+    await expect(mini.mover.move({ sessionId: ROOT, to: pc.env })).rejects.toThrow('Update Docket on ' + pc.name)
     expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
     expect(row(pc)).toBeUndefined()
   })
@@ -245,7 +248,7 @@ describe('a move between two computers, through the box', () => {
     seed(pc)
     mini.db.prepare("UPDATE sessions SET far_starter = 'project' WHERE id = ?").run(ROOT)
     const older = end === 'source' ? mini : pc
-    older.features = HOST_FEATURES.filter(feature => feature !== PROJECT_THREAD_FEATURE)
+    older.features = HOST_FEATURES.filter(feature => feature !== PROJECT_MOVE_FEATURE)
     const move = () => mini.mover.move({ sessionId: ROOT, to: pc.env })
     await expect(move()).rejects.toThrow(/Both computers must support project threads/)
     expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })

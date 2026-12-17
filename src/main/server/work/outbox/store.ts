@@ -1,3 +1,4 @@
+import { registerHeldMoves } from './move'
 import { requireJobHome, standInHome } from '../../jobAuthority'
 import type { DatabaseSync } from 'node:sqlite'
 import { nanoid } from 'nanoid'
@@ -130,6 +131,7 @@ export function ensureOutboxTables(db: DatabaseSync): void {
       throw err
     }
   }
+  if (columns.includes('id')) registerHeldMoves(db)
 }
 
 /**
