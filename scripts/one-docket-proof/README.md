@@ -307,7 +307,9 @@ without opening the installed LevelDB for writes. It accepts `VERSION`,
 origin between the leading underscore and the first NUL. It logs each
 origin and its distinct data-key count to `start.log`. This counts stored
 keys including deletions, with repeated versions counted once. It never
-logs values. An unknown key stops the scan with a printable prefix of at
+logs values. For each host label longer than 32 characters the log shows
+only its first 12 characters, `…` and its length. Counts still use the full
+origin. An unknown key stops the scan with a printable prefix of at
 most 40 bytes. A parse or checksum error stops it with the file name.
 
 The copy keeps all verified files byte for byte. The installed app can share

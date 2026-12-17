@@ -12,6 +12,28 @@ function expect(ok) {
   if (!ok) throw Error('Cannot verify Local Storage')
 }
 
+// Count by the original origin. Shorten only the displayed host labels,
+// including a malformed key's diagnostic when the host spans byte 40.
+function display(text, limit = text.length) {
+  const start = text.indexOf('://')
+  const prefix = text.slice(0, limit).replace(/[^ -~]/g, '.')
+  if (start < 0 || start + 3 >= limit) return prefix
+  const host = text.slice(start + 3).match(/^[^\s\0/?#]*/)[0]
+  let result = prefix
+  for (const match of Array.from(host.matchAll(/[^.:]{33,}/g)).reverse()) {
+    const at = start + 3 + match.index
+    if (at >= limit) continue
+    const label = match[0]
+    result =
+      result.slice(0, at) +
+      prefix.slice(at, at + 12) +
+      '…' +
+      label.length +
+      result.slice(at + label.length)
+  }
+  return result.slice(0, limit)
+}
+
 function checkKey(key, origins) {
   const text = key.toString('latin1')
   if (text === 'VERSION') return
@@ -21,7 +43,7 @@ function checkKey(key, origins) {
   // Do not use URL.origin: it collapses custom schemes and file: to "null".
   const host = origin?.match(/^[a-z][a-z0-9+.-]*:\/\/([!-~]+)$/i)?.[1]
   if (origin !== 'file://' && origin !== 'null' && (!host || /[/\\@?#]/.test(host))) {
-    const prefix = text.slice(0, 40).replace(/[^ -~]/g, '.')
+    const prefix = display(text, 40)
     throw Error('Unknown Local Storage key prefix ' + JSON.stringify(prefix))
   }
   // Deduplicate repeated versions across log and table files without
@@ -166,7 +188,7 @@ export function scanStorage(level, report = true) {
   const origins = new Map()
   const logCounts = () => {
     for (const [origin, keys] of origins)
-      console.error('Local Storage ' + origin + ' keys=' + keys.size)
+      console.error('Local Storage ' + display(origin) + ' keys=' + keys.size)
   }
   for (const name of readdirSync(level).sort()) {
     if (!levelFile.test(name)) continue

@@ -844,6 +844,37 @@ function storageTable(origin: string) {
   return Buffer.concat([data, index, footer])
 }
 
+it('shortens each host label over 32 characters in counts and junk diagnostics only', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'od-labels-'))
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const log = join(dir, '000001.log')
+    const short = 's'.repeat(32)
+    const long = 'abcdefghijkl' + 'x'.repeat(21)
+    const other = 'abcdefghijkl' + 'y'.repeat(21)
+    const records = Buffer.concat([
+      journalRecord('https://' + short + ':5173'),
+      journalRecord('https://' + long + '.' + other + ':5173'),
+      journalRecord('https://' + other + '.' + long + ':5173')
+    ])
+    writeFileSync(log, records)
+    scanStorage(dir)
+    expect(report.mock.calls).toEqual([
+      ['Local Storage https://' + short + ':5173 keys=1'],
+      ['Local Storage https://abcdefghijkl…33.abcdefghijkl…33:5173 keys=1'],
+      ['Local Storage https://abcdefghijkl…33.abcdefghijkl…33:5173 keys=1']
+    ])
+    expect(readFileSync(log)).toEqual(records)
+    writeFileSync(log, journalKey('_https://' + long))
+    expect(() => scanStorage(dir)).toThrow(
+      'Unknown Local Storage key prefix "_https://abcdefghijkl…33"'
+    )
+  } finally {
+    report.mockRestore()
+    rmSync(dir, { recursive: true })
+  }
+})
+
 it('counts distinct data keys by origin and reports a printable junk prefix without values', () => {
   const dir = mkdtempSync(join(tmpdir(), 'od-origins-'))
   const report = vi.spyOn(console, 'error').mockImplementation(() => {})
