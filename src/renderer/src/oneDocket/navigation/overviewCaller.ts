@@ -17,3 +17,10 @@ export function overviewCaller(route: Route, current = placeNow(), history = pla
       : undefined
   return { route, place }
 }
+
+// A Work child can be the thread on screen without changing the active tab.
+// Only the child shown by this pane on this computer can stand for the result.
+export function displayedRoute(route: Route, child: { id: string; environmentId: string } | null, host: (env: string) => string): Route {
+  if (route.kind !== 'thread' || !child || host(child.environmentId) !== route.thread.host) return route
+  return { ...route, thread: { host: route.thread.host, sessionId: child.id } }
+}
