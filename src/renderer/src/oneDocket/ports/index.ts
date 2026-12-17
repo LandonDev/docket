@@ -1,5 +1,5 @@
 import type { WorkspaceLinks } from "../features/combine/useWorkspaceLinks";
-import type { WorkspaceIdentity } from "../identity";
+import type { WorkspaceIdentity, WorkspaceKey } from "../identity";
 import type { ComponentType } from "react";
 import type { Mode, ProjectRef, Route, ThreadRef, WorkspaceRef } from "../navigation/routes";
 export type { Mode, NativeTarget, Page, ProjectRef, Route, ThreadRef, WorkspaceKey, WorkspaceRef } from "../navigation/routes";
@@ -53,6 +53,7 @@ export interface Providers {
 export interface FramePorts extends Providers {
   version: 1;
   identity: WorkspaceIdentity;
+  workspaceOrder: readonly WorkspaceKey[];
   workspaceLinks: WorkspaceLinks;
   /** Native row shown in the pane, for slots that still list a single copy. */
   member?: WorkspaceRef;

@@ -92,6 +92,15 @@ afterEach(() => {
   localStorage.clear();
 });
 
+it("clears both retired places keys at launch and leaves page returns to Work", () => {
+  const keys = ["docket.oneDocket.places.v1", "docket.oneDocket.places.v2"];
+  for (const key of keys) localStorage.setItem(key, "old");
+  render(<Frame {...props} />);
+  for (const key of keys) expect(localStorage.getItem(key)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
+  for (const key of keys) expect(localStorage.getItem(key)).toBeNull();
+});
+
 it("opens native Tasks and its existing linked thread without starting a second thread", async () => {
   render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
@@ -239,7 +248,7 @@ it("uncovers a native search shortcut even when Overview has parked the board", 
   expect(props.park).toHaveBeenLastCalledWith(false);
 });
 
-it("checks a cold thread against the named computer and leaves provisional hosts out of saved places", async () => {
+it("checks a cold thread against its own computer and rejects provisional hosts", async () => {
   vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([registry.environment("box")!]);
   const ensure = vi.spyOn(sessionStore, "ensureMeta").mockResolvedValue({ environmentId: "other" } as never);
   const cold = { host: "box", sessionId: "cold" };
@@ -634,13 +643,43 @@ it("lets Back leave Overview after dismissing a lost caller instead of retrying 
   expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
 });
 
+it("keeps the opening tab order through a press and a session meta push until the next window", async () => {
+  const other = { ...job, id: "two", path: "/two", name: "Workshop", sector: "lab" };
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [job, other, repo], projects: [] }]);
+  const original = sessionStore.metaOf("linked")!;
+  const update = (updatedAt: number) => sessionStore.injectPush({
+    push: "session", session: { ...original, id: "second", workspaceId: other.id, cwd: other.path, updatedAt },
+  }, "box");
+  update(0);
+  const labels = () => Array.from(document.querySelectorAll<HTMLElement>(".one-sample .one-name"), el => el.dataset.label);
+  const view = render(<Frame {...props} />);
+  const initial = labels();
+  expect(initial.slice(0, 2)).toEqual(["Operations", "Workshop"]);
+  fireEvent.click(screen.getByRole("button", { name: "Workshop" }));
+  expect(labels()).toEqual(initial);
+  await act(async () => {
+    await new Promise<void>(resolve => {
+      const unsubscribe = sessionStore.onMetaChange(() => {
+        unsubscribe();
+        resolve();
+      });
+      update(50);
+    });
+  });
+  expect(sessionStore.metaOf("second")?.updatedAt).toBe(50);
+  expect(labels()).toEqual(initial);
+  view.unmount();
+  render(<Frame {...props} />);
+  expect(labels().slice(0, 2)).toEqual(["Workshop", "Operations"]);
+});
+
 it("drops toolbar details before moving a whole inactive tab to the menu", () => {
   const steps: string[] = [];
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const step = this.closest("header")?.dataset.fit;
     if (step && this.matches(".one-sample-more")) steps.push(step);
     const width = this.matches(".one-probe > div") ? 408 : this.matches(".one-sample") ? 202 :
-      this.matches(".one-sample-more") ? 48 : 320;
+      this.matches(".one-sample-more") ? 48 : 350;
     return new DOMRect(0, 0, width, 32);
   });
   render(<Frame {...props} />);
@@ -731,6 +770,7 @@ it("keeps the job tab and Retry when this window has no link to its home", () =>
   render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: "Operations" }));
   expect(screen.getByRole("alert").textContent).toContain("This job is out of reach.");
+  expect(screen.getByRole("alert").textContent).not.toContain("Failed");
   expect(screen.getByRole("button", { name: "Operations" })).toBeTruthy();
   vi.mocked(registry.holds).mockReturnValue(true);
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));

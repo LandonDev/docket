@@ -28,15 +28,17 @@ export function visibleRows(rows: Row[], active: string, room: number, widths: n
     rows.findIndex((row) => row.key === active),
   );
   const { first, length } = interval(index, room, widths, more);
-  // Only the extra neighbour can shrink. Reserve its glyph, a short
-  // readable name and, when present, its unread count.
+  // Only the extra neighbour can shrink. Reserve its gap, padding and
+  // glyph, then about four letters and an ellipsis before any count.
   const used = widths.slice(first, first + length).reduce((sum, w) => sum + w + 4, more);
   const spare = room - used;
   const visible = rows.slice(first, first + Math.max(1, length));
   if (length && length + 1 < rows.length) {
     for (const i of [first + length, first - 1]) {
       const extra = rows[i];
-      if (!extra || spare < (extra.count ? 88 : 60)) continue;
+      if (!extra) continue;
+      const countWidth = extra.count ? 12 + 8 * String(extra.count).length : 0;
+      if (spare < 88 + countWidth) continue;
       return { visible: i < first ? [extra, ...visible] : [...visible, extra], extra };
     }
   }

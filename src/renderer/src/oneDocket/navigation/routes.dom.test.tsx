@@ -1,11 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
-import { createPlaces, validRoute } from "./routes";
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  localStorage.clear();
-});
+import { expect, it } from "vitest";
+import { validRoute } from "./routes";
 
 it("requires v2 workspace keys and keeps a thread’s own address", () => {
   for (const route of [
@@ -29,53 +24,6 @@ it("requires v2 workspace keys and keeps a thread’s own address", () => {
     { kind: "thread", thread: { sessionId: "a" } },
     { kind: "utility", utility: "madeUp" },
   ]) expect(validRoute({ version: 2, ...route })).toBe(false);
-});
-
-it("drops v1, persists IDs only, caps history and separates windows", () => {
-  const old = "docket.oneDocket.places.v1";
-  const key = "docket.oneDocket.places.v2";
-  localStorage.setItem(old, JSON.stringify({ version: 1, windows: { a: [{ host: "box", workspaceId: "job" }] } }));
-  const places = createPlaces("a");
-  expect(localStorage.getItem(old)).toBeNull();
-  expect(localStorage.getItem(key)).toBeNull();
-  const workspaceKey = "job:ops";
-  const data = {
-    workspaceKey, page: { view: "tasks", task: "one", draft: "SECRET" },
-    thread: { host: "box", sessionId: "s", body: "SECRET" }, host: "SECRET",
-  } as const;
-  places.remember(data);
-  expect(localStorage.getItem(key)).not.toContain("SECRET");
-  const second = createPlaces("b");
-  expect(second.get(workspaceKey)).toEqual({ workspaceKey, page: { view: "tasks", task: "one" } });
-  second.remember({ workspaceKey, page: { view: "agenda" } });
-  expect(localStorage.getItem(key)).not.toContain("thread");
-  expect(createPlaces("a").get(workspaceKey)?.page?.task).toBe("one");
-  second.forget(workspaceKey);
-  expect(createPlaces("b").get(workspaceKey)).toBeUndefined();
-  for (let i = 0; i < 65; i++) places.remember({ workspaceKey: `code:box:${i}` });
-  expect(places.get(workspaceKey)).toBeUndefined();
-  localStorage.setItem(key, "{");
-  expect(createPlaces("a").get("code:box:64")).toBeUndefined();
-});
-
-it("moves saved places to a new stamp without replacing the existing linked place", () => {
-  const places = createPlaces("a");
-  places.remember({ workspaceKey: "code:box:repo" });
-  const moves = new Map([["code:box:repo", "code:wl_repo"]] as const);
-  places.move(moves);
-  expect(createPlaces("a").get("code:wl_repo")).toEqual({ workspaceKey: "code:wl_repo" });
-  places.remember({ workspaceKey: "code:box:repo" });
-  places.move(moves);
-  expect(places.get("code:box:repo")).toBeUndefined();
-  expect(places.get("code:wl_repo")).toEqual({ workspaceKey: "code:wl_repo" });
-});
-
-it("keeps places in memory if storage is unavailable", () => {
-  for (const method of ["getItem", "setItem", "removeItem"] as const)
-    vi.spyOn(Storage.prototype, method).mockImplementation(() => { throw Error(); });
-  const places = createPlaces("a");
-  places.remember({ workspaceKey: "workChats" });
-  expect(places.get("workChats")).toBeDefined();
 });
 
 it("replaces one visit and restores an earlier task without losing Forward", async () => {

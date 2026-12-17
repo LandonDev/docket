@@ -45,9 +45,13 @@ The classic app shows Away decisions inline and leaves `EnvLink`'s
 The top row uses `oneDocket/identity`. A job holds all the repos he linked
 to it. A repo in two jobs appears in both. Only a repo outside every job
 gets its own tab. Until the synced order is connected, jobs come first,
-then lone repos. Each group starts with the most recent thread activity.
+then lone repos. Each group starts with the most recent thread activity
+when the window opens. New tabs append. Pressing a tab or receiving a
+thread update leaves the order alone. Pages uses the frame’s
+`workspaceOrder` for its job list.
 A tab keeps its look by workspace key and honours older custom looks.
-More workspaces opens the same tabs as the row. A tip expands a cut name
+More workspaces holds the next tab until about four letters fit beside
+its glyph and count. A tip expands a cut name
 or shows the repo for a repeated name. Arrow keys, Home and
 End move focus. Enter opens the workspace.
 
@@ -70,10 +74,9 @@ native target checks a saved result. The frame gives slots the same
 home’s path to `rail.onSelectProject`. The rail owns the landing and draft.
 A plain job press restores its thread and view through `workReturn`. Only
 an explicit page route sets a page after entry. A thread follows its host
-and session ID even if its repo changes jobs. The One root drops
-`docket.oneDocket.places.v1` on first use. Each window keeps up to 64
-page records in `docket.oneDocket.places.v2`. A new link stamp moves the
-old key. Native Back and Forward still own the visit trail.
+and session ID even if its repo changes jobs. The One root clears
+both retired places keys on startup. Native Back and Forward own the
+visit trail.
 
 ## Workspace sync and older desktops
 

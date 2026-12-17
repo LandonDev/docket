@@ -50,6 +50,7 @@ function ports(route: Route = { version: 2, kind: "workspace", workspaceKey }): 
   return {
     version: 1,
     identity: snapshot(),
+    workspaceOrder: [],
     getRoute: () => route,
     catalog: null,
     activity: null,
@@ -164,6 +165,18 @@ it("offers a specific job from global Chats and opens Files directly", async () 
   fireEvent.click(button("Open Files"));
   expect(workViewNow()).toEqual({ workspaceId: job.id, view: "files" });
   expect(actions.draft).not.toHaveBeenCalled();
+});
+
+it("lists jobs in the window’s tab order", async () => {
+  const other = { ...job, id: "two", path: "/two", name: "Workshop", sector: "lab" };
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [job, other], projects: [] }]);
+  project.setProjectCwd("~");
+  const api = ports({ version: 2, kind: "chats", workspaceKey: "chats" });
+  api.workspaceOrder = ["job:lab", workspaceKey];
+  render(<Pages ports={api} />);
+  await show();
+  expect(screen.getAllByRole("button", { name: /^(Operations|Workshop) pages$/ }).map(el => el.textContent))
+    .toEqual(["Workshop", "Operations"]);
 });
 
 it("lists one job by sector and never matches a computer in the page filter", async () => {

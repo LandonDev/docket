@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { saveTabGroupColor } from "../../lib/tabGroups";
 import { workspaceIdentity } from "../identity";
-import { workspaceRows, type Row } from "./rows";
+import { inWorkspaceOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
 import { visibleRows, WorkspaceRow } from "./WorkspaceRow";
 
 vi.mock("../../components/tip", async importOriginal => ({
@@ -41,11 +41,26 @@ function rows(online = new Set(["box", "local"])) {
     links: [{ id: "join", madeAt: 1, workHost: "box", workWorkspaceId: first.id, workSector: first.sector,
       workName: first.name, codeHost: "box", codeWorkspaceId: repo.id, codeName: repo.name, codeLinkId: repo.linkId }],
   });
-  return workspaceRows(identity, new Set(workspaces.map(w => w.path)), online, new Map(), {}, activity);
+  const items = workspaceRows(identity, new Set(workspaces.map(w => w.path)), online, new Map(), {});
+  const order = workspaceOrder([], items, identity, activity);
+  return inWorkspaceOrder(order, items, row => row.key);
 }
 
 it("orders jobs before lone repos and includes linked repo activity from every copy", () => {
   expect(rows().map(row => row.label)).toEqual(["First", "Second", "Recent", "Older"]);
+});
+
+it("keeps a slot through a new link stamp and a brief absence, then appends new keys", () => {
+  const online = new Set(["box", "local"]);
+  const identity = workspaceIdentity({
+    workspaces, primary: "local", box: "box", ownOrder: [], reachable: online, workOn: online, links: [],
+  });
+  const items = workspaceRows(identity, new Set(workspaces.map(w => w.path)), online, new Map(), {});
+  const initial = workspaceOrder(["code:box:repo", "job:two"], [], identity, activity);
+  expect(initial).toEqual(["code:wl_repo", "job:two"]);
+  const order = workspaceOrder(initial, items, identity, activity);
+  expect(order.slice(0, 3)).toEqual(["code:wl_repo", "job:two", "job:one"]);
+  expect(workspaceOrder(order, items, identity, [])).toBe(order);
 });
 
 it("keeps one glyph across a home change and prefers an explicit tab look over a legacy one", () => {
@@ -58,14 +73,14 @@ it("keeps one glyph across a home change and prefers an explicit tab look over a
   expect(rows()[0].glyph).toBe("job:one");
 });
 
-it("uses a spare 60px beside More and keeps the active end in view", () => {
+it("keeps fragments in More until about four letters fit beside the glyph and count", () => {
   const tabs = rows();
   const fit = (key: string, width: number) => visibleRows(tabs, key, width, [100, 100, 100, 100], 44);
-  expect(fit(tabs[0].key, 312)).toEqual({ visible: tabs.slice(0, 3), extra: tabs[2] });
-  expect(fit(tabs[3].key, 312)).toEqual({ visible: tabs.slice(1), extra: tabs[1] });
-  expect(fit(tabs[0].key, 270).visible).toEqual(tabs.slice(0, 2));
+  expect(fit(tabs[0].key, 340)).toEqual({ visible: tabs.slice(0, 3), extra: tabs[2] });
+  expect(fit(tabs[3].key, 340)).toEqual({ visible: tabs.slice(1), extra: tabs[1] });
+  expect(fit(tabs[0].key, 312).visible).toEqual(tabs.slice(0, 2));
   tabs[2].count = 15;
-  expect(fit(tabs[0].key, 312).extra).toBeUndefined();
+  expect(fit(tabs[0].key, 340).extra).toBeUndefined();
 });
 
 it("only tips a cut label or a repeated name that needs the repo", () => {

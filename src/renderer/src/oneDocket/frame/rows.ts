@@ -1,7 +1,7 @@
 import { projectName } from "../../lib/paths";
 import { normalizeProjectPath } from "../../lib/recents";
 import { loadTabGroupColors, loadTabGroupCustomColors, loadTabGroupLogos, loadTabGroupMascots, resolveTabGroupLabel } from "../../lib/tabGroups";
-import type { MemberRef, WorkspaceIdentity, WorkspaceKey, WorkspaceTab } from "../identity";
+import { moveSavedOrder, type MemberRef, type WorkspaceIdentity, type WorkspaceKey, type WorkspaceTab } from "../identity";
 
 export type Row = {
   key: WorkspaceTab["key"];
@@ -21,19 +21,11 @@ export function workspaceRows(
   online: ReadonlySet<string>,
   counts: ReadonlyMap<WorkspaceKey, number>,
   labels: Record<string, string>,
-  activity: readonly { updatedAt: number; row: { workspace: MemberRef | null } }[] = [],
 ): Row[] {
   const customized = new Set([
     ...Object.keys(loadTabGroupLogos()), ...Object.keys(loadTabGroupMascots()),
     ...Object.keys(loadTabGroupColors()), ...Object.keys(loadTabGroupCustomColors()),
   ]);
-  const latest = new Map<WorkspaceKey, number>();
-  for (const { updatedAt, row } of activity) {
-    if (!row.workspace) continue;
-    for (const tab of identity.tabsFor(row.workspace)) {
-      latest.set(tab.key, Math.max(latest.get(tab.key) ?? 0, updatedAt));
-    }
-  }
   const rows: Row[] = [];
   const names = new Set<string>();
   const repeated = new Set<string>();
@@ -56,9 +48,45 @@ export function workspaceRows(
     });
   }
   for (const row of rows) if (!repeated.has(row.label)) delete row.detail;
-  return rows.sort((a, b) =>
+  return rows;
+}
+
+// Remember the opening positions even while a copy is missing. Only a new
+// key needs a slot. Reading a thread or receiving a push never moves one.
+export function workspaceOrder(
+  previous: readonly WorkspaceKey[],
+  rows: readonly Row[],
+  identity: WorkspaceIdentity,
+  activity: readonly { updatedAt: number; row: { workspace: MemberRef | null } }[],
+): readonly WorkspaceKey[] {
+  const known = previous.some(key => identity.moves.has(key)) ? moveSavedOrder(previous, identity.moves) : previous;
+  const seen = new Set(known);
+  const added = rows.filter(row => !seen.has(row.key));
+  if (!added.length) return known;
+
+  const latest = new Map<WorkspaceKey, number>();
+  for (const { updatedAt, row } of activity) {
+    if (!row.workspace) continue;
+    for (const tab of identity.tabsFor(row.workspace)) {
+      latest.set(tab.key, Math.max(latest.get(tab.key) ?? 0, updatedAt));
+    }
+  }
+  added.sort((a, b) =>
     Number(b.key.startsWith("job:")) - Number(a.key.startsWith("job:")) ||
     (latest.get(b.key) ?? 0) - (latest.get(a.key) ?? 0) ||
     a.label.localeCompare(b.label) || a.key.localeCompare(b.key),
   );
+  return [...known, ...added.map(row => row.key)];
+}
+
+// Pages can also list jobs without a visible tab. Keep those at the end.
+export function inWorkspaceOrder<T>(order: readonly WorkspaceKey[], items: readonly T[], key: (item: T) => WorkspaceKey): T[] {
+  const pending = new Map(items.map(item => [key(item), item]));
+  const sorted: T[] = [];
+  for (const address of order) {
+    const item = pending.get(address);
+    if (item !== undefined) sorted.push(item);
+    pending.delete(address);
+  }
+  return [...sorted, ...pending.values()];
 }

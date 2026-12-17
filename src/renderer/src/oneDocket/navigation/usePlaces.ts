@@ -1,19 +1,17 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffect } from "react";
 import { sessionStore, useSessionShells } from "../../lib/tcserver/store";
 import { workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
 import { useWorkView } from "../../lib/workSwitch";
 import { useProject, visitWorkspace } from "../../stores/project";
 import { useShell } from "../../stores/shell";
 import { useWorkspaceTabs } from "../../stores/workspace";
-import { createPlaces, pageOf, type Route } from "./routes";
+import { pageOf, type Route } from "./routes";
 import { utilityOf } from "./resolve";
-import { provisional } from "./host";
 import { tabFor, useWorkspaces } from "./workspaces";
 
 export function usePlaces() {
-  const [places] = useState(() => createPlaces());
   const model = useWorkspaces();
-  const { native, identity, host, statuses } = model;
+  const { native, identity, host } = model;
   const { workspaces, projects } = native;
   const cwd = useProject(s => s.projectCwd);
   const pinned = useProject(s => s.selectedWorkspace);
@@ -44,18 +42,14 @@ export function usePlaces() {
     : tab ? { version: 2, kind: "workspace", workspaceKey: tab.key }
     : { version: 2, kind: "chats", workspaceKey };
 
-  useLayoutEffect(() => {
-    places.move(identity.moves);
-  }, [identity.moves, places]);
-  useLayoutEffect(() => {
-    if (utility) return;
-    const env = current?.environmentId ?? session?.environmentId;
-    if (!env || statuses.get(env)?.transport !== "open" || provisional(host(env))) return;
-    if (page && tab) {
-      const prior = places.get(tab.key);
-      const consumed = prior?.page?.view === page.view && Object.keys(page).length === 1;
-      places.remember({ ...prior, workspaceKey: tab.key, page: consumed ? prior.page : page });
+  useEffect(() => {
+    // Work return and the native visit trail own page state.
+    try {
+      localStorage.removeItem("docket.oneDocket.places.v1");
+      localStorage.removeItem("docket.oneDocket.places.v2");
+    } catch {
+      // Navigation also works with storage disabled.
     }
-  }, [places, current, tab, page, utility, session, statuses, host]);
+  }, []);
   return { ...model, workspaces, projects, current, target, cwd, location, route, active: tab?.key };
 }

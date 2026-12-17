@@ -12,6 +12,7 @@ import { useProject, visitWorkspace } from "../../../stores/project";
 import { shell } from "../../../stores/shell";
 import { allowedPage } from "../../navigation/resolve";
 import { hostOf } from "../../navigation/host";
+import { inWorkspaceOrder } from "../../frame/rows";
 import { workspaceKey } from "../../identity";
 import { consumeCoveredCommand } from "../../../lib/paneCover";
 import { refKey, record } from "../../navigation/routes";
@@ -67,7 +68,7 @@ export function useDirectory(ports: FramePorts) {
     const { address } = choice;
     if (!byJob.has(address) || choice === current) byJob.set(address, choice);
   }
-  const jobs = [...byJob.values()];
+  const jobs = inWorkspaceOrder(ports.workspaceOrder, [...byJob.values()], job => job.address);
   const job = current && byJob.get(current.address);
   const session = route.kind === "thread" ? route.thread.sessionId : "";
   const room = usePanelRoom(session);

@@ -1,6 +1,5 @@
 import type { ViewPlace } from "../../lib/placeVisits";
-import { returnWindow } from "../../lib/workReturn";
-import { moveSavedState, type MemberRef, type WorkspaceKey, type WorkspaceTab } from "../identity";
+import type { MemberRef, WorkspaceKey, WorkspaceTab } from "../identity";
 
 export type { WorkspaceKey };
 export type TabKey = WorkspaceTab["key"];
@@ -66,72 +65,4 @@ export function validRoute(value: unknown): value is Route {
     default:
       return false;
   }
-}
-
-export type Place = { workspaceKey: WorkspaceKey; page?: Page };
-const KEY = "docket.oneDocket.places.v2";
-const LIMIT = 64;
-function clean(raw: unknown): Place | null {
-  if (!record(raw) || !key(raw.workspaceKey)) return null;
-  const spot: Place = { workspaceKey: raw.workspaceKey };
-  if (raw.workspaceKey.startsWith("job:") && raw.page) spot.page = pageOf(raw.page);
-  return spot;
-}
-
-function windows(): Record<string, unknown> {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    if (record(raw) && raw.version === 2 && record(raw.windows)) return raw.windows;
-  } catch {
-    /* Memory still works without profile storage. */
-  }
-  return {};
-}
-
-/** Page history by workspace key. The rail owns ordinary entry and thread selection. */
-export function createPlaces(windowId = returnWindow()) {
-  try {
-    localStorage.removeItem("docket.oneDocket.places.v1");
-  } catch {
-    /* Storage may be blocked. */
-  }
-  const all = windows();
-  const saved = all[windowId] ?? Object.values(all).at(-1);
-  const map = new Map<WorkspaceKey, Place>();
-  if (Array.isArray(saved))
-    for (const raw of saved.slice(-LIMIT)) {
-      const place = clean(raw);
-      if (place) map.set(place.workspaceKey, place);
-    }
-  function save() {
-    const others = Object.entries(windows()).filter(([key]) => key !== windowId).slice(-7);
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ version: 2, windows: { ...Object.fromEntries(others), [windowId]: [...map.values()] } }));
-    } catch {
-      /* Keep the in-memory index. */
-    }
-  }
-  return {
-    get: (key: WorkspaceKey) => map.get(key),
-    remember(place: Place) {
-      const next = clean(place);
-      if (!next) return;
-      const key = next.workspaceKey;
-      if (JSON.stringify(map.get(key)) === JSON.stringify(next)) return;
-      map.delete(key);
-      map.set(key, next);
-      if (map.size > LIMIT) map.delete(map.keys().next().value!);
-      save();
-    },
-    move(moves: ReadonlyMap<WorkspaceKey, WorkspaceKey>) {
-      const next = moveSavedState(map, moves);
-      if (next === map) return;
-      map.clear();
-      for (const [workspaceKey, place] of next) map.set(workspaceKey, { ...place, workspaceKey });
-      save();
-    },
-    forget(key: WorkspaceKey) {
-      if (map.delete(key)) save();
-    },
-  };
 }

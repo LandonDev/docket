@@ -1,6 +1,6 @@
 import { coverFrame } from "../../lib/paneCover";
 import { useRailRecents } from "../../stores/project";
-import { unreadByTab } from "../identity";
+import { unreadByTab, type WorkspaceKey } from "../identity";
 import { tabFor } from "../navigation/workspaces";
 import { shell } from "../../stores/shell";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -39,7 +39,7 @@ import { usePlaces } from "../navigation/usePlaces";
 import type { FramePorts, SlotName } from "../ports";
 import { useFeatures } from "../ports/useFeatures";
 import { Boundary, type FrameProps } from "./Mount";
-import { workspaceRows, type Row } from "./rows";
+import { inWorkspaceOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
 import { WorkspaceRow } from "./WorkspaceRow";
 import "./frame.css";
 
@@ -179,11 +179,15 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
     return { byKey: unreadByTab(identity, threads), unread, running };
   }, [threads, slots.overview, overview, fallbackVisit, activity, identity, seen, floor]);
   const recents = useRailRecents();
-  const rows = useMemo(() => {
+  const candidates = useMemo(() => {
     const visible = new Set(recents.map(row => row.path));
     const online = new Set([...statuses].filter(([env, s]) => s.transport === "open" && registry.holds(env)).map(([env]) => env));
-    return workspaceRows(identity, visible, online, counts.byKey, labels, threads);
-  }, [identity, recents, statuses, counts.byKey, labels, threads]);
+    return workspaceRows(identity, visible, online, counts.byKey, labels);
+  }, [identity, recents, statuses, counts.byKey, labels]);
+  const [order, setOrder] = useState<readonly WorkspaceKey[]>([]);
+  const nextOrder = workspaceOrder(order, candidates, identity, threads);
+  if (nextOrder !== order) setOrder(nextOrder);
+  const rows = inWorkspaceOrder(nextOrder, candidates, row => row.key);
 
   // Keep the same cover through an Overview to Activity switch. Even a synchronous
   // reveal between those screens could mark the hidden pane read on the host.
@@ -425,6 +429,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
   const ports: FramePorts = {
     ...providers,
     identity,
+    workspaceOrder: nextOrder,
     workspaceLinks,
     member: target,
     version: 1,
@@ -644,7 +649,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
         )}
         {failure && (
           <div ref={alert} role="alert" className="one-notice">
-            <StatusMark state="failed" />
+            <StatusMark state="failed" word={false} aria-hidden />
             <span className="min-w-0 flex-1 break-words">{failure.reason}</span>
             {failure.retryable !== false && (
               <Button size="sm" variant="ghost" onClick={retry}>
