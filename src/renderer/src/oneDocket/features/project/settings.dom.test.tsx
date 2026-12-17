@@ -78,6 +78,11 @@ it.each(["box", "Studio"])("shows the home label %s without a claim or a facts r
   expect(screen.getAllByText(/^Lives on /)).toHaveLength(1);
 });
 
+it("puts the computer name in the middle of a sentence", () => {
+  mount({ ...home, name: "The box" });
+  expect(screen.getByText("Lives on the box")).toBeTruthy();
+});
+
 it("prefers the host facts name and never prints connection ids or raw sectors", async () => {
   const { hostFactsStore } = await import("../../../lib/hostFacts");
   const wire = "od-30d09a";

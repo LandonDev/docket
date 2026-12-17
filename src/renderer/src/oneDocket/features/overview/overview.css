@@ -203,11 +203,10 @@
   white-space: nowrap;
 }
 .ov[data-view='Workspaces'] .ov-row {
-  grid-template-areas: 'title title' 'step step' 'context context' 'model model' 'time time' 'progress progress';
+  grid-template-areas: 'title model' 'step step' 'context time' 'progress progress';
 }
-.ov[data-view='Workspaces'] .ov-model {
-  margin-left: 24px;
-  justify-content: flex-start;
+.ov[data-view='Workspaces'] .ov-row:has(.ov-duration) {
+  grid-template-areas: 'title model' 'step step' 'context context' 'time time' 'progress progress';
 }
 .ov[data-view='Workspaces'] .ov-time .ov-duration {
   margin-inline: 24px auto;
@@ -224,7 +223,7 @@
   background: var(--muted-foreground);
 }
 .ov:not([data-view='Workspaces']) .ov-row {
-  grid-template-areas: 'title model' 'step step' 'space space' 'time time';
+  grid-template-areas: 'title model' 'step step' 'space time';
 }
 .ov:not([data-view='Workspaces']) .ov-context {
   display: none;
@@ -294,7 +293,7 @@
 }
 .ov[data-view='Timeline'] .ov-row {
   grid-template-columns: minmax(0, 1fr) fit-content(60%);
-  grid-template-areas: 'title time' 'model time' 'space space' 'axis axis';
+  grid-template-areas: 'title title' 'model time' 'space space' 'axis axis';
   align-items: center;
 }
 .ov[data-view='Timeline'] .ov-detail {
@@ -303,6 +302,9 @@
 .ov[data-view='Timeline'] :is(.ov-space, .ov-model) {
   justify-content: flex-start;
   margin-left: 0;
+}
+.ov[data-view='Timeline'] .ov-model {
+  margin-left: 24px;
 }
 .ov-axis-head,
 .ov-inspector-head {
@@ -359,7 +361,7 @@
   content: '';
   position: absolute;
   left: 66.6667%;
-  inset-block: -8px;
+  inset-block: -8px 0;
   width: 1px;
   background: var(--muted-foreground);
 }
@@ -504,7 +506,7 @@
   }
   .ov[data-view='Inspector'] .ov-row {
     grid-template-columns: minmax(0, 1fr) fit-content(60%);
-    grid-template-areas: 'title time' 'step time' 'model model' 'space space';
+    grid-template-areas: 'title title' 'step step' 'model time' 'space space';
   }
   .ov[data-view='Inspector'] .ov-model {
     margin-left: 24px;
@@ -580,12 +582,6 @@
 .ov-time [data-slot='status-detail'] {
   white-space: normal;
   overflow-wrap: anywhere;
-}
-.ov[data-view='Timeline'] .ov-model [data-model] {
-  gap: 8px;
-}
-.ov[data-view='Timeline'] .ov-model svg {
-  width: 16px;
 }
 .ov[data-view='Catch-up'] .ov-detail {
   line-height: 20px;

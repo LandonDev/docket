@@ -1,12 +1,17 @@
 import { useProjectPolicy } from "../project/start";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
-import { Blocks, ChevronRight, Folder, Settings } from "../../../chrome/icons";
+import { Fragment, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Blocks, ChevronRight, Settings } from "../../../chrome/icons";
 import { Tip, TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Dialog, DialogTrigger } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import type { FramePorts } from "../../ports";
+import { workspaceLayout } from "../layout";
+import { tabAppearance } from "../layout/appearance";
+import { WorkspaceGlyph } from "../../../chrome/WorkspaceGlyph";
+import { normalizeProjectPath } from "../../../lib/recents";
+import { workspaceRows } from "../../frame/rows";
 import { keyHint } from "../../../lib/keys";
 import { usePageMarks } from "../doors/pageMarks";
 import { usePagesKey } from "../doors/shortcut";
@@ -18,7 +23,7 @@ import { ProjectCode } from "./ProjectCode";
 import type { CodeKey, JobKey } from "../../identity";
 import { addedRoute } from "./project";
 import { RepoChanges } from "./RepoChanges";
-import { projectPages, matches, selected, type Item } from "./directory";
+import { projectPages, matches, markRead, selected, type Item } from "./directory";
 import { useDirectory } from "./useDirectory";
 import { PageControls } from "./PageControls";
 import { FavoriteStar, useFavorites, usePageLayout } from "./favorites";
@@ -88,6 +93,16 @@ export function Pages({ ports }: { ports: FramePorts }) {
             (!model.job && projectPages(job.tab).some((item) => matches(item, filter)))),
       );
 
+  const showRead = matches(markRead, query);
+  const layout = useSyncExternalStore(workspaceLayout.subscribe, workspaceLayout.getSnapshot);
+  const looks = open && jobs.length ? workspaceRows(ports.identity,
+    new Set(jobs.map(job => normalizeProjectPath(job.w.path))), new Set(), new Map(), {}) : [];
+
+  function glyph(key: JobKey | CodeKey) {
+    const legacy = looks.find(row => row.key === key)?.glyph ?? key;
+    return tabAppearance(key, legacy, layout.look?.(key)).glyph;
+  }
+
   function browse(key: string | null) {
     setChosen(key);
     if (list.current) list.current.scrollTop = 0;
@@ -124,7 +139,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
           title="Pages"
           instant
           initialFocus={field}
-          className="page-directory max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] sm:max-w-[480px]"
+          className="page-directory top-[max(0.5rem,10dvh)] translate-y-0 starting:translate-y-0 max-h-[calc(100dvh-max(0.5rem,10dvh)-0.5rem)] max-w-[calc(100%-1rem)] sm:max-w-[480px]"
         >
           <ModalBody className="shrink-0 gap-3 pb-3">
             <Input
@@ -139,7 +154,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.nativeEvent.isComposing && !event.repeat) {
                   // Search opens destinations. Marking all threads read needs its own button press.
-                  if (!filter.trim() || first?.to === "read") return;
+                  if (!filter.trim()) return;
                   if (first) visit(first);
                   else if (showSettings) showProject(sector);
                   else if (jobs.length === 1) browse(jobs[0]!.key);
@@ -168,7 +183,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                         {index === 0 && showSettings && (
                           <Button variant="ghost" size="sm" className="shrink-0 gap-1 text-muted-foreground"
                             aria-label="Project settings" onClick={() => showProject(sector)}>
-                            <Settings /> Settings
+                            <Settings /> Project settings
                           </Button>
                         )}
                       </div>
@@ -205,7 +220,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                     className="flex h-7 w-full justify-start gap-2 px-1 font-normal"
                     aria-label={job.name + " pages"}
                   >
-                    <Folder />
+                    <WorkspaceGlyph {...glyph(job.key)} projectKey={job.key} className="size-3.5 shrink-0" />
                     <span className="truncate">{job.name}</span>
                     <ChevronRight className="ms-auto" />
                   </Button>
@@ -224,7 +239,14 @@ export function Pages({ ports }: { ports: FramePorts }) {
                 ))}
               </section>
             )}
-            {!code && !first && !showSettings && !filesOffline && !missing.length && !jobs.length && (
+            {showRead && (
+              <div className="shrink-0 border-t pt-2">
+                <Button size="sm" variant="ghost" className="px-1 font-normal" onClick={() => visit(markRead)}>
+                  {markRead.label}
+                </Button>
+              </div>
+            )}
+            {!showRead && !code && !first && !showSettings && !filesOffline && !missing.length && !jobs.length && (
               <p role="status" className="px-1 py-2 text-[13px] text-muted-foreground">
                 No matching pages
               </p>

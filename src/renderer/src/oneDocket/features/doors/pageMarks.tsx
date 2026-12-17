@@ -24,7 +24,7 @@ export function usePageMarks() {
     outbox: work && failed ? "Send failed" : work && waiting ? waiting + " held" : undefined,
   };
   const attention = work && failed ? "failed" : marks.masters || computers?.state === "waiting" ? "waiting" : null;
-  const position = "pointer-events-none absolute -end-0.5 -top-0.5";
+  const position = "page-mark pointer-events-none";
   return {
     description: (id: string) => marks[id as keyof typeof marks],
     prepare(id: string) {

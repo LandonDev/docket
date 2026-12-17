@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import type { Home } from "@shared/contract-work-home";
 import { ConfirmDialog } from "../../../chrome/ConfirmDialog";
@@ -6,6 +6,7 @@ import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { Dialog } from "../../../components/ui/dialog";
+import { nameInLine } from "../../../lib/hostWords";
 import { useHostState } from "../../../lib/hostState";
 import { hostFactsStore } from "../../../lib/hostFacts";
 import { sectorName } from "../../../work/shell/actions";
@@ -27,7 +28,16 @@ type Props = {
   close(): void;
 };
 
-export function ProjectSettings({ name, sector, job, homes, links, onAdded, close }: Props) {
+export function ProjectSettings(props: Props) {
+  const { job, homes, close } = props;
+  return (
+    <SettingsSheet {...props}>
+      {job && homes.own && <StandIn job={job} homes={homes} close={close} />}
+    </SettingsSheet>
+  );
+}
+
+export function SettingsSheet({ name, sector, job, homes, links, onAdded, close, children }: Props & { children?: ReactNode }) {
   const home = homes.list?.homes.find(h => h.sector === sector);
   const copies = homes.list?.copies.filter(c => c.sector === sector && c.home === home?.home && c.sectorOwner === home?.sectorOwner);
   const wire = home?.home ?? (job?.home && links.identity.wireHost(job.home.environmentId));
@@ -49,20 +59,24 @@ export function ProjectSettings({ name, sector, job, homes, links, onAdded, clos
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
       <ModalPanel title={name} className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] sm:max-w-[460px]">
         <ModalBody className="gap-5 overflow-x-hidden overflow-y-auto text-[13px]">
-          <div className="grid gap-1 px-1 [overflow-wrap:anywhere] empty:hidden">
+          <div className="grid gap-1 [overflow-wrap:anywhere] empty:hidden">
             {showSector && <p className="text-muted-foreground">Sector {display}</p>}
             {homes.loading ? <Bones label="Checking home"><p>Lives on this computer</p></Bones> : (
               <>
-                {computer && <p>Lives on {computer}</p>}
+                {computer && <p>Lives on {nameInLine(computer)}</p>}
                 {home && canRelease(home) ? (
                   <Release home={home} name={name} homes={homes} close={close} />
-                ) : (offline || home?.status === "offline") && <Unavailable retry={retry} />}
+                ) : (offline || home?.status === "offline") && <Unavailable retry={retry} inset={false} />}
                 {!!copies?.length && <p>A second copy of this project exists.</p>}
               </>
             )}
           </div>
-          {job && !offline && <CodeSection model={links} jobKey={job.key} onAdded={onAdded} />}
-          {job && homes.own && <StandIn job={job} homes={homes} close={close} />}
+          {job && !offline && (
+            <div className="-mx-1 empty:hidden">
+              <CodeSection model={links} jobKey={job.key} onAdded={onAdded} />
+            </div>
+          )}
+          {children}
         </ModalBody>
       </ModalPanel>
     </Dialog>
@@ -86,7 +100,6 @@ function Release({ home, name, homes, close }: { home: Home; name: string; homes
 }
 
 function StandIn({ job, homes, close }: { job: JobGroup; homes: Homes; close(): void }) {
-  const [asked, ask] = useState(false);
   const metas = useSessionMetas();
   const drafts = useStore(projectDraftsStore, s => s.records);
   const { projects } = useWorkspaceCatalog();
@@ -98,23 +111,28 @@ function StandIn({ job, homes, close }: { job: JobGroup; homes: Homes; close(): 
     row.environmentId === "local" && (row.workspaceId === copy.id || (!!row.projectId && projects.some(p =>
       p.environmentId === "local" && p.id === row.projectId && p.workspaceId === copy.id)));
   if (metas.some(owns) || Object.values(drafts).some(owns) || outbox.waiting.some(owns)) return null;
+  return <UnusedStandIn name={job.label} onRemove={() => removeStandIn(copy.id)} done={close} />;
+}
+
+export function UnusedStandIn({ name, onRemove, done }: { name: string; onRemove(): Promise<void>; done(): void }) {
+  const [asked, ask] = useState(false);
   return (
-    <div className="flex min-h-8 items-center justify-between gap-2 ps-1">
+    <div className="flex min-h-8 items-center justify-between gap-2">
       <span>Unused stand-in</span>
       <Button variant="ghost" size="sm" aria-label="Remove stand-in" onClick={() => ask(true)}>Remove</Button>
       {asked && (
-        <ConfirmDialog title={"Remove the stand-in for " + job.label + "?"}
+        <ConfirmDialog title={"Remove the stand-in for " + name + "?"}
           body="The project and its files stay at home. Docket can make a new stand-in when needed."
-          confirmLabel="Remove" danger onCancel={() => ask(false)} onDone={close}
-          onConfirm={() => removeStandIn(copy.id)} />
+          confirmLabel="Remove" danger onCancel={() => ask(false)} onDone={done}
+          onConfirm={onRemove} />
       )}
     </div>
   );
 }
 
-export function Unavailable({ retry }: { retry(): void }) {
+export function Unavailable({ retry, inset = true }: { retry(): void; inset?: boolean }) {
   return (
-    <div className="flex min-h-8 items-center gap-2 px-1 text-[13px] text-muted-foreground">
+    <div className={`flex min-h-8 items-center gap-2 text-[13px] text-muted-foreground${inset ? " px-1" : ""}`}>
       <span role="status">Files and code are out of reach.</span>
       <Button size="sm" variant="secondary" onClick={retry}>Retry</Button>
     </div>

@@ -5,6 +5,7 @@ import { IDLE_STATUS, registry } from "../../../lib/connection";
 import { HELLO } from "../../../lib/connection/testing";
 import { newTab } from "../../../lib/layout";
 import { newSession } from "../../../lib/session";
+import { PROJECT_MASCOTS, projectMascot } from "../../../lib/projectMascots";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { openWorkView, setWorkOn, workSwitch, workViewNow } from "../../../lib/workSwitch";
@@ -139,7 +140,6 @@ it("lists each registered place and keeps the two project routes distinct", () =
     "computers",
     "load",
     "global",
-    "read",
     "whatsNew",
     "settings",
   ]);
@@ -182,6 +182,18 @@ it("lists jobs in the window’s tab order", async () => {
     .toEqual(["Workshop", "Operations"]);
 });
 
+it("shows the same synced mascot as the workspace tab", async () => {
+  const mascot = PROJECT_MASCOTS.find(m => m !== projectMascot(workspaceKey))!;
+  vi.spyOn(workspaceLayout, "getSnapshot").mockReturnValue({
+    ...workspaceLayout.getSnapshot(),
+    look: key => key === workspaceKey ? { mascot: mascot.name } : {},
+  });
+  project.setProjectCwd("~");
+  render(<Pages ports={ports({ version: 2, kind: "chats", workspaceKey: "chats" })} />);
+  await show();
+  expect(button("Operations pages").querySelector("svg path")?.getAttribute("d")).toBe(mascot.restPath);
+});
+
 it("lists one job by sector and never matches a computer in the page filter", async () => {
   workspaceStore.hydrate([
     { environmentId: "other", workspaces: [{ ...job, id: "other-job", path: "/other" }], projects: [] },
@@ -192,7 +204,10 @@ it("lists one job by sector and never matches a computer in the page filter", as
   render(<Pages ports={ports({ version: 2, kind: "chats", workspaceKey: "chats" })} />);
   const input = await show();
   expect(screen.getAllByRole("button", { name: /Operations pages/ })).toHaveLength(1);
-  expect(button("Operations pages").textContent).toBe("Operations");
+  const workspace = button("Operations pages");
+  expect(workspace.textContent).toBe("Operations");
+  expect(workspace.firstElementChild?.classList.contains("size-3.5")).toBe(true);
+  expect(workspace.querySelector("svg path")?.getAttribute("d")).toBe(projectMascot(workspaceKey).restPath);
   fireEvent.change(input, { target: { value: "Operations Box" } });
   expect(screen.queryByText("Operations")).toBeNull();
   fireEvent.change(input, { target: { value: "" } });
@@ -516,7 +531,10 @@ it("keeps empty search and Mark all read out of Enter navigation", async () => {
   expect(api.navigate).not.toHaveBeenCalled();
   fireEvent.change(input, { target: { value: "mark" } });
   fireEvent.keyDown(input, { key: "Enter" });
-  expect(button("Open Mark all read")).toBeTruthy();
+  const read = button("Mark all read");
+  expect(read.closest(".page-items")).toBeNull();
+  expect(read.parentElement?.nextElementSibling).toBeNull();
+  expect(screen.queryByText("No matching pages")).toBeNull();
   expect(screen.getByRole("textbox")).toBe(input);
 });
 
@@ -584,6 +602,7 @@ it("opens project settings from Pages and reports another copy without a pretend
   api.workspaceLinks = { identity: api.identity, links: [], state: () => "readonly", retry: vi.fn(), add: vi.fn(), remove: vi.fn() };
   render(<Pages ports={api} />);
   await show();
+  expect(button("Project settings").textContent?.trim()).toBe("Project settings");
   fireEvent.click(button("Project settings"));
   const settings = await screen.findByRole("dialog", { name: "Operations" });
   await waitFor(() => expect(document.querySelector(".page-directory")).toBeNull());

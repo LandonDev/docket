@@ -31,3 +31,13 @@
 .one-window [data-project-review] [data-pane-header] {
   display: none;
 }
+
+/* Match the frame's icon-only fits. With text, the small button's own
+   4px gap centres the mark after the label. */
+@media (min-width: 761px) {
+  .one-top:is([data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .one-pages .page-mark {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 0;
+  }
+}

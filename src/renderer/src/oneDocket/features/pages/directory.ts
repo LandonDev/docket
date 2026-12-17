@@ -47,6 +47,8 @@ function action(id: Action, label: string, icon: IconComponent): Item {
   return { id, label, icon, to: id };
 }
 
+export const markRead = action("read", "Mark all read", ListChecks);
+
 function chats(scope: "work" | "global"): Item {
   return {
     id: scope,
@@ -102,7 +104,6 @@ export function directory(work: boolean, web = isWebMode()): Group[] {
       utility("computers", "Computers", Desktop),
       action("load", "Load", ChartBar),
       chats("global"),
-      action("read", "Mark all read", ListChecks),
       ...(web ? [] : [action("accounts", "Accounts", Users), action("stats", "Stats", ChartBar)]),
       action("whatsNew", "What's New", FileText),
       utility("settings", "Settings", Settings),
