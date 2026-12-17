@@ -56,6 +56,8 @@ the project’s Files page on the home’s lane with the home’s workspace id.
 A stand-in cannot supply that page.
 
 A fenced Work thread can list, search and open a file in its job folder.
+A project thread can use that same folder only while the home confirms
+the repo’s link to its pinned job. A diff reviewer cannot use the folder.
 `jobLink.ts` takes a single request from the registered sender. The box
 checks that the computers are his and that this sector belongs on that
 home. The home checks the job and the LifeOS owner of a custom sector.

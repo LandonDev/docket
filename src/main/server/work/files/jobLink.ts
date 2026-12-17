@@ -3,7 +3,7 @@ import { clearAbandonedJobCopies, dropJobCopies } from './farCopy'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { StandInRequest } from '@shared/contract-work-home'
-import { fencedSession, sessionScopeOf, type WorkScope } from '@shared/work'
+import { fencedSession, projectThread, sessionScopeOf, type WorkScope } from '@shared/work'
 import { builtInSector } from '@shared/work/ids'
 import { jobName } from '../../jobAuthority'
 import type { WorkPartDeps } from '../ctx'
@@ -44,7 +44,7 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
     }
   })
   const facts = scopeFactsOf(deps.registry)
-  const pending = new Map<string, { host: string; take: () => Envelope }>()
+  const pending = new Map<string, { host: string; take: () => Envelope | Promise<Envelope> }>()
   const peer = (host: string) => !!route?.ownHost?.() && (route.box ? !!route.ownedPeer?.(host)
     : route.link?.()?.id === host && !!route.link()?.connected)
   const checkHome = (e: Envelope) => {
@@ -55,7 +55,7 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
     check(e.source === ctx.host || peer(e.source))
     check(e.home === ctx.host || peer(e.home))
   }
-  async function offer(host: string, take: () => Envelope) {
+  async function offer(host: string, take: () => Envelope | Promise<Envelope>) {
     check(peer(host))
     const ticket = randomUUID()
     pending.set(ticket, { host, take })
@@ -68,11 +68,14 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
 
   return {
     async start(scope: WorkScope, home: string, request: unknown, signal?: AbortSignal) {
-      const current = () => {
+      const current = async () => {
         const thread = deps.registry.get(scope.sessionId)
-        const row = thread && workspaceOfSession(facts, thread)
-        if (signal?.aborted || !thread || thread.archived || !fencedSession(thread) || sessionScopeOf(thread) !== 'work' ||
-            !row || row.kind !== 'work' || row.id !== scope.workspaceId || row.home !== home ||
+        if (signal?.aborted || !thread || thread.archived || !fencedSession(thread) || thread.agentType === 'reviewer') throw new Error(denied)
+        // A project runs in the code checkout. The home must confirm the
+        // grant again when it takes the ticket, before it sees the request.
+        const row = sessionScopeOf(thread) === 'work' ? workspaceOfSession(facts, thread)
+          : projectThread(thread) ? await deps.registry.projectSites?.confirm(thread) : null
+        if (signal?.aborted || !row || row.kind !== 'work' || row.id !== scope.workspaceId || row.home !== home ||
             !row.sector || row.sector !== scope.sector) throw new Error(denied)
         const job = standIns(ctx).checkLocal(row)
         const e = { source: ctx.host, session: thread.id, workspace: row.id, home, job, request }
@@ -80,15 +83,15 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
         return e
       }
       try {
-        const before = current()
+        const before = await current()
         const next = route?.box ? home : route?.link?.()?.id
         if (!next) throw new Error(denied)
-        const result = await offer(next, () => {
-          const now = current()
+        const result = await offer(next, async () => {
+          const now = await current()
           check(sameJob(before.job, now.job))
           return now
         })
-        check(sameJob(before.job, current().job))
+        check(sameJob(before.job, (await current()).job))
         return result
       } catch (err) {
         if (signal?.aborted) throw new Error('Cancelled.')

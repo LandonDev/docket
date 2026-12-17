@@ -223,8 +223,8 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
           const pane = filesPaneWorkspace(scope.sessionId)
           const paneOk = pane !== null && pane === scope.workspaceId && facts.workspaces().some((w) => w.id === pane && workspaceKindOf(w) === 'work')
           const session = paneOk ? null : deps.registry.get(scope.sessionId)
-          if (!paneOk && (!session || sessionScopeOf(session) !== 'work')) throw new Error(`thread ${scope.sessionId} is not a Work thread`)
           if (module === 'files' && verb === JOB_FILES && session) return folders.start(scope, host, args, signal)
+          if (!paneOk && (!session || sessionScopeOf(session) !== 'work')) throw new Error(`thread ${scope.sessionId} is not a Work thread`)
           // The workspace's own say: "May use this Mac".
           const allowed = scope.workspaceId ? ctx.settings.workspace(scope.workspaceId).mayUseDesktop : []
           if (!allowed.includes(host))

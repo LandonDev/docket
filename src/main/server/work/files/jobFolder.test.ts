@@ -185,6 +185,20 @@ it('rejects a window, a false sector, an unfenced caller and a removed home', as
   box.db.exec("DELETE FROM work_job_homes WHERE sector='purdue'")
   expect((await open('Schedule.txt')).isError).toBe(true)
 })
+it('checks the pinned project job at ticket redemption and refuses an unlinked repo or reviewer', async () => {
+  const row = peer.registry.listWorkspaces().find(w => w.id === scope.scope.workspaceId)!
+  const actual = peer.registry.get(scope.sessionId)!
+  const project = { ...actual, scope: 'code' as const, linkFrom: { by: 'thread' as const, host: 'peer', workspaceId: row.id, projectSector: row.sector! } }
+  const get = vi.spyOn(peer.registry, 'get').mockReturnValue(project)
+  const confirm = vi.spyOn(peer.registry.projectSites!, 'confirm').mockResolvedValue(row)
+  expect((await call('list', { place: 'job' })).text).toContain('Schedule.txt')
+  expect(confirm).toHaveBeenCalledWith(project)
+  confirm.mockResolvedValueOnce(row).mockRejectedValueOnce(new Error('Revoked'))
+  await expect(peer.link.start(scope.scope, 'box', { tool: 'describe' })).rejects.toThrow('Revoked')
+  get.mockReturnValue({ ...project, agentType: 'reviewer' })
+  await expect(peer.link.start(scope.scope, 'box', { tool: 'describe' })).rejects.toThrow()
+})
+
 it('keeps an unreachable home listed, names it and never answers from an old copy', async () => {
   expect((await open('Schedule.txt')).text).toContain('first draft')
   box.work.settings.set({ enabled: false })
