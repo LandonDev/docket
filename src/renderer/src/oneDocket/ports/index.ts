@@ -57,6 +57,8 @@ export interface FramePorts extends Providers {
   workspaceLinks: WorkspaceLinks;
   /** Native row shown in the pane, for slots that still list a single copy. */
   member?: WorkspaceRef;
+  /** The route has an activity list, including Chats without a native member. */
+  hasList: boolean;
   getRoute(): Route;
   navigate(route: Route, mode?: Mode): void;
   openThread(ref: ThreadRef, anchor?: number): void;

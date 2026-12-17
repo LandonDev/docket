@@ -426,12 +426,14 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
     backRef.current = intercept;
   });
 
+  const hasList = "workspaceKey" in route && !!route.workspaceKey;
   const ports: FramePorts = {
     ...providers,
     identity,
     workspaceOrder: nextOrder,
     workspaceLinks,
     member: target,
+    hasList,
     version: 1,
     back,
     navigate,
@@ -546,7 +548,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
             <Button
               size="sm"
               variant="ghost"
-              className={target && route.kind !== "utility" ? "one-compact" : "hidden"}
+              className={hasList ? "one-compact" : "hidden"}
               aria-label="Activity"
               aria-pressed={activityOpen}
               onClick={() => {

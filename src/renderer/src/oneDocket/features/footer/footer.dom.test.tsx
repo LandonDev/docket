@@ -311,6 +311,7 @@ it("keeps each loose home distinct in the live frame and recovers the project af
     });
     expect(titles()).toHaveLength(id === "loose" ? 3 : 1);
     expect(selected()).toBe(button("Chat " + title));
+    expect(screen.getByLabelText("Activity").classList.contains("one-compact")).toBe(true);
     expect(button(id === "loose" ? "New thread in" : "Switch chats").getAttribute("aria-description")).toBe(place);
   }
   await act(async () => {
