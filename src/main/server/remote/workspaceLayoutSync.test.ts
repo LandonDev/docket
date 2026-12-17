@@ -83,7 +83,7 @@ it('purges a demoted host, rejects requests and drops late data until access ret
   book.onReset(reset)
   book.write(null, star)
   request.mockClear()
-  book.setAllowed(false)
+  book.setAccess('denied')
   book.take(star)
   book.announce()
   expect(store.raw).toBeNull()
@@ -91,6 +91,58 @@ it('purges a demoted host, rejects requests and drops late data until access ret
   expect(() => book.read()).toThrow(/forbidden/)
   expect(() => book.write(null, star)).toThrow(/forbidden/)
   expect(request).not.toHaveBeenCalled()
-  book.setAllowed(true)
+  book.setAccess('allowed')
   expect(book.get()).toEqual({})
+})
+
+it('keeps a current unstar when a window or link sends a stamp 100 days ahead and the box replays its star', () => {
+  const day = 86_400_000
+  const now = 200 * day
+  const future = now + 100 * day
+  const ahead = {
+    order: { at: future, value: ['chats'] },
+    workspaces: { 'job:abc': { hidden: { at: future, value: true }, favorites: {
+      mail: { at: future, value: true }, tasks: { at: now + day, value: true }
+    } } }
+  }
+  for (const source of ['window', 'link', 'push']) {
+    const { store } = setup()
+    const book = new WorkspaceLayoutBook(store, () => false, () => now)
+    book.take(star)
+    if (source === 'push') book.take(ahead)
+    else book.write(source === 'window' ? null : 'own', ahead)
+    const mail = { at: now, value: false }
+    book.write(null, { workspaces: { 'job:abc': { favorites: { mail } } } })
+    book.take(star)
+    expect(JSON.parse(store.raw!)).toEqual({ workspaces: { 'job:abc': {
+      favorites: { mail, tasks: { at: now + day, value: true } }
+    } } })
+  }
+})
+
+it('withholds a cached own record until confirmation and purges it on an offline demotion', () => {
+  for (const access of ['allowed', 'denied'] as const) {
+    const { book, store, request } = setup()
+    const changed = vi.fn()
+    store.raw = JSON.stringify(star)
+    book.onChange(changed)
+    book.setAccess('pending')
+    book.announce()
+    book.take({ order })
+    expect(book.get()).toEqual({})
+    expect(() => book.read()).toThrow(/forbidden/)
+    expect(() => book.write(null, { order })).toThrow(/forbidden/)
+    expect(changed).not.toHaveBeenCalled()
+    expect(request).not.toHaveBeenCalled()
+    expect(store.raw).toEqual(JSON.stringify(star))
+    book.setAccess(access)
+    if (access === 'allowed') {
+      expect(changed).toHaveBeenCalledExactlyOnceWith(star)
+      expect(book.read().workspaceLayout).toEqual(star)
+    } else {
+      expect(store.raw).toBeNull()
+      expect(changed).not.toHaveBeenCalled()
+      expect(() => book.read()).toThrow(/forbidden/)
+    }
+  }
 })

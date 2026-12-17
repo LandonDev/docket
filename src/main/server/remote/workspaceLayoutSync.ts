@@ -13,6 +13,7 @@ export function mayReadLayout(principal: Principal, giver: boolean, provedOwn: b
 
 export const LAYOUT_REFUSED = 'forbidden: workspace layout is private to the owner’s computers'
 const KEY = 'workspaceLayout'
+const MAX_CLOCK_LEAD = 24 * 60 * 60 * 1000
 type Listener = (layout: WorkspaceLayout) => void
 
 export class WorkspaceLayoutBook {
@@ -22,11 +23,15 @@ export class WorkspaceLayoutBook {
 
   constructor(
     private readonly store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void },
-    readonly follows: () => boolean
+    readonly follows: () => boolean,
+    private readonly now: () => number = Date.now
   ) {}
 
-  setAllowed(allowed: boolean): void {
-    if (!allowed && this.store.getSetting(KEY) !== null) this.store.setSetting(KEY, null)
+  setAccess(access: 'pending' | 'denied' | 'allowed'): void {
+    // A fresh launch can have yesterday's grant. Keep its offline changes
+    // sealed from callers while waiting for the box, erase them on denial.
+    if (access === 'denied' && this.store.getSetting(KEY) !== null) this.store.setSetting(KEY, null)
+    const allowed = access === 'allowed'
     if (this.allowed === allowed) return
     this.allowed = allowed
     if (allowed) this.announce()
@@ -41,7 +46,7 @@ export class WorkspaceLayoutBook {
   get(): WorkspaceLayout {
     if (!this.allowed) return {}
     try {
-      return parseWorkspaceLayout(JSON.parse(this.store.getSetting(KEY) ?? '{}'))
+      return parseWorkspaceLayout(JSON.parse(this.store.getSetting(KEY) ?? '{}'), false, this.now() + MAX_CLOCK_LEAD)
     } catch {
       return {}
     }
@@ -64,7 +69,7 @@ export class WorkspaceLayoutBook {
   take(incoming: WorkspaceLayout): void {
     if (!this.allowed) return
     const current = this.get()
-    const received = parseWorkspaceLayout(incoming)
+    const received = parseWorkspaceLayout(incoming, false, this.now() + MAX_CLOCK_LEAD)
     // A follower may have been an editor before. Its old choices cannot mask
     // the box's record, even if they have later stamps.
     const next = this.follows() ? received : mergeWorkspaceLayout(current, received)

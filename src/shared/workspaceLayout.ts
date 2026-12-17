@@ -1,5 +1,10 @@
 import { z } from 'zod'
 
+// Each merge keeps the 512 most recently edited workspaces and up to 128
+// pages apiece. Eviction makes the merge commutative but not associative.
+// A later edit can bring a row back without fields that only an evicted
+// copy held. A final exchange converges on what the computers still hold.
+// Fields gone from every copy cannot be recovered.
 export const MAX_LAYOUT_KEYS = 512
 const MAX_PAGES = 128
 const RETENTION = 90 * 24 * 60 * 60 * 1000
@@ -25,17 +30,25 @@ const WindowLayoutSchema = schema(localKey)
 export type WorkspaceLayout = z.infer<typeof WorkspaceLayoutSchema>
 export type LayoutEntry = z.infer<typeof entry>
 
-export function parseWorkspaceLayout(raw: unknown, windowOnly = false): WorkspaceLayout {
+export function parseWorkspaceLayout(raw: unknown, windowOnly = false, maxStamp = Infinity): WorkspaceLayout {
   if (!raw || typeof raw !== 'object') return {}
   const { order, workspaces } = raw as Record<string, unknown>
   const result: WorkspaceLayout = {}
   const parsed = (windowOnly ? WindowLayoutSchema : WorkspaceLayoutSchema).shape.order.safeParse(order)
-  if (parsed.success && parsed.data) result.order = parsed.data
+  if (parsed.success && parsed.data && parsed.data.at <= maxStamp) result.order = parsed.data
   if (workspaces && typeof workspaces === 'object') {
     for (const [id, value] of Object.entries(workspaces)) {
       if (!(windowOnly ? localKey : key).safeParse(id).success) continue
       const row = entry.safeParse(value)
-      if (row.success) (result.workspaces ??= {})[id] = row.data
+      if (!row.success) continue
+      // Reject future edits before they can move the removal cutoff. Zod
+      // returns a copy, so filtering never changes the sender's record.
+      if (row.data.hidden && row.data.hidden.at > maxStamp) delete row.data.hidden
+      if (row.data.favorites) {
+        for (const [page, choice] of Object.entries(row.data.favorites))
+          if (choice.at > maxStamp) delete row.data.favorites[page]
+      }
+      ;(result.workspaces ??= {})[id] = row.data
     }
   }
   return compactLayout(result)

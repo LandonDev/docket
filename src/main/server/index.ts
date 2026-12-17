@@ -1620,22 +1620,26 @@ export async function startServer(
   const appearanceSync = new AppearanceSync({ book: appearanceBook, peers, policy: policyOf('looks') })
   appearanceSync.start()
   const layoutBook = new WorkspaceLayoutBook(store, () => syncPolicyHere.value('looks') === 'follow')
-  // The box may demote an own PC before its giver's next signed manifest.
-  // Either restriction suffices. Neither a Looks default nor a stale grant
-  // permits this record on a given or managed computer.
-  let layoutDenied = false
-  const layoutAllowed = () => !layoutDenied && !actsAsGiven() && !fenced()
+  // A signed manifest can predate an offline demotion. Require the pinned
+  // box to confirm ownership once per launch, then allow offline edits.
+  let layoutRole: { box: string; kind: string } | undefined
+  function layoutAccess() {
+    if (actsAsGiven() || fenced()) return 'denied'
+    if (!givenHost.current()) return 'allowed'
+    if (!layoutRole || !given?.isBox(layoutRole.box)) return 'pending'
+    return layoutRole.kind === 'own' ? 'allowed' : 'denied'
+  }
   function layoutPresence(from: string, hosts?: readonly { environmentId: string; kind?: string }[]) {
     if (given?.isBox(from)) {
       const kind = hosts?.find(h => h.environmentId === environmentId)?.kind
-      if (kind) layoutDenied = kind !== 'own'
+      if (kind) layoutRole = { box: from, kind }
     }
-    layoutBook.setAllowed(layoutAllowed())
+    layoutBook.setAccess(layoutAccess())
   }
   const layoutSync = new WorkspaceLayoutSync({
     book: layoutBook,
     peers,
-    policy: () => layoutAllowed() ? syncPolicyHere.value('looks') : 'off',
+    policy: () => layoutAccess() === 'allowed' ? syncPolicyHere.value('looks') : 'off',
     accepts: id => givenHost.current() ? !!given?.isBox(id) : givesOn(id) && !!peers.get(id)?.build?.headless
   })
   layoutSync.start()
@@ -2886,7 +2890,7 @@ export async function startServer(
       await runningGateway()?.flushAccountsChanged()
     },
     changed: () => {
-      layoutBook.setAllowed(layoutAllowed())
+      layoutBook.setAccess(layoutAccess())
       accounts.nudge()
     },
     pull: (id) => accountSync.syncWith(id),
@@ -3029,7 +3033,7 @@ export async function startServer(
     }
   void import('./work/files/across').then(({ setLiveBinding }) => setLiveBinding((envId) => deviceBindings.mayRoute(envId)))
   given.start()
-  layoutBook.setAllowed(layoutAllowed())
+  layoutBook.setAccess(layoutAccess())
   setupThisPc.resume()
   // A full key's computer taking a device key in its place (devices/rekeyHere.ts); a swap a restart cut short goes on.
   const rekeyHere = new RekeyHere({
@@ -4725,7 +4729,7 @@ export async function startServer(
     // Away from computer: every change of the state or the tally, to every client.
     const offAway = away.onChange((snapshot) => sendFrame({ push: 'away', ...snapshot }))
     const offAppearance = appearanceBook.onChange((appearance) => sendFrame({ push: 'appearance', appearance }))
-    const layoutReader = () => layoutAllowed() && mayReadLayout(
+    const layoutReader = () => layoutAccess() === 'allowed' && mayReadLayout(
       principal,
       principal.kind === 'remote' && givers.isGiver(principal.keyId),
       principal.kind === 'remote' && !!deviceBindings.provedEnv(connection) && deviceBindings.ownKey(principal.keyId)

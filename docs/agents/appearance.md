@@ -66,15 +66,22 @@ The tab row and Pages still need to connect to the new store.
   show choices more than 90 days behind the record's newest stamp.
   The order and workspace map each hold up to 512 keys, each workspace
   up to 128 page choices. If a merge exceeds a limit, the newest entries
-  stay, with lower IDs first for ties.
+  stay, with lower IDs first for ties. At capacity, the order of merges
+  can affect which fields survive. A final exchange makes all copies
+  agree on the fields they still hold. It cannot recover a field that
+  every copy dropped.
 - `src/main/server/remote/workspaceLayoutSync.ts` keeps the record in
   `workspaceLayout`. Hosts use the same peer exchange as themes
   (`remote/preferenceSync.ts`). The local window and a linked host use
   `workspaceLayout.get`, `workspaceLayout.set` and the `workspaceLayout`
-  push. The box checks the live giver key or proved own binding on each
+  push. Before pruning or merging, each host rejects individual edits
+  more than a day ahead of its clock, from windows and links alike.
+  The box checks the live giver key or proved own binding on each
   request and push. Phone, read and MCP keys get nothing. Given and
   managed computers get nothing even when they follow themes. On loss
-  of access the host drops the record and clears its windows. On his own
+  of access the host drops the record and clears its windows. On each
+  launch a paired PC withholds its saved layout until the box confirms
+  ownership. It can then work offline for the rest of that run. On his own
   computers the Looks option applies. Off keeps edits here. Follow takes
   the box's record and accepts no edits.
 - In `src/renderer/src/oneDocket/features/layout/index.ts`, call
@@ -87,18 +94,20 @@ The tab row and Pages still need to connect to the new store.
   The host saves changes. The window holds them in memory and exchanges
   them with its own host at each connection.
 - Call `moveKeys(identity.moves, identity.wireHost)` when identity changes.
-  Temporary
-  `local` and `web` keys stay in the window until hello supplies a wire key.
+  The window keeps `local` and `web` keys here until hello supplies a wire key.
   The store uses the current link on each read. Unlinking restores choices
   under the one-computer key. Relinking shows them under the new link.
-  `moveSavedOrder` keeps the first position and `moveSavedState` merges
-  choices without changing their times.
+  When a copy leaves a link, it takes the group's latest choices with
+  their original times. The store stamps a changed order so the host
+  keeps the new keys. `moveSavedOrder` keeps the first position and
+  `moveSavedState` merges choices by field.
 
 Run `bun scripts/e2e-workspace-layout.ts` with an optional path to a
 catalog dump. Two scratch desktops edit while the scratch box is down.
 The proof checks clock skew, link changes and all three records at
 reconnect. It also checks that the box denies a given and a managed PC
 both reads and writes, sends no push and leaves no layout on the PC.
+It demotes the PC while off and checks local access before the box returns.
 
 ## Place to theme
 

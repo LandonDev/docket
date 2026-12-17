@@ -200,3 +200,67 @@ it("keeps the wire key when hello and the first link arrive together", () => {
   expect(store.getSnapshot().favorites(wire)).toEqual(["changes"]);
   expect([...store.getSnapshot().hidden]).toEqual([wire]);
 });
+
+it.each(["unlink", "relink"])("keeps edits made on the link through %s and a window restart", async action => {
+  const peer = host();
+  const store = createWorkspaceLayoutStore();
+  const stop = store.start(peer.link);
+  await flush();
+  store.moveKeys(new Map([[wire, linked]]));
+  store.setOrder([job, linked, "chats"]);
+  store.hide(linked);
+  store.star(linked, "changes");
+  store.unstar(linked, "files");
+  await flush();
+  const original = peer.read().workspaces?.[linked];
+  const target = action === "unlink" ? wire : "code:wl_2";
+  const moves = target === wire ? new Map() : new Map([[wire, target]]);
+  store.moveKeys(moves);
+  await flush();
+  expect(peer.read().workspaces?.[wire]).toEqual(original);
+  expect(store.getSnapshot().order).toEqual([job, target, "chats"]);
+  expect(store.getSnapshot().favorites(target, ["files"])).toEqual(["changes"]);
+  expect(store.getSnapshot().hidden.has(target)).toBe(true);
+  stop();
+  const saved = createWorkspaceLayoutStore();
+  saved.moveKeys(moves);
+  const close = saved.start(peer.link);
+  await flush();
+  expect(saved.getSnapshot().order).toEqual([job, target, "chats"]);
+  expect(saved.getSnapshot().favorites(target, ["files"])).toEqual(["changes"]);
+  expect(saved.getSnapshot().hidden.has(target)).toBe(true);
+  close();
+});
+
+it("keeps the remaining group and resolves each field against the new group on a split", async () => {
+  const other = "code:box:w";
+  const next = "code:wl_2";
+  const peer = host({ workspaces: {
+    [next]: { hidden: { value: false, at: Date.now() + 10_000 }, favorites: { files: { value: true, at: 1 } } },
+  } });
+  const store = createWorkspaceLayoutStore();
+  const stop = store.start(peer.link);
+  await flush();
+  store.moveKeys(new Map([[wire, linked], [other, linked]]));
+  store.setOrder([linked, job]);
+  store.hide(linked);
+  store.unstar(linked, "files");
+  store.moveKeys(new Map([[wire, next], [other, linked]]));
+  await flush();
+  expect(store.getSnapshot().order).toEqual([linked, next, job]);
+  expect([...store.getSnapshot().hidden]).toEqual([linked]);
+  expect(store.getSnapshot().favorites(next, ["files"])).toEqual([]);
+  stop();
+});
+
+it("retains linked edits when the only known copy unlinks before hello", () => {
+  const store = createWorkspaceLayoutStore();
+  store.moveKeys(new Map([[solo, linked]]));
+  store.star(linked, "files");
+  store.setOrder([linked, job]);
+  store.moveKeys(new Map());
+  expect(store.getSnapshot().order).toEqual([solo, job]);
+  store.moveKeys(new Map([[solo, wire]]));
+  expect(store.getSnapshot().order).toEqual([wire, job]);
+  expect(store.getSnapshot().favorites(wire)).toEqual(["files"]);
+});

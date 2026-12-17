@@ -3,7 +3,7 @@ import type { WorkspaceLayoutPush } from "@shared/contract-workspaceLayout";
 import type { EnvLink } from "../../../lib/connection/link";
 import { registry } from "../../../lib/connection/registry";
 import type { WorkspaceKey } from "../../identity";
-import { resolveWindowKeys, snapshot, type KeyMoves } from "./snapshot";
+import { carryLinkedChoices, resolveWindowKeys, snapshot, type KeyMoves } from "./snapshot";
 
 export type { LayoutSnapshot } from "./snapshot";
 type Answer = Omit<WorkspaceLayoutPush, "push">;
@@ -120,8 +120,9 @@ export function createWorkspaceLayoutStore() {
     },
     moveKeys(current: KeyMoves, wireHost?: (host: string) => string) {
       if (current.size === moves.size && [...current].every(([from, to]) => moves.get(from) === to)) return;
+      const carried = carryLinkedChoices(record, moves, current, entries, stamp);
       moves = new Map(current);
-      const next = resolveWindowKeys(record, moves, wireHost);
+      const next = resolveWindowKeys(carried, moves, wireHost);
       const changed = next !== record;
       update(next, follow, true);
       if (changed) send?.();

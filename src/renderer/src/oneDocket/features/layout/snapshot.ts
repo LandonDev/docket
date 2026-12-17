@@ -1,4 +1,4 @@
-import { isWindowKey, mergeLayoutEntry, type LayoutEntry, type WorkspaceLayout } from "@shared/workspaceLayout";
+import { isWindowKey, MAX_LAYOUT_KEYS, mergeLayoutEntry, mergeWorkspaceLayout, type LayoutEntry, type WorkspaceLayout } from "@shared/workspaceLayout";
 import { moveSavedOrder, moveSavedState, type WorkspaceKey } from "../../identity";
 
 export type KeyMoves = ReadonlyMap<WorkspaceKey, WorkspaceKey>;
@@ -10,8 +10,7 @@ export interface LayoutSnapshot {
   favorites(key: WorkspaceKey, defaults?: readonly string[]): readonly string[];
 }
 
-// Only window aliases change the stored keys. The linker may undo or
-// replace a link, so resolve wire keys through the current identity on read.
+// Keep native wire keys underneath live links. Resolve window aliases once.
 export function resolveWindowKeys(record: WorkspaceLayout, moves: KeyMoves, wireHost?: (host: string) => string): WorkspaceLayout {
   const aliases = new Map<WorkspaceKey, WorkspaceKey>();
   for (const [from, to] of moves) {
@@ -51,4 +50,39 @@ export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boole
     },
   };
   return { view, entries };
+}
+
+// A choice made on a group belongs to its departing copies too. Keep the
+// original clocks so a newer choice on a copy or its next group still wins.
+export function carryLinkedChoices(
+  record: WorkspaceLayout, before: KeyMoves, after: KeyMoves,
+  entries: ReadonlyMap<WorkspaceKey, LayoutEntry>, stamp: (order: { at: number }) => number,
+): WorkspaceLayout {
+  const live = new Set(after.values());
+  const departed = new Map<string, WorkspaceKey[]>();
+  const rows: Record<string, LayoutEntry> = {};
+  const known = new Set([...before].filter(([key]) => !isWindowKey(key)).map(([, link]) => link));
+  for (const [wire, link] of before) {
+    if (!wire.startsWith("code:") || after.get(wire) === link) continue;
+    // Before hello a local copy can be the only known member. Once its
+    // wire key exists, skip the duplicate alias and ordinary host renames.
+    if (isWindowKey(wire) && (known.has(link) || link.includes(":", 5))) continue;
+    const choices = entries.get(link);
+    if (choices) rows[wire] = choices;
+    const copies = departed.get(link) ?? [];
+    copies.push(wire);
+    departed.set(link, copies);
+  }
+  if (!departed.size) return record;
+  const change: WorkspaceLayout = { workspaces: rows };
+  const order = record.order;
+  if (order?.value.some(key => departed.has(key))) {
+    const expanded = order.value.flatMap(key => {
+      const copies = departed.get(key);
+      if (!copies) return [key];
+      return live.has(key as WorkspaceKey) ? [key, ...copies] : copies;
+    });
+    change.order = { at: stamp(order), value: [...new Set(expanded)].slice(0, MAX_LAYOUT_KEYS) };
+  }
+  return mergeWorkspaceLayout(record, change);
 }

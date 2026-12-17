@@ -74,3 +74,23 @@ it('bounds received records and retains the same most recent rows after a union 
   expect(Object.keys(merged.workspaces!)).toHaveLength(512)
   expect(WorkspaceLayoutSchema.safeParse(merged).success).toBe(true)
 })
+
+it('converges after exchanging retained fields even when only one merge order evicted a row', () => {
+  const active = { hidden: { at: 20, value: true } }
+  const filler = Object.fromEntries(Array.from({ length: 511 }, (_, i) => ['job:' + i, active]))
+  const a = { workspaces: { ...filler, [job]: { hidden: yes } } }
+  const b = { workspaces: { chats: active } }
+  const c = { workspaces: { [job]: { favorites: { files: { at: 30, value: true } } } } }
+  const first = merge(merge(a, b), c)
+  const second = merge(a, merge(b, c))
+  const third = merge(merge(c, a), b)
+  expect(first.workspaces?.[job]).toEqual(c.workspaces[job])
+  expect(second.workspaces?.[job]?.hidden).toEqual(yes)
+  const final = merge(merge(first, second), third)
+  expect(final.workspaces?.[job]).toEqual({ ...c.workspaces[job], hidden: yes })
+  expect(Object.keys(final.workspaces!)).toHaveLength(512)
+  for (const local of [first, second, third]) {
+    expect(merge(local, final)).toEqual(final)
+    expect(merge(final, local)).toBe(final)
+  }
+})

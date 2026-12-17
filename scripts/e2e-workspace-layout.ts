@@ -222,11 +222,31 @@ try {
   assert.deepEqual((await get('giver')).workspaceLayout.order, reversed)
   assert.deepEqual((await get('pc')).workspaceLayout.workspaces?.[code].hidden, hidden)
   console.log('PASS both desktops retain independent changes with the box stopped')
+  await stop('pc')
+  await launch('pc')
+  await assert.rejects(get('pc'), /forbidden/)
   await launch('box')
+  await until('fresh own confirmation', async () => get('pc').then(answer => !answer.follow, () => false))
+  console.log('PASS a restarted owner PC waits for confirmation and recovers its offline changes')
   const expected = { order: reversed, workspaces: { [job]: { favorites: { mail, files } }, [code]: { hidden }, [wire]: { hidden: { at: 13, value: true } } } }
   await agree(expected)
   console.log('PASS reconnect keeps the order an hour ahead, unstar, independent star and hidden tab')
+  await stop('pc')
   await setKind({ kind: 'managed', by: 'Example', sector: 'example' })
+  await stop('box')
+  await launch('pc')
+  // Its last signed manifest still says own. Even a local window must wait.
+  await assert.rejects(get('pc'), /forbidden/)
+  await assert.rejects(put('pc', first), /forbidden/)
+  const cached = new Database(join(root, 'pc', 'scratch.db'), { readonly: true })
+  try {
+    const row = cached.query('SELECT value FROM settings WHERE key = ?').get('workspaceLayout') as { value: string }
+    assert.deepEqual(JSON.parse(row.value), expected)
+  } finally {
+    cached.close()
+  }
+  console.log('PASS an offline demotion leaves the cached layout unreadable at cold start')
+  await launch('box')
   const shown = { hidden: { at: 25, value: false } }
   await excluded(boxId, 'managed', { workspaces: { [code]: shown } })
   await until('owner still sees the change', async () =>
