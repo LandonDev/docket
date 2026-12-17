@@ -46,7 +46,7 @@ export interface ComputerTile {
   /** the Windows VM while it is not awake (or awake with no row yet): its tile is drawn from its state, with no stream */
   vm?: VmState;
   /** a computer's whole screen he asked to see (lib/screens.ts), `screen:<envId>`: Sharper is his choice of its size */
-  screen?: { sharp: boolean };
+  screen?: { sharp: boolean; refused?: string };
 }
 
 export const tileId = (host: string, threadId: string): string => `${host}\n${threadId}`;

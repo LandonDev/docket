@@ -27,10 +27,24 @@ export const screenEdge = (asked: number): number => Math.min(asked, SCREEN_SHAR
 /** Why a Take over of a whole screen is refused, in words the picture shows (the watched computer says them). */
 export const screenDriveRefusal = {
   locked: (name: string): string => `${name} is locked. Its screen can't be unlocked from the picture.`,
-  here: (name: string): string => `You're using ${name} right now. To take over anyway, allow it on ${name} in Settings → Computer use.`,
+  here: (name: string): string =>
+    `You're using ${name} right now. Try again after 2 idle minutes, or turn on Allow Take over while I'm using it in Settings on ${name}.`,
   watch: (name: string): string => `${name} doesn't let this computer watch its screen.`,
   unsupported: (name: string): string => `${name} can't be driven from the picture. Update ${APP_NAME} there.`
 } as const
+
+/** A computer's in-use refusal, in this release's words and in those of the releases before it. */
+const IN_USE = /^You're using .+ right now\./
+
+/**
+ * A refused Take over's reason as the stage bar's line says it, where the computer's name is the title above it: the
+ * in-use refusal as what frees it and the switch that skips the wait (an older computer's words read the same way), any
+ * other reason as the computer said it, without its last full stop.
+ */
+export function screenDriveLine(reason: string): string {
+  if (IN_USE.test(reason)) return `In use. Try again after 2 idle minutes, or allow Take over in Settings there`
+  return reason.trim().replace(/\.$/, '')
+}
 
 /**
  * Why a whole screen shows no picture when the computer said no to `video.open`: the plate's title and its one line,

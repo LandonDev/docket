@@ -13,7 +13,8 @@ import { LazyPopover, RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { pressKeys } from "../../../lib/computerVideo";
 import { canTakeOver, handBack, takeOver, type ComputerTile } from "../../../lib/computers";
 import { useHostState } from "../../../lib/hostState";
-import { clearPick, screenCannotShow, setScreenSharp, useScreenLocked } from "../../../lib/screens";
+import { clearPick, screenCannotShow, setScreenRefused, setScreenSharp, useScreenLocked } from "../../../lib/screens";
+import { screenDriveLine } from "@server/shared/video/screen";
 import { videoStreams } from "../../../lib/video/streams";
 import { Toggle } from "@renderer/components/ui/toggle";
 import { stopComputer } from "../../../lib/computerSessions";
@@ -122,15 +123,17 @@ export const FOLD_LAST = "@max-[400px]/bar:hidden";
 function usePress(title: string) {
   const [busy, setBusy] = useState<string | null>(null);
   const pressing = useRef(false);
-  const press = (which: string, run: () => Promise<unknown>, failed: string): void => {
+  const press = (which: string, run: () => Promise<unknown>, failed: string, said?: (why: string) => boolean): void => {
     if (pressing.current) return;
     pressing.current = true;
     setBusy(which);
     void run()
       // The toast's two lines, as every failed act's: what failed, then the computer and why in Work's words, never the
-      // host's raw text (a path, a method, a stack), which leaves the computer's name alone.
+      // host's raw text (a path, a method, a stack), which leaves the computer's name alone. `said`: a place that says
+      // the why itself (a whole screen's bar), which then needs no toast.
       .catch((err: unknown) => {
         const why = workErrorWords(err);
+        if (why && said?.(why)) return;
         return loadToast().then((toast) => toast.error(failed, { description: why ? `${title}: ${why}` : title }));
       })
       .finally(() => {
@@ -245,10 +248,18 @@ function ScreenControls({ tile, sharp, take, busy, press, onTookOver, onStopWatc
               press(
                 "take",
                 async () => {
+                  setScreenRefused(tile.entry.host, null);
                   onTookOver?.();
                   await takeOver(tile);
                 },
                 "Couldn't take over",
+                // the computer's why stays on the bar's line where he looks; the pop-out has no line, so its toast says it
+                small
+                  ? undefined
+                  : (why) => {
+                      setScreenRefused(tile.entry.host, screenDriveLine(why));
+                      return true;
+                    },
               )
             }
           >
@@ -511,6 +522,8 @@ function VmPoints({ host, onClose }: { host: string; onClose: () => void }) {
  */
 export function barSentence(tile: ComputerTile | null, where?: string | null): string[] {
   if (!tile) return [];
+  // a refused Take over says why in place of the line: the computer's name is the title above it
+  if (tile.screen?.refused && !tile.driving) return [tile.screen.refused];
   const line = tileLine(tile);
   const asking = !!tile.entry.row.asking && !tile.driving;
   const place = asking ? null : where === undefined ? tile.where : where;
@@ -605,7 +618,8 @@ export function ComputerBar({ tile, held: given, name, onOpenSession, onTookOver
   const vmHere = !!tile?.computer.startsWith("vm:");
   const state = vm?.state ?? (vmHere ? "awake" : null);
   const words = barSentence(tile, where);
-  const parts: ReactNode[] = words.map((w, i) => (i === 0 && line && w === line && (tile?.driving || asking) ? <span className="text-foreground">{w}</span> : w));
+  const loud = (w: string) => (line && w === line && (tile?.driving || asking)) || w === tile?.screen?.refused;
+  const parts: ReactNode[] = words.map((w, i) => (i === 0 && loud(w) ? <span className="text-foreground">{w}</span> : w));
   const titleLine = small ? "h-4 text-xs leading-4" : "h-4.5 text-[13px] leading-4.5";
   return (
     <div data-slot="computer-bar" className={cn(fold && "@container/bar", "flex h-10 min-w-0 flex-1 items-center gap-1 ps-3 pe-2", className)}>

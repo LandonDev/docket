@@ -717,6 +717,8 @@ describe("the window's streams", () => {
     const a = watch.streams.acquire("env_mini", "screen:env_mini", drive);
     await settle();
     expect(screensStore.getState().driving).toEqual({});
+    // and its bar says so, rather than going back to Take over with no word
+    expect(screensStore.getState().refused).toEqual({ env_mini: "The Take over ended there" });
     a.release();
     // an older host says nothing of it: who drives is left as it was
     setScreenDriving("env_mini", true);

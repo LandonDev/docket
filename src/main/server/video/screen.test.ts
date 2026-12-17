@@ -393,3 +393,58 @@ describe('a published screen feed on the box', () => {
     driving.close()
   })
 })
+
+describe('a Take over while its drive stream is still opening', () => {
+  /** The Mac's publisher alone, over a screen source whose second stream waits on the test, and sockets that never dial. */
+  function swap() {
+    const drive = new ScreenDrive({ name: () => 'Mac mini', locked: () => false, idleS: () => 600, allowWhileHere: () => false, watch: () => true })
+    const feed = { start: () => undefined, close: () => undefined, ack: () => undefined, input: () => undefined }
+    const opened = { ok: true as const, feed, width: 1920, height: 1200, fps: 30, scope: 'drive' as const }
+    let finish: (answer: typeof opened | null) => void = () => undefined
+    let opens = 0
+    const source = { open: () => (++opens === 1 ? Promise.resolve(opened) : new Promise<typeof opened | null>((r) => (finish = r))) }
+    const socket = { on: () => undefined, send: () => undefined, close: () => undefined }
+    const publisher = new VideoPublisher({ remote: () => true, watch: () => true, source: source as never, drive, urlOf: () => 'ws://127.0.0.1:1/ws', link: () => null, dial: () => socket as never })
+    const ask = (publish: string): VideoPublishArgs => ({ key: KEY, publish, ticket: 't', maxEdge: 1920, viewer: 'own', drive: true })
+    return { drive, publisher, ask, finish: (answer: typeof opened | null) => finish(answer), opened }
+  }
+
+  it('keeps it however long the capture takes to start, and lets it go once that stream fails', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const s = swap()
+      expect(s.drive.drive({ key: KEY, driver: 'owner', viewer: 'own', viewerName: 'MacBook Pro' })).toEqual({ ok: true })
+      await s.publisher.publish('box-env', s.ask('p1'))
+      // the window swaps its watch stream for a drive stream: the old one closes before the new one is ready
+      ;[...(s.publisher as unknown as { live: Set<{ stop: () => void }> }).live][0]!.stop()
+      const second = s.publisher.publish('box-env', s.ask('p2'))
+      vi.advanceTimersByTime(SCREEN_DRIVE_GRACE_MS * 3)
+      expect(s.drive.driving()).toBe(true)
+      s.finish(null)
+      await second
+      expect(s.drive.driving()).toBe(true)
+      vi.advanceTimersByTime(SCREEN_DRIVE_GRACE_MS)
+      expect(s.drive.driving()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps it when the slow stream opens', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const s = swap()
+      s.drive.drive({ key: KEY, driver: 'owner', viewer: 'own', viewerName: 'MacBook Pro' })
+      await s.publisher.publish('box-env', s.ask('p1'))
+      ;[...(s.publisher as unknown as { live: Set<{ stop: () => void }> }).live][0]!.stop()
+      const second = s.publisher.publish('box-env', s.ask('p2'))
+      vi.advanceTimersByTime(SCREEN_DRIVE_GRACE_MS * 3)
+      s.finish(s.opened)
+      await expect(second).resolves.toMatchObject({ ok: true, drive: true })
+      vi.advanceTimersByTime(SCREEN_DRIVE_GRACE_MS * 3)
+      expect(s.drive.driving()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

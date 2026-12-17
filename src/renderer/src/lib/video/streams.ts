@@ -3,7 +3,7 @@ import type { CursorShape, InputEvent } from "@server/shared/video/nsl1";
 import { VIDEO_MIN_EDGE, type VideoCloseFace, type VideoCopyAnswer, type VideoRefusal, type VideoOpenAnswer, type VideoSizeAnswer, type VideoSizeParams } from "@server/shared/contract-video";
 import { SIZE_REST_MS, sizeAskDue } from "@server/shared/video/guestSize";
 import { registry } from "../connection/registry";
-import { screenAskEdge, setScreenDriving } from "../screens";
+import { SCREEN_DRIVE_ENDED, screenAskEdge, setScreenDriving, setScreenRefused } from "../screens";
 import { screenEnvOf } from "@server/shared/video/screen";
 import type { GuestSizeAsk } from "../guestSize";
 import { afterClose, streamUrl, type FromWorker, type StreamReading, type ToWorker } from "./messages";
@@ -452,8 +452,13 @@ export class VideoStreams {
         // a refusal gives way to the picture, which says what there is to say (Screen Recording off, no window); a whole
         // screen has none, so its reason is kept for the words (`screenRefusedWords`)
         if (!answer.ok) return this.set(entry, screenEnvOf(entry.key) ? { status: "over", face: "refused", reason: answer.reason } : { status: "over", face: "picture" });
-        // asked to drive, opened to watch: his Take over of that screen ended elsewhere, so this window stops saying he drives
-        if (want.drive && answer.drive === false) dropScreenDrive(entry.key);
+        // asked to drive, opened to watch: his Take over of that screen ended there, so this window stops saying he drives,
+        // and its bar says it ended rather than going back to Take over with no word
+        if (want.drive && answer.drive === false) {
+          dropScreenDrive(entry.key);
+          const env = screenEnvOf(entry.key);
+          if (env) setScreenRefused(env, SCREEN_DRIVE_ENDED);
+        }
         const drives = this.want(entry).drive;
         const drive = !!want.drive && !!drives;
         entry.opened = { stream: answer.stream, edge: want.edge, take: want.take, drive, long: Math.max(answer.width, answer.height), ready: false };

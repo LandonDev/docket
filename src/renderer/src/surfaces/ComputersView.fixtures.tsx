@@ -4,7 +4,8 @@
 // fixtures (src/main/server/computer/fixtures/apps): scratch content only.
 import type { ReactNode } from "react";
 import { screenRows, tileKey, type ComputerTile, type ScreenGroup } from "../lib/computers";
-import { screenTile } from "../lib/screens";
+import { SCREEN_DRIVE_ENDED, screenTile } from "../lib/screens";
+import { screenDriveLine, screenDriveRefusal } from "@server/shared/video/screen";
 import { lostPlate, screenAwayPlate, stoppedPlate, type ComputersPageProps, type Place } from "./ComputersView";
 import { SCREEN_LOCKED } from "../lib/screens";
 import { hostState, type HostLink } from "@shared/hostState";
@@ -156,6 +157,15 @@ export const barStates: { name: string; props: ComputersPageProps }[] = [
   { name: "The box's page on the stage: Take over, no VM menu", props: { tiles: [browser, mac], onOpenSession: noop, pictureOf, reading: { delayMs: 28, fps: 60, link: "good" } } },
   { name: "A Mac's window on the stage: Stop alone, in its own shape", props: { tiles: [{ ...mac, entry: { ...mac.entry, row: { ...mac.entry.row, lastCallAt: 40 } } }], onOpenSession: noop, pictureOf } },
   { name: "Nothing driven: the header says the page's name", props: { tiles: [], onOpenSession: noop } },
+  // A whole screen whose Take over Mac mini refused: the computer's why on the bar's line, the picture kept as it was.
+  {
+    name: "Take over refused while Mac mini is in use: why and the way through on the line, the picture kept",
+    props: one(screenTile("env_mini", "Mac mini", { ...sharp, refused: { env_mini: screenDriveLine(screenDriveRefusal.here("Mac mini")) } }), shot("page", "Live view of Mac mini", "screen")),
+  },
+  {
+    name: "Take over ended on Mac mini as the drive stream opened",
+    props: one(screenTile("env_mini", "Mac mini", { ...sharp, refused: { env_mini: SCREEN_DRIVE_ENDED } }), shot("page", "Live view of Mac mini", "screen")),
+  },
 ];
 
 /** Mac mini's state, for its faces: `hostState`'s fold with the link given. */

@@ -82,6 +82,8 @@ export class VideoPublisher {
   private readonly listeners = new Set<(watchers: VideoWatcher[]) => void>()
   private seq = 0
   private handBackTimer: NodeJS.Timeout | null = null
+  /** screen streams asked for and not yet answered: each holds his Take over, as a live one does */
+  private screensOpening = 0
 
   constructor(private readonly deps: VideoPublisherDeps) {
     // the sign says who drives the screen as the Take over starts and ends
@@ -119,12 +121,21 @@ export class VideoPublisher {
     if (!base) return { ok: false, reason: 'refused' }
     // the viewer is his, on a device that host answers for: the question here is only whether this machine publishes
     const screen = screenEnvOf(args.key) !== null
-    const opening = await this.deps.source.open({ thread: args.key, maxEdge: args.maxEdge, take: false, drive: screen && args.drive === true, principal: LOCAL_PRINCIPAL, local: false, published: true, ...(owner ? { owner: true } : {}) })
+    if (screen) this.screensOpening++
+    let opening
+    try {
+      opening = await this.deps.source.open({ thread: args.key, maxEdge: args.maxEdge, take: false, drive: screen && args.drive === true, principal: LOCAL_PRINCIPAL, local: false, published: true, ...(owner ? { owner: true } : {}) })
+    } finally {
+      if (screen) this.screensOpening--
+    }
+    // a drive stream that failed to open was the one meant to keep his Take over: the grace starts again from here
+    if (screen && (!opening || !opening.ok)) this.handBackSoon()
     if (!opening) return { ok: false, reason: 'unsupported' }
     if (!opening.ok) return opening
     // he may have turned it off while the window's stream was starting
     if (!allowed()) {
       opening.feed.close()
+      if (screen) this.handBackSoon()
       return { ok: false, reason: 'off' }
     }
     const socket = (this.deps.dial ?? ((url, protocols) => new WebSocket(url, protocols, { perMessageDeflate: false }) as unknown as UpSocket))(publishUrl(base, args.publish, args.ticket), [SUBPROTOCOL])
@@ -184,12 +195,14 @@ export class VideoPublisher {
 
   /**
    * A Take over ends with the last screen stream: a window that closed or crashed never hands back. Its own new stream
-   * after Take over comes within the grace, so the swap of a watch stream for a drive stream keeps it.
+   * after Take over is asked for within the grace, so the swap of a watch stream for a drive stream keeps it, however
+   * long the capture takes to start: a stream still opening holds it as a live one does.
    */
   private handBackSoon(): void {
     if (this.handBackTimer) clearTimeout(this.handBackTimer)
     this.handBackTimer = setTimeout(() => {
       this.handBackTimer = null
+      if (this.screensOpening > 0) return
       if (![...this.live].some((e) => e.screen)) this.deps.drive?.handBack()
     }, SCREEN_DRIVE_GRACE_MS)
     this.handBackTimer.unref?.()

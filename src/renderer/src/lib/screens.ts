@@ -34,6 +34,8 @@ export interface StageRecord {
 interface ScreensState extends StageRecord {
   /** each computer whose screen he drives from this window: never kept past the window's life */
   driving: Record<string, true>;
+  /** each computer that refused his last Take over from this window, in its words for the bar (`screenDriveLine`) */
+  refused: Record<string, string>;
 }
 
 /** A computer's whole screen as a row of the list and a tile of the stage: computers.ts `tileId`'s shape, the host then the key. */
@@ -103,7 +105,7 @@ export function readStage(): StageRecord {
   return stage;
 }
 
-export const screensStore = createStore<ScreensState>(() => ({ ...readStage(), driving: {} }));
+export const screensStore = createStore<ScreensState>(() => ({ ...readStage(), driving: {}, refused: {} }));
 
 function save(next: Partial<StageRecord>): void {
   screensStore.setState(next);
@@ -133,10 +135,36 @@ export function setScreenSharp(env: string, sharp: boolean): void {
 }
 
 export function setScreenDriving(env: string, on: boolean): void {
+  if (on) setScreenRefused(env, null);
   const { driving } = screensStore.getState();
   if (!!driving[env] === on) return;
   const { [env]: _was, ...rest } = driving;
   screensStore.setState({ driving: on ? { ...rest, [env]: true } : rest });
+}
+
+/** The bar's line when his Take over ended on that computer as its drive stream opened (his Stop there, its switch). */
+export const SCREEN_DRIVE_ENDED = "The Take over ended there";
+
+/** How long a refused Take over's words stay on the bar: the in-use rule's own two minutes, after which they may be untrue. */
+export const SCREEN_REFUSED_MS = 120_000;
+const refusedTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * Why that computer refused his Take over, said on the stage's bar until his next press, a Take over that holds, or two
+ * minutes (docs/DESIGN.md "Computers", the bar). Null takes the words away.
+ */
+export function setScreenRefused(env: string, words: string | null): void {
+  clearTimeout(refusedTimers.get(env));
+  refusedTimers.delete(env);
+  const { refused } = screensStore.getState();
+  const { [env]: was, ...rest } = refused;
+  if (words) {
+    refusedTimers.set(
+      env,
+      setTimeout(() => setScreenRefused(env, null), SCREEN_REFUSED_MS),
+    );
+    if (was !== words) screensStore.setState({ refused: { ...rest, [env]: words } });
+  } else if (was !== undefined) screensStore.setState({ refused: rest });
 }
 
 /** The long edge a screen's stream is asked at: what the picture's room wants, up to 1,920, or 2,560 with Sharper. */
@@ -147,9 +175,10 @@ export function screenAskEdge(key: string, wanted: number): number {
 }
 
 /** A computer's whole screen as a tile: no thread holds it, so its row is made here. */
-export function screenTile(env: string, name: string, state: Pick<ScreensState, "sharp" | "driving">): ComputerTile {
+export function screenTile(env: string, name: string, state: Pick<ScreensState, "sharp" | "driving"> & Partial<Pick<ScreensState, "refused">>): ComputerTile {
   const key = screenKey(env);
   const driving = !!state.driving[env];
+  const refused = driving ? undefined : state.refused?.[env];
   const row: ComputerSessionRow = {
     threadId: key,
     since: 0,
@@ -175,7 +204,7 @@ export function screenTile(env: string, name: string, state: Pick<ScreensState, 
     shownOn: null,
     computer: key,
     idle: false,
-    screen: { sharp: !!state.sharp[env] },
+    screen: { sharp: !!state.sharp[env], ...(refused ? { refused } : {}) },
   };
 }
 
@@ -200,5 +229,6 @@ export function useScreensState(): ScreensState {
 
 /** For tests. */
 export function resetScreens(stage: Partial<StageRecord> = {}): void {
-  screensStore.setState({ ...EMPTY, ...stage, driving: {} });
+  for (const env of [...refusedTimers.keys()]) setScreenRefused(env, null);
+  screensStore.setState({ ...EMPTY, ...stage, driving: {}, refused: {} });
 }
