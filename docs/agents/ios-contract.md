@@ -5,6 +5,13 @@
   `src/shared/wireSchemas.ts` is the zod for every server → client shape,
   pinned to its interface by type-level checks that the typecheck runs; the
   generator's `SUBSET` array is the one list of what the phone speaks.
+- The phone reads `reviewPins.list` from the thread's host through the existing read lane.
+  The generator uses `contract-reviewPins.ts` for the result reference and snapshot. A link ends
+  the watch with `watch: false` and accepts the null response. The phone never calls `reviewPins.set`.
+  The host checks `operate` for `session.markRead`. Omit `unreadVersion` only when the host omitted it.
+- Computers uses a directly paired host for `hosts.facts`, `hosts.unwatch`, `sync.status`, `sync.now`,
+  `fleet.wants`, `fleet.update.run` and `fleet.update.cancel`. `fleetSource` prefers the box.
+  `RELAY_NOT_CARRIED` records this choice. The three writes still require admin and their own caller checks.
 - Never edit `Sources/TempCodeContract/Generated/`. Change the contract,
   run `bun run gen:swift`, commit the output: `bun run check:swift-contract`
   (inside `bun run typecheck`) fails the gate when it is stale, and

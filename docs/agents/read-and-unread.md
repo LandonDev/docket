@@ -44,7 +44,7 @@
   `seen`): the same overlay and coalescing, written by `markSeen` while the
   app is in the foreground with an operate key. Tests:
   src/main/server/db-read.test.ts, lib/readMarks.test.ts,
-  lib/sessionSeen.test.ts, the phone's ReadMarksTests and the two cases in
+  lib/sessionSeen.test.ts, the phone's ReadMarksTests and
   EnvironmentClientTests.
 - **Where unread shows.** A thread's own row says it by its title's
   weight. A row that gathers threads says it with one 6px dot
@@ -130,7 +130,7 @@ therefore stays unread, even if a client reconnects before it sends.
 
 An explicit `session.markUnread` increments `sessions.unread_version` even
 when the thread already reads unread. The host includes `unreadVersion`
-in the meta. The frame echoes it with each `{sessionId, at}` in
+in the meta. The frame and phone echo it with each `{sessionId, at}` in
 `session.markRead`. The host ignores a stale version. A client that sees
 the reset drops its queued mark and holds off automatic reads until the
 next visit. A master's post and a routine can still flag news without

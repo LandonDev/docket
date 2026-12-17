@@ -406,6 +406,8 @@ public final class EnvironmentClient {
     @ObservationIgnored private var localSeen: [String: SeenMark] = [:]
     /// The host's marks this phone has to send or has not heard back.
     @ObservationIgnored private var readMarks = ReadMarks()
+    // An explicit Mark unread on another device wins until the reader leaves.
+    @ObservationIgnored private var heldUnread: String?
     @ObservationIgnored private var readFlush: Task<Void, Never>?
     @ObservationIgnored private var readFirst: ContinuousClock.Instant?
     /// The app is in the foreground: only then is a thread on screen seen.
@@ -485,6 +487,8 @@ public final class EnvironmentClient {
     public var visibleThread: String? {
         didSet {
             guard visibleThread != oldValue else { return }
+            heldUnread = nil
+            if let visibleThread { markSeen(visibleThread) }
             syncFocus()
             refreshSeen()
         }
@@ -663,7 +667,15 @@ public final class EnvironmentClient {
     public func retry() async { await socket.retry() }
     public func setForeground(_ foreground: Bool) async {
         self.foreground = foreground
+        if foreground, let visibleThread { markSeen(visibleThread) }
+        // Locking the phone can suspend the quiet timer. Drain observations made before
+        // the lock during the socket's grace period without blocking the other clients.
+        if !foreground, !readMarks.queued.isEmpty {
+            readFlush?.cancel()
+            readFlush = Task { [weak self] in await self?.flushReads() }
+        }
         await socket.setForeground(foreground)
+        if foreground, !readMarks.queued.isEmpty { scheduleReadFlush() }
     }
     public func setOnline(_ online: Bool) async { await socket.setOnline(online) }
 
@@ -846,9 +858,13 @@ public final class EnvironmentClient {
     /// the app is in the foreground and the key may operate, coalesced
     /// (`scheduleReadFlush`), so the Mac and the box read it as read.
     public func markSeen(_ id: String) {
-        guard let meta = store.byId[id] else { return }
-        let mark = SeenMark(at: meta.updatedAt, seq: peek(id)?.cursor ?? 0)
-        if foreground, environment.allows(.operate), readMarks.read(meta) { scheduleReadFlush() }
+        guard foreground, visibleThread == id, heldUnread != id, let meta = store.byId[id],
+              let thread = peek(id), !thread.isLoading, thread.goneReason == nil else { return }
+        // A cached tail can lag the host. After subscribe, lastEventAt also includes
+        // activity without a row (for example a goal call), so it is no longer a cursor.
+        if !thread.isLive, let latest = meta.lastEventAt, (thread.rows.last?.ts ?? -1) < latest { return }
+        let mark = SeenMark(at: meta.updatedAt, seq: thread.cursor)
+        if environment.allows(.operate), readMarks.read(meta) { scheduleReadFlush() }
         guard localSeen[id] != mark else { return }
         localSeen[id] = mark
         refreshSeen()
@@ -884,11 +900,21 @@ public final class EnvironmentClient {
     /// is down (the next open sends it), put back when the request fails.
     func flushReads() async {
         readFirst = nil
-        guard await socket.isOpen else { return }
+        let connection = await socket.status
+        guard connection.transport == .open, connection.fresh, let hello = connection.lastHello else { return }
         let items = readMarks.take()
         guard !items.isEmpty else { return }
+        guard environment.allows(.operate), hello.environmentId == environment.id,
+              hello.caps.contains(.operate) || hello.caps.contains(.admin) else {
+            readMarks.refused(items)
+            refreshSeen()
+            return
+        }
         do {
             _ = try await socket.request(Methods.SessionMarkRead.self, .init(items: items))
+        } catch TransportError.server(_, let message) where message.hasPrefix("forbidden") || message.hasPrefix("unauthorized") {
+            readMarks.refused(items)
+            refreshSeen()
         } catch {
             readMarks.requeue(items)
         }
@@ -896,7 +922,7 @@ public final class EnvironmentClient {
 
     /// The seen marks every rule reads, worked out again; the list screens' copy follows with the list.
     private func refreshSeen() {
-        let next = readMarks.merged(local: localSeen, sessions: store.sorted, visible: visibleThread)
+        let next = readMarks.merged(local: localSeen, sessions: store.sorted, visible: heldUnread == nil ? visibleThread : nil)
         guard next != currentSeen else { return }
         currentSeen = next
         liveRevision += 1
@@ -1305,8 +1331,6 @@ public final class EnvironmentClient {
             syncFocus()
             // The host's masters, once per open, off the handler (Client/Masters.swift): Home's Masters mark reads them.
             Task { [weak self] in await self?.loadMasters() }
-            // Marks made while the host was away go now.
-            await flushReads()
             // The rest of the open set catches up after the thread on screen,
             // while the shell lists alongside.
             async let shell: Void = refreshShell()
@@ -1339,6 +1363,8 @@ public final class EnvironmentClient {
                 }
             }
             await socket.markFresh(true)
+            // A slow acknowledgement must not block the push stream.
+            Task { [weak self] in await self?.flushReads() }
             await push?.sync(self)
         case .closed:
             // What still waits came from the socket that closed: applied now, it would mark its thread live.
@@ -1681,6 +1707,13 @@ public final class EnvironmentClient {
             let held = store.byId[meta.id]
             if held == meta { continue }
             if held?.readAt != meta.readAt || readMarks.pending[meta.id] != nil { readMoved = true }
+            if let held, let oldRead = held.readAt, let newRead = meta.readAt,
+               held.unreadVersion != meta.unreadVersion || (meta.unreadVersion == nil && newRead < oldRead) {
+                readMarks.forget([meta.id])
+                if visibleThread == meta.id, meta.readAt == 0 { heldUnread = meta.id }
+                readMoved = true
+            }
+            if heldUnread == meta.id, meta.readAt != 0 { heldUnread = nil }
             readMarks.heard(meta)
             store.put(meta)
             changed.append(meta)
@@ -1752,6 +1785,7 @@ public final class EnvironmentClient {
             if notes[id] != nil { notes[id] = nil } // iOS 18: a removed thread's notes go with it
             if looks[id] != nil { looks[id] = nil }
         }
+        if let id = heldUnread, ids.contains(id) { heldUnread = nil }
         readMarks.forget(ids)
         forgetBoardChildren(gone)
         refreshSeen()

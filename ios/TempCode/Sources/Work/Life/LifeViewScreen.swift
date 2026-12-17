@@ -33,6 +33,11 @@ struct LifeViewScreen: View {
     let view: Kind
     /// On Projects: one project's page, drawn once the job's session is ready (Today's Open project).
     var project: String? = nil
+    var linkedTask: (sector: String, id: String)? = nil
+    @State private var openedTask: String?
+    @State private var sheetOwner = UUID()
+    @Environment(NavigationRouter.self) private var router
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -64,13 +69,33 @@ struct LifeViewScreen: View {
                         // Mail's outcomes go to this capsule only while it is on screen (`MailPresses.say`).
                         .task(id: ObjectIdentifier(scene)) { await MailPresses.shared.footShown(scene) }
                         .environment(\.lifeSectors, host.sectors)
+                        .background {
+                            if let linkedTask, openedTask != linkedTask.id, host.sector?.rawValue == linkedTask.sector, scenePhase == .active {
+                                // Read through this job's own store. The task may have moved since Today listed it.
+                                let query = store.live.query("tasks:get", ["id": .string(linkedTask.id)], as: TaskDetail.self)
+                                Color.clear
+                                    .onAppear { store.live.hold(query.key) }
+                                    .onDisappear { store.live.release(query.key) }
+                                    .onChange(of: query.value, initial: true) { _, value in
+                                        guard query.failure == nil, let row = value?.task, row.id == linkedTask.id, row.sector == host.sector,
+                                              host.store === store, host.sheet == nil else { return }
+                                        openedTask = linkedTask.id
+                                        host.present(.task(id: row.id), facing: .trailing)
+                                    }
+                            }
+                        }
                 }
             }
         }
         .navigationTitle(view.title)
+        .onChange(of: host.sheet?.id) { _, id in
+            if id == nil { router.lifeSheets.set(sheetOwner, presented: false) }
+        }
         .sheet(item: $host.sheet) { presented in
             if let store = host.store, let scene = host.scene {
                 LifeSheetView(presented.sheet)
+                    .onAppear { router.lifeSheets.set(sheetOwner, presented: true) }
+                    .onDisappear { router.lifeSheets.set(sheetOwner, presented: false) }
                     .sheetPage(facing: presented.side, size: presented.sheet.size)
                     .lifeChrome(store: store, scene: scene)
                     .lifeHostLook()

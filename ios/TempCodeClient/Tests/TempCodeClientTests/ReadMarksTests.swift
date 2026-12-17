@@ -5,8 +5,8 @@ import TempCodeContract
 
 /// The host's read marks on the phone (CLAUDE.md "Read and unread: the host's
 /// mark"): one mark per thread, the same on every client.
-private func marked(_ id: String, updatedAt: Int, readAt: Int?, status: SessionStatus = .idle) -> SessionMeta {
-    SessionMeta(id: id, parentId: nil, projectId: "p1", workspaceId: nil, threadType: .chat, planPath: nil, provider: .claude, model: "claude-sonnet-5-5", reasoning: .low, agentType: .implementer, title: id, cwd: "/tmp/repo", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, readAt: readAt, createdAt: 1, updatedAt: updatedAt)
+private func marked(_ id: String, updatedAt: Int, readAt: Int?, version: Int? = nil, status: SessionStatus = .idle) -> SessionMeta {
+    SessionMeta(id: id, parentId: nil, projectId: "p1", workspaceId: nil, threadType: .chat, planPath: nil, provider: .claude, model: "claude-sonnet-5-5", reasoning: .low, agentType: .implementer, title: id, cwd: "/tmp/repo", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, readAt: readAt, unreadVersion: version, createdAt: 1, updatedAt: updatedAt)
 }
 
 @Suite struct ReadMarksTests {
@@ -62,5 +62,36 @@ private func marked(_ id: String, updatedAt: Int, readAt: Int?, status: SessionS
         #expect(marks.queued == ["a": 200])
         marks.forget(["a"])
         #expect(marks.queued.isEmpty && marks.pending.isEmpty)
+    }
+
+    @Test func observationSurvivesRetryButNotAnExplicitReset() {
+        var marks = ReadMarks()
+        let before = marked("s", updatedAt: 70, readAt: 0, version: 4)
+        #expect(marks.read(before) == true)
+        let first = marks.take()
+        #expect(first == [.init(sessionId: "s", at: 70, unreadVersion: 4)])
+        let later = marked("s", updatedAt: 90, readAt: 0, version: 4)
+        marks.heard(later)
+        marks.requeue(first)
+        #expect(marks.take() == first)
+        #expect(ThreadGroups.isUnseen(later, seen: marks.merged(local: [:], sessions: [later], visible: nil), floor: 0))
+        let reset = marked("s", updatedAt: 70, readAt: 0, version: 5)
+        marks.heard(reset)
+        marks.requeue(first)
+        #expect(marks.take().isEmpty)
+        #expect(marks.read(reset) == true)
+        marks.refused(first)
+        #expect(marks.take() == [.init(sessionId: "s", at: 70, unreadVersion: 5)])
+    }
+
+    @Test func olderHostsNeverGainAnInventedRevision() {
+        var marks = ReadMarks()
+        #expect(marks.read(marked("old", updatedAt: 2, readAt: 0)) == true)
+        let old = marks.take()
+        #expect(old.first?.unreadVersion == nil)
+        marks.heard(marked("old", updatedAt: 2, readAt: 0, version: 1))
+        marks.requeue(old)
+        #expect(marks.take().isEmpty)
+        #expect(marks.pending.isEmpty)
     }
 }

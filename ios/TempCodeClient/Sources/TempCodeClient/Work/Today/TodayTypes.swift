@@ -132,7 +132,8 @@ public enum TodayTarget: Hashable, Sendable, Codable {
         case .request: return .place(.outbox)
         case .event(let place, let eventId), .prep(let place, let eventId):
             return .prep(environmentId: place.environmentId, workspaceId: place.workspaceId, eventId: eventId)
-        case .task(let place, _, _): return view(place, "tasks")
+        case .task(let place, let sector, let taskId):
+            return .lifeTask(environmentId: place.environmentId, workspaceId: place.workspaceId, sector: sector, taskId: taskId)
         case .mail(let place, _): return view(place, "mail")
         case .form(let place, _, _): return view(place, "forms")
         case .chat(let place, let chatId): return .chat(environmentId: place.environmentId, workspaceId: place.workspaceId, chatId: chatId)

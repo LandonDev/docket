@@ -50,6 +50,8 @@ public enum Route: Hashable, Codable, Sendable {
     case chat(environmentId: String, workspaceId: String, chatId: String)
     /// A person's page (Work/People): LifeOS's person by id, read in the job that holds them.
     case person(environmentId: String, workspaceId: String, personId: String)
+    /// The job and sector observed when the person chose a task. Recheck both before opening its sheet.
+    case lifeTask(environmentId: String, workspaceId: String, sector: String, taskId: String)
     /// A LifeOS project's page (Today's Open project), read through its job's own session, which the page makes
     /// and waits for; Codable, so a relaunch comes back on the project.
     case lifeProject(environmentId: String, workspaceId: String, projectId: String)

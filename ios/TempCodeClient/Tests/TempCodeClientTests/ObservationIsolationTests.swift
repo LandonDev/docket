@@ -140,7 +140,7 @@ private func hears(_ read: () -> Void, when change: () -> Void) -> Bool {
         #expect(HomeModel.needsYouCount(client.currentSessions) == 2)
         // The mark a thread on screen gets is stamped from the fresh meta.
         client.threads["s1"] = ThreadState()
-        client.markSeen("s1")
+        client.visibleThread = "s1"
         #expect(client.currentSeen["s1"]?.at == 3)
         // A list that shows is current at once.
         client.listVisible = true

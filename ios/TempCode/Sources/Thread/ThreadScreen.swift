@@ -424,7 +424,6 @@ struct ThreadScreen: View {
             LayoutProbe.route(thread: nil, segment: nil)
             #endif
             if router.visible == ThreadKey(environmentId: client.environment.id, sessionId: sessionId) { router.visible = nil }
-            client.markSeen(sessionId)
             client.closeThread(sessionId)
         }
         // Rows landing: read by a view of its own, so this body does not run for them.

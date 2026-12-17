@@ -1312,6 +1312,30 @@
   (`home.forced-dark.png`) and `$OUT/appearance.txt` records it
   (scripts/ios-proof-appearance.test.ts).
 
+## Phone links and read marks
+
+The iOS app registers the existing `tempcode` scheme in `project.yml`. A Live Activity still uses
+`tempcode://thread/<host>/<session>?seq=<n>` or `tempcode://home`. For a handoff use native IDs.
+
+- `tempcode://workspace/<host>/<workspace>` opens the workspace in its native list. Linked copies share the usual group.
+- `tempcode://task/<host>/<workspace>/<task>` opens Tasks in that Work job. Today passes the same IDs.
+  The job must still have Work on and the same sector. Its own LifeKit store reads `tasks:get` and opens the
+  existing sheet only for a matching ID and sector. The usual key and sign-in checks apply.
+  Relaunch restores the job's Tasks list without reopening the sheet. A handoff waits while a LifeKit sheet covers the window.
+- `tempcode://result/<host>/<session>/<seq>` opens a saved result. The paired or relayed host must advertise
+  `reviewPins` and still list the exact event as available. The transcript uses its search landing. Opening
+  the link leaves the pin alone. Hosts without this feature still open ordinary thread links.
+
+`Shell/ContinuityLink.swift` takes no draft, path, account or permission. The app waits for the named
+host's fresh list. A new navigation cancels a pending handoff. A missing target never falls back to a
+name match. Use `xcodegen generate` in `ios/TempCode` before a simulator run.
+
+Only the foreground thread on screen can advance the [host read mark](read-and-unread.md).
+The phone waits for the rows, keeps the observed time and unread revision together and checks the live
+key again on reconnect. Locking the phone flushes only marks that the reader already earned in the foreground.
+A preview, a late callback after Back or a background refresh cannot advance the mark.
+`ReadMarksTests`, `EnvironmentClientTests`, `ContinuityLinkTests` and `TodayModelTests` exercise these paths.
+
 ## No CLI under the test server
 
 scripts/ios-client-test-server.ts starts no `claude`, `codex`, `muse` or other provider CLI, in every set and in

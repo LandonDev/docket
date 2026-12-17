@@ -180,6 +180,24 @@ describe("readMarks", () => {
     r.restore();
   });
 
+  it("clears a phone read on the desktop and leaves the next update unread on quiet return", async () => {
+    const first = { id: "s", updatedAt: 10, readAt: 0, unreadVersion: 2 };
+    const r = rig([first], { s: "mac" }, true);
+    try {
+      r.update({ ...first, readAt: 10 });
+      expect(r.marks.markOf("s")).toBe(10);
+      r.update({ ...first, readAt: 10, updatedAt: 12 });
+      expect(r.marks.markOf("s")).toBeLessThan(r.marks.updatedAtOf("s")!);
+      r.focus.mayRead = false;
+      r.focus.shown = r.focus.attended = "s";
+      r.focusMoved();
+      await r.advance(MAX_WAIT_MS);
+      expect(r.sent).toEqual([]);
+    } finally {
+      r.restore();
+    }
+  });
+
   it("freezes each bulk timestamp before later updates and skips read keys", async () => {
     const r = rig([
       { id: "a", updatedAt: 10, readAt: 0, unreadVersion: 0 },
