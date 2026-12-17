@@ -12,7 +12,7 @@
     display: inline;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 819px) {
   .ov-return [role="status"] {
     position: absolute;
     width: 1px;
