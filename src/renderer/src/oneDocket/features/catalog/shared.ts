@@ -18,7 +18,7 @@ const fields = { label: z.string().min(1).max(500), archived: z.boolean().option
 const schema = z.object({
   version: z.literal(1),
   revision: z.number().int().nonnegative().safe(),
-  workspaces: z.array(z.object({ ...fields, key: workspace })).max(5000),
+  workspaces: z.array(z.object({ ...fields, key: workspace, repoKeys: z.array(repo).max(500).optional() })).max(5000),
   projects: z.array(z.object({ ...fields, key: project, workspaceKey: workspace, repoKeys: z.array(repo).max(500).optional() })).max(20000),
   aliases: z.array(z.union([z.object({ source: nativeWorkspace, key: workspace }), z.object({ source: nativeProject, key: project })])).max(50000),
 });
@@ -28,6 +28,7 @@ export function applyShared(native: CatalogSnapshot, value: unknown): CatalogSna
   const parsed = schema.safeParse(value);
   if (!parsed.success) return native;
   const shared = parsed.data;
+  if (shared.revision === 0 && !shared.workspaces.length && !shared.projects.length && !shared.aliases.length) return native;
   const placed = new Map<string, CatalogWorkspace>();
   const projects = new Map<string, CatalogProject>();
   const nativeRows = new Map([...native.workspaces, ...native.repos, ...native.projects].map((r) => [keyOf(r.key), r]));
@@ -58,7 +59,7 @@ export function applyShared(native: CatalogSnapshot, value: unknown): CatalogSna
     projectKeys.set(id, keys);
     // Catalog membership is independent of the job's current explicit links.
     // An offline source may have no rows yet. Keep its identity without inventing a copy.
-    const repoKeys = [...(sources.get(id)?.values() ?? [])].filter((k): k is RepoKey => k[0] === "repo" || k[0] === "repoLocal");
+    const repoKeys = row.repoKeys ?? [...(sources.get(id)?.values() ?? [])].filter((k): k is RepoKey => k[0] === "repo" || k[0] === "repoLocal");
     const copies = rows.flatMap((w) => w.copies);
     placed.set(id, {
       ...row,

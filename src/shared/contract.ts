@@ -26,6 +26,7 @@ import { RelayRequestSchemas } from './contract-relay'
 import { MacBridgeRulesRequestSchemas } from './contract-macbridge-rules'
 import { ProjectPlanRequestSchemas } from './contract-projectplan'
 import { BatchRequestSchemas, BatchRulesSchema } from './contract-batch'
+import { WorkspaceCatalogRequests } from './contract-oneDocket'
 import { EtaRequestSchemas } from './contract-eta'
 import { LooksRequestSchemas } from './looks'
 import { DesignSystemRequestSchemas } from './designSystem'
@@ -294,6 +295,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...BatchRequestSchemas,
   // Expected times (contract-eta.ts): a thread's, a batch's, a known kind of wait's, and the two tools over the bridge.
   ...EtaRequestSchemas,
+  ...WorkspaceCatalogRequests,
   // A prototype thread's looks (looks.ts): what it pinned, his pick, and the two bridge tools.
   ...LooksRequestSchemas,
   // A workspace's design system (designSystem.ts): his setting, and what the repo says of its own.
@@ -1828,6 +1830,7 @@ export type ForwardResult = { kind: 'sent' | 'steered' | 'queued' }
 export type ForwardFilesLeft = { left: string[] }
 
 export type ServerPush =
+  | { push: 'workspaceCatalog.changed'; revision: number }
   // A slow socket dropped background pushes; resume lists and mounted logs.
   | { push: 'resync' }
   // First frame on every socket: which environment answered, the contract

@@ -1,3 +1,4 @@
+import { CatalogStore, requireOwner as requireCatalogOwner } from './oneDocket/catalog/store'
 import { homedir, hostname, loadavg } from 'node:os'
 import { ReceivedCopies, copyHeldHere, readPiece } from './copyThere'
 import { uiOpener, type UiOpener } from './uiOpen'
@@ -39,6 +40,7 @@ import {
   capabilityRefusal,
   CONTRACT_VERSION,
   HOST_FEATURES,
+  WORKSPACE_CATALOG_FEATURE,
   PERSISTENT_FEATURE,
   LOCAL_PRINCIPAL,
   accessCeiling,
@@ -1723,6 +1725,12 @@ export async function startServer(
     const registered = peerCalls.registeredIds().filter((id) => !saved.some((e) => e.id === id)).map((id) => ({ id, name: shortHostName(peerCalls.info(id)?.name ?? peerCalls.nameOf(id) ?? id) }))
     return [...saved, ...registered]
   }
+  const workspaceCatalog = new CatalogStore(db, environmentId, () => ({
+    here: environmentId,
+    hosts: new Set(knownHosts().map(h => h.id)),
+    workspaces: registry.listWorkspaces(),
+    projects: registry.listProjects()
+  }))
   const hostNameOf = (id: string): string | null => knownHosts().find((e) => e.id === id)?.name ?? relayRoster.nameOf(id)
   // The Mac bridge (docs/box.md): this host as the Mac, answering the hosts it
   // links to under its own policy; and as the box, asking a registered Mac.
@@ -4646,7 +4654,7 @@ export async function startServer(
       environmentId,
       contract: CONTRACT_VERSION,
       caps: principalCaps(principal),
-      features: [...HOST_FEATURES],
+      features: build.headless ? [...HOST_FEATURES, WORKSPACE_CATALOG_FEATURE] : [...HOST_FEATURES],
       name: hostLabel(),
       ...(options.machine?.said?.hardware ? { hardware: options.machine.said.hardware } : {}),
       ...(principal.kind === 'remote' ? { key: { id: principal.keyId, name: principal.name } } : {}),
@@ -4657,6 +4665,7 @@ export async function startServer(
     // The boot's resume count: already known to a late socket, announced to an open one.
     if (bootResumer.notice) sendFrame({ push: 'boot-resume', ...bootResumer.notice })
     const offBootResume = bootResumer.onDone((notice) => sendFrame({ push: 'boot-resume', ...notice }))
+    let offWorkspaceCatalog: (() => void) | undefined
     // Away from computer: every change of the state or the tally, to every client.
     const offAway = away.onChange((snapshot) => sendFrame({ push: 'away', ...snapshot }))
     const offAppearance = appearanceBook.onChange((appearance) => sendFrame({ push: 'appearance', appearance }))
@@ -6360,6 +6369,22 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result })
             break
           }
+          case 'workspaceCatalog.get':
+          case 'workspaceCatalog.apply': {
+            requireCatalogOwner(!!build.headless, principal, peerEndpointSocket || !!peerCalls.environmentOf(connection))
+            if (req.method === 'workspaceCatalog.apply') {
+              sendFrame({ id: req.id, ok: true, result: workspaceCatalog.apply(req.params) })
+            } else {
+              if (req.params.watch === false) {
+                offWorkspaceCatalog?.()
+                offWorkspaceCatalog = undefined
+              } else if (req.params.watch) {
+                offWorkspaceCatalog ??= workspaceCatalog.subscribe((revision) => emitPush({ push: 'workspaceCatalog.changed', revision }))
+              }
+              sendFrame({ id: req.id, ok: true, result: req.params.watch === false ? null : workspaceCatalog.get() })
+            }
+            break
+          }
           case 'eta.summaries':
             sendFrame({ id: req.id, ok: true, result: etas.summaries(req.params.sessionIds) })
             break
@@ -7237,6 +7262,7 @@ export async function startServer(
       focus.drop(connection)
       deskFocus.delete(connection)
       offBootResume()
+      offWorkspaceCatalog?.()
       offAway()
       offAppearance()
       offHostName()

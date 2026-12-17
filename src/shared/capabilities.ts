@@ -70,6 +70,8 @@ export const CONTRACT_VERSION = 1
  *  `effort.persistent`: it knows the `persistent` effort (catalog.ts MODE_RUNGS); a host without it refuses a frame
  *  that names the word, so one of his computers names it to another only where that one says this (PERSISTENT_FEATURE). */
 export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries'] as const
+/** Direct owner lane on a headless box only. */
+export const WORKSPACE_CATALOG_FEATURE = 'workspaceCatalog.v1'
 export type HostFeature = (typeof HOST_FEATURES)[number]
 /** The host knows the `persistent` effort. */
 export const PERSISTENT_FEATURE: HostFeature = 'effort.persistent'
@@ -435,6 +437,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'batch.board': 'read',
   'batch.done': 'read',
   'batch.timeline': 'read',
+  'workspaceCatalog.get': 'admin',
+  'workspaceCatalog.apply': 'admin',
   // Expected times (contract-eta.ts): reads.
   'eta.get': 'read',
   'eta.summaries': 'read',

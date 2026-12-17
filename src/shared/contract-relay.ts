@@ -343,6 +343,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
  *    PC's window is never driven from the picture.
  */
 export const RELAY_NOT_CARRIED: readonly ClientRequest['method'][] = [
+  'workspaceCatalog.get', 'workspaceCatalog.apply',
   'host.deployStatus',
   'host.deploy',
   'host.log',
