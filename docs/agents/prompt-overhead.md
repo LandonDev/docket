@@ -284,6 +284,17 @@ shim) nor a cold Codex start (see "before on the Mac").
 and trimmed the list and read tools' words to stay inside `claude.appTools` and `bridge.tools.master`, each within
 a few bytes of its budget before.
 
+**The brief on expected time** (2026-12-17, docs/agents/etas-briefs.md). A build thread's block lost the habit
+sentence of 2026-12-08 and its one line of history (240 bytes and up to 76) and gained three lines: 315 bytes with
+no number, 611 at their fullest; a thread that may spawn gained one sentence of 101. A Codex build's first message
+is 4,822 bytes with a bare brief and 5,126 at its fullest, so `firstMessage.codex.implementation` went from 5,120
+to 5,632, once. A Claude build's is 8,548 and 8,852: its new row `firstMessage.claude.implementation` is 9,740,
+the measure and a tenth. A subagent's task ends with one line, 233 bytes as written and 247 with four-digit
+minutes, under `firstMessage.subagentBrief` (320). All are measured by src/main/server/promptBudget.test.ts on
+the words `threadPreamble` builds. `script:measure-first-request` was not run before or after: it needs a built
+tree and a live request per model, and this change adds bytes to the first user message alone, which the test
+counts exactly.
+
 **Sizing an entry.** The index grew back to 39,998 of its 40,000 bytes by 2026-12-06 and was cut to about 29.6 KB by
 moving the Work entry's pillar detail into the pillars' own work-*.md files. An entry holds what a thread must
 know before it touches the subject, and the link: about 150 bytes for a new subject, at most a five-word gloss per

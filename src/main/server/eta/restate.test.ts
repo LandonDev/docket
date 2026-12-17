@@ -44,7 +44,7 @@ describe('asking a thread about its minutes', () => {
     const ask = askNow(b.t, b.now(13), undefined)!
     expect(ask.why).toBe('first')
     expect(askLine(ask)).toBe(
-      '<estimate-check>\nYour first step is done, and you know the job better than when you gave your minutes. If what is left has changed, rename the task in hand and those after it with the minutes left now, as in "Fix the parser (4m left)", then carry on. If your minutes still hold, change nothing. Do not answer this line.\n</estimate-check>'
+      '<estimate-check>\nYour first step is done, and you know the job better than when you gave your minutes. If what is left has changed, rename the tasks left with the minutes left now, as in "Fix the parser (4m left)", and say why in your status. If your minutes still hold, change nothing. Do not answer this line.\n</estimate-check>'
     )
     // Asked once a run, and nothing else inside twenty minutes.
     const asked = askedNow(b.t, b.now(13), undefined, ask)
@@ -166,19 +166,82 @@ describe('asking a thread about its minutes', () => {
     // A step far past its minutes: asked on any other thread, not here.
     const b = build([10, 30, 10])
     expect(askNow(b.t, b.now(60), undefined)).toMatchObject({ why: 'over' })
-    expect(askNow(b.t, b.now(60), undefined, GAP)).toBeNull()
-    expect(askNow(b.t, b.now(11 * 60), undefined, GAP)).toBeNull()
-    expect(askNow(b.t, b.now(12 * 60 + 1), undefined, GAP)).toMatchObject({ why: 'over' })
+    expect(askNow(b.t, b.now(60), undefined, { gap: GAP })).toBeNull()
+    expect(askNow(b.t, b.now(11 * 60), undefined, { gap: GAP })).toBeNull()
+    expect(askNow(b.t, b.now(12 * 60 + 1), undefined, { gap: GAP })).toMatchObject({ why: 'over' })
     // Old minutes with the work moved: the same.
     const s = build([10, 30, 10])
     move(s, 12, '1', '2')
-    const first = askNow(s.t, s.now(13), undefined, GAP)!
+    const first = askNow(s.t, s.now(13), undefined, { gap: GAP })!
     // What it learned at its first step is asked once, as on any thread: the one ask its first twelve hours hold.
     expect(first.why).toBe('first')
     const asked = askedNow(s.t, s.now(13), undefined, first)
     move(s, 40, '2', '3')
     expect(askNow(s.t, s.now(120), asked)).not.toBeNull()
-    for (const minute of [120, 300, 600, 13 + 12 * 60 - 1]) expect(askNow(s.t, s.now(minute), asked, GAP)).toBeNull()
-    expect(askNow(s.t, s.now(13 + 12 * 60 + 1), asked, GAP)).not.toBeNull()
+    for (const minute of [120, 300, 600, 13 + 12 * 60 - 1]) expect(askNow(s.t, s.now(minute), asked, { gap: GAP })).toBeNull()
+    expect(askNow(s.t, s.now(13 + 12 * 60 + 1), asked, { gap: GAP })).not.toBeNull()
+  })
+
+  it('asks once for each event that changes what is left: findings first, then new instructions, then a long stop', () => {
+    const b = build()
+    move(b, 12, '1', '2')
+    const first = askNow(b.t, b.now(13), undefined)!
+    const asked = askedNow(b.t, b.now(13), undefined, first)
+    const events = [
+      { why: 'resumed' as const, at: b.now(40), off: 42 * MIN },
+      { why: 'scope' as const, at: b.now(41) },
+      { why: 'findings' as const, at: b.now(42) }
+    ]
+    // Nothing of an event still ahead, and nothing inside twenty minutes of the last ask.
+    expect(askNow(b.t, b.now(30), asked, { events })).toBeNull()
+    expect(askNow(b.t, b.now(39), asked, { events })).toBeNull()
+    const ask = askNow(b.t, b.now(43), asked, { events })!
+    expect(ask).toEqual({ why: 'findings' })
+    const line = askLine(ask)
+    expect(line).toBe(
+      '<estimate-check>\nReview findings came back. If what is left has changed, rename the tasks left with the minutes left now, as in "Fix the parser (4m left)", and say why in your status. If your minutes still hold, change nothing. Do not answer this line.\n</estimate-check>'
+    )
+    expect(Buffer.byteLength(line)).toBe(270)
+    // One ask stands for every event before it: the thread is not asked three times over.
+    const after = askedNow(b.t, b.now(43), asked, ask)
+    expect(askNow(b.t, b.now(70), after, { events })?.why).not.toBe('scope')
+    expect(askNow(b.t, b.now(70), after, { events })?.why).not.toBe('resumed')
+    // A later event is asked about in its turn.
+    const more = [...events, { why: 'resumed' as const, at: b.now(120), off: 45 * MIN }]
+    const back = askNow(b.t, b.now(121), after, { events: more })!
+    expect(back).toEqual({ why: 'resumed', off: 45 * MIN })
+    expect(askLine(back)).toContain('\nYou were stopped for 45 min and are back. If what is left has changed')
+    expect(askLine({ why: 'scope' })).toContain('\nNew instructions arrived. If what is left has changed')
+  })
+
+  it('asks nothing of an event the thread has answered by saying its minutes again', () => {
+    const b = build()
+    move(b, 12, '1', '2')
+    const events = [{ why: 'findings' as const, at: b.now(30) }]
+    b.at(31, { type: 'tool-call', callId: 'r', name: 'TaskUpdate', input: { taskId: '2', subject: 'Build the thing (20m left)' } })
+    expect(askNow(b.t, b.now(45), undefined, { events })).toBeNull()
+  })
+
+  it('asks once a run for the stages a list with minutes leaves out, in the words of its brief', () => {
+    // The list names nothing after the build: no review round, no landing.
+    const b = build()
+    expect(askNow(b.t, b.now(4), undefined, { stages: 'rounds' })).toBeNull()
+    const ask = askNow(b.t, b.now(12), undefined, { stages: 'rounds' })!
+    expect(ask).toEqual({ why: 'stages', stages: 'rounds' })
+    expect(askLine(ask)).toBe(
+      '<estimate-check>\nYour tasks name no review round and no landing. After your build tasks, add each review round you expect, its fixes and the landing as tasks with minutes, as in "Review round 1 (10m)", then carry on. Do not answer this line.\n</estimate-check>'
+    )
+    expect(askLine({ why: 'stages', stages: 'landing' })).toBe(
+      '<estimate-check>\nYour tasks do not name the landing. After your build tasks, add the landing as a task with its minutes, as in "Land (4m)", then carry on. Do not answer this line.\n</estimate-check>'
+    )
+    const asked = askedNow(b.t, b.now(12), undefined, ask)
+    expect(askNow(b.t, b.now(12) + ASK_GAP_MS + MIN, asked, { stages: 'rounds' })?.why).not.toBe('stages')
+    // A host that asked for no stages (a Work build) asks for none.
+    expect(askNow(b.t, b.now(12), undefined)).toBeNull()
+    // A list that names the landing is staged.
+    const staged = build()
+    staged.at(2, { type: 'tool-call', callId: 'l', name: 'TaskCreate', input: { subject: 'Land (4m)' } })
+    staged.at(2, { type: 'tool-result', callId: 'l', output: 'Task #4 created' })
+    expect(askNow(staged.t, staged.now(13), undefined, { stages: 'landing' })).toBeNull()
   })
 })

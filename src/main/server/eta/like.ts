@@ -1,23 +1,46 @@
 import type { SessionMeta } from '@shared/events'
+import { bareBrief, subBrief as subWords } from './brief'
 
 /**
- * The clause a build's first message ends its ask for minutes with: how
- * long threads like it have taken here (host.ts `Etas.likeLine`). The
- * estimator fills it once it is up (`setEtas`); the words that carry it
- * (threads.ts) read it from here, so they pull in nothing of the
- * estimator. Empty before it is up, for a class with too few finished
- * threads, and on any fault: the first message never waits on it.
+ * The lines the host fills for a first message: a build's brief on keeping its expected time true (host.ts
+ * `Etas.jobBrief`) and the line a subagent's task ends with (`Etas.subBrief`). The estimator sets both once it
+ * is up (`setEtas`); the words that carry them (threads.ts, orchestration.ts) read them from here, so they pull
+ * in nothing of the estimator. Before it is up and on any fault a build gets the brief with no number in it and
+ * a subagent the line its parent's minutes alone make: the first message never waits on the estimator.
  */
-let source: ((meta: SessionMeta) => string) | null = null
+let job: ((meta: SessionMeta) => string) | null = null
+let sub: ((child: SubChild, minutes?: number | null) => string) | null = null
 
-export function setLikeLine(next: ((meta: SessionMeta) => string) | null): void {
-  source = next
+/** What is known of a subagent as it is spawned. */
+export interface SubChild {
+  model?: string | null
+  reasoning?: string | null
+  provider?: string | null
+  agentType?: string | null
 }
 
-export function likeLine(meta: SessionMeta): string {
+export function setJobBrief(next: ((meta: SessionMeta) => string) | null): void {
+  job = next
+}
+
+export function setSubBrief(next: ((child: SubChild, minutes?: number | null) => string) | null): void {
+  sub = next
+}
+
+export function jobBrief(meta: SessionMeta): string {
   try {
-    return source?.(meta) ?? ''
+    if (job) return job(meta)
   } catch {
-    return ''
+    // the brief with no number
   }
+  return bareBrief(!!meta.masterId)
+}
+
+export function subBrief(child: SubChild, minutes?: number | null): string {
+  try {
+    if (sub) return sub(child, minutes)
+  } catch {
+    // the parent's minutes alone
+  }
+  return subWords({ parent: minutes && minutes > 0 ? Math.round(minutes) : null })
 }

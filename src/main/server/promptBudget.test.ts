@@ -14,6 +14,7 @@ import { chatSpawnPrompt, implementerSpawnPrompt, orchestratorPrompt, planningSp
 import { appToolsMcp, setAppBridge, setAppToolsRegistry } from './apptools'
 import { systemPromptMechanics, threadPreamble } from './threads'
 import { HOUSE_PREAMBLE } from './projectPreamble'
+import { bareBrief, jobBrief, roleWords, subBrief } from './eta/brief'
 import { cancelMirrors } from './mirror'
 import { listedTools } from '../../../scripts/app-mcp-bridge.mjs'
 import { loadClaudeSdk } from './claudeSdk'
@@ -131,13 +132,21 @@ beforeAll(async () => {
           }
         }
 
-  measured.set('firstMessage.codex.implementation', bytes(threadPreamble(codexImpl) ?? ''))
+  // A build's first message with the brief at its fullest (eta/brief.ts): no estimator runs here, so the bare
+  // brief it carries is swapped for the one with every clause.
+  const fullest = (text: string): number => {
+    expect(text).toContain(bareBrief(false))
+    return bytes(text.replace(bareBrief(false), jobBrief({ reviews: true, work: { middle: 141, low: 115, high: 1118 }, round: 12, fixes: 17, landing: 14, rounds: 2, ahead: 16, level: { said: 60, took: 135 } })))
+  }
+  measured.set('firstMessage.codex.implementation', fullest(threadPreamble(codexImpl) ?? ''))
+  measured.set('firstMessage.claude.implementation', fullest(threadPreamble(impl) ?? ''))
+  measured.set('firstMessage.subagentBrief', bytes(subBrief({ parent: 1440, past: { role: roleWords('orchestrator'), middle: 1440, low: 1440, high: 1440 } })))
   measured.set('firstMessage.codex.chat', bytes(threadPreamble(codexChat) ?? ''))
   measured.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto) ?? ''))
   measured.set('firstMessage.housePreamble', bytes(HOUSE_PREAMBLE))
-  withDesign.set('firstMessage.codex.implementation', bytes(threadPreamble(codexImpl, { designSystem: DESIGN }) ?? ''))
+  withDesign.set('firstMessage.codex.implementation', fullest(threadPreamble(codexImpl, { designSystem: DESIGN }) ?? ''))
   withDesign.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto, { designSystem: DESIGN }) ?? ''))
-  atCaps.set('firstMessage.codex.implementation', bytes(threadPreamble(codexImpl, { designSystem: FULLEST }) ?? ''))
+  atCaps.set('firstMessage.codex.implementation', fullest(threadPreamble(codexImpl, { designSystem: FULLEST }) ?? ''))
   atCaps.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto, { designSystem: FULLEST }) ?? ''))
 
   // agy reaches the app tools over the bridge: its system-prompt append and first message as a live thread has them.

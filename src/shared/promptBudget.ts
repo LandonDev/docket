@@ -58,7 +58,12 @@ export const PROMPT_BUDGET = {
    */
   'firstMessage.antigravity.implementation': 9_216,
   /** What the host wraps around a codex thread's first message (threads.ts threadPreamble) and the house preamble (projectPreamble.ts). */
-  'firstMessage.codex.implementation': 5_120,
+  // Raised from 5,120 on 2026-12-17: the brief on keeping its expected time true (eta/brief.ts, 611 bytes at its fullest) took the fullest message from 4,822 to 5,126.
+  'firstMessage.codex.implementation': 5_632,
+  /** A claude build thread's first message with the brief at its fullest: measured 8,852 on 2026-12-17, plus 10%. */
+  'firstMessage.claude.implementation': 9_740,
+  /** The line a subagent's task ends with (eta/brief.ts `subBrief`), at its fullest with four-digit minutes. */
+  'firstMessage.subagentBrief': 320,
   'firstMessage.codex.chat': 3_072,
   /** A prototype's first message (threads.ts): measured 3,293 on 2026-12-06. */
   'firstMessage.codex.prototype': 4_096,

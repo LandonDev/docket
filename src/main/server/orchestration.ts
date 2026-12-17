@@ -6,7 +6,9 @@ import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
 import { awayMechanics, BATCH_REPORT, QUIET_BATCH, QUIET_REPORT } from './awayPrompts'
 import { nanoid } from 'nanoid'
 import { computerMechanicsFor } from './apptools'
+import { minutesIn, stripEstimate } from '@shared/estimate'
 import { etas } from './eta/host'
+import { subBrief } from './eta/like'
 import { anglePathFor, SHOWING_VISUALS } from './threads'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -1227,7 +1229,15 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
     extraLive: remote.filter((r) => r.status === 'running' || r.status === 'starting' || r.status === 'waiting').length
   })
   if (typeof checked === 'string') return checked
-  const { resolved, rules, researchRoot } = checked
+  const { rules, researchRoot } = checked
+  // A title that ends with minutes ("Review the payment flow (10m)") is the parent's estimate for the child: read
+  // here, kept off the title, and said back to the child at the end of its task with what agents of its role
+  // have taken (eta/brief.ts `subBrief`), on this host and on any other alike.
+  const resolved = checked.resolved.map((r) => {
+    const minutes = r.title ? minutesIn(r.title) : null
+    const brief = subBrief(r, minutes)
+    return { ...r, ...(r.title && minutes ? { title: stripEstimate(r.title) || r.title } : {}), minutes, asked: r.task, task: brief ? `${r.task}\n\n${brief}` : r.task }
+  })
   const live = { length: checked.live }
   const n = resolved.length
   const { maxParallel } = rules.conduct
@@ -1258,7 +1268,7 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
       (writer && r.useWorktree
         ? await worktreeFor(parent.cwd, n > 1 ? `${parent.id}-${stamp}-${i}` : `${parent.id}-${stamp}`)
         : null) ?? parent.cwd
-    const title = r.title ?? taskTitle(r)
+    const title = r.title ?? taskTitle({ ...r, task: r.asked })
     // Every explorer in a research tree gets a findings file the app
     // assigns, beside the root's report: its deliverable, which survives a
     // truncated reply and a stopped run, and which the root synthesizes from.
@@ -1290,7 +1300,9 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
     )
     // An agent the spawner did not name gets a title written from its task;
     // the first line stands until it lands, and a rename before that wins.
-    if (!r.title) registry.titleFromTask(child.id, r.task)
+    if (!r.title) registry.titleFromTask(child.id, r.asked)
+    // The parent's minutes stand for the child until it has a list of its own.
+    if (r.minutes) etas()?.expect(registry.get(child.id) ?? child, r.minutes)
     const queued = registry.get(child.id)?.status === 'queued' ? statusOf({ id: child.id, status: 'queued' }) : null
     started.push({
       agentId: child.id,

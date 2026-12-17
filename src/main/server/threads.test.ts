@@ -1,4 +1,4 @@
-import { setLikeLine } from './eta/like'
+import { setJobBrief } from './eta/like'
 import { expect, it } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { setAppBridge } from './apptools'
@@ -354,34 +354,52 @@ it('a long docs list names the first two alone', () => {
 
 it("every build thread's first message asks for its minutes at the end of each task's name, on every harness, with a plan or without, in code and in Work", () => {
   // The sentence tried on thirty past briefs (thread-estimates.md §3, form F8), word for word: the host's level for each model's minutes was learned under it (eta/work.ts LEVEL_SEED, eta/track.ts ESTIMATE_WORDS).
-  const line = 'End each task\'s name with your estimate of your own working minutes for it, as an agent, not a person\'s, as in "Fix the parser (6m)". The moment what is left changes (a step grows, a test fails, a new review round, a queue), rename the task in hand and those after it with the minutes left and carry on; split a step over 30m. The person sees times and a percent from them.'
+  const line = 'End each task\'s name with your estimate of your own working minutes for it, as an agent, not a person\'s, as in "Fix the parser (6m)".'
+  // The brief that follows it (eta/brief.ts): with no estimator up, its three lines with no number in them.
+  const first = 'Keeping your expected time true is part of this job.'
+  const landing = 'After your build tasks, list the landing as a task with its minutes, as in "Land (4m)".'
+  const staged = 'After your build tasks, list each review round you expect, its fixes and the landing as tasks with minutes: "Review round 1 (10m)", "Fixes, round 1 (8m)", "Land (4m)".'
+  const again = 'When scope grows, a step proves harder, findings come back or you are blocked, rename the tasks left with the minutes left and say why in your status; split a step over 30m.'
+  const parent = `End a subagent's title with the minutes you expect it to take, as in "Review the payment flow (10m)".`
   setAppBridge({ port: 1, scriptPath: '/x', command: 'node', env: {} })
   try {
     for (const provider of Object.keys(CATALOG) as ProviderId[]) {
       for (const planPath of ['/tmp/plan.md', null]) {
         const build = { ...session('implementation'), provider, planPath } as SessionMeta
-        expect(threadPreamble(build) ?? '', `${provider}, ${planPath ? 'from a plan' : 'from scratch'}`).toContain(line)
-        expect(threadPreamble({ ...build, scope: 'work' } as SessionMeta) ?? '', `${provider}, a Work build`).toContain(line)
+        const work = { ...build, scope: 'work' } as SessionMeta
+        for (const [name, meta] of [['a build', build], ['a Work build', work]] as const) {
+          const text = threadPreamble(meta) ?? ''
+          const where = `${provider}, ${planPath ? 'from a plan' : 'from scratch'}, ${name}`
+          expect(text, where).toContain(`${line}\n${first}\n${landing}\n${again}\nA FOLLOW-UP`)
+          // In a batch it lists its review rounds too.
+          expect(threadPreamble({ ...meta, masterId: 'm' } as SessionMeta) ?? '', where).toContain(`${line}\n${first}\n${staged}\n${again}\nA FOLLOW-UP`)
+          // And each is told to give a subagent its minutes in the title.
+          if (text.includes('spawn_agent tool')) expect(text, where).toContain(parent)
+          else expect(text, where).toContain('no spawn tools here')
+        }
       }
     }
+    expect(['claude', 'codex', 'muse', 'antigravity'].every((p) => p in CATALOG)).toBe(true)
   } finally {
     setAppBridge(null)
   }
-  // The other types keep no task list for him to read a time off.
-  for (const type of ['chat', 'planning', 'research'] as const) expect(threadPreamble(session(type)) ?? '').not.toContain('working minutes')
-  // The host's own line follows the sentence where it has one, and nothing does where it has none.
+  // The other types keep no task list for him to read a time off: no ask for minutes and no brief.
+  for (const type of ['chat', 'planning', 'research'] as const) {
+    expect(threadPreamble(session(type)) ?? '').not.toContain('working minutes')
+    expect(threadPreamble(session(type)) ?? '').not.toContain('expected time')
+  }
+  // The host's numbers fill the brief where it has them.
   const build = session('implementation')
-  expect(threadPreamble(build)).toContain('a percent from them.\nA FOLLOW-UP')
-  setLikeLine(() => 'Threads like this one worked 41 min in the middle (15 to 118 for 8 in 10).')
+  setJobBrief(() => 'Keeping your expected time true is part of this job. Jobs like it on your model: 41 min of work (15 to 118 for 8 in 10).')
   try {
-    expect(threadPreamble(build)).toContain('a percent from them. Threads like this one worked 41 min in the middle (15 to 118 for 8 in 10).\nA FOLLOW-UP')
-    // A fault in the estimator never costs a thread its first message.
-    setLikeLine(() => {
+    expect(threadPreamble(build)).toContain(`${line}\nKeeping your expected time true is part of this job. Jobs like it on your model: 41 min of work (15 to 118 for 8 in 10).\nA FOLLOW-UP`)
+    // A fault in the estimator never costs a thread its first message, or its brief.
+    setJobBrief(() => {
       throw new Error('no table')
     })
-    expect(threadPreamble(build)).toContain('a percent from them.\nA FOLLOW-UP')
+    expect(threadPreamble(build)).toContain(`${line}\n${first}\n${landing}\n${again}\nA FOLLOW-UP`)
   } finally {
-    setLikeLine(null)
+    setJobBrief(null)
   }
 })
 

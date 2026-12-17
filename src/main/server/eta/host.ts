@@ -17,7 +17,7 @@ import {
 import { clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { isSettleReport } from '@shared/session-lifecycle'
-import { FENCED_TITLE, fencedSession, wordsReach } from '@shared/work/ids'
+import { FENCED_TITLE, fencedSession, sessionScopeOf, wordsReach } from '@shared/work/ids'
 import { earliest, moved, settle, threadEta, whyMoved, type Glance, type KnownWaits, type Shown, type Told } from './estimate'
 import { budgeted, FORECAST_BUDGET_MS, ForecastStopped, pass } from './bound'
 import { PLAN_HOLD_MAX_MS, planShape, stands } from './schedule'
@@ -25,12 +25,14 @@ import { ESTIMATE_MAX_MINUTES, kindOf, whoOf, type Who } from './kinds'
 import { classifyCommand, commandKey } from './commands'
 import { STEP_DEFAULT_MS, halfLifeOf, loadStretch, seedOperations } from './operations'
 import { percentOf } from '@shared/etaPercent'
-import { setLikeLine } from './like'
+import { setJobBrief, setSubBrief } from './like'
+import { plansFor, whyAt, type PlanWhy } from './plans'
+import { BRIEF_MIN, classLine, jobBrief, MASTER_AGAIN, MASTER_GIVE, roleWords, SUB_ROLE_MIN, subBrief } from './brief'
 import { etaReport } from './report'
 import { leftOf, Model, phiInv, subKey, SubModel, type Stats } from './model'
 import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild, type OutlookInput } from './outlook'
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
-import { askLine, askNow, askedNow, type Asked } from './restate'
+import { askLine, askNow, askedNow, RESUMED_MS, SCOPE_CHARS, type AskEvent, type Asked } from './restate'
 import { persistentEta } from './persistent'
 import { PERSISTENT_REFRESH_MS, runsPersistent } from '@shared/catalog'
 import { Observations } from './observations'
@@ -39,7 +41,7 @@ import type { ReviewRule } from '@shared/standingRules'
 import { recordRound } from './rounds'
 import { EtaHistory } from './history'
 import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldRefusal, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, calibrate, landingKey, ownLevel, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
+import { calibKey, calibrate, landingKey, ownLevel, phaseKey, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
 import seed from './seed.json'
 
 /**
@@ -331,6 +333,10 @@ export class Etas {
   private readonly askedOf = new Map<string, Asked>()
   private readonly asking = new Set<string>()
   private readonly askRow = new Map<string, { row: number; at: number; run: number; why: string }>()
+  /** What happened to a thread in its run that changes what is left (restate.ts `AskEvent`), and when it last stopped working: by its track, and gone with it. */
+  private readonly events = new WeakMap<Track, { run: number; list: AskEvent[]; rest?: number }>()
+  /** The threads of each master's batch at its last report, and those it has sent back since (`linesFor`). */
+  private readonly reported = new Map<string, { known: Set<string>; back: Set<string> }>()
   /** The newest landings that went through on this host, by the merge queue's line they took (`repoOf`): when each
    *  merged and how long it took from its call. */
   private readonly landings = new Map<string, { at: number; took: number }[]>()
@@ -912,7 +918,7 @@ export class Etas {
 
   /**
    * A build thread was sent the sentence that asks for its minutes, as this build words it (threads.ts
-   * `buildListRules`, through `likeLine`): noted and kept, since its rows do not hold its instructions and its
+   * `buildListRules`, through `jobBrief`): noted and kept, since its rows do not hold its instructions and its
    * minutes are read at the level of the words that asked for them (track.ts ESTIMATE_WORDS_VERSION).
    */
   private asked(sessionId: string): void {
@@ -970,8 +976,10 @@ export class Etas {
     const estimated = track.estimatedAt
     // What was left by the host's reckoning just before a task-list call, for the record of a restatement.
     const before = live && run !== undefined && e.type === 'tool-call' && !e.partial && TASK_TOOLS.has(e.name) ? this.leftNow(sessionId, track, row.ts) : null
+    const was = { working: isWorking(track.status), run }
     // A settle the registry stamped as his Stop (`stopped` on the row) ends no run, live or rebuilt (track.ts).
     const facts = foldTrack(track, e, row.ts)
+    this.noted(sessionId, track, row, was, facts, live)
     // It changed minutes it had given: said again what is left (the same run, one more restatement than before).
     if (live && track.run && track.run.startedAt === run && (track.run.restates ?? 0) > restates) this.restated(sessionId, track, row.ts, before)
     // It gave minutes for the first time: the answer to an ask for minutes it had none of, and no restatement.
@@ -983,6 +991,47 @@ export class Etas {
   }
 
   // ── minutes kept true (restate.ts) ──────────────────────────────────
+
+  /**
+   * What a row tells of an event that changes what is left (docs/agents/etas-briefs.md "Event restatements"):
+   * findings came back (a round of its own ended not passed, or its master's message began a turn of a run under
+   * way or a later one), new instructions reached it mid-run, or it is back at work after half an hour stopped.
+   * Kept for the run, and asked about by `checkMinutes`. A row read from the store notes when it stopped alone.
+   */
+  private noted(sessionId: string, track: Track, row: EventRow, was: { working: boolean; run: number | undefined }, facts: readonly TrackFact[], live: boolean): void {
+    const e = row.event
+    const run = track.run?.startedAt
+    let kept = this.events.get(track)
+    if (!kept) this.events.set(track, (kept = { run: run ?? 0, list: [] }))
+    if (run !== undefined && kept.run !== run) {
+      kept.run = run
+      kept.list = []
+    }
+    const add = (event: AskEvent): void => {
+      if (!live || run === undefined) return
+      kept.list.push(event)
+      if (kept.list.length > 8) kept.list.shift()
+    }
+    const working = isWorking(track.status)
+    if (was.working && !working) kept.rest = row.ts
+    else if (!was.working && working) {
+      if (kept.rest !== undefined && run === was.run && row.ts - kept.rest >= RESUMED_MS) add({ why: 'resumed', at: row.ts, off: row.ts - kept.rest })
+      kept.rest = undefined
+    }
+    if (e.type === 'user-text') {
+      const chars = (e as { chars?: unknown }).chars
+      const by = e.by
+      if (was.working && run === was.run) {
+        if ((typeof chars === 'number' ? chars : (e.text?.length ?? 0)) >= SCOPE_CHARS) add({ why: 'scope', at: row.ts })
+      } else if (was.run !== undefined && by?.kind === 'thread' && (by.master ?? this.deps.meta(by.sessionId)?.isMaster)) {
+        add({ why: 'findings', at: row.ts })
+        // The master sent it back: its next report says so (`linesFor`).
+        const masterId = this.deps.meta(sessionId)?.masterId
+        if (live && masterId) this.reported.get(masterId)?.back.add(sessionId)
+      }
+    }
+    if (facts.some((f) => f.fact === 'round')) add({ why: 'findings', at: row.ts })
+  }
 
   /**
    * The threads asked about their minutes where they have gone quiet on them (restate.ts `askNow`): a root build
@@ -1003,7 +1052,12 @@ export class Etas {
       if (meta.busyWith?.until !== undefined) continue
       if (this.deps.landingLive?.(id)) continue
       // A persistent turn is asked twelve hours apart at most (restate.ts): every ask is input to it.
-      const ask = askNow(track, now, this.askedOf.get(id), runsPersistent(meta.provider, meta.model, meta.reasoning) ? PERSISTENT_REFRESH_MS : undefined)
+      const ask = askNow(track, now, this.askedOf.get(id), {
+        ...(runsPersistent(meta.provider, meta.model, meta.reasoning) ? { gap: PERSISTENT_REFRESH_MS } : {}),
+        events: this.events.get(track)?.run === track.run?.startedAt ? this.events.get(track)!.list : [],
+        // What its brief asked it to list after the build (`jobBrief`); a Work build lands nothing.
+        ...(sessionScopeOf(meta) === 'work' ? {} : { stages: this.reviews(meta) ? ('rounds' as const) : ('landing' as const) })
+      })
       const run = track.run?.startedAt
       if (!ask || run === undefined) continue
       // What the ask is of, as it stands when it leaves: it may be read after the thread has moved on.
@@ -1065,11 +1119,21 @@ export class Etas {
     } catch (err) {
       this.failed(err)
     }
+    // The plan as it now stands, with the class of the reason it gave in its status (plans.ts): numbers alone.
+    plansFor(this.deps.db).said(meta, track, at, 'restate', { why: whyAt(this.deps.latestPost?.(sessionId), at) ?? (answers ? this.whyOfAsk(ask!.why) : null), asked: answers ? ask!.row : null })
+  }
+
+  /** The reason an answered ask stands for where the thread's status names none. */
+  private whyOfAsk(why: string): PlanWhy | null {
+    return why === 'findings' || why === 'review' ? 'findings' : why === 'scope' ? 'scope' : why === 'over' ? 'harder' : why === 'held' || why === 'resumed' ? 'blocked' : null
   }
 
   /** A thread asked for the minutes its list carried none of gave them (no restatement: nothing was there to say again). */
   private firstMinutes(sessionId: string, track: Track, at: number): void {
     const ask = this.askRow.get(sessionId)
+    // Its first plan with minutes: one row of the plans said (plans.ts), a subagent's as a root thread's.
+    const meta = this.deps.meta(sessionId)
+    if (meta && track.run) plansFor(this.deps.db).said(meta, track, at, 'first', { asked: ask && ask.why === 'none' && ask.run === track.run.startedAt && at - ask.at <= ASK_ANSWER_MS ? ask.row : null })
     if (!ask || ask.why !== 'none' || ask.run !== track.run?.startedAt || at - ask.at > ASK_ANSWER_MS) return
     try {
       this.deps.db.prepare(`UPDATE eta_asks SET answered_at = ? WHERE id = ? AND answered_at IS NULL`).run(at, ask.row)
@@ -1356,17 +1420,69 @@ export class Etas {
   }
 
   /**
-   * The clause the first message of a build ends its ask for minutes with (threads.ts BUILD_LIST_RULES): how long
-   * threads like this one have taken here, in the middle and for 8 in 10. One reference of its own class, filled
-   * by the host, moved a thread's minutes nearer the truth than a table of operation times and kept their order
-   * (thread-estimates.md §3, form F8). Empty where fewer than twenty like it have finished.
+   * The three lines the first message of a build follows its ask for minutes with (threads.ts `buildListRules`;
+   * the words are eta/brief.ts `jobBrief`): what jobs like this one have taken on its model, by stage, how many
+   * landings wait now and how its model's stated minutes have run. Every number is a past range or a count, never
+   * this thread's forecast, and a clause with fewer than five finished samples behind it is left out. A thread in
+   * a batch whose rule allows reviews is asked to list its rounds; any other, the landing alone.
    */
-  likeLine(meta: SessionMeta): string {
+  private reviews(meta: SessionMeta): boolean {
+    // The batch's review rule, where the host is given it (`reviewRule`): no rounds allowed is no review to list.
+    const rule = (this.deps as { reviewRule?: (meta: SessionMeta) => { rounds?: number } | null }).reviewRule?.(meta)
+    return !!whoOf(meta).batch && rule?.rounds !== 0
+  }
+
+  jobBrief(meta: SessionMeta): string {
     this.asked(meta.id)
-    const like = startLength({ ...whoOf(meta), first: true }, this.model)
-    if (!like || like.n < 20) return ''
+    const who = { ...whoOf(meta), first: true, capped: false }
     const minutes = (ms: number): number => Math.max(1, Math.round(ms / MIN))
-    return `Threads like this one worked ${minutes(like.median)} min in the middle (${minutes(like.median * Math.exp(-Z90 * like.sd))} to ${minutes(like.median * Math.exp(Z90 * like.sd))} for 8 in 10).`
+    const known = (key: string): { median: number; sd: number } | null => {
+      const read = this.model.read(key)
+      return read && read.n >= BRIEF_MIN ? read : null
+    }
+    const reviews = this.reviews(meta)
+    const work = known(phaseKey('work', who))
+    const round = known('review-round')
+    const fixes = known('job-fix')
+    const landing = known('landing')
+    const rounds = known('job-rounds') ?? known(phaseKey('rounds', who))
+    // Its model's level under these words, else under the ones before: what builds that said an hour took.
+    const level = [ESTIMATE_WORDS_VERSION, ESTIMATE_WORDS_VERSION - 1].map((words) => ownLevel({ ...who, words }, this.model)).find((l) => l.judged >= BRIEF_MIN)
+    return jobBrief({
+      reviews,
+      work: work && { middle: minutes(work.median), low: minutes(work.median * Math.exp(-Z90 * work.sd)), high: minutes(work.median * Math.exp(Z90 * work.sd)) },
+      round: round && minutes(round.median),
+      fixes: fixes && minutes(fixes.median),
+      landing: landing && minutes(landing.median),
+      rounds: rounds && Math.max(1, Math.round(rounds.median)),
+      ahead: (this.deps.gateLine?.(meta.id) ?? []).filter((run) => run.label === 'land').length,
+      level: level && { said: 60, took: Math.max(1, Math.round(60 * level.ratio)) }
+    })
+  }
+
+  /**
+   * A parent ended a subagent's title with minutes ("Review the payment flow (10m)"): they stand for the child
+   * until it has a list of its own, as a master's minutes for a planned thread do, and are one row of the plans
+   * said (`kind: 'parent'`).
+   */
+  expect(child: SessionMeta, minutes: number): void {
+    if (!(minutes > 0) || minutes > ESTIMATE_MAX_MINUTES) return
+    this.plannedMinutes.set(child.id, minutes)
+    plansFor(this.deps.db).said(child, null, this.now(), 'parent', { staged: { build: minutes, review: 0, fixes: 0, landing: 0, rounds: 0, tasks: 0 } })
+  }
+
+  /**
+   * The line a subagent's task ends with (eta/brief.ts `subBrief`): the minutes its parent gave, and what past
+   * agents of its role took on its model once twenty have finished. Empty with neither.
+   */
+  subBrief(child: Parameters<typeof whoOf>[0], minutes?: number | null): string {
+    const who = whoOf({ ...child, parentId: child.parentId ?? 'parent' })
+    const read = this.subModel.read(`runAll/${who.type}/${who.family}`)
+    const m = (ms: number): number => Math.max(1, Math.round(ms / MIN))
+    return subBrief({
+      parent: minutes && minutes > 0 ? Math.round(minutes) : null,
+      past: read && read.n >= SUB_ROLE_MIN ? { role: roleWords(child.agentType), middle: m(read.median), low: m(read.median * Math.exp(-Z90 * read.sd)), high: m(read.median * Math.exp(Z90 * read.sd)) } : null
+    })
   }
 
   private limitOf(meta: SessionMeta, now: number): KnownWaits['limit'] {
@@ -3117,6 +3233,10 @@ export class Etas {
     // the next half-minute look: marked before the list is put away, so what it showed is what the new look is set against.
     this.lookNow(caller.id)
     this.setPlanned(caller.id, next)
+    // The plan as the master said it, one row of the plans said (plans.ts); and what its batch held as it did,
+    // so a report of a thread added or sent back since can ask for the plan again (`linesFor`).
+    plansFor(this.deps.db).said(caller, null, now, 'master', { staged: { build: next.reduce((sum, p) => sum + (p.minutes ?? 0), 0), review: 0, fixes: 0, landing: 0, rounds: 0, tasks: next.length } })
+    this.reported.set(caller.id, { known: new Set(this.deps.children(caller.id).map((c) => c.id)), back: new Set() })
     const { look, batch } = this.look(caller.id, true)
     const zone = this.deps.zone?.()
     // A name an entry waits for that matches no thread and no other entry leaves it with no time: the master is told which.
@@ -3143,12 +3263,29 @@ export class Etas {
    * for want of a reference class. For each type it planned: what threads of that type started in a batch have
    * taken here; then what a review round costs and how many a review runs, so it counts the rounds its own rules
    * allow; then, once three are judged, how its own minutes have run. In the tool's answer, which costs no prompt.
+   * Once whole jobs are kept (`job/<type>/<family>`, five finished at least), a type's line is the whole job by
+   * model, start to landing, with its returns, in place of the start class; and the answer asks for the whole
+   * job's minutes and for the plan again when it changes (brief.ts `MASTER_GIVE`, `MASTER_AGAIN`).
    */
   private classLines(planned: readonly Planned[]): string[] {
     if (!planned.length) return []
     const lines: string[] = []
+    const minutes = (ms: number): number => Math.max(1, Math.round(ms / MIN))
+    const stats = this.model.dump()
     for (const type of new Set(planned.map((p) => p.threadType ?? 'implementation'))) {
-      const like = this.classOf(type)
+      // Whole jobs of this type, by model: the three models with the most finished here.
+      const jobs = Object.keys(stats)
+        .filter((key) => key.startsWith(`job/${type}/`) && key.split('/').length === 3 && stats[key].n >= BRIEF_MIN)
+        .sort((a, b) => stats[b].n - stats[a].n)
+        .slice(0, 3)
+      for (const key of jobs) {
+        const job = this.model.read(key)
+        if (!job) continue
+        const family = key.split('/')[2]
+        const returns = this.model.read(`job-rounds/${type}/${family}`)
+        lines.push(classLine({ type, family, job: { middle: minutes(job.median), low: minutes(job.median * Math.exp(-Z90 * job.sd)), high: minutes(job.median * Math.exp(Z90 * job.sd)) }, returns: returns && returns.n >= BRIEF_MIN ? Math.round(returns.median) : null }))
+      }
+      const like = jobs.length ? null : this.classOf(type)
       const ratio = this.model.get(`planRatio/${type}`)
       const parts = [
         ...(like && like.n >= 20 ? [`${type} threads in a batch here have worked ${durationWords(like.median)} in the middle (${durationWords(like.median * Math.exp(-Z90 * like.sd))} to ${durationWords(like.median * Math.exp(Z90 * like.sd))} for 8 in 10)`] : []),
@@ -3157,7 +3294,7 @@ export class Etas {
       if (parts.length) lines.push(`For your minutes: ${parts.join('; ')}.`)
     }
     const round = this.model.read('review-round')
-    lines.push(`A review round (the read and its fixes) is about ${round && round.n >= 10 ? durationWords(round.median) : '10 min under /sol-loop, 25 under /council'}; a review runs 2 to 3 rounds in the middle, 6 at the long end. Give each thread its own working minutes, not a person's, and call plan_threads again the moment work is added or a thread's brief changes, with its minutes as they now stand.`)
+    lines.push(`A review round (the read and its fixes) is about ${round && round.n >= 10 ? durationWords(round.median) : '10 min under /sol-loop, 25 under /council'}; a review runs 2 to 3 rounds in the middle, 6 at the long end. ${MASTER_GIVE} ${MASTER_AGAIN}`)
     return lines
   }
 
@@ -3262,6 +3399,15 @@ export class Etas {
     if (batch.finish) lines.push(`${this.finishWords(look, batch, now, zone)} Likely ${rangeWords(batch.finish.low, batch.finish.high, now, zone)}; the board shows this time.${batch.progress ? ` The batch is ${percentOf(batch.progress, batch.finish.asOf, now)}% through its expected work.` : ''}`)
     // With no finish the master reads why, also when no thread and nothing coming has a time to list.
     else if (lines.length || look.out.held.length) lines.push(this.finishWords(look, batch, now, zone))
+    // A thread added or sent back since the master last said its plan: the report asks for the plan again, once.
+    const seen = this.reported.get(masterId)
+    const ids = look.children.map((c) => c.id)
+    if (!seen) this.reported.set(masterId, { known: new Set(ids), back: new Set() })
+    else {
+      if (seen.back.size || ids.some((id) => !seen.known.has(id))) lines.push(MASTER_AGAIN)
+      for (const id of ids) seen.known.add(id)
+      seen.back.clear()
+    }
     return lines
   }
 
@@ -3359,5 +3505,6 @@ export function etas(): Etas | null {
 }
 export function setEtas(e: Etas | null): void {
   current = e
-  setLikeLine(e ? (meta) => e.likeLine(meta) : null)
+  setJobBrief(e ? (meta) => e.jobBrief(meta) : null)
+  setSubBrief(e ? (child, minutes) => e.subBrief(child, minutes) : null)
 }

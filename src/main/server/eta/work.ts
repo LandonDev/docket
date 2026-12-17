@@ -149,7 +149,10 @@ const LEVEL_SEED: Record<number, Record<string, number>> = {
   2: { opus: 0.61, gpt: 1.42, fable: 0.5 },
   // The words of 2026-12-08 ask for the minutes as the second did and add the habit of restating them: untried on
   // the thirty briefs, so the second's values, learned apart from the first run on.
-  3: { opus: 0.61, gpt: 1.42, fable: 0.5 }
+  3: { opus: 0.61, gpt: 1.42, fable: 0.5 },
+  // The words of 2026-12-17 follow the same sentence with the brief (brief.ts): they start from what the third's
+  // level was measured at on this host over its nine days (scripts/eta-plans.ts), learned apart from there.
+  4: { opus: 0.33, gpt: 0.71, fable: 0.77 }
 }
 
 /** The key a run's own minutes are judged under: the words that asked for them, the model's family, the harness. */

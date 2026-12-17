@@ -1,3 +1,4 @@
+import { isStaged, stagedOf } from './staged'
 import { workedAt, type Track } from './track'
 
 /**
@@ -30,9 +31,42 @@ const OVERS_KEPT = 24
  * Why a thread is asked: its first step is done (it has read the ground
  * and is about to build), its review has begun, the step in hand has run
  * well past the minutes it gave, a call of its to land was refused, its
- * minutes are old and the work has moved, or its list carries none.
+ * minutes are old and the work has moved, or its list carries none. And
+ * the events that change what is left (docs/agents/etas-briefs.md "Event
+ * restatements"): review findings came back, new instructions reached it
+ * mid-run, it is back after a long stop; and a list with minutes that
+ * names nothing after the build (`stages`).
  */
-export type AskWhy = 'first' | 'review' | 'over' | 'held' | 'stale' | 'none'
+export type AskWhy = 'first' | 'review' | 'over' | 'held' | 'stale' | 'none' | 'findings' | 'scope' | 'resumed' | 'stages'
+
+/** The causes an event brings: each asked once for its event. */
+export type EventWhy = 'findings' | 'scope' | 'resumed'
+
+/** A message that reaches a thread mid-run is new instructions from this many characters. */
+export const SCOPE_CHARS = 200
+/** A thread is back after a stop from this long off the clock. */
+export const RESUMED_MS = 30 * MIN
+
+const EVENT_ORDER: readonly EventWhy[] = ['findings', 'scope', 'resumed']
+
+/** Something that happened to a thread in its run (the host notes it as the row is folded). */
+export interface AskEvent {
+  why: EventWhy
+  /** when it happened */
+  at: number
+  /** resumed: how long it was stopped */
+  off?: number
+}
+
+/** What the host knows beside the track. */
+export interface AskMore {
+  /** a persistent turn's: asks this far apart */
+  gap?: number
+  /** the run's events, oldest first */
+  events?: readonly AskEvent[]
+  /** what its brief asked it to list after the build: review rounds and the landing, or the landing alone */
+  stages?: 'rounds' | 'landing'
+}
 
 /** What a thread has been asked in its run so far. */
 export interface Asked {
@@ -58,6 +92,9 @@ export interface Ask {
   /** over: which step and estimate this is, for `Asked.overs`; held: which refusal */
   key?: string
   heldAt?: number
+  /** resumed: how long it was stopped; stages: what its list is to name */
+  off?: number
+  stages?: 'rounds' | 'landing'
 }
 
 /**
@@ -69,7 +106,8 @@ export interface Ask {
  * apart at most, and about old minutes or a long step never inside its
  * first twelve hours: each ask is input to a model that may be asleep.
  */
-export function askNow(t: Track, now: number, asked: Asked | undefined, /** a persistent turn's: asks this far apart */ gap?: number): Ask | null {
+export function askNow(t: Track, now: number, asked: Asked | undefined, more: AskMore = {}): Ask | null {
+  const { gap } = more
   const run = t.run
   if (!run || !t.steps.length || t.landing) return null
   const before = asked && asked.run === run.startedAt ? asked : undefined
@@ -86,6 +124,12 @@ export function askNow(t: Track, now: number, asked: Asked | undefined, /** a pe
   if (!given.length) return worked >= NONE_AFTER_MS && !used('none') ? { why: 'none' } : null
   // The worked clock when it last gave or changed any minutes.
   const said = Math.max(...given.map((s) => s.est!.worked))
+
+  // Something happened that changes what is left, and it has neither said its minutes nor been asked since: once
+  // for the event, findings before new instructions before a stop. Any ask after an event stands for it.
+  const pending = (more.events ?? []).filter((e) => e.at <= now && (t.estimatedAt ?? 0) < e.at && (before?.at ?? 0) < e.at)
+  const event = EVENT_ORDER.map((why) => pending.findLast((e) => e.why === why)).find((e) => e)
+  if (event) return { why: event.why, ...(event.off !== undefined ? { off: event.off } : {}) }
 
   // The step in hand has run well past the minutes it gave: once for each estimate of each step.
   const place = t.steps.findIndex((s) => s.status === 'in_progress' && s.est)
@@ -108,6 +152,8 @@ export function askNow(t: Track, now: number, asked: Asked | undefined, /** a pe
   // Its minutes are old and the work has moved since: a step ended, a review began or a landing was refused.
   const moved = t.steps.some((s) => s.status === 'completed' && s.began !== undefined && s.took !== undefined && s.began + s.took > said) || (run.reviewAt !== undefined && run.reviewAt > said)
   if (slow && worked - said >= STALE_EST_MS && moved && (!before || now - before.at >= STALE_EST_MS)) return { why: 'stale', old: worked - said }
+  // Its list gives minutes and names nothing after the build, which its brief asked for: once a run.
+  if (more.stages && run.reviewAt === undefined && worked >= NONE_AFTER_MS && !used('stages') && !isStaged(stagedOf(t.steps.map((s) => ({ name: s.name, kind: s.kind, minutes: s.est?.minutes ?? null }))))) return { why: 'stages', stages: more.stages }
   return null
 }
 
@@ -127,13 +173,19 @@ const WHY: Record<AskWhy, (ask: Ask) => string> = {
   held: () => 'Your landing was refused.',
   over: (a) => `"${a.step}" has run ${minutes(a.ran ?? 0)} min against the ${a.minutes} you gave it.`,
   stale: (a) => `Your minutes are ${minutes(a.old ?? 0)} min of work old and the work has moved on.`,
-  none: () => 'Your tasks carry no minutes.'
+  none: () => 'Your tasks carry no minutes.',
+  findings: () => 'Review findings came back.',
+  scope: () => 'New instructions arrived.',
+  resumed: (a) => `You were stopped for ${minutes(a.off ?? 0)} min and are back.`,
+  stages: (a) => (a.stages === 'landing' ? 'Your tasks do not name the landing.' : 'Your tasks name no review round and no landing.')
 }
 
 /**
  * The line a thread reads at its next tool result (never a turn of its
  * own). It asks for fresh minutes, or for none: a thread whose minutes
  * still hold changes nothing, so nothing is rewritten to look fresh. It
+ * asks for the reason in its status: the class of it is kept beside the
+ * new plan (plans.ts `whyAt`). It
  * tells the thread nothing of how its minutes have run: the host corrects
  * the level itself (work.ts `ownLevel`), and telling a thread its bias
  * did not work.
@@ -142,6 +194,10 @@ export function askLine(ask: Ask): string {
   const what =
     ask.why === 'none'
       ? 'End each task\'s name with your own working minutes for it, as in "Fix the parser (6m)", then carry on.'
-      : 'If what is left has changed, rename the task in hand and those after it with the minutes left now, as in "Fix the parser (4m left)", then carry on. If your minutes still hold, change nothing.'
+      : ask.why === 'stages'
+        ? ask.stages === 'landing'
+          ? 'After your build tasks, add the landing as a task with its minutes, as in "Land (4m)", then carry on.'
+          : 'After your build tasks, add each review round you expect, its fixes and the landing as tasks with minutes, as in "Review round 1 (10m)", then carry on.'
+        : 'If what is left has changed, rename the tasks left with the minutes left now, as in "Fix the parser (4m left)", and say why in your status. If your minutes still hold, change nothing.'
   return `<estimate-check>\n${WHY[ask.why](ask)} ${what} Do not answer this line.\n</estimate-check>`
 }

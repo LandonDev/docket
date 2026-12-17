@@ -546,9 +546,13 @@ export function reviewAsk(e: { [k: string]: unknown }): { asks: boolean; limit: 
  * add the habit of keeping them true as the work goes (rename what is left
  * the moment it changes, split a step over half an hour): the level starts
  * from the second's and is learned apart, so the two can be set side by
- * side. A fourth wording takes a fourth number.
+ * side. The words of 2026-12-17 (version 4) keep that sentence and follow it
+ * with the brief (eta/brief.ts `jobBrief`): what jobs like it took by stage,
+ * a list that names each review round, its fixes and the landing, and when
+ * to say the minutes again. Its level starts from what version 3's was
+ * measured at. A fifth wording takes a fifth number.
  */
-export const ESTIMATE_WORDS_VERSION = 3
+export const ESTIMATE_WORDS_VERSION = 4
 
 /** `reviewAsk` as SQL over a `user-text` row's payload: the same facts, each 0 or 1 (scripts/eta-history.ts, host.ts TRACK_PAYLOAD_SQL). */
 const BRIEF_SQL = `lower(coalesce(json_extract(payload, '$.text'), '') || ' ' || coalesce(json_extract(payload, '$.preamble.text'), ''))`

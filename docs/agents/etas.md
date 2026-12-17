@@ -791,19 +791,16 @@ fresh batches before drawing conclusions about a model or effort.
   constantly knowing to update the eta and percentage (as fine as
   possible) just as things go"). A thread could always rename a task's
   minutes; nothing made it, and nothing noticed when it did not.
-  **The words** (threads.ts `buildListRules`, version 3 of
-  `ESTIMATE_WORDS_VERSION`): after the tried sentence and its example,
-  "The moment what is left changes (a step grows, a test fails, a new
-  review round, a queue), rename the task in hand and those after it
-  with the minutes left and carry on; split a step over 30m. The person
-  sees times and a percent from them." The asking sentence is the tried
-  one word for word; the habit was not tried on the thirty briefs, so
-  the level of version 3 starts from version 2's (`LEVEL_SEED`) and is
-  learned apart, and the report keeps the two apart. **Bytes**: a build's
-  first message went from 4,643 to 4,747 (5,045 of 5,120 with a design
-  system at every cap); to make room the block's opening lost "The UI is
-  structured around your tasks:" and the host's line its "have taken …
-  of working time here" (34 and 25 bytes). Nothing else was raised.
+  **The words** (threads.ts `buildListRules`): from 2026-12-08 a habit
+  sentence followed the tried sentence (version 3 of
+  `ESTIMATE_WORDS_VERSION`). Since 2026-12-17 the brief of
+  [etas-briefs.md](etas-briefs.md) stands in its place (version 4): that
+  keeping its expected time true is part of the job, what jobs like it
+  took by stage, a list that names each review round, its fixes and the
+  landing, and when to say the minutes left again and why. The level of
+  version 4 starts from version 3's (`LEVEL_SEED`) and is learned apart.
+  **Bytes**: a Codex build's first message is 5,126 of 5,632 with the
+  brief at its fullest (src/shared/promptBudget.ts).
   **The carrier** is the list it already keeps: a task's name may say
   that its minutes are what is left ("Fix the parser (4m left)", "(10
   min more)", "(1h to go)": src/shared/estimate.ts, and the phone's twin
@@ -1589,20 +1586,19 @@ fresh batches before drawing conclusions about a model or effort.
   task's name with your estimate of your own working minutes for it, as
   an agent, not a person's, as in "Fix the parser (6m)"." What follows
   it since 2026-12-08 is the habit of keeping them true ("Minutes kept
-  true"). Then one line the host fills for that thread
-  (`Etas.likeLine` through eta/like.ts, so the words pull in nothing of
-  the estimator): "Threads like this one worked 41 min in the middle
-  (15 to 118 for 8 in 10).", from the start table,
-  left out where under twenty like it have finished. In the trial this
-  put the raw level at 0.61 (Opus) and 1.42 (Sol) of the truth where the
-  sentence before left it at 0.29 and 0.41, and raised the rank
-  correlation from 0.72 and 0.67 to 0.79 and 0.75. A table of operation
-  times in the prompt flattened Sol's ranking and a checklist of forgotten
-  steps made Opus worse: neither is sent. The words replace words: the
-  rest of the block was cut by as many bytes as the sentence and a usual
-  line add (1,305 bytes before, 1,307 after). Change a word of the
-  sentence and it is to be tried again (§3 says how), and takes a new
-  number (`ESTIMATE_WORDS_VERSION`). **A clock**: `post_status` answers a
+  true"), and since 2026-12-17 the brief the host fills for that thread
+  (`Etas.jobBrief` through eta/like.ts, so the words pull in nothing of
+  the estimator; [etas-briefs.md](etas-briefs.md) has the words): past
+  ranges by stage on its model, each clause left out under five
+  finished samples. It took the place of the one line "Threads like
+  this one worked 41 min in the middle (15 to 118 for 8 in 10)." In the
+  trial that line put the raw level at 0.61 (Opus) and 1.42 (Sol) of the
+  truth where the sentence before left it at 0.29 and 0.41, and raised
+  the rank correlation from 0.72 and 0.67 to 0.79 and 0.75. A table of
+  operation times in the prompt flattened Sol's ranking and a checklist
+  of forgotten steps made Opus worse: neither is sent. Change a word of
+  the sentence and it is to be tried again (§3 says how), and takes a
+  new number (`ESTIMATE_WORDS_VERSION`). **A clock**: `post_status` answers a
   working thread with the time now and how long its run has worked ("It
   is 3:01 PM Central; this run has worked 1 hr 20 min.", `clockNote`;
   with or without a time on the board, never a master): with a clock an agent

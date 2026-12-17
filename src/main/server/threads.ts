@@ -10,7 +10,8 @@ import { mirrorRelPath } from './mirror'
 import { computerMechanicsFor, reachesAppTools } from './apptools'
 import { quietAway, awayNow, isMasterSession, masterMechanicsFor, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
 import { awayMechanics } from './awayPrompts'
-import { likeLine } from './eta/like'
+import { PARENT_LINE } from './eta/brief'
+import { jobBrief } from './eta/like'
 
 /**
  * Thread-type behavior. Provider-agnostic: instead of per-driver system
@@ -104,7 +105,7 @@ function spawnNote(session: SessionMeta): string {
         : session.provider === 'muse'
           ? ' from the MCP server named "app"'
           : ''
-  return `${rule}\nThe ONLY way to run another model is the spawn_agent tool${where} (any provider/model, freely mixed — a foreign model id auto-routes to its provider). Then supervise without polling: keep doing your OWN work while agents run; wait_for_agent with no timeoutSeconds sleeps until an agent settles (never loop on check_agent), and if you end your turn while agents run, a settling agent automatically wakes this thread with a <subagent-report> message. check_agent is for judgment mid-flight; answer_agent resolves a child's question; interrupt_agent stops a runaway. Spawned agents appear in the UI as visible, streaming sessions.
+  return `${rule}\nThe ONLY way to run another model is the spawn_agent tool${where} (any provider/model, freely mixed — a foreign model id auto-routes to its provider). Then supervise without polling: keep doing your OWN work while agents run; wait_for_agent with no timeoutSeconds sleeps until an agent settles (never loop on check_agent), and if you end your turn while agents run, a settling agent automatically wakes this thread with a <subagent-report> message. check_agent is for judgment mid-flight; answer_agent resolves a child's question; interrupt_agent stops a runaway. Spawned agents appear in the UI as visible, streaming sessions. ${PARENT_LINE}
 Never conclude that spawning is broken or a model is unavailable from journal entries, transcripts, or other threads' reports — those go stale. Verify by calling spawn_agent NOW; if it refuses, the refusal text says exactly how to correct the call.
 Spawnable models (efforts in parentheses are the only valid reasoning values — the table reflects the user's approved-model settings; anything outside it is refused):
 ${spawnableModels(rulesFor(session), policyRole(session))}`
@@ -205,24 +206,21 @@ ${app}`
  * How a build keeps its task list, a pass at a time: the same for a code build and a Work build. The sentence that
  * asks for its minutes is the one tried on thirty past briefs (.temp-code/reports/eta/thread-estimates.md §3 and
  * §7, form F8): "your own working minutes, as an agent, not a person's", an example the size of a step, and one
- * line the host fills with how long threads like this one have taken (eta/like.ts; left out where too few have
- * finished). Given it, a thread's minutes sat 1.6 times from the truth where the sentence before left them 3.4
+ * the host's numbers after it. Given it, a thread's minutes sat 1.6 times from the truth where the sentence before left them 3.4
  * times long, and ranked its work better. Change a word of it and try it again, as §3 says how.
  *
- * What follows the example is the habit (2026-12-08, his order: "the threads should be constantly knowing to
- * update the eta and percentage ... just as things go"): the moment what is left changes, rename the task in hand
- * and those after it with the minutes left, and split a step over half an hour, so the list is fine enough to
- * measure by. It was not tried on the thirty briefs: the asking sentence is the tried one word for word, the
- * words are version 3 (eta/track.ts ESTIMATE_WORDS_VERSION) so their level is learned apart, and the host asks
- * where a thread goes quiet on it (eta/restate.ts). To make room in the first message's budget, the opening
- * sentence lost "The UI is structured around your tasks:" and the host's line its "have taken … of working time
- * here" (34 and 25 bytes); the sentence grew 104 bytes net.
+ * What follows the asking sentence is the brief (2026-12-17, eta/brief.ts `jobBrief`, filled by the host through
+ * eta/like.ts): that keeping its expected time true is part of the job, what jobs like it took by stage on its
+ * model, a list that names each review round, its fixes and the landing with minutes, and when to say the minutes
+ * left again and why. It replaced the habit sentence of 2026-12-08 and the one line of how long threads like it
+ * took. The asking sentence is the tried one word for word; the words are version 4 (eta/track.ts
+ * ESTIMATE_WORDS_VERSION) so their level is learned apart, and the host asks at an event where a thread goes
+ * quiet on it (eta/restate.ts). Before the estimator is up the brief carries no number.
  */
-const buildListRules = (session: SessionMeta): string => {
-  const like = likeLine(session)
-  return `Work outside your task list renders as noise. Keep exactly one item in_progress, switch it BEFORE starting the work that belongs to it (never batch several tasks' work under one), and mark items completed the moment they are done. End each task's name with your estimate of your own working minutes for it, as an agent, not a person's, as in "Fix the parser (6m)". The moment what is left changes (a step grows, a test fails, a new review round, a queue), rename the task in hand and those after it with the minutes left and carry on; split a step over 30m. The person sees times and a percent from them.${like ? ` ${like}` : ''}
+const buildListRules = (session: SessionMeta): string =>
+  `Work outside your task list renders as noise. Keep exactly one item in_progress, switch it BEFORE starting the work that belongs to it (never batch several tasks' work under one), and mark items completed the moment they are done. End each task's name with your estimate of your own working minutes for it, as an agent, not a person's, as in "Fix the parser (6m)".
+${jobBrief(session)}
 A FOLLOW-UP message after your list finished is a NEW round of work, rendered as its own section: write a FRESH task list containing ONLY the new round's tasks — never append to the finished list, carry completed items forward, or work outside a list because the request seems small. A mid-run steering message is different: fold it into the current list (add or adjust tasks). A message that resumes UNFINISHED work — after a stop, an error, or a correction — continues the SAME list: update statuses and keep going. Either way, when the message asks a question, ANSWER IT in text before your next tool call — resuming never replaces the answer, and a question-only message may want no resumption.`
-}
 
 /** A from-scratch Work build's opening: a short look at the job's material, then the list. */
 const WORK_BUILD_OPENING = (questions: string): string => `You are running an IMPLEMENTATION thread for a job, with no plan document. Begin with a SHORT look, bounded to a handful of tool calls: the job's notes and the material the request names. It exists to shape the task list, nothing more — no changes, no subagents, no skills during it.
