@@ -1,4 +1,4 @@
-import { useWorkspaceManager, workspaceResult } from "../../oneDocket/features/settings/launcher";
+import { showWorkspaceManager, useWorkspaceManager, workspaceResult } from "../../oneDocket/features/settings/launcher";
 import { useEffect } from "react";
 import { PageEmpty } from "../../components/page";
 import { usePointerHighlight } from "../../hooks/usePointerHighlight";
@@ -24,6 +24,7 @@ export const RESULTS_TITLE = "Results";
 
 /** Opens a result: its page, scrolled to its row with the fill held on it; the field is cleared so the list shows where he is. */
 export function openResult(result: SearchResult): void {
+  if (result.act === "manage-workspaces") showWorkspaceManager(true);
   settingsSearch.clear();
   if (result.act === "add-computer") {
     openAddComputer();

@@ -21,8 +21,8 @@ export type SearchResult = {
   row?: string;
   /** The computer a row drawn once per computer is about (its environment id): a row in its sheet opens the sheet. */
   computer?: string;
-  /** A press, not a page: "Add a computer…" opens its dialog. */
-  act?: "add-computer";
+  /** An action to run when opening the result. */
+  act?: "add-computer" | "manage-workspaces";
 };
 
 /** What pages were called, for a search by an old page name. */
@@ -54,8 +54,8 @@ export type SearchExtra = {
   path: string;
   /** What it was called, for a search by an old name. */
   was?: readonly string[];
-  /** A press that opens a dialog in place of a row: "Add a computer…". */
-  act?: "add-computer";
+  /** A result can open a dialog or expand a panel. */
+  act?: "add-computer" | "manage-workspaces";
 };
 
 /** "Add a computer…", the Computers place's one verb, found by its own name and by Hosts' "Add host": it opens the same dialog. */

@@ -154,18 +154,21 @@ function List(props: Context) {
           </div>
           <PageRow
             title={<span className="font-semibold">{current.label}</span>}
-            description={[
-              current.archived && "Archived",
-              job &&
-                (job.sector
-                  ? SECTORS.includes(job.sector)
-                    ? sectorName(job.sector) + " sector"
-                    : "Unavailable sector (" + job.sector + ")"
-                  : "No sector"),
-              describeRepos(snapshot)(current),
-            ]
-              .filter(Boolean)
-              .join(", ")}
+            description={
+              <>
+                {current.archived && <span className="block">Archived</span>}
+                {job && (
+                  <span className="block">
+                    {job.sector
+                      ? SECTORS.includes(job.sector)
+                        ? sectorName(job.sector) + " sector"
+                        : "Unavailable sector (" + job.sector + ")"
+                      : "No sector"}
+                  </span>
+                )}
+                <span className="block">{describeRepos(snapshot)(current)}</span>
+              </>
+            }
           >
             <Button size="sm" variant="ghost" disabled={blocked} onClick={() => setEdit({ row: current })}>
               Edit workspace…
@@ -260,7 +263,13 @@ function describeRepos(snapshot: CatalogSnapshot) {
   };
 }
 
-function Rows({ layout, snapshot, rows, actions, open }: { rows: Row[]; actions: ReturnType<typeof useChanges>; open: (row: Row) => void } & Context) {
+function Rows({
+  layout,
+  snapshot,
+  rows,
+  actions,
+  open,
+}: { rows: Row[]; actions: ReturnType<typeof useChanges>; open: (row: Row) => void } & Context) {
   const describe = describeRepos(snapshot);
   return rows.map((row, i) => {
     const project = "workspaceKey" in row;

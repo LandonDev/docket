@@ -95,12 +95,7 @@ function Links({ snapshot, job, workspace }: Props & { job: WorkspaceCopy }) {
     actions.clear();
   };
   return (
-    <PageSection
-      title="Access links"
-      description={
-        ready ? "Links let threads read and start threads in the other workspace." : "Reconnect as the job’s owner to manage links."
-      }
-    >
+    <PageSection title="Access links" description={ready ? undefined : "Reconnect as the job’s owner to manage links."}>
       {!rows.length && <PageEmpty>No repos available</PageEmpty>}
       {rows.map((r) => (
         <PageRow key={r.id} title={r.code.name} description={r.location + (r.code.linkId ? " (all linked copies)" : "")}>

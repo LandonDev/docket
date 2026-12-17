@@ -436,10 +436,19 @@ it("stops a pending sector change after the owner changes the source sector", as
   expect(linkSector).not.toHaveBeenCalled();
 });
 
-it("indexes the workspace manager in General while the settings slot is available", async () => {
-  const { workspaceResult } = await import("./launcher");
+it("opens the panel when a search result leads to General, then resets on rollback", async () => {
+  const { workspaceResult, registerManager, useManagerExpanded } = await import("./launcher");
   const { searchSettings } = await import("../../../lib/settings/search");
-  expect(searchSettings("manage workspaces", [], {}, [workspaceResult])).toMatchObject([{ page: "general", title: "Manage workspaces" }]);
+  const { openResult } = await import("../../../surfaces/settings/SearchResults");
+  const { renderHook } = await import("@testing-library/react");
+  const release = registerManager(<div />);
+  const [result] = searchSettings("manage workspaces", [], {}, [workspaceResult]);
+  expect(result).toMatchObject({ page: "general", act: "manage-workspaces" });
+  act(() => openResult(result));
+  const expanded = renderHook(useManagerExpanded);
+  expect(expanded.result.current).toBe(true);
+  act(release);
+  expect(expanded.result.current).toBe(false);
 });
 
 it("keeps keyboard focus on a usable arrow when reordering to an edge", async () => {
