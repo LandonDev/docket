@@ -266,8 +266,8 @@ Read the file a task touches before changing that subject.
   [docs/agents/work-office-live.md](docs/agents/work-office-live.md)
 - **Work return** — a Work workspace reopens on its view, thread and places: one record per window
   (lib/workReturn.ts reads, work/shell/returnRecord.ts writes, ReturnHost.tsx moves). [docs/agents/work-return.md](docs/agents/work-return.md)
-- **Search across hosts** — one query fanned out to every host
-  (lib/crossHostSearch.ts), an FTS5 index per host (turnIndex.ts).
+- **Search across hosts** — lib/crossHostSearch.ts, FTS5 per host (turnIndex.ts).
+  oneDocket/features/search adds Work, exact routes and previews that preserve unread state.
   [docs/agents/search-across-hosts.md](docs/agents/search-across-hosts.md)
 - **One project across hosts** — linked projects by `linkId`, settings homed on
   the box, one rail, host glyphs (remote/projectLinks.ts, lib/linkedRail.ts); a far start with no checkout

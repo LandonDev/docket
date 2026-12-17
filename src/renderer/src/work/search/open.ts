@@ -1,3 +1,9 @@
+import { DESK } from "./desktops";
+import { searchFrame } from "../../oneDocket/features/search/bridge";
+import { currentCopy } from "../../oneDocket/switch/paneOwnership";
+import { permitted } from "../../oneDocket/features/search/scope";
+import { registry } from "../../lib/connection";
+import { workSwitch } from "../../lib/workSwitch";
 import type { CanvasSource, ContextChip } from "@shared/work";
 import type { SearchHit } from "@shared/work/search";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
@@ -111,6 +117,15 @@ export async function openHit(hit: SearchHit, hostId: string, over: Partial<Open
   // The job was removed while the list stood: nothing opens, and nothing is kept for Recent.
   if (hit.workspaceId && !workspace) return "gone";
   const open = hit.open;
+  const frame = hostId.startsWith(DESK) ? null : searchFrame();
+  if (frame) {
+    if (!workSwitch.hosts().has(hostId) || !permitted(registry.statusOf(hostId), true)) return "gone";
+    if (workspace && (workspace.environmentId !== hostId || !currentCopy(workspace, workspaceStore.getSnapshot()))) return "gone";
+    if (open.to === "thread") {
+      const known = sessionStore.metaOf(open.sessionId) ?? sessionStore.get(open.sessionId);
+      if (known && known.environmentId !== hostId) return "gone";
+    }
+  }
   // His latest choice: a file still on its way from a slow host no longer takes the window (lib/workSwitch.ts `choose`).
   const mine = d.chose();
 
@@ -129,7 +144,8 @@ export async function openHit(hit: SearchHit, hostId: string, over: Partial<Open
     // A thread carries its own place: the window follows it there. Whatever lies over the threads (Today, Review,
     // the Inbox, Settings) leaves when the thread takes the pane (App's history opener), not now, so the thread under
     // them is never uncovered while this one loads.
-    d.thread(open.sessionId, open.seq);
+    if (frame) frame.openThread({ host: sessionStore.hostIdOf(hostId), sessionId: open.sessionId }, open.seq);
+    else d.thread(open.sessionId, open.seq);
     d.opened(hostId, hit);
     return "opened";
   }
@@ -161,6 +177,12 @@ export async function openHit(hit: SearchHit, hostId: string, over: Partial<Open
   }
   const view = open.to === "view" ? ({ workspaceId: workspace.id, view: open.view, ...(open.with ?? {}) } as OpenWorkView) : open.to === "chip" ? viewOfChip(open.chip, workspace.id) : null;
   if (!view) return "nothing";
+  if (frame && (view.view === "tasks" || view.view === "mail" || view.view === "projects")) {
+    const { workspaceId, ...page } = view;
+    frame.navigate({ version: 1, kind: "page", target: { host: sessionStore.hostIdOf(hostId), workspaceId }, page });
+    d.opened(hostId, hit);
+    return "opened";
+  }
   d.clear();
   // A view shows only while its workspace is the window's (WorkViewSurface): the window moves first.
   if (!d.selected().includes(workspace.id)) d.enter(workspace);

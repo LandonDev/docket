@@ -20,7 +20,7 @@ export type SearchScope = "all" | "conversations" | "files" | "projects";
 
 /** What a `type:` token names: threads (titles and transcript rows), files
  *  (names and contents), notes, projects. */
-export type SearchKind = "thread" | "file" | "note" | "project";
+export type SearchKind = "thread" | "file" | "note" | "project" | "task" | "mail";
 export const SEARCH_KINDS: readonly SearchKind[] = ["thread", "file", "note", "project"];
 
 /** What every hit carries about where it lives: the host (an environment
@@ -160,11 +160,15 @@ const NONE: Record<keyof GroupedHits, number> = {
 
 /** The groups a kind fills, and how many rows each gets when the search is
  *  narrowed to that kind. */
+export const UNIFIED_KINDS: readonly SearchKind[] = [...SEARCH_KINDS, "task", "mail"];
+
 const KIND_LIMITS: Record<SearchKind, Partial<Record<keyof GroupedHits, number>>> = {
   thread: { conversations: 24, messages: 24 },
   file: { files: 40, content: 48 },
   note: { notes: 24 },
   project: { projects: 24 },
+  task: {},
+  mail: {},
 };
 
 const SCOPE_KINDS: Record<SearchScope, readonly SearchKind[] | null> = {

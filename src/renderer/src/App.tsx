@@ -1,3 +1,5 @@
+import { searchFileTab } from "./oneDocket/features/search/file";
+import { openHostLink, projectPickerHost, unavailable as searchUnavailable } from "./oneDocket/features/search/bridge";
 import { canOpenDraft, cardLanding, currentCopy, draftDestination, entryWorkspace, foreignWorkPane, localEditor, ownsPane, paneOwner, threadOwner } from "./oneDocket/switch/paneOwnership";
 import { BesideFocus, besideTab, useSplit } from "./oneDocket/features/pages/beside";
 import { changeChats, enterLooseChat, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
@@ -468,6 +470,23 @@ function fileHost(path: string, options?: OpenFileOptions): string | undefined {
   return options?.environmentId ? hostOfPath(path, options.environmentId, options.bridgeMac) : undefined;
 }
 
+function selectFileSurface(paneId: string, fileId: string) {
+  workspace.setTabs((prev) =>
+    prev.map((tab) => {
+      const found = findSurfacePane(tab, paneId);
+      if (!found) return tab;
+      return withSurfacePanes(
+        { ...tab, focusedId: paneId },
+        found.kind,
+        surfacePanes(tab, found.kind).map((pane) =>
+          pane.id === paneId ? { ...pane, activeFileId: fileId } : pane,
+        ),
+      );
+    }),
+  );
+  focus.composer(false);
+}
+
 /** File links, search splits and diffs share the same destination, even
  * when a Work page had no thread underneath it. */
 async function openWindowFile(
@@ -481,24 +500,32 @@ async function openWindowFile(
   const mine = parked || oneDocketEnabled() ? choose() : undefined;
   const before = workViewNow();
   if (!destination.current()) return;
-  const resolved = (await resolveOpenablePath(parked ? folder : currentGitCwd(), path)) ?? path;
+  const searchHost = oneDocketEnabled() && options?.searchHost;
+  const resolved = searchHost ? path : (await resolveOpenablePath(parked ? folder : currentGitCwd(), path)) ?? path;
   if (!destination.current()) return;
   if (mine !== undefined) {
     if (!stillChosen(mine, before, job?.id ?? "")) return;
     if (parked) openWorkView(null);
   }
+  if (searchHost) {
+    if (registry.statusOf(searchHost).transport !== "open") return searchUnavailable();
+    shell.closeSearchView();
+    openWorkView(null);
+  }
   rememberOpenedFile(folder, resolved);
   const editor = (mode === "diff" ? undefined : options?.editor) ?? editorForPath(resolved);
   const file = {
-    ...newFileTab(resolved, folder, mode === "diff", editor === "monaco" ? "monaco" : undefined, fileHost(resolved, options) ?? (parked ? job?.environmentId : undefined)),
+    ...newFileTab(resolved, folder, mode === "diff", editor === "monaco" ? "monaco" : undefined, searchHost || (fileHost(resolved, options) ?? (parked ? job?.environmentId : undefined))),
     ...(oneDocketEnabled() && { visit: job
       ? { id: job.id, environmentId: job.environmentId, path: job.path }
       : { path: projectStore.getState().projectCwd } }),
     ...(options?.readOnly ? { readOnly: true as const } : {}),
     ...(options?.note ? { note: options.note } : {}),
   };
-  workspaceActions.openFile(file, mode === "beside");
-  if (navigation) editors.navigateTo({ path: resolved, ...navigation });
+  const match = searchHost ? searchFileTab(currentActiveTab()?.editorPanes ?? [], file, p => hostOfPath(p, undefined)) : undefined;
+  if (match?.existing) selectFileSurface(match.existing.paneId, match.existing.fileId);
+  else workspaceActions.openFile(file, mode === "beside" || !!match?.split);
+  if (navigation) editors.navigateTo({ path: resolved, ...navigation, ...(searchHost && { fileId: match?.existing?.fileId ?? file.id }) });
   if (mode === "diff") rightPanel.show("changes");
   focus.composer(false);
 }
@@ -1976,18 +2003,24 @@ export default function App() {
   /** ⌘↩ on a search hit: the thread split beside the focused pane; a
    *  window with no pane to split opens it the ordinary way. */
   const onOpenSessionBeside = useCallback(
-    async (sessionId: string, seq?: number) => {
+    async (sessionId: string, seq?: number, searchHost?: string) => {
       openStamps.press(sessionId);
-      if (seq !== undefined) requestTranscriptJump(sessionId, seq);
+      if (!searchHost && seq !== undefined) requestTranscriptJump(sessionId, seq);
       const mine = oneDocketEnabled() ? choose() : undefined;
       const sourceId = currentActiveTab()?.focusedId;
       const session = await ensureOpenSession(sessionId);
-      if (!session || (mine !== undefined && !stillChosen(mine, null, ""))) return;
+      if (mine !== undefined && !stillChosen(mine, null, "")) return;
+      if (!session) return searchHost ? searchUnavailable() : undefined;
+      if (searchHost) {
+        if (session.environmentId !== searchHost || registry.statusOf(searchHost).transport !== "open") return searchUnavailable();
+        if (seq !== undefined) requestTranscriptJump(sessionId, seq);
+      }
       // A Work subagent never splits: it opens in its thread's chat place.
       if (!sourceId || !openSessionBesideRef.current || (session.parentId && sessionStore.metaOf(sessionId)?.scope === "work")) {
         await onSelectHistorySession(sessionId, seq);
         return;
       }
+      if (searchHost) shell.closeSearchView();
       openSessionBesideRef.current(sourceId, session, session.cwd, true);
     },
     [ensureOpenSession, onSelectHistorySession],
@@ -2072,14 +2105,19 @@ export default function App() {
   // A thread named by the id its host's main process knows it under, opened as a click on its row opens it (lib/trayOpen.ts):
   // a press on a master in the menu bar item (src/main/tray.ts), and a press on the Masters page.
   const onOpenHostThread = useCallback(
-    (sessionId: string, hostId: string) =>
+    (sessionId: string, hostId: string) => {
+      if (oneDocketEnabled() && openHostLink(sessionId, hostId)) return;
       void openFromTray(sessionId, hostId, {
         ready: () => sessionStore.ready(),
         has: (id) => !!sessionStore.get(id),
         hostKey: (id) => sessionStore.attachedEnvironmentFor(id),
         provisional: (id, key) => void sessionStore.provisional(id, key),
-        open: (id) => onSelectHistorySessionRef.current?.(id),
-      }),
+        open: (id) => {
+          if (oneDocketEnabled() && openHostLink(id, hostId)) return;
+          return onSelectHistorySessionRef.current?.(id);
+        },
+      });
+    },
     [],
   );
   useEffect(() => tray.onOpen(onOpenHostThread), [onOpenHostThread]);
@@ -2617,8 +2655,17 @@ export default function App() {
   );
   /** Open Project's picker, or Add workspace's under that title. */
   const pickProject = useCallback(
-    (environmentId?: string, title?: string) => void chooseFolder(environmentId, adoptFolder, title),
-    [adoptFolder, chooseFolder],
+    (environmentId?: string, title?: string) => {
+      const mine = oneDocketEnabled() ? choose() : undefined;
+      const host = projectPickerHost(environmentId, activeEnvironmentId, mine !== undefined);
+      void chooseFolder(host, (path, computer) => {
+        if (mine !== undefined && !stillChosen(mine, null, "")) return;
+        if (mine !== undefined && registry.statusOf(computer).transport !== "open")
+          return searchUnavailable("This computer disconnected. Reconnect and choose the folder again.");
+        adoptFolder(path, computer);
+      }, title);
+    },
+    [activeEnvironmentId, adoptFolder, chooseFolder],
   );
   /** Add workspace here… on a computer's menu in the Computers place: the rail's own "Add workspace" on that computer. */
   const onAddWorkspaceOn = useCallback((environmentId: string) => pickProject(environmentId, ADD_WORKSPACE), [pickProject]);
@@ -2834,23 +2881,6 @@ export default function App() {
   const onFileDirtyChange = editors.setFileDirty;
 
   const onFileErrorCountChange = editors.setFileErrorCount;
-
-  const onSelectFileSurface = useCallback((paneId: string, fileId: string) => {
-    setTabs((prev) =>
-      prev.map((tab) => {
-        const found = findSurfacePane(tab, paneId);
-        if (!found) return tab;
-        return withSurfacePanes(
-          { ...tab, focusedId: paneId },
-          found.kind,
-          surfacePanes(tab, found.kind).map((pane) =>
-            pane.id === paneId ? { ...pane, activeFileId: fileId } : pane,
-          ),
-        );
-      }),
-    );
-    setComposerFocused(false);
-  }, []);
 
   const onModelChange = useCallback(
     (sessionId: string, harness: HarnessId, model: string) => {
@@ -4129,7 +4159,7 @@ export default function App() {
                       visible={tab.id === shownTabId}
                       onFocus={onFocusPane}
                       onClose={onClosePane}
-                      onSelectFile={onSelectFileSurface}
+                      onSelectFile={selectFileSurface}
                       onCloseFile={onCloseFile}
                       onReorderFiles={onReorderFiles}
                       onFileDirtyChange={onFileDirtyChange}
@@ -4152,6 +4182,11 @@ export default function App() {
         </div>
         {searchViewOpen ? (
           <SearchView
+            location={oneDocket ? {
+              environmentId: visit?.environmentId ?? activeEnvironmentId,
+              workspaceId: visit?.id,
+              projectId: active ? active.projectId : selectedProjectId,
+            } : undefined}
             open
             cwd={sidebarCwd}
             recents={railRecents}

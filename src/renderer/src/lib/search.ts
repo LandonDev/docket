@@ -32,11 +32,15 @@ export type EditorNavigation = {
 };
 
 export type EditorNavigationTarget = EditorNavigation & {
+  /** A named tab confines a search jump to the selected computer's copy. */
+  fileId?: string;
   path: string;
   token: number;
 };
 
 export type OpenFileOptions = {
+  /** A search result already has an absolute path on this exact connection. */
+  searchHost?: string;
   editor?: "monaco" | "codemirror";
   /** Show without edits, with a line above saying why (lib/openInEditor.ts). */
   readOnly?: true;
@@ -59,6 +63,10 @@ export function normalizeEditorPath(path: string): string {
 
 export function editorPathsEqual(a: string, b: string): boolean {
   return normalizeEditorPath(a) === normalizeEditorPath(b);
+}
+
+export function navigationForFile(file: { id: string; path: string }, target?: EditorNavigationTarget | null) {
+  return target && (!target.fileId || target.fileId === file.id) && editorPathsEqual(file.path, target.path) ? target : null;
 }
 
 /** `signal`: a newer query replaced this one; the host drops or stops it (`request.cancel`). */

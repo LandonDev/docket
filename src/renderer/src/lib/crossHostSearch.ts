@@ -1,5 +1,5 @@
 import {
-  SEARCH_KINDS,
+  SEARCH_KINDS, UNIFIED_KINDS,
   kindOf,
   mergeHits,
   recencyBonus,
@@ -43,7 +43,7 @@ export type ParsedQuery = {
 
 const FILTER_KEYS = new Set(["host", "type", "project"]);
 
-export function parseSearchQuery(raw: string): ParsedQuery {
+export function parseSearchQuery(raw: string, unified = false): ParsedQuery {
   const words: string[] = [];
   let hosts: string[] | null = null;
   let project: string | null = null;
@@ -69,7 +69,7 @@ export function parseSearchQuery(raw: string): ParsedQuery {
         .toLowerCase()
         .split(",")
         .map((v) => v.replace(/s$/, ""))
-        .filter((v): v is SearchKind => (SEARCH_KINDS as readonly string[]).includes(v));
+        .filter((v): v is SearchKind => ((unified ? UNIFIED_KINDS : SEARCH_KINDS) as readonly string[]).includes(v));
       if (picked.length > 0) types = [...new Set([...(types ?? []), ...picked])];
     }
   }

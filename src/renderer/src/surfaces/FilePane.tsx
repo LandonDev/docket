@@ -8,7 +8,7 @@ import {
 } from "../lib/layout";
 import type { TerminalMetaPatch } from "../lib/terminalTab";
 import type { EditorNavigationTarget, OpenFileFn } from "../lib/search";
-import { editorPathsEqual } from "../lib/search";
+import { navigationForFile } from "../lib/search";
 import { editorChunk, mediaChunk, releaseNotesChunk, terminalChunk } from "./chunks";
 import { SurfaceSkeleton } from "./SurfaceSkeleton";
 import { FileNoteBar } from "./FileNoteBar";
@@ -132,12 +132,7 @@ function FilePaneComponent({
                             showDiff={!!file.review}
                             diffBase={file.diffBase}
                             active={focused && file.id === pane.activeFileId}
-                            navigation={
-                              editorNavigation &&
-                              editorPathsEqual(file.path, editorNavigation.path)
-                                ? editorNavigation
-                                : null
-                            }
+                            navigation={navigationForFile(file, editorNavigation)}
                             onDirtyChange={(_path, dirty) => onDirtyChange(file.id, dirty)}
                             onErrorCountChange={(_path, count) =>
                               onErrorCountChange(file.id, count)
@@ -153,12 +148,7 @@ function FilePaneComponent({
                           environmentId={file.environmentId}
                           showDiff={!!file.review}
                           active={focused && file.id === pane.activeFileId}
-                          navigation={
-                            editorNavigation &&
-                            editorPathsEqual(file.path, editorNavigation.path)
-                              ? editorNavigation
-                              : null
-                          }
+                          navigation={navigationForFile(file, editorNavigation)}
                           onDirtyChange={(_path, dirty) => onDirtyChange(file.id, dirty)}
                           onErrorCountChange={(_path, count) =>
                             onErrorCountChange(file.id, count)

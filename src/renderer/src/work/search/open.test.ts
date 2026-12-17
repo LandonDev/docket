@@ -219,3 +219,33 @@ describe("a new thread about a hit", () => {
     expect(r.did).toEqual([]);
   });
 });
+
+it("routes a Work search to the answering host and refuses another job with the same ID", async () => {
+  const { publishSearchFrame } = await import("../../oneDocket/features/search/bridge");
+  const { setWorkOn } = await import("../../lib/workSwitch");
+  const { registry } = await import("../../lib/connection");
+  const { workspaceStore } = await import("../../lib/tcserver/workspaces");
+  const navigate = vi.fn();
+  const openThread = vi.fn();
+  const r = rig();
+  const job = r.deps.workspace("purdue")!;
+  const status = vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { caps: ["approve"] } } as never);
+  const catalog = vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ loaded: true, projects: [], workspaces: [job] } as never);
+  setWorkOn("box", true);
+  setWorkOn("mac", true);
+  publishSearchFrame({ navigate, openThread } as never);
+  try {
+    expect(await openHit(hit(), "mac", r.deps)).toBe("gone");
+    expect(navigate).not.toHaveBeenCalled();
+    expect(await openHit(hit(), "box", r.deps)).toBe("opened");
+    expect(navigate).toHaveBeenCalledWith({ version: 1, kind: "page", target: { host: "box", workspaceId: "purdue" }, page: { view: "mail", mail: "m1" } });
+    expect(await openHit(hit({ open: { to: "thread", sessionId: "target", seq: 32 } }), "box", r.deps)).toBe("opened");
+    expect(openThread).toHaveBeenCalledWith({ host: "box", sessionId: "target" }, 32);
+  } finally {
+    publishSearchFrame(null);
+    status.mockRestore();
+    catalog.mockRestore();
+    setWorkOn("mac", false);
+    setWorkOn("box", false);
+  }
+});

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Button } from "../components/ui/button";
-import { SEARCH_KINDS, type SearchKind } from "../lib/appSearch";
+import { Mail } from "../work/icons";
+import { SEARCH_KINDS, UNIFIED_KINDS, type SearchKind } from "../lib/appSearch";
 import type { Environment } from "../lib/connection/types";
 import { hostToken, hostsMatching, parseSearchQuery, setQueryToken } from "../lib/crossHostSearch";
 import { cn } from "../lib/cn";
@@ -8,10 +9,12 @@ import { platformOf } from "../lib/hostPlatform";
 import { projectName } from "../lib/paths";
 import { IS_MAC } from "../lib/platform";
 import { looksLikeProject } from "../lib/recents";
-import { CloudServer, File, Folder, Laptop, ListFilter, MessageSquare, StickyNote } from "./icons";
+import { CircleCheck, CloudServer, File, Folder, Laptop, ListFilter, MessageSquare, StickyNote } from "./icons";
 import { RowsMenu, type MenuIcon, type MenuRow } from "./menuRows";
 
 const KIND_LABEL: Record<SearchKind, string> = {
+  task: "Tasks",
+  mail: "Mail",
   thread: "Threads",
   file: "Files",
   note: "Notes",
@@ -20,6 +23,8 @@ const KIND_LABEL: Record<SearchKind, string> = {
 
 /** The glyph each kind's hits lead with in the results. */
 const KIND_ICON: Record<SearchKind, MenuIcon> = {
+  task: CircleCheck,
+  mail: Mail,
   thread: MessageSquare,
   file: File,
   note: StickyNote,
@@ -36,20 +41,23 @@ const KIND_ICON: Record<SearchKind, MenuIcon> = {
  */
 export function SearchFiltersMenu({
   query,
+  unified = false,
   onQueryChange,
   environments,
   cwd,
   onClosed,
 }: {
   query: string;
+  unified?: boolean;
   onQueryChange: (next: string) => void;
   environments: readonly Environment[];
   cwd: string;
   onClosed?: () => void;
 }) {
-  const parsed = useMemo(() => parseSearchQuery(query), [query]);
+  const kinds = unified ? UNIFIED_KINDS : SEARCH_KINDS;
+  const parsed = useMemo(() => parseSearchQuery(query, unified), [query, unified]);
   const filtered = parsed.types !== null || parsed.hosts !== null || parsed.project !== null;
-  const types = parsed.types ?? SEARCH_KINDS;
+  const types = parsed.types ?? kinds;
   const hostIds = new Set(hostsMatching(parsed.hosts, environments, IS_MAC).map((env) => env.id));
   const here = looksLikeProject(cwd) ? projectName(cwd) : null;
   // A token cannot hold a space, so a name with one cannot be written.
@@ -60,8 +68,8 @@ export function SearchFiltersMenu({
   const write = (next: string) => onQueryChange(next ? `${next} ` : "");
   const toggleType = (kind: SearchKind) => {
     const on = !types.includes(kind);
-    const next = SEARCH_KINDS.filter((k) => (k === kind ? on : types.includes(k)));
-    write(setQueryToken(query, "type", next.length === SEARCH_KINDS.length ? null : next));
+    const next = kinds.filter((k) => (k === kind ? on : types.includes(k)));
+    write(setQueryToken(query, "type", next.length === kinds.length ? null : next));
   };
   const toggleHost = (id: string) => {
     const on = !hostIds.has(id);
@@ -81,7 +89,7 @@ export function SearchFiltersMenu({
 
   const rows = (): MenuRow[] => {
     const out: MenuRow[] = [{ kind: "label", label: "Type" }];
-    for (const kind of SEARCH_KINDS) {
+    for (const kind of kinds) {
       const last = types.length === 1 && types.includes(kind);
       out.push({
         kind: "item",

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, type RenderResult } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -23,6 +23,7 @@ const h = vi.hoisted(() => {
     environments: envs.two as { id: string; name: string }[],
     statuses: new Map([["env_box", { transport: "open", fresh: true }]]),
     invokeOn: vi.fn(),
+    work: vi.fn(),
     searchProject: vi.fn(),
     listProjectFiles: vi.fn(),
     recentFiles: [] as string[],
@@ -40,7 +41,8 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("../lib/connection", () => ({
-  registry: { primaryEnvironmentId: "local", primary: () => ({ environmentId: "local" }) },
+  registry: { has: () => true, statusOf: (id: string) => h.statuses.get(id), environments: () => h.environments, link: () => ({ connected: true }),
+    linkOf: () => ({ request: h.work }), primaryEnvironmentId: "local", primary: () => ({ environmentId: "local" }) },
   useEnvironments: () => h.environments,
   useEnvironmentStatuses: () => h.statuses,
 }));
@@ -52,12 +54,14 @@ vi.mock("../lib/tcserver/store", async () => {
     return () => h.metaListeners.delete(l);
   };
   return {
-    sessionStore: { get: () => undefined, metas: () => h.metas, getSnapshot: () => [], onMetaChange: subscribe },
+    sessionStore: { metaOf: (id: string) => h.metas.find(m => m.id === id), get: () => undefined, metas: () => h.metas, getSnapshot: () => [], onMetaChange: subscribe },
     useServerSessions: () => [],
     useSessionMetas: () => useSyncExternalStore(subscribe, () => h.metas),
   };
 });
-vi.mock("../lib/tcserver/workspaces", () => ({ useWorkspaces: () => h.workspaces, useWorkspaceIcon: () => undefined }));
+vi.mock("../work/shell/lifeosLive", () => ({ useLiveDown: () => ({}), savedOfState: () => null }));
+vi.mock("../oneDocket/switch/paneOwnership", () => ({ currentCopy: (w: unknown) => w }));
+vi.mock("../lib/tcserver/workspaces", () => ({ workspaceStore: { getSnapshot: () => ({ workspaces: h.workspaces }) }, useWorkspaces: () => h.workspaces, useWorkspaceIcon: () => undefined }));
 // The rail's name for a workspace's folder (workspaceNameAt, proven in workspaces.test.ts): its own name here.
 vi.mock("../hooks/useWorkspaceNameAt", () => ({
   useWorkspaceNameAt: () => (path: string) => h.workspaces.find((workspace) => workspace.path === path)?.name ?? null,
@@ -89,6 +93,8 @@ vi.mock("../chrome/WindowControls", () => ({ WindowControls: () => <span /> }));
 vi.mock("../chrome/FileTypeIcon", () => ({ FileTypeIcon: () => <span data-icon="file" /> }));
 vi.mock("../chrome/HarnessIcon", () => ({ HarnessIcon: () => <span data-icon="harness" /> }));
 
+import { publishSearchFrame } from "../oneDocket/features/search/bridge";
+import { setWorkOn } from "../lib/workSwitch";
 import { SearchView } from "./SearchView";
 import { menuChunk } from "./chunks";
 import { warmMenus } from "../chrome/menuRows";
@@ -798,6 +804,156 @@ describe("SearchView under a busy host", () => {
       expect(rows(view)[0].textContent).toContain("Gateway trace, still running");
     } finally {
       h.metas = before;
+      view.unmount();
     }
+  });
+});
+
+describe("One Docket search", () => {
+  const location = { environmentId: "local", workspaceId: "w1" };
+  let invalidateLink: () => void;
+  const navigate = vi.fn();
+  const openThread = vi.fn();
+  const job = { id: "job", environmentId: "env_box", kind: "work", name: "Office", sector: "office", path: "/jobs/office", git: false, createdAt: 3 };
+  const box = { transport: "open", fresh: true, lastHello: { environmentId: "env_box", key: { id: "ok" }, caps: ["approve"] } };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    Element.prototype.scrollIntoView = () => {};
+    h.environments = h.envs.two;
+    h.statuses.set("env_box", box);
+    h.statuses.set("local", { ...box, lastHello: { ...box.lastHello, environmentId: "mac" } } as typeof box);
+    h.workspaces = [h.workspaces[0], { id: "w2", environmentId: "env_box", name: "app", path: "/work/app", git: true, createdAt: 1 }, job];
+    setWorkOn("env_box", true);
+    answers();
+    const catalog = {
+      repos: [{ key: ["repo", "wl_app"], label: "app", copies: h.workspaces.slice(0, 2).map(w => ({
+        ...w, workspaceId: w.id, host: w.environmentId === "local" ? "mac" : w.environmentId, state: "online",
+      })) }], projects: [],
+    };
+    let current = catalog;
+    const listeners = new Set<() => void>();
+    invalidateLink = () => {
+      current = { ...catalog, repos: catalog.repos.map(repo => ({
+        ...repo, copies: repo.copies.map(copy => ({ ...copy, reason: "Invalid project link." })),
+      })) };
+      listeners.forEach(notify => notify());
+    };
+    publishSearchFrame({ navigate, openThread, catalog: {
+      getSnapshot: () => current,
+      subscribe: (notify: () => void) => { listeners.add(notify); return () => listeners.delete(notify); },
+    } } as never);
+    h.work.mockImplementation(async (method, params) => {
+      if (method !== "work.search.query") return {};
+      const kind = params.kind ?? "mail";
+      const hit = { key: "lifeos:" + kind, kind, title: "Gateway receipt", detail: "April", workspaceId: "job",
+        open: { to: "view", view: kind === "task" ? "tasks" : "mail", with: { [kind]: "record" } } };
+      return { groups: [{ source: "lifeos", kind, hits: [hit] }], pending: [], quiet: [] };
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    publishSearchFrame(null);
+    setWorkOn("env_box", false);
+    h.workspaces.pop();
+    h.statuses.delete("local");
+    h.statuses.set("env_box", { transport: "open", fresh: true });
+    vi.clearAllMocks();
+    vi.useRealTimers();
+  });
+
+  it.each(["task", "mail"])("previews %s as text and opens only the selected job and item", async kind => {
+    const p = props();
+    const v = render(<SearchView open location={location} cwd="/Users/me/app" recents={recents} {...p} />);
+    await search(v, "host:box type:" + kind + " gateway");
+    expect(kinds(v)).toEqual(["work"]);
+    expect(v.getByLabelText("Preview").textContent).toContain("April");
+    expect(h.invokeOn).not.toHaveBeenCalled();
+    expect(h.searchProject).not.toHaveBeenCalled();
+    expect(h.work).toHaveBeenCalledTimes(1);
+    expect(openThread).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.keyDown(v.container.querySelector("input")!, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledWith({ version: 1, kind: "page", target: { host: "env_box", workspaceId: "job" },
+      page: { view: kind === "task" ? "tasks" : "mail", [kind]: "record" } });
+    expect(h.work).toHaveBeenLastCalledWith("work.search.opened", expect.anything());
+  });
+
+  it("opens the message anchor, newer file and exact project without uncovering a hidden thread", async () => {
+    const p = props();
+    const v = render(<SearchView open location={location} cwd="/Users/me/app" recents={recents} {...p} />);
+    await search(v, "gateway");
+    expect(kinds(v)).toContain("work");
+    const press = (kind: string) => fireEvent.click(rows(v).find(r => r.dataset.kind === kind)!);
+    press("message");
+    expect(openThread).toHaveBeenCalledWith({ host: "env_box", sessionId: "s-box" }, 4);
+    press("content");
+    expect(p.onOpenFile).toHaveBeenCalledWith("/work/app/src/gw.ts", { line: 3, column: 1 }, { searchHost: "env_box" });
+    await search(v, "host:box type:project app");
+    press("project");
+    expect(navigate).toHaveBeenCalledWith({ version: 1, kind: "workspace", target: { host: "env_box", workspaceId: "w2" } });
+    expect(p.onClose).not.toHaveBeenCalled();
+  });
+
+  it("browses only the named checkout and reuses its list until access changes", async () => {
+    const p = props();
+    h.listProjectFiles.mockResolvedValue([{ path: "/work/app/a.ts", relative: "a.ts", name: "a.ts" }]);
+    const draw = () => <SearchView open location={location} cwd="/Users/me/app" recents={recents} {...p} />;
+    const v = render(draw());
+    await search(v, "host:box type:file");
+    expect(kinds(v)).toEqual(["file"]);
+    expect(h.listProjectFiles).toHaveBeenCalledExactlyOnceWith("env_box", "/work/app");
+    await search(v, "host:box type:file a");
+    expect(h.listProjectFiles).toHaveBeenCalledTimes(1);
+    h.statuses.set("env_box", { ...box, transport: "unauthorized" });
+    v.rerender(draw());
+    expect(rows(v)).toHaveLength(0);
+    expect(v.queryByLabelText("Preview")).toBeNull();
+    fireEvent.keyDown(v.container.querySelector("input")!, { key: "Enter" });
+    expect(p.onOpenFile).not.toHaveBeenCalled();
+  });
+
+  it("keeps the current checkout when the catalog rejects a link while browsing", async () => {
+    h.listProjectFiles.mockResolvedValue([]);
+    const v = render(<SearchView open location={location} cwd="/Users/me/app" recents={recents} {...props()} />);
+    await search(v, "type:file");
+    expect(h.listProjectFiles).toHaveBeenCalledTimes(2);
+    h.listProjectFiles.mockClear();
+    await act(async () => invalidateLink());
+    expect(h.listProjectFiles).toHaveBeenCalledExactlyOnceWith("local", "/Users/me/app");
+    await search(v, "type:file gateway");
+    expect(h.searchProject.mock.calls.map(([host]) => host)).toEqual(["local"]);
+  });
+
+  it("explains blocked Work queries without asking a host", async () => {
+    const v = render(<SearchView open location={location} cwd="/Users/me/app" recents={recents} {...props()} />);
+    await search(v, "project:app type:mail gateway");
+    expect(v.getByText(/Remove the project filter/)).toBeTruthy();
+    await search(v, "type:mail " + "a".repeat(5000));
+    expect(v.getByText(/characters to search Work/)).toBeTruthy();
+    await search(v, "host:local type:mail gateway");
+    expect(v.getByText(/unavailable on the selected computers/)).toBeTruthy();
+    expect(h.work).not.toHaveBeenCalled();
+  });
+
+  it("shows the highlighted thread's type and computer without opening it", async () => {
+    const v = render(<SearchView open location={location} cwd="/Users/me/app" recents={recents} {...props()} />);
+    await search(v, "type:thread alpha");
+    expect(v.getByLabelText("Preview").textContent).toContain("Plan on This Mac");
+    expect(v.getByLabelText("Preview").textContent).not.toContain("Alpha thread");
+    expect(openThread).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("drops old replies on a scope change and never queries Work for a Code project", async () => {
+    let reply!: (answer: unknown) => void;
+    h.work.mockImplementationOnce(() => new Promise(resolve => { reply = resolve; }));
+    const v = render(<SearchView open location={location} cwd="/Users/me/app" recents={recents} {...props()} />);
+    await search(v, "type:mail gateway");
+    await search(v, "project:app host:local gateway");
+    await act(async () => reply({ groups: [{ kind: "mail", source: "mail", hits: [{ title: "Stale mail" }] }], pending: [], quiet: [] }));
+    expect(h.work).toHaveBeenCalledTimes(1);
+    expect(kinds(v)).not.toContain("work");
+    expect(h.searchProject.mock.calls.every(([id]) => id === "local")).toBe(true);
   });
 });
