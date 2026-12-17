@@ -122,7 +122,8 @@
   composer's first `/` or `@` on), a box
   thread's waiting Mac bridge card (`macBridgeChunk`), the return from Away
   (`awayReturnChunk`: chrome/AwayReturn.tsx, mounted at boot, loaded after
-  the first paint), a review's notice
+  the first paint), the computer request toasts
+  (`shell/ComputerNotices.tsx`, loaded together on mount), a review's notice
   (`reviewChunk`, ReviewCard and GateCard behind a 28px skeleton line, warmed with the
   first thread's chunks) and the
   rail's virtualizer (`virtualChunk`; the rail lists its cards plainly until it
@@ -181,7 +182,7 @@
   (`bonesEngine`, 81 kB, asked for as components/bones.tsx loads, never in
   the entry's static closure): [loading-bones.md](loading-bones.md).
   A module in a lazy chunk must never be imported statically from the main
-  chunk (the right panel's Changes section and App.tsx's editor find keys reach the
+  chunk (the right panel's Changes section and AppShell.tsx's editor find keys reach the
   editor chunk through `import()` and `surfaces/editorFind.ts`); the
   transcript's highlighter loads each grammar's chunk on first use
   (lib/highlightLanguages.ts). `electron-vite build` writes the chunk map to

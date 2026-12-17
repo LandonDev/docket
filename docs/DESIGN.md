@@ -6584,10 +6584,13 @@ add"). It wears Work's theme and follows it.
 
 ## One Docket
 
-Settings hides the switch during the rebuild. The classic layout runs on every launch.
-In One Docket the frame owns the title bar and
-the only space for the Mac window controls. Native pages keep Back and
-Sidebar. Above the pane, a wait longer than 300 ms or a failed open uses
+Packaged builds keep the classic layout during the rebuild. In an isolated
+preview the switch lives in Settings → General → Window. A pending change
+shows Restart to apply and a Restart button. All windows keep the same
+layout until restart. If One Docket fails to open, show one line and
+Restart in the old layout.
+In One Docket the frame owns the top row and the only space for the Mac
+window controls. Native pages keep Back. The classic sidebar never mounts. Above the pane, a wait longer than 300 ms or a failed open uses
 one 32px line over the content. It moves no rows.
 
 The top row is 40px plus a hairline. Leave 12px between the workspace,
@@ -6603,7 +6606,7 @@ initial when unique, then unused letters for matching or nonletter
 initials. Repeat the same hint for every copy on that computer. Omit it
 when the glyph names just one computer. Only the unread count uses digits.
 At 760px and below use two rows. Activity
-covers the pane until dismissed, even with the native sidebar open.
+covers the pane until dismissed.
 
 An Overview result adds a 36px return line and hairline. Back, type and
 title come first. Workspace, computer and model yield in that order.
@@ -6616,7 +6619,7 @@ for the slash between the numbers.
 The activity column is 288px up to a third of the window. Align the
 section name, glyph and foot icon 16px in, and the title and details
 40px in. Use 13/20 for titles, 12/16 for details, 2px between lines and
-12px per nested level. The native strip is 40px wide. The foot meets
+12px per nested level. The foot meets
 the chat strip on one hairline over a 36px row. Reserve 28px for Close
 and 12px at the start of a chat tab. A phone shows one title. Touch
 controls need at least 44px of height.

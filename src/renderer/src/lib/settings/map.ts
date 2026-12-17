@@ -1,3 +1,4 @@
+import { layoutAvailable } from "../../root/choice";
 import { keyCaps } from "../keys";
 import type { StaticSettingsSectionId } from "../settings";
 
@@ -81,6 +82,7 @@ const e = (
 
 export const SETTINGS_MAP: readonly SettingEntry[] = [
   // ── This Mac ─────────────────────────────────────────────────────────
+  ...(layoutAvailable ? [e("general.oneDocket", "general", "Window", "One Docket", "app", "ls")] : []),
   e("general.promptTop", "general", "Transcript", "Keep my prompt at the top", "app", "ls", ["General › Transcript › Prompt at the top"]),
   e("general.enter", "general", "Composer", "Enter while a thread is working", "app", "ls", ["General › Composer › Enter during a turn"]),
   e("general.picker", "general", "Composer", "Model picker shows", "app", "ls", ["Thread defaults › Model picker"], "open"),

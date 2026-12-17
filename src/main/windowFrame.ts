@@ -130,3 +130,9 @@ export function localUserData(
 
 /** The id Windows files the app's taskbar button, jump list and toasts under: the installer's shortcut carries the same one (electron-builder.yml `appId`). */
 export const APP_USER_MODEL_ID = 'dev.landon.tempcode'
+
+/** Until acceptance, only an isolated, unpackaged preview can offer the layout switch. */
+const LAYOUT_SWITCH_RELEASED = false
+export function layoutSwitchAvailable(packaged: boolean, env: NodeJS.ProcessEnv): boolean {
+  return LAYOUT_SWITCH_RELEASED || (!packaged && !!env.TEMP_CODE_USER_DATA && env.TEMP_CODE_ONE_DOCKET_PROOF === '1')
+}

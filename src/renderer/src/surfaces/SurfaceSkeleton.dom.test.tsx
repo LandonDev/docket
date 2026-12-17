@@ -162,7 +162,7 @@ describe("SurfaceSkeleton", () => {
     expect(strip.querySelector("[data-skeleton-field]")!.className).toContain("h-8");
     expect(container.querySelectorAll("[data-skeleton-row]")).toHaveLength(0);
     // The window's fallback is that empty search.
-    expect(readFileSync(resolve(__dirname, "../App.tsx"), "utf8")).toContain('<SurfaceSkeleton kind="search" count={0} label="Loading search" />');
+    expect(readFileSync(resolve(__dirname, "../shell/AppShell.tsx"), "utf8")).toContain('<SurfaceSkeleton kind="search" count={0} label="Loading search" />');
   });
 
   it("rows with three lines draws Notes' cards: its time, its title, its first words", () => {

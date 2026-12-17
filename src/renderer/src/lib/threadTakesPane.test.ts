@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 /**
  * A thread or a new draft he opens takes the pane: a Work view over it (Tasks, Projects) leaves, whether the thread's
  * tab was open (activateTab clears the view) or closed (the history opener does), and each counts as his latest
- * choice (lib/workSwitch.ts `choose`). App.tsx has no unit harness of its own, so its source holds the rule.
+ * choice (lib/workSwitch.ts `choose`). shell/AppShell.tsx has no unit harness of its own, so its source holds the rule.
  */
-const app = readFileSync(join(__dirname, "..", "App.tsx"), "utf8");
+const app = readFileSync(join(__dirname, "..", "shell/AppShell.tsx"), "utf8");
 const body = (name: string): string => {
   const start = app.indexOf(`const ${name} = useCallback(`);
   expect(start, name).toBeGreaterThan(-1);
@@ -18,7 +18,7 @@ const body = (name: string): string => {
 describe("a thread or a draft he opens takes the pane", () => {
   it("the history opener clears the Work view once its open still holds, and claims his choice at the press", () => {
     const opener = body("onSelectHistorySession");
-    expect(opener).toContain("const mine = o.behind ? null : choose();");
+    expect(opener).toContain("const mine = o.behind ? null : o.choice ?? choose();");
     // The Work view and a page over the threads leave when the thread takes the pane, never at the press.
     expect(opener).toMatch(/if \(!o\.behind\) \{\s*openWorkView\(null\);\s*shell\.closeOverlays\(\);\s*\}\s*selectWorkspaceOfSession/);
     expect(opener.indexOf("shell.closeOverlays()")).toBeGreaterThan(opener.indexOf("await ensureOpenSession"));

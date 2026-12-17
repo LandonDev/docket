@@ -5,6 +5,8 @@ import { installEditorKeys } from "./lib/editorKeys";
 import { installHeldKeys } from "./lib/heldKeys";
 import { installScrollActivity } from "./lib/scrollActivity";
 import App from "./App";
+import { defineChunk } from "./lib/lazyChunk";
+import { bootChoice, restartClassic } from "./root/choice";
 import { ConfirmGate } from "./chrome/ConfirmGate";
 /* The toast stack rides its own chunk: sonner is not part of the first paint. */
 const Toaster = lazy(() => import("./components/ui/toaster").then((m) => ({ default: m.Toaster })));
@@ -161,10 +163,16 @@ function BootGate({ children }: { children: React.ReactNode }) {
 // release build renders the bare tree.
 const PROFILED = import.meta.env.DEV || import.meta.env.TEMP_CODE_PROFILE === "1";
 
+// The root boundary owns a failed import as well as a failed first render.
+const alternateLayout = bootChoice();
+const LaunchApp = alternateLayout
+  ? lazy(defineChunk("One Docket", () => import("./oneDocket/root/OneApp")).load)
+  : App;
+
 function Root() {
   const tree = (
     <BootGate>
-      <App />
+      <LaunchApp />
       <ConfirmGate />
       <Suspense fallback={null}>
         <Toaster />
@@ -217,11 +225,13 @@ void Promise.all([bootRead, runningVersion]).then(
       onCaughtError: (error) => reportRendererError("caught", error),
     }).render(
       <React.StrictMode>
-        <RootBoundary>
-          <MotionRoot>
-            <Root />
-          </MotionRoot>
-        </RootBoundary>
+        <Suspense fallback={null}>
+          <RootBoundary onFailure={dismissBootSplash} restartClassic={alternateLayout ? restartClassic : undefined}>
+            <MotionRoot>
+              <Root />
+            </MotionRoot>
+          </RootBoundary>
+        </Suspense>
       </React.StrictMode>,
     );
     warmRecentTabsAtBoot();

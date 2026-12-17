@@ -247,7 +247,7 @@ describe("a page over the board", () => {
   });
 
   it("App asks the stack again whenever a page opens or closes over the board", () => {
-    const app = readFileSync(resolve(__dirname, "../../App.tsx"), "utf8");
+    const app = readFileSync(resolve(__dirname, "../../shell/AppShell.tsx"), "utf8");
     // A page over the board parks the board (boardParked, b3609d213): the stack is asked again when that changes.
     expect(app).toMatch(/useLayoutEffect\(refreshToastAnchor, \[boardParked, workViewShown\]\)/);
   });

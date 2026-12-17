@@ -385,7 +385,7 @@ Read the file a task touches before changing that subject.
 - **Speed** — budgets D, H, G, L, P and Work’s B, `bun run perf`, soak, stamps, caches, sync hashes,
   `saveIndexRefresh`, rate pushes, board, /ui compression, database writes, `historyReadGate.ts`, reader pool.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
-- [One Docket](docs/agents/one-docket.md) is off during the rebuild. See `lib/oneDocketFence.test.ts` and the [524 pilot](docs/agents/one-docket-pilot.md).
+- [One Docket](docs/agents/one-docket.md) uses a restart switch, off in packages. Both roots share `shell/AppShell.tsx`. [524 pilot](docs/agents/one-docket-pilot.md).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.

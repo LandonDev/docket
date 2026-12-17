@@ -41,8 +41,8 @@ describe("dialogErrorWords", () => {
     expect(notSentWords(new Error("connection closed"))).toBe("Not sent: Its host is not connected. Try again once it is back.");
     expect(notSentWords(new Error("The server did not queue the message"), "The box")).toBe("Not sent: The server did not queue the message");
     expect(notSentWords(undefined)).toBe("Not sent");
-    // App.tsx's three catches (queue, steer, send) all take this form.
-    const app = readFileSync(resolve(__dirname, "../App.tsx"), "utf8");
+    // shell/AppShell.tsx's three catches (queue, steer, send) all take this form.
+    const app = readFileSync(resolve(__dirname, "../shell/AppShell.tsx"), "utf8");
     expect(app.match(/noteSystem\(sessionId, notSentWords\(error, /g)?.length).toBe(3);
     expect(app).not.toMatch(/adapter failed|could not steer the active turn|Could not queue the message/);
   });

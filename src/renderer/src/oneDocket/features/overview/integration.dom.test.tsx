@@ -146,7 +146,7 @@ it('uses the registered frame slots and live result and activity stores for an a
     workChats: vi.fn(),
     draft: vi.fn()
   }
-  render(<Frame actions={actions} backRef={{ current: null }} park={vi.fn()} navigationOpen={false} showNavigation={vi.fn()} />)
+  render(<Frame actions={actions} backRef={{ current: null }} park={vi.fn()} activityOpen={false} setActivityOpen={vi.fn()} />)
   const sidebar = await screen.findByLabelText('Workspace activity', {}, { timeout: 5000 })
   await screen.findByRole('navigation', { name: 'Open chats' }, { timeout: 4000 })
   await within(sidebar).findByText('Saved result')

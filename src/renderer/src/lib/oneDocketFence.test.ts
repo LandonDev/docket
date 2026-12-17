@@ -72,7 +72,13 @@ it("keeps the classic root's static graph clear of the other layout", () => {
   expect(hits.map(path => chainTo(graph, path))).toEqual([]);
 });
 
-it("ignores a saved opt-in until the new root is ready", () => {
+it("keeps the classic sidebar out of the alternate root and its shared shell", () => {
+  const graph = entryGraph(repo, "src/renderer/src/oneDocket/root/OneApp.tsx");
+  expect(graph.has("src/renderer/src/shell/AppShell.tsx")).toBe(true);
+  expect(graph.has("src/renderer/src/chrome/Sidebar.tsx")).toBe(false);
+});
+
+it("ignores a saved opt-in when the launch has no switch", () => {
   const getItem = vi.fn(() => "true");
   vi.stubGlobal("localStorage", { getItem });
   try {

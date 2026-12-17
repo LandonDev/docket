@@ -8,10 +8,14 @@ import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@renderer/componen
  * blank window. It says so in one line and offers the one way back.
  */
 export class RootBoundary extends Component<
-  { children: ReactNode; reload?: () => void },
-  { failed: boolean }
+  { children: ReactNode; reload?: () => void; onFailure?: () => void; restartClassic?: () => Promise<boolean> },
+  { failed: boolean; restartFailed: boolean }
 > {
-  state = { failed: false };
+  state = { failed: false, restartFailed: false };
+
+  componentDidCatch() {
+    this.props.onFailure?.();
+  }
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
@@ -19,17 +23,24 @@ export class RootBoundary extends Component<
 
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
+    const { restartClassic } = this.props;
     const reload = this.props.reload ?? (() => location.reload());
     return (
       <div role="alert" className="flex h-screen w-full flex-col bg-background">
         <Empty>
           <EmptyHeader>
-            <EmptyTitle>Something broke</EmptyTitle>
+            <EmptyTitle>
+              {this.state.restartFailed ? "Couldn’t restart. Try again." : restartClassic ? "One Docket couldn’t open." : "Something broke"}
+            </EmptyTitle>
           </EmptyHeader>
           <EmptyContent>
-            <Button onClick={reload}>
-              Reload window
-            </Button>
+            {restartClassic ? (
+              <Button onClick={async () => {
+                if (!await restartClassic()) this.setState({ restartFailed: true });
+              }}>
+                Restart in the old layout
+              </Button>
+            ) : <Button onClick={reload}>Reload window</Button>}
           </EmptyContent>
         </Empty>
       </div>

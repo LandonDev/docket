@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { layoutAvailable, runningLayout, nextLayout, restart, setNext, subscribeNext } from "../../root/choice";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ReadFailure } from "./parts/ReadFailure";
 import type { KeepAwakeStatusWire } from "@server/shared/contract-power";
 import { InboxProviderMark } from "../../chrome/InboxProviderMark";
@@ -70,6 +71,7 @@ export function GeneralPage() {
 
   return (
     <>
+      {layoutAvailable && <LayoutSetting />}
       <SettingSection of="general.promptTop">
         <SettingRow id="general.promptTop">
           <SettingSwitch
@@ -123,6 +125,39 @@ export function GeneralPage() {
 
       <LinearSection />
     </>
+  );
+}
+
+export function LayoutSetting() {
+  const next = useSyncExternalStore(subscribeNext, nextLayout);
+  const [error, setError] = useState<string>();
+  const pending = runningLayout() !== next;
+  return (
+    <SettingSection of="general.oneDocket">
+      <SettingRow
+        id="general.oneDocket"
+        wide
+        description={pending ? "Restart to apply" : "Show Work and Code workspaces across the top of the window."}
+        error={error}
+      >
+        {pending && (
+          <Button size="sm" variant="ghost" onClick={async () => {
+            if (!await restart()) setError("Couldn’t restart. Quit and reopen Docket.");
+          }}>
+            Restart
+          </Button>
+        )}
+        <SettingSwitch
+          label="One Docket"
+          on={next}
+          onChange={async (value) => {
+            const saved = setNext(value);
+            setError(saved ? undefined : "Couldn’t save the layout on this device.");
+            return saved;
+          }}
+        />
+      </SettingRow>
+    </SettingSection>
   );
 }
 

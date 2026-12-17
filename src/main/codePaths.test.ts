@@ -38,7 +38,7 @@ describe('paths under a code-only update', () => {
   it('every relaunch names its arguments from process.argv: with none, Electron copies a command line that may hold --tempcode-bundle-code', () => {
     const code = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
     const calls = files.flatMap((f) => [...code(f.text).matchAll(/app\.relaunch\((.{0,60})/g)].map((m) => ({ file: f.name, after: m[1] })))
-    expect(calls.map((c) => c.file).sort()).toEqual(['boot.ts', 'copyChoiceBoot.ts', 'copyChoiceBoot.ts', 'update.ts', 'update.ts'])
+    expect(calls.map((c) => c.file).sort()).toEqual(['boot.ts', 'copyChoiceBoot.ts', 'copyChoiceBoot.ts', 'update.ts', 'update.ts', 'update.ts', 'windows.ts'])
     for (const call of calls) expect(call.after, `${call.file}: app.relaunch(${call.after}`).toMatch(/^\{ args: \[?(\.\.\.)?process\.argv\.slice\(1\)/)
   })
 

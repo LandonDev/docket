@@ -123,6 +123,8 @@ export const webApi: Api = {
   },
   win: {
     slot: "web",
+    layoutLaunch: null,
+    restart: async () => false,
     minimize: done,
     fullScreen: () => Promise.resolve(false),
     onFullScreen: () => noop,

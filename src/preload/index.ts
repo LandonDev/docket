@@ -193,6 +193,9 @@ const api = {
   },
 
   win: {
+    /** Shared with every other window of this launch, absent while layout choice is disabled. */
+    layoutLaunch: process.argv.find((a) => a.startsWith('--tc-layout-launch='))?.slice('--tc-layout-launch='.length) ?? null,
+    restart: (): Promise<boolean> => ipcRenderer.invoke('app:restart'),
     /** This window's slot: names its bounds and its workspace snapshot. */
     slot: process.argv.find((a) => a.startsWith('--tc-window-slot='))?.slice(17) ?? 'main',
     minimize: (): Promise<void> => ipcRenderer.invoke('window:minimize'),

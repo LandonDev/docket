@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { channels, resolve, themes } from '../renderer/src/lib/colourMath'
-import { APP_USER_MODEL_ID, BACKING, CAPTION_HEIGHT, captionInk, captionOverlay, frameOptions, isDarkColor, localUserData, readAppearance, SYMBOL, takeAppearance, withPlace } from './windowFrame'
+import { APP_USER_MODEL_ID, BACKING, CAPTION_HEIGHT, captionInk, captionOverlay, frameOptions, isDarkColor, layoutSwitchAvailable, localUserData, readAppearance, SYMBOL, takeAppearance, withPlace } from './windowFrame'
 
 /** A token of index.css in one theme, as the plain `#rrggbb` main can hand to Electron. */
 const app = themes(readFileSync(join(__dirname, '../renderer/src/index.css'), 'utf8'))
@@ -123,4 +123,12 @@ describe('where the data lives', () => {
   it("the app's id on Windows is the installer's (electron-builder.yml appId), so toasts find the shortcut", () => {
     expect(APP_USER_MODEL_ID).toBe('dev.landon.tempcode')
   })
+})
+
+it('keeps the layout choice out of a package, even with the proof flag', () => {
+  const env = { TEMP_CODE_USER_DATA: '/tmp/scratch', TEMP_CODE_ONE_DOCKET_PROOF: '1' }
+  expect(layoutSwitchAvailable(true, env)).toBe(false)
+  expect(layoutSwitchAvailable(false, {})).toBe(false)
+  expect(layoutSwitchAvailable(false, { TEMP_CODE_ONE_DOCKET_PROOF: '1' })).toBe(false)
+  expect(layoutSwitchAvailable(false, env)).toBe(true)
 })

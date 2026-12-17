@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 /** Every door that can move the window to a place of the other kind lands its whole commit in one picture
  *  (`changePlace`, lib/placeScheme.ts): the theme and the place change together, never a frame of either alone. */
 describe("the doors to a place", () => {
-  const app = readFileSync(join(__dirname, "../App.tsx"), "utf8");
+  const app = readFileSync(join(__dirname, "../shell/AppShell.tsx"), "utf8");
   const body = (name: string): string => {
     const start = app.indexOf(`const ${name} = useCallback(`);
     expect(start, name).toBeGreaterThan(-1);
@@ -48,7 +48,7 @@ describe("the doors to a place", () => {
 
 /** M4: the first frame never waits on a host for a thread the rail already knows. */
 describe("a landing's first frame", () => {
-  const app = readFileSync(join(__dirname, "../App.tsx"), "utf8");
+  const app = readFileSync(join(__dirname, "../shell/AppShell.tsx"), "utf8");
   const body = (name: string): string => {
     const start = app.indexOf(`const ${name} = useCallback(`);
     return app.slice(start, app.indexOf("\n  );\n", start));

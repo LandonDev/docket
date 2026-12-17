@@ -68,7 +68,7 @@ export function canEscape(event: KeyboardEvent) {
   );
 }
 
-export default function Frame({ actions, park, railRef, backRef, nativeOverlay, navigationOpen, showNavigation }: FrameProps) {
+export default function Frame({ actions, park, railRef, backRef, nativeOverlay, activityOpen, setActivityOpen }: FrameProps) {
   const { slots, catalogSnapshot: catalog, activitySnapshot: activity, ...providers } = useFeatures();
   const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, places, index } = usePlaces(catalog);
   const child = useShownSubagent(route.kind === "thread" ? route.thread.sessionId : null);
@@ -210,7 +210,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
 
   // Keep the same cover through an Overview to Activity switch. Even a synchronous
   // reveal between those screens could mark the hidden pane read on the host.
-  const covered = overview || navigationOpen;
+  const covered = overview || activityOpen;
   useLayoutEffect(() => {
     if (!covered) return;
     return coverFrame(() => {
@@ -218,10 +218,10 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
       cancelLookup();
       clearFailure();
       showOverview(false);
-      showNavigation(false);
+      setActivityOpen(false);
       preview(null);
     });
-  }, [covered, showNavigation]);
+  }, [covered, setActivityOpen]);
   useLayoutEffect(() => {
     park(overview);
     if (overview) {
@@ -247,20 +247,20 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     showOverview(false);
     preview(null);
     remember((id) => (id === displayedKey ? id : null));
-    showNavigation(false);
+    setActivityOpen(false);
     clearFailure();
-  }, [visitLocation, nativeOverlay, showNavigation]);
+  }, [visitLocation, nativeOverlay, setActivityOpen]);
   useEffect(() => {
     const wide = window.matchMedia?.("(min-width: 761px)");
     const resize = () => {
-      if (wide?.matches) showNavigation(false);
+      if (wide?.matches) setActivityOpen(false);
     };
     wide?.addEventListener?.("change", resize);
     return () => {
       wide?.removeEventListener?.("change", resize);
-      showNavigation(false);
+      setActivityOpen(false);
     };
-  }, [showNavigation]);
+  }, [setActivityOpen]);
 
   function stopOpening() {
     if (lookup.current !== null && stillChosen(lookup.current, null, "")) {
@@ -301,7 +301,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     };
     window.addEventListener("keydown", escape);
     return () => {
-      // A switch-off retires only this frame’s pending navigation.
+      // Only retire this frame’s pending navigation.
       if ((transition.current && transition.current === placeState.pending) ||
           (lookup.current !== null && stillChosen(lookup.current, null, ""))) choose();
       lookup.current = null;
@@ -342,7 +342,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     }
     preview(null);
     if (next.kind === "overview") {
-      showNavigation(false);
+      setActivityOpen(false);
       if (!overview && !returnTo) {
         caller.current = { ...overviewCaller(displayed), location: visitLocation };
         keepFallback(!slots.overview || !activity);
@@ -381,7 +381,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
         if (overview || returnTo) bringThreadForward(id);
         if (!placeState.pending || (route.kind === "thread" && route.thread.sessionId === id)) {
           cancelLookup();
-          showNavigation(false);
+          setActivityOpen(false);
           showOverview(false);
         }
       },
@@ -398,7 +398,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     // A different theme takes its old picture before committing the new pane.
     // Keep the old pane covered until the native location effect sees that commit.
     if (!placeState.pending && lookup.current === null) {
-      showNavigation(false);
+      setActivityOpen(false);
       showOverview(false);
     }
     const result = (mode === "push" && overview) || (mode === "replace" && returnTo);
@@ -415,7 +415,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
       transition.current = null;
       pending.current = null;
     } else if (failure) dismissFailure();
-    else if (navigationOpen) showNavigation(false);
+    else if (activityOpen) setActivityOpen(false);
     else if (previewed) closePreview();
     else if (overview) {
       const origin = caller.current;
@@ -571,9 +571,9 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
             <Button
               size="sm"
               variant="ghost"
-              className="one-compact"
+              className={target && route.kind !== "utility" ? "one-compact" : "hidden"}
               aria-label="Activity"
-              aria-pressed={navigationOpen}
+              aria-pressed={activityOpen}
               onClick={() => {
                 choose();
                 cancelLookup();
@@ -581,7 +581,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
                 pending.current = null;
                 preview(null);
                 showOverview(false);
-                showNavigation(!navigationOpen);
+                setActivityOpen(!activityOpen);
               }}
             >
               <PanelLeft />
@@ -645,7 +645,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
               onClick={() => {
                 showOverview(false);
                 remember(null);
-                showNavigation(false);
+                setActivityOpen(false);
                 choose();
                 cancelLookup();
                 clearFailure();
@@ -685,7 +685,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
           </div>
         )}
       </div>
-      {!overview && route.kind !== "utility" && <div className="one-side col-start-1 row-start-2 row-end-4 min-h-0">{slot("sidebar")}</div>}
+      {!overview && route.kind !== "utility" && <div data-open={activityOpen || undefined} className="one-side col-start-1 row-start-2 row-end-4 min-h-0">{slot("sidebar")}</div>}
       {!overview && route.kind === "thread" && (
         <div className="col-start-2 row-start-3 flex min-w-0">
           {slot("footer")}

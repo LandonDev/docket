@@ -30,6 +30,7 @@ export const BOOT_CHANNELS: ReadonlySet<string> = new Set([
   'window:close-subscribe',
   'app:quit-subscribe',
   'window:persisted',
+  'app:restart',
   'app:confirm-quit',
   'app:quit-declined',
   'window:hide',

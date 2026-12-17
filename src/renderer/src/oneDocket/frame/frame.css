@@ -9,18 +9,19 @@
 .one-window .app-shell :is([data-traffic-lights], [data-caption-space], [data-window-controls]) {
   display: none;
 }
-.one-window [data-overview] [data-native-navigation],
-.one-window > .one-side:not(:empty) ~ .app-shell [data-native-navigation] {
-  display: none;
+.one-window > .app-shell[data-parked] {
+  content-visibility: hidden;
 }
 .one-window .one-compact {
   display: none;
 }
+/* The upper bar owns navigation. Pages keep their Back button. */
+.one-window [data-rail-nav] button[aria-label="Workspaces"],
+.one-window .body-glass header button[aria-label="Sidebar"] {
+  display: none;
+}
 @media (max-width: 760px) {
-  /* Activity owns the compact rail. Keep Back and Forward in the native bar. */
-  .one-window [data-rail-nav] > span,
-  .one-window [data-rail-nav] button[aria-label="Workspaces"],
-  .one-window .body-glass header button[aria-label="Sidebar"] {
+  .one-window [data-rail-nav] > span {
     display: none;
   }
   .one-window > .row-start-1:has(button[aria-label="Back to Overview"]) ~ .app-shell [data-rail-nav] button[aria-label="Back"] {
@@ -61,29 +62,10 @@
     padding-inline: 4px;
     gap: 4px;
   }
-  .one-window .app-shell:not([data-navigation]) [data-native-navigation],
-  .one-window > .one-side:has(~ .app-shell:not([data-navigation])) {
+  .one-window > .one-side:not([data-open]) {
     display: none;
   }
-  .one-window .app-shell[data-navigation] [data-native-navigation] {
-    position: absolute;
-    inset: 0;
-    overflow: auto;
-    background: var(--sidebar);
-    z-index: 10;
-  }
-  .one-window [data-native-navigation] > div:only-child:has(.sidebar-glass),
-  .one-window [data-native-navigation] .sidebar-glass {
-    width: 100%;
-    flex: 1;
-  }
-  .one-window > .row-start-1:has(~ .app-shell [data-native-navigation].hidden):not(:has(~ .one-side:not(:empty))) .one-compact {
-    display: none;
-  }
-  .one-window .app-shell[data-navigation] > [data-native-navigation]:not(.hidden) ~ .body-glass {
-    visibility: hidden;
-  }
-  .one-window > .one-side:not(:empty):has(~ .app-shell[data-navigation]) {
+  .one-window > .one-side[data-open] {
     grid-column: 1 / -1;
     z-index: 10;
     background: var(--sidebar);
@@ -192,12 +174,11 @@
     display: none;
   }
 }
-/* The pane and the frame are siblings so enabling the frame never remounts a draft. */
+/* Read the top row, activity, pane and footer in visual order. */
 .one-window {
   reading-flow: grid-rows;
 }
-/* Native pages use besideRail to remove Back and Sidebar too. The empty
-   caption spacer alone belongs to the upper title bar. */
+/* The upper title bar owns the Mac caption spacer. */
 .one-window .app-shell [data-tauri-drag-region="deep"] > div[class~="w-[78px]"].shrink-0:first-child:empty {
   display: none;
 }
@@ -237,7 +218,6 @@
   :is(.one-manager, .page-directory, .od-chat-picker) :is(button, input, [role=combobox]) {
     min-height: 44px;
   }
-  .one-window .local-activity .local-foot,
   .one-window [data-away-history] > header {
     height: calc(44px + 1px);
   }

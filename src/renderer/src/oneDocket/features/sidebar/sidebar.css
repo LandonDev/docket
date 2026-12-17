@@ -111,14 +111,6 @@
   width: 14px;
   height: 14px;
 }
-.local-activity[data-native] {
-  width: 40px;
-}
-@media (width > 760px) {
-  .one-window > .one-side:has(.local-activity[data-native]) ~ .app-shell [data-native-navigation]:not(.hidden) {
-    display: flex;
-  }
-}
 @media (max-width: 760px) {
   .local-activity {
     width: 100%;
@@ -127,32 +119,6 @@
   .local-activity .local-toggle {
     min-height: 44px;
   }
-  .one-window > .one-side:has(.local-activity[data-native]) {
-    width: 40px;
-  }
-  .one-window > .one-side:has(.local-activity[data-native]) ~ .app-shell[data-navigation] [data-native-navigation] {
-    left: 40px;
-  }
-  .one-window > .one-side:has(.local-activity[data-native]) ~ .app-shell[data-navigation] [data-native-navigation]:not(.hidden) {
-    display: flex;
-  }
-}
-
-.local-activity .local-foot {
-  flex: none;
-  margin-top: auto;
-  height: calc(36px + 1px);
-  padding-inline: 16px;
-  border-radius: 0;
-  border-top: 1px solid var(--border);
-}
-.local-foot > svg {
-  width: 16px;
-  height: 16px;
-}
-.local-activity[data-native] .local-foot {
-  justify-content: center;
-  padding-inline: 0;
 }
 .local-activity .local-entry ~ .local-toggle {
   padding-left: 32px;

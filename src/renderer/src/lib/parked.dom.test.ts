@@ -28,7 +28,7 @@ describe("a parked place", () => {
   });
 
   it("is how App parks every tab, the one under a Work view included, and the board under a page: a mark and a class, no inert or aria-hidden", () => {
-    const app = readFileSync(join(__dirname, "../App.tsx"), "utf8");
+    const app = readFileSync(join(__dirname, "../shell/AppShell.tsx"), "utf8");
     expect(app).toContain("data-parked={tab.id !== shownTabId || workViewShown || undefined}");
     expect(app).toContain('className={`${tab.id !== shownTabId || workViewShown ? "tab-parked " : ""}absolute inset-0 flex h-full min-h-0 flex-col`}');
     // Parked by CSS alone under a Work view: its panes stay live, so coming back re-renders nothing it missed

@@ -175,7 +175,7 @@ it("uses one section per result and drops read or removed rows", () => {
   expect(scope(route, undefined, snap, results, { Done: 200 }, 0)?.groups.get("Review later")).toHaveLength(1);
   expect(scope(route, undefined, { ...snap, rows: [] }, results, {}, 0)?.groups.get("Review later")).toHaveLength(0);
 });
-it("stops interest while the compact drawer is hidden and restores it after native navigation", () => {
+it("stops interest while the compact drawer is hidden and offers no native sidebar", () => {
   let resize: (width: number) => void = () => {};
   vi.stubGlobal(
     "ResizeObserver",
@@ -192,12 +192,8 @@ it("stops interest while the compact drawer is hidden and restores it after nati
   const thread = row("Focus");
   const { ports, interest } = setup([thread]);
   render(<Sidebar ports={ports} />);
-  expect(screen.getByLabelText("Show native sidebar").closest(".local-foot")).toBeTruthy();
+  expect(screen.queryByLabelText("Show native sidebar")).toBeNull();
   act(() => resize(320));
-  expect(interest).toHaveBeenLastCalledWith([thread.ref]);
-  fireEvent.click(screen.getByLabelText("Show native sidebar"));
-  expect(interest).toHaveBeenLastCalledWith([]);
-  fireEvent.click(screen.getByLabelText("Show activity"));
   expect(interest).toHaveBeenLastCalledWith([thread.ref]);
   act(() => resize(0));
   expect(interest).toHaveBeenLastCalledWith([]);

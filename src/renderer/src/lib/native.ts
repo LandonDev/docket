@@ -525,6 +525,15 @@ export function listen<T = unknown>(
 
 // ── Window ─────────────────────────────────────────────────────────────────
 
+/** Absent on the web and when this launch holds the layout switch off. */
+export function layoutLaunch(): string | null {
+  return typeof window === "undefined" ? null : api()?.win?.layoutLaunch ?? null;
+}
+
+export function restartApp(): Promise<boolean> {
+  return api().win.restart();
+}
+
 /** The slot this window lives in; its workspace snapshot is keyed by it. */
 export function windowSlot(): string {
   return api().win.slot;

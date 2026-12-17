@@ -1,0 +1,72 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { leaveParked } from "../../lib/parked";
+import { openWorkView } from "../../lib/workSwitch";
+import { AppShell, ShellBody, type ShellParts } from "../../shell/AppShell";
+import { settingsChunk } from "../../surfaces/chunks";
+import { shell, useShell } from "../../stores/shell";
+import Frame from "../frame/Frame";
+
+const SettingsNav = settingsChunk.surface("SettingsNav");
+
+function SettingsColumn() {
+  const section = useShell((s) => s.settingsSection);
+  return (
+    <div className="col-start-1 row-start-2 row-end-4 flex min-h-0 w-[clamp(172px,33vw,288px)] flex-col border-r border-border bg-sidebar pt-2 text-[13px]">
+      <SettingsNav section={section} onSelect={shell.selectSettingsSection} onClose={shell.closeSettings} />
+    </div>
+  );
+}
+
+export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
+  const backRef = useRef<(() => boolean) | null>(null);
+  const [overview, park] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const settingsOpen = useShell((s) => s.settingsOpen);
+  const covered = overview || activityOpen;
+  useLayoutEffect(leaveParked, [covered]);
+  return (
+    <div className="one-window grid h-full min-h-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-background text-foreground">
+      <Frame
+        actions={{
+          restore: (id, cwd, _choice, behind) => behind
+            ? rail.onSelectSession(id, undefined, { behind })
+            : rail.openLanding(id, cwd),
+          thread: (id, seq, choice) => rail.onSelectSession(id, seq, { choice }),
+          draft: rail.openDraft,
+          chats: () => {
+            shell.closeOverlays();
+            openWorkView(null);
+            rail.onOpenChats();
+          },
+          workChats: rail.onOpenWorkChats,
+          back: rail.onGoBack,
+          newThread: rail.onNew,
+          activateTab: rail.activateTab,
+        }}
+        nativeOverlay={overlays.open}
+        backRef={backRef}
+        park={park}
+        activityOpen={activityOpen}
+        setActivityOpen={setActivityOpen}
+      />
+      {settingsOpen && !covered && <SettingsColumn />}
+      <div
+        data-parked={covered || undefined}
+        className="app-shell relative col-start-2 row-start-2 flex h-full min-h-0 min-w-0 bg-background text-foreground"
+      >
+        <ShellBody
+          titleBar={{
+            ...titleBar,
+            onGoBack: () => { if (!backRef.current?.()) rail.onGoBack(); },
+          }}
+          panes={panes}
+          overlays={overlays}
+        />
+      </div>
+    </div>
+  );
+}
+
+export default function OneApp() {
+  return <AppShell Layout={OneLayout} />;
+}

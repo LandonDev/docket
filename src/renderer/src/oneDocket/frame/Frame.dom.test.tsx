@@ -42,7 +42,7 @@ const actions = {
   newThread: vi.fn(),
   draft: vi.fn(),
 };
-const props = { actions, backRef: { current: null }, navigationOpen: false, showNavigation: vi.fn(), park: vi.fn() };
+const props = { actions, backRef: { current: null }, activityOpen: false, setActivityOpen: vi.fn(), park: vi.fn() };
 const online = { ...IDLE_STATUS, transport: "open" as const, fresh: true, lastHello: { ...HELLO, environmentId: "box" } };
 const thread = { host: "box", sessionId: "linked" };
 
@@ -511,7 +511,7 @@ it("does not signal an uncovered frame between Overview and Activity", async () 
   const off = onCoverChange(() => transitions.push(frameCovered()));
   const frame = render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
-  frame.rerender(<Frame {...props} navigationOpen />);
+  frame.rerender(<Frame {...props} activityOpen />);
   fireEvent.click(screen.getByRole("button", { name: "Activity" }));
   expect(transitions).toEqual([true]);
   frame.unmount();
@@ -688,7 +688,7 @@ it("cancels a retry when compact Activity takes over", () => {
   expect(screen.queryByRole("alert")).toBeNull();
   vi.mocked(registry.statusOf).mockReturnValue(online);
   vi.mocked(registry.statuses).mockReturnValue(new Map([["box", online]]));
-  frame.rerender(<Frame {...props} navigationOpen />);
+  frame.rerender(<Frame {...props} activityOpen />);
   expect(actions.thread).not.toHaveBeenCalled();
 });
 
@@ -848,8 +848,8 @@ it("keeps Activity in front when Escape cancels a delayed page change", () => {
       run();
     };
   });
-  render(<Frame {...props} navigationOpen />);
-  props.showNavigation.mockClear();
+  render(<Frame {...props} activityOpen />);
+  props.setActivityOpen.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
   expect(placeState.pending).toBeTruthy();
   fireEvent.keyDown(window, { key: "Escape" });
@@ -857,7 +857,7 @@ it("keeps Activity in front when Escape cancels a delayed page change", () => {
     placeState.pending?.();
   });
   expect(workViewNow()).toBeNull();
-  expect(props.showNavigation).not.toHaveBeenCalled();
+  expect(props.setActivityOpen).not.toHaveBeenCalled();
 });
 
 it("retries a cached local workspace after hello gives its link a permanent host id", () => {

@@ -111,7 +111,7 @@ async function setup(count: number, draft = false, names: string[] = []) {
     draft: vi.fn(),
   };
   const view = render(
-    <Frame actions={actions} backRef={{ current: null }} park={vi.fn()} navigationOpen={false} showNavigation={vi.fn()} />,
+    <Frame actions={actions} backRef={{ current: null }} park={vi.fn()} activityOpen={false} setActivityOpen={vi.fn()} />,
   );
   await screen.findByRole("navigation", { name: "Open chats" }, { timeout: 4000 });
   return { view, actions, tabs };

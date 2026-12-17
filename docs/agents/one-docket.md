@@ -1,12 +1,35 @@
 # One Docket on desktop
 
-Every launch opens the classic app. Settings hides the switch. The app ignores a saved opt-in and leaves it intact.
+Packaged builds open the classic app and leave a saved opt-in alone.
+To try the switch, run an unpackaged preview with its own
+`TEMP_CODE_USER_DATA`, `TEMP_CODE_ALIAX_DATA_DIR` and
+`TEMP_CODE_ONE_DOCKET_PROOF=1`. Keep the hub and APNS variables out of
+that process. The web app has no switch. Keep `LAYOUT_SWITCH_RELEASED` in
+`src/main/windowFrame.ts` false until acceptance.
 
-Under `src/renderer/src`, `root/choice.ts` returns false until launch can
-choose between two roots. Keep the old root (`App.tsx`) independent of
-`oneDocket/`. Only `main.tsx` and `root/choice.ts` may reach that folder
-or name the preference outside it. Run `lib/oneDocketFence.test.ts` to
-check imports and the old root's static dependencies.
+In Settings → General → Window, change **One Docket**. The row says
+**Restart to apply**. Undo the change or press **Restart**. The usual quit
+check lets the window save its work. A new window or a reload keeps this
+launch’s layout. Only a restart applies the change.
+
+`src/main/windows.ts` gives every window of an eligible launch one id
+through preload. Under `src/renderer/src`, `root/choice.ts` stamps the
+running and pending values in localStorage. Only `main.tsx` picks a root.
+It loads `oneDocket/root/OneApp.tsx` through `defineChunk` only when
+selected. If that import or the root render fails, **Restart in the old
+layout** saves the off choice and requests a normal relaunch.
+
+Both roots use `shell/AppShell.tsx`. The shell passes rail actions,
+title bar props, panes and overlays to the layout. Only `App.tsx` mounts
+the classic Sidebar. OneLayout supplies its own frame and calls the same
+handlers. Both layouts keep the thread title bar and its controls. During
+Settings, OneLayout mounts the same SettingsNav list in its side column.
+Its activity column has no native sidebar fallback. Workspace
+routes and Chats lists still need the next slices.
+
+Keep shared code independent of `oneDocket/`. Only `main.tsx` and
+`root/choice.ts` may reach that folder or name the preference outside it.
+Run `lib/oneDocketFence.test.ts` to check both roots’ static dependencies.
 
 Search helpers live in `lib/search/`. The classic app keeps its own search
 filters and Work picker. `lib/paneCover.ts` tells read tracking and commands

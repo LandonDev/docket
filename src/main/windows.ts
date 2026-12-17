@@ -18,7 +18,7 @@ import { soakWindow } from './soakWindow'
 import { bootMark } from './server/boot'
 import { outFile } from './server/appRoot'
 import { windowsGate } from './windowGate'
-import { CAPTION_HEIGHT, captionInk, frameOptions, isDarkColor, BACKING, readAppearance, withPlace, type WindowAppearance, takeAppearance } from './windowFrame'
+import { CAPTION_HEIGHT, captionInk, frameOptions, isDarkColor, layoutSwitchAvailable, BACKING, readAppearance, withPlace, type WindowAppearance, takeAppearance } from './windowFrame'
 
 /**
  * The window registry. Every window has a *slot*: a stable id that names
@@ -41,6 +41,8 @@ import { CAPTION_HEIGHT, captionInk, frameOptions, isDarkColor, BACKING, readApp
 const MIN_WIDTH = 800
 const MIN_HEIGHT = 520
 export const MAIN_SLOT = 'main'
+// A single id for every window and reload of this process.
+const layoutLaunch = layoutSwitchAvailable(app.isPackaged, process.env) ? randomUUID() : null
 const CASCADE = 24
 const PERSIST_TIMEOUT_MS = 2_000
 
@@ -250,7 +252,7 @@ export function createWindow(opts: { slot?: string; from?: number } = {}): Brows
       sandbox: false,
       // The soak's window keeps its timers and paint behind other windows (soakWindow.ts).
       backgroundThrottling: !soakWindow(),
-      additionalArguments: [`--tc-window-slot=${slot}`],
+      additionalArguments: [`--tc-window-slot=${slot}`, ...(layoutLaunch ? [`--tc-layout-launch=${layoutLaunch}`] : [])],
       // A live Office file's guest (officeLive.ts): the fence refuses every attach its page holds no ticket for.
       webviewTag: true
     }
@@ -546,6 +548,18 @@ export function registerWindows(hooks: { dropSnapshot?: (slot: string) => void; 
   })
   ipcMain.on('window:persisted', (e: IpcMainEvent) => {
     persistWaiters.get(e.sender.id)?.()
+  })
+  ipcMain.handle('app:restart', async (e) => {
+    const { noteLeaving } = await import('./keeper')
+    if (!windows.has(e.sender.id) || !layoutLaunch || gate.armed() || gate.isQuitting()) return false
+    // The normal quit path persists all windows. A declined quit disarms the restart.
+    armQuit(() => {
+      noteLeaving('relaunch')
+      app.relaunch({ args: process.argv.slice(1) })
+      app.quit()
+    }, () => {})
+    e.sender.send('app:quit-requested')
+    return true
   })
   ipcMain.handle('app:confirm-quit', (e) => confirmQuit(e.sender.id))
   ipcMain.on('app:quit-declined', () => gate.decline())

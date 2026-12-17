@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronRight, PanelLeft } from "../../../chrome/icons";
+import { ChevronRight } from "../../../chrome/icons";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
 import { useRowKeys } from "../useRowKeys";
 import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
@@ -55,7 +55,6 @@ function List({
   ports: FramePorts;
   selected?: string;
 }) {
-  const [native, setNative] = useState(false);
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
   const term = query.trim().toLowerCase();
@@ -154,13 +153,12 @@ function List({
     );
   }
   const interest = ports.interest;
-  const ids = JSON.stringify(!native && visible ? refs : []);
+  const ids = JSON.stringify(visible ? refs : []);
   useEffect(() => interest(JSON.parse(ids)), [interest, ids]);
   return (
-    <aside ref={container} className="local-activity" data-native={native || undefined} aria-label="Workspace activity">
-      {!native && (
-        <div ref={edges} {...keys} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", OVERFLOW_FADE_Y_EDGE)}>
-          <div className="p-2">
+    <aside ref={container} className="local-activity" aria-label="Workspace activity">
+      <div ref={edges} {...keys} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", OVERFLOW_FADE_Y_EDGE)}>
+        <div className="p-2">
           {searchable && (
             <Input
               className="mb-2"
@@ -177,17 +175,8 @@ function List({
           {sections.length ? sections : (
             <p className="p-2 text-muted-foreground">{term ? "No matching threads" : "No activity in this workspace"}</p>
           )}
-          </div>
         </div>
-      )}
-      <ItemButton
-        className="local-toggle local-foot"
-        onClick={() => setNative(!native)}
-        aria-label={native ? "Show activity" : "Show native sidebar"}
-      >
-        <PanelLeft />
-        {!native && "Sidebar"}
-      </ItemButton>
+      </div>
     </aside>
   );
 }
