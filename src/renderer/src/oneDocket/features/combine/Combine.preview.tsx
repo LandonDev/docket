@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import type { WorkspaceLink } from "@shared/contract-work-links";
-import { Toaster } from "../../../components/ui/toaster";
-import { showAdded } from "./useWorkspaceLinks";
+import { loadToast, Toaster } from "../../../components/ui/toaster";
+import { removeFailed, showAdded } from "./useWorkspaceLinks";
 import { Button } from "../../../components/ui/button";
-import { workspaceIdentity, type GroupInput } from "../../identity";
+import { codeForLink, workspaceIdentity, type GroupInput } from "../../identity";
 import { AddDialog } from "./AddDialog";
 import { AddToJobItem, CodeSection, type WorkspaceLinks } from "./index";
 
@@ -25,19 +25,23 @@ const site: WorkspaceLink = {
   id: "site", workHost: "box", workWorkspaceId: "campus", workName: "Campus", workSector: "campus",
   codeHost: "box", codeWorkspaceId: "site", codeName: "Site", codeLinkId: "wl_site", madeAt: 1,
 };
+const copy = { ...site, id: "old", codeHost: "local", codeWorkspaceId: "copy", codeLinkId: null, madeAt: 0 };
 const docs = { ...site, id: "docs", codeWorkspaceId: "docs", codeName: "Docs", codeLinkId: null, madeAt: 2 };
 const long = "Community outreach and student services website for the university extension program";
 const jobKey = "job:campus";
 const codeKey = "code:wl_site";
 
 type Scene = "loading" | "offline" | "failed" | "list" | "confirm" | "empty" | "controls"
-  | "linked" | "remove" | "removeError" | "toast" | "menu" | "longRow" | "longTitle" | "error" | "sectionLoading";
+  | "partial" | "undoRemaining" | "linked" | "remove" | "removeError" | "toast" | "menu" | "longRow" | "longTitle" | "error" | "sectionLoading";
 
 export function CombinePreview({ side = "job", scene = "list" }: { side?: "job" | "code"; scene?: Scene }) {
   const [ready, setReady] = useState(false);
   const [closed, setClosed] = useState(false);
-  const [links, setLinks] = useState<WorkspaceLink[]>(() =>
-    ["linked", "remove", "removeError", "longRow", "toast"].includes(scene) ? [site, docs] : []);
+  const toastScene = scene === "toast" || scene === "undoRemaining";
+  const [links, setLinks] = useState<WorkspaceLink[]>(() => {
+    if (scene === "partial" || scene === "undoRemaining" || scene === "remove") return [copy, site, docs];
+    return ["linked", "removeError", "longRow", "toast"].includes(scene) ? [site, docs] : [];
+  });
   const [css, setCss] = useState("");
   const identity = workspaceIdentity({
     ...input, links,
@@ -59,17 +63,26 @@ export function CombinePreview({ side = "job", scene = "list" }: { side?: "job" 
     add: async () => {
       if (scene === "error") throw new Error("Access changed. Check the project and try again.");
     },
-    remove: async (_, row) => {
+    remove: async ({ code }) => {
       if (scene === "removeError") throw new Error("Access changed. Check the project and try again.");
-      setLinks((rows) => rows.filter((item) => item.id !== row.id));
+      if (scene === "partial" && code.key === codeKey && links.includes(copy)) {
+        setLinks([site, docs]);
+        throw new Error(removeFailed);
+      }
+      setLinks((rows) => rows.filter((item) => codeForLink(identity, item)?.key !== code.key));
     },
   };
   useEffect(() => {
-    if (scene !== "toast") return;
+    if (!toastScene) return;
     const job = identity.groups.get(jobKey);
     const code = identity.groups.get(codeKey);
     if (job?.kind === "job" && code?.kind === "code") {
-      showAdded(job, code, async () => setLinks([docs]));
+      showAdded(job, code, async () => {
+        if (scene === "toast") return setLinks([docs]);
+        setLinks([copy, docs]);
+        const toast = await loadToast();
+        toast(`${code.label} is still in ${job.label}.`);
+      });
     }
     // Static previews need the stylesheet Sonner inserts into the document head.
     const timer = setTimeout(() => setCss([...document.head.querySelectorAll("style")]
@@ -96,7 +109,7 @@ export function CombinePreview({ side = "job", scene = "list" }: { side?: "job" 
         <AddDialog model={model} onAdded={close} from={from} onClose={close}
           initialChoice={scene === "confirm" || scene === "error" ? side === "job" ? codeKey : jobKey : undefined} />
       )}
-      {scene === "toast" && <><style>{css}</style><Toaster /></>}
+      {toastScene && <><style>{css}</style><Toaster /></>}
     </div>
   );
 }

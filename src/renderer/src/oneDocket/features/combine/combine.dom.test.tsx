@@ -217,25 +217,76 @@ it("undoes the saved grant even when another row now leads its repo group", asyn
   await reply(box, [oldCopy], false);
   expect(tabs()).toBe("job:campus");
   expect(toast.error).not.toHaveBeenCalled();
+  expect(toast).toHaveBeenLastCalledWith("Site is still in Campus.");
   expect(box.requests).toEqual([]);
 });
 
-it("removes the exact row selected before a second row appeared", async () => {
+async function removeOldCopy(box: FakeTransport, remaining: WorkspaceLink[]) {
+  expect(box.pendingMethods()).toEqual(["work.links.set"]);
+  const request = box.requests.shift()!;
+  expect(request.params).toEqual({
+    workWorkspaceId: "campus", linked: false, code: { host: "env_mac", workspaceId: "copy", linkId: null, name: "Site" },
+  });
+  await act(async () => request.resolve({ links: remaining }));
+}
+
+it("removes every pair for the repo at confirmation, one at a time", async () => {
   const box = connect("box");
   render(<Window />);
   await reply(box, [oldCopy]);
   click("Remove Site");
-  act(() => box.deliver({ push: "work.links", links: [grant, oldCopy] }));
+  act(() => box.deliver({ push: "work.links", links: [oldCopy, grant] }));
   click("Remove");
-  const request = box.requests.shift()!;
-  expect(request).toMatchObject({
-    method: "work.links.set",
-    params: { workWorkspaceId: "campus", linked: false, code: { host: "env_mac", workspaceId: "copy", linkId: null } },
-  });
-  await act(async () => request.resolve({ links: [grant] }));
+  await removeOldCopy(box, [grant]);
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  expect(box.pendingMethods()).toEqual(["work.links.set"]);
+  await reply(box, [], false);
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-  expect(screen.getAllByRole("button", { name: /Remove/ })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Remove Site" })).toBeNull();
+  expect(tabs()).toBe("code:wl_site,job:campus");
   expect(box.requests).toEqual([]);
+});
+
+it("retries only the remaining pair after a partial removal", async () => {
+  const box = connect("box");
+  render(<Window />);
+  await reply(box, [oldCopy, grant]);
+  click("Remove Site");
+  click("Remove");
+  await removeOldCopy(box, [grant]);
+  await act(async () => box.requests.shift()!.reject(new Error("refused: access changed.")));
+  expect(within(screen.getByRole("alertdialog")).getByText("Couldn't remove the repo. Try again.")).toBeTruthy();
+  expect(box.requests).toEqual([]);
+  click("Remove");
+  await reply(box, [], false);
+  expect(tabs()).toBe("code:wl_site,job:campus");
+  expect(box.requests).toEqual([]);
+});
+
+it("skips a pair that has already gone away during removal", async () => {
+  const box = connect("box");
+  render(<Window />);
+  await reply(box, [oldCopy, grant]);
+  click("Remove Site");
+  click("Remove");
+  await removeOldCopy(box, []);
+  expect(tabs()).toBe("code:wl_site,job:campus");
+  expect(box.requests).toEqual([]);
+});
+
+it("requires another press when a new grant arrives during removal", async () => {
+  const box = connect("box");
+  render(<Window />);
+  await reply(box, [oldCopy]);
+  click("Remove Site");
+  click("Remove");
+  act(() => box.deliver({ push: "work.links", links: [grant] }));
+  await removeOldCopy(box, []);
+  expect(within(screen.getByRole("alertdialog")).getByText("Couldn't remove the repo. Try again.")).toBeTruthy();
+  expect(box.requests).toEqual([]);
+  click("Remove");
+  await reply(box, [], false);
+  expect(tabs()).toBe("code:wl_site,job:campus");
 });
 
 it("keeps the failure inside the Remove confirmation and lets the same press retry", async () => {
@@ -305,4 +356,28 @@ it("keeps the subscription when the same homes arrive in a different order", asy
   expect(box.requests).toEqual([]);
   act(() => box.deliver({ push: "work.links", links: [grant] }));
   expect(tabs()).toBe("job:campus");
+});
+
+it("shows a single offline message when the project disconnects during Add", async () => {
+  const box = connect("box");
+  render(<Window />);
+  await reply(box, []);
+  click("Add code…");
+  fireEvent.click(await screen.findByRole("radio", { name: "Site" }));
+  click("Add");
+  await act(async () => box.drop());
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getAllByText("Campus is out of reach.")).toHaveLength(1);
+  expect(dialog.getByRole("button", { name: "Retry" })).toBeTruthy();
+});
+
+it("keeps the action and the full repo name in the dialog's accessible title", async () => {
+  const box = connect("box");
+  const name = "Community outreach and student services website for the university extension program";
+  render(<Window data={{ ...input, workspaces: input.workspaces.map((w) => w.linkId ? { ...w, name } : w) }} />);
+  await reply(box, []);
+  click("Site menu");
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Add to a project…" }));
+  const dialog = within(await screen.findByRole("dialog", { name: `Add ${name} to a project` }));
+  expect(dialog.getByText("to a project")).toBeTruthy();
 });

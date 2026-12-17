@@ -1,5 +1,4 @@
 import { useState } from "react";
-import type { WorkspaceLink } from "@shared/contract-work-links";
 import { Bones } from "../../../components/bones";
 import { ConfirmDialog } from "../../../chrome/ConfirmDialog";
 import { Folder, Plus } from "../../../chrome/icons";
@@ -8,7 +7,7 @@ import { TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import type { CodeKey, JobKey } from "../../identity";
 import { AddDialog, LinkStatus, type OnRepoAdded } from "./AddDialog";
-import { repoLinks, type WorkspaceLinks } from "./useWorkspaceLinks";
+import type { WorkspaceLinks } from "./useWorkspaceLinks";
 
 export type { OnRepoAdded } from "./AddDialog";
 export { useWorkspaceLinks, type WorkspaceLinks } from "./useWorkspaceLinks";
@@ -29,13 +28,12 @@ function RepoRow({ label, onRemove }: { label: string; onRemove?: () => void }) 
 /** Mount inside the Pages directory, beside its other sections. */
 export function CodeSection({ model, jobKey, onAdded }: { model: WorkspaceLinks; jobKey: JobKey; onAdded: OnRepoAdded }) {
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<{ key: CodeKey; row: WorkspaceLink } | null>(null);
+  const [removing, setRemoving] = useState<CodeKey | null>(null);
   const tab = model.identity.tabs.find((t) => t.key === jobKey);
   if (!tab?.job) return null;
   const { job, code } = tab;
   const state = model.state(job);
-  const links = repoLinks(model, job);
-  const target = code.find((c) => c.key === removing?.key);
+  const target = code.find((c) => c.key === removing);
   const clear = () => setRemoving(null);
   return (
     <section className="shrink-0" aria-label="Code">
@@ -48,13 +46,10 @@ export function CodeSection({ model, jobKey, onAdded }: { model: WorkspaceLinks;
       ) : (
         <>
           <LinkStatus jobs={[job]} model={model} />
-          {code.map((repo) => {
-            const row = links.get(repo.key);
-            return (
-              <RepoRow key={repo.key} label={repo.label}
-                onRemove={state === "ready" && row ? () => setRemoving({ key: repo.key, row }) : undefined} />
-            );
-          })}
+          {code.map((repo) => (
+            <RepoRow key={repo.key} label={repo.label}
+              onRemove={state === "ready" ? () => setRemoving(repo.key) : undefined} />
+          ))}
         </>
       )}
       {state === "ready" && (
@@ -62,12 +57,12 @@ export function CodeSection({ model, jobKey, onAdded }: { model: WorkspaceLinks;
           onClick={() => setAdding(true)}><Plus className="text-muted-foreground" />Add code…</Button>
       )}
       {adding && <AddDialog model={model} onAdded={onAdded} from={job} onClose={() => setAdding(false)} />}
-      {target && removing && state === "ready" && (
+      {target && state === "ready" && (
         <ConfirmDialog
           title={`Remove ${target.label} from ${job.label}?`}
           body="Existing threads and files will stay in place."
           confirmLabel="Remove" danger onCancel={clear} onDone={clear}
-          onConfirm={() => model.remove({ job, code: target }, removing.row)}
+          onConfirm={() => model.remove({ job, code: target })}
         />
       )}
     </section>

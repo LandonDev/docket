@@ -18,32 +18,19 @@ export type WorkspaceLinks = {
   state(job: JobGroup): ReadState | "readonly";
   retry(...jobs: JobGroup[]): void;
   add(pair: Pair): Promise<void>;
-  remove(pair: Pair, row: WorkspaceLink): Promise<void>;
+  remove(pair: Pair): Promise<void>;
 };
 
 function belongsTo(identity: WorkspaceIdentity, job: JobGroup, row: WorkspaceLink) {
   return job.home && row.workHost === identity.wireHost(job.home.environmentId) && row.workWorkspaceId === job.home.id;
 }
 
-/** Keep the same row through confirmation even if a push reorders the group. */
-export function repoLinks(model: WorkspaceLinks, job: JobGroup) {
-  const rows = new Map<CodeGroup["key"], WorkspaceLink>();
-  for (const row of model.links) {
-    if (!belongsTo(model.identity, job, row)) continue;
-    const repo = codeForLink(model.identity, row);
-    if (!repo) continue;
-    const first = rows.get(repo.key);
-    if (!first || row.madeAt < first.madeAt) rows.set(repo.key, row);
-  }
-  return rows;
-}
-
 export function linkError(error: unknown, job: JobGroup) {
   const message = error instanceof Error ? error.message : String(error);
   if (isConnectionFailure(error) || /not connected|connection closed|socket closed|link down/i.test(message)) {
-    return `${job.label} is out of reach.`;
+    return { kind: "offline", key: job.key, message: `${job.label} is out of reach.` } as const;
   }
-  return dialogErrorWords(error, job.label);
+  return { kind: "failed", key: job.key, message: dialogErrorWords(error, job.label) } as const;
 }
 
 function sameHome(a: JobGroup, b: JobGroup) {
@@ -97,12 +84,10 @@ export function useWorkspaceLinks(input: GroupInput): WorkspaceLinks {
   // A toast outlives its menu and can outlive a change of home. Only
   // revoke the exact grant that Add created, never a later re-add.
   const current = useRef<WorkspaceLinks | null>(null);
-  const apply = (pair: Pair, remove?: WorkspaceLink) =>
-    change(pair, remove, { identity, links, state }, homes.current, () => current.current);
   const result: WorkspaceLinks = {
     identity, links, state, retry,
-    add: (pair) => apply(pair),
-    remove: (pair, row) => apply(pair, row),
+    add: (pair) => addRepo(pair, result, homes.current, () => current.current),
+    remove: (pair) => removeRepo(pair, result, homes.current),
   };
   useLayoutEffect(() => {
     current.current = result;
@@ -111,34 +96,58 @@ export function useWorkspaceLinks(input: GroupInput): WorkspaceLinks {
   return result;
 }
 
-async function change(
-  { job, code }: Pair,
-  remove: WorkspaceLink | undefined,
-  { identity, links, state }: Pick<WorkspaceLinks, "identity" | "links" | "state">,
-  active: ReadonlyMap<string, Home>,
-  getCurrent: () => WorkspaceLinks | null,
+function projectLinks(
+  { job, code }: Pair, { identity, state }: WorkspaceLinks, active: ReadonlyMap<string, Home>,
 ) {
   const home = job.home;
   const source = home && active.get(home.environmentId);
-  if (!home || !source || state(job) !== "ready") throw new Error(`${job.label} is out of reach.`);
+  if (!home || !source || state(job) !== "ready") throw new Error("not connected");
   const matches = (row: WorkspaceLink) => belongsTo(identity, job, row) && codeForLink(identity, row)?.key === code.key;
-  const exact = (row: WorkspaceLink) => row.id === remove?.id && row.codeHost === remove.codeHost
-    && row.codeWorkspaceId === remove.codeWorkspaceId && row.codeLinkId === remove.codeLinkId && matches(row);
-  if (remove ? !links.some(exact) : links.some(matches)) throw new Error("This link changed. Check the list again.");
+  return { home, source, matches };
+}
+
+export const removeFailed = "Couldn't remove the repo. Try again.";
+
+// Remove covers the whole repo. Undo covers just the grant returned by Add.
+// A push or a single server deletion can clear more than one saved pair.
+async function removeRepo(pair: Pair, model: WorkspaceLinks, active: ReadonlyMap<string, Home>, undo?: WorkspaceLink) {
+  const { job, code } = pair;
+  const { home, source, matches } = projectLinks(pair, model, active);
+  const rows = undo ? [undo] : source.rows.filter(matches);
+  for (const row of rows) {
+    const exact = (other: WorkspaceLink) => other.id === row.id && other.codeHost === row.codeHost
+      && other.codeWorkspaceId === row.codeWorkspaceId && other.codeLinkId === row.codeLinkId && matches(other);
+    if (!source.rows.some(exact)) {
+      if (undo) throw new Error("This link changed. Check the list again.");
+      continue;
+    }
+    if (active.get(home.environmentId) !== source) throw new Error(removeFailed);
+    const answer = await source.set({
+      workWorkspaceId: home.id,
+      code: { host: row.codeHost, workspaceId: row.codeWorkspaceId, linkId: row.codeLinkId, name: row.codeName },
+      linked: false,
+    }).catch((error) => { throw new Error(rows.length > 1 ? removeFailed : linkError(error, job).message); });
+    if (answer.confirmed.some(exact) || answer.latest.some(exact)) throw new Error(removeFailed);
+  }
+  if (!source.rows.some(matches)) return;
+  if (!undo) throw new Error(removeFailed);
+  void loadToast().then((toast) => toast(`${code.label} is still in ${job.label}.`));
+}
+
+async function addRepo(
+  pair: Pair, model: WorkspaceLinks, active: ReadonlyMap<string, Home>, getCurrent: () => WorkspaceLinks | null,
+) {
+  const { job, code } = pair;
+  const { home, source, matches } = projectLinks(pair, model, active);
+  if (source.rows.some(matches)) throw new Error("This link changed. Check the list again.");
   const copy = code.copies.find((c) => c.environmentId === home.environmentId) ?? code.leader;
-  const host = identity.wireHost(copy.environmentId);
-  if (!remove && (host === "local" || host === "web")) throw new Error("The repo is still connecting. Try again.");
+  const host = model.identity.wireHost(copy.environmentId);
+  if (host === "local" || host === "web") throw new Error("The repo is still connecting. Try again.");
   const answer = await source.set({
     workWorkspaceId: home.id,
-    code: remove
-      ? { host: remove.codeHost, workspaceId: remove.codeWorkspaceId, linkId: remove.codeLinkId, name: remove.codeName }
-      : { host, workspaceId: copy.id, linkId: copy.linkId ?? null, name: copy.name },
-    linked: !remove,
-  }).catch((error) => { throw new Error(linkError(error, job)); });
-  if (remove) {
-    if (answer.confirmed.some(exact) || answer.latest.some(exact)) throw new Error("Couldn’t remove the repo. Try again.");
-    return;
-  }
+    code: { host, workspaceId: copy.id, linkId: copy.linkId ?? null, name: copy.name },
+    linked: true,
+  });
   const saved = answer.confirmed.find((row) => matches(row) && row.codeHost === host && row.codeWorkspaceId === copy.id);
   if (!saved || !answer.latest.some((row) => row.id === saved.id && matches(row))) {
     throw new Error("The link changed. Check the list again.");
@@ -152,14 +161,14 @@ async function change(
     if (!latest || owner?.kind !== "job" || repo?.kind !== "code" || !sameHome(owner, job)) {
       throw new Error("The link changed. Check the project’s Code section.");
     }
-    await latest.remove({ job: owner, code: repo }, saved);
+    await removeRepo({ job: owner, code: repo }, latest, active, saved);
   };
   showAdded(job, code, undo);
 }
 
 export function showAdded(job: JobGroup, code: CodeGroup, undo: () => Promise<void>) {
   void loadToast().then((toast) => toast(`Added ${code.label} to ${job.label}`, {
-    action: { label: "Undo", onClick: () => void undo().catch((error) => toast.error(linkError(error, job))) },
+    action: { label: "Undo", onClick: () => void undo().catch((error) => toast.error(linkError(error, job).message)) },
   }));
 }
 

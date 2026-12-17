@@ -2,6 +2,7 @@ import { useRef, useState, type RefObject } from "react";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { Bones } from "../../../components/bones";
+import { TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { RadioChoice, RadioGroup } from "../../../components/ui/radio-group";
 import type { CodeKey, JobGroup, JobKey, WorkspaceGroup } from "../../identity";
@@ -68,11 +69,22 @@ export function AddDialog(props: Props) {
   const [pending, setPending] = useState(false);
   const { from, onClose } = props;
   const body = useRef<HTMLDivElement>(null);
+  const prefix = from.kind === "job" ? "Add code to" : "Add";
+  const suffix = from.kind === "code" ? " to a project" : "";
+  // Modal takes a plain title. Keep it as the accessible name and use
+  // its rich header slot so only the name can shrink.
   return (
     <Modal
-      title={from.kind === "job" ? `Add code to ${from.label}` : `Add ${from.label} to a project`}
+      title={`${prefix} ${from.label}${suffix}`}
+      description={
+        <span aria-hidden="true" className="flex gap-1 text-base font-semibold leading-6 tracking-[-0.01em] text-foreground">
+          <span className="shrink-0">{prefix}</span>
+          <TruncateTip text={from.label}><span className="min-w-0 truncate">{from.label}</span></TruncateTip>
+          {suffix && <span className="shrink-0">{suffix}</span>}
+        </span>
+      }
       size="sm"
-      className="[&_[data-slot=dialog-title]]:truncate [&_[data-slot=dialog-title]]:text-nowrap pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_header_button]:min-w-11 pointer-coarse:[&_header_button]:-mt-2.5"
+      className="[&_[data-slot=dialog-title]]:sr-only [&_[data-slot=dialog-description]]:mt-0 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_header_button]:min-w-11 pointer-coarse:[&_header_button]:-mt-2.5"
       onClose={onClose}
       busy={pending}
       initialFocus={() => body.current?.querySelector<HTMLElement>("[data-combine-list] [role=radio], [data-retry]") ?? true}
@@ -88,11 +100,13 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
 }) {
   const close = useModalClose();
   const [choice, choose] = useState(initialChoice);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReturnType<typeof linkError> | null>(null);
   const lock = useRef(false);
   const { choices, unavailable } = available(model, from);
   const selected = choices.find(({ target }) => target.key === choice)?.pair;
   const loading = unavailable.find((job) => model.state(job) === "loading");
+  const showError = error && !(error.kind === "offline" && unavailable.some((job) =>
+    job.key === error.key && model.state(job) === "offline"));
   async function add() {
     if (!selected || lock.current) return;
     lock.current = true;
@@ -101,7 +115,7 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
     try {
       await model.add(selected);
     } catch (err) {
-      setError(linkError(err, selected.job) || "Couldn’t add the repo. Try again.");
+      setError(linkError(err, selected.job));
       setPending(false);
       lock.current = false;
       return;
@@ -157,7 +171,7 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
             {selected && `Threads in ${selected.job.label} will work in ${selected.code.label}.`}
           </p>
         )}
-        <ErrorLine error={unavailable.some((job) => model.state(job) === "offline" && error === `${job.label} is out of reach.`) ? null : error} />
+        <ErrorLine error={showError ? error.message || "Couldn’t add the repo. Try again." : null} />
       </ModalBody>
       <DialogFooter onCancel={onClose} confirmLabel="Add" disabled={!selected} pending={pending} onConfirm={add} />
     </>

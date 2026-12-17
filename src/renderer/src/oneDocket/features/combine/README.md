@@ -2,7 +2,7 @@
 
 Mount `useWorkspaceLinks(input)` once in the One Docket layout, above the tabs and Pages. Pass the identity module’s `GroupInput`, including the wire IDs for local and web connections. Use `model.identity.tabs` for the tab row. If another consumer builds its own identity, pass `model.links` as its links.
 
-- In the Pages directory, render `<CodeSection model={model} onAdded={onAdded} jobKey={job.key} />` beside the other sections. Remove asks for confirmation and leaves other jobs alone.
+- In the Pages directory, render `<CodeSection model={model} onAdded={onAdded} jobKey={job.key} />` beside the other sections. After confirmation, Remove clears each saved link for that repo in this project. If it stops partway, press Remove again to retry the remaining links. Other projects keep their links.
 - For a code tab, use `<AddToJobItem model={model} onAdded={onAdded} codeKey={code.key} {...menuProps} />` in place of its `RowsMenu`. It accepts the same props, appends Add to a project… and handles that choice. The dialog stays mounted when the menu closes.
 - In `onAdded(jobKey, codeKey)`, close Pages if open and select the code inside the job. Resolve both keys against the next identity snapshot. The old code tab may already have closed.
 

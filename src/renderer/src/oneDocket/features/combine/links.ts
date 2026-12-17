@@ -41,6 +41,7 @@ export function watchHome(link: Link, publish: (read: Read) => void) {
 
   return {
     link, read,
+    get rows() { return rows; },
     async set(change: Change) {
       const ticket = revision;
       const answer = await link.request<LinksAnswer>("work.links.set", change);

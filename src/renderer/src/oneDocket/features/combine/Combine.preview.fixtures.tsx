@@ -10,14 +10,14 @@ const dialogs = ["job", "code"].flatMap((side) =>
 
 export default [
   ...dialogs,
-  ...["sectionLoading", "linked", "longRow", "remove", "removeError", "menu", "toast"].map((scene) => ({
+  ...["sectionLoading", "linked", "longRow", "remove", "removeError", "partial", "menu", "toast"].map((scene) => ({
     name: "Code / " + scene,
     props: { scene },
     prepare: async (container: HTMLElement) => {
       if (scene === "menu") container.querySelector("button")?.click();
-      if (scene === "remove" || scene === "removeError") {
+      if (scene === "remove" || scene === "removeError" || scene === "partial") {
         container.querySelector<HTMLButtonElement>('[aria-label="Remove Site"]')?.click();
-        if (scene === "removeError") {
+        if (scene === "removeError" || scene === "partial") {
           await new Promise((done) => setTimeout(done, 0));
           document.querySelector<HTMLButtonElement>('[role="alertdialog"] [data-variant="destructive"]')?.click();
         }
