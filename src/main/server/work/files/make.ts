@@ -1,14 +1,16 @@
 import { join } from 'node:path'
 import { FILE_MAKE_KINDS, type FileMakeKind } from '@shared/contract-work-files'
 import type { CanvasKind } from '@shared/work'
-import type { FileForm } from '@shared/work/fileForms'
+import { OWN_FORMS, OWN_FORM_KIND, type FileForm, type OwnForm } from '@shared/work/fileForms'
 import type { FilePlace } from '@shared/work/files'
 import { appRoot } from '../../appRoot'
 
 /**
  * What New makes, and in which form (docs/agents/work-files.md "New, rename, move and copy"). The form follows
  * the place: the workspace's folder keeps our own documents and sheets, a Teams or OneDrive library keeps
- * Office's, so the team can open them. A kind is offered only where it opens ready to edit.
+ * Office's, so the team can open them. A library on a computer's own disk also takes our own document and sheet
+ * when the caller asks for that form (`form`): his pick, never what a plain New makes there. A kind is offered
+ * only where it opens ready to edit.
  */
 
 type FileKind = Exclude<FileMakeKind, 'folder'>
@@ -29,6 +31,33 @@ export function formIn(place: Pick<FilePlace, 'kind'>, kind: FileMakeKind): File
   if (kind === 'folder') return null
   if (place.kind === 'folder') return FORMS.folder[kind]
   return isLibrary(place) ? FORMS.library[kind] : null
+}
+
+type FormPlace = Pick<FilePlace, 'kind'> & { vm?: boolean }
+
+/**
+ * Our own forms a library takes beside its Office ones: one on a computer's own disk, where a `.tcdoc` or a
+ * `.tcsheet` opens as the document or sheet it is and saves where it lies. Not the Windows VM's: a file there
+ * opens as a copy made here, and a copy of ours saves nowhere (`copySavesBack`).
+ */
+export const ownIn = (place: FormPlace): OwnForm[] => (isLibrary(place) && !place.vm ? [...OWN_FORMS] : [])
+
+/** The forms a kind may take in a place: the one a plain New makes first, then what `form` may ask for. */
+export function formsIn(place: FormPlace, kind: FileMakeKind): FileForm[] {
+  const plain = formIn(place, kind)
+  return plain ? [plain, ...ownIn(place).filter((form) => OWN_FORM_KIND[form] === kind)] : []
+}
+
+/** The form a make takes: the place's own unless `form` asks for ours where the place takes it; else the sentence why not. */
+export function formAsked(place: FormPlace & Pick<FilePlace, 'name'>, kind: FileMakeKind, form?: OwnForm): FileForm | null {
+  if (!form) return formIn(place, kind)
+  if (!formsIn(place, kind).includes(form)) throw new Error(formRefused(place, kind, form))
+  return form
+}
+
+/** The one sentence for our form where a place does not take it, or for a kind it is not. */
+export function formRefused(place: Pick<FilePlace, 'name'>, kind: FileMakeKind, form: OwnForm): string {
+  return OWN_FORM_KIND[form] === kind ? `A .${form} file cannot be made in ${place.name}. Make it in your workspace's folder.` : `${KIND_WORDS[kind]} is not a .${form} file.`
 }
 
 /**
@@ -59,13 +88,14 @@ export function notOffered(place: Pick<FilePlace, 'name' | 'vm'> & { can?: FileP
 
 /**
  * The extensions a template for a kind may have in a place, and so the made file's: in the workspace's folder
- * what that kind opens as itself; in a library only the library's own form, so no file of ours lands where the
- * team cannot open it.
+ * what that kind opens as itself; in a library the library's own form, and our own form for a template that is
+ * ours (a `.tcdoc` starts a `.tcdoc` where the library takes one): a Word or Excel template starts only its own kind
+ * of file, and none of ours lands where it cannot be kept.
  */
 const TEMPLATE_EXTS: Record<FileKind, readonly FileForm[]> = { document: ['tcdoc', 'docx'], sheet: ['tcsheet', 'xlsx'], deck: ['pptx'], text: ['md', 'txt'] }
-export const templateExts = (place: Pick<FilePlace, 'kind'>, kind: FileKind): readonly FileForm[] => (place.kind === 'folder' ? TEMPLATE_EXTS[kind] : isLibrary(place) ? [FORMS.library[kind]] : [])
-export const templateRefused = (place: Pick<FilePlace, 'kind'>, kind: FileKind, name: string): string =>
-  `${name} cannot start ${KIND_WORDS[kind].toLowerCase()} here. Pick a ${templateExts(place, kind)
+export const templateExts = (place: FormPlace, kind: FileKind): readonly FileForm[] => (place.kind === 'folder' ? TEMPLATE_EXTS[kind] : formsIn(place, kind))
+export const templateRefused = (place: FormPlace, kind: FileKind, name: string, form?: OwnForm): string =>
+  `${name} cannot start ${KIND_WORDS[kind].toLowerCase()} here. Pick a ${(form ? [form] : templateExts(place, kind))
     .map((e) => `.${e}`)
     .join(' or ')} file.`
 

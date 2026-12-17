@@ -822,8 +822,26 @@ place:
 | Made in | Document | Sheet | Deck | Text File | Folder |
 |---|---|---|---|---|---|
 | The workspace's folder | `.tcdoc` | `.tcsheet` | `.pptx` | `.md` | a folder |
-| A Teams library, OneDrive | `.docx` | `.xlsx` | `.pptx` | `.txt` | a folder |
+| A Teams library, OneDrive | `.docx`, or `.tcdoc` asked | `.xlsx`, or `.tcsheet` asked | `.pptx` | `.txt` | a folder |
 | Google Drive | Google Doc | Google Sheet | Google Slides | not offered | a Drive folder |
+
+A plain Document or Sheet in a library is Word's or Excel's, so the team can
+open it. Docket's own is his pick: New lists Word Document, Docket Document,
+Excel Sheet, Docket Sheet (`makeRows`, shared/work/files.ts; the names alone
+tell them apart), the Go To bar takes "new docket doc called …", and the
+request carries `form: 'tcdoc' | 'tcsheet'` (`formAsked`, make.ts; every door:
+verbs.ts, `files_make`, the held card). Only a library on a computer's own disk
+takes our form (`ownIn`, a place's `own`): the Windows VM's opens a copy made
+here, which would save nowhere, and Google Drive and LifeOS keep their own
+types. There the host says so in one sentence ("A .tcdoc file cannot be made in
+Esports Staff. Make it in your workspace's folder."). A library's `.tcdoc` or
+`.tcsheet` opens as the document or sheet it is, on the file where it lies,
+saves there, refuses to write over another file OneDrive synced to its path,
+and follows a rename and a move (libraryOwn.test.ts). Others open it, so an
+agent's edit waits as a suggestion and a make there is held as any other
+change to a shared place. A guest link refuses it as a file others open
+(`sharedOf`): share it from Teams. One limit stays: a co-author's change to the
+same document, synced in while it is open, is written over by the next save.
 
 New offers only what opens ready to edit there (`offersIn`): the
 workspace's folder every kind; a library a folder and a text file always, a
@@ -838,7 +856,9 @@ Esports Staff yet. Make it in Word, or in your workspace's folder.").
 The name is his (its form's extension added when it is missing) or the
 kind's ("Untitled document"), made free against the folder's names read
 case-blind ("Untitled document 2"). The bytes come from, in order: a
-template (`from`, any file he may read of a form the kind opens there; one
+template (`from`, any file he may read of a form the kind opens there, in a
+library the Office form or, for our own template, ours: a `.docx` starts only a
+Word file there and a `.tcdoc` only a `.tcdoc` (`templateExts`); one
 from another place is a copy of it, so Teams files stay in Teams and one
 into a shared place is asked first; the made file keeps the template's
 extension), the kind's registered maker (`registerFileMaker`: it writes in
@@ -873,9 +893,12 @@ change time moved) or one of the same name made in its place is refused,
 "x changed since, so it was left as it is.", and stays. A move whose answer
 names no change time for a thing offers no Undo. Rows of a lens, which live
 in many folders, and a copy offer none. Across places,
-which today means the workspace's folder into a library, it is a copy,
-checked whole, what hangs on the file carried to the copy, then the source
-to Trash through `trashAfterMove` (`setTrashHook`, Trash's build). A Trash
+the workspace's folder into a library or one channel's library into
+another's, it is a copy, checked whole, what hangs on the file carried to the
+copy (an open `.tcdoc` or `.tcsheet` tab with it), then the source to Trash
+through `trashAfterMove` (`setTrashHook`, Trash's build), or a library's to
+its computer's own bin (`trashInLibrary`). Our own document or sheet keeps its
+form. A Trash
 that fails carries everything back and takes the copy away. A move out of a
 library into the workspace's folder is refused by the grammar ("Files of General are copied out, never moved: copy it instead.").
 
@@ -3418,7 +3441,7 @@ over a colleague's Word file but his own press.
 - **New → Document in a library** makes Files' own blank Word file (resources/work-files/blank/blank.docx) in every
   library place that carries `make` (a Mac's, the VM's, a PC's): named in place, it opens as the Word-backed document
   and saves by itself with no notice, since it holds only what the editor makes (`offersIn`). In the workspace's own
-  folder New → Document still makes a `.tcdoc`.
+  folder New → Document still makes a `.tcdoc`; in a library New → Docket Document makes one there ("New" above).
 - **A document he only looked at** goes with its tab: only one never saved, with its file's time unchanged, that the
   host saw at the live revision it was made at, and whose live revision is still that one when asked at the close, is
   deleted with its record (`wordsLeft`). The close first asks the service to store what any window sent it

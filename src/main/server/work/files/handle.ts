@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { ClientRequest } from '@shared/contract'
 import { capabilityRefusal, type Capability } from '@shared/capabilities'
-import { isFileForm } from '@shared/work/fileForms'
+import { isFileForm, OWN_FORMS } from '@shared/work/fileForms'
 import { readOrigin, type FileBytes, type FileCrumb, type FileDone, type FileOrigin, type FilePage, type FileRef, type FileSaved, type FilesListing, type FilesOpened, type FilesPlaces, type FilesTabs, type FileTab } from '@shared/contract-work-files'
 import { teamsCanvasOf, teamsKindOf } from '@shared/contract-work-office'
 import { canvasSourcePath, filesPaneOf, handled, NOT_HANDLED, type CanvasItem, type CanvasKind, type CanvasSource, type Handled } from '@shared/work'
@@ -41,7 +41,7 @@ import { keepMail, lifeosPlace, lifeosPlaces, lifeosTrash, lifeosTrashShared, li
 import { READ_MAX, readFile, saveCopy, saveFile } from './save'
 import { guestChange, guestOp, vmReadVersioned, vmSave, writerOutcome, type VmWhere } from './vmVerbs'
 import { TabStore } from './tabs'
-import { copyVerb, makeFolderRef, makeVerb, moveVerb, offeredIn, renameVerb, replayed, type MoveDone } from './verbs'
+import { copyVerb, makeFolderRef, makeVerb, moveVerb, offeredIn, ownOfferedIn, renameVerb, replayed, type MoveDone } from './verbs'
 import { purgeRows, restoreRows, trashEntries, trashFiles } from './trash'
 import { carryDirs, carryDrop, carryPrune, carryPut, carryRead, carryTake, carryTree } from './carry'
 import { beginUpload } from './upload'
@@ -160,7 +160,11 @@ function placesAnswer(ctx: WorkCtx, by: Caller, workspaceId: string): FilesPlace
   // His marks are the workspace's own rows: listed where it lives, and never to a thread.
   const marks = workspace && by.kind !== 'model' ? [lens(PLACE.home, 'home', 'Home', ctx.host), lens(PLACE.recent, 'recent', 'Recent', ctx.host), lens(PLACE.starred, 'starred', 'Starred', ctx.host), lens(PLACE.made, 'made', 'Made by threads', ctx.host), { ...lens(PLACE.trash, 'trash', 'Trash', ctx.host), can: ['restore', 'purge'] as FileVerb[] }] : []
   // What New offers is said with each place that makes anything, so a menu never offers what this host would refuse.
-  const offered = (place: FilePlace): FilePlace => (place.can.includes('make') && !place.makes ? { ...place, makes: offeredIn(place) } : place)
+  const offered = (place: FilePlace): FilePlace => {
+    if (!place.can.includes('make') || place.makes) return place
+    const own = ownOfferedIn(place)
+    return { ...place, makes: offeredIn(place), ...(own.length ? { own } : {}) }
+  }
   return { host: ctx.host, places: [...marks, ...own.map(offered), ...places.map((p) => offered(p.place))], rev: workspace ? state.tabs.rev(workspaceId) : 0, sources }
 }
 
@@ -397,6 +401,8 @@ export function openAs(ctx: WorkCtx, at: Located, name: string, as?: CanvasKind)
     const form = extOf(name)
     const own = kindOfEntry(name).canvas
     if (!as && own && isFileForm(form) && fileMakerFor(own, form)) return { kind: own, source: file! }
+    // Our own document or sheet is the file it is wherever it lies: the documents service and the grid keep it in place.
+    if (!as && own && (OWN_FORMS as readonly string[]).includes(form)) return { kind: own, source: file! }
     // So does a form the sheet editor opens as an Excel copy of its own making (an .xls, .ods or .tsv: sheets/formatsIn.ts):
     // the copy is its tab's alone, under the preview scratch, and the file changes only by his press, through `saveFile`.
     if (!as && own === 'sheet' && sheetImportFormat(name)) return { kind: own, source: file! }
@@ -828,7 +834,7 @@ function markedOf(ctx: WorkCtx, by: Caller, workspaceId: string, ref: FileRef, m
  * A change before its verb is built: the thing is located and the door decides, so every refusal the door makes
  * is already the answer; what the door admits is not carried out yet.
  */
-export function admitChange(ctx: WorkCtx, by: Caller, verb: FileVerb, p: { workspaceId: string; refs: FileRef[]; to?: FolderRef; name?: string; kind?: string; from?: FileRef; asked?: boolean; origin?: Parameters<typeof admitWrite>[1]['origin'] }, method: string): 'run' | 'hold' {
+export function admitChange(ctx: WorkCtx, by: Caller, verb: FileVerb, p: { workspaceId: string; refs: FileRef[]; to?: FolderRef; name?: string; kind?: string; form?: string; from?: FileRef; asked?: boolean; origin?: Parameters<typeof admitWrite>[1]['origin'] }, method: string): 'run' | 'hold' {
   admitCaller(ctx, by, p.workspaceId)
   const into = p.to ? locate(ctx, by, p.workspaceId, p.to.at === 'place' ? placeRoot(ctx, by, p.workspaceId, p.to.id) : p.to, method) : null
   const to = into ? doorPlace(ctx, by, into).place : null
@@ -845,7 +851,7 @@ export function admitChange(ctx: WorkCtx, by: Caller, verb: FileVerb, p: { works
     // Both ends by their real paths: a workspace kept in OneDrive, or a library reached inside it, is others' to open.
     // A copy out (`copiesOut`) leaves the shared side as it was: only where it lands decides.
     const othersOpen = (!copiesOut(from, verb, to) && locatedShared(ctx, at)) || (!!into && locatedShared(ctx, into))
-    const got = admitWrite(by, { verb, from, to, entry: { name, kind: kindOfEntry(name).kind }, asked: p.asked, origin: p.origin, digest: changeDigest({ workspaceId: p.workspaceId, verb, refs: p.refs, to: p.to, name: p.name, kind: p.kind, template: p.from }), othersOpen })
+    const got = admitWrite(by, { verb, from, to, entry: { name, kind: kindOfEntry(name).kind }, asked: p.asked, origin: p.origin, digest: changeDigest({ workspaceId: p.workspaceId, verb, refs: p.refs, to: p.to, name: p.name, kind: p.kind, form: p.form, template: p.from }), othersOpen })
     if (got === 'hold') verdict = 'hold'
   }
   return verdict

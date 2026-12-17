@@ -2760,7 +2760,9 @@ Around the canvas:
   on Space, Escape or a press outside. A file kept in the cloud shows its facts and Download
   and Look: nothing downloads without that press.
   **New** is the bar's one primary button: a menu of what the place
-  makes (Document, Sheet, Deck, Text File, Folder), Upload Files… wherever
+  makes (Document, Sheet, Deck, Text File, Folder; in a library Word
+  Document, Docket Document, Excel Sheet, Docket Sheet, each ours after its
+  Office twin with the same glyph), Upload Files… wherever
   the place takes uploads (the workspace's folder, a Teams or OneDrive
   library; not the Windows VM, nor a computer reached through another
   host), From a Template… only where the place lies on the workspace's own

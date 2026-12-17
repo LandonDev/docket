@@ -7,3 +7,12 @@
 export const FILE_FORMS = ['tcdoc', 'tcsheet', 'docx', 'xlsx', 'pptx', 'md', 'txt'] as const
 export type FileForm = (typeof FILE_FORMS)[number]
 export const isFileForm = (value: string): value is FileForm => (FILE_FORMS as readonly string[]).includes(value)
+
+/**
+ * Docket's own forms, and the kind each is: what New makes in the workspace's folder, and what he may pick in a
+ * Teams or OneDrive library on a computer's own disk in place of the Word or Excel file a plain New makes there.
+ */
+export const OWN_FORMS = ['tcdoc', 'tcsheet'] as const
+export type OwnForm = (typeof OWN_FORMS)[number]
+export const OWN_FORM_KIND = { tcdoc: 'document', tcsheet: 'sheet' } as const satisfies Record<OwnForm, string>
+export const isOwnForm = (value: string): value is OwnForm => (OWN_FORMS as readonly string[]).includes(value)

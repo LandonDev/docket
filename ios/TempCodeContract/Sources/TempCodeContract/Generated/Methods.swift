@@ -10238,6 +10238,28 @@ public enum Methods {
                     }
                 }
             }
+            public enum Form: RawRepresentable, Codable, Hashable, Sendable {
+                case tcdoc
+                case tcsheet
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "tcdoc": self = .tcdoc
+                    case "tcsheet": self = .tcsheet
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .tcdoc: "tcdoc"
+                    case .tcsheet: "tcsheet"
+                    case .unknown(let value): value
+                    }
+                }
+            }
             public enum Origin: Codable, Hashable, Sendable {
                 public struct Case0: Codable, Hashable, Sendable {
                     public struct Thing: Codable, Hashable, Sendable {
@@ -10440,16 +10462,18 @@ public enum Methods {
             public let workspaceId: String
             public let at: FolderRef
             public let kind: Kind
+            public let form: Form?
             public let name: String?
             public let from: CanvasSource?
             public let op: String
             public let origin: Origin?
             public let asked: Bool?
 
-            public init(workspaceId: String, at: FolderRef, kind: Kind, name: String? = nil, from: CanvasSource? = nil, op: String, origin: Origin? = nil, asked: Bool? = nil) {
+            public init(workspaceId: String, at: FolderRef, kind: Kind, form: Form? = nil, name: String? = nil, from: CanvasSource? = nil, op: String, origin: Origin? = nil, asked: Bool? = nil) {
                 self.workspaceId = workspaceId
                 self.at = at
                 self.kind = kind
+                self.form = form
                 self.name = name
                 self.from = from
                 self.op = op

@@ -457,6 +457,15 @@ describe('in a place others can open a change is held as a file.act', () => {
     expect((made as { result: { entries: unknown[] } }).result.entries).toEqual([expect.objectContaining({ name: 'Agenda.txt', madeBy: 'Venue thread' })])
   })
 
+  it("makes Docket's own document in a library on his press, as the card named it", async () => {
+    await call('files_make', { place: TEAM_GENERAL, kind: 'document', form: 'tcdoc', name: 'Run of show' }, toolCtx(workCtx()))
+    const [row] = outbox.store.list({})
+    expect((row!.payload as { request: { form?: string; name?: string } }).request).toMatchObject({ form: 'tcdoc', name: 'Run of show.tcdoc' })
+    expect(await press({ ref: { at: 'host', id: row!.id } })).toMatchObject({ state: 'sent' })
+    expect(existsSync(join(rig.team, 'General', 'Run of show.tcdoc'))).toBe(true)
+    expect(existsSync(join(rig.team, 'General', 'Run of show.docx'))).toBe(false)
+  })
+
   it('shows the change his press will make: the kind a New makes, one folder at a time, and never a copy under another name', async () => {
     const ctx = toolCtx(workCtx())
     await call('files_make', { place: TEAM_GENERAL, kind: 'sheet' }, ctx)

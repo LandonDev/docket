@@ -3,6 +3,8 @@ import { freeName, refKey, UNTITLED, type FileEntry, type FileVerb, type FolderR
 import type { Caller, WorkCtx } from '../modules'
 import { DRIVE_ROOT, driveOf, type DriveItem, type DriveMakeKind } from '../google/drive'
 import { accountOfPlace, DRIVE_NEW, driveChanged, driveEntry, driveFacts, drivePlace, driveTop, folderShared, itemShared, kindOfItem } from './places/drive'
+import { formRefused } from './make'
+import type { OwnForm } from '@shared/work/fileForms'
 import { admitWrite, changeDigest, locate, type Located, type WorkspaceRow } from './policy'
 import { trashInDrive } from './trash'
 import { checkName, fileLocked, HELD_MOVED, NAME_TAKEN, notAsNamed, runOp, withFileLocks } from './write'
@@ -131,7 +133,7 @@ export async function admitDrive(ctx: WorkCtx, by: Caller, verb: FileVerb, p: Dr
       entry: { name: thing.name, kind, shared: thing.shared || !!to?.shared },
       asked: p.asked,
       origin: p.origin,
-      digest: changeDigest({ workspaceId: p.workspaceId, verb, refs: p.refs, to: p.to, name: p.name, kind: (p as { kind?: string }).kind })
+      digest: changeDigest({ workspaceId: p.workspaceId, verb, refs: p.refs, to: p.to, name: p.name, kind: (p as { kind?: string }).kind, form: (p as { form?: string }).form })
     })
     if (got === 'hold') verdict = 'hold'
   }
@@ -152,9 +154,11 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
 const keyOfItem = (account: string, item: DriveItem): string => refKey(item.folder ? { at: 'drive', account, folderId: item.id } : { at: 'google', account, fileId: item.id, mime: item.mimeType })
 
 /** New in a Drive folder: an empty Google Doc, Sheet, deck or a folder, under a name nothing there that TempCode sees has. */
-export async function driveMake(ctx: WorkCtx, by: Caller, p: { workspaceId: string; op: string; at: FolderRef; kind: FileMakeKind; name?: string; from?: unknown; origin?: FileOrigin }, method: string): Promise<FileDone> {
+export async function driveMake(ctx: WorkCtx, by: Caller, p: { workspaceId: string; op: string; at: FolderRef; kind: FileMakeKind; form?: OwnForm; name?: string; from?: unknown; origin?: FileOrigin }, method: string): Promise<FileDone> {
   const at = located(ctx, by, p.workspaceId, p.at, method)
   if (at.mime) throw new Error(NOT_A_FOLDER)
+  // A Drive keeps Google's own types: no file of a form is made in it.
+  if (p.form) throw new Error(formRefused({ name: 'Google Drive' }, p.kind, p.form))
   if (!(DRIVE_NEW as readonly string[]).includes(p.kind)) throw new Error(`A text file cannot be made in ${at.account}. Make a Google Doc instead.`)
   if (p.from) throw new Error('A Drive file is made blank here. Make one from a template in Google Drive.')
   const named = p.name?.trim()

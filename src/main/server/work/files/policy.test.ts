@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -257,6 +258,10 @@ describe('the door: each cell of the callers\' table', () => {
     const make = { workspaceId: WS, verb: 'make' as const, refs: [at('/lib/General')], name: 'Agenda' }
     expect(changeDigest({ ...make, kind: 'text' })).not.toBe(changeDigest({ ...make, kind: 'sheet' }))
     expect(changeDigest({ ...make, kind: 'text' })).not.toBe(changeDigest({ ...make, kind: 'text', workspaceId: 'w2' }))
+    // Our own form asked for is another act; with none asked the digest is the one written before forms were asked, so a held act stays whole.
+    expect(changeDigest({ ...make, kind: 'document', form: 'tcdoc' })).not.toBe(changeDigest({ ...make, kind: 'document' }))
+    expect(changeDigest({ ...make, kind: 'document', form: undefined })).toBe(changeDigest({ ...make, kind: 'document' }))
+    expect(changeDigest({ ...make, kind: 'document' })).toBe(createHash('sha256').update(JSON.stringify([WS, 'make', make.refs, null, 'Agenda', 'document', null])).digest('hex'))
   })
 
   it("says the grammar's own refusal before any caller's row, for every caller", () => {

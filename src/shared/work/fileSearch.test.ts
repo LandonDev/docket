@@ -30,6 +30,10 @@ describe('Go to', () => {
   it('reads each way of asking for a new thing, case-blind, with or without called or named', () => {
     expect(parseGoTo('new sheet called travel')).toEqual({ kind: 'new', what: 'sheet', name: 'travel' })
     expect(parseGoTo('New Doc named Spring Plan')).toEqual({ kind: 'new', what: 'document', name: 'Spring Plan' })
+    expect(parseGoTo('new docket doc called Run of show')).toEqual({ kind: 'new', what: 'document', name: 'Run of show', form: 'tcdoc' })
+    expect(parseGoTo('New Docket sheet Budget')).toEqual({ kind: 'new', what: 'sheet', name: 'Budget', form: 'tcsheet' })
+    // A deck or a folder has no form of ours: the word is no ask for one.
+    expect(parseGoTo('new docket folder Receipts')).toEqual({ kind: 'new', what: 'folder', name: 'Receipts' })
     expect(parseGoTo('new document Budget notes')).toEqual({ kind: 'new', what: 'document', name: 'Budget notes' })
     expect(parseGoTo('new folder called Receipts')).toEqual({ kind: 'new', what: 'folder', name: 'Receipts' })
     expect(parseGoTo('new deck Kickoff')).toEqual({ kind: 'new', what: 'deck', name: 'Kickoff' })

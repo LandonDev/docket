@@ -2,6 +2,7 @@ import { ATTACHMENT_CHUNK_BYTES } from "@shared/contract-attachments";
 import type { FileDone, FileExported, FileRef, FileTab, SavedAsWord } from "@shared/contract-work-files";
 import type { CanvasSource } from "@shared/work";
 import { deleteAsk, openingTag, questionFor, refKey, refusal, type FileEntry, type FolderRef, type MakeKind } from "@shared/work/files";
+import type { OwnForm } from "@shared/work/fileForms";
 import { confirmAction } from "../../chrome/ConfirmDialog";
 import { loadToast } from "../../components/ui/toaster";
 import { blobSource } from "../../lib/attachmentUpload";
@@ -83,9 +84,9 @@ async function marking<T>(of: ActsOf, keys: readonly string[], busy: RowBusy, wo
 }
 
 /** New: a thing of `kind` in the folder. Answers the entry made, to select and name; null when it was refused (said in one toast). */
-export async function makeIn(of: ActsOf, copy: PlaceCopy, at: FolderRef, kind: MakeKind, name?: string): Promise<FileEntry | null> {
+export async function makeIn(of: ActsOf, copy: PlaceCopy, at: FolderRef, kind: MakeKind, name?: string, form?: OwnForm): Promise<FileEntry | null> {
   try {
-    const done = await registry.linkOf(copy.link).request<FileDone>("work.files.make", { workspaceId: of.workspaceId, at, kind, ...(name?.trim() ? { name: name.trim() } : {}), op: opId() }, longWait(copy));
+    const done = await registry.linkOf(copy.link).request<FileDone>("work.files.make", { workspaceId: of.workspaceId, at, kind, ...(form ? { form } : {}), ...(name?.trim() ? { name: name.trim() } : {}), op: opId() }, longWait(copy));
     return done.entries[0] ?? null;
   } catch (err) {
     failed("Nothing was made", err);

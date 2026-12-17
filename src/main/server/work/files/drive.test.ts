@@ -251,6 +251,8 @@ describe('his window\'s verbs, each one Drive call', () => {
     expect(fake.files.get(id(dir))).toMatchObject({ name: 'Untitled folder', mimeType: 'application/vnd.google-apps.folder' })
     expect(fake.files.get(id(sheet))).toMatchObject({ name: 'Untitled sheet', mimeType: GOOGLE_MIME.sheet })
     await expect(call('work.files.make', { at: TOP, kind: 'text', op: op() })).rejects.toThrow('A text file cannot be made')
+    // A Drive keeps Google's own types: none of Docket's forms is made there.
+    await expect(call('work.files.make', { at: TOP, kind: 'document', form: 'tcdoc', op: op() })).rejects.toThrow("A .tcdoc file cannot be made in Google Drive. Make it in your workspace's folder.")
     // The same operation id again does nothing twice.
     const twice = await call<FileDone>('work.files.make', { at: { at: 'place', id: PLACE_ID }, kind: 'document', op: made.op })
     expect(twice).toEqual(made)

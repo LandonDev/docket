@@ -670,11 +670,14 @@ function Place({ workspace, reach, again, startThread }: WorkViewProps & { reach
   const onGoTo = (row: GoToRow): void => {
     if (row.is === "tab") return selectTab(link, workspace.id, row.tab.id);
     if (row.is === "entry") return openFound(row.entry);
-    // "New sheet called travel": made in the folder shown where its place makes that kind, else in the workspace's folder.
+    // "New sheet called travel": made in the folder shown where its place makes that kind (and our own form, where he
+    // asked for it), else in the workspace's folder, whose own form it is anyway.
     const here = page ? placeOfRef(reach.sidebar, page.at) : null;
-    const target = here && here.copy.place.makes?.includes(row.what) && page ? { copy: here.copy, at: page.at } : reach.sidebar.folder ? { copy: reach.sidebar.folder, at: reach.sidebar.folder.place.root } : null;
+    const makesHere = !!here?.copy.place.makes?.includes(row.what) && (!row.form || !!here.copy.place.own?.includes(row.form));
+    const target = here && makesHere && page ? { copy: here.copy, at: page.at } : reach.sidebar.folder ? { copy: reach.sidebar.folder, at: reach.sidebar.folder.place.root } : null;
     if (!target) return say("There is no place here to make that in");
-    void makeIn(of, target.copy, target.at, row.what, row.name).then((made) => made && openFound(made));
+    const form = row.form && target.copy.place.own?.includes(row.form) ? row.form : undefined;
+    void makeIn(of, target.copy, target.at, row.what, row.name, form).then((made) => made && openFound(made));
   };
   const find: PageFind | null =
     canFind && tab?.kind === "page"
@@ -991,7 +994,7 @@ function FolderPage({
           from: copy,
           tabs: reach.tabs,
           ...farOf(copy, workspace.environmentId),
-          make: (kind) => makeIn(of, copy, page.at, kind),
+          make: (kind, form) => makeIn(of, copy, page.at, kind, undefined, form),
           forms: ((twin) => ({
             ...formKindsFor(copy.place, { sameHost: copy.link === workspace.environmentId, offered: msOffered, twin: !!twin }),
             making: makingForm,

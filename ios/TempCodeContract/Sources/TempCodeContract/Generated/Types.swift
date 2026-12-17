@@ -15204,6 +15204,28 @@ public struct FilePlace: Codable, Hashable, Sendable {
             }
         }
     }
+    public enum Own: RawRepresentable, Codable, Hashable, Sendable {
+        case tcdoc
+        case tcsheet
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "tcdoc": self = .tcdoc
+            case "tcsheet": self = .tcsheet
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .tcdoc: "tcdoc"
+            case .tcsheet: "tcsheet"
+            case .unknown(let value): value
+            }
+        }
+    }
 
     public let id: String
     public let kind: Kind
@@ -15221,9 +15243,10 @@ public struct FilePlace: Codable, Hashable, Sendable {
     public let web: String?
     public let count: Double?
     public let makes: [Make]?
+    public let own: [Own]?
     public let copyOut: Bool?
 
-    public init(id: String, kind: Kind, name: String, host: String, env: String, shared: Bool, can: [Can], state: State, root: FolderRef, key: String? = nil, group: String? = nil, vm: Bool? = nil, bin: Bool? = nil, web: String? = nil, count: Double? = nil, makes: [Make]? = nil, copyOut: Bool? = nil) {
+    public init(id: String, kind: Kind, name: String, host: String, env: String, shared: Bool, can: [Can], state: State, root: FolderRef, key: String? = nil, group: String? = nil, vm: Bool? = nil, bin: Bool? = nil, web: String? = nil, count: Double? = nil, makes: [Make]? = nil, own: [Own]? = nil, copyOut: Bool? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -15240,6 +15263,7 @@ public struct FilePlace: Codable, Hashable, Sendable {
         self.web = web
         self.count = count
         self.makes = makes
+        self.own = own
         self.copyOut = copyOut
     }
 }

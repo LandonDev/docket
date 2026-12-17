@@ -113,7 +113,7 @@ export async function filesAcross(ctx: WorkCtx, by: Caller, p: { workspaceId: st
   if (p.method !== 'work.files.places') return answer
   const got = answer as FilesPlaces
   // A file there opens as a copy made on this host; of the changes, only a delete (and its Put back) goes there.
-  return { ...got, places: got.places.map(({ makes: _, ...place }) => ({ ...place, can: place.can.filter((verb) => CHANGES_OFFERED.has(verb)) })), ...(name ? { name } : {}) }
+  return { ...got, places: got.places.map(({ makes: _, own: _own, ...place }) => ({ ...place, can: place.can.filter((verb) => CHANGES_OFFERED.has(verb)) })), ...(name ? { name } : {}) }
 }
 
 /**

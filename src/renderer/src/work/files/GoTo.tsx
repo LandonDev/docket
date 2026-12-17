@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { FileTab } from "@shared/contract-work-files";
 import { parseGoTo, matchesName, nameWords, type GoToWhat } from "@shared/work/fileSearch";
+import type { OwnForm } from "@shared/work/fileForms";
 import { MAKE_WORDS, type FileEntry } from "@shared/work/files";
 import { Plus, Search } from "../../chrome/icons";
 import { BusyLabel, Button } from "../../components/ui/button";
@@ -24,7 +25,7 @@ import { WhereWords } from "./rowParts";
 export type GoToRow =
   | { is: "tab"; tab: FileTab }
   | { is: "entry"; entry: FileEntry }
-  | { is: "new"; what: GoToWhat; name: string };
+  | { is: "new"; what: GoToWhat; name: string; form?: OwnForm };
 
 /** How long a lookup may take before the panel says it is still loading. */
 export const SLOW_MS = 250;
@@ -35,7 +36,7 @@ const rowKey = (row: GoToRow): string => (row.is === "tab" ? `tab:${row.tab.id}`
 /** The rows for his words: tabs that hold every word, the host's names (less the files a listed tab already shows), then the new thing his words ask for. */
 export function goToRows(text: string, tabs: readonly FileTab[], names: readonly FileEntry[]): GoToRow[] {
   const asked = parseGoTo(text);
-  if (asked.kind === "new") return [{ is: "new", what: asked.what, name: asked.name }];
+  if (asked.kind === "new") return [{ is: "new", what: asked.what, name: asked.name, ...(asked.form ? { form: asked.form } : {}) }];
   const words = nameWords(asked.text);
   const open = words.length ? tabs.filter((tab) => matchesName(tab.name, words)) : [];
   const shown = new Set(open.flatMap((tab) => (tab.key ? [tab.key] : [])));
@@ -141,7 +142,10 @@ export function GoToField({
   const line = (row: GoToRow): { glyph: ReactNode; name: string; fact: ReactNode } => {
     // A name as every row shows it: TempCode's own ending (".tcdoc", ".tcsheet") is no word.
     if (row.is === "tab") return { glyph: <KindGlyph kind={row.tab.kind === "page" ? "folder" : "other"} tinted={row.tab.kind === "page"} />, name: shownName(row.tab.name), fact: "Open tab" };
-    if (row.is === "new") return { glyph: <Plus aria-hidden className="size-4 shrink-0 text-muted-foreground" />, name: row.name ? `New ${MAKE_WORDS[row.what].toLowerCase()} called ${row.name}` : `New ${MAKE_WORDS[row.what].toLowerCase()}`, fact: "" };
+    if (row.is === "new") {
+      const what = `${row.form ? "Docket " : ""}${MAKE_WORDS[row.what].toLowerCase()}`;
+      return { glyph: <Plus aria-hidden className="size-4 shrink-0 text-muted-foreground" />, name: row.name ? `New ${what} called ${row.name}` : `New ${what}`, fact: "" };
+    }
     return { glyph: <KindGlyph kind={row.entry.kind} />, name: shownName(row.entry.name), fact: row.entry.where ? <WhereWords where={row.entry.where} /> : "" };
   };
   return (

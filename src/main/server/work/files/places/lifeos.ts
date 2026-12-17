@@ -1,3 +1,4 @@
+import type { OwnForm } from '@shared/work/fileForms'
 import { createHash } from 'node:crypto'
 import { lstatSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -602,8 +603,10 @@ async function entryNow(ctx: WorkCtx, sector: string, table: LifeosTable, id: st
 }
 
 /** New, in LifeOS: a document or a sheet, at the top or in a project. A folder is a project, made in Projects. */
-export function makeLifeos(ctx: WorkCtx, by: Caller, p: ChangeAsk & { at: FolderRef; kind: string; name?: string }): Promise<FileDone> {
+export function makeLifeos(ctx: WorkCtx, by: Caller, p: ChangeAsk & { at: FolderRef; kind: string; form?: OwnForm; name?: string }): Promise<FileDone> {
   const workspace = locateLifeos(ctx, by, p.workspaceId, p.at)
+  // LifeOS keeps its own documents and sheets, not files: no form is made in it.
+  if (p.form) return Promise.reject(new Error(`A .${p.form} file cannot be made in LifeOS. Make it in your workspace's folder.`))
   return runOp(ctx.db, { id: p.op, workspaceId: workspace.id, verb: 'make', refs: [p.at, p.kind, p.name ?? null] }, async () => {
     if (p.kind === 'folder') throw new Error(PROJECT_IN_PROJECTS)
     if (p.kind !== 'document' && p.kind !== 'sheet') throw new Error(ONLY_LIFEOS_KINDS)

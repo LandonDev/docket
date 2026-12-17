@@ -126,8 +126,37 @@ describe('make', () => {
     writeFileSync(inFolder('Template.xlsx'), 'sheet template')
     await expect(call('work.files.make', { at: general(), kind: 'sheet', from: at(inFolder('Budget.xlsx')) })).rejects.toThrow(ASK_FIRST)
     expect(names(await call('work.files.make', { at: general(), kind: 'sheet', from: at(inFolder('Template.xlsx')), asked: true }))).toEqual(['Untitled sheet.xlsx'])
+    // A template of ours starts our own form there; a text file starts neither.
     writeFileSync(inFolder('Plan.tcsheet'), 'ours')
-    await expect(call('work.files.make', { at: general(), kind: 'sheet', from: at(inFolder('Plan.tcsheet')), asked: true })).rejects.toThrow('Plan.tcsheet cannot start a sheet here. Pick a .xlsx file.')
+    expect(names(await call('work.files.make', { at: general(), kind: 'sheet', from: at(inFolder('Plan.tcsheet')), asked: true }))).toEqual(['Untitled sheet.tcsheet'])
+    await expect(call('work.files.make', { at: general(), kind: 'sheet', from: at(inFolder('notes.txt')), asked: true })).rejects.toThrow('notes.txt cannot start a sheet here. Pick a .xlsx or .tcsheet file.')
+  })
+
+  it("makes Docket's own document or sheet in a library only when asked by form, blank and with no Office maker", async () => {
+    // No Excel and no maker here: a plain sheet is not offered, ours is.
+    await expect(call('work.files.make', { at: general(), kind: 'sheet' })).rejects.toThrow('A sheet cannot be made in General yet.')
+    expect(names(await call('work.files.make', { at: general(), kind: 'sheet', form: 'tcsheet' }))).toEqual(['Untitled sheet.tcsheet'])
+    expect(readFileSync(join(rig.team, 'General', 'Untitled sheet.tcsheet'))).toEqual(blank('tcsheet'))
+    const doc = await call('work.files.make', { at: general(), kind: 'document', form: 'tcdoc', name: 'Run of show' })
+    expect(doc.entries[0]).toMatchObject({ name: 'Run of show.tcdoc', kind: 'document', shared: true, key: 'lib:esportsstaffgeneral:Run of show.tcdoc' })
+    expect(readFileSync(join(rig.team, 'General', 'Run of show.tcdoc'))).toEqual(blank('tcdoc'))
+    // A plain document there is still Word's.
+    expect(names(await call('work.files.make', { at: general(), kind: 'document' }))).toEqual(['Untitled document.docx'])
+    // A form the kind is not, and a template of another form, are refused.
+    await expect(call('work.files.make', { at: general(), kind: 'document', form: 'tcsheet' })).rejects.toThrow('A document is not a .tcsheet file.')
+    setExcelHere(() => true)
+    await expect(call('work.files.make', { at: general(), kind: 'sheet', form: 'tcsheet', from: at(join(rig.team, 'General', 'Spring budget.xlsx')) })).rejects.toThrow('Spring budget.xlsx cannot start a sheet here. Pick a .tcsheet file.')
+    // In his own folder the form asked is already the place's own.
+    expect(names(await call('work.files.make', { at: FOLDER, kind: 'document', form: 'tcdoc' }))).toEqual(['Untitled document.tcdoc'])
+  })
+
+  it('says with each library what of ours New offers there, and nothing in his own folder', async () => {
+    const req = ClientRequestSchema.parse({ id: '1', method: 'work.files.places', params: { workspaceId: WS } })
+    const out = (await files.handle!(req, rig.ctx, window)) as { result: { places: { kind: string; makes?: string[]; own?: string[] }[] } }
+    const library = out.result.places.find((p) => p.kind === 'teams')!
+    expect(library.own).toEqual(['tcdoc', 'tcsheet'])
+    expect(library.makes).toEqual(['document', 'text', 'folder'])
+    expect(out.result.places.find((p) => p.kind === 'folder')!.own).toBeUndefined()
   })
 
   it('does a retry of one operation id once, and says the folder changed to whoever could name it', async () => {

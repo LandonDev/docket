@@ -381,6 +381,7 @@ describe('the verbs', () => {
     expect(madeSheet.entries[0]).toMatchObject({ name: 'Untitled sheet', kind: 'sheet', project: { id: 'p2', name: 'Fall LAN' } })
     await expect(call('work.files.make', { at: top, kind: 'folder', op: op() })).rejects.toThrow(PROJECT_IN_PROJECTS)
     await expect(call('work.files.make', { at: top, kind: 'deck', op: op() })).rejects.toThrow('documents and sheets')
+    await expect(call('work.files.make', { at: top, kind: 'sheet', form: 'tcsheet', op: op() })).rejects.toThrow("A .tcsheet file cannot be made in LifeOS. Make it in your workspace's folder.")
     await expect(call('work.files.make', { at: { at: 'project', id: 'px' }, kind: 'document', op: op() })).rejects.toThrow('no such project')
     await expect(call('work.files.upload', { at: top, name: 'a.pdf', size: 1, sha256: 'a'.repeat(64), op: op() })).rejects.toThrow('Nothing can be uploaded in LifeOS from here.')
     // The same op again does nothing twice.

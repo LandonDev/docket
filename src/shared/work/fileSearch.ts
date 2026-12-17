@@ -1,6 +1,7 @@
 import type { FileSearchFilter, SavedFileSearch } from '../contract-work-files'
 import { DEFAULT_SPEC, queryTerms, WITHIN_MS, type FindBy, type FindKind, type FindSpec, type FindWhere, type SavedFindView } from './docFind'
 import type { EntryKind, FileEntry } from './files'
+import { OWN_FORM_KIND, OWN_FORMS, type OwnForm } from './fileForms'
 
 /**
  * Go to and search in the Files place (docs/agents/work-files.md "Search and Go to"): the rules both sides and
@@ -69,7 +70,7 @@ export function rankName(name: string, words: readonly string[]): number {
 }
 
 export type GoToWhat = 'document' | 'sheet' | 'deck' | 'text' | 'folder'
-export type GoTo = { kind: 'new'; what: GoToWhat; name: string } | { kind: 'find'; text: string }
+export type GoTo = { kind: 'new'; what: GoToWhat; name: string; form?: OwnForm } | { kind: 'find'; text: string }
 
 const NEW_WORDS: [RegExp, GoToWhat][] = [
   [/^text\s+file\b/, 'text'],
@@ -88,7 +89,9 @@ const NEW_WORDS: [RegExp, GoToWhat][] = [
 export function parseGoTo(text: string): GoTo {
   const m = /^\s*new\s+(.*)$/is.exec(text)
   if (m) {
-    const rest = m[1]!
+    // "new docket doc" asks for our own form where a library would make a Word file.
+    const docket = /^docket\s+/i.exec(m[1]!)
+    const rest = m[1]!.slice(docket?.[0].length ?? 0)
     for (const [word, what] of NEW_WORDS) {
       const hit = word.exec(rest.toLowerCase())
       if (!hit) continue
@@ -96,7 +99,8 @@ export function parseGoTo(text: string): GoTo {
         .slice(hit[0].length)
         .replace(/^\s*(called|named)\b/i, '')
         .trim()
-      return { kind: 'new', what, name }
+      const form = docket ? OWN_FORMS.find((f) => OWN_FORM_KIND[f] === what) : undefined
+      return { kind: 'new', what, name, ...(form ? { form } : {}) }
     }
   }
   return { kind: 'find', text: text.trim() }

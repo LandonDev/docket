@@ -455,6 +455,25 @@ describe("New in a library", () => {
     }
   });
 
+  it("offers Word's and Docket's document and sheet by name, and makes ours on its row", async () => {
+    const general = PLACES.find((p) => p.id === "b1")!;
+    const was = { makes: general.makes, own: general.own };
+    Object.assign(general, { makes: ["document", "sheet", "text", "folder"], own: ["tcdoc", "tcsheet"] });
+    try {
+      await mount();
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Places" })).getByRole("button", { name: "General" }));
+      await waitFor(() => expect(rows()).toEqual(["Agenda.docx"]));
+      fireEvent.click(screen.getByRole("button", { name: "New" }));
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace(/⇧⌘N|⌘⇧N|Ctrl\+Shift\+N/, ""))).toEqual(["Word Document", "Docket Document", "Excel Sheet", "Docket Sheet", "Text File", "Folder", "Form"]);
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Docket Sheet" }));
+      await waitFor(() => expect(calls("work.files.make")).toHaveLength(1));
+      expect(calls("work.files.make")[0]).toMatchObject({ kind: "sheet", form: "tcsheet", at: at("/cloud/General") });
+    } finally {
+      Object.assign(general, was);
+    }
+  });
+
   it("draws no New over a place's note with nothing listed: there it could make nothing", async () => {
     const esports = PLACES.find((p) => p.id === "b2")!;
     const was = esports.state;

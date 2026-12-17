@@ -10,7 +10,7 @@ import { FILE_MAKE_KINDS, FileActSchema, type FileAct, type FileActVerb, type Fi
 import { canvasSourcePath, filesPaneOf, workText, type CanvasSource, type WorkScope, type WorkToolResult } from '@shared/work'
 import { fileActStays } from '@shared/work/leaves'
 import type { UndoSpec } from '@shared/work'
-import { audienceOf, copiesOut, PLACE, COPY_OUT_OFF, driveLabel, seatOf, sizeWords, MAKE_WORDS, noBinDrive, openingTag, treeRefusal, treeWords, type CarryTree, noBinWords, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
+import { audienceOf, copiesOut, PLACE, COPY_OUT_OFF, driveLabel, seatOf, sizeWords, MAKE_WORDS, OWN_WORDS, noBinDrive, openingTag, treeRefusal, treeWords, type CarryTree, noBinWords, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
 import type { WorkingEffect } from '@shared/work/working'
 import { errorText } from '@shared/work/ids'
 import { whenIn } from '@shared/work/clock'
@@ -18,7 +18,8 @@ import { hisZone } from '../clock'
 import type { ActCtx, ActKindDef, Caller, ToolCtx, WorkCtx, WorkTool } from '../modules'
 import { ActNotSent, ActStale, PRESS_AFTER_ALL } from '../outbox/kinds'
 import { admitChange, filesHandle, filesState, openAs, placeRoot, restoresShared } from './handle'
-import { formIn } from './make'
+import { formAsked, formIn } from './make'
+import { OWN_FORMS, type FileForm } from '@shared/work/fileForms'
 import { admitWrite, ASK_FIRST, changeDigest, locate, NEEDS_PRESS, pressesFor, workspaceHere } from './policy'
 import { guestIdOf, vmReadVersioned, writerOutcome, type WriterOutcome } from './vmVerbs'
 import { VmUnreachable } from '../office/vm/link'
@@ -268,7 +269,7 @@ export function fileActWords(p: Pick<FileAct, 'verb' | 'request' | 'things' | 'f
   const from = whereWords(p.from)
   const head =
     p.verb === 'make'
-      ? `Make ${p.request.name ?? `a new ${(MAKE_WORDS[p.request.kind ?? 'text'] ?? 'file').toLowerCase()}`} in ${from}.`
+      ? `Make ${p.request.name ?? `a new ${(p.request.form ? OWN_WORDS[p.request.form] : (MAKE_WORDS[p.request.kind ?? 'text'] ?? 'file')).toLowerCase()}`} in ${from}.`
       : p.verb === 'rename'
         ? `Rename ${what} to ${p.request.name} in ${from}.`
         : p.verb === 'trash'
@@ -347,7 +348,7 @@ export const fileActKind: ActKindDef<FileAct, never> = {
     // A history import or a thread moved to another workspace leaves this act behind: it is stale, not carried.
     const scope = act.scopeOf(item.sessionId)
     if (!scope || scope.workspaceId !== p.workspaceId) throw new ActStale(STALE.moved)
-    if (changeDigest({ workspaceId: p.workspaceId, verb: p.verb, refs: p.request.refs, to: p.request.to, name: p.request.name, kind: p.request.kind }) !== p.digest) throw new ActStale(STALE.digest)
+    if (changeDigest({ workspaceId: p.workspaceId, verb: p.verb, refs: p.request.refs, to: p.request.to, name: p.request.name, kind: p.request.kind, form: p.request.form }) !== p.digest) throw new ActStale(STALE.digest)
     // The folder's own computer, where a copy between two computers lands (files/carry.ts).
     const there = intoHostOf(p)
     const carried = there !== p.host
@@ -364,7 +365,7 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       // The things the card named, as held, go with the press: the host that writes checks them as it acts (verbs.ts `boundThing`).
       // His Undo's way back also names each thing, and the folder, by identity on the disk (`id`, `intoId`).
       const origin = { from: 'act' as const, id: item.ref.id, digest: p.digest, things: things ?? p.things.map((t) => ({ key: t.key, version: t.version, ...(t.shared !== undefined ? { shared: t.shared } : {}), ...(t.id ? { id: t.id } : {}) })), ...(p.into ? { into: p.into.key, ...(p.into.shared !== undefined ? { intoShared: p.into.shared } : {}), ...(p.into.id ? { intoId: p.into.id } : {}) } : {}), ...(inPlace ? { inPlace: true } : {}) }
-      return { workspaceId: p.workspaceId, ...(p.verb === 'rename' ? { ref: p.request.refs[0], name: p.request.name } : p.verb === 'make' ? { at: p.request.refs[0], kind: p.request.kind, ...(p.request.name ? { name: p.request.name } : {}) } : { refs: p.request.refs, to: p.request.to }), op, origin, asked: true }
+      return { workspaceId: p.workspaceId, ...(p.verb === 'rename' ? { ref: p.request.refs[0], name: p.request.name } : p.verb === 'make' ? { at: p.request.refs[0], kind: p.request.kind, ...(p.request.form ? { form: p.request.form } : {}), ...(p.request.name ? { name: p.request.name } : {}) } : { refs: p.request.refs, to: p.request.to }), op, origin, asked: true }
     }
     // A press whose answer was lost, pressed again: the change ran under its own operation id, and its receipt here
     // answers what it did, before the facts it moved (an old path gone) can call it stale. (Another host's receipt is
@@ -961,7 +962,7 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     verb,
     op: a.op ?? `act:${randomUUID()}`,
     request: { ...a.request, refs: [...a.request.refs] },
-    digest: changeDigest({ workspaceId, verb, refs: a.request.refs, to: a.request.to, name: a.request.name, kind: a.request.kind }),
+    digest: changeDigest({ workspaceId, verb, refs: a.request.refs, to: a.request.to, name: a.request.name, kind: a.request.kind, form: a.request.form }),
     things: things.map((e, i) => ({ key: e.key, name: e.name, version: a.versions?.[i] ?? versionOfEntry(e), shared: !!e.shared, folder: e.kind === 'folder', ...(a.trees?.[e.key] ? { tree: a.trees[e.key] } : {}), ...(a.ids?.[i] ? { id: a.ids[i] } : {}) })),
     from: whereOf(place, verb === 'make' ? (a.paths[0] ?? '') : dirOfWords(a.paths[0] ?? '')),
     ...(a.into ? { into: { ...whereOf(a.into.named.place, a.into.words), key: a.into.entry.key, shared: !!a.into.entry.shared, ...(parents ? { parents } : {}), ...(a.intoId ? { id: a.intoId } : {}) } } : {}),
@@ -1584,14 +1585,19 @@ export const filesTools: WorkTool[] = [
   }),
   tool({
     name: 'files_make',
-    description: `Makes a new ${FILE_MAKE_KINDS.join(', ')} in a folder of a place, in the form that place keeps (a .tcdoc in the workspace's folder, a .docx in Teams), named for its kind unless you name it. ${HELD_RULE} Its row is marked as made by this thread until the owner opens it.`,
-    input: { place: Place, path: PathIn.default('').describe('The folder inside the place, with forward slashes; empty for its top.'), kind: z.enum(FILE_MAKE_KINDS), name: z.string().min(1).max(200).optional(), host: Host },
+    description: `Makes a new ${FILE_MAKE_KINDS.join(', ')} in a folder of a place, in the form that place keeps (a .tcdoc in the workspace's folder, a .docx in Teams), named for its kind unless you name it. \`form\` asks for Docket's own document or sheet in a Teams or OneDrive library on a computer's disk, only when the owner asked for one: teammates cannot open it in Teams. ${HELD_RULE} Its row is marked as made by this thread until the owner opens it.`,
+    input: { place: Place, path: PathIn.default('').describe('The folder inside the place, with forward slashes; empty for its top.'), kind: z.enum(FILE_MAKE_KINDS), form: z.enum(OWN_FORMS).optional(), name: z.string().min(1).max(200).optional(), host: Host },
     readOnly: false,
     run: async (a, ctx, workspaceId) => {
       const into = await folderNamed(ctx, workspaceId, a.place, a.path, a.host)
       // A held make shows the name it will take; one that runs now takes the next free name there.
       const name = a.name?.trim() || undefined
-      return change(ctx, workspaceId, { verb: 'make', named: into.named, paths: [into.words], request: { refs: [into.ref], kind: a.kind as FileMakeKind, ...(name ? { name: withForm(into.named.place, a.kind as FileMakeKind, name) } : {}) } })
+      const kind = a.kind as FileMakeKind
+      // Our own form where the place does not keep it is refused here, in the door's own sentence, before any card;
+      // asked where it is the place's own already (the workspace's folder), it is a plain New.
+      if (a.form) formAsked(into.named.place, kind, a.form)
+      const form = a.form && a.form !== formIn(into.named.place, kind) ? a.form : undefined
+      return change(ctx, workspaceId, { verb: 'make', named: into.named, paths: [into.words], request: { refs: [into.ref], kind, ...(form ? { form } : {}), ...(name ? { name: withForm(into.named.place, kind, name, form) } : {}) } })
     }
   }),
   tool({
@@ -2113,8 +2119,8 @@ function fateOf(told: WriterOutcome | null, name: string, i: number, kept: boole
 }
 
 /** A name as New would make it in that place: the form's extension added when it is missing, so a held act names the file it will make. */
-function withForm(place: FilePlace, kind: FileMakeKind, name: string): string {
-  const form = formIn(place, kind)
+function withForm(place: FilePlace, kind: FileMakeKind, name: string, asked?: FileForm): string {
+  const form = asked ?? formIn(place, kind)
   return form && !name.toLowerCase().endsWith(`.${form}`) ? `${name}.${form}` : name
 }
 

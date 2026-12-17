@@ -317,6 +317,10 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       const text = await call<FileDone>('work.files.make', { at: at(GENERAL), kind: 'text', name: 'notes', op: op() })
       expect(changes().at(-1)).toMatchObject({ verb: 'files.write', args: { dir: GENERAL, name: 'notes 2.txt', data: '' } })
       expect(text.entries[0]).toMatchObject({ name: 'notes 2.txt', kind: 'text', ref: at(`${GENERAL}\\notes 2.txt`) })
+      // Docket's own forms are not kept here: a file of the VM opens as a copy, and a copy of ours saves nowhere.
+      const before = changes().length
+      await expect(call('work.files.make', { at: at(GENERAL), kind: 'document', form: 'tcdoc', op: op() })).rejects.toThrow("A .tcdoc file cannot be made in General. Make it in your workspace's folder.")
+      expect(changes()).toHaveLength(before)
       // The changed folder is said to every window that may read it.
       expect(rig.pushes.filter((p) => (p.p as { at?: string }).at === 'lib:esportsstaffgeneral:')).toHaveLength(2)
     })

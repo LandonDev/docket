@@ -1,5 +1,6 @@
 import type { CanvasKind, CanvasSource, ContextChip } from './canvas'
 import type { LifeosStateName } from '../contract-work-lifeos'
+import { OWN_FORM_KIND, type OwnForm } from './fileForms'
 
 /**
  * The Files place's grammar (docs/agents/work-files.md): what a place, a folder and a file are, which canvas
@@ -193,6 +194,8 @@ export interface FilePlace {
   count?: number
   /** what New offers here, as its host says it: only what opens ready to edit in this place */
   makes?: MakeKind[]
+  /** Docket's own forms New offers here beside what `makes` names (a library on a computer's disk: a `.tcdoc`, a `.tcsheet`) */
+  own?: OwnForm[]
   /** a thread may copy a file out of it into a place only he holds: his switch on the folder (`TeamsRoot.copyOut`) */
   copyOut?: true
 }
@@ -201,6 +204,26 @@ export interface FilePlace {
 export const MAKE_KINDS = ['document', 'sheet', 'deck', 'text', 'folder'] as const
 export type MakeKind = (typeof MAKE_KINDS)[number]
 export const MAKE_WORDS: Record<MakeKind, string> = { document: 'Document', sheet: 'Sheet', deck: 'Deck', text: 'Text File', folder: 'Folder' }
+/** New's rows for our own forms where a place offers them beside its Office ones (`FilePlace.own`), and what the plain rows are called beside them. */
+export const OWN_WORDS: Record<OwnForm, string> = { tcdoc: 'Docket Document', tcsheet: 'Docket Sheet' }
+export const OFFICE_WORDS: Record<OwnForm, string> = { tcdoc: 'Word Document', tcsheet: 'Excel Sheet' }
+
+/** One row of New: a kind, our own form where the row makes one, and its words. */
+export interface MakeRow {
+  kind: MakeKind
+  form?: OwnForm
+  label: string
+}
+/**
+ * New's rows for a place, in `makes`' order: where it offers our own form of a kind, the Office row is named for its app
+ * and ours follows it (Word Document, Docket Document), so the two are told apart by their words alone.
+ */
+export function makeRows(place: Pick<FilePlace, 'makes' | 'own'>): MakeRow[] {
+  return (place.makes ?? []).flatMap((kind): MakeRow[] => {
+    const form = place.own?.find((f) => OWN_FORM_KIND[f] === kind)
+    return form ? [{ kind, label: OFFICE_WORDS[form] }, { kind, form, label: OWN_WORDS[form] }] : [{ kind, label: MAKE_WORDS[kind] }]
+  })
+}
 
 /** The one state a row shows, at most: its bytes are in the cloud, suggestions wait, someone is in it, a thread is writing it. */
 export type EntryState = { is: 'cloud' } | { is: 'suggestions'; count: number } | { is: 'present'; who: string } | { is: 'writing' }

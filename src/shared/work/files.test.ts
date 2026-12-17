@@ -3,6 +3,7 @@ import { CANVAS_KINDS, ContextChipSchema } from './canvas'
 import { LIBRARY_CAN, placesIn, vmCanOf } from './filePlaces'
 import {
   deleteAsk,
+  makeRows,
   audienceOf,
   canDo,
   chipsOf,
@@ -518,5 +519,21 @@ describe('a folder between two computers', () => {
     expect(treeRefusal('Rosters', { files: [f('a.mp4', 900 * MB), f('b.mp4', 900 * MB), f('c.mp4', 900 * MB)], dirs: [] }, 'copy')).toMatch(/^Rosters holds 2\.6 GB; between two computers a folder of 2\.0 GB at most is copied at once\./)
     expect(treeRefusal('Rosters', { files: [], dirs: [], more: true }, 'copy')).toMatch(/^Rosters holds more than 2,000 files and folders/)
     expect(treeRefusal('Rosters', { files: [f('a.mp4', 900 * MB)], dirs: ['x'] }, 'copy')).toBeNull()
+  })
+})
+
+describe("New's rows", () => {
+  it("names Word's and Docket's apart where a library offers both, each ours after its Office twin", () => {
+    expect(makeRows({ makes: ['document', 'sheet', 'deck', 'folder'], own: ['tcdoc', 'tcsheet'] }).map((r) => [r.label, r.form ?? null])).toEqual([
+      ['Word Document', null],
+      ['Docket Document', 'tcdoc'],
+      ['Excel Sheet', null],
+      ['Docket Sheet', 'tcsheet'],
+      ['Deck', null],
+      ['Folder', null]
+    ])
+  })
+  it("keeps the plain words where only one form is made", () => {
+    expect(makeRows({ makes: ['document', 'sheet'] }).map((r) => r.label)).toEqual(['Document', 'Sheet'])
   })
 })

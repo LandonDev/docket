@@ -7,7 +7,8 @@ import { extOf, freeName, kindOfEntry, PLACE, questionFor, refKey, refusal, UNTI
 import type { Caller, WorkCtx } from '../modules'
 import { doorPlace, filesState, placeRoot, withMarks } from './handle'
 import { fileMakerFor } from './hooks'
-import { blankOf, formIn, MAKER_KIND, notOffered, offersIn, templateExts, templateRefused } from './make'
+import { isOwnForm, type FileForm, type OwnForm } from '@shared/work/fileForms'
+import { blankOf, formAsked, MAKER_KIND, notOffered, offersIn, ownIn, templateExts, templateRefused } from './make'
 import { fileMoved } from './moved'
 import { folderEntry } from './places/folder'
 import { rowOfStats, type DiskRow } from './places/disk'
@@ -55,6 +56,8 @@ export const setExcelHere = (fn: (() => boolean) | null): void => void (excelHer
 
 /** What New offers in a place of this host now: the kinds that open ready to edit there. */
 export const offeredIn = (place: Pick<DoorPlace, 'kind' | 'vm' | 'can'>): FileMakeKind[] => offersIn(place, (kind, form) => fileMakerFor(kind, form) !== null, excelHere())
+/** Our own forms New also offers in a place of this host (make.ts `ownIn`): a library on its disk. */
+export const ownOfferedIn = (place: Pick<DoorPlace, 'kind' | 'vm'>): OwnForm[] => ownIn(place)
 
 // ── where things are ──────────────────────────────────────────────────
 
@@ -305,14 +308,14 @@ interface Change {
   /** where the change began: a held act's press is held to the names it showed */
   origin?: FileOrigin
 }
-type MakeAsk = Change & { at: FolderRef; kind: FileMakeKind; name?: string; from?: CanvasSource; asked?: boolean }
+type MakeAsk = Change & { at: FolderRef; kind: FileMakeKind; form?: OwnForm; name?: string; from?: CanvasSource; asked?: boolean }
 type RenameAsk = Change & { ref: FileRef; name: string }
 type MoveAsk = Change & { refs: FileRef[]; to: FolderRef }
 type Verb = 'make' | 'rename' | 'move' | 'copy'
 
 /** What the journal keeps of a change, so the same change again is known by it. */
 const journalled = (verb: Verb, p: Partial<MakeAsk & RenameAsk & MoveAsk>): unknown =>
-  verb === 'make' ? { at: p.at, kind: p.kind, name: p.name ?? null, from: p.from ?? null } : verb === 'rename' ? { ref: p.ref, name: p.name } : { refs: p.refs, to: p.to }
+  verb === 'make' ? { at: p.at, kind: p.kind, name: p.name ?? null, from: p.from ?? null, ...(p.form ? { form: p.form } : {}) } : verb === 'rename' ? { ref: p.ref, name: p.name } : { refs: p.refs, to: p.to }
 
 /**
  * A change this operation id already finished answers what it did, before anything is looked up again: after a
@@ -352,13 +355,14 @@ export async function makeVerb(ctx: WorkCtx, by: Caller, p: MakeAsk, method: str
     // In the Windows VM: what New offers there, made blank by the guest's helper (a folder there is the guest's to check).
     if (!offersIn(folder.place, (kind, form) => fileMakerFor(kind, form) !== null).includes(p.kind)) throw new Error(notOffered(folder.place, p.kind))
     if (p.from && p.kind !== 'folder') throw new Error(VM_NO_TEMPLATE)
+    // Our own form is not kept in the VM: a file there opens as a copy made here, and a copy of ours saves nowhere.
+    formAsked(folder.place, p.kind, p.form)
     const named = p.name?.trim()
     if (named) checkName(named)
     return runOp(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'make', refs: journalled('make', p), writer: 'guest' }, () => vmMake(ctx, p.workspaceId, vmOf(folder), { kind: p.kind, name: named, op: p.op, exact: pressedAct(p) }))
   }
   asFolder(folder)
-  if (!offersIn(folder.place, (kind, form) => fileMakerFor(kind, form) !== null, excelHere()).includes(p.kind)) throw new Error(notOffered(folder.place, p.kind))
-  const form = formIn(folder.place, p.kind)
+  const form = formAsked(folder.place, p.kind, p.form)
   let template: string | null = null
   let ext = form ? `.${form}` : ''
   if (p.from && p.kind !== 'folder') {
@@ -375,10 +379,13 @@ export async function makeVerb(ctx: WorkCtx, by: Caller, p: MakeAsk, method: str
       if (questionFor(from.place, 'copy', null, folder.place) !== null && !p.asked) throw new Error(ASK_FIRST)
     }
     const fromExt = extOf(from.path)
-    if (!(templateExts(folder.place, p.kind) as readonly string[]).includes(fromExt)) throw new Error(templateRefused(folder.place, p.kind, basename(from.path)))
+    // A form asked for by name is made from a template of that form alone.
+    if (!(p.form ? [p.form] : templateExts(folder.place, p.kind)).includes(fromExt as FileForm)) throw new Error(templateRefused(folder.place, p.kind, basename(from.path), p.form))
     template = from.path
     ext = `.${fromExt}`
   }
+  // Our own document or sheet needs no Office maker behind it: the place takes it (`formAsked`) or has said why not.
+  if (!isOwnForm(ext.slice(1)) && !offersIn(folder.place, (kind, form) => fileMakerFor(kind, form) !== null, excelHere()).includes(p.kind)) throw new Error(notOffered(folder.place, p.kind))
   const named = p.name?.trim()
   if (named) checkName(named)
   return runOp(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'make', refs: journalled('make', p) }, async () => {

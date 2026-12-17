@@ -1,7 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { FileCrumb, FilePage, FileTab } from "@shared/contract-work-files";
 import { matchesName, nameWords } from "@shared/work/fileSearch";
-import { canDo, DEFAULT_SORT, MAKE_WORDS, refusal, type FileEntry, type FilePlace, type FileSort, type FileSortBy, type FolderRef, type MakeKind } from "@shared/work/files";
+import { canDo, DEFAULT_SORT, makeRows, refusal, type FileEntry, type FilePlace, type FileSort, type FileSortBy, type FolderRef, type MakeKind, type MakeRow } from "@shared/work/files";
+import type { OwnForm } from "@shared/work/fileForms";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CornerDownRight, FileText, Layers, ListChecks, MoreHorizontal, Plus, Search, type IconComponent } from "../../chrome/icons";
 import { FORM_KIND_WORDS, type FormKind } from "../msforms/newForm";
 import { RowsContextMenu, RowsMenu, type MenuRow } from "../../chrome/menuRows";
@@ -789,7 +790,7 @@ export interface PageActs {
   /** the place's computer is reached only through another host: its greyed verbs say so (`farWhy`) */
   far?: { computer: string; via: string };
   /** New: makes a thing of the kind here; answers it, to select and name */
-  make(kind: MakeKind): Promise<FileEntry | null>;
+  make(kind: MakeKind, form?: OwnForm): Promise<FileEntry | null>;
   /** New → Form: the kinds this place offers and the make, which opens the form in a tab (work/msforms/newForm.ts) */
   forms?: { kinds: readonly FormKind[]; /** a Microsoft form cannot be made here: the off row's line */ refused?: string; make(kind: FormKind): Promise<void>; /** a Microsoft form is being made in Forms */ making: boolean; /** where that make stands, in words */ stage?: string | null };
   rename(entry: FileEntry, name: string): Promise<FileEntry | null>;
@@ -850,11 +851,12 @@ export interface PageActs {
 }
 
 const MAKE_GLYPH: Record<MakeKind, IconComponent> = { document: Doc, sheet: Table, deck: Slides, text: FileText, folder: FolderAdd };
+const makeId = (row: MakeRow): string => `make:${row.kind}${row.form ? `:${row.form}` : ""}`;
 
 /** New: the page's one primary button, a menu of what its place makes, then Upload files…, and where it is kept. */
 function NewMenu({ acts, name, onMade }: { acts: PageActs; name: string; onMade(entry: FileEntry): void }) {
   const [busy, setBusy] = useState(false);
-  const makes = acts.place.makes ?? [];
+  const makes = makeRows(acts.place);
   // A computer reached through another host takes no upload from this window: the bytes would have no road there.
   const upload = canDo(acts.place, "upload") && !acts.far;
   const forms = acts.forms?.kinds ?? [];
@@ -868,7 +870,7 @@ function NewMenu({ acts, name, onMade }: { acts: PageActs; name: string; onMade(
         ? [{ kind: "item", id: `form:${forms[0]}`, label: "Form", icon: ListChecks }]
         : [];
   const rows: MenuRow[] = [
-    ...makes.map((kind): MenuRow => ({ kind: "item", id: `make:${kind}`, label: MAKE_WORDS[kind], icon: MAKE_GLYPH[kind], ...(kind === "folder" ? { shortcut: shortcutFor("Files (Work)", "New folder") } : {}) })),
+    ...makes.map((row): MenuRow => ({ kind: "item", id: makeId(row), label: row.label, icon: MAKE_GLYPH[row.kind], ...(row.kind === "folder" ? { shortcut: shortcutFor("Files (Work)", "New folder") } : {}) })),
     ...formRow,
     ...(acts.fromTemplate || acts.addFromDrive || upload ? ([{ kind: "sep" }] satisfies MenuRow[]) : []),
     ...(acts.fromTemplate ? ([{ kind: "item", id: "template", label: "From a Template…", icon: Layers }] satisfies MenuRow[]) : []),
@@ -895,11 +897,11 @@ function NewMenu({ acts, name, onMade }: { acts: PageActs; name: string; onMade(
           void acts.forms.make(form).finally(() => setBusy(false));
           return;
         }
-        const kind = makes.find((k) => id === `make:${k}`);
-        if (!kind || busy) return;
+        const row = makes.find((r) => id === makeId(r));
+        if (!row || busy) return;
         setBusy(true);
         void acts
-          .make(kind)
+          .make(row.kind, row.form)
           .then((made) => made && onMade(made))
           .finally(() => setBusy(false));
       }}

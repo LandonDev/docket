@@ -32,6 +32,7 @@ import { CanvasItemSchema, CanvasSourceSchema, type CanvasItem } from './work/ca
 import { CHIP_KINDS, ContextChipSchema } from './work/canvas'
 import type { MentionAnswer } from './work/mentions'
 import { ENTRY_KINDS, FILE_VERBS, MAKE_KINDS, PLACE_KINDS, PLACE_STATES, type FileEntry, type FilePlace } from './work/files'
+import { OWN_FORMS } from './work/fileForms'
 import type { OfficeLiveAddress } from './contract-work-office'
 import { FileSearchFilterSchema, FolderRefSchema, type FileBytes as FilesReadBytes, type FileDone, type FilePreview, type FilesHome, type FilesListing, type FilesOpened, type FilesPlaces, type SavedFileSearch } from './contract-work-files'
 import type { WorkspaceWorkSettings } from './work/scope'
@@ -2296,6 +2297,7 @@ export const FilePlaceSchema = z.object({
   web: z.string().nullable().optional(),
   count: z.number().optional(),
   makes: z.array(z.enum(MAKE_KINDS)).optional(),
+  own: z.array(z.enum(OWN_FORMS)).optional(),
   copyOut: z.literal(true).optional()
 })
 export const FileEntryStateSchema = z.discriminatedUnion('is', [

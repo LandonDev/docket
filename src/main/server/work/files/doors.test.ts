@@ -6,7 +6,7 @@ import type { WorkToolResult } from '@shared/work'
 import type { ToolCtx, WorkCtx } from '../modules'
 import { importFile } from '../formats/importer'
 import { filesHandle, THREADS_BY_TOOLS } from './handle'
-import { FS_SHARED, fsPathRefusal, setThreadsMayWrite } from './policy'
+import { changeDigest, FS_SHARED, fsPathRefusal, setThreadsMayWrite } from './policy'
 import { at, makeRig, thread, WS, type Rig } from './testkit'
 import { filesTools } from './tools'
 
@@ -77,6 +77,29 @@ describe('every agent route into a folder others can open', () => {
     // The one file there now is the one this test put there: nothing an agent did reached the team.
     expect(tree(rig.team).filter((n) => !before.includes(n))).toEqual(['General/Agenda.md'])
     expect(before.every((n) => tree(rig.team).includes(n))).toBe(true)
+  })
+})
+
+describe("Docket's own form in a library, by files_make", () => {
+  it('is held as a file.act that names the form and the file it will make', async () => {
+    const got = await tool('files_make', { place: 'General', kind: 'document', form: 'tcdoc', name: 'Run of show' })
+    expect(got.text).toMatch(/^Held as item \d+: /)
+    expect(held[0]).toMatchObject({ verb: 'make', request: { kind: 'document', form: 'tcdoc', name: 'Run of show.tcdoc' } })
+    expect(held[0]).toMatchObject({ digest: changeDigest({ workspaceId: WS, verb: 'make', refs: (held[0] as { request: { refs: unknown[] } }).request.refs, name: 'Run of show.tcdoc', kind: 'document', form: 'tcdoc' }) })
+    // A plain New there carries no form: Word's file, as before.
+    await tool('files_make', { place: 'General', kind: 'document', name: 'Letter' })
+    expect((held[1] as { request: Record<string, unknown> }).request).not.toHaveProperty('form')
+    expect((held[1] as { request: { name: string } }).request.name).toBe('Letter.docx')
+  })
+
+  it('is refused before any card where the form is not the kind, and is a plain New in his own folder', async () => {
+    const wrong = await tool('files_make', { place: 'General', kind: 'document', form: 'tcsheet' })
+    expect(wrong.isError).toBe(true)
+    expect(wrong.text).toContain('A document is not a .tcsheet file.')
+    expect(held).toHaveLength(0)
+    const mine = await tool('files_make', { place: 'folder', kind: 'document', form: 'tcdoc', name: 'Notes' })
+    expect(mine.isError, mine.text).toBeFalsy()
+    expect(touched).toEqual([{ kind: 'document', effect: 'write', title: 'Notes.tcdoc' }])
   })
 })
 

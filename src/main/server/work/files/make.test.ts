@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { FileDocStore } from 'work-kit/collab-server'
 import { TcsheetBackend } from '../sheets/host/backends'
 import { readZip } from '../sheets/patch/zip'
-import { blankOf, formIn, notOffered, offersIn, templateExts, templateRefused } from './make'
+import { blankOf, formAsked, formIn, formRefused, formsIn, notOffered, offersIn, ownIn, templateExts, templateRefused } from './make'
 
 /** What New makes where, as pure rules, and the blank files it ships (docs/agents/work-files.md "New, rename, move and copy"). */
 
@@ -25,8 +25,37 @@ describe('the form follows the place', () => {
 
   it('takes a template of a form the kind opens as itself there', () => {
     expect(templateExts({ kind: 'folder' }, 'document')).toEqual(['tcdoc', 'docx'])
-    expect(templateExts({ kind: 'teams' }, 'document')).toEqual(['docx'])
-    expect(templateRefused({ kind: 'teams' }, 'sheet', 'Plan.tcsheet')).toBe('Plan.tcsheet cannot start a sheet here. Pick a .xlsx file.')
+    // A library takes Office's form and, for a template of ours, our own form; a deck or a text file only Office's or plain text.
+    expect(templateExts({ kind: 'teams' }, 'document')).toEqual(['docx', 'tcdoc'])
+    expect(templateExts({ kind: 'teams' }, 'deck')).toEqual(['pptx'])
+    expect(templateExts({ kind: 'teams', vm: true }, 'sheet')).toEqual(['xlsx'])
+    expect(templateRefused({ kind: 'teams' }, 'sheet', 'notes.txt')).toBe('notes.txt cannot start a sheet here. Pick a .xlsx or .tcsheet file.')
+    expect(templateRefused({ kind: 'teams' }, 'sheet', 'Budget.xlsx', 'tcsheet')).toBe('Budget.xlsx cannot start a sheet here. Pick a .tcsheet file.')
+  })
+})
+
+describe('our own form in a library', () => {
+  it('is offered in a library on a disk, never in the Windows VM or another place', () => {
+    expect(ownIn({ kind: 'teams' })).toEqual(['tcdoc', 'tcsheet'])
+    expect(ownIn({ kind: 'onedrive' })).toEqual(['tcdoc', 'tcsheet'])
+    expect(ownIn({ kind: 'teams', vm: true })).toEqual([])
+    expect(ownIn({ kind: 'folder' })).toEqual([])
+    expect(ownIn({ kind: 'drive' })).toEqual([])
+    expect(formsIn({ kind: 'teams' }, 'document')).toEqual(['docx', 'tcdoc'])
+    expect(formsIn({ kind: 'teams' }, 'sheet')).toEqual(['xlsx', 'tcsheet'])
+    expect(formsIn({ kind: 'teams' }, 'text')).toEqual(['txt'])
+    expect(formsIn({ kind: 'folder' }, 'document')).toEqual(['tcdoc'])
+  })
+
+  it("is his pick: a plain New keeps Office's form, and a place that cannot keep ours says why in one sentence", () => {
+    const team = { kind: 'teams' as const, name: 'General' }
+    expect(formAsked(team, 'document')).toBe('docx')
+    expect(formAsked(team, 'document', 'tcdoc')).toBe('tcdoc')
+    expect(formAsked(team, 'sheet', 'tcsheet')).toBe('tcsheet')
+    expect(formAsked({ kind: 'folder', name: 'Folder' }, 'document', 'tcdoc')).toBe('tcdoc')
+    expect(() => formAsked({ ...team, vm: true }, 'document', 'tcdoc')).toThrow("A .tcdoc file cannot be made in General. Make it in your workspace's folder.")
+    expect(() => formAsked(team, 'document', 'tcsheet')).toThrow('A document is not a .tcsheet file.')
+    expect(formRefused({ name: 'Google Drive' }, 'sheet', 'tcsheet')).toBe("A .tcsheet file cannot be made in Google Drive. Make it in your workspace's folder.")
   })
 })
 

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { CanvasKindSchema, CanvasSourceSchema, type CanvasItem, type CanvasSource } from './work/canvas'
 import { COPY_ACROSS_MAX, ENTRY_KINDS, FILE_SORTS, FILE_TEXT_MAX, MAKE_KINDS, type FileEntry, type FilePlace, type FolderRef } from './work/files'
+import { OWN_FORMS } from './work/fileForms'
 import type { TeamsPlace } from './contract-work-office'
 import { EDITED_WITHIN, type FindSpec } from './work/docFind'
 import { SAVE_AS_IDS } from './work/saveAs'
@@ -212,7 +213,9 @@ export const FileActSchema = z.object({
     refs: z.array(FileRefSchema).min(1).max(100),
     to: FolderRefSchema.optional(),
     name: Name.optional(),
-    kind: z.enum(FILE_MAKE_KINDS).optional()
+    kind: z.enum(FILE_MAKE_KINDS).optional(),
+    /** for make, Docket's own form asked for where the place keeps Office's (`work.files.make`'s `form`) */
+    form: z.enum(OWN_FORMS).optional()
   }),
   digest: z.string().min(16).max(128),
   /** for make, the folder it is made in; for the rest, the things changed */
@@ -440,8 +443,8 @@ export const FilesRequestSchemas = [
   request('work.files.saveSearch', z.object({ workspaceId: Workspace, id: z.string().max(100).optional(), name: z.string().min(1).max(200), query: z.string().max(200), filter: FileSearchFilterSchema.optional() })),
   /** → null */
   request('work.files.dropSearch', z.object({ workspaceId: Workspace, id: z.string().max(100) })),
-  /** → FileDone: makes a new thing in the folder (a lens: the workspace's folder), named for its kind unless `name` says; `from` copies a template. */
-  request('work.files.make', z.object({ workspaceId: Workspace, at: FolderRefSchema, kind: z.enum(FILE_MAKE_KINDS), name: Name.optional(), from: CanvasSourceSchema.optional(), op: Op, origin: FileOriginSchema.optional(), asked: z.boolean().optional() })),
+  /** → FileDone: makes a new thing in the folder (a lens: the workspace's folder), named for its kind unless `name` says; `form` asks for Docket's own form where the place takes it (a `.tcdoc` in a library on a disk); `from` copies a template. */
+  request('work.files.make', z.object({ workspaceId: Workspace, at: FolderRefSchema, kind: z.enum(FILE_MAKE_KINDS), form: z.enum(OWN_FORMS).optional(), name: Name.optional(), from: CanvasSourceSchema.optional(), op: Op, origin: FileOriginSchema.optional(), asked: z.boolean().optional() })),
   /** → FileDone */
   request('work.files.rename', z.object({ workspaceId: Workspace, ref: FileRefSchema, name: Name, op: Op, origin: FileOriginSchema.optional() })),
   /** → FileDone: inside one place a move is one rename; across places a copy, a check, then the source to Trash. */
