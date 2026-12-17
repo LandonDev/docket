@@ -39,3 +39,19 @@ it("keeps the page-only choice per project, independent of tab and repo", () => 
   rememberBeside("job:school", true);
   expect(prefersBeside("job:school")).toBe(true);
 });
+
+it("uses one title for the named project thread paired with a diff only", async () => {
+  const { newTab, newFileTab, openEditorTabBeside } = await import("../../../lib/layout");
+  const { markReview } = await import("./beside");
+  const tab = newTab("mine");
+  document.body.innerHTML = `<div class="one-window"><div data-project-heading="mine"></div>
+    <div data-pane-id="mine"><div data-pane-header></div></div></div>`;
+  expect(markReview(openEditorTabBeside(tab, newFileTab("/file", "/")))).toBeUndefined();
+  const review = openEditorTabBeside(tab, newFileTab("/file", "/", true));
+  const release = markReview(review);
+  expect(document.querySelector("[data-project-review] [data-pane-header]")).toBeTruthy();
+  release?.();
+  expect(document.querySelector("[data-project-review]")).toBeNull();
+  document.querySelector("[data-project-heading]")!.setAttribute("data-project-heading", "other");
+  expect(markReview(review)).toBeUndefined();
+});

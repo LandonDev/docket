@@ -70,3 +70,26 @@ it("never contacts a missing link for either action", async () => {
   await expect(removeStandIn("s")).rejects.toThrow(/out of reach/);
   await expect(releaseHome("gone", { ...home, status: "missing" })).rejects.toThrow(/again/);
 });
+
+it("prefers the host facts name and never prints connection ids or raw sectors", async () => {
+  const { hostFactsStore } = await import("../../../lib/hostFacts");
+  const wire = "od-30d09a";
+  const facts = hostFactsStore.getState();
+  try {
+    mount({ ...home, home: wire, name: wire, sector: "private_key" });
+    expect(screen.queryByText(/Lives on|private_key/)).toBeNull();
+    const { act } = await import("@testing-library/react");
+    act(() => hostFactsStore.setState({ rows: { local: { [wire]: { name: "Office" } as never } } }));
+    expect(await screen.findByText("Lives on Office")).toBeTruthy();
+    expect(screen.queryByText(/od-30d09/)).toBeNull();
+  } finally { hostFactsStore.setState(facts, true); }
+});
+
+it("titles the sheet once and skips a matching sector and an empty read-only Code section", () => {
+  const homes = { list: { homes: [home], copies: [] }, loading: false, own: false } as Homes;
+  render(<ProjectSettings name="Purdue" sector="purdue" job={{ ...job, label: "Purdue" }} homes={homes}
+    links={links} onAdded={vi.fn()} close={vi.fn()} />);
+  expect(screen.getByRole("dialog", { name: "Purdue" })).toBeTruthy();
+  expect(screen.getAllByText("Purdue")).toHaveLength(1);
+  expect(screen.queryByText(/Sector|Code/)).toBeNull();
+});

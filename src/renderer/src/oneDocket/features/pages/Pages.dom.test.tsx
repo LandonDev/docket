@@ -545,11 +545,10 @@ it("shows out of reach and retries Files and Code on the project without a compu
   api.workspaceLinks = { identity: api.identity, links: [], state: () => "offline", retry, add: vi.fn(), remove: vi.fn() };
   render(<Pages ports={api} />);
   await show();
-  expect(screen.getByText("Files are out of reach.")).toBeTruthy();
-  expect(screen.getByText("Code is out of reach.")).toBeTruthy();
+  expect(screen.getByText("Files and code are out of reach.")).toBeTruthy();
   expect(screen.queryByLabelText("Open Files")).toBeNull();
-  for (const retryButton of screen.getAllByRole("button", { name: "Retry" })) fireEvent.click(retryButton);
-  expect(retry).toHaveBeenCalledTimes(2);
+  fireEvent.click(button("Retry"));
+  expect(retry).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("Box")).toBeNull();
 });
 
@@ -566,9 +565,12 @@ it("opens project settings from Pages and reports another copy without a pretend
   render(<Pages ports={api} />);
   await show();
   fireEvent.click(button("Project settings"));
-  const settings = await screen.findByRole("dialog", { name: "Project settings" });
-  expect(settings.textContent).toContain("Operations");
-  expect(settings.textContent).toContain("Sector purdue");
+  const settings = await screen.findByRole("dialog", { name: "Operations" });
+  await waitFor(() => expect(document.querySelector(".page-directory")).toBeNull());
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.getAllByText("Operations")).toHaveLength(1);
+  expect(settings.textContent).toContain("Sector Purdue");
+  expect(screen.queryByRole("heading", { name: "Code" })).toBeNull();
   expect(settings.textContent).toContain("Lives on Office");
   expect(settings.textContent).toContain("A second copy");
   expect(settings.textContent).not.toMatch(/Fold|Release|Remove stand-in/);

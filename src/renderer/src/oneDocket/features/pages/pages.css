@@ -28,3 +28,6 @@
     min-width: 44px;
   }
 }
+.one-window [data-project-review] [data-pane-header] {
+  display: none;
+}

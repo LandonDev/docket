@@ -1,3 +1,4 @@
+import { projectThread } from "@shared/work/ids";
 import { lazy, Suspense, useState } from "react";
 import { ArrowLeft } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";
@@ -21,8 +22,7 @@ export type Checkout = { environmentId: string; workspaceId: string; cwd: string
 
 export function threadCheckout(repo: CodeGroup, id: string): Checkout | undefined {
   const meta = sessionStore.metaOf(id);
-  const from = meta?.linkFrom;
-  if (!meta?.cwd || from?.by !== "thread" || !("projectSector" in from) || !from.projectSector) return;
+  if (!meta?.cwd || !projectThread(meta)) return;
   const { environmentId, cwd } = meta;
   const workspaceId = meta.projectId ? workspaceStore.getSnapshot().projects.find(p =>
     p.id === meta.projectId && p.environmentId === environmentId && !p.archived)?.workspaceId : meta.workspaceId;

@@ -149,8 +149,9 @@ export function loadHost(environmentId: string, opts: { whole?: boolean } = {}):
   const whole = !!opts.whole || pages > 0;
   // The Work switch can arrive before the corresponding connection.
   // Its open listener below refreshes the count once the link exists.
-  let link;
-  try { link = registry.linkOf(environmentId); } catch { return Promise.resolve(); }
+  if (registry.holds?.(environmentId) === false) return Promise.resolve();
+  const link = registry.link ? registry.link(environmentId) : registry.linkOf(environmentId);
+  if (!link) return Promise.resolve();
   const asked = epoch;
   const load = Promise.all([
     link.request<{ items: OutboxItem[]; waiting: number }>("work.outbox.list", { show: "waiting" }),

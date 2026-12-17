@@ -42,6 +42,7 @@ export function CodeSection({ model, jobKey, onAdded, row, showAdd = true }: {
   if (!tab?.job) return null;
   const { job, code } = tab;
   const state = model.state(job);
+  if (!code.length && (state === "readonly" || (state === "ready" && !showAdd))) return null;
   const target = code.find((c) => c.key === removing);
   const clear = () => setRemoving(null);
   return (

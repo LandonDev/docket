@@ -6,7 +6,8 @@ import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { Dialog } from "../../../components/ui/dialog";
-import { registry } from "../../../lib/connection";
+import { hostFactsStore } from "../../../lib/hostFacts";
+import { sectorName } from "../../../work/shell/actions";
 import { projectDraftsStore } from "../../../lib/projectDrafts";
 import { useSessionMetas } from "../../../lib/tcserver/store";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
@@ -28,7 +29,12 @@ type Props = {
 export function ProjectSettings({ name, sector, job, homes, links, onAdded, close }: Props) {
   const home = homes.list?.homes.find(h => h.sector === sector);
   const copies = homes.list?.copies.filter(c => c.sector === sector && c.home === home?.home && c.sectorOwner === home?.sectorOwner);
-  const fallback = job?.home && registry.environment(job.home.environmentId)?.name;
+  const wire = home?.home ?? (job?.home && links.identity.wireHost(job.home.environmentId));
+  const fact = useStore(hostFactsStore, s => wire && Object.values(s.rows).find(rows => rows[wire])?.[wire]?.name);
+  const computer = [fact, home?.name].map(n => n?.trim()).find(n =>
+    n && n !== wire && !/^(?:od-|env_|[a-f0-9]{8}-[a-f0-9]{4}-)/i.test(n));
+  const display = job?.label && job.label !== name ? job.label : sectorName(sector);
+  const showSector = display !== sector && display.toLocaleLowerCase() !== name.toLocaleLowerCase();
   const offline = job && outOfReach(job, links, home);
   const retry = () => {
     if (job) links.retry(job);
@@ -36,24 +42,21 @@ export function ProjectSettings({ name, sector, job, homes, links, onAdded, clos
   };
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
-      <ModalPanel title="Project settings" className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] sm:max-w-[460px]">
+      <ModalPanel title={name} className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] sm:max-w-[460px]">
         <ModalBody className="gap-5 overflow-x-hidden overflow-y-auto text-[13px]">
-          <div className="grid gap-1 px-1 [overflow-wrap:anywhere]">
-            <h3 className="text-sm font-medium">{name}</h3>
-            <p className="text-muted-foreground">Sector {sector}</p>
+          <div className="grid gap-1 px-1 [overflow-wrap:anywhere] empty:hidden">
+            {showSector && <p className="text-muted-foreground">Sector {display}</p>}
             {homes.loading ? <Bones label="Checking home"><p>Lives on this computer</p></Bones> : (
               <>
-                {home || fallback ? <p>Lives on {home?.name ?? fallback}</p> : null}
+                {computer && <p>Lives on {computer}</p>}
                 {home && canRelease(home) ? (
                   <Release home={home} name={name} homes={homes} close={close} />
-                ) : (offline || home?.status === "offline" || (!home && !fallback)) && (
-                  <Unavailable label="Files" retry={retry} />
-                )}
+                ) : (offline || home?.status === "offline") && <Unavailable retry={retry} />}
                 {!!copies?.length && <p>A second copy of this project exists.</p>}
               </>
             )}
           </div>
-          {job && <CodeSection model={links} jobKey={job.key} onAdded={onAdded} />}
+          {job && !offline && <CodeSection model={links} jobKey={job.key} onAdded={onAdded} />}
           {job && homes.own && <StandIn job={job} homes={homes} close={close} />}
         </ModalBody>
       </ModalPanel>
@@ -104,10 +107,10 @@ function StandIn({ job, homes, close }: { job: JobGroup; homes: Homes; close(): 
   );
 }
 
-export function Unavailable({ label, retry }: { label: string; retry(): void }) {
+export function Unavailable({ retry }: { retry(): void }) {
   return (
-    <div className="flex min-h-8 items-center gap-2 text-[13px] text-muted-foreground">
-      <span role="status">{label} {label === "Code" ? "is" : "are"} out of reach.</span>
+    <div className="flex min-h-8 items-center gap-2 px-1 text-[13px] text-muted-foreground">
+      <span role="status">Files and code are out of reach.</span>
       <Button size="sm" variant="secondary" onClick={retry}>Retry</Button>
     </div>
   );

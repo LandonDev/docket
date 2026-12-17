@@ -88,6 +88,7 @@ it("uses the job theme and header for a repo copy, leaving solo code alone", asy
   const stop = registerWorkspacePolicy(p);
   try {
     expect(placeKind("/copy", catalog)).toBe("work");
+    rememberOrigin("s", "job:lab");
     expect(p.heading("s")?.id).toBe("team");
     expect(p.job(workspaces[4]!)).toBeUndefined();
     expect(p.needsPress({ linkFrom: { by: "thread", projectSector: "team" } } as never)).toBe(true);
@@ -95,4 +96,58 @@ it("uses the job theme and header for a repo copy, leaving solo code alone", asy
     expect(p.needsPress({ linkFrom: { projectPress: true } } as never)).toBe(true);
   } finally { stop(); }
   expect(placeKind("/copy", catalog)).toBe("code");
+});
+
+it("lets a plain repo send through a failed link read, and ignores unrelated loading homes", () => {
+  const plain = { id: "plain-failed", workspaceId: "solo" };
+  expect(policy("failed", false).origin(plain, "local")).toBeUndefined();
+  expect(policy("failed", false).origin({ id: "site-alone", workspaceId: "site" }, "local")).toBeUndefined();
+  expect(policy("loading", false).origin(plain, "local")).toBeUndefined();
+  expect(() => policy("loading", false).origin({ id: "possible", workspaceId: "copy" }, "box")).toThrow(/loading/);
+});
+
+it.each([true, false])("fetches the linked checkout before creating on the home and clears progress (signed in %s)", async signedIn => {
+  const { ensureCreated } = await import("../../../lib/tcserver/commands");
+  const { sessionStore } = await import("../../../lib/tcserver/store");
+  const { registry } = await import("../../../lib/connection");
+  const { newSession } = await import("../../../lib/session");
+  const { draftProgress } = await import("../../../lib/workspacePolicy");
+  const original = { ...repo, githubRepo: "team/site" } as WorkspaceMeta;
+  const rows = [original, workspaces[1]!];
+  const id = "fetch-" + signedIn;
+  const draft = { ...newSession("local", "claude", "/site/app"), id, projectId: "p", workspaceId: "site" };
+  const identity = workspaceIdentity({ workspaces: rows, primary: "local", box: "box", reachable: new Set(["box", "local"]),
+    workOn: new Set(["box"]), ownOrder: [], links: [{ workHost: "box", workWorkspaceId: "lab",
+      codeHost: "local", codeWorkspaceId: "site", madeAt: 1 }] as never });
+  const snapshot = workspaceStore.getSnapshot();
+  let refreshed = false;
+  vi.spyOn(workspaceStore, "getSnapshot").mockImplementation(() => ({
+    ...snapshot, workspaces: refreshed ? workspaces : rows, projects: refreshed ? projects : [projects[0]!],
+  }));
+  vi.spyOn(workspaceStore, "refresh").mockImplementation(async () => { refreshed = true; });
+  const request = vi.fn(async (method: string, params: unknown) => {
+    if (method !== "project.ensureLinked") return params;
+    expect(draftProgress(id)).toBe("Getting the repo…");
+    return signedIn ? { project: projects[1] } : { project: null, note: "no GitHub sign-in on this computer" };
+  });
+  const link = { connected: true, environmentId: "box", request } as never;
+  vi.spyOn(registry, "link").mockImplementation(host => host === "box" ? link : undefined);
+  vi.spyOn(registry, "linkOf").mockImplementation(host => { expect(host).toBe("box"); return link; });
+  vi.spyOn(sessionStore, "adopt").mockImplementation(() => {});
+  const stop = registerWorkspacePolicy(projectPolicy({ identity, workspaceLinks: { state: () => "ready" } as WorkspaceLinks }));
+  try {
+    if (signedIn) {
+      await ensureCreated(draft);
+      expect(request).toHaveBeenCalledWith("session.create", expect.objectContaining({
+        projectId: "q", workspaceId: "copy", cwd: "/copy/app", scope: "work", fromJob: { host: "box", workspaceId: "lab" },
+      }));
+    } else {
+      await expect(ensureCreated(draft)).rejects.toThrow(/isn’t signed in to GitHub/);
+      expect(request.mock.calls.some(([method]) => method === "session.create")).toBe(false);
+    }
+    expect(request).toHaveBeenCalledWith("project.ensureLinked", expect.objectContaining({
+      projectLinkId: "app", workspaceLinkId: "wl_site", workspaceGithubRepo: "team/site", clone: true,
+    }));
+    expect(draftProgress(id)).toBeUndefined();
+  } finally { stop(); }
 });

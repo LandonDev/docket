@@ -27,11 +27,14 @@ export function Title({ item }: { item: Item }) {
   )
 }
 
+function stepOf(row: Item['row']) {
+  return [row.latestStep, row.currentTask].find(line => line && line !== row.title)
+}
 export function detail({ row, state, held }: Item) {
   if (held) return held === 1 ? '1 item in Outbox' : held + ' items in Outbox'
   if (row.heldBy) return noFinishWords(row.heldBy)
   if (row.wait) return causeWords(row.wait, row.model ?? '')
-  return row.currentTask || row.latestStep || state
+  return stepOf(row) || state
 }
 export function attention({ row, state }: Item) {
   const own = threadStateOf(row.status)
@@ -134,7 +137,8 @@ export function Thread({
   const grouped = view === 'Workspaces'
   const title = row.title || 'Untitled thread'
   const context = item.master || item.project
-  const step = detail(item)
+  const step = stepOf(row) || detail(item)
+  const inTiming = attention(item) && step === (row.status === 'error' ? row.latestStep || detail(item) : detail(item))
   return (
     <div className="ov-line" data-active={active || undefined}>
       <ItemButton
@@ -153,7 +157,7 @@ export function Thread({
         <span className="ov-model">
           <ModelMark meta={row} />
         </span>
-        {!attention(item) && step !== title && step !== item.state && (
+        {!inTiming && step !== title && step !== item.state && (
           <TruncateTip text={step}>
             <span className="ov-detail">{step}</span>
           </TruncateTip>

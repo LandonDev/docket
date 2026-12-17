@@ -194,7 +194,8 @@ export const afterCreate = {
 };
 
 export async function ensureCreated(session: Session): Promise<SessionMeta> {
-  return (await createDraft(session)).meta;
+  const prepared = !sessionStore.metaOf(session.id) && workspacePolicy()?.prepare?.(session);
+  return (await createDraft(prepared ? await prepared : session)).meta;
 }
 
 /** Whether `environmentId`'s host runs a draft's first-send steps inside its create (capabilities.ts HOST_FEATURES). */
@@ -337,6 +338,9 @@ export async function send(
     extra,
     extra?.newPass,
   );
+  // Pick the final checkout before uploading attachments or folding the first turn.
+  const prepared = !sessionStore.metaOf(session.id) && workspacePolicy()?.prepare?.(session);
+  if (prepared) session = await prepared;
   const link = await linkOfSession(session);
   const files = [...(await toServerAttachments(link.environmentId, attachments, session.id)), ...(extra?.attachments ?? [])];
   // A draft he picked no model on runs on what the host chose at the create: its first send switches nothing.

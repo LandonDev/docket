@@ -37,8 +37,12 @@ export function Pages({ ports }: { ports: FramePorts }) {
     ports.navigate(route ?? { version: 2, kind: "workspace", workspaceKey: added.project });
   }, [added, ports]);
   const [open, setOpen] = useState(false);
-  const homes = useHomes(open, ports.identity);
   const [settings, setSettings] = useState<string | null>(null);
+  const homes = useHomes(open || !!settings, ports.identity);
+  function showProject(sector: string) {
+    setOpen(false);
+    setSettings(sector);
+  }
   const [filter, setFilter] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   usePagesKey(() => { setFilter(""); setChosen(null); setOpen(true); });
@@ -74,6 +78,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
   const repos = job && ports.workspaceLinks ? visible[0]?.items.filter(item => item.repo) ?? [] : [];
   const code = job && ports.workspaceLinks && (showAdd || repos.length > 0);
   if (code) visible[0].items = visible[0].items.filter(item => !item.repo);
+  const showOffline = filesOffline || (unavailable && code);
   const jobs = other
     ? []
     : model.jobs.filter(
@@ -136,7 +141,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                   // Search opens destinations. Marking all threads read needs its own button press.
                   if (!filter.trim() || first?.to === "read") return;
                   if (first) visit(first);
-                  else if (showSettings) setSettings(sector);
+                  else if (showSettings) showProject(sector);
                   else if (jobs.length === 1) browse(jobs[0]!.key);
                 }
               }}
@@ -154,7 +159,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
             {visible.map(
               (group, index) => (
                 <Fragment key={index}>
-                  {(group.items.length > 0 || (index === 0 && (showSettings || filesOffline))) && (
+                  {(group.items.length > 0 || (index === 0 && (showSettings || showOffline))) && (
                     <section className="shrink-0">
                       <div className="flex min-w-0 items-center justify-between gap-2">
                         <TruncateTip text={group.name}><h3 className="mb-1 truncate px-1 text-xs font-medium text-muted-foreground">
@@ -162,7 +167,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                         </h3></TruncateTip>
                         {index === 0 && showSettings && (
                           <Button variant="ghost" size="sm" className="shrink-0 gap-1 text-muted-foreground"
-                            aria-label="Project settings" onClick={() => setSettings(sector)}>
+                            aria-label="Project settings" onClick={() => showProject(sector)}>
                             <Settings /> Settings
                           </Button>
                         )}
@@ -178,13 +183,12 @@ export function Pages({ ports }: { ports: FramePorts }) {
                           </div>
                         ))}
                       </div>
-                      {index === 0 && filesOffline && <Unavailable label="Files" retry={retry} />}
+                      {index === 0 && showOffline && <Unavailable retry={retry} />}
                     </section>
                   )}
-                  {index === 0 && code && job && ports.workspaceLinks && (
-                    unavailable ? <Unavailable label="Code" retry={retry} /> :
-                      <ProjectCode model={links} job={job} items={repos} unavailable={model.unavailable} stars={stars} visit={visit}
-                        showAdd={showAdd} onAdded={addedRepo} />
+                  {index === 0 && code && !unavailable && job && links && (
+                    <ProjectCode model={links} job={job} items={repos} unavailable={model.unavailable} stars={stars} visit={visit}
+                      showAdd={showAdd} onAdded={addedRepo} />
                   )}
                 </Fragment>
               ),
@@ -213,7 +217,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                 <h3 className="mb-1 px-1 text-xs font-medium text-muted-foreground">Project homes</h3>
                 {missing.map(h => (
                   <Button key={h.sector} variant="ghost" size="sm" className="w-full justify-start"
-                    onClick={() => setSettings(h.sector)}>
+                    onClick={() => showProject(h.sector)}>
                     <Settings /> {sectorName(h.sector)}
                     <span className="ms-auto text-muted-foreground">{h.status === "removed" ? "Removed" : "Missing"}</span>
                   </Button>
@@ -226,12 +230,12 @@ export function Pages({ ports }: { ports: FramePorts }) {
               </p>
             )}
           </div>
-          {open && settings && links && (
-            <ProjectSettings key={settings} name={settingsJob?.label ?? sectorName(settings)} sector={settings}
-              job={settingsJob ?? undefined} homes={homes} links={links} onAdded={addedRepo} close={() => setSettings(null)} />
-          )}
         </ModalPanel>
       </Dialog>
+      {settings && links && (
+        <ProjectSettings key={settings} name={settingsJob?.home?.name ?? settingsJob?.copies[0]?.name ?? sectorName(settings)} sector={settings}
+          job={settingsJob ?? undefined} homes={homes} links={links} onAdded={addedRepo} close={() => setSettings(null)} />
+      )}
     </>
   );
 }

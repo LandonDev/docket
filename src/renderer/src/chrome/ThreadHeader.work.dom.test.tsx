@@ -30,8 +30,8 @@ vi.mock("./ThreadHeaderStrip", () => ({
 vi.mock("../surfaces/chunks", () => ({
   workHeadChunk: {
     surface: () =>
-      ({ last, thread, type }: { last?: boolean; thread: { projectId?: string | null }; type?: string | null }) => (
-        <span data-testid="crumb" data-last={String(!!last)} data-project={thread.projectId ?? ""} data-type={type === undefined ? "none" : String(type)} />
+      ({ last, thread, type }: { last?: boolean; thread: { projectId?: string | null; workspaceId?: string | null }; type?: string | null }) => (
+        <span data-testid="crumb" data-job={thread.workspaceId} data-last={String(!!last)} data-project={thread.projectId ?? ""} data-type={type === undefined ? "none" : String(type)} />
       ),
   },
 }));
@@ -199,4 +199,31 @@ it("uses the job crumb for a linked code thread and keeps its terminal", async (
     expect(screen.queryByTestId("plan-chip")).toBeNull();
     view.unmount();
   } finally { stop(); }
+});
+
+it("updates the project crumb on the create reply and the workspace refresh alone", async () => {
+  const { registerWorkspacePolicy } = await import("../lib/workspacePolicy");
+  const { workspaceStore } = await import("../lib/tcserver/workspaces");
+  const metaChanges = new Set<() => void>();
+  const workspaceChanges = new Set<() => void>();
+  const steps = new Set<() => void>();
+  let step = "Checking the build";
+  const meta = vi.spyOn(sessionStore, "onMetaChange").mockImplementation(f => { metaChanges.add(f); return () => metaChanges.delete(f); });
+  const catalog = vi.spyOn(workspaceStore, "subscribe").mockImplementation(f => { workspaceChanges.add(f); return () => workspaceChanges.delete(f); });
+  let job = { id: "original", environmentId: "box" };
+  const stop = registerWorkspacePolicy({ heading: () => job, step: () => step,
+    subscribeSteps: (notify: () => void) => { steps.add(notify); return () => steps.delete(notify); },
+  } as never);
+  try {
+    const view = mount();
+    expect(screen.getByText(step)).toBeTruthy();
+    act(() => { step = "Reviewing changes"; steps.forEach(f => f()); });
+    expect(screen.getByText(step)).toBeTruthy();
+    expect(screen.getByTestId("crumb").dataset.job).toBe("original");
+    act(() => { job = { ...job, id: "from-job" }; metaChanges.forEach(f => f()); });
+    expect(screen.getByTestId("crumb").dataset.job).toBe("from-job");
+    act(() => { job = { ...job, id: "home" }; workspaceChanges.forEach(f => f()); });
+    expect(screen.getByTestId("crumb").dataset.job).toBe("home");
+    view.unmount();
+  } finally { stop(); catalog.mockRestore(); meta.mockRestore(); }
 });

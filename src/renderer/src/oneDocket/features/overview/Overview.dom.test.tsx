@@ -509,3 +509,9 @@ it('reserves room for a quiet project on the first page and keeps the full rank 
   const position = overviewPosition(ports)!
   expect(position.ranks?.[position.index]).toBe(111)
 })
+
+it('shows the current step used by the project list before the broader task', () => {
+  setup([{ ...run, currentTask: 'Ship the update' }])
+  expect(row('Compile').textContent).toContain('Checking types')
+  expect(row('Compile').textContent).not.toContain('Ship the update')
+})

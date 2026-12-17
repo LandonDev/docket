@@ -49,7 +49,7 @@ vi.mock("../../lib/connection", async (original) => {
   };
   return {
     ...(await original<typeof import("../../lib/connection")>()),
-    registry: { linkOf: () => link, onLink: (listener: (l: typeof link, event: string) => void) => (listener(link, "added"), () => undefined) },
+    registry: { holds: (id: string) => id === "box", linkOf: () => link, onLink: (listener: (l: typeof link, event: string) => void) => (listener(link, "added"), () => undefined) },
   };
 });
 
@@ -223,4 +223,11 @@ describe("a detail", () => {
     await settle();
     expect(methods()).toEqual(["work.outbox.get", "work.outbox.results"]);
   });
+});
+
+it("ignores a Work switch that arrives before its connection and reads on open", async () => {
+  await store.loadHost("not-attached");
+  expect(world.calls).toHaveLength(0);
+  await act(async () => { for (const open of world.opens) open(); });
+  expect(methods()).toContain("list:waiting");
 });

@@ -24,6 +24,7 @@ import { useMasterIds } from "../lib/masterThread";
 import { useWorkSessionId } from "../lib/workRow";
 import { useWorkView } from "../lib/workSwitch";
 import { shell, useShell } from "../stores/shell";
+import { workspaceStore } from "../lib/tcserver/workspaces";
 import { sessionStore } from "../lib/tcserver/store";
 
 // The crumb is Work's: it rides the head's chunk, so a code thread loads none of it and the first paint holds none.
@@ -41,6 +42,22 @@ const WorkCrumb = workHeadChunk.surface("WorkCrumb");
  * draw is live in its tree (chrome/ComputerCue.tsx), then ⋯, then Panel. The home
  * draws no strip: the thread on screen's title, then the same end group.
  */
+
+// A create can supply linkFrom before either the route or the tab changes.
+// Listen to the same inputs the policy uses to pick the project crumb.
+function useProjectHeading(id?: string | null) {
+  const policy = useSyncExternalStore(onWorkspacePolicy, workspacePolicy);
+  const subscribe = useMemo(() => (changed: () => void) => {
+    if (!id || !policy) return () => {};
+    const off = [sessionStore.subscribeSession(id, changed), sessionStore.onMetaChange(changed),
+      workspaceStore.subscribe(changed)];
+    if (policy.subscribeSteps) off.push(policy.subscribeSteps(changed));
+    return () => off.forEach(stop => stop());
+  }, [id, policy]);
+  const job = useSyncExternalStore(subscribe, () => id ? policy?.heading(id) : undefined);
+  const step = useSyncExternalStore(subscribe, () => id && job ? policy?.step?.(id) : undefined);
+  return { job, step };
+}
 
 export type ThreadHeaderProps = {
   model: HeaderModel<ChipThread>;
@@ -124,7 +141,7 @@ export function ThreadHeader({
   // A Work thread in front: no terminal and no project plan, both a code project's.
   const shownId = model.activeId ?? onScreenId;
   const work = useWorkSessionId(shownId);
-  const job = useSyncExternalStore(onWorkspacePolicy, () => shownId ? workspacePolicy()?.heading(shownId) : undefined);
+  const { job, step: currentStep } = useProjectHeading(shownId);
   const place = job && { workspaceId: job.id, environmentId: job.environmentId };
   const masterIds = useMasterIds();
   // The active chip sits on either row: a settled thread on screen is on the
@@ -147,7 +164,7 @@ export function ThreadHeader({
   // An unsent Work draft: the bar is its crumb alone, the job's dot and its project, until it is sent.
   const draftWhere = useDraftWhere(work || job ? (activeChip?.id ?? onScreenId) : null);
   const workHeading = (work || job) && !draftWhere && activeChip;
-  const step = job && activeChip && (activeChip.thread.busyWith?.line || activeChip.thread.statusDetail || activeChip.thread.activity);
+  const step = job && activeChip && (currentStep || activeChip.thread.busyWith?.line || activeChip.thread.statusDetail || activeChip.thread.activity);
   // A Work view (Mail) or place (Today) over the thread: the bar names the job alone, not the thread it covers.
   const viewOver = useWorkView() !== null;
   const placeOver = useShell((s) => s.workPlace !== null);
@@ -181,10 +198,10 @@ export function ThreadHeader({
           // Its own TooltipProvider: the strip's rows each have theirs, so no
           // provider sits around a scroller (the lazy one remounts what it wraps).
           <TooltipProvider>
-            <div className="flex shrink-0 items-center gap-0.5">
+            <div data-project-heading={job && workHeading && !covered ? activeChip.id : undefined} className="flex shrink-0 items-center gap-0.5">
               {standIns}
               {!covered && step && step !== activeChip?.thread.title && (
-                <span className="me-2 hidden max-w-[22vw] truncate text-xs text-muted-foreground min-[960px]:block">{step}</span>
+                <span data-project-step className="me-2 hidden max-w-[22vw] truncate text-xs text-muted-foreground min-[960px]:block">{step}</span>
               )}
               {work || job ? null : <ProjectPlanChip />}
               <AgentsCue threadId={model.activeId} room={panelRoom} />

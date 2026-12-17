@@ -19,3 +19,5 @@ Project pages open beside the current thread when there is room. Each window rem
 A project thread works in a private checkout. Changes checks the thread’s project and computer against the repo, reads its git index on that connection and opens the diff there. The shared Changes panel still serves the ordinary checkout. When a new split would crowd the thread, or the project has Beside thread turned off, the diff opens as a read-only preview with Return to thread.
 
 Project settings and first-send placement are described in [Project view](../project/README.md). The directory and settings use the same CodeSection for linking and removing repos.
+
+The split preference lives in this window’s local storage under `docket.beside.<job key>`. Other windows keep their own choice. Project settings replaces Pages while open. When the home cannot answer, Files and Code share one Retry.

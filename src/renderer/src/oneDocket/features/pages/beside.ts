@@ -4,7 +4,7 @@ import { focusSignal } from "../../../lib/tcserver/commands";
 import { threadsCovered, useShell } from "../../../stores/shell";
 import { frameCovered, onCoverChange } from "../../../lib/paneCover";
 import type { OpenWorkView } from "../../../lib/workSwitch";
-import type { WorkspaceTab } from "../../../lib/layout";
+import { leafIds, type WorkspaceTab } from "../../../lib/layout";
 import type { JobKey } from "../../identity";
 
 const storageKey = (job: JobKey) => "docket.beside." + job;
@@ -85,4 +85,21 @@ export function sharePage({ body, pane }: NonNullable<ReturnType<typeof pageSpac
     // React may already have returned this tab to the foreground.
     if (parked !== undefined && pane.classList.contains("tab-parked")) pane.dataset.parked = parked;
   };
+}
+
+// The main header already names the one thread beside a diff. Keep the
+// native pane headings for two threads, child panes and ordinary editors.
+export function markReview(tab: WorkspaceTab) {
+  if (tab.editorPanes.length !== 1 || tab.terminalPanes?.length) return;
+  const editor = tab.editorPanes[0]!;
+  if (!editor.files.some(f => f.id === editor.activeFileId && f.review)) return;
+  const leaves = leafIds(tab.layout);
+  if (leaves.length !== 2 || !leaves.includes(editor.id)) return;
+  const id = leaves.find(leaf => leaf !== editor.id);
+  const node = [...document.querySelectorAll<HTMLElement>(".one-window [data-pane-id]")].find(n =>
+    n.dataset.paneId === id && !n.closest(".tab-parked"));
+  const heading = node?.closest(".one-window")?.querySelector<HTMLElement>("[data-project-heading]");
+  if (!node || heading?.dataset.projectHeading !== id) return;
+  node.dataset.projectReview = "";
+  return () => { delete node.dataset.projectReview; };
 }

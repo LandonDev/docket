@@ -7,13 +7,14 @@ import { workspaceTabsStore, useWorkspaceTabs } from "../../../stores/workspace"
 import { sessionStore, useSessionShells } from "../../../lib/tcserver/store";
 import { choose, openWorkView, useWorkView } from "../../../lib/workSwitch";
 import { useWorkspaceCatalog, workspaceIdOf } from "../../../lib/tcserver/workspaces";
-import { BesideFocus, besideTab, pageSpace, prefersBeside, rememberBeside, sharePage, showBeside, useSplit } from "./beside";
+import { BesideFocus, besideTab, markReview, pageSpace, prefersBeside, rememberBeside, sharePage, showBeside, useSplit } from "./beside";
 import type { useDirectory } from "./useDirectory";
 
 export function PageControls({ model }: { model: ReturnType<typeof useDirectory> }) {
   const { job, route } = model;
   const page = useWorkView();
   const tab = useWorkspaceTabs((s) => s.tabs.find((t) => t.id === s.activeTabId));
+  useLayoutEffect(() => tab && markReview(tab), [tab, route]);
   const sessions = useSessionShells();
   const thread = sessions.find((s) => s.id === tab?.focusedId);
   const catalog = useWorkspaceCatalog();

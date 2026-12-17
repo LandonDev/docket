@@ -142,3 +142,16 @@ describe("the composer and the meta it does not draw", () => {
     expect(h.asking.at(-1)).toBe(false);
   });
 });
+
+it("shows checkout progress only over the draft waiting for it", async () => {
+  const { withDraftProgress } = await import("../lib/workspacePolicy");
+  const view = render(<><Chat session={master()} /><Chat session={master({ id: "other" })} /></>);
+  let finish!: () => void;
+  let task!: Promise<void>;
+  act(() => {
+    task = withDraftProgress("m", "Getting the repo…", () => new Promise<void>(done => { finish = done; }));
+  });
+  expect(view.getByRole("status").textContent).toBe("Getting the repo…");
+  await act(async () => { finish(); await task; });
+  expect(view.queryByRole("status")).toBeNull();
+});

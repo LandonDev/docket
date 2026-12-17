@@ -1,3 +1,4 @@
+import { draftProgress, onDraftProgress } from "../lib/workspacePolicy";
 import { AnimatePresence, motion } from "@renderer/motion/lite";
 import { useReducedMotion } from "../lib/motion";
 import { Button } from "../components/ui/button";
@@ -180,6 +181,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   onOpenDiff,
   onSent,
 }: ThreadComposerProps) {
+  const progress = useSyncExternalStore(onDraftProgress, () => draftProgress(session.id));
   const workCwd = sessionWorkCwd(session);
   const access = useShownAccess(session);
   const work = useWorkSession(session);
@@ -260,11 +262,12 @@ export const ThreadComposer = memo(function ThreadComposer({
       busy={!!session.busy}
       paused={paused}
       topSlot={
-        topSlot || queueStrip || block.degraded || macRequests.length > 0 ? (
+        progress || topSlot || queueStrip || block.degraded || macRequests.length > 0 ? (
           <>
             {macRequests.length > 0 ? <MacBridgeThreadCards environmentId={session.environmentId} sessionId={id} /> : null}
             {topSlot}
             {queueStrip}
+            {progress && <p role="status" className="px-3 py-1 text-[13px] text-muted-foreground">{progress}</p>}
             {block.degraded ? <ConnectionLine environmentId={session.environmentId} /> : null}
           </>
         ) : undefined
