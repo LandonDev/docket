@@ -884,8 +884,8 @@ describe('refusals give a reason', () => {
     expect(() => patchRules(base, [dv([{ ...allDV[0], formula1: 'x'.repeat(256) }])])).toThrowError(
       /255 characters/
     )
-    expect(() => patchRules(base, [dv([{ ...allDV[0], type: 'checkbox' }])])).toThrowError(
-      /validation kind “checkbox”/
+    expect(() => patchRules(base, [dv([{ ...allDV[0], type: 'unknown' as ValidationRule['type'] }])])).toThrowError(
+      /validation kind “unknown”/
     )
     expect(() => patchRules(base, [dv([{ ...allDV[4], formula2: undefined }])])).toThrowError(
       /needs two formulas/

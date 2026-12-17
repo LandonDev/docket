@@ -28,6 +28,21 @@ function booleanState(value?: string): State {
   }
 }
 
+export function checkboxMapping(bags: El[]) {
+  const ids = bags.map(bag => {
+    const key = bag.attrs.type === 'XFComplement' ? 'XFControls' : 'CellControl'
+    return index(elements(bag.inner, 'bagId', 32).find(id => id.attrs.k === key)?.inner)
+  })
+  const mapper = bags.find(bag => bag.attrs.type === 'XFComplements')
+  const array = elements(mapper?.inner ?? '', 'a', 32).find(a => a.attrs.k === 'MappedFeaturePropertyBags')
+  return elements(array?.inner ?? '', 'bagId', MAX_STYLES + 1).map(id => {
+    const xf = index(id.inner)
+    const controls = ids[xf]
+    return bags[xf]?.attrs.type === 'XFComplement' && bags[controls]?.attrs.type === 'XFControls'
+      && bags[ids[controls]]?.attrs.type === 'Checkbox'
+  })
+}
+
 // xfComplement.i indexes the mapper's array, NOT the workbook's bag table.
 // Resolve the graph once, even if many styles share the same complement.
 function checkboxStyles(ctx: ExcelContext, items: ExcelItem[]): Set<number> {
@@ -44,18 +59,7 @@ function checkboxStyles(ctx: ExcelContext, items: ExcelItem[]): Set<number> {
     return styles
   }
   if (!bags.some(b => b.attrs.type === 'Checkbox')) return styles
-  const ids = bags.map(bag => {
-    const key = bag.attrs.type === 'XFComplement' ? 'XFControls' : 'CellControl'
-    return index(elements(bag.inner, 'bagId', 32).find(id => id.attrs.k === key)?.inner)
-  })
-  const mapper = bags.find(bag => bag.attrs.type === 'XFComplements')
-  const array = elements(mapper?.inner ?? '', 'a', 32).find(a => a.attrs.k === 'MappedFeaturePropertyBags')
-  const mapped = elements(array?.inner ?? '', 'bagId', MAX_STYLES + 1).map(id => {
-    const xf = index(id.inner)
-    const controls = ids[xf]
-    return bags[xf]?.attrs.type === 'XFComplement' && bags[controls]?.attrs.type === 'XFControls'
-      && bags[ids[controls]]?.attrs.type === 'Checkbox'
-  })
+  const mapped = checkboxMapping(bags)
   const styleRel = links.find(r => r.type === 'styles')
   const sheet = !styleRel?.external && ctx.text(styleRel?.target ?? 'xl/styles.xml')
   const xfs = elements(first(sheet || '', 'cellXfs')?.inner ?? '', 'xf', MAX_STYLES + 1)
@@ -70,7 +74,7 @@ function checkboxStyles(ctx: ExcelContext, items: ExcelItem[]): Set<number> {
 }
 
 /** Scan only serialized cells, without an elements array or a walk over a sheet's dimensions. */
-function cellControls(xml: string, sheet: string, styles: Set<number>, items: ExcelItem[]) {
+export function* checkboxCells(xml: string, styles: Set<number>) {
   // Inherited styles only apply to cells actually present in the file. Never
   // expand a formatted column into a million inferred, unanswered checkboxes.
   const columns = new Map<number, number>()
@@ -89,7 +93,7 @@ function cellControls(xml: string, sheet: string, styles: Set<number>, items: Ex
   const close = /<\/(?:[\w.-]+:)?c>/g
   let row = -1, column = -1, rowStyle = -1
   let tag: RegExpExecArray | null
-  while (items.length < MAX_ITEMS && (tag = tags.exec(data))) {
+  while ((tag = tags.exec(data))) {
     const end = data.indexOf('>', tags.lastIndex)
     if (end < 0) break
     const a = attrs(data.slice(tags.lastIndex, end))
@@ -113,8 +117,15 @@ function cellControls(xml: string, sheet: string, styles: Set<number>, items: Ex
       inner = data.slice(end + 1, stop.index)
       tags.lastIndex = close.lastIndex
     }
+    yield { ref, inner, type: a.t }
+  }
+}
+
+function cellControls(xml: string, sheet: string, styles: Set<number>, items: ExcelItem[]) {
+  for (const { ref, inner, type } of checkboxCells(xml, styles)) {
+    if (items.length >= MAX_ITEMS) break
     const saved = first(inner, 'v')?.inner
-    const state = a.t === 'b' ? booleanState(saved) : 'unknown'
+    const state = type === 'b' ? booleanState(saved) : 'unknown'
     const unknown = state === 'unknown'
     items.push({
       kind: 'checkbox', sheet, anchor: ref, state, label: `Checkbox, ${state}`,

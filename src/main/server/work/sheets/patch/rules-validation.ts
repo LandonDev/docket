@@ -239,7 +239,8 @@ export function validation(
       same.push(el)
       original.set(source.key, same)
     }
-  const submitted = rules.map((model) => {
+  // Excel stores checkboxes on the cell format. patchCheckboxes writes them after the rule edits.
+  const submitted = rules.filter((rule) => rule.type !== 'checkbox').map((model) => {
     const range = sqref(model.ranges)
     const encoded = validationXml(p, model, range, date1904)
     const withDefault =

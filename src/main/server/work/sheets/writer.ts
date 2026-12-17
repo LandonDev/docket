@@ -142,6 +142,7 @@ function cellXml(ref: string, cell: ICellData, s: number, words: (formula: strin
   const v = cell.p && !cell.f ? (runsOf(cell, () => null) ?? []).map((r) => r.text).join('') : cell.v
   if (cell.f) {
     const f = `<f>${esc(words(toFileFormula(cell.f)))}</f>`
+    if (cell.t === T_BOOLEAN && (v === 1 || v === 0)) return `<c r="${ref}"${sAttr} t="b">${f}<v>${v}</v></c>`
     if (typeof v === 'number') return `<c r="${ref}"${sAttr}>${f}<v>${v}</v></c>`
     if (typeof v === 'boolean') return `<c r="${ref}"${sAttr} t="b">${f}<v>${v ? 1 : 0}</v></c>`
     if (typeof v === 'string' && v !== '')

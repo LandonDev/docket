@@ -1,3 +1,4 @@
+import { readCheckboxRule, readCheckboxStyles } from './rules-checkbox'
 import type { IConditionFormattingRule } from '@univerjs/sheets-conditional-formatting'
 import {
   autoFilter,
@@ -137,6 +138,7 @@ export function readRules(
     throw new RulesRefused(`No worksheet named “${sheet}”.`)
   let colors: string[] | undefined
   let styles: ReturnType<typeof parseStyles> | undefined
+  const checkboxes = readCheckboxStyles(book, readOptional, stylePart)
   for (const tab of picked) {
     const part = new RulePart(read(tab.part), 'worksheet', SHEET_ORDER)
     const id = sheetIds[tab.index]
@@ -151,6 +153,7 @@ export function readRules(
       validation: validations(ruleTail(part, ['dataValidations', 'extLst']), id).rules,
       filter: readFilter(part)
     }
+    readCheckboxRule(part.xml, checkboxes, id, sheets[tab.name].validation)
   }
   return { sheets, names: wb.read(sheetIds) }
 }

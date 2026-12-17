@@ -12,6 +12,11 @@ bag mapper, XFComplement, XFControls and Checkbox. A saved Boolean gives the
 answer. An insertion default cannot answer for a blank cell. Leave ordinary
 Booleans alone and keep text in a checkbox cell visible.
 
+For a new workbook or a rule edit, `sheets/patch/rules-checkbox.ts` writes
+each `checkbox` rule as cell formats. It copies the cell’s own format and
+adds the checkbox extension. A blank becomes FALSE. Removing the rule
+keeps the answers and leaves shared formats and feature bags intact.
+
 For floating controls, match worksheet properties, VML and drawing records by
 shape ID. A VML checkbox can hold the only answer over an empty cell. Read
 saved states and local linked cells. Show unknown if states disagree or no

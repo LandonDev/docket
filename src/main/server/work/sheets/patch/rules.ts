@@ -1,3 +1,4 @@
+import { patchCheckboxes } from './rules-checkbox'
 import { children, documentRoot, isOn, openTag, valueOf } from './format-xml'
 import { readRels } from './patch'
 import { writeZip, type Zip } from './zip'
@@ -81,6 +82,7 @@ export function patchRules(
     }
     return part
   }
+  const checkboxes = new Map<string, readonly ValidationRule[]>()
   let styles: DifferentialStyles | undefined
   let colors: string[] | undefined
   let additions = 0
@@ -125,9 +127,13 @@ export function patchRules(
         },
         addedRule
       )
-    else if (edit.kind === 'validation')
+    else if (edit.kind === 'validation') {
+      checkboxes.set(
+        sheet.part,
+        edit.rules.filter((rule) => rule.type === 'checkbox')
+      )
       validation(part, sheetIds[sheet.index], edit.rules, wb.date1904, addedRule)
-    else {
+    } else {
       const range = filter(
         part,
         edit.filter,
@@ -143,12 +149,18 @@ export function patchRules(
     report.dxfsAdded = styles.appends
     current(stylePart).after = styles.render()
   }
+  patchCheckboxes(book, readOptional, current, stylePart, checkboxes)
+  const add = new Map<string, Uint8Array>()
   const encoder = new TextEncoder()
   const replace = new Map<string, Uint8Array>()
   for (const [name, state] of updates) {
     if (state.before === state.after) continue
     report.partsChanged.push(name)
-    replace.set(name, encoder.encode(state.after))
+    const target = zip.byName.has(name) ? replace : add
+    target.set(name, encoder.encode(state.after))
   }
-  return { bytes: replace.size ? writeZip(zip, replace, new Set(), new Map()) : bytes, report }
+  return {
+    bytes: replace.size || add.size ? writeZip(zip, replace, new Set(), add) : bytes,
+    report
+  }
 }

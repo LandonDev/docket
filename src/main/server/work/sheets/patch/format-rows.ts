@@ -41,6 +41,7 @@ export type RowOperation =
       boxes: Box[]
       columns: ColumnStyle[]
       style: (old: number) => number
+      checkbox?: boolean
     }
   | { order: number; kind: 'height'; from: number; to: number; height: number | null }
   | { order: number; kind: 'hidden'; from: number; to: number; hidden: boolean }
@@ -50,7 +51,12 @@ type ActiveOperation =
   | Exclude<RowOperation, { kind: 'cells' }>
   | (Extract<RowOperation, { kind: 'cells' }> & { prepare: CellSelection })
 
-function selection(boxes: Box[]) {
+function selection(boxes: Box[], checkbox = false) {
+  // A checkbox needs a saved value even in a whole row or column.
+  if (checkbox) {
+    const explicit = union(boxes.map(columnInterval))
+    return { columns: [], wholeGrid: false, wholeRow: false, explicit, targets: explicit }
+  }
   const columns = union(boxes.filter(fullHeight).map(columnInterval))
   const wholeGrid = columns.some(({ from, to }) => from === 1 && to === COLS)
   const wholeRow = boxes.some((box) => !fullHeight(box) && fullWidth(box))
@@ -109,13 +115,14 @@ class RowTimeline {
     }
     this.active = [...this.current]
       .sort(([a], [b]) => a.order - b.order)
-      .map(([op, boxes]) => (op.kind === 'cells' ? { ...op, prepare: selection([...boxes]) } : op))
+      .map(([op, boxes]) => (op.kind === 'cells' ? { ...op, prepare: selection([...boxes], op.checkbox) } : op))
   }
 }
 
 interface Cell {
   span?: ElementSpan
   tag?: string
+  checkbox?: boolean
   originalStyle: number
   style: number
 }
@@ -183,15 +190,37 @@ class Row {
   }
 
   private cellXml(col: number, cell: Cell) {
-    return `<${this.prefix}c r="${refName(this.number, col)}" s="${cell.style}"/>`
+    const tag = `<${this.prefix}c r="${refName(this.number, col)}" s="${cell.style}"/>`
+    return cell.checkbox ? this.unchecked(tag) : tag
+  }
+
+  private isBlank(span: ElementSpan) {
+    if (span.openEnd === span.end) return true
+    for (const child of children(this.xml, span)) {
+      if (child.name !== this.prefix + 'v' || this.xml.slice(child.openEnd, child.close).trim())
+        return false
+    }
+    return true
+  }
+
+  private unchecked(tag: string) {
+    const p = this.prefix
+    return withBody(setAttrInTag(tag, 't', 'b'), p + 'c', `<${p}v>0</${p}v>`)
   }
 
   render(changes: Splice[]): string | undefined {
     for (const [, cell] of this.original) {
-      if (cell.style !== cell.originalStyle)
+      const span = cell.span!
+      if (cell.checkbox && this.isBlank(span)) {
         changes.push({
-          start: cell.span!.start,
-          end: cell.span!.openEnd,
+          start: span.start,
+          end: span.end,
+          text: this.unchecked(setNumber(cell.tag!, 's', cell.style))
+        })
+      } else if (cell.style !== cell.originalStyle)
+        changes.push({
+          start: span.start,
+          end: span.openEnd,
           text: setNumber(cell.tag!, 's', cell.style)
         })
     }
@@ -241,7 +270,8 @@ export class FormatRows {
     private xml: string,
     private prefix: string,
     private changes: Splice[],
-    private include: (box: Box) => void
+    private include: (box: Box) => void,
+    private controls?: { columns: ColumnStyle[]; clear: (style: number) => number }
   ) {}
 
   private insertCell(row: Row, col: number, style: number, crossPoint?: number) {
@@ -287,8 +317,9 @@ export class FormatRows {
         } else {
           const old = rowStyle ?? columnStyleAt(op.columns, col)
           const next = op.style(old)
-          if (next !== old) this.insertCell(row, col, next)
+          if (next !== old || op.checkbox) this.insertCell(row, col, next)
         }
+        if (op.checkbox) row.cells.get(col)!.checkbox = true
       }
     }
     if (!wholeGrid && !wholeRow && rowStyle !== undefined) {
@@ -314,11 +345,24 @@ export class FormatRows {
   }
 
   private applyRow(row: Row, operations: ActiveOperation[]) {
+    // A validation edit replaces the sheet’s checkbox list. Resolve inherited
+    // styles first, then clear only saved cells outside the new ranges.
+    if (this.controls) {
+      const inherited = valueOf(row.tag, 's')
+      for (const [col, cell] of row.original) {
+        if (valueOf(cell.tag!, 's') === undefined)
+          cell.style = cell.originalStyle = inherited === undefined ? columnStyleAt(this.controls.columns, col) : Number(inherited)
+      }
+    }
     for (const op of operations) {
       if (op.kind === 'cells') this.applyCells(row, op)
       else if (op.kind === 'merge') this.applyMerge(row, op)
       else if (op.kind === 'hidden') row.tag = op.hidden ? setAttrInTag(row.tag, 'hidden', '1') : removeAttrInTag(row.tag, 'hidden')
       else row.tag = setSize(row.tag, 'ht', 'customHeight', op.height)
+    }
+    if (this.controls) {
+      for (const [, cell] of row.original)
+        if (!cell.checkbox) cell.style = this.controls.clear(cell.style)
     }
   }
 
@@ -399,10 +443,10 @@ export class FormatRows {
       insertRows(last + 1, number - 1, span.start)
       timeline.seek(number)
       last = number
-      if (!guardArray && !timeline.active.length) continue
+      if (!this.controls && !guardArray && !timeline.active.length) continue
       const row = new Row(number, this.xml, this.prefix, span)
       row.protectedArray = guardArray
-      if (guardArray || timeline.active.some((op) => op.kind !== 'height' && op.kind !== 'hidden')) row.readCells()
+      if (this.controls || guardArray || timeline.active.some((op) => op.kind !== 'height' && op.kind !== 'hidden')) row.readCells()
       this.applyRow(row, timeline.active)
       row.render(this.changes)
     }
