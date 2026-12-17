@@ -42,6 +42,12 @@ function label<T extends string>(options: Record<T, number>, minutes: number) {
   return (Object.keys(options) as T[]).find((key) => options[key] === minutes)!
 }
 
+function workspaceLabel(scope: string, selected?: { name: string; computer?: string }) {
+  if (!scope) return 'All workspaces'
+  const label = selected ? [selected.name, selected.computer].filter(Boolean).join(', ') : ''
+  return label || 'Unavailable workspace'
+}
+
 export function Controls({
   view,
   choose,
@@ -75,7 +81,7 @@ export function Controls({
           }}
         >
           <SelectTrigger aria-label="Workspace" size="sm" className="min-w-0 max-w-52">
-            <SelectValue>{scope ? [selected?.name, selected?.computer].filter(Boolean).join(', ') || 'Unavailable workspace' : 'All workspaces'}</SelectValue>
+            <SelectValue>{workspaceLabel(scope, selected)}</SelectValue>
           </SelectTrigger>
           <SelectContent className="w-auto max-w-[90vw]">
             <SelectItem value="">All workspaces</SelectItem>
