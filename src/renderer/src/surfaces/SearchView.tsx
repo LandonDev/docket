@@ -342,7 +342,7 @@ export function SearchView({
           })),
         );
       }
-      if (unified) hits.push(...projectResults(catalog, host, text));
+      if (unified) hits.push(...projectResults(catalog?.destinations ?? catalog, host, text));
       else hits.push(
         ...searchRecentProjects(recents, text, workspaceNameAt)
           .map((hit) => ({ ...hit, host: environmentOfCwd(hit.path) ?? registry.primaryEnvironmentId }))
@@ -489,7 +489,7 @@ export function SearchView({
         .filter((project) => asked.has(project.host)),
       displayTitle: sessionDisplayTitle,
     });
-    if (unified) for (const host of asked) rows.set(host, [...(rows.get(host) ?? []), ...projectResults(catalog, host, "")]);
+    if (unified) for (const host of asked) rows.set(host, [...(rows.get(host) ?? []), ...projectResults(catalog?.destinations ?? catalog, host, "")]);
     return rows;
   }, [askedHosts, browseNotes, browsing, currentHost, cwd, files, metas, notes, recents, catalog, listing, stamp]);
 

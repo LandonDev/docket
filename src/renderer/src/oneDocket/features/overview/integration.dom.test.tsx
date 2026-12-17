@@ -14,6 +14,7 @@ import { scope, sections } from '../sidebar/scope'
 import { dataset, initial, select } from './model'
 import { workspaceIdentity } from '../../identity'
 import type { WorkspaceMeta } from '../../../lib/tcserver/types'
+import type { HostItem } from '../../../work/outbox/store'
 import type { ActivitySnapshot, ActivityRow } from '../activity/activity'
 
 afterEach(() => {
@@ -53,6 +54,7 @@ it('shares batch priority with the sidebar and keeps global counts independent o
     item('Unread', { readAt: 0 }),
     item('Remote', { workspace: elsewhere, status: 'running' }),
     item('Help', { status: 'waiting' }),
+    item('Sent for review', { status: 'done', ref: { host: 'mac', sessionId: 'send' }, workspace: elsewhere }),
     item('Pending', { isMaster: true, pendingChildren: [{ ref: { host: 'mac', sessionId: 'q' }, title: 'Soon', status: 'queued' }] })
   ]
   const activity: ActivitySnapshot = { version: 1, revision: 1, hosts: [], rows }
@@ -62,11 +64,16 @@ it('shares batch priority with the sidebar and keeps global counts independent o
       { id: 'b', environmentId: 'mac', name: 'b', path: '/b' }] as WorkspaceMeta[],
     links: [{ workHost: 'box', workWorkspaceId: 'a', codeHost: 'mac', codeWorkspaceId: 'b' } as never]
   })
-  const data = dataset(activity, identity, undefined, {}, 0)
+  const held = [{ sessionId: 'send', environmentId: 'box', sector: 'school', state: 'held' }] as HostItem[]
+  const data = dataset(activity, identity, undefined, {}, 0, [], held)
   const criteria = { ...initial, scope: data.spaces.find((s) => s.name === 'a')!.key }
   const { counts } = select(data.items, criteria, 20)
-  expect(counts).toMatchObject({ All: 6, Running: 2, Waiting: 2, 'Needs you': 1, Unread: 1 })
-  const sidebar = scope('job:school', identity, activity, undefined, {}, 0)
+  expect(counts).toMatchObject({ All: 7, Running: 2, Waiting: 2, 'Needs you': 2, Unread: 1 })
+  const sidebar = scope('job:school', identity, activity, undefined, {}, 0, true, held)
+  expect(sidebar.groups.get('Needs you')?.map(i => i.row.ref.sessionId)).toContain('send')
+  expect(data.items.find(i => i.row.ref.sessionId === 'send')).toMatchObject({ state: 'Needs you', held: 1 })
+  expect(scope('job:school', identity, activity, undefined, {}, 0, true, []).groups.get('Recent')
+    ?.map(i => i.row.ref.sessionId)).toContain('send')
   for (const section of sections) expect(counts[section]).toBe(sidebar.groups.get(section)!.length)
   expect([...sidebar.groups.values()].flat()).toHaveLength(counts.All)
   expect(data.spaces.map(s => s.key)).toEqual(['job:school'])

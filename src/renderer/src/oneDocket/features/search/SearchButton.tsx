@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { registry, useEnvironmentStatuses } from "../../../lib/connection";
 import { useProjects } from "../../../lib/tcserver/workspaces";
 import { useProject } from "../../../stores/project";
+import { permitted } from "../../../lib/search/scope";
 import { searchScope } from "./scope";
 import { shortcutFor } from "../../../lib/settings";
 import { Search } from "../../../chrome/icons";
@@ -26,7 +27,7 @@ export function SearchButton({ ports }: { ports: FramePorts }) {
   const prior = useRef<{ stamp: string; catalog: SearchFrame["catalog"] } | null>(null);
   useLayoutEffect(() => {
     const scope = route.kind === "utility" && route.utility === "search"
-      ? searchScope(ports.identity, projects, env => registry.holds(env) && statuses.get(env)?.transport === "open")
+      ? searchScope(ports.identity, projects, env => registry.holds(env) && permitted(statuses.get(env)))
       : null;
     // A new frame action must not restart an in-flight search.
     const stamp = JSON.stringify([scope, location]);

@@ -2,33 +2,68 @@ import type { SearchCatalog } from "../../../lib/search/scope";
 import type { ProjectMeta } from "../../../lib/tcserver/types";
 import type { WorkspaceIdentity } from "../../identity";
 
-// SearchView needs the native path of each checkout. Only the workspace
-// identity and a matching project stamp may put two paths in one search.
-export function searchScope(identity: WorkspaceIdentity, projects: readonly ProjectMeta[], online: (env: string) => boolean): SearchCatalog {
-  const repos: NonNullable<SearchCatalog["repos"]>[number][] = [];
-  const groups = new Map<string, SearchCatalog["projects"][number]["copies"][number][]>();
+type Repo = NonNullable<SearchCatalog["repos"]>[number];
+type Project = SearchCatalog["projects"][number];
+type Copy = Project["copies"][number];
+
+function folder(root: string, cwd: string) {
+  const clean = (path: string) => path.replaceAll("\\", "/").replace(/\/+$/, "");
+  const base = clean(root);
+  const path = clean(cwd);
+  if (path === base) return "";
+  if (!path.startsWith(base + "/")) return;
+  const relative = path.slice(base.length + 1);
+  if (!relative.split("/").includes("..")) return relative;
+}
+
+// Keep all copies for file search. The destination list uses one reachable
+// native id per group, in the same leader-first order as the workspace.
+export function searchScope(identity: WorkspaceIdentity, projects: readonly ProjectMeta[], online: (env: string) => boolean) {
+  const repos: Repo[] = [];
+  const grouped: Project[] = [];
+  const destinations: { repos: Repo[]; projects: Project[] } = { repos: [], projects: [] };
+  const byMember = new Map<string, ProjectMeta[]>();
+  const member = (env: string, id: string) => JSON.stringify([env, id]);
+  for (const project of projects) {
+    if (project.archived) continue;
+    const key = member(project.environmentId, project.workspaceId);
+    const rows = byMember.get(key) ?? [];
+    rows.push(project);
+    byMember.set(key, rows);
+  }
   for (const group of identity.groups.values()) {
     if (group.kind !== "code") continue;
     const copies = group.copies.map(({ environmentId, id, path }) => ({
       host: identity.wireHost(environmentId), workspaceId: id, environmentId, path,
       name: group.label, state: online(environmentId) ? "online" : "offline",
     }));
-    repos.push({ key: [group.key], label: group.label, copies });
+    const repo = { key: [group.key], label: group.label, copies };
+    repos.push(repo);
+    const groups = new Map<string, Copy[]>();
+    for (const copy of copies) {
+      const { host, environmentId, workspaceId, state } = copy;
+      for (const { name, cwd, id, linkId } of byMember.get(member(environmentId, workspaceId)) ?? []) {
+        const relative = folder(copy.path, cwd);
+        // A worktree outside the checkout needs an explicit link.
+        const key = JSON.stringify(linkId ? [group.key, "link", linkId] : relative !== undefined
+          ? [group.key, "folder", relative] : [group.key, "native", host, id]);
+        const rows = groups.get(key) ?? [];
+        rows.push({ host, workspaceId, environmentId, projectId: id, name, cwd, archived: false, state });
+        groups.set(key, rows);
+      }
+    }
+    let rootProject = false;
+    for (const [key, rows] of groups) {
+      const project = { key: [key], kind: "code", label: rows[0].name, copies: rows };
+      grouped.push(project);
+      const target = rows.find(row => row.state === "online");
+      if (!target) continue;
+      destinations.projects.push({ ...project, copies: [target] });
+      if (target.name === repo.label && copies.some(c => c.environmentId === target.environmentId &&
+          folder(c.path, target.cwd) === "")) rootProject = true;
+    }
+    const target = copies.find(copy => copy.state === "online");
+    if (target && !rootProject) destinations.repos.push({ ...repo, copies: [target] });
   }
-  for (const project of projects) {
-    if (project.archived) continue;
-    const { environmentId, workspaceId, name, cwd, id, linkId } = project;
-    const host = identity.wireHost(environmentId);
-    const group = identity.groupFor({ host, workspaceId });
-    if (group?.kind !== "code") continue;
-    const key = JSON.stringify(linkId ? [group.key, linkId] : [group.key, host, id]);
-    const rows = groups.get(key) ?? [];
-    rows.push({ host, workspaceId, environmentId, projectId: id, name, cwd, archived: false,
-      state: online(environmentId) ? "online" : "offline" });
-    groups.set(key, rows);
-  }
-  return {
-    repos,
-    projects: [...groups].map(([key, copies]) => ({ key: [key], kind: "code", label: copies[0].name, copies })),
-  };
+  return { repos, projects: grouped, destinations };
 }

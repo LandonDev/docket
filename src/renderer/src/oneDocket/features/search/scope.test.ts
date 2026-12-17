@@ -100,3 +100,27 @@ it("builds checkout scope from stamped members, excludes unavailable copies and 
   frame.navigate({ version: 1, kind: "page", target: { host: "box", workspaceId: "job" }, page: { view: "mail" } });
   expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "page", workspaceKey: "job:school", page: { view: "mail" } });
 });
+
+it("lists a relative folder once, keeps both file sources and falls back when the leader goes offline", async () => {
+  const { workspaceIdentity } = await import("../../identity");
+  const { searchScope } = await import("./scope");
+  const workspaces = [
+    { environmentId: "box", id: "b", name: "Site", path: "/srv/site", linkId: "wl_site", createdAt: 1 },
+    { environmentId: "local", id: "a", name: "Site", path: "C:\\dev\\site", linkId: "wl_site", createdAt: 2 },
+  ];
+  const identity = workspaceIdentity({ workspaces: workspaces as never, primary: "local", box: "box",
+    ownOrder: [], reachable: new Set(["local", "box"]), workOn: new Set(), links: [] });
+  const projects = workspaces.flatMap(w => [
+    { environmentId: w.environmentId, workspaceId: w.id, name: "Parser", cwd: w.path + "/src/parser", id: "p" + w.id },
+    { environmentId: w.environmentId, workspaceId: w.id, name: "Site", cwd: w.path, id: "root" + w.id },
+  ]);
+  const scope = searchScope(identity, projects as never, () => true);
+  const hits = (s: typeof scope) => ["local", "box"].flatMap(env => projectResults(s.destinations, env, ""));
+  expect(hits(scope).map(r => r.name)).toEqual(["Parser", "Site"]);
+  expect(hits(scope)[0].target.projectId).toBe("pa");
+  expect(checkoutPairs(scope, { ...location, projectId: "pa" }, projects[2].cwd)[0].members).toHaveLength(2);
+  const remote = searchScope(identity, projects as never, env => env === "box");
+  expect(hits(remote).map(r => r.target.projectId)).toEqual(["pb", "rootb"]);
+  const outside = projects.map(p => ({ ...p, cwd: "/srv/site-other/" + p.name }));
+  expect(hits(searchScope(identity, outside as never, () => true))).toHaveLength(5);
+});

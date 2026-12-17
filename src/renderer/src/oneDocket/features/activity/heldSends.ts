@@ -1,0 +1,44 @@
+import { needsHim } from '@shared/work/outboxCount'
+import type { HostItem } from '../../../work/outbox/store'
+import { threadWorkspace, type WorkspaceIdentity } from '../../identity'
+import { threadKey } from '../../navigation/routes'
+import type { ActivitySnapshot } from './activity'
+
+// The frame imports sidebar scope before the Work features load. Let the
+// Overview entry supply its live reader without starting another store.
+let readWaiting: () => readonly HostItem[] = () => []
+export function registerWaiting(read: () => readonly HostItem[]) {
+  readWaiting = read
+}
+
+// Match against all writers before a workspace filter can hide a duplicate ID.
+export function withHeldSends(
+  activity: ActivitySnapshot,
+  identity: WorkspaceIdentity | undefined,
+  waiting: readonly HostItem[] = readWaiting()
+) {
+  // Older sends can lack a sector. Only follow the writer across
+  // computers when the session ID identifies a single thread.
+  const writers = new Map<string, string | null>()
+  function remember(key: string, writer: string) {
+    writers.set(key, !writers.has(key) || writers.get(key) === writer ? writer : null)
+  }
+  if (waiting.length) for (const row of activity.rows) {
+    const writer = threadKey(row.ref)
+    const project = identity && threadWorkspace(identity, row)
+    remember(JSON.stringify([null, row.ref.sessionId]), writer)
+    if (project) remember(JSON.stringify([project, row.ref.sessionId]), writer)
+  }
+  const held = new Map<string, number>()
+  for (const item of waiting) {
+    if (!item.sessionId || !needsHim(item)) continue
+    const host = identity?.wireHost(item.environmentId) ?? item.environmentId
+    const job = item.workspaceId && identity?.groupFor({ host, workspaceId: item.workspaceId })
+    const project = item.sector ? 'job:' + item.sector : job && job.kind === 'job' ? job.key : null
+    const key = writers.get(JSON.stringify([project, item.sessionId])) ?? threadKey({ host, sessionId: item.sessionId })
+    held.set(key, (held.get(key) ?? 0) + 1)
+  }
+  if (!held.size) return { activity, held }
+  const rows = activity.rows.map(row => held.has(threadKey(row.ref)) ? { ...row, needsYou: true } : row)
+  return { activity: { ...activity, rows }, held }
+}

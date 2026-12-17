@@ -1,3 +1,5 @@
+import type { HostItem } from "../../../work/outbox/store";
+import { withHeldSends } from "../activity/heldSends";
 import { rowUnread } from "../../../lib/sidebarRows";
 import { unreadCanShow } from "../../../lib/threadStripModel";
 import { refKey, threadKey, type WorkspaceRef } from "../../navigation/routes";
@@ -63,13 +65,15 @@ export function scope(
   seen: Record<string, number>,
   floor: number,
   workOn = false,
+  waiting?: readonly HostItem[],
 ) {
   // Overview also compares one native member against its ungrouped counts.
   const key = typeof target === "string" ? target : refKey(target);
   const tab = identity?.tabs.find(t => t.key === key);
   const chats = key === "chats" || key === "workChats";
   const showWork = workOn || key === "workChats";
-  const roots = activityRoots(undefined, activity, results, seen, floor, (row) =>
+  const marked = withHeldSends(activity, identity, waiting);
+  const roots = activityRoots(undefined, marked.activity, results, seen, floor, (row) =>
     {
       if (!identity) return !!((row.workspace && refKey(row.workspace) === key) || (row.linkFrom && refKey(row.linkFrom) === key));
       const owner = threadWorkspace(identity, row);

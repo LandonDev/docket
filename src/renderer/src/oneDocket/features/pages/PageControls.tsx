@@ -75,7 +75,7 @@ export function PageControls({ model }: { model: ReturnType<typeof useDirectory>
       <Tip label={owned ? "Return to thread" : "Close page"}><Button
         variant="ghost"
         size="sm"
-        className="max-[761px]:size-7 max-[761px]:p-0"
+        className={owned ? "max-[390px]:size-7 max-[390px]:p-0" : "max-[761px]:size-7 max-[761px]:p-0"}
         aria-label={owned ? "Return to thread" : "Close page"}
         onClick={() => {
           if (owned && (id !== job.w.id || thread.environmentId !== job.w.environmentId)) {
@@ -86,7 +86,7 @@ export function PageControls({ model }: { model: ReturnType<typeof useDirectory>
           openWorkView(null);
         }}
       >
-        <ArrowLeft /> <span className="one-wide">{owned ? "Thread" : "Close"}</span>
+        <ArrowLeft /> <span className={owned ? "max-[390px]:hidden" : "one-wide"}>{owned ? "Thread" : "Close"}</span>
       </Button></Tip>
       {canShare && wide && (
         <Button

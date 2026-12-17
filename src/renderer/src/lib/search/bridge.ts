@@ -21,7 +21,7 @@ const subscribe = (notify: () => void) => {
     listeners.delete(notify);
   };
 };
-const read = () => frame?.catalog?.getSnapshot() as SearchCatalog | undefined;
+const read = () => frame?.catalog?.getSnapshot() as (SearchCatalog & { destinations?: SearchCatalog }) | undefined;
 export function useSearchCatalog() {
   return useSyncExternalStore(subscribe, read, read);
 }

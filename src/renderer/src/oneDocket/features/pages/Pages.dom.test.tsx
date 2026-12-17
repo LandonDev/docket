@@ -298,7 +298,9 @@ it("shares only the matching single pane and parks it when the page changes", ()
     act(() => openWorkView({ workspaceId: job.id, view: "mail" }));
     expect(result.current).toBeNull();
     expect(button("Return to thread").closest(".one-wide")).toBeNull();
-    expect(button("Return to thread").textContent).toContain("Thread");
+    const label = button("Return to thread").querySelector("span")!;
+    expect(label.textContent).toBe("Thread");
+    expect(label.classList.contains("max-[390px]:hidden")).toBe(true);
     fireEvent.click(button("Return to thread"));
     expect(workViewNow()).toBeNull();
     expect(workspaceTabsStore.getState().activeTabId).toBe(tab.id);

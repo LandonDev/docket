@@ -5,7 +5,7 @@ import type { WorkspaceRef } from '../../ports'
 import { threadWorkspace, type WorkspaceIdentity, type WorkspaceKey } from '../../identity'
 import type { ProjectMeta } from '../../../lib/tcserver/types'
 import type { HostItem } from '../../../work/outbox/store'
-import { needsHim } from '@shared/work/outboxCount'
+import { withHeldSends } from '../activity/heldSends'
 import type { ActivityHost, ActivityRow, ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
 
@@ -61,27 +61,7 @@ export function dataset(
       name: workspaceId, target: row.workspace }
   }
   const labels = new Map(projects.map(p => [JSON.stringify([p.environmentId, p.workspaceId, p.id]), p.name]))
-  // Older sends can lack a sector. Only follow the writer across
-  // computers when the session ID identifies a single thread.
-  const writers = new Map<string, string | null>()
-  function remember(key: string, writer: string) {
-    writers.set(key, !writers.has(key) || writers.get(key) === writer ? writer : null)
-  }
-  if (waiting.length) for (const row of activity.rows) {
-    const writer = threadKey(row.ref)
-    const project = spaceOf(row)?.key
-    remember(JSON.stringify([null, row.ref.sessionId]), writer)
-    if (project) remember(JSON.stringify([project, row.ref.sessionId]), writer)
-  }
-  const held = new Map<string, number>()
-  for (const item of waiting) {
-    if (!item.sessionId || !needsHim(item)) continue
-    const host = identity?.wireHost(item.environmentId) ?? item.environmentId
-    const job = item.workspaceId && identity?.groupFor({ host, workspaceId: item.workspaceId })
-    const project = item.sector ? 'job:' + item.sector : job && job.kind === 'job' ? job.key : null
-    const key = writers.get(JSON.stringify([project, item.sessionId])) ?? threadKey({ host, sessionId: item.sessionId })
-    held.set(key, (held.get(key) ?? 0) + 1)
-  }
+  const { activity: marked, held } = withHeldSends(activity, identity, waiting)
   const pins = new Map<string, Map<number, Pin>>()
   for (const pin of results?.pins ?? []) {
     const key = threadKey(pin.ref)
@@ -89,8 +69,7 @@ export function dataset(
     pins.get(key)!.set(pin.ref.seq, pin)
   }
   const hosts = new Map(activity.hosts.map((h) => [h.host, h]))
-  const rows = held.size ? activity.rows.map(row => held.has(threadKey(row.ref)) ? { ...row, needsYou: true } : row) : activity.rows
-  const roots = activityRoots(undefined, { ...activity, rows }, results, seen, floor, row => !!spaceOf(row))
+  const roots = activityRoots(undefined, marked, results, seen, floor, row => !!spaceOf(row))
 
   function build(source: ActivityItem, master?: Item): Item {
     const { row, unread, pending } = source
