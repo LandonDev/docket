@@ -22,7 +22,7 @@ import * as native from "../navigation/native";
 import { openNative, loadThreadOwner, hostOf, provisional } from "../navigation/native";
 import { usePlaces } from "../navigation/usePlaces";
 import { refKey, validRoute } from "../navigation/routes";
-import { foreignWorkPane } from "../switch/workPane";
+import { foreignWorkPane } from "../switch/paneOwnership";
 import { EmptyWorkPane } from "./Mount";
 import Frame, { canEscape } from "./Frame";
 import { groupedRows } from "./rows";
@@ -906,7 +906,7 @@ it("parks a legacy Work page’s foreign tab on opt-in and rejects a late file i
 });
 
 it("accepts a normalized editor folder but requires a host when the same path is on two computers", async () => {
-  const { localEditor } = await import("../switch/workPane");
+  const { localEditor } = await import("../switch/paneOwnership");
   const { openFileInWorkspace } = await import("../../stores/workspaceActions");
   const file = newFileTab("/job/notes.md", "/job/");
   const state = openFileInWorkspace(initialWorkspaceTabsState(), file, false);
@@ -1390,7 +1390,7 @@ it("keeps a pending lookup through passive catalog discovery", async () => {
 });
 
 it.each(["refresh", "offline", "replacement", "moved", "removed"])("rechecks the landing owner after a thread wait (%s)", async change => {
-  const { threadOwner } = await import("../switch/workPane");
+  const { threadOwner } = await import("../switch/paneOwnership");
   const selected = workspaceStore.getSnapshot().workspaces.find(w => w.id === job.id)!;
   const valid = threadOwner("linked", selected);
   expect(valid()).toBe(true);
@@ -1487,7 +1487,7 @@ it("rejects a thread with an explicit target on a different workspace", () => {
 });
 
 it("cannot reuse a sent thread's tab when its live session is on another computer", async () => {
-  const { threadOwner } = await import("../switch/workPane");
+  const { threadOwner } = await import("../switch/paneOwnership");
   const w = workspaceStore.getSnapshot().workspaces.find(row => row.id === job.id)!;
   const current = threadOwner("linked", w);
   expect(current()).toBe(true);
@@ -1496,7 +1496,7 @@ it("cannot reuse a sent thread's tab when its live session is on another compute
 });
 
 it("opens an active thread in an archived project by name, never as the default landing", async () => {
-  const { threadOwner } = await import("../switch/workPane");
+  const { threadOwner } = await import("../switch/paneOwnership");
   const p = { id: "archive", name: "Archive", cwd: job.path, workspaceId: job.id, archived: true };
   workspaceStore.hydrate([{ environmentId: "box", workspaces: [job], projects: [p] }]);
   sessionStore.adopt({ ...sessionStore.metaOf("linked")!, projectId: p.id, updatedAt: 2 });
@@ -1508,7 +1508,7 @@ it("opens an active thread in an archived project by name, never as the default 
 });
 
 it("checks the exact project after a thread wait, including moves inside one job", async () => {
-  const { threadOwner } = await import("../switch/workPane");
+  const { threadOwner } = await import("../switch/paneOwnership");
   const projects = ["p", "q"].map(id => ({ id, name: id, cwd: job.path, workspaceId: job.id }));
   workspaceStore.hydrate([{ environmentId: "box", workspaces: [job], projects }]);
   const row = sessionStore.metaOf("linked")!;
@@ -1557,7 +1557,7 @@ it("keeps Today's owner when another computer has the same folder", async () => 
   const source = { workspaceId: second.id, path: job.path, environmentId: "mac", sector: "purdue" as const };
   goTo(source, { view: "tasks", task: "B" });
   expect(enter).toHaveBeenCalledWith(job.path, expect.any(Function), expect.objectContaining({ workspaceId: "second", environmentId: "mac" }));
-  const { entryWorkspace, currentCopy } = await import("../switch/workPane");
+  const { entryWorkspace, currentCopy } = await import("../switch/paneOwnership");
   const catalog = workspaceStore.getSnapshot();
   const selected = entryWorkspace(catalog, job.path, enter.mock.calls[0]![2]);
   expect(selected?.environmentId).toBe("mac");
@@ -1678,7 +1678,7 @@ it("updates the native Tasks visit after a new selection so Back restores the la
 it("rejects an empty visit and New chat if a different host gains the job ID", async () => {
   const { setEnabled } = await import("../switch");
   const { restorePlace } = await import("../../stores/placeVisits");
-  const { workspaceDraft } = await import("../switch/workPane");
+  const { workspaceDraft } = await import("../switch/paneOwnership");
   setEnabled(true);
   const place = { kind: "workspace", workspaceId: job.id, environmentId: "box" } as const;
   const first = workspaceStore.getSnapshot().workspaces.find(w => w.id === job.id)!;
@@ -1751,7 +1751,7 @@ it.each(["dismiss", "follow", "refresh", "escape", "outside", "missing"])("recor
 
 it("keeps the selected Mac job when an earlier host adds that path, then refuses its replacement", async () => {
   const { setEnabled } = await import("../switch");
-  const { workspaceDraft } = await import("../switch/workPane");
+  const { workspaceDraft } = await import("../switch/paneOwnership");
   const { workspaceByPath } = await import("../../lib/tcserver/workspaces");
   setEnabled(true);
   const copy = { ...job, id: "macJob", path: "/shared" };
@@ -1770,7 +1770,7 @@ it("keeps the selected Mac job when an earlier host adds that path, then refuses
 });
 
 it("uses the local twin of a project remembered from another linked job", async () => {
-  const { workspaceDraft } = await import("../switch/workPane");
+  const { workspaceDraft } = await import("../switch/paneOwnership");
   const box = { ...job, linkId: "shared" };
   const mac = { ...box, id: "macJob", path: "/other" };
   const p = { id: "p", workspaceId: job.id, cwd: job.path, linkId: "shared-project" };
@@ -1814,7 +1814,12 @@ it.each([true, false])("guards a native Work link to a same-path copy (collision
   sessionStore.hydrate([{ environmentId: "mac", sessions: [{ ...sessionStore.metaOf("linked")!, id: "macLink", workspaceId: mac.id, cwd: mac.path } as never] }]);
   const open = vi.fn(async () => {});
   const failed = vi.fn();
-  await openWorkLink("macLink", open, failed);
+  const stale = choose();
+  const live = choose();
+  await openWorkLink("macLink", open, failed, stale, () => stillChosen(stale, null, ""));
+  expect(open).not.toHaveBeenCalled();
+  expect(failed).not.toHaveBeenCalled();
+  await openWorkLink("macLink", open, failed, live, () => stillChosen(live, null, ""));
   expect(failed).toHaveBeenCalledTimes(collision ? 1 : 0);
   expect(open).toHaveBeenCalledTimes(collision ? 0 : 1);
   if (!collision) expect(open.mock.calls[0]).toMatchObject(["macLink", undefined, { owner: { id: mac.id, environmentId: "mac" }, frameChoice: expect.any(Number) }]);
@@ -1839,7 +1844,7 @@ it("keeps a deferred open alive when a task disappears from the list", async () 
 it("updates an empty workspace after rename, linking, sector change and removal", async () => {
   const { setEnabled } = await import("../switch");
   const { visitWorkspace } = await import("../../stores/project");
-  const { workspaceDraft } = await import("../switch/workPane");
+  const { workspaceDraft } = await import("../switch/paneOwnership");
   const { placeNow } = await import("../../stores/placeVisits");
   setEnabled(true);
   project.enterWorkspace(job.path);
@@ -1896,7 +1901,7 @@ it("restores the computer for an empty job even when the other host answers firs
 it("returns to the exact tab between linked Work jobs and opens files on the selected computer", async () => {
   const { setEnabled } = await import("../switch");
   const { restorePlace } = await import("../../stores/placeVisits");
-  const { localEditor } = await import("../switch/workPane");
+  const { localEditor } = await import("../switch/paneOwnership");
   const { openFileInWorkspace } = await import("../../stores/workspaceActions");
   setEnabled(true);
   const box = { ...job, linkId: "shared" };
@@ -2113,7 +2118,7 @@ it("draft ownership at startup uses the remote-only recent folder, even without 
 });
 
 it("draft ownership refuses a missing project twin instead of making a loose chat", async () => {
-  const { workspaceDraft } = await import("../switch/workPane");
+  const { workspaceDraft } = await import("../switch/paneOwnership");
   const box = { ...repo, linkId: "linked" };
   const mac = { ...box, id: "mac", path: "/local" };
   workspaceStore.hydrate([
@@ -2218,7 +2223,7 @@ it("releases an archived project but holds its selection while its computer is m
 });
 
 it("a linked card may open its existing thread even without a local project twin", async () => {
-  const { cardLanding } = await import("../switch/workPane");
+  const { cardLanding } = await import("../switch/paneOwnership");
   const other = { ...job, id: "other", path: "/mac", linkId: "group" };
   workspaceStore.hydrate([{ environmentId: "box", workspaces: [{ ...job, linkId: "group" }],
     projects: [{ id: "boxOnly", workspaceId: job.id, cwd: job.path }] },

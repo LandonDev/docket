@@ -29,7 +29,7 @@ import { choose, stillChosen } from "../lib/workSwitch";
 import type { WorkspaceOwner } from "../lib/inFlight";
 import type { ProjectMeta } from "../lib/tcserver/types";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
-import { currentCopy, draftDestination, editorVisit, foreignWorkPane, linkedDestination, localEditor, ownsPane, paneOwner } from "../oneDocket/switch/workPane";
+import { currentCopy, draftDestination, editorVisit, foreignWorkPane, linkedDestination, localEditor, ownsPane, paneOwner } from "../oneDocket/switch/paneOwnership";
 import { planWorkspaceTabClose } from "../lib/workspaceTabGroups";
 import { activeSessionOf, useWorkspaceTabs, workspace, workspaceTabsStore } from "./workspace";
 

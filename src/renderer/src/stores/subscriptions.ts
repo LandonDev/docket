@@ -1,5 +1,5 @@
 import { chipPort } from "../lib/contextChips";
-import { foreignWorkPane, restoredVisit } from "../oneDocket/switch/workPane";
+import { foreignWorkPane, restoredVisit } from "../oneDocket/switch/paneOwnership";
 import { subagentPort } from "../lib/subagentPort";
 import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
 import { enabled as oneDocketEnabled, subscribe as onFrameSwitch } from "../oneDocket/switch";

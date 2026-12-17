@@ -1,4 +1,4 @@
-import { canOpenDraft, cardLanding, currentCopy, draftDestination, entryWorkspace, foreignWorkPane, localEditor, openWorkLink, ownsPane, paneOwner, threadOwner } from "./oneDocket/switch/workPane";
+import { canOpenDraft, cardLanding, currentCopy, draftDestination, entryWorkspace, foreignWorkPane, localEditor, ownsPane, paneOwner, threadOwner } from "./oneDocket/switch/paneOwnership";
 import { changeChats, enterLooseChat, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
 import { EmptyWorkPane, FrameMount } from "./oneDocket/frame/Mount";
@@ -2540,11 +2540,22 @@ export default function App() {
     // a page over the threads only when the thread takes the pane, so the thread under them is never uncovered, and
     // marked read, while this one loads.
     const open = onSelectHistorySessionRef.current;
-    if (oneDocketEnabled() && open) return openWorkLink(sessionId, open, () => {
-      failed?.();
-      void import("./components/ui/toaster").then(({ loadToast }) => loadToast()).then(toast =>
-        toast.error("This thread couldn’t open on the selected computer."));
-    });
+    if (oneDocketEnabled() && open) {
+      const choice = choose();
+      const before = workViewNow();
+      const current = () => stillChosen(choice, before, before?.workspaceId ?? "");
+      const owner = sessionStore.metaOf(sessionId) || sessionStore.get(sessionId) ? threadOwner(sessionId) : null;
+      const refuse = () => {
+        if (!current()) return;
+        failed?.();
+        void import("./components/ui/toaster").then(({ loadToast }) => loadToast()).then(toast =>
+          toast.error("This thread couldn’t open on the selected computer."));
+      };
+      return import("./oneDocket/switch/workPane").then(({ openWorkLink }) => {
+        if (owner && !owner()) return refuse();
+        return openWorkLink(sessionId, open, refuse, choice, current);
+      }, refuse);
+    }
     return open?.(sessionId) ?? Promise.resolve();
   }, []);
   useEffect(() => {

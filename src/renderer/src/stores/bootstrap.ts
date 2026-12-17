@@ -1,5 +1,5 @@
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
-import { restoredVisit, workspaceDraft } from "../oneDocket/switch/workPane";
+import { restoredVisit, workspaceDraft } from "../oneDocket/switch/paneOwnership";
 import { registry } from "../lib/connection";
 import { historyStore } from "../lib/historyStore";
 import type { ResumedWorkspace } from "../lib/inFlight";

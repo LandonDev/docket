@@ -1,4 +1,4 @@
-import { canOpenDraft, currentCopy, draftDestination, localEditor, ownsPane, threadWorkspace } from "../switch/workPane";
+import { canOpenDraft, currentCopy, draftDestination, localEditor, ownsPane, threadWorkspace } from "../switch/paneOwnership";
 import { enterWorkPage, reuseWorkPane, type RestorePane } from "../switch/places";
 import { isWebMode } from "../../lib/native";
 import { registry, type EnvironmentStatus } from "../../lib/connection";

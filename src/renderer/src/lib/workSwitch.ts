@@ -266,12 +266,7 @@ export function openWorkView(next: OpenWorkView | null): void {
 /** The view open now, read outside React. */
 export const workViewNow = (): OpenWorkView | null => openView;
 
-/**
- * He chose somewhere to go. A door that opens a thing for him takes a number here as it starts (a file from
- * search, a thread opened from a Work view), and every Work view opened counts as one too. A door that then
- * waits on a host (Files making a tab on a slow one) shows its view only while its number is still the latest
- * (`stillChosen`): what he chose since keeps the window.
- */
+/** Claim the window at the press. A slow file or thread may open only if stillChosen accepts this number. */
 export const choose = (): number => ++choice;
 
 /**
@@ -297,39 +292,31 @@ export function setKeptFrames(on: boolean): void {
 const readKept = (): boolean => keptFrames;
 export const useKeptFrames = (): boolean => useSyncExternalStore(workSwitch.subscribe, readKept, readKept);
 
+function registration<T>() {
+  let value: T | null = null;
+  return {
+    get: () => value,
+    set(next: T | null) {
+      value = next;
+    },
+  };
+}
+
 /** How Work's views start a thread (App registers it): a new thread's draft, focused, in `projectId` or none,
  *  in the window's workspace or, given `cwd`, in that workspace, which the window moves to (a task's code
  *  thread); answers the draft's id, which the caller gives its chip (`source`: lib/sourceDraft.ts). */
 type StartPort = (projectId: string | null, cwd?: string, source?: DraftSource) => string;
-let startPort: StartPort | null = null;
-export const workStartPort = {
-  get: () => startPort,
-  set(next: StartPort | null): void {
-    startPort = next;
-  },
-};
+export const workStartPort = registration<StartPort>();
 
 /** How Work's views open a thread (App registers it): a routine's run, the thread that set a watch. */
 type OpenWorkThread = (sessionId: string, failed?: () => void) => void;
-let openPort: OpenWorkThread | null = null;
-export const workOpenPort = {
-  get: () => openPort,
-  set(next: OpenWorkThread | null): void {
-    openPort = next;
-  },
-};
+export const workOpenPort = registration<OpenWorkThread>();
 
 /** How a page of Work's moves the window to a workspace as its rail row does (App registers it); `after`, its view,
  *  lands in the entry's commit. */
 export type WorkEntry = { workspaceId: string; environmentId?: string; sector?: string | null };
 type EnterPort = (path: string, after?: () => void, owner?: WorkEntry) => void;
-let enterPort: EnterPort | null = null;
-export const workEnterPort = {
-  get: () => enterPort,
-  set(next: EnterPort | null): void {
-    enterPort = next;
-  },
-};
+export const workEnterPort = registration<EnterPort>();
 
 /**
  * How a chat docked beside a file gets what only App has (App registers it; work/files/dockThread.ts): `draft` answers a
@@ -343,13 +330,7 @@ export interface WorkDockPort {
   openFile: OpenFileFn;
   openDiff(path?: string): void;
 }
-let dockPort: WorkDockPort | null = null;
-export const workDockPort = {
-  get: (): WorkDockPort | null => dockPort,
-  set(next: WorkDockPort | null): void {
-    dockPort = next;
-  },
-};
+export const workDockPort = registration<WorkDockPort>();
 
 /** A file drop Work opens (work/canvas/fileDrop.tsx), marked first; the composer lets it pass. */
 const claimedDrops = new WeakSet<Event>();
@@ -400,10 +381,4 @@ export interface WorkPlayPort {
   /** Whether this window's key may save a play there (`linkMay`). */
   maySave(environmentId: string): boolean;
 }
-let playPort: WorkPlayPort | null = null;
-export const workPlayPort = {
-  get: (): WorkPlayPort | null => playPort,
-  set(next: WorkPlayPort | null): void {
-    playPort = next;
-  },
-};
+export const workPlayPort = registration<WorkPlayPort>();

@@ -1,4 +1,4 @@
-import { foreignWorkPane, localEditor, ownsPane } from "../switch/workPane";
+import { foreignWorkPane, localEditor, ownsPane } from "../switch/paneOwnership";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useEnvironmentStatuses } from "../../lib/connection";
 import { useSessionShells } from "../../lib/tcserver/store";

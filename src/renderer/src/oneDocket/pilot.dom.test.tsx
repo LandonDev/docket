@@ -66,6 +66,8 @@ it("joins the box master and Mac project through the frame's actual providers, t
   }
   const catalog = () => result.current.catalog!.getSnapshot();
   await waitFor(() => expect(catalog().links).toMatchObject([{ id: grant.id, sourceHost: "box" }]));
+  expect(result.current.catalogSnapshot).toBe(catalog());
+  expect(result.current.activitySnapshot).toBe(result.current.activity!.getSnapshot());
   const joined = joinActivity(catalog(), result.current.activity!.getSnapshot());
   expect(joined).toHaveLength(2);
   expect(joined.find(({ row }) => row.ref.sessionId === child.id)).toMatchObject({
@@ -79,6 +81,7 @@ it("joins the box master and Mac project through the frame's actual providers, t
     project: { copies: [{ host: "mac", workspaceId: code.id, projectId: project.id }] },
   });
   act(() => setWorkOn("box", false));
+  expect(result.current.catalogSnapshot).toBe(catalog());
   expect(catalog().workspaces).toMatchObject([{ copies: [{ host: "mac", workspaceId: code.id }] }]);
   expect(result.current.catalog!.resolveTarget({ host: "mac", workspaceId: code.id })).toMatchObject({ status: "ready", environmentId: "local" });
   unmount();

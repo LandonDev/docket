@@ -1,4 +1,4 @@
-import { currentCopy, editorVisit, localEditor, threadWorkspace } from "../oneDocket/switch/workPane";
+import { currentCopy, editorVisit, localEditor, threadWorkspace } from "../oneDocket/switch/paneOwnership";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import { createStore } from "zustand/vanilla";
 import {

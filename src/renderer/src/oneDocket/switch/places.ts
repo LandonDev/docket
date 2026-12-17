@@ -1,4 +1,4 @@
-import { localEditor, ownsPane } from "./workPane";
+import { localEditor, ownsPane } from "./paneOwnership";
 import { changePlace } from "../../lib/placeScheme";
 import { choose, openWorkView, stillChosen, workViewNow } from "../../lib/workSwitch";
 import { workspaceByPath, workspaceStore } from "../../lib/tcserver/workspaces";

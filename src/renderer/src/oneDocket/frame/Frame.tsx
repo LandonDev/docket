@@ -29,7 +29,7 @@ import { allowedPage, loadThreadOwner, provisional, openNative, type Failure, ty
 import { refKey, threadKey, validRoute, type Mode, type Route, type ThreadRef, type Utility } from "../navigation/routes";
 import { usePlaces } from "../navigation/usePlaces";
 import type { FramePorts, SlotName } from "../ports";
-import { joinActivity, readSnapshot } from "../ports/features";
+import { joinActivity } from "../ports/features";
 import { useFeatures } from "../ports/useFeatures";
 import { Boundary, type FrameProps } from "./Mount";
 import { groupedRows, type Row } from "./rows";
@@ -60,9 +60,7 @@ export function canEscape(event: KeyboardEvent) {
 }
 
 export default function Frame({ actions, park, railRef, backRef, nativeOverlay, navigationOpen, showNavigation }: FrameProps) {
-  const { slots, ...providers } = useFeatures();
-  const catalog = readSnapshot(providers.catalog);
-  const activity = readSnapshot(providers.activity);
+  const { slots, catalogSnapshot: catalog, activitySnapshot: activity, ...providers } = useFeatures();
   const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, places, index } = usePlaces(catalog);
   const lookup = useRef<number | null>(null);
   const openingId = useRef<string | null>(null);
@@ -289,15 +287,6 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     };
   }, [backRef]);
 
-  useLayoutEffect(() => {
-    if (!railRef) return;
-    railRef.current = (workspace, after) => {
-      const target = { host: host(workspace.environmentId), workspaceId: workspace.id };
-      navigate({ version: 1, kind: "workspace", target }, "push", { workspace, after });
-    };
-    return () => { railRef.current = null; };
-  });
-
   function navigate(next: Route, mode: Mode = "push", rail?: RailEntry) {
     if (!validRoute(next)) return;
     const mine = choose();
@@ -382,6 +371,16 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     }
     remember(mode === "push" && overview && next.kind === "thread" ? next.thread.sessionId : null);
   }
+
+  useLayoutEffect(() => {
+    if (!railRef) return;
+    railRef.current = (workspace, after) => {
+      const target = { host: host(workspace.environmentId), workspaceId: workspace.id };
+      navigate({ version: 1, kind: "workspace", target }, "push", { workspace, after });
+    };
+    return () => { railRef.current = null; };
+  });
+
   const ports: FramePorts = {
     ...providers,
     version: 1,
@@ -640,7 +639,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
           {slot(
             "overview",
             <div className="mx-auto max-w-2xl p-4">
-              <h2 className="mb-2 text-base font-semibold">Overview</h2>
+              <h2 className="mb-2 text-base font-semibold leading-6 tracking-[-0.01em]">Overview</h2>
               {!threads.length && <span className="text-[13px] text-muted-foreground">No open threads</span>}
               {threads.slice(0, 50).map((t) => (
                 <Button
