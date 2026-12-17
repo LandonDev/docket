@@ -610,7 +610,8 @@ export const MacBridgeRequestSchemas = [
     'peer.register',
     z.object({
       from: envId,
-      offers: z.array(z.string().max(64)).max(16),
+      // A full Mac already sends 17 in 1.0.529. Rejecting the list drops the whole registration before proof.
+      offers: z.array(z.string().max(64)).max(32),
       /** The Mac's home directory, for the box threads' tool text (absent from an older Mac). */
       home: MacHomeSchema.optional(),
       hasReleaseCheckout: z.boolean().optional(),

@@ -2050,9 +2050,17 @@ thread with the bridge on gets four tools: `mac_read_file`, `mac_list_dir`,
 
 Transport (`src/main/server/remote/peerCalls.ts`). The box cannot dial the
 Mac (the Mac's listener is loopback, behind no tunnel), so the box asks over
-the peer link the Mac's main process already holds open to it with an admin
-key. On link-up the Mac sends `peer.register {from, offers: ['mac-bridge']}`
-and the box records that socket as the Mac's. The registration also names
+the peer link the Mac's main process holds open with an admin or device
+key. On link-up the Mac sends `peer.register` with its id, offers and, for a
+device key, proof. The box accepts up to 32 offers of 64 characters each.
+From 1.0.527, a Mac with computer use on can send 17 offers including
+`threads.projectSector`. Boxes through 1.0.529 reject any list over 16
+before checking proof. A device can stay connected but fail to get
+window tickets. Update the box first. The Mac retries on
+reconnect and after 30 seconds, two minutes, then every ten minutes on
+an open link (`remote/linkStart.ts`). It keeps its key and pairing.
+
+The box records that socket as the Mac's. The registration also names
 the machine it comes from: `hardware` (a stamp of the platform's own id),
 `model` and `bundle` (the signed bundle's version). The box keeps the first
 stamp it sees under an id and notes every other, and tells both computers

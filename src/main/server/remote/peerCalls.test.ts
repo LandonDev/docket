@@ -521,6 +521,30 @@ describe('host facts on the wire (hostFacts.ts)', () => {
   const schemaOf = <T extends { shape: { method: { value: string } } }>(list: readonly T[], method: string): T => list.find((s) => s.shape.method.value === method)!
   const facts = { threads: { at: 1, running: 3, waiting: 2, cap: 8, free: 5 }, kind: { at: 1, kind: 'own' } }
 
+  it('accepts all 17 offers from a 1.0.529 Mac with computer use on', () => {
+    const register = schemaOf(MacBridgeRequestSchemas, 'peer.register')
+    const offers = [
+      'mac-bridge', 'mac-bridge.forward', 'computer', 'computer-hold', 'computer-code',
+      'threads', 'threads.startOnce', 'threads.reach', 'threads.startAgain', 'devices', 'publish',
+      'addon-sign-in', 'relay', 'video', 'ports', 'threads.move', 'threads.projectSector'
+    ]
+    const mac = { from: 'env_mac', offers, bundle: '1.0.529' }
+    // The giver sends the same list without a device proof.
+    for (const params of [mac, { ...mac, facts, proof: 'signed-challenge' }]) {
+      expect(register.parse({ id: '1', method: 'peer.register', params }).params).toEqual(params)
+    }
+  })
+
+  it('bounds peer.register at 32 offers of at most 64 characters each', () => {
+    const register = schemaOf(MacBridgeRequestSchemas, 'peer.register')
+    const accepts = (offers: string[]) =>
+      register.safeParse({ id: '1', method: 'peer.register', params: { from: 'env_mac', offers } }).success
+    const full = Array.from({ length: 32 }, (_, i) => String(i).padStart(64, 'x'))
+    expect(accepts(full)).toBe(true)
+    expect(accepts([...full, 'extra'])).toBe(false)
+    expect(accepts(['x'.repeat(65)])).toBe(false)
+  })
+
   it('peer.register and peer.presence carry the facts, a part a later lane adds kept', () => {
     const register = schemaOf(MacBridgeRequestSchemas, 'peer.register').parse({ id: '1', method: 'peer.register', params: { from: 'env_mac', offers: [], facts, hasReleaseCheckout: false } })
     expect(register.params).toMatchObject({ facts, hasReleaseCheckout: false })
