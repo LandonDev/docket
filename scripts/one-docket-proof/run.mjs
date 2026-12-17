@@ -1,10 +1,10 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, openSync, writeFileSync, existsSync, unlinkSync } from 'node:fs'
 import { once } from 'node:events'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { checkWindows, checkRun } from './audit.mjs'
-import { read, root, save, snapshot } from './data.mjs'
+import { read, root, save } from './data.mjs'
 import { pinHelper, revision } from './revision.mjs'
 import { bridge, get } from './bridge.mjs'
 
@@ -32,8 +32,18 @@ try {
     save(dir + '/run.json', run)
     pinHelper(run.commit)
   }
-  if (mode !== 'window') snapshot()
-  else await bridge(dir + '/live.sock', 7677)
+  if (mode !== 'window') {
+    // Bound synchronous SQLite work too. A JS timer cannot interrupt VACUUM.
+    execFileSync(
+      process.execPath,
+      ['--input-type=module', '-e', "import {snapshot} from './data.mjs'; snapshot()"],
+      {
+        cwd: import.meta.dirname,
+        timeout: 300000,
+        stdio: ['ignore', 'ignore', 'inherit']
+      }
+    )
+  } else await bridge(dir + '/live.sock', 7677)
   if (stopped) throw Error('Stopped')
   const log = openSync(dir + '/app.log', 'wx')
   const here = import.meta.dirname
@@ -60,7 +70,10 @@ try {
     if (!stopped) process.exitCode = 1
     stop()
   })
-  const until = Date.now() + (mode === 'pair' ? 240000 : 120000)
+  const until = Math.min(
+    Date.now() + (mode === 'pair' ? 240000 : 120000),
+    run.started + (mode === 'pair' ? 540000 : mode === 'copy' ? 420000 : 120000)
+  )
   while (!existsSync(dir + '/in.sock')) {
     if (stopped || Date.now() > until) throw Error('Launch failed. Check ' + dir + '/app.log')
     await sleep(200)
@@ -75,7 +88,7 @@ try {
     revoke = win.revoke
     evidence = await win.pair(dir, run, () => stopped)
   }
-  if (stopped) throw Error('App exited during launch')
+  if (stopped || Date.now() >= until) throw Error('App exited or missed the Ready deadline')
   save(dir + '/evidence.json', { ...evidence, port })
   save(dir + '/ready.json', { ...evidence, port })
   console.log('Ready', dir, port, evidence.workspaces, 'workspaces')

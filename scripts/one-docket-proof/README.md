@@ -53,7 +53,9 @@ C="$R/box-copy"
 nohup "$P" copy "$TREE" 18643 > "$R/copy.log" 2>&1 </dev/null &
 ```
 
-Wait for `Ready` in `$R/copy.log`. Check the log and sockets before connecting.
+Require `Ready` in `$R/copy.log` within seven minutes. The script allows
+five minutes for SQLite and two more for startup and health. A timeout or
+early exit ends the attempt. Check the log and sockets before connecting.
 
 ```bash
 cat "$C/ready.json"
@@ -89,13 +91,12 @@ the copy's server.json. Its port belongs to another network namespace.
 
 Keep the Mac disconnected until the master approves this revision.
 Use the same clean, reviewed Git revision of the scripts on the box and
-Mac. The built tree can be separate. Run `copy` on the box first. It
+Mac. Run `copy` on the box first. It
 pins the SSH helper at `$R/box-helper-<commit>/proof` beside the run
 directory, outside the copy's mount. Check the commit
 in `$C/ready.json` against the Mac script checkout's `git rev-parse HEAD`.
-The launcher needs Node 22.16 or newer and noninteractive SSH through
-the existing `box` alias. The only inputs are the unpackaged built tree
-and the remote Unix socket.
+Use Node 22.16 or newer and Bun. Leave the installed app running.
+Never run these commands in `~/IdeaProjects/temp-code`.
 
 ### Stop and report to the master
 
@@ -106,21 +107,63 @@ and the remote Unix socket.
 - any write outside the scratch profile
 - any process left after stop
 
-### Before launch
+### Check login and build on the Mac
 
-Run from the Mac checkout containing the reviewed scripts. The launcher
-reads the installed profile under `~/Library/Application Support`, checking
-`temp-code` then `Docket`. Leave the installed app running.
+The box thread supplies the reviewed standalone `mac-access.mjs` as a
+private attachment and the full commit from `$C/ready.json`. Save that
+file at `~/mac-access.mjs` and set `REV` to that commit. Start in the
+Mac home directory. Run the login check first. It reads `ssh -G`, refuses
+configured forwards or a local command, then actually runs `true` on
+the box. A config listing alone cannot prove login.
 
 ```bash
 set -e
+cd "$HOME" || exit 1
 umask 077
-M="$PWD/scripts/one-docket-proof/mac.mjs"
+BOOT="$HOME/mac-access.mjs"
+node "$BOOT" login
+node "$BOOT" build "${REV:?Need the full reviewed commit}" > "$HOME/od-proof-build.log" 2>&1 </dev/null &
+build_pid=$!
+```
+
+The script tries the existing `box` alias in batch mode first. If login
+fails it uses `~/.orbstack/ssh/id_ed25519` alone with the same root host.
+It disables prompts, agent additions and Keychain access. The launch
+records its choice for the tunnel, helper, catalog and evidence. Login
+as root would otherwise leave files that the app cannot update. Every
+remote command uses `sudo -n -u agents -H` with the box Bun directory
+first on PATH. Preflight checks the effective user, home, Bun and ownership
+of the box checkout, proof directory and catalog. The tunnel runs no
+remote command. Do not use a separate SSH or SCP command.
+
+The guarded build refuses an existing path or link at `~/od-proof-src`.
+It initializes a fresh Git checkout there, fetches only the reviewed
+commit from `box:/srv/agents/work/temp-code` with `GIT_SSH_COMMAND` and
+`--upload-pack='git -c safe.directory=* upload-pack'`, and checks out
+that commit detached. It checks the bootstrap against the fetched file.
+It runs `bun install --frozen-lockfile`, then `bun node_modules/electron/install.js`
+if the Electron binary is missing. It builds with
+`node --max-old-space-size=8192 node_modules/electron-vite/bin/electron-vite.js build`.
+It requires the Electron executable and `out/main/boot.js`, `out/main/index.js`,
+`out/preload/index.js` and `out/renderer/index.html`. Allow up to 15 minutes
+per build command. A nonzero exit or missing output ends the attempt.
+
+### Before launch
+
+After the background build finishes, confirm its exit status and commit.
+The launcher reads the installed profile under `~/Library/Application Support`,
+checking `temp-code` then `Docket`.
+
+```bash
+wait "$build_pid"
+cd "$HOME/od-proof-src" || exit 1
+test "$(git rev-parse HEAD)" = "$REV"
 TREE=$(pwd -P)
+M="$TREE/scripts/one-docket-proof/mac.mjs"
+W="$TREE/scripts/one-docket-proof/mac-walk.mjs"
 SOCKET=/srv/agents/home/.one-docket-proof/box-copy/in.sock
 D="$HOME/Library/Application Support/temp-code-od-proof"
 df -k "$HOME/Library/Application Support"
-ssh -G box | grep -Ei '^(hostname|localforward|remoteforward|dynamicforward|localcommand) '
 plutil -p "$TREE/node_modules/electron/dist/Electron.app/Contents/Info.plist"
 ```
 
@@ -175,7 +218,8 @@ test ! -s "$TRACE_DIR/fs-usage.err"
 Run the copy and launch in the background and retain its output privately.
 
 ```bash
-node "$M" start "$TREE" "$SOCKET" > "$HOME/od-proof-start.log" 2>&1 </dev/null &
+node "$M" start "$TREE" "$SOCKET" > "$TRACE_DIR/start.log" 2>&1 </dev/null &
+start_pid=$!
 ```
 
 The script clears pending work, assigns missing scratch paths to checkouts
@@ -214,20 +258,56 @@ ps -axww | grep '[t]c-computer' || true
 check_trace
 ```
 
-- [ ] Wait for `Ready` in `~/od-proof-start.log`. The launcher checks the log
-  for grant removal before its read-only CDP requests. It rejects a real
-  checkout or home path in the local workspace and project lists. Before
-  driving the app and after each restart, check again. Use only the debug
-  port in a successful check. Stop on timeout, error or a changed identity.
-- [ ] Confirm all six computers in the launch mirror against the private
-  catalog. Check their identities and last-seen state. A count alone
-  cannot prove a live connection.
+- [ ] Require a successful exit and `Ready` in `$TRACE_DIR/start.log` within
+  12 minutes of start. The script limits copying to five minutes, tunnel
+  startup to 30 seconds, Electron startup to two minutes and the final
+  checks to two minutes. A late result, an error or a missing line ends the
+  attempt. The log must show startup without grant loss before CDP reads
+  the local workspace and project lists. The marked app must own the
+  loopback debug port.
+- [ ] Watch the trace and screen throughout the walk. Stop immediately
+  at any point listed above. Stop the walk by its own PID first if it
+  is still running, then follow the shutdown steps.
 
 ```bash
-node "$M" check
-cat "$D/.od-proof/preflight.json" "$D/.od-proof/evidence.json"
-sqlite3 -readonly "$D/docket.db" 'SELECT environment_id,written_at FROM launch_mirror_hosts'
+wait "$start_pid"
+grep '^Ready on 127.0.0.1:' "$TRACE_DIR/start.log"
+check_trace
+bun "$W" walk > "$TRACE_DIR/walk.log" 2>&1 </dev/null &
+walk_pid=$!
 ```
+
+The walk uses Bun's WebSocket on the checked debug port. It fetches
+`catalog.json` into memory from the box at run time. It matches all six
+launch-mirror identities and records mirror write times and catalog
+last-seen times. It maps the Mac to `local` and the box to its fresh ID.
+At each stage it also requires a connected copy and reads its workspace count.
+A mirror row alone cannot prove a live connection.
+
+The walk starts in the old layout. It opens Settings with Command-comma,
+selects General, finds One Docket under Window, flips the switch and
+captures “Restart to apply”. It presses the app's own Restart and requires
+a new marked PID, fresh boot log and successful checks. Each restart
+allows two minutes for boot, two seconds to settle and two minutes for
+checks. The script stops on a missing root or copy connection after 30 seconds,
+or a missing control or CDP reply after 15 seconds.
+
+It checks the One Docket root and absence of `[data-native-navigation]`,
+then uses the same steps to switch back. It captures all three stages at
+1440, 864 and 390 px. The top row measures every tab, including overflow.
+The walk checks the visible labels and overflow count against that list.
+It compares labels with duplicates against code grouped by link ID and
+jobs by sector, counting joined code under its job. Personal order can
+differ. A mismatch fails the report. Only the scratch evidence contains
+the comparison on the Mac. Keep the logs and screenshots private.
+
+```bash
+wait "$walk_pid"
+check_trace
+cat "$TRACE_DIR/walk.log"
+```
+
+On failure, stop and report immediately. Do not rerun the walk.
 
 ### After stop
 
@@ -254,6 +334,17 @@ if ps -axwwE | grep -q '[t]emp-code-od-proof'; then
   echo 'A proof process remains. Inspect it privately before cleaning.'
   exit 1
 fi
+```
+
+For a completed walk, send only the eleven screenshots and report. The
+script uses SCP with a fixed receiver as `agents` under
+`box:/srv/agents/home/.one-docket-proof/mac-rehearsal/<run-id>/`.
+It checks ownership and file count. No raw catalog, key or trace travels
+with the evidence. After a successful transfer, clean the scratch profile,
+including the local comparison and screenshots.
+
+```bash
+bun "$W" upload
 node "$M" clean
 ```
 
@@ -272,7 +363,7 @@ C="$R/box-copy"
 nohup "$P" pair "$TREE" 18643 > "$R/pair.log" 2>&1 </dev/null &
 ```
 
-Wait for `Ready` in `$R/pair.log`. A temporary giver in the same private
+Require `Ready` in `$R/pair.log` within nine minutes (five to copy, four to start). A temporary giver in the same private
 network uses the app's setup link, compares all three words and grants
 `own` with no accounts, folders or workspaces. The script removes that link,
 revokes the giver key and stops the giver. The peer keeps one saved host,
@@ -352,7 +443,7 @@ W="$R/window-19643"
 nohup "$P" window "$TREE" 19643 > "$R/window-19643.log" 2>&1 </dev/null &
 ```
 
-Wait for `Ready` in `$R/window-19643.log`. CDP listens on the chosen port inside
+Require `Ready` in `$R/window-19643.log` within two minutes. CDP listens on the chosen port inside
 the private network. The helpers reach it through `$W/in.sock`. The only bridge
 out connects to the live box's port 7677. The script presses Skip on the fresh
 profile's setup dialog. It checks the paired hello for read alone and refuses
