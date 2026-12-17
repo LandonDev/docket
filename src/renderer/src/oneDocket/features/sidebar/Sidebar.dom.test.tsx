@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { workspaceIdentity } from "../../identity";
+import { setWorkOn, workSwitch } from "../../../lib/workSwitch";
+import { mixedWorkspaces } from "../activity/membership";
 import type { FramePorts, Route } from "../../ports";
 import type { ActivityRow } from "../activity/activity";
 import entry from "./entry";
@@ -11,12 +14,19 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  workSwitch.reset();
   vi.unstubAllGlobals();
 });
 const Sidebar = entry.slots.sidebar;
 const workspace = { host: "box", workspaceId: "w" };
 const remote = { ...workspace, host: "mac" };
 const route: Route = { version: 2, kind: "workspace", workspaceKey: "code:box:w" };
+const base = { primary: "box", box: "box", ownOrder: [], workOn: new Set(["box"]), reachable: new Set(["box"]) };
+const copies = ["box", "mac"].map(environmentId => ({
+  id: "w", name: "Site", path: "/" + environmentId, environmentId, createdAt: 1, git: true,
+}));
+const identity = workspaceIdentity({ ...base, workspaces: copies, links: [] });
+
 function row(id: string, partial: Partial<ActivityRow> = {}) {
   return {
     ref: { host: "box", sessionId: id },
@@ -39,15 +49,17 @@ function setup(rows: ActivityRow[], pins: unknown[] = []) {
   const release = vi.fn();
   const interest = vi.fn(() => release);
   const openThread = vi.fn();
+  const navigate = vi.fn();
   const ports = {
-    member: workspace,
+    identity,
+    navigate,
     getRoute: () => route,
     openThread,
     interest,
     activity: { getSnapshot: () => snap },
     results: { getSnapshot: () => result },
   } as unknown as FramePorts;
-  return { ports, snap, interest, openThread, release };
+  return { ports, snap, interest, openThread, navigate, release };
 }
 
 it("releases the former workspace on switch, including host collisions and missing targets", () => {
@@ -65,29 +77,46 @@ it("releases the former workspace on switch, including host collisions and missi
   view.rerender(
     <Sidebar ports={{ ...ports, member: undefined, getRoute: () => ({ kind: "chats", workspaceKey: "chats", version: 2 }) }} />,
   );
-  expect(view.container.childElementCount).toBe(0);
+  expect(view.container.querySelector("[data-chat-lists]")).toBeTruthy();
   expect(release).toHaveBeenCalledTimes(2);
 });
-it("includes catalog copies and explicit origins once, without importing unrelated repo history", () => {
-  const third = { ...workspace, workspaceId: "repo" };
-  const { snap } = setup([
-    row("copy", { workspace: remote, project: { ...remote, projectId: "p" } }),
-    row("origin", { workspace: third, linkFrom: { ...workspace, by: "thread" } }),
-    row("other", { workspace: third }),
+it("lists a job with every repo copy once and honors a shared repo’s origin", () => {
+  const link = { id: "l", workHost: "box", workWorkspaceId: "job", workName: "Lab", workSector: "lab",
+    codeHost: "far", codeWorkspaceId: "missing", codeLinkId: "wl_site", codeName: "Site", madeAt: 1 };
+  const job = { ...copies[0], kind: "work" as const, sector: "lab", id: "job", name: "Lab" };
+  const identity = workspaceIdentity({
+    ...base, workspaces: [...copies.map(w => ({ ...w, linkId: "wl_site" })), job, { ...job, id: "other", sector: "other" }],
+    links: [link, { ...link, id: "l2", workWorkspaceId: "other", workSector: "other" }],
+  });
+  const { snap, ports } = setup([
+    row("Copy", { workspace: remote, ref: { host: "mac", sessionId: "far" }, environmentId: "mac", projectName: "Alpha" }),
+    row("Mail", { workspace: { host: "box", workspaceId: "job" }, scope: "work" }),
+    row("Build", { latestStep: "Testing" }),
+    row("Elsewhere", { linkFrom: { host: "box", workspaceId: "other", by: "thread" } }),
   ]);
-  const catalog = {
-    projects: [{ label: "Alpha", copies: [{ ...remote, projectId: "p" }] }],
-    workspaces: [{ copies: [workspace, remote] }],
-  } as unknown as Parameters<typeof scope>[1];
-  expect(scope(workspace, catalog, snap, undefined, {}, 0)?.groups.get("Running")?.[0].project).toBe("Alpha");
-  const same = { ...catalog!, workspaces: [{ ...catalog!.workspaces[0], label: "Alpha" }] };
-  expect(scope(workspace, same, snap, undefined, {}, 0)?.groups.get("Running")?.[0].project).toBeUndefined();
-  expect(
-    scope(workspace, catalog, snap, undefined, {}, 0)
-      ?.groups.get("Running")
-      ?.map((i) => i.row.title),
-  ).toEqual(["copy", "origin"]);
+  render(<Sidebar ports={{ ...ports, identity, getRoute: () => ({ version: 2, kind: "workspace", workspaceKey: "job:lab" }) }} />);
+  for (const text of ["Copy", "Mail", "Build", "Testing", "Alpha"]) expect(screen.getAllByText(text)).toHaveLength(1);
+  expect(screen.queryByText("Elsewhere")).toBeNull();
+  expect(mixedWorkspaces(identity, snap.rows)).toEqual(new Set(["job:lab"]));
+  expect(mixedWorkspaces(identity, snap.rows.slice(1))).toEqual(new Set());
 });
+
+it("keeps loose Chats before Work Chats with no native member or unfiled project leak", () => {
+  setWorkOn("box", true);
+  const { ports, navigate } = setup([
+    row("Loose", { workspace: null, status: "done", readAt: 200 }),
+    row("Personal", { workspace: null, scope: "work" }),
+    row("Missing", { workspace: null, projectId: "missing" }), row("Filed"),
+  ]);
+  const { container } = render(<Sidebar ports={{ ...ports, getRoute: () => ({ kind: "chats", workspaceKey: "chats", version: 2 }) }} />);
+  expect(container.querySelector("[data-native-navigation]")).toBeNull();
+  expect([...container.querySelectorAll(".local-title")].map(el => el.textContent)).toEqual(["Loose", "Personal"]);
+  fireEvent.click(screen.getByText("Work Chats"));
+  expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "chats", workspaceKey: "workChats" });
+  fireEvent.click(screen.getByText("Personal"));
+  expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ kind: "thread", workspaceKey: "workChats" }));
+});
+
 it("turns each section and batch chevron in place with its expanded state", () => {
   const parent = row("Master", { isMaster: true });
   const child = row("Child", { master: parent.ref, housed: true });
@@ -132,7 +161,7 @@ it("folds a remote child, replaces its pointer and keeps its saved anchors disti
   expect(screen.getAllByText("Child")).toHaveLength(1);
   expect(interest).toHaveBeenLastCalledWith([master.ref, child.ref]);
   fireEvent.click(screen.getByText("Saved result"));
-  expect(openThread).toHaveBeenCalledWith(child.ref, 7);
+  expect(ports.navigate).toHaveBeenCalledWith(expect.objectContaining({ thread: child.ref, workspaceKey: "code:mac:w", anchor: 7 }));
   expect(screen.getAllByText(/Saved result/)).toHaveLength(1);
   fireEvent.click(screen.getByText("Running"));
   expect(interest).toHaveBeenLastCalledWith([]);
@@ -157,7 +186,7 @@ it("renders both models on one host and separates a closed checklist from a fini
   expect(screen.getAllByText("Offline")).toHaveLength(2);
   expect(screen.getByText("4 of 4 tasks")).toBeTruthy();
 });
-it("uses one section per result and drops read or removed rows", () => {
+it("puts each read thread in Recent once and drops removed rows", () => {
   const done = row("Done", { status: "done", readAt: 100 });
   const { snap } = setup([
     done,
@@ -172,7 +201,7 @@ it("uses one section per result and drops read or removed rows", () => {
     pins: [{ ref: { ...done.ref, seq: 1 }, available: true, ts: 0 }],
   };
   const groups = scope(workspace, undefined, snap, results, {}, 0)!.groups;
-  expect([...groups.values()].map((items) => items.length)).toEqual([1, 0, 1, 1, 0]);
+  expect([...groups.values()].map((items) => items.length)).toEqual([1, 0, 1, 1, 0, 1]);
   expect(scope(workspace, undefined, snap, results, { Done: 200 }, 0)?.groups.get("Review later")).toHaveLength(1);
   expect(scope(workspace, undefined, { ...snap, rows: [] }, results, {}, 0)?.groups.get("Review later")).toHaveLength(0);
 });
@@ -220,7 +249,7 @@ it("keeps nested batches reachable in reverse arrival order and counts only clos
   expect(document.activeElement).toBe(first);
   expect(screen.queryByText("Run checks")).toBeNull();
   fireEvent.click(screen.getByText("Leaf"));
-  expect(openThread).toHaveBeenCalledWith(leaf.ref);
+  expect(ports.navigate).toHaveBeenCalledWith(expect.objectContaining({ thread: leaf.ref, workspaceKey: "code:box:w" }));
   const next = { ...snap, rows: [{ ...root, status: "running" }, { ...leaf, status: "done" }, sub] };
   view.rerender(<Sidebar ports={{ ...ports, activity: { ...ports.activity!, getSnapshot: () => next } }} />);
   expect(screen.getAllByText("1 of 1 thread")).toHaveLength(2);
@@ -261,7 +290,7 @@ it("uses ordinals for multiple saved results and opens the original sequence", (
   fireEvent.keyDown(screen.getByText("Saved result 1").closest("button")!, { key: "End" });
   expect(document.activeElement).toBe(last);
   fireEvent.click(last);
-  expect(openThread).toHaveBeenCalledWith(chat.ref, 27);
+  expect(ports.navigate).toHaveBeenCalledWith(expect.objectContaining({ thread: chat.ref, anchor: 27 }));
 });
 
 it("limits mounted rows and subscriptions per section and focuses the first additional thread", () => {
@@ -300,7 +329,7 @@ it("keeps the selected running thread beyond the first page without mounting int
   const rows = Array.from({ length: 90 }, (_, i) => row(`Run ${10 + i}`));
   const { ports, interest } = setup(rows);
   const target = rows[45];
-  const current: Route = { version: 2, kind: "thread", thread: target.ref, target: workspace };
+  const current: Route = { version: 2, kind: "thread", thread: target.ref, workspaceKey: "code:box:w", target: workspace };
   render(<Sidebar ports={{ ...ports, getRoute: () => current }} />);
   expect(screen.getByText("90")).toBeTruthy();
   expect(screen.queryByText("Run 54")).toBeNull();

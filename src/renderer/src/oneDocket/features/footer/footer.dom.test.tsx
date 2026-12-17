@@ -54,7 +54,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function setup(count: number, draft = false, names: string[] = []) {
+async function setup(count: number, draft = false, names: string[] = [], includeLoose = false) {
   const repo = { id: "repo", name: "Source", path: "/src", git: true, createdAt: 1 };
   const p = {
     id: "alpha",
@@ -92,7 +92,7 @@ async function setup(count: number, draft = false, names: string[] = []) {
   const hosts = [{ environmentId: "box", workspaces: [repo], projects: [p], sessions, cursor: null, writtenAt: 1 }];
   workspaceStore.hydrate(hosts);
   sessionStore.hydrate(hosts);
-  const open = sessions.filter((s) => !s.parentId && !s.archived).map((s) => sessionStore.get(s.id)!);
+  const open = sessions.filter((s) => !s.parentId && !s.archived && (includeLoose || s.id !== "loose")).map((s) => sessionStore.get(s.id)!);
   if (draft) open.unshift({ ...newSession("box", "codex", "/src"), id: "draft", projectId: p.id, draftTitle: "Local draft" });
   sessionStore.mutate(open);
   const tabs = open.map((s) => newTab(s.id));
@@ -131,19 +131,19 @@ it("fits whole tabs around the active one, even after shrinking below one title"
   }
 });
 
-it("uses the live slots, cycles nine chats and holds focus through a late composer mount", async () => {
-  await setup(9);
-  expect(titles()).toHaveLength(9);
-  expect(selected().getAttribute("aria-description")).toBe("Chat, gpt-5, Box, Idle");
+it("uses the live slots, cycles nine project chats and a workspace chat and holds focus through a late composer mount", async () => {
+  await setup(9, false, [], true);
+  expect(titles()).toHaveLength(10);
+  expect(selected().getAttribute("aria-description")).toBe("Chat, gpt-5, Idle");
   for (const [key, number] of [
-    ["End", 8],
+    ["End", "loose"],
     ["ArrowRight", 0],
-    ["ArrowLeft", 8],
+    ["ArrowLeft", "loose"],
     ["Home", 0],
     ["ArrowRight", 1],
   ] as const) {
     fireEvent.keyDown(selected(), { key });
-    await waitFor(() => expect(document.activeElement).toBe(button("Chat Title " + number)));
+    await waitFor(() => expect(document.activeElement).toBe(button(number === "loose" ? "Chat Workspace" : "Chat Title " + number)));
   }
   const composer = document.createElement("textarea");
   composer.dataset.composerInput = "";
@@ -157,7 +157,7 @@ it("uses the live slots, cycles nine chats and holds focus through a late compos
   fireEvent.keyDown(selected(), { key: "Delete" });
   await waitFor(() => expect(selected()).toBe(button("Chat Title 2")));
   expect(document.activeElement).toBe(selected());
-  expect(titles()).toHaveLength(8);
+  expect(titles()).toHaveLength(9);
 });
 
 it("keeps the whole short name after End even when nine tabs share prefixes", async () => {
@@ -283,7 +283,7 @@ it("shows one title on phones, with search and close available from either end",
   const result = dialog.getByRole("button", { name: "Title 2" });
   expect(result.textContent).not.toContain("Alpha in Source");
   expect(result.textContent).not.toContain("Box");
-  expect(result.getAttribute("aria-description")).toContain("Box");
+  expect(result.getAttribute("aria-description")).not.toContain("Box");
   expect(result.textContent).toContain("Idle");
   const close = dialog.getByRole("button", { name: "Close tab Title 2" });
   expect(close.parentElement?.className).toContain("focus-visible");
@@ -298,7 +298,7 @@ it("shows one title on phones, with search and close available from either end",
 });
 
 it("keeps each loose home distinct in the live frame and recovers the project after returning", async () => {
-  const { tabs } = await setup(3);
+  const { tabs } = await setup(3, false, [], true);
   fireEvent.click(button("Close tab Title 1"));
   for (const [id, title, place] of [
     ["global", "Global", "Chats outside workspaces"],
@@ -309,20 +309,20 @@ it("keeps each loose home distinct in the live frame and recovers the project af
     await act(async () => {
       workspace.setActiveTabId(tab.id);
     });
-    expect(titles()).toHaveLength(1);
+    expect(titles()).toHaveLength(id === "loose" ? 3 : 1);
     expect(selected()).toBe(button("Chat " + title));
-    expect(button("Switch chats").getAttribute("aria-description")).toBe(place + " on Box");
+    expect(button(id === "loose" ? "New thread in" : "Switch chats").getAttribute("aria-description")).toBe(place);
   }
   await act(async () => {
     workspace.setActiveTabId(tabs[0]!.id);
   });
-  expect(titles()).toHaveLength(2);
+  expect(titles()).toHaveLength(3);
   expect(screen.queryByRole("button", { name: "Chat Title 1" })).toBeNull();
 });
 
-it("uses the selected computer's workspace chat and keeps global and Work routes separate", async () => {
-  const { actions } = await setup(3);
-  fireEvent.click(button("Switch chats"));
+it("opens the workspace chat through its key and keeps global and Work routes separate", async () => {
+  const { actions } = await setup(3, false, [], true);
+  fireEvent.click(button("New thread in"));
   const menu = within(await screen.findByRole("menu"));
   fireEvent.click(menu.getByText("Source"));
   await waitFor(() => expect(actions.thread.mock.calls[0]?.[0]).toBe("loose"));
@@ -331,7 +331,7 @@ it("uses the selected computer's workspace chat and keeps global and Work routes
     ["Work Chats", actions.workChats],
     ["Chats", actions.chats],
   ] as const) {
-    fireEvent.click(button("Switch chats"));
+    fireEvent.click(screen.getByRole("button", { name: /^(New thread in|Switch chats)$/ }));
     fireEvent.click(within(await screen.findByRole("menu")).getByText(name));
     expect(action).toHaveBeenCalledOnce();
   }

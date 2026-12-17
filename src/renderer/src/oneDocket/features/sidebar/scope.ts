@@ -1,12 +1,15 @@
 import { rowUnread } from "../../../lib/sidebarRows";
 import { unreadCanShow } from "../../../lib/threadStripModel";
 import { refKey, threadKey, type WorkspaceRef } from "../../navigation/routes";
+import type { WorkspaceIdentity, WorkspaceKey } from "../../identity";
+import { threadWorkspace } from "../activity/membership";
 import type { CatalogSnapshot } from "../../ports";
 import type { ActivityRow, ActivitySnapshot } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
 
 export const sections = ["Needs you", "Running", "Unread", "Waiting", "Review later"] as const;
 export type Section = (typeof sections)[number];
+export type ListSection = Section | "Recent" | "Chats" | "Work Chats";
 export type Item = {
   row: ActivityRow;
   project?: string;
@@ -53,35 +56,47 @@ export function section(item: Item): Section | undefined {
 }
 
 export function scope(
-  target: WorkspaceRef | undefined,
-  catalog: CatalogSnapshot | undefined,
+  target: WorkspaceKey | WorkspaceRef,
+  identity: WorkspaceIdentity | undefined,
   activity: ActivitySnapshot,
   results: ResultsSnapshot | undefined,
   seen: Record<string, number>,
   floor: number,
+  workOn = false,
 ) {
-  if (!target) return null;
-  const key = refKey(target);
-  const group = [...(catalog?.workspaces ?? []), ...(catalog?.repos ?? [])].find((w) =>
-    w.copies.some((c) => refKey(c) === key),
+  // Overview also compares one native member against its ungrouped counts.
+  const key = typeof target === "string" ? target : refKey(target);
+  const tab = identity?.tabs.find(t => t.key === key);
+  const chats = key === "chats" || key === "workChats";
+  const showWork = workOn || key === "workChats";
+  const roots = activityRoots(undefined, activity, results, seen, floor, (row) =>
+    {
+      if (!identity) return !!((row.workspace && refKey(row.workspace) === key) || (row.linkFrom && refKey(row.linkFrom) === key));
+      const owner = threadWorkspace(identity, row);
+      return chats ? owner === "chats" || (showWork && owner === "workChats") : owner === key;
+    },
   );
-  const copies = new Set(group && !group.archived ? group.copies.map(refKey) : [key]);
-  const roots = activityRoots(catalog, activity, results, seen, floor, (row) =>
-    !!((row.workspace && copies.has(refKey(row.workspace))) || (row.linkFrom && copies.has(refKey(row.linkFrom)))),
-  );
-  // Inside the current workspace its own name adds no project context.
-  if (group?.label) {
-    for (const item of roots.values()) {
-      if (item.project === group.label && item.row.workspace && copies.has(refKey(item.row.workspace))) item.project = undefined;
-    }
+  function label(item: Item) {
+    const group = item.row.workspace && identity?.groupFor(item.row.workspace);
+    const name = item.row.projectName || group?.label;
+    item.project = name === tab?.label ? undefined : name;
+    item.children.forEach(label);
   }
-  const groups = new Map<Section, Item[]>(sections.map((name) => [name, []]));
+  const groups = new Map<ListSection, Item[]>();
+  if (chats) {
+    groups.set("Chats", []);
+    if (showWork) groups.set("Work Chats", []);
+  } else {
+    for (const name of sections) groups.set(name, []);
+  }
   for (const root of roots.values()) {
-    const name = section(root);
-    if (name) groups.get(name)!.push(root);
+    label(root);
+    const name = chats ? (root.row.scope === "work" ? "Work Chats" : "Chats") : section(root) ?? "Recent";
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name)!.push(root);
   }
   for (const [name, items] of groups) {
-    const recent = name === "Unread" || name === "Review later";
+    const recent = chats || name === "Recent" || name === "Unread" || name === "Review later";
     items.sort(
       (a, b) =>
         (recent ? b.row.updatedAt - a.row.updatedAt : (a.row.busySince ?? 0) - (b.row.busySince ?? 0)) ||
@@ -121,7 +136,7 @@ export function activityRoots(
     const project = row.project ? labels.get(JSON.stringify([refKey(row.project), row.project.projectId])) : undefined;
     return {
       row,
-      project,
+      project: row.projectName ?? project,
       unread: rowUnread({ ...row, unread }),
       pins: [...(pins.get(threadKey(row.ref)) ?? [])],
       children: [],

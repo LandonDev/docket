@@ -9,7 +9,7 @@ import { Button } from '../../../components/ui/button'
 import { adjacent, type Result, type Sequence } from './sequence'
 import './return.css'
 
-export function ReturnBar({ sequence, back, open }: { sequence?: Sequence; back: () => void; open: (result: Result) => void }) {
+export function ReturnBar({ place, sequence, back, open }: { place?: { label: string; mixed: boolean }; sequence?: Sequence; back: () => void; open: (result: Result) => void }) {
   const button = useRef<HTMLButtonElement>(null)
   const previous = sequence && adjacent(sequence, -1)
   const next = sequence && adjacent(sequence, 1)
@@ -65,7 +65,7 @@ export function ReturnBar({ sequence, back, open }: { sequence?: Sequence; back:
           )}
           <Tip
             side="bottom"
-            label={[title, item.space, item.host, modelMarkName(item.provider, item.model)].filter(Boolean).join(', ')}
+            label={[title, place?.label ?? item.space, modelMarkName(item.provider, item.model)].filter(Boolean).join(', ')}
           >
             <span className="ov-return-title min-w-0 flex-1 truncate font-medium">{title}</span>
           </Tip>
@@ -81,14 +81,9 @@ export function ReturnBar({ sequence, back, open }: { sequence?: Sequence; back:
               ) : (
                 <MessageMultiple className="size-3.5" />
               )}
-              <span className="max-w-40 truncate">{item.space}</span>
+              <span className="max-w-40 truncate">{place?.label ?? item.space}</span>
             </span>
-            {item.host && (
-              <span className="flex items-center gap-1">
-                <HostGlyph bare environmentId={item.environmentId} />
-                <span className="max-w-40 truncate">{item.host}</span>
-              </span>
-            )}
+            {place?.mixed && <HostGlyph environmentId={item.environmentId} />}
             <ModelMark meta={item} />
           </span>
         </>

@@ -2,18 +2,42 @@ import { memo } from "react";
 import { ChevronDown } from "../../../chrome/icons";
 import { RowsMenu } from "../../../chrome/menuRows";
 import { Button } from "../../../components/ui/button";
+import { registry } from "../../../lib/connection";
 import { useSessionChrome, useSessionMeta } from "../../../lib/tcserver/store";
-import { useWorkHosts } from "../../../lib/workSwitch";
+import { workspaceByPath, workspaceStore } from "../../../lib/tcserver/workspaces";
+import { choose, useWorkHosts, workStartPort } from "../../../lib/workSwitch";
 import type { FramePorts } from "../../ports";
 import { useFooterPorts, type FooterPorts, useChatScope } from "./chats";
+import type { Choice } from "./scopes";
 
 export function ScopeMenu({ ports }: { ports: FramePorts }) {
   const footer = useFooterPorts(ports);
   return <Menu ports={footer} />;
 }
 
+// The shell owns the unsent draft, the composer and chooseCopy. Resolve
+// the destination again on press. Never start in the previous folder.
+export function pick(ports: FooterPorts, { route }: Choice) {
+  const key = route.workspaceKey;
+  if (key === "chats" || key === "workChats") return ports.navigate(route);
+  const group = ports.identity.groups.get(key);
+  const row = group?.kind === "job" ? group.home : group?.leader;
+  const native = workspaceStore.getSnapshot();
+  const project = route.kind === "workspace" ? route.projectId : null;
+  const start = workStartPort.get();
+  if (!start || !row || !group || !group.copies.includes(workspaceByPath(native.workspaces, row.path)!) ||
+      !group.copies.some(w => registry.link(w.environmentId)?.connected) ||
+      (project && !native.projects.some(p => p.id === project && !p.archived &&
+        group.copies.some(w => w.environmentId === p.environmentId && w.id === p.workspaceId)))) {
+    // The frame reports a stale or unreachable target and owns Retry.
+    return ports.navigate(route);
+  }
+  choose();
+  start(project ?? null, row.path);
+}
+
 const Menu = memo(function Menu({ ports }: { ports: FooterPorts }) {
-  const { scopeOf, choices, name, current, statuses } = useChatScope(ports);
+  const { scopeOf, choices, current, statuses } = useChatScope(ports);
   const meta = useSessionMeta(current?.sessionId);
   const pane = useSessionChrome(meta ? undefined : current?.sessionId);
   const row = meta ?? pane;
@@ -22,30 +46,24 @@ const Menu = memo(function Menu({ ports }: { ports: FooterPorts }) {
   if (!scope || !current || !row || row.archived || statuses.get(row.environmentId)?.transport === "unauthorized") return null;
   if (row.scope === "work" && !work.has(row.environmentId)) return null;
   const options = choices(scope, work.size > 0);
-  const target = scope.place + " on " + name(current.host, row.environmentId);
+  const label = scope.key === "chats" || scope.key === "workChats" ? "Switch chats" : "New thread in";
   return (
     <div className="od-chat-scope" data-chat-footer="">
       <RowsMenu
         side="top"
         align="start"
-        label="Switch chats"
-        tip={{ label: target, side: "top" }}
+        label={label}
+        tip={{ label: label + " " + scope.label, side: "top" }}
         trigger={
-          <Button size="sm" variant="ghost" aria-label="Switch chats" aria-description={target}>
+          <Button size="sm" variant="ghost" aria-label={label} aria-description={scope.place}>
             <span className="truncate">{scope.label}</span>
             <ChevronDown aria-hidden />
           </Button>
         }
-        rows={options.map((choice) => ({
-          kind: "item",
-          id: choice.key,
-          label: choice.label,
-          checked: choice.key === scope.key,
-          description: choice.copy ? choice.place + " on " + name(choice.copy.host) : choice.place,
-        }))}
+        rows={options.map(({ key, label, description }) => ({ kind: "item", id: key, label, description }))}
         onPick={(id) => {
-          const choice = options.find((row) => row.key === id);
-          if (choice && choice !== scope) ports.navigate(choice.route);
+          const choice = options.find(option => option.key === id);
+          if (choice) pick(ports, choice);
         }}
       />
     </div>

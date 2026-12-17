@@ -23,19 +23,18 @@
 
 ## One Docket chat bar
 
-This describes the 1.0.524 pilot. The [current app](one-docket.md) always opens the classic layout.
+In the [One Docket preview](one-docket.md), open Chats for two lists.
+Chats uses the home folder. Work Chats opens its own home when Work is
+on. Neither has a project or workspace ID. Activity opens the lists in a
+drawer on narrow windows.
 
-With One Docket on, the frame loads `oneDocket/features/footer/entry.ts` on demand.
-The left menu names the destination and computer. Chats and Work Chats open
-their separate homes (`~` and `~work`). Each starts with null project and
-workspace IDs. Work Chats also requests Work scope. A workspace chat names
-its own computer and workspace and clears the project. A project names all
-three IDs. Linked projects share a list, and each thread opens on its own
-computer. If the group includes a Work home, the menu offers it before the
-current checkout. An unavailable copy never falls back to a recent repo.
+The footer lists the current project first. Choose it to open a draft
+without a repo, or choose a code project below it. A repo with no code
+project offers a loose draft. The shell picks the copy and keeps any
+unsent draft. Linked copies share one entry. Chats and Work Chats follow.
 
-The bar shows titles from the open panes in that scope. Hover or focus a
-title for the full name, computer, model and run details. Left and Right
+The bar shows titles from the open panes across the workspace. Hover or focus a
+title for the full name, model and run details. Left and Right
 cycle through open chats, including those that do not fit. Home and End go
 to the first and last. Delete or Backspace closes a tab when another remains. The next
 tab takes its place, or the previous one at the end. A failed switch keeps

@@ -28,7 +28,17 @@ title bar props, panes and overlays to the layout. Only `App.tsx` mounts
 the classic Sidebar. OneLayout supplies its own frame and calls the same
 handlers. Both layouts keep the thread title bar and its controls. During
 Settings, OneLayout mounts the same SettingsNav list in its side column.
-Its activity column has no native sidebar fallback. The side column and Chats lists still need their project view.
+Its activity column lists a job’s threads and its linked repos’ threads
+together across computers. Read threads without a saved result stay in
+Recent. Each batch appears once. A shared repo’s thread follows its
+origin job, or the first owner when it has no origin. Only a list that
+spans computers shows host glyphs. A filter or fold keeps that choice.
+
+[Chats](chats-outside-workspaces.md) lists global Chats first and Work
+Chats second when Work is on. At 760px and below, Activity opens the same
+column over the pane. The classic sidebar never mounts. Saved results
+and Away history resolve the workspace by host and thread ID. Saved
+results keep the event number too.
 
 Keep shared code independent of `oneDocket/`. Only `main.tsx` and
 `root/choice.ts` may reach that folder or name the preference outside it.

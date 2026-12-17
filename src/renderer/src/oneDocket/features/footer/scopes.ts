@@ -1,9 +1,8 @@
-import { workspaceKey, type WorkspaceTab } from "../../identity";
+import type { WorkspaceIdentity, WorkspaceKey, WorkspaceTab } from "../../identity";
 import type { WorkspaceMeta, ProjectMeta } from "../../../lib/tcserver/types";
-import { workspaceByPath, WORK_CHATS } from "../../../lib/tcserver/workspaces";
-import { stripScopeKey } from "../../../lib/threadHeaderModel";
-import { refKey } from "../../navigation/routes";
-import type { CatalogSnapshot, Route, WorkspaceRef } from "../../ports";
+import { workspaceByPath } from "../../../lib/tcserver/workspaces";
+import type { Route, WorkspaceRef } from "../../ports";
+import { ownerTab } from "../activity/membership";
 
 export type Owner = {
   environmentId: string;
@@ -11,93 +10,86 @@ export type Owner = {
   projectId?: string | null;
   scope?: string;
   cwd: string;
+  linkFrom?: WorkspaceRef | null;
 };
 
 export type Scope = {
-  key: string;
+  key: WorkspaceKey;
   label: string;
   place: string;
-  route: Route;
-  copy?: WorkspaceRef;
-  workspaceKey?: WorkspaceTab["key"];
+};
+export type Choice = {
+  key: string;
+  label: string;
+  description?: string;
+  route: Extract<Route, { kind: "workspace" | "chats" }>;
 };
 
-function home(work: boolean): Scope {
+function home(work: boolean) {
   const label = work ? "Work Chats" : "Chats";
+  const key = work ? "workChats" : "chats";
   return {
-    key: stripScopeKey(undefined, work ? WORK_CHATS : null),
-    label,
-    place: work ? "Work Chats outside workspaces" : "Chats outside workspaces",
-    route: { version: 2, kind: "chats", workspaceKey: work ? "workChats" : "chats" },
-  };
+    key, label, place: label + " outside workspaces",
+    route: { version: 2, kind: "chats", workspaceKey: key },
+  } as const;
 }
 
 const localKey = (env: string, id: string) => JSON.stringify([env, id]);
 
-/** Use native IDs for opening, even when several copies share one strip. */
+/** All open panes in a tab share a strip. Only a new draft needs a
+ * particular repo or project, and the shell still picks its copy. */
 export function scopeIndex(
   workspaces: readonly WorkspaceMeta[],
   projects: readonly ProjectMeta[],
-  host: (env: string) => string,
-  catalog?: CatalogSnapshot,
+  identity: WorkspaceIdentity,
 ) {
   const global = home(false);
   const work = home(true);
-  const loose = new Map<string, Scope>();
-  const filed = new Map<string, Scope>();
-  const byCopy = new Map<string, Scope>();
-  const groups = new Map(catalog?.workspaces.flatMap((group) => group.copies.map((c) => [refKey(c), group] as const)));
-  for (const w of workspaces) {
-    const copy = { host: host(w.environmentId), workspaceId: w.id };
-    const scope: Scope = {
-      key: localKey(w.environmentId, stripScopeKey(undefined, w.id)),
-      workspaceKey: workspaceKey(w, copy.host),
-      label: w.name,
-      place: w.name + " workspace chats",
-      copy,
-      route: { version: 2, kind: "chats", workspaceKey: workspaceKey(w, copy.host) },
-    };
-    loose.set(localKey(w.environmentId, w.id), scope);
-    byCopy.set(refKey(copy), scope);
-  }
-  for (const p of projects) {
-    const workspace = loose.get(localKey(p.environmentId, p.workspaceId));
-    if (!workspace?.copy || !workspace.workspaceKey) continue;
-    const copy = workspace.copy;
-    filed.set(localKey(p.environmentId, p.id), {
-      key: p.linkId ? stripScopeKey(p, null) : localKey(p.environmentId, stripScopeKey(p, null)),
-      label: p.name,
-      place: p.name + " in " + workspace.label,
-      route: { version: 2, kind: "workspace", workspaceKey: workspace.workspaceKey, projectId: p.id },
-      copy,
-    });
-  }
-  function scopeOf(row: Owner) {
-    if (row.projectId) return filed.get(localKey(row.environmentId, row.projectId));
-    if (row.workspaceId) return loose.get(localKey(row.environmentId, row.workspaceId));
-    if (row.scope === "work") return work;
-    // Only rows from before workspace IDs may take their scope from a folder.
-    if (row.workspaceId === undefined) {
-      const w = workspaceByPath(workspaces, row.cwd);
-      if (w) return loose.get(localKey(row.environmentId, w.id));
+  const filed = new Map(projects.map(p => [localKey(p.environmentId, p.id), p]));
+  const tabs = new Map<WorkspaceKey, WorkspaceTab>(identity.tabs.map(tab => [tab.key, tab]));
+  function scopeOf(row: Owner): Scope | undefined {
+    const host = row.environmentId;
+    const project = row.projectId && filed.get(localKey(host, row.projectId));
+    if (row.projectId && !project) return;
+    let workspaceId = project ? project.workspaceId : row.workspaceId;
+    if (workspaceId === undefined && row.scope !== "work") {
+      const prior = workspaceByPath(workspaces, row.cwd);
+      if (prior?.environmentId === host) workspaceId = prior.id;
     }
-    return global;
+    if (!workspaceId) return row.scope === "work" ? work : global;
+    const tab = ownerTab(identity, { host, workspaceId }, row.linkFrom);
+    if (tab) return { key: tab.key, label: tab.label, place: tab.label + " workspace chats" };
   }
 
-  function choices(active: Scope, workOn: boolean) {
-    const result = workOn ? [global, work] : [global];
-    if (!active.copy) return result;
-    const key = refKey(active.copy);
-    const group = groups.get(key);
-    const job = group?.job && byCopy.get(refKey(group.job));
-    if (job && workOn) result.push(job);
-    const here = byCopy.get(key);
-    if (here && here !== job) result.push(here);
-    for (const p of projects) {
-      if (p.archived) continue;
-      const scope = filed.get(localKey(p.environmentId, p.id));
-      if (scope?.copy && refKey(scope.copy) === key) result.push(scope);
+  function choices(active: Scope, workOn: boolean): Choice[] {
+    const tab = tabs.get(active.key);
+    const result: Choice[] = [];
+    if (tab) {
+      result.push({
+        key: tab.key, label: tab.label,
+        route: { version: 2, kind: "chats", workspaceKey: tab.key },
+      });
+      for (const code of tab.code) {
+        const seen = new Set<string>();
+        for (const p of projects) {
+          if (p.archived || identity.groupFor({ host: p.environmentId, workspaceId: p.workspaceId }) !== code) continue;
+          const key = JSON.stringify([code.key, p.linkId || localKey(p.environmentId, p.id)]);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          result.push({
+            key, label: p.name, description: tab.job && p.name !== code.label ? code.label : undefined,
+            route: { version: 2, kind: "workspace", workspaceKey: code.key, projectId: p.id },
+          });
+        }
+        // A repo without a project still has its own loose draft.
+        if (tab.job && !seen.size) result.push({
+          key: code.key, label: code.label,
+          route: { version: 2, kind: "chats", workspaceKey: code.key },
+        });
+      }
     }
+    result.push(global);
+    if (workOn) result.push(work);
     return result;
   }
 

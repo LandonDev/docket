@@ -6,6 +6,7 @@ import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Dialog } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import { ItemButton } from "../../../components/ui/item";
+import { spansHosts } from "../../../lib/hostSpan";
 import { bareKey } from "../../../lib/keys";
 import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
 import { housedIds, threadRow } from "../../../lib/workspaceSessions";
@@ -64,7 +65,16 @@ export default function Search({
       return !text || [chat.title, chat.scope.place, m?.threadType, m?.model, details(chat)].join(" ").toLowerCase().includes(text);
     });
   }, [all, active.scope.key, query, filter, seen, floor]);
-  const showHost = new Set(rows.map((chat) => chat.ref.host)).size > 1;
+  const mixed = useMemo(() => {
+    const hosts = new Map<string, Set<string>>();
+    for (const { scope, ref, meta } of all.values()) {
+      if (!meta) continue;
+      const set = hosts.get(scope.key) ?? new Set<string>();
+      set.add(ref.host);
+      hosts.set(scope.key, set);
+    }
+    return new Set([...hosts].filter(([, ids]) => spansHosts(ids)).map(([key]) => key));
+  }, [all]);
   const cursor = Math.max(
     0,
     rows.findIndex((chat) => chat.key === pointed),
@@ -162,15 +172,10 @@ export default function Search({
                     {chat.meta && <ModelMark meta={chat.meta} className="max-w-[40%]" />}
                   </span>
                   <ChatStatus chat={chat} />
-                  {(filter !== "Here" || showHost || chat.offline) && (
+                  {(filter !== "Here" || mixed.has(chat.scope.key) || chat.offline) && (
                     <span className="flex items-center gap-2 text-xs text-muted-foreground">
                       {filter !== "Here" && <span className="truncate">{chat.scope.place}</span>}
-                      {showHost && (
-                        <>
-                          <HostGlyph bare environmentId={chat.environmentId} />
-                          <span className="max-w-[45%] shrink-0 truncate">{chat.computer}</span>
-                        </>
-                      )}
+                      {mixed.has(chat.scope.key) && <HostGlyph environmentId={chat.environmentId} />}
                       {chat.offline && <span>Offline</span>}
                     </span>
                   )}

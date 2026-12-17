@@ -1,8 +1,9 @@
 import type { ActivityRow } from '../activity/activity'
-import { threadKey, type NativeTarget, type Route, type ThreadRef } from '../../navigation/routes'
+import { threadKey, type NativeTarget, type Route, type ThreadRef, type WorkspaceKey } from '../../navigation/routes'
 
 export type Result = {
   thread: ThreadRef
+  workspaceKey?: WorkspaceKey
   target?: NativeTarget
   anchor?: number
   unavailable?: boolean
@@ -26,6 +27,7 @@ export type Sequence = {
 export function resultIndex({ order, index }: Sequence, route: Route) {
   if (route.kind !== 'thread') return -1
   const matches = (result: Result) =>
+    (!result.workspaceKey || result.workspaceKey === route.workspaceKey) &&
     threadKey(result.thread) === threadKey(route.thread) &&
     (!result.target ||
       (route.target?.host === result.target.host &&

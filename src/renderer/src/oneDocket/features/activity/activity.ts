@@ -49,6 +49,7 @@ export type ActivityRow = Pick<
 > & {
   ref: ThreadRef
   workspace: WorkspaceRef | null
+  projectName?: string
   project: ProjectRef | null
   scope: 'work' | 'code'
   parent: ThreadRef | null
@@ -159,8 +160,8 @@ export function projectActivity(
 ): readonly ActivityRow[] {
   const { hosts, projects, briefs, summaries, digests } = input
   const byEnv = new Map(hosts.map((h) => [h.environmentId, h]))
-  const workspaceOf = new Map(
-    projects.map((p) => [JSON.stringify([p.environmentId, p.id]), p.workspaceId])
+  const projectOf = new Map(
+    projects.map((p) => [JSON.stringify([p.environmentId, p.id]), p])
   )
   const metas = input.metas.filter((m) => !m.archived)
   const byId = new Map(metas.map((m) => [m.id, m]))
@@ -209,10 +210,8 @@ export function projectActivity(
       root = parent
     }
     const projectId = m.projectId ?? root.projectId
-    const workspaceId =
-      (projectId && workspaceOf.get(JSON.stringify([m.environmentId, projectId]))) ||
-      m.workspaceId ||
-      root.workspaceId
+    const project = projectId ? projectOf.get(JSON.stringify([m.environmentId, projectId])) : undefined
+    const workspaceId = project?.workspaceId || m.workspaceId || root.workspaceId
     // SessionStore replaces a meta on change. Reuse settled history while other threads stream.
     const cacheable =
       settled &&
@@ -228,6 +227,7 @@ export function projectActivity(
     if (
       previous &&
       previous.ref.host === hostOf(m) &&
+      previous.projectName === project?.name &&
       previous.workspace?.workspaceId === (workspaceId ?? undefined)
     )
       return previous
@@ -283,11 +283,12 @@ export function projectActivity(
       {
         ref,
         workspace,
+        projectName: project?.name,
         project: workspace && projectId ? { ...workspace, projectId } : null,
         parentId: m.parentId,
         masterId: m.masterId,
         startedBy: m.startedBy,
-        projectId: m.projectId,
+        projectId,
         scope: sessionScopeOf(m),
         parent: relation(m.parentId),
         starter: relation(m.startedBy),

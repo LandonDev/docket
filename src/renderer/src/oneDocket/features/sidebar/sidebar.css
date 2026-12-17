@@ -123,3 +123,13 @@
 .local-activity .local-entry ~ .local-toggle {
   padding-left: 32px;
 }
+.local-activity .local-section[aria-current="page"] {
+  background: var(--sidebar-group-selected);
+}
+@media (max-width: 760px) {
+  /* The frame normally exposes this button only for a native workspace.
+     Chats has no native member, but uses the same drawer and dismiss action. */
+  .one-window:has(> .one-side [data-chat-lists]) .one-top button[aria-label="Activity"] {
+    display: flex;
+  }
+}

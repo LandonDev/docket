@@ -1,41 +1,31 @@
 // @vitest-environment jsdom
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { draftKeyOf } from "../../../lib/projectDrafts";
 import { resolveSessionContext } from "../../../lib/projectContext";
 import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
+import { workspaceIdentity } from "../../identity";
 import { scopeIndex } from "./scopes";
 
 const repo = { environmentId: "box", name: "Source", id: "r", path: "/src" } as WorkspaceMeta;
 const job = { environmentId: "mac", name: "Lab", id: "w", path: "/lab", kind: "work" } as WorkspaceMeta;
 const project = { environmentId: "box", name: "Alpha", id: "a", workspaceId: "r", cwd: "/src", linkId: "shared" } as ProjectMeta;
-const linked = { ...project, id: "b", environmentId: "mac", workspaceId: "w" };
-const workspaces = [repo, job];
-const projects = [project, linked];
+const linked = { ...project, id: "b", environmentId: "mac", workspaceId: "s" };
+const workspaces = [{ ...repo, linkId: "wl_repo" }, { ...repo, linkId: "wl_repo", environmentId: "mac", id: "s", path: "/s" }, job];
+const projects = [project, linked, { ...project, id: "gone", archived: true, linkId: null }];
 const catalog = { projects, workspaces };
-const copy = { host: "box", workspaceId: "r" };
-const home = { host: "mac", workspaceId: "w" };
-const { scopeOf, choices } = scopeIndex(workspaces, projects, (env) => env, {
-  version: 1,
-  revision: null,
-  hosts: [],
-  links: [],
-  aliases: [],
-  projects: [],
-  workspaces: [{ key: ["lab"], label: "Lab", job: home, copies: [copy, home], state: "online", repoKeys: [], projectKeys: [] }],
+const identity = workspaceIdentity({
+  primary: "mac", box: "box", ownOrder: [], workOn: new Set(["mac"]), reachable: new Set(["mac"]), workspaces,
+  links: [{ id: "link", madeAt: 1, workHost: "mac", workWorkspaceId: "w", workSector: null, workName: "Lab",
+    codeHost: "box", codeWorkspaceId: "r", codeLinkId: "wl_repo", codeName: "Source" }],
 });
+const { scopeOf, choices } = scopeIndex(workspaces, projects, identity);
 const loose = { environmentId: "box", workspaceId: null, projectId: null, cwd: "/src" };
 const filed = { ...loose, projectId: "a" };
 
 it("keeps four native targets and draft keys separate even with the repo's cwd", () => {
   const rows = [loose, { ...loose, scope: "work" }, { ...loose, workspaceId: "r" }, filed];
-  expect(new Set(rows.map((row) => scopeOf(row)?.key)).size).toBe(4);
+  expect(rows.map(row => scopeOf(row)?.key)).toEqual(["chats", "workChats", "job:mac:w", "job:mac:w"]);
   expect(new Set(rows.map((row) => draftKeyOf(row, catalog))).size).toBe(4);
-  expect(rows.map((row) => scopeOf(row)?.route)).toEqual([
-    { version: 2, kind: "chats", workspaceKey: "chats" },
-    { version: 2, kind: "chats", workspaceKey: "workChats" },
-    { version: 2, kind: "chats", workspaceKey: "code:box:r" },
-    { version: 2, kind: "workspace", workspaceKey: "code:box:r", projectId: "a" },
-  ]);
   for (const workspacePath of ["~", "~work"]) {
     expect(resolveSessionContext({ ...catalog, workspacePath, projectId: null })).toEqual({
       projectId: null,
@@ -48,7 +38,7 @@ it("keeps four native targets and draft keys separate even with the repo's cwd",
     workspaceId: "r",
     projectId: null,
   });
-  expect(scopeOf({ ...loose, workspaceId: undefined })?.copy).toEqual(copy);
+  expect(scopeOf({ ...loose, workspaceId: undefined })?.key).toBe("job:mac:w");
 });
 
 it("joins only linked projects, offers the job first and never guesses a missing copy", () => {
@@ -56,12 +46,34 @@ it("joins only linked projects, offers the job first and never guesses a missing
   expect(scopeOf({ ...filed, environmentId: "mac", projectId: "b" })?.key).toBe(active.key);
   expect(scopeOf({ ...filed, environmentId: "mac" })).toBeUndefined();
   expect(scopeOf({ ...loose, workspaceId: "gone" })).toBeUndefined();
-  expect(choices(active, true).map((x) => x.place)).toEqual([
-    "Chats outside workspaces",
-    "Work Chats outside workspaces",
-    "Lab workspace chats",
-    "Source workspace chats",
-    "Alpha in Source",
+  expect(choices(active, true).map(x => x.label)).toEqual(["Lab", "Alpha", "Chats", "Work Chats"]);
+  expect(choices(active, false).map(x => x.label)).toEqual(["Lab", "Alpha", "Chats"]);
+  expect(choices(active, true).slice(0, 2).map(x => x.route)).toEqual([
+    { version: 2, kind: "chats", workspaceKey: "job:mac:w" },
+    { version: 2, kind: "workspace", workspaceKey: "code:wl_repo", projectId: "a" },
   ]);
-  expect(choices(active, false).map((x) => x.label)).toEqual(["Chats", "Source", "Alpha"]);
+});
+
+it("makes the project draft without a repo and delegates the linked code draft to the shell", async () => {
+  const { pick } = await import("./ScopeMenu");
+  const { workspaceStore } = await import("../../../lib/tcserver/workspaces");
+  const { registry } = await import("../../../lib/connection");
+  const { workStartPort } = await import("../../../lib/workSwitch");
+  const start = vi.fn(() => "draft");
+  const ports = { identity, navigate: vi.fn(), openThread: vi.fn() };
+  const [lab, site] = choices(scopeOf(filed)!, true);
+  vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ ...workspaceStore.getSnapshot(), ...catalog });
+  const link = vi.spyOn(registry, "link").mockReturnValue({ connected: true } as ReturnType<typeof registry.link>);
+  vi.spyOn(workStartPort, "get").mockReturnValue(start);
+  try {
+    pick(ports, lab);
+    pick(ports, site);
+    expect(start.mock.calls).toEqual([[null, "/lab"], ["a", "/s"]]);
+    link.mockReturnValue(undefined);
+    pick(ports, site);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(ports.navigate).toHaveBeenCalledWith(site.route);
+  } finally {
+    vi.restoreAllMocks();
+  }
 });

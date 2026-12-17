@@ -1,5 +1,5 @@
 import { useMemo, useLayoutEffect, useRef } from "react";
-import { registry, useEnvironmentStatuses } from "../../../lib/connection";
+import { useEnvironmentStatuses } from "../../../lib/connection";
 import { leafIds } from "../../../lib/layout";
 import { useSessionMetasWhere } from "../../../lib/tcserver/metaSelect";
 import { sessionDisplayTitle } from "../../../lib/session";
@@ -9,9 +9,8 @@ import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { useWorkHosts } from "../../../lib/workSwitch";
 import { useWorkspaceTabs } from "../../../stores/workspace";
 import { hostOf } from "../../navigation/host";
-import { record, threadKey } from "../../navigation/routes";
-import { readSnapshot } from "../../ports/features";
-import type { CatalogSnapshot, FramePorts, ThreadRef } from "../../ports";
+import { threadKey } from "../../navigation/routes";
+import type { FramePorts, ThreadRef } from "../../ports";
 import { scopeIndex, type Scope } from "./scopes";
 
 export type Chat = {
@@ -20,15 +19,13 @@ export type Chat = {
   ref: ThreadRef;
   scope: Scope;
   environmentId: string;
-  computer: string;
   offline: boolean;
   title: string;
   meta?: SessionMeta;
 };
 
-export type FooterPorts = Pick<FramePorts, "navigate" | "openThread"> & {
+export type FooterPorts = Pick<FramePorts, "navigate" | "openThread" | "identity"> & {
   current?: ThreadRef;
-  catalog?: CatalogSnapshot;
 };
 
 // Frame recreates its ports on every navigation step. Keep the controls stable
@@ -38,7 +35,7 @@ export function useFooterPorts(ports: FramePorts): FooterPorts {
   useLayoutEffect(() => {
     latest.current = ports;
   }, [ports]);
-  const catalog = readSnapshot(ports.catalog);
+  const { identity } = ports;
   const route = ports.getRoute();
   const current = route.kind === "thread" ? route.thread : undefined;
   const host = current?.host;
@@ -46,37 +43,31 @@ export function useFooterPorts(ports: FramePorts): FooterPorts {
   return useMemo<FooterPorts>(
     () => ({
       current: host && sessionId ? { host, sessionId } : undefined,
-      catalog,
+      identity,
       navigate: (...args) => latest.current.navigate(...args),
       openThread: (...args) => latest.current.openThread(...args),
     }),
-    [host, sessionId, catalog],
+    [host, sessionId, identity],
   );
 }
 
-export function useChatScope({ current, catalog }: FooterPorts) {
+export function useChatScope({ current, identity }: FooterPorts) {
   const native = useWorkspaceCatalog();
   const statuses = useEnvironmentStatuses();
   const index = useMemo(() => {
-    const computers = new Map<string, string>();
-    const names = new Map<string, string>();
-    for (const entry of catalog?.hosts ?? []) {
-      if (record(entry) && typeof entry.environmentId === "string" && typeof entry.host === "string") {
-        computers.set(entry.environmentId, entry.host);
-        if (typeof entry.name === "string" && entry.name) names.set(entry.host, entry.name);
-      }
-    }
-    const host = (env: string) => hostOf(env, statuses.get(env), computers.get(env) ?? null);
-    const name = (id: string, env = id) => names.get(id) ?? registry.environment(env)?.name ?? id;
-    return { host, name, ...scopeIndex(native.workspaces, native.projects, host, catalog) };
-  }, [native, statuses, catalog]);
+    const host = (env: string) => {
+      const wire = identity.wireHost(env);
+      return wire === env ? hostOf(env, statuses.get(env), null) : wire;
+    };
+    return { host, ...scopeIndex(native.workspaces, native.projects, identity) };
+  }, [native, statuses, identity]);
   return { ...index, current, statuses };
 }
 
 /** A split can hold more than one chat. Read its leaves, never its editor or dock drafts.
  * Only the open picker needs the full list of retained threads. */
 export function useChats(ports: FooterPorts, searching: boolean) {
-  const { scopeOf, host, name, current, statuses } = useChatScope(ports);
+  const { scopeOf, host, current, statuses } = useChatScope(ports);
   const tabs = useWorkspaceTabs((s) => s.tabs);
   const work = useWorkHosts();
   const shells = useSessionShells();
@@ -106,7 +97,6 @@ export function useChats(ports: FooterPorts, searching: boolean) {
         environmentId: env,
         title: title || "New chat",
         meta: meta ?? undefined,
-        computer: name(ref.host, env),
         offline: status?.transport !== "open",
       });
     }
@@ -114,7 +104,7 @@ export function useChats(ports: FooterPorts, searching: boolean) {
     const open = Array.from(all.values());
     for (const meta of history) if (!all.has(meta.id)) add(meta.id, meta);
     return { all, open };
-  }, [scopeOf, host, name, work, statuses, shells, history, openIds]);
+  }, [scopeOf, host, work, statuses, shells, history, openIds]);
   const active = current && rows.all.get(current.sessionId);
   return { ...rows, active };
 }

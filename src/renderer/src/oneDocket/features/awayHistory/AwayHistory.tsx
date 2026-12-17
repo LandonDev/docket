@@ -14,7 +14,8 @@ import { ModelMark } from "../../../surfaces/threads/ModelMark";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import { canEscape } from "../../frame/Frame";
 import { threadKey } from "../../navigation/routes";
-import type { FramePorts } from "../../ports";
+import { resultPlaces } from "../results/places";
+import type { FramePorts, WorkspaceKey } from "../../ports";
 import { coverFrame, frameCovered } from "../../../lib/paneCover";
 import { watchHistory, type History, type RecordRow } from "./history";
 import "./history.css";
@@ -39,8 +40,8 @@ export function matching(rows: RecordRow[], query: string) {
   });
 }
 
-function Result({ row, visit }: { row: RecordRow; visit: () => void }) {
-  const { title, project, workspace, name, environmentId, model, provider, ts, away } = row;
+function Result({ row, visit }: { row: HistoryItem; visit: () => void }) {
+  const { title, project, workspace, mixed, environmentId, model, provider, ts, away } = row;
   // Keep the entire original string. Only vary the weight when the
   // decision and the reason have a clear boundary.
   const split = away.text.search(/ because |(?<=\?) /i);
@@ -77,11 +78,8 @@ function Result({ row, visit }: { row: RecordRow; visit: () => void }) {
                 className="mt-1"
                 parts={[
                   workspace,
-                  project,
-                  <span className="inline-flex min-w-0 items-center gap-1">
-                    <HostGlyph environmentId={environmentId} bare />
-                    {name}
-                  </span>,
+                  project !== workspace && project,
+                  mixed && <HostGlyph environmentId={environmentId} />,
                 ]}
               />
             </span>
@@ -101,23 +99,36 @@ function LoadingRows() {
       <div className="flex flex-col gap-2">
         <span>Decision and reason for the choice</span>
         <span className="text-xs">Source thread</span>
-        <span className="text-xs">Workspace and computer</span>
+        <span className="text-xs">Workspace and project</span>
       </div>
       <ChevronRight className="size-4 self-center" />
     </div>
   ));
 }
 
-function HistoryView({ hidden, close, open }: { hidden: boolean; close: () => void; open: FramePorts["openThread"] }) {
+type HistoryItem = RecordRow & { workspaceKey?: WorkspaceKey; mixed?: boolean };
+
+function HistoryView({ hidden, close, open, ports }: {
+  hidden: boolean;
+  close: () => void;
+  ports: FramePorts;
+  open: (row: HistoryItem) => void;
+}) {
   const [history, setHistory] = useState<History>({ rows: [], hosts: [] });
   const [attempt, retry] = useState(0);
   const [query, search] = useState("");
   const [limit, show] = useState(50);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => watchHistory(setHistory), [attempt]);
-  const results = useMemo(() => matching(history.rows, query), [history.rows, query]);
+  const results = useMemo(() => {
+    const places = resultPlaces(ports);
+    return matching(history.rows.map(row => {
+      const place = places.get(threadKey(row));
+      return place ? { ...row, ...place, workspace: place.label } : row;
+    }), query);
+  }, [history.rows, query, ports]);
   const pending = history.hosts.some((h) => h.state === "loading");
-  const firstFailure = history.hosts.find((h) => h.state === "failed");
+
   const available = history.hosts.some((h) => h.state === "online");
   const bookmark = useRef<{ key: string; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -132,7 +143,7 @@ function HistoryView({ hidden, close, open }: { hidden: boolean; close: () => vo
   }, [hidden]);
   const visit = (row: RecordRow) => {
     bookmark.current = { key: row.key, top: list.current?.scrollTop ?? 0 };
-    open({ host: row.host, sessionId: row.sessionId });
+    open(row);
   };
   return (
     <section
@@ -170,15 +181,15 @@ function HistoryView({ hidden, close, open }: { hidden: boolean; close: () => vo
         />
         <div ref={list} className="mt-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-4">
           <div role="status" className="text-muted-foreground">
-            {history.hosts.map(
+            {history.hosts.filter((host, i, hosts) => hosts.findIndex(h => h.state === host.state) === i).map(
               (h) =>
                 h.state !== "online" &&
                 (h.state !== "loading" || history.rows.length > 0) && (
                   <div key={h.environmentId} className="flex items-center justify-between gap-2 py-2">
                     <span className={"min-w-0 [overflow-wrap:anywhere]" + (h.state === "failed" ? " text-destructive" : "")}>
-                      {h.name} {availability[h.state]}
+                      A computer {availability[h.state]}
                     </span>
-                    {h === firstFailure && (
+                    {h.state === "failed" && (
                       <Button variant="ghost" size="sm" onClick={() => retry((n) => n + 1)}>
                         Retry
                       </Button>
@@ -295,10 +306,13 @@ export function AwayHistory({ ports }: { ports: FramePorts }) {
           <HistoryView
             hidden={!!source}
             close={close}
-            open={(ref) => {
+            ports={ports}
+            open={({ host, sessionId, workspaceKey }) => {
+              const ref = { host, sessionId };
               reached.current = false;
               setSource(threadKey(ref));
-              ports.openThread(ref);
+              if (workspaceKey) ports.navigate({ version: 2, kind: "thread", thread: ref, workspaceKey });
+              else ports.openThread(ref);
             }}
           />,
           root,

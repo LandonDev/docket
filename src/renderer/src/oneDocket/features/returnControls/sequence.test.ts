@@ -35,3 +35,11 @@ it('prefers the current row, then the next survivor, then an earlier one and fin
   }
   expect(returnRow(visit, live)).toBeUndefined()
 })
+
+it('keeps a shared repo result in its source workspace', () => {
+  const result = { ...first, workspaceKey: 'job:lab' as const }
+  const route = { version: 2 as const, kind: 'thread' as const, ...result }
+  const sequence = { order: [result], index: 0 }
+  expect(resultIndex(sequence, route)).toBe(0)
+  expect(resultIndex(sequence, { ...route, workspaceKey: 'job:other' })).toBe(-1)
+})

@@ -234,3 +234,13 @@ it('retains the host approval detail when the list has no live request', () => {
   const { rows } = snapshot([meta('request', { status: 'waiting', statusDetail: 'Approve Bash' })])
   expect(rows[0].latestStep).toBe('Approve Bash')
 })
+
+it('reads the project label only from the matching computer', () => {
+  const { rows } = snapshot([meta('session', { projectId: 'project' })], {
+    projects: [
+      { id: 'project', environmentId: 'far', name: 'Other', workspaceId: 'other' },
+      { id: 'project', environmentId: 'local', name: 'Site', workspaceId: 'site' }
+    ] as ActivityInput['projects']
+  })
+  expect(rows[0]).toMatchObject({ projectName: 'Site', workspace: { host: 'mac', workspaceId: 'site' } })
+})

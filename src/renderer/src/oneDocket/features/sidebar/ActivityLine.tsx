@@ -12,7 +12,7 @@ import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import { causeWords } from "../../../surfaces/threads/master/boardModel";
 import type { FramePorts } from "../../ports";
 import type { ActivityHost } from "../activity/activity";
-import { finished, type Item, type Section } from "./scope";
+import { finished, type Item, type ListSection } from "./scope";
 
 function Counts({ item }: { item: Item }) {
   const { row, children, pending } = item;
@@ -46,7 +46,7 @@ export function ActivityLine({
   host?: ActivityHost;
   current: boolean;
   showHost: boolean;
-  section: Section;
+  section: ListSection;
   expanded: boolean;
   toggle: () => void;
   open: FramePorts["openThread"];
@@ -87,7 +87,10 @@ export function ActivityLine({
           </span>
           <span className="local-details">
             {marked ? (
-              <StatusMark state={state} detail={status || detail} />
+              <>
+                <StatusMark state={state} detail={status || detail} />
+                {status && detail && detail !== status && <span className="line-clamp-2">{detail}</span>}
+              </>
             ) : (
               [...lines].map((line) => {
                 if (!line) return null;
@@ -128,12 +131,7 @@ export function ActivityLine({
                   </TruncateTip>
                 )}
                 {offline && <span className="shrink-0">Offline</span>}
-                {showHost && (
-                  <span className={cn("flex min-w-0 items-center gap-1", item.project && "ml-auto max-w-[60%]")}>
-                    <HostGlyph environmentId={row.environmentId} bare />
-                    <span className="truncate">{host?.name || row.ref.host}</span>
-                  </span>
-                )}
+                {showHost && <HostGlyph environmentId={row.environmentId} className="ml-auto" />}
               </span>
             )}
             {!batch && <Counts item={item} />}
