@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ServerFrame } from '@shared/contract'
-import { MacBridgeRequestSchemas, PEER_CHUNK_CHARS, type MacBridgePush, type MacCallParams } from '@shared/contract-macbridge'
+import { MacBridgeRequestSchemas, PEER_CHUNK_CHARS, PEER_OFFERS_MAX, type MacBridgePush, type MacCallParams } from '@shared/contract-macbridge'
 import { RelayRequestSchemas } from '@shared/contract-relay'
 import {
   PEER_CHUNK_WINDOW,
@@ -535,11 +535,11 @@ describe('host facts on the wire (hostFacts.ts)', () => {
     }
   })
 
-  it('bounds peer.register at 32 offers of at most 64 characters each', () => {
+  it('bounds peer.register at PEER_OFFERS_MAX offers of at most 64 characters each', () => {
     const register = schemaOf(MacBridgeRequestSchemas, 'peer.register')
     const accepts = (offers: string[]) =>
       register.safeParse({ id: '1', method: 'peer.register', params: { from: 'env_mac', offers } }).success
-    const full = Array.from({ length: 32 }, (_, i) => String(i).padStart(64, 'x'))
+    const full = Array.from({ length: PEER_OFFERS_MAX }, (_, i) => String(i).padStart(64, 'x'))
     expect(accepts(full)).toBe(true)
     expect(accepts([...full, 'extra'])).toBe(false)
     expect(accepts(['x'.repeat(65)])).toBe(false)

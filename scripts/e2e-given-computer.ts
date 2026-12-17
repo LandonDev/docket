@@ -45,6 +45,7 @@ import { museAccountDirName } from '../src/shared/museSettings'
 
 const REPO = resolve(import.meta.dir, '..')
 const KEEP = process.env.TC_GC_KEEP === '1'
+const ONLY = process.env.TC_GC_ONLY ? new RegExp(process.env.TC_GC_ONLY) : null
 const T0 = Date.now()
 const times: { name: string; ms: number; ok: boolean }[] = []
 let failures = 0
@@ -58,6 +59,8 @@ const log = (m: string): void => console.log(`      ${m}`)
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 /** One numbered check's whole span, for the summary. */
 async function stage(name: string, fn: () => Promise<void>): Promise<void> {
+  // TC_GC_ONLY=<pattern> runs the setup and the stages it names (a quick pass at one of them).
+  if (ONLY && !name.startsWith('setup') && !ONLY.test(name)) return
   const before = failures
   stepStart = Date.now()
   console.log(`\n── ${name}`)
@@ -94,11 +97,13 @@ interface Inst {
   log: string
   remote: number
   extra: Record<string, string>
+  /** The built tree it runs: this checkout's, or another release's (TC_GC_BUILD_<NAME>, for a mixed-version pass). */
+  repo: string
   proc?: ChildProcess
 }
 async function inst(name: string, extra: Record<string, string> = {}): Promise<Inst> {
   const base = join(root, name)
-  const i: Inst = { name, home: join(base, 'home'), tmp: join(base, 'tmp'), data: join(base, 'data'), log: join(root, `${name}.log`), remote: await freePort(), extra }
+  const i: Inst = { name, home: join(base, 'home'), tmp: join(base, 'tmp'), data: join(base, 'data'), log: join(root, `${name}.log`), remote: await freePort(), extra, repo: process.env[`TC_GC_BUILD_${name.toUpperCase()}`] || REPO }
   for (const d of [i.home, i.tmp, i.data, join(i.home, '.codex'), join(i.home, '.claude')]) mkdirSync(d, { recursive: true })
   return i
 }
@@ -246,11 +251,11 @@ function launch(i: Inst, extra: Record<string, string> = {}): void {
   delete env.TEMP_CODE_DEBUG_PORT
   // A thread's shell carries the service's hub and push keys and its own marks: none reaches a proof instance.
   for (const key of Object.keys(env)) if (/^TEMP_CODE_(HUB|APNS)_/.test(key) || ['TEMP_CODE_THREAD', 'TEMP_CODE_INSTANCE', 'TEMP_CODE_CALL'].includes(key)) delete env[key]
-  const electron = join(REPO, 'node_modules', '.bin', 'electron')
+  const electron = join(i.repo, 'node_modules', '.bin', 'electron')
   const argv = process.platform === 'linux' ? ['xvfb-run', '-a', '-s', '-screen 0 1280x800x24 -nolisten tcp', 'dbus-run-session', '--', electron, '.'] : [electron, '.']
   rmSync(join(i.data, 'server.json'), { force: true })
   appendFileSync(i.log, `\n===== launch ${new Date().toISOString()} ${JSON.stringify(extra)}\n`)
-  const proc = spawn(argv[0], argv.slice(1), { cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+  const proc = spawn(argv[0], argv.slice(1), { cwd: i.repo, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
   proc.stdout?.on('data', (c: Buffer) => appendFileSync(i.log, c))
   proc.stderr?.on('data', (c: Buffer) => appendFileSync(i.log, c))
   i.proc = proc
@@ -605,6 +610,60 @@ try {
     await until('a newer manifest names it', 60_000, () => JSON.stringify((newestLetter(cEnv)?.letter.header as { grants?: unknown[] })?.grants ?? []).includes(S4.id))
     check(c('keeps its own row of it, never a given copy over it'), profilesOn(C, 'claude-code').filter((p) => p.accountId === S4.id).length === 1)
     check('X: the offer is gone once answered', (await rpc<{ offers: unknown[] }>(G, 'devices.computers')).offers.length === 0)
+  })
+
+  await stage('7b. the box restarts: one of his own computers links and registers again', async () => {
+    const registered = async (): Promise<boolean> =>
+      (await rpc<{ computers: { environmentId: string; registered: boolean }[] }>(X, 'identity.check')).computers.some((x) => x.environmentId === cEnv && x.registered)
+    await rpc(G, 'devices.setKind', { envId: cEnv, kind: { kind: 'own' } })
+    await until('C is one of his own', 60_000, () => (JSON.parse(settingOn(C, 'devices.given') ?? '{}') as { kind?: string }).kind === 'own')
+    await until('C is registered on X', 60_000, registered)
+    // The upgrade case: the computer comes back on another build (TC_GC_UPGRADE_GIVEN) before the box restarts.
+    if (process.env.TC_GC_UPGRADE_GIVEN) {
+      await stop(C)
+      C.repo = process.env.TC_GC_UPGRADE_GIVEN
+      launch(C)
+      await up(C)
+      check(c('registered on the box on its new build'), await until('C registers on its new build', 150_000, registered).then(() => true, () => false))
+    }
+    for (const round of [1, 2]) {
+      await stop(X)
+      if (process.env.TC_GC_UPGRADE_BOX) X.repo = process.env.TC_GC_UPGRADE_BOX
+      launch(X)
+      await up(X)
+      const back = await until(`C registers on X after restart ${round}`, 150_000, registered).then(() => true, () => false)
+      check(c(`registered on the box again after its restart ${round}`), back)
+      const ack = (await bindingOf(cEnv))?.ack
+      check(`X: C's link is proved after restart ${round} (its mail is read)`, back && !!ack)
+    }
+    // These instances offer 11 things; a Mac that offers everything names 17 (1.0.527 to 1.0.529 were refused at a cap of 16).
+    const key = await rpc<{ token: string; key: { id: string } }>(X, 'remote.keys.create', { name: 'offers (e2e)', audience: 'client', caps: ['read', 'operate', 'approve', 'admin'] })
+    const register = async (count: number): Promise<{ ok?: boolean; error?: string }> => {
+      const minted = (await (await fetch(`${xOrigin}/api/ticket`, { method: 'POST', headers: { authorization: `Bearer ${key.token}` } })).json()) as { ticket: string }
+      const ws = new WebSocket(`ws://127.0.0.1:${X.remote}/ws?ticket=${encodeURIComponent(minted.ticket)}`)
+      return new Promise((ok, fail) => {
+        const timer = setTimeout(() => fail(new Error('X: no answer to a registration')), 30_000)
+        ws.addEventListener('message', (ev) => {
+          const frame = JSON.parse(String(ev.data)) as { id?: string; push?: string; ok?: boolean; error?: string }
+          if (frame.push === 'hello') ws.send(JSON.stringify({ id: 'reg', method: 'peer.register', params: { from: 'env_offers-e2e', offers: Array.from({ length: count }, (_, n) => `offer-${n}`) } }))
+          if (frame.id !== 'reg') return
+          clearTimeout(timer)
+          ws.close()
+          ok(frame)
+        })
+        ws.addEventListener('error', () => fail(new Error('X: socket error on a registration')))
+      })
+    }
+    const full = await register(17)
+    check('X: takes a registration of 17 offers', full.ok === true, full.error?.slice(0, 200))
+    const over = [await register(65), await register(65)]
+    check('X: refuses one past the cap as a bad request', over.every((a) => a.ok === false && /^bad request/.test(a.error ?? '')), over[0].error?.slice(0, 200))
+    const said = (): string[] => {
+      const path = join(X.data, 'logs', 'stalls.log')
+      return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter((l) => l.includes(`link-refused key=${key.key.id} `)) : []
+    }
+    await until('X writes the refusal', 20_000, () => said().length > 0).catch(() => {})
+    check('X: its stall log says why, where and what, once a link', said().length === 2 && said().every((l) => l.includes('name="offers (e2e)" peer.register: bad request: params.offers: Too big')), said().join(' | ').slice(0, 300))
   })
 
   await stage('8. Remove wipes the computer, the box records the receipt, the key ends', async () => {

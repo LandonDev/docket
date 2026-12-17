@@ -817,8 +817,17 @@ and routes; Codex arrives as an admission, its copy and a rotation come from
 the box with no refresh token; a removal on the giver reaches the computer;
 Stop empties it and Start fills it; a replayed letter is dropped by the box
 and by the computer; a crash after the deny markers finishes the same letter
-at the next start; Remove wipes the computer, the box records the receipt
-and the key gets 401. The run of record is
+at the next start; the box restarts twice and one of his own computers
+registers and reads its mail again each time (stage 7b); Remove wipes the
+computer, the box records the receipt and the key gets 401.
+`TC_GC_ONLY=<pattern>` runs the setup and the stages it names.
+`TC_GC_BUILD_GIVER`, `TC_GC_BUILD_BOX` and `TC_GC_BUILD_GIVEN` each name
+another built checkout for that instance, and `TC_GC_UPGRADE_GIVEN` and
+`TC_GC_UPGRADE_BOX` the build stage 7b brings that instance back on: a
+join on one release, then the restart on another. These instances are
+headless and offer less than a Mac (no computer use, video or add-on
+sign-in), so a fault that needs a Mac's full registration does not show
+here; remote/hostOffers.test.ts holds that case. The run of record is
 .temp-code/plans/landed/pc-setup/given-computer-proof.md.
 ## The screens (M4)
 

@@ -430,6 +430,16 @@ export const HELD_ROW_PREFIX = 'mb_held_'
 /** A decide's remember (contract-macbridge-rules.ts). */
 type Remember = MacDecideRemember
 
+/**
+ * The bridge's own offers on a link, ahead of the host's others (remote/hostOffers.ts). `forwarded`: it judges a
+ * bridge call the box carries from another of his computers by that computer (lane N3).
+ */
+export const bridgeOffers = (forwarded: boolean, computer: boolean): string[] => [
+  MAC_BRIDGE_OFFER,
+  ...(forwarded ? [BRIDGE_FORWARD_OFFER] : []),
+  ...(computer ? [MAC_COMPUTER_OFFER, MAC_COMPUTER_HOLD_OFFER, MAC_COMPUTER_CODE_OFFER] : [])
+]
+
 export class MacBridge {
   private readonly pendingById = new Map<string, Pending>()
   /** The far report's coalescing timer, and what each host last took (sendFar). */
@@ -784,13 +794,7 @@ export class MacBridge {
       const reply = await request('peer.register', {
         ...(proof ? { proof } : {}),
         from: this.deps.environmentId,
-        offers: [
-          MAC_BRIDGE_OFFER,
-          // It judges a bridge call the box carries from another of his computers by that computer (lane N3).
-          ...(this.deps.forwarded ? [BRIDGE_FORWARD_OFFER] : []),
-          ...(this.computerOffered(envId) ? [MAC_COMPUTER_OFFER, MAC_COMPUTER_HOLD_OFFER, MAC_COMPUTER_CODE_OFFER] : []),
-          ...(this.deps.offers?.() ?? [])
-        ],
+        offers: [...bridgeOffers(!!this.deps.forwarded, this.computerOffered(envId)), ...(this.deps.offers?.() ?? [])],
         home: this.home,
         ...(this.deps.registration?.(envId) ?? {})
       })

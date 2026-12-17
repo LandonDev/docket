@@ -205,6 +205,11 @@ export function recordDriverNote(body: string): void {
   write(body, false)
 }
 
+/** A link's first step refused (remote/linkRefusals.ts): who, the method and the reason, once per link. */
+export function recordLinkRefusal(body: string): void {
+  write(`link-refused ${body}`, false)
+}
+
 /** A bridged computer call whose bridge legs passed their bound (computer/bridge.ts); the line carries its own legs and lag. */
 export function recordComputerSpan(body: string): void {
   write(body)

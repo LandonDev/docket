@@ -31,6 +31,13 @@ import { CODE_MAX, type CodeCardInput } from './computer/codeCard'
 
 /** The offer a Mac makes in `peer.register`. */
 export const MAC_BRIDGE_OFFER = 'mac-bridge'
+/**
+ * How many offers one `peer.register` may carry. It was 16: a Mac that offered everything met it exactly, and the
+ * seventeenth offer (1.0.527, `threads.projectSector`) made the host refuse every such Mac's registration as a bad
+ * request, so the link stayed open and nothing synced. The first repair made it 32. The fullest list is held to
+ * half of this by remote/hostOffers.test.ts.
+ */
+export const PEER_OFFERS_MAX = 64
 /** Characters of a reply per `peer.chunk` frame; a reply longer than this is chunked. */
 export const PEER_CHUNK_CHARS = 2 * 1024 * 1024
 /** Chunks per reply, at most (a 64 MiB file as base64 inside JSON fits in 44). */
@@ -611,7 +618,7 @@ export const MacBridgeRequestSchemas = [
     z.object({
       from: envId,
       // A full Mac already sends 17 in 1.0.529. Rejecting the list drops the whole registration before proof.
-      offers: z.array(z.string().max(64)).max(32),
+      offers: z.array(z.string().max(64)).max(PEER_OFFERS_MAX),
       /** The Mac's home directory, for the box threads' tool text (absent from an older Mac). */
       home: MacHomeSchema.optional(),
       hasReleaseCheckout: z.boolean().optional(),

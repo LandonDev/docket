@@ -2052,7 +2052,8 @@ Transport (`src/main/server/remote/peerCalls.ts`). The box cannot dial the
 Mac (the Mac's listener is loopback, behind no tunnel), so the box asks over
 the peer link the Mac's main process holds open with an admin or device
 key. On link-up the Mac sends `peer.register` with its id, offers and, for a
-device key, proof. The box accepts up to 32 offers of 64 characters each.
+device key, proof. The box accepts up to `PEER_OFFERS_MAX` offers (64; 32 in
+the first repair) of 64 characters each.
 From 1.0.527, a Mac with computer use on can send 17 offers including
 `threads.projectSector`. Boxes through 1.0.529 reject any list over 16
 before checking proof. A device can stay connected but fail to get

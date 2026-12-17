@@ -117,7 +117,7 @@ import {
   appAddonSignIn,
   type AddonToolDeps
 } from './addons/tools'
-import { AddonSignInMac, addonSignInOffers, addonSignInRoute } from './addons/signInPeer'
+import { AddonSignInMac, addonSignInRoute } from './addons/signInPeer'
 import { addonGrantHook, grantSourceFor, vaultGrantSource } from './addons/grants'
 import { AddonGrants, addonGrantsHook, grantRpc } from './addons/addonGrants'
 import { oauthFlow } from './addons/oauthFlow'
@@ -148,14 +148,16 @@ import { LinkStart } from './remote/linkStart'
 import type { HardwareSaid, IdentityCheck } from '@shared/hardware'
 import { handlePeerPull, macWriteStages } from './macWriteStage'
 import { MacBridge, handleMacBridge } from './remote/macBridge'
-import { CrossHostThreads, crossHostOffers } from './remote/crossHostThreads'
+import { CrossHostThreads } from './remote/crossHostThreads'
+import { hostOffers } from './remote/hostOffers'
+import { LINK_STEPS, LinkRefusals, badRequestWords, methodWord } from './remote/linkRefusals'
 import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
 import { BridgeForwardRelay, BridgeReach } from './remote/bridgeForward'
 import { BRIDGE_FORWARD_FEATURE, FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
 import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, FLEET_HITS_MAX, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
-import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, hostDevicesOffers, isMacHost } from './devices/hostDevices'
+import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
 import { MergeReviews, mergeReviews, setMergeReviews } from './mergeReview'
 import { atFirstWrite, fastForwardMerge, treesRootOf } from './mergeBranch'
@@ -182,7 +184,7 @@ import { VideoPublishing } from './video/published'
 import { ScreenDrive, ScreenVideo } from './computer/screenVideo'
 import { ScreenWheel } from './video/screenWheel'
 import { screenEnvOf } from '@shared/video/screen'
-import { VideoPublisher, judgeWatch, machineKind, videoOffers } from './video/publisher'
+import { VideoPublisher, judgeWatch, machineKind } from './video/publisher'
 import { ComputerService } from './computer/service'
 import { ComputerSessions } from './computer/sessions'
 import { configureHeldComputer, configureScreenDriven } from './computer/run'
@@ -236,7 +238,7 @@ import { isThreadNotice, Notifier } from './remote/notifier'
 import { MacPresenceWatcher, type PresenceSource } from '../presence'
 import type { PersonIdleSource } from '../personIdle'
 import { HostRelay, PeerRelayTransport } from './remote/relay'
-import { RelayServer, relayOffers } from './remote/relayServe'
+import { RelayServer } from './remote/relayServe'
 import type { PowerState, ScreenState } from '@shared/contract-relay'
 import type { MacPresence, RelayBrowserEndpointsArgs } from '@shared/contract-relay'
 import { apnsFromEnv } from './remote/apns'
@@ -312,7 +314,8 @@ import {
   timed,
   trackRequest,
   untrackRequest,
-  yieldUntilIdle
+  yieldUntilIdle,
+  recordLinkRefusal
 } from './stalls'
 import { socketTicket } from './remote/windowTicket'
 import { configureHostProfiler, profileHost } from './doctorProfile'
@@ -412,7 +415,7 @@ import { gateQueue, lineName } from './gateQueue'
 import { STATUS_STALE_LINE } from './notesPrompts'
 import { StatusWake } from './statusWake'
 import { BoardWatch } from './boardWatch'
-import { hasReleaseCheckout, LocalPublish, MacPublish, macPublishOffers } from './remote/macPublish'
+import { hasReleaseCheckout, LocalPublish, MacPublish } from './remote/macPublish'
 import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
 import { macChoice } from './remote/macChoice'
@@ -1122,6 +1125,7 @@ export async function startServer(
       onOpen: (id, workspaces) => void linkStart.opened(id, workspaces),
       onClose: (id, code) => {
         linkStart.closed(id)
+        linkRefusals.clear(id)
         relayServer.linkDown(id)
         macBridge.linkDown(id)
         macPorts.linkDown(id)
@@ -1221,6 +1225,12 @@ export async function startServer(
       }
     }
   )
+  // A link's first steps refused, on either end, said once per link in the console and the stall log (remote/linkRefusals.ts).
+  const linkRefusals = new LinkRefusals((line) => {
+    console.log(`[link] refused: ${line}`)
+    recordLinkRefusal(line)
+  })
+  const keyWords = (principal: Principal & { kind: 'remote' }): string => `key=${principal.keyId} name=${JSON.stringify(principal.name)}`
   // A link coming up registers this computer on it (the Mac bridge's peer.register), and only a registration the host
   // took starts the rest (remote/linkStart.ts): a host that refused this computer would refuse each leg, and one not
   // taken is asked again while the link stays open.
@@ -1249,6 +1259,7 @@ export async function startServer(
   })
   // Everything a link starts once the host took this computer's registration.
   function linkOpened(id: string, workspaces: WorkspaceSnapshot): void {
+    linkRefusals.clear(id)
     // The Mac claims the giver before its first sync after the upgrade, so its pushes are the giver's (devices/giver.ts).
     void claimGiverOn(id).finally(() => {
       void accountSync.syncWith(id)
@@ -1819,7 +1830,7 @@ export async function startServer(
       const link = peers.get(id)
       return link?.connected ? (method, params, opts) => link.request(method, params, opts) : null
     },
-    offers: () => [...crossHostOffers(), ...hostDevicesOffers(), ...macPublishOffers(), ...addonSignInOffers(addonGrants.canSignIn), ...relayOffers(), ...videoOffers(computer !== null), PORTS_OFFER, MOVE_FEATURE, PROJECT_THREAD_FEATURE],
+    offers: () => hostOffers({ addonSignIn: addonGrants.canSignIn, video: computer !== null }),
     // The thread cap counts the threads a host started here that are live (crossHostThreads below).
     liveThreads: (envId) => crossHostThreads.liveThreadsOf(envId),
     // The relay's host row on the carrier: this host's name, presence and build.
@@ -1829,6 +1840,7 @@ export async function startServer(
       hasReleaseCheckout: hasReleaseCheckout(hostJobs.publish.checkout())
     }),
     registerFailed: (envId, why) => {
+      linkRefusals.note(envId, `host=${envId}`, 'peer.register', why ?? 'no answer')
       relayServer.registerFailed(envId)
       if (why?.includes(`${IDENTITY_HELD}:`)) options.identityHeld?.(envId, why.slice(why.indexOf(IDENTITY_HELD)))
     },
@@ -4918,6 +4930,8 @@ export async function startServer(
       // An effort a newer client names and this host does not know is read as none given (softEfforts.ts).
       const parsed = ClientRequestSchema.safeParse(softRequest(raw))
       if (!parsed.success) {
+        // Another computer's request this host cannot read: version skew, said once per link and method (remote/linkRefusals.ts).
+        if (principal.kind === 'remote') linkRefusals.note(connection, keyWords(principal), methodWord((raw as { method?: unknown })?.method), badRequestWords(parsed.error.issues))
         const id = (raw as { id?: string })?.id
         if (id) sendFrame({ id, ok: false, error: (raw as { method?: unknown })?.method === 'work.reveal' ? REVEAL_INVALID : `bad request: ${parsed.error.message}` })
         return
@@ -4932,7 +4946,10 @@ export async function startServer(
       // TEMP_CODE_PEER_DELAY_MS (peerDelay.ts): a proof's slow box.
       if (PEER_DELAY_MS > 0) await peerDelay(principal.kind, PEER_DELAY_MS)
       const refused = callerRefusal(req)
-      if (refused) return sendFrame({ id: req.id, ok: false, error: refused })
+      if (refused) {
+        if (principal.kind === 'remote' && LINK_STEPS.has(req.method)) linkRefusals.note(connection, keyWords(principal), req.method, refused)
+        return sendFrame({ id: req.id, ok: false, error: refused })
+      }
       // An app.* call answers as the thread it names: only with that thread's own bridge token (apptools.ts).
       const notOwn = bridgeCallRefusal(req.method, (raw as { params?: unknown }).params)
       if (notOwn) return sendFrame({ id: req.id, ok: false, error: notOwn })
@@ -5151,7 +5168,10 @@ export async function startServer(
           if (req.method === 'peer.register' && principal.kind === 'remote') {
             if (req.params.browserEndpoints && !peerEndpointSocket) throw new Error('forbidden: browser endpoints require a peer socket')
             const refused = deviceBindings.registerRefusal(connection, principal, req.params)
-            if (refused) throw new Error(refused)
+            if (refused) {
+              linkRefusals.note(connection, keyWords(principal), req.method, refused)
+              throw new Error(refused)
+            }
           }
           const peerSocket = { connection, keyId: principal.kind === 'remote' ? principal.keyId : null, keyName: principal.kind === 'remote' ? principal.name : null, remote: principal.kind === 'remote', send: sendFrame, buffered: () => ws.bufferedAmount, alive: (withinMs: number) => socketAnswers(ws, withinMs), close: () => ws.terminate() }
           let result: unknown
@@ -7552,6 +7572,7 @@ export async function startServer(
       offResources()
       heldListeners.delete(onHeld)
       peerCalls.drop(connection)
+      linkRefusals.clear(connection)
       farAsksRef?.closed(connection)
       deviceBindings.dropConnection(connection)
       deviceSockets.delete(connection)

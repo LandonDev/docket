@@ -140,6 +140,37 @@ computer to register under it holds it; it answers `{cleared, was}`. Remove's re
 (`BindingDeps.retired`), so a removed computer set up again on other hardware is not refused. And
 `tc-local identity.enforce '{"on":false}'` puts every refusal back to off at once.
 
+### A registration refused for any reason is said once
+
+A link whose `devices.challenge` or `peer.register` the host turns away stays open: the socket is authenticated,
+the computer reads as `link: down` and not registered, and on a given computer nothing else may be asked on it
+(`needs this socket's proof`). Its window then asks for a ticket every few seconds and is refused each time
+(`slow-request remote.environments.ticket` in that computer's stalls.log is the mark). Both ends now say why, once
+per link and reason, in the console and in `logs/stalls.log` (remote/linkRefusals.ts `LinkRefusals`, wired in
+`server/index.ts`):
+
+- **On the host** (the box): `link-refused key=<key id> name="<key name>" peer.register: <the refusal>`, for a
+  request it cannot read (`bad request: <where>: <what>`, any method, from any remote key), for a key's own refusal
+  of either step (`callerRefusal`), and for `DeviceBindings.registerRefusal` (no challenge, a proof that does not
+  verify, a binding in another state). The identity refusals above already had their line.
+- **On the computer** (a Mac or PC): `link-refused host=<env id> peer.register: <what the host answered>`. A
+  packaged app's console goes nowhere, so this line in its stalls.log is the only record there.
+
+The line holds a method, the reason and ids. It never holds the request, a key or a proof; a bad request names
+where and what, not the value.
+
+**The sixteen offers (2026-12-17, fixed after 1.0.529).** `peer.register`'s `offers` was capped at
+16 by the request's schema. A Mac that offers everything (the bridge, forwarded calls, computer use and its two
+companions, the four thread offers, devices, publish, add-on sign-in, the relay, video, ports, moves) sent exactly
+16. 1.0.527 added a seventeenth, `threads.projectSector`. From then every such Mac was refused as a bad request on
+each try, by a box on any release, and stayed linked and silent. The 16-inch and the Mac mini went that way the
+minute they installed 1.0.529; the 14-inch, still on 1.0.525, did not. The first repair raised the cap to 32
+(17138af7b); it is now `PEER_OFFERS_MAX` (64, src/shared/contract-macbridge.ts). Every offer comes from one of two lists, `bridgeOffers`
+(remote/macBridge.ts) and `hostOffers` (remote/hostOffers.ts), and remote/hostOffers.test.ts holds the fullest
+registration to half the cap, so a new offer is added to one of the two and nowhere else. The host's schema is what
+refuses, so the box's deploy is the whole repair: a computer already on 1.0.527 to 1.0.529 registers on its next
+try (30 s, 2 minutes, then every 10) or when the box's restart drops its socket.
+
 ### Before the switch goes on
 
 `tc-local identity.check` on the box answers `IdentityCheck` (src/shared/hardware.ts; `identityCheck` in
