@@ -32,7 +32,7 @@ const jobKey = "job:campus";
 const codeKey = "code:wl_site";
 
 type Scene = "loading" | "offline" | "failed" | "list" | "confirm" | "empty" | "controls"
-  | "partial" | "undoRemaining" | "linked" | "remove" | "removeError" | "toast" | "menu" | "longRow" | "longTitle" | "error" | "sectionLoading";
+  | "readonly" | "partial" | "undoRemaining" | "linked" | "remove" | "removeError" | "toast" | "menu" | "longRow" | "longTitle" | "error" | "sectionLoading";
 
 export function CombinePreview({ side = "job", scene = "list" }: { side?: "job" | "code"; scene?: Scene }) {
   const [ready, setReady] = useState(false);
@@ -40,7 +40,7 @@ export function CombinePreview({ side = "job", scene = "list" }: { side?: "job" 
   const toastScene = scene === "toast" || scene === "undoRemaining";
   const [links, setLinks] = useState<WorkspaceLink[]>(() => {
     if (scene === "partial" || scene === "undoRemaining" || scene === "remove") return [copy, site, docs];
-    return ["linked", "removeError", "longRow", "toast"].includes(scene) ? [site, docs] : [];
+    return ["readonly", "linked", "removeError", "longRow", "toast"].includes(scene) ? [site, docs] : [];
   });
   const [css, setCss] = useState("");
   const identity = workspaceIdentity({
@@ -54,6 +54,7 @@ export function CombinePreview({ side = "job", scene = "list" }: { side?: "job" 
     identity, links,
     state: (job) => {
       if (ready) return "ready";
+      if (scene === "readonly") return "readonly";
       if (scene === "sectionLoading" || scene === "loading") return "loading";
       if (scene === "offline") return job.key === "job:press" ? "readonly" : "offline";
       if (scene === "failed") return "failed";

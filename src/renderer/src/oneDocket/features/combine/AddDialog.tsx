@@ -20,6 +20,10 @@ type Props = {
 
 const row = "min-h-8 items-center rounded-md px-1 [overflow-wrap:anywhere] pointer-coarse:min-h-11";
 
+export function readOnlyDescription(job: JobGroup) {
+  return `You can only view repos in ${job.label}.`;
+}
+
 export function LinkStatus({ jobs, model }: { jobs: JobGroup[]; model: WorkspaceLinks }) {
   const offline = jobs.filter((job) => model.state(job) === "offline");
   const failed = jobs.filter((job) => model.state(job) === "failed");
@@ -28,7 +32,7 @@ export function LinkStatus({ jobs, model }: { jobs: JobGroup[]; model: Workspace
   const words = [
     offline.length && `${names(offline)} ${offline.length === 1 ? "is" : "are"} out of reach.`,
     failed.length && `Couldn’t load repos for ${names(failed)}.`,
-    jobs.length === 1 && model.state(jobs[0]) === "readonly" && `You can only view repos in ${jobs[0].label}.`,
+    jobs.length === 1 && model.state(jobs[0]) === "readonly" && readOnlyDescription(jobs[0]),
   ].filter(Boolean).join(" ");
   if (!words) return null;
   return (

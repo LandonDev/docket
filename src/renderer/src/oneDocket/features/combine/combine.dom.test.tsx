@@ -143,14 +143,19 @@ it("keeps an unreachable job visible and retries without a picker or a write", (
   click("Retry");
   expect(retry.mock.calls).toEqual([["box"], ["local"]]);
 });
-it("keeps a read-only key from adding and removing", async () => {
+it("describes read-only access on the repo list without a visible message or edit controls", async () => {
   const box = connect("box");
   vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", { ...IDLE_STATUS, lastHello: { ...HELLO, key: "read", caps: ["read"] } }]]));
   render(<Window />);
   await reply(box, [grant]);
   expect(screen.queryByText("Add code…")).toBeNull();
   expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
-  expect(screen.getByText("Site")).toBeTruthy();
+  const section = within(screen.getByRole("region", { name: "Code" }));
+  const description = "You can only view repos in Campus.";
+  expect(section.queryByText(description)).toBeNull();
+  const list = section.getByRole("list");
+  expect(list.getAttribute("aria-description")).toBe(description);
+  expect(within(list).getByRole("listitem").textContent).toBe("Site");
 });
 
 it("keeps one list per home and preserves a second job when removing the first", async () => {

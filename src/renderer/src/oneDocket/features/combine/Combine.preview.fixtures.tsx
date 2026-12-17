@@ -10,7 +10,7 @@ const dialogs = ["job", "code"].flatMap((side) =>
 
 export default [
   ...dialogs,
-  ...["sectionLoading", "linked", "longRow", "remove", "removeError", "partial", "menu", "toast"].map((scene) => ({
+  ...["sectionLoading", "linked", "readonly", "longRow", "remove", "removeError", "partial", "menu", "toast"].map((scene) => ({
     name: "Code / " + scene,
     props: { scene },
     prepare: async (container: HTMLElement) => {

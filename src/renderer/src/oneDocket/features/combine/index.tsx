@@ -6,7 +6,7 @@ import { RowsMenu, type MenuRow, type RowsMenuProps } from "../../../chrome/menu
 import { TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import type { CodeKey, JobKey } from "../../identity";
-import { AddDialog, LinkStatus, type OnRepoAdded } from "./AddDialog";
+import { AddDialog, LinkStatus, readOnlyDescription, type OnRepoAdded } from "./AddDialog";
 import type { WorkspaceLinks } from "./useWorkspaceLinks";
 
 export type { OnRepoAdded } from "./AddDialog";
@@ -45,11 +45,15 @@ export function CodeSection({ model, jobKey, onAdded }: { model: WorkspaceLinks;
         </Bones>
       ) : (
         <>
-          <LinkStatus jobs={[job]} model={model} />
-          {code.map((repo) => (
-            <RepoRow key={repo.key} label={repo.label}
-              onRemove={state === "ready" ? () => setRemoving(repo.key) : undefined} />
-          ))}
+          {state !== "readonly" && <LinkStatus jobs={[job]} model={model} />}
+          <ul aria-description={state === "readonly" ? readOnlyDescription(job) : undefined}>
+            {code.map((repo) => (
+              <li key={repo.key}>
+                <RepoRow label={repo.label}
+                  onRemove={state === "ready" ? () => setRemoving(repo.key) : undefined} />
+              </li>
+            ))}
+          </ul>
         </>
       )}
       {state === "ready" && (
