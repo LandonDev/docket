@@ -80,7 +80,7 @@ export function createAwayHistory(
     }
     const rows: AwayHistoryRow[] = []
     const stmt = db.prepare(read)
-    let next: AwayCursor | null = null
+    let last: AwayCursor | null = null
     for (const ref of index) {
       if (before && order(ref, before) <= 0) continue
       const { sessionId, seq, ts } = ref
@@ -92,10 +92,10 @@ export function createAwayHistory(
       if (event?.type !== 'notice' || event.kind !== 'away') continue
       const away = AwayNoticeSchema.safeParse(event.away)
       if (!away.success) continue
-      if (rows.length === 100) break
+      if (rows.length === 100) return { host, rows, next: last }
       rows.push({ ...ref, ...meta, away: away.data } as AwayHistoryRow)
-      next = ref
+      last = ref
     }
-    return { host, rows, next: rows.length === 100 ? next : null }
+    return { host, rows, next: null }
   }
 }

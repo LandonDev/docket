@@ -35,7 +35,9 @@ startup, live flips and return, including the master’s batch recap. The
 display omits routine notices, successful decision tool calls and
 duplicate timeline decisions. It keeps denials, failures, open cards,
 sign-in requests and old messages. Older hosts keep their prompts and
-inline records.
+inline records. When a provider lacks access to `note_decision`, including
+when its app bridge is down, it keeps its report. Otherwise its decisions
+would have no record.
 
 The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
 `AwayReturn.dom.test.tsx` and `features/awayHistory/` cover these paths.

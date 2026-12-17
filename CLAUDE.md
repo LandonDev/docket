@@ -280,12 +280,9 @@ Read the file a task touches before changing that subject.
   lines that never start a turn (src/main/server/threadNotes.ts,
   notesPrompts.ts). [docs/agents/thread-notes.md](docs/agents/thread-notes.md)
 - [ETAs](docs/agents/etas.md) — src/main/server/eta/ holds finishes up to 30s at task close, learns review/resume times and keeps Persistent allowance separate. Settings and scripts/eta-report.ts score runs. Activity store reads `eta.summaries` for the sidebar.
-- **Away from computer** — a Code and a Work switch per host, each thread by
-  its kind's: questions take the recommended option, approvals allowed (away.ts); a master hears the night order at once, or at its running turn's end.
-  A question card never expires and his message answers it ("Questions").
-  One Docket shows saved notices across hosts through `away.history` and
-  skips routine recaps and the return toast. See
-  [docs/agents/away-from-computer.md](docs/agents/away-from-computer.md)
+- **[Away from computer](docs/agents/away-from-computer.md)** — each host
+  sets Work and Code separately. One Docket searches saved decisions via
+  `away.history` and skips routine recaps and the return toast.
 - **Add-ons** — MCP servers every harness reaches through `app`, one copy
   on the box, grants in aliax-core; any thread sets one up (src/main/server/addons/).
   [docs/agents/add-ons.md](docs/agents/add-ons.md)

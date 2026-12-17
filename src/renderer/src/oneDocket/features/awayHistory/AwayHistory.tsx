@@ -163,7 +163,7 @@ function HistoryView({ hidden, close, open }: { hidden: boolean; close: () => vo
             }
           }}
         />
-        <div ref={list} className="mt-3 min-h-0 flex-1 overflow-y-auto pb-4">
+        <div ref={list} className="mt-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-4">
           <div role="status" className="text-muted-foreground">
             {history.hosts.map(
               (h) =>

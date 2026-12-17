@@ -206,7 +206,7 @@ import {
   systemPromptMechanics,
   threadPreamble
 } from './threads'
-import { computerMechanicsFor } from './apptools'
+import { computerMechanicsFor, reachesAppTools } from './apptools'
 import { OWNER_PREFIX } from './remote/crossHostThreads'
 import { askFarRule, batchMembershipOf, chatPinsItself, farStarters, joinFarMaster, isMasterSession, linkWorktreeFor, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
 import { batches } from './batch'
@@ -1265,6 +1265,9 @@ export class SessionRegistry {
   away: Pick<AwayService, 'on' | 'count'> | null = null
 
   quietAway(id: string): boolean {
+    // Without note_decision the provider’s own report is the only record.
+    const thread = this.rowOf(id)
+    if (!thread || !reachesAppTools(thread.provider)) return false
     // Follow local starters at delivery time. A batch already in flight
     // follows its master back to the original layout on the next turn.
     const seen = new Set<string>()
@@ -1273,7 +1276,7 @@ export class SessionRegistry {
       const saved = this.store.getSetting(QUIET_AWAY_PREFIX + current)
       if (saved !== null) return saved === '1'
       seen.add(current)
-      const meta: SessionMeta | null = this.store.getSession(current)
+      const meta: SessionMeta | null = this.rowOf(current)
       current = meta?.parentId ?? meta?.startedBy
     }
     return false
@@ -1286,7 +1289,7 @@ export class SessionRegistry {
     const key = QUIET_AWAY_PREFIX + id
     const saved = this.store.getSetting(key)
     if (saved === (quiet ? '1' : '0')) return
-    const meta = this.store.getSession(id)
+    const meta = this.rowOf(id)
     const value = quiet ? '1' : meta?.parentId || meta?.startedBy ? '0' : null
     if (saved !== value) this.store.setSetting(key, value)
   }

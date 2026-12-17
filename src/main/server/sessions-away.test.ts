@@ -893,7 +893,7 @@ it('keeps quiet prompts local to the opted-in thread at spawn, on flips and afte
 })
 
 it('keeps a thread’s quiet choice across a restart and a send from an older client', async () => {
-  const thread = await registry.create({ projectId: 'p1', quietAway: true }, { eager: false })
+  const thread = await registry.create({ projectId: 'p1', provider: 'claude', quietAway: true }, { eager: false })
   await registry.close()
   registry = new SessionRegistry(store)
   registry.away = away
@@ -907,8 +907,8 @@ it('keeps a thread’s quiet choice across a restart and a send from an older cl
 
 it('applies the starter’s rollback to existing descendants on their next turn unless explicitly overridden', async () => {
   const options = { eager: false }
-  const master = await registry.create({ projectId: 'p1', quietAway: true }, options)
-  const child = await registry.create({ projectId: 'p1', startedBy: master.id }, options)
+  const master = await registry.create({ projectId: 'p1', provider: 'claude', quietAway: true }, options)
+  const child = await registry.create({ projectId: 'p1', provider: 'claude', startedBy: master.id }, options)
   const sub = await registry.create({ projectId: 'p1', parentId: child.id, provider: 'claude', threadType: 'implementation' }, options)
   away.enabled = true
   await registry.send(sub.id, 'first turn')
@@ -925,4 +925,21 @@ it('applies the starter’s rollback to existing descendants on their next turn 
   expect(implementerSpawnPrompt(sub)).toContain('Away history')
   registry.setQuietAway(sub.id, false)
   expect(implementerSpawnPrompt(sub)).toContain(AWAY_ON)
+})
+
+it('keeps the only decision report when a provider or its bridge cannot reach note_decision', async () => {
+  const options = { eager: false }
+  const cursor = await registry.create({ projectId: 'p1', provider: 'cursor', quietAway: true }, options)
+  const codex = await registry.create({ projectId: 'p1', provider: 'codex', quietAway: true }, options)
+  away.enabled = true
+  expect(implementerSpawnPrompt(cursor)).toContain(AWAY_ON)
+  expect(implementerSpawnPrompt(codex)).toContain(AWAY_ON)
+  setAppBridge({ port: 1, scriptPath: '/x', command: 'node', env: {} })
+  try {
+    expect(implementerSpawnPrompt(cursor)).toContain(AWAY_ON)
+    expect(implementerSpawnPrompt(codex)).toContain('Away history')
+  } finally {
+    setAppBridge(null)
+  }
+  expect(implementerSpawnPrompt(codex)).toContain(AWAY_ON)
 })
