@@ -849,7 +849,8 @@ A window whose key may not make grants on that host (`linkMay`, docs/agents/work
 item, no Remove in Grants. Approve and Send stay.
 
 The socket's gate checks the capability; the module checks again with one
-gate, `mustBePerson` (work/outbox/person.ts), in front of every Outbox
+gate, `mustBePerson` (server/ownerAccess.ts, re-exported by
+work/outbox/person.ts), in front of every Outbox
 press and Mail's held-draft verbs (send, reschedule, cancel, send now): his
 window on this host, or a client key (`audience: 'client'`, carried
 through Work dispatch as `Caller.audience`) that holds the capability.

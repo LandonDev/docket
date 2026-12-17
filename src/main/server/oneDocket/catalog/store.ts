@@ -10,7 +10,7 @@ import {
   type WorkspaceCatalog
 } from '@shared/contract-oneDocket'
 import type { Principal } from '@shared/capabilities'
-import { mustBePerson } from '../../work/outbox/person'
+import { mustBePerson } from '../../ownerAccess'
 import { edit, type Sources } from './change'
 
 export function requireOwner(box: boolean, principal: Principal, peer: boolean): void {
