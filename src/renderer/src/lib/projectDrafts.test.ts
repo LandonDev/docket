@@ -250,3 +250,11 @@ it.each([true, false])("a follow-up typed during the first send survives pane cl
     expect(projectDrafts.get("plain")?.segments).toEqual([{ text: "First" }, { text: "\n\n" }, { text: "Second" }]);
   }
 });
+
+it.each([true, false])("releases a standalone pane after its first send settles (created=%s)", (created) => {
+  projectDrafts.holdSend({ id: base.id }, "First", []);
+  expect(projectDrafts.isSending(base.id)).toBe(true);
+  projectDrafts.settleSend(base.id, created);
+  expect(projectDrafts.isSending(base.id)).toBe(false);
+  expect(projectDrafts.keyOfDraft(base.id)).toBeNull();
+});

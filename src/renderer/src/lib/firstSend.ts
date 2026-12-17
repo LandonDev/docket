@@ -9,7 +9,7 @@ import { sessionStore } from "./tcserver/store";
 export function holdFirstSend(session: Session, key: string | null, text: string, attachments: Attachment[]) {
   const { id } = session;
   const words = chipPort.get()?.submittedText?.(id) ?? text;
-  if (key) projectDrafts.holdSend(key, words, attachments);
+  projectDrafts.holdSend(key ?? { id }, words, attachments);
 
   let settled = false;
   const finish = (reason?: string) => {

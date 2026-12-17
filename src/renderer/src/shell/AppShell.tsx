@@ -2819,13 +2819,15 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
       ) {
         return;
       }
-      if (isPreparingHandoff(current)) return;
+      const first = sessionStore.isDraft(sessionId) && !sessionStore.isProvisional(sessionId);
+      if (isPreparingHandoff(current)) return first ? "the handoff is still being prepared" : undefined;
+      const live = isLiveHarness(current.harness);
+      if (first && !live) return `${current.harness} is not connected yet — install and sign in to that provider, then retry.`;
       // A master's Also send to: the same words to each picked master, as his own message there (lib/alsoSend.ts).
       if (options?.alsoTo?.length) {
         const { alsoTo } = options;
         void talkChunk.load().then((talk) => talk.alsoSendTold(alsoTo, text), () => undefined);
       }
-      const first = sessionStore.isDraft(sessionId) && !sessionStore.isProvisional(sessionId);
       const draftKey = projectDrafts.keyOfDraft(sessionId);
       if (draftKey && !first) projectDrafts.clear(draftKey);
       const workCwd = sessionWorkCwd(current);
@@ -2920,7 +2922,6 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
       const cards = options?.newPass
         ? { ...userTurnCards(noteCard, card), newPass: true }
         : userTurnCards(noteCard, card);
-      const live = isLiveHarness(current.harness);
 
       if (pendingSwitch && current.busy) {
         void cancelHarnessTurn(pendingSwitch.from, sessionId);

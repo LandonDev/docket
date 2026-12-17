@@ -46,7 +46,9 @@ proof and the sizing rules; the pieces, by name:
   and Open archived (`SessionGone`); the new-chat screen is a project's one
   remembered draft (lib/projectDrafts.ts, keyed like the strip order, never
   a chip, opened by every New thread path through App's `openProjectDraft`;
-  lib/firstSend.ts holds the draft until the host creates the thread. If
+  lib/firstSend.ts holds the draft and ignores a second Enter while the
+  host creates the thread. On reload the draft writer drops records for
+  threads the host already created, so sent words stay out of the field. If
   the host refuses, the sending pane gets its words, chips, files and picks
   back. Later input stays after them and focus stays where he put it.
   The tab sweep keeps a draft with a chip or attachment, even before

@@ -176,7 +176,15 @@ export const projectDrafts = {
     const kept = pastedById.get(record.id);
     return kept?.length ? { ...record, attachments: [...record.attachments, ...kept] } : record;
   },
-  holdSend(key: string, text: string, attachments: Attachment[]): void {
+  isSending(id: string): boolean {
+    return heldSends.get(id) === "sending";
+  },
+  holdSend(key: string | { id: string }, text: string, attachments: Attachment[]): void {
+    // A standalone pane has no project record, but its first press still waits for creation.
+    if (typeof key !== "string") {
+      heldSends.set(key.id, "sending");
+      return;
+    }
     const draft = projectDrafts.get(key);
     if (!draft) return;
     const segments = segmentsText(draft.segments) === text ? draft.segments : [{ text }];

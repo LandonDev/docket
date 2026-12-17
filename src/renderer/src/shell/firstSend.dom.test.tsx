@@ -5,9 +5,15 @@ import { Composer } from "../chrome/Composer";
 import { draftPicks, projectDrafts } from "../lib/projectDrafts";
 import { newSession } from "../lib/session";
 import { sessionStore, useSession } from "../lib/tcserver/store";
+import * as attachments from "../lib/attachments";
+import { serializeComposer } from "../lib/composerText";
+import { chipPort } from "../lib/contextChips";
+import { appendPreparingHandoff } from "../lib/handoff";
+import * as harness from "../lib/harness";
 import { registry } from "../lib/connection";
 import { useSessionActions } from "../surfaces/threadChat";
 import { addContextChip, contextChipsOf, resetContextChips } from "../work/canvas/chips";
+import { installProjectDraftWriter } from "../stores/subscriptions";
 import { wireMeta } from "../test/fakeMetaLink";
 import { AppShell } from "./AppShell";
 
@@ -28,10 +34,11 @@ afterEach(() => {
   sessionStore.reset();
 });
 
-async function submitDraft(fileOnly = false) {
+async function submitDraft({ fileOnly = false, early, preparing = false }: { fileOnly?: boolean; early?: "offline" | "handoff"; preparing?: boolean } = {}) {
   const draft = { ...newSession("local"), draftTitle: "Check rates", draftMaster: true, threadType: "chat" as const, threadRules: { instructions: "Check dates" } };
   const { id } = draft;
-  sessionStore.mutate([draft]);
+  sessionStore.mutate([early === "handoff" ? appendPreparingHandoff(draft, "codex", "claude") : draft]);
+  if (early === "offline") vi.spyOn(harness, "isLiveHarness").mockReturnValue(false);
   const file = { kind: "file" as const, id: "f", name: "prices.csv", path: "/prices.csv", size: 14, mimeType: "text/csv" };
   projectDrafts.put("loose:", { ...draftPicks(draft), segments: [], attachments: [file] });
   const task = { kind: "task", label: "Book a room", ref: { at: "lifeos", table: "tasks", id: "t" } } as const;
@@ -58,8 +65,10 @@ async function submitDraft(fileOnly = false) {
   field().textContent = fileOnly ? "" : "Check the price";
   fireEvent.input(field());
   await act(async () => { fireEvent.keyDown(field(), { key: "Enter" }); });
-  expect(request).toHaveBeenCalledWith("session.create", expect.objectContaining(fileOnly ? { id } : { id, about: task }));
-  expect(field().textContent).toBe("");
+  if (!early && !preparing) {
+    expect(request).toHaveBeenCalledWith("session.create", expect.objectContaining(fileOnly ? { id } : { id, about: task }));
+    expect(field().textContent).toBe("");
+  }
   return { container, field, other, id, draft, file, task, request, refuse };
 }
 
@@ -92,8 +101,80 @@ it("clears the draft when the host creates the thread and never restores it on a
 });
 
 it("can retry a refused file with no text or chip", async () => {
-  const { container, file, refuse } = await submitDraft(true);
+  const { container, file, refuse } = await submitDraft({ fileOnly: true });
   await act(async () => refuse(new Error("not connected")));
   expect(container.textContent).toContain(file.name);
   expect(container.querySelector<HTMLButtonElement>('button[aria-label^="Send"]')?.disabled).toBe(false);
+});
+
+it("does not offer a sent message again after reloading before the create reply", () => {
+  const draft = newSession("local");
+  const { id } = draft;
+  projectDrafts.put("loose:", { ...draftPicks(draft), segments: [], attachments: [] });
+  projectDrafts.holdSend("loose:", "Send just once", []);
+  projectDrafts.reload();
+  expect(projectDrafts.get("loose:")?.segments).toEqual([{ text: "Send just once" }]);
+
+  sessionStore.adopt({ ...wireMeta(id), environmentId: "local", status: "idle" }, { created: true });
+  const stop = installProjectDraftWriter();
+  const send = vi.fn();
+  try {
+    const view = render(
+      <Composer focused={false} harness={draft.harness} model={draft.model} runtimeMode={draft.runtimeMode}
+        executionCwd="~" cwd="~" sessionId={id} onFocus={() => {}} onCwdChange={() => {}} onModelChange={() => {}}
+        onRuntimeModeChange={() => {}} onSubmit={send} />,
+    );
+    const field = view.container.querySelector<HTMLElement>("[data-composer-input]")!;
+    expect(field.textContent).toBe("");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(send).not.toHaveBeenCalled();
+    view.unmount();
+    projectDrafts.flush();
+    projectDrafts.reload();
+    expect(projectDrafts.get("loose:")).toBeUndefined();
+  } finally {
+    stop();
+  }
+});
+
+it.each(["offline", "handoff"] as const)("keeps the first press intact when the shell refuses it (%s)", async early => {
+  const { id, request, task, field, container, file } = await submitDraft({ early });
+  expect(request).not.toHaveBeenCalled();
+  expect(field().textContent).toBe("Check the price");
+  expect(container.textContent).toContain(file.name);
+  expect(container.textContent).toContain("Not sent");
+  expect(contextChipsOf(id)).toEqual([task]);
+  expect(chipPort.get()?.submittedText?.(id)).toBeUndefined();
+  expect(sessionStore.get(id)?.blocks.some(b => b.role === "user")).toBe(false);
+  expect(projectDrafts.keyOfDraft(id)).toBe("loose:");
+});
+
+it("ignores a second Enter while a first message with a file awaits creation", async () => {
+  const { id, field, request, refuse, task } = await submitDraft();
+  const later = { ...task, label: "Next task", ref: { ...task.ref, id: "next" } };
+  act(() => addContextChip(id, later));
+  field().textContent = "Later";
+  fireEvent.input(field());
+  await act(async () => { fireEvent.keyDown(field(), { key: "Enter" }); });
+  expect(request).toHaveBeenCalledOnce();
+  expect(field().textContent).toBe("Later");
+  expect(contextChipsOf(id)).toEqual([later]);
+  await act(async () => refuse(new Error("not connected")));
+  expect(serializeComposer(field())).toBe("Check the price\n\nLater");
+  expect(contextChipsOf(id)).toEqual([task, later]);
+});
+
+it("keeps a second Enter from replacing the first message during attachment preparation", async () => {
+  let fail!: (error: Error) => void;
+  const prepare = vi.spyOn(attachments, "prepareAttachments").mockImplementation(
+    () => new Promise<never>((_, reject) => { fail = reject; }),
+  );
+  const { field, request } = await submitDraft({ preparing: true });
+  field().textContent = "Next";
+  fireEvent.input(field());
+  fireEvent.keyDown(field(), { key: "Enter" });
+  expect(prepare).toHaveBeenCalledOnce();
+  await act(async () => fail(new Error("file unavailable")));
+  expect(serializeComposer(field())).toBe("Check the price\n\nNext");
+  expect(request).not.toHaveBeenCalled();
 });

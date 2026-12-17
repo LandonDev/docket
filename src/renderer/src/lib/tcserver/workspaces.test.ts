@@ -182,16 +182,17 @@ describe("workspaceStore", () => {
     expect(atPath()?.environmentId).toBe("box");
   });
 
-  it("puts a moved workspace after the row already at its new path", async () => {
-    link.workspaces = [wireWorkspace({ path: "/before" })];
+  it("keeps the first match at both paths when one workspace moves", async () => {
+    link.workspaces = [wireWorkspace(), wireWorkspace({ id: "w3", path: "/before" })];
     await workspaceStore.refresh(link);
     const box = new FakeLink();
     box.environmentId = "box";
-    box.workspaces = [wireWorkspace({ id: "w2" })];
+    box.workspaces = [wireWorkspace({ id: "w2" }), wireWorkspace({ id: "w4", path: "/after" })];
     await workspaceStore.refresh(box);
-    link.workspaces = [wireWorkspace()];
+    link.workspaces = [wireWorkspace(), wireWorkspace({ id: "w3", path: "/after" })];
     await workspaceStore.refresh(link);
-    expect(workspaceStore.workspaces.map(w => w.id)).toEqual(["w2", "w1"]);
+    expect(workspaceByPath(workspaceStore.workspaces, "/home/me/repo")?.id).toBe("w1");
+    expect(workspaceByPath(workspaceStore.workspaces, "/after")?.id).toBe("w4");
   });
 
   it("commands refresh the lists after the call", async () => {

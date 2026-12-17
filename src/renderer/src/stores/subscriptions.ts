@@ -519,8 +519,13 @@ export function installProjectDraftWriter(): Teardown {
   const read = new Map<string, Session>();
   const sync = () => {
     for (const [key, record] of Object.entries(projectDraftsStore.getState().records)) {
+      // A reload can lose the create reply after the host accepted the message.
+      if (sessionStore.metaOf(record.id)) {
+        projectDrafts.clear(key);
+        continue;
+      }
       const session = sessionStore.get(record.id);
-      if (!session || !sessionStore.isDraft(record.id)) continue;
+      if (!session) continue;
       if (read.get(record.id) === session) continue;
       read.set(record.id, session);
       const picks = draftPicks(session);

@@ -544,7 +544,7 @@ export function Composer({
   // attachments as they are typed, so a quit or a switch loses nothing.
   const draftSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveProjectDraft = useCallback(() => {
-    const key = sessionId ? projectDrafts.keyOfDraft(sessionId) : null
+    const key = sessionId && !sessionStore.metaOf(sessionId) ? projectDrafts.keyOfDraft(sessionId) : null
     const el = inputRef.current
     if (!key || !el) return false
     projectDrafts.put(key, { segments: el.snapshot(), attachments: attachmentsRef.current })
@@ -716,7 +716,7 @@ export function Composer({
   useLayoutEffect(() => {
     const el = inputRef.current
     if (!el) return
-    const draftKey = sessionId ? projectDrafts.keyOfDraft(sessionId) : null
+    const draftKey = sessionId && !sessionStore.metaOf(sessionId) ? projectDrafts.keyOfDraft(sessionId) : null
     const remembered = draftKey ? projectDrafts.get(draftKey) : undefined
     const saved = remembered ?? (sessionId ? takeComposerDraft(sessionId) : undefined)
     if (saved && (saved.attachments.length > 0 || saved.segments.some((seg) => !('text' in seg) || seg.text))) {
@@ -879,7 +879,7 @@ export function Composer({
   }, [admitAttachments, attachFailed, attachmentsSupported, enabled])
 
   const submit = (value: string, invert = false, compactFirst = false) => {
-    if (refused || filing || uploadingRef.current) return
+    if (refused || filing || uploadingRef.current || (sessionId && projectDrafts.isSending(sessionId))) return
     const text = composeInboxMessage(inboxCard, value)
     const files = attachments
     if (!text && files.length === 0 && !noteCard && !handoffCard && chips === 0) return
@@ -959,11 +959,11 @@ export function Composer({
     // The chips go as lines of the message; a draft's first one also rides its create (commands.ts ensureCreated).
     const also = isMaster ? alsoTo : []
     const extra = also.length > 0 ? { alsoTo: also } : undefined
-    if (draft && isDraft) saveProjectDraft()
-    const taken = onSubmit((sessionId && chipPort.get()?.send(sessionId, draft, text, pressed?.chips)) || text, files, intent === 'pause' ? 'send' : intent, extra)
+    if (isDraft) saveProjectDraft()
+    const taken = onSubmit((sessionId && chipPort.get()?.send(sessionId, draft || isDraft, text, pressed?.chips)) || text, files, intent === 'pause' ? 'send' : intent, extra)
     // Nothing took it: his words stay in the field, with the reason the caller gave, else "Not sent" alone.
     if (taken === false || typeof taken === 'string') {
-      if (sessionId && draft && isDraft) chipPort.get()?.settleSend?.(sessionId, false)
+      if (sessionId && isDraft) chipPort.get()?.settleSend?.(sessionId, false)
       setAttachNote(refusalWords(taken))
       return
     }
