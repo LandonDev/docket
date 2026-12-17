@@ -12,16 +12,22 @@ function expect(ok) {
   if (!ok) throw Error('Cannot verify Local Storage')
 }
 
-function checkKey(key) {
+function checkKey(key, origins) {
   const text = key.toString('latin1')
-  if (
-    text === 'VERSION' ||
-    text === 'META:' + appOrigin ||
-    text === 'METAACCESS:' + appOrigin ||
-    text.startsWith('_' + appOrigin + '\0')
-  )
-    return
-  throw Error('Another origin or unknown key in Local Storage')
+  if (text === 'VERSION') return
+  const split = text.startsWith('_') ? key.indexOf(0) : -1
+  const origin = split > 1 ? text.slice(1, split) : text.match(/^META(?:ACCESS)?:(.+)$/)?.[1]
+  // Chromium serializes an origin separately from the binary key name.
+  // Do not use URL.origin: it collapses custom schemes and file: to "null".
+  const host = origin?.match(/^[a-z][a-z0-9+.-]*:\/\/([!-~]+)$/i)?.[1]
+  if (origin !== 'file://' && origin !== 'null' && (!host || /[/\\@?#]/.test(host))) {
+    const prefix = text.slice(0, 40).replace(/[^ -~]/g, '.')
+    throw Error('Unknown Local Storage key prefix ' + JSON.stringify(prefix))
+  }
+  // Deduplicate repeated versions across log and table files without
+  // retaining the names. Metadata registers the origin but is not a data key.
+  if (!origins.has(origin)) origins.set(origin, new Set())
+  if (split > 1) origins.get(origin).add(createHash('sha256').update(key).digest('hex'))
 }
 
 function reader(data) {
@@ -56,20 +62,20 @@ function verifyCRC(bytes, want) {
   expect((((crc >>> 15) | (crc << 17)) + 0xa282ead8) >>> 0 === want)
 }
 
-function batch(data) {
+function batch(data, origins) {
   const r = reader(data)
   r.take(8) // sequence
   const count = r.uint(4)
   for (let i = 0; i < count; i++) {
     const type = r.uint(1)
     expect(type === 0 || type === 1)
-    checkKey(r.take(r.size()))
+    checkKey(r.take(r.size()), origins)
     if (type === 1) r.take(r.size())
   }
   expect(!r.left())
 }
 
-function journal(data) {
+function journal(data, origins) {
   const fragments = []
   for (let pos = 0; pos < data.length; pos += 32768) {
     const r = reader(data.subarray(pos, pos + 32768))
@@ -82,7 +88,7 @@ function journal(data) {
       expect(fragments.length ? type === 3 || type === 4 : type === 1 || type === 2)
       fragments.push(record.subarray(1))
       if (type === 1 || type === 4) {
-        batch(Buffer.concat(fragments))
+        batch(Buffer.concat(fragments), origins)
         fragments.length = 0
       }
     }
@@ -118,7 +124,7 @@ function uncompress(data) {
   return out
 }
 
-function table(data) {
+function table(data, origins) {
   expect(data.length >= 48 && data.subarray(-8).toString('hex') === '57fb808b247547db')
   const footer = reader(data.subarray(-48, -8))
   function block(handle, visit) {
@@ -150,21 +156,33 @@ function table(data) {
   block(footer, (_, handle) =>
     block(reader(handle), (key) => {
       expect(key.length >= 8)
-      checkKey(key.subarray(0, -8)) // internal sequence and record type
+      checkKey(key.subarray(0, -8), origins) // internal sequence and record type
     })
   )
 }
 
-export function scanStorage(level) {
+export function scanStorage(level, report = true) {
   const files = new Map()
+  const origins = new Map()
+  const logCounts = () => {
+    for (const [origin, keys] of origins)
+      console.error('Local Storage ' + origin + ' keys=' + keys.size)
+  }
   for (const name of readdirSync(level).sort()) {
     if (!levelFile.test(name)) continue
     const path = join(level, name)
     if (!lstatSync(path).isFile()) continue
     const data = readFileSync(path)
-    if (name.endsWith('.log')) journal(data)
-    if (/\.(ldb|sst)$/.test(name)) table(data)
+    try {
+      if (name.endsWith('.log')) journal(data, origins)
+      if (/\.(ldb|sst)$/.test(name)) table(data, origins)
+    } catch (error) {
+      // A checksum can fail before we have even one trustworthy key.
+      if (report) logCounts()
+      throw Error(name + ': ' + error.message)
+    }
     files.set(name, createHash('sha256').update(data).digest('hex'))
   }
+  if (report) logCounts()
   return files
 }

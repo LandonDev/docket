@@ -174,7 +174,7 @@ Never run these commands in `~/IdeaProjects/temp-code`.
 
 ### Stop and report to the master
 
-- before start: commits differ, `ssh -G` shows a forward or local command, the plist has `CFBundleURLTypes`, free space short, another origin in Local Storage
+- before start: commits differ, `ssh -G` shows a forward or local command, the plist has `CFBundleURLTypes`, free space short, an unknown Local Storage key or unreadable record
 - any start or check error or timeout, no retry
 - any Keychain or TCC prompt, second tray icon, notification, stolen shortcut or new `tc-computer` process, never press Allow
 - the sandbox canary, `sandbox_check` or Electron's start under the sandbox fails: stop; the run waits for the owner
@@ -302,10 +302,20 @@ plutil -p "$TREE/node_modules/electron/dist/Electron.app/Contents/Info.plist"
 | `.od-proof` | New run records, logs, scratch home, empty vault and Work root |
 
 Before copying, the launcher reads Local Storage journals and tables
-without opening the installed LevelDB for writes. Only the app origin
-`tempcode-app://renderer` qualifies. Unknown keys, foreign origins,
-unreadable records or a change during cloning stop the run. The launcher
-checks both the clone and the source again.
+without opening the installed LevelDB for writes. It accepts `VERSION`,
+`META:` and `METAACCESS:` records for any origin and data keys with an
+origin between the leading underscore and the first NUL. It logs each
+origin and its distinct data-key count to `start.log`. This counts stored
+keys including deletions, with repeated versions counted once. It never
+logs values. An unknown key stops the scan with a printable prefix of at
+most 40 bytes. A parse or checksum error stops it with the file name.
+
+The copy keeps all verified files byte for byte. The installed app can share
+this store with a dev server or an older file-based renderer. Rewriting
+a journal to remove those origins could alter the app's layout or replay
+order. The walk loads only `tempcode-app://renderer` in the sandbox. The
+launcher scans both the clone and the source again and compares file
+hashes. Any change stops the run.
 
 Optional profile files use `cp -c` one file at a time. No other source
 entry qualifies. The launcher skips links, harnesses, vaults, keys,

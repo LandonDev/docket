@@ -537,10 +537,11 @@ describe('Mac launch without a device', () => {
       ])
         writeFileSync(join(source, name), 'no')
       mkdirSync(join(source, 'Local Storage', 'leveldb'), { recursive: true })
-      writeFileSync(
-        join(source, 'Local Storage', 'leveldb', '000123.log'),
-        journalRecord(appOrigin)
-      )
+      const storage = Buffer.concat([
+        journalRecord(appOrigin),
+        journalRecord('http://localhost:5173')
+      ])
+      writeFileSync(join(source, 'Local Storage', 'leveldb', '000123.log'), storage)
       writeFileSync(join(source, 'Local Storage', 'leveldb', 'Cookies'), 'no')
       symlinkSync(source, join(source, 'Local Storage', 'leveldb', '000124.log'))
       for (const name of ['Preferences', 'window-state.json'])
@@ -558,9 +559,10 @@ describe('Mac launch without a device', () => {
       const run = copyProfile(root, clone, () => ({ bavail: 20 * 1024 ** 3, bsize: 1 }))
       expect(run.disk.walSize).toBeGreaterThan(0)
       expect(run.macId).not.toBe(sourceId)
-      expect(readFileSync(join(dir, 'Local Storage', 'leveldb', '000123.log'))).toEqual(
-        journalRecord(appOrigin)
-      )
+      for (const profile of [dir, source])
+        expect(readFileSync(join(profile, 'Local Storage', 'leveldb', '000123.log'))).toEqual(
+          storage
+        )
       for (const name of ['Preferences', 'window-state.json'])
         expect(readFileSync(join(dir, name), 'utf8')).toBe('{}')
       expect(existsSync(join(dir, 'docket-cold.db'))).toBe(false)
@@ -797,7 +799,11 @@ function checksum(bytes: Buffer) {
 }
 
 function journalRecord(origin: string) {
-  const key = Buffer.from('_' + origin + '\0layout')
+  return journalKey('_' + origin + '\0layout')
+}
+
+function journalKey(name: string) {
+  const key = Buffer.from(name)
   const value = Buffer.from('https://example.invalid')
   const body = Buffer.concat([
     Buffer.from([1]),
@@ -838,22 +844,72 @@ function storageTable(origin: string) {
   return Buffer.concat([data, index, footer])
 }
 
-it('scans journal batches and compressed LevelDB tables for foreign origins before copying', () => {
+it('counts distinct data keys by origin and reports a printable junk prefix without values', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'od-origins-'))
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const log = join(dir, '000001.log')
+    const dev = 'http://localhost:5173'
+    const records = Buffer.concat([
+      journalKey('VERSION'),
+      journalRecord(appOrigin),
+      journalRecord(dev),
+      journalRecord(appOrigin),
+      journalKey('METAACCESS:' + dev),
+      journalKey('_' + dev + '\0another')
+    ])
+    writeFileSync(log, records)
+    expect(scanStorage(dir).size).toBe(1)
+    expect(report.mock.calls).toEqual([
+      ['Local Storage ' + appOrigin + ' keys=1'],
+      ['Local Storage ' + dev + ' keys=2']
+    ])
+    report.mockClear()
+    scanStorage(dir, false)
+    expect(report).not.toHaveBeenCalled()
+    const junk = 'junk\n\0\x1b' + 'a'.repeat(33) + 'not-in-prefix'
+    writeFileSync(log, Buffer.concat([records, journalKey(junk)]))
+    expect(() => scanStorage(dir)).toThrow(
+      new Error('000001.log: Unknown Local Storage key prefix "junk...' + 'a'.repeat(33) + '"')
+    )
+    expect(report.mock.calls).toEqual([
+      ['Local Storage ' + appOrigin + ' keys=1'],
+      ['Local Storage ' + dev + ' keys=2']
+    ])
+    for (const key of [
+      'META:',
+      'METAACCESS:',
+      '_\0missing',
+      '_http://localhost:5173',
+      'META:bad\nkey',
+      'VERSIONX'
+    ]) {
+      writeFileSync(log, journalKey(key))
+      expect(() => scanStorage(dir)).toThrow('Unknown Local Storage key prefix')
+    }
+  } finally {
+    report.mockRestore()
+    rmSync(dir, { recursive: true })
+  }
+})
+
+it('accepts file and web origins but still rejects damaged journals and compressed tables', () => {
   const dir = mkdtempSync(join(tmpdir(), 'od-storage-'))
   try {
     const log = join(dir, '000001.log'),
       table = join(dir, '000002.ldb')
-    writeFileSync(log, journalRecord(appOrigin))
-    writeFileSync(table, storageTable(appOrigin))
-    expect(scanStorage(dir).size).toBe(2)
-    writeFileSync(
-      log,
-      Buffer.concat([journalRecord(appOrigin), journalRecord(appOrigin + '.invalid')])
-    )
-    expect(() => scanStorage(dir)).toThrow('Another origin')
-    writeFileSync(log, journalRecord(appOrigin))
+    writeFileSync(log, Buffer.concat([journalRecord(appOrigin), journalRecord('file://')]))
     writeFileSync(table, storageTable('https://example.invalid'))
-    expect(() => scanStorage(dir)).toThrow('Another origin')
+    expect(scanStorage(dir).size).toBe(2)
+    const bad = storageTable(appOrigin)
+    bad[4] ^= 1
+    writeFileSync(table, bad)
+    expect(() => scanStorage(dir)).toThrow('000002.ldb: Cannot verify Local Storage')
+    const badLog = journalRecord('http://localhost:5174')
+    badLog[0] ^= 1
+    writeFileSync(log, badLog)
+    expect(() => scanStorage(dir)).toThrow('000001.log: Cannot verify Local Storage')
+    writeFileSync(log, journalRecord(appOrigin))
     writeFileSync(table, storageTable(appOrigin).subarray(0, -1))
     expect(() => scanStorage(dir)).toThrow()
     unlinkSync(table)

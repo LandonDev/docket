@@ -105,7 +105,7 @@ export function copyProfile(support, clone = cloneFile, disk = statfsSync) {
     const dest = join(dir, 'Local Storage', 'leveldb')
     mkdirSync(dest, { recursive: true, mode: 0o700 })
     for (const name of checked.keys()) clone(join(level, name), join(dest, name))
-    for (const files of [scanStorage(dest), scanStorage(level)]) {
+    for (const files of [scanStorage(dest, false), scanStorage(level, false)]) {
       if (
         files.size !== checked.size ||
         [...checked].some(([name, hash]) => files.get(name) !== hash)
