@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
+import { appOrigin, scanStorage } from './mac-storage.mjs'
 import { helperPath } from './revision.mjs'
 import { redirect, verifyLists, windowLists } from './mac-paths.mjs'
 import { macEnv, booted, verifySsh } from './mac.mjs'
@@ -458,7 +459,10 @@ describe('Mac launch without a device', () => {
       ])
         writeFileSync(join(source, name), 'no')
       mkdirSync(join(source, 'Local Storage', 'leveldb'), { recursive: true })
-      writeFileSync(join(source, 'Local Storage', 'leveldb', '000123.ldb'), 'copy')
+      writeFileSync(
+        join(source, 'Local Storage', 'leveldb', '000123.log'),
+        journalRecord(appOrigin)
+      )
       writeFileSync(join(source, 'Local Storage', 'leveldb', 'Cookies'), 'no')
       symlinkSync(source, join(source, 'Local Storage', 'leveldb', '000124.log'))
       for (const name of ['Preferences', 'window-state.json'])
@@ -476,7 +480,9 @@ describe('Mac launch without a device', () => {
       const run = copyProfile(root, clone, () => ({ bavail: 20 * 1024 ** 3, bsize: 1 }))
       expect(run.disk.walSize).toBeGreaterThan(0)
       expect(run.macId).not.toBe(sourceId)
-      expect(readFileSync(join(dir, 'Local Storage', 'leveldb', '000123.ldb'), 'utf8')).toBe('copy')
+      expect(readFileSync(join(dir, 'Local Storage', 'leveldb', '000123.log'))).toEqual(
+        journalRecord(appOrigin)
+      )
       for (const name of ['Preferences', 'window-state.json'])
         expect(readFileSync(join(dir, name), 'utf8')).toBe('{}')
       expect(existsSync(join(dir, 'docket-cold.db'))).toBe(false)
@@ -540,6 +546,16 @@ describe('Mac launch without a device', () => {
         expect(
           scratch.prepare('SELECT summary FROM launch_mirror_sessions').get()?.summary
         ).toContain(rootPath)
+        for (const value of [
+          JSON.stringify({ batch: { worktree: '/Users/test/work' } }),
+          '~/checkout',
+          String.raw`{"pick":"\/Users\/test\/repo"}`,
+          String.raw`{"path":"\u002fUsers\u002ftest"}`
+        ]) {
+          scratch.prepare("INSERT INTO settings VALUES('pick',?)").run(value)
+          expect(() => profileStep('check', dir, run, info)).toThrow('Home path')
+          scratch.exec("DELETE FROM settings WHERE key='pick'")
+        }
         const file = join(dir, 'launch-snapshot.json')
         const saved = JSON.parse(readFileSync(file, 'utf8'))
         expect(saved.threads[0].meta.cwd).toEqual(rootPath)
@@ -608,7 +624,9 @@ describe('Mac launch without a device', () => {
     let target = 'ws://127.0.0.1:19777/devtools/page/1'
     let cwd = path
     vi.stubGlobal('fetch', async () =>
-      Response.json([{ url: 'file:///out/index.html', type: 'page', webSocketDebuggerUrl: target }])
+      Response.json([
+        { url: appOrigin + '/index.html?place=0', type: 'page', webSocketDebuggerUrl: target }
+      ])
     )
     vi.stubGlobal(
       'WebSocket',
@@ -644,7 +662,8 @@ describe('Mac launch without a device', () => {
   })
   it('only uses a commit-specific helper and refuses configured SSH commands and forwards', () => {
     const rev = 'a'.repeat(40)
-    expect(helperPath(rev)).toContain('/box-copy/' + rev + '/proof')
+    expect(helperPath(rev)).toContain('/box-helper-' + rev + '/proof')
+    expect(helperPath(rev)).not.toContain('/box-copy/')
     expect(() => helperPath('master')).toThrow()
     const config = 'hostname box\npermitlocalcommand no\nclearallforwardings no'
     expect(() => verifySsh(config)).not.toThrow()
@@ -674,4 +693,86 @@ describe('Mac launch without a device', () => {
     for (const line of ['the grant is removed', 'Deleted here'])
       expect(() => booted(clean + line, 19333)).toThrow('Grant')
   })
+})
+
+// Small binary fixtures with a real record checksum. Values can contain
+// arbitrary URLs without affecting which origin owns the key.
+function checksum(bytes: Buffer) {
+  let crc = -1
+  for (const b of bytes) {
+    crc ^= b
+    for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ (crc & 1 ? 0x82f63b78 : 0)
+  }
+  crc = ~crc
+  const result = Buffer.alloc(4)
+  result.writeUInt32LE((((crc >>> 15) | (crc << 17)) + 0xa282ead8) >>> 0)
+  return result
+}
+
+function journalRecord(origin: string) {
+  const key = Buffer.from('_' + origin + '\0layout')
+  const value = Buffer.from('https://example.invalid')
+  const body = Buffer.concat([
+    Buffer.from([1]),
+    Buffer.alloc(8),
+    Buffer.from([1, 0, 0, 0, 1, key.length]),
+    key,
+    Buffer.from([value.length]),
+    value
+  ])
+  return Buffer.concat([checksum(body), Buffer.from([body.length - 1, 0]), body])
+}
+
+function storageTable(origin: string) {
+  function block(key: Buffer, value: Buffer) {
+    const body = Buffer.concat([
+      Buffer.from([0, key.length, value.length]),
+      key,
+      value,
+      Buffer.from([0, 0, 0, 0, 1, 0, 0, 0])
+    ])
+    // Raw Snappy block with one literal.
+    const encoded = Buffer.concat([
+      Buffer.from([body.length, (body.length - 1) << 2]),
+      body,
+      Buffer.from([1])
+    ])
+    return Buffer.concat([encoded, checksum(encoded)])
+  }
+  const data = block(
+    Buffer.concat([Buffer.from('META:' + origin), Buffer.alloc(8)]),
+    Buffer.from([0])
+  )
+  const index = block(Buffer.from('k'), Buffer.from([0, data.length - 5]))
+  const footer = Buffer.alloc(48)
+  footer[2] = data.length
+  footer[3] = index.length - 5
+  footer.write('57fb808b247547db', 40, 'hex')
+  return Buffer.concat([data, index, footer])
+}
+
+it('scans journal batches and compressed LevelDB tables for foreign origins before copying', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'od-storage-'))
+  try {
+    const log = join(dir, '000001.log'),
+      table = join(dir, '000002.ldb')
+    writeFileSync(log, journalRecord(appOrigin))
+    writeFileSync(table, storageTable(appOrigin))
+    expect(scanStorage(dir).size).toBe(2)
+    writeFileSync(
+      log,
+      Buffer.concat([journalRecord(appOrigin), journalRecord(appOrigin + '.invalid')])
+    )
+    expect(() => scanStorage(dir)).toThrow('Another origin')
+    writeFileSync(log, journalRecord(appOrigin))
+    writeFileSync(table, storageTable('https://example.invalid'))
+    expect(() => scanStorage(dir)).toThrow('Another origin')
+    writeFileSync(table, storageTable(appOrigin).subarray(0, -1))
+    expect(() => scanStorage(dir)).toThrow()
+    unlinkSync(table)
+    writeFileSync(log, journalRecord(appOrigin).subarray(0, -2))
+    expect(() => scanStorage(dir)).toThrow()
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
 })

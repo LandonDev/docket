@@ -90,11 +90,21 @@ the copy's server.json. Its port belongs to another network namespace.
 Keep the Mac disconnected until the master approves this revision.
 Use the same clean, reviewed Git revision of the scripts on the box and
 Mac. The built tree can be separate. Run `copy` on the box first. It
-pins the SSH helper at `$R/box-copy/<commit>/proof`. Check the commit
+pins the SSH helper at `$R/box-helper-<commit>/proof` beside the run
+directory, outside the copy's mount. Check the commit
 in `$C/ready.json` against the Mac script checkout's `git rev-parse HEAD`.
 The launcher needs Node 22.16 or newer and noninteractive SSH through
 the existing `box` alias. The only inputs are the unpackaged built tree
 and the remote Unix socket.
+
+### Stop and report to the master
+
+- before start: commits differ, `ssh -G` shows a forward or local command, the plist has `CFBundleURLTypes`, free space short, another origin in Local Storage
+- any start or check error or timeout, no retry
+- any Keychain or TCC prompt, second tray icon, notification, stolen shortcut or new `tc-computer` process, never press Allow
+- `sudo -n fs_usage` refused
+- any write outside the scratch profile
+- any process left after stop
 
 ### Before launch
 
@@ -134,10 +144,33 @@ plutil -p "$TREE/node_modules/electron/dist/Electron.app/Contents/Info.plist"
 | `environment.json` | A fresh Mac identity generated for this run |
 | `.od-proof` | New run records, logs, scratch home, empty vault and Work root |
 
+Before copying, the launcher reads Local Storage journals and tables
+without opening the installed LevelDB for writes. Only the app origin
+`tempcode-app://renderer` qualifies. Unknown keys, foreign origins,
+unreadable records or a change during cloning stop the run. The launcher
+checks both the clone and the source again.
+
 Optional profile files use `cp -c` one file at a time. No other source
 entry qualifies. The launcher skips links, harnesses, vaults, keys,
 cookies, network state and partitions. Scrub and install refuse a profile
 lock, linked database, WAL or journal. Never remove those by hand.
+
+Start the trace by command name **before** launch so it covers startup,
+helpers and restarts. Keep the logs private. Check the process list now
+and again during the run. If the trace fails, stop here.
+
+```bash
+TRACE_DIR=$(mktemp -d)
+ps -axww | grep '[t]c-computer' || true
+sudo -n fs_usage -w -f filesys Electron 'Electron Helper' \
+  'Electron Helper (Renderer)' 'Electron Helper (GPU)' \
+  'Electron Helper (Plugin)' 'Electron Helper (Utility)' \
+  > "$TRACE_DIR/files.log" 2> "$TRACE_DIR/fs-usage.err" </dev/null &
+trace=$!
+sleep 1
+ps -p "$trace" -o command= | grep -q fs_usage
+test ! -s "$TRACE_DIR/fs-usage.err"
+```
 
 Run the copy and launch in the background and retain its output privately.
 
@@ -147,8 +180,9 @@ node "$M" start "$TREE" "$SOCKET" > "$HOME/od-proof-start.log" 2>&1 </dev/null &
 
 The script clears pending work, assigns missing scratch paths to checkouts
 and job folders, and checks settings and the launch snapshot for live box
-references. It uses the tunnel's public hello to confirm the copy ID, then
-installs a fresh copy key through the pinned helper. It starts Electron
+references. It refuses home paths in settings, including saved checkout
+picks and batch worktrees. It uses the tunnel's public hello to confirm
+the copy ID, then installs a fresh copy key through the pinned helper. It starts Electron
 with `env -i`, a private home and vault, the proof switch, provider probes
 off and no remote listener. The Mac has network access. Inspect only.
 Do not send a turn or change a real checkout.
@@ -159,17 +193,25 @@ Do not send a turn or change a real checkout.
   tray icon, a notification or a new global shortcut. Stop on any of them.
 - [ ] Check that the proof starts no `tc-computer` process. Compare the
   process list with the one before launch.
-- [ ] As soon as `run.json` contains a PID, monitor writes with `fs_usage`
-  in another background job. Check the Electron PID after any restart.
-  Save the trace privately and confirm no writes to his checkouts,
-  worktrees, synced folders or job folders. If tracing lacks permission,
-  record that gap and leave this check open.
+- [ ] Check the trace during the run and again after shutdown. The filter
+  hides scratch paths before it looks for other paths, so a rename can
+  still show its other endpoint. Inspect the original lines for writes,
+  including file descriptors opened earlier. Check the process and PID
+  because other Electron apps can appear too. Stop on any outside write
+  by the proof or its helpers, or if you lose the trace.
 
 ```bash
-PID=$(node -p 'require(process.argv[1]).pid' "$D/.od-proof/run.json")
+check_trace() {
+  awk -v dir="$D/" '{
+    while ((i=index($0,dir))) $0=substr($0,1,i-1) "scratch:" substr($0,i+length(dir))
+    print NR, $0
+  }' "$TRACE_DIR/files.log" | grep -E '[[:space:]]/' > "$TRACE_DIR/outside.log" || test "$?" = 1
+  cat "$TRACE_DIR/outside.log"
+}
+ps -p "$trace" -o command= | grep -q fs_usage
+test ! -s "$TRACE_DIR/fs-usage.err"
 ps -axww | grep '[t]c-computer' || true
-sudo -n fs_usage -w -f filesys "$PID" > "$D/.od-proof/files.log" 2>&1 &
-trace=$!
+check_trace
 ```
 
 - [ ] Wait for `Ready` in `~/od-proof-start.log`. The launcher checks the log
@@ -198,7 +240,16 @@ sqlite3 -readonly "$D/docket.db" 'SELECT environment_id,written_at FROM launch_m
 
 ```bash
 node "$M" stop
-kill "$trace" 2>/dev/null || true
+ps -p "$trace" -o command= | grep -q fs_usage
+sudo -n /bin/kill -INT "$trace"
+wait "$trace" || true
+test -s "$TRACE_DIR/files.log"
+check_trace
+```
+
+Confirm the trace covers shutdown and review it before cleaning.
+
+```bash
 if ps -axwwE | grep -q '[t]emp-code-od-proof'; then
   echo 'A proof process remains. Inspect it privately before cleaning.'
   exit 1

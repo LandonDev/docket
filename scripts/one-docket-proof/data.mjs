@@ -4,6 +4,11 @@ import { readFileSync, writeFileSync, renameSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
 export const root = '/srv/agents/home/.one-docket-proof'
+// A sibling of box-copy, hidden by isolate's mount over the real home.
+export function helperDir(commit) {
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw Error('Invalid proof revision')
+  return root + '/box-helper-' + commit
+}
 const live = '/srv/agents/temp-code-data'
 export const read = (path) => JSON.parse(readFileSync(path, 'utf8'))
 export function save(path, value) {

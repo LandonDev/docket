@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { checkWindows, checkRun } from './audit.mjs'
 import { read, root, save, snapshot } from './data.mjs'
-import { pinHelper } from './revision.mjs'
+import { pinHelper, revision } from './revision.mjs'
 import { bridge, get } from './bridge.mjs'
 
 const [mode, tree, rawPort] = process.argv.slice(2)
@@ -28,8 +28,9 @@ process.on('SIGTERM', stop).on('SIGINT', stop).on('SIGHUP', stop)
 try {
   for (const folder of ['home', 'data', 'aliax']) mkdirSync(dir + '/' + folder)
   if (mode === 'copy') {
-    run.commit = pinHelper(dir)
+    run.commit = revision()
     save(dir + '/run.json', run)
+    pinHelper(run.commit)
   }
   if (mode !== 'window') snapshot()
   else await bridge(dir + '/live.sock', 7677)

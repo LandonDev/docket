@@ -3,13 +3,13 @@ import { randomBytes } from 'node:crypto'
 import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync, statfsSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { levelFile, scanStorage } from './mac-storage.mjs'
 import { read, save, space } from './data.mjs'
 
 export const scratchName = 'temp-code-od-proof'
 export const stateDir = '.od-proof'
 const exists = (path) => lstatSync(path, { throwIfNoEntry: false })
 const files = ['Preferences', 'launch-snapshot.json', 'window-state.json']
-const levelFile = /^(?:CURRENT|MANIFEST-\d+|\d+\.(?:ldb|sst|log))$/
 const allowed = new Set([...files, 'Local Storage', 'docket.db', 'environment.json', stateDir])
 
 // The old and new names can point at the same folder during the rename.
@@ -86,6 +86,10 @@ export function copyProfile(support, clone = cloneFile, disk = statfsSync) {
   const hotSize = statSync(hot).size
   const walSize = exists(hot + '-wal')?.size ?? 0
   space(available, hotSize, walSize, support)
+  const local = join(source.dir, 'Local Storage')
+  const level = join(local, 'leveldb')
+  const checked =
+    exists(local)?.isDirectory() && exists(level)?.isDirectory() ? scanStorage(level) : null
   mkdirSync(dir, { mode: 0o700 }) // Refuse an installed alias or an existing run.
   const state = join(dir, stateDir)
   mkdirSync(state, { mode: 0o700 })
@@ -97,20 +101,22 @@ export function copyProfile(support, clone = cloneFile, disk = statfsSync) {
   }
   save(state + '/run.json', run)
   save(dir + '/environment.json', { id: run.macId, createdAt: Date.now() })
+  if (checked) {
+    const dest = join(dir, 'Local Storage', 'leveldb')
+    mkdirSync(dest, { recursive: true, mode: 0o700 })
+    for (const name of checked.keys()) clone(join(level, name), join(dest, name))
+    for (const files of [scanStorage(dest), scanStorage(level)]) {
+      if (
+        files.size !== checked.size ||
+        [...checked].some(([name, hash]) => files.get(name) !== hash)
+      )
+        throw Error('Local Storage changed during copy')
+    }
+  }
   vacuum(hot, dir + '/docket.db')
   for (const name of files) {
     const from = join(source.dir, name)
     if (exists(from)?.isFile()) clone(from, join(dir, name))
-  }
-  const local = join(source.dir, 'Local Storage')
-  const level = join(local, 'leveldb')
-  if (exists(local)?.isDirectory() && exists(level)?.isDirectory()) {
-    const dest = join(dir, 'Local Storage', 'leveldb')
-    mkdirSync(dest, { recursive: true, mode: 0o700 })
-    for (const name of readdirSync(level)) {
-      const from = join(level, name)
-      if (levelFile.test(name) && exists(from)?.isFile()) clone(from, join(dest, name))
-    }
   }
   verifyEntries(dir)
   if (sourceOf(support).sourceId !== run.sourceId)

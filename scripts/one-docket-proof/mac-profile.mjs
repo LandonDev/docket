@@ -1,5 +1,6 @@
 // The launch script calls these helpers on the scratch profile only.
 import { createHash } from 'node:crypto'
+import { homedir } from 'node:os'
 import { lstatSync, realpathSync } from 'node:fs'
 import { read, save, remapLinks, settle, verifyQuiet } from './data.mjs'
 import { mappedObject, redirectPaths, verifyLists } from './mac-paths.mjs'
@@ -87,9 +88,16 @@ function snapshot(dir, info, action, hosts) {
 }
 
 export function checkProfile(db, info, installed, hosts = []) {
-  for (const { value } of db.prepare('SELECT value FROM settings').iterate())
-    rejectLive(value, info, hosts)
   identity(info)
+  for (const { value } of db.prepare('SELECT value FROM settings').iterate()) {
+    // Settings can contain nested JSON, including escaped macOS paths.
+    const text = String(value)
+      .replace(/\\u([\da-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/\\+\//g, '/')
+    rejectLive(text, info, hosts)
+    if (/\/Users\/|~\//i.test(text) || text.includes(homedir() + '/'))
+      throw Error('Home path in Mac settings')
+  }
   const { environmentId: id, keyId } = info
   if (
     db

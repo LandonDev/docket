@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { lstatSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { appOrigin } from './mac-storage.mjs'
 import { stateDir } from './mac-copy.mjs'
 
 function missing(dir) {
@@ -114,7 +115,7 @@ export async function windowLists(debug, dir) {
     signal: AbortSignal.timeout(5000)
   })
   const page = (await pages.json()).find(
-    (p) => p.type === 'page' && p.url.startsWith('file:') && p.url.includes('index.html')
+    (p) => p.type === 'page' && p.url.split(/[?#]/, 1)[0] === appOrigin + '/index.html'
   )
   const url = page?.webSocketDebuggerUrl
   if (!url?.startsWith('ws://' + origin + '/devtools/page/')) throw Error('Missing proof page')
