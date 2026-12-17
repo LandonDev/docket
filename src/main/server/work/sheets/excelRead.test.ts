@@ -78,4 +78,10 @@ describe('saved Excel details in a range', () => {
     expect(large.join('').length).toBeLessThan(49_000)
     expect(sheetReadLines([])).toEqual(['(no rows to show)'])
   })
+
+  it("names a sheet's checkbox by its state", () => {
+    expect(sheetReadLines([[{ at: 'E4', v: 1, check: true }, { at: 'E5', v: 0, check: false }, { at: 'E6', check: false }, { at: 'E7', v: true, f: '=D7>0', check: true }]])).toEqual([
+      'E4 checkbox ticked (TRUE)  |  E5 checkbox not ticked (FALSE)  |  E6 checkbox not ticked (FALSE)  |  E7 checkbox ticked (TRUE) by =D7>0'
+    ])
+  })
 })

@@ -77,6 +77,7 @@ export const RuleSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('list'), range, items: z.array(z.string().min(1).max(200)).min(1).max(100).optional(), from: range.optional().describe('A range holding the allowed values, in place of items.'), message }),
   z.object({ kind: z.literal('check'), range, of: z.enum(['whole', 'decimal', 'date', 'length']), when: z.enum(WHEN), value: amount, value2: amount.optional(), message }),
   z.object({ kind: z.literal('custom'), range, formula: z.string().min(2).max(2000), message }),
+  z.object({ kind: z.literal('checkbox'), range }).describe('Cells he ticks: each holds TRUE or FALSE, blanks become FALSE, text stays.'),
   z.object({ kind: z.literal('name'), name: z.string().min(1).max(255), refersTo: z.string().min(1).max(2000).describe("A range ('Q1'!B2:B9) or a formula."), scope: z.string().max(200).optional().describe("A tab's name, for a name that tab alone knows.") }),
   z.object({
     kind: z.literal('filter'),
@@ -209,6 +210,8 @@ export function ruleWords(rule: RuleAsk, on: string): string {
     }
     case 'custom':
       return `${on} takes only what makes ${rule.formula} true`
+    case 'checkbox':
+      return `Checkboxes in ${on}`
     case 'name':
       return `The name ${rule.name} for ${rule.refersTo}${rule.scope ? ` on ${rule.scope}` : ''}`
     case 'filter':
@@ -454,6 +457,9 @@ export function ruleModel(rule: RuleAsk, at: Placed | null, sheets: readonly { i
     }
     case 'custom':
       return dv({ type: 'custom', formula1: formulaOf(rule.formula) }, rule.message)
+    case 'checkbox':
+      // As the grid's form makes one (work-kit rules/forms.ts): TRUE and FALSE, refusing nothing, so no alert.
+      return { list: 'validation', sheet: at!.sheet, rule: { uid: id(), ranges, type: 'checkbox' } }
     case 'name': {
       const problem = nameProblem(rule.name)
       if (problem) throw new Error(problem)
@@ -564,6 +570,29 @@ export function ruleMutations(unit: string, model: RuleModel, held?: RulesHeld):
       return [{ id: 'sheet.mutation.set-filter-range', params: { unitId: unit, subUnitId: model.sheet, range: ref } }, ...named]
     }
   }
+}
+
+type CellsHeld = Record<number, Record<number, { v?: unknown; f?: unknown; si?: unknown; p?: unknown } | null | undefined> | undefined>
+/**
+ * A checkbox's blank cells set to FALSE, as the grid's form writes them (work-kit rules/access.ts), so COUNTIF(range, FALSE)
+ * counts them: the mutation that does it on a sheet the service holds, or null where none is blank. Text and numbers stay.
+ * (An Excel file's are written by its patch, patch/rules-checkbox.ts.)
+ */
+export function checkboxBlanks(unit: string, model: RuleModel, sheet: { cellData?: CellsHeld; rowCount?: number; columnCount?: number } | undefined): SheetMutationJson | null {
+  if (model.list !== 'validation' || model.rule.type !== 'checkbox') return null
+  const cells: Record<number, Record<number, { v: number; t: number }>> = {}
+  let any = false
+  for (const r of model.rule.ranges as Box[]) {
+    for (let row = r.startRow; row <= Math.min(r.endRow, (sheet?.rowCount ?? 1000) - 1); row++) {
+      for (let col = r.startColumn; col <= Math.min(r.endColumn, (sheet?.columnCount ?? 20) - 1); col++) {
+        const c = sheet?.cellData?.[row]?.[col]
+        if (c && ((c.v !== undefined && c.v !== null && c.v !== '') || c.f || c.si || c.p)) continue
+        ;(cells[row] ??= {})[col] = { v: 0, t: 3 }
+        any = true
+      }
+    }
+  }
+  return any ? { id: 'sheet.mutation.set-range-values', params: { unitId: unit, subUnitId: model.sheet, cellValue: cells } } : null
 }
 
 /**

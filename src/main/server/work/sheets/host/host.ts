@@ -116,6 +116,15 @@ interface Before {
   names: Map<string, string>
 }
 
+
+/** A checkbox's state as the grid draws it (work-kit sheet/data/checkbox.ts `checkState`): TRUE or 1 ticked, FALSE, 0 or blank not, words neither. */
+export function checkState(v: unknown): boolean | null {
+  const word = typeof v === 'string' ? v.trim().toUpperCase() : v
+  if (word === undefined || word === null || word === '' || word === 0 || word === false || word === 'FALSE' || word === '0') return false
+  if (word === 1 || word === true || word === 'TRUE' || word === '1') return true
+  return null
+}
+
 export class SheetHost {
   private sheets = new Map<string, Promise<Open>>()
   private lanes = new Map<string, Lane>()
@@ -521,6 +530,7 @@ export class SheetHost {
       // The notes as the engine keeps them (its resources, not a whole snapshot of the cells).
       const kept = o.engine.univer.__getInjector().get(IResourceManagerService).getResourcesByType(o.unitId, UniverInstanceType.UNIVER_SHEET)
       const notes = sheetNotes(kept.find((x) => x.name === NOTES_RESOURCE)?.data, sheet.id)
+      const boxes = createRules(o.engine.api, () => true).validation.list(sheet.id).filter((rule) => rule.type === 'checkbox').flatMap((rule) => rule.ranges)
       const cells: HostAnswer<'range'>['cells'] = []
       for (let row = r.startRow; row <= r.endRow; row++) {
         const line: HostAnswer<'range'>['cells'][number] = []
@@ -529,7 +539,9 @@ export class SheetHost {
           // A cell made rich in the cell editor keeps its words in its document alone.
           const v = (c?.v === undefined || c.v === null) && c?.p && !c.f ? flatText(c) : c?.v
           const note = notes.get(`${row}:${col}`)
-          line.push({ at: `${colName(col)}${row + 1}`, ...(v !== undefined && v !== null ? { v: v as string | number | boolean } : {}), ...(c?.f ? { f: c.f } : {}), ...(note !== undefined ? { note } : {}) })
+          const box = boxes.some((b) => row >= b.startRow && row <= b.endRow && col >= b.startColumn && col <= b.endColumn)
+          const check = box ? checkState(v) : null
+          line.push({ at: `${colName(col)}${row + 1}`, ...(v !== undefined && v !== null ? { v: v as string | number | boolean } : {}), ...(c?.f ? { f: c.f } : {}), ...(note !== undefined ? { note } : {}), ...(check !== null ? { check } : {}) })
         }
         cells.push(line)
       }

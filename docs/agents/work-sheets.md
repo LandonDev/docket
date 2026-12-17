@@ -1564,7 +1564,7 @@ can empty cells) and does not step decimals (the pattern is given whole).
 `sheet_rule {rule}` adds one rule: a `highlight` (every comparison, text,
 duplicates, top and bottom, average, a formula), a colour `scale`, a data
 `bar`, a `list` (typed items or a range), a `check` (a whole number, a
-number, a date, a text's length), a `custom` validation, a `name` (a
+number, a date, a text's length), a `custom` validation, a `checkbox`, a `name` (a
 workbook's, or one tab's) and the `filter` (a range, or null to take it
 off, with `sheet` for the tab). A filter may carry `columns`, up to 50, each
 either `values` to show ('' for blanks) or one `condition` (equals, contains,
@@ -1578,6 +1578,29 @@ Univer) and the writer hides them. The words: "A filter on Data!A1:F889,
 showing C equal to Yes and D after 2025-10-01". A validation made here refuses a bad value, as Excel's own dialog
 sets a new one (`showErrorMessage`). An agent adds rules; changing or
 removing one is his, in the side sheet.
+
+**Checkboxes.** A checkbox is Univer's validation `{type: 'checkbox'}` with
+no formulas: each cell holds TRUE or FALSE as a Boolean (`{v: 1|0, t: 3}`),
+so `COUNTIF(range, TRUE)`, sorting, filters, copy, fill and Undo treat it as
+any cell. He makes one in the grid's Data validation form (Allow: Checkbox,
+no alert or message) and removes it there; `sheet_rule {kind: 'checkbox',
+range}` makes one under the same hold, with no alert. Making one writes
+FALSE into the range's blank cells in the same change (`checkboxBlanks`,
+asks.ts; on an Excel file `patch/rules-checkbox.ts`); words, numbers and
+formulas stay. work-kit draws it in place of Univer's (sheet/data/checkbox.ts,
+swapped in data/chrome.ts): the host's Checkbox, 16 px with a 4 px corner,
+`--check-edge` unticked and `--primary` with the CheckMark ticked, centred
+unless the cell is aligned. A click on the box (4 px around it) or Space
+ticks it; Space sets every checkbox in the selection to the opposite of the
+active cell, in one step of Undo. A book that is not editable (a View link,
+`setEditable(false)`) draws but never ticks. Every surface draws it through
+the same grid: the desktop, the guest page, the owner's hosted editor and the
+phone's web view. `sheet_read` gives each checkbox cell `check` (host.ts
+`checkState`) and prints "C2 checkbox ticked (TRUE)"; a cell holding words
+gets no state. Excel's in-cell checkbox (`xfComplement`) is read in as this
+rule, its cells grouped into column runs under one rule per tab, and written
+back out by the xlsx writer ("Saved Excel details", excel-controls.md);
+LibreOffice and an older Excel see TRUE and FALSE.
 
 **A table** (`sheet_table`, `acts.ts`). `make` one of a range (a name, a
 built-in style by its short name, "Medium 2", the header said or guessed,

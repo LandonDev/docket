@@ -11,7 +11,7 @@ import type { ToolCtx, WorkTool } from '../modules'
 import { itemTouch } from '../working'
 import type { WorkingEffect } from '@shared/work/working'
 import { colName, parseA1, rangeName } from './a1'
-import { agentFormat, FORMAT_MAX_CELLS, FormatSchema, formatWords, heldOfPackage, place, ruleClash, ruleListMutation, ruleModel, ruleMutations, RuleSchema, ruleWords, where, type FormatAsk, type Placed, type RuleAsk } from './asks'
+import { agentFormat, checkboxBlanks, FORMAT_MAX_CELLS, FormatSchema, formatWords, heldOfPackage, place, ruleClash, ruleListMutation, ruleModel, ruleMutations, RuleSchema, ruleWords, where, type FormatAsk, type Placed, type RuleAsk } from './asks'
 import type { RulesHeld } from './host/wire'
 import type { ChangeAsk } from './changes'
 import { ChartAskSchema, NoteAskSchema, PageAskSchema, TableAskSchema, type ActAnswer, type ActMade, type ChartAsk, type NoteAsk, type PageAsk, type TableAsk } from './actAsks'
@@ -146,20 +146,21 @@ interface Standing {
   act(ask: Acted): Promise<ActMade>
   /** a .tcsheet's archive mark at `rev`, as the service holding the book says it (backends.ts `TcsheetBackend.mark`) */
   mark?: string | null
+  /** the book the service holds, at `rev` (a sheet the service holds alone) */
+  book(): Promise<{ sheets?: Record<string, unknown> }>
 }
 async function standing(s: Sheets, held: Target['held']): Promise<Standing> {
   if (held.at === 'package') {
     const st = await s.packages.open(held.path)
     if (st.inspected.readOnly) throw new Error(st.inspected.readOnly)
-    return { unit: PACKAGE_UNIT, sheets: st.inspected.sheets, rev: st.rev, rules: async () => heldOfPackage(await s.jobs.rules(held.path)), act: once(async (ask) => s.jobs.act({ store: 'package', path: held.path, ...ask })) }
+    return { unit: PACKAGE_UNIT, sheets: st.inspected.sheets, rev: st.rev, rules: async () => heldOfPackage(await s.jobs.rules(held.path)), act: once(async (ask) => s.jobs.act({ store: 'package', path: held.path, ...ask })), book: async () => ({}) }
   }
   if (held.csv) throw new Error('A .csv keeps cell contents only: export it as Excel first (Export, then open the .xlsx).')
   const o = await host(s.ctx, 'open', { sheet: held.ref })
-  const act = once(async (ask: Acted) => {
-    const { workbookOf } = await import('./index')
-    return s.jobs.act({ store: 'service', snapshot: JSON.stringify(await workbookOf(s.ctx, held.ref, o.rev)), ...ask })
-  })
-  return { unit: o.unit, sheets: o.sheets, rev: o.rev, rules: async () => o.rules, act, ...(o.mark !== undefined ? { mark: o.mark } : {}) }
+  let read: ReturnType<typeof import('./index').workbookOf> | undefined
+  const book = () => (read ??= import('./index').then(({ workbookOf }) => workbookOf(s.ctx, held.ref, o.rev)))
+  const act = once(async (ask: Acted) => s.jobs.act({ store: 'service', snapshot: JSON.stringify(await book()), ...ask }))
+  return { unit: o.unit, sheets: o.sheets, rev: o.rev, rules: async () => o.rules, act, book, ...(o.mark !== undefined ? { mark: o.mark } : {}) }
 }
 
 /** The worker's answer for one ask, asked once for a standing: the words and the mutations come from one run. */
@@ -289,7 +290,14 @@ async function mutationsFor(s: Sheets, held: Target['held'], ask: ChangeAsk, now
       const columns = model.list === 'filter' ? model.filter?.filterColumns : undefined
       const out = model.list === 'filter' && model.filter && columns?.length ? await s.jobs.filtered(held.path, model.sheet, model.filter.ref, columns) : undefined
       mutations = [ruleListMutation(model, await s.jobs.rules(held.path), out)]
-    } else mutations = ruleMutations(now.unit, model, await now.rules())
+    } else {
+      mutations = ruleMutations(now.unit, model, await now.rules())
+      // A checkbox's blanks become FALSE in the same change, as the grid's form makes one.
+      if (model.list === 'validation' && model.rule.type === 'checkbox') {
+        const blanks = checkboxBlanks(now.unit, model, (await now.book()).sheets?.[model.sheet] as Parameters<typeof checkboxBlanks>[2])
+        if (blanks) mutations.push(blanks)
+      }
+    }
   }
   return mutations
 }
@@ -338,9 +346,9 @@ const ended = (words: string): string => (/[.!?]”?$/.test(words) ? words : `${
 const whySuggested = (t: Pick<Target, 'shared'>): string => (t.shared ? 'others share this sheet' : 'the owner set this sheet to suggest')
 
 const shown = (c: { at: string; v?: unknown; f?: string }): string => (c.f !== undefined ? `${c.at} ${c.f}${c.v !== undefined ? ` = ${JSON.stringify(c.v)}` : ''}` : c.v !== undefined ? `${c.at} ${JSON.stringify(c.v)}` : '')
-/** A cell as `sheet_read` says it: its value or formula, then its note's words. */
-const show = (c: { at: string; v?: unknown; f?: string; note?: string }): string => {
-  const cell = shown(c)
+/** A cell as `sheet_read` says it: its value or formula (a checkbox by its state), then its note's words. */
+const show = (c: { at: string; v?: unknown; f?: string; note?: string; check?: boolean }): string => {
+  const cell = c.check === undefined ? shown(c) : `${c.at} checkbox ${c.check ? 'ticked (TRUE)' : 'not ticked (FALSE)'}${c.f !== undefined ? ` by ${c.f}` : ''}`
   return c.note === undefined ? cell : `${cell || c.at} note ${JSON.stringify(c.note)}`
 }
 
@@ -432,8 +440,8 @@ export const sheetTools: WorkTool[] = [
   {
     name: 'sheet_read',
     description:
-      'Reads cells and saved Excel controls at their anchors (including checkboxes on blank cells). Check warnings before inferring a blank. Reports each cell\'s value, its formula when it has one, and its note\'s words when it has one. `range` is A1 (B4:D9, or \'Q1 Budget\'!A1:F40 for another tab; at most 10,000 cells a call). ' +
-      'Pass `item` for a sheet open in the canvas, or `file` for an .xlsx, .xlsm or .tcsheet path. It names the tab\'s filter; `rows: "visible"` leaves out hidden rows.',
+      'Reads cells: each one\'s value, formula, note and checkbox state, and saved Excel controls at their anchors. Check warnings before calling a cell blank. `range` is A1 (B4:D9, or \'Q1 Budget\'!A1:F40; at most 10,000 cells). ' +
+      'Pass `item` for a sheet in the canvas, or `file` for an .xlsx, .xlsm or .tcsheet. It names the tab\'s filter; `rows: "visible"` leaves out hidden rows.',
     input: z.object({
       ...target,
       range: z.string().min(2).max(300).describe("A1: B4:D9 on the first tab, or 'Q1 Budget'!B4:D9 for another."),
@@ -541,7 +549,7 @@ export const sheetTools: WorkTool[] = [
   {
     name: 'sheet_rule',
     description:
-      'Adds one rule to a sheet: a `highlight` (conditional format), a colour `scale`, a data `bar`, a `list` or a `check` of what a cell may hold, a `custom` validation, a `name` for a range, or the `filter`. ' +
+      'Adds one rule to a sheet: a `highlight` (conditional format), a colour `scale`, a data `bar`, a `list` or a `check` of what a cell may hold, a `custom` validation, `checkbox`es, a `name` for a range, or the `filter`. ' +
       'Say why, as for `sheet_write`: on a sheet others share your own idea waits in words for the owner.',
     input: z.object({ ...target, rule: RuleSchema, ...because }),
     readOnly: false,

@@ -17,6 +17,14 @@ each `checkbox` rule as cell formats. It copies the cell’s own format and
 adds the checkbox extension. A blank becomes FALSE. Removing the rule
 keeps the answers and leaves shared formats and feature bags intact.
 
+work-kit's import (`xlsx/checkboxes.ts`) reads the same `xfComplement` as a
+sheet `checkbox` rule, its cells grouped into column runs under one rule per
+tab, so the grid draws and ticks them. `rules-checkbox.test.ts` proves the
+trip: written here, imported by work-kit, the same rule, answers and
+formats. LibreOffice and an Excel older than the in-cell checkbox see the
+TRUE and FALSE beneath; a checkbox cell with a custom number format shows
+that format's 1 or 0 there.
+
 For floating controls, match worksheet properties, VML and drawing records by
 shape ID. A VML checkbox can hold the only answer over an empty cell. Read
 saved states and local linked cells. Show unknown if states disagree or no

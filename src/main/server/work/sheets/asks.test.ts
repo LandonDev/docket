@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RULES_SET } from '@shared/work/sheets'
-import { agentFormat, colourWord, FormatSchema, formatWords, heldOfPackage, nameProblem, place, ruleClash, ruleListMutation, ruleModel, ruleMutations, RuleSchema, ruleWords, where, type RuleAsk } from './asks'
+import { agentFormat, checkboxBlanks, colourWord, FormatSchema, formatWords, heldOfPackage, nameProblem, place, ruleClash, ruleListMutation, ruleModel, ruleMutations, RuleSchema, ruleWords, where, type RuleAsk } from './asks'
 import { filteredOutRows } from './filterRows'
 import { sheetTools } from './tools'
 
@@ -148,6 +148,21 @@ describe('a scale, a bar, a list, a check, a name and the filter', () => {
     expect(() => model({ kind: 'list', range: B, items: ['a'], from: 'D2:D9' })).toThrow('one of them')
     expect(() => model({ kind: 'list', range: B, items: ['a, b'] })).toThrow('cannot hold a comma')
     expect(() => model({ kind: 'list', range: B, items: Array.from({ length: 60 }, (_, i) => `item ${i}`) })).toThrow('at most 255 characters')
+  })
+
+  it('checkboxes: a TRUE or FALSE in each cell, with no alert, in the words a rule reads', () => {
+    expect(RuleSchema.safeParse({ kind: 'checkbox', range: B }).success).toBe(true)
+    expect(model({ kind: 'checkbox', range: B })).toMatchObject({ list: 'validation', sheet: 's1', rule: { type: 'checkbox', ranges: [{ startRow: 1, endRow: 8, startColumn: 1, endColumn: 1 }] } })
+    expect(body({ kind: 'checkbox', range: B })).not.toHaveProperty('showErrorMessage')
+    expect(ruleWords({ kind: 'checkbox', range: B }, B)).toBe('Checkboxes in B2:B9')
+  })
+
+  it("a checkbox's blank cells become FALSE; words, numbers and formulas stay, and the sheet's edge bounds them", () => {
+    const m = model({ kind: 'checkbox', range: 'A1:B3' })
+    const sheet = { rowCount: 2, columnCount: 5, cellData: { 0: { 0: { v: 'Paid' }, 1: { f: '=A1' } }, 1: { 0: { v: '' }, 1: { v: 0 } } } }
+    expect(checkboxBlanks('book', m, sheet)).toEqual({ id: 'sheet.mutation.set-range-values', params: { unitId: 'book', subUnitId: 's1', cellValue: { 1: { 0: { v: 0, t: 3 } } } } })
+    expect(checkboxBlanks('book', model({ kind: 'checkbox', range: 'A1:A1' }), sheet)).toBeNull()
+    expect(checkboxBlanks('book', model({ kind: 'list', range: B, items: ['a'] }), sheet)).toBeNull()
   })
 
   it('a check of a number, a date or a length', () => {

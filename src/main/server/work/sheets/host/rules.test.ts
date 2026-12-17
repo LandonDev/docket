@@ -9,7 +9,7 @@ import { blankWorkbook, TcsheetBackend, type Op, type SheetBackend, type StoredS
 import { SheetHost } from './host'
 import { GUEST_OPS, moveThrough, MOVES_AS_IS, refusal } from './live'
 import { RULE_RESOURCES, ruleMutations, WORKBOOK_MUTATIONS } from './rules'
-import { ruleModel, ruleMutations as askedMutations, place } from '../asks'
+import { checkboxBlanks, ruleModel, ruleMutations as askedMutations, place } from '../asks'
 import type { SheetRef } from './wire'
 
 /**
@@ -252,6 +252,31 @@ describe('what a sheet holds, as a new rule is checked against it', () => {
     expect((await host.open(store.ref)).rules).toEqual(want)
     // a cold host reads the same from the store
     expect((await hostOf(store.backend).open(store.ref)).rules).toEqual(want)
+  })
+})
+
+describe('a checkbox a thread makes', () => {
+  it('its blanks become FALSE in the same change, words stay, and a read tells each one ticked or not', async () => {
+    const store = await storeOf('tcsheet')
+    const host = hostOf(store.backend)
+    const first = await host.open(store.ref)
+    const id = first.sheets[0]!.id
+    const model = ruleModel({ kind: 'checkbox', range: 'A1:C5' }, place('A1:C5', first.sheets), first.sheets)
+    const book = JSON.parse((await host.snapshotJson(store.ref)).json) as IWorkbookData
+    const blanks = checkboxBlanks(first.unit, model, book.sheets[id])!
+    const cells = (blanks.params as { cellValue: Record<number, Record<number, unknown>> }).cellValue
+    // A1:B4 hold words and numbers; only the blanks of row 5 and column C are written.
+    expect(Object.keys(cells)).toEqual(['0', '1', '2', '3', '4'])
+    expect(cells[4]).toEqual({ 0: { v: 0, t: 3 }, 1: { v: 0, t: 3 }, 2: { v: 0, t: 3 } })
+    expect(cells[1]).toEqual({ 2: { v: 0, t: 3 } })
+    expect(await host.apply(store.ref, first.rev, [...askedMutations(first.unit, model), blanks], 'owner')).toEqual({ rev: first.rev + 1 })
+    await host.apply(store.ref, first.rev + 1, [{ id: 'sheet.mutation.set-range-values', params: { unitId: first.unit, subUnitId: id, cellValue: { 1: { 2: { v: 1, t: 3 } } } } }], 'owner')
+    const read = (await host.range(store.ref, 'A1:C2')).cells
+    expect(read[0]![0]).toEqual({ at: 'A1', v: 'Qty' })
+    expect(read[1]![2]).toEqual({ at: 'C2', v: 1, check: true })
+    expect(read[0]![2]).toEqual({ at: 'C1', v: 0, check: false })
+    // a cell beside the checkboxes is read as it always was
+    expect((await host.range(store.ref, 'D1')).cells[0]![0]).toEqual({ at: 'D1' })
   })
 })
 

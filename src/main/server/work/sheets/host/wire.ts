@@ -55,7 +55,7 @@ interface Answers {
   since: { rev: number; ops: { rev: number; by: string; mutations: SheetMutationJson[] }[] } | { rev: number; reload: true }
   apply: { rev: number } | { conflict: true; rev: number }
   /** `hidden`: the range's rows hidden by the filter or by hand; `filter`: the tab's, with the columns it has criteria on */
-  range: { sheet: string; cells: { at: string; v?: string | number | boolean; f?: string; note?: string }[][]; hidden?: number[]; filter?: { ref: RuleBox; columns: number[] } }
+  range: { sheet: string; cells: { at: string; v?: string | number | boolean; f?: string; note?: string; check?: boolean }[][]; hidden?: number[]; filter?: { ref: RuleBox; columns: number[] } }
   /** `rev` when written, `changeSetId` when suggested */
   cells: { rev?: number; changeSetId?: string; count: number }
   review: { rev?: number; decided: number }

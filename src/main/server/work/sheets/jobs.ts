@@ -66,6 +66,8 @@ export interface ReadCell {
   f?: string
   /** its note's words, when it has a note (a thread's stand-in is none) */
   note?: string
+  /** a checkbox's state: ticked or not (absent on a cell that is no checkbox, or one with words typed over it) */
+  check?: boolean
 }
 
 type Box = { startRow: number; endRow: number; startColumn: number; endColumn: number }
