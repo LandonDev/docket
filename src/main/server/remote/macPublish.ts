@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ServerPush } from '@shared/contract'
 import {
   PUBLISH_OFFER,
@@ -18,6 +20,7 @@ export interface MacPublishDeps {
   environmentId: string
   environments: () => { id: string; name: string }[]
   link: (id: string) => LinkRequest | null
+  hostName: () => string
   publisher: Publisher
   git?: (args: string[], cwd: string) => Promise<string>
   log?: (line: string) => void
@@ -79,6 +82,8 @@ export class MacPublish {
     this.active = true
     try {
       const cwd = publisher.checkout()
+      if (!hasReleaseCheckout(cwd))
+        throw new Error(`On ${this.deps.hostName()}, ${cwd} is not a checkout of temp-code.`)
       const git = (argv: string[]): Promise<string> =>
         this.deps.git ? this.deps.git(argv, cwd) : publisher.git(argv, cwd)
       await git(['fetch', 'origin'])
@@ -144,6 +149,8 @@ export class MacPublish {
     }
   }
 }
+
+export const hasReleaseCheckout = (cwd: string): boolean => existsSync(join(cwd, '.git'))
 
 /** A Windows host never offers to publish (docs/agents/windows-host.md); the Mac, and a Linux instance standing in for it in a proof, do. */
 export const macPublishOffers = (platform: NodeJS.Platform = process.platform): string[] =>

@@ -522,8 +522,8 @@ describe('host facts on the wire (hostFacts.ts)', () => {
   const facts = { threads: { at: 1, running: 3, waiting: 2, cap: 8, free: 5 }, kind: { at: 1, kind: 'own' } }
 
   it('peer.register and peer.presence carry the facts, a part a later lane adds kept', () => {
-    const register = schemaOf(MacBridgeRequestSchemas, 'peer.register').parse({ id: '1', method: 'peer.register', params: { from: 'env_mac', offers: [], facts } })
-    expect(register.params).toMatchObject({ facts })
+    const register = schemaOf(MacBridgeRequestSchemas, 'peer.register').parse({ id: '1', method: 'peer.register', params: { from: 'env_mac', offers: [], facts, hasReleaseCheckout: false } })
+    expect(register.params).toMatchObject({ facts, hasReleaseCheckout: false })
     const presence = schemaOf(RelayRequestSchemas, 'peer.presence').parse({
       id: '2',
       method: 'peer.presence',

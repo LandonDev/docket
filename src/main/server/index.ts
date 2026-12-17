@@ -412,7 +412,7 @@ import { gateQueue, lineName } from './gateQueue'
 import { STATUS_STALE_LINE } from './notesPrompts'
 import { StatusWake } from './statusWake'
 import { BoardWatch } from './boardWatch'
-import { LocalPublish, MacPublish, macPublishOffers } from './remote/macPublish'
+import { hasReleaseCheckout, LocalPublish, MacPublish, macPublishOffers } from './remote/macPublish'
 import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
 import { macChoice } from './remote/macChoice'
@@ -1823,7 +1823,11 @@ export async function startServer(
     // The thread cap counts the threads a host started here that are live (crossHostThreads below).
     liveThreads: (envId) => crossHostThreads.liveThreadsOf(envId),
     // The relay's host row on the carrier: this host's name, presence and build.
-    registration: (envId) => ({ ...relayServer.registration(envId), ...machineSaid(options.machine) }),
+    registration: (envId) => ({
+      ...relayServer.registration(envId),
+      ...machineSaid(options.machine),
+      hasReleaseCheckout: hasReleaseCheckout(hostJobs.publish.checkout())
+    }),
     registerFailed: (envId, why) => {
       relayServer.registerFailed(envId)
       if (why?.includes(`${IDENTITY_HELD}:`)) options.identityHeld?.(envId, why.slice(why.indexOf(IDENTITY_HELD)))
@@ -1971,6 +1975,7 @@ export async function startServer(
   // A batch's publish step, served on this Mac for the box (remote/macPublish.ts):
   // the box cut and pushed the release; the Mac pulls it and runs release:publish.
   const macPublish = new MacPublish({
+    hostName: hostLabel,
     environmentId,
     environments: () => listEnvironments(store).map((e) => ({ id: e.id, name: e.name })),
     link: (id) => {
@@ -3438,7 +3443,21 @@ export async function startServer(
   // Mac's Publisher over the peer link and the local trigger; on the Mac its own
   // Publisher and the box's trigger over the Mac's link (remote/peerDeploy.ts).
   // A release landing is told to the installed app (releaseAnnounce.ts).
-  const peerPublish = new PeerPublish({ environmentId, calls: peerCalls, macPeerOf: (id) => macTools.macPeerOf(id).macPeer, macs })
+  const peerPublish = new PeerPublish({
+    environmentId,
+    calls: peerCalls,
+    macPeerOf: (id) => macTools.macPeerOf(id).macPeer,
+    macs,
+    offlineMac: (own) => {
+      const id = [registry.getHostSettings()?.releaseMac, own].find((id) => id && !peerCalls.online(id))
+      const name = id && (peerIdentities.of(id)?.holder.name ?? hostNameOf(id) ?? computersHere().find((c) => c.id === id)?.name)
+      if (name) return name
+      const giver = givers.giver()
+      if (giver && !peerCalls.registeredIds().some((peer) => peerCalls.registrantOf(peer) === giver.keyId))
+        return giver.name
+      return id ?? null
+    }
+  })
   const localPublish = new LocalPublish(macPublish, { stop: () => hostJobs.publish.stop() })
   const peerDeploy = new PeerDeploy({
     links: () => listEnvironments(store).filter((e) => peers.get(e.id)?.connected).map((e) => ({ id: e.id, name: e.name })),

@@ -1,8 +1,15 @@
-import { describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { PublishStartArgs } from '@shared/contract-publish'
 import type { Publisher } from '../hostJobs'
 import { HostLog } from '../hostJobs'
 import { LocalPublish, MacPublish, macPublishOffers } from './macPublish'
+
+const checkout = mkdtempSync(join(tmpdir(), 'mac-publish-'))
+writeFileSync(join(checkout, '.git'), 'gitdir: /worktree')
+afterAll(() => rmSync(checkout, { recursive: true, force: true }))
 
 const BOX = 'box'
 const SHA = 'a'.repeat(40)
@@ -26,9 +33,9 @@ function setup(
   const log = new HostLog('publish', true)
   const publisher = {
     log,
-    checkout: () => '/mac/checkout',
+    checkout: () => checkout,
     git: vi.fn(async (argv: string[], cwd: string) => {
-      expect(cwd).toBe('/mac/checkout')
+      expect(cwd).toBe(checkout)
       if (state.gitError) throw new Error(state.gitError)
       if (argv[0] === 'rev-parse') return `${state.sha ?? SHA}\n`
       if (argv[0] === 'show') return JSON.stringify({ version: state.version ?? args.version })
@@ -46,6 +53,7 @@ function setup(
   })
   const mac = new MacPublish({
     environmentId: 'mac',
+    hostName: () => 'Mac Mini',
     environments: () => [{ id: BOX, name: 'Box' }],
     link: () => request,
     publisher: publisher as unknown as Publisher
@@ -55,6 +63,16 @@ function setup(
 }
 
 describe('MacPublish', () => {
+  it('names the Mac and missing checkout before running Git', async () => {
+    const { mac, publisher } = setup()
+    const missing = join(checkout, 'missing')
+    publisher.checkout = () => missing
+    await expect(mac.handle('publish.start', params, context())).rejects.toThrow(
+      `On Mac Mini, ${missing} is not a checkout of temp-code.`
+    )
+    expect(publisher.git).not.toHaveBeenCalled()
+  })
+
   it('pulls the named branch with the Publisher git, checks HEAD and version, then publishes without cutting a release', async () => {
     const { mac, publisher, finish } = setup()
     const run = mac.handle('publish.start', params, context())
@@ -62,10 +80,10 @@ describe('MacPublish', () => {
       expect(publisher.publish).toHaveBeenCalledWith(args.notes, { train: false })
     )
     expect(publisher.git.mock.calls).toEqual([
-      [['fetch', 'origin'], '/mac/checkout'],
-      [['pull', '--ff-only', 'origin', 'master'], '/mac/checkout'],
-      [['rev-parse', 'HEAD'], '/mac/checkout'],
-      [['show', 'HEAD:package.json'], '/mac/checkout']
+      [['fetch', 'origin'], checkout],
+      [['pull', '--ff-only', 'origin', 'master'], checkout],
+      [['rev-parse', 'HEAD'], checkout],
+      [['show', 'HEAD:package.json'], checkout]
     ])
     finish(0)
     await expect(run).resolves.toEqual({

@@ -613,6 +613,7 @@ export const MacBridgeRequestSchemas = [
       offers: z.array(z.string().max(64)).max(16),
       /** The Mac's home directory, for the box threads' tool text (absent from an older Mac). */
       home: MacHomeSchema.optional(),
+      hasReleaseCheckout: z.boolean().optional(),
       /** The host's hostname, for the relay's host rows (contract-relay.ts). */
       name: z.string().max(120).optional(),
       /** What the host runs (deployDrift.ts BuildFacts; declared inline: wireSchemas.ts is never imported here). */

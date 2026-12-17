@@ -8,6 +8,7 @@ export interface PeerPublishDeps {
   macPeerOf: (sessionId: string) => string | null
   /** What `mac` means here (macChoice.ts); unset, every registered host is a Mac. */
   macs?: MacChoice
+  offlineMac?: (own: string | null) => string | null
 }
 
 /** The box half: one publish call carries the Mac job's output and final status. */
@@ -17,9 +18,20 @@ export class PeerPublish {
   /** The Mac a thread's publish runs on: the one releases run on, else its own Mac, else the giver's (macChoice.ts `release`). */
   resolveMac(sessionId: string): string {
     const macs = this.deps.macs ?? ANY_MAC
-    const mac = macs.release(this.deps.calls.registeredIds(PUBLISH_OFFER), this.deps.macPeerOf(sessionId))
-    if (!mac) throw new Error('no Mac paired')
-    return mac
+    const { calls } = this.deps
+    const online = calls.registeredIds(PUBLISH_OFFER)
+    const own = this.deps.macPeerOf(sessionId)
+    const mac = macs.release(online, own)
+    if (mac) return mac
+
+    const offline = this.deps.offlineMac?.(own)
+    const reasons = offline ? [`${offline} is not linked`] : []
+    for (const id of online.filter(macs.isMac)) {
+      const name = calls.info(id)?.name ?? calls.nameOf(id) ?? id
+      reasons.push(`${name} has no checkout to publish from`)
+    }
+    if (!reasons.length) throw new Error('No linked Mac can publish (no Mac paired).')
+    throw new Error(`No linked Mac can publish. ${reasons.join('. ')}.`)
   }
 
   start(

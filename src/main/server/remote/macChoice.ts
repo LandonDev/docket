@@ -13,7 +13,7 @@ export interface MacChoice {
   pick(online: readonly string[]): string | null
   /**
    * The Mac a release runs on among these online hosts: the one he set ("Releases run on") when online, else
-   * `own` (the thread's own Mac) when online, else the giver's Mac, else the default Mac.
+   * among Macs that haven't reported a missing checkout, `own` (the thread's own Mac) when online, else the giver's Mac, else the default Mac.
    */
   release(online: readonly string[], own?: string | null): string | null
 }
@@ -48,8 +48,11 @@ export function macChoice(deps: MacChoiceDeps): MacChoice {
     isMac,
     pick,
     release: (online, own) => {
-      const macs = online.filter(isMac)
-      const first = [deps.releaseMac?.() ?? null, own ?? null, giverMac()].find((id) => id && macs.includes(id))
+      const linked = online.filter(isMac)
+      const pinned = deps.releaseMac?.()
+      if (pinned && linked.includes(pinned)) return pinned
+      const macs = linked.filter((id) => deps.calls.info(id)?.hasReleaseCheckout !== false)
+      const first = [own ?? null, giverMac()].find((id) => id && macs.includes(id))
       return first ?? pick(macs)
     }
   }

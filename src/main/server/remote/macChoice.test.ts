@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { macChoice } from './macChoice'
 
 /** A registry of who registered: platform (none for an older build) and the key each socket proved. */
-function calls(hosts: Record<string, { platform?: string; key: string | null }>) {
+function calls(hosts: Record<string, { platform?: string; hasReleaseCheckout?: boolean; key: string | null }>) {
   return {
-    info: (id: string) => (id in hosts ? ({ build: hosts[id].platform ? { platform: hosts[id].platform } : null } as never) : null),
+    info: (id: string) => (id in hosts ? ({ hasReleaseCheckout: hosts[id].hasReleaseCheckout, build: hosts[id].platform ? { platform: hosts[id].platform } : null } as never) : null),
     registrantOf: (id: string) => hosts[id]?.key,
     registeredIds: () => Object.keys(hosts)
   }
@@ -52,5 +52,20 @@ describe('macChoice', () => {
     const noGiver = macChoice({ calls: hosts, giverKey: () => null, order: () => ['env_a'], releaseMac: () => 'env_0' })
     expect(noGiver.release(['env_0', 'env_a', 'env_g'])).toBe('env_a')
     expect(noGiver.release(['env_0'])).toBeNull()
+  })
+
+  it('skips missing checkouts even on the thread and giver Macs, unless pinned', () => {
+    const deps = {
+      calls: calls({
+        mini: { key: 'mini', hasReleaseCheckout: false },
+        giver: { key: 'g', hasReleaseCheckout: false },
+        old: { key: 'old' }
+      }),
+      giverKey: () => 'g'
+    }
+    const online = deps.calls.registeredIds()
+    expect(macChoice(deps).release(online, 'mini')).toBe('old')
+    expect(macChoice(deps).release(['mini', 'giver'], 'mini')).toBeNull()
+    expect(macChoice({ ...deps, releaseMac: () => 'mini' }).release(online)).toBe('mini')
   })
 })

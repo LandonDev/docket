@@ -266,8 +266,12 @@ package.json against the requested `1.0.N`, then calls
 streams over `peer.progress`, the call returns the exit and a one-line
 outcome ("Published 1.0.N in 4m12s"), and Stop kills the Publisher's
 process group. Only a saved host whose caller id matches the link may ask.
-The box picks the thread's live bridge peer with the offer, else the sole
-registered publisher; a dropped link fails the call. The batch engine
+Each Mac sends `hasReleaseCheckout` on `peer.register`. The box honors a
+linked “Releases run on” Mac first. Otherwise it tries the thread's Mac,
+the giver's Mac and the default Mac, skipping publishers that reported no
+checkout. Older Macs stay eligible. Before Git runs, the Mac checks again
+for a `.git` file or directory. If missing, it names the Mac and folder in
+the refusal. A dropped link fails the call. The batch engine
 (batch.ts) drives it as the `publish` step; `batch.stopStep` stops it. When
 the master thread lives on the Mac the same engine runs there: the publish
 step is `LocalPublish` (macPublish.ts, the same `run` with no link) and the

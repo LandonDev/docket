@@ -542,7 +542,11 @@ this is the short one.
   tag the step is skipped as "nothing to release since release-N" and a
   publish or deploy after it takes that version); `publish` (the Mac's publish job
   for that commit over the peer link, "Releases" above; a person's
-  decision; it passes at the script's `phase ✓ total` line, when the feed
+  decision; if no linked Mac can publish, the step names the offline
+  preferred Mac when known and the linked Macs without checkouts. Wait
+  for the preferred Mac to link or restore a checkout and reconnect.
+  A linked Mac set for releases always answers for itself and names the
+  folder if it lacks a checkout. The step passes at the script's `phase ✓ total` line, when the feed
   serves the release, and the deploy after it starts then; the proofs that
   run after it go on in the step's log, and a red one is a `done` notice to
   the master naming the row and its log, `redProofsNotice` in

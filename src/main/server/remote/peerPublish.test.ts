@@ -3,7 +3,7 @@ import type { PublishRun } from '@shared/contract-publish'
 import { PeerCalls, PeerOfflineError } from './peerCalls'
 import { PeerPublish } from './peerPublish'
 import { defaultMac } from '@shared/hostOrder'
-import type { MacChoice } from './macChoice'
+import { macChoice, type MacChoice } from './macChoice'
 
 const args = { sha: 'a'.repeat(40), branch: 'master', version: '1.0.277', notes: 'Ship the fixes' }
 const result: PublishRun = { ok: true, exit: 0, version: args.version, text: 'Published 1.0.277' }
@@ -47,6 +47,23 @@ function setup(ids = ['mac'], bridge: string | null = null) {
 }
 
 describe('PeerPublish', () => {
+  it('names the offline Mac and the linked Mac without a checkout before sending a call', () => {
+    const calls = new PeerCalls('box', () => {})
+    const send = vi.fn()
+    calls.register({ connection: 1, keyId: 'mini', send }, {
+      from: 'env_mini', offers: ['publish'], name: "Landon's Mac Mini", hasReleaseCheckout: false
+    })
+    const peer = new PeerPublish({
+      environmentId: 'box', calls, macPeerOf: () => null,
+      macs: macChoice({ calls, giverKey: () => 'giver' }),
+      offlineMac: () => 'MacBook Pro'
+    })
+    expect(() => peer.start('thread', args, vi.fn())).toThrow(
+      "No linked Mac can publish. MacBook Pro is not linked. Landon's Mac Mini has no checkout to publish from."
+    )
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('picks the thread bridge peer when it offers publish, else the only registered publisher', () => {
     const multiple = setup(['first', 'second'], 'second')
     expect(multiple.peer.resolveMac('thread')).toBe('second')
