@@ -4660,7 +4660,8 @@ export async function startServer(
       push: 'hello',
       environmentId,
       contract: CONTRACT_VERSION,
-      caps: principalCaps(principal),
+      // The window needs the giver's live right to open lanes to the other computers.
+      caps: principal.kind === 'remote' ? givers.withGive(principal) : principalCaps(principal),
       features: [...HOST_FEATURES, ...(build.headless ? [WORKSPACE_CATALOG_FEATURE] : []), ...(principal.kind === 'remote' && principal.via ? [] : [SECTOR_DIRECTORY_FEATURE])],
       name: hostLabel(),
       ...(options.machine?.said?.hardware ? { hardware: options.machine.said.hardware } : {}),

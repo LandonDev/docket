@@ -920,7 +920,8 @@ any linked host, with no change of their own.
   (`give`) opens one to every computer the box lists; an `own` computer's to the giver and the other `own` ones (the
   kinds the box carries its lanes to, `ownLaneRefusal`); a given or managed computer's window, and an old full key's,
   to none. The box refuses the rest too: a device key with no `own` opens no relayed lane (`laneRefusedTo`,
-  listener.ts, 403).
+  listener.ts, 403). The box names `give` in the hello it sends to the giver's key once per socket.
+  If the giver moves to another key, the window learns of the move when it next connects.
 - **What stays.** A computer the window already links to itself is never relayed, and the first box by id that lists
   one carries it. A far computer stays while the box is out of reach: only the box's answer, its key or its removal
   drops one, so a blip clears nothing. While the box says a computer's `link` is down its lane dials nothing

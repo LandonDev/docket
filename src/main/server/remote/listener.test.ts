@@ -1053,6 +1053,25 @@ describe('the relay (remote/relay.ts): a lane to another host through this one',
   const ticketFor = async (token: string): Promise<string> => (await call('POST', '/api/ticket', { headers: bearer(token) })).body.ticket
   const until = (test: () => boolean): Promise<void> => waitFor(test)
 
+  it("names give in the giver's hello but leaves it out for another live admin", async () => {
+    const { Givers } = await import('../devices/giver')
+    const { key, token } = await server.remoteAuth.createKey({ name: 'mac', audience: 'client', caps: ['admin'], createdBy: 'local' })
+    const other = await adminKey()
+    const giver = vi.spyOn(Givers.prototype, 'giver').mockReturnValue({ keyId: key.id, identity: { signPublic: 'sign', sealPublic: 'seal' }, name: 'Mac', at: Date.now() })
+    try {
+      for (const [bearerToken, caps] of [[token, ['admin', 'read', 'give']], [other, ['admin', 'read']]] as const) {
+        const sock = await open(`${wsBase()}/ws?ticket=${await ticketFor(bearerToken)}`)
+        try {
+          expect(await firstFrame(sock)).toMatchObject({ push: 'hello', caps })
+        } finally {
+          sock.ws.close()
+        }
+      }
+    } finally {
+      giver.mockRestore()
+    }
+  })
+
   it('refuses a lane to a host that is not registered with 503, and names hosts in /api/hello to a known caller only', async () => {
     const { token } = await server.remoteAuth.createKey({ name: 'phone-relay-0', audience: 'client', caps: ['operate'], createdBy: 'local' })
     expect(await upgradeStatus(`${wsBase()}/ws?ticket=${await ticketFor(token)}&host=${MAC}`)).toBe(503)

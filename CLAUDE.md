@@ -218,7 +218,7 @@ Read the file a task touches before changing that subject.
   One status a sync kind: `SyncStatus` in the `sync` host-facts part; the box answers `sync.status`,
   `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per platform
   (src/shared/readiness.ts); `scripts/mac/first-setup.sh`. A window sees his other computers through the box, each a relayed lane in
-  its registry (lib/farHosts.ts, `mayOpenLane`).
+  its registry (lib/farHosts.ts, `mayOpenLane`). The box names `give` in the giver's hello at each connect.
   Threads see the fleet in their fence; branch claims (fleet/). Another's settings: the manage
   table (shared/manage.ts) with Open on, Copy to (copyThere.ts); Remove's hooks (farewell.ts); `revokeWithMade`. [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
