@@ -31,6 +31,7 @@ function registryOf(links: Link[]) {
       for (const link of links) fn(link, "added");
       return () => {};
     },
+    add: (link: Link) => listener?.(link, "added"),
     remove: (link: Link) => listener?.(link, "removed"),
   };
 }
@@ -92,6 +93,28 @@ describe("the Work switch as the window knows it", () => {
       expect([...workSwitch.hosts()]).toEqual(["env_box"]);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("counts a remembered host only once this window holds its link, and the primary at once", async () => {
+    localStorage.setItem("work.on.v1", JSON.stringify(["local", "env_far"]));
+    vi.resetModules();
+    const fresh = (await import("./workSwitch")).workSwitch;
+    const far = fakeLink("env_far", true);
+    const reg = registryOf([]);
+    const off = fresh.connect({ ...reg, holds: (id) => id === "local" });
+    try {
+      // The rail paints the Work heading it had; the far computer is no host to ask yet.
+      expect(fresh.anyOn()).toBe(true);
+      expect([...fresh.hosts()]).toEqual(["local"]);
+      const heard = vi.fn();
+      fresh.subscribe(heard);
+      reg.add(far.link);
+      expect([...fresh.hosts()].sort()).toEqual(["env_far", "local"]);
+      expect(heard).toHaveBeenCalledTimes(1);
+      expect(fresh.hosts()).toBe(fresh.hosts());
+    } finally {
+      off();
     }
   });
 

@@ -222,4 +222,4 @@ registry.onLink((link, event) => {
   });
 });
 
-for (const id of workSwitch.hosts()) void loadRequests(id);
+for (const id of workSwitch.hosts()) if (registry.holds(id)) void loadRequests(id);

@@ -782,5 +782,5 @@ workSwitch.subscribe(() => {
   changed();
 });
 
-// The chunk loads after the links opened: count what already waits.
-for (const id of workSwitch.hosts()) void loadHost(id);
+// The chunk loads after the links opened: count what already waits. A throw here would fail every chunk that imports this one.
+for (const id of workSwitch.hosts()) if (registry.holds(id)) void loadHost(id);

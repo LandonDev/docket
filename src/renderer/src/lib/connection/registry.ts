@@ -98,6 +98,11 @@ export class ConnectionRegistry {
     throw new Error(`unknown environment: ${id}`);
   }
 
+  /** Whether `linkOf(id)` answers: an added environment, or the primary before it is. */
+  holds(id: string): boolean {
+    return this.entries.has(id) || id === this.primaryId;
+  }
+
   /** Name the primary environment before it is added (web mode does, at boot). */
   setPrimary(id: string): void {
     if (this.primaryId === id) return;

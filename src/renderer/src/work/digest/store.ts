@@ -448,8 +448,9 @@ if (typeof window !== "undefined")
     for (const id of workSwitch.hosts()) sayHere(id, true, true);
   });
 
-// Hosts already on and linked when this chunk lands.
+// Hosts already on and linked when this chunk lands. A throw here would fail every chunk that imports this one.
 for (const id of workSwitch.hosts()) {
+  if (!registry.holds(id)) continue;
   void loadHost(id);
   sayHere(id);
 }

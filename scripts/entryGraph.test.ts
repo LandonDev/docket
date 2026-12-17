@@ -12,8 +12,9 @@ import { chainTo, entryGraph, keptImports, RENDERER_ENTRY } from './entry-graph'
 /** A module of Work's by name (workSwitch.ts, useWorkMentions.ts), not a workspace's or a working mark's. */
 const WORK_GLUE = /\/(use)?work(?!space|ing|tree)[^/]*$/i
 /** Their source, 21.8 kB on 2026-11-23, with room for a row or two; 1 kB more on 2026-11-24 for lib/workRow.ts,
- *  the one rule by which the shell's own chrome (composer, title bar, panel, menus) hides its code parts for Work. */
-const WORK_GLUE_BYTES = 27_000
+ *  the one rule by which the shell's own chrome (composer, title bar, panel, menus) hides its code parts for Work;
+ *  1 kB more on 2026-12-17 for the switch's rule that a remembered host counts only once its link is held. */
+const WORK_GLUE_BYTES = 28_000
 /** Which child each pane shows and the door to the router (lib/subagentPort.ts): 2.8 kB of source on 2026-11-30, 0.55 kB minified. The rule itself is the work-canvas chunk's (work/watch/route.ts). */
 const SUBAGENT_PORT = 'src/renderer/src/lib/subagentPort.ts'
 const SUBAGENT_PORT_BYTES = 3_500

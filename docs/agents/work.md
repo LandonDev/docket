@@ -205,6 +205,15 @@ Settings → Work.
   `work.get` when its socket opens and keeps the `work` push; the rail,
   the column and Settings show Work things only while some host is on, and
   the hosts that were on are remembered so a launch paints the rail it had.
+  A remembered host keeps the Work heading (`anyOn`) but is no host to ask
+  (`hosts`, `useWorkHosts`) until this window holds its link
+  (`registry.holds`): a saved host joins the registry after this machine's
+  link opens, a far computer after the box names it, and `registry.linkOf`
+  throws for an id it does not hold. 1.0.524's "Couldn't load" on every
+  Work surface was that throw, made while the Outbox store's chunk was
+  read (work/outbox/rememberedHost.dom.test.ts); a store's first read of
+  its hosts asks `registry.holds` too, since a throw there fails every
+  chunk that imports it for the life of the window.
   With every host off the rail and the column are today's
   (chrome/WorkRail.dom.test.tsx compares the rows with and without a Work
   workspace) and Settings → Work is "Work is on for" alone: one switch per

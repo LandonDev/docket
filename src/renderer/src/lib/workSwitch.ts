@@ -17,6 +17,10 @@ import type { DraftSource } from "./sourceDraft";
  * has the switch on; with every host off they are today's app. The last
  * answers are remembered so a launch paints the rail it had, and the first
  * answer of this launch replaces them.
+ *
+ * A remembered host joins the registry later (a saved one after this
+ * machine's link, a far one after the box names it). Until then it keeps
+ * the rail's heading (`anyOn`) and is no host to ask (`hosts`).
  */
 
 const STORAGE_KEY = "work.on.v1";
@@ -34,14 +38,27 @@ function remembered(): Set<string> {
 }
 
 let on = remembered();
+/** Whether this window holds a host's link; unset (a test), every answer counts. */
+let held: ((environmentId: string) => boolean) | null = null;
+/** The hosts of `on` this window holds, the same set until one changes. */
+let reachable: ReadonlySet<string> = on;
 let outboxWaiting = 0;
 let outboxFailed = 0;
 const listeners = new Set<Listener>();
 const links = new Map<string, () => void>();
 
+/** Reads `reachable` again; true when it changed. */
+function settle(): boolean {
+  const next = held ? new Set([...on].filter(held)) : on;
+  if (next.size === reachable.size && [...next].every((id) => reachable.has(id))) return false;
+  reachable = next;
+  return true;
+}
+
 function write(next: Set<string>): void {
   if (next.size === on.size && [...next].every((id) => on.has(id))) return;
   on = next;
+  settle();
   try {
     globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify([...on]));
   } catch {
@@ -78,11 +95,14 @@ function attach(link: Link): void {
     offPush();
     offOpen();
   });
+  // A remembered host counts from here.
+  if (settle()) for (const listener of listeners) listener();
 }
 
 export const workSwitch = {
   /** Follow the registry: each host's switch while its link lives. */
-  connect(registry: { onLink(listener: (link: Link, event: "added" | "removed") => void): () => void }): () => void {
+  connect(registry: { onLink(listener: (link: Link, event: "added" | "removed") => void): () => void; holds?(environmentId: string): boolean }): () => void {
+    held = (id) => links.has(id) || !!registry.holds?.(id);
     // A host remembered on that never comes back (unpaired while the app was closed) stops counting once the links have had their time.
     const prune = setTimeout(() => write(new Set([...on].filter((id) => links.has(id)))), REMEMBERED_GRACE_MS);
     const off = registry.onLink((link, event) => {
@@ -93,6 +113,7 @@ export const workSwitch = {
         setWorkOn(link.environmentId, false);
       }
     });
+    if (settle()) for (const listener of listeners) listener();
     return () => {
       clearTimeout(prune);
       off();
@@ -102,15 +123,17 @@ export const workSwitch = {
     listeners.add(listener);
     return () => void listeners.delete(listener);
   },
-  /** The hosts whose switch is on. */
-  hosts: (): ReadonlySet<string> => on,
-  /** Whether any host has Work on. */
+  /** The hosts whose switch is on, of those this window holds a link to. */
+  hosts: (): ReadonlySet<string> => reachable,
+  /** Whether any host has Work on, a remembered one included. */
   anyOn: (): boolean => on.size > 0,
   /** Test seam. */
   reset(): void {
     for (const off of links.values()) off();
     links.clear();
+    held = null;
     on = new Set();
+    reachable = on;
     outboxWaiting = 0;
     outboxFailed = 0;
     lifeosProjects.clear();
@@ -358,7 +381,7 @@ export const WORK_HOME_KEY = "work.home.v1";
  * on. Null while no host has Work on.
  */
 export function workHome(environments: readonly Pick<Environment, "id" | "platform">[], primary: string): string | null {
-  const candidates = environments.filter((e) => on.has(e.id));
+  const candidates = environments.filter((e) => reachable.has(e.id));
   let picked: string | null = null;
   try {
     picked = globalThis.localStorage?.getItem(WORK_HOME_KEY) ?? null;
