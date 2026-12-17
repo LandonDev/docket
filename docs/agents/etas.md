@@ -43,6 +43,27 @@ Offline and stale clocks freeze. Older hosts keep their metadata and any
 available board times without a separate request per thread. The open
 thread still reads `eta.get`.
 
+### Workspace activity sidebar
+
+The pilot loads `oneDocket/features/sidebar/entry.ts` into the sidebar slot.
+The route selects the workspace. Include its catalog copies and threads that
+name it as their link origin. Without a catalog, use the exact host and
+workspace ID. Without a target or activity store, leave native navigation
+in place. The Sidebar button brings it back while the pilot runs.
+
+Show each root once. Fold a master's children under it, even across hosts.
+A child replaces its pending pointer. Expand the count to reach nested batches.
+Use the latest step or fall back to the current task. Count tasks or known batch
+threads in segments. Show the host's forecast percent and finish time on
+the elapsed line. After disconnect, keep the counts and hide the estimate.
+Register expanded rows with `ports.interest`. Closing the phone drawer,
+folding a group or leaving the workspace releases those refs.
+
+Read marks decide which settled threads appear in Unread. Each available
+saved result opens at its own sequence number on the same thread row.
+Opening a group never writes a read mark. A missing results store leaves
+the other groups usable.
+
 ## Finish and progress checks, December 15
 
 **When the last task closes**, `track.ts` records the change from open work

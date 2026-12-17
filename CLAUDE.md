@@ -279,7 +279,7 @@ Read the file a task touches before changing that subject.
   posted in plain words as a thing happens), the reminders, host
   lines that never start a turn (src/main/server/threadNotes.ts,
   notesPrompts.ts). [docs/agents/thread-notes.md](docs/agents/thread-notes.md)
-- **Expected times** — src/main/server/eta/ holds a finish for up to 30 seconds at task close, learns review and resume times, and keeps the Persistent allowance separate. Settings and `scripts/eta-report.ts` score runs. One Docket reads visible rows through `eta.summaries`. See [activity, replay and limits](docs/agents/etas.md).
+- [ETAs](docs/agents/etas.md) — src/main/server/eta/ holds finishes up to 30s at task close, learns review/resume times and keeps Persistent allowance separate. Settings and scripts/eta-report.ts score runs. Activity store reads `eta.summaries` for the sidebar.
 - **Away from computer** — a Code and a Work switch per host, each thread by
   its kind's: questions take the recommended option, approvals allowed (away.ts); a master hears the night order at once, or at its running turn's end.
   A question card never expires and his message answers it ("Questions").
@@ -388,7 +388,7 @@ Read the file a task touches before changing that subject.
 - **Speed** — budgets D, H, G, L, P and Work’s B, `bun run perf`, soak, stamps, caches, sync hashes,
   `saveIndexRefresh`, rate pushes, board, /ui compression, database writes, `historyReadGate.ts`, reader pool.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
-- **One Docket** — [switch, routes and draft ownership](docs/agents/one-docket.md), [catalog and box sync](docs/agents/one-docket-catalog.md), [Unify pilot](docs/agents/one-docket-pilot.md)
+- **One Docket** — [switch, routes, drafts](docs/agents/one-docket.md), [catalog, box sync](docs/agents/one-docket-catalog.md), [Unify pilot](docs/agents/one-docket-pilot.md)
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.

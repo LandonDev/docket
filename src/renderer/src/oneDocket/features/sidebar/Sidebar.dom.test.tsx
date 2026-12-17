@@ -1,0 +1,236 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import type { FramePorts, Route } from "../../ports";
+import type { ActivityRow } from "../activity/activity";
+import entry from "./entry";
+import { scope } from "./scope";
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", undefined);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+const Sidebar = entry.slots.sidebar;
+const workspace = { host: "box", workspaceId: "w" };
+const remote = { ...workspace, host: "mac" };
+const route: Route = { version: 1, kind: "workspace", target: workspace };
+function row(id: string, partial: Partial<ActivityRow> = {}) {
+  return {
+    ref: { host: "box", sessionId: id },
+    environmentId: "box",
+    title: id,
+    workspace,
+    updatedAt: 200,
+    status: "running",
+    pendingChildren: [],
+    threadType: "implementation",
+    provider: "codex",
+    model: "gpt-6.3-astra",
+    ...partial,
+  } as ActivityRow;
+}
+function setup(rows: ActivityRow[], pins: unknown[] = []) {
+  const host = { host: "box", state: "online", name: "Box", environmentId: "box", asOf: 100 } as const;
+  const snap = { version: 1 as const, revision: 1, hosts: [host], rows };
+  const result = { pins };
+  const release = vi.fn();
+  const interest = vi.fn(() => release);
+  const openThread = vi.fn();
+  const ports = {
+    getRoute: () => route,
+    openThread,
+    interest,
+    activity: { getSnapshot: () => snap },
+    results: { getSnapshot: () => result },
+  } as unknown as FramePorts;
+  return { ports, snap, interest, openThread, release };
+}
+
+it("releases the former workspace on switch, including host collisions and missing targets", () => {
+  const one = row("First");
+  const two = row("Second", { ref: { host: "mac", sessionId: "First" }, workspace: remote });
+  const { ports, interest, release } = setup([one, two]);
+  const view = render(<Sidebar ports={ports} />);
+  expect(interest).toHaveBeenLastCalledWith([one.ref]);
+  expect(screen.queryByText("Second")).toBeNull();
+  view.rerender(<Sidebar ports={{ ...ports, getRoute: () => ({ ...route, target: remote }) }} />);
+  expect(screen.queryByText("First")).toBeNull();
+  expect(screen.getByText("Second")).toBeTruthy();
+  expect(interest).toHaveBeenLastCalledWith([two.ref]);
+  expect(release).toHaveBeenCalledOnce();
+  view.rerender(
+    <Sidebar ports={{ ...ports, getRoute: () => ({ kind: "chats", scope: "global", target: null, version: 1 }) }} />,
+  );
+  expect(view.container.childElementCount).toBe(0);
+  expect(release).toHaveBeenCalledTimes(2);
+});
+it("includes catalog copies and explicit origins once, without importing unrelated repo history", () => {
+  const third = { ...workspace, workspaceId: "repo" };
+  const { snap } = setup([
+    row("copy", { workspace: remote, project: { ...remote, projectId: "p" } }),
+    row("origin", { workspace: third, linkFrom: { ...workspace, by: "thread" } }),
+    row("other", { workspace: third }),
+  ]);
+  const catalog = {
+    projects: [{ label: "Alpha", copies: [{ ...remote, projectId: "p" }] }],
+    workspaces: [{ copies: [workspace, remote] }],
+  } as unknown as Parameters<typeof scope>[1];
+  expect(scope(route, catalog, snap, undefined, {}, 0)?.groups.get("Running")?.[0].project).toBe("Alpha");
+  expect(
+    scope(route, catalog, snap, undefined, {}, 0)
+      ?.groups.get("Running")
+      ?.map((i) => i.row.title),
+  ).toEqual(["copy", "origin"]);
+});
+it("folds a remote child, replaces its pointer and keeps its saved anchors distinct", () => {
+  const child = row("Child", {
+    workspace: remote,
+    ref: { host: "mac", sessionId: "c" },
+    master: { host: "box", sessionId: "Master" },
+    housed: true,
+  });
+  const master = row("Master", {
+    isMaster: true,
+    pendingChildren: [{ ref: child.ref, title: "Pointer", status: "queued" }],
+  });
+  const pin = { ref: { ...child.ref, seq: 7 }, available: true };
+  const { ports, snap, openThread, interest } = setup(
+    [master],
+    [pin, pin, { ...pin, available: false, ref: { ...child.ref, seq: 9 } }],
+  );
+  const view = render(<Sidebar ports={ports} />);
+  expect(interest).toHaveBeenLastCalledWith([master.ref]);
+  fireEvent.click(screen.getByLabelText("Threads in Master"));
+  fireEvent.click(screen.getByText("Pointer"));
+  expect(openThread).toHaveBeenCalledWith(child.ref);
+  const next = { ...snap, rows: [master, child] };
+  view.rerender(<Sidebar ports={{ ...ports, activity: { ...ports.activity!, getSnapshot: () => next } }} />);
+  expect(screen.queryByText("Pointer")).toBeNull();
+  expect(screen.getAllByText("Child")).toHaveLength(1);
+  expect(interest).toHaveBeenLastCalledWith([master.ref, child.ref]);
+  fireEvent.click(screen.getByText("Saved result"));
+  expect(openThread).toHaveBeenCalledWith(child.ref, 7);
+  expect(screen.getAllByText(/Saved result/)).toHaveLength(1);
+  fireEvent.click(screen.getByText("Running"));
+  expect(interest).toHaveBeenLastCalledWith([]);
+});
+it("renders both models on one host and separates a closed checklist from a finishing forecast", () => {
+  const task = row("Test", {
+    currentTask: "Run checks",
+    latestStep: "Check status",
+    done: 4,
+    total: 4,
+    estimatedPercent: 93,
+    forecast: { at: Date.now() + 900000, finishing: true } as ActivityRow["forecast"],
+  });
+  const { ports, snap } = setup([task, row("Plan", { provider: "claude", model: "claude-opus-5-5" })]);
+  const view = render(<Sidebar ports={{ ...ports, results: null }} />);
+  for (const text of ["Check status", "4 of 4 tasks", "Finishing", "93%", "Opus 5.5", /Astra/])
+    expect(screen.getByText(text)).toBeTruthy();
+  expect(view.container.querySelectorAll("[data-type-glyph]")).toHaveLength(2);
+  const offline = { ...snap, hosts: [{ ...snap.hosts[0], state: "offline" }] };
+  view.rerender(<Sidebar ports={{ ...ports, activity: { ...ports.activity!, getSnapshot: () => offline } }} />);
+  expect(screen.queryByText("93%")).toBeNull();
+  expect(screen.getAllByText("Offline")).toHaveLength(2);
+  expect(screen.getByText("4 of 4 tasks")).toBeTruthy();
+});
+it("uses one section per result and drops read or removed rows", () => {
+  const done = row("Done", { status: "done", readAt: 100 });
+  const { snap } = setup([
+    done,
+    row("Settled", { status: "idle", readAt: 200 }),
+    row("Wait", { status: "queued" }),
+    row("Ask", { needsYou: true }),
+  ]);
+  const results = {
+    version: 1 as const,
+    hosts: [],
+    changes: [],
+    pins: [{ ref: { ...done.ref, seq: 1 }, available: true, ts: 0 }],
+  };
+  const groups = scope(route, undefined, snap, results, {}, 0)!.groups;
+  expect([...groups.values()].map((items) => items.length)).toEqual([1, 0, 1, 1, 0]);
+  expect(scope(route, undefined, snap, results, { Done: 200 }, 0)?.groups.get("Review later")).toHaveLength(1);
+  expect(scope(route, undefined, { ...snap, rows: [] }, results, {}, 0)?.groups.get("Review later")).toHaveLength(0);
+});
+it("stops interest while the compact drawer is hidden and restores it after native navigation", () => {
+  let resize: (width: number) => void = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(cb: ResizeObserverCallback) {
+        resize = (width) =>
+          cb([{ contentRect: { width, height: 600 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const thread = row("Focus");
+  const { ports, interest } = setup([thread]);
+  render(<Sidebar ports={ports} />);
+  act(() => resize(320));
+  expect(interest).toHaveBeenLastCalledWith([thread.ref]);
+  fireEvent.click(screen.getByLabelText("Show native sidebar"));
+  expect(interest).toHaveBeenLastCalledWith([]);
+  fireEvent.click(screen.getByLabelText("Show activity"));
+  expect(interest).toHaveBeenLastCalledWith([thread.ref]);
+  act(() => resize(0));
+  expect(interest).toHaveBeenLastCalledWith([]);
+});
+it("keeps nested batches reachable in reverse arrival order and counts only closed children", () => {
+  const root = row("Root", { isMaster: true, status: "idle" });
+  const sub = row("Sub", { isMaster: true, master: root.ref, housed: true, status: "idle" });
+  const leaf = row("Leaf", { master: sub.ref, housed: true, latestStep: "Inspect output", currentTask: "Run checks" });
+  const { ports, interest, openThread, snap } = setup([leaf, sub, root]);
+  const view = render(<Sidebar ports={ports} />);
+  expect(screen.getByText("0 of 1 thread")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Threads in Root"));
+  fireEvent.click(screen.getByLabelText("Threads in Sub"));
+  expect(interest).toHaveBeenLastCalledWith([root.ref, sub.ref, leaf.ref]);
+  expect(screen.getByText("Inspect output").title).toContain("Run checks");
+  expect(screen.queryByText("Run checks")).toBeNull();
+  fireEvent.click(screen.getByText("Leaf"));
+  expect(openThread).toHaveBeenCalledWith(leaf.ref);
+  const next = { ...snap, rows: [{ ...root, status: "running" }, { ...leaf, status: "done" }, sub] };
+  view.rerender(<Sidebar ports={{ ...ports, activity: { ...ports.activity!, getSnapshot: () => next } }} />);
+  expect(screen.getAllByText("1 of 1 thread")).toHaveLength(2);
+  fireEvent.click(screen.getByLabelText("Threads in Root"));
+  expect(interest).toHaveBeenLastCalledWith([root.ref]);
+});
+it("keeps running rows stable, queued pointers waiting and avoids duplicate status lines", () => {
+  const a = row("A", { busySince: 10 }),
+    b = row("B", { busySince: 20 });
+  const master = row("Batch", {
+    isMaster: true,
+    status: "idle",
+    pendingChildren: [{ ref: { host: "mac", sessionId: "q" }, title: "Remote", status: "queued" }],
+  });
+  const { ports, snap } = setup([b, a, master, row("Decision", { status: "waiting", latestStep: "Needs you" })]);
+  const order = () =>
+    scope(route, undefined, snap, undefined, {}, 500)
+      ?.groups.get("Running")
+      ?.map((i) => i.row.title);
+  expect(order()).toEqual(["A", "B"]);
+  b.updatedAt = 400;
+  expect(order()).toEqual(["A", "B"]);
+  expect(scope(route, undefined, snap, undefined, {}, 500)?.groups.get("Waiting")?.[0].row.title).toBe("Batch");
+  render(<Sidebar ports={ports} />);
+  expect(screen.getAllByText("Needs you")).toHaveLength(1);
+  fireEvent.click(screen.getByLabelText("Threads in Batch"));
+  expect(screen.getByText("Queued")).toBeTruthy();
+});
+it("uses ordinals for multiple saved results and opens the original sequence", () => {
+  const chat = row("Notes", { currentTask: "Write summary" });
+  const { ports, openThread } = setup(
+    [chat],
+    [7, 27].map((seq) => ({ ref: { ...chat.ref, seq }, available: true })),
+  );
+  render(<Sidebar ports={ports} />);
+  expect(screen.getByText("Write summary")).toBeTruthy();
+  fireEvent.click(screen.getByText("Saved result 2"));
+  expect(openThread).toHaveBeenCalledWith(chat.ref, 27);
+});
