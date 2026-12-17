@@ -3995,7 +3995,17 @@ milestone 46 built, where it lives now:
   admin sees the menu; Settings → Work lists the grant with Remove.
 - **New Job** (a Work workspace): the "Jobs" heading's + opens a plain list sheet titled "New Job" (Name,
   Sector with its dot, Host when several have Work); the workspace opens
-  when it lands. **New Chat**: Work Chats' compose button opens a
+  when it lands. Under Sector, a muted `.meta` footer on the sheet ground
+  says “Loading sectors…” while the read runs, “Couldn’t load sectors.”
+  if it fails on a connected computer, or “LifeOS sectors are unavailable.”
+  for a denied read. A computer that cannot take work uses its own
+  `HostState.words().sentence`. A successful read needs no note.
+  If a chosen sector no longer matches the host, account, session or
+  directory revision, or has gone away, the picker shows “Unavailable”
+  without the old label. Create stays off. Once choices return, “Choose
+  a sector or select None.” asks for an explicit choice, even for a key
+  that still exists. The picker never switches a stale choice to None.
+  **New Chat**: Work Chats' compose button opens a
   sheet with the first message and Start; the thread opens. With no chat,
   Work Chats is a spinner while a Work computer is still connecting or
   listing, and "No Work Chats" only once every one that can answer has

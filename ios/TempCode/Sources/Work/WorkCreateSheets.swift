@@ -35,19 +35,29 @@ struct NewWorkWorkspaceSheet: View {
     @Environment(ShellNavigator.self) private var navigator
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    @State private var sector: String?
-    @State private var directory: SectorRead = .offline
-    @State private var selectedFrom: SectorDirectory?
+    @State private var selection = JobSectorSelection()
+    @State private var loaded: (review: Review, read: SectorRead)?
     @State private var operation = UUID().uuidString
+    @State private var retry = 0
     private struct Review: Equatable {
         let host: String
         let connected: Bool
         let link: Int
         let status: LifeosStatus?
+        let retry: Int
     }
     private var review: Review {
-        let work = model.registry.client(hostId)?.work
-        return Review(host: hostId, connected: work?.linked == true, link: work?.linkUps ?? 0, status: work?.lifeos)
+        let client = model.registry.client(hostId)
+        let work = client?.work
+        let connected = client?.hostState.link.takesWork == true && work?.linked == true && work?.keyRevoked == false
+        return Review(host: hostId, connected: connected, link: work?.linkUps ?? 0, status: work?.lifeos, retry: retry)
+    }
+
+    /// Hide the old account's rows immediately, even before the replacement task starts.
+    private var directory: SectorRead? {
+        guard !hostId.isEmpty else { return nil }
+        guard review.connected else { return .offline }
+        return loaded?.review == review ? loaded?.read : nil
     }
     private var choices: [(key: String, name: String)] {
         switch directory {
@@ -57,11 +67,19 @@ struct NewWorkWorkspaceSheet: View {
         default: return []
         }
     }
-    private var validChoice: Bool {
-        guard let sector else { return true }
-        if case .ready(let latest) = directory, let selectedFrom { return latest.accepts(sector, from: selectedFrom) }
-        return directory == .legacy && selectedFrom == nil && SectorDirectory.legacy.contains(sector)
+    private var choice: JobSectorSelection.Tag { selection.tag(in: directory, host: hostId) }
+    private var validChoice: Bool { choice != .unavailable }
+
+    private var pickerChoice: Binding<JobSectorSelection.Tag> {
+        let shown = review
+        let offered = directory
+        return Binding(get: { choice }, set: { tag in
+            guard shown == review, offered == directory, selection.choose(tag, in: offered, host: hostId) else { return }
+            operation = UUID().uuidString
+            error = nil
+        })
     }
+
     @State private var hostId = ""
     @State private var saving = false
     @State private var error: String?
@@ -70,6 +88,7 @@ struct NewWorkWorkspaceSheet: View {
     private var hosts: [EnvironmentClient] { model.registry.ordered.filter { $0.work.isOn && $0.work.may(.workspaceCreate) } }
 
     var body: some View {
+        let asked = review
         NavigationStack {
             List {
                 Section {
@@ -78,27 +97,25 @@ struct NewWorkWorkspaceSheet: View {
                         .focused($focus, equals: "name")
                         .workFieldRow(focused: focus == "name")
                         .accessibilityIdentifier("new-work-name")
-                    Picker("Sector", selection: $sector) {
-                        Text("None").tag(String?.none)
+                    Picker("Sector", selection: pickerChoice) {
+                        Text("None").tag(JobSectorSelection.Tag.none)
+                        if !validChoice {
+                            Text("Unavailable").tag(JobSectorSelection.Tag.unavailable).disabled(true)
+                        }
                         ForEach(choices, id: \.key) { sector in
                             Label { Text(sector.name) } icon: { SectorDot(sector: sector.key) }
-                                .tag(String?.some(sector.key))
+                                .tag(JobSectorSelection.Tag.sector(sector.key))
                         }
                     }
                     .tcRow(.ruled)
-                    .onChange(of: sector) {
-                        operation = UUID().uuidString
-                        if case .ready(let value) = directory { selectedFrom = value } else { selectedFrom = nil }
-                    }
                     WorkHostPicker(hosts: hosts, hostId: $hostId)
-                        .onChange(of: hostId) { sector = nil; selectedFrom = nil; directory = .offline }
                 } footer: {
                     // On the column's ground, never the system's footer band (`tcFooter`).
                     Group {
-                        if !validChoice { Text("Review this sector before linking.").textStep(.meta) }
-                        else if directory == .offline { Text("Reconnect to choose a sector.").textStep(.meta) }
-                        else if directory == .denied { Text("LifeOS sectors are unavailable.").textStep(.meta) }
-                        if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
+                        if let note = JobSectorSelection.feedback(for: choice, read: directory, host: model.registry.client(hostId)?.hostState) {
+                            Text(note).textStep(.meta)
+                        }
+                        if let error, validChoice { Text(error).textStep(.meta, tint: Tint.destructiveText) }
                     }
                     .tcFooter()
                 }
@@ -117,14 +134,15 @@ struct NewWorkWorkspaceSheet: View {
                     }
                 }
             }
-            .task(id: review) {
-                let asked = review
-                guard let client = model.registry.client(hostId) else { directory = .offline; return }
-                directory = .offline
+            .task(id: asked) {
+                guard !Task.isCancelled, review == asked else { return }
+                loaded = nil
+                guard asked.connected, let client = model.registry.client(hostId) else { return }
                 let value = await client.work.readSectors()
                 guard !Task.isCancelled, review == asked else { return }
-                directory = value
+                loaded = (asked, value)
             }
+            .onChange(of: hostId) { error = nil }
             .onAppear { if hostId.isEmpty { hostId = hosts.first?.environment.id ?? "" } }
         }
         .tcSheet(.form)
@@ -132,21 +150,26 @@ struct NewWorkWorkspaceSheet: View {
 
     private func create() async {
         guard let client = model.registry.client(hostId) else { return }
+        let submitted = review
+        let submittedOperation = operation
         saving = true
         defer { saving = false }
         do {
             guard validChoice else { return }
             let title = name.trimmingCharacters(in: .whitespaces)
             let workspace: WorkspaceMeta
-            if let sector, let selectedFrom, selectedFrom.canManage {
+            if let sector = selection.key, let selectedFrom = selection.directory, selectedFrom.canManage {
                 workspace = try await client.work.createJob(name: title, sector: sector, directory: selectedFrom, operation: operation)
             } else {
-                workspace = try await client.work.createWorkspace(name: title, sector: sector)
+                workspace = try await client.work.createWorkspace(name: title, sector: selection.key)
             }
             dismiss()
             navigator.open(.workspace(key: ProjectPairs.key(client.environment.id, workspace)))
         } catch {
+            guard submitted == review, submittedOperation == operation else { return }
             self.error = ActionError.wrap(error).message
+            // The final read may have caught a change before the next status event.
+            if selection.directory != nil { retry += 1 }
         }
     }
 }

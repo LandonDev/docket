@@ -36,10 +36,11 @@ public struct SectorDirectory: Codable, Hashable, Sendable {
         }
     }
 
-    /// A missing or archived key stays unavailable. A saved choice cannot move to another owner.
+    /// The picker and the final read before create must agree on the account and the reviewed revision.
     public func accepts(_ key: String, from previous: Self) -> Bool {
         issuer == previous.issuer && ownerId == previous.ownerId && session == previous.session &&
-            verified(owner: previous.ownerId) && active.contains { $0.key == key }
+            revision == previous.revision && verified(owner: previous.ownerId) &&
+            active.contains { $0.key == key && ($0.builtIn || canManage) }
     }
 }
 
