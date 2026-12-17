@@ -164,7 +164,7 @@ function connectHost(link: EnvLink, publish: () => void) {
     link.onOpen(open),
     link.onClose(() => block('offline')),
     link.onPush((push: ServerPush | ReviewPinsPush) => {
-      if (push.push === 'review-pins-changed') void refresh()
+      if (push.push === 'review-pins-changed' || push.push === 'resync') void refresh()
       if (push.push === 'session-removed' || push.push === 'session-moved') {
         const ids = new Set(push.sessionIds)
         if (reading) dirty = true

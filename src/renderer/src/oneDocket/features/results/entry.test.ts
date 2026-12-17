@@ -221,3 +221,19 @@ it('never restores a removed result from a delayed list and coalesces invalidati
   expect(visible).not.toContain(1)
   store.dispose()
 })
+
+it('reconciles missed invalidations after the host reports dropped pushes', async () => {
+  const c = client()
+  attach(c)
+  const store = entry.connect()
+  await tick()
+  c.request.mockResolvedValue(saved)
+  c.push({ push: 'resync' })
+  await tick()
+  expect(store.getSnapshot().pins).toEqual([pin])
+  expect(c.request.mock.calls.map((call) => call[0])).toEqual([
+    'reviewPins.list',
+    'reviewPins.list'
+  ])
+  store.dispose()
+})
