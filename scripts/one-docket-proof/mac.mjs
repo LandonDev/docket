@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
-import { once } from 'node:events'
 import {
   lstatSync,
   mkdirSync,
@@ -11,12 +10,11 @@ import {
   realpathSync,
   rmSync
 } from 'node:fs'
-import { createServer } from 'node:net'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { macRun, read, root, save } from './data.mjs'
-import { copyProfile, scratchName, sourceOf, stateDir, verifyEntries } from './mac-copy.mjs'
+import { copyProfile, scratchName, stateDir, verifyEntries } from './mac-copy.mjs'
 import { windowLists } from './mac-paths.mjs'
 import { checkTunnel, profileStep } from './mac-profile.mjs'
 import { helperPath, revision } from './revision.mjs'
@@ -25,6 +23,7 @@ import { ssh, sshArgs, login, remote, guardClean } from './mac-access.mjs'
 export { verifySsh } from './mac-access.mjs'
 
 import { originalRoots, sweep } from './mac-sweep.mjs'
+import { listeners, debugPort, localPort } from './mac-ports.mjs'
 import { beforeBatch, checkSelf, checkWatcher, marked, processes } from './mac-check.mjs'
 import { wall, sandbox, wrap, inside, payload, canary, tree, electron } from './mac-wall.mjs'
 
@@ -144,8 +143,8 @@ function checkLock(run) {
 async function stop(run) {
   for (const [key, mark] of [
     ['pid', appMark(run)],
-    ['tunnel', tunnelMark(run)],
-    ['watcher', '--od-watch=' + run.marker]
+    ['watcher', '--od-watch=' + run.marker],
+    ['tunnel', tunnelMark(run)]
   ]) {
     const pid = run[key]
     if (!pid) continue
@@ -183,8 +182,8 @@ async function check(run, info, launchEnd = Infinity) {
     throw Error('Proof is offline')
   if (!startupLog(readFileSync(log, 'utf8'), run)) throw Error('Missing startup evidence')
   if (revision() !== run.commit) throw Error('Mac proof scripts changed')
+  listeners(run, [run.pid])
   await checkTunnel(info)
-  if (sourceOf(support).sourceId !== run.sourceId) throw Error('Installed identity changed')
   const pending = profileStep('check', dir, run, info)
   if (!startupLog(readFileSync(log, 'utf8'), run)) throw Error('Lost startup evidence')
   debugOwner(
@@ -196,7 +195,7 @@ async function check(run, info, launchEnd = Infinity) {
     run.debug
   )
   beforeBatch(run)
-  const lists = await windowLists(run.debug, dir)
+  const lists = await windowLists(run.debug, dir, localPort)
   if (!startupLog(readFileSync(log, 'utf8'), run)) throw Error('Lost startup evidence')
   const db = new DatabaseSync(join(dir, 'docket.db'), { readOnly: true })
   let mirror
@@ -239,11 +238,7 @@ function metadata({ marker, commit, identity, pid, tunnel, debug, watcher }) {
 }
 
 async function prepare({ commit, identity, info }) {
-  if (realpathSync(support) !== support) throw Error('Unexpected Application Support path')
-  const started = Date.now()
-  copyProfile(support)
   const run = readRun()
-  run.started = started
   const db = new DatabaseSync(join(dir, 'docket.db'), { readOnly: true })
   try {
     run.roots = originalRoots(db)
@@ -266,6 +261,7 @@ async function connect(run, { tunnel, info }) {
   for (;;) {
     if (!owned(run.tunnel, tunnelMark(run))) throw Error('Tunnel exited')
     try {
+      listeners(run, [], false)
       await checkTunnel(info)
       break
     } catch (e) {
@@ -280,14 +276,9 @@ async function install(run, { fresh, info }) {
   if (fresh.environmentId !== info.environmentId) throw Error('Copy changed')
   profileStep('install', dir, run, fresh)
   profileStep('check', dir, run, info)
+  listeners(run, [], false)
   await checkTunnel(fresh)
-  if (sourceOf(support).sourceId !== run.sourceId) throw Error('Installed identity changed')
-  const probe = createServer()
-  probe.listen(0, '127.0.0.1')
-  await once(probe, 'listening')
-  run.debug = probe.address().port
-  probe.close()
-  await once(probe, 'close')
+  run.debug = debugPort
   const entries = verifyEntries(dir)
   save(state + '/preflight.json', { commit: run.commit, disk: run.disk, entries })
   save(runFile, run)
@@ -296,8 +287,14 @@ async function install(run, { fresh, info }) {
 
 async function worker(action, input) {
   checkSelf()
-  if (action === 'prepare') return prepare(input)
   if (realpathSync(support) !== support) throw Error('Unexpected Application Support path')
+  if (action === 'copy') {
+    const started = Date.now()
+    const run = copyProfile(support)
+    save(runFile, { ...run, started })
+    return
+  }
+  if (action === 'prepare') return prepare(input)
   if (!lstatSync(dir, { throwIfNoEntry: false }) && ['stop', 'clean'].includes(action)) return null
   const run = readRun()
   if (action === 'watch') {
@@ -325,7 +322,7 @@ async function worker(action, input) {
   if (action === 'clean') {
     if (lstatSync(dir + '/SingletonLock', { throwIfNoEntry: false }))
       throw Error('Scratch profile still locked')
-    if (realpathSync(dir) !== dir || sourceOf(support).dir === dir)
+    if (realpathSync(dir) !== dir || !lstatSync(dir).isDirectory())
       throw Error('Unexpected profile')
     process.chdir(support)
     rmSync(scratchName, { recursive: true })
@@ -338,7 +335,7 @@ function controller(policy) {
     inside(policy, process.execPath, [import.meta.filename, '--inside', action], input, timeout)
 }
 
-function prepareStart(policy, call, app, endpoint) {
+async function prepareStart(policy, call, app, endpoint) {
   if (
     endpoint !== socket ||
     app !== tree ||
@@ -354,8 +351,10 @@ function prepareStart(policy, call, app, endpoint) {
   guardClean(userInfo().homedir, app, commit)
   const identity = login()
   const info = credentials(commit, identity)
-  const run = call('prepare', { commit, identity, info }, 300000)
-  canary(policy, run.marker)
+  await canary(policy)
+  // Grant source reads only for the copy. No socket is allowed to this worker.
+  controller(wall(true))('copy', {}, 300000)
+  const run = call('prepare', { commit, identity, info })
   const tunnel = detach(ssh, [
     ...sshArgs(identity, true),
     '-N',
@@ -433,6 +432,7 @@ export function appArgs(policy, run) {
     state,
     electron,
     '--no-sandbox',
+    '--use-mock-keychain',
     join(import.meta.dirname, 'mac-electron.cjs'),
     '--tempcode-bundle-code',
     appMark(run)
@@ -441,8 +441,10 @@ export function appArgs(policy, run) {
 
 function launch(policy, call, run, end) {
   deadline(end, 'Launch')
+  listeners(run, [], false)
   const pid = detach(sandbox, appArgs(policy, run), {
     ...macEnv(dir, run.debug),
+    OD_LOCAL_PORT: String(localPort),
     OD_APP_MARKER: run.marker
   })
   try {
@@ -479,7 +481,7 @@ async function main([action, arg, endpoint]) {
   let run
   try {
     if (action === 'start') {
-      run = prepareStart(policy, call, arg, endpoint)
+      run = await prepareStart(policy, call, arg, endpoint)
       const watcher = detach(
         sandbox,
         wrap(policy, '/usr/bin/env', [

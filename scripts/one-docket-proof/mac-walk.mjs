@@ -16,6 +16,7 @@ import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { base, login, remote, transfer } from './mac-access.mjs'
+import { debugPort, listeners } from './mac-ports.mjs'
 import { checkMarked, checkWatcher, libSystem } from './mac-check.mjs'
 import { wall, inside, payload, tree } from './mac-wall.mjs'
 import { appOrigin } from './mac-storage.mjs'
@@ -85,7 +86,8 @@ export function target(pages, port) {
 async function page(run, check) {
   const guard = () => {
     checkWatcher(run)
-    checkMarked(run, check)
+    if (run.debug !== debugPort) throw Error('Wrong CDP port')
+    listeners(run, checkMarked(run, check))
   }
   guard()
   const port = run.debug

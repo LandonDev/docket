@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { libSystem, marked, processes } from './mac-check.mjs'
+import { listeners, checkConnection } from './mac-ports.mjs'
 import { state, wall } from './mac-wall.mjs'
 
 export function refusal(row, pids) {
@@ -21,10 +22,14 @@ export function refusal(row, pids) {
   )
 }
 
-export function openFiles(output, pids, policy) {
+export function openFiles(output, pids, policy, owners) {
   const seen = new Set()
+  let pid
   for (const line of output.split('\n')) {
-    if (line.startsWith('p')) seen.add(Number(line.slice(1)))
+    if (line.startsWith('p')) {
+      pid = Number(line.slice(1))
+      seen.add(pid)
+    }
     if (!line.startsWith('n')) continue
     const path = line.slice(1)
     if (
@@ -32,12 +37,7 @@ export function openFiles(output, pids, policy) {
       !policy.allowed.some((root) => path === root || path.startsWith(root + '/'))
     )
       throw Error('Open file outside scratch paths')
-    const destination = path.match(/->(\S+:\d+)(?:\s|$)/)?.[1]
-    if (
-      destination &&
-      !/^(?:127\.\d+\.\d+\.\d+|\[::1\]|\[::ffff:127\.0\.0\.1\]):\d+$/.test(destination)
-    )
-      throw Error('Non-loopback connection')
+    checkConnection(path, pid, owners)
   }
   if (pids.some((pid) => !seen.has(pid))) throw Error('Missing lsof sample')
 }
@@ -154,6 +154,8 @@ async function watch(marker) {
     process.exit(0)
   })
   try {
+    const run = JSON.parse(readFileSync(join(state, 'run.json'), 'utf8'))
+    if (run.marker !== marker) throw Error('Unexpected watcher run')
     const initial = activity()
     const original = processes()
       .split('\n')
@@ -163,6 +165,7 @@ async function watch(marker) {
       if (existsSync(join(state, 'violation.json'))) throw Error('Proof reported a violation')
       const table = processes()
       const pids = marked(table, marker)
+      const owners = listeners(run, pids, false)
       if (pids.length) {
         for (const pid of pids) known.add(pid)
         check(pids)
@@ -172,7 +175,7 @@ async function watch(marker) {
           maxBuffer: 16 * 1024 * 1024,
           stdio: ['ignore', 'pipe', 'pipe']
         })
-        openFiles(files, pids, policy)
+        openFiles(files, pids, policy, owners)
       }
       if (table.split('\n').some((s) => /\/tc-computer(?:\s|$)/.test(s) && !original.includes(s)))
         throw Error('New tc-computer process')

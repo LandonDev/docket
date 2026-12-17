@@ -174,7 +174,9 @@ Never run these commands in `~/IdeaProjects/temp-code`.
 - any start or check error or timeout, no retry
 - any Keychain or TCC prompt, second tray icon, notification, stolen shortcut or new `tc-computer` process, never press Allow
 - the sandbox canary, `sandbox_check` or Electron's start under the sandbox fails: stop; the run waits for the owner
-- any sandbox refusal from the proof, attempted outside write, non-loopback connection, unexpected home file, lost watcher or late sample
+- missing developer tools, any occupied proof port or unexpected listener owner
+- any sandbox refusal after the deliberate probes, attempted outside write, unowned or non-loopback connection, unexpected home file, lost watcher or late sample
+- if Electron cannot start with the Keychain services denied, leave the denials in place and report it
 - any new Docket window or installed app activity. Never follow a link, including a `docket://` URL
 - any process left after stop
 - if the install still fails on a private fetch, stop and report, never restore git config or a credential helper
@@ -315,14 +317,49 @@ outside the wall. It passes inputs to the workers through pipes. Electron
 uses `--no-sandbox` only under this outer sandbox, since Chromium cannot
 nest a second sandbox. Never run the entry script or worker commands by hand.
 
+Before cloning any profile data, the controller reserves three loopback
+ports and opens a fourth listener on a random unapproved port. The tree's
+Electron runs as Node with a throwaway marker. It must create and remove
+a file in the empty scratch directory. A home write, opening the user's
+Keychains directory, a connection to the fourth listener and a connection
+to the documentation address `192.0.2.1` must each fail with `EPERM`.
+A missing file, a refused connection or a timeout fails the test.
+
+The launcher checks for installed developer tools, then compiles
+`mac-mach.c` inside the sandbox and runs it under the same profile. It
+requires a policy denial and a failed Mach service lookup for
+`com.apple.SecurityServer`, `com.apple.securityd` and
+`com.apple.securityd.xpc`. An unrelated lookup must pass the policy check.
+The probe makes no Keychain item request. Electron always runs with
+`--use-mock-keychain`. Never grant access, list passwords or relax the rules.
+
+The copy worker alone can read the allow-listed installed files above.
+It has no network exception and rechecks the source identity before it
+finishes. Scrub, launch, restart, watch, walk and cleanup run without those
+source reads. The policy blocks Docket, TempCode and other `temp-code*`
+profiles, Keychains, Cookies, SSH keys, Aliax, GitHub CLI, `.codex`,
+`.claude*` and the other harness configuration directories. It allows
+the exact scratch profile under that prefix.
+
 The policy denies writes under the account home, `/Volumes` and
 `/Applications`. It allows the scratch profile (including its home, vault
 and Work root), `~/od-proof-src`, `/dev`, the OS user temp and cache dirs,
 and only the Saved Application State, Caches and HTTPStorages entries for
-`com.github.Electron`. It denies outbound connections except localhost,
-and denies sending Apple Events. With the same policy, the tree's Electron
-must write a scratch file and get `EPERM` for both a home canary and a TCP
-connection to the documentation address `192.0.2.1`. A timeout fails.
+`com.github.Electron`. It denies sending Apple Events. The only outbound
+exceptions are the following numbered localhost ports.
+
+| Port | Required listener |
+| --- | --- |
+| 18643 | The recorded SSH tunnel to the copy |
+| 18644 | The marked Electron debug endpoint |
+| 18645 | The marked Electron local WebSocket server |
+
+The proof entry pins the desktop's ephemeral HTTP upgrade listener for
+this process only. The controller checks the tunnel owner before use.
+The watcher verifies listener ownership with `lsof`, checks connections
+against that map and stops on a foreign listener or destination. CDP
+checks require the two app listeners to belong to the marked main PID.
+The window must report 18645 as its server port on each launch.
 
 Bun calls libSystem's `sandbox_check` before driving the app and after
 each restart. The private watcher checks all marked PIDs, watches
@@ -473,8 +510,12 @@ fi
 ```
 
 After shutdown the sandboxed worker runs `find -newer` over the original
-checkout and job roots. A hit is a question for the owner, never proof of
-who wrote it. Keep `.od-proof/sweep.json` and the private NUL-separated
+checkout and job roots. It ignores `.DS_Store`, the volume-root
+`.Spotlight-V100` and `.fseventsd` trees, the two Darwin temp and cache
+directories, and the three `com.github.Electron` Cocoa directories listed
+above. There is no blanket exclusion for Git, generated files or synced
+folders. Work by a live thread can show up too. A hit is a question for the
+owner, never proof of who wrote it. Keep `.od-proof/sweep.json` and the private NUL-separated
 `newer.paths` if there are changes or skipped roots. Report the result to
 the master before cleaning. Review the optional trace if present.
 
@@ -509,8 +550,9 @@ Clean refuses a locked profile. Stop and clean the box copy with
 `"$P" stop mac-rehearsal-box` and `"$P" clean mac-rehearsal-box`. Only a Mac run can prove
 APFS cloning, the real profile, SSH forwarding, Electron startup and
 restart, permissions, CDP, folder safety, the six rows and shutdown.
-Only the Mac can prove the policy compiles, the canary returns both
-expected errors, libSystem sees every process inside the wall, the log
+Only the Mac can prove the policy and Mach probe compile, all four refusals
+return EPERM, the service lookups fail, the marked listeners are correct,
+libSystem sees every process inside the wall, the log
 stream and file samples work without root, and no prompts appear.
 
 ## Run a Work thread on a second computer

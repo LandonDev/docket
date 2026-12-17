@@ -108,7 +108,7 @@ export function verifyLists(dir, { workspaces, projects }, home = userInfo().hom
 
 // The first CDP call after the boot and grant checks is read-only. Check
 // the same local lists that the window sees, including in-memory changes.
-export async function windowLists(debug, dir) {
+export async function windowLists(debug, dir, serverPort) {
   const origin = '127.0.0.1:' + debug
   const pages = await fetch('http://' + origin + '/json/list', {
     redirect: 'error',
@@ -137,7 +137,7 @@ export async function windowLists(debug, dir) {
               expression: `(async()=>{
           const host=window.__docket.registry.primary()
           if(!host?.connected) throw Error('Local host disconnected')
-          return {workspaces:await host.request('workspace.list',{}),projects:await host.request('project.list',{})}
+          return {port:await window.api.getServerPort(),workspaces:await host.request('workspace.list',{}),projects:await host.request('project.list',{})}
         })()`,
               awaitPromise: true,
               returnByValue: true
@@ -151,6 +151,8 @@ export async function windowLists(debug, dir) {
       socket.onerror = socket.onclose = () => done(reject, Error('Mac list connection failed'))
     })
     if (!lists) throw Error('Failed to read local Mac lists')
+    if (serverPort !== undefined && lists.port !== serverPort)
+      throw Error('Wrong scratch server port')
     return verifyLists(dir, lists)
   } finally {
     socket.close()

@@ -10,7 +10,8 @@ const state = join(process.env.TEMP_CODE_USER_DATA, '.od-proof')
 if (
   !/^[a-f0-9]{24}$/.test(marker) ||
   !process.argv.includes('--one-docket-proof-run=' + marker) ||
-  process.env.TEMP_CODE_ONE_DOCKET_PROOF !== '1'
+  process.env.TEMP_CODE_ONE_DOCKET_PROOF !== '1' ||
+  !app.commandLine.hasSwitch('use-mock-keychain')
 )
   throw Error('Not a proof launch')
 // No product code runs until the independent Bun watcher has called
@@ -67,6 +68,20 @@ app.relaunch = ({ args, execPath } = {}) => {
     flag: 'wx',
     mode: 0o600
   })
+}
+// The desktop's local HTTP upgrade server normally asks for port zero.
+// Pin that single bind inside this proof process, including on Restart.
+// The watcher checks the owner's PID and CDP checks the reported port.
+const http = require('node:http')
+const listen = http.Server.prototype.listen
+const port = Number(process.env.OD_LOCAL_PORT)
+if (port !== 18645) refuse()
+http.Server.prototype.listen = function (...args) {
+  if (args[0] === 0 && args[1] === '127.0.0.1' && this.listenerCount('upgrade') > 0) {
+    args[0] = port
+    http.Server.prototype.listen = listen
+  }
+  return listen.apply(this, args)
 }
 app.setAppPath(tree)
 app.setName(require(join(tree, 'package.json')).name)

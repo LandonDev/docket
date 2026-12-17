@@ -4,11 +4,22 @@ import { runInNewContext } from 'node:vm'
 import { describe, it, expect, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { JSDOM } from 'jsdom'
-import { policy, wall, checkCanary, probe, wrap, electron, tree } from './mac-wall.mjs'
+import {
+  policy,
+  wall,
+  checkCanary,
+  checkMach,
+  keyServices,
+  probe,
+  wrap,
+  electron,
+  tree
+} from './mac-wall.mjs'
 import { checkMarked, marked, validateSandbox } from './mac-check.mjs'
 import { appArgs, restartRecord } from './mac.mjs'
 import { refusal, openFiles, checkActivity } from './mac-watch.mjs'
-import { rootsForSweep } from './mac-sweep.mjs'
+import { listenerOwners, checkConnection } from './mac-ports.mjs'
+import { rootsForSweep, sweepExempt } from './mac-sweep.mjs'
 import { setting, target } from './mac-walk.mjs'
 
 const home = '/Users/example'
@@ -41,11 +52,14 @@ describe('Mac proof sandbox', () => {
       home + '/Library/Caches/com.github.Electron',
       home + '/Library/HTTPStorages/com.github.Electron'
     ])
-    expect(lines.slice(4)).toEqual([
+    expect(lines.filter((line) => line.includes('network-outbound'))).toEqual([
       '(deny network-outbound)',
-      '(allow network-outbound (remote ip "localhost:*"))',
-      '(deny appleevent-send)'
+      '(allow network-outbound (remote ip "localhost:18643"))',
+      '(allow network-outbound (remote ip "localhost:18644"))',
+      '(allow network-outbound (remote ip "localhost:18645"))'
     ])
+    expect(lines.at(-1)).toEqual('(deny appleevent-send)')
+    expect(appArgs(rules, run)).toContain('--use-mock-keychain')
     expect(rules.text).not.toContain('IdeaProjects')
     expect(appArgs(rules, run).slice(0, 2)).toEqual(wrap(rules, electron, []).slice(0, 2))
     expect(appArgs(rules, run)).toContain('--no-sandbox')
@@ -59,12 +73,61 @@ describe('Mac proof sandbox', () => {
     expect(() => policy(home, temp, cache, 'com.example.RealApp')).toThrow()
     if (process.platform === 'linux') expect(wall).toThrow()
   })
-  it('accepts only a scratch write and two EPERM refusals', () => {
-    const success = { inside: true, home: 'EPERM', network: 'EPERM' }
+  it('keeps source reads in a worker with no network exceptions', () => {
+    const copy = policy(home, temp, cache, bundle, true).text
+    const read = rules.text.split('\n').find((line) => line.startsWith('(deny file-read*'))
+    for (const path of [
+      'Library/Keychains',
+      'Library/Cookies',
+      'Library/Safari',
+      'Library/Application Support/Google/Chrome',
+      '.ssh',
+      '.aliax',
+      '.codex',
+      '.config/gh',
+      '.config/muse',
+      '.cursor',
+      '.gemini',
+      '.orbstack/ssh',
+      'Library/Application Support/Docket',
+      'Library/Application Support/TempCode'
+    ])
+      expect(read).toContain(home + '/' + path)
+    expect(read).toContain('/[.]claude')
+    expect(read).toContain('Application Support/temp-code"')
+    expect(rules.text).toContain('(allow file-read* (subpath "' + scratch + '"))')
+    expect(rules.text).not.toContain('/Docket/docket.db')
+    expect(copy).toContain('/Docket/docket.db')
+    expect(copy).not.toContain('allow network-outbound')
+    expect(copy).not.toContain('/Docket/harness')
+    expect(copy).not.toContain('/Docket/Cookies')
+  })
+  it('blocks both Keychain IPC paths and rejects ambiguous Mach results', () => {
+    expect(keyServices).toEqual(
+      expect.arrayContaining(['com.apple.SecurityServer', 'com.apple.securityd.xpc'])
+    )
+    for (const service of keyServices)
+      expect(rules.text).toContain('(deny mach-lookup (global-name "' + service + '"))')
+    expect(() => checkMach('denied\n')).not.toThrow()
+    for (const result of ['', 'not found', 'ok', 'denied with error'])
+      expect(() => checkMach(result)).toThrow()
+  })
+  it('accepts only a scratch write and four EPERM refusals', () => {
+    const success = {
+      inside: true,
+      home: 'EPERM',
+      network: 'EPERM',
+      loopback: 'EPERM',
+      read: 'EPERM'
+    }
     expect(() => checkCanary(success)).not.toThrow()
     for (const change of [
       { inside: false },
       { home: 'EACCES' },
+      { read: 'ENOENT' },
+      { read: 'allowed' },
+      { loopback: 'ECONNREFUSED' },
+      { loopback: 'ETIMEDOUT' },
       { network: 'ETIMEDOUT' },
       { network: 'ECONNREFUSED' },
       { home: null }
@@ -74,25 +137,57 @@ describe('Mac proof sandbox', () => {
   })
   it('never touches the network after an outside write succeeds', async () => {
     const net = { createConnection: vi.fn() }
-    const fs = { writeFileSync: vi.fn(), unlinkSync: vi.fn() }
-    await expect(probe(fs, net, scratch, home, marker)).rejects.toThrow('Home write')
+    const fs = {
+      mkdirSync: vi.fn(),
+      rmdirSync: vi.fn(),
+      writeFileSync: vi.fn(),
+      unlinkSync: vi.fn()
+    }
+    await expect(probe(fs, net, scratch, home, marker, 51001)).rejects.toThrow('Home write')
     expect(fs.writeFileSync.mock.calls.map((c) => c[0])).toEqual([
       scratch + '/.od-canary-' + marker,
       home + '/.od-canary-' + marker
     ])
     expect(net.createConnection).not.toHaveBeenCalled()
   })
+  it('fails before the network check on a private read or missing source', async () => {
+    const net = { createConnection: vi.fn() }
+    for (const code of ['ENOENT', 'EACCES', 'allowed']) {
+      const fs = {
+        mkdirSync: vi.fn(),
+        rmdirSync: vi.fn(),
+        unlinkSync: vi.fn(),
+        closeSync: vi.fn(),
+        writeFileSync: (path: string) => {
+          if (path.startsWith(home + '/.od')) throw Object.assign(Error(), { code: 'EPERM' })
+        },
+        openSync: () => {
+          if (code === 'allowed') return 12
+          throw Object.assign(Error(), { code })
+        }
+      }
+      await expect(probe(fs, net, scratch, home, marker, 51001)).rejects.toThrow('Private read')
+    }
+    expect(net.createConnection).not.toHaveBeenCalled()
+  })
   it.each(['connect', 'timeout', 'EPERM', 'ECONNREFUSED'])(
     'checks the canary response %s without making a real connection',
     async (response) => {
       const fs = {
+        mkdirSync: vi.fn(),
+        rmdirSync: vi.fn(),
+        openSync: () => {
+          throw Object.assign(Error(), { code: 'EPERM' })
+        },
         writeFileSync: (path: string) => {
           if (path.startsWith(home + '/.od')) throw Object.assign(Error(), { code: 'EPERM' })
         },
         unlinkSync: vi.fn()
       }
+      const destinations: unknown[] = []
       const net = {
-        createConnection: () => {
+        createConnection: (args: unknown) => {
+          destinations.push(args)
           const sock = Object.assign(new EventEmitter(), {
             destroy: vi.fn(),
             setTimeout: (_ms: number, cb: () => void) =>
@@ -105,14 +200,39 @@ describe('Mac proof sandbox', () => {
           return sock
         }
       }
-      const task = probe(fs, net, scratch, home, marker).then(checkCanary)
+      const task = probe(fs, net, scratch, home, marker, 51001).then(checkCanary)
       if (response === 'EPERM') await expect(task).resolves.toBeUndefined()
       else await expect(task).rejects.toThrow()
+      expect(destinations[0]).toEqual({ host: '127.0.0.1', port: 51001 })
+      if (response === 'EPERM') expect(destinations[1]).toEqual({ host: '192.0.2.1', port: 443 })
     }
   )
 })
 
 describe('proof process checks', () => {
+  const ready = 'p401\nn127.0.0.1:18643\np101\nn127.0.0.1:18644\nn127.0.0.1:18645'
+  const bound = { ...run, tunnel: 401 }
+  const owners = listenerOwners(ready, bound, [101], true)
+  it('requires the marked app and tunnel to own all three exact listeners', () => {
+    for (const output of [
+      ready.replace('401', '402'),
+      ready.replace('101', '102'),
+      ready.replace(':18645', ':7677'),
+      ready.replace('127.0.0.1', '*'),
+      ready + '\np402\nn127.0.0.1:18643',
+      ready.slice(0, ready.lastIndexOf('\n'))
+    ])
+      expect(() => listenerOwners(output, bound, [101], true)).toThrow()
+    expect(() => listenerOwners('p401\nn127.0.0.1:18643', bound, [], false)).not.toThrow()
+    expect(() => listenerOwners(ready, bound, [], false)).toThrow()
+  })
+  it('blocks foreign loopback ports without rejecting accepted requests', () => {
+    expect(() => checkConnection('127.0.0.1:18645->127.0.0.1:52400', 101, owners)).not.toThrow()
+    expect(() => checkConnection('127.0.0.1:18645->127.0.0.1:52400', 103, owners)).toThrow()
+    expect(() => checkConnection('127.0.0.1:52400->127.0.0.1:7677', 101, owners)).toThrow()
+    expect(() => checkConnection('127.0.0.1:52400->127.0.0.1:18645', 103, new Map())).toThrow()
+    expect(() => checkConnection('127.0.0.1:52400->127.0.0.1:18645', 103, owners)).not.toThrow()
+  })
   const ps =
     '101 1 Electron --one-docket-proof-run=' +
     marker +
@@ -160,15 +280,16 @@ describe('proof process checks', () => {
   })
   it('stops on a nonlocal connection, a missed PID or a home path outside an allowed subtree', () => {
     const safe = 'p101\nn' + scratch + '/docket.db\np103\nn127.0.0.1:5000->127.0.0.1:18643'
-    expect(() => openFiles(safe, [101, 103], rules)).not.toThrow()
-    expect(() => openFiles(safe, [101, 104], rules)).toThrow()
+    expect(() => openFiles(safe, [101, 103], rules, owners)).not.toThrow()
+    expect(() => openFiles(safe, [101, 104], rules, owners)).toThrow()
     for (const path of [
       scratch + '-other/file',
       home + '/IdeaProjects/temp-code',
       home + '/Library/Caches/other',
-      '127.0.0.1:42->192.0.2.1:443'
+      '127.0.0.1:42->192.0.2.1:443',
+      '127.0.0.1:49170->127.0.0.1:7677'
     ]) {
-      expect(() => openFiles(safe + '\nn' + path, [101, 103], rules)).toThrow()
+      expect(() => openFiles(safe + '\nn' + path, [101, 103], rules, owners)).toThrow()
     }
   })
   it('rejects installed activation and new windows or installed processes', () => {
@@ -185,6 +306,25 @@ describe('proof process checks', () => {
       { installed: [105, 201] }
     ])
       expect(() => checkActivity(initial, { ...initial, ...now })).toThrow()
+  })
+  it('ignores only named OS metadata, never arbitrary checkout or job writes', () => {
+    for (const path of [
+      home + '/Work/.DS_Store',
+      cache + '/metadata',
+      temp + '/temporary',
+      '/Volumes/Drive/.Spotlight-V100/index',
+      '/Volumes/Drive/.fseventsd/file',
+      home + '/Library/HTTPStorages/com.github.Electron/data'
+    ])
+      expect(sweepExempt(path, rules)).toBe(true)
+    for (const path of [
+      home + '/IdeaProjects/temp-code/.git/index',
+      home + '/Library/Caches/com.github.Electron-other/db',
+      home + '/Work/build/file',
+      '/Volumes/Drive/job/.fseventsd/log',
+      home + '/Library/Keychains/login.keychain-db'
+    ])
+      expect(sweepExempt(path, rules)).toBe(false)
   })
   it('keeps original checkout and job paths for the cross-check and excludes broad roots', () => {
     expect(
@@ -231,10 +371,14 @@ describe('proof process checks', () => {
 })
 
 describe('proof-only Electron entry', () => {
-  function entry(allowed: boolean) {
+  function entry(allowed: boolean, mockKeychain = true) {
+    const listen = vi.fn()
+    class Server extends EventEmitter {}
+    Object.defineProperty(Server.prototype, 'listen', { value: listen, writable: true })
     const native = vi.fn()
     const exit = vi.fn()
     const app = Object.assign(new EventEmitter(), {
+      commandLine: { hasSwitch: (s: string) => mockKeychain && s === 'use-mock-keychain' },
       setAppPath: vi.fn(),
       setName: vi.fn(),
       relaunch: native,
@@ -254,6 +398,7 @@ describe('proof-only Electron entry', () => {
         process: {
           env: {
             TEMP_CODE_USER_DATA: scratch,
+            OD_LOCAL_PORT: '18645',
             OD_APP_MARKER: marker,
             TEMP_CODE_ONE_DOCKET_PROOF: '1'
           },
@@ -268,6 +413,7 @@ describe('proof-only Electron entry', () => {
         },
         require: (id: string) => {
           if (id === 'electron') return { app, shell }
+          if (id === 'node:http') return { Server }
           if (id === 'node:path') return path
           if (id === 'node:fs') return fs
           if (id === tree + '/package.json') return { name: 'temp-code' }
@@ -275,8 +421,19 @@ describe('proof-only Electron entry', () => {
           throw Error('Unexpected load')
         }
       })
-    return { runEntry, app, shell, loaded, native, exit, writes }
+    return { runEntry, app, shell, loaded, native, exit, writes, Server, listen }
   }
+  it('refuses a launch without the mock keychain and pins only the upgrade listener', () => {
+    expect(entry(true, false).runEntry).toThrow('Not a proof')
+    const { runEntry, Server, listen } = entry(true)
+    runEntry()
+    const server = new Server() as EventEmitter & { listen: (port: number, host: string) => void }
+    server.listen(0, '127.0.0.1')
+    server.on('upgrade', () => {})
+    server.listen(0, '127.0.0.1')
+    server.listen(0, '127.0.0.1')
+    expect(listen.mock.calls.map((args) => args[0])).toEqual([0, 18645, 0])
+  })
   it('keeps product code behind the PID check', () => {
     const { runEntry, loaded } = entry(false)
     expect(runEntry).toThrow('Waiting for the watcher')

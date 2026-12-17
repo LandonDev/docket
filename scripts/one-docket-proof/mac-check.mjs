@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { listeners, debugPort } from './mac-ports.mjs'
 import { state, tree } from './mac-wall.mjs'
 
 export function validateSandbox(pids, check) {
@@ -112,6 +113,8 @@ export function checkSelf() {
 }
 
 export function beforeBatch(run) {
+  if (run.debug !== debugPort) throw Error('Unexpected proof CDP port')
+  listeners(run, [run.pid])
   checkWatcher(run)
   const result = execFileSync(
     'bun',

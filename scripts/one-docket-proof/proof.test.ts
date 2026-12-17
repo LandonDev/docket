@@ -642,10 +642,13 @@ describe('Mac launch without a device', () => {
           const frame = JSON.parse(raw)
           expect(frame.params.expression).toContain('workspace.list')
           expect(frame.params.expression).toContain('project.list')
+          expect(frame.params.expression).toContain('window.api.getServerPort()')
           this.onmessage?.({
             data: JSON.stringify({
               id: 1,
-              result: { result: { value: { workspaces: [{ path }], projects: [{ cwd }] } } }
+              result: {
+                result: { value: { port: 18645, workspaces: [{ path }], projects: [{ cwd }] } }
+              }
             })
           })
         }
@@ -653,7 +656,8 @@ describe('Mac launch without a device', () => {
       }
     )
     try {
-      await expect(windowLists(19777, dir)).resolves.toEqual({ workspaces: 1, projects: 1 })
+      await expect(windowLists(19777, dir, 18645)).resolves.toEqual({ workspaces: 1, projects: 1 })
+      await expect(windowLists(19777, dir, 7677)).rejects.toThrow('Wrong scratch server port')
       extra = true
       await expect(windowLists(19777, dir)).rejects.toThrow('Unexpected proof page')
       extra = false
