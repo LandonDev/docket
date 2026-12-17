@@ -26,6 +26,8 @@ import { TypeGlyph } from "../../surfaces/threads/TypeGlyph";
 import { workViewRows } from "../../work/views/registry";
 import type { ActivitySnapshot } from "../features/activity/activity";
 import { activityRoots, section as activitySection } from "../features/sidebar/scope";
+import { placeAlive, restorePlace } from "../../stores/placeVisits";
+import { overviewCaller } from "../navigation/overviewCaller";
 import { pendingVisit } from "../navigation/history";
 import { allowedPage, loadThreadOwner, provisional, openNative, type Failure, type RailEntry } from "../navigation/native";
 import { refKey, threadKey, validRoute, type Mode, type Route, type ThreadRef, type Utility } from "../navigation/routes";
@@ -48,14 +50,16 @@ export function canEscape(event: KeyboardEvent) {
     bareKey(event) &&
     !event.defaultPrevented &&
     !event.isComposing &&
+    !event.repeat &&
+    event.keyCode !== 229 &&
     !(
       event.target instanceof Element &&
-      event.target.closest("input,textarea,select,[contenteditable],.monaco-editor,.xterm,[role=combobox],[role=listbox],[data-driving]")
+      event.target.closest("input,textarea,select,[contenteditable],.monaco-editor,.xterm,[role=textbox],[role=combobox],[role=listbox],[data-driving],[aria-haspopup][aria-expanded=true]")
     ) &&
     // Files and Messages keep listboxes mounted. Only a popup or the focused list owns Escape.
     !Array.from(
       document.querySelectorAll(
-        "[role=dialog],[role=menu],[role=alertdialog],[data-base-ui-portal] [role=listbox],[data-base-ui-portal] [data-open]",
+        "[role=dialog],[role=menu],[role=alertdialog],dialog[open],[data-slot=select-content],[data-slot=popover-content],[data-slot=dropdown-menu-content],[data-base-ui-portal] [role=listbox],[data-base-ui-portal] [data-open]",
       ),
     ).some((node) => !node.closest("[hidden],[inert],[aria-hidden=true],[data-parked],[data-closed]"))
   );
@@ -74,6 +78,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
   }
   const [retrying, setRetrying] = useState<number | null>(null);
   const [failure, fail] = useState<(Failure & { route: Route; mode: Mode; rail?: RailEntry }) | null>(null);
+  const caller = useRef<(ReturnType<typeof overviewCaller> & { location: string }) | null>(null);
   const [overview, showOverview] = useState(false);
   const [visited, visit] = useState(false);
   // A late slot must not replace a focused fallback row during a retry
@@ -100,6 +105,12 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
   const focus = useRef<HTMLElement | null>(null);
   const alertOrigin = useRef<HTMLElement | null>(null);
   const alert = useRef<HTMLDivElement>(null);
+  function dismissFailure() {
+    // If the original destination is gone, dismissing its error lets the
+    // next Back leave the list. Retry still uses the exact original address.
+    if (failure?.mode === "restore" && overview) caller.current = null;
+    clearFailure();
+  }
   function clearFailure() {
     if (alert.current?.contains(document.activeElement)) alertOrigin.current?.focus({ preventScroll: true });
     fail(null);
@@ -260,10 +271,23 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
       cancelled.current = placeState.pending;
       transition.current = null;
       pending.current = null;
-    } else if (failure) clearFailure();
+    } else if (failure) dismissFailure();
     else if (navigationOpen) showNavigation(false);
     else if (previewed) closePreview();
     else if (overview) {
+      const origin = caller.current;
+      if (origin && origin.location !== location && (!origin.place || placeAlive(origin.place))) {
+        // Keep Overview over the last result until the original pane commits.
+        if (origin.place) {
+          pending.current = pendingVisit(origin.route, "restore");
+          const prior = placeState.pending;
+          void restorePlace(origin.place, actions.activateTab).then((restored) => {
+            if (!restored && caller.current === origin && !transition.current) pending.current = null;
+          });
+          transition.current = prior !== placeState.pending ? placeState.pending : null;
+        } else navigate(origin.route, "restore");
+        return true;
+      }
       showOverview(false);
       remember(null);
     } else if (returnTo && route.kind !== "utility") {
@@ -292,8 +316,14 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     };
     const dismissEvents = ["click", "pointerdown", "keydown"];
     for (const type of dismissEvents) window.addEventListener(type, dismiss, true);
+    // A popup can unmount in the target handler before the event bubbles here.
+    const claimed = new WeakSet<KeyboardEvent>();
+    const capture = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !canEscape(e)) claimed.add(e);
+    };
+    window.addEventListener("keydown", capture, true);
     const escape = (e: KeyboardEvent) => {
-      if (canEscape(e) && backRef.current?.()) e.preventDefault();
+      if (!claimed.has(e) && canEscape(e) && backRef.current?.()) e.preventDefault();
     };
     window.addEventListener("keydown", escape);
     return () => {
@@ -303,6 +333,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
       lookup.current = null;
       backRef.current = null;
       for (const type of dismissEvents) window.removeEventListener(type, dismiss, true);
+      window.removeEventListener("keydown", capture, true);
       window.removeEventListener("keydown", escape);
     };
   }, [backRef]);
@@ -338,8 +369,11 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     preview(null);
     if (next.kind === "overview") {
       showNavigation(false);
-      if (!overview) focus.current = null;
-      if (!overview) keepFallback(!slots.overview || !activity);
+      if (!overview && !returnTo) {
+        caller.current = { ...overviewCaller(route), location };
+        keepFallback(!slots.overview || !activity);
+        focus.current = null;
+      }
       visit(true);
       showOverview(true);
       remember(null);
@@ -621,7 +655,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
             <Button size="sm" variant="ghost" onClick={retry}>
               Retry
             </Button>
-            <Button size="sm" variant="ghost" onClick={clearFailure}>
+            <Button size="sm" variant="ghost" onClick={dismissFailure}>
               Dismiss
             </Button>
           </div>

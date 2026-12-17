@@ -2516,3 +2516,57 @@ it.each(["", "Later"])("refused first send returns to an unfocused split before 
   expect(second!.textContent).toBe("Other");
   expect(document.activeElement).toBe(second);
 });
+
+it("leaves Escape with composition, held keys, editors and popups that close before the event bubbles", () => {
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  const list = screen.getByRole("region", { name: "Overview" });
+  for (const extra of [{ repeat: true }, { ctrlKey: true }, { shiftKey: true }, { keyCode: 229 }, { isComposing: true }]) {
+    fireEvent.keyDown(list, { key: "Escape", ...extra });
+  }
+  const editor = document.createElement("div");
+  editor.setAttribute("role", "textbox");
+  document.body.appendChild(editor);
+  fireEvent.keyDown(editor, { key: "Escape" });
+  editor.remove();
+  const popup = document.createElement("div");
+  popup.dataset.slot = "popover-content";
+  document.body.appendChild(popup);
+  popup.onkeydown = () => popup.remove();
+  fireEvent.keyDown(popup, { key: "Escape" });
+  list.addEventListener("keydown", event => event.preventDefault(), { once: true });
+  fireEvent.keyDown(list, { key: "Escape" });
+  expect(screen.getByRole("region", { name: "Overview" })).toBe(list);
+  fireEvent.keyDown(list, { key: "Escape" });
+  expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
+});
+
+it("returns through Overview to the exact Work page after the native pane switched", async () => {
+  vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([registry.environment("box")!]);
+  openWorkView({ workspaceId: job.id, view: "agenda", event: "specific" });
+  const tab = newTab("linked");
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab]), true);
+  actions.thread.mockImplementationOnce(async () => { openWorkView(null); });
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
+  fireEvent.click(await screen.findByLabelText("Back to Overview"));
+  expect(workViewNow()).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(workViewNow()).toEqual({ workspaceId: job.id, view: "agenda", event: "specific" });
+  expect(actions.draft).not.toHaveBeenCalled();
+});
+
+it("lets Back leave Overview after dismissing a lost caller instead of retrying it forever", async () => {
+  openWorkView({ workspaceId: job.id, view: "agenda", event: "old" });
+  actions.thread.mockImplementationOnce(async () => { openWorkView(null); });
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
+  fireEvent.click(await screen.findByLabelText("Back to Overview"));
+  vi.mocked(registry.statusOf).mockReturnValue({ ...online, transport: "offline" });
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  fireEvent.click(screen.getByText("Dismiss"));
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
+});
