@@ -1,4 +1,5 @@
 import Foundation
+import TempCodeContract
 
 /// Keep the draft separate from its picker tag. A new account can offer the very same key,
 /// but only choosing it again may bind the draft to the new directory.
@@ -43,14 +44,51 @@ public struct JobSectorSelection: Sendable {
         return true
     }
 
-    public static func feedback(for tag: Tag, read: SectorRead?, host: HostState?) -> String? {
-        if let host, !host.link.takesWork { return host.words().sentence }
+    /// The host resolves legacy support before checking LifeOS. An older host may never send a status.
+    public static func visibleRead(_ result: SectorRead?, lifeos: LifeosStatus.Lifeos?) -> SectorRead? {
+        if result == .legacy { return .legacy }
+        switch lifeos {
+        case nil, .connecting: return nil
+        default: return result
+        }
+    }
+
+    public enum Feedback: Equatable, Sendable {
+        case note(String)
+        case failedRead
+    }
+
+    public static func feedback(for tag: Tag, read: SectorRead?, host: HostState?) -> Feedback? {
+        if let host, !host.link.takesWork { return .note(host.words().sentence) }
         switch read {
-        case nil: return "Loading sectors…"
-        case .offline: return "Couldn’t load sectors."
-        case .denied: return "LifeOS sectors are unavailable."
+        case nil: return .note("Loading sectors…")
+        case .offline: return .failedRead
+        case .denied: return .note("LifeOS sectors are unavailable.")
         case .ready, .legacy:
-            return tag == .unavailable ? "Choose a sector or select None." : nil
+            return tag == .unavailable ? .note("Choose a sector or select None.") : nil
+        }
+    }
+
+    /// Keep the failure through a reconnect, but never quote a former account's response.
+    public struct CreateFailure: Sendable {
+        private let detail: String
+        private let owner: String?
+
+        public init(_ detail: String, lifeos: LifeosStatus.Lifeos?) {
+            self.detail = detail
+            owner = Self.ownerID(lifeos)
+        }
+
+        public func message(for lifeos: LifeosStatus.Lifeos?) -> String {
+            guard owner == Self.ownerID(lifeos) else {
+                return "Couldn’t confirm creation. Check Jobs first."
+            }
+            return detail
+        }
+
+        private static func ownerID(_ lifeos: LifeosStatus.Lifeos?) -> String? {
+            guard case .connected(let session) = lifeos else { return nil }
+            return session.ownerId
         }
     }
 }

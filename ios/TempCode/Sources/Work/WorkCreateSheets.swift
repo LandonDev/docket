@@ -57,7 +57,8 @@ struct NewWorkWorkspaceSheet: View {
     private var directory: SectorRead? {
         guard !hostId.isEmpty else { return nil }
         guard review.connected else { return .offline }
-        return loaded?.review == review ? loaded?.read : nil
+        guard let loaded, loaded.review == review else { return nil }
+        return JobSectorSelection.visibleRead(loaded.read, lifeos: loaded.review.status?.lifeos)
     }
     private var choices: [(key: String, name: String)] {
         switch directory {
@@ -82,7 +83,7 @@ struct NewWorkWorkspaceSheet: View {
 
     @State private var hostId = ""
     @State private var saving = false
-    @State private var error: String?
+    @State private var error: JobSectorSelection.CreateFailure?
 
     /// Only a host whose key may make one (`workspace.create`, operate).
     private var hosts: [EnvironmentClient] { model.registry.ordered.filter { $0.work.isOn && $0.work.may(.workspaceCreate) } }
@@ -112,10 +113,17 @@ struct NewWorkWorkspaceSheet: View {
                 } footer: {
                     // On the column's ground, never the system's footer band (`tcFooter`).
                     Group {
-                        if let note = JobSectorSelection.feedback(for: choice, read: directory, host: model.registry.client(hostId)?.hostState) {
-                            Text(note).textStep(.meta)
+                        switch JobSectorSelection.feedback(for: choice, read: directory, host: model.registry.client(hostId)?.hostState) {
+                        case .failedRead:
+                            FailedRead(words: "Couldn’t load sectors.", retry: { retry += 1 }, insets: nil)
+                        case .note(let words):
+                            Text(words).textStep(.meta)
+                        case nil:
+                            EmptyView()
                         }
-                        if let error, validChoice { Text(error).textStep(.meta, tint: Tint.destructiveText) }
+                        if let error, validChoice {
+                            Text(error.message(for: asked.status?.lifeos)).textStep(.meta, tint: Tint.destructiveText)
+                        }
                     }
                     .tcFooter()
                 }
@@ -166,8 +174,8 @@ struct NewWorkWorkspaceSheet: View {
             dismiss()
             navigator.open(.workspace(key: ProjectPairs.key(client.environment.id, workspace)))
         } catch {
-            guard submitted == review, submittedOperation == operation else { return }
-            self.error = ActionError.wrap(error).message
+            guard submitted.host == hostId, submittedOperation == operation else { return }
+            self.error = JobSectorSelection.CreateFailure(ActionError.wrap(error).message, lifeos: submitted.status?.lifeos)
             // The final read may have caught a change before the next status event.
             if selection.directory != nil { retry += 1 }
         }

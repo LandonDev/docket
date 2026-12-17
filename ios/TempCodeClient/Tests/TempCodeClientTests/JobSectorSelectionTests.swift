@@ -1,4 +1,5 @@
 import Testing
+import TempCodeContract
 @testable import TempCodeClient
 
 @Suite struct JobSectorSelectionTests {
@@ -67,16 +68,52 @@ import Testing
     @Test func feedbackSeparatesPendingReadFailureAndHostStatus() {
         let online = HostState(name: "Mac", link: .online)
         let feedback = JobSectorSelection.feedback
-        #expect(feedback(.none, nil, online) == "Loading sectors…")
-        #expect(feedback(.none, .offline, online) == "Couldn’t load sectors.")
-        #expect(feedback(.none, .denied, online) == "LifeOS sectors are unavailable.")
+        #expect(feedback(.none, nil, online) == .note("Loading sectors…"))
+        #expect(feedback(.none, .offline, online) == .failedRead)
+        #expect(feedback(.none, .denied, online) == .note("LifeOS sectors are unavailable."))
         #expect(feedback(.none, .ready(directory()), online) == nil)
         #expect(feedback(.sector("life"), .legacy, online) == nil)
-        #expect(feedback(.unavailable, .ready(directory()), online) == "Choose a sector or select None.")
+        #expect(feedback(.unavailable, .ready(directory()), online) == .note("Choose a sector or select None."))
         let links: [HostLink] = [.trying(first: false, retryAt: nil), .offline(since: nil, why: nil), .asleep, .refused]
         for link in links {
             let host = HostState(name: "Mac", link: link)
-            #expect(feedback(.none, .offline, host) == host.words().sentence)
+            #expect(feedback(.none, .offline, host) == .note(host.words().sentence))
         }
+    }
+
+    @Test func pendingStatusTakesPrecedenceOverAnApparentDenialButNotLegacy() {
+        let pending: [LifeosStatus.Lifeos?] = [nil, .connecting(.init())]
+        for state in pending {
+            let visible = JobSectorSelection.visibleRead(.denied, lifeos: state)
+            #expect(visible == nil)
+            #expect(JobSectorSelection.feedback(for: .none, read: visible, host: nil) == .note("Loading sectors…"))
+            #expect(JobSectorSelection.visibleRead(.legacy, lifeos: state) == .legacy)
+        }
+        #expect(JobSectorSelection.visibleRead(.denied, lifeos: .signedOut(.init())) == .denied)
+        let connected = LifeosStatus.Lifeos.connected(.init(ownerId: "first", since: 1))
+        #expect(JobSectorSelection.visibleRead(.denied, lifeos: connected) == .denied)
+        #expect(JobSectorSelection.visibleRead(.offline, lifeos: connected) == .offline)
+    }
+
+    @Test func retryDoesNotChangeTheDraftOrRebindAStaleKey() {
+        var draft = JobSectorSelection()
+        let original = directory()
+        draft.choose(.sector(key), in: .ready(original), host: host)
+        let online = HostState(name: "Mac", link: .online)
+        #expect(JobSectorSelection.feedback(for: .unavailable, read: .offline, host: online) == .failedRead)
+        #expect(draft.tag(in: nil, host: host) == .unavailable)
+        #expect(draft.tag(in: .ready(directory(owner: "second")), host: host) == .unavailable)
+        #expect(draft.directory == original)
+        #expect(draft.tag(in: .ready(original), host: host) == .sector(key))
+    }
+
+    @Test func creationErrorSurvivesStatusChangesWithoutLeakingAnotherOwnersResponse() {
+        let original = LifeosStatus.Lifeos.connected(.init(ownerId: "first", since: 1))
+        let failure = JobSectorSelection.CreateFailure("Garden already exists.", lifeos: original)
+        let safe = "Couldn’t confirm creation. Check Jobs first."
+        #expect(failure.message(for: nil) == safe)
+        #expect(failure.message(for: .connecting(.init())) == safe)
+        #expect(failure.message(for: .connected(.init(ownerId: "second", since: 2))) == safe)
+        #expect(failure.message(for: .connected(.init(ownerId: "first", since: 3))) == "Garden already exists.")
     }
 }

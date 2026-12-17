@@ -3996,10 +3996,15 @@ milestone 46 built, where it lives now:
 - **New Job** (a Work workspace): the "Jobs" heading's + opens a plain list sheet titled "New Job" (Name,
   Sector with its dot, Host when several have Work); the workspace opens
   when it lands. Under Sector, a muted `.meta` footer on the sheet ground
-  says “Loading sectors…” while the read runs, “Couldn’t load sectors.”
-  if it fails on a connected computer, or “LifeOS sectors are unavailable.”
-  for a denied read. A computer that cannot take work uses its own
-  `HostState.words().sentence`. A successful read needs no note.
+  says “Loading sectors…” while the read runs or LifeOS is connecting
+  or has yet to report its state. Older hosts still offer the built-in sectors.
+  A failed read on a connected computer shows “Couldn’t load sectors.”
+  with Try Again. The button only reloads sectors and keeps the typed name.
+  A denied read says “LifeOS sectors are unavailable.” A computer that
+  cannot take work uses its own `HostState.words().sentence`. A successful
+  read needs no note. A failed Create keeps its error through reconnects
+  without showing another account’s response. The sheet never resubmits
+  Create on its own.
   If a chosen sector no longer matches the host, account, session or
   directory revision, or has gone away, the picker shows “Unavailable”
   without the old label. Create stays off. Once choices return, “Choose
