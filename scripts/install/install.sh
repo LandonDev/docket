@@ -78,7 +78,7 @@ install_mac() {
   want=$(yml sha512 "$WORK/latest-mac.yml")
   version=$(yml version "$WORK/latest-mac.yml")
   case "$zip" in *.zip) ;; *) die "the newest release names no zip." ;; esac
-  say "Downloading Docket $version…"
+  say "Downloading Docket ${version}…"
   fetch -o "$WORK/app.zip" "$RELEASES/$zip" || die "the download failed."
   got=$(openssl dgst -sha512 -binary "$WORK/app.zip" | openssl base64 -A)
   [ "$got" = "$want" ] || die "the download does not match the release's checksum."
@@ -144,7 +144,7 @@ install_linux() {
   for tool in python3 make g++; do
     command -v "$tool" >/dev/null 2>&1 || die "it needs python3, make and g++ to build the terminal (on Debian or Ubuntu: sudo apt install build-essential python3), then run this again."
   done
-  say "Building the terminal for Electron $electron…"
+  say "Building the terminal for Electron ${electron}…"
   (cd "$LINUX_HOME/app.new" && "$BUN" x @electron/rebuild --version "$electron" --only node-pty --module-dir . >"$WORK/rebuild.log" 2>&1) || {
     tail -5 "$WORK/rebuild.log" >&2
     die "the terminal did not build."

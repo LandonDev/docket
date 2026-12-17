@@ -718,6 +718,7 @@ A computer with no Docket gets it, and opens on its setup link, in one step (pla
 
 - **The installers** (`scripts/install/`), release assets that `release-publish.sh` uploads with each release:
   - `install.sh`, a Mac or Linux: `curl -fsSL https://github.com/LandonDev/docket/releases/latest/download/install.sh | sh`.
+    Because macOS uses bash 3.2 for `/bin/sh`, we brace every expansion before a non-ASCII character (`shellNames.test.ts` checks this).
     On a Mac (Apple silicon) it takes the zip latest-mac.yml names, checks its sha512 against the feed, checks the app
     is signed by our Developer ID team (`codesign -R`; the copy on the release is stamped with the team by the
     publish, `@DOCKET_TEAM@`) and says Gatekeeper's verdict (releases are not notarized unless `--notarize`), and
