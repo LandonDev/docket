@@ -43,10 +43,11 @@ shared rename leaves the native name and settings alone.
 Use **Access links** on the Work job to review the exact pair and confirm a
 grant or removal. The job host owns the link. A linked repo takes its sectors
 from its jobs. Removing the last link restores its own sector settings. An
-unlinked repo can change its own sector on its settings computer. The picker
-in `SectorPicker.tsx` uses the six existing keys and LifeOS labels. Keep
-future directory creation separate from the explicit owner action. An
-unknown key stays intact.
+unlinked repo can change its own sector on its settings computer. `SectorPicker.tsx` lists active sectors from
+the [LifeOS directory](work-lifeos.md#sector-directory-v1). Creating a
+sector selects its key for review. Linking it takes a separate owner
+action. On older hosts the picker offers the six built-in keys. Keep an
+unknown key intact. A failed directory read offers Retry.
 
 Shared edits need a ready box and matching revisions. After setup, an online
 job owner can still revoke a link while the box is offline. On conflict the manager
@@ -162,8 +163,8 @@ The frame loads `catalogSync/entry.ts` through its existing feature switch.
 The client needs exactly one direct headless box with the current contract,
 `workspaceCatalog.v1` and an owner admin session. Both RPCs require admin.
 The box rejects model calls, MCP keys, peer sockets and relayed requests.
-Device and pending keys cannot read, watch or edit the layout, even if an
-older key also carries admin. The model picker still uses `catalog.get`.
+Keys marked `device`, `own` or `pending` cannot read, watch or edit the
+layout, even with `admin`. The model picker still uses `catalog.get`.
 
 `workspaceCatalog.get({watch:true})` returns the layout and subscribes this
 socket to `workspaceCatalog.changed` revision numbers. A newer number, a

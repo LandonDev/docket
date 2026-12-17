@@ -277,10 +277,9 @@ Read the file a task touches before changing that subject.
   posted in plain words as a thing happens), the reminders, host
   lines that never start a turn (src/main/server/threadNotes.ts,
   notesPrompts.ts). [docs/agents/thread-notes.md](docs/agents/thread-notes.md)
-- [ETAs](docs/agents/etas.md) — src/main/server/eta/ holds finishes up to 30s at task close, learns review/resume times and keeps Persistent allowance separate. Settings and scripts/eta-report.ts score runs. Activity store reads `eta.summaries` for the sidebar.
-- **[Away from computer](docs/agents/away-from-computer.md)** — each host
-  sets Work and Code separately. One Docket searches saved decisions via
-  `away.history` and skips routine recaps and the return toast.
+- [ETAs](docs/agents/etas.md) — src/main/server/eta/ holds finishes up to 30s, learns review and resume times and tracks Persistent separately. Score runs in Settings or scripts/eta-report.ts. Activity uses `eta.summaries`.
+- [Away](docs/agents/away-from-computer.md) per host and scope. One Docket uses
+  `away.history` on demand. A provider without `note_decision` keeps its report.
 - **Add-ons** — MCP servers every harness reaches through `app`, one copy
   on the box, grants in aliax-core; any thread sets one up (src/main/server/addons/).
   [docs/agents/add-ons.md](docs/agents/add-ons.md)
@@ -337,15 +336,13 @@ Read the file a task touches before changing that subject.
   stats worker; a thread's cost: no inherited fds (`spawnLowered`), quiet watches parked (`WATCH_PARK_MS`). [docs/agents/shape-that-scales.md](docs/agents/shape-that-scales.md)
 - **The iOS contract** — `bun run gen:swift` makes `ios/TempCodeContract` from zod; never edit Generated/.
   [docs/agents/ios-contract.md](docs/agents/ios-contract.md)
-- **The iOS client** — ios/TempCodeClient, ios/TempCode, docs/IOS-DESIGN.md, the master's board (`MasterBoard`), the look (the kit in Design/,
-  `gen:ios-tokens`, `gen:ios-icons`, the look guard), Work, Computers, phone links and simulator checks. [docs/agents/ios-client.md](docs/agents/ios-client.md)
+- [iOS](docs/agents/ios-client.md) — ios/TempCodeClient, ios/TempCode, docs/IOS-DESIGN.md,
+  MasterBoard, Design/, `gen:ios-tokens`, `gen:ios-icons`, look guard, Work, Computers,
+  `tempcode://` handoff links and simulator checks.
 - **The iPad** — the desk from 1,000 pt (`DeskSides`, Sources/Desk/), `TC_PAD` proofs. [docs/agents/ipad-layout.md](docs/agents/ipad-layout.md)
-- **Read and unread** — the host owns a thread's read mark
-  (`sessions.read_at`, `SessionMeta.readAt`; `session.markRead` and
-  `session.markUnread`). One Docket and iOS guard reads with `unreadVersion`. The host
-  saves Review later separately by event (`reviewPins.list`, `reviewPins.set`).
-  See also masters, the dot and the Dock badge.
-  [docs/agents/read-and-unread.md](docs/agents/read-and-unread.md)
+- [Read marks](docs/agents/read-and-unread.md) — One Docket and iOS send observed
+  `updatedAt` as `at` plus `unreadVersion` when present to `session.markRead`.
+  `session.markUnread` bumps the version. Review later uses `reviewPins.list` and `reviewPins.set`.
 - **Files and the editors on the phone** — a file's page (`FileReaderPage`, `Route.file`, `ReaderVerbs`), a deck's notes and
   filmstrip, its place kept (`ReaderPlaces`), renders in memory alone (`ReaderCache`), native Comments and Review Changes
   (`WorkComments`, `WorkReview`, `ReaderFrame`), Page Preview with Print (`PagePreviewSource`), the hosted editor on a `.tcdoc`
@@ -385,7 +382,7 @@ Read the file a task touches before changing that subject.
 - **Speed** — budgets D, H, G, L, P and Work’s B, `bun run perf`, soak, stamps, caches, sync hashes,
   `saveIndexRefresh`, rate pushes, board, /ui compression, database writes, `historyReadGate.ts`, reader pool.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
-- **One Docket** — [switch, routes, drafts, Overview, thread return](docs/agents/one-docket.md), [settings, catalog, box sync](docs/agents/one-docket-catalog.md), [Unify pilot](docs/agents/one-docket-pilot.md)
+- [One Docket](docs/agents/one-docket.md) defaults off. [Catalog setup and sync](docs/agents/one-docket-catalog.md) require a direct box owner connection. [Pilot](docs/agents/one-docket-pilot.md)
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.

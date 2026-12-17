@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -72,6 +73,7 @@ beforeEach(() => {
   ran.length = 0
 })
 afterEach(async () => {
+  vi.unstubAllEnvs()
   work.close()
   setLinkSource({ host: '', rows: () => [] })
   cancelMirrors()
@@ -143,7 +145,12 @@ describe('a code workspace kept on two hosts', () => {
   it('app_linked_workspaces lists each copy with its host, this host\'s first, and a start in this host\'s copy needs no other host', async () => {
     const { appStartThread } = await import('../../apptools')
     const job = await registry.createWorkspace(folder('Work/Unify'), 'Unify', { kind: 'work', sector: 'unify' })
-    const here = await registry.createWorkspace(folder('baseheroui'), 'baseheroui')
+    // A marked child needs a real default branch and a private worktree under HOME.
+    vi.stubEnv('HOME', root)
+    const path = folder('baseheroui')
+    execFileSync('git', ['-C', path, 'init', '-q', '-b', 'master'])
+    execFileSync('git', ['-C', path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'first'])
+    const here = await registry.createWorkspace(path, 'baseheroui')
     store.setWorkspaceLink(here.id, 'wl_us6SyCKUcKhm')
     // He linked the Mac's copy: the row names it, and the link id joins this host's copy to it.
     addLink(db, { workHost: HERE, workWorkspaceId: job.id, workName: 'Unify', workSector: 'unify', codeHost: 'env_mac', codeWorkspaceId: 'uHgmcVL81nS0', codeLinkId: 'wl_us6SyCKUcKhm', codeName: 'baseheroui' })
@@ -154,7 +161,8 @@ describe('a code workspace kept on two hosts', () => {
       ['env_mac', 'uHgmcVL81nS0']
     ])
     expect(listed[0]!.folder).toBe(here.path)
-    const started = (await appStartThread(registry, workThread, { threadType: 'chat', provider: 'claude', firstMessage: 'fix the form', workspaceId: here.id })) as { threadId: string }
+    const started = await appStartThread(registry, workThread, { threadType: 'chat', provider: 'claude', firstMessage: 'fix the form', workspaceId: here.id })
+    if (typeof started === 'string') throw new Error(started)
     expect(registry.get(started.threadId)).toMatchObject({ workspaceId: here.id, linkFrom: { host: HERE, workspaceId: job.id, by: 'thread' } })
   })
 })

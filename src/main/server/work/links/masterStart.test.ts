@@ -155,7 +155,7 @@ describe('a Work thread starts a master', () => {
       `refused: after names "${workThread.id}", which is not a thread of this batch on this host; name one app_list_threads lists. Nothing was started.`
     )
     const far = vi.fn()
-    setAppCrossHost({ startThread: far } as never)
+    setAppCrossHost({ place: () => ({ host: 'env_mac' }), startThread: far } as never)
     expect(await start(master.id, { master: false, workspaceId: code.id, environmentId: 'mac', after: first.id })).toBe(AFTER_HERE_ONLY)
     expect(far).not.toHaveBeenCalled()
   })
@@ -195,9 +195,12 @@ describe('a code thread starts a master', () => {
   it('a master on another host is refused, in its own words or across a link, and nothing is made', async () => {
     const { job, codeThread, workThread } = await setup()
     const before = registry.list().length
+    const far = vi.fn()
+    setAppCrossHost({ place: () => ({ host: 'env_mac' }), startThread: far } as never)
     expect(await start(codeThread.id, { environmentId: 'mac' })).toBe(MASTER_HERE_ONLY)
     expect(await start(workThread.id, { environmentId: 'mac' })).toBe(MASTER_HERE_ONLY)
     expect(await start(codeThread.id, { workspaceId: job.id, environmentId: 'mac' })).toBe(MASTER_HERE_ONLY)
+    expect(far).not.toHaveBeenCalled()
     expect(registry.list()).toHaveLength(before)
   })
 

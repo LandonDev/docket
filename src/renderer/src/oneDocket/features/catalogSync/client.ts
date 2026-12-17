@@ -173,6 +173,9 @@ export function syncClient() {
     })
     stop = () => {
       off()
+      // A Link can already point at a replacement socket. Only the socket
+      // that installed the watch may cancel it.
+      if ('transport' in next.link && next.link.transport !== next.session) return
       if (next.link.connected)
         void next.link
           .request('workspaceCatalog.get', { watch: false }, { retry: false })

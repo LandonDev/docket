@@ -64,6 +64,16 @@ it("joins the box master and Mac project through the frame's actual providers, t
     expect(transport.pendingMethods()).toEqual(["work.links.list"]);
     transport.requests[0].resolve({ links: [grant] });
   }
+  // The loader silently falls back on a missing entry or a rejected slot.
+  // Exercise the shipped glob, including the entries added after the pilot.
+  await waitFor(() => {
+    expect(result.current.catalogSync).toBeTruthy();
+    expect(result.current.results).toBeTruthy();
+    expect(Object.keys(result.current.slots).sort()).toEqual([
+      "awayHistory", "chatPicker", "favorites", "footer", "overview",
+      "pages", "returnControls", "search", "settings", "sidebar",
+    ]);
+  }, { timeout: 10000 });
   const catalog = () => result.current.catalog!.getSnapshot();
   await waitFor(() => expect(catalog().links).toMatchObject([{ id: grant.id, sourceHost: "box" }]));
   expect(result.current.catalogSnapshot).toBe(catalog());

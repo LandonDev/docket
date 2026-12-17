@@ -31,7 +31,7 @@ export function boxConnection(): Connection {
   if (
     status.transport === 'unauthorized' ||
     !hello.caps.includes('admin') ||
-    hello.caps.includes('device') ||
+    hello.caps.some((cap) => cap === 'device' || cap === 'own' || cap === 'pending') ||
     (!local && !hello.key?.id) ||
     (env.keyId && env.keyId !== hello.key?.id)
   )

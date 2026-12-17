@@ -2,15 +2,46 @@
 
 In Settings → General → Window, turn on **One Docket**. Turn it off there to return to the previous layout. Only the string `true` at `docket.oneDocket.enabled.v1` in this profile opts in. Missing, unreadable or malformed storage leaves the switch off. An import or render failure offers **Use previous layout**. If saving fails, the window can still turn the frame off.
 
+## Trial and rollback
+
+Keep the trial off by default on new and existing profiles. Turning it on
+loads the frame and reads the current lists. Only **Manage workspaces →
+Set up** imports the layout, even on an empty box. Turning it off stops
+the frame's watches and restores native navigation. The host keeps the
+catalog, read marks and saved results. Turning it back on reads the last
+confirmed layout. See [migration and access checks](one-docket-catalog.md#migration-and-access-checks).
+
+- A missing or incompatible catalog leaves the native lists available.
+  On reconnect, check the owner and revision again. Retry a lost reply
+  with the same operation ID. For a [linked task](workspace-links.md#one-docket-task-handoffs),
+  keep an uncertain start pending until the original host confirms it.
+  A workspace assignment grants no access. Outbox approvals still apply.
+- [Read marks](read-and-unread.md) use the update time the reader saw and
+  the host's `unreadVersion` when present. Hosts without `readAt` use local
+  marks. Preview and Review later leave the read mark alone.
+- [Phone links](ios-client.md) use `tempcode://` with native IDs. Recheck the
+  host, Work job and sector before opening a task. A result link needs
+  `reviewPins` and the exact available event. Older hosts can still open
+  thread links. Links carry no draft text, file paths or permissions.
+- Returning from [Away](away-from-computer.md) opens nothing. Older hosts
+  keep inline records. Providers without `note_decision` keep their report.
+  A supporting host keeps the thread's quiet setting until a send or queue
+  request updates it. Switching off changes it on the next such request.
+
 ## Workspace access
 
-The shared catalog requires a direct admin connection to the box for both `workspaceCatalog.get` and `workspaceCatalog.apply`. Device keys cannot read or change it, even with `own` or `admin`. The host and the settings client both enforce this rule.
+Only the box owner can read or edit the [shared catalog](one-docket-catalog.md#owner-reconnect-and-rollback) over a direct admin connection. A device key cannot do either, even with admin access.
 
 In workspace settings, choose **New sector** while adding a Work workspace or changing a standalone repo’s sector. Create saves the name in LifeOS and selects the new key for review. Only **Create and link** or **Link sector** grants access. Cancel leaves the sector in LifeOS. For a repo linked to jobs, manage access on those jobs. An existing job keeps its sector.
 
 Use **Manage sectors** to rename, move, archive or restore. The name and order come from LifeOS. These edits leave workspace names, drafts and project links alone. Archive blocks new links and filing. It keeps existing access and scheduled work. Restore puts the same key last.
 
 A lost reply offers **Retry edit** for the same request. A conflict keeps the draft for review against the latest list. After a link fails, retry the link. Older hosts still offer the six existing choices. See [directory v1](work-lifeos.md#sector-directory-v1).
+
+Sector rollout is separate. Before relying on file access checks for old
+mail, follow LifeOS `docs/SECTORS.md`. Audit each owner on a copy and run
+`internal.sectors.indexMailFiles` for that owner, passing the returned
+cursor until `done`. Only fixtures have exercised this step.
 
 ## Try the pilot
 
@@ -31,7 +62,7 @@ Open **Overview** in the top bar. It starts in Workspaces and remembers the last
 - **Inspector** shows details beside the list when there’s room. Use Info to inspect any row.
 - **Timeline** shows elapsed time as a solid bar and the forecast as stripes. A dot marks a finished thread. Scale changes the axis without filtering the list. When the axis crosses midnight, both ends show the date.
 
-All four use the same workspace, time range, search, sort and filter. Search matches words across titles, steps, workspace, project, model name or ID and computer. Counts cover all matches. Search and Review later list matching children directly. **Show more threads** adds another 100. Running, Unread, Waiting, Needs me, Finished and Review later can overlap. An unread result can also be finished and saved.
+All four use the same workspace, time range, search, sort and filter. Search matches words across titles, steps, workspace, project, model name or ID and computer. Counts cover all matches. Search and Review later list matching children directly. Overview starts with 100 matches. **Show more threads** adds another 100. Running, Unread, Waiting, Needs me, Finished and Review later can overlap. An unread result can also be finished and saved.
 
 Click a row or press Enter to open the full thread. Info or Space previews it without marking it read. A queued child shows its title, computer and status until its thread starts. In a preview, **Mark read** applies to the observed update. **Review later** saves an exact host event when a connected owner supplies one. A saved thread can have several results. The filter opens its newest available save. Each result in the preview opens its own event. Remove clears only that save. See [Read and unread](read-and-unread.md).
 
