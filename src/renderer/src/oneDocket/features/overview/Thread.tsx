@@ -39,11 +39,14 @@ export function attention({ row, state }: Item) {
   return ['waiting', 'failed', 'queued', 'stopped', 'paused'].includes(mark) ? mark : null
 }
 const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
-export function Timing({ item, now }: { item: Item; now: number }) {
+export function Timing({ item, now, grouped = false }: { item: Item; now: number; grouped?: boolean }) {
   const { row, host, state } = item
   const offline = !host || host.state === 'offline' || host.state === 'stale'
   const eta = liveForecast(item)
   const mark = attention(item)
+  if (grouped && item.group === 'Needs you' && item.held && mark === 'waiting') {
+    return <span className="ov-time">{detail(item)}</span>
+  }
   const status = offline
     ? 'Offline'
     : row.stalled
@@ -54,7 +57,7 @@ export function Timing({ item, now }: { item: Item; now: number }) {
   const noEstimate = !eta && !status && !mark && state === 'Running'
   const reason = row.status === 'error' ? row.latestStep || detail(item) : detail(item)
   return (
-    <span className="ov-time">
+    <span className="ov-time" data-held={item.held || undefined}>
       {mark && (
         <StatusMark
           state={mark}
@@ -157,7 +160,7 @@ export function Thread({
         )}
         {context && <span className="ov-context truncate">{context}</span>}
         {view === 'Timeline' && <Axis item={item} scale={scale} now={now} />}
-        <Timing item={item} now={now} />
+        <Timing item={item} now={now} grouped={grouped} />
         {grouped && liveForecast(item) && row.estimatedPercent != null && (
           <span className="ov-progress" aria-hidden>
             <span style={{ width: row.estimatedPercent + '%' }} />

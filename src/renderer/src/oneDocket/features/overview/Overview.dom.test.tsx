@@ -97,7 +97,7 @@ it.each(views)('keeps filters, preview, reads and live forecasts separate in %s'
   const { openThread, ports, save, interest, release, update } = setup()
   expect(screen.getByRole('combobox', { name: 'View' }).textContent).toContain(view)
   expect(row('Compile').textContent).toContain('62%')
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'astra office box' } })
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'astra' } })
   fireEvent.keyDown(row('Report'), { key: ' ' })
   const preview = screen.getByRole('complementary', { name: 'Thread preview' })
   expect(within(preview).getByText('Saved result')).toBeTruthy()
@@ -113,7 +113,7 @@ it.each(views)('keeps filters, preview, reads and live forecasts separate in %s'
   expect(row('Compile').textContent).toContain('73%')
   fireEvent.click(row('Compile'))
   expect(openThread).toHaveBeenCalledWith(run.ref, undefined)
-  expect(overviewPosition(ports)).toMatchObject({ view, index: 0, criteria: { filter: 'Running', query: 'astra office box' } })
+  expect(overviewPosition(ports)).toMatchObject({ view, index: 0, criteria: { filter: 'Running', query: 'astra' } })
   const before = release.mock.calls.length
   update([run, result], false)
   expect(release.mock.calls.length).toBe(before + 1)

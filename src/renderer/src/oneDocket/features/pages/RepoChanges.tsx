@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { ModalPanel } from "../../../chrome/Modal";
+import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Dialog } from "../../../components/ui/dialog";
 import { Bones } from "../../../components/bones";
 import { registry, useEnvironmentStatuses } from "../../../lib/connection";
@@ -33,6 +33,19 @@ export function checkoutFor(repo: CodeGroup, active?: Checkout) {
   }
 }
 
+function LoadingChanges() {
+  return (
+    <Bones label="Loading changes">
+      <div className="flex h-9 items-center px-3 text-[13px] font-medium">main</div>
+      {["index.ts", "components/Project.tsx", "README.md"].map(file => (
+        <div key={file} className="flex h-7 items-center gap-2 px-3 text-[13px]">
+          <span>{file}</span><span className="ms-auto text-xs">+12</span>
+        </div>
+      ))}
+    </Bones>
+  );
+}
+
 export function RepoChanges({ repo, checkout, close, beside }: {
   repo: CodeGroup; checkout?: Checkout; close(): void; beside: boolean;
 }) {
@@ -49,15 +62,16 @@ export function RepoChanges({ repo, checkout, close, beside }: {
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
       <ModalPanel title={"Changes in " + repo.label} className="h-[min(640px,85dvh)] max-w-[calc(100%-1rem)] sm:max-w-[480px]">
-        <div className="mt-3 flex min-h-0 flex-1 flex-col">
+        {/* The native panel supplies the other 12px of the title's 20px inset. */}
+        <ModalBody className="min-h-0 flex-1 gap-0 px-2">
           {canOpen ? (
-            <Suspense fallback={<Bones label="Loading changes"><div className="p-4">Changed files</div></Bones>}>
+            <Suspense fallback={<LoadingChanges />}>
               <ChangesPanel cwd={target.cwd} onOpenDiff={diff} />
             </Suspense>
           ) : (
-            <p role="status" className="px-5 text-[13px] text-muted-foreground">This repo is out of reach.</p>
+            <p role="status" className="px-3 text-[13px] text-muted-foreground">This repo is out of reach.</p>
           )}
-        </div>
+        </ModalBody>
       </ModalPanel>
     </Dialog>
   );

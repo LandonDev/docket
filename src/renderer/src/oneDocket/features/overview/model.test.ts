@@ -79,12 +79,15 @@ it('keeps saves by host and event, independent of the native unread rule', () =>
   )
   expect(seen.items[0]).toMatchObject({ unread: false, pins: [pins[1], pins[0]] })
 })
-it('searches the model label and id, actual host, command and project names', () => {
-  for (const query of ['SOL Studio Box', 'gpt-6.1-sol server', 'drafts testing school', 'research fonts']) {
+it('searches the model label and id, command and project names', () => {
+  for (const query of ['SOL', 'gpt-6.1-sol', 'drafts testing school', 'research fonts']) {
     const { selected, counts } = select(data.items, { ...initial, query }, now)
     expect(selected.map((i) => i.row)).toEqual([run])
     expect(counts.All).toBe(1)
   }
+})
+it.each(['Studio Box', 'server'])('does not find a thread by computer name or ID %s', query => {
+  expect(select(data.items, { ...initial, query }, now).selected).toEqual([])
 })
 it('keeps active work in a time range and leaves the input in provider order', () => {
   expect(select(data.items, { ...initial, minutes: 30 }, now + 3600000).selected).toHaveLength(3)
@@ -130,4 +133,16 @@ it('finds a send on the job home while its repo thread runs elsewhere', () => {
   const waiting = [{ sessionId: 'first', sector: 'school', state: 'held', environmentId: 'mac' }] as HostItem[]
   const data = dataset({ version: 1, revision: 1, hosts: [], rows: [run] }, identity, undefined, {}, 0, [], waiting)
   expect(data.items[0]).toMatchObject({ state: 'Needs you', held: 1 })
+})
+it('finds a sectorless send on a different computer only for a unique writer', () => {
+  const waiting = [{ sessionId: 'first', state: 'held', environmentId: 'home' }] as HostItem[]
+  const withRows = (...rows: ActivityRow[]) => dataset({ version: 1, revision: 1, hosts: [], rows }, identity, undefined, {}, 0, [], waiting)
+  expect(withRows(run).items[0]).toMatchObject({ state: 'Needs you', held: 1 })
+  const duplicate = { ...run, ref: { host: 'mac', sessionId: 'first' } }
+  expect(withRows(run, duplicate).items.every(i => !i.held)).toBe(true)
+})
+it('waits for a missing repo and counts a known sector while its copy loads', () => {
+  const workspace = { host: 'gone', workspaceId: 'unlisted' }
+  const rows = [activity('missing', { workspace }), activity('known', { workspace, scope: 'work', sector: 'school' })]
+  expect(dataset({ version: 1, revision: 1, hosts: [], rows }, identity, undefined, {}, 0).items.map(i => i.space.key)).toEqual(['job:school'])
 })

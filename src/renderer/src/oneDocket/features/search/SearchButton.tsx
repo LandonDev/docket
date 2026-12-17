@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { registry, useEnvironmentStatuses } from "../../../lib/connection";
 import { useProjects } from "../../../lib/tcserver/workspaces";
+import { useProject } from "../../../stores/project";
 import { searchScope } from "./scope";
 import { shortcutFor } from "../../../lib/settings";
 import { Search } from "../../../chrome/icons";
@@ -12,6 +13,15 @@ import { publishSearchFrame, type SearchFrame } from "../../../lib/search/bridge
 export function SearchButton({ ports }: { ports: FramePorts }) {
   const route = ports.getRoute();
   const projects = useProjects();
+  const selected = useProject(s => s.selectedProjectId);
+  const { identity, member } = ports;
+  const owner = member && identity.groupFor(member)?.copies.find(copy =>
+    copy.id === member.workspaceId && identity.wireHost(copy.environmentId) === identity.wireHost(member.host));
+  const project = owner && selected && projects.find(p => !p.archived && p.id === selected &&
+    p.workspaceId === owner.id && p.environmentId === owner.environmentId);
+  const location = owner
+    ? { environmentId: owner.environmentId, workspaceId: owner.id, projectId: project ? project.id : null }
+    : {};
   const statuses = useEnvironmentStatuses();
   const prior = useRef<{ stamp: string; catalog: SearchFrame["catalog"] } | null>(null);
   useLayoutEffect(() => {
@@ -19,11 +29,11 @@ export function SearchButton({ ports }: { ports: FramePorts }) {
       ? searchScope(ports.identity, projects, env => registry.holds(env) && statuses.get(env)?.transport === "open")
       : null;
     // A new frame action must not restart an in-flight search.
-    const stamp = JSON.stringify(scope);
+    const stamp = JSON.stringify([scope, location]);
     if (!prior.current || prior.current.stamp !== stamp) {
       prior.current = { stamp, catalog: scope && { getSnapshot: () => scope, subscribe: () => () => {} } };
     }
-    publishSearchFrame({ ...searchPorts(ports), catalog: prior.current.catalog });
+    publishSearchFrame({ ...searchPorts(ports), location, catalog: prior.current.catalog });
   });
   useLayoutEffect(
     () => () => {

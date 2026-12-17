@@ -95,8 +95,8 @@ export function Controls({
         <Input
           type="search"
           className="ov-search"
-          aria-label="Find a thread, model or host"
-          placeholder="Find a thread, model or host"
+          aria-label="Find a thread or model"
+          placeholder="Find a thread or model"
           value={query}
           onChange={(e) => edit({ query: e.target.value })}
         />

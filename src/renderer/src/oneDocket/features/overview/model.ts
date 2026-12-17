@@ -2,7 +2,7 @@ import { activityRoots, section as sidebarSection, finished, type Item as Activi
 import { modelLabel } from '../../../lib/threads/agents'
 import { threadKey } from '../../navigation/routes'
 import type { WorkspaceRef } from '../../ports'
-import type { WorkspaceIdentity, WorkspaceKey } from '../../identity'
+import { threadWorkspace, type WorkspaceIdentity, type WorkspaceKey } from '../../identity'
 import type { ProjectMeta } from '../../../lib/tcserver/types'
 import type { HostItem } from '../../../work/outbox/store'
 import { needsHim } from '@shared/work/outboxCount'
@@ -50,25 +50,28 @@ export function dataset(
     const row = tab.job ? tab.job.home ?? tab.job.copies[0] : tab.code[0].leader
     spaces.set(tab.key, { key: tab.key, name: tab.label, target: { host: row.environmentId, workspaceId: row.id } })
   }
-  function spaceOf(row: ActivityRow): Space {
+  function spaceOf(row: ActivityRow): Space | undefined {
+    const key = identity && threadWorkspace(identity, row)
+    if (identity && !key) return
     if (!row.workspace) return row.scope === 'work' ? { key: 'workChats', name: 'Work Chats' } : { key: 'chats', name: 'Chats' }
-    const owners = identity?.tabsFor(row.workspace) ?? []
-    const from = row.linkFrom && identity?.groupFor(row.linkFrom)
-    const tab = owners.find(t => t.job === from) ?? owners[0]
-    if (tab) return spaces.get(tab.key)!
-    // Activity can precede the workspace list during a reconnect.
+    if (key) return spaces.get(key)
+    // A caller without an identity snapshot has only native members.
     const { host, workspaceId } = row.workspace
     return { key: row.scope === 'work' ? `job:${host}:${workspaceId}` : `code:${host}:${workspaceId}`,
       name: workspaceId, target: row.workspace }
   }
   const labels = new Map(projects.map(p => [JSON.stringify([p.environmentId, p.workspaceId, p.id]), p.name]))
-  // A job's home may hold a send from a thread running elsewhere.
-  // A cross-host match needs both the project and an unambiguous thread.
+  // Older sends can lack a sector. Only follow the writer across
+  // computers when the session ID identifies a single thread.
   const writers = new Map<string, string | null>()
-  if (waiting.length) for (const row of activity.rows) {
-    const key = JSON.stringify([spaceOf(row).key, row.ref.sessionId])
-    const writer = threadKey(row.ref)
+  function remember(key: string, writer: string) {
     writers.set(key, !writers.has(key) || writers.get(key) === writer ? writer : null)
+  }
+  if (waiting.length) for (const row of activity.rows) {
+    const writer = threadKey(row.ref)
+    const project = spaceOf(row)?.key
+    remember(JSON.stringify([null, row.ref.sessionId]), writer)
+    if (project) remember(JSON.stringify([project, row.ref.sessionId]), writer)
   }
   const held = new Map<string, number>()
   for (const item of waiting) {
@@ -76,7 +79,7 @@ export function dataset(
     const host = identity?.wireHost(item.environmentId) ?? item.environmentId
     const job = item.workspaceId && identity?.groupFor({ host, workspaceId: item.workspaceId })
     const project = item.sector ? 'job:' + item.sector : job && job.kind === 'job' ? job.key : null
-    const key = (project && writers.get(JSON.stringify([project, item.sessionId]))) ?? threadKey({ host, sessionId: item.sessionId })
+    const key = writers.get(JSON.stringify([project, item.sessionId])) ?? threadKey({ host, sessionId: item.sessionId })
     held.set(key, (held.get(key) ?? 0) + 1)
   }
   const pins = new Map<string, Map<number, Pin>>()
@@ -87,12 +90,12 @@ export function dataset(
   }
   const hosts = new Map(activity.hosts.map((h) => [h.host, h]))
   const rows = held.size ? activity.rows.map(row => held.has(threadKey(row.ref)) ? { ...row, needsYou: true } : row) : activity.rows
-  const roots = activityRoots(undefined, { ...activity, rows }, results, seen, floor)
+  const roots = activityRoots(undefined, { ...activity, rows }, results, seen, floor, row => !!spaceOf(row))
 
   function build(source: ActivityItem, master?: Item): Item {
     const { row, unread, pending } = source
     const key = threadKey(row.ref)
-    const space = master?.space ?? spaceOf(row)
+    const space = master?.space ?? spaceOf(row)!
     spaces.set(space.key, space)
     const native = row.workspace && identity?.groupFor(row.workspace)
     const repo = native?.kind === 'code' && native.key !== space.key ? native.label : undefined
@@ -133,7 +136,7 @@ export function flatten(items: Item[], expanded?: Set<string>): Item[] {
 }
 
 function matches(item: Item, terms: string[]) {
-  const { row, host, space, repo, project, master } = item
+  const { row, space, repo, project, master } = item
   const text = [
     row.title,
     row.currentTask,
@@ -142,8 +145,6 @@ function matches(item: Item, terms: string[]) {
     space.name,
     repo,
     master,
-    host?.name,
-    row.ref.host,
     row.provider,
     row.model,
     modelLabel(row.provider, row.model),

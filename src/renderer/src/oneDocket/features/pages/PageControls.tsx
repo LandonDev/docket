@@ -70,7 +70,7 @@ export function PageControls({ model }: { model: ReturnType<typeof useDirectory>
   useLayoutEffect(() => () => showBeside(null), []);
   if (!here) return null;
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-1 max-[761px]:order-first">
       {shown && canShare && wide && <BesideFocus thread={thread} />}
       <Tip label={owned ? "Return to thread" : "Close page"}><Button
         variant="ghost"

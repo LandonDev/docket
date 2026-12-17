@@ -10,7 +10,7 @@ import { threadsToMarkRead } from "../../../lib/markRead";
 import { rightPanel, usePanelRoom, usePanelReach, useShownThread } from "../../../lib/rightPanel";
 import { useProject, visitWorkspace } from "../../../stores/project";
 import { shell } from "../../../stores/shell";
-import type { CodeKey, MemberRef, WorkspaceKey } from "../../identity";
+import { ownerTab, type CodeKey, type MemberRef, type WorkspaceKey } from "../../identity";
 import { consumeCoveredCommand } from "../../../lib/paneCover";
 import type { FramePorts } from "../../ports";
 import { directory, projectPages, type Group, type Item } from "./directory";
@@ -35,9 +35,7 @@ export function useDirectory(ports: FramePorts) {
     env => statuses.get(env)?.transport === "unauthorized");
   const jobs = inWorkspaceOrder(ports.workspaceOrder ?? [], available, choice => choice.key);
   function belongs(key: WorkspaceKey, ref: MemberRef, from?: MemberRef | null) {
-    const owners = identity.tabsFor(ref);
-    const source = from && identity.groupFor(from);
-    return (owners.find(tab => tab.job === source) ?? owners[0])?.key === key;
+    return ownerTab(identity, ref, from)?.key === key;
   }
   const session = route.kind === "thread" ? route.thread.sessionId : "";
   const room = usePanelRoom(session);

@@ -4,7 +4,7 @@ import { sameData, useKept } from "../lib/keptValue";
 import { Mail } from "../work/icons";
 import { useWorkHosts } from "../lib/workSwitch";
 import { openResult } from "../lib/search/open";
-import { useSearchCatalog } from "../lib/search/bridge";
+import { searchFrame, useSearchCatalog } from "../lib/search/bridge";
 import { checkoutPairs, permitted, projectResults, type SearchLocation, type WorkResult } from "../lib/search/scope";
 import { useWorkResults } from "../lib/search/useWorkResults";
 import { modOrCtrl } from "../lib/keys";
@@ -152,7 +152,7 @@ function readThreads(open: boolean, query: string) {
 }
 
 export function SearchView({
-  location,
+  location: providedLocation,
   open,
   cwd,
   initialQuery,
@@ -169,6 +169,9 @@ export function SearchView({
   onOpenProject,
   onOpenNote,
 }: Props) {
+  const frameLocation = searchFrame()?.location;
+  const grouped = !!frameLocation;
+  const location = providedLocation ?? frameLocation;
   const unified = !!location;
   const catalog = useSearchCatalog();
   const workHosts = useWorkHosts();
@@ -183,7 +186,8 @@ export function SearchView({
   /** Bumped by Retry: a new stamp, so the same words are asked again. */
   const [attempt, setAttempt] = useState(0);
 
-  const parsed = useMemo(() => parseSearchQuery(query, unified), [query, unified]);
+  const filterQuery = grouped ? setQueryToken(query, "host", null) : query;
+  const parsed = useMemo(() => parseSearchQuery(filterQuery, unified), [filterQuery, unified]);
   const text = parsed.text;
   const filtered = parsed.hosts !== null || parsed.types !== null || parsed.project !== null;
   const browsing = !text && filtered;
@@ -191,7 +195,7 @@ export function SearchView({
 
   const environments = useEnvironments();
   const statuses = useEnvironmentStatuses();
-  const multiHost = environments.length > 1;
+  const multiHost = !grouped && environments.length > 1;
   const matched = useMemo(
     () => hostsMatching(parsed.hosts, environments, IS_MAC),
     [environments, parsed.hosts],
@@ -201,11 +205,11 @@ export function SearchView({
   // Key the scope by effective permissions and owner, never by heartbeat.
   const access = unified ? JSON.stringify(matched.map(env => {
     const status = statuses.get(env.id);
-    return [env.id, env.keyId, env.credentialRef, status?.lastHello?.key?.id, status?.lastHello?.environmentId,
+    return [env.id, grouped && registry.holds(env.id), env.keyId, env.credentialRef, status?.lastHello?.key?.id, status?.lastHello?.environmentId,
       permitted(status), workHosts.has(env.id) && permitted(status, true)];
   })) : "";
-  const askedHosts = useMemo(() => unified ? matched.filter(env => permitted(statuses.get(env.id))) : matched,
-    [matched, unified, access]);
+  const askedHosts = useMemo(() => unified ? matched.filter(env => (!grouped || registry.holds(env.id)) && permitted(statuses.get(env.id))) : matched,
+    [matched, unified, grouped, access]);
   const workAccess = unified && open ? askedHosts.filter(env => workHosts.has(env.id) && permitted(statuses.get(env.id), true)).map(env => env.id).join("\n") : "";
   const work = useWorkResults(parsed, workAccess, access, workspaces, attempt);
   const currentHost = location?.environmentId ?? hostOfCwd(cwd);
@@ -587,7 +591,8 @@ export function SearchView({
   // What the hosts failed to search, said once: in the empty state when nothing matched, else as one red line
   // over the rows it keeps. Either way the timing foot leaves those hosts out.
   const emptyHere = !empty && !noHost && hits.length === 0 && (failed || noResults);
-  const missed = browsing ? null : emptyHere ? unsearchedLine(progress) : failedLine(progress);
+  const missing = browsing ? null : emptyHere ? unsearchedLine(progress) : failedLine(progress);
+  const missed = grouped && missing ? "Some results are unavailable." : missing;
   const canRetry = !browsing && failedLine(progress, emptyHere) !== null;
   const retry = () => {
     setAttempt((n) => n + 1);
@@ -646,9 +651,9 @@ export function SearchView({
           </InputGroup>
           <SearchFiltersMenu
             unified={unified}
-            query={query}
+            query={filterQuery}
             onQueryChange={setQuery}
-            environments={environments}
+            environments={grouped ? [] : environments}
             cwd={cwd}
             onClosed={focusField}
           />
@@ -672,7 +677,7 @@ export function SearchView({
           />
         ) : failed && hits.length === 0 ? (
           <EmptyState
-            title="No host answered"
+            title={grouped ? "Search unavailable" : "No host answered"}
             line={missed ?? undefined}
             action={canRetry ? { label: "Retry", onClick: retry } : undefined}
           />
@@ -687,7 +692,7 @@ export function SearchView({
           // Hits on their way: result rows from a sample until the first host answers.
           <Region key={unified ? stamp : undefined} loading={searching && hits.length === 0} label="Searching" bones={SampleResultRows}>
             {searching && hits.length === 0 ? null : missed ? (
-              <MissedLine words={missed} detail={failedDetail(progress)} onRetry={retry} />
+              <MissedLine words={missed} detail={grouped ? null : failedDetail(progress)} onRetry={retry} />
             ) : null}
             {searching && hits.length === 0 ? null : (
               <ResultList
@@ -704,7 +709,7 @@ export function SearchView({
         )}
       </div>
 
-      {unified && activeHit ? <ResultPreview hit={activeHit} computer={environments.find(env => env.id === activeHit.host)?.name} /> : null}
+      {unified && activeHit ? <ResultPreview hit={activeHit} computer={grouped ? undefined : environments.find(env => env.id === activeHit.host)?.name} /> : null}
       {multiHost && !empty && footRows.length > 0 ? <HostFooter progress={footRows} /> : null}
     </div>
   );
@@ -1005,9 +1010,11 @@ function ResultPreview({ hit, computer }: { hit: Result; computer?: string }) {
   const title = hit.kind === "work" ? hit.hit.title : "title" in hit ? hit.title : hit.name;
   const detail = hit.kind === "work" ? hit.hit.snippet || hit.hit.detail || hit.hit.chip?.excerpt :
     "preview" in hit ? plainSnippet(hit.preview) : "relative" in hit ? hit.relative : null;
+  const byline = computer ? (identity ? identity + " on " + computer : computer) : identity;
+  if (!byline && (!detail || detail === title)) return null;
   return (
     <section aria-label="Preview" className="shrink-0 border-t border-border px-3 py-2 text-[13px]">
-      {computer ? <p className="truncate text-xs text-muted-foreground">{identity ? identity + " on " + computer : computer}</p> : null}
+      {byline ? <p className="truncate text-xs text-muted-foreground">{byline}</p> : null}
       {detail && detail !== title ? <p className="line-clamp-2 break-words text-muted-foreground">{detail}</p> : null}
     </section>
   );

@@ -10,6 +10,7 @@ import { workspaceStore } from '../../../lib/tcserver/workspaces'
 import { project } from '../../../stores/project'
 import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from '../../../stores/workspace'
 import Frame from '../../frame/Frame'
+import { scope, sections } from '../sidebar/scope'
 import { dataset, initial, select } from './model'
 import { workspaceIdentity } from '../../identity'
 import type { WorkspaceMeta } from '../../../lib/tcserver/types'
@@ -65,6 +66,9 @@ it('shares batch priority with the sidebar and keeps global counts independent o
   const criteria = { ...initial, scope: data.spaces.find((s) => s.name === 'a')!.key }
   const { counts } = select(data.items, criteria, 20)
   expect(counts).toMatchObject({ All: 6, Running: 2, Waiting: 2, 'Needs you': 1, Unread: 1 })
+  const sidebar = scope('job:school', identity, activity, undefined, {}, 0)
+  for (const section of sections) expect(counts[section]).toBe(sidebar.groups.get(section)!.length)
+  expect([...sidebar.groups.values()].flat()).toHaveLength(counts.All)
   expect(data.spaces.map(s => s.key)).toEqual(['job:school'])
   expect(select(data.items, initial, 20).counts.Running).toBe(2)
   expect(select(data.items, { ...criteria, query: 'model-only-on-child' }, 20).selected.map((i) => i.row)).toEqual([child])
@@ -155,12 +159,15 @@ it('uses the registered frame slots and live result and activity stores for an a
     draft: vi.fn()
   }
   render(<Frame actions={actions} backRef={{ current: null }} park={vi.fn()} activityOpen={false} setActivityOpen={vi.fn()} />)
-  const sidebar = await screen.findByLabelText('Workspace activity', {}, { timeout: 5000 })
   await screen.findByRole('navigation', { name: 'Open chats' }, { timeout: 4000 })
-  await within(sidebar).findByText('Saved result')
+  const sidebar = await waitFor(() => {
+    const column = screen.getByLabelText('Workspace activity')
+    expect(within(column).getByText('Saved result')).toBeTruthy()
+    return column
+  }, { timeout: 5000 })
   const percent = await within(sidebar).findByText(/\d+%/)
   const estimate = percent.textContent!.match(/\d+%/)![0]
-  expect(screen.getByRole('button', { name: /Overview/ }).textContent).toMatch(/2 running1 unread/)
+  await waitFor(() => expect(screen.getByRole('button', { name: /Overview/ }).textContent).toMatch(/2 running1 unread/))
   fireEvent.click(screen.getByRole('button', { name: /Overview/ }))
   const overview = within(screen.getByRole('region', { name: 'Overview' }))
   await overview.findByLabelText('Running 2')

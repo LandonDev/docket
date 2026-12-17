@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Blocks, ChevronRight, Folder } from "../../../chrome/icons";
 import { Tip, TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
@@ -6,7 +6,7 @@ import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Dialog, DialogTrigger } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import type { FramePorts } from "../../ports";
-import { CodeSection } from "../combine";
+import { ProjectCode } from "./ProjectCode";
 import type { CodeKey, JobKey } from "../../identity";
 import { addedRoute } from "./project";
 import { RepoChanges } from "./RepoChanges";
@@ -36,9 +36,12 @@ export function Pages({ ports }: { ports: FramePorts }) {
   const groups = other ? [{ name: other.name, items: projectPages(other.tab) }, ...across] : model.groups;
   const stars = useFavorites(other ?? model.current);
   const job = (other ?? model.job)?.tab.job;
-  const code = job && ports.workspaceLinks && (!filter.trim() || "add code".includes(filter.trim().toLowerCase()));
+  const showAdd = "add code".includes(filter.trim().toLowerCase());
   const visible = groups.map((group) => ({ ...group, items: group.items.filter((item) => matches(item, filter)) }));
   const first = visible.flatMap((group) => group.items)[0];
+  const repos = job && ports.workspaceLinks ? visible[0]?.items.filter(item => item.repo) ?? [] : [];
+  const code = job && ports.workspaceLinks && (showAdd || repos.length > 0);
+  if (code) visible[0].items = visible[0].items.filter(item => !item.repo);
   const jobs = other
     ? []
     : model.jobs.filter(
@@ -112,38 +115,42 @@ export function Pages({ ports }: { ports: FramePorts }) {
               </Button>
             )}
             {visible.map(
-              (group, index) =>
-                group.items.length > 0 && (
-                  <section key={index} className="shrink-0">
-                    <TruncateTip text={group.name}><h3 className="mb-1 truncate px-1 text-xs font-medium text-muted-foreground">
-                      {group.name}
-                    </h3></TruncateTip>
-                    <div className="page-items grid grid-cols-2 gap-x-2 gap-y-0.5">
-                      {group.items.map((item) => (
-                        <div key={item.id} className="flex min-w-0 items-center rounded-md has-aria-current:bg-foreground/7">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={"Open " + item.label}
-                            aria-current={selected(item, model.route) || undefined}
-                            className="h-7 min-w-0 flex-1 justify-start gap-2 px-1 font-normal"
-                            onClick={() => visit(item)}
-                          >
-                            <item.icon className="text-muted-foreground" />
-                            <span className="truncate">{item.label}</span>
-                          </Button>
-                          {item.favorite && <FavoriteStar stars={stars} id={item.favorite} label={item.label} />}
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                ),
-            )}
-            {code && job && (
-              <CodeSection model={ports.workspaceLinks} jobKey={job.key} onAdded={(project, repo) => {
-                setOpen(false);
-                setAdded({ project, repo });
-              }} />
+              (group, index) => (
+                <Fragment key={index}>
+                  {group.items.length > 0 && (
+                    <section className="shrink-0">
+                      <TruncateTip text={group.name}><h3 className="mb-1 truncate px-1 text-xs font-medium text-muted-foreground">
+                        {group.name}
+                      </h3></TruncateTip>
+                      <div className="page-items grid grid-cols-2 gap-x-2 gap-y-0.5">
+                        {group.items.map((item) => (
+                          <div key={item.id} className="flex min-w-0 items-center rounded-md has-aria-current:bg-foreground/7">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-label={"Open " + item.label}
+                              aria-current={selected(item, model.route) || undefined}
+                              className="h-7 min-w-0 flex-1 justify-start gap-2 px-1 font-normal"
+                              onClick={() => visit(item)}
+                            >
+                              <item.icon className="text-muted-foreground" />
+                              <span className="truncate">{item.label}</span>
+                            </Button>
+                            {item.favorite && <FavoriteStar stars={stars} id={item.favorite} label={item.label} />}
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {index === 0 && code && job && ports.workspaceLinks && (
+                    <ProjectCode model={ports.workspaceLinks} job={job} items={repos} stars={stars} visit={visit}
+                      showAdd={showAdd} onAdded={(project, repo) => {
+                        setOpen(false);
+                        setAdded({ project, repo });
+                      }} />
+                  )}
+                </Fragment>
+              ),
             )}
             {jobs.length > 0 && (
               <section className="shrink-0">

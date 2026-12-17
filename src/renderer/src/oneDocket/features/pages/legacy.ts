@@ -1,5 +1,4 @@
 import { parseWorkspaceLayout, type WorkspaceLayout } from "@shared/workspaceLayout";
-import type { EnvLink } from "../../../lib/connection/link";
 
 // The old cache held a whole snapshot, including read-only copies. Keep
 // only page choices, with their original clocks, until the local host can
@@ -20,23 +19,8 @@ export function readStars(): WorkspaceLayout | undefined {
 }
 
 let legacy = readStars();
-export function carryStars(link: EnvLink) {
-  if (!legacy || link.environmentId !== "local") return;
-  let active = true;
-  async function transfer() {
-    if (!legacy || !active) return;
-    try {
-      const answer = await link.request<{ follow: boolean }>("workspaceLayout.get", {});
-      if (!active || !legacy) return;
-      if (answer.follow === false) {
-        await link.request("workspaceLayout.set", { workspaceLayout: legacy });
-      }
-      legacy = undefined;
-    } catch {
-      // Offline. Retry on this window's next connection.
-    }
-  }
-  const off = link.onOpen(() => void transfer());
-  if (link.connected) void transfer();
-  return () => { active = false; off(); };
+export function takeStars() {
+  const stars = legacy;
+  legacy = undefined;
+  return stars;
 }

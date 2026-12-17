@@ -9,3 +9,7 @@ The Pages slot starts the shared layout store. Changes in a project uses a separ
 Beside thread reuses the mounted pane under the Work view. It needs one matching leaf and at least 866 pixels of pane space. A smaller window keeps one view at a time. Switching pages, closing the thread or covering the pane releases focus.
 
 Overview joins held Outbox rows by project and session. A result keeps its native thread reference for opening and its row position for Back. Search groups checkouts by workspace key and groups code projects by their link within that workspace.
+
+The Code section follows the job pages. Each repo has one row for Changes, its star and, with write access, Remove. The layout store merges old stars with the host’s record on its first answer. Pin controls stay disabled until the host confirms write access.
+
+Overview and Activity use `threadWorkspace` to assign a thread to one tab. For a send without a job, Overview follows the session ID across computers only when the ID has one owner. Search publishes the current checkout through `SearchFrame.location`. The shared search view uses that location to search Work and code together and leaves out the computer controls. Classic search has no frame.

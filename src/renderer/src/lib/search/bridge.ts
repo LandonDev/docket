@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
 import type { ViewPlace } from "../placeVisits";
-import type { NativeTarget, SearchCatalog } from "./scope";
+import type { NativeTarget, SearchCatalog, SearchLocation } from "./scope";
 
 export interface SearchFrame {
+  location?: SearchLocation;
   catalog: { getSnapshot(): unknown; subscribe(notify: () => void): () => void } | null;
   openThread(ref: { sessionId: string; host: string }, anchor?: number): void;
   navigate(route: { version: 1; kind: "workspace"; target: NativeTarget } |

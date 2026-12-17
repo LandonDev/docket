@@ -17,9 +17,11 @@ export function createWorkspaceLayoutStore() {
   }
   let record: WorkspaceLayout = {};
   let follow = false;
+  let confirmed = false;
+  let seed: WorkspaceLayout | undefined;
   let identityReady = false;
   let moves: KeyMoves = new Map();
-  let { view, entries } = snapshot(record, moves, follow);
+  let { view, entries } = snapshot(record, moves, true);
   const listeners = new Set<() => void>();
   let send: (() => void) | undefined;
 
@@ -27,7 +29,7 @@ export function createWorkspaceLayoutStore() {
     if (next === record && follow === following && !remap) return;
     record = next;
     follow = following;
-    ({ view, entries } = snapshot(record, moves, follow));
+    ({ view, entries } = snapshot(record, moves, !confirmed || follow));
     for (const listener of listeners) listener();
   }
 
@@ -64,6 +66,7 @@ export function createWorkspaceLayoutStore() {
       generation++;
       ready = false;
       firstRecord = true;
+      seed = undefined;
       update({}, true);
     }
     function take(answer: Answer) {
@@ -72,11 +75,15 @@ export function createWorkspaceLayoutStore() {
       // The cache is read-only until confirmation. Recompute from the
       // host's current copy before publishing any recovered choices.
       const replace = answer.follow || follow;
-      const merged = replace ? incoming : mergeWorkspaceLayout(record, incoming);
+      const current = replace ? incoming : mergeWorkspaceLayout(record, incoming);
+      // Import only on the first writable answer. A follower drops the seed.
+      const merged = seed && !answer.follow ? mergeWorkspaceLayout(current, seed) : current;
+      seed = undefined;
+      confirmed = true;
       const next = (firstRecord || replace) && identityReady ? reconcileLinks(merged, moves, stamp) : merged;
+      update(next, answer.follow, firstRecord);
       firstRecord = false;
-      update(next, answer.follow);
-      return next !== merged;
+      return next !== current;
     }
     send = () => {
       if (!ready || follow || !link.connected) return;
@@ -124,6 +131,9 @@ export function createWorkspaceLayoutStore() {
 
   return {
     start,
+    seed(stars: WorkspaceLayout) {
+      if (!confirmed) seed = stars;
+    },
     getSnapshot: () => view,
     subscribe(listener: () => void) {
       listeners.add(listener);

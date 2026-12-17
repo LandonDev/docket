@@ -253,7 +253,10 @@
 }
 @container results (min-width: 650px) {
   .ov[data-view='Inspector'] :is(.ov-row, .ov-inspector-head) {
-    grid-template-columns: 14% minmax(0, 1fr) 20% 22%;
+    grid-template-columns: 14% minmax(0, 1fr) 20% max(22%, 205px);
+  }
+  .ov[data-view='Inspector'] .ov-time[data-held] [data-slot='status-detail'] {
+    white-space: nowrap;
   }
   .ov[data-view='Inspector'] .ov-row {
     align-items: center;

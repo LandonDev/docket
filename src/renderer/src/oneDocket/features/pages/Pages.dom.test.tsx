@@ -342,14 +342,35 @@ it("mixes job pages and repo changes and only writes stars under the project", a
   api.workspaceLinks = { identity: api.identity, links, state: () => "ready", add: vi.fn(), remove: vi.fn(), retry: vi.fn() };
   render(<><Favorites ports={api} /><Pages ports={api} /></>);
   await show();
-  expect(button("Open Changes in Code")).toBeTruthy();
+  const changes = button("Open Changes in Code");
+  expect(changes.closest("li")?.contains(button("Remove Code"))).toBe(true);
+  const section = changes.closest("section")!;
+  expect(section.getAttribute("aria-label")).toBe("Code");
+  expect(section.previousElementSibling?.querySelector("h3")?.textContent).toBe(job.name);
+  expect(section.nextElementSibling?.querySelector("h3")?.textContent).toBe("Across Work");
+  expect(screen.queryByText("Code", { selector: "li span" })).toBeNull();
   expect(button("Open Mail")).toBeTruthy();
   expect(button("Add code…")).toBeTruthy();
+  expect(button("Pin Changes in Code").hasAttribute("disabled")).toBe(true);
+  const stop = workspaceLayout.start({
+    connected: true, onOpen: () => () => {}, onPush: () => () => {},
+    request: async () => ({ workspaceLayout: {}, follow: false }),
+  } as never);
+  await waitFor(() => expect(button("Pin Changes in Code").hasAttribute("disabled")).toBe(false));
   fireEvent.click(button("Pin Changes in Code"));
   expect(workspaceLayout.getSnapshot().favorites(workspaceKey)).toContain("changes:code:box:repo");
   expect(workspaceLayout.getSnapshot().favorites("code:box:repo")).toEqual([]);
   fireEvent.click(button("Unpin Changes in Code"));
   expect(workspaceLayout.getSnapshot().favorites(workspaceKey)).not.toContain("changes:code:box:repo");
+  stop();
+  fireEvent.click(button("Remove Code"));
+  expect(await screen.findByText("Remove Code from Operations?")).toBeTruthy();
+  fireEvent.click(button("Remove"));
+  await waitFor(() => expect(api.workspaceLinks?.remove).toHaveBeenCalledOnce());
+  fireEvent.change(screen.getByLabelText("Find a page"), { target: { value: "Changes" } });
+  expect(screen.getAllByLabelText("Open Changes in Code")).toHaveLength(1);
+  fireEvent.click(button("Open Changes in Code"));
+  expect(await screen.findByRole("dialog", { name: "Changes in Code" })).toBeTruthy();
 });
 
 it("uses the Code section to add a repo and enter the folded tab", async () => {

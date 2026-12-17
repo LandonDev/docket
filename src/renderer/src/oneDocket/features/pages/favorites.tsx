@@ -10,7 +10,7 @@ import { selected } from "./directory";
 import { useDirectory } from "./useDirectory";
 import { RepoChanges } from "./RepoChanges";
 // Capture the previous window's stars before the store clears its cache.
-import { carryStars } from "./legacy";
+import { takeStars } from "./legacy";
 import { workspaceLayout } from "../layout";
 
 type Choice = ReturnType<typeof useDirectory>["current"];
@@ -24,9 +24,9 @@ export function usePageLayout({ identity }: FramePorts) {
       stop?.();
       stop = undefined;
       if (event === "removed") return;
-      const close = workspaceLayout.start(link);
-      const release = carryStars(link);
-      stop = () => { release?.(); close(); };
+      const stars = link.environmentId === "local" && takeStars();
+      if (stars) workspaceLayout.seed(stars);
+      stop = workspaceLayout.start(link);
     });
     return () => { unsubscribe(); stop?.(); };
   }, []);
