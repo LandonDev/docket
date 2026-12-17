@@ -128,4 +128,20 @@ describe("the Computers page's stage", () => {
     expect(stageOf(rows, { pick: "mini", kept: "c", remembered: null, opened: false })).toBe("mini");
     expect(stageOf(rows, { pick: null, kept: "c", remembered: "mini", opened: false })).toBe("c");
   });
+
+  it("gives an empty stage to his remembered computer whose row came after the view settled, never to a session", () => {
+    const rows = [
+      { key: "mac", asking: false, lastCallAt: null },
+      { key: "vm", asking: false, lastCallAt: null },
+      { key: "s", asking: false, lastCallAt: 4 },
+    ];
+    // the VM's state came late: it is still his remembered pick
+    expect(stageOf(rows, { pick: null, kept: null, remembered: "vm", opened: false, late: true })).toBe("vm");
+    // not yet listed: the stage waits, empty
+    expect(stageOf(rows.slice(0, 1), { pick: null, kept: null, remembered: "vm", opened: false, late: true })).toBeNull();
+    // a remembered session that acts again never comes to the stage by itself
+    expect(stageOf(rows, { pick: null, kept: null, remembered: "s", opened: false, late: true })).toBeNull();
+    // once the stage held something, or he stopped watching, nothing comes
+    expect(stageOf(rows, { pick: null, kept: null, remembered: "vm", opened: false, late: false })).toBeNull();
+  });
 });

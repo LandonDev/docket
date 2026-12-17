@@ -5,7 +5,9 @@
 import type { ReactNode } from "react";
 import { screenRows, tileKey, type ComputerTile, type ScreenGroup } from "../lib/computers";
 import { screenTile } from "../lib/screens";
-import { stoppedPlate, type ComputersPageProps, type Place } from "./ComputersView";
+import { lostPlate, screenAwayPlate, stoppedPlate, type ComputersPageProps, type Place } from "./ComputersView";
+import { SCREEN_LOCKED } from "../lib/screens";
+import { hostState, type HostLink } from "@shared/hostState";
 import { drawnPixelated, fitStage, type PictureKind } from "../lib/stageLayout";
 import { VM_STILL, tile } from "./threads/computer/FullWindow.fixtures";
 import { PIXELATED, Viewport, ViewportLine, pictureClass, type PlateProps } from "./threads/computer/Viewport";
@@ -155,3 +157,27 @@ export const barStates: { name: string; props: ComputersPageProps }[] = [
   { name: "A Mac's window on the stage: Stop alone, in its own shape", props: { tiles: [{ ...mac, entry: { ...mac.entry, row: { ...mac.entry.row, lastCallAt: 40 } } }], onOpenSession: noop, pictureOf } },
   { name: "Nothing driven: the header says the page's name", props: { tiles: [], onOpenSession: noop } },
 ];
+
+/** Mac mini's state, for its faces: `hostState`'s fold with the link given. */
+const miniIn = (link: HostLink) => ({ ...hostState({ id: "env_mini", name: "Mac mini" }), link });
+const nineFourteen = new Date(2026, 11, 17, 9, 14).getTime();
+const refusedFace = (refused: "unsupported" | "permission" | "off"): PlateProps =>
+  stoppedPlate({ status: "ended", reason: "refused", refused }, null, noop, { name: "Mac mini", onUpdates: noop });
+const lost = lostPlate("Mac mini", 1);
+
+/**
+ * Every face a whole screen's stage has (docs/DESIGN.md "The faces"; the plan's table, a row each), made by the page's
+ * own rules, for `#ScreenFaces`. Up and In use are the live picture; the Windows VM's faces are `barStates` and `#ComputersVm`.
+ */
+export const screenFaces: { name: string; plate: PlateProps }[] = [
+  { name: "Offline", plate: screenAwayPlate(miniIn({ is: "offline", since: nineFourteen }), nineFourteen + 3_600_000)! },
+  { name: "Asleep", plate: screenAwayPlate(miniIn({ is: "asleep" }))! },
+  { name: "Its key refused", plate: screenAwayPlate(miniIn({ is: "refused" }))! },
+  { name: "Locked", plate: { title: SCREEN_LOCKED } },
+  { name: "Its link dropped", plate: { title: lost.title, detail: lost.detail, spin: lost.spin } },
+  { name: "An old Docket there", plate: refusedFace("unsupported") },
+  { name: "No Screen Recording grant", plate: refusedFace("permission") },
+  { name: "Its watch switch off", plate: refusedFace("off") },
+  { name: "Stopped there", plate: stoppedPlate({ status: "ended", reason: "closed" }, null, noop, { name: "Mac mini" }) },
+];
+

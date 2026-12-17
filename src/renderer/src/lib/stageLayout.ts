@@ -112,18 +112,25 @@ export interface StageChoice {
   remembered: string | null;
   /** the view is opening: only then does anything come to the stage by itself */
   opened: boolean;
+  /**
+   * the stage has stayed empty since the view opened and he has not stopped watching: his remembered computer whose
+   * row came after the view settled (the Windows VM's state, a host's facts) still takes it
+   */
+  late?: boolean;
 }
 
 /**
  * Which row has the stage: his press this visit; else the one kept from before; else, as the view opens, a session
  * whose card waits, then his remembered pick while it is still listed, then the session that acted last; else none.
- * Nothing moves to the stage by itself while he watches: once open, a stage whose row went is empty.
+ * Nothing moves to the stage by itself while he watches: once open, a stage whose row went is empty. The one exception
+ * is his own: a remembered computer (never a session) whose row arrives late takes a stage that has been empty since
+ * the view opened (`late`).
  */
 export function stageOf(rows: readonly StageCandidate[], choice: StageChoice): string | null {
   const listed = (key: string | null): key is string => !!key && rows.some((r) => r.key === key);
   if (listed(choice.pick)) return choice.pick;
   if (listed(choice.kept)) return choice.kept;
-  if (!choice.opened) return null;
+  if (!choice.opened) return choice.late && rows.some((r) => r.key === choice.remembered && r.lastCallAt === null) ? choice.remembered : null;
   const asking = rows.find((r) => r.asking);
   if (asking) return asking.key;
   if (listed(choice.remembered)) return choice.remembered;

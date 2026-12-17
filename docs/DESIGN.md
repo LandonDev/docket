@@ -1707,7 +1707,10 @@ place, opened by a key many times a day: no motion on open or close.
   remembered pick while it is still listed (`docket.computers.stage`, per
   window), then the thing that acted last; else none, and the stage is one
   `Empty`, "Pick a computer", no line. Nothing moves to the stage by itself
-  while he watches: a stage whose row went asks for a pick. A pick is at
+  while he watches: a stage whose row went asks for a pick. His remembered
+  computer whose row comes after the view settled (the Windows VM's state
+  arrives late) still takes a stage that has stayed empty since the view
+  opened, until he presses Stop watching. A pick is at
   once, with no motion; the computer he left stops streaming (a whole
   screen at once), and a drive held on it is handed back.
 - **The picture** is the Computer section's viewport with no cap of its
@@ -1724,9 +1727,15 @@ place, opened by a key many times a day: no motion on open or close.
   where it has one), over the last picture washed back (`Plate`,
   Viewport.tsx), or over the bare box where there is no picture to keep.
   A Mac's or a PC's whole screen at its lock screen: "Locked", on the bare box, with
-  no stream asked. One the computer would not show says why and what to do there,
-  no press ("Screen Recording is off on Mac mini", "Turn it on for Docket in
-  System Settings there"; `screenRefusedWords`). A PC's secure desktop that is not its lock (a UAC prompt,
+  no stream asked. Offline: "Offline", "Since 9:14 AM" where known; asleep:
+  "Asleep"; its key refused: "Mac mini no longer lets this computer in"; each
+  on the bare box, read from the computer's one state, with no stream asked,
+  no press and no Take over in the bar. One the computer would not show says
+  why and what to do there ("Screen Recording is off on Mac mini", "Turn it on
+  for Docket in System Settings there"; `screenRefusedWords`), with no press
+  but for an old Docket there: "Mac mini can't show its screen", "Update
+  Docket there", and Open Updates. A screen stopped there (his Stop on its
+  sign): "The picture stopped", with Retry. A PC's secure desktop that is not its lock (a UAC prompt,
   Ctrl+Alt+Del) comes in the picture itself: the service's plate, the last
   picture dimmed with a padlock. Asleep: the desk the VM slept on, "Asleep", "Since 1:14 PM". Waking:
   "Waking the Windows VM", "6 s of about 13", counted against the keeper's
@@ -1753,8 +1762,10 @@ place, opened by a key many times a day: no motion on open or close.
   working mark). Its picture is the VM's own under its name, whichever
   thread holds it, so the tile stays one element as the holder changes and
   as it sleeps and wakes. On the stage a VM asleep or going to sleep wakes
-  by itself, unless his own Sleep put it there: then it waits for Wake in
-  the bar. A key that may not wake it asks no wake and sees it asleep; past
+  by itself only when his press on its row put it there this visit, and not
+  after his own Sleep; on the stage as his remembered pick it waits,
+  "Asleep", "Since 1:14 PM", with Wake in the bar, and a press on its row
+  wakes it. A key that may not wake it asks no wake and sees it asleep; past
   the link's grace no wake is asked, and a failed wake's Retry is held. Off the stage it waits for his press on its row. Take over on a VM that is not awake wakes it and then takes over:
   one press. It has no Pop out or Full screen until it has a picture.
 - **Nothing in the list** (one Mac, no box, nothing driven; or `/ui` with

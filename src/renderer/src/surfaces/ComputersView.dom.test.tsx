@@ -6,14 +6,15 @@ import { closeFullWindow, fullWindowTarget, toggleFullScreen } from "../lib/full
 import { closePopOut, popOutTarget, requestStage } from "../lib/popOut";
 import { registry } from "../lib/connection/registry";
 import { degradedNow } from "../lib/connection/degraded";
-import { awayWords, ComputersPage, computersState, ComputersView, LOST_TRIES, lostPlate, PICK_A_COMPUTER, pictureFrame, RestingVmPicture, Stage, tileLine } from "./ComputersView";
+import { awayWords, ComputersPage, PICTURE_STOPPED, screenAwayPlate, computersState, ComputersView, LOST_TRIES, lostPlate, PICK_A_COMPUTER, pictureFrame, RestingVmPicture, Stage, tileLine } from "./ComputersView";
 import fixtures from "./ComputersView.fixtures";
 import type { BarReading } from "./threads/computer/ComputerBar";
 import { tile } from "./threads/computer/FullWindow.fixtures";
 import { restingVmTiles } from "../lib/winvmWake";
 import { pickScreen, resetScreens, screenRowKey, screenTile, screensStore } from "../lib/screens";
 import { tileKey } from "../lib/computers";
-import { hostState, type HostState } from "@shared/hostState";
+import { hostState, type HostLink, type HostState } from "@shared/hostState";
+import { shellStore } from "../stores/shell";
 
 const h = vi.hoisted(() => ({
   tiles: [] as ComputerTile[],
@@ -34,7 +35,7 @@ const lock = vi.hoisted(() => ({ locked: false }));
 vi.mock("../lib/screens", async (original) => ({ ...(await original<typeof import("../lib/screens")>()), useScreenLocked: (env: string) => !!env && lock.locked }));
 vi.mock("../lib/computerTiles", async (original) => ({ ...(await original<typeof import("../lib/computerTiles")>()), useComputers: () => h.tiles }));
 vi.mock("../lib/screenMachines", async (original) => ({ ...(await original<typeof import("../lib/screenMachines")>()), useScreenMachines: () => h.machines }));
-vi.mock("../lib/hostState", async (original) => ({ ...(await original<typeof import("../lib/hostState")>()), useHostStates: () => h.hosts }));
+vi.mock("../lib/hostState", async (original) => ({ ...(await original<typeof import("../lib/hostState")>()), useHostStates: () => h.hosts, useHostState: (id: string | null | undefined) => h.hosts.find((x) => x.id === id) ?? null }));
 vi.mock("../lib/computerSessions", async (original) => ({ ...(await original<typeof import("../lib/computerSessions")>()), previewContext: () => ({ desktop: h.desktop, localId: null }) }));
 vi.mock("./threads/computer/Viewport", async (original) => {
   const actual = await original<typeof import("./threads/computer/Viewport")>();
@@ -492,12 +493,22 @@ describe("the Windows VM in every state", () => {
     return { calls, reopen: () => opened?.() };
   }
 
-  it("is a tile while it sleeps, and the stage wakes it by itself with one waiting line: no Wake in the header", async () => {
+  it("as his remembered pick it waits asleep, since when, with Wake in the bar; his press on its row wakes it with one waiting line and no Wake", async () => {
     const { workSwitch } = await import("../lib/workSwitch");
     vi.spyOn(workSwitch, "hosts").mockReturnValue(new Set(["box"]));
-    const box = host(() => state("asleep"));
+    const since = new Date(2026, 10, 24, 13, 14).getTime();
+    const box = host(() => ({ ...state("asleep"), since }));
+    vi.spyOn(Date, "now").mockReturnValue(since + 60_000);
     render(view());
     const tile = await screen.findByRole("article", { name: "Windows VM" });
+    await act(async () => {});
+    // a remembered pick never wakes it: the box's minutes are his to spend
+    expect(box.calls).not.toContain("work.winvm.wake");
+    expect(within(tile).getByRole("status").textContent).toBe("Asleep");
+    expect(within(tile).getByText(/^Since 1:14/)).not.toBeNull();
+    expect(within(bar()).getByRole("button", { name: "Wake" })).not.toBeNull();
+    // his press on its row this visit wakes it
+    fireEvent.click(within(document.querySelector<HTMLElement>('[data-slot="screen-list"]')!).getByRole("button", { name: "Windows VM" }));
     await act(async () => {});
     expect(box.calls.filter((m) => m !== "work.winvm.still")).toEqual(["work.winvm.state", "work.winvm.wake"]);
     expect(within(tile).getByRole("status").textContent).toBe("Waking the Windows VM");
@@ -579,7 +590,7 @@ describe("the Windows VM in every state", () => {
 
   it("says a failed wake, and Retry asks again", async () => {
     let tries = 0;
-    render(<RestingVmPicture host="box" vm={{ state: "asleep", cannot: null, error: null }} place={{ stage: true, room: { width: 800, height: 500 } }} wake={async () => void (tries++, (() => { throw new Error("no door"); })())} />);
+    render(<RestingVmPicture host="box" vm={{ state: "asleep", cannot: null, error: null }} place={{ stage: true, room: { width: 800, height: 500 } }} pressed wake={async () => void (tries++, (() => { throw new Error("no door"); })())} />);
     await act(async () => {});
     expect(screen.getByRole("status").textContent).toBe("Couldn't wake the Windows VM");
     expect(screen.getByText("no door")).not.toBeNull();
@@ -593,7 +604,7 @@ describe("the Windows VM in every state", () => {
     const room = { stage: true, room: { width: 800, height: 500 } };
     // a key that may only read: the host could only refuse a wake, so none is asked and the VM reads asleep
     vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { environmentId: "box", contract: 3, caps: ["read"], key: { id: "k", name: "A paired laptop" } } } as never);
-    render(<RestingVmPicture host="box" vm={{ state: "asleep", cannot: null, error: null }} place={room} wake={async () => void calls.push("wake")} />);
+    render(<RestingVmPicture host="box" vm={{ state: "asleep", cannot: null, error: null }} place={room} pressed wake={async () => void calls.push("wake")} />);
     await act(async () => {});
     expect(calls).toEqual([]);
     expect(screen.getByRole("status").textContent).toBe("Asleep");
@@ -609,11 +620,11 @@ describe("the Windows VM in every state", () => {
         throw new Error("no door");
       };
       const vm = { state: "asleep" as const, cannot: null, error: null };
-      const shown = render(<RestingVmPicture host="box" vm={vm} place={room} wake={failing} />);
+      const shown = render(<RestingVmPicture host="box" vm={vm} place={room} pressed wake={failing} />);
       await act(async () => {});
       expect(calls).toEqual(["wake"]);
       status.mockReturnValue({ transport: "reconnecting", lastHello: null } as never);
-      shown.rerender(<RestingVmPicture host="box" vm={vm} place={room} wake={failing} />);
+      shown.rerender(<RestingVmPicture host="box" vm={vm} place={room} pressed wake={failing} />);
       await act(async () => {
         vi.advanceTimersByTime(1600);
       });
@@ -629,12 +640,126 @@ describe("the Windows VM in every state", () => {
   it("on a build with no helper, asks no wake on the stage and says the cause once, with no press (the page looped on 2026-11-25)", async () => {
     const calls: string[] = [];
     const blocked = "This update left out the Windows VM's helper. Redeploy the box from master.";
-    render(<RestingVmPicture host="box" vm={{ state: "asleep", cannot: null, error: null, blocked }} place={{ stage: true, room: { width: 800, height: 500 } }} wake={async () => void calls.push("wake")} />);
+    render(<RestingVmPicture host="box" vm={{ state: "asleep", cannot: null, error: null, blocked }} place={{ stage: true, room: { width: 800, height: 500 } }} pressed wake={async () => void calls.push("wake")} />);
     await act(async () => {});
     expect(calls).toEqual([]);
     expect(screen.getByRole("status").textContent).toBe("Can't wake the Windows VM");
     expect(screen.getAllByText(blocked)).toHaveLength(1);
     expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("every face of a whole screen (the plan's table, one case a row)", () => {
+  const nine = new Date(2026, 11, 17, 9, 14).getTime();
+  /** Mac mini on the stage as his remembered pick, in the state `link` says (`at`: he is at it). */
+  function staged(link: HostLink = { is: "online" }, at = false): void {
+    pickScreen("env_mini");
+    h.machines = ["env_mini"];
+    h.hosts = [{ ...hostState({ id: "env_mini", name: "Mac mini" }), link, ...(at ? { at } : {}) }];
+    h.tiles = [screenTile("env_mini", "Mac mini", screensStore.getState())];
+    render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
+  }
+  const plate = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-stage] [data-slot="computer-plate"]');
+  const asked = (): boolean => h.streams.some((s) => s.run);
+
+  it("up, nobody at it: the picture, and its stream asked", () => {
+    staged();
+    expect(plate()).toBeNull();
+    expect(asked()).toBe(true);
+    expect(screen.getByRole("button", { name: "Take over" })).not.toBeNull();
+  });
+
+  it("he is at it: still the picture, and Take over is offered for that computer to judge", () => {
+    staged({ is: "online" }, true);
+    expect(plate()).toBeNull();
+    expect(asked()).toBe(true);
+    expect(screen.getByRole("button", { name: "Take over" })).not.toBeNull();
+  });
+
+  it("offline: Offline, since when, no stream asked and no Take over", () => {
+    vi.spyOn(Date, "now").mockReturnValue(nine + 60_000);
+    staged({ is: "offline", since: nine });
+    expect(within(plate()!).getByRole("status").textContent).toBe("Offline");
+    expect(within(plate()!).getByText(/^Since 9:14/)).not.toBeNull();
+    expect(asked()).toBe(false);
+    expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+    expect(within(plate()!).queryByRole("button")).toBeNull();
+  });
+
+  it("asleep: Asleep, no stream asked and no press", () => {
+    staged({ is: "asleep" });
+    expect(plate()!.textContent).toBe("Asleep");
+    expect(asked()).toBe(false);
+    expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+  });
+
+  it("its key refused: Mac mini no longer lets this computer in, no stream asked", () => {
+    staged({ is: "refused" });
+    expect(plate()!.textContent).toBe("Mac mini no longer lets this computer in");
+    expect(asked()).toBe(false);
+  });
+
+  it("an old Docket there: why, what to do, and Open Updates as the one press", () => {
+    shellStore.setState({ computersView: "screens" });
+    h.refused = "unsupported";
+    staged();
+    expect(within(plate()!).getByRole("status").textContent).toBe("Mac mini can't show its screen");
+    expect(within(plate()!).getByText("Update Docket there")).not.toBeNull();
+    expect(within(plate()!).getAllByRole("button").map((b) => b.textContent)).toEqual(["Open Updates"]);
+    fireEvent.click(within(plate()!).getByRole("button", { name: "Open Updates" }));
+    expect(shellStore.getState().computersView).toBe("updates");
+  });
+
+  it("its watch switch off, or the giver not turned on: who forbids it and where to change it, no press", () => {
+    for (const reason of ["off", "refused"]) {
+      h.refused = reason;
+      staged();
+      expect(within(plate()!).getByRole("status").textContent).toBe("Mac mini doesn't let this computer watch its screen");
+      expect(within(plate()!).getByText("Change it on Mac mini, in Settings, Computer use")).not.toBeNull();
+      expect(within(plate()!).queryByRole("button")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("stopped there (his Stop on the sign): The picture stopped, and Retry asks again", () => {
+    h.ended = "closed";
+    staged();
+    expect(within(plate()!).getByRole("status").textContent).toBe(PICTURE_STOPPED);
+    fireEvent.click(within(plate()!).getByRole("button", { name: "Retry" }));
+    expect(h.retried).toBe(1);
+  });
+
+  it("says each away state in its one wording, and nothing for a state with a face of its own", () => {
+    const mini = hostState({ id: "env_mini", name: "Mac mini" });
+    expect(screenAwayPlate({ ...mini, link: { is: "offline", since: null } })).toEqual({ title: "Offline", detail: null });
+    expect(screenAwayPlate({ ...mini, link: { is: "offline", since: null, why: "no-network" } })).toEqual({ title: "Offline", detail: "This computer is offline" });
+    for (const link of [{ is: "online" }, { is: "locked" }, { is: "trying", first: false, retryAt: null }] as HostLink[]) expect(screenAwayPlate({ ...mini, link })).toBeNull();
+    expect(screenAwayPlate(null)).toBeNull();
+  });
+});
+
+describe("the Windows VM as his remembered pick", () => {
+  it("takes the stage when its state comes after the view settled on the other rows", () => {
+    const mini = screenTile("env_mini", "Mac mini", screensStore.getState());
+    const page = (tiles: ComputerTile[]) => <ComputersPage tiles={tiles} remembered={VM} onOpenSession={() => undefined} pictureOf={() => null} size={{ width: 1200, height: 800 }} />;
+    const view = render(page([mini]));
+    // the Mac's row came first: the stage waits for his pick, asking nothing
+    expect(screen.getByText(PICK_A_COMPUTER)).not.toBeNull();
+    view.rerender(page([mini, ...restingVmTiles({ box: { state: "asleep", cannot: null, error: null } }, [], () => "The box")]));
+    expect(document.querySelector("[data-stage]")!.getAttribute("aria-label")).toBe("Windows VM");
+  });
+
+  it("never comes back by itself once the stage held something or he stopped watching", () => {
+    const mini = screenTile("env_mini", "Mac mini", screensStore.getState());
+    const vmRow = restingVmTiles({ box: { state: "asleep", cannot: null, error: null } }, [], () => "The box");
+    const page = (tiles: ComputerTile[]) => <ComputersPage tiles={tiles} remembered={VM} onOpenSession={() => undefined} pictureOf={() => null} size={{ width: 1200, height: 800 }} />;
+    const view = render(page([mini]));
+    fireEvent.click(screen.getByRole("button", { name: "Mac mini" }));
+    expect(document.querySelector("[data-stage]")!.getAttribute("aria-label")).toBe("Mac mini");
+    fireEvent.click(screen.getByRole("button", { name: "Stop watching" }));
+    expect(screen.getByText(PICK_A_COMPUTER)).not.toBeNull();
+    view.rerender(page([mini, ...vmRow]));
+    expect(document.querySelector("[data-stage]")).toBeNull();
   });
 });
 

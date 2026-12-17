@@ -150,6 +150,22 @@ export function restingVm(vm: VmState): { line: string; busy: boolean; wakes: bo
   }
 }
 
+/**
+ * Whether the stage asks the VM awake now (docs/DESIGN.md "Computers"): only on the stage, only when his press on its
+ * row put it there this visit (a remembered pick never wakes it: a wake costs the box minutes of CPU and memory), only
+ * asleep or going to sleep and not held there by his own Sleep, and only where this window's key may wake it and the
+ * host's link is up.
+ */
+export function stageWakes(vm: VmState, o: { stage: boolean; pressed: boolean; mayWake: boolean; held: boolean }): boolean {
+  return o.stage && o.pressed && restingVm(vm).wakes && !vm.heldAsleep && o.mayWake && !o.held;
+}
+
+/** Whether the bar offers Wake: asleep, a wake able to go through, and the stage will not ask one by itself (his own
+ *  Sleep put it there, or it came to the stage as his remembered pick and not by his press). */
+export function offersWake(vm: VmState, pressed: boolean): boolean {
+  return vm.state === "asleep" && !vm.blocked && (!!vm.heldAsleep || !pressed);
+}
+
 /** The keeper's own words while it wakes the machine: the plate says "Waking the Windows VM" through all of them. */
 const WAKE_STEPS: ReadonlySet<string> = new Set([WAKING_LINE, "Copying Docket's helper into Windows"]);
 

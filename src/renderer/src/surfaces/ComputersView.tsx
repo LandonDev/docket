@@ -16,8 +16,10 @@ import { useDriveHold } from "../lib/driveHold";
 import { computerSessionsStore, previewContext, startComputerSessions } from "../lib/computerSessions";
 import { useEnvironments } from "../lib/connection/status";
 import { nameInLine } from "../lib/hostWords";
-import { awaySentence, hostWords, takesWork, type AwayHost } from "@shared/hostState";
-import { hostStateNow, useHostStates, useHostStatesKey } from "../lib/hostState";
+import { awaySentence, hostWords, takesWork, type AwayHost, type HostState } from "@shared/hostState";
+import { hostStateNow, useHostState, useHostStates, useHostStatesKey } from "../lib/hostState";
+import { dayTime } from "../lib/duration";
+import { shell } from "../stores/shell";
 import { useInHisOrder } from "../lib/hostFacts";
 import { useScreenMachines } from "../lib/screenMachines";
 import { Empty, EmptyHeader, EmptyTitle } from "@renderer/components/ui/empty";
@@ -30,8 +32,8 @@ import { drawnPixelated, fitStage, pictureKind, roomKnown, stageLayout, stageOf,
 import { pixelRatioOf } from "../lib/video/support";
 import { usePageEscape } from "../lib/pageEscape";
 import { IS_MAC } from "../lib/platform";
-import { restingVm, restingVmTiles, useVmStates, vmPlate, wakeVm, type VmState } from "../lib/winvmWake";
-import { SCREEN_LOCKED, pickRow, useScreenLocked, useStagePick } from "../lib/screens";
+import { offersWake, restingVmTiles, stageWakes, useVmStates, vmPlate, wakeVm, type VmState } from "../lib/winvmWake";
+import { SCREEN_LOCKED, pickRow, screenCannotShow, useScreenLocked, useStagePick } from "../lib/screens";
 import { screenRefusedWords } from "@server/shared/video/screen";
 import { useVmStill } from "../work/winvm/vmPresses";
 import { hostName } from "../lib/threadResources";
@@ -81,10 +83,30 @@ export type Place = { stage: true; room: Size } | { stage: false };
 /** The host's link drops: tried again this many times before the plate says the picture stopped, with Retry. */
 export const LOST_TRIES = 5;
 
+/** The plate of a stream that ended, or a link that never came back, where Retry may help. */
+export const PICTURE_STOPPED = "The picture stopped";
+
 /** The plate while the host's link is down: "Reconnecting to the box…" (the host as a line says it, `nameInLine`), "Try 2 of 5"; past the last try, Retry. */
 export function lostPlate(host: string, attempts: number): PlateProps & { retry: boolean } {
-  if (attempts >= LOST_TRIES) return { title: "The picture stopped", retry: true };
+  if (attempts >= LOST_TRIES) return { title: PICTURE_STOPPED, retry: true };
   return { title: `Reconnecting to ${nameInLine(host)}…`, detail: `Try ${attempts + 1} of ${LOST_TRIES}`, spin: true, retry: false };
+}
+
+/**
+ * A whole screen's plate while its computer cannot show it (docs/DESIGN.md "The faces"), from its one state
+ * (src/shared/hostState.ts): offline ("Offline", since when where known), asleep, or no longer letting this computer
+ * in (its sentence). No stream is asked for any of them; none has a press, since nothing here can change it. Null while it
+ * is up, locked or being tried again: those have faces of their own.
+ */
+export function screenAwayPlate(state: Pick<HostState, "name" | "own" | "platform" | "link" | "at"> | null, now = Date.now()): PlateProps | null {
+  if (!state || !screenCannotShow(state.link)) return null;
+  const { link } = state;
+  if (link.is === "asleep") return { title: "Asleep" };
+  if (link.is === "refused") return { title: hostWords(state).sentence };
+  if (link.is !== "offline") return null; // never: `screenCannotShow` holds these three
+  // no network here, or another machine answering: the sentence says which
+  if (link.why) return { title: "Offline", detail: hostWords(state).sentence };
+  return { title: "Offline", detail: link.since !== null ? `Since ${dayTime(link.since, now)}` : null };
 }
 
 /** A clock that ticks each second while `on`: a wake's count. */
@@ -114,10 +136,12 @@ function LivePicture({ tile, place, focusOnDrive, readStage, onReading }: { tile
   const vm = tile.computer.startsWith("vm:");
   // a whole screen at its lock screen shows the plate alone: nothing there can be unlocked from the picture
   const locked = useScreenLocked(tile.screen ? tile.entry.host : "");
+  // a whole screen whose computer is offline, asleep or no longer lets this one in: its plate, and no stream asked
+  const away = screenAwayPlate(useHostState(tile.screen ? tile.entry.host : null));
   // no stream is asked for while the host's link is down past its grace: it is asked for again, as a place shown again,
   // when the link is back
   const full = useFullWindow();
-  const stream = useLiveStream(tile.entry, seen && linked && !locked, box, measure, { take: place.stage, drive: place.stage, room: place.stage && !full ? place.room : undefined, read: place.stage });
+  const stream = useLiveStream(tile.entry, seen && linked && !locked && !away, box, measure, { take: place.stage, drive: place.stage, room: place.stage && !full ? place.room : undefined, read: place.stage });
   // the stage's Hand back wears the leave chord: no toast says it again
   useDrivingInput(stream, box, tileScreen(tile), { chordShown: place.stage });
   useEffect(() => {
@@ -135,6 +159,7 @@ function LivePicture({ tile, place, focusOnDrive, readStage, onReading }: { tile
   const label = tileLabel(tile);
   const frame = pictureFrame(frameKey(tile), streamSize(state), vm);
   const kind = pictureKind(tile.computer);
+  if (away) return <PlatePicture place={place} frame={frame} kind={kind} label={label} plate={away} />;
   if (!linked) {
     const lost = lostPlate(hostName(tile.entry.host), link.attempts);
     return <PlatePicture place={place} frame={frame} kind={kind} label={label} plate={{ ...lost, still: still?.src, action: lost.retry ? <RetryButton onRetry={() => registry.retry(tile.entry.host)} /> : undefined }} />;
@@ -151,7 +176,7 @@ function LivePicture({ tile, place, focusOnDrive, readStage, onReading }: { tile
       <Viewport
         ref={box}
         fill
-        face={face ? { ...face, ...(cover ? { cover } : {}) } : over ? { kind: "plate", plate: stoppedPlate(state, still?.src, place.stage ? stream.retry : undefined, tile.title) } : { kind: "none" }}
+        face={face ? { ...face, ...(cover ? { cover } : {}) } : over ? { kind: "plate", plate: stoppedPlate(state, still?.src, place.stage ? stream.retry : undefined, tile.screen ? { name: tile.title, onUpdates: () => shell.showComputersView("updates") } : undefined) } : { kind: "none" }}
         label={label}
         size={frame}
       />
@@ -203,16 +228,29 @@ function RetryButton({ onRetry, held = null }: { onRetry: () => void; held?: str
 
 /**
  * A stream that ended with the host linked, as every face of the stage is (docs/DESIGN.md "Computers", "The faces"): one
- * plate of words over the last picture washed back, Retry its press where retrying can help.
+ * plate of words over the last picture washed back, Retry its press where retrying can help. `screen`: a computer's
+ * whole screen, by its name; `onUpdates` opens Updates, the one press of a computer whose Docket is too old to show it.
  */
-export function stoppedPlate(state: Extract<PreviewState, { status: "ended" | "failed" }>, still: string | null | undefined, retry: (() => void) | undefined, name?: string): PlateProps {
+export function stoppedPlate(state: Extract<PreviewState, { status: "ended" | "failed" }>, still: string | null | undefined, retry: (() => void) | undefined, screen?: { name: string; onUpdates?: () => void }): PlateProps {
   // a whole screen the computer would not show says why, and what to do there; Retry cannot change its answer
   if (state.status === "ended" && state.reason === "refused") {
-    const words = name ? screenRefusedWords(state.refused, name) : { title: ENDED_WORDS.refused };
-    return { title: words.title, detail: words.line, still };
+    const words = screen ? screenRefusedWords(state.refused, screen.name) : { title: ENDED_WORDS.refused };
+    const update = screen?.onUpdates && state.refused === "unsupported" ? <UpdatesButton onPress={screen.onUpdates} /> : undefined;
+    return { title: words.title, detail: words.line, still, action: update };
   }
+  // a whole screen that stopped (his Stop on that computer, its stream gone): nothing there forbids it, so Retry asks again
+  if (screen) return { title: PICTURE_STOPPED, still, action: retry ? <RetryButton onRetry={retry} /> : undefined };
   const again = state.status === "failed" || RETRY_ENDS.has(state.reason);
   return { title: state.status === "ended" ? ENDED_WORDS[state.reason] : ENDED_WORDS.error, still, action: again && retry ? <RetryButton onRetry={retry} /> : undefined };
+}
+
+/** Updates, where a computer's Docket is brought up to date: the one press of a screen too old to show itself. */
+function UpdatesButton({ onPress }: { onPress: () => void }) {
+  return (
+    <Button variant="secondary" size="sm" onClick={onPress}>
+      Open Updates
+    </Button>
+  );
 }
 
 /** A picture's box with nothing live in it: its plate, at the picture's size, so nothing moves when the picture comes. */
@@ -235,20 +273,19 @@ const VM_SIZE = { width: 1280, height: 800 };
 
 /**
  * The Windows VM while it has no live picture: the desk it last slept on, washed back, with one plate of words
- * (`vmPlate`). On the stage a VM asleep or going to sleep wakes by itself, unless his own Sleep put it there (then it
- * waits for Wake, in the bar), and its plate counts the wake against the usual one; off the stage it waits. Not set up, the plate stands on the bare box and the bar's one press goes to Settings. A key that may not wake
+ * (`vmPlate`). On the stage a VM asleep or going to sleep wakes once his press on its row put it there this visit
+ * (`pressed`; a remembered pick never wakes it), unless his own Sleep put it there; else it waits for Wake, in the bar
+ * (`stageWakes`, `offersWake`). A wake's plate counts it against the usual one; off the stage it waits. Not set up, the plate stands on the bare box and the bar's one press goes to Settings. A key that may not wake
  * it asks for no wake (the host could only refuse it) and sees it asleep; while the host's link is down past its grace
  * no wake is asked either, and a failed wake's Retry is held with the link's words until it is back.
  */
-export function RestingVmPicture({ host, vm, place, wake = wakeVm }: { host: string; vm: VmState; place: Place; wake?: (host: string) => Promise<void> }) {
-  const rest = restingVm(vm);
-  const stage = place.stage;
+export function RestingVmPicture({ host, vm, place, pressed = false, wake = wakeVm }: { host: string; vm: VmState; place: Place; pressed?: boolean; wake?: (host: string) => Promise<void> }) {
   const mayWake = useLinkMay(host, "work.winvm.wake");
   const held = useHostHeld(host);
   const [failed, setFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [since, setSince] = useState<number | undefined>(undefined);
-  const wakes = stage && rest.wakes && !vm.heldAsleep && mayWake && !held;
+  const wakes = stageWakes(vm, { stage: place.stage, pressed, mayWake, held: !!held });
   useEffect(() => {
     if (!wakes) return;
     let live = true;
@@ -325,7 +362,7 @@ export interface ComputersPageProps {
 const IDLE: ComputersState = { kind: "idle", away: [] };
 
 /** The bar of the computer on the stage, as the page's header has it. */
-function StageBar({ tile, vm, picture, onOpenSession, onTookOver, onStopWatching, pictureRect, reading, held }: { tile: ComputerTile; vm: VmState | null; picture: boolean; onOpenSession: (threadId: string, host: string) => void; onTookOver: () => void; onStopWatching: () => void; pictureRect: () => ScreenRect | undefined; reading?: BarReading | null; held?: string | null }) {
+function StageBar({ tile, vm, picture, pressed, onOpenSession, onTookOver, onStopWatching, pictureRect, reading, held }: { tile: ComputerTile; vm: VmState | null; picture: boolean; pressed: boolean; onOpenSession: (threadId: string, host: string) => void; onTookOver: () => void; onStopWatching: () => void; pictureRect: () => ScreenRect | undefined; reading?: BarReading | null; held?: string | null }) {
   const isVm = tile.computer.startsWith("vm:");
   const views =
     picture && !tile.shownOn && !tile.vm ? (
@@ -341,7 +378,7 @@ function StageBar({ tile, vm, picture, onOpenSession, onTookOver, onStopWatching
   const screen = isVm ? vmScreenSeam(tile.entry.host, vm ?? undefined) : null;
   // a poor link's way out: the lighter picture, where Windows takes it now
   const faster = screen?.canResize && screen.detail !== "faster" ? () => screen.onPick({ detail: "faster" }) : undefined;
-  const action = !isVm || !vm ? undefined : vm.state === "none" ? <OpenSettingsButton /> : vm.state === "asleep" && vm.heldAsleep && !vm.blocked ? <WakeButton host={tile.entry.host} held={held} /> : undefined;
+  const action = !isVm || !vm ? undefined : vm.state === "none" ? <OpenSettingsButton /> : offersWake(vm, pressed) ? <WakeButton host={tile.entry.host} held={held} /> : undefined;
   return (
     <ComputerBar
       tile={tile}
@@ -462,6 +499,8 @@ export function ComputersPage({ tiles, groups: given, onOpenSession, pictureOf, 
   const [kept, setKept] = useState<string | null>(null);
   // the view is opening: until it has settled on its list, his remembered pick (or a card waiting) may come to the stage
   const [opening, setOpening] = useState(true);
+  // the stage has stayed empty since the view opened: his remembered computer may still come to it (`stageOf`'s `late`)
+  const [late, setLate] = useState(true);
   const stored = useStagePick();
   const remembered = fixed === undefined ? stored : fixed;
   const focusOnDrive = useRef(false);
@@ -480,8 +519,11 @@ export function ComputersPage({ tiles, groups: given, onOpenSession, pictureOf, 
     if (found) setPick(tileKey(found, tiles));
   }, [asked, tiles]);
   const loading = state.kind === "reading";
-  const front = stageOf(rows, { pick, kept, remembered, opened: opening });
+  const front = stageOf(rows, { pick, kept, remembered, opened: opening, late });
   if (front !== kept) setKept(front);
+  if (late && front !== null) setLate(false);
+  // his press put this row on the stage this visit: only then does the Windows VM wake by itself
+  const pressed = pick !== null && pick === front;
   // opened once the list it opened on is drawn: from then on nothing comes to the stage by itself
   if (opening && !loading && (front !== null || rows.length > 0)) setOpening(false);
   const staged = front ? tileOf.get(front) : undefined;
@@ -493,6 +535,7 @@ export function ComputersPage({ tiles, groups: given, onOpenSession, pictureOf, 
     setPick(null);
     setKept(null);
     setOpening(false);
+    setLate(false);
   };
   // ⌃⌘F takes the stage's computer full screen while it has a live picture here
   const offer = !pictureOf && staged && !staged.vm && !staged.shownOn ? { host: staged.entry.host, threadId: viewKey(staged), name: tileLabel(staged) } : null;
@@ -504,7 +547,7 @@ export function ComputersPage({ tiles, groups: given, onOpenSession, pictureOf, 
     : pictureOf
       ? pictureOf(staged, place)
       : staged.vm ? (
-          <RestingVmPicture host={staged.entry.host} vm={staged.vm} place={place} />
+          <RestingVmPicture host={staged.entry.host} vm={staged.vm} place={place} pressed={pressed} />
         ) : staged.shownOn ? (
           <ElsewherePicture machine={staged.shownOn} />
         ) : (
@@ -520,6 +563,7 @@ export function ComputersPage({ tiles, groups: given, onOpenSession, pictureOf, 
       tile={staged}
       vm={staged.vm ?? vms?.[staged.entry.host] ?? null}
       picture={!!picture}
+      pressed={pressed}
       onOpenSession={onOpenSession}
       onTookOver={() => void (focusOnDrive.current = true)}
       onStopWatching={stopWatching}

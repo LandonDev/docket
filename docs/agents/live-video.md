@@ -938,7 +938,9 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   Docket there"; `permission` "Screen Recording is off on Mac mini", "Turn it
   on for Docket in System Settings there"; `off` and `refused` "Mac mini
   doesn't let this computer watch its screen", "Change it on Mac mini, in
-  Settings, Computer use". Full screen and the pop-out say "This screen can't
+  Settings, Computer use". `unsupported` alone has a press, Open Updates (the
+  Computers place's Updates view), since only a newer Docket there changes the
+  answer. Full screen and the pop-out say "This screen can't
   be shown here" (`ENDED_WORDS.refused`). Where another stream would give way
   to the picture (the host does not know the call, no link, the retries
   spent, `moved`, `busy`, `held`) a screen's stopped, with Retry; a window
@@ -946,6 +948,19 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
 - **Locked.** A Mac or a PC at its lock screen (the box's presence says
   `locked`, from Electron's `lock-screen` on both) is one "Locked" plate, no
   stream asked and no Take over: nothing there unlocks from the picture.
+- **Offline, asleep, signed out.** Read from the computer's one state
+  (`useHostState`, src/shared/hostState.ts) before any ask: offline is
+  "Offline", "Since 9:14 AM" where the time is known (or the state's sentence
+  when this computer has no network or another machine answers); asleep is
+  "Asleep"; a refused key is "Mac mini no longer lets this computer in". Each
+  is a plate on the bare box (ComputersView.tsx `screenAwayPlate`), no stream
+  asked, no press, and the bar offers no Take over (lib/screens.ts
+  `screenCannotShow`). A link being tried again keeps the lost plate,
+  "Reconnecting to Mac mini…", "Try 2 of 5", then "The picture stopped" with
+  Retry.
+- **Stopped there.** A screen's stream that ends for any reason but a refusal
+  (his Stop on the sign, the capture gone) is "The picture stopped" with
+  Retry, which asks again.
 - **The threads give way.** As the Windows VM's Take over does, his takes the
   screen from the threads on that computer: `ScreenDrive` stops every
   computer session there when it holds, refuses each thread's computer call

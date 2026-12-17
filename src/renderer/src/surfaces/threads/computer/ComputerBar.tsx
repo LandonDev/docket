@@ -12,7 +12,8 @@ import { Desktop, Globe, Keyboard, Laptop, LogIn, Moon, MoreHorizontal, RefreshC
 import { LazyPopover, RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { pressKeys } from "../../../lib/computerVideo";
 import { canTakeOver, handBack, takeOver, type ComputerTile } from "../../../lib/computers";
-import { clearPick, setScreenSharp, useScreenLocked } from "../../../lib/screens";
+import { useHostState } from "../../../lib/hostState";
+import { clearPick, screenCannotShow, setScreenSharp, useScreenLocked } from "../../../lib/screens";
 import { videoStreams } from "../../../lib/video/streams";
 import { Toggle } from "@renderer/components/ui/toggle";
 import { stopComputer } from "../../../lib/computerSessions";
@@ -156,6 +157,8 @@ export function StageControls({ tile, onTookOver, onStopWatching, small = false,
   const mayWake = useLinkMay(host, "work.winvm.wake");
   // a whole screen at its lock screen cannot be driven: nothing there unlocks from the picture
   const locked = useScreenLocked(tile.screen ? host : "");
+  // nor one whose computer is offline, asleep or no longer lets this one in: its plate says which
+  const away = screenCannotShow(useHostState(tile.screen ? host : null)?.link);
   if (tile.driving)
     return !mayDrive ? null : (
       <HeldTip held={held}>
@@ -170,7 +173,7 @@ export function StageControls({ tile, onTookOver, onStopWatching, small = false,
         </Button>
       </HeldTip>
     );
-  if (tile.screen) return <ScreenControls tile={tile} sharp={tile.screen.sharp} take={mayDrive && !locked} busy={busy} press={press} onTookOver={onTookOver} onStopWatching={onStopWatching} small={small} held={held} />;
+  if (tile.screen) return <ScreenControls tile={tile} sharp={tile.screen.sharp} take={mayDrive && !locked && !away} busy={busy} press={press} onTookOver={onTookOver} onStopWatching={onStopWatching} small={small} held={held} />;
   const stop = <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" aria-label={`Stop ${tile.title}`} disabled={!!busy || !!held} onClick={() => press("stop", () => stopComputer(tile.entry), "Couldn't stop it")} />;
   const square = <Square className="size-2.5 fill-current" />;
   return (

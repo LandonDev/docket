@@ -4,6 +4,7 @@ import type { ComputerSessionRow } from "@server/shared/contract-computer";
 import { SCREEN_EDGE, SCREEN_SHARP_EDGE, screenEnvOf, screenKey } from "@server/shared/video/screen";
 import type { ComputerTile } from "./computers";
 import { useHostLocked } from "./hostState";
+import type { HostLink } from "@shared/hostState";
 
 /**
  * The stage he picked in Screens (docs/agents/live-video.md "A whole screen"): one remembered pick, the row he last
@@ -177,6 +178,11 @@ export function screenTile(env: string, name: string, state: Pick<ScreensState, 
     screen: { sharp: !!state.sharp[env] },
   };
 }
+
+/** A screen's computer cannot show it whatever is asked: offline, asleep, or it no longer lets this computer in. Its
+ *  plate says which (ComputersView.tsx `screenAwayPlate`); no stream is asked and Take over is not offered. A link being
+ *  tried again is not one: the bar holds its presses in place, with the link's words. */
+export const screenCannotShow = (link: HostLink | undefined): boolean => link?.is === "offline" || link?.is === "asleep" || link?.is === "refused";
 
 /** A screen's computer is at its lock screen: the picture is a "Locked" plate and Take over is not offered. */
 export function useScreenLocked(env: string): boolean {

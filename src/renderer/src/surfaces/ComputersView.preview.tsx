@@ -4,7 +4,8 @@
 // fill. Rendered by nothing in the app.
 import { ComputersPage, RestingVmPicture } from "./ComputersView";
 import { restingVmTiles, type VmState } from "../lib/winvmWake";
-import fixtures, { barStates } from "./ComputersView.fixtures";
+import fixtures, { barStates, screenFaces } from "./ComputersView.fixtures";
+import { Viewport } from "./threads/computer/Viewport";
 import { registry } from "../lib/connection/registry";
 
 // The list's glyphs read each computer's platform from the registry: the preview's computers, with no socket to open.
@@ -40,7 +41,7 @@ export function ComputersStates({ only }: { only?: number[] }) {
 export function ComputersVm() {
   const never = (): Promise<void> => new Promise(() => undefined);
   const states: { name: string; vm: VmState; stage: true }[] = [
-    { name: "Asleep, on the stage: it wakes by itself", vm: { state: "asleep", cannot: null, error: null }, stage: true },
+    { name: "Asleep, his remembered pick: it waits for Wake in the bar", vm: { state: "asleep", cannot: null, error: null, since: new Date(2026, 11, 17, 13, 14).getTime() }, stage: true },
     { name: "Not set up", vm: { state: "none", cannot: null, error: null }, stage: true },
   ];
   return (
@@ -82,3 +83,18 @@ export function ComputersBarStates({ width = 1440, height = 900 }: { width?: num
     </div>
   );
 }
+
+// `#ScreenFaces`: every face of a computer's whole screen on the stage, as many to a row as fit, each at least 360px.
+export function ScreenFaces() {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(360px,1fr))] gap-x-4 gap-y-8 p-4">
+      {screenFaces.map((face) => (
+        <figure key={face.name} className="m-0 flex flex-col gap-2">
+          <figcaption className="text-xs text-muted-foreground">{face.name}</figcaption>
+          <Viewport fill face={{ kind: "plate", plate: face.plate }} label="Mac mini" size={{ width: 1920, height: 1200 }} />
+        </figure>
+      ))}
+    </div>
+  );
+}
+

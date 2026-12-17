@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WinvmState } from "@server/shared/contract-work-winvm";
-import { displayOf, restingVm, vmPlate, wakeCount, type VmState } from "./winvmWake";
+import { displayOf, offersWake, restingVm, stageWakes, vmPlate, wakeCount, type VmState } from "./winvmWake";
 
 const at = (state: VmState["state"], more: Partial<VmState> = {}): VmState => ({ state, cannot: null, error: null, ...more });
 const plate = (vm: VmState, o: Partial<Parameters<typeof vmPlate>[1]> = {}) => vmPlate(vm, { wakes: false, now: 20_000, ...o });
@@ -42,5 +42,30 @@ describe("the VM's plate in each state", () => {
     expect(displayOf({ ...base, display: { device: "virtio", width: 3456, height: 2234, scale: 200, fit: true, detail: "sharp", canResize: true } })).toEqual({ screen: "fit", detail: "sharp", canResize: true });
     // std VGA: Windows takes no new size while it runs, so the bar's rows are off with their own line
     expect(displayOf({ ...base, display: { device: "vga", width: 1280, height: 800, scale: 100, fit: false, detail: "sharp", canResize: false } })).toEqual({ screen: "1280x800", detail: "sharp", canResize: false });
+  });
+});
+
+describe("who wakes the VM", () => {
+  const vm = (state: VmState["state"], more: Partial<VmState> = {}): VmState => ({ state, cannot: null, error: null, ...more });
+  const on = { stage: true, pressed: true, mayWake: true, held: false };
+  it("wakes it on the stage only after his press on its row this visit, never as a remembered pick", () => {
+    expect(stageWakes(vm("asleep"), on)).toBe(true);
+    expect(stageWakes(vm("going-to-sleep"), on)).toBe(true);
+    expect(stageWakes(vm("asleep"), { ...on, pressed: false })).toBe(false);
+    expect(stageWakes(vm("asleep"), { ...on, stage: false })).toBe(false);
+  });
+  it("never wakes it after his own Sleep, for a key that may not, while the link is down, or awake already", () => {
+    expect(stageWakes(vm("asleep", { heldAsleep: true }), on)).toBe(false);
+    expect(stageWakes(vm("asleep"), { ...on, mayWake: false })).toBe(false);
+    expect(stageWakes(vm("asleep"), { ...on, held: true })).toBe(false);
+    expect(stageWakes(vm("asleep", { blocked: "no helper" }), on)).toBe(false);
+    expect(stageWakes(vm("waking"), on)).toBe(false);
+  });
+  it("offers Wake in the bar where the stage will not wake it: a remembered pick, or after his own Sleep", () => {
+    expect(offersWake(vm("asleep"), false)).toBe(true);
+    expect(offersWake(vm("asleep", { heldAsleep: true }), true)).toBe(true);
+    expect(offersWake(vm("asleep"), true)).toBe(false);
+    expect(offersWake(vm("asleep", { blocked: "no helper" }), false)).toBe(false);
+    expect(offersWake(vm("waking"), false)).toBe(false);
   });
 });
