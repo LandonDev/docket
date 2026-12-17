@@ -38,6 +38,25 @@ function host(initial: WorkspaceLayout = {}, follow = false) {
 
 beforeEach(() => { localStorage.clear(); });
 
+it("waits for the host on a cold or offline start and forgets confirmation on clear and stop", async () => {
+  const store = createWorkspaceLayoutStore();
+  const peer = host();
+  peer.disconnect();
+  const stop = store.start(peer.link);
+  await flush();
+  expect(store.getSnapshot().confirmed).toBe(false);
+  peer.reconnect();
+  expect(store.getSnapshot().confirmed).toBe(false);
+  await flush();
+  expect(store.getSnapshot()).toMatchObject({ confirmed: true, follow: false });
+  peer.clear();
+  expect(store.getSnapshot().confirmed).toBe(false);
+  peer.publish({}, true);
+  expect(store.getSnapshot()).toMatchObject({ confirmed: true, follow: true });
+  stop();
+  expect(store.getSnapshot().confirmed).toBe(false);
+});
+
 it("keeps stars and order on the host across window restarts without leaving a local copy", async () => {
   const store = createWorkspaceLayoutStore();
   const peer = host();

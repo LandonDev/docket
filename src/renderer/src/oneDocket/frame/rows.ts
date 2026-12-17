@@ -75,15 +75,7 @@ export function workspaceOrder(
     (latest.get(b.key) ?? 0) - (latest.get(a.key) ?? 0) ||
     a.label.localeCompare(b.label) || a.key.localeCompare(b.key),
   );
-  // The local repo list can arrive before any job. Extend each group
-  // without sorting the tabs that are already in the window.
-  const end = known.findLastIndex(key => key.startsWith("job:")) + 1;
-  const jobs = added.filter(row => row.key.startsWith("job:"));
-  const repos = added.filter(row => row.key.startsWith("code:"));
-  return [
-    ...known.slice(0, end), ...jobs.map(row => row.key),
-    ...known.slice(end), ...repos.map(row => row.key),
-  ];
+  return insertNewTabs(known, added.map(row => row.key));
 }
 
 // Pages can also list jobs without a visible tab. Keep those at the end.
@@ -101,7 +93,19 @@ export function inWorkspaceOrder<T>(order: readonly WorkspaceKey[], items: reado
 // An explicit order can mix jobs and repos. Keep its missing keys too:
 // the window on another computer may still have those tabs.
 export function tabOrder(saved: readonly WorkspaceKey[], opening: readonly WorkspaceKey[]): readonly WorkspaceKey[] {
-  return saved.length ? [...new Set([...saved, ...opening])] : opening;
+  if (!saved.length) return opening;
+  const known = new Set(saved);
+  return insertNewTabs(saved, opening.filter(key => !known.has(key)));
+}
+
+// Each computer can deliver its list separately. Keep the existing mix
+// and put new jobs after the last job, even if repos arrived first.
+function insertNewTabs(known: readonly WorkspaceKey[], added: readonly WorkspaceKey[]) {
+  if (!added.length) return known;
+  const end = known.findLastIndex(key => key.startsWith("job:")) + 1;
+  const jobs = added.filter(key => key.startsWith("job:"));
+  const repos = added.filter(key => key.startsWith("code:"));
+  return [...known.slice(0, end), ...jobs, ...known.slice(end), ...repos];
 }
 
 // As on the classic rail, only replace the slots that took part in the

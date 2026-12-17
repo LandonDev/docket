@@ -17,7 +17,6 @@ export function createWorkspaceLayoutStore() {
   }
   let record: WorkspaceLayout = {};
   let follow = false;
-  let confirmed = false;
   let seed: WorkspaceLayout | undefined;
   let identityReady = false;
   let moves: KeyMoves = new Map();
@@ -25,11 +24,11 @@ export function createWorkspaceLayoutStore() {
   const listeners = new Set<() => void>();
   let send: (() => void) | undefined;
 
-  function update(next: WorkspaceLayout, following = follow, remap = false) {
-    if (next === record && follow === following && !remap) return;
+  function update(next: WorkspaceLayout, { following = follow, confirmed = view.confirmed, remap = false } = {}) {
+    if (next === record && follow === following && confirmed === view.confirmed && !remap) return;
     record = next;
     follow = following;
-    ({ view, entries } = snapshot(record, moves, !confirmed || follow));
+    ({ view, entries } = snapshot(record, moves, !confirmed || follow, confirmed));
     for (const listener of listeners) listener();
   }
 
@@ -67,7 +66,7 @@ export function createWorkspaceLayoutStore() {
       ready = false;
       firstRecord = true;
       seed = undefined;
-      update({}, true);
+      update({}, { following: true, confirmed: false });
     }
     function take(answer: Answer) {
       if (closed) return;
@@ -79,9 +78,8 @@ export function createWorkspaceLayoutStore() {
       // Import only on the first writable answer. A follower drops the seed.
       const merged = seed && !answer.follow ? mergeWorkspaceLayout(current, seed) : current;
       seed = undefined;
-      confirmed = true;
       const next = (firstRecord || replace) && identityReady ? reconcileLinks(merged, moves, stamp) : merged;
-      update(next, answer.follow, firstRecord);
+      update(next, { following: answer.follow, confirmed: true, remap: firstRecord });
       firstRecord = false;
       return next !== current;
     }
@@ -126,13 +124,14 @@ export function createWorkspaceLayoutStore() {
       send = undefined;
       offOpen();
       offPush();
+      update(record, { confirmed: false });
     };
   }
 
   return {
     start,
     seed(stars: WorkspaceLayout) {
-      if (!confirmed) seed = stars;
+      if (!view.confirmed) seed = stars;
     },
     getSnapshot: () => view,
     subscribe(listener: () => void) {
@@ -152,7 +151,7 @@ export function createWorkspaceLayoutStore() {
       moves = known;
       const next = rememberLinks(resolveWindowKeys(carried, moves, wireHost), moves, stamp);
       const changed = next !== record;
-      update(next, follow, true);
+      update(next, { remap: true });
       if (changed) send?.();
     },
     setOrder(keys: readonly WorkspaceKey[]) {

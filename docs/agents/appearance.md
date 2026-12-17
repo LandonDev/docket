@@ -97,7 +97,9 @@ or Show. See [workspace routes](one-docket.md#workspace-routes).
   `workspaceLayout.start()` once on mount and call its return value on
   unmount. Pass `workspaceLayout.subscribe` and `workspaceLayout.getSnapshot`
   to `useSyncExternalStore`. The snapshot has `order`, a `hidden` set,
-  `favorites(key, defaults)` and `follow`. Pages supplies the default IDs.
+  `favorites(key, defaults)`, `confirmed` and `follow`. Pages supplies the default IDs.
+  Offer edits only when `confirmed` is true and `follow` is false. The first
+  host answer or push confirms the window. A clear or stop resets it.
   Pass the full order, including hidden keys, to `setOrder(keys)`. Use
   `star(key, page)`, `unstar(key, page)`, `hide(key)` and `show(key)`.
   The host saves changes. The window holds them in memory and exchanges

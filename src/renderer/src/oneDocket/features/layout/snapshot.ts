@@ -7,6 +7,7 @@ export interface LayoutSnapshot {
   readonly order: readonly WorkspaceKey[];
   readonly hidden: ReadonlySet<WorkspaceKey>;
   readonly follow: boolean;
+  readonly confirmed: boolean;
   favorites(key: WorkspaceKey, defaults?: readonly string[]): readonly string[];
 }
 
@@ -33,7 +34,7 @@ export function resolveWindowKeys(record: WorkspaceLayout, moves: KeyMoves, wire
   };
 }
 
-export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boolean) {
+export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boolean, confirmed = false) {
   const rows = new Map(Object.entries(record.workspaces ?? {}) as [WorkspaceKey, LayoutEntry][]);
   const entries = moveSavedState(rows, moves, mergeLayoutEntry);
   const hidden = new Set<WorkspaceKey>();
@@ -42,6 +43,7 @@ export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boole
     order: moveSavedOrder((record.order?.value ?? []) as WorkspaceKey[], moves),
     hidden,
     follow,
+    confirmed,
     favorites(key, defaults = []) {
       const flags = entries.get(moves.get(key) ?? key)?.favorites ?? {};
       const ids = defaults.filter(id => !flags[id]);

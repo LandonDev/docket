@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, MessageMultiple, MoreHorizontal } from "../../chrome/icons";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, MessageMultiple, Minus } from "../../chrome/icons";
 import { RowsMenu, type MenuRow, type RowsMenuProps } from "../../chrome/menuRows";
 import { WorkspaceGlyph, workspaceLook } from "../../chrome/WorkspaceGlyph";
 import { Tip, useTruncated } from "../../components/tip";
@@ -140,7 +140,7 @@ function TabContents({ row, keep, titleRef }: {
 }
 
 type Sortable = ReturnType<typeof useSortable>;
-type TabMenu = { row: Row; left: number; top: number; open: boolean };
+type TabMenu = { row: Row; fromMore: boolean; left: number; top: number; open: boolean };
 
 function WorkspaceButton({ row, keep, selected, focusable, extra, onSelect, sortable, index, options }: {
   sortable?: Sortable;
@@ -210,6 +210,7 @@ export function WorkspaceRow({
   onSelect(row: Row): void;
   empty: ReactNode;
 }) {
+  const readOnly = !layout.confirmed || layout.follow;
   const rows = all.filter(row => !layout.hidden.has(row.key));
   const hidden = all.filter(row => layout.hidden.has(row.key));
   const reserve = hidden.length > 0;
@@ -234,6 +235,7 @@ export function WorkspaceRow({
   const cuts = tabEnds(names);
   const current = !home && visible.some((row) => row.key === active);
   const optionOrigin = useRef<HTMLElement | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [menu, setMenu] = useState<TabMenu | null>(null);
   const [added, setAdded] = useState<{ workspaceKey: JobKey; repoKey: CodeKey } | null>(null);
   // Add publishes its replacement link list before it resolves. Navigate
@@ -245,39 +247,55 @@ export function WorkspaceRow({
   }, [added, ports]);
 
   function reorder(keys: string[], next: string[]) {
-    if (layout.follow) return;
+    if (readOnly) return;
     const full = ports.workspaceOrder;
     const result = reorderSlots(full, keys, next);
     if (result !== full) workspaceLayout.setOrder(result);
   }
   const dragKeys = visible.map(row => row.key);
-  const sortable = useSortable(dragKeys, next => reorder(dragKeys, next));
+  const sortable = useSortable(dragKeys, next => {
+    // Reparenting a focused button on drop can restore a keyboard ring.
+    rail.current?.querySelector<HTMLElement>(".one-choice:focus")?.blur();
+    reorder(dragKeys, next);
+  });
   const ids = rows.map(row => row.key);
   const index = menu ? ids.indexOf(menu.row.key) : -1;
   const count = more.length + hidden.length;
-  const canAdd = layout.follow && ports.workspaceLinks.identity.tabs.some(tab =>
+  const canAdd = ports.workspaceLinks.identity.tabs.some(tab =>
     tab.job && ports.workspaceLinks.state(tab.job) !== "readonly");
-  const canManage = (row: Row) => !layout.follow || (canAdd && row.key.startsWith("code:"));
-  const manageable = rows.filter(canManage);
-  const hasRoom = widths.length === rows.length && widths.reduce((n, width) => n + width + 4, moreWidth) <= room;
-  function options(row: Row, origin: HTMLElement) {
+  const canManage = (row: Row) => !readOnly || (canAdd && row.key.startsWith("code:"));
+  function options(row: Row, origin: HTMLElement, fromMore = false) {
     const { left, bottom } = origin.getBoundingClientRect();
     optionOrigin.current = origin;
-    setMenu({ row, left, top: bottom, open: true });
+    setMenu({ row, left, top: bottom, open: true, fromMore });
+  }
+  // RowsMenu portals the items. Capture the same gestures as on a tab
+  // before the menu handles them, leaving a plain press for navigation.
+  function overflowOptions(event: MouseEvent | KeyboardEvent) {
+    if (!moreOpen || !(event.target instanceof Element)) return;
+    if ("key" in event && event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+    const key = event.target.closest<HTMLElement>("[data-menu-row]")?.dataset.menuRow;
+    const row = more.find(item => item.key === key);
+    const trigger = rail.current?.querySelector<HTMLElement>(".one-more");
+    if (!row || !trigger || !canManage(row)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setMoreOpen(false);
+    options(row, trigger, true);
   }
   function menuFor(tab: TabMenu) {
     const { row, open, left, top } = tab;
-    const actions: MenuRow[] = [{ kind: "label", label: row.label }];
-    if (!layout.follow && ids.length > 1) {
+    const actions: MenuRow[] = tab.fromMore ? [{ kind: "label", label: row.label }] : [];
+    if (!readOnly && ids.length > 1) {
       actions.push(
         { kind: "item", id: "first", label: "Move to start", disabled: index === 0 },
-        { kind: "item", id: "left", label: "Move left", disabled: index === 0 },
-        { kind: "item", id: "right", label: "Move right", disabled: index === ids.length - 1 },
+        { kind: "item", id: "left", label: "Move left", icon: ChevronLeft, disabled: index === 0 },
+        { kind: "item", id: "right", label: "Move right", icon: ChevronRight, disabled: index === ids.length - 1 },
         { kind: "item", id: "last", label: "Move to end", disabled: index === ids.length - 1 },
         { kind: "sep" },
       );
     }
-    if (!layout.follow) actions.push({ kind: "item", id: "hide", label: "Hide tab" });
+    if (!readOnly) actions.push({ kind: "item", id: "hide", label: "Hide tab", icon: Minus });
     const props: RowsMenuProps = {
       label: row.label + " tab options", rows: actions, align: "start", open: open && index >= 0,
       finalFocus: optionOrigin,
@@ -285,7 +303,7 @@ export function WorkspaceRow({
       // A separate anchor leaves the tab's own press and arrow keys intact.
       trigger: <Button aria-hidden tabIndex={-1} className="pointer-events-none fixed size-0 p-0 opacity-0" style={{ left, top }} />,
       onPick(id) {
-        if (index < 0 || layout.follow) return;
+        if (index < 0 || readOnly) return;
         if (id === "hide") return workspaceLayout.hide(row.key);
         const to = id === "first" ? 0 : id === "last" ? ids.length - 1 : index + (id === "left" ? -1 : 1);
         reorder(ids, moveItem(ids, index, to));
@@ -297,11 +315,8 @@ export function WorkspaceRow({
       : <RowsMenu {...props} />;
   }
   function pick(key: string) {
-    const option = rows.find(row => key === "options:" + row.key);
-    const trigger = rail.current?.querySelector<HTMLElement>(".one-more");
-    if (option && trigger) return options(option, trigger);
     const show = hidden.find(row => key === "show:" + row.key);
-    if (show) return workspaceLayout.show(show.key);
+    if (show && !readOnly) return workspaceLayout.show(show.key);
     const row = all.find((row) => row.key === key);
     if (row) onSelect(row);
   }
@@ -326,7 +341,7 @@ export function WorkspaceRow({
             {chatCount > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{chatCount}</span>}
           </Button>
         </Tip>
-        <div ref={rail} className="flex min-w-0 flex-1 items-center gap-1">
+        <div ref={rail} onKeyDownCapture={overflowOptions} onContextMenuCapture={overflowOptions} className="flex min-w-0 flex-1 items-center gap-1">
           <div aria-hidden className="one-probe">
             <div ref={measure} className="flex w-max gap-1">
               {rows.map((row) => (
@@ -348,27 +363,25 @@ export function WorkspaceRow({
               selected={active === row.key}
               extra={row === extra}
               index={index}
-              sortable={layout.follow || visible.length < 2 ? undefined : sortable}
+              sortable={readOnly || visible.length < 2 ? undefined : sortable}
               options={canManage(row) ? options : undefined}
               focusable={current && active === row.key}
               onSelect={onSelect}
             />
           ))}
-          {(count > 0 || (manageable.length > 0 && hasRoom)) && (
+          {count > 0 && (
             <RowsMenu
               label="More workspaces"
+              open={moreOpen}
+              onOpenChange={setMoreOpen}
+              finalFocus={menu?.open ? false : undefined}
               align="start"
               rows={() => {
                 const items: MenuRow[] = more.map(menuRow);
-                if (manageable.length) {
-                  const tabs = manageable.map(row => ({ ...menuRow(row), id: "options:" + row.key }));
-                  if (count) items.push({ kind: "sep" }, { kind: "sub", id: "options", label: "Tab options", items: tabs });
-                  else items.push({ kind: "label", label: "Tab options" }, ...tabs);
-                }
                 if (hidden.length) {
                   items.push({ kind: "label", label: "Hidden" });
                   for (const row of hidden) {
-                    items.push(layout.follow ? menuRow(row) : {
+                    items.push(readOnly ? menuRow(row) : {
                       kind: "item", id: "show:" + row.key, label: "Show " + row.label, description: row.detail,
                       icon: () => glyph(row, "size-3.5"),
                     });
@@ -385,7 +398,7 @@ export function WorkspaceRow({
                   className="one-more text-muted-foreground tabular-nums"
                   aria-label="More workspaces"
                 >
-                  {count ? <>+{count}<ChevronDown aria-hidden /></> : <MoreHorizontal aria-hidden />}
+                  +{count}<ChevronDown aria-hidden />
                 </Button>
               }
             />
