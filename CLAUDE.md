@@ -142,7 +142,8 @@ Read the file a task touches before changing that subject.
   `lib/placeScheme.ts`), first paint (`appearance:scheme`, windowFrame.ts, boot.js). Themes,
   models and layout sync via `remote/preferenceSync.ts`, newest per field, never waiting for the box.
   A given or managed computer follows themes and models and writes none.
-  Layout goes only to his computers (`shared/workspaceLayout.ts`, `oneDocket/features/layout`).
+  Only his computers get layout (`shared/workspaceLayout.ts`, `oneDocket/features/layout`).
+  A paired computer may read its cache for 30 days after confirmation.
   `lib/tokenContrast.test.ts` holds token pairs to the contrast contract;
   `lib/colourGuard.test.ts` refuses `dark:`, `.theme-light`, black or white
   by name, text as an opacity. **Dark is held** (`lib/darkHeld.test.ts`,

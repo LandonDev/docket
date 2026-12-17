@@ -28,7 +28,8 @@ function host(initial: WorkspaceLayout = {}, follow = false) {
     reconnect() { link.connected = true; open(); },
     read: () => record,
     clear: () => push({ push: "workspaceLayout.clear" }),
-    publish(next: WorkspaceLayout) {
+    publish(next: WorkspaceLayout, following = follow) {
+      follow = following;
       record = next;
       push({ push: "workspaceLayout", workspaceLayout: next, follow });
     },
@@ -263,4 +264,81 @@ it("retains linked edits when the only known copy unlinks before hello", () => {
   store.moveKeys(new Map([[solo, wire]]));
   expect(store.getSnapshot().order).toEqual([wire, job]);
   expect(store.getSnapshot().favorites(wire)).toEqual(["files"]);
+});
+
+it.each(["identity first", "record first"])("recovers a link removed with no window open, %s", async sequence => {
+  const peer = host();
+  const original = createWorkspaceLayoutStore();
+  original.moveKeys(new Map([[solo, linked], [wire, linked]]), () => "pc");
+  const stop = original.start(peer.link);
+  await flush();
+  original.setOrder([job, linked, "chats"]);
+  original.star(linked, "files");
+  original.unstar(linked, "changes");
+  original.hide(linked);
+  await flush();
+  stop();
+  expect(peer.read().links?.[wire]?.value).toBe(linked);
+  expect(JSON.stringify(peer.read())).not.toContain("code:local:");
+  const fresh = createWorkspaceLayoutStore();
+  if (sequence === "identity first") fresh.moveKeys(new Map());
+  const close = fresh.start(peer.link);
+  await flush();
+  if (sequence === "record first") fresh.moveKeys(new Map());
+  await flush();
+  expect(fresh.getSnapshot().order).toEqual([job, wire, "chats"]);
+  expect(fresh.getSnapshot().favorites(wire, ["changes"])).toEqual(["files"]);
+  expect(fresh.getSnapshot().hidden.has(wire)).toBe(true);
+  expect(peer.read().links?.[wire]?.value).toBeNull();
+  expect(peer.read().workspaces?.[wire]).toEqual(peer.read().workspaces?.[linked]);
+  close();
+});
+
+it("carries an order-only link on a cold relink and leaves a still-linked group alone", async () => {
+  const peer = host();
+  const original = createWorkspaceLayoutStore();
+  const stop = original.start(peer.link);
+  await flush();
+  original.moveKeys(new Map([[wire, linked]]));
+  original.setOrder([linked, job]);
+  await flush();
+  stop();
+  peer.request.mockClear();
+  const unchanged = createWorkspaceLayoutStore();
+  unchanged.moveKeys(new Map([[wire, linked]]));
+  const close = unchanged.start(peer.link);
+  await flush();
+  expect(peer.request).toHaveBeenCalledTimes(1);
+  close();
+  const fresh = createWorkspaceLayoutStore();
+  fresh.moveKeys(new Map([[wire, "code:wl_new"]]));
+  const off = fresh.start(peer.link);
+  await flush();
+  expect(fresh.getSnapshot().order).toEqual(["code:wl_new", job]);
+  expect(peer.read().order?.value).toEqual([wire, job]);
+  off();
+});
+
+it("shows a recovered cached link locally and publishes the current choices only after confirmation", async () => {
+  const at = Date.now() - 100;
+  const saved = {
+    order: { at, value: [linked, job] },
+    links: { [wire]: { at, value: linked } },
+    workspaces: { [linked]: { hidden: { at: at + 1, value: true } } },
+  };
+  const peer = host(saved, true);
+  const store = createWorkspaceLayoutStore();
+  store.moveKeys(new Map());
+  const stop = store.start(peer.link);
+  await flush();
+  expect(store.getSnapshot().order).toEqual([wire, job]);
+  expect(store.getSnapshot().hidden.has(wire)).toBe(true);
+  expect(peer.request).toHaveBeenCalledTimes(1);
+  peer.publish({ ...saved, workspaces: { [linked]: { hidden: { at: at + 2, value: false } } } }, false);
+  await flush();
+  expect(peer.request).toHaveBeenCalledTimes(2);
+  expect(peer.read().order?.value).toEqual([wire, job]);
+  expect(peer.read().workspaces?.[wire].hidden).toEqual({ at: at + 2, value: false });
+  expect(store.getSnapshot().hidden.size).toBe(0);
+  stop();
 });

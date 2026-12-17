@@ -64,7 +64,7 @@ The tab row and Pages still need to connect to the new store.
   At the same millisecond, a star beats an unstar and hide beats show.
   For order, the greater JSON string wins. Both ends drop unstars and
   show choices more than 90 days behind the record's newest stamp.
-  The order and workspace map each hold up to 512 keys, each workspace
+  The order, workspace map and link history each hold up to 512 keys, each workspace
   up to 128 page choices. If a merge exceeds a limit, the newest entries
   stay, with lower IDs first for ties. At capacity, the order of merges
   can affect which fields survive. A final exchange makes all copies
@@ -79,11 +79,16 @@ The tab row and Pages still need to connect to the new store.
   The box checks the live giver key or proved own binding on each
   request and push. Phone, read and MCP keys get nothing. Given and
   managed computers get nothing even when they follow themes. On loss
-  of access the host drops the record and clears its windows. On each
-  launch a paired PC withholds its saved layout until the box confirms
-  ownership. It can then work offline for the rest of that run. On his own
-  computers the Looks option applies. Off keeps edits here. Follow takes
-  the box's record and accepts no edits.
+  of access the host drops both the record and its confirmation time and
+  clears its windows. On his own computers the Looks option applies.
+  Off keeps edits here. Follow takes the box's record and accepts no edits.
+- A paired computer saves the time the box confirmed `own` in
+  `workspaceLayout.own`, with the box ID and pairing generation. On restart
+  the local window may read its saved copy for up to 30 days after that
+  confirmation, even if ownership changed while the computer was off.
+  It cannot write or sync until the box confirms ownership this launch.
+  A read never renews the time. Once confirmed, the computer can edit
+  offline for the rest of that run.
 - In `src/renderer/src/oneDocket/features/layout/index.ts`, call
   `workspaceLayout.start()` once on mount and call its return value on
   unmount. Pass `workspaceLayout.subscribe` and `workspaceLayout.getSnapshot`
@@ -93,8 +98,14 @@ The tab row and Pages still need to connect to the new store.
   `star(key, page)`, `unstar(key, page)`, `hide(key)` and `show(key)`.
   The host saves changes. The window holds them in memory and exchanges
   them with its own host at each connection.
-- Call `moveKeys(identity.moves, identity.wireHost)` when identity changes.
-  The window keeps `local` and `web` keys here until hello supplies a wire key.
+- Call `moveKeys(identity.moves, identity.wireHost)` with the first complete
+  identity, even if the map is empty, and again whenever identity changes.
+  Keep temporary `local` and `web` keys in the window until hello supplies a wire key.
+  The record remembers the last link for each wire key with a group choice.
+  After both identity and the record arrive, the store checks which copies
+  left a group while no window was open. A null entry retires the old link
+  for 90 days so an older copy cannot restore it. A record saved before
+  link history existed needs one view of the link to learn its members.
   The store uses the current link on each read. Unlinking restores choices
   under the one-computer key. Relinking shows them under the new link.
   When a copy leaves a link, it takes the group's latest choices with
@@ -107,7 +118,8 @@ catalog dump. Two scratch desktops edit while the scratch box is down.
 The proof checks clock skew, link changes and all three records at
 reconnect. It also checks that the box denies a given and a managed PC
 both reads and writes, sends no push and leaves no layout on the PC.
-It demotes the PC while off and checks local access before the box returns.
+It restarts the PC with the box down, checks the read-only copy, then checks
+that confirmation restores edits and a demotion clears both saved settings.
 
 ## Place to theme
 

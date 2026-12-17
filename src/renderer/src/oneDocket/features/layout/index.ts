@@ -3,7 +3,7 @@ import type { WorkspaceLayoutPush } from "@shared/contract-workspaceLayout";
 import type { EnvLink } from "../../../lib/connection/link";
 import { registry } from "../../../lib/connection/registry";
 import type { WorkspaceKey } from "../../identity";
-import { carryLinkedChoices, resolveWindowKeys, snapshot, type KeyMoves } from "./snapshot";
+import { carryLinkedChoices, reconcileLinks, rememberLinks, resolveWindowKeys, snapshot, type KeyMoves } from "./snapshot";
 
 export type { LayoutSnapshot } from "./snapshot";
 type Answer = Omit<WorkspaceLayoutPush, "push">;
@@ -17,6 +17,7 @@ export function createWorkspaceLayoutStore() {
   }
   let record: WorkspaceLayout = {};
   let follow = false;
+  let identityReady = false;
   let moves: KeyMoves = new Map();
   let { view, entries } = snapshot(record, moves, follow);
   const listeners = new Set<() => void>();
@@ -34,7 +35,7 @@ export function createWorkspaceLayoutStore() {
     if (follow) return;
     const next = mergeWorkspaceLayout(record, parseWorkspaceLayout(change, true));
     if (next === record) return;
-    update(next);
+    update(identityReady ? rememberLinks(next, moves, stamp) : next);
     send?.();
   }
   function stamp(previous?: { at: number }) {
@@ -58,15 +59,24 @@ export function createWorkspaceLayoutStore() {
     let closed = false;
     let ready = false;
     let generation = 0;
+    let firstRecord = true;
     function clear() {
       generation++;
       ready = false;
+      firstRecord = true;
       update({}, true);
     }
     function take(answer: Answer) {
       if (closed) return;
       const incoming = parseWorkspaceLayout(answer.workspaceLayout);
-      update(answer.follow ? incoming : mergeWorkspaceLayout(record, incoming), answer.follow);
+      // The cache is read-only until confirmation. Recompute from the
+      // host's current copy before publishing any recovered choices.
+      const replace = answer.follow || follow;
+      const merged = replace ? incoming : mergeWorkspaceLayout(record, incoming);
+      const next = (firstRecord || replace) && identityReady ? reconcileLinks(merged, moves, stamp) : merged;
+      firstRecord = false;
+      update(next, answer.follow);
+      return next !== merged;
     }
     send = () => {
       if (!ready || follow || !link.connected) return;
@@ -97,8 +107,9 @@ export function createWorkspaceLayoutStore() {
     const offPush = link.onPush(push => {
       if (push.push === "workspaceLayout.clear") clear();
       if (push.push === "workspaceLayout") {
-        take(push);
+        const changed = take(push);
         ready = true;
+        if (changed) send?.();
       }
     });
     const offOpen = link.onOpen(() => void exchange());
@@ -119,10 +130,15 @@ export function createWorkspaceLayoutStore() {
       return () => { listeners.delete(listener); };
     },
     moveKeys(current: KeyMoves, wireHost?: (host: string) => string) {
-      if (current.size === moves.size && [...current].every(([from, to]) => moves.get(from) === to)) return;
-      const carried = carryLinkedChoices(record, moves, current, entries, stamp);
+      if (identityReady && current.size === moves.size && [...current].every(([from, to]) => moves.get(from) === to)) return;
+      // An empty first identity is meaningful: every saved link may have
+      // gone away while no window was open.
+      const carried = identityReady
+        ? carryLinkedChoices(record, moves, current, entries, stamp)
+        : reconcileLinks(record, current, stamp);
+      identityReady = true;
       moves = new Map(current);
-      const next = resolveWindowKeys(carried, moves, wireHost);
+      const next = rememberLinks(resolveWindowKeys(carried, moves, wireHost), moves, stamp);
       const changed = next !== record;
       update(next, follow, true);
       if (changed) send?.();

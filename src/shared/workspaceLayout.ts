@@ -17,11 +17,16 @@ const key = localKey.refine(id => !isWindowKey(id))
 const page = z.string().min(1).max(256).refine(id => !Object.hasOwn(Object.prototype, id))
 const stamped = <T extends z.ZodType>(value: T) => z.object({ value, at: z.number().int().positive() })
 const flag = stamped(z.boolean())
+// A link key alone cannot tell a new window which copies left the group.
+// These hints never override live identity. Null retires a former association.
+const wireCode = key.refine(id => /^code:[^:]+:.+$/.test(id))
+const lastLink = stamped(z.string().max(512).regex(/^code:[^:]+$/).nullable())
 const entry = z.object({
   hidden: flag.optional(),
   favorites: z.record(page, flag).refine(rows => Object.keys(rows).length <= MAX_PAGES).optional()
 })
 const schema = (key: z.ZodString) => z.object({
+  links: z.record(wireCode, lastLink).refine(rows => Object.keys(rows).length <= MAX_LAYOUT_KEYS).optional(),
   order: stamped(z.array(key).max(MAX_LAYOUT_KEYS).refine(ids => new Set(ids).size === ids.length)).optional(),
   workspaces: z.record(key, entry).refine(rows => Object.keys(rows).length <= MAX_LAYOUT_KEYS).optional()
 })
@@ -32,10 +37,17 @@ export type LayoutEntry = z.infer<typeof entry>
 
 export function parseWorkspaceLayout(raw: unknown, windowOnly = false, maxStamp = Infinity): WorkspaceLayout {
   if (!raw || typeof raw !== 'object') return {}
-  const { order, workspaces } = raw as Record<string, unknown>
+  const { order, workspaces, links } = raw as Record<string, unknown>
   const result: WorkspaceLayout = {}
   const parsed = (windowOnly ? WindowLayoutSchema : WorkspaceLayoutSchema).shape.order.safeParse(order)
   if (parsed.success && parsed.data && parsed.data.at <= maxStamp) result.order = parsed.data
+  if (links && typeof links === 'object') {
+    for (const [id, value] of Object.entries(links)) {
+      const link = lastLink.safeParse(value)
+      if (wireCode.safeParse(id).success && link.success && link.data.at <= maxStamp)
+        (result.links ??= {})[id] = link.data
+    }
+  }
   if (workspaces && typeof workspaces === 'object') {
     for (const [id, value] of Object.entries(workspaces)) {
       if (!(windowOnly ? localKey : key).safeParse(id).success) continue
@@ -72,9 +84,21 @@ function limit<T>(rows: Record<string, T>, cap: number, time: (item: T) => numbe
 // removal, so even skewed clocks agree on both the winner and the cutoff.
 function compactLayout(layout: WorkspaceLayout): WorkspaceLayout {
   const rows = layout.workspaces
-  if (!rows) return layout
   let at = layout.order?.at ?? 0
-  for (const row of Object.values(rows)) at = Math.max(at, latest(row))
+  for (const row of Object.values(rows ?? {})) at = Math.max(at, latest(row))
+  if (layout.links) {
+    let links = layout.links
+    for (const link of Object.values(links)) at = Math.max(at, link.at)
+    for (const [id, link] of Object.entries(links)) {
+      if (link.value !== null || link.at >= at - RETENTION) continue
+      if (links === layout.links) links = { ...links }
+      delete links[id]
+    }
+    links = limit(links, MAX_LAYOUT_KEYS, link => link.at)
+    if (links !== layout.links || !Object.keys(links).length)
+      layout = { ...layout, links: Object.keys(links).length ? links : undefined }
+  }
+  if (!rows) return layout
   const expired = (flag: { value: boolean; at: number }) => !flag.value && flag.at < at - RETENTION
   let kept = rows
   for (const [key, row] of Object.entries(rows)) {
@@ -94,7 +118,7 @@ function compactLayout(layout: WorkspaceLayout): WorkspaceLayout {
   }
   kept = limit(kept, MAX_LAYOUT_KEYS, latest)
   if (kept === rows && Object.keys(kept).length) return layout
-  return { order: layout.order, workspaces: Object.keys(kept).length ? kept : undefined }
+  return { ...layout, workspaces: Object.keys(kept).length ? kept : undefined }
 }
 
 // Agree even when two computers choose in the same millisecond.
@@ -119,6 +143,12 @@ export function mergeLayoutEntry(current: LayoutEntry, incoming: LayoutEntry): L
 /** Returns the same object on a replay, so neither sockets nor windows echo it. */
 export function mergeWorkspaceLayout(current: WorkspaceLayout, incoming: WorkspaceLayout): WorkspaceLayout {
   const order = newest(current.order, incoming.order)
+  let links = current.links
+  for (const [id, link] of Object.entries(incoming.links ?? {})) {
+    if (newest(links?.[id], link) === links?.[id]) continue
+    if (links === current.links) links = { ...links }
+    links![id] = link
+  }
   let workspaces = current.workspaces
   for (const [id, row] of Object.entries(incoming.workspaces ?? {})) {
     const before = workspaces?.[id] ?? {}
@@ -127,7 +157,8 @@ export function mergeWorkspaceLayout(current: WorkspaceLayout, incoming: Workspa
     if (workspaces === current.workspaces) workspaces = { ...workspaces }
     workspaces![id] = next
   }
-  const merged = order === current.order && workspaces === current.workspaces ? current : { order, workspaces }
+  const merged = order === current.order && workspaces === current.workspaces && links === current.links
+    ? current : { order, workspaces, links }
   const compact = compactLayout(merged)
   if (compact !== merged && JSON.stringify(compact) === JSON.stringify(current)) return current
   return compact

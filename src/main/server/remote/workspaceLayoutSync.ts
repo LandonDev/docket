@@ -13,13 +13,17 @@ export function mayReadLayout(principal: Principal, giver: boolean, provedOwn: b
 
 export const LAYOUT_REFUSED = 'forbidden: workspace layout is private to the owner’s computers'
 const KEY = 'workspaceLayout'
+const OWN = 'workspaceLayout.own'
+const OWN_LIFETIME = 30 * 86_400_000
+type Confirmation = { box: string; generation: number; at: number }
+type Access = 'pending' | 'denied' | 'allowed'
 const MAX_CLOCK_LEAD = 24 * 60 * 60 * 1000
 type Listener = (layout: WorkspaceLayout) => void
 
 export class WorkspaceLayoutBook {
   private readonly listeners = new Set<Listener>()
   private readonly resets = new Set<() => void>()
-  private allowed = true
+  private access: Access = 'allowed'
 
   constructor(
     private readonly store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void },
@@ -27,15 +31,33 @@ export class WorkspaceLayoutBook {
     private readonly now: () => number = Date.now
   ) {}
 
-  setAccess(access: 'pending' | 'denied' | 'allowed'): void {
-    // A fresh launch can have yesterday's grant. Keep its offline changes
-    // sealed from callers while waiting for the box, erase them on denial.
-    if (access === 'denied' && this.store.getSetting(KEY) !== null) this.store.setSetting(KEY, null)
-    const allowed = access === 'allowed'
-    if (this.allowed === allowed) return
-    this.allowed = allowed
-    if (allowed) this.announce()
+  setAccess(access: Access, own?: Confirmation): void {
+    if (access === 'denied') {
+      for (const key of [OWN, KEY]) if (this.store.getSetting(key) !== null) this.store.setSetting(key, null)
+    } else if (access === 'allowed' && own) {
+      const saved = JSON.stringify(own)
+      if (this.store.getSetting(OWN) !== saved) this.store.setSetting(OWN, saved)
+    }
+    if (this.access === access) return
+    this.access = access
+    if (access === 'allowed') this.announce()
     else for (const reset of this.resets) reset()
+  }
+
+  // A local window can see the last saved copy during a short outage.
+  // Reading it cannot renew ownership, enable writes or start peer sync.
+  readCached(box: string, generation: number) {
+    if (this.access !== 'pending') throw new Error(LAYOUT_REFUSED)
+    let own: Confirmation | null
+    try {
+      own = JSON.parse(this.store.getSetting(OWN) ?? 'null')
+    } catch {
+      throw new Error(LAYOUT_REFUSED)
+    }
+    const now = this.now()
+    if (!own || own.box !== box || own.generation !== generation || !Number.isSafeInteger(own.at) ||
+        own.at > now || now - own.at > OWN_LIFETIME) throw new Error(LAYOUT_REFUSED)
+    return { workspaceLayout: this.saved(), follow: true }
   }
 
   onReset(reset: () => void): () => void {
@@ -44,7 +66,10 @@ export class WorkspaceLayoutBook {
   }
 
   get(): WorkspaceLayout {
-    if (!this.allowed) return {}
+    return this.access === 'allowed' ? this.saved() : {}
+  }
+
+  private saved(): WorkspaceLayout {
     try {
       return parseWorkspaceLayout(JSON.parse(this.store.getSetting(KEY) ?? '{}'), false, this.now() + MAX_CLOCK_LEAD)
     } catch {
@@ -53,21 +78,21 @@ export class WorkspaceLayoutBook {
   }
 
   read() {
-    if (!this.allowed) throw new Error(LAYOUT_REFUSED)
+    if (this.access !== 'allowed') throw new Error(LAYOUT_REFUSED)
     return { workspaceLayout: this.get(), follow: this.follows() }
   }
 
   // Local sockets have no caller. A device can also have a second socket
   // beside its peer link, so check the caller by key as well as registration.
   write(caller: Caller | null, incoming: WorkspaceLayout): void {
-    if (!this.allowed) throw new Error(LAYOUT_REFUSED)
+    if (this.access !== 'allowed') throw new Error(LAYOUT_REFUSED)
     if (this.follows() || (caller !== null && caller !== 'giver' && caller !== 'own'))
       throw new Error('forbidden: this computer follows the workspace layout')
     this.take(incoming)
   }
 
   take(incoming: WorkspaceLayout): void {
-    if (!this.allowed) return
+    if (this.access !== 'allowed') return
     const current = this.get()
     const received = parseWorkspaceLayout(incoming, false, this.now() + MAX_CLOCK_LEAD)
     // A follower may have been an editor before. Its old choices cannot mask
@@ -79,7 +104,7 @@ export class WorkspaceLayoutBook {
   }
 
   announce(layout = this.get()): void {
-    if (!this.allowed) return
+    if (this.access !== 'allowed') return
     for (const listener of this.listeners) listener(layout)
   }
 

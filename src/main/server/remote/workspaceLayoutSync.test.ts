@@ -146,3 +146,46 @@ it('withholds a cached own record until confirmation and purges it on an offline
     }
   }
 })
+
+it('allows a local cached read for 30 days on the same pairing without extending it or accepting writes', () => {
+  const day = 86_400_000
+  let now = 100 * day
+  const settings = new Map<string, string>()
+  const store = {
+    getSetting: (key: string) => settings.get(key) ?? null,
+    setSetting(key: string, value: string | null) {
+      if (value === null) settings.delete(key)
+      else settings.set(key, value)
+    }
+  }
+  const start = () => new WorkspaceLayoutBook(store, () => false, () => now)
+  const owner = start()
+  owner.setAccess('allowed', { box: 'box', generation: 3, at: now })
+  owner.write(null, star)
+  const offline = start()
+  offline.setAccess('pending')
+  const reset = vi.fn()
+  offline.onReset(reset)
+  const read = () => offline.readCached('box', 3)
+  expect(() => offline.readCached('other', 3)).toThrow(/forbidden/)
+  expect(() => offline.readCached('box', 4)).toThrow(/forbidden/)
+  now--
+  expect(read).toThrow(/forbidden/)
+  now += 30 * day + 1
+  expect(read()).toEqual({ workspaceLayout: star, follow: true })
+  expect(offline.get()).toEqual({})
+  expect(() => offline.write(null, { order })).toThrow(/forbidden/)
+  offline.take({ order })
+  expect(read().workspaceLayout).toEqual(star)
+  now++
+  expect(read).toThrow(/forbidden/)
+  offline.setAccess('allowed', { box: 'box', generation: 3, at: now })
+  offline.setAccess('pending')
+  expect(read().workspaceLayout).toEqual(star)
+  reset.mockClear()
+  offline.setAccess('denied')
+  expect(reset).toHaveBeenCalledTimes(1)
+  expect(settings.size).toBe(0)
+  offline.setAccess('pending')
+  expect(read).toThrow(/forbidden/)
+})

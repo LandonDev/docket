@@ -27,6 +27,7 @@ export function resolveWindowKeys(record: WorkspaceLayout, moves: KeyMoves, wire
   const renamed = order?.value.some(id => aliases.has(id as WorkspaceKey));
   if (!renamed && rows === entries) return record;
   return {
+    ...record,
     order: renamed && order ? { ...order, value: moveSavedOrder(order.value as WorkspaceKey[], aliases) } : order,
     workspaces: entries.size ? Object.fromEntries(entries) : undefined,
   };
@@ -85,4 +86,33 @@ export function carryLinkedChoices(
     change.order = { at: stamp(order), value: [...new Set(expanded)].slice(0, MAX_LAYOUT_KEYS) };
   }
   return mergeWorkspaceLayout(record, change);
+}
+
+// Record only the membership needed to recover a saved group choice.
+// A missing mapping retires the hint so later edits to the old group
+// cannot follow a copy that has already left.
+export function rememberLinks(record: WorkspaceLayout, moves: KeyMoves, stamp: (old?: { at: number }) => number) {
+  const links: NonNullable<WorkspaceLayout["links"]> = {};
+  const order = new Set(record.order?.value);
+  for (const [wire, link] of moves) {
+    if (isWindowKey(wire) || !wire.startsWith("code:") || !link.startsWith("code:")) continue;
+    if (!order.has(link) && !record.workspaces?.[link]) continue;
+    const old = record.links?.[wire];
+    if (old?.value !== link) links[wire] = { value: link, at: stamp(old) };
+  }
+  for (const [wire, old] of Object.entries(record.links ?? {})) {
+    if (old.value && !links[wire] && moves.get(wire as WorkspaceKey) !== old.value)
+      links[wire] = { value: null, at: stamp(old) };
+  }
+  return Object.keys(links).length ? mergeWorkspaceLayout(record, { links }) : record;
+}
+
+export function reconcileLinks(record: WorkspaceLayout, moves: KeyMoves, stamp: (old?: { at: number }) => number) {
+  const before = new Map<WorkspaceKey, WorkspaceKey>();
+  for (const [wire, link] of Object.entries(record.links ?? {})) {
+    if (link.value) before.set(wire as WorkspaceKey, link.value as WorkspaceKey);
+  }
+  const prior = snapshot(record, before, false);
+  const carried = carryLinkedChoices(record, before, moves, prior.entries, stamp);
+  return rememberLinks(carried, moves, stamp);
 }

@@ -1622,19 +1622,24 @@ export async function startServer(
   const layoutBook = new WorkspaceLayoutBook(store, () => syncPolicyHere.value('looks') === 'follow')
   // A signed manifest can predate an offline demotion. Require the pinned
   // box to confirm ownership once per launch, then allow offline edits.
-  let layoutRole: { box: string; kind: string } | undefined
+  let layoutRole: { box: string; kind: string; generation: number; at: number } | undefined
   function layoutAccess() {
     if (actsAsGiven() || fenced()) return 'denied'
     if (!givenHost.current()) return 'allowed'
-    if (!layoutRole || !given?.isBox(layoutRole.box)) return 'pending'
+    if (!layoutRole || !given?.isBox(layoutRole.box) || given.state()?.generation !== layoutRole.generation) return 'pending'
     return layoutRole.kind === 'own' ? 'allowed' : 'denied'
+  }
+  function updateLayoutAccess() {
+    const access = layoutAccess()
+    layoutBook.setAccess(access, access === 'allowed' && givenHost.current() ? layoutRole : undefined)
   }
   function layoutPresence(from: string, hosts?: readonly { environmentId: string; kind?: string }[]) {
     if (given?.isBox(from)) {
       const kind = hosts?.find(h => h.environmentId === environmentId)?.kind
-      if (kind) layoutRole = { box: from, kind }
+      const generation = given.state()?.generation
+      if (kind && generation !== undefined) layoutRole = { box: from, kind, generation, at: Date.now() }
     }
-    layoutBook.setAccess(layoutAccess())
+    updateLayoutAccess()
   }
   const layoutSync = new WorkspaceLayoutSync({
     book: layoutBook,
@@ -2890,7 +2895,7 @@ export async function startServer(
       await runningGateway()?.flushAccountsChanged()
     },
     changed: () => {
-      layoutBook.setAccess(layoutAccess())
+      updateLayoutAccess()
       accounts.nudge()
     },
     pull: (id) => accountSync.syncWith(id),
@@ -3033,7 +3038,7 @@ export async function startServer(
     }
   void import('./work/files/across').then(({ setLiveBinding }) => setLiveBinding((envId) => deviceBindings.mayRoute(envId)))
   given.start()
-  layoutBook.setAccess(layoutAccess())
+  updateLayoutAccess()
   setupThisPc.resume()
   // A full key's computer taking a device key in its place (devices/rekeyHere.ts); a swap a restart cut short goes on.
   const rekeyHere = new RekeyHere({
@@ -6648,6 +6653,12 @@ export async function startServer(
             break
           }
           case 'workspaceLayout.get':
+            if (principal.kind === 'local' && principal.thread === undefined && layoutAccess() === 'pending') {
+              const state = given?.state()
+              if (!state || !given?.isBox(state.box.envId)) throw new Error(LAYOUT_REFUSED)
+              sendFrame({ id: req.id, ok: true, result: layoutBook.readCached(state.box.envId, state.generation) })
+              break
+            }
             if (!layoutReader()) throw new Error(LAYOUT_REFUSED)
             sendFrame({ id: req.id, ok: true, result: layoutBook.read() })
             break

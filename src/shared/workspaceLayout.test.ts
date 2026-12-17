@@ -94,3 +94,20 @@ it('converges after exchanging retained fields even when only one merge order ev
     expect(merge(final, local)).toBe(final)
   }
 })
+
+it('bounds saved link history, rejects window IDs and merges departures by time', () => {
+  const wire = 'code:pc:w'
+  const association = { at: 10, value: 'code:wl_first' }
+  const prior = { links: { [wire]: association } }
+  const removed = { links: { [wire]: { at: 11, value: null } } }
+  expect(merge(prior, removed)).toEqual(removed)
+  expect(merge(removed, prior)).toBe(removed)
+  expect(parseWorkspaceLayout(prior, false, 9)).toEqual({})
+  expect(merge(removed, { order: { at: 12 + 90 * 86_400_000, value: [] } }).links).toBeUndefined()
+  for (const id of ['code:local:w', 'code:web:w', 'job:pc:w', 'code:wl_other']) {
+    expect(WorkspaceLayoutSchema.safeParse({ links: { [id]: association } }).success).toBe(false)
+  }
+  const links = Object.fromEntries(Array.from({ length: 513 }, (_, i) => ['code:pc:' + i, association]))
+  expect(WorkspaceLayoutSchema.safeParse({ links }).success).toBe(false)
+  expect(Object.keys(parseWorkspaceLayout({ links }).links!)).toHaveLength(512)
+})
