@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { checkWindows, checkRun } from './audit.mjs'
 import { read, root, save } from './data.mjs'
+import { boxNative } from './native.mjs'
 import { pinHelper, revision } from './revision.mjs'
 import { bridge, get } from './bridge.mjs'
 
@@ -30,6 +31,7 @@ try {
   if (mode === 'copy') {
     run.commit = revision()
     save(dir + '/run.json', run)
+    boxNative(tree)
     pinHelper(run.commit)
   }
   if (mode !== 'window') {
@@ -72,7 +74,7 @@ try {
   })
   const until = Math.min(
     Date.now() + (mode === 'pair' ? 240000 : 120000),
-    run.started + (mode === 'pair' ? 540000 : mode === 'copy' ? 420000 : 120000)
+    run.started + (mode === 'pair' ? 540000 : mode === 'copy' ? 600000 : 120000)
   )
   while (!existsSync(dir + '/in.sock')) {
     if (stopped || Date.now() > until) throw Error('Launch failed. Check ' + dir + '/app.log')

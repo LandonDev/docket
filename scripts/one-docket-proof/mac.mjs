@@ -64,8 +64,9 @@ export function booted(text, debug) {
 }
 
 function credentials(commit, mode, mint = false) {
+  const response = remote(mode, helperPath(commit) + (mint ? ' mac-key' : ' mac-info'))
   try {
-    const result = JSON.parse(remote(mode, helperPath(commit) + (mint ? ' mac-key' : ' mac-info')))
+    const result = JSON.parse(response)
     if (result.commit !== commit) throw Error()
     return result
   } catch {

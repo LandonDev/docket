@@ -10,15 +10,20 @@ import {
   readFileSync,
   writeFileSync
 } from 'node:fs'
+import { stripVTControlCharacters } from 'node:util'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = fileURLToPath(import.meta.url)
 export const ssh = '/usr/bin/ssh'
 export const base = '/srv/agents/home/.one-docket-proof'
 const repo = '/srv/agents/work/temp-code'
-const agents = 'sudo -n -u agents -H env PATH=/srv/agents/home/.bun/bin:/usr/bin:/bin'
+export const agentEnv = 'env PATH=/srv/agents/home/.bun/bin:/usr/bin:/bin'
+const agents = 'sudo -n -u agents -H ' + agentEnv
+// sudo -H changes HOME but leaves the SSH login directory in place. Bun
+// must be able to read its cwd even for a module supplied on stdin.
+export const kitCommand = 'env -C ' + repo + ' bun --no-env-file -'
 const boxIp = '104.194.11.2'
 const common = [
   '-T',
@@ -81,6 +86,37 @@ export function verifySsh(config) {
     throw Error('Unsafe SSH configuration for box')
 }
 
+// Never forward stdout (it can be a copy key), the command, or the
+// original exception. Drop sensitive lines including paths with spaces.
+export function remoteFailure({ status, stderr, code, signal }) {
+  const reason = Number.isInteger(status)
+    ? 'exit ' + status
+    : code === 'ETIMEDOUT'
+      ? 'timed out'
+      : /^SIG[A-Z]+$/.test(signal)
+        ? signal
+        : 'no exit status'
+  const text = stripVTControlCharacters(String(stderr ?? '')).trimEnd()
+  const tail = text
+    .split(/\r\n?|\n/)
+    .slice(-20)
+    .map((line) => {
+      const normalized = line.replace(/\\+/g, '/').replace(/%2f/gi, '/')
+      if (
+        /(?:\/(?:Users|home|root|srv\/agents\/home)|~)(?:\/|\s|$)/i.test(normalized) ||
+        /token|authorization|bearer|cookie|pass(?:word|wd|phrase)|secret|(?:api|access|private)[ _-]?key|\bkey\s*[:=]|https?:\/\/\S+@/i.test(
+          line
+        ) ||
+        /(?:tc_|github_pat_|gh[pousr]_|sk-|xox[baprs]-|eyJ)[a-zA-Z0-9_.-]+|[a-zA-Z0-9_+=/-]{32,}/.test(
+          line
+        )
+      )
+        return '[redacted]'
+      return line.slice(0, 512)
+    })
+  return Error('Box command failed (' + reason + ')' + (text ? '\n' + tail.join('\n') : ''))
+}
+
 export function remote(mode, command, timeout = 30000, input) {
   try {
     return execFileSync(ssh, [...sshArgs(mode), 'box', agents + ' ' + command], {
@@ -90,8 +126,8 @@ export function remote(mode, command, timeout = 30000, input) {
       input,
       stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe']
     })
-  } catch {
-    throw Error('Noninteractive box command failed or timed out')
+  } catch (error) {
+    throw remoteFailure(error)
   }
 }
 
@@ -225,7 +261,7 @@ export function guardClean(home, tree, commit) {
     throw Error('Wrong scratch build')
 }
 
-function build(commit) {
+async function build(commit) {
   const tree = join(userInfo().homedir, 'od-proof-src')
   const mode = login()
   guardBuild(userInfo().homedir, tree, commit)
@@ -279,7 +315,7 @@ function build(commit) {
   markBuild(userInfo().homedir, tree, commit)
   // The reviewed checkout supplies the same packer and pin checks on both sides.
   const kit = 'scripts/one-docket-proof/mac-kit.mjs'
-  const payload = remote(mode, 'bun --no-env-file -', 90000, readFileSync(join(tree, kit)))
+  const payload = remote(mode, kitCommand, 90000, readFileSync(join(tree, kit)))
   env.BUN_INSTALL_CACHE_DIR = join(tree, '.git/od-cache')
   env.GIT_ALLOW_PROTOCOL = 'file'
   delete env.SSH_ASKPASS
@@ -293,6 +329,11 @@ function build(commit) {
   const electron = 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'
   if (!existsSync(join(tree, electron))) run('bun', ['node_modules/electron/install.js'])
   if (!existsSync(join(tree, electron))) throw Error('Electron install is empty')
+  // The standalone bootstrap can load this helper only after checkout.
+  const { checkNative } = await import(
+    pathToFileURL(join(tree, 'scripts/one-docket-proof/native.mjs')).href
+  )
+  checkNative(tree, 'darwin', run)
   run('node', [
     '--max-old-space-size=8192',
     'node_modules/electron-vite/bin/electron-vite.js',
@@ -318,7 +359,7 @@ if (process.argv[1] === here) {
       stdio: 'inherit',
       timeout: 180000
     })
-  else if (process.argv[2] === 'build') build(process.argv[3])
+  else if (process.argv[2] === 'build') await build(process.argv[3])
   else if (process.argv[2] === 'login')
     console.log('Verified box login and agents ownership via', login())
   else throw Error('Use login or build COMMIT')

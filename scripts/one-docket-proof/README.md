@@ -48,13 +48,30 @@ names alone prove nothing about access to files or threads on those computers.
 
 ## Boot the copy for changes
 
+Use a private `node_modules` in the build checkout. A symlink to another
+checkout would let a rebuild change that checkout's native modules. The
+script takes the copy lock, rebuilds the native dependencies and makes
+that checkout's Electron load `node-pty` before copying the database. It
+stops if either command fails. To check those steps in the private Linux
+tree on their own, run
+
+```bash
+set -e
+cd "$TREE" || exit 1
+test ! -L node_modules
+node_modules/.bin/electron-builder install-app-deps
+ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron -e "require('node-pty')"
+```
+
+To launch with the checks built in, run
+
 ```bash
 C="$R/box-copy"
 nohup "$P" copy "$TREE" 18643 > "$R/copy.log" 2>&1 </dev/null &
 ```
 
-Require `Ready` in `$R/copy.log` within seven minutes. The script allows
-five minutes for SQLite and two more for startup and health. A timeout or
+Require `Ready` in `$R/copy.log` within ten minutes. The script allows
+three minutes for native dependencies, five minutes for SQLite and two more for startup and health. A timeout or
 early exit ends the attempt. Check the log and sockets before connecting.
 
 ```bash
@@ -162,13 +179,24 @@ Before installation, the same SSH login reads the private `work-kit`
 package as `agents`. The box checks `package.json`, both entries in
 `bun.lock` and the installed `.bun-tag`. If the installed package lags
 master, only the exact tagged entry in the box's Bun cache qualifies.
+The SSH login can leave `agents` in a directory it cannot read. The
+package command uses `env -C /srv/agents/work/temp-code` to give Bun a
+readable working directory before it reads the script on stdin. A failed
+remote command reports the exit status or timeout and up to twenty lines
+of stderr. The script hides credentials and home paths and omits stdout.
+
 The Mac checks its own manifests against that pin before priming a
 private Bun cache in the scratch clone. It checks the installed tag
 again after the frozen install. The script disables Git network protocols
 for installation and leaves global and system Git config disabled.
 
 It runs `bun install --frozen-lockfile`, then `bun node_modules/electron/install.js`
-if the Electron binary is missing. It builds with
+if the Electron binary is missing. In the scratch checkout the script
+checks the Mac Electron binary with
+`ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/Electron.app/Contents/MacOS/Electron -e "require('node-pty')"`.
+If that fails, the build runs `bun run postinstall` once and repeats the
+check. A second failure stops the build before launch. Do not retry it by
+hand. After the check passes, the script builds with
 `node --max-old-space-size=8192 node_modules/electron-vite/bin/electron-vite.js build`.
 It requires the Electron executable and `out/main/boot.js`, `out/main/index.js`,
 `out/preload/index.js` and `out/renderer/index.html`. Allow up to 15 minutes
