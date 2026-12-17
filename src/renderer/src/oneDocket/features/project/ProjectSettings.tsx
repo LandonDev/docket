@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import type { Home } from "@shared/contract-work-home";
 import { ConfirmDialog } from "../../../chrome/ConfirmDialog";
@@ -16,7 +16,7 @@ import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { useOutbox } from "../../../work/outbox/store";
 import type { JobGroup } from "../../identity";
 import { CodeSection, type OnRepoAdded, type WorkspaceLinks } from "../combine";
-import { canRelease, foldCopy, matchingHome, outOfReach, releaseHome, removeStandIn, type Homes } from "./homes";
+import { canRelease, foldCopy, matchingHome, outOfReach, previousAddons, releaseHome, removePreviousAddon, removeStandIn, type Homes, type PreviousAddon } from "./homes";
 
 type Props = {
   name: string;
@@ -95,7 +95,7 @@ export function SettingsSheet({ name, sector, job, homes, links, onAdded, close,
       </ModalPanel>
       {fold && (
         <ConfirmDialog title={"Fold this copy into " + computer + "?"}
-          body="Files and threads stay here, but this copy’s settings, rules, links and grants stop applying and pending sends wait for your approval."
+          body="Files and threads stay here, but this copy’s own add-ons, settings, rules, links and grants stop applying and pending sends wait for your approval."
           confirmLabel="Fold" onCancel={() => askFold(undefined)} onDone={() => { homes.reload(); close(); }}
           onConfirm={() => foldCopy(fold)} />
       )}
@@ -129,13 +129,20 @@ function StandIn({ job, homes, close }: { job: JobGroup; homes: Homes; close(): 
   if (!copy) return null;
   const files = homes.list?.localFiles;
   const unsaved = files?.unsaved.filter(edit => edit.workspaceId === copy.id);
-  if (unsaved?.length) return (
-    <div className="grid gap-1 px-1 [overflow-wrap:anywhere]">
+  const recovery = unsaved?.length ? (
+    <div className="grid gap-1 [overflow-wrap:anywhere]">
       <p>Recover unsaved edits from a deleted thread on this computer.</p>
       {unsaved.map(edit => <p className="select-text" key={edit.disk}>{edit.disk}</p>)}
     </div>
+  ) : null;
+  if (files?.retained.includes(copy.id)) return (
+    <>
+      <p>The original folder stays on this computer.</p>
+      {recovery}
+      <PreviousSettings key={copy.id} workspaceId={copy.id} />
+    </>
   );
-  if (files?.retained.includes(copy.id)) return <p className="px-1">The original folder stays on this computer.</p>;
+  if (recovery) return recovery;
   if (!outbox.complete) return null;
   const owns = (row: { environmentId: string; workspaceId?: string | null; projectId?: string | null }) =>
     row.environmentId === "local" && (row.workspaceId === copy.id || (!!row.projectId && projects.some(p =>
@@ -157,6 +164,47 @@ export function UnusedStandIn({ name, onRemove, done }: { name: string; onRemove
           onConfirm={onRemove} />
       )}
     </div>
+  );
+}
+
+function PreviousSettings({ workspaceId }: { workspaceId: string }) {
+  const [addons, setAddons] = useState<PreviousAddon[] | null>();
+  const [asked, ask] = useState<PreviousAddon>();
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let live = true;
+    previousAddons(workspaceId).then(rows => { if (live) setAddons(rows); }, () => { if (live) setAddons(null); });
+    return () => { live = false; };
+  }, [workspaceId, attempt]);
+  if (addons === undefined) return <Bones label="Checking previous settings"><p>Previous settings</p></Bones>;
+  if (addons?.length === 0) return null;
+  return (
+    <section aria-label="Previous settings" className="grid min-w-0 gap-1">
+      <h3 className="font-medium">Previous settings</h3>
+      {addons === null ? (
+        <div className="flex items-center justify-between gap-2">
+          <span role="status">Couldn’t read the old add-ons.</span>
+          <Button size="sm" variant="secondary" onClick={() => { setAddons(undefined); retry(n => n + 1); }}>Retry</Button>
+        </div>
+      ) : (
+        <>
+          <p className="text-muted-foreground">These add-ons no longer apply to this project.</p>
+          {addons.map(addon => (
+            <div key={addon.id} className="flex min-h-8 min-w-0 items-center justify-between gap-2">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{addon.name}</span>
+              <Button size="sm" variant="ghost" aria-label={"Remove " + addon.name} onClick={() => ask(addon)}>Remove</Button>
+            </div>
+          ))}
+        </>
+      )}
+      {asked && (
+        <ConfirmDialog title={"Remove " + asked.name + " from this copy?"}
+          body="Pending sends that use this add-on will no longer work. The home keeps its settings."
+          danger confirmLabel="Remove" onCancel={() => ask(undefined)}
+          onConfirm={() => removePreviousAddon(workspaceId, asked.id)}
+          onDone={() => { setAddons(rows => rows?.filter(row => row.id !== asked.id)); ask(undefined); }} />
+      )}
+    </section>
   );
 }
 

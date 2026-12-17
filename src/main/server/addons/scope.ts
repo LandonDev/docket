@@ -22,6 +22,7 @@ export interface ScopeSessions {
 }
 
 export interface ScopeStore {
+  folded?(workspaceId: string): boolean
   list(): AddonRow[]
   status(): Record<string, AddonStatus>
   tools(id: string): { tools: AddonTool[] } | null
@@ -91,14 +92,15 @@ export function workspaceIdOf(sessions: ScopeSessions, session: SessionMeta): st
 /** The visible rows, disabled ones included (a disabled workspace row still shadows its global namesake). In a Work scope a global row shows only when it is marked for Work; in the closed scope nothing shows. */
 export const visibleAddons = (store: ScopeStore, workspaceId: string | null): AddonRow[] => {
   if (workspaceId === WORK_UNSCOPED) return []
-  if (workspaceId?.startsWith(LINKED_SCOPE)) {
-    const code = workspaceId.slice(LINKED_SCOPE.length)
-    const marks = work
+  const marks = work
+  // Ignore a folded copy's old rows before they can shadow a global Work add-on.
+  const linked = workspaceId?.startsWith(LINKED_SCOPE)
+  if (workspaceId && (linked || store.folded?.(workspaceId))) {
+    const code = linked ? workspaceId.slice(LINKED_SCOPE.length) : workspaceId
     if (!marks) return []
     return store.list().filter((row) => (row.workspaceId === code && !!marks.lifeosRow?.(row.id)) || (row.workspaceId === null && marks.forWork(row.id)))
   }
   const rows = visibleRows(store.list(), workspaceId)
-  const marks = work
   return workspaceId !== null && marks?.isWork(workspaceId) ? rows.filter((row) => row.workspaceId !== null || marks.forWork(row.id)) : rows
 }
 

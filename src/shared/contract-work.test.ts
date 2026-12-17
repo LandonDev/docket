@@ -24,7 +24,7 @@ describe("Work's contract", () => {
   })
   it("adds the core's methods, and each pillar's own, and nothing else, to the contract", () => {
     const pillarMethods = PILLAR_IDS.flatMap((id) => WORK_PILLAR_CONTRACTS[id].requests.map(methodOf))
-    const core = ['app.workCall', 'app.workCancel', 'app.workTools', 'work.desktops', 'work.get', 'work.home.list', 'work.home.claim', 'work.standIn.ensure', 'work.standIn.remove', 'work.home.fold', 'work.home.previous', 'work.home.release', 'work.health', 'work.lapses', 'work.project.open', 'work.reveal', 'work.set', 'work.projects.overview', 'work.projects.files', 'work.threads.record', 'work.use.opened', 'work.use.counts', 'work.workspace.get', 'work.workspace.set', 'work.watch', 'work.watch.seat']
+    const core = ['app.workCall', 'app.workCancel', 'app.workTools', 'work.desktops', 'work.get', 'work.home.list', 'work.home.claim', 'work.standIn.ensure', 'work.standIn.remove', 'work.home.fold', 'work.home.removeAddon', 'work.home.previous', 'work.home.release', 'work.health', 'work.lapses', 'work.project.open', 'work.reveal', 'work.set', 'work.projects.overview', 'work.projects.files', 'work.threads.record', 'work.use.opened', 'work.use.counts', 'work.workspace.get', 'work.workspace.set', 'work.watch', 'work.watch.seat']
     expect(WorkRequestSchemas.map(methodOf).sort()).toEqual([...core, ...pillarMethods].sort())
     // every Work method the contract speaks came through this mount, and no method is declared twice
     expect(all.filter(isWorkMethod).sort()).toEqual([...core, ...pillarMethods].sort())
@@ -37,6 +37,7 @@ describe("Work's contract", () => {
       'work.home.claim': 'admin',
       'work.standIn.ensure': 'admin',
       'work.home.fold': 'local',
+      'work.home.removeAddon': 'local',
       'work.home.previous': 'local',
       'work.standIn.remove': 'local',
       'work.home.release': 'admin',

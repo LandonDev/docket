@@ -36,7 +36,7 @@ import { resolveGrant, type AddonGrantSource } from './grants'
 export const ADDON_HOST_DOWN = 'The add-on host kept exiting; it is tried again in 10 minutes'
 export const ADDON_HOST_ABSENT = 'Add-ons do not run in this process'
 
-export type AddonHostStore = Pick<AddonStore, 'list' | 'get' | 'onChange' | 'setStatus' | 'status' | 'tools' | 'setTools'>
+export type AddonHostStore = Pick<AddonStore, 'list' | 'get' | 'onChange' | 'setStatus' | 'status' | 'tools' | 'setTools' | 'previousAddon'>
 
 export interface AddonHostOptions {
   store: AddonHostStore
@@ -182,6 +182,9 @@ export class AddonHost {
   async call(addonId: string, tool: string, args: Record<string, unknown>, opts: AddonCallOpts = {}): Promise<AddonCallResult> {
     const row = this.options.store.get(addonId)
     if (!row) throw new Error(`refused: no add-on ${addonId} here`)
+    // A provider may still hold a tool it registered before the owner folded this copy.
+    const retired = 'This add-on no longer applies to this copy.'
+    if (this.options.store.previousAddon(row)) return errorResult(retired)
     const work = opts.work === true
     if (!this.gate) {
       // A Work thread's call with nothing here to hold it: fail closed.
@@ -190,6 +193,7 @@ export class AddonHost {
     }
     const answer = await this.gate.decide({ row, tool, args, sessionId: opts.sessionId ?? null, work })
     if (!answer.run) return answer.result
+    if (this.options.store.previousAddon(row)) return errorResult(retired)
     const ran = answer.args ?? args
     const result = await this.send(addonId, tool, ran, opts)
     try {

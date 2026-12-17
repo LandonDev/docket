@@ -1,4 +1,4 @@
-import { requireJobHome } from './jobAuthority'
+import { foldedHere, requireJobHome } from './jobAuthority'
 import type { DatabaseSync } from 'node:sqlite'
 import { nanoid } from 'nanoid'
 import { addonProblem, visibleRows, type ToolHints, type Writer } from '@shared/addons'
@@ -217,6 +217,23 @@ export class AddonStore {
     this.write(row, existing)
     this.emit(this.changeListeners)
     return true
+  }
+
+  folded(workspaceId: string): boolean {
+    return foldedHere(this.db, workspaceId)
+  }
+
+  /** A fold keeps this row for the owner's previous settings and pending outbox items. */
+  previousAddon(row: AddonRow): boolean {
+    return !!row.workspaceId && this.folded(row.workspaceId) && this.workMarks(row.id)?.role !== 'lifeos'
+  }
+
+  /** Only work.home.removeAddon calls this, after checking the local owner. */
+  removePreviousAddon(workspaceId: string, id: string): void {
+    const row = this.get(id)
+    if (!row || row.workspaceId !== workspaceId || !this.previousAddon(row) || !this.delete(id))
+      throw new Error('This add-on is not in the previous settings for this copy.')
+    this.emit(this.changeListeners)
   }
 
   remove(id: string): boolean {

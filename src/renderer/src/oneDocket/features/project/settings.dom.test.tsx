@@ -21,10 +21,11 @@ const identity = workspaceIdentity({
 });
 const job = identity.groups.get("job:purdue") as JobGroup;
 const links: WorkspaceLinks = { identity, links: [], retry: vi.fn(), add: vi.fn(), remove: vi.fn(), state: () => "readonly" };
-function mount(row: Home, over: Partial<Homes> = {}) {
+function mount(row: Home, over: Partial<Homes> = {}, failRead = false) {
   const homes: Homes = { list: { homes: [row], copies: [] }, loading: false, local: "local", own: false, releaseOn: "box", reload: vi.fn(), ...over };
   const close = vi.fn();
-  const request = vi.fn(async () => ({ released: true, removed: true, folded: true }));
+  const request = vi.fn(async () => ({ released: true, removed: true, folded: true, addons: [{ id: "old", name: "notes" }] }));
+  if (failRead) request.mockRejectedValueOnce(new Error("Offline"));
   const link = vi.spyOn(registry, "link").mockReturnValue({ connected: true, request } as never);
   render(<ProjectSettings name="School" sector={row.sector} job={job} links={links} homes={homes} onAdded={vi.fn()} close={close} />);
   return { close, request, link };
@@ -113,7 +114,7 @@ it("asks once for the exact local copy and sends nothing on Cancel", async () =>
   const open = () => fireEvent.click(screen.getByRole("button", { name: "Fold into Desk…" }));
   open();
   const confirm = await screen.findByRole("alertdialog");
-  expect(confirm.textContent).toContain("settings, rules, links and grants stop applying");
+  expect(confirm.textContent).toContain("own add-ons, settings, rules, links and grants stop applying");
   fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(request).not.toHaveBeenCalled();
@@ -130,6 +131,36 @@ it.each(["remote", "offline", "not owned"])("only reports a second copy when %s"
   mount(row, { own: state !== "not owned", list: { homes: [row], copies: [state === "remote" ? { ...second, computer: "other" } : second] } });
   expect(screen.queryByRole("button", { name: /Fold into/ })).toBeNull();
   expect(screen.getByText(/second copy/)).toBeTruthy();
+});
+
+it("lets the owner remove an old add-on from Previous settings even with an unsaved edit", async () => {
+  const { request, link } = mount(home, { own: true, list: { homes: [home], copies: [], localFiles: {
+    retained: ["s"], unsaved: [{ workspaceId: "s", disk: "/here/edit.docx" }],
+  } } });
+  expect(request).toHaveBeenCalledWith("work.home.previous", { workspaceId: "s" }, { retry: false });
+  expect(screen.getByText("/here/edit.docx")).toBeTruthy();
+  expect(link).toHaveBeenCalledWith("local");
+  const remove = await screen.findByRole("button", { name: "Remove notes" });
+  fireEvent.click(remove);
+  const confirm = await screen.findByRole("alertdialog");
+  expect(confirm.textContent).toContain("Pending sends");
+  expect(request).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(confirm).getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(screen.queryByText("notes")).toBeNull());
+  expect(request).toHaveBeenLastCalledWith("work.home.removeAddon", { workspaceId: "s", addonId: "old" }, { retry: false });
+});
+
+it("retries a failed local read and leaves the old add-on in place on Cancel", async () => {
+  const { request } = mount(home, { own: true, list: { homes: [home], copies: [], localFiles: {
+    retained: ["s"], unsaved: [],
+  } } }, true);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove notes" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getByText("notes")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenLastCalledWith("work.home.previous", { workspaceId: "s" }, { retry: false });
 });
 
 it.each([true, false])("keeps retained folders and orphaned drafts out of removal, retained %s", kept => {

@@ -27,7 +27,10 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   `configureAddonScope`): the rows of its own Work workspace and, of the
   global rows, only those marked `for_work`; a Work Chat's scope is
   `"~work"`. A thread under a Work thread never reads past it
-  ([work-scope.md](work-scope.md)).
+  ([work-scope.md](work-scope.md)). A [folded copy](work.md#fold-a-second-copy)
+  keeps only its managed LifeOS row and global Work add-ons in scope.
+  `AddonHost.call` checks the fold before and after the outbox decision,
+  so a tool listed before the fold cannot run on its old authority.
   One copy, on the box: `StoreSync` (src/main/server/remote/storeSync.ts,
   beside RulesSync) has the Mac follow the box, seed each shared scope
   once, forward every write and refuse one while the box is out of reach;

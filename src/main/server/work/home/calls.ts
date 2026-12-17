@@ -99,6 +99,10 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
       await service.fold(req.params, by)
       return { handled: true, result: { folded: true } }
     }
+    if (req.method === 'work.home.removeAddon') {
+      service.removeAddon(req.params.workspaceId, req.params.addonId, by)
+      return { handled: true, result: { removed: true } }
+    }
     if (req.method === 'work.home.previous')
       return { handled: true, result: service.previous(req.params.workspaceId, by) }
     if (req.method === 'work.standIn.remove') {

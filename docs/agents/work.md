@@ -906,7 +906,16 @@ items stay in the local outbox for individual approval. A scheduled or
 running send blocks the fold until it finishes or the owner cancels its time.
 
 The local owner can call `work.home.previous` with the workspace ID to read
-the old settings, rules and grants and copy a choice by hand. Undo would
+the old settings, rules, grants and add-on names and copy a choice by hand.
+The fold cuts off the copy’s own add-ons at once, even for a tool a running
+provider still lists. The job keeps its managed LifeOS key and the global
+add-ons marked for Work. A held item still needs the owner’s press.
+In Previous settings the owner can remove an old add-on from this computer
+with `work.home.removeAddon`. This local call checks the folded workspace and
+add-on IDs and refuses the managed LifeOS row. Removal also prevents a
+pending send through that add-on.
+
+Undo would
 restore an independent job and reactivate its old permissions and schedules.
 Docket offers no automatic reversal.
 

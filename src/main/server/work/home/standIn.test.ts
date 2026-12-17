@@ -4,6 +4,9 @@ import { appToolsMcp, withWorkTools, setAppWork, setAppToolsRegistry, workBridge
 import { addLink, dropLink } from '../links/store'
 import { PROJECT_MATERIAL_RULE } from '../preamble'
 import { SessionMetaSchema } from '@shared/wireSchemas'
+import { AddonStore } from '../../addonStore'
+import { AddonHost } from '../../addons/addonHost'
+import { appAddonCall, appAddonFind } from '../../addons/tools'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { rules } from '../rules'
 import { addRule, editRule, listRules } from '../rules/store'
@@ -64,7 +67,8 @@ function host(environmentId: string, route: HomeRoute) {
   store.setSetting(WORK_SETTING_KEY, '{"enabled":true}')
   store.setSetting('workspace.root', join(root, environmentId))
   const registry = new SessionRegistry(store)
-  const deps: WorkDeps = { db, store, registry, environmentId, dataDir: root, homeRoute: route, log: () => {} }
+  const addons = new AddonStore(db)
+  const deps: WorkDeps = { db, store, addons, registry, environmentId, dataDir: root, homeRoute: route, log: () => {} }
   const work = mountStandInCalls(startWork(deps, [links, outbox, rules, {
     id: 'files', ensure() {}, tools: () => ['files_list', 'office_open'].map(name => ({
       name, description: 'Check local access', input: z.object({}), readOnly: true,
@@ -76,7 +80,7 @@ function host(environmentId: string, route: HomeRoute) {
     }))
   }]), deps)
   work.ctx.lifeos.connected = () => true
-  return { db, store, work, registry, route, deps, service: standIns(work.ctx) }
+  return { db, store, addons, work, registry, route, deps, service: standIns(work.ctx) }
 }
 let box: ReturnType<typeof host>
 let peer: typeof box
@@ -232,7 +236,6 @@ it('reads the open home from the box when a desktop sees only itself', async () 
 it('directs routine, rule and workspace add-on changes to the named home', async () => {
   const { RoutineStore, ensureRoutineTables } = await import('../routines/store')
   const { addRule, ensureRulesTables } = await import('../rules/store')
-  const { AddonStore } = await import('../../addonStore')
   const { FAKE_SPEC } = await import('../outbox/rig')
   const { id: workspaceId } = await peer.service.ensure(job, 'box')
   ensureRoutineTables(peer.db)
@@ -243,7 +246,7 @@ it('directs routine, rule and workspace add-on changes to the named home', async
   expect(() => routine.create(saved, Date.now())).toThrow('Change this on Home')
   expect(() => routine.update('r', saved)).toThrow('Change this on Home')
   expect(() => addRule(peer.db, workspaceId, 'My rule')).toThrow('Change this on Home')
-  const addons = new AddonStore(peer.db)
+  const { addons } = peer
   expect(() => addons.set({ workspaceId, name: 'notes', spec: FAKE_SPEC }, { kind: 'person' })).toThrow('Change this on Home')
   expect(routine.list(workspaceId)).toEqual([])
   expect(addons.byName(workspaceId, 'notes')).toBeNull()
@@ -713,6 +716,81 @@ it('refuses a thread, remote key, wrong target, wrong sector, stale claim and a 
   peer.route.ownHost = () => false
   await expect(pending).rejects.toThrow()
   expect(peer.registry.listWorkspaces()[0]!.home).toBeUndefined()
+})
+
+async function withAddons() {
+  const target = secondCopy()
+  const { FAKE_SPEC: spec } = await import('../outbox/rig')
+  const { addons } = peer
+  const add = (name: string, workspaceId: string | null) => addons.set({ name, workspaceId, spec }, { kind: 'person' })
+  const old = add('notes', target.workspaceId)
+  const key = add('lifeos', target.workspaceId)
+  addons.setWorkMarks(key.id, { role: 'lifeos' })
+  const allowed = add('notes', null)
+  addons.setWorkMarks(allowed.id, { forWork: true })
+  add('private', null)
+  for (const [row, name] of [[old, 'local'], [allowed, 'shared']] as const) {
+    addons.setTools(row.id, [{ name, exposed: 'notes__' + name, description: name, inputSchema: {} }])
+    addons.setStatus(row.id, { state: 'ready', tools: 1, at: 1 })
+  }
+  return { target, old, key, allowed }
+}
+
+it('cuts off an old tool immediately and lists only managed LifeOS and global Work add-ons on the next turn', async () => {
+  const { target, old } = await withAddons()
+  const session = await peer.registry.startWith({ threadType: 'chat', provider: 'codex', workspaceId: target.workspaceId }, 'List notes.')
+  const host = new AddonHost({ store: peer.addons, grants: { read: async () => null }, platform: () => 'linux', cwd: () => root })
+  const tools = { store: peer.addons, sessions: peer.registry, host, rpc: { handle: vi.fn() },
+    environmentId: 'peer', workspaceName: () => null }
+  const current = () => peer.registry.get(session.id)!
+  const find = () => JSON.parse(appAddonFind(tools, current(), {}))
+  expect(find()).toContainEqual(expect.objectContaining({ tools: ['notes__local'] }))
+  await peer.service.fold(target, LOCAL_PRINCIPAL)
+  const stale = await host.call(old.id, 'local', {}, { sessionId: session.id, work: true })
+  expect(stale).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('no longer applies') }] })
+  peer.registry.append(session.id, { type: 'status', status: 'idle' })
+  await vi.waitFor(() => expect(disposed).toHaveBeenCalledWith(session.id))
+  await peer.registry.send(session.id, 'List notes again.')
+  expect(find()).toEqual([expect.objectContaining({ addon: 'notes', tools: ['notes__shared'] }),
+    expect.objectContaining({ addon: 'lifeos' })])
+  expect(appAddonFind(tools, current(), { query: 'local' })).not.toContain('notes__local')
+  expect(await appAddonCall(tools, current(), { tool: 'notes__local' })).toMatchObject({ isError: true })
+})
+
+it('checks the old tool again if the owner folds while its call waits for a decision', async () => {
+  const { target, old } = await withAddons()
+  const host = new AddonHost({ store: peer.addons, grants: { read: async () => null }, platform: () => 'linux', cwd: () => root })
+  host.setGate({ peek: () => 'run', async decide() {
+    await peer.service.fold(target, LOCAL_PRINCIPAL)
+    return { run: true as const }
+  } })
+  expect(await host.call(old.id, 'local', {}, { work: true })).toMatchObject({
+    isError: true, content: [{ text: expect.stringContaining('no longer applies') }]
+  })
+})
+
+it('lists only names and IDs and lets only the local owner remove the folded workspace’s own add-on', async () => {
+  const { target, old, key, allowed } = await withAddons()
+  const { workspaceId } = target
+  const remove = (p: Principal, addonId = old.id, id = workspaceId) => peer.work.handle({ id: 'r',
+    method: 'work.home.removeAddon', params: { workspaceId: id, addonId } }, p)
+  await expect(remove(LOCAL_PRINCIPAL)).rejects.toThrow()
+  await peer.service.fold(target, LOCAL_PRINCIPAL)
+  expect(peer.service.previous(workspaceId, LOCAL_PRINCIPAL).addons).toEqual([{ id: old.id, name: old.name }])
+  await expect(remove(by)).rejects.toThrow()
+  await expect(remove({ kind: 'local', thread: 't' })).rejects.toThrow()
+  await expect(remove(LOCAL_PRINCIPAL, key.id)).rejects.toThrow()
+  await expect(remove(LOCAL_PRINCIPAL, allowed.id)).rejects.toThrow()
+  await expect(remove(LOCAL_PRINCIPAL, old.id, 'elsewhere')).rejects.toThrow()
+  peer.route.ownHost = () => false
+  await expect(remove(LOCAL_PRINCIPAL)).rejects.toThrow()
+  peer.route.ownHost = () => true
+  expect(() => peer.addons.remove(old.id)).toThrow('Change this on Home')
+  await expect(remove(LOCAL_PRINCIPAL)).resolves.toMatchObject({ result: { removed: true } })
+  expect(peer.addons.get(old.id)).toBeNull()
+  expect(peer.addons.get(key.id)).toBeTruthy()
+  expect(peer.addons.get(allowed.id)).toBeTruthy()
+  expect(peer.service.previous(workspaceId, LOCAL_PRINCIPAL).addons).toEqual([])
 })
 
 it('refreshes provider tools at the turn boundary, keeping the folded thread', async () => {

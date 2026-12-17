@@ -18,6 +18,7 @@ export const HomeRequests = [
   request('work.standIn.ensure', StandInRequest),
   request('work.standIn.remove', z.object({ workspaceId: z.string().min(1).max(200) }).strict()),
   request('work.home.fold', fold),
+  request('work.home.removeAddon', z.object({ workspaceId: localJob.workspaceId, addonId: z.string().min(1).max(200) }).strict()),
   request('work.home.previous', z.object({ workspaceId: localJob.workspaceId }).strict()),
   request('work.home.list', z.object({}).strict().optional()),
   request('work.home.claim', job),
@@ -29,6 +30,7 @@ export const HOME_CAPS = {
   'work.home.claim': 'admin',
   'work.standIn.ensure': 'admin',
   'work.home.fold': 'local',
+  'work.home.removeAddon': 'local',
   'work.home.previous': 'local',
   'work.standIn.remove': 'local',
   'work.home.release': 'admin'

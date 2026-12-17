@@ -18,7 +18,10 @@ export function localOwner(deps: WorkDeps, by: Principal): void {
 
 export function previous(ctx: WorkCtx, deps: WorkDeps, id: string) {
   if (!foldedHere(ctx.db, id)) throw new Error('This computer has no folded copy of that project.')
+  const { addons } = deps
   return {
+    addons: addons?.list().filter(row => row.workspaceId === id && addons.previousAddon(row))
+      .map(({ id, name }) => ({ id, name })) ?? [],
     settings: parseWorkspaceWorkSettings(deps.store.getWorkspaceWorkSettings(id)),
     rules: listRules(ctx.db, id),
     grants: outboxHostOf(ctx)!.store.grants({ workspaceId: id, all: true })

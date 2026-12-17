@@ -82,6 +82,24 @@ export async function foldCopy(copy: Copy & { home: string }) {
   if (!result.folded) throw new Error("The project changed. Check its home again.");
 }
 
+export type PreviousAddon = { id: string; name: string };
+
+function localCopy() {
+  const link = registry.link("local");
+  if (registry.primaryEnvironmentId !== "local" || !link?.connected) throw new Error("Open this copy on its own computer.");
+  return link;
+}
+
+export async function previousAddons(workspaceId: string) {
+  const result = await localCopy().request<{ addons: PreviousAddon[] }>("work.home.previous", { workspaceId }, { retry: false });
+  return result.addons;
+}
+
+export async function removePreviousAddon(workspaceId: string, addonId: string) {
+  const result = await localCopy().request<{ removed: boolean }>("work.home.removeAddon", { workspaceId, addonId }, { retry: false });
+  if (!result.removed) throw new Error("Check the add-on in Previous settings again.");
+}
+
 export async function removeStandIn(workspaceId: string) {
   const link = registry.link("local");
   if (registry.primaryEnvironmentId !== "local" || !link?.connected) throw new Error("The stand-in is out of reach.");

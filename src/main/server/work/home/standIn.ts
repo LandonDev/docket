@@ -87,6 +87,13 @@ export class StandIns {
     return previous(this.ctx, this.deps, id)
   }
 
+  removeAddon(workspaceId: string, addonId: string, by: Principal): void {
+    localOwner(this.deps, by)
+    if (!this.deps.addons) throw new Error('Add-ons are unavailable on this computer.')
+    this.deps.addons.removePreviousAddon(workspaceId, addonId)
+    this.deps.addonGrants?.onAddonRemoved(addonId)
+  }
+
   async fold(target: Fold, by: Principal): Promise<void> {
     const check = () => {
       localOwner(this.deps, by)
