@@ -162,6 +162,38 @@ describe("workspaceStore", () => {
     expect(workspaceStore.workspaces).toEqual([]);
   });
 
+  it("keeps the first workspace at a shared path through refresh, push and removal", async () => {
+    const box = new FakeLink();
+    box.environmentId = "box";
+    box.workspaces = [wireWorkspace({ id: "w2" })];
+    await workspaceStore.refresh(link);
+    await workspaceStore.refresh(box);
+    const atPath = () => workspaceByPath(workspaceStore.workspaces, "/home/me/repo");
+    expect(atPath()?.environmentId).toBe("local");
+
+    link.workspaces = [wireWorkspace({ name: "Updated", path: "/home/me/repo/" })];
+    await workspaceStore.refresh(link);
+    expect(atPath()).toMatchObject({ environmentId: "local", name: "Updated" });
+    workspaceStore.attach(link);
+    await tick();
+    link.push({ push: "workspaces", workspaces: [wireWorkspace({ name: "Pushed" })] });
+    expect(atPath()?.name).toBe("Pushed");
+    link.push({ push: "workspaces", workspaces: [] });
+    expect(atPath()?.environmentId).toBe("box");
+  });
+
+  it("puts a moved workspace after the row already at its new path", async () => {
+    link.workspaces = [wireWorkspace({ path: "/before" })];
+    await workspaceStore.refresh(link);
+    const box = new FakeLink();
+    box.environmentId = "box";
+    box.workspaces = [wireWorkspace({ id: "w2" })];
+    await workspaceStore.refresh(box);
+    link.workspaces = [wireWorkspace()];
+    await workspaceStore.refresh(link);
+    expect(workspaceStore.workspaces.map(w => w.id)).toEqual(["w2", "w1"]);
+  });
+
   it("commands refresh the lists after the call", async () => {
     workspaceStore.attach(link);
     await tick();

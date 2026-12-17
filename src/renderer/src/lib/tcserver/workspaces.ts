@@ -375,8 +375,23 @@ class WorkspaceStore {
 
   /** Replace one environment's slice of the lists; the other hosts' rows stay. */
   private merge(environmentId: string, workspaces?: WorkspaceMeta[], projects?: ProjectMeta[]): void {
-    function replace<T extends { id: string; environmentId: string }>(before: T[], fresh: T[]) {
-      return [...before.filter(row => row.environmentId !== environmentId), ...fresh];
+    // Path lookups take the first match. Refresh unchanged addresses in place
+    // so another computer at the same path cannot take over on a list push.
+    function replace(before: WorkspaceMeta[], fresh: WorkspaceMeta[]) {
+      const remaining = new Map(fresh.map(row => [row.id, row]));
+      const next: WorkspaceMeta[] = [];
+      for (const row of before) {
+        if (row.environmentId !== environmentId) {
+          next.push(row);
+          continue;
+        }
+        const updated = remaining.get(row.id);
+        if (updated && normalizeProjectPath(updated.path) === normalizeProjectPath(row.path)) {
+          next.push(updated);
+          remaining.delete(row.id);
+        }
+      }
+      return next.concat([...remaining.values()]);
     }
     this.set({
       ...this.state,
@@ -384,7 +399,7 @@ class WorkspaceStore {
         ? { workspaces: replace(this.state.workspaces, workspaces) }
         : {}),
       ...(projects
-        ? { projects: replace(this.state.projects, projects) }
+        ? { projects: [...this.state.projects.filter(row => row.environmentId !== environmentId), ...projects] }
         : {}),
       loaded: true,
     });

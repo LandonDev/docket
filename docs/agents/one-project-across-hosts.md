@@ -6,6 +6,10 @@ slashes stripped. Once at boot (`workspaces-folded:v1`), old duplicates fold
 into the oldest row with all project and session references and its link id
 (or the oldest linked duplicate's id).
 
+When computers share a folder path, the window uses the first workspace
+at that path. A refresh updates each matching workspace in place. New or
+moved rows follow the existing ones (lib/tcserver/workspaces.ts).
+
 A window's rail lists every computer it reaches: its own, the box, and his
 other computers through the box (several-computers.md "A window sees every
 computer"); a linked project's copies there fold into it as the box's do.
