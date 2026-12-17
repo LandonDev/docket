@@ -278,7 +278,7 @@ Read the file a task touches before changing that subject.
   posted in plain words as a thing happens), the reminders, host
   lines that never start a turn (src/main/server/threadNotes.ts,
   notesPrompts.ts). [docs/agents/thread-notes.md](docs/agents/thread-notes.md)
-- [ETAs](docs/agents/etas.md) — src/main/server/eta/ holds finishes up to 30s, learns review and resume times and tracks Persistent separately. Score runs in Settings or scripts/eta-report.ts. Activity uses `eta.summaries`.
+- [ETAs](docs/agents/etas.md) and [jobs](docs/agents/etas-jobs.md) — src/main/server/eta/ scores jobs and turns in Settings and scripts/eta-report.ts. Activity uses `eta.summaries`.
 - [Away](docs/agents/away-from-computer.md) per host and scope. The desktop shows
   decisions inline. A provider without `note_decision` keeps its report.
 - **Add-ons** — MCP servers every harness reaches through `app`, one copy

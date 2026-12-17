@@ -10,7 +10,9 @@
  * test read the same thing.
  */
 
-import { accuracy, type RunRow, type Finish, type Reading, type Observation } from './accuracy'
+import baseline from './baseline.json'
+import { readJobs, savedResult } from './jobReplay'
+import { accuracy, jobAccuracy, type RunRow, type Finish, type Reading, type Observation } from './accuracy'
 import type { EtaReport, EtaReportOwn, EtaReportRestate } from '@shared/contract-eta'
 
 /** The part of a SQLite handle this reads through: node:sqlite's and bun:sqlite's both have it. */
@@ -172,7 +174,8 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
 
   // A host from before it kept a record says nothing of it, which is not "none".
   const has = (...tables: string[]): boolean => rows<{ n: number }>(db, `SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${tables.map(() => '?').join(', ')})`, ...tables)[0]?.n === tables.length
-  return { days, own, board, ...(scores.length ? { accuracy: scores } : {}), bootsPerDay: span >= 1 ? boots.length / span : null, ...(has('eta_asks', 'eta_restates') ? { restate } : {}), ...(has('eta_percent') ? { percent } : {}) }
+  const jobs = jobAccuracy(readJobs(db, since, now, true).traces.map(savedResult))
+  return { days, own, board, ...(jobs.length ? { jobs, baseline } : {}), ...(scores.length ? { accuracy: scores } : {}), bootsPerDay: span >= 1 ? boots.length / span : null, ...(has('eta_asks', 'eta_restates') ? { restate } : {}), ...(has('eta_percent') ? { percent } : {}) }
 }
 
 /** Whether the percent's table says which looks were a subagent's (host.ts adds the column): the report is of root threads. */

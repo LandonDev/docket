@@ -1,4 +1,5 @@
-import type { EtaAccuracy } from '@shared/contract-eta'
+import type { EtaAccuracy, EtaJobScore } from '@shared/contract-eta'
+import { checkpoints, type JobResult } from './jobReplay'
 
 export interface Finish { id: string; first: number; firstAt: number; half: number; last: number; finish: number }
 interface Identity { session_id: string; started_at: number; ended_at: number }
@@ -110,4 +111,54 @@ export function accuracy(ended: Finish[], runs: RunRow[], readings: Reading[], o
       ...(times.length ? { first: score(times, 'first'), half: score(times, 'half'), last: score(times, 'last') } : {})
     }]
   })
+}
+
+/** Give each job one vote per checkpoint. A missing historical opening
+ * cannot be scored. Silence within an observed job can and must be. */
+export function jobAccuracy(results: JobResult[]): EtaJobScore[] {
+  type Label = Pick<EtaJobScore, 'scope' | 'family' | 'tier' | 'by' | 'rounds' | 'turns'>
+  const groups = new Map<string, { label: Label; data: JobResult[] }>()
+  function add(label: Label, item: JobResult) {
+    const key = JSON.stringify(label)
+    if (!groups.has(key)) groups.set(key, { label, data: [] })
+    groups.get(key)!.data.push(item)
+  }
+  for (const item of results) {
+    const { job, reviews } = item
+    if (!job.closed || job.end === 'given-up' || item.source === 'none') continue
+    const { scope, family, tier } = job
+    add({ scope }, item)
+    add({ scope, family, ...(tier ? { tier } : {}) }, item)
+    if (scope === 'lands' || scope === 'batch') {
+      if (reviews) add({ scope, by: [...new Set(reviews)].sort().join('+') || 'none', rounds: reviews.length }, item)
+      else add({ scope, turns: job.runs }, item)
+    }
+  }
+  const rows: EtaJobScore[] = []
+  for (const { label, data } of groups.values()) {
+    if (Object.keys(label).length > 1 && data.length < 5) continue
+    const row: EtaJobScore = { ...label, jobs: data.length }
+    for (const key of checkpoints) {
+      const errors = data.map(d => (d.forecasts[key] - d.job.ended_at!) / 60_000)
+      row[key] = {
+        miss: median(errors.map(Math.abs)),
+        withinTen: errors.filter(x => Math.abs(x) <= 10).length / errors.length,
+        onTime: errors.filter(x => x >= 0).length / errors.length
+      }
+    }
+    const duration = (d: JobResult) => d.job.ended_at! - d.job.started_at
+    row.ratio = median(data.map(d => {
+      const at = d.record.first_at ?? d.job.started_at
+      return (d.forecasts.first - at) / (d.job.ended_at! - at)
+    }))
+    row.silent = data.reduce((sum,d) => sum + d.record.silent, 0) / data.reduce((sum,d) => sum + duration(d), 0)
+    row.marks = [25,50,75].flatMap(point => {
+      const samples = data.flatMap(d => d.progress.filter(m => m.point === point).map(m => m.miss))
+      return samples.length ? [{ point, jobs: samples.length, miss: median(samples) }] : []
+    })
+    row.percent = row.marks.find(m => m.point === 50)?.miss
+    rows.push(row)
+  }
+  return rows.sort((a,b) => Number(Object.keys(a).some(k => ['family','turns','by'].includes(k))) -
+    Number(Object.keys(b).some(k => ['family','turns','by'].includes(k))) || b.jobs - a.jobs)
 }

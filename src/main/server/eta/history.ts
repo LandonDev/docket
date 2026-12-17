@@ -92,12 +92,8 @@ export class EtaHistory {
       while (this.owed.length) {
         const row = this.owed[0]
         this.insert(row.sessionId, row.at, row.kind, row.o)
-        // The runs before the last one go as a new one starts: a thread keeps its open run and the one before it.
-        if (row.kind === 'first') {
-          this.db
-            .prepare(`DELETE FROM eta_history WHERE session_id = ?1 AND id < (SELECT MAX(id) FROM eta_history WHERE session_id = ?1 AND kind = 'first' AND id < (SELECT MAX(id) FROM eta_history WHERE session_id = ?1 AND kind = 'first'))`)
-            .run(row.sessionId)
-        }
+        // A job can span any number of turns. Keep its first forecast
+        // through every return. prune() drops the whole thread after 90 days.
         this.owed.shift()
         this.pasts.delete(row.sessionId)
       }

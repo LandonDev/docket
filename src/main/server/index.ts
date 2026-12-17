@@ -393,6 +393,7 @@ import { LOOK_HTML_WIDTH } from '@shared/looks'
 import { cleanDesignSystem, detectDesignSystem } from '@shared/designSystem'
 import { repoFacts } from './designSystemDetect'
 import { hostBoardDigests } from './boardDigest'
+import { recordJob } from './eta/jobs'
 import { Etas, etas as etasNow, setEtas, TRACK_PAYLOAD_SQL, TRACK_ROWS_MAX, TRACK_ROWS_SQL, type FarState } from './eta/host'
 import { hisZone, sayZone, workDeskZone } from './zone'
 import { StatusSummaries } from './statusSummary'
@@ -3921,7 +3922,11 @@ export async function startServer(
         // And so do its branch claims.
         void branchClaims.freed(l.session.id)
       },
-      hold: (s, l, signal) => (crossHostThreads.batchOwnerOf(s) ? crossHostThreads.landingHold(s, l, signal) : batchRuns.hold(s, l)),
+      hold: async (s, l, signal) => {
+        const held = crossHostThreads.batchOwnerOf(s) ? await crossHostThreads.landingHold(s, l, signal) : batchRuns.hold(s, l)
+        if (held) recordJob(db, jobs => jobs.held(s.id, Date.now(), s))
+        return held
+      },
       // The batch counted the child as still landing (`landing` above): it looks again now.
       onFlightEnd: (s, end) => {
         // Refused, its last word: the expected times may ask the thread for its minutes again.

@@ -1,4 +1,4 @@
-import type { EtaAccuracy, EtaReport, EtaReportOwn } from './contract-eta'
+import type { EtaAccuracy, EtaJobScore, EtaReport, EtaReportOwn } from './contract-eta'
 
 /**
  * The report of how good the expected times are, in the lines he reads
@@ -31,10 +31,51 @@ export function accuracyName(g: EtaAccuracy): string {
   return `${name || g.family} · ${effort.charAt(0).toUpperCase()}${effort.slice(1)}${g.scope === 'agents' ? ' · Subagents' : ''}`
 }
 
+const JOB_NAMES: Record<string, string> = {
+  lands: 'Batch builds through landing', batch: 'Other batch threads', solo: 'Solo threads', agent: 'Subagents', master: 'Whole batches'
+}
+export const JOB_MARKS = { first: 'First', quarter: 'At 25%', half: 'Halfway', threeQuarter: 'At 75%', last: 'Last' } as const
+export const jobMarks = Object.keys(JOB_MARKS) as (keyof typeof JOB_MARKS)[]
+export function jobName(g: EtaJobScore): string {
+  const who: Record<string, string> = { own: 'Thread', master: 'Master', merge: 'Merge' }
+  const name = JOB_NAMES[g.scope]
+  if (!name) return ''
+  if (g.family) {
+    const model = g.tier ? accuracyName({ scope: 'threads', tier: g.tier, family: g.family, finishes: 0, marks: [] }) : FAMILY[g.family] ?? g.family
+    return [name, model].join(' · ')
+  }
+  if (g.turns) return name + ' · ' + g.turns + (g.turns === 1 ? ' turn' : ' turns')
+  if (g.by === 'none') return name + ' · No recorded review'
+  if (!g.by) return name
+  const reviewers = g.by.split('+').map(key => who[key])
+  return reviewers.every(Boolean) ? [name, reviewers.join(' and '), g.rounds + (g.rounds === 1 ? ' round' : ' rounds')].join(' · ') : ''
+}
+
+export function jobWords(g: EtaJobScore): string {
+  const pieces = [jobName(g), g.jobs + (g.jobs === 1 ? ' job' : ' jobs')]
+  for (const k of jobMarks) {
+    const score = g[k]
+    if (score) pieces.push(`${JOB_MARKS[k]} off by ${score.miss.toFixed(1)} min, ${Math.round(score.withinTen*100)}% within 10 min, ${Math.round(score.onTime*100)}% done by forecast`)
+  }
+  if (g.ratio !== undefined) pieces.push('First estimate ' + times(g.ratio) + '× actual time left')
+  if (g.silent !== undefined) pieces.push('No time shown for ' + Math.round(g.silent*100) + '% of elapsed time')
+  for (const m of g.marks ?? []) pieces.push(`Progress at ${m.point}% off by ${m.miss.toFixed(1)} points (${m.jobs})`)
+  if (g.percent !== undefined && !g.marks?.some(m => m.point === 50)) pieces.push('Progress halfway off by ' + g.percent.toFixed(1) + ' points')
+  return pieces.join('. ') + '.'
+}
+
 /** The report as the lines he reads: one a model, the board's, the restarts. Says so where nothing was kept. */
 export function reportWords(r: EtaReport): string[] {
   const span = `the last ${r.days} days`
   const lines: string[] = []
+  if (r.jobs?.length) {
+    lines.push('Jobs over ' + span, ...r.jobs.filter(jobName).map(jobWords))
+    if (r.baseline) {
+      lines.push(`Baseline for ${r.baseline.days} days ending ${new Date(r.baseline.at).toISOString().slice(0,10)}`,
+        ...r.baseline.jobs.filter(g => jobName(g) && !g.family && !g.by && !g.turns).map(jobWords))
+    }
+    lines.push('Turns')
+  }
   const gave = r.own.filter((o): o is EtaReportOwn & { ratio: number; low: number; high: number; within: number; corrected: number } => o.gave > 0 && o.ratio !== null && o.low !== null && o.high !== null && o.within !== null && o.corrected !== null)
   if (!gave.length) lines.push(`Threads' own minutes, ${span}: no build that gave minutes for every step has finished.`)
   for (const o of gave) {

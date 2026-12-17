@@ -34,6 +34,7 @@ import { askLine, askNow, askedNow, type Asked } from './restate'
 import { persistentEta } from './persistent'
 import { PERSISTENT_REFRESH_MS, runsPersistent } from '@shared/catalog'
 import { Observations } from './observations'
+import { recordJob } from './jobs'
 import { EtaHistory } from './history'
 import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldRefusal, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, landingKey, ownLevel, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
@@ -517,6 +518,7 @@ export class Etas {
   private onMeta(meta: SessionMeta): void {
     if (meta.parentId) return this.onAgentMeta(meta)
     if (meta.archived) {
+      recordJob(this.deps.db, jobs => jobs.closed(meta.id, 'archive', this.now()))
       // An archived thread has no row to time: its track goes, and is read again if it comes back.
       this.progress.delete(meta.id)
       this.percents.delete(meta.id)
@@ -680,6 +682,7 @@ export class Etas {
   /** Only the engine can declare a whole batch finished. */
   batchFinished(masterId: string, at: number): void {
     this.observations.finish(masterId, null, at, null)
+    recordJob(this.deps.db, jobs => jobs.batchClosed(masterId, at))
   }
 
   /**
@@ -1083,6 +1086,7 @@ export class Etas {
       if (fact.fact === 'run') this.record(sessionId, fact, ctx)
       if (!persistent) this.teach(fact, ctx)
       if (fact.fact !== 'run') continue
+      recordJob(this.deps.db, jobs => jobs.runEnded({ ...meta, landable: this.deps.landable?.(meta) }, fact))
       // A batch thread's run ended with its turn: the finish its expected times are set beside (history.ts). A
       // stop mid-turn ends nothing: the run goes on when it is taken up.
       if (fact.turned) {
@@ -1432,6 +1436,7 @@ export class Etas {
     // A landing of this run went through: a red gate before it is no cause of a later move (one after it is).
     const run = this.tracks.get(sessionId)?.run
     if (run && (askedAt === undefined || askedAt >= run.startedAt)) delete run.redOpen
+    recordJob(this.deps.db, jobs => jobs.landed(sessionId, now, this.deps.meta(sessionId), this.tracks.get(sessionId)))
     this.noteLanding(sessionId, askedAt)
     // Its rows were not read yet: noted as not known now, and again when they are.
     if (!this.tracks.has(sessionId)) void this.ensure(sessionId).then(() => this.renoteLanding(sessionId))

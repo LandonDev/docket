@@ -1,5 +1,5 @@
-import type { EtaAccuracy, EtaReport, EtaReportOwn, EtaReportRestate } from './contract-eta'
-import { accuracyName, minutes, modelWords, PERCENT_LOOKS, times, wording } from './etaReportWords'
+import type { EtaAccuracy, EtaJobScore, EtaReport, EtaReportOwn, EtaReportRestate } from './contract-eta'
+import { accuracyName, JOB_MARKS, jobMarks, jobName, minutes, modelWords, PERCENT_LOOKS, times, wording } from './etaReportWords'
 
 /**
  * The report of how good the expected times are as a table (docs/agents/
@@ -16,7 +16,7 @@ export type ReportRow = { label: string; cells: ReportCell[] }
 /** Rows that belong together: a model's (its name, the harness whose mark it wears, and a line under the name), or a section's own. */
 export type ReportGroup = { key: string; who?: { name: string; harness: string; note: string }; rows: ReportRow[] }
 export type ReportSection = {
-  key: 'accuracy' | 'tiers' | 'own' | 'board' | 'restate' | 'percent' | 'host'
+  key: 'accuracy' | 'turns' | 'tiers' | 'own' | 'board' | 'restate' | 'percent' | 'host'
   title: string
   groups: ReportGroup[]
   /** said in the rows' place when no window kept anything for the section */
@@ -27,7 +27,7 @@ export type ReportSection = {
 export type ReportTable = { windows: string[]; sections: ReportSection[] }
 
 /** Every part of an `EtaReport` the table reads: a part added to the report is added here with its rows (etaReportTable.test.ts). */
-export const TABLE_READS = ['days', 'accuracy', 'own', 'board', 'bootsPerDay', 'restate', 'percent'] as const satisfies readonly (keyof EtaReport)[]
+export const TABLE_READS = ['days', 'jobs', 'baseline', 'accuracy', 'own', 'board', 'bootsPerDay', 'restate', 'percent'] as const satisfies readonly (keyof EtaReport)[]
 
 const ofTen = (x: number): string => `${Math.round(x * 10)} in 10`
 const fold = (x: number): string => `${times(x)}×`
@@ -159,20 +159,63 @@ function accuracyGroups(reports: EtaReport[], detail: boolean): ReportGroup[] {
   })
 }
 
+function jobGroups(reports: EtaReport[], detail: boolean): ReportGroup[] {
+  const entries = reports.map(r => (r.jobs ?? []).filter(g => jobName(g) && !!g.family === detail))
+  const keyOf = (g: EtaJobScore) => [g.scope, g.family, g.tier, g.turns, g.by, g.rounds].join('|')
+  const rows = byKey(entries, keyOf)
+  const order = ['lands','batch','solo','agent','master']
+  const first = (a: typeof rows[number]) => a.per.find(g => g !== undefined)!
+  const rank = (g: EtaJobScore) => order.indexOf(g.scope) + (g.turns || g.by ? 5 : 0)
+  return rows.sort((a,b) => rank(first(a))-rank(first(b))).map(entry => {
+    const { key, per } = entry
+    const g = first(entry)
+    const baseline = reports.map(r => r.days === r.baseline?.days ? r.baseline.jobs.find(b => keyOf(b) === key) : undefined)
+    return {
+      key: 'job|' + key, who: { name: detail ? 'Jobs · ' + jobName(g) : jobName(g), harness: '', note: '' },
+      rows: kept([
+        across(per, 'Finished jobs', x => String(x.jobs)),
+        ...jobMarks.map(k => across(per, 'Forecast miss · ' + JOB_MARKS[k], x => x[k] ? x[k].miss.toFixed(1) + ' min' : null)),
+        across(baseline, 'First forecast miss at baseline', x => x.first ? x.first.miss.toFixed(1) + ' min' : null),
+        ...jobMarks.flatMap(k => [
+          across(per, 'Within 10 min · ' + JOB_MARKS[k], x => x[k] ? points(x[k].withinTen * 100) : null),
+          across(per, 'Done by forecast · ' + JOB_MARKS[k], x => x[k] ? points(x[k].onTime * 100) : null)
+        ]),
+        across(per, 'First estimate / actual time left', x => x.ratio === undefined ? null : fold(x.ratio)),
+        across(per, 'Time without a forecast', x => x.silent === undefined ? null : points(x.silent * 100)),
+        ...[25,50,75].map(p => across(per, 'Progress miss at ' + p + '%', x => {
+          const m = x.marks?.find(mark => mark.point === p)
+          return m ? `${m.miss.toFixed(1)} pt (${m.jobs})` : p === 50 && x.percent !== undefined ? x.percent.toFixed(1) + ' pt' : null
+        }))
+      ])
+    }
+  })
+}
+
 /** The reports of one host, each a window, as one table: its sections in the order the lines are said. A section no window has a record for is left out. */
 export function reportTable(reports: EtaReport[]): ReportTable {
   const windows = reports.map((r) => `${r.days} days`)
   const sections: ReportSection[] = []
+  // ExpectedTimes pins 'accuracy' above its model disclosure.
+  const jobs = jobGroups(reports, false)
+  const baseline = reports.find(r => r.baseline?.days === r.days)?.baseline
+  if (jobs.length) sections.push({
+    key: 'accuracy', title: 'Jobs', groups: jobs, none: '',
+    notes: ['A job spans all turns through acceptance. Miss is the median distance either way. A gap counts as done now.',
+      'Progress compares the percent shown with the share of work done. Counts in parentheses show jobs.',
+      ...(baseline ? [`The baseline covers ${baseline.days} days ending ${new Date(baseline.at).toISOString().slice(0,10)}.`] : [])]
+  })
   const summary = accuracyGroups(reports, false)
   if (summary.length) {
     sections.push({
-      key: 'accuracy', title: 'Forecast accuracy', groups: summary, none: '',
+      key: jobs.length ? 'turns' : 'accuracy', title: jobs.length ? 'Turns' : 'Forecast accuracy', groups: summary, none: '',
       notes: ['Miss is the median distance either way. Halfway uses the clock from first forecast to finish.',
         'Progress uses one reading near each share of active time. Counts in parentheses show runs. Parallel batches have no progress score.']
     })
-    const tiers = accuracyGroups(reports, true)
-    if (tiers.length) sections.push({ key: 'tiers', title: 'By model and effort', groups: tiers, none: '', notes: ['A model appears with at least five finishes or five readings at one mark.'] })
   }
+  const tiers = accuracyGroups(reports, true)
+  const models = jobGroups(reports, true)
+  if (jobs.length) for (const g of tiers) if (g.who) g.who.name = 'Turns · ' + g.who.name
+  if (tiers.length || models.length) sections.push({ key: 'tiers', title: 'By model and effort', groups: [...models,...tiers], none: '', notes: ['A model appears with at least five finishes or five readings at one mark.'] })
   sections.push({ key: 'own', title: "Threads' own minutes", groups: ownGroups(reports), none: 'No build that gave minutes for every step has finished', notes: [] })
   const board = kept([
     across(reports.map((r) => r.board ?? undefined), 'Finished runs', (b) => `${b.runs}`),

@@ -3974,7 +3974,7 @@ describe("the history of a thread's times (what was said beside what came true)"
       again.dispose()
     })
 
-    it('keeps a thread its open run and the one before it: older runs go as a new one starts', () => {
+    it('keeps every turn of a job through a third start', () => {
       const r = rig()
       batch(r)
       for (const [i, minute] of [10, 30, 50].entries()) {
@@ -3988,7 +3988,7 @@ describe("the history of a thread's times (what was said beside what came true)"
         if (i < 2) rests(r, 'a', minute)
       }
       const kinds = (r.db.prepare(`SELECT kind FROM eta_history WHERE session_id = 'a' ORDER BY id`).all() as { kind: string }[]).map((row) => row.kind)
-      expect(kinds).toEqual(['first', 'finish', 'first'])
+      expect(kinds).toEqual(['first', 'finish', 'first', 'finish', 'first'])
     })
   })
 

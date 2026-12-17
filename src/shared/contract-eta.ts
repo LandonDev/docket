@@ -360,9 +360,31 @@ export const EtaAccuracySchema = z.object({
 })
 export type EtaAccuracy = z.infer<typeof EtaAccuracySchema>
 
+export const EtaJobScoreSchema = z.object({
+  scope: z.string(),
+  family: z.string().optional(),
+  tier: z.string().optional(),
+  turns: z.number().int().optional(),
+  by: z.string().optional(),
+  rounds: z.number().int().optional(),
+  jobs: z.number().int(),
+  first: FinishScoreSchema.optional(),
+  quarter: FinishScoreSchema.optional(),
+  half: FinishScoreSchema.optional(),
+  threeQuarter: FinishScoreSchema.optional(),
+  last: FinishScoreSchema.optional(),
+  ratio: z.number().optional(),
+  silent: z.number().optional(),
+  percent: z.number().optional(),
+  marks: z.array(z.object({ point: z.number(), jobs: z.number().int(), miss: z.number() })).optional()
+})
+export type EtaJobScore = z.infer<typeof EtaJobScoreSchema>
+
 /** How good the times were over the last `days` days, from what the host kept: numbers only (the reader says them: etaReportWords.ts). */
 export const EtaReportSchema = z.object({
   accuracy: z.array(EtaAccuracySchema).optional(),
+  jobs: z.array(EtaJobScoreSchema).optional(),
+  baseline: z.object({ at: z.number(), days: z.number(), jobs: z.array(EtaJobScoreSchema) }).optional(),
   days: z.number().int(),
   own: z.array(EtaReportOwnSchema),
   /** the runs whose times the board kept and that finished in the window (a thread taken up again is two); null with none */
@@ -398,8 +420,12 @@ export const EtaReportSchema = z.object({
 export type EtaReport = z.infer<typeof EtaReportSchema>
 
 /** What `eta.report` answers: the last 7 days, then the last 30. */
-export const EtaReportResultSchema = z.object({ reports: z.array(EtaReportSchema) })
-export type EtaReportResult = z.infer<typeof EtaReportResultSchema>
+export type EtaReportResult = { reports: EtaReport[] }
+
+// The phone generator reads this subset. Jobs and the comparison window
+// belong to desktop Settings. Keep the phone's existing decoder until it
+// displays them too (docs/agents/etas-jobs.md).
+export const EtaReportResultSchema = z.object({ reports: z.array(EtaReportSchema.omit({ jobs: true, baseline: true })) })
 
 const request = <M extends string, P extends z.ZodType>(method: M, params: P) => z.object({ id: z.string(), method: z.literal(method), params })
 
