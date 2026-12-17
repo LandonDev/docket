@@ -40,7 +40,8 @@ export const EtaBasisSchema = z.object({
   /** Renewable Persistent allowance. It never determines a finish. */
   persistent: z.boolean().optional(),
   /** Older hosts used the end of the allowance as the forecast. */
-  budget: z.boolean().optional()
+  budget: z.boolean().optional(),
+  holds: z.array(z.object({ kind: z.string(), ms: z.number().int(), until: z.number().int().optional(), ahead: z.number().int().optional() })).optional()
 })
 export type EtaBasis = z.infer<typeof EtaBasisSchema>
 

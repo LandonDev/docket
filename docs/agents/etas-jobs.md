@@ -2,7 +2,7 @@
 
 Settings → Computers → Expected Times and `bun scripts/eta-report.ts` show Jobs first. Turns keeps the older figures. A job can span several turns, so a turn that ends before a review no longer counts as a finished build in Jobs. The estimator still learns from each turn. The desktop reads the full report. The phone generator still reads its existing fields from the smaller result schema.
 
-The related guides are [etas.md](etas.md) for the host and turns, [ios-client.md](ios-client.md) for the phone, and the companion threads’ guides as they ship. See `etas-rounds.md` for reviews, `etas-briefs.md` for tasks, `etas-forecast.md` for the forecast, `etas-waits.md` for delays and [Check job forecasts](#check-job-forecasts) for the replay check. The batch schedule and the desktop display stay in `etas.md`.
+The related guides are [etas.md](etas.md) for the host and turns, [ios-client.md](ios-client.md) for the phone, and the companion threads’ guides as they ship. See `etas-rounds.md` for reviews, `etas-briefs.md` for tasks, `etas-forecast.md` for the forecast, [Known waits](#known-waits) for delays and [Check job forecasts](#check-job-forecasts) for the replay check. The batch schedule and the desktop display stay in `etas.md`.
 
 ## Boundaries
 
@@ -41,3 +41,35 @@ To renew the sample, run `bun scripts/eta-job-replay.ts --days 30 --at <ISO> --w
 The last seven days and the seven before them each need five jobs with opening forecasts for the same model family and effort tier. Settings flags a median absolute miss that at least doubled and rose by five minutes or more. The job end sets the week. The count covers the last seven days.
 
 The Staged plans section counts first batch build plans with minutes for review, fixes or landing. The second row counts replies with minutes after findings, new instructions or a long stop. Both rows group by model family. Older hosts can omit both sections.
+
+## Known waits
+
+At the job baseline cutoff (17 December 2026, 19:10 UTC), 58 of 438 GPT implementation runs ended in the prior seven days with over 30 minutes off the work clock. That is 13.2%. The earlier count used a different window.
+
+| Longest pause in each run | Runs |
+| --- | ---: |
+| Usage limit | 0 |
+| Work slot | 42 |
+| Host restart | 4 |
+| Waiting for an answer | 0 |
+| Master's review | 11 |
+| Unknown | 1 |
+
+The trace places 57 of 58 runs (98%). All 42 long queues began within the first minute. A queued row tells us the thread waited for admission. It cannot tell us how much time a full host, a closed queue or downtime cost. Several queues crossed the same boot. A restart needs a gap in running work beyond the clock's 30 minute grace and a status within five minutes of boot. An idle gap alone proves no restart. Review means a master round from the replay of both logs, excluding orders. These labels describe the longest recorded pause, not every minute lost.
+
+Run `.temp-code/bin/heavy node_modules/.bin/vite-node --config vitest.config.ts scripts/eta-waits.ts` from the main checkout. The script reads both logs with `mode=ro` and rebuilds review rounds in memory.
+
+### What the host can time
+
+- A limit uses the next account opening or the failure's reset. Room on another account removes the limit wait. A stop the host has given up on has no time.
+- For a resume, each live holder with a forecast frees one slot. The scheduler orders eligible threads. Only a delay past the reset adds time. A closed line or no known slot gives no start. Batch threads keep the scheduler's own outlook, including the work already done.
+- On a host with the local deploy runner, the host checks the published release and deploy steps and the local job that `deploy_watch` follows. Only work due to span a restart takes the delay. A process that comes up during the deploy ignores its earlier start. The delay comes from resumed runs, or the middle gap from the last working sample to the first one after a single boot. Gaps over 30 minutes cannot teach the usual length.
+- A master's review becomes known when the round closes. The host records it then. It gives no time for an unseen review or a person's reply.
+
+`eta_waits` keeps the thread, run start, kind, start, first known end and actual end. Repeated reads keep the first prediction. Each kind teaches `wait/<kind>`. The store trims rows older than 90 days and rows for deleted threads every 256 inserts. The optional `basis.holds` carries restart and resume times. The existing limit and gate fields keep their meanings.
+
+### Checks against the seven-day baseline
+
+The recorded last forecasts for 157 accepted builds missed by 4.89 minutes in the middle. Ten accepted builds with a known pause in this trace had enough forecast data to score. Their median miss was 3.30 minutes both as recorded and after applying the available timed floors. The smaller group's lower miss does not show that the change improved forecasts. The old logs lack historical scheduler snapshots and planned restart times. The replay never treats a later return or boot as a prediction.
+
+No retained observation across providers in the window paired a timed limit with resumed work. The five-minute reset target remains untested. One idle gap has no clear cause. Its status alone cannot explain it. The trace leaves it unknown.

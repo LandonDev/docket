@@ -570,6 +570,9 @@ fresh batches before drawing conclusions about a model or effort.
 - **Waits as their own things** (the research's slice C; thread-lengths.md
   §2: long threads are long because they wait, and the model's share of
   the time falls from 60% in short runs to 18% past two hours).
+  [Known waits](etas-jobs.md#known-waits) gives the seven-day trace. The host keeps
+  a reset separate from a later slot and adds a local restart only to work
+  that crosses it. It records master reviews when the round closes.
   **Load** (`loadStretch`, operations.ts; hardware-and-load.md §2): what
   the box's cores do takes `1 + slope × (load − 8)` times as long past a
   1-minute load of 8 (a typecheck and a batch thread's landing 0.05,

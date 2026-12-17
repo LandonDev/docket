@@ -38,6 +38,7 @@ import { PERSISTENT_REFRESH_MS, runsPersistent } from '@shared/catalog'
 import { Observations } from './observations'
 import { recordJob } from './jobs'
 import type { ReviewRule } from '@shared/standingRules'
+import { resetOf, slotFor, waitsFor } from './waits'
 import { recordRound } from './rounds'
 import { EtaHistory } from './history'
 import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldRefusal, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
@@ -231,6 +232,8 @@ export interface EtasDeps {
   now?: () => number
   /** How long a batch step of each kind takes before this host has run one, in ms; absent: the box's own measured table (operations.ts STEP_DEFAULT_MS). */
   stepDefaults?: Record<string, number>
+  opensAt?(meta: SessionMeta): number | null
+  localDeploy?(): number | 'installed' | null
   reviewRule?(meta: SessionMeta): ReviewRule | null
 }
 
@@ -1487,11 +1490,30 @@ export class Etas {
 
   private limitOf(meta: SessionMeta, now: number): KnownWaits['limit'] {
     const f = meta.failure
-    if (!f || !LIMITS.has(f.kind) || isWorking(meta.status)) return null
-    // A stop the host resumes no more waits on him: no time.
-    if (f.resume && f.resume.state !== 'owed') return { until: null }
-    if (f.limit?.room === true) return { until: now }
-    return { until: f.limit?.resetsAt ?? null }
+    const track = this.tracks.get(meta.id)
+    const run = track?.run?.startedAt
+    const limited = f && LIMITS.has(f.kind) && !isWorking(meta.status)
+    const queued = meta.status === 'queued' && !!track?.worked && (!meta.after || this.deps.afterMet?.(meta))
+    const reset = limited ? resetOf(f, now, () => this.deps.opensAt?.(meta) ?? null) : now
+    const ready = reset === null ? null : Math.max(now, reset)
+    const slots = (limited || queued) && ready !== null ? this.deps.slots?.() : null
+    const line = slots ? this.deps.line?.() : null
+    const slot = slots && line && ready !== null ? slotFor(meta.id, ready, now, slots, line,
+      id => this.shown.get(id)?.eta.at, q => this.wholeOf(q, 2000)?.median,
+      q => !q.after || !!this.deps.afterMet?.(q)) : null
+    const resume = slot && ready !== null && (queued || slot.until > ready) ? slot : undefined
+    try {
+      const store = waitsFor(this.deps.db)
+      store.connect((key, ms) => queueMicrotask(() => this.sample(key, ms)))
+      if (run !== undefined) {
+        if (isWorking(meta.status)) store.resumedAt(meta.id, run, now)
+        if (limited && (!f.resume || f.resume.state === 'owed') && (reset === null || reset > now)) store.see(meta.id, run, now, 'limit', reset)
+        else if (queued || resume) store.see(meta.id, run, now, 'resume', resume?.until)
+        else store.see(meta.id, run, now, null)
+      }
+    } catch (error) { this.failed(error) }
+    if (!limited && !resume) return null
+    return { until: resume?.until ?? reset, reset, resume, room: !limited || f.limit?.room === true, blocked: !!line && !slot }
   }
 
   /** A check's length tonight: the middle of the newest runs here, else what the model has for one. */
@@ -1699,8 +1721,28 @@ export class Etas {
     const gateRunning = working ? (this.deps.gateRunning?.(meta.id) ?? null) : null
     const aheadRuns = gateAhead ? (this.deps.gateAheadRuns?.(meta.id) ?? null) : null
     const gate = gateAhead || gateRunning !== null ? { ahead: gateAhead, each: this.gateEach(this.gateKindOf({ label: 'land', owner: meta.id })), ...(gateRunning !== null ? { running: gateRunning } : {}), ...(aheadRuns?.length === gateAhead ? { aheadMs: this.gateAheadMs(aheadRuns) } : {}) } : null
+    // Read the last published schedules only. Asking for a fresh batch here would re-enter thread().
+    let restart: KnownWaits['restart']
+    const local = working && !gate && this.deps.localDeploy?.()
+    if (local) {
+      let due = typeof local === 'number' ? local + (this.stepUsual('deploy')?.median ?? 0) : Infinity
+      for (const { batch } of this.looks.values()) {
+        for (const step of batch.coming) {
+          if (step.kind === 'step' && (step.stepKind === 'deploy' || step.stepKind === 'release') && step.eta && step.eta.at > now)
+            due = Math.min(due, step.eta.at)
+        }
+      }
+      if (work && due >= now && due < now + work.left) {
+        try {
+          // Other waits can last hours. Never borrow the parent key for a restart.
+          const learned = this.model.get('wait/restart')
+          const ms = Math.round(learned ? Math.exp(learned.mean) : waitsFor(this.deps.db).restart())
+          if (ms > 0) restart = { due: Math.round(due), ms }
+        } catch (error) { this.failed(error) }
+      }
+    }
     // A subagent lands nothing of its own: it waits in no line at the merge queue.
-    const waits: KnownWaits = { gate, limit, ...(working && !gate && !meta.parentId ? { line: this.lineWait(meta, facts, work, now) } : {}), ...(agents ? { agents } : {}) }
+    const waits: KnownWaits = { gate, limit, restart, ...(working && !gate && !meta.parentId ? { line: this.lineWait(meta, facts, work, now) } : {}), ...(agents ? { agents } : {}) }
     const before = this.shown.get(meta.id)
     const closed = working ? track.run.closedAt : undefined
     const grace = closed !== undefined && now >= closed && now - closed < FINISH_GRACE_MS && before?.run === track.run.startedAt

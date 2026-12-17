@@ -16,8 +16,9 @@ const MIN = 60_000
 export interface KnownWaits {
   /** its landing's check on the gate queue: `ahead` runs before it (0 once its own has begun), its own taking about `each` ms and running for `running` ms when it has begun; `aheadMs`: what the runs ahead take, each by its own kind and the running one by what is left of it (absent: `each` apiece) */
   gate?: { ahead: number; each: number; running?: number; aheadMs?: number } | null
-  /** it is stopped on a usage limit: `until` the reset the host knows, null when it knows none */
-  limit?: { until: number | null } | null
+  /** The earliest return (`until`) includes a slot after the account reset. Null for an unknown reset. */
+  limit?: { until: number | null; reset?: number | null; room?: boolean; blocked?: boolean; resume?: { until: number; ahead: number } } | null
+  restart?: { due: number; ms: number }
   /** it has not started: when it should (outlook.ts), and why it waits */
   start?: { at: number; wait: EtaWait } | null
   /** the merge queue as it stands, for a thread that has yet to call to land: how much longer its landing will
@@ -46,6 +47,7 @@ const minute = (at: number): number => Math.round(at / MIN) * MIN
 export function threadEta(t: ThreadNow): ThreadEta | null {
   const { now, work } = t
   if (!work) return null
+  const holds: NonNullable<ThreadEta['basis']['holds']> = []
   const waits: EtaWait[] = []
   let base = now
   let floor = 0
@@ -59,11 +61,17 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
       if (gate.ahead > 0) waits.push({ kind: 'gate-queue', ms: Math.round(ahead), ahead: gate.ahead })
     }
   } else if (t.waits?.limit) {
-    const until = t.waits.limit.until
+    const until = t.waits.limit.reset ?? t.waits.limit.until
     // A limit whose reset the host does not know has no time.
     if (until === null) return null
     base = Math.max(now, until)
-    waits.push({ kind: 'limit', ms: Math.max(base - now, 0), until })
+    if (t.waits.limit.blocked) return null
+    if (!t.waits.limit.room && until > now) waits.push({ kind: 'limit', ms: base - now, until })
+    const resume = t.waits.limit.resume
+    if (resume && resume.until > base) {
+      holds.push({ kind: 'resume', ms: resume.until - base, ...resume })
+      base = resume.until
+    }
   } else if (t.status === 'queued' && t.waits?.start) {
     base = Math.max(now, t.waits.start.at)
     waits.push({ ...t.waits.start.wait, ms: Math.max(base - now, 0) })
@@ -88,7 +96,11 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
   const delay = untilLand !== undefined ? Math.max(floor - untilLand, 0) : 0
   // With tasks after it, they carry the delay to the result; with none, the result rides with the landing's answer.
   const followed = untilLand !== undefined && landing < open.length - 1
-  const own = (followed ? work.left + delay : Math.max(work.left, floor)) + queue
+  const restart = isWorking(t.status) && !floor ? t.waits?.restart : undefined
+  const pause = restart && restart.due < now + work.left ? restart.ms : 0
+  const pausedBy = (elapsed: number) => restart && now + elapsed >= restart.due ? pause : 0
+  if (pause && restart) holds.push({ kind: 'restart', ms: pause, until: restart.due + pause })
+  const own = (followed ? work.left + delay : Math.max(work.left, floor)) + queue + pause
   // Behind a subagent due later than its own work would end, the result is due with that one.
   const behind = !!agents && base + own < agents.until
   const left = behind ? agents.until - base : own
@@ -100,7 +112,7 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
     // The line at the queue is met at the landing its list names: that task and those after it end later by it.
     const met = line?.step !== undefined && index >= line.step ? queue : 0
     const ends = (u: number): number => (untilLand !== undefined ? (i >= landing ? u + delay : u) : last ? Math.max(u, floor) : u)
-    const end = until === undefined ? undefined : Math.min(minute(base + ends(until) + met), at)
+    const end = until === undefined ? undefined : Math.min(minute(base + ends(until) + met + pausedBy(until)), at)
     return {
       name: s.name,
       status: s.status === 'in_progress' ? ('in_progress' as const) : ('pending' as const),
@@ -115,20 +127,21 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
   const tail = t.status === 'queued' || isWorking(t.status) ? work.tail : undefined
   // The review follows the list: never said to end before the last task listed does, nor past the result.
   const listed = Math.max(minute(now) + MIN, ...steps.map((s) => s.at ?? 0))
-  if (tail?.review) after.push({ kind: 'review', status: tail.review.on ? 'in_progress' : 'pending', at: Math.min(Math.max(minute(base + tail.review.until), listed), shown), rounds: tail.review.rounds })
+  if (tail?.review) after.push({ kind: 'review', status: tail.review.on ? 'in_progress' : 'pending', at: Math.min(Math.max(minute(base + tail.review.until + pausedBy(tail.review.until)), listed), shown), rounds: tail.review.rounds })
   if (tail?.land) after.push({ kind: 'landing', status: tail.land.on ? 'in_progress' : 'pending', at: shown })
   return {
     at: shown,
     // Behind a subagent, no sooner than the near end of that one's own range.
-    low: Math.min(Math.max(minute(base + Math.max(work.low, floor * 0.8)), behind ? minute(agents.low) : 0), shown),
+    low: Math.min(Math.max(minute(base + Math.max(work.low, floor * 0.8) + pausedBy(work.low)), behind ? minute(agents.low) : 0), shown),
     // The no-limit allowance goes on last: past any wait, and never taken up by the gate's floor. The line at the
     // merge queue moves the far end with the time; the near end stays, since a line may be gone by then.
-    high: Math.max(minute(base + Math.max(work.high, floor * 1.3) + queue + (work.allowance ?? 0)), behind ? minute(agents.high) : 0, at),
+    high: Math.max(minute(base + Math.max(work.high, floor * 1.3) + queue + pause + (work.allowance ?? 0)), behind ? minute(agents.high) : 0, at),
     asOf: now,
     basis: {
       from: work.from,
       samples: work.samples,
       ...(work.ratio !== undefined ? { ratio: Math.round(work.ratio * 100) / 100 } : {}),
+      ...(holds.length ? { holds } : {}),
       ...(waits.length ? { waits } : {}),
       ...(work.allowance ? { noLimit: work.allowance } : {}),
       // Said only where the time is the subagent's: a subagent due sooner than its own work is no part of it.

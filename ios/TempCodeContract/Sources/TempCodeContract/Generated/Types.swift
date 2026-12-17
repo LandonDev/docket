@@ -3069,6 +3069,19 @@ public struct EtaBasis: Codable, Hashable, Sendable {
             self.until = until
         }
     }
+    public struct Hold: Codable, Hashable, Sendable {
+        public let kind: String
+        public let ms: Int
+        public let until: Int?
+        public let ahead: Int?
+
+        public init(kind: String, ms: Int, until: Int? = nil, ahead: Int? = nil) {
+            self.kind = kind
+            self.ms = ms
+            self.until = until
+            self.ahead = ahead
+        }
+    }
 
     public let from: From
     public let samples: Int
@@ -3078,8 +3091,9 @@ public struct EtaBasis: Codable, Hashable, Sendable {
     public let agents: Agents?
     public let persistent: Bool?
     public let budget: Bool?
+    public let holds: [Hold]?
 
-    public init(from: From, samples: Int, ratio: Double? = nil, waits: [EtaWait]? = nil, noLimit: Int? = nil, agents: Agents? = nil, persistent: Bool? = nil, budget: Bool? = nil) {
+    public init(from: From, samples: Int, ratio: Double? = nil, waits: [EtaWait]? = nil, noLimit: Int? = nil, agents: Agents? = nil, persistent: Bool? = nil, budget: Bool? = nil, holds: [Hold]? = nil) {
         self.from = from
         self.samples = samples
         self.ratio = ratio
@@ -3088,6 +3102,7 @@ public struct EtaBasis: Codable, Hashable, Sendable {
         self.agents = agents
         self.persistent = persistent
         self.budget = budget
+        self.holds = holds
     }
 }
 

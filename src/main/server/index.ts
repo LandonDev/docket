@@ -13,7 +13,8 @@ import { Notes } from './notes'
 import { ProjectLogos } from './projectLogos'
 import { AccountsService, accountsPusher } from './accounts'
 import { REVEAL_INVALID, type RevealParams } from '@shared/contract-work-reveal'
-import { isRoutedProvider, PROVIDER_OF, SERVICE_OF } from '@shared/accounts'
+import { waitsFor } from './eta/waits'
+import { pickedProviderOf, isRoutedProvider, PROVIDER_OF, SERVICE_OF } from '@shared/accounts'
 import { gateway as runningGateway, startGateway, type Gateway, type SpawnGatewayChild } from './gateway'
 import { BootResumer } from './resumeAfterBoot'
 import { Admission } from './admission'
@@ -3619,7 +3620,20 @@ export async function startServer(
   // Expected times (eta/host.ts): a track per root thread from its rows, the model seeded from finished threads and
   // taught by what ends here, and each batch's outlook. A time that moves is a timeline fact and a line its master
   // reads at its next wake; nothing here wakes a thread or tells him.
+  const localDeploy = hostJobs.deploy.installed()
+  const etaBoot = Date.now()
   const etas = new Etas({
+    opensAt: (meta) => {
+      const provider = pickedProviderOf(meta.provider, meta.model)
+      return provider ? accounts.opensAt(provider, meta.model) : null
+    },
+    localDeploy: () => {
+      if (!localDeploy) return null
+      const status = hostJobs.deploy.log.status
+      // A watcher survives the restart it was watching.
+      return (status.phase === 'running' || status.phase === 'pending') && status.startedAt && status.startedAt >= etaBoot
+        ? status.startedAt : 'installed'
+    },
     db,
     summaryMeta: (id) => {
       const row = registry.rowOf(id)
@@ -3642,7 +3656,10 @@ export async function startServer(
     eachLanding: (masterId) => batchRuns.eachLanding(masterId),
     readRows: (sessionId) => store.readRows(sessionId, { afterSeq: 0, limit: TRACK_ROWS_MAX, whereSql: TRACK_ROWS_SQL, payloadSql: TRACK_PAYLOAD_SQL }),
     onEvent: (listener) => registry.onEvent(listener),
-    onMeta: (listener) => registry.onMeta(listener),
+    onMeta: (listener) => registry.onMeta((meta) => {
+      try { waitsFor(db).batch(meta, Date.now()) } catch (error) { console.warn('[eta] batch wait', error) }
+      listener(meta)
+    }),
     onRemoved: (listener) => registry.onRemoved(listener),
     gateAhead: (sessionId) => gateQueue().aheadOf(sessionId),
     gateAheadRuns: (sessionId) => gateQueue().aheadRuns(sessionId),
