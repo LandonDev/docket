@@ -24,7 +24,8 @@ export type WorkspaceIdentity = WorkspaceGroups & {
 /** Pass the current link rows (a list or its replacement push). Grouping
  * changes navigation only. It never grants access or creates a link. */
 export function workspaceIdentity(input: GroupInput & { links: readonly WorkspaceLink[] }): WorkspaceIdentity {
-  const { groups, moves, groupFor } = workspaceGroups(input);
+  const snapshot = workspaceGroups(input);
+  const { groups, groupFor } = snapshot;
   const joined = new Map<JobGroup, Set<CodeGroup>>();
   const inside = new Set<CodeGroup>();
   for (const link of [...input.links].sort((a, b) => a.madeAt - b.madeAt)) {
@@ -59,7 +60,7 @@ export function workspaceIdentity(input: GroupInput & { links: readonly Workspac
     const group = groupFor(ref);
     return (group && owners.get(group)) ?? [];
   }
-  return { groups, tabs, moves, groupFor, tabsFor };
+  return { ...snapshot, tabs, tabsFor };
 }
 
 export function chatKey(scope: "work" | "code"): "chats" | "workChats" {
@@ -68,8 +69,10 @@ export function chatKey(scope: "work" | "code"): "chats" | "workChats" {
 
 /** The root items from activityRoots. The rail already decides whether
  * the host's mark can show. Only the master carries its batch's unread. */
-type UnreadItem = {
+export type UnreadItem = {
   unread: boolean;
+  /** A Work thread can still name its sector while its computer's workspace list is missing. */
+  sector?: string | null;
   row: {
     ref: { host: string; sessionId: string };
     workspace: MemberRef | null;
@@ -85,13 +88,21 @@ export function unreadByTab(identity: WorkspaceIdentity, items: Iterable<UnreadI
   function count(key: WorkspaceKey): void {
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  for (const { unread, row } of items) {
+  for (const { unread, row, sector } of items) {
     if (!unread || row.housed || row.parentId) continue;
-    const id = JSON.stringify([row.ref.host, row.ref.sessionId]);
+    const id = JSON.stringify([identity.wireHost(row.ref.host), row.ref.sessionId]);
     if (seen.has(id)) continue;
     seen.add(id);
-    if (!row.workspace) count(chatKey(row.scope));
-    else for (const tab of identity.tabsFor(row.workspace)) count(tab.key);
+    if (!row.workspace) {
+      count(chatKey(row.scope));
+      continue;
+    }
+    const tabs = identity.tabsFor(row.workspace);
+    if (!tabs.length && row.scope === "work" && sector) {
+      const key = `job:${sector}` as const;
+      if (identity.groups.has(key)) count(key);
+    }
+    for (const tab of tabs) count(tab.key);
   }
   return counts;
 }

@@ -1,3 +1,9 @@
+/**
+ * ProjectRail folds every row before it separates Work from code. A stale
+ * linkId on a Work row can therefore make it lead a code group there.
+ * Here only code enters linkIndex. Jobs group by sector even before the
+ * linker clears an old stamp (F1 in shared/projectLinks.ts).
+ */
 import { aliasKeys, linkIndex } from "../../lib/linkedRail";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 
@@ -51,6 +57,7 @@ export function workspaceKey(row: WorkspaceMeta, host = row.environmentId): Code
   return codeKey(row, host);
 }
 
+/** The caller supplies only the owner's computers (giver or own) in ownOrder. */
 export function jobHome(copies: readonly WorkspaceMeta[], computers: Computers): WorkspaceMeta | null {
   const { box, primary, ownOrder, workOn, reachable } = computers;
   for (const env of [box, primary, ...ownOrder]) {
@@ -99,22 +106,25 @@ function codeRail(rows: readonly WorkspaceMeta[], primary: string) {
 
 export type WorkspaceGroups = {
   groups: ReadonlyMap<CodeKey | JobKey, WorkspaceGroup>;
-  moves: ReadonlyMap<WorkspaceKey, CodeKey>;
+  moves: ReadonlyMap<WorkspaceKey, CodeKey | JobKey>;
+  wireHost(host: string): string;
   groupFor(ref: MemberRef): WorkspaceGroup | undefined;
 };
 
 export function workspaceGroups(input: GroupInput): WorkspaceGroups {
   const { workspaces, primary, hostIds, sectors } = input;
-  const hostOf = (w: WorkspaceMeta): string => hostIds?.get(w.environmentId) ?? w.environmentId;
+  const wireHost = (host: string): string => hostIds?.get(host) ?? host;
   const codeGroup = codeRail(workspaces, primary);
   const jobs = new Map<JobKey, WorkspaceMeta[]>();
   const groups = new Map<CodeKey | JobKey, WorkspaceGroup>();
   const byMember = new Map<string, WorkspaceGroup>();
-  const moves = new Map<WorkspaceKey, CodeKey>();
+  const moves = new Map<WorkspaceKey, CodeKey | JobKey>();
   for (const w of workspaces) {
-    const host = hostOf(w);
+    const host = wireHost(w.environmentId);
     if (w.kind === "work") {
       const key = jobKey(w, host);
+      const beforeHello = jobKey(w, w.environmentId);
+      if (beforeHello !== key) moves.set(beforeHello, key);
       const copies = jobs.get(key) ?? [];
       copies.push(w);
       jobs.set(key, copies);
@@ -124,14 +134,12 @@ export function workspaceGroups(input: GroupInput): WorkspaceGroups {
     const group = codeGroup(w, host);
     groups.set(group.key, group);
     for (const copy of group.copies) {
-      const host = hostOf(copy);
+      const host = wireHost(copy.environmentId);
       byMember.set(memberId({ host, workspaceId: copy.id }), group);
       const solo = singleCodeKey(host, copy.id);
-      if (group.key !== solo) {
-        moves.set(solo, group.key);
-        // A window may have saved a place before hello named this computer.
-        if (host !== copy.environmentId) moves.set(singleCodeKey(copy.environmentId, copy.id), group.key);
-      }
+      if (group.key !== solo) moves.set(solo, group.key);
+      // Hello and the linker can arrive in either order. Move straight to the current key.
+      if (host !== copy.environmentId) moves.set(singleCodeKey(copy.environmentId, copy.id), group.key);
     }
   }
   for (const [key, copies] of jobs) {
@@ -140,7 +148,10 @@ export function workspaceGroups(input: GroupInput): WorkspaceGroups {
     const label = sectors?.find((s) => s.key === row.sector)?.label ?? row.name;
     const group: JobGroup = { kind: "job", key, label, copies, home };
     groups.set(key, group);
-    for (const w of copies) byMember.set(memberId({ host: hostOf(w), workspaceId: w.id }), group);
+    for (const w of copies) byMember.set(memberId({ host: wireHost(w.environmentId), workspaceId: w.id }), group);
   }
-  return { groups, moves, groupFor: (ref: MemberRef) => byMember.get(memberId(ref)) };
+  function groupFor({ host, workspaceId }: MemberRef): WorkspaceGroup | undefined {
+    return byMember.get(memberId({ host: wireHost(host), workspaceId }));
+  }
+  return { groups, moves, wireHost, groupFor };
 }

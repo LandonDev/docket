@@ -106,6 +106,21 @@ describe("job home", () => {
 });
 
 describe("tabs and members", () => {
+  it("accepts window and wire ids for member lookup and counts the same thread once", () => {
+    const model = identity([local, job("local")], [link({ workHost: "local", codeLinkId: null })]);
+    const here = { ...site, host: "local" };
+    expect(model.groupFor(here)).toBe(model.groupFor(site));
+    expect(model.groupFor(here)?.key).toBe("code:wl_site");
+    expect(model.groupFor({ host: "local", workspaceId: "job" })?.key).toBe("job:garden");
+    expect(model.tabsFor(here)).toEqual(model.tabsFor(site));
+    expect(model.tabsFor(here).map((tab) => tab.key)).toEqual(["job:garden"]);
+    const items = [here, site].map((workspace) => ({
+      unread: true,
+      row: { workspace, ref: { host: workspace.host, sessionId: "thread" }, scope: "code" as const, housed: false },
+    }));
+    expect([...unreadByTab(model, items)]).toEqual([["job:garden", 1]]);
+  });
+
   it("joins all copies once per job in link order and restores the code tab on unlink", () => {
     const rows = [local, far, solo, garden, shop];
     const later = link({ id: "third", madeAt: 2, codeHost: "box", codeWorkspaceId: solo.id, codeLinkId: null });
@@ -126,6 +141,23 @@ describe("tabs and members", () => {
     expect(identity([far, garden], [link({ codeLinkId: null })]).tabs).toHaveLength(2);
     expect(identity([far], [link()]).tabs[0].job).toBeNull();
     expect(identity([garden], [link()]).tabs[0].code).toEqual([]);
+  });
+
+  it("falls back to an existing sector tab only for a missing Work workspace", () => {
+    const model = identity([garden, shop]);
+    const missing = { host: "unknown", workspaceId: "lost" };
+    const work = { workspace: missing, scope: "work" as const, housed: false };
+    const counts = unreadByTab(model, [
+      { unread: true, sector: "garden", row: { ...work, ref: { host: "unknown", sessionId: "work" } } },
+      { unread: true, sector: "garden", row: { ...work, scope: "code", ref: { host: "unknown", sessionId: "code" } } },
+      { unread: true, sector: "absent", row: { ...work, ref: { host: "unknown", sessionId: "other" } } },
+      { unread: true, row: { ...work, ref: { host: "unknown", sessionId: "no-sector" } } },
+      { unread: true, sector: "garden", row: { ...work, workspace: null, ref: { host: "unknown", sessionId: "chat" } } },
+      { unread: true, sector: "garden", row: {
+        ...work, workspace: { host: "box", workspaceId: "shop" }, ref: { host: "box", sessionId: "known" },
+      } },
+    ]);
+    expect(Object.fromEntries(counts)).toEqual({ "job:garden": 1, "job:shop": 1, workChats: 1 });
   });
 
   it("counts a host's unread root once per tab, never its housed batch, children or read rows", () => {
@@ -155,6 +187,16 @@ describe("saved state", () => {
     expect(saved.has("code:env_home:one")).toBe(true);
     expect(moveSavedState(next, moves)).toBe(next);
   });
+  it("moves unlinked code and sectorless jobs when hello identifies the computer", () => {
+    const rows = [{ ...local, linkId: null }, job("local", null)];
+    const before = identity(rows, [], { hostIds: undefined });
+    const after = identity(rows);
+    const order = before.tabs.map((t) => t.key);
+    expect(order).toEqual(["code:local:one", "job:local:job"]);
+    expect(moveSavedOrder(order, after.moves)).toEqual(["code:env_home:one", "job:env_home:job"]);
+    const saved = new Map(order.map((key, index) => [key, index]));
+    expect([...moveSavedState(saved, after.moves)]).toEqual([["code:env_home:one", 0], ["job:env_home:job", 1]]);
+  });
   it("moves a place saved before hello supplied the local computer's host id", () => {
     const before = identity([{ ...local, linkId: null }], [], { hostIds: undefined });
     const saved = new Map<WorkspaceKey, string>([[before.tabs[0].key, "last place"]]);
@@ -178,4 +220,37 @@ it("reads list replies under each answering computer, without attaching computer
   const tabs = tabsFromDump({ computers: { box: computer("box", [garden]), desktop: computer("env_home", [local]) } });
   expect(tabs.map((t) => t.label)).toEqual([garden.name]);
   expect(tabs[0].code[0].label).toBe("Site");
+});
+
+it("folds a database copy into the wire workspace by stamp and keeps both native ids", () => {
+  const tabs = tabsFromDump({ computers: {
+    box: { "workspace.list": [far], "hosts.facts": { hosts: [{ environmentId: "env_box", own: true }], order: [] } },
+    laptop: { environmentId: "env_home", "workspace.list": [
+      { id: local.id, name: local.name, path: local.path, linkId: local.linkId, kind: "code", sector: null },
+    ] },
+  } });
+  expect(tabs).toHaveLength(1);
+  expect(tabs[0].code[0].copies.map((w) => [w.environmentId, w.id])).toEqual([["env_box", "two"], ["env_home", "one"]]);
+});
+
+it("limits job fallback to giver and own computers in the order from the box", () => {
+  const box: Computer = {
+    "workspace.list": [],
+    "hosts.facts": {
+      hosts: [
+        { environmentId: "box", own: true },
+        { environmentId: "a", kind: "giver" },
+        { environmentId: "b", kind: "own" },
+        { environmentId: "c", kind: "given" },
+        { environmentId: "d", kind: "managed" },
+        { environmentId: "e" },
+      ],
+      order: ["c", "d", "e", "b", "a"],
+    },
+  };
+  const copy: Computer = { "workspace.list": [garden] };
+  const borrowed = { box, c: copy, d: copy, e: copy };
+  expect(tabsFromDump({ computers: borrowed })[0].job?.home).toBeNull();
+  expect(tabsFromDump({ computers: { ...borrowed, a: copy } })[0].job?.home?.environmentId).toBe("a");
+  expect(tabsFromDump({ computers: { ...borrowed, a: copy, b: copy } })[0].job?.home?.environmentId).toBe("b");
 });
