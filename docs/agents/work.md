@@ -560,7 +560,7 @@ reads `err.message`, never these words. The test holds the raw lines found
 on screen to what he reads now (lib/workErrorWords.test.ts).
 
 **The asks table.** Every new wire ask from Work's renderer needs a row in
-`src/shared/work/asks.ts`. The guard reads the renderer and checks a small
+`src/shared/work/asks.ts`. The guard scans Work and One Docket workspace settings. It checks a small
 request against the wire schema, the caller's caps and the Linux host's path
 fence. To refresh the table, add or update the request in `ASK_PARAMS` and run
 `NODE_ENV=test bunx vitest run src/renderer/src/lib/workAsksGuard.test.ts`.

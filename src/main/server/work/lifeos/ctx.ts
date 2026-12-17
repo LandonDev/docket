@@ -4,7 +4,7 @@ import type { LifeosStatus } from '@shared/contract-work-lifeos'
 import type { WorkspaceMeta } from '@shared/domain'
 import { shortHostName } from '@shared/hostNames'
 import { WORK_HOME, workspaceKindOf, type HostId, type SectorKey } from '@shared/work'
-import { ownerTag, bindingMatches } from './bindings'
+import { ownerTag, bindingMatches, saveBinding } from './bindings'
 import { requireScreen } from './directory'
 import { builtInSector } from '@shared/work/sectors'
 import { keySectorsOf, linksOfCode } from '../links/rule'
@@ -270,7 +270,21 @@ export const lifeosPart: CtxPart<'lifeos' | 'links'> = (ctx, deps) => {
       async authorizeSector(by, key, account) {
         requireScreen(by, 'admin')
         const check = await host.directory.active(account, key)
-        return () => { requireScreen(by, 'admin'); check() }
+        const verify = () => {
+          requireScreen(by, 'admin')
+          check()
+        }
+        return {
+          check: verify,
+          matches(id, operation) {
+            verify()
+            return bindingMatches(ctx.db, id, key, account, operation)
+          },
+          save(id, operation) {
+            verify()
+            saveBinding(ctx.db, id, key, account, operation)
+          }
+        }
       },
       sectorGrant: host.sectorGrant,
       connected: () => session.connected(),

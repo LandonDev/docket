@@ -14,6 +14,10 @@ export type HostId = string
 export type SectorKey = string
 export const SectorKeySchema = z.string().min(1).max(64)
 
+/** Keys understood by hosts without the versioned directory. */
+export const LEGACY_SECTORS = ['cosmic', 'hypixel', 'purdue', 'ref', 'unify', 'life'] as const
+export const builtInSector = (key: string): boolean => LEGACY_SECTORS.some((k) => k === key)
+
 /**
  * Every pillar, in the order its module mounts (`WORK_MODULES`). A pillar
  * owns `src/shared/contract-work-<id>.ts`, `src/main/server/work/<id>/`,

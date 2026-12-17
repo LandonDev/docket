@@ -70,6 +70,7 @@ export function useSectors(environmentId: string) {
   const [refresh, setRefresh] = useState(0);
   const retry = () => setRefresh((n) => n + 1);
   const epoch = useRef(0);
+  const readId = useRef(0);
   const lock = useRef(false);
   const reread = useRef<() => Promise<void>>(async () => {});
   const current = useRef<SectorSnapshot | undefined>(undefined);
@@ -79,10 +80,7 @@ export function useSectors(environmentId: string) {
   const data = state === "ready" ? view.data : undefined;
 
   useEffect(() => {
-    let alive = true;
-    let seq = 0;
     function clear(state: State) {
-      ++seq;
       ++epoch.current;
       current.current = undefined;
       setPending(undefined);
@@ -97,7 +95,7 @@ export function useSectors(environmentId: string) {
     }
     const link = registry.linkOf(environmentId);
     async function read() {
-      const latest = ++seq;
+      const latest = ++readId.current;
       const started = epoch.current;
       let answer: SectorResult<SectorSnapshot>;
       try {
@@ -105,7 +103,7 @@ export function useSectors(environmentId: string) {
       } catch (err) {
         answer = { ok: false, code: errorCode(err) };
       }
-      if (!alive || seq !== latest || started !== epoch.current) return;
+      if (readId.current !== latest || started !== epoch.current) return;
       if (!answer?.ok) {
         const code = answer?.code;
         clear(unsupported(code) ? "legacy" : denied(code) ? "denied" : code === "unreachable" ? "offline" : "invalid");
@@ -133,7 +131,7 @@ export function useSectors(environmentId: string) {
     });
     void read();
     return () => {
-      alive = false;
+      ++readId.current;
       off();
     };
   }, [environmentId, host, hello, fallback, admin, refresh]);

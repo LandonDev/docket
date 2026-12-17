@@ -124,8 +124,8 @@ export async function setLink(ctx: WorkCtx, params: { workWorkspaceId: string; c
     const { lifeosHostOf } = await import('../lifeos/ctx')
     const account = lifeosHostOf(ctx)?.directory.account()
     if (!account || !ctx.lifeos.authorizeSector) throw new Error('LifeOS sector is unavailable')
-    const check = await ctx.lifeos.authorizeSector(by, work.sector, account)
-    check()
+    const authorization = await ctx.lifeos.authorizeSector(by, work.sector, account)
+    authorization.check()
     sectorOwner = ctx.lifeos.sectorGrant?.(work.id, work.sector)
     if (!sectorOwner || !host.workspaces().some(w => w.id === work.id && w.sector === work.sector) ||
       (code.host === ctx.host && !host.workspaces().some(w => w.id === code.workspaceId && (w.linkId ?? null) === code.linkId)))

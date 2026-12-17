@@ -1,7 +1,8 @@
 import { z } from 'zod'
+import { builtInSector, LEGACY_SECTORS } from './ids'
 
-export const LEGACY_SECTORS = ['cosmic', 'hypixel', 'purdue', 'ref', 'unify', 'life'] as const
-export const builtInSector = (key: string): boolean => LEGACY_SECTORS.some((k) => k === key)
+export { builtInSector, LEGACY_SECTORS }
+
 const custom = z.string().regex(/^s_[0-9a-f]{24}$/)
 const key = z.union([z.enum(LEGACY_SECTORS), custom])
 const revision = z.number().int().nonnegative()

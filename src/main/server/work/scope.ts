@@ -5,16 +5,15 @@ import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import type { LinkFrom, SessionMeta } from '@shared/events'
-import { fencedSession, NotBuilt, SectorKeySchema, parseWorkSettings, sessionScopeOf, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
+import { builtInSector, fencedSession, NotBuilt, SectorKeySchema, parseWorkSettings, sessionScopeOf, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
 import { workRoot } from '../workRoot'
+import type { SectorAuthorization } from './modules'
 import type { ScopePart, WorkDeps } from './ctx'
 import { rowOf } from './sessionRow'
 import { keySectorsOf, linked, notLinkedWords, type LinkSide } from './links/rule'
 import { allLinks } from './links/rows'
-import { builtInSector } from '@shared/work/sectors'
-import { bindingMatches, saveBinding } from './lifeos/bindings'
 
 export { notItsProjectWords, notLinkedWords } from './links/rule'
 
@@ -753,17 +752,17 @@ export const scopePart: ScopePart = (ctx, deps) => {
       if (!ctx.enabled()) throw new WorkRefused(WORK_OFF)
       const sector = params.sector ? SectorKeySchema.parse(params.sector) : null
       const { sectorAccount: account, sectorOperation: operation } = params
-      let check: (() => void) | undefined
+      let authorization: SectorAuthorization | undefined
       if (sector && (account || !builtInSector(sector))) {
         if (!account || !operation || !ctx.lifeos.authorizeSector) throw new WorkRefused('Review the LifeOS sector on its host first.')
-        check = await ctx.lifeos.authorizeSector(by, sector, account)
-        check()
+        authorization = await ctx.lifeos.authorizeSector(by, sector, account)
+        authorization.check()
         if (!ctx.enabled()) throw new WorkRefused(WORK_OFF)
       }
       const all = deps.registry.listWorkspaces()
       const taken = sector ? all.find((w) => workspaceKindOf(w) === 'work' && w.sector === sector) : null
       if (taken && sector && account && operation && taken.name === ((params.name ?? '').trim() || sector) &&
-        bindingMatches(ctx.db, taken.id, sector, account, operation)) return taken
+        authorization?.matches(taken.id, operation)) return taken
       if (taken) throw new WorkRefused(`this host already has a Work workspace for ${sector}: ${taken.name}`)
       const name = (params.name ?? '').trim() || sector || 'Work'
       const root = workFoldersRoot(deps.store)
@@ -774,10 +773,7 @@ export const scopePart: ScopePart = (ctx, deps) => {
       for (let n = 2; used.has(path) || existsSync(path); n++) path = join(root, `${base} ${n}`)
       mkdirSync(path, { recursive: true })
       const made = await deps.registry.createWorkspace(path, name, { kind: 'work', sector })
-      if (sector && account) {
-        saveBinding(ctx.db, made.id, sector, account, operation)
-        check?.()
-      }
+      if (authorization && operation) authorization.save(made.id, operation)
       // A stored choice, not a default read later: once he turns one off, it stays off.
       ctx.settings.set(made.id, { mayUseDesktop: knownDesktops(deps).map((desktop) => desktop.id), windowsVm: true })
       return made

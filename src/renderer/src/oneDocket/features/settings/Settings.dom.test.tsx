@@ -737,3 +737,21 @@ it("manages a job’s sector in its own row without offering to retarget the job
   expect((await screen.findByRole("textbox", { name: "Sector name" }) as HTMLInputElement).value).toBe("unify");
   expect(screen.queryByText("Archive…")).toBeNull();
 });
+
+it("keeps the latest directory when two reads of the same account finish out of order", async () => {
+  const t = versioned();
+  await setup();
+  click("Open Web");
+  click("Change sector…");
+  const picker = await screen.findByRole("combobox", { name: "LifeOS sector" });
+  const earlier = structuredClone(t.data);
+  let finish!: () => void;
+  t.request.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ ok: true, value: earlier }); }));
+  t.push({ state: "connected", ownerId: t.account.ownerId });
+  t.data.rows[5].label = "Personal";
+  t.data.revision = 1;
+  t.push({ state: "connected", ownerId: t.account.ownerId });
+  await waitFor(() => expect(picker.textContent).toContain("Personal"));
+  await act(async () => finish());
+  expect(picker.textContent).toContain("Personal");
+});

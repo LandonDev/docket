@@ -218,6 +218,13 @@ export interface Caller {
   reply?: { send(p: WorkPush): void; signal?: AbortSignal }
 }
 
+/** Scoped to the verified key and account. The loaded module owns the binding table. */
+export interface SectorAuthorization {
+  check(): void
+  matches(workspace: string, operation: string): boolean
+  save(workspace: string, operation: string): void
+}
+
 /**
  * What one module may ask of the others. A pillar calls these and nothing
  * else across folders. Each member below names the milestone that builds
@@ -257,7 +264,7 @@ export interface WorkCtx {
   }
   /** milestone 7 */
   lifeos: {
-    authorizeSector?(by: Caller, key: string, account?: import('@shared/work/sectors').SectorAccount): Promise<() => void>
+    authorizeSector?(by: Caller, key: string, account: import('@shared/work/sectors').SectorAccount): Promise<SectorAuthorization>
     sectorGrant?(id: string, key: string): string | undefined
     connected(): boolean
     /** the session's state by name ("signed-out", "unreachable", …): what a screen words when it is not connected */

@@ -4,6 +4,7 @@ import { Info, Pin, Star } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
 import { ItemButton } from '../../../components/ui/item'
 import { clockTime, duration } from '../../../lib/duration'
+import { chordKey } from '../../../lib/keys'
 import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import { TypeGlyph } from '../../../surfaces/threads/TypeGlyph'
 import { causeWords } from '../../../surfaces/threads/master/boardModel'
@@ -97,7 +98,7 @@ function Axis({ item, scale, now }: { item: Item; scale: number; now: number }) 
 }
 
 export function previewKeyDown(event: React.KeyboardEvent, preview: () => void) {
-  if (event.key !== ' ' || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+  if (event.key !== ' ' || event.nativeEvent.isComposing || chordKey(event)) return
   event.preventDefault()
   if (!event.repeat) preview()
 }

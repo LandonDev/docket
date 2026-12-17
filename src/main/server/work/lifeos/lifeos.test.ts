@@ -778,6 +778,21 @@ describe('the versioned directory on a direct owner screen', () => {
     assertNoSecret()
   })
 
+  it('refuses to record or replay a binding after its authorization expires', async () => {
+    const { edit } = directoryFixture()
+    await signedIn()
+    const s = await snapshot()
+    await apply(edit(s, { kind: 'create', label: 'Garden' }))
+    const repo = workspace('waiting')
+    const authorization = await work.ctx.lifeos.authorizeSector!({ kind: 'local', caps: ['admin'] }, custom, accountOf(s))
+    const operation = randomUUID()
+    expect(authorization.matches(repo.id, operation)).toBe(false)
+    await call('work.lifeos.signOut')
+    expect(() => authorization.save(repo.id, operation)).toThrow(/account changed/)
+    expect(() => authorization.matches(repo.id, operation)).toThrow(/account changed/)
+    expect(db.prepare('SELECT workspace FROM work_sector_bindings WHERE workspace=?').get(repo.id)).toBeUndefined()
+  })
+
   it('rejects devices, model calls, relays, wrong owners, revoked and stale sessions', async () => {
     const { data, edit } = directoryFixture()
     await expect(read()).rejects.toThrow(/off/)
