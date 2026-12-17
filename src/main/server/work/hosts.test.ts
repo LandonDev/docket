@@ -31,7 +31,7 @@ import { startWork, type Work } from './ctx'
 import { loadWorkModules, WORK_MODULES, type ToolCtx, type WorkModule } from './modules'
 import { moveRefusal, peerCaps, servePeerWork, hostReadOf } from './peer'
 import { WORK_PREAMBLE_HEADING } from './preamble'
-import { checkLinked, LINK_WAIT, reachConfirmed, setLinkSource, WORK_OFF } from './scope'
+import { checkLinked, LINK_WAIT, reachConfirmed, setLinkSource, WORK_OFF, workspaceOfSession } from './scope'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './links/store'
 import { codeHostsOf, links, pullLinks, setLink, tellCodeHost } from './links'
 import { unaskedWords } from './links/rule'
@@ -174,7 +174,10 @@ function makeHost(id: string, modules: WorkModule[], opts: { work?: boolean; old
   const threads = threadsOver(registry)
   const host: Host = { id, dir, db, store, registry, threads, threadsOver, work: null as never, policy: 'read+run', old: opts.old === true }
   const agents = new CrossHostAgents({ environmentId: id, store, sessions: opts.deliver ? registry : { get: (sid) => registry.get(sid), append: () => {}, deliverAgentReport: () => {} }, links: linkFrom(id), macPeerOf: () => null, workRoot: () => dir, workHomeOf: (s) => farWorkHomeOf(scopeFactsOf(registry), s),
-    workspaceOf: s => s.workspaceId ? { id: s.workspaceId, linkId: null } : null, log: () => {} })
+    workspaceOf: s => {
+      const row = workspaceOfSession(scopeFactsOf(registry), s)
+      return row ? { id: row.id, linkId: row.linkId ?? null } : null
+    }, log: () => {} })
   host.work = startWork(
     {
       db,

@@ -1811,6 +1811,8 @@ describe('CrossHostThreads: a far read of a Work thread a code thread started ac
     ;(svc as unknown as { workHome: () => unknown }).workHome = () => ({ chat: false, workspace: { id: 'job', name: 'Purdue', kind: 'work' } })
     const work = { kind: 'start' as const, message: 'Tally the roster.', sector: null, workspaceLinkId: null, workspaceName: 'Purdue', mark: { host: BOX, workspaceId: 'w-site' } }
     const args = { ...startArgs, firstMessage: '', work }
+    const linkStart = { ...args, link: { kind: 'work' as const, jobId: 'job', from: { host: BOX, workspaceId: 'w-site' } } }
+    await expect(svc.handle('thread.start', { caller, args: linkStart }, ctx)).rejects.toThrow('another workspace')
     await expect(svc.handle('thread.start', { caller, args }, ctx)).rejects.toThrow('only a fenced thread')
     expect(started).toEqual([])
     const r = (await svc.handle('thread.start', { caller: { ...caller, fenced: true }, args }, ctx)) as { sessionId: string }

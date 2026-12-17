@@ -1539,7 +1539,7 @@ export class CrossHostThreads {
     const across = args.link?.kind === 'work' ? args.link : null
     if (!across && !caller.fenced) throw new Error('refused: only a fenced thread can start a Work thread on another computer.')
     const job = across ? (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === across.jobId && workspaceKindOf(w) === 'work') : null
-    if (across && (across.from.host !== caller.environmentId || (caller.workspace && caller.workspace.id !== across.from.workspaceId)))
+    if (across && (across.from.host !== caller.environmentId || !caller.workspace || caller.workspace.id !== across.from.workspaceId))
       throw new Error('refused: the call names another workspace')
     if (across && !job) throw new Error(`this host has no Work workspace ${across.jobId}`)
     const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }

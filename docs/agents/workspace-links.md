@@ -418,7 +418,8 @@ home’s answer. An unlink stops these reads and new starts even if a code
 copy lags.
 
 A code thread can start a Work thread on another computer when the job’s
-home confirms its link. This applies to ordinary and marked code threads.
+home confirms its link. The caller must name its own workspace and match
+the source of the link. This applies to ordinary and marked code threads.
 A start without a link requires the Work fence.
 
 For example, his Work master can run on the box with a copy of baseheroui

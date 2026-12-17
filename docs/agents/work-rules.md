@@ -109,8 +109,9 @@ line follows it.
 On a [stand-in](work.md#running-a-job-elsewhere), `home/guidance.ts` asks
 the job’s home for the active rules in order before each message. It adds
 them to the provider’s input and keeps them out of the saved preamble and
-retry queue. If the home cannot answer, the message names it and tells the
-thread to continue without house rules.
+retry queue. If the home cannot answer within three seconds, the message
+names it and tells the thread to draft only until it can read the rules.
+A late reply prompts a fresh check. Held acts still need the owner’s press.
 
 During a turn, a rule change on the box prompts a fresh read. A check every
 15 seconds covers desktop homes and missed notices. The stand-in keeps

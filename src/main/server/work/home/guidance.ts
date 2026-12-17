@@ -25,6 +25,10 @@ export class StandInGuidance {
     this.watching.clear()
   }
 
+  private unavailable(row: WorkspaceMeta): string {
+    return `Could not read the house rules on ${jobName(this.deps.db, row.home!)}. Draft only until the rules can be read.`
+  }
+
   private async read(row: WorkspaceMeta): Promise<string> {
     try {
       const { rules } = await this.service.read(row, 'rules')
@@ -33,16 +37,26 @@ export class StandInGuidance {
         ? [`House rules for ${row.name}, set by the owner. Follow each one in everything you write for this workspace.`, ...rules.map(r => '- ' + r)].join('\n')
         : 'The owner has no active house rules for this job.'
     } catch {
-      return `Could not read the house rules on ${jobName(this.deps.db, row.home!)}. Continue without house rules for this job.`
+      return this.unavailable(row)
     }
   }
 
   async prepare(sessionId: string, text: string, first: boolean): Promise<string> {
     const row = this.rowOf(sessionId)
     if (!row?.home || this.closed) return text
-    const part = await this.read(row)
+    const reply = this.read(row)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 3000) })
+    const result = await Promise.race([reply, timeout]).finally(() => clearTimeout(timer))
     if (this.closed || this.rowOf(sessionId)?.id !== row.id) return text
-    this.watching.set(sessionId, { id: row.id, digest: digest(part) })
+    const part = result ?? this.unavailable(row)
+    const seen = { id: row.id, digest: digest(part) }
+    this.watching.set(sessionId, seen)
+    // A slow reply may belong to an earlier turn or precede an edit. Use it
+    // to trigger a fresh read, never to overwrite newer guidance.
+    if (result === null) void reply.then(late => {
+      if (this.watching.get(sessionId) === seen && digest(late) !== seen.digest) this.refresh()
+    })
     // Desktop homes have no direct push to another desktop. Check only
     // while a turn is running, once per job even with several readers.
     if (!this.timer) {

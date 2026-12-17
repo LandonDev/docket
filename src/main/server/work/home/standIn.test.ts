@@ -433,13 +433,42 @@ it('starts with a named notice when rules are unavailable and reads them afresh 
   addRule(box.db, box.registry.listWorkspaces()[0]!.id, 'Include the deadline.')
   box.work.settings.set({ enabled: false })
   const thread = await peer.registry.startWith({ threadType: 'chat', provider: 'codex', workspaceId: row.id }, 'Prepare a note.')
-  expect(sent.mock.calls[0]?.[0]).toContain('Could not read the house rules on Home.')
+  expect(sent.mock.calls[0]?.[0]).toContain('Could not read the house rules on Home. Draft only until the rules can be read.')
   expect(sent.mock.calls[0]?.[0]).not.toContain('Include the deadline.')
   peer.registry.append(thread.id, { type: 'status', status: 'idle' })
   box.work.settings.set({ enabled: true })
   await peer.registry.send(thread.id, 'Try again.')
   expect(sent.mock.calls[1]?.[0]).toContain('Include the deadline.')
   expect(sent.mock.calls[1]?.[0]).not.toContain('Could not read')
+})
+
+it('limits a slow rules read to three seconds and refreshes a running turn on the late reply', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  const thread = await peer.registry.create({ threadType: 'chat', workspaceId: row.id }, { eager: false })
+  peer.store.updateSession(thread.id, { status: 'running' })
+  const live = vi.spyOn(peer.registry, 'whisperLive').mockResolvedValue(true)
+  addRule(box.db, box.registry.listWorkspaces()[0]!.id, 'Proofread addresses.')
+  let finish!: () => void
+  const wait = new Promise<void>(resolve => { finish = resolve })
+  ask.mockImplementationOnce(async (_, request) => {
+    await wait
+    return box.service.receive(request, by, 'peer')
+  })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const received = vi.fn()
+    const pending = peer.registry.jobGuidance!.prepare(thread.id, 'Draft a note.', false).then(received)
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(received).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await pending
+    expect(received).toHaveBeenCalledWith(expect.stringContaining('Draft only until the rules can be read.'))
+    finish()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(live).toHaveBeenCalledWith(thread.id, expect.stringContaining('Proofread addresses.'), true)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('checks active turns even without a desktop push and stops checking after they settle', async () => {
