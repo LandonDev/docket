@@ -6,7 +6,22 @@ In Settings → General → Window, turn on **One Docket**. Turn it off there to
 
 Choose a Work workspace with a sector on a connected computer. Open Tasks directly or through Pages. On a task with a thread, use **Open thread**. Tasks uses its existing link and thread opener. Nothing in the frame starts work. Leave a reply unsent, switch workspaces and come back. Repeat with a new chat draft. The same pane and text should survive turning the switch off.
 
-The top row keeps the current workspace in view. More workspaces lists the rest. Linked copies offer a computer choice when the native path reader can distinguish them. For identical paths the row offers only the copy that reader resolves. A shared project draft on another computer stays there. Arrow keys, Home and End move focus in the row. At narrow widths Activity shows the native navigation and Pages includes Settings. Overview lists up to 50 open threads until its full view registers. Space previews a row. Enter or a click opens its thread. Back or an unhandled Escape returns focus to the row. A native shortcut uncovers its destination. Zoom and full screen keep the current view open. Back, Escape or Cancel stops a pending lookup or thread open and leaves the current page in view. Before a delayed switch takes effect, the frame checks the computer, folder owner, project and draft again. An offline choice keeps the current screen open and offers Retry for the chosen computer. On startup, only the same local or web connection can resolve its temporary address. Back during a theme change cancels that choice and keeps the current page in view.
+The top row keeps the current workspace in view. More workspaces lists the rest. Linked copies offer a computer choice when the native path reader can distinguish them. For identical paths the row offers only the copy that reader resolves. A shared project draft on another computer stays there. Arrow keys, Home and End move focus in the row. At narrow widths Activity shows the native navigation and Pages includes Settings. A native shortcut uncovers its destination. Zoom and full screen keep the current view open. Back, Escape or Cancel stops a pending lookup or thread open and leaves the current page in view. Before a delayed switch takes effect, the frame checks the computer, folder owner, project and draft again. An offline choice keeps the current screen open and offers Retry for the chosen computer. On startup, only the same local or web connection can resolve its temporary address. Back during a theme change cancels that choice and keeps the current page in view.
+
+## Overview
+
+Open **Overview** in the top bar. It starts in Workspaces and remembers the last view on this device in `docket.overview.view`. The other controls stay with the open window. Away history has its own slot in the same bar.
+
+- **Workspaces** groups threads by workspace. Select a heading to fold or expand the group. Global Chats and Work Chats stay separate.
+- **Catch-up** puts results beside ongoing work. On a small screen the results come first. The time range limits finished results and keeps ongoing work in view.
+- **Inspector** shows details beside the list when there’s room. Use Info to inspect any row.
+- **Timeline** shows elapsed time as a solid bar and the forecast as stripes. A dot marks a finished thread. Scale changes the axis without filtering the list.
+
+All four use the same workspace, time range, search, sort and filter. Search matches words across titles, steps, workspace, project, model name or ID and computer. Counts cover all matches. **Show more threads** adds another 100. Running, Unread, Waiting, Needs me, Finished and Review later can overlap. An unread result can also be finished and saved.
+
+Click a row or press Enter to open the full thread. Info or Space previews it without marking it read. In a preview, **Mark read** applies to the observed update. **Review later** saves an exact host event when a connected owner supplies one. A saved thread can have several results. The filter opens its newest available save. Each result in the preview opens its own event. Remove clears only that save. See [Read and unread](read-and-unread.md).
+
+`features/overview/entry.ts` registers the slot. `navigation.ts` exposes `overviewPosition(ports)` for the frame’s return controls. It keeps the list order, native thread and event refs, selected index, controls, folded groups and scroll offset from the full open. Back restores focus to the row, the next surviving result, the preceding one or the list. A hidden Overview releases its forecast requests.
 
 ## Pages and favorites
 

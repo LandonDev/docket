@@ -1,0 +1,203 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import * as marks from '../../../lib/sessionSeen'
+import { sessionStore } from '../../../lib/tcserver/store'
+import type { FramePorts, ThreadRef } from '../../ports'
+import type { ActivityRow } from '../activity/activity'
+import entry from './entry'
+import { views } from './model'
+import { overviewPosition } from './navigation'
+
+const Overview = entry.slots.overview
+const host = { host: 'server', environmentId: 'server', name: 'Office Box', state: 'online', asOf: 1234 }
+const workspace = { host: host.host, workspaceId: 'Work' }
+function item(id: string, extra: Partial<ActivityRow> = {}) {
+  return {
+    ref: { host: host.host, sessionId: id },
+    environmentId: host.environmentId,
+    workspace,
+    title: id,
+    status: 'done',
+    threadType: 'chat',
+    updatedAt: 1234,
+    readAt: 0,
+    provider: 'codex',
+    model: 'gpt-6.3-astra',
+    pendingChildren: [],
+    ...extra
+  } as ActivityRow
+}
+const run = item('Compile', {
+  status: 'running',
+  latestStep: 'Checking types',
+  estimatedPercent: 62,
+  activeElapsed: 240000,
+  forecast: { at: Date.now() + 600000 } as ActivityRow['forecast']
+})
+const result = item('Report')
+const pin = { ref: { ...result.ref, seq: 21 }, ts: 1020, available: true }
+const store = (value: unknown) => ({ getSnapshot: () => value })
+function setup(rows = [run, result], available = true) {
+  let activity = { version: 1, revision: 3, rows, hosts: [host] }
+  let active = true
+  const release = vi.fn()
+  const interest = vi.fn(() => release)
+  const openThread = vi.fn()
+  const save = vi.fn().mockResolvedValue('applied')
+  const ports = {
+    activity: { getSnapshot: () => activity },
+    interest,
+    openThread,
+    getRoute: () => (active ? { kind: 'overview', version: 1 } : { kind: 'thread', version: 1, thread: run.ref }),
+    results: {
+      ...store({ version: 1, pins: [{ ...pin, available }], changes: [], hosts: [{ ...host, writable: true, revision: 7 }] }),
+      set: save
+    }
+  } as unknown as FramePorts
+  function Harness() {
+    const [previewed, preview] = useState<ThreadRef | null>(null)
+    return <Overview ports={{ ...ports, previewed, preview }} />
+  }
+  const screen = render(<Harness />)
+  return {
+    ports,
+    openThread,
+    save,
+    interest,
+    release,
+    screen,
+    update: (next: ActivityRow[], visible = true) => {
+      active = visible
+      activity = { ...activity, rows: next, revision: activity.revision + 1 }
+      screen.rerender(<Harness />)
+    }
+  }
+}
+beforeEach(() => {
+  vi.spyOn(marks, 'markSessionsSeen').mockImplementation(() => {})
+})
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+  vi.restoreAllMocks()
+})
+function row(name: string) {
+  return screen.getByText(name, { selector: '.ov-row .ov-title > span' }).closest('button')!
+}
+it.each(views)('keeps filters, preview, reads and live forecasts separate in %s', async (view) => {
+  localStorage.setItem('docket.overview.view', view)
+  const { openThread, ports, save, interest, release, update } = setup()
+  expect(screen.getByRole('combobox', { name: 'View' }).textContent).toContain(view)
+  expect(row('Compile').textContent).toContain('62%')
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'astra office box' } })
+  fireEvent.keyDown(row('Report'), { key: ' ' })
+  const preview = screen.getByRole('complementary', { name: 'Thread preview' })
+  expect(within(preview).getByText('Saved result 21')).toBeTruthy()
+  expect(openThread).not.toHaveBeenCalled()
+  expect(save).not.toHaveBeenCalled()
+  expect(marks.markSessionsSeen).not.toHaveBeenCalled()
+  fireEvent.click(within(preview).getByText('Close'))
+  expect(document.activeElement).toBe(row('Report'))
+  fireEvent.click(screen.getByRole('button', { name: 'Running 1' }))
+  expect(interest).toHaveBeenLastCalledWith([run.ref])
+  expect(screen.queryByText('Report')).toBeNull()
+  update([{ ...run, estimatedPercent: 73 }, result])
+  expect(row('Compile').textContent).toContain('73%')
+  fireEvent.click(row('Compile'))
+  expect(openThread).toHaveBeenCalledWith(run.ref, undefined)
+  expect(overviewPosition(ports)).toMatchObject({ view, index: 0, criteria: { filter: 'Running', query: 'astra office box' } })
+  const before = release.mock.calls.length
+  update([run, result], false)
+  expect(release.mock.calls.length).toBe(before + 1)
+  expect(marks.markSessionsSeen).not.toHaveBeenCalled()
+})
+it('defaults to Workspaces, releases folded groups, and opens the observed saved event', () => {
+  localStorage.setItem('docket.overview.view', 'wrong')
+  const { interest, openThread } = setup()
+  expect(screen.getByRole('combobox', { name: 'View' }).textContent).toContain('Workspaces')
+  fireEvent.click(screen.getByRole('button', { name: 'Work 2' }))
+  expect(interest).toHaveBeenLastCalledWith([])
+  fireEvent.click(screen.getByRole('button', { name: 'Review later 1' }))
+  fireEvent.click(row('Report'))
+  expect(openThread).toHaveBeenCalledWith(result.ref, 21)
+})
+it('restores the nearest row when the unread thread leaves the captured order', async () => {
+  const next = item('Tomorrow')
+  const { ports, update } = setup([result, next])
+  fireEvent.click(screen.getByRole('button', { name: 'Unread 2' }))
+  fireEvent.click(row('Report'))
+  update([next], false)
+  update([next])
+  await waitFor(() => expect(document.activeElement).toBe(row('Tomorrow')))
+  expect(overviewPosition(ports)?.order.map((t) => t.thread)).toEqual([result.ref, next.ref])
+})
+it('pages deep lists, supports keyboard movement, and clears an empty search', () => {
+  const { screen: view } = setup(Array.from({ length: 108 }, (_, i) => item('Thread ' + i)))
+  fireEvent.click(screen.getByText('Show more threads'))
+  const rows = view.container.querySelectorAll<HTMLElement>('.ov-row')
+  expect(rows).toHaveLength(108)
+  fireEvent.keyDown(rows[0], { key: 'ArrowDown' })
+  expect(document.activeElement).toBe(rows[1])
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing here' } })
+  fireEvent.click(screen.getByText('Clear filters'))
+  expect(screen.getByText('Show more threads')).toBeTruthy()
+})
+it('only writes a durable observed event, using its host revision, and marks read separately', async () => {
+  const request = vi.fn().mockResolvedValue({
+    rows: [
+      { sessionId: 'Report', seq: 29, event: { type: 'assistant-text', text: 'Release complete' } },
+      { sessionId: 'Report', seq: 30, event: { type: 'assistant-text', delta: true, text: 'next' } },
+      { sessionId: 'Report', seq: 31, event: { type: 'turn-complete' } }
+    ]
+  })
+  const link = { request }
+  vi.spyOn(sessionStore, 'metaOf').mockReturnValue(result as never)
+  vi.spyOn(sessionStore, 'linkFor').mockReturnValue(link as never)
+  const { save } = setup()
+  fireEvent.click(screen.getByLabelText('Preview Report'))
+  const preview = within(screen.getByRole('complementary'))
+  await preview.findByText('Release complete')
+  expect(request).toHaveBeenCalledWith('session.events', { sessionId: 'Report', afterSeq: 0, tail: 8 }, { retry: false })
+  await act(async () => fireEvent.click(preview.getByText('Review later')))
+  expect(save).toHaveBeenCalledWith({ ...result.ref, seq: 29 }, true, 7, expect.any(String))
+  await act(async () => fireEvent.click(preview.getByText('Remove')))
+  expect(save).toHaveBeenCalledWith(pin.ref, false, 7, expect.any(String))
+  expect(marks.markSessionsSeen).not.toHaveBeenCalled()
+  fireEvent.click(preview.getByText('Mark read'))
+  expect(marks.markSessionsSeen).toHaveBeenCalledWith(['Report'], result.updatedAt)
+})
+it('won’t send a read or offer a stale event after the owner changes', async () => {
+  const request = vi.fn().mockResolvedValue([{ sessionId: 'Report', seq: 29, event: { type: 'turn-complete' } }])
+  vi.spyOn(sessionStore, 'metaOf').mockReturnValue({ ...result, updatedAt: 9999 } as never)
+  vi.spyOn(sessionStore, 'linkFor').mockReturnValue({ request } as never)
+  const { save } = setup()
+  fireEvent.click(screen.getByLabelText('Preview Report'))
+  const preview = within(screen.getByRole('complementary'))
+  fireEvent.click(preview.getByText('Mark read'))
+  expect(preview.getByText(/This thread changed/)).toBeTruthy()
+  expect(request).not.toHaveBeenCalled()
+  expect(marks.markSessionsSeen).not.toHaveBeenCalled()
+  expect(save).not.toHaveBeenCalled()
+})
+it('doesn’t open the latest thread in place of an unavailable saved event', () => {
+  const { openThread } = setup([result], false)
+  fireEvent.click(screen.getByRole('button', { name: 'Review later 1' }))
+  fireEvent.click(row('Report'))
+  expect(openThread).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Unavailable result 21' }).hasAttribute('disabled')).toBe(true)
+})
+it('keeps a rejected save visible for retry and shows the saved event time', async () => {
+  const { save } = setup()
+  save.mockResolvedValueOnce('conflict')
+  fireEvent.click(screen.getByLabelText('Preview Report'))
+  const preview = within(screen.getByRole('complementary'))
+  expect(document.querySelector('time')?.dateTime).toBe(new Date(pin.ts).toISOString())
+  fireEvent.click(preview.getByText('Remove'))
+  expect(await preview.findByText(/Saved results changed/)).toBeTruthy()
+  expect(preview.getByText('Saved result 21')).toBeTruthy()
+  await act(async () => fireEvent.click(preview.getByText('Remove')))
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(save.mock.calls[1][3]).not.toBe(save.mock.calls[0][3])
+})

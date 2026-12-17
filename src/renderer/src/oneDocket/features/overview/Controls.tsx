@@ -1,0 +1,132 @@
+import { Button } from '../../../components/ui/button'
+import { Input } from '../../../components/ui/input'
+import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '../../../components/ui/select'
+import { filters, views, type Criteria, type Filter, type Sort, type View } from './model'
+
+function Choice<T extends string>({
+  name,
+  value,
+  options,
+  change
+}: {
+  name: string
+  value: T
+  options: readonly T[]
+  change: (value: T) => void
+}) {
+  return (
+    <Select
+      value={value}
+      onValueChange={(v) => {
+        if (v !== null) change(v)
+      }}
+    >
+      <SelectTrigger aria-label={name} size="sm">
+        <SelectValue>{value}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem value={option} key={option}>
+            {option}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+const ranges = { 'All time': 0, '30 minutes': 30, '1 hour': 60, '24 hours': 1440, '7 days': 10080 }
+const scales = { '30 min': 30, '1 hour': 60, '6 hours': 360, '24 hours': 1440 }
+function label<T extends string>(options: Record<T, number>, minutes: number) {
+  return (Object.keys(options) as T[]).find((key) => options[key] === minutes)!
+}
+
+export function Controls({
+  view,
+  choose,
+  criteria,
+  edit,
+  counts,
+  spaces,
+  scale,
+  resize
+}: {
+  view: View
+  choose: (view: View) => void
+  criteria: Criteria
+  edit: (patch: Partial<Criteria>) => void
+  counts: Record<Filter, number>
+  spaces: { name: string; key: string }[]
+  scale: number
+  resize: (scale: number) => void
+}) {
+  const { filter, scope, query, sort, minutes } = criteria
+  return (
+    <header className="ov-header">
+      <div className="ov-tools">
+        <h2 className="font-semibold">Overview</h2>
+        <Choice name="View" value={view} options={views} change={choose} />
+        <Select
+          value={scope}
+          onValueChange={(v) => {
+            if (v !== null) edit({ scope: v })
+          }}
+        >
+          <SelectTrigger aria-label="Workspace" size="sm" className="min-w-0 max-w-52">
+            <SelectValue>{scope ? spaces.find((s) => s.key === scope)?.name || 'Unavailable workspace' : 'All workspaces'}</SelectValue>
+          </SelectTrigger>
+          <SelectContent className="w-auto max-w-[90vw]">
+            <SelectItem value="">All workspaces</SelectItem>
+            {spaces.map((s) => (
+              <SelectItem key={s.key} value={s.key}>
+                {s.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Input
+          type="search"
+          className="ov-search"
+          aria-label="Find a thread, model or host"
+          placeholder="Find a thread, model or host"
+          value={query}
+          onChange={(e) => edit({ query: e.target.value })}
+        />
+        <Choice<Sort> name="Sort by" value={sort} options={['Activity', 'Newest', 'Oldest']} change={(sort) => edit({ sort })} />
+      </div>
+      <div className="ov-tools ov-filters">
+        {filters.map((f) => (
+          <Button
+            className="ov-filter"
+            aria-label={f + ' ' + counts[f]}
+            key={f}
+            size="sm"
+            variant={filter === f ? 'secondary' : 'ghost'}
+            aria-pressed={filter === f}
+            onClick={() => edit({ filter: f })}
+          >
+            {f}
+            <span className="tabular-nums text-muted-foreground">{counts[f]}</span>
+          </Button>
+        ))}
+        <div className="ov-compact">
+          <Choice name="Filter" value={filter} options={filters} change={(filter) => edit({ filter })} />
+          <span role="status">{counts[filter]}</span>
+        </div>
+        <Choice
+          name="Time range"
+          options={Object.keys(ranges) as (keyof typeof ranges)[]}
+          value={label(ranges, minutes)}
+          change={(v) => edit({ minutes: ranges[v] })}
+        />
+        {view === 'Timeline' && (
+          <Choice
+            name="Scale"
+            options={Object.keys(scales) as (keyof typeof scales)[]}
+            value={label(scales, scale)}
+            change={(v) => resize(scales[v])}
+          />
+        )}
+      </div>
+    </header>
+  )
+}

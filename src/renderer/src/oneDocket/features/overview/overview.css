@@ -1,0 +1,481 @@
+.ov {
+  container: overview / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+.ov-header {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.ov-tools,
+.ov-compact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ov-tools h2 {
+  margin-right: 8px;
+  font-size: 15px;
+}
+.ov-tools .ov-search {
+  width: min(34%, 400px);
+  margin-left: auto;
+  height: 28px;
+}
+.ov-filters {
+  margin-top: 6px;
+  gap: 4px;
+}
+.ov-filters .ov-filter {
+  padding-inline: 8px;
+  gap: 4px;
+}
+.ov-filters > [role='combobox']:first-of-type,
+.ov-compact + [role='combobox'] {
+  margin-left: auto;
+}
+.ov-compact {
+  display: none;
+}
+.ov-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.ov-list,
+.ov-preview {
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ov-list {
+  --info-size: 28px;
+  container: results / inline-size;
+  flex: 1;
+  padding: 8px 12px 20px;
+}
+.ov-columns {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ov-columns section {
+  min-width: 0;
+}
+.ov[data-view='Workspaces'] .ov-columns {
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 16px 0;
+}
+.ov[data-view='Workspaces'] section {
+  padding: 0 10px;
+  border-inline-start: 1px solid var(--border);
+}
+.ov[data-view='Workspaces'] section:first-child {
+  border: 0;
+}
+.ov-columns .ov-group,
+.ov-columns h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  padding: 8px;
+  gap: 8px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.ov-group svg {
+  width: 16px;
+  height: 16px;
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+.ov-columns h4 {
+  display: flex;
+  gap: 4px;
+  margin: 16px 8px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.ov-line {
+  display: flex;
+  align-items: flex-start;
+  border-radius: var(--radius-md);
+}
+.ov-line > [data-slot='button'] {
+  margin-top: 2px;
+  color: var(--muted-foreground);
+}
+.ov-line[data-active] {
+  background: var(--sidebar-group-selected);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ov-row:hover,
+  .ov-group:hover {
+    background: var(--hover-fill);
+  }
+}
+.ov-line .ov-row {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 36%);
+  grid-template-areas: 'title model' 'step step' 'context host' 'time time' 'progress progress';
+  align-items: start;
+  gap: 2px 8px;
+  padding: 7px 6px;
+  border: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+.ov-title,
+.ov-host,
+.ov-time,
+.ov-model {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.ov-title {
+  grid-area: title;
+  gap: 8px;
+  align-items: flex-start;
+}
+.ov-title svg {
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+.ov-title > span:first-of-type,
+.ov-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ov-model {
+  grid-area: model;
+  justify-content: flex-end;
+  min-height: 18px;
+}
+.ov-detail {
+  grid-area: step;
+}
+.ov-context {
+  grid-area: context;
+}
+.ov-space {
+  grid-area: space;
+}
+.ov-detail,
+.ov-context {
+  margin-left: 24px;
+}
+.ov-time,
+.ov-host,
+.ov-detail,
+.ov-space,
+.ov-context,
+.ov-legend {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--muted-foreground);
+}
+.ov-host {
+  grid-area: host;
+  justify-content: flex-end;
+}
+.ov-time {
+  grid-area: time;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+.ov-time span {
+  white-space: nowrap;
+}
+.ov[data-view='Workspaces'] .ov-time .ov-duration {
+  margin-inline: 24px auto;
+}
+.ov-progress {
+  grid-area: progress;
+  height: 3px;
+  margin: 4px 0 0 24px;
+  background: var(--border);
+}
+.ov-progress span {
+  display: block;
+  height: 100%;
+  background: var(--muted-foreground);
+}
+.ov:not([data-view='Workspaces']) .ov-row {
+  grid-template-areas: 'title model' 'step step' 'space host' 'time time';
+}
+.ov:not([data-view='Workspaces']) .ov-context {
+  display: none;
+}
+.ov:not([data-view='Workspaces']) .ov-space {
+  margin-left: 24px;
+}
+.ov[data-view='Catch-up'] .ov-line,
+.ov[data-view='Timeline'] .ov-line {
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.ov[data-view='Catch-up'] .ov-row {
+  padding-block: 12px;
+}
+.ov[data-view='Catch-up'] .ov-detail {
+  -webkit-line-clamp: 4;
+  font-size: 13px;
+  margin-block: 4px;
+}
+@container results (min-width: 780px) {
+  .ov[data-view='Catch-up'] .ov-columns:has(section + section) {
+    grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
+    gap: 32px;
+  }
+}
+@container results (min-width: 650px) {
+  .ov[data-view='Inspector'] .ov-row {
+    grid-template-columns: 14% minmax(0, 1fr) 16% 13% 18%;
+    grid-template-areas: 'space title model host time' 'space step model host time';
+    align-items: center;
+  }
+  .ov[data-view='Inspector'] .ov-space {
+    margin-left: 0;
+  }
+  .ov[data-view='Inspector'] :is(.ov-host, .ov-model) {
+    justify-content: flex-start;
+  }
+}
+.ov-legend {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px;
+}
+
+.ov-elapsed,
+.ov-forecast {
+  color: var(--foreground);
+}
+.ov-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 24px;
+  height: 5px;
+  vertical-align: middle;
+  margin-right: 6px;
+  background: currentColor;
+}
+.ov[data-view='Timeline'] .ov-row {
+  grid-template-columns: 42% minmax(0, 1fr) 28%;
+  grid-template-areas: 'title axis time' 'model axis time' 'space axis time' 'host axis time';
+  align-items: center;
+}
+.ov[data-view='Timeline'] .ov-detail {
+  display: none;
+}
+.ov[data-view='Timeline'] :is(.ov-space, .ov-model, .ov-host) {
+  justify-content: flex-start;
+  margin-left: 0;
+}
+.ov-axis-head,
+.ov-inspector-head {
+  display: grid;
+  grid-template-columns: 42% minmax(0, 1fr) 28%;
+  gap: 8px;
+  margin-right: var(--info-size);
+  padding: 4px 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.ov-axis-head span:nth-child(2) {
+  justify-self: start;
+  position: relative;
+  left: 66.6667%;
+  translate: -50% 0;
+}
+.ov-axis-head span:last-child,
+.ov-inspector-head span:last-child {
+  text-align: right;
+}
+.ov-inspector-head {
+  display: none;
+}
+@container results (min-width: 650px) {
+  .ov-inspector-head {
+    display: grid;
+    grid-template-columns: 14% minmax(0, 1fr) 16% 13% 18%;
+  }
+}
+.ov-axis {
+  grid-area: axis;
+  position: relative;
+  align-self: stretch;
+  color: var(--muted-foreground);
+}
+.ov-axis::before {
+  content: '';
+  position: absolute;
+  left: 66.6667%;
+  inset-block: -8px;
+  width: 1px;
+  background: var(--muted-foreground);
+}
+.ov-axis > span {
+  position: absolute;
+  height: 6px;
+  top: calc(50% - 3px);
+  background: currentColor;
+}
+.ov-elapsed {
+  right: 33.3333%;
+}
+.ov-forecast {
+  left: 66.6667%;
+}
+.ov-axis .ov-forecast,
+.ov-legend span:nth-child(2)::before {
+  background: repeating-linear-gradient(-55deg, currentColor 0 1px, transparent 1px 3px);
+}
+.ov-dot {
+  width: 6px;
+  border-radius: 50%;
+}
+@container results (min-width: 680px) {
+  .ov-axis-head {
+    grid-template-columns: 22% 13% minmax(0, 1fr) 16%;
+  }
+  .ov-axis-head span:nth-child(2) {
+    grid-column: 3;
+  }
+  .ov[data-view='Timeline'] .ov-row {
+    grid-template-columns: 22% 13% minmax(0, 1fr) 16%;
+    grid-template-areas: 'title space axis time' 'model host step time';
+  }
+  .ov[data-view='Timeline'] .ov-detail {
+    display: block;
+    margin: 0;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+.ov-preview {
+  width: clamp(300px, 32%, 480px);
+  background: var(--sidebar);
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.ov-preview > * + * {
+  margin-top: 14px;
+}
+.ov-preview h2 {
+  font-size: 16px;
+  line-height: 22px;
+}
+.ov-preview .ov-title > span:first-of-type {
+  display: block;
+}
+.ov-preview .ov-time,
+.ov-preview .ov-host {
+  justify-content: flex-start;
+}
+.ov-preview dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
+  font-size: 12px;
+}
+.ov-preview dt {
+  color: var(--muted-foreground);
+}
+@container overview (max-width: 930px) {
+  .ov-compact {
+    display: flex;
+  }
+  .ov-header .ov-filter {
+    display: none;
+  }
+}
+@container overview (max-width: 719px) {
+  .ov-preview[data-explicit='false'] {
+    display: none;
+  }
+  .ov-preview[data-explicit='true'] {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    z-index: 1;
+  }
+  .ov-body:has(.ov-preview[data-explicit='true']) .ov-list {
+    visibility: hidden;
+  }
+  .ov-tools {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ov-tools:first-child {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .ov-tools h2 {
+    display: none;
+  }
+  .ov-tools:first-child [aria-label='Workspace'] {
+    grid-column: 2 / -1;
+    width: 100%;
+  }
+  .ov-tools:first-child .ov-search {
+    grid-column: 1 / 3;
+    width: 100%;
+  }
+  .ov-list .ov-line[data-active] {
+    background: transparent;
+  }
+  .ov-header,
+  .ov-list {
+    padding-inline: 6px;
+  }
+
+  .ov-tools > [aria-label='Workspace'] {
+    max-width: none;
+  }
+}
+@container results (max-width: 599px) {
+  .ov[data-view='Workspaces'] section {
+    border: 0;
+    padding: 0;
+  }
+  .ov[data-view='Inspector'] .ov-row {
+    grid-template-columns: minmax(0, 1fr) 30%;
+    grid-template-areas: 'title time' 'step time' 'model host' 'space space';
+  }
+  .ov[data-view='Inspector'] .ov-model {
+    margin-left: 24px;
+    justify-content: flex-start;
+  }
+}
+@media (pointer: coarse) {
+  .ov-list {
+    --info-size: 36px;
+  }
+  .ov-line > [data-slot='button'] {
+    min-width: 36px;
+    min-height: 40px;
+  }
+  .ov-header [role='combobox'] {
+    min-height: 36px;
+  }
+}
