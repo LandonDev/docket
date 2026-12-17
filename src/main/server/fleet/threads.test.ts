@@ -3,6 +3,8 @@ import { FLEET_LIST_MAX, type CrossHostCaller, type FleetAnswer, type FleetArgs,
 import type { WorkspaceMeta, ProjectMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import type { ScopeFacts } from '../work/scope'
+import type { HostKind } from '@shared/computerKind'
+import { EveryThread, KEPT_ON_THE_BOX, setEveryThread } from './everyThread'
 import { FleetThreads, fleetSees, mayRead, type FleetDeps, type FleetPeer } from './threads'
 
 const ws = (id: string, extra: Partial<WorkspaceMeta> = {}): WorkspaceMeta => ({ id, name: id, path: `/w/${id}`, createdAt: 0, ...extra }) as WorkspaceMeta
@@ -222,5 +224,36 @@ describe('a thread asking', () => {
       ['env_mac', 'box'],
       ['env_mini', 'box']
     ])
+  })
+})
+
+describe('thread.fleet everyThread: a computer asks the box', () => {
+  const kinds: Record<string, HostKind> = { env_mac: 'own', env_pc: 'managed' }
+  const every = (isBox: boolean) =>
+    new EveryThread({ environmentId: 'env_box', settings: { getSetting: () => JSON.stringify([{ host: 'env_mac', workspaceId: 'code', linkId: 'wl_code' }]), setSetting: () => {} }, isBox: () => isBox, kindOf: (h) => kinds[h] ?? null, box: () => null, ask: async () => false })
+  const ask: FleetArgs = { op: 'everyThread', host: 'env_mac', workspace: { id: 'code', linkId: 'wl_code' } }
+
+  it('the box answers only his own computers, and grants a reader on a given or managed computer nothing', async () => {
+    setEveryThread(every(true))
+    try {
+      const { fleet: box } = fleet({ peers: () => PEERS })
+      expect(await box.serve(caller(), ask, 'env_mac')).toEqual({ op: 'everyThread', on: true })
+      // A reader the Mac names on a managed computer, though its workspace is on the list, reads nothing through it.
+      expect(await box.serve(caller(), { ...ask, host: 'env_pc' }, 'env_mac')).toEqual({ op: 'everyThread', on: false })
+      // A call naming another host as its caller, or from a managed computer, is refused.
+      await expect(box.serve(caller(), ask, 'env_mini')).rejects.toThrow(/another computer as its caller/)
+      await expect(box.serve({ ...caller(), environmentId: 'env_pc' }, ask, 'env_pc')).rejects.toThrow(/only his own computers/)
+    } finally {
+      setEveryThread(null)
+    }
+  })
+
+  it('a computer that is not the box answers no such ask', async () => {
+    setEveryThread(every(false))
+    try {
+      await expect(fleet({ selfTarget: () => 'own' }).fleet.serve(caller(), ask, 'env_box')).rejects.toThrow(KEPT_ON_THE_BOX)
+    } finally {
+      setEveryThread(null)
+    }
   })
 })

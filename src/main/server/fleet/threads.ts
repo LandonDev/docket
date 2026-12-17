@@ -16,6 +16,7 @@ import type { SessionMeta } from '@shared/events'
 import { materialLineOf } from '@shared/forward'
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
 import { reachConfirmed, workHomeOfSession, type Reach, type ScopeFacts } from '../work/scope'
+import { everyThreadOf, KEPT_ON_THE_BOX } from './everyThread'
 
 /**
  * Threads see the fleet (lane N2, docs/agents/several-computers.md "Threads see the fleet"): a thread lists, searches
@@ -145,6 +146,12 @@ export class FleetThreads {
    * the box, which names the reader; the computer judges its own threads alone.
    */
   async serve(caller: CrossHostCaller, args: FleetArgs, from: string): Promise<FleetAnswer> {
+    if (args.op === 'everyThread') {
+      const every = this.deps.peers ? everyThreadOf() : null
+      if (!every) throw new Error(KEPT_ON_THE_BOX)
+      if (caller.environmentId !== from) throw new Error('refused: the ask names another computer as its caller')
+      return { op: 'everyThread', on: every.answer(from, { host: args.host, workspace: args.workspace }) }
+    }
     if (this.deps.peers) {
       const peer = this.deps.peers().find((p) => p.id === from)
       const said = args.reader ?? {}

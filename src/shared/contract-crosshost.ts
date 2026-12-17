@@ -490,7 +490,12 @@ export const FleetArgsSchema = z.discriminatedUnion('op', [
     host: z.string().min(1).max(200),
     sessionId: z.string().min(1).max(200),
     reader: FleetReaderSchema.partial().optional()
-  })
+  }),
+  /**
+   * One of his computers asks the box whether a reader's workspace reads every Work thread (fleet/everyThread.ts):
+   * `host` is the reader's computer, which the box judges by its own bindings.
+   */
+  z.object({ op: z.literal('everyThread'), host: z.string().min(1).max(200), workspace: z.object({ id: z.string().min(1).max(200), linkId: z.string().max(200).nullable() }) })
 ])
 export type FleetArgs = z.infer<typeof FleetArgsSchema>
 
@@ -526,6 +531,7 @@ export type FleetAnswer =
   | { op: 'list'; rows: FleetThreadRow[]; missed: FleetMissed[] }
   | { op: 'search'; hits: FleetHit[]; missed: FleetMissed[] }
   | { op: 'read'; title: string; digest: string; material?: string }
+  | { op: 'everyThread'; on: boolean }
 
 /** Rows a computer lists, and hits it answers, at most. */
 export const FLEET_LIST_MAX = 100

@@ -155,7 +155,7 @@ import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
 import { BridgeForwardRelay, BridgeReach } from './remote/bridgeForward'
 import { BRIDGE_FORWARD_FEATURE, FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, FLEET_HITS_MAX, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
+import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, FLEET_HITS_MAX, MAC_HOST_ALIAS, type FleetAnswer } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
@@ -215,6 +215,7 @@ import { PortSource } from './remote/portSource'
 import { WipMirror, WipRefs } from './remote/wipRefs'
 import { StartAgain, isRetired, retire, setStartAgain, startFromWip, type StartFromWipDeps } from './startAgain'
 import { FleetThreads, type FleetPeer } from './fleet/threads'
+import { EVERY_THREAD_ASK_MS, EveryThread, setEveryThread } from './fleet/everyThread'
 import { BranchClaimer, FleetClaims } from './fleet/claims'
 import { forwardKey, lookPortsSource, setLookPorts, withdrawLookEndpoint } from './lookPorts'
 import { PORTS_OFFER, type ForwardedPort } from '@shared/contract-ports'
@@ -1918,6 +1919,21 @@ export async function startServer(
     sectorOf: (session) => workspaceOfSession(scopeFactsOf(registry), session)?.sector ?? null
   })
   setAppFleet(fleetThreads)
+  // Read every Work thread (fleet/everyThread.ts): his list on the box; every other computer asks it at each read.
+  setEveryThread(
+    new EveryThread({
+      environmentId,
+      settings: store,
+      isBox: isHeadless,
+      kindOf: (id) => fleetPeers().find((p) => p.id === id)?.kind ?? null,
+      box: fleetBox,
+      ask: async (box, reader) => {
+        const caller = { environmentId, sessionId: 'reach', title: 'Read every Work thread', permission: 'safe' } as const
+        const answer = await hostLinks.call<FleetAnswer>(box, 'thread.fleet', { caller, args: { op: 'everyThread', host: reader.host, workspace: { id: reader.workspace!.id, linkId: reader.workspace!.linkId ?? null } } }, EVERY_THREAD_ASK_MS)
+        return answer?.op === 'everyThread' && answer.on === true
+      }
+    })
+  )
   const fleetClaims = isHeadless() ? new FleetClaims({ store, hostName: (id) => hostNameOf(id) ?? id, peers: fleetPeers }) : null
   const branchClaims = new BranchClaimer({
     environmentId,

@@ -1,6 +1,7 @@
 import { builtInSector } from '@shared/work/sectors'
 import type { LinkCall } from '@shared/contract-crosshost'
-import type { LinksAnswer, WorkspaceLink } from '@shared/contract-work-links'
+import type { EveryThreadAnswer, LinksAnswer, WorkspaceLink } from '@shared/contract-work-links'
+import { everyThreadOf, KEPT_ON_THE_BOX } from '../../fleet/everyThread'
 import { handled, NOT_HANDLED, workspaceKindOf, type WorkToolResult } from '@shared/work'
 import type { Caller, WorkCtx, WorkModule } from '../modules'
 import { mustBePerson } from '../outbox/person'
@@ -23,6 +24,12 @@ const hostOf = (ctx: WorkCtx): LinksHost => {
   const host = linksHostOf(ctx)
   if (!host) throw new Error('work: links did not start on this host')
   return host
+}
+
+const everyThread = () => {
+  const every = everyThreadOf()
+  if (!every) throw new Error(KEPT_ON_THE_BOX)
+  return every
 }
 
 /** His press, and only his: a thread, a bridge, a peer host or an MCP key never links a workspace. */
@@ -180,6 +187,14 @@ export const links: WorkModule = {
         return handled(await setLink(ctx, req.params, by))
       case 'work.links.call':
         return handled(await linkCall(ctx, req.params, by, signal ?? new AbortController().signal))
+      case 'work.links.everyThread':
+        return handled({ on: everyThread().get(req.params) } satisfies EveryThreadAnswer)
+      case 'work.links.setEveryThread': {
+        mustBeHim(by)
+        const { on, ...side } = req.params
+        everyThread().set(side, on)
+        return handled({ on: everyThread().get(side) } satisfies EveryThreadAnswer)
+      }
     }
     return NOT_HANDLED
   },

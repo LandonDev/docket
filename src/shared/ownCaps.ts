@@ -101,6 +101,7 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   'work.outbox.setRules',
   'work.outbox.setForWork',
   'work.links.set',
+  'work.links.setEveryThread',
   'work.mail.setWaiting',
   // the giver
   'devices.claimGiver',

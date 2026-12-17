@@ -52,6 +52,9 @@ export const WorkspaceLinkSchema = z.object({
 })
 export type WorkspaceLink = z.infer<typeof WorkspaceLinkSchema>
 
+/** A code workspace as Read every Work thread names it: by its link id across his computers, else by host and id. */
+export const EveryThreadSideSchema = z.object({ host: id, workspaceId: id, linkId: id.nullable() })
+
 export const LinksRequestSchemas = [
   /** → LinksAnswer: every link this host holds or keeps a copy of; `refresh` pulls the copies from their Work hosts first */
   request('work.links.list', z.object({ refresh: z.boolean().optional() }).optional()),
@@ -80,8 +83,19 @@ export const LinksRequestSchemas = [
       /** a host the call names as its own; refused unless it is the host the call came from */
       host: id.optional()
     })
-  )
+  ),
+  /**
+   * → EveryThreadAnswer: whether he turned on Read every Work thread for a code workspace (fleet/everyThread.ts). The
+   * box keeps the one list; another computer refuses.
+   */
+  request('work.links.everyThread', EveryThreadSideSchema),
+  /** → EveryThreadAnswer: his press turns it on or off, on the box alone. */
+  request('work.links.setEveryThread', EveryThreadSideSchema.extend({ on: z.boolean() }))
 ] as const
+
+export interface EveryThreadAnswer {
+  on: boolean
+}
 
 export interface LinksAnswer {
   links: WorkspaceLink[]
@@ -95,7 +109,9 @@ export type LinksPush = { push: 'work.links'; links: WorkspaceLink[] }
 export const LINKS_CAPS = {
   'work.links.list': 'read',
   'work.links.set': 'admin',
-  'work.links.call': 'read'
+  'work.links.call': 'read',
+  'work.links.everyThread': 'read',
+  'work.links.setEveryThread': 'admin'
 } satisfies CapsOf<typeof LinksRequestSchemas>
 /** A host's own call, never a client's carried through another host. */
 export const LINKS_RELAY = { 'work.links.call': 'never' } satisfies RelayOf<typeof LinksRequestSchemas>
