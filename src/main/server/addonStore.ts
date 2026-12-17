@@ -1,3 +1,4 @@
+import { requireJobHome } from './jobAuthority'
 import type { DatabaseSync } from 'node:sqlite'
 import { nanoid } from 'nanoid'
 import { addonProblem, visibleRows, type ToolHints, type Writer } from '@shared/addons'
@@ -111,6 +112,7 @@ export class AddonStore {
 
   /** Sets one or both marks; answers whether the add-on exists. A row's own write (set, put) keeps them. */
   setWorkMarks(id: string, marks: Partial<AddonWorkMarks>): boolean {
+    if (marks.role !== 'lifeos' || marks.forWork !== undefined) this.requireHome(this.get(id)?.workspaceId)
     const now = this.workMarks(id)
     if (!now) return false
     const next = { ...now, ...marks }
@@ -148,7 +150,29 @@ export class AddonStore {
    * `writer` as the last writer unless the input carries its own (the sync,
    * which storeRpc admits only for an admin caller). Throws `refused: …`.
    */
+  requireHome(workspaceId?: string | null): void {
+    requireJobHome(this.db, workspaceId)
+  }
+
   set(raw: AddonInput, writer: Writer): AddonRow {
+    this.requireHome(raw.workspaceId)
+    if (raw.id) this.requireHome(this.get(raw.id)?.workspaceId)
+    return this.save(raw, writer)
+  }
+
+  /** Only the in-process sector key reconciler calls this. No RPC takes this path. */
+  installJobLifeos(raw: AddonInput): AddonRow {
+    if (!raw.workspaceId || raw.name !== 'lifeos' || (raw.id && this.get(raw.id)?.workspaceId !== raw.workspaceId))
+      throw new Error('Invalid job key workspace.')
+    return this.save(raw, { kind: 'person' })
+  }
+
+  removeJobLifeos(id: string): void {
+    if (this.get(id)?.name !== 'lifeos' || this.workMarks(id)?.role !== 'lifeos') throw new Error('Invalid job key.')
+    if (this.delete(id)) this.emit(this.changeListeners)
+  }
+
+  private save(raw: AddonInput, writer: Writer): AddonRow {
     const input = AddonInputSchema.parse(raw)
     const problem = addonProblem(input.spec, input.name)
     if (problem) throw new Error(`refused: ${problem}`)
@@ -183,6 +207,8 @@ export class AddonStore {
    */
   put(row: AddonRow): boolean {
     const existing = this.get(row.id)
+    this.requireHome(row.workspaceId)
+    this.requireHome(existing?.workspaceId)
     if (existing && canonical(existing) === canonical(row)) return false
     const clash = this.byName(row.workspaceId, row.name)
     if (clash && clash.id !== row.id) this.delete(clash.id)
@@ -194,6 +220,7 @@ export class AddonStore {
   }
 
   remove(id: string): boolean {
+    this.requireHome(this.get(id)?.workspaceId)
     if (!this.delete(id)) return false
     this.emit(this.changeListeners)
     return true

@@ -25,6 +25,7 @@ describe('METHOD_CAPABILITY', () => {
       [
         ...methods.filter((m) => m.startsWith('app.')),
         'stall.report',
+        'work.standIn.remove',
         'deploy.master',
         'dap.connect',
         'lsp.ensure',

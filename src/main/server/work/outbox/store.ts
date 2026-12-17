@@ -1,3 +1,4 @@
+import { requireJobHome, standInHome } from '../../jobAuthority'
 import type { DatabaseSync } from 'node:sqlite'
 import { nanoid } from 'nanoid'
 import type { ToolHints, ToolRule } from '@shared/addons'
@@ -814,8 +815,16 @@ export class HeldStore {
   }
 
   /** Whether his "Approve everything automatically" is on for this job. */
+  standIn(workspaceId?: string | null): boolean {
+    return !!standInHome(this.db, workspaceId)
+  }
+
+  requireHome(workspaceId?: string | null): void {
+    requireJobHome(this.db, workspaceId)
+  }
+
   autoOn(workspaceId: string | null): boolean {
-    return !!workspaceId && !!this.db.prepare(`SELECT 1 FROM ${AUTO_TABLE} WHERE workspace_id = ?`).get(workspaceId)
+    return !!workspaceId && !this.standIn(workspaceId) && !!this.db.prepare(`SELECT 1 FROM ${AUTO_TABLE} WHERE workspace_id = ?`).get(workspaceId)
   }
 
   /** The jobs it is on for, each since when. */
@@ -825,6 +834,7 @@ export class HeldStore {
 
   /** Turned on or off by his press (the caller checked it is his): true when it changed. */
   setAuto(workspaceId: string, on: boolean, by: string): boolean {
+    if (on) this.requireHome(workspaceId)
     const done = on
       ? this.db.prepare(`INSERT OR IGNORE INTO ${AUTO_TABLE} (workspace_id, since, by) VALUES (?, ?, ?)`).run(workspaceId, this.now(), by)
       : this.db.prepare(`DELETE FROM ${AUTO_TABLE} WHERE workspace_id = ?`).run(workspaceId)
@@ -904,6 +914,7 @@ export class HeldStore {
   // ── grants ────────────────────────────────────────────────────────────
 
   addGrant(grant: { workspaceId: string; kind: ActKind; matcher: unknown; label: string; madeFrom: HeldRef; routineId?: string | null }): OutboxGrant {
+    this.requireHome(grant.workspaceId)
     const id = `gr_${nanoid(12)}`
     this.db
       .prepare(`INSERT INTO ${GRANTS_TABLE} (id, workspace_id, kind, matcher, label, made_from, routine_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)

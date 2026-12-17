@@ -1,3 +1,4 @@
+import { jobName } from '../jobAuthority'
 import { settingsFor } from './home/settings'
 import {
   parseWorkSettings,
@@ -88,7 +89,7 @@ export class WorkSettingsStore {
   /** Merges a patch into a workspace's Work settings. Throws for a workspace this host does not have. */
   setWorkspace(id: string, patch: Partial<WorkspaceWorkSettings>): void {
     const home = this.store.listWorkspaces?.().find(w => w.id === id)?.home
-    if (home) throw new Error(`Change this job’s settings on ${home}.`)
+    if (home) throw new Error(`Change this job’s settings on ${jobName(this.store, home)}.`)
     const next = WorkspaceWorkSettingsSchema.parse({ ...this.workspace(id), ...patch })
     if (!this.store.setWorkspaceWorkSettings(id, JSON.stringify(next))) throw new Error(`no such workspace: ${id}`)
   }

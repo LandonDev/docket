@@ -226,6 +226,9 @@ LifeOS's meet events start a routine too: `meet.booking.made` ("A booking is mad
 
 ## Who may make what
 
+Save or change a job’s routines on its home computer.
+A [stand-in](work.md#running-a-job-elsewhere) runs no schedule.
+
 A scheduled `routine_propose` saves the zone from `hisZone(ctx)`. When
 the proposal names a time of day, the reply names its zone. The row keeps its zone when the owner accepts it.
 

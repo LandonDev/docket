@@ -181,3 +181,24 @@ describe('a database from before the mark', () => {
     db.close()
   })
 })
+
+it('a stand-in holds even with an old auto flag and refuses local grants and offers', async () => {
+  const { Store } = await import('../../db')
+  const { jobNames } = await import('../../jobAuthority')
+  const { EarnedStore } = await import('./earned')
+  await setAuto(true)
+  const db = rig.work.ctx.db
+  jobNames(db, () => 'Study Mac')
+  const workspaceId = 'ws-purdue'
+  new Store(db).insertWorkspace({ ...rig.workspaces.get(workspaceId)!, home: 'env_mac' })
+  await expect(setAuto(true)).rejects.toThrow('Change this on Study Mac')
+  await expect(setAuto(false)).rejects.toThrow('Study Mac')
+  const item = hold('wait here')
+  expect(row(item)).toMatchObject({ state: 'held', pressOnly: true })
+  expect(ran).toEqual([])
+  await expect(host().outbox.grant(item.ref, {})).rejects.toThrow('Study Mac')
+  expect(() => new EarnedStore(db).add({ workspaceId, kind: 'teams.post', key: 'grant', matcher: {}, label: 'Test',
+    routineId: null, from: item.ref, run: [] })).toThrow('Study Mac')
+  await host().outbox.send(item.ref)
+  expect(ran).toEqual([{ what: 'wait here' }])
+})

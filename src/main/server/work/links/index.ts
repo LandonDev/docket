@@ -153,7 +153,14 @@ export async function linkCall(
   if (params.host !== undefined && params.host !== by.peer) throw new Error('refused: the call names another host as its own')
   if (!LINK_READ_TOOLS.has(params.tool)) throw new Error(`refused: ${params.tool} is not a tool a linked code thread reads`)
   const code = { host: by.peer, workspaceId: params.code.workspaceId, linkId: params.code.linkId ?? null }
-  const job = linkJobsOf(allLinks(ctx.db), code).find((j) => j.host === ctx.host && j.workspaceId === params.job)
+  const row = linksHostOf(ctx)?.workspaces().find(w => w.kind === 'work' && w.home && w.id === params.job)
+  let rows: readonly WorkspaceLink[]
+  if (row) {
+    const { standIns } = await import('../home/standIn')
+    const answer = await standIns(ctx).read(row, 'links')
+    rows = answer.links!.map(l => ({ ...l, workHost: ctx.host, workWorkspaceId: row.id }))
+  } else rows = allLinks(ctx.db)
+  const job = linkJobsOf(rows, code).find((j) => j.host === ctx.host && j.workspaceId === params.job)
   if (!job) throw new Error(notLinkedWords('that workspace', 'this job'))
   const run = linkRunnerOf(ctx)
   if (!run) throw new Error('work: links did not start on this host')

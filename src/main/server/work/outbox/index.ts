@@ -225,6 +225,7 @@ export const outbox: WorkModule = {
         if (!row || !host.addons) throw new Error(`no add-on ${req.params.addonId} on this host`)
         const card = rulesCard(host.store, host.addons, row, host.mcpUrl())
         if (card.lifeos) throw new Error("refused: LifeOS's tools are not set here; its key cannot send and LifeOS holds its own drafts")
+        host.store.requireHome(row.workspaceId)
         setRules(host.store, host.addons, row, req.params.rules, person(by))
         box.changed(null)
         return handled(rulesCard(host.store, host.addons, row, host.mcpUrl()))

@@ -1,6 +1,8 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { z } from 'zod'
+import { UNUSED_MS } from './cleanup'
+import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname, basename } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LOCAL_PRINCIPAL, type Principal } from '@shared/capabilities'
 import type { HostKind } from '@shared/computerKind'
@@ -13,7 +15,8 @@ import { openDb, Store } from '../../db'
 import { SessionRegistry } from '../../sessions'
 import { startWork, type WorkDeps } from '../ctx'
 import { lifeosHostOf } from '../lifeos/ctx'
-import { links, setLink } from '../links'
+import { setLinkRunner } from '../links/host'
+import { linkCall, links, setLink } from '../links'
 import { allLinks, scopeLinks } from '../links/rows'
 import { mountStandInCalls } from './calls'
 import type { HomeRoute } from './index'
@@ -30,7 +33,16 @@ function host(environmentId: string, route: HomeRoute) {
   store.setSetting('workspace.root', join(root, environmentId))
   const registry = new SessionRegistry(store)
   const deps: WorkDeps = { db, store, registry, environmentId, dataDir: root, homeRoute: route, log: () => {} }
-  const work = mountStandInCalls(startWork(deps, [links]), deps)
+  const work = mountStandInCalls(startWork(deps, [links, {
+    id: 'files', ensure() {}, tools: () => ['files_list', 'office_open'].map(name => ({
+      name, description: 'Check local access', input: z.object({}), readOnly: true,
+      async run(_, ctx) {
+        const { windowsVm, mayUseDesktop } = ctx.settings.workspace(ctx.scope.workspaceId!)
+        if (name === 'office_open' && !windowsVm) throw new Error('VM unavailable.')
+        return { content: [{ type: 'text', text: JSON.stringify({ windowsVm, mayUseDesktop }) }] }
+      }
+    }))
+  }]), deps)
   work.ctx.lifeos.connected = () => true
   return { db, store, work, registry, route, service: standIns(work.ctx) }
 }
@@ -131,7 +143,7 @@ it('makes one scratch row on concurrent requests and keeps no settings or links 
   expect(await get()).toMatchObject({ result: { windowsVm: true, mayUseDesktop: ['mac'] } })
   box.work.settings.setWorkspace(owner.id, { windowsVm: false, mayUseDesktop: [] })
   expect(await get()).toMatchObject({ result: { windowsVm: false, mayUseDesktop: [] } })
-  expect(() => peer.work.settings.setWorkspace(a.id, { windowsVm: true })).toThrow('box')
+  expect(() => peer.work.settings.setWorkspace(a.id, { windowsVm: true })).toThrow('Home')
   expect(peer.store.getWorkspaceWorkSettings(a.id)).toBeNull()
   const code = { host: 'other', workspaceId: 'repo' }
   const him = { kind: 'local' as const, caps: ['admin' as const] }
@@ -181,4 +193,138 @@ it('reads the open home from the box when a desktop sees only itself', async () 
   expect(await agents.placeJob('box')).toBe('box')
   expect(request).toHaveBeenCalledWith('hosts.facts', {}, expect.anything())
   expect(await agents.placeJob('box')).toBeUndefined()
+})
+
+it('directs routine, rule and workspace add-on changes to the named home', async () => {
+  const { RoutineStore, ensureRoutineTables } = await import('../routines/store')
+  const { addRule, ensureRulesTables } = await import('../rules/store')
+  const { AddonStore } = await import('../../addonStore')
+  const { FAKE_SPEC } = await import('../outbox/rig')
+  const { id: workspaceId } = await peer.service.ensure(job, 'box')
+  ensureRoutineTables(peer.db)
+  ensureRulesTables(peer.db)
+  const routine = new RoutineStore(peer.db)
+  const saved = { workspaceId, kind: 'routine', name: 'Sweep', prompt: 'Check mail', ends: { kind: 'never' },
+    trigger: { on: 'schedule', rrule: 'FREQ=DAILY', tz: 'UTC' }, nextAt: null, createdBy: 'owner' } as const
+  expect(() => routine.create(saved, Date.now())).toThrow('Change this on Home')
+  expect(() => routine.update('r', saved)).toThrow('Change this on Home')
+  expect(() => addRule(peer.db, workspaceId, 'My rule')).toThrow('Change this on Home')
+  const addons = new AddonStore(peer.db)
+  expect(() => addons.set({ workspaceId, name: 'notes', spec: FAKE_SPEC }, { kind: 'person' })).toThrow('Change this on Home')
+  expect(routine.list(workspaceId)).toEqual([])
+  expect(addons.byName(workspaceId, 'notes')).toBeNull()
+  const key = addons.installJobLifeos({ workspaceId, name: 'lifeos', spec: FAKE_SPEC })
+  addons.setWorkMarks(key.id, { role: 'lifeos' })
+  expect(() => addons.remove(key.id)).toThrow('Change this on Home')
+  expect(() => addons.setWorkMarks(key.id, { forWork: true })).toThrow('Change this on Home')
+  addons.removeJobLifeos(key.id)
+  expect(addons.get(key.id)).toBeNull()
+})
+
+it('removes a stand-in only for the local window and reconciles its key', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  const reconcile = vi.spyOn(lifeosHostOf(peer.work.ctx)!, 'reconcile')
+  const remove = (principal: Principal) => peer.work.handle({
+    id: 'remove', method: 'work.standIn.remove', params: { workspaceId: row.id }
+  }, principal)
+  await expect(remove(by)).rejects.toThrow('own window')
+  await expect(remove({ kind: 'local', thread: 'thread' })).rejects.toThrow('own window')
+  await expect(peer.registry.deleteWorkspace(row.id)).rejects.toThrow('own window')
+  await expect(box.service.remove(box.store.listWorkspaces()[0].id, LOCAL_PRINCIPAL)).rejects.toThrow('not a stand-in')
+  expect(existsSync(row.path)).toBe(true)
+  await expect(remove(LOCAL_PRINCIPAL)).resolves.toMatchObject({ result: { removed: true } })
+  expect(reconcile).toHaveBeenCalled()
+  expect(peer.registry.listWorkspaces()).toEqual([])
+  expect(existsSync(row.path)).toBe(false)
+})
+
+it('keeps a stand-in while the box is unavailable, retires it on release and preserves files', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  writeFileSync(join(row.path, 'draft'), 'mine')
+  ask.mockRejectedValueOnce(new Error('offline'))
+  await peer.service.cleanup.sweep()
+  expect(peer.registry.listWorkspaces()).toHaveLength(1)
+  box.db.prepare('DELETE FROM work_job_homes WHERE sector=?').run(job.sector)
+  await peer.service.cleanup.sweep()
+  expect(peer.registry.listWorkspaces()).toEqual([])
+  expect(existsSync(row.path)).toBe(false)
+  expect(readFileSync(join(dirname(row.path), 'Recovered', basename(row.path) + '-' + row.id, 'draft'), 'utf8')).toBe('mine')
+})
+
+it('replaces a stand-in on a changed claim without erasing history', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  const thread = await peer.registry.create({ threadType: 'chat', workspaceId: row.id }, { eager: false })
+  box.db.prepare('UPDATE work_job_homes SET home=?, name=? WHERE sector=?').run('desktop', 'Desk', job.sector)
+  box.route.holds = async () => true
+  const next = await peer.service.ensure(job, 'box')
+  expect(next.home).toBe('desktop')
+  expect(next.id).not.toBe(row.id)
+  expect(existsSync(row.path)).toBe(false)
+  expect(peer.db.prepare('SELECT id FROM sessions WHERE id=?').get(thread.id)).toBeTruthy()
+})
+
+it('expires an unused stand-in only after thirty days without a thread', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  await peer.service.cleanup.sweep(Date.now() + UNUSED_MS - 10000)
+  expect(peer.registry.listWorkspaces()).toHaveLength(1)
+  const thread = await peer.registry.create({ threadType: 'chat', workspaceId: row.id }, { eager: false })
+  await peer.service.cleanup.sweep(Date.now() + UNUSED_MS + 1)
+  expect(peer.registry.listWorkspaces()).toHaveLength(1)
+  peer.db.prepare('UPDATE work_stand_in_use SET last_used=0').run()
+  await peer.registry.delete(thread.id)
+  await peer.service.cleanup.sweep()
+  expect(peer.registry.listWorkspaces()).toHaveLength(1)
+  await peer.service.cleanup.sweep(Date.now() + UNUSED_MS + 1)
+  expect(peer.registry.listWorkspaces()).toEqual([])
+})
+
+it('tells the owner to update an older box', async () => {
+  ask.mockRejectedValueOnce(new Error('unknown method: work.standIn.ensure'))
+  await expect(peer.service.ensure(job, 'box')).rejects.toThrow('Update the box before running this job on another computer.')
+  expect(peer.registry.listWorkspaces()).toEqual([])
+})
+
+it('keeps local tools available with closed defaults when the home stops answering', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  const thread = await peer.registry.create({ threadType: 'chat', workspaceId: row.id }, { eager: false })
+  box.work.settings.setWorkspace(box.registry.listWorkspaces()[0].id, { windowsVm: true, mayUseDesktop: ['mac'] })
+  const call = (name: string) => peer.work.tools.call(thread, name, {}, new AbortController().signal)
+  await expect(call('files_list')).resolves.toMatchObject({ content: [{ text: '{"windowsVm":true,"mayUseDesktop":["mac"]}' }] })
+  box.work.settings.set({ enabled: false })
+  await expect(call('files_list')).resolves.toMatchObject({ content: [{ text: '{"windowsVm":false,"mayUseDesktop":[]}' }] })
+  await expect(call('office_open')).rejects.toThrow('Home')
+  await expect(call('windows_open')).rejects.toThrow('Home')
+  await expect(peer.service.read(row, 'settings')).rejects.toThrow('Home')
+})
+
+it('uses the name the box gave for a home missing from the local roster', async () => {
+  peer.route.name = () => null
+  box.db.prepare('UPDATE work_job_homes SET home=?, name=? WHERE sector=?').run('env_desk', 'Office Mac', job.sector)
+  box.route.holds = async () => { throw new Error('offline') }
+  const row = await peer.service.ensure(job, 'box')
+  expect(() => peer.work.settings.setWorkspace(row.id, { windowsVm: true })).toThrow('Office Mac')
+  await expect(peer.service.read(row, 'settings')).rejects.toThrow('Office Mac')
+})
+
+it('requires the exact task grant and confirms each incoming linked read at the home', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  const owner = box.store.listWorkspaces()[0]!
+  const code = { host: 'other', workspaceId: 'repo', linkId: 'wl_us6SyCKUcKhm' }
+  const change = (linked: boolean) => setLink(box.work.ctx, { workWorkspaceId: owner.id, code, linked }, { kind: 'local', caps: ['admin'] })
+  await change(true)
+  const grant = allLinks(box.db)[0]!
+  expect(await peer.service.linkedJob(job, 'box', code, grant.id)).toEqual({ host: 'box', workspaceId: owner.id })
+  expect(await peer.service.linkedJob(job, 'box', code, 'wrong')).toBeNull()
+  expect(await peer.service.linkedJob(job, 'box', { ...code, workspaceId: 'other' }, grant.id)).toBeNull()
+  const run = vi.fn(async () => ({ content: [] }))
+  setLinkRunner(peer.work.ctx, run)
+  const read = (from: string) => linkCall(peer.work.ctx, {
+    tool: 'doc_read', args: {}, job: row.id, code: { workspaceId: code.workspaceId }, sessionId: 's'
+  }, { kind: 'remote', caps: ['read'], peer: from }, new AbortController().signal)
+  await expect(read('other')).resolves.toMatchObject({ content: [] })
+  await expect(read('wrong')).rejects.toThrow('not linked')
+  await change(false)
+  await expect(read('other')).rejects.toThrow('not linked')
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(allLinks(peer.db)).toEqual([])
 })

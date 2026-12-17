@@ -135,6 +135,8 @@ export const CrossHostCallerSchema = z.object({
   /** Whether the calling thread runs inside the Work fence (Work scope, or marked), as its host stamped it: the thread's
    *  host reads it by the one reach rule (work/scope.ts `reach`). Absent from an older host: not fenced. */
   fenced: z.boolean().optional(),
+  /** The sector of a stand-in asking for a linked code thread's words. */
+  standIn: StandInRequest.shape.job.optional(),
   /** The calling thread's own workspace on its host, which a read's grant is checked against (the job's link rows on
    *  the thread's host, with the authenticated peer): never the workspace of the start that made the thread. Absent
    *  from an older host, or a thread outside every workspace: no grant, its state alone. */
@@ -220,11 +222,12 @@ export const LinkSideSchema = z.object({ host: z.string().min(1).max(200), works
  * beside `work: {kind: 'start'}`, which carries the message.
  */
 const CodeLinkSchema = z.object({
+  standIn: StandInRequest.shape.job.optional(),
   kind: z.literal('code'), message: z.string().min(1).max(200_000), from: LinkSideSchema,
   workspaceId: z.string().min(1).max(200), projectId: z.string().max(200).nullable().optional()
 })
 export const ThreadLinkSchema = z.discriminatedUnion('kind', [
-  CodeLinkSchema.extend({ standIn: StandInRequest.shape.job.optional() }),
+  CodeLinkSchema,
   // A separate discriminator makes a peer from before task starts reject the call even after a downgrade.
   CodeLinkSchema.extend({
     kind: z.literal('task'),

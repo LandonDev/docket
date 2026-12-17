@@ -66,6 +66,11 @@ export class WorkHomes {
     if (this.deps.homeRoute?.ownedPeer?.(peer) === false) throw new Error(denied)
   }
 
+  location(job: Job): Home | null {
+    if (!this.map) throw new Error(denied)
+    return this.map.list().find(row => sameJob(job, row)) ?? null
+  }
+
   async confirmed(job: Job): Promise<Home> {
     const map = this.map
     const row = map?.list().find(r => sameJob(job, r))

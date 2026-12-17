@@ -1132,7 +1132,9 @@ export class CrossHostAgents {
         if (!current?.pending || !this.takesLinkedTasks(host) || r.startOnce !== true) continue
         const access = taskAccess.get(this.deps.store)
         if (!access) continue
-        if (!access.stillLinked(r.linkedTask)) {
+        const linked = await access.confirm(r.linkedTask).catch(() => null)
+        if (linked === null || this.startsOut.has(r.sessionId)) continue
+        if (!linked) {
           this.refusedThere(masterId, masterId, host, r.sessionId, 'The task link changed. Nothing was sent again.')
           continue
         }
@@ -1296,7 +1298,12 @@ export class CrossHostAgents {
   }
 
   private call<T>(envId: string, session: SessionMeta, method: CrossHostPeerMethod, args: unknown, deadlineMs = CROSS_HOST_CALL_MS): Promise<T> {
-    return this.deps.links.call<T>(envId, method, { caller: this.callerOf(session), args }, deadlineMs)
+    const caller = this.callerOf(session)
+    if (isWork(session) && (method === 'thread.events' || method === 'thread.check' || method === 'thread.wait')) {
+      const job = this.standInJob?.(session)
+      if (job) caller.standIn = job
+    }
+    return this.deps.links.call<T>(envId, method, { caller, args }, deadlineMs)
   }
 
   /** The link facts of a project here, the ids minted on first use; null with no project. */
@@ -1344,7 +1351,7 @@ export class CrossHostAgents {
         return receiptOf(entry, 'refused', check.refused)
       }
       if (!this.touch(master, host, check)) return taskStatus(entry, current()?.status ?? rec.status)
-      if (!this.readsWords(rec, parent) || !wordsReach(parent, rec.fenced)) return taskStatus(entry, check.status)
+      if (!await this.readsWords(rec, parent) || !wordsReach(parent, rec.fenced)) return taskStatus(entry, check.status)
       return taskStatus(entry, check.status, check.settleSeq, check.currentTurn.lastText)
     } catch {
       return receiptOf(entry, 'pending', 'Could not confirm the child on its host. Keep this operation ID.')
@@ -1395,7 +1402,7 @@ export class CrossHostAgents {
     // parent's (work/scope.ts stampScope): that host's reach rule then asks the link at every read (A R6-S2).
     if (rest.work?.kind === 'start' && sessionScopeOf(session) === 'work' && session.linkFrom?.by === 'thread')
       rest.work = { ...rest.work, mark: { host: session.linkFrom.host, workspaceId: session.linkFrom.workspaceId } }
-    if (rest.link?.kind === 'code' && isWork(session)) {
+    if ((rest.link?.kind === 'code' || rest.link?.kind === 'task') && isWork(session)) {
       const job = this.standInJob?.(session)
       if (job) rest.link = { ...rest.link, standIn: job }
     }
@@ -1593,7 +1600,7 @@ export class CrossHostAgents {
       this.touch(rec.owner, rec.environmentId, r)
       read?.(r.status, r.at, r.settleSeq)
       // A fenced source's words only from a host that asks the reach rule (A R7-S5).
-      const words = this.readsWords(rec, session)
+      const words = await this.readsWords(rec, session)
       return JSON.stringify({
         agentId,
         host: rec.environmentId,
@@ -1633,7 +1640,7 @@ export class CrossHostAgents {
     try {
       const r = await this.call<ThreadEventsResult>(rec.environmentId, session, 'thread.events', { sessionId: rec.sessionId, afterSeq, ...(limit ? { limit } : {}) })
       // A fenced source's transcript only from a host that asks the reach rule (A R7-S5).
-      return this.readsWords(rec, session) ? r : `refused: ${agentId} ${REACH_UNSAID}; its status is ${r.status}.`
+      return await this.readsWords(rec, session) ? r : `refused: ${agentId} ${REACH_UNSAID}; its status is ${r.status}.`
     } catch (err) {
       // Its host's refusal (the one reach rule there: no link joins the reader's workspace to its job now) is its word.
       if (err instanceof PeerRefusal && err.message.startsWith('refused: ')) return err.message
@@ -1719,7 +1726,7 @@ export class CrossHostAgents {
     try {
       const r = await this.call<ThreadWaitResult>(rec.environmentId, session, 'thread.wait', { sessionId: rec.sessionId, deadlineMs: 0 }, CROSS_HOST_CALL_SLACK_MS)
       if (!r.settled || r.stateOnly || (held.settleSeq !== undefined && r.settleSeq !== held.settleSeq)) return state
-      if (!this.readsWords(rec, session)) return { ...state, note: REACH_UNSAID }
+      if (!await this.readsWords(rec, session)) return { ...state, note: REACH_UNSAID }
       const { note: _n, ...rest } = held
       return { ...rest, title: this.titleFor(rec, session, r.title, r.reply), reply: r.reply || '(no reply yet)', ...(r.pending ? { pending: r.pending } : {}) }
     } catch {
@@ -1747,7 +1754,7 @@ export class CrossHostAgents {
       this.touch(rec.owner, rec.environmentId, r)
       if (r.settled) {
         // A fenced source's words only from a host that asks the reach rule (A R7-S5).
-        const words = this.readsWords(rec, session)
+        const words = await this.readsWords(rec, session)
         const pending = r.pending ? { pending: words ? r.pending : { kind: r.pending.kind, requestId: r.pending.requestId } } : {}
         return { agentId, status: r.status, reply: words ? r.reply || '(no reply yet)' : '', ...pending, title: this.titleFor(rec, session, r.title, words ? r.reply : ''), settled: true, ...(r.at !== undefined ? { at: r.at } : {}), ...(r.settleSeq !== undefined ? { settleSeq: r.settleSeq } : {}), ...(words ? {} : { note: REACH_UNSAID }) }
       }
@@ -1960,8 +1967,8 @@ export class CrossHostAgents {
 
   /** Whether a far source's words may be taken as its host gives them (A R7-S5): its host says it asks the reach rule
    *  (CROSS_HOST_REACH), the source is known to run outside the fence (a plain code thread), or the reader is inside it. */
-  private readsWords(rec: RemoteChildRecord, reader: SessionMeta): boolean {
-    if (rec.linkedTask && !taskAccess.get(this.deps.store)?.stillLinked(rec.linkedTask)) return false
+  private async readsWords(rec: RemoteChildRecord, reader: SessionMeta): Promise<boolean> {
+    if (rec.linkedTask && !await taskAccess.get(this.deps.store)?.confirm(rec.linkedTask)) return false
     // A reader inside the fence reads its own far children's words on every version's rule (A R8-O1).
     return rec.fenced === false || fencedSession(reader) || this.deps.links.offers(rec.environmentId, CROSS_HOST_REACH)
   }

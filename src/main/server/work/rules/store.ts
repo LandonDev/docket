@@ -1,3 +1,4 @@
+import { requireJobHome, standInHome } from '../../jobAuthority'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { DraftEdit, EditOp, HouseRule, ProposalState, RuleProposal } from '@shared/contract-work-rules'
@@ -93,10 +94,11 @@ export function getRule(db: DatabaseSync, id: string): HouseRule | null {
 }
 
 /** The rules a thread of the workspace is told, in his order. */
-export const activeRules = (db: DatabaseSync, workspaceId: string): string[] => listRules(db, workspaceId).filter((r) => r.on).map((r) => r.text)
+export const activeRules = (db: DatabaseSync, workspaceId: string): string[] => standInHome(db, workspaceId) ? [] : listRules(db, workspaceId).filter((r) => r.on).map((r) => r.text)
 
 /** Adds a rule at the end. From a proposal, the proposal is settled as added in the same step. */
 export function addRule(db: DatabaseSync, workspaceId: string, text: string, proposalId?: string, now = Date.now()): HouseRule {
+  requireJobHome(db, workspaceId)
   const id = randomUUID()
   db.exec('SAVEPOINT work_rules_add')
   try {
@@ -128,6 +130,7 @@ export function addRule(db: DatabaseSync, workspaceId: string, text: string, pro
 export function editRule(db: DatabaseSync, id: string, patch: { text?: string; on?: boolean }, now = Date.now()): HouseRule {
   const rule = getRule(db, id)
   if (!rule) throw new Error('no such rule')
+  requireJobHome(db, rule.workspaceId)
   db.prepare('UPDATE work_rules SET text = ?, enabled = ?, updated_at = ? WHERE id = ?').run(patch.text ?? rule.text, (patch.on ?? rule.on) ? 1 : 0, now, id)
   return getRule(db, id)!
 }
@@ -136,6 +139,7 @@ export function editRule(db: DatabaseSync, id: string, patch: { text?: string; o
 export function removeRule(db: DatabaseSync, id: string, reopen = false, now = Date.now()): HouseRule | null {
   const rule = getRule(db, id)
   if (!rule) return null
+  requireJobHome(db, rule.workspaceId)
   db.prepare('DELETE FROM work_rules WHERE id = ?').run(id)
   // Undo puts the proposal back; a rule he deletes later he removed on purpose, so its proposal is never offered again.
   if (rule.proposalId)
@@ -145,6 +149,7 @@ export function removeRule(db: DatabaseSync, id: string, reopen = false, now = D
 
 /** Puts the workspace's rules in this order: every rule of the workspace, once. */
 export function orderRules(db: DatabaseSync, workspaceId: string, ids: readonly string[]): void {
+  requireJobHome(db, workspaceId)
   const have = listRules(db, workspaceId).map((r) => r.id)
   if (ids.length !== have.length || new Set(ids).size !== ids.length || !ids.every((id) => have.includes(id))) throw new Error('the order must name every rule of the workspace once')
   const set = db.prepare('UPDATE work_rules SET position = ? WHERE id = ?')
@@ -355,6 +360,7 @@ export function proposalsForDraft(db: DatabaseSync, draftId: string): { workspac
 export function decideProposal(db: DatabaseSync, id: string, to: 'open' | 'later' | 'dismissed', now = Date.now()): { workspaceId: string; state: ProposalState } {
   const row = proposalRow(db, id)
   if (!row) throw new Error('no such proposal')
+  requireJobHome(db, row.workspace_id)
   if (row.state === 'added') throw new Error('this proposal is already a rule')
   db.prepare('UPDATE work_rules_proposals SET state = ?, updated_at = ? WHERE id = ?').run(to, now, id)
   return { workspaceId: row.workspace_id, state: to }

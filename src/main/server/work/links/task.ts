@@ -20,6 +20,9 @@ export function mountLinkedTasks(host: Host): void {
   hosts.set(host.store, host)
   const access = {
     stillLinked: (entry: TaskBinding) => stillLinked(host.store, entry),
+    confirm: async (entry: TaskBinding) => withTaskLinks(
+      { registry: host.registry, sessionId: entry.master.sessionId }, () => stillLinked(host.store, entry)
+    ),
     refused: (entry: TaskBinding, reason: string) => refuseTask(host.store, entry, reason),
     local: (id: string) => localTask(host.registry, id),
     firstReport: (id: string, seq?: number) => firstLocalReport(host.registry, id, seq)
@@ -33,6 +36,15 @@ const conflict = 'refused: this task operation already names a different request
 const digest = (fields: unknown): string => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
 
 interface Caller { registry: SessionRegistry; sessionId: string }
+// A stand-in has no local grant. Read the home for the operation, and
+// again at reservation after the LifeOS round trip.
+function withTaskLinks<T>(caller: Caller, run: () => T | Promise<T>): T | Promise<T> {
+  const { registry, sessionId } = caller
+  const master = registry.get(sessionId)
+  const job = master && sessionScopeOf(master) === 'work' && workHomeOfSession(scopeFactsOf(registry), master)
+  return job && typeof job !== 'string' && job.home && registry.withJobLinks ? registry.withJobLinks(job, run) : run()
+}
+
 export function resolveLinkedTarget(caller: Caller, target: LinkedTarget) {
   const { registry, sessionId } = caller
   const mounted = hosts.get(registry)
@@ -122,6 +134,14 @@ export async function startLinkedTask(
   start: (entry: TaskBinding) => Promise<LinkedTaskReceipt>,
   reconcile: (entry: TaskBinding) => Promise<LinkedTaskReceipt>
 ): Promise<LinkedTaskReceipt | string> {
+  return withTaskLinks(request.caller, () => startConfirmed(request, start, reconcile))
+}
+
+async function startConfirmed(
+  request: TaskRequest,
+  start: (entry: TaskBinding) => Promise<LinkedTaskReceipt>,
+  reconcile: (entry: TaskBinding) => Promise<LinkedTaskReceipt>
+): Promise<LinkedTaskReceipt | string> {
   const { caller, target, brief, run } = request
   const parsed = LinkedTaskSchema.safeParse(request.task)
   if (!parsed.success || !target.workspaceId || target.workspaceId.length > 200 ||
@@ -159,21 +179,23 @@ export async function startLinkedTask(
     task, target, master: { host: source.host, sessionId: caller.sessionId },
     childId: nanoid(12), grant: source.grant, job: source.job, sector: source.sector, fingerprint
   }
-  if (!stillLinked(store, entry)) return unavailable
-  // No await between the last read and reservation. Two concurrent tool calls may both have asked LifeOS.
-  if (store.getSetting(key(id))) return startLinkedTask(request, start, reconcile)
-  const active = starts.get(store) ?? new Set<string>()
-  starts.set(store, active)
-  store.setSetting(key(id), JSON.stringify(entry))
-  if (source.host === target.host) store.setSetting(localKey(entry.childId), id)
-  active.add(id)
-  try {
-    const result = await start(entry)
-    if (result.state === 'refused') refuseTask(store, entry, result.reason ?? unavailable)
-    return result
-  } finally {
-    active.delete(id)
-  }
+  return withTaskLinks(caller, async () => {
+    if (!stillLinked(store, entry)) return unavailable
+    // No await between the last read and reservation. Two concurrent tool calls may both have asked LifeOS.
+    if (store.getSetting(key(id))) return startLinkedTask(request, start, reconcile)
+    const active = starts.get(store) ?? new Set<string>()
+    starts.set(store, active)
+    store.setSetting(key(id), JSON.stringify(entry))
+    if (source.host === target.host) store.setSetting(localKey(entry.childId), id)
+    active.add(id)
+    try {
+      const result = await start(entry)
+      if (result.state === 'refused') refuseTask(store, entry, result.reason ?? unavailable)
+      return result
+    } finally {
+      active.delete(id)
+    }
+  })
 }
 
 export function stillLinkedForRegistry(registry: SessionRegistry, entry: TaskBinding): boolean {

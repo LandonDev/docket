@@ -24,10 +24,15 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
     try { return await links.run(held, run) }
     finally { held.rows = [] }
   }
-  registry.withJobSettings = async (row, run) => {
-    const answer = await service.read(row, 'settings').catch(() => null)
-    return answer ? withSettings(row.id, answer.settings!, run) : run()
+  // A missing answer never grants use of another desktop or VM. Mask any
+  // outer call's reply too, and never retry an action that already ran.
+  const optionalSettings = async <T>(row: WorkspaceMeta, run: (missing?: Error) => T | Promise<T>) => {
+    const answer = await service.read(row, 'settings').catch((err: Error) => err)
+    return answer instanceof Error
+      ? withSettings(row.id, { mayUseDesktop: [], voice: false, windowsVm: false }, () => run(answer))
+      : withSettings(row.id, answer.settings!, () => run())
   }
+  registry.withJobSettings = (row, run) => optionalSettings(row, () => run())
 
   // Work settings and tool calls enter here on every harness, including
   // Claude's in-process mount. The token and narrowing checks still run.
@@ -60,9 +65,27 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
     const run = () => call(session, name, args, signal)
     const row = session.scope === 'work' && forThread(session.id)
     if (!row || !/^(files|office|windows|word|sheet|slides|excel|powerpoint)_/.test(name)) return run()
-    return settings(row, run)
+    if (name.startsWith('windows_')) return settings(row, run)
+    return optionalSettings(row, async missing => {
+      if (!missing) return run()
+      try {
+        const result = await run()
+        if (result.isError) result.content.push({ type: 'text', text: missing.message })
+        return result
+      } catch (err) {
+        if (signal.aborted) throw err
+        throw new Error(`${err instanceof Error ? err.message : String(err)} ${missing.message}`)
+      }
+    })
   }
-  return { ...work, async handle(req, by, socket) {
+  return { ...work, close() {
+    service.cleanup.close()
+    work.close()
+  }, async handle(req, by, socket) {
+    if (req.method === 'work.standIn.remove') {
+      await service.remove(req.params.workspaceId, by)
+      return { handled: true, result: { removed: true } }
+    }
     const run = () => handle(req, by, socket)
     if (req.method === 'work.workspace.get') {
       const row = rowOf(req.params.workspaceId)

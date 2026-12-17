@@ -107,7 +107,7 @@ import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
 import { materialLineOf } from '@shared/forward'
 import { builtInSector } from '@shared/work/sectors'
-import { workHomeOf, LINK_PULL_WAIT_MS, OUTSIDE_LINKS, checkLinked, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
+import { workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, OUTSIDE_LINKS, checkLinked, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
 import { briefAllowed, taskChip, notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
@@ -455,7 +455,7 @@ export class CrossHostThreads {
   // owns its brief. Retry the check on mount or the owner's next read, without a timer.
   private readonly awaitingGrant = new Set<string>()
   private ensureStandIn?: (job: { sector: string; sectorOwner?: string }, from: string) => Promise<WorkspaceMeta>
-  private standInLink?: (job: { sector: string; sectorOwner?: string }, from: string, code: ReturnType<typeof sideOf>) => Promise<ReturnType<typeof sideOf> | null>
+  private standInLink?: (job: { sector: string; sectorOwner?: string }, from: string, code: ReturnType<typeof sideOf>, grant?: string) => Promise<ReturnType<typeof sideOf> | null>
   serveStandIns(ensure: NonNullable<CrossHostThreads['ensureStandIn']>, link: NonNullable<CrossHostThreads['standInLink']>): void {
     this.standInLink = link
     this.ensureStandIn = ensure
@@ -903,7 +903,7 @@ export class CrossHostThreads {
         const a = ThreadEventsArgsSchema.parse(args)
         const meta = this.own(caller, a.sessionId)
         // app_read_thread's far route asks the one rule too (A R6-S1): no link now, no words; linked, under the line.
-        const reach = await this.reachOf(caller, meta)
+        const reach = await this.reachOf(caller, meta, ctx.from)
         if (reach === 'state') throw new Error(`refused: thread "${a.sessionId}" ${OUTSIDE_LINKS}; its status is ${meta.status}. Nothing of its words reaches your workspace now.`)
         const rows = this.deps.registry.eventsRange(a.sessionId, a.afterSeq ?? 0, a.limit ?? 200)
         const dirs = (this.deps.attachmentDirs ?? ((m: SessionMeta) => attachmentDirsOf(m)))(meta)
@@ -994,15 +994,15 @@ export class CrossHostThreads {
         }
         const meta = this.own(caller, a.sessionId)
         const rows = await this.tail(meta, !unsettled(meta.status))
-        return this.check(meta, await this.reachOf(caller, meta), rows)
+        return this.check(meta, await this.reachOf(caller, meta, ctx.from), rows)
       }
       case 'thread.wait': {
         const a = ThreadWaitArgsSchema.parse(args)
         const budget = Math.max(0, Math.min(a.deadlineMs, ctx.deadlineAt - Date.now() - 2_000))
         // A kept start still being placed: the wait waits for its placement, then for the thread as any wait does.
-        if (this.startingOf(a.sessionId) && this.ownerOf(a.sessionId) === caller.environmentId) return this.waitPlaced(a.sessionId, budget, caller)
+        if (this.startingOf(a.sessionId) && this.ownerOf(a.sessionId) === caller.environmentId) return this.waitPlaced(a.sessionId, budget, caller, ctx.from)
         this.own(caller, a.sessionId)
-        return this.wait(a.sessionId, budget, caller)
+        return this.wait(a.sessionId, budget, caller, ctx.from)
       }
       case 'thread.interrupt': {
         const a = ThreadInterruptArgsSchema.parse(args)
@@ -1534,6 +1534,7 @@ export class CrossHostThreads {
    * that does not reach this line never started anything.
    */
   private async startWork(caller: CrossHostCaller, args: ThreadStartArgs, work: Extract<ThreadWork, { kind: 'start' }>, id: string | undefined, from: string): Promise<ThreadStartResult> {
+    if (!caller.fenced) throw new Error('refused: only a fenced thread can start a Work thread on another computer.')
     if (!workEnabled(this.deps.store)) throw new Error(WORK_OFF)
     // A code thread of another host starts a Work thread here only in a job its workspace is linked to (docs/agents/workspace-links.md).
     const across = args.link?.kind === 'work' ? args.link : null
@@ -1603,11 +1604,11 @@ export class CrossHostThreads {
     if (link.from.host !== caller.environmentId) throw new Error('the start names another host as its job')
     // This host's rows are a copy of the job host's, which can lag his unlink while this start was on its way: the job
     // host confirms the link before the start (work/scope.ts checkLinked `confirm`, Sol R3-S2).
-    const standIn = link.kind === 'code' && link.standIn
+    const standIn = link.standIn
     let source = link.from
     if (standIn) {
       if (!caller.fenced || caller.workspace?.id !== link.from.workspaceId) throw new Error('refused: invalid Work caller')
-      const checked = await this.standInLink?.(standIn, from, sideOf(facts, code))
+      const checked = await this.standInLink?.(standIn, from, sideOf(facts, code), task?.grant)
       if (!checked) throw new Error(notLinkedWords(code.name, 'the calling job'))
       source = checked
     }
@@ -1621,7 +1622,7 @@ export class CrossHostThreads {
     if (task && link.projectId != null && (!project || project.workspaceId !== code.id)) throw new Error('refused: the selected project is unavailable')
     if (link.projectId && (!project || project.workspaceId !== code.id))
       throw new Error(notItsProjectWords(link.projectId, code.name, this.deps.registry.listProjects().filter((p) => p.workspaceId === code.id)))
-    if (task && (project?.archived || !linksOf(facts).some((row) => row.id === task.grant &&
+    if (task && (project?.archived || !standIn && !linksOf(facts).some((row) => row.id === task.grant &&
         row.workHost === caller.environmentId && row.workWorkspaceId === link.from.workspaceId &&
         row.codeHost === this.deps.environmentId && row.codeWorkspaceId === code.id)))
       throw new Error('refused: the linked target changed')
@@ -1704,6 +1705,7 @@ export class CrossHostThreads {
    * line never started anything.
    */
   private async spawnWork(caller: CrossHostCaller, args: ThreadSpawnArgs, work: ThreadSpawnWork, from: string): Promise<ThreadStartResult> {
+    if (!caller.fenced) throw new Error('refused: only a fenced thread can start a Work thread on another computer.')
     if (!workEnabled(this.deps.store)) throw new Error(WORK_OFF)
     const home = await this.workHome(work, from)
     if (!home) throw new Error(`this host has no Work workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
@@ -2014,8 +2016,14 @@ export class CrossHostThreads {
 
   /** What a far reader's model may have of a thread here, asked at every read and as an open wait's answer leaves:
    *  the one rule (work/scope.ts `reach`), the reader being the peer the call came from and its fence as stamped there. */
-  private reachOf(caller: CrossHostCaller, meta: SessionMeta): Promise<Reach> {
+  private async reachOf(caller: CrossHostCaller, meta: SessionMeta, from: string): Promise<Reach> {
     const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
+    if (caller.standIn && sessionScopeOf(meta) !== 'work') {
+      const code = workspaceOfSession(facts, meta)
+      if (!caller.fenced || !caller.workspace || !code || workspaceKindOf(code) === 'work') return 'state'
+      const source = await this.standInLink?.(caller.standIn, from, sideOf(facts, code))
+      if (!source || (meta.linkFrom && (meta.linkFrom.host !== source.host || meta.linkFrom.workspaceId !== source.workspaceId))) return 'state'
+    }
     // A grant for a job on another host is confirmed with that host first (A R9-S2).
     return reachConfirmed(facts, { host: caller.environmentId, ...(caller.fenced !== undefined ? { fenced: caller.fenced } : {}), ...(caller.workspace ? { workspace: caller.workspace } : {}) }, meta, this.linkPull())
   }
@@ -2079,7 +2087,7 @@ export class CrossHostThreads {
 
   /** A wait on a kept start: until its brief is stored (the thread's own wait takes the rest), or the budget ends, when
    *  it answers placement. A refusal in placement is its answer. */
-  private async waitPlaced(sessionId: string, budgetMs: number, reader: CrossHostCaller): Promise<ThreadWaitResult> {
+  private async waitPlaced(sessionId: string, budgetMs: number, reader: CrossHostCaller, from: string): Promise<ThreadWaitResult> {
     const until = Date.now() + budgetMs
     let kept = this.startingOf(sessionId)
     while (kept && !kept.refused && Date.now() < until) {
@@ -2088,16 +2096,16 @@ export class CrossHostThreads {
     }
     if (kept?.refused) throw new Error(kept.refused)
     if (kept) return { sessionId, status: 'starting', settled: false, reply: '', pending: null, title: kept.args.title ?? '', at: Date.now(), placing: true, ...(kept.doing ? { placingNote: kept.doing } : {}) }
-    return this.wait(sessionId, Math.max(0, until - Date.now()), reader)
+    return this.wait(sessionId, Math.max(0, until - Date.now()), reader, from)
   }
 
-  private async wait(sessionId: string, budgetMs: number, reader: CrossHostCaller): Promise<ThreadWaitResult> {
+  private async wait(sessionId: string, budgetMs: number, reader: CrossHostCaller, from: string): Promise<ThreadWaitResult> {
     const now = this.deps.registry.get(sessionId)
     if (!now) throw new Error(`unknown session: ${sessionId}`)
     // The rows first, in the gate's turn; the reach last, as the answer leaves.
     const answer = async (meta: SessionMeta, settled: boolean): Promise<ThreadWaitResult> => {
       const rows = await this.tail(meta, settled)
-      return this.report(meta, settled, await this.reachOf(reader, meta), rows)
+      return this.report(meta, settled, await this.reachOf(reader, meta, from), rows)
     }
     if (!unsettled(now.status)) return answer(now, true)
     if (budgetMs <= 0) return answer(now, false)

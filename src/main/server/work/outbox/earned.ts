@@ -1,3 +1,4 @@
+import { requireJobHome } from '../../jobAuthority'
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { GrantOffer } from '@shared/contract-work-outbox'
@@ -333,6 +334,7 @@ export class EarnedStore {
   }
 
   add(o: { workspaceId: string; kind: ActKind; key: string; matcher: unknown; label: string; routineId: string | null; from: HeldRef; run: StoredOffer['run'] }): StoredOffer | null {
+    requireJobHome(this.db, o.workspaceId)
     const id = `go_${randomUUID()}`
     const done = this.db
       .prepare(

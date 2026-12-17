@@ -1,3 +1,4 @@
+import { standInHome } from '../../jobAuthority'
 import { hostname } from 'node:os'
 import type { AddonInput, AddonRow } from '@shared/contract-addons'
 import type { LifeosStatus } from '@shared/contract-work-lifeos'
@@ -147,10 +148,17 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
       get: (id) => deps.addons?.get(id) ?? null,
       byName: (scope, name) => deps.addons?.byName(scope, name) ?? null,
       async set(input: AddonInput): Promise<AddonRow> {
+        if (!wanted().some(w => w.scope === input.workspaceId)) throw new Error('LifeOS binding changed')
+        if (deps.addons && standInHome(deps.db, input.workspaceId)) return deps.addons.installJobLifeos(input)
         if (!deps.addonRpc) throw new Error('the add-on registry is not running on this host')
         return ((await deps.addonRpc.handle({ method: 'addons.set', params: { addon: input } }, local)) as { addon: AddonRow }).addon
       },
       async remove(id) {
+        if (deps.addons && standInHome(deps.db, deps.addons.get(id)?.workspaceId)) {
+          deps.addons.removeJobLifeos(id)
+          deps.addonGrants?.onAddonRemoved(id)
+          return
+        }
         await deps.addonRpc?.handle({ method: 'addons.remove', params: { id } }, local)
       },
       role: (id) => deps.addons?.workMarks(id)?.role ?? null,

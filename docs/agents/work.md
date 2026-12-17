@@ -846,7 +846,7 @@ If the job has no row here, the destination makes a Work row with
 under Work. It never pairs the row by folder, name or link. An existing
 independent copy keeps its own settings, links and files.
 
-A registered owner peer can ask the box for the claim, settings or links
+A registered owner peer can ask the box for the location, claim, settings or links
 of one sector over `work.standIn.ensure`. The box checks the claim afresh.
 For a desktop home it asks that computer over `work.standIn.read` on its
 registered link. Only the box can ask a desktop. The home reads its own
@@ -857,8 +857,25 @@ dispatch. Each computer keeps its own LifeOS credentials.
 If a home cannot answer, the box can still confirm the recorded claim and
 the thread can start. A missing job, a removed home or a different owner
 stops a new stand-in. Calls that need the home’s settings or links name
-the unreachable home and grant nothing. The scratch folder holds local
-work. This step moves no job files.
+the unreachable home and grant nothing. Local file and Office tools can
+still use the scratch folder with desktop and Windows VM access off.
+
+Change the job’s add-ons, rules, routines and approvals on its home.
+A stand-in keeps held acts in its own outbox until the owner presses there.
+No switch, grant or earned offer can release them. Only the local LifeOS
+key service can install the stand-in’s LifeOS add-on.
+
+`work/home/cleanup.ts` checks the box’s map at startup and hourly. A
+released or changed home retires the old row. A start also checks for a
+move before it tries the new home. A failed lookup leaves the row alone.
+With no threads left, 30 days of disuse also retire it. The owner’s local
+window can call `work.standIn.remove` with the workspace ID. No thread or
+remote key can call it.
+
+Retirement keeps thread history and asks LifeOS to revoke the key. If
+LifeOS is offline, the key service retries when it reconnects. Docket
+removes an empty scratch folder or moves files into `Work/Recovered`.
+It leaves a folder alone if its path or disk identity changed.
 
 ## The core columns
 

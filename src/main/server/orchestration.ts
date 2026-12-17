@@ -1206,7 +1206,8 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
   const parentNow = registry.get(parent.id) ?? parent
   // `mac` and `needs` are placed once, here: the catalog check and the start read the host it picked.
   const job = sessionScopeOf(parentNow) === 'work' && workHomeOfSession(scopeFactsOf(registry), parentNow)
-  if (job && typeof job !== 'string' && job.sector && crossHost?.placeJob && (!asked.environmentId || asked.environmentId === ANY_HOST_ALIAS)) {
+  if (job && typeof job !== 'string' && job.sector && crossHost?.placeJob &&
+      (asked.environmentId === ANY_HOST_ALIAS || (!asked.environmentId && (job.home || asked.needs?.length)))) {
     try { asked = { ...asked, environmentId: await crossHost.placeJob(job.home, asked.needs), needs: undefined } }
     catch (err) { return `refused: ${err instanceof Error ? err.message : String(err)}` }
   }

@@ -100,6 +100,8 @@ export function storeRpc(deps: StoreRpcDeps) {
   }
 
   async function setAddon(raw: AddonInput, principal: Principal): Promise<{ addon: AddonRow }> {
+    addons.requireHome(raw.workspaceId)
+    if (raw.id) addons.requireHome(addons.get(raw.id)?.workspaceId)
     const problem = addonProblem(raw.spec, raw.name)
     if (problem) throw new Error(`refused: ${problem}`)
     sameHome(raw.id ? addons.get(raw.id) : null, raw.workspaceId, raw.name)
@@ -135,6 +137,7 @@ export function storeRpc(deps: StoreRpcDeps) {
       case 'addons.remove': {
         const row = addons.get(req.params.id)
         if (!row) return { removed: false }
+        addons.requireHome(row.workspaceId)
         if (await forward('addons.remove', { id: row.id }, row.workspaceId)) return { removed: true }
         const removed = addons.remove(row.id)
         if (removed) deps.onAddonRemoved?.(row.id)

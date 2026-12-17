@@ -103,6 +103,10 @@ switch); an add-on's tool rule; the bridge's always-ask list on the Mac.
 
 ## What is held, and what is not
 
+A [stand-in](work.md#running-a-job-elsewhere) always waits for the owner’s
+press on its computer. It cannot turn on automatic approval, take a grant
+or earn a grant offer. The job’s home holds those settings.
+
 | A Work thread's… | What happens | Where |
 |---|---|---|
 | add-on call | runs if he set that tool to Runs, or, with no rule of his, if its server lists it as read-only (neither destructive nor open-world); set to Off it is refused; anything else is held | `work/outbox/catch.ts`, the gate of `AddonHost.call` |

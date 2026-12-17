@@ -1810,7 +1810,10 @@ describe('CrossHostThreads: a far read of a Work thread a code thread started ac
     })
     ;(svc as unknown as { workHome: () => unknown }).workHome = () => ({ chat: false, workspace: { id: 'job', name: 'Purdue', kind: 'work' } })
     const work = { kind: 'start' as const, message: 'Tally the roster.', sector: null, workspaceLinkId: null, workspaceName: 'Purdue', mark: { host: BOX, workspaceId: 'w-site' } }
-    const r = (await svc.handle('thread.start', { caller, args: { ...startArgs, firstMessage: '', work } }, ctx)) as { sessionId: string }
+    const args = { ...startArgs, firstMessage: '', work }
+    await expect(svc.handle('thread.start', { caller, args }, ctx)).rejects.toThrow('only a fenced thread')
+    expect(started).toEqual([])
+    const r = (await svc.handle('thread.start', { caller: { ...caller, fenced: true }, args }, ctx)) as { sessionId: string }
     expect(started[0].opts?.linkFrom).toEqual({ host: BOX, workspaceId: 'w-site', by: 'thread' })
     registry.append(r.sessionId, { type: 'assistant-text', text: 'The roster has 41 players.' } as AgentEvent)
     expect((await events(svc, r.sessionId)).material).toBe(MATERIAL)

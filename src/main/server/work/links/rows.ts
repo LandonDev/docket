@@ -50,6 +50,7 @@ export function allLinks(db: DatabaseSync): WorkspaceLink[] {
  *  start synchronously without loading the Work mount at boot. */
 export const taskAccess = new WeakMap<object, {
   stillLinked(entry: TaskBinding): boolean
+  confirm(entry: TaskBinding): Promise<boolean>
   refused(entry: TaskBinding, reason: string): void
   local(id: string): TaskBinding | undefined
   firstReport(id: string, seq?: number): boolean

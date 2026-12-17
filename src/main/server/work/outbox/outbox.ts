@@ -271,6 +271,7 @@ export class Outbox {
     const payload = def.payload.parse(act.payload)
     const scope = act.sessionId ? this.deps.ctx.scopeOf(act.sessionId) : null
     const words = def.words(payload)
+    const waits = act.waits || this.store.standIn(scope?.workspaceId)
     const row = this.store.insert({
       workspaceId: scope?.workspaceId ?? null,
       sessionId: act.sessionId,
@@ -285,11 +286,11 @@ export class Outbox {
       state: act.state ?? 'held',
       routineRunId: (act.sessionId ? this.deps.routineRunOf(act.sessionId) : null) ?? scope?.routineRunId ?? null,
       // Kept on the row, so a switch turned on later, a request card and the switch's question all read it.
-      ...(act.waits ? { pressOnly: true } : {})
+      ...(waits ? { pressOnly: true } : {})
     })
     this.noteFirst(row.runKey, row.kind, payload)
     act.onRow?.(row)
-    if (act.waits) {
+    if (waits) {
       this.deps.notify?.(itemOfRow(row))
       return { row, released: null, grant: null }
     }
@@ -357,6 +358,7 @@ export class Outbox {
     const fresh = item.createdAt >= Date.now() - EARN_DAYS * 86_400_000
     if (fresh && typeof editedAt === 'number' && editedAt - item.createdAt <= FIRST_SIGHT_SLACK) this.noteFirst(lifeosRunKey(item.ref.table, item.ref.id), item.kind, item.payload)
     const def = this.deps.kinds.get(item.kind)
+    if (this.store.standIn(item.workspaceId)) return void (opts.quiet ? undefined : this.deps.notify?.({ ...item, pressOnly: true }))
     const grant = def && item.state === 'held' ? this.grantFor({ kind: item.kind, payload: item.payload, sessionId: item.sessionId, routineRunId: item.routineRunId, createdAt: item.createdAt }, def) : null
     // His "Approve everything automatically" for its job sends it as his press would, through LifeOS.
     const auto = !!def && !def.neverAuto && item.state === 'held' && this.store.autoOn(item.workspaceId)
@@ -594,6 +596,7 @@ export class Outbox {
    * in one's place, or one that changed. What goes at that press is exactly what he was shown.
    */
   setAuto(workspaceId: string, on: boolean, by: string, shown?: readonly { ref: HeldRef; rev: number }[]): { on: boolean; released: number } {
+    this.store.requireHome(workspaceId)
     let waiting: OutboxItem[] = []
     if (on && !this.store.autoOn(workspaceId)) {
       if (shown === undefined) throw new Error(AUTO_UNSEEN)
@@ -959,6 +962,8 @@ export class Outbox {
     const row = this.store.byRef(from)
     const item = row ? itemOfRow(row) : from.at === 'lifeos' ? await this.readLifeos(from) : null
     if (!item) throw new Error(NO_SUCH_ITEM)
+    this.store.requireHome(item.workspaceId)
+    if (item.sessionId) this.store.requireHome(this.deps.scopeKeyOf(item.sessionId))
     if (item.state === 'discarded' || item.state === 'stale') throw new Error('refused: a grant is made from an item that waits or went, not from one that was dropped')
     const def = this.def(item.kind)
     if (!def.matcher || !def.matches) throw new Error(`refused: ${item.kind} is always held; no grant can be made for it`)
@@ -1020,6 +1025,7 @@ export class Outbox {
   async takeOffer(id: string): Promise<OutboxGrant> {
     const earned = this.deps.earned
     const open = earned?.get(id)
+    this.store.requireHome(open?.workspaceId)
     if (!earned || !open || open.state !== 'open' || !this.offerStands(open)) throw new Error(NO_SUCH_OFFER)
     // The grant first, then the offer marked: a stop between them leaves the offer open, never decided with no grant. Two
     // presses at once make one grant (`grant` answers the one that stands).
@@ -1049,6 +1055,7 @@ export class Outbox {
    * the same routine, and no standing grant fits it.
    */
   offerStands(o: StoredOffer): boolean {
+    if (this.store.standIn(o.workspaceId)) return false
     // Sent by the press that earned it: a retry after a failure, edited or not, is another decision.
     if (o.run.some((r) => { const row = this.store.byRunKey(r.runKey); return row?.state !== 'sent' || row.decidedAt !== r.at })) return false
     const row = this.store.byRef(o.from)
@@ -1095,7 +1102,7 @@ export class Outbox {
   /** A send he pressed may complete a run: the offer is made now, before the press answers. Never in the way of a send. */
   private earnFrom(row: HeldRow): void {
     const earned = this.deps.earned
-    if (!earned || row.state !== 'sent') return
+    if (!earned || row.state !== 'sent' || this.store.standIn(row.workspaceId)) return
     try {
       const made = earn(
         {
@@ -1134,7 +1141,7 @@ export class Outbox {
   grantFor(act: { kind: ActKind; payload: unknown; sessionId: string | null; routineRunId: string | null; createdAt: number }, def: ActKindDef): OutboxGrant | null {
     if (!def.matcher || !def.matches || !act.sessionId || notGrantable(act.payload)) return null
     const scope = this.deps.scopeKeyOf(act.sessionId)
-    if (!scope) return null
+    if (!scope || this.store.standIn(scope)) return null
     const routineId = act.routineRunId ? this.deps.routineOf(act.routineRunId) : null
     if (act.routineRunId && !routineId) return null
     const payload = def.payload.safeParse(act.payload)

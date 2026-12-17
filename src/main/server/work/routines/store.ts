@@ -1,3 +1,4 @@
+import { requireJobHome, standInHome } from '../../jobAuthority'
 import type { DatabaseSync } from 'node:sqlite'
 import { nanoid } from 'nanoid'
 import { RoutineJobOpenSchema, type RoutineEnds, type RoutineJobOpen, type RoutineKind, type RoutineRun, type RoutineRunState } from '@shared/contract-work-routines'
@@ -209,10 +210,11 @@ export class RoutineStore {
 
   /** What may fire: made by him (or created from a proposal), not paused, not ended. */
   active(): Routine[] {
-    return (this.db.prepare(`SELECT * FROM ${ROUTINES_TABLE} WHERE enabled = 1 AND proposed = 0 AND ended = 0`).all() as Row[]).flatMap((r) => routineOf(r) ?? [])
+    return (this.db.prepare(`SELECT * FROM ${ROUTINES_TABLE} WHERE enabled = 1 AND proposed = 0 AND ended = 0`).all() as Row[]).flatMap((r) => standInHome(this.db, String(r.workspace_id)) ? [] : routineOf(r) ?? [])
   }
 
   create(n: NewRoutine, now: number): Routine {
+    requireJobHome(this.db, n.workspaceId)
     const id = nanoid(12)
     this.db
       .prepare(
@@ -247,6 +249,8 @@ export class RoutineStore {
 
   /** A person's edit, or his Create on a proposal: the trigger starts again from now. */
   update(id: string, n: Omit<NewRoutine, 'createdBy' | 'madeIn' | 'resumeSessionId'>): Routine | null {
+    requireJobHome(this.db, n.workspaceId)
+    requireJobHome(this.db, this.get(id)?.workspaceId)
     this.db
       .prepare(
         `UPDATE ${ROUTINES_TABLE} SET workspace_id = ?, project_id = ?, kind = ?, name = ?, prompt = ?, play_id = ?, job = ?, model = ?, reasoning = ?, trigger_spec = ?,
@@ -273,6 +277,7 @@ export class RoutineStore {
   }
 
   setEnabled(id: string, enabled: boolean, nextAt?: number | null): void {
+    requireJobHome(this.db, this.get(id)?.workspaceId)
     if (nextAt === undefined) this.db.prepare(`UPDATE ${ROUTINES_TABLE} SET enabled = ? WHERE id = ?`).run(enabled ? 1 : 0, id)
     else this.db.prepare(`UPDATE ${ROUTINES_TABLE} SET enabled = ?, next_at = ? WHERE id = ?`).run(enabled ? 1 : 0, nextAt, id)
   }

@@ -3960,8 +3960,20 @@ export class SessionRegistry {
     return this.store.listWorkspaces()
   }
 
+  /** Removing a stand-in leaves its thread history behind the Work fence.
+   * A missing workspace is an orphan, never a Work Chat or another job. */
+  retireStandIn(workspaceId: string): void {
+    if (!this.store.listWorkspaces().some(w => w.id === workspaceId && w.kind === 'work' && w.home)) throw new Error('This job is not a stand-in.')
+    this.store.deleteWorkspace(workspaceId)
+    for (const listener of this.workspaceDeleteListeners) listener(workspaceId)
+    this.notifyCatalog('workspaces')
+    this.notifyCatalog('projects')
+  }
+
   /** Removes the workspace, its projects, and their threads (worktrees stay on disk). */
   async deleteWorkspace(workspaceId: string): Promise<void> {
+    if (this.store.listWorkspaces().some(w => w.id === workspaceId && w.home))
+      throw new Error('Remove this job’s stand-in from its own window.')
     for (const s of this.store.sessionsOfWorkspace(workspaceId)) {
       if (!s.parentId) await this.delete(s.id) // one-off chats; roots cascade
     }

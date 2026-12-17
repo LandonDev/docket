@@ -9,10 +9,11 @@ const sectors = [
 ] as const
 const job: z.ZodType<Job> = z.union(sectors)
 const target = { home: z.string().min(1).max(200) }
-export const StandInRequest = z.object({ job, read: z.enum(['claim', 'settings', 'links']) }).strict()
+export const StandInRequest = z.object({ job, read: z.enum(['claim', 'settings', 'links', 'locate']) }).strict()
 export type StandInRequest = z.infer<typeof StandInRequest>
 export const HomeRequests = [
   request('work.standIn.ensure', StandInRequest),
+  request('work.standIn.remove', z.object({ workspaceId: z.string().min(1).max(200) }).strict()),
   request('work.home.list', z.object({}).strict().optional()),
   request('work.home.claim', job),
   request('work.home.release', z.union([sectors[0].extend(target), sectors[1].extend(target)]))
@@ -22,6 +23,7 @@ export const HOME_CAPS = {
   'work.home.list': 'read',
   'work.home.claim': 'admin',
   'work.standIn.ensure': 'admin',
+  'work.standIn.remove': 'local',
   'work.home.release': 'admin'
 } satisfies CapsOf<typeof HomeRequests>
 

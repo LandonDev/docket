@@ -407,11 +407,18 @@ and no other.
 ## Across hosts
 
 A [stand-in](work.md#running-a-job-elsewhere) has no links of its own.
-A thread asks the home for the job’s live links. A far code start from a
+A thread asks the home for the job’s live links. A far code or task start from a
 stand-in carries the sector and custom owner tag. The destination asks the
 box to check the home’s grant against the destination’s own code row before
 it starts the thread. It marks the thread with the home’s workspace.
-An unlink at home therefore stops a new start even if a code copy lags.
+A linked task must match the grant ID and exact code host and workspace.
+A read of a code child asks the home again, including when a wait returns.
+A linked code reader asking a stand-in for a Work tool also needs the
+home’s answer. An unlink stops these reads and new starts even if a code
+copy lags.
+
+Only a thread inside the Work fence can start a Work thread on another
+computer. A marked code thread also needs a live link to that job.
 
 For example, his Work master can run on the box with a copy of baseheroui
 there and one on the Mac.
