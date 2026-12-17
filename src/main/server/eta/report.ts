@@ -10,6 +10,7 @@
  * test read the same thing.
  */
 
+import { drift } from './drift'
 import baseline from './baseline.json'
 import { readJobs, savedResult } from './jobReplay'
 import { accuracy, jobAccuracy, type RunRow, type Finish, type Reading, type Observation } from './accuracy'
@@ -174,8 +175,23 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
 
   // A host from before it kept a record says nothing of it, which is not "none".
   const has = (...tables: string[]): boolean => rows<{ n: number }>(db, `SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${tables.map(() => '?').join(', ')})`, ...tables)[0]?.n === tables.length
-  const jobs = jobAccuracy(readJobs(db, since, now, true).traces.map(savedResult))
-  return { days, own, board, ...(jobs.length ? { jobs, baseline } : {}), ...(scores.length ? { accuracy: scores } : {}), bootsPerDay: span >= 1 ? boots.length / span : null, ...(has('eta_asks', 'eta_restates') ? { restate } : {}), ...(has('eta_percent') ? { percent } : {}) }
+  // Same first plans and event causes as planShares, across wording versions.
+  const plans = has('eta_plans', 'eta_runs', 'eta_asks') ? rows<NonNullable<EtaReport['plans']>[number]>(db, `
+    SELECT family, SUM(plans) AS plans, SUM(staged) AS staged, SUM(asks) AS asks, SUM(answered) AS answered
+    FROM (
+      SELECT p.family, 1 AS plans, p.review_min + p.fix_min + p.land_min > 0 AS staged, 0 AS asks, 0 AS answered
+      FROM eta_plans p JOIN eta_runs r ON r.session_id = p.session_id AND r.started_at = p.run_started
+      WHERE p.at BETWEEN ? AND ? AND p.kind = 'first' AND r.batch = 1 AND r.type = 'implementation'
+      UNION ALL
+      SELECT family, 0, 0, 1, answered_at IS NOT NULL FROM eta_asks
+      WHERE at BETWEEN ? AND ? AND why IN ('findings', 'scope', 'resumed')
+    ) GROUP BY family ORDER BY family`, since, now, since, now) : []
+  const results = readJobs(db, days === 7 ? since - 7 * DAY : since, now, true).traces.map(savedResult)
+  const jobs = jobAccuracy(results.filter(r => r.job.ended_at! >= since))
+  const flags = days === 7 ? drift(results.filter(r => r.source !== 'none').map(({ job, record }) => ({
+    family: job.family, tier: job.tier, ended_at: job.ended_at, first_eta: record.first_eta
+  })), now) : []
+  return { days, own, board, ...(plans.length ? { plans } : {}), ...(flags.length ? { drift: flags } : {}), ...(jobs.length ? { jobs, baseline } : {}), ...(scores.length ? { accuracy: scores } : {}), bootsPerDay: span >= 1 ? boots.length / span : null, ...(has('eta_asks', 'eta_restates') ? { restate } : {}), ...(has('eta_percent') ? { percent } : {}) }
 }
 
 /** Whether the percent's table says which looks were a subagent's (host.ts adds the column): the report is of root threads. */

@@ -415,7 +415,12 @@ export const EtaReportSchema = z.object({
       miss: z.number().nullable(),
       marks: z.array(z.object({ said: z.number().int(), looks: z.number().int(), truth: z.number().nullable(), low: z.number().nullable(), high: z.number().nullable() }))
     })
-    .optional()
+    .optional(),
+  plans: z.array(z.object({
+    family: z.string(), plans: z.number().int(), staged: z.number().int(), asks: z.number().int(), answered: z.number().int()
+  })).optional(),
+  /** First forecast miss in minutes in successive weeks. Jobs counts the newer week. */
+  drift: z.array(z.object({ family: z.string(), tier: z.string(), was: z.number(), now: z.number(), jobs: z.number().int() })).optional()
 })
 export type EtaReport = z.infer<typeof EtaReportSchema>
 
@@ -425,7 +430,7 @@ export type EtaReportResult = { reports: EtaReport[] }
 // The phone generator reads this subset. Jobs and the comparison window
 // belong to desktop Settings. Keep the phone's existing decoder until it
 // displays them too (docs/agents/etas-jobs.md).
-export const EtaReportResultSchema = z.object({ reports: z.array(EtaReportSchema.omit({ jobs: true, baseline: true })) })
+export const EtaReportResultSchema = z.object({ reports: z.array(EtaReportSchema.omit({ jobs: true, baseline: true, drift: true, plans: true })) })
 
 const request = <M extends string, P extends z.ZodType>(method: M, params: P) => z.object({ id: z.string(), method: z.literal(method), params })
 

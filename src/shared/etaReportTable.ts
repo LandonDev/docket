@@ -1,5 +1,5 @@
 import type { EtaAccuracy, EtaJobScore, EtaReport, EtaReportOwn, EtaReportRestate } from './contract-eta'
-import { accuracyName, JOB_MARKS, jobMarks, jobName, minutes, modelWords, PERCENT_LOOKS, times, wording } from './etaReportWords'
+import { accuracyName, driftName, JOB_MARKS, jobMarks, jobName, minutes, modelWords, PERCENT_LOOKS, times, wording } from './etaReportWords'
 
 /**
  * The report of how good the expected times are as a table (docs/agents/
@@ -16,7 +16,7 @@ export type ReportRow = { label: string; cells: ReportCell[] }
 /** Rows that belong together: a model's (its name, the harness whose mark it wears, and a line under the name), or a section's own. */
 export type ReportGroup = { key: string; who?: { name: string; harness: string; note: string }; rows: ReportRow[] }
 export type ReportSection = {
-  key: 'accuracy' | 'turns' | 'tiers' | 'own' | 'board' | 'restate' | 'percent' | 'host'
+  key: 'drift' | 'plans' | 'accuracy' | 'turns' | 'tiers' | 'own' | 'board' | 'restate' | 'percent' | 'host'
   title: string
   groups: ReportGroup[]
   /** said in the rows' place when no window kept anything for the section */
@@ -27,7 +27,7 @@ export type ReportSection = {
 export type ReportTable = { windows: string[]; sections: ReportSection[] }
 
 /** Every part of an `EtaReport` the table reads: a part added to the report is added here with its rows (etaReportTable.test.ts). */
-export const TABLE_READS = ['days', 'jobs', 'baseline', 'accuracy', 'own', 'board', 'bootsPerDay', 'restate', 'percent'] as const satisfies readonly (keyof EtaReport)[]
+export const TABLE_READS = ['days', 'drift', 'plans', 'jobs', 'baseline', 'accuracy', 'own', 'board', 'bootsPerDay', 'restate', 'percent'] as const satisfies readonly (keyof EtaReport)[]
 
 const ofTen = (x: number): string => `${Math.round(x * 10)} in 10`
 const fold = (x: number): string => `${times(x)}×`
@@ -195,6 +195,15 @@ function jobGroups(reports: EtaReport[], detail: boolean): ReportGroup[] {
 export function reportTable(reports: EtaReport[]): ReportTable {
   const windows = reports.map((r) => `${r.days} days`)
   const sections: ReportSection[] = []
+  const flags = reports.find(r => r.days === 7)?.drift
+  if (flags?.length) sections.push({
+    key: 'drift', title: 'First forecast miss doubled', none: '',
+    groups: [{ key: 'drift', rows: flags.map(f => ({
+      label: `${driftName(f)} (${f.jobs} jobs this week)`,
+      cells: [f.was, f.now].map(m => `${m.toFixed(1)} min`)
+    })) }],
+    notes: ['Median miss rose by at least five minutes, with at least five jobs in each week.']
+  })
   // ExpectedTimes pins 'accuracy' above its model disclosure.
   const jobs = jobGroups(reports, false)
   const baseline = reports.find(r => r.baseline?.days === r.days)?.baseline
@@ -224,6 +233,18 @@ export function reportTable(reports: EtaReport[]): ReportTable {
     across(reports.map((r) => r.board ?? undefined), 'In the middle a run took, of what the first time allowed', (b) => (b.ratio !== null ? fold(b.ratio) : null))
   ])
   if (!reports.some(r => r.accuracy?.some(g => g.scope === 'board'))) sections.push({ key: 'board', title: "The board's times", groups: board.length ? [{ key: 'board', rows: board }] : [], none: 'No run with a kept time has finished', notes: [] })
+  const plans = byKey(reports.map(r => r.plans ?? []), p => p.family)
+  if (plans.length) sections.push({
+    key: 'plans', title: 'Staged plans', none: '',
+    groups: plans.map(({ key, per }) => ({
+      key, who: { name: modelWords({ family: key, harness: '' }), harness: '', note: '' },
+      rows: kept([
+        across(per, 'First batch plans with review, fixes or landing', p => p.plans ? `${p.staged} of ${p.plans}` : null),
+        across(per, 'Event prompts answered with minutes', p => p.asks ? `${p.answered} of ${p.asks}` : null)
+      ])
+    })),
+    notes: ['Event prompts follow review findings, new instructions or a return after a long stop.']
+  })
   if (reports.some((r) => r.restate)) sections.push({ key: 'restate', title: 'Minutes kept true', groups: restateGroups(reports), none: 'No build was asked about its minutes, and none restated them', notes: [] })
   if (reports.some((r) => r.percent)) {
     const section = percentSection(reports, windows)

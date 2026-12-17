@@ -135,10 +135,10 @@ export function ExpectedTimesView({ reports }: { reports: EtaReport[] | null }) 
           const table = reportTable(drawn);
           const draw = (sections: ReportSection[]) => (
             <Table>
-              {sections.map((section) => <Section key={section.key} section={section} windows={table.windows} />)}
+              {sections.map((section) => <Section key={section.key} section={section} windows={section.key === "drift" ? ["Prior 7 days", "Last 7 days"] : table.windows} />)}
             </Table>
           );
-          const summary = table.sections.filter((s) => s.key === "accuracy");
+          const summary = table.sections.filter((s) => s.key === "drift" || s.key === "accuracy");
           if (!summary.length) return draw(table.sections);
           const models = table.sections.filter((s) => s.key === "tiers");
           return (
@@ -153,7 +153,7 @@ export function ExpectedTimesView({ reports }: { reports: EtaReport[] | null }) 
                   <CollapsibleContent>{draw(models)}</CollapsibleContent>
                 </Collapsible>
               ) : null}
-              {draw(table.sections.filter((s) => s.key !== "tiers" && s.key !== "accuracy"))}
+              {draw(table.sections.filter((s) => s.key !== "drift" && s.key !== "tiers" && s.key !== "accuracy"))}
             </div>
           );
         }}

@@ -36,6 +36,11 @@ const JOB_NAMES: Record<string, string> = {
 }
 export const JOB_MARKS = { first: 'First', quarter: 'At 25%', half: 'Halfway', threeQuarter: 'At 75%', last: 'Last' } as const
 export const jobMarks = Object.keys(JOB_MARKS) as (keyof typeof JOB_MARKS)[]
+export function driftName({ family, tier }: { family: string; tier: string }): string {
+  const name = FAMILY[family] ?? family
+  return tier ? accuracyName({ scope: 'threads', tier, family: name, finishes: 0, marks: [] }) : name
+}
+
 export function jobName(g: EtaJobScore): string {
   const who: Record<string, string> = { own: 'Thread', master: 'Master', merge: 'Merge' }
   const name = JOB_NAMES[g.scope]
@@ -68,6 +73,14 @@ export function jobWords(g: EtaJobScore): string {
 export function reportWords(r: EtaReport): string[] {
   const span = `the last ${r.days} days`
   const lines: string[] = []
+  for (const flag of r.drift ?? []) {
+    lines.push(`${driftName(flag)} median first forecast miss rose from ${flag.was.toFixed(1)} min last week to ${flag.now.toFixed(1)} min over the last 7 days (${flag.jobs} jobs).`)
+  }
+  for (const p of r.plans ?? []) {
+    const who = FAMILY[p.family] ?? p.family
+    if (p.plans) lines.push(`${who} included review, fixes or landing in ${p.staged} of ${p.plans} first batch plans over ${r.days} days.`)
+    if (p.asks) lines.push(`${who} answered ${p.answered} of ${p.asks} event prompts with minutes over ${r.days} days.`)
+  }
   if (r.jobs?.length) {
     lines.push('Jobs over ' + span, ...r.jobs.filter(jobName).map(jobWords))
     if (r.baseline) {

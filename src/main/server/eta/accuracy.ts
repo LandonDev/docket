@@ -18,7 +18,7 @@ interface Group {
   samples: Map<number, Guess[]>
 }
 
-const median = (values: number[]): number => {
+export const median = (values: number[]): number => {
   values.sort((a, b) => a - b)
   return (values[Math.floor(values.length / 2)] + values[Math.floor((values.length - 1) / 2)]) / 2
 }
