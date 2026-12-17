@@ -57,6 +57,7 @@ export type MacFarPeerMethod = (typeof MAC_FAR_PEER_METHODS)[number]
 export const isMacFarPeerMethod = (m: string): m is MacFarPeerMethod => (MAC_FAR_PEER_METHODS as readonly string[]).includes(m)
 /** Every method a `peer.call` may name: the Mac bridge's, the jobs', the pause's, the far answer's, the threads offer's (contract-crosshost.ts), the devices offer's, the publish offer's, the relay offer's (contract-relay.ts), the move's (contract-session-move.ts), the computer offer's (contract-maccomputer.ts) and the add-on sign-in offer's (contract-addonSignIn.ts). */
 export type MacPeerMethod =
+  | 'work.home.holds'
   | MacMethod
   | MacJobPeerMethod
   | MacPausePeerMethod

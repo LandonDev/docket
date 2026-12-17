@@ -55,15 +55,19 @@ off; nothing new of Work is made. A code create gets `null` from
   Before making a folder for a sector, `createWorkspace` checks LifeOS when
   required, checks local rows and claims the sector at the box. A second
   computer gets the home's name. With the box offline, creation waits for a retry.
-  A lost reply leaves the claim in place. Only that computer can retry.
-  After the reply the host checks the switch, account and local rows again.
-  A job without a sector needs no claim.
-- **Who may claim.** The box accepts `work.home.claim` from its own local
-  window or the registered peer socket of the giver or an active `own`
-  computer. It checks the key and binding on each call. The socket names
-  the home. A remote window of either kind can also make a job on the box.
-  A desktop forwards only its own window's create. No thread, phone, MCP key,
-  given or managed computer can claim. Neither home method takes a relayed lane.
+  If the box needs an update, the window says so. After the reply the host
+  checks the switch, account and local rows again. If creation fails before
+  the row exists, the host tries to return the claim. A lost reply can leave
+  a claim behind. The same computer can retry. A job without a sector needs no claim.
+- **Who may claim.** The box accepts `work.home.claim` and `work.home.release`
+  from its own window or the registered peer socket of the giver or an
+  `own` computer. The box checks the key and binding on each call. The
+  socket names the home for a claim. Neither method takes a relayed lane.
+  A window on his own computer can make a job there, directly or over a
+  lane the box vouches for as the giver's or an `own` computer's. That
+  computer claims the job on its own link. His phone can make a built-in
+  job directly on the box with a client key that can approve. The box
+  claims it for itself. No thread, MCP key, given or managed computer can claim.
   Custom sectors must match both sector and owner. A Work row never joins by
   `linkId`. See [One home for a job](work.md#one-home-for-a-job).
 - **Work Chats.** A Work thread outside every workspace: `workspaceId`

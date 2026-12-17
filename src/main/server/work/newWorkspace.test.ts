@@ -144,6 +144,19 @@ describe('a new Work workspace', () => {
 })
 
 describe('claim before making the folder', () => {
+  it('returns the claim if Work turns off while the box answers', async () => {
+    const pending = work.createWorkspace({ sector: 'ref' }, by)
+    work.settings.set({ enabled: false })
+    await expect(pending).rejects.toThrow('Work is off')
+    expect(await call('work.home.list')).toEqual({ homes: [], copies: [] })
+  })
+
+  it('returns the claim when it cannot make the folder', async () => {
+    store.setSetting('workspace.root', join(root, 'test.db'))
+    await expect(work.createWorkspace({ sector: 'ref' }, by)).rejects.toThrow()
+    expect(await call('work.home.list')).toEqual({ homes: [], copies: [] })
+  })
+
   it('makes one job when the same computer races two creates', async () => {
     const results = await Promise.allSettled(['First', 'Other'].map(name => work.createWorkspace({ name, sector: 'ref' }, by)))
     expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)

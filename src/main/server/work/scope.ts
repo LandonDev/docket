@@ -766,30 +766,29 @@ export const scopePart: ScopePart = (ctx, deps, homes) => {
         if (account && operation && taken.name === name && authorization?.matches(taken.id, operation)) return taken
         throw new WorkRefused(`refused: ${taken.name} already lives on ${homes.name(taken.home ?? deps.environmentId)}.`)
       }
-      let all = deps.registry.listWorkspaces()
-      if (sector) {
-        const retry = existing(all)
-        if (retry) return retry
-        await homes.beforeCreate(sector, account, by)
+      const make = async () => {
         // The switch, account and local rows may all have changed while the box answered.
         if (!ctx.enabled()) throw new WorkRefused(WORK_OFF)
         authorization?.check()
-        all = deps.registry.listWorkspaces()
+        const all = deps.registry.listWorkspaces()
         const concurrent = existing(all)
         if (concurrent) return concurrent
+        const root = workFoldersRoot(deps.store)
+        // The app makes the folder; a name already used here (a workspace's, or Work Chats') gets a number.
+        const used = new Set(all.map((w) => w.path))
+        const base = workFolderName(name) === WORK_CHATS_FOLDER ? `${WORK_CHATS_FOLDER} workspace` : workFolderName(name)
+        let path = join(root, base)
+        for (let n = 2; used.has(path) || existsSync(path); n++) path = join(root, `${base} ${n}`)
+        mkdirSync(path, { recursive: true })
+        const made = await deps.registry.createWorkspace(path, name, { kind: 'work', sector })
+        if (authorization && operation) authorization.save(made.id, operation)
+        // A stored choice, not a default read later: once he turns one off, it stays off.
+        ctx.settings.set(made.id, { mayUseDesktop: knownDesktops(deps).map((desktop) => desktop.id), windowsVm: true })
+        return made
       }
-      const root = workFoldersRoot(deps.store)
-      // The app makes the folder; a name already used here (a workspace's, or Work Chats') gets a number.
-      const used = new Set(all.map((w) => w.path))
-      const base = workFolderName(name) === WORK_CHATS_FOLDER ? `${WORK_CHATS_FOLDER} workspace` : workFolderName(name)
-      let path = join(root, base)
-      for (let n = 2; used.has(path) || existsSync(path); n++) path = join(root, `${base} ${n}`)
-      mkdirSync(path, { recursive: true })
-      const made = await deps.registry.createWorkspace(path, name, { kind: 'work', sector })
-      if (authorization && operation) authorization.save(made.id, operation)
-      // A stored choice, not a default read later: once he turns one off, it stays off.
-      ctx.settings.set(made.id, { mayUseDesktop: knownDesktops(deps).map((desktop) => desktop.id), windowsVm: true })
-      return made
+      if (!sector) return make()
+      const retry = existing(deps.registry.listWorkspaces())
+      return retry ?? homes.withClaim(sector, account, by, make)
     },
     admitSession(params) {
       // The router asks only for a create that names Work or carries a chip; any other passes untouched.

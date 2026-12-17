@@ -287,6 +287,7 @@ export interface WorkToolMount {
 }
 
 export interface Work extends WorkAdmission {
+  holdsJob?(from: string, sector: string): boolean | undefined
   ctx: WorkCtx
   settings: WorkSettingsStore
   /** One Work request: a method that is not Work's comes back unhandled; an unbuilt one throws `NotBuilt`. `socket.signal` aborts when the caller's socket goes; a module's handler and a bridge's tool call both hear it. */
@@ -682,6 +683,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     ctx,
     settings,
     ...admission,
+    holdsJob: (from, sector) => homes.holdsForBox(from, sector),
     async createWorkspace(params, by) {
       const made = await admission.createWorkspace(params, by)
       tell('did not set up a new workspace', (m) => m.workspaceCreated?.(made.id, ctx))
@@ -691,6 +693,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       switch (req.method) {
         case 'work.home.list':
           return handled(await homes.list(principal))
+        case 'work.home.release':
+          return handled(await homes.release(req.params, principal, socket?.peer))
         case 'work.home.claim':
           return handled(homes.receive(req.params, principal, socket?.peer))
         case 'work.get':

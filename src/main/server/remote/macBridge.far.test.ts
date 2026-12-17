@@ -56,6 +56,12 @@ function bridge(self: Target = 'own') {
   return { mb, sent, read, far, reports, settle, nextRequest }
 }
 
+it('keeps the box’s job check out of the Mac bridge if Work cannot answer', async () => {
+  const { mb } = bridge()
+  await expect(mb.handle('work.home.holds', { args: { sector: 'ref' } }, { from: 'env_box', deadlineAt: Date.now() + 5000 }))
+    .rejects.toThrow('not a Mac bridge call')
+})
+
 describe('asks answered from afar, on the computer the ask waits on', () => {
   it('tells the box what waits at each change, the floor marked', async () => {
     const b = bridge()

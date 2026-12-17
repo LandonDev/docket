@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -128,6 +128,13 @@ async function pair(copy?: ReturnType<typeof scan>) {
       console.log('With copied Work rows, both servers read six homes on the box.')
       return
     }
+    const blocked = join(root, 'darwin', 'jobs', 'Work')
+    mkdirSync(join(root, 'darwin', 'jobs'), { recursive: true })
+    writeFileSync(blocked, 'block mkdir')
+    await assert.rejects(create(mac, 'ref'), /ENOTDIR|not a directory/)
+    assert.equal((await list(box)).homes.length, 1)
+    rmSync(blocked)
+    console.log('A failed folder create on the Mac returned its claim to the box.')
     const job = await create(mac, 'ref')
     assert.equal(job.sector, 'ref')
     assert(!job.linkId)
@@ -138,6 +145,15 @@ async function pair(copy?: ReturnType<typeof scan>) {
     assert.deepEqual(await list(mac), map)
     await assert.rejects(create(box, 'ref'), /already lives on Proof Mac/)
     console.log('Both lists agree. The new job belongs to Proof Mac. Proof Box refused the reverse duplicate.')
+    const release = () => rpcAt(box.port, 'work.home.release', { sector: 'ref', home: environmentId })
+    assert.equal(map.homes.find(row => row.sector === 'ref')?.status, undefined)
+    await assert.rejects(release(), /still lives on Proof Mac/)
+    await rpcAt(mac.port, 'workspace.delete', { workspaceId: job.id })
+    assert.equal((await list(box)).homes.find(row => row.sector === 'ref')?.status, 'missing')
+    assert.deepEqual(await release(), { released: true })
+    assert.equal((await list(mac)).homes.length, 1)
+    await create(box, 'ref')
+    console.log('Proof Mac blocked release while it held the job. After deletion the box saw missing, released and reclaimed it.')
   } finally {
     await Promise.all(children.map(async child => {
       if (child.exitCode !== null || child.signalCode) return

@@ -517,7 +517,7 @@ export type MacBridgePush =
       callId: string
       method: MacPeerMethod
       /** A mac.* call names its thread and args; a thread.* call (contract-crosshost.ts) its caller and args; a host.* call (contract-hostdevices.ts) its args; a publish.* call its caller and args; a relay.* call (contract-relay.ts) the box and its args. */
-      params: MacCallParams | CrossHostCallParams | HostDevicesCallParams | PublishCallParams | RelayCallParams | VideoPublishCallParams | VideoDriveCallParams | AddonSignInCallParams
+      params: { args: { sector: string } } | MacCallParams | CrossHostCallParams | HostDevicesCallParams | PublishCallParams | RelayCallParams | VideoPublishCallParams | VideoDriveCallParams | AddonSignInCallParams
       deadlineMs: number
     }
   | { push: 'macBridge.request'; request: MacBridgeRequest }

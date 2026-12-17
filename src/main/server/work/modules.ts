@@ -201,6 +201,9 @@ export interface CallAsk {
 
 /** Who asked: a person at this host, a remote key, or a thread's own call through the bridge. */
 export interface Caller {
+  /** The listener checked the owner key, or the box vouched for a giver or own lane. */
+  ownerPress?: boolean
+  ownerLane?: boolean
   fromThread?: boolean
   via?: string
   kind: 'local' | 'remote' | 'model'

@@ -799,7 +799,25 @@ box who owns the row at boot. It grants no access to LifeOS.
 A window asks `work.home.list` for `{ homes, copies }`. On a desktop this asks
 the box, then checks that desktop's rows. Each second copy names the computer,
 workspace, sector and home. The scan skips code, rows without sectors and
-stand-ins. It moves no files and changes no workspace. Run
+stand-ins. It moves no files and changes no workspace. The box checks the
+key on a direct read. A managed computer sees only its sector. A given
+computer cannot read the map.
+
+The box checks a remote home with a reverse `peer.call` on the registered
+link to that computer. Only the box can ask. The reply says whether the
+computer holds the sector's row or is making it. A home with no row has
+`status: 'missing'`. A retired computer or a lost giver with a revoked key
+has `'removed'`. A computer that cannot answer has `'offline'`. The box
+omits the field when the home holds the job.
+
+On his press, `work.home.release` takes the sector, home and, for a custom
+sector, owner tag. It returns `{ released: true }` only for a missing job
+or a removed home. The box checks again before it drops a claim. It keeps
+the claim if the home cannot answer, a retry renewed the claim during the
+check, or the caller lost access. A failed create uses the same check to
+give back its claim. Release never removes a workspace or folder.
+
+Run
 `bun --preload ./scripts/lib/electron-stub.ts scripts/e2e-work-home.ts` for the
 two-server check. An optional copied catalog path also checks the six box jobs.
 

@@ -14,7 +14,7 @@ export function localJobs(db: DatabaseSync, computer: string, rows: readonly Wor
   })
 }
 
-/** Box only. The primary key decides simultaneous claims. No replace, delete or transfer here. */
+/** Box only. The primary key decides simultaneous claims. A release must still name the claim we checked. */
 export class HomeStore {
   constructor(
     private readonly db: DatabaseSync, box: string, name: string, rows: readonly WorkspaceMeta[],
@@ -23,6 +23,10 @@ export class HomeStore {
     db.exec(`CREATE TABLE IF NOT EXISTS work_job_homes (
       sector TEXT PRIMARY KEY, sector_owner TEXT, home TEXT NOT NULL, name TEXT NOT NULL
     )`)
+    const columns = db.prepare('PRAGMA table_info(work_job_homes)').all()
+    for (const column of ['claim_id', 'peer_key']) {
+      if (!columns.some(c => c.name === column)) db.exec(`ALTER TABLE work_job_homes ADD COLUMN ${column} TEXT`)
+    }
     const { seeds } = claimPass(box, name, this.list(), localJobs(db, box, rows))
     for (const row of seeds) this.insert(row)
   }
@@ -39,10 +43,24 @@ export class HomeStore {
       .run(row.sector, row.sectorOwner ?? null, row.home, row.name)
   }
 
-  claim(row: Home): Claim {
+  stamp(sector: string) {
+    return this.db.prepare('SELECT claim_id AS id, peer_key AS key FROM work_job_homes WHERE sector = ?')
+      .get(sector) as { id: string | null; key: string | null } | undefined
+  }
+
+  release(row: Home, id: string | null): boolean {
+    return this.db.prepare('DELETE FROM work_job_homes WHERE sector = ? AND home = ? AND claim_id IS ?')
+      .run(row.sector, row.home, id).changes === 1
+  }
+
+  claim(row: Home, key?: string): Claim {
     const checked = claim(undefined, row)
     if (!checked.ok) return checked
     this.insert(row)
-    return claim(this.list().find(h => h.sector === row.sector), row)
+    const answer = claim(this.list().find(h => h.sector === row.sector), row)
+    // Even a retry invalidates an outstanding check of the earlier claim.
+    if (answer.ok) this.db.prepare('UPDATE work_job_homes SET claim_id = hex(randomblob(16)), peer_key = ? WHERE sector = ? AND home = ?')
+      .run(key ?? null, row.sector, row.home)
+    return answer
   }
 }

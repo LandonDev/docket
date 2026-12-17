@@ -73,8 +73,8 @@ function open(url: string): Promise<Socket> {
 }
 const local = (): Promise<Socket> => open(`ws://127.0.0.1:${server.port}`)
 /** A key's socket through the fixed port: a ticket, then the upgrade. */
-async function remote(caps: Capability[]): Promise<Socket> {
-  const { token } = await server.remoteAuth.createKey({ name: `key-${caps.join('-')}`, audience: 'client', caps, createdBy: 'local' })
+async function remote(caps: Capability[], client?: 'phone'): Promise<Socket> {
+  const { token } = await server.remoteAuth.createKey({ name: `key-${caps.join('-')}`, audience: 'client', caps, createdBy: 'local', client })
   const ticket = await new Promise<string>((resolve, reject) => {
     const req = httpRequest({ host: '127.0.0.1', port: server.remote!.port, path: '/api/ticket', method: 'POST', headers: { Authorization: `Bearer ${token}` } }, (res) => {
       let text = ''
@@ -141,6 +141,25 @@ describe('Work on a running host, as it ships', () => {
     ).toMatchObject({ ok: false, error: 'forbidden: session.create is outside app-managed roots' })
     expect((await reader.request('work.get')).result).toEqual({ enabled: false })
     reader.ws.close()
+  })
+
+  it('lets his phone make a job on the box, without granting home methods to phones or guests', async () => {
+    const me = await local()
+    const phone = await remote(['approve', 'operate'], 'phone')
+    const guest = await remote(['operate'], 'phone')
+    try {
+      await me.request('work.set', { enabled: true })
+      server.store.setSetting('workspace.root', join(root, 'phone'))
+      const params = { kind: 'work', sector: 'ref' }
+      expect(await guest.request('workspace.create', params)).toMatchObject({ ok: false })
+      const made = await phone.request('workspace.create', params)
+      expect(made).toMatchObject({ ok: true, result: { sector: 'ref' } })
+      expect(await phone.request('work.home.list')).toMatchObject({ ok: false })
+      await me.request('workspace.delete', { workspaceId: (made.result as { id: string }).id })
+      await me.request('work.set', { enabled: false })
+    } finally {
+      for (const sock of [me, phone, guest]) sock.ws.close()
+    }
   })
 
   it('turned on by an admin, tells every socket once; a bridge call still needs the thread\'s own token', async () => {

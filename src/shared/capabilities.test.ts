@@ -277,6 +277,7 @@ describe('METHOD_CAPABILITY', () => {
         // The Work switch on this host (contract-work.ts): a settings write.
         'work.set',
         'work.home.claim',
+        'work.home.release',
         'work.workspace.set',
         // Code-only updates (contract-code.ts): a host hands its packed code only to a link that holds admin,
         // the same key that may deploy it (`host.deploy`).

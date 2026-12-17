@@ -325,7 +325,7 @@ export const WORK_PILLAR_CONTRACTS: Record<PillarId, { requests: readonly z.ZodT
  * crosses.
  */
 // A watch's pushes go to the socket that asked, on the host whose pane it is: never carried.
-export const WORK_CORE_RELAY = { 'work.home.claim': 'never', 'work.home.list': 'never', 'work.reveal': 'screen', 'work.watch': 'never' } as const
+export const WORK_CORE_RELAY = { 'work.home.claim': 'never', 'work.home.release': 'never', 'work.home.list': 'never', 'work.reveal': 'screen', 'work.watch': 'never' } as const
 const relayRows: Record<string, 'screen' | 'never'> = Object.assign({}, WORK_CORE_RELAY, ...Object.values(WORK_PILLAR_CONTRACTS).map((c) => c.relay))
 const remoteMethods = Object.entries(WORK_CAPS as Record<string, MethodCapability>)
   .filter(([, cap]) => cap !== 'local')

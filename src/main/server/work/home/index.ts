@@ -1,8 +1,9 @@
 import type { HostKind } from '@shared/computerKind'
 import type { Principal } from '@shared/capabilities'
-import type { Claim, HomeList, Job } from '@shared/contract-work-home'
+import type { Claim, Home, HomeList, HomeTarget, Job } from '@shared/contract-work-home'
 import { builtInSector } from '@shared/work/ids'
 import type { SectorAccount } from '@shared/work/sectors'
+import { ownerLinkKey } from '../../remote/linkDefaults'
 import type { PeerLink } from '../../remote/peers'
 import type { WorkDeps } from '../ctx'
 import { ownerTag } from '../lifeos/bindings'
@@ -10,9 +11,16 @@ import type { Caller } from '../modules'
 import { sameJob, secondCopies } from './rule'
 import { HomeStore, localJobs } from './store'
 
+type BoxLink = Pick<PeerLink, 'connected' | 'request'> & { id?: string; env: { name: string } }
+
 export interface HomeRoute {
   box: boolean
-  link?(): (Pick<PeerLink, 'connected' | 'request'> & { env: { name: string } }) | null
+  removed?(id: string, key: string | null): boolean
+  holds?(id: string, sector: string): Promise<unknown>
+  ownHost?(): boolean
+  unbound?(key: string): boolean
+  managedSector?(key: string): string | undefined
+  link?(): BoxLink | null
   /** Recheck the live key and, for a peer claim, the computer registered on this socket. */
   kind?(key: string, peer?: string): HostKind | null
   name?(id: string): string | null
@@ -27,6 +35,7 @@ type HomeDeps = Pick<WorkDeps, 'db' | 'environmentId' | 'homeRoute'> & {
 
 export class WorkHomes {
   private readonly map?: HomeStore
+  private readonly creating = new Set<string>()
 
   constructor(private readonly deps: HomeDeps, private readonly here: () => string) {
     if (deps.homeRoute?.box) this.map = new HomeStore(deps.db, deps.environmentId, here(), deps.registry.listWorkspaces(), deps.homeRoute.name)
@@ -47,19 +56,61 @@ export class WorkHomes {
     return link
   }
 
+  private holds(sector: string): boolean {
+    // Count an unfinished create and an unbound custom row as occupied. Neither is safe to release.
+    return this.creating.has(sector) || this.deps.registry.listWorkspaces().some(
+      row => row.kind === 'work' && !row.home && row.sector === sector
+    )
+  }
+
+  holdsForBox(from: string, sector: string): boolean | undefined {
+    if (this.map || this.deps.homeRoute?.ownHost?.() === false || this.deps.homeRoute?.link?.()?.id !== from) return
+    return this.holds(sector)
+  }
+
+  private async status(row: Home, key: string | null): Promise<Home['status']> {
+    if (row.home === this.deps.environmentId) return this.holds(row.sector) ? undefined : 'missing'
+    const route = this.deps.homeRoute
+    if (route?.removed?.(row.home, key)) return 'removed'
+    try {
+      const held = await route?.holds?.(row.home, row.sector)
+      if (held === true) return
+      if (held === false) return 'missing'
+    } catch { /* A lost answer proves nothing about the row. */ }
+    return 'offline'
+  }
+
+  private readSector(by: Principal): string | undefined {
+    if (by.kind === 'local') {
+      if (by.thread !== undefined) throw new Error('refused: read job homes in a window.')
+      return
+    }
+    if (by.audience !== 'client' || by.client === 'phone' || by.via || !this.map)
+      throw new Error('refused: read job homes in a window.')
+    if (this.owns(by.keyId)) return
+    const route = this.deps.homeRoute
+    const sector = route?.kind?.(by.keyId) === 'managed' && route.managedSector?.(by.keyId)
+    if (!sector) throw new Error('refused: read job homes on your own computer.')
+    return sector
+  }
+
   /** A window may read here. A desktop compares its own rows with the box without sending them. */
   async list(by: Principal): Promise<HomeList> {
-    if (by.kind === 'local' ? by.thread !== undefined : by.audience !== 'client' || by.client === 'phone' || by.via || !this.map)
-      throw new Error('refused: read job homes in a window.')
+    const sector = this.readSector(by)
     const { db, registry, environmentId } = this.deps
-    const homes = this.map
-      ? this.map.list()
+    const map = this.map
+    const homes = map
+      ? await Promise.all(map.list().filter(row => !sector || row.sector === sector).map(async row => {
+          const status = await this.status(row, map.stamp(row.sector)?.key ?? null)
+          return status ? { ...row, status } : row
+        }))
       : (await this.link().request<HomeList>('work.home.list', {})).homes
+    if (this.readSector(by) !== sector) throw new Error('Your access changed. Check again.')
     return { homes, copies: secondCopies(homes, localJobs(db, environmentId, registry.listWorkspaces())) }
   }
 
   /** The box receives this over the main process's registered peer link. A window cannot choose a host. */
-  receive(job: Job, by: Principal, peer?: string): Claim {
+  private claimant(by: Principal, peer?: string): string {
     if (!this.map) throw new Error(denied)
     let home = this.deps.environmentId
     if (by.kind === 'local') {
@@ -69,25 +120,82 @@ export class WorkHomes {
         throw new Error(denied)
       home = peer
     }
-    return this.map.claim({ ...job, home, name: this.name(home) })
+    return home
   }
 
-  /** Reached only after LifeOS has checked the account. Never lend this computer's key to a remote caller. */
-  async beforeCreate(sector: string, account: SectorAccount | undefined, by: Caller): Promise<void> {
-    const ownWindow = by.kind === 'local' && !by.fromThread
-    const boxWindow = this.map && by.kind === 'remote' && by.audience === 'client' && by.client !== 'phone' &&
-      !by.via && by.keyId && this.owns(by.keyId)
-    if (!ownWindow && !boxWindow) throw new Error(denied)
+  receive(job: Job, by: Principal, peer?: string): Claim {
+    const home = this.claimant(by, peer)
+    return this.map!.claim({ ...job, home, name: this.name(home) }, by.kind === 'remote' ? by.keyId : undefined)
+  }
+
+  async release(target: HomeTarget, by: Principal, peer?: string): Promise<{ released: true }> {
+    this.claimant(by, peer)
+    const map = this.map!
+    const row = map.list().find(r => r.sector === target.sector)
+    const stamp = map.stamp(target.sector)
+    const changed = 'The job’s home changed. Check again.'
+    if (!row || !stamp || row.home !== target.home || !sameJob(row, target)) throw new Error(changed)
+    const status = await this.status(row, stamp.key)
+    this.claimant(by, peer)
+    if (status === 'offline') throw new Error(`Couldn’t check the job on ${row.name}. Try again when it’s online.`)
+    if (!status) throw new Error(`The job still lives on ${row.name}.`)
+    if (!map.release(row, stamp.id)) throw new Error(changed)
+    return { released: true }
+  }
+
+  private mayCreate(by: Caller, sector: string): boolean {
+    const route = this.deps.homeRoute
+    if (route?.ownHost?.() === false || by.fromThread) return false
+    if (by.kind === 'local') return true
+    if (by.kind !== 'remote' || by.audience !== 'client' || !by.keyId) return false
+    if (by.via) return !this.map && by.client !== 'phone' && !!by.ownerLane && by.via === route?.link?.()?.id
+    if (by.client === 'phone') return !!this.map && builtInSector(sector) && !!by.ownerPress && !!route?.unbound?.(by.keyId)
+    if (this.owns(by.keyId)) return true
+    // A paired window on a desktop has a local key. The box still checks this desktop's own binding.
+    return !this.map && by.client === 'desktop' && !!by.ownerPress && ownerLinkKey(by.caps) && !!route?.unbound?.(by.keyId)
+  }
+
+  async withClaim<T>(sector: string, account: SectorAccount | undefined, by: Caller, make: () => Promise<T>): Promise<T> {
+    if (!this.mayCreate(by, sector)) throw new Error(denied)
     const job: Job = { sector, ...(!builtInSector(sector) && account ? { sectorOwner: ownerTag(account) } : {}) }
     const home = this.deps.environmentId
+    if (this.creating.has(sector)) throw new Error('This job is already being made.')
+    const link = this.map ? null : this.link()
+    this.creating.add(sector)
+    let claimed = false
+    try {
+      await this.claim(job, home, link)
+      claimed = true
+      if (!this.mayCreate(by, sector)) throw new Error(denied)
+      const made = await make()
+      this.creating.delete(sector)
+      return made
+    } catch (err) {
+      this.creating.delete(sector)
+      if (claimed) {
+        try {
+          if (!this.holds(sector)) {
+            const target = { ...job, home }
+            if (this.map) await this.release(target, { kind: 'local' })
+            else await link?.request('work.home.release', target, { timeoutMs: 5000 })
+          }
+        } catch { /* Preserve the create error. The list reports any claim left behind. */ }
+      }
+      throw err
+    }
+  }
+
+  private async claim(job: Job, home: string, link: BoxLink | null): Promise<void> {
     let answer: Claim
-    if (this.map) answer = this.map.claim({ ...job, home, name: this.here() })
+    if (!link) answer = this.map!.claim({ ...job, home, name: this.here() })
     else {
-      const link = this.link()
       try {
         answer = await link.request<Claim>('work.home.claim', job, { timeoutMs: 10_000 })
       } catch (err) {
         if (!link.connected || (err instanceof Error && err.name === 'PeerAnswerLost')) throw offline(link.env.name)
+        if (err instanceof Error && (/unknown method.*work\.home\.claim/i.test(err.message) ||
+          (/bad request:/i.test(err.message) && /work\.home\.claim|no matching discriminator[\s\S]*"method"/i.test(err.message))))
+          throw new Error(`Update ${link.env.name} before making a job.`)
         throw err
       }
     }

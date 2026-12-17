@@ -3,22 +3,27 @@ import { LEGACY_SECTORS } from './work/ids'
 import { request, type CapsOf } from './work/wire'
 
 /** Only the sector travels to the box. The socket, never a parameter, names the computer. */
-const job = z.union([
+const sectors = [
   z.object({ sector: z.enum(LEGACY_SECTORS) }).strict(),
   z.object({ sector: z.string().regex(/^s_[0-9a-f]{24}$/), sectorOwner: z.string().regex(/^[0-9a-f]{64}$/) }).strict()
-])
+] as const
+const job = z.union(sectors)
+const target = { home: z.string().min(1).max(200) }
 export const HomeRequests = [
   request('work.home.list', z.object({}).strict().optional()),
-  request('work.home.claim', job)
+  request('work.home.claim', job),
+  request('work.home.release', z.union([sectors[0].extend(target), sectors[1].extend(target)]))
 ] as const
 
 export const HOME_CAPS = {
   'work.home.list': 'read',
-  'work.home.claim': 'admin'
+  'work.home.claim': 'admin',
+  'work.home.release': 'admin'
 } satisfies CapsOf<typeof HomeRequests>
 
 export type Job = { sector: string; sectorOwner?: string }
-export type Home = Job & { home: string; name: string }
+export type HomeTarget = Job & { home: string }
+export type Home = HomeTarget & { name: string; status?: 'missing' | 'removed' | 'offline' }
 export type Copy = Job & { computer: string; workspaceId: string }
 export type HomeList = { homes: Home[]; copies: (Copy & { home: string })[] }
 export type Claim = { ok: true; row: Home } | { ok: false; error: string }

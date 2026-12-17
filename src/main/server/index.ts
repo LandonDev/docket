@@ -50,7 +50,7 @@ import {
   type Principal
 } from '@shared/capabilities'
 import { loadEnvironmentId } from './remote/environment'
-import { dropOwnBridge, takeOwnBridge } from './remote/linkDefaults'
+import { dropOwnBridge, takeOwnBridge, ownerLinkKey } from './remote/linkDefaults'
 import { handleRemote, type RemoteContext } from './remote/handlers'
 import { buildFacts, hostPlatform } from '../buildInfo'
 import { HOST_NAME_KEY, hostLabel, loadSystemName, onHostLabel, setChosenHostName } from '../hostLabel'
@@ -514,7 +514,12 @@ function requireWorkspacePath(path: string | undefined): string {
 
 /** Who a socket's request is from, as Work's modules read it (work/modules.ts `Caller`). */
 function workCaller(principal: Principal): WorkCaller {
-  return principal.kind === 'local' ? { kind: 'local', caps: LOCAL_CAPS, ...(principal.thread !== undefined ? { fromThread: true } : {}) } : { kind: 'remote', caps: principal.caps, keyId: principal.keyId, client: principal.client, audience: principal.audience, via: principal.via }
+  if (principal.kind === 'local') return { kind: 'local', caps: LOCAL_CAPS, ...(principal.thread !== undefined ? { fromThread: true } : {}) }
+  return {
+    kind: 'remote', caps: principal.caps, keyId: principal.keyId, client: principal.client, audience: principal.audience, via: principal.via,
+    ownerPress: !principal.via && writtenByOwner(userTextByOf(principal)) && !principal.caps.includes('device') && !principal.caps.includes('pending'),
+    ownerLane: !!principal.via && (principal.farCaller === 'giver' || !!(principal.ownLane && principal.provedEnv))
+  }
 }
 
 /** Which rows are Work's, for the gate that keeps code settings off a Work project (workProjectGate.ts). */
@@ -1155,6 +1160,14 @@ export async function startServer(
             if (link) void replyOverLink((method, params) => link.request(method, params), push.callId, { ok: false, error: refused }).catch(() => {})
             return
           }
+        }
+        if (push.push === 'peer.call' && push.method === 'work.home.holds') {
+          const link = peers.get(from)
+          const args = push.params?.args
+          const held = args && typeof args === 'object' && 'sector' in args && typeof args.sector === 'string' ? work?.holdsJob?.(from, args.sector) : undefined
+          if (link) void replyOverLink((method, params) => link.request(method, params), push.callId,
+            held === undefined ? { ok: false, error: 'Cannot check that job.' } : { ok: true, result: held }).catch(() => {})
+          return
         }
         projectLinker.onPeerPush(from, push)
         projectSettings.onPeerPush(from, push)
@@ -4298,7 +4311,20 @@ export async function startServer(
       hostLive: (envId) => deviceBindings.mayRoute(envId),
       homeRoute: {
         box: !!build.headless && !givenHost.current(),
-        link: () => peers.all().find(l => givenHost.current() ? given?.isBox(l.id) : l.build?.headless && l.env.caps.includes('admin') && !l.env.caps.includes('device')) ?? null,
+        ownHost: () => !fenced() && selfKind() !== 'given',
+        unbound: key => !deviceBindings.byKey(key) && remoteAuth.getKey(key)?.revokedAt === null,
+        managedSector: key => deviceBindings.byKey(key)?.managed?.sector,
+        removed: (id, key) => {
+          const binding = deviceBindings.get(id)
+          if (binding) return binding.state === 'retired'
+          return !!key && !peerCalls.online(id) && remoteAuth.getKey(key)?.revokedAt !== null
+        },
+        holds: async (id, sector) => {
+          const kind = kindHere(id)?.kind
+          if (kind !== 'giver' && kind !== 'own') return
+          return peerCalls.call<unknown>(id, 'work.home.holds', { args: { sector } }, 4000)
+        },
+        link: () => peers.all().find(l => givenHost.current() ? given?.isBox(l.id) : l.build?.headless && ownerLinkKey(l.env.caps)) ?? null,
         name: id => id === environmentId ? hostLabel() : hostNameOf(id),
         kind: (key, peer) => {
           if (peer && (peer === environmentId || peerCalls.registrantOf(peer) !== key)) return null
