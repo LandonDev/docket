@@ -1,4 +1,4 @@
-import { useEffect, memo, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { ChevronDown, X } from "../../../chrome/icons";
 import { Tip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
@@ -24,6 +24,8 @@ const Search = picker.surface(
   ),
 );
 
+const maxTabWidth = 240;
+
 function useFit(names: string[], active: number) {
   const rail = useRef<HTMLDivElement>(null);
   const measure = useRef<HTMLDivElement>(null);
@@ -37,7 +39,7 @@ function useFit(names: string[], active: number) {
     const layout = () => {
       // clientWidth rounds up. A fraction of a pixel matters at the last close target.
       const space = Math.floor(parseFloat(getComputedStyle(el).width) || el.clientWidth);
-      const widths = Array.from(text.children, (span) => Math.min(240, Math.ceil(parseFloat(getComputedStyle(span).width) || 0) + 40));
+      const widths = Array.from(text.children, (span) => Math.min(maxTabWidth, Math.ceil(parseFloat(getComputedStyle(span).width) || 0) + 40));
       resize({
         space,
         widths,
@@ -55,7 +57,7 @@ function useFit(names: string[], active: number) {
       window.removeEventListener("resize", layout);
     };
   }, [titles]);
-  const widths = size.widths.length === names.length ? size.widths : names.map(() => 240);
+  const widths = size.widths.length === names.length ? size.widths : names.map(() => maxTabWidth);
   const range = size.phone ? { start: active, end: active + 1 } : fitTabs(widths, first, active, size.space);
   useLayoutEffect(() => {
     if (!size.phone) setFirst(range.start);
@@ -65,10 +67,22 @@ function useFit(names: string[], active: number) {
 
 export function ChatPicker({ ports }: { ports: FramePorts }) {
   const footer = useFooterPorts(ports);
-  return <Strip ports={footer} />;
+  const checkFailure = useRef<() => void>(null);
+  // openThread returns void. Check for a failure on frame commits even when
+  // the route (and therefore the memoized strip) stays unchanged.
+  useLayoutEffect(() => checkFailure.current?.());
+  return <Strip ports={footer} ref={checkFailure} />;
 }
 
-const Strip = memo(function Strip({ ports }: { ports: FooterPorts }) {
+const Strip = memo(function Strip({ ports, ref }: { ports: FooterPorts; ref: Ref<() => void> }) {
+  const pending = useRef<{ from: string; to: string } | null>(null);
+  const keyboard = useRef<string | null>(null);
+  useImperativeHandle(ref, () => () => {
+    if ((pending.current || keyboard.current) && document.querySelector('.one-top ~ [role="alert"]')) {
+      pending.current = null;
+      keyboard.current = null;
+    }
+  }, []);
   const [searching, search] = useState(false);
   const [closed, setClosed] = useState(readClosed);
   const { active, open, all } = useChats(ports, searching);
@@ -81,8 +95,6 @@ const Strip = memo(function Strip({ ports }: { ports: FooterPorts }) {
   const cuts = tabEnds(names);
   const { rail, measure, phone, compact, widths, space, start, end } = useFit(names, index);
   const trigger = useRef<HTMLButtonElement>(null);
-  const pending = useRef<{ from: string; to: string } | null>(null);
-  const keyboard = useRef(false);
   const key = active?.key;
 
   // Only remove an active tab once the frame actually opened its neighbour.
@@ -106,12 +118,13 @@ const Strip = memo(function Strip({ ports }: { ports: FooterPorts }) {
     rail.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true });
   }
   useLayoutEffect(() => {
-    if (keyboard.current) focusCurrent();
+    if (keyboard.current === key) focusCurrent();
+    else keyboard.current = null;
   }, [key, start, closed]);
 
   useEffect(() => {
     function cancel() {
-      keyboard.current = false;
+      keyboard.current = null;
       pending.current = null;
     }
     function keep(e: FocusEvent) {
@@ -124,7 +137,7 @@ const Strip = memo(function Strip({ ports }: { ports: FooterPorts }) {
     function shortcut(e: globalThis.KeyboardEvent) {
       // A modifier during an async switch is not a new selection.
       if (["Shift", "Alt", "Control", "Meta"].includes(e.key)) return;
-      keyboard.current = false;
+      keyboard.current = null;
       if (e.key === "Escape" || e.key === "Tab") pending.current = null;
       if (e.isComposing || e.defaultPrevented || e.altKey || e.shiftKey || !modOrCtrl(e) || e.key.toLowerCase() !== "j") return;
       if (!(e.target instanceof Element && e.target.closest("[data-chat-footer]"))) return;
@@ -132,11 +145,13 @@ const Strip = memo(function Strip({ ports }: { ports: FooterPorts }) {
       search(true);
     }
     window.addEventListener("keydown", shortcut, true);
+    window.addEventListener("blur", cancel);
     window.addEventListener("pointerdown", cancel, true);
     window.addEventListener("focusin", keep, true);
     return () => {
       cancel();
       window.removeEventListener("keydown", shortcut, true);
+      window.removeEventListener("blur", cancel);
       window.removeEventListener("pointerdown", cancel, true);
       window.removeEventListener("focusin", keep, true);
     };
@@ -144,12 +159,13 @@ const Strip = memo(function Strip({ ports }: { ports: FooterPorts }) {
 
   function close(chat: Chat, byKey: boolean) {
     if (!active || tabs.length < 2 || !tabs.includes(chat)) return;
-    keyboard.current = byKey && !searching;
     if (chat !== active) {
+      keyboard.current = byKey && !searching ? active.key : null;
       setClosed((old) => new Set(old).add(chat.key));
       return;
     }
     const next = tabs[index + 1] ?? tabs[index - 1]!;
+    keyboard.current = byKey && !searching ? next.key : null;
     pending.current = { from: chat.key, to: next.key };
     ports.openThread(next.ref);
   }
@@ -164,7 +180,7 @@ const Strip = memo(function Strip({ ports }: { ports: FooterPorts }) {
       e.preventDefault();
       pending.current = null;
       const tab = tabs[(next + tabs.length) % tabs.length]!;
-      keyboard.current = true;
+      keyboard.current = tab.key;
       if (tab === active) focusCurrent();
       else ports.openThread(tab.ref);
     }
@@ -206,12 +222,16 @@ const Strip = memo(function Strip({ ports }: { ports: FooterPorts }) {
                   onClick={(e) => {
                     if (phone) search(true);
                     else if (chat !== active) {
-                      keyboard.current = e.detail === 0;
+                      keyboard.current = e.detail === 0 ? chat.key : null;
                       ports.openThread(chat.ref);
                     }
                   }}
                 >
-                  <TabName name={chat.title} keep={cuts[i] ?? lastWord(chat.title)} titleRef={() => {}} />
+                  {widths[i] === maxTabWidth ? (
+                    <TabName name={chat.title} keep={cuts[i] ?? lastWord(chat.title)} titleRef={() => {}} />
+                  ) : (
+                    <span className="truncate">{chat.title}</span>
+                  )}
                 </ItemButton>
               </Tip>
               {!phone && tabs.length > 1 && (

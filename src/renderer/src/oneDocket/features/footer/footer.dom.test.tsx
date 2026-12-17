@@ -53,7 +53,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function setup(count: number, draft = false) {
+async function setup(count: number, draft = false, names: string[] = []) {
   const repo = { id: "repo", name: "Source", path: "/src", git: true, createdAt: 1 };
   const p = {
     id: "alpha",
@@ -81,7 +81,7 @@ async function setup(count: number, draft = false) {
     parentId: null,
   });
   const sessions = [
-    ...Array.from({ length: count }, (_, i) => row("s" + i, "Title " + i)),
+    ...Array.from({ length: count }, (_, i) => row("s" + i, names[i] ?? "Title " + i)),
     { ...row("child", "Needle in a child"), parentId: "s0", status: "running" },
     { ...row("secret", "Archived"), archived: true },
     { ...row("global", "Global"), projectId: null, cwd: "~" },
@@ -156,6 +156,28 @@ it("uses the live slots, cycles nine chats and holds focus through a late compos
   await waitFor(() => expect(selected()).toBe(button("Chat Title 2")));
   expect(document.activeElement).toBe(selected());
   expect(titles()).toHaveLength(8);
+});
+
+it("keeps the whole short name after End even when nine tabs share prefixes", async () => {
+  await setup(9, false, ["Review the tables", "Release checklist", "A", "B", "C", "D", "E", "F", "Revisit layout"]);
+  fireEvent.keyDown(selected(), { key: "End" });
+  await waitFor(() => expect(selected()).toBe(button("Chat Revisit layout")));
+  expect(selected().querySelector("[data-middle-cut]")).toBeNull();
+  expect(selected().textContent).toBe("Revisit layout");
+});
+
+it("releases keyboard focus on window blur so an external open can focus the composer", async () => {
+  const { tabs } = await setup(3);
+  fireEvent.keyDown(selected(), { key: "End" });
+  await waitFor(() => expect(document.activeElement).toBe(button("Chat Title 2")));
+  fireEvent.blur(window);
+  const composer = document.createElement("textarea");
+  composer.dataset.composerInput = "";
+  document.body.append(composer);
+  composer.focus();
+  await act(async () => workspace.setActiveTabId(tabs[1]!.id));
+  expect(document.activeElement).toBe(composer);
+  composer.remove();
 });
 
 it("tabs straight to the selection and accepts Mac Delete while switching asynchronously", async () => {
@@ -237,10 +259,15 @@ it("opens a scoped search from the focused footer only and filters children, emp
 });
 
 it("keeps the current tab when a neighbour fails to open", async () => {
-  await setup(3);
-  vi.spyOn(registry, "statusOf").mockReturnValue(IDLE_STATUS);
+  const { tabs } = await setup(3);
+  const status = vi.spyOn(registry, "statusOf").mockReturnValue(IDLE_STATUS);
   fireEvent.keyDown(selected(), { key: "Delete" });
   expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(titles()).toHaveLength(3);
+  expect(readClosed().size).toBe(0);
+  status.mockReturnValue(online);
+  await act(async () => workspace.setActiveTabId(tabs[1]!.id));
+  expect(selected()).toBe(button("Chat Title 1"));
   expect(titles()).toHaveLength(3);
   expect(readClosed().size).toBe(0);
 });
