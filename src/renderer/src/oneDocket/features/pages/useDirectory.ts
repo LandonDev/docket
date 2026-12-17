@@ -11,7 +11,7 @@ import { rightPanel, usePanelRoom, usePanelReach, useShownThread } from "../../.
 import { useProject, visitWorkspace } from "../../../stores/project";
 import { shell } from "../../../stores/shell";
 import { allowedPage, hostOf } from "../../navigation/native";
-import { consumeCoveredCommand } from "../../switch/cover";
+import { consumeCoveredCommand } from "../../../lib/paneCover";
 import { refKey, record } from "../../navigation/routes";
 import type { FramePorts, Store } from "../../ports";
 import { changes, directory, jobPages, workspaceChats, type Group, type Item } from "./directory";

@@ -6584,7 +6584,8 @@ add"). It wears Work's theme and follows it.
 
 ## One Docket
 
-The switch starts off. In One Docket the frame owns the title bar and
+Settings hides the switch during the rebuild. The classic layout runs on every launch.
+In One Docket the frame owns the title bar and
 the only space for the Mac window controls. Native pages keep Back and
 Sidebar. Above the pane, a wait longer than 300 ms or a failed open uses
 one 32px line over the content. It moves no rows.

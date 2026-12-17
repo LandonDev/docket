@@ -1,4 +1,3 @@
-import { enabled as oneDocketEnabled } from "../../oneDocket/switch";
 import type { ServerPush } from "@server/shared/contract";
 import type { EventsPage, WireProfile } from "@server/shared/wire";
 import { openStamps } from "../openStamps";
@@ -91,6 +90,7 @@ export class EnvLink implements Link {
   constructor(
     readonly environmentId: string,
     private readonly defaultProfile: WireProfile,
+    private readonly quietAway = false,
   ) {}
 
   get connected(): boolean {
@@ -145,7 +145,7 @@ export class EnvLink implements Link {
     if (!session || session.state !== "open") return Promise.reject(new ConnectionLostError("not connected"));
     if ((method === "session.create" || method === "session.send" || method === "queue.add") &&
       params && typeof params === "object" && session.hello?.features?.includes("away.history")) {
-      const quietAway = oneDocketEnabled();
+      const { quietAway } = this;
       if (quietAway || method !== "session.create") params = { ...params, quietAway };
     }
     return session

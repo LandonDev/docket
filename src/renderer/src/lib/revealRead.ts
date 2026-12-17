@@ -1,4 +1,4 @@
-import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
+import { frameCovered, onCoverChange } from "./paneCover";
 
 /** Covers the five-second prepare round trip and the three-second saver check. */
 export const REVEAL_READ_LIMIT_MS = 10_000;

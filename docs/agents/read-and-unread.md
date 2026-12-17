@@ -120,6 +120,8 @@
 
 ## One Docket
 
+This describes the 1.0.524 pilot. The [current app](one-docket.md) always opens the classic layout.
+
 The enabled frame follows the same roots, children and master rules. Both
 the local map and the host follow the visible, attended pane. A preview,
 a covered pane, an inactive window and a hidden document leave the mark

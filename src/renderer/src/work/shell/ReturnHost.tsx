@@ -51,7 +51,7 @@ export function ReturnHost() {
       else if (!workspace) return;
       else {
         boot.current = null;
-        const spot = workspace.kind === "work" ? returnOf(workspace.id, workspace) : {};
+        const spot = workspace.kind === "work" ? returnOf(workspace.id) : {};
         if (spot.view) {
           // The view's chunk and its LifeOS session start side by side, before the view mounts.
           const def = (WORK_VIEWS as Record<string, WorkViewDef | undefined>)[spot.view];

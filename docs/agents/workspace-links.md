@@ -89,7 +89,7 @@ nothing was started. Retry when it is back."
 
 ### One Docket task handoffs
 
-Only an enabled caller should pass `linkedTask` to `app_start_thread`. The layout switch lives on the device.
+Only an enabled caller should pass `linkedTask` to `app_start_thread`. The [classic layout](one-docket.md) makes no such request.
 The host takes the explicit opt-in on the call and checks access itself. Without that field the tool keeps its
 usual behavior. Opening a task or picking a repository sends nothing. The person's own draft still uses
 `CodeThreadDialog`, `workStartPort` and `fromJob`. A failed master start never opens that draft.

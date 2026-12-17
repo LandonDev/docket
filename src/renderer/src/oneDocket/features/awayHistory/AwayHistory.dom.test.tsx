@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 import type { EnvLink } from "../../../lib/connection/link";
 import { registry } from "../../../lib/connection/registry";
-import { frameCovered } from "../../switch/cover";
+import { frameCovered } from "../../../lib/paneCover";
 import type { FramePorts } from "../../ports";
 import entry from "./entry";
 

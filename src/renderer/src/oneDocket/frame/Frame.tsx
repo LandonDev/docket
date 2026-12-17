@@ -1,4 +1,4 @@
-import { coverFrame } from "../switch/cover";
+import { coverFrame } from "../../lib/paneCover";
 import { useRailRecents } from "../../stores/project";
 import { normalizeProjectPath } from "../../lib/recents";
 import { shell } from "../../stores/shell";

@@ -1,10 +1,17 @@
 import { useSyncExternalStore } from "react";
-import type { FramePorts } from "../../ports";
-import type { CatalogSnapshot } from "../catalog/types";
+import type { ViewPlace } from "../placeVisits";
+import type { NativeTarget, SearchCatalog } from "./scope";
+
+export interface SearchFrame {
+  catalog: { getSnapshot(): unknown; subscribe(notify: () => void): () => void } | null;
+  openThread(ref: { sessionId: string; host: string }, anchor?: number): void;
+  navigate(route: { version: 1; kind: "workspace"; target: NativeTarget } |
+    { version: 1; kind: "page"; target: NativeTarget; page: Omit<ViewPlace, "workspaceId"> }): void;
+}
 
 // SearchView lives beside the frame. Share its existing catalog, never connect a second one.
 // Only catalog changes should restart a search, not every frame render or activity push.
-let frame: FramePorts | null = null;
+let frame: SearchFrame | null = null;
 let unsubscribe: (() => void) | undefined;
 const listeners = new Set<() => void>();
 const subscribe = (notify: () => void) => {
@@ -13,13 +20,13 @@ const subscribe = (notify: () => void) => {
     listeners.delete(notify);
   };
 };
-const read = () => frame?.catalog?.getSnapshot() as CatalogSnapshot | undefined;
+const read = () => frame?.catalog?.getSnapshot() as SearchCatalog | undefined;
 export function useSearchCatalog() {
   return useSyncExternalStore(subscribe, read, read);
 }
 export const searchFrame = () => frame;
 
-export function publishSearchFrame(next: FramePorts | null) {
+export function publishSearchFrame(next: SearchFrame | null) {
   const previous = frame?.catalog;
   frame = next;
   if (previous === next?.catalog) return;
@@ -45,7 +52,7 @@ export function projectPickerHost(requested: string | undefined, active: string,
 }
 
 export function unavailable(message = "This result is no longer available. Search again.") {
-  void import("../../../components/ui/toaster")
+  void import("../../components/ui/toaster")
     .then((m) => m.loadToast())
     .then((toast) => toast.error(message));
 }

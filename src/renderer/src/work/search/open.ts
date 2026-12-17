@@ -1,7 +1,7 @@
 import { DESK } from "./desktops";
-import { searchFrame } from "../../oneDocket/features/search/bridge";
-import { currentCopy } from "../../oneDocket/switch/paneOwnership";
-import { permitted } from "../../oneDocket/features/search/scope";
+import { searchFrame } from "../../lib/search/bridge";
+import { currentCopy } from "../../lib/search/currentCopy";
+import { permitted } from "../../lib/search/scope";
 import { registry } from "../../lib/connection";
 import { workSwitch } from "../../lib/workSwitch";
 import type { CanvasSource, ContextChip } from "@shared/work";

@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { registerManager } from "../../oneDocket/features/settings/launcher";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectModalShape } from "../../chrome/modalShape.testkit";
@@ -138,28 +137,15 @@ describe("General", () => {
   it("lays its sections out in order, with no About: the version is Updates'", async () => {
     page();
     await flush();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Window", "Transcript", "Composer", "Sounds and power", "Inbox"]);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Transcript", "Composer", "Sounds and power", "Inbox"]);
     expect(screen.queryByText("Release notes")).toBeNull();
   });
 
-  it("switches the window layout both ways on this device", async () => {
+  it("does not offer the layout switch or workspace manager", async () => {
     page();
     await flush();
-    const toggle = screen.getByRole("switch", { name: "One Docket" });
-    let release!: () => void;
-    act(() => { release = registerManager(<div>Workspace panel</div>); });
+    expect(screen.queryByRole("switch", { name: "One Docket" })).toBeNull();
     expect(screen.queryByText("Manage workspaces")).toBeNull();
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(toggle);
-    expect(localStorage.getItem("docket.oneDocket.enabled.v1")).toBe("true");
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Manage workspaces" }));
-    expect(screen.getByText('Workspace panel')).toBeTruthy();
-    act(release);
-    expect(screen.queryByText("Workspace panel")).toBeNull();
-    expect(screen.queryByText("Manage workspaces")).toBeNull();
-    fireEvent.click(toggle);
-    expect(localStorage.getItem("docket.oneDocket.enabled.v1")).toBe("false");
   });
 
   it("writes each row kept in this window to its own key at once, with no save mark", async () => {
@@ -300,7 +286,7 @@ describe("General", () => {
       const sets = asMac({ on: true });
       page();
       await flush();
-      expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Window", "Transcript", "Composer", "Sounds and power", "Menu bar", "Inbox"]);
+      expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Transcript", "Composer", "Sounds and power", "Menu bar", "Inbox"]);
       const toggle = screen.getByRole("switch", { name: "Show masters in the menu bar" });
       expect(toggle.getAttribute("aria-checked")).toBe("true");
       fireEvent.click(toggle);

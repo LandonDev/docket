@@ -1,12 +1,11 @@
-import { registry } from "../../../lib/connection";
-import type { AppSearchHit } from "../../../lib/appSearch";
-import type { OpenFileFn } from "../../../lib/search";
-import { sessionStore } from "../../../lib/tcserver/store";
-import { workspaceStore } from "../../../lib/tcserver/workspaces";
-import { choose, stillChosen, workEnterPort, workSwitch } from "../../../lib/workSwitch";
-import { tellOpened } from "../../../work/search/hosts";
-import { currentCopy } from "../../switch/paneOwnership";
-import { id, record } from "../../navigation/routes";
+import { registry } from "../connection";
+import type { AppSearchHit } from "../appSearch";
+import type { OpenFileFn } from "../search";
+import { sessionStore } from "../tcserver/store";
+import { workspaceStore } from "../tcserver/workspaces";
+import { choose, stillChosen, workEnterPort, workSwitch } from "../workSwitch";
+import { tellOpened } from "../../work/search/hosts";
+import { currentCopy } from "./currentCopy";
 import { searchFrame, unavailable } from "./bridge";
 import { permitted, type ProjectResult, type WorkResult } from "./scope";
 
@@ -55,7 +54,7 @@ export function openResult(
       if (open.to === "file") {
         // Load Files only on a press. A later choice must win over a slow chunk.
         const mine = choose();
-        void import("../../../work/files/openFrom").then(({ openInFiles }) => {
+        void import("../../work/files/openFrom").then(({ openInFiles }) => {
           if (!stillChosen(mine, null, "")) return;
           const enter = workEnterPort.get();
           if (!enter || !currentCopy(job, workspaceStore.getSnapshot()) || !permitted(registry.statusOf(env), true)) return unavailable();
@@ -72,10 +71,11 @@ export function openResult(
         }, () => unavailable());
         return;
       }
-      if (!job.sector || open.to !== "view" || !record(open.with)) return unavailable();
+      if (!job.sector || open.to !== "view" || !open.with || typeof open.with !== "object" || Array.isArray(open.with)) return unavailable();
       const key = open.view === "tasks" ? "task" : open.view === "mail" ? "mail" : open.view === "projects" ? "project" : null;
-      if (!key || !id(open.with[key])) return unavailable();
-      ports.navigate({ version: 1, kind: "page", target: { host, workspaceId: job.id }, page: { view: open.view, [key]: open.with[key] } });
+      const item = key && (open.with as Record<string, unknown>)[key];
+      if (!key || typeof item !== "string" || !item.trim() || item.length > 512) return unavailable();
+      ports.navigate({ version: 1, kind: "page", target: { host, workspaceId: job.id }, page: { view: open.view, [key]: item } });
       tellOpened(env, hit);
     }
   }

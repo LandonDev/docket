@@ -1,4 +1,4 @@
-import { editorTabKey, type EditorPane, type FilePaneTab } from "../../../lib/layout";
+import { editorTabKey, type EditorPane, type FilePaneTab } from "../layout";
 
 // The normal tab key is path-only. Reuse the answering computer's copy,
 // even when another pane earlier in the layout holds the same path.

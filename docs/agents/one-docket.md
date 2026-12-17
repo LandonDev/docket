@@ -1,8 +1,24 @@
 # One Docket on desktop
 
-In Settings → General → Window, turn on **One Docket**. Turn it off there to return to the previous layout. Only the string `true` at `docket.oneDocket.enabled.v1` in this profile opts in. Missing, unreadable or malformed storage leaves the switch off. An import or render failure offers **Use previous layout**. If saving fails, the window can still turn the frame off.
+Every launch opens the classic app. Settings hides the switch and the
+workspace manager. The app ignores a saved opt-in and leaves it intact.
 
-## Trial and rollback
+Under `src/renderer/src`, `root/choice.ts` returns false until launch can
+choose between two roots. Keep the old root (`App.tsx`) independent of
+`oneDocket/`. Only `main.tsx` and `root/choice.ts` may reach that folder
+or name the preference outside it. Run `lib/oneDocketFence.test.ts` to
+check imports and the old root's static dependencies.
+
+Search helpers live in `lib/search/`. The classic app keeps its own search
+filters and Work picker. `lib/paneCover.ts` tells read tracking and commands
+when another view covers the pane. `lib/awayRows.ts` holds row filters.
+The classic app shows Away decisions inline and leaves `EnvLink`'s
+`quietAway` option off.
+
+## 1.0.524 trial and rollback
+
+The rest of this page records the retired pilot. These steps apply only to
+1.0.524. [Pilot notes](one-docket-pilot.md) describe the original checks.
 
 Keep the trial off by default on new and existing profiles. Turning it on
 loads the frame and reads the current lists. Only **Manage workspaces →

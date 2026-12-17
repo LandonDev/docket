@@ -1,5 +1,7 @@
 # Unify pilot on Mac and box
 
+This describes the 1.0.524 pilot. The [current app](one-docket.md) always opens the classic layout.
+
 Keep One Docket off by default. In a test profile, use Settings → General → Window → One Docket. The same switch restores the previous layout. See [the frame](one-docket.md) and [linked tasks](workspace-links.md#one-docket-task-handoffs).
 
 ## Regression checks

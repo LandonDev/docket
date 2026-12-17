@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { newEditorPane, newFileTab } from "../../../lib/layout";
-import { navigationForFile } from "../../../lib/search";
+import { newEditorPane, newFileTab } from "../layout";
+import { navigationForFile } from "../search";
 import { searchFileTab } from "./file";
 
 it("splits once for another computer and reuses the matching tab for the next search", () => {

@@ -1,5 +1,3 @@
-import { currentCopy, editorVisit, localEditor, threadWorkspace } from "../oneDocket/switch/paneOwnership";
-import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import { createStore } from "zustand/vanilla";
 import {
   beginStep,
@@ -43,8 +41,7 @@ export function placeNow(): Place | null {
   // A way in that names Docs turns into Files at once (work/shell/WorkViewPage.tsx): Files is the place.
   if (view) {
     if (view.view === "docs") return null;
-    const owner = oneDocketEnabled() && job && job.id === view.workspaceId ? { environmentId: job.environmentId, sector: job.sector ?? null } : {};
-    return { kind: "view", view: viewPlace(view), ...owner };
+    return { kind: "view", view: viewPlace(view) };
   }
   const { activeTabId } = workspaceTabsStore.getState();
   if (activeTabId) return { kind: "tab", tabId: activeTabId };
@@ -55,7 +52,6 @@ function emptyJob(place: Extract<Place, { kind: "workspace" }>) {
   const catalog = workspaceStore.getSnapshot();
   const { workspaces } = catalog;
   const job = workspaces.find(w => w.kind === "work" && w.id === place.workspaceId && w.environmentId === place.environmentId);
-  if (job && oneDocketEnabled()) return currentCopy(job, catalog);
   return job && workspaceByPath(workspaces, job.path) === job ? job : undefined;
 }
 
@@ -64,7 +60,7 @@ function viewWorkspace(place: Extract<Place, { kind: "view" }>) {
   const job = catalog.workspaces.find(entry => entry.id === place.view.workspaceId &&
     (place.environmentId === undefined || entry.environmentId === place.environmentId) &&
     (place.sector === undefined || (entry.sector ?? null) === place.sector));
-  return job && oneDocketEnabled() ? currentCopy(job, catalog) : job;
+  return job;
 }
 
 /** Whether an entry is gone for good: its tab closed, its workspace removed. */
@@ -80,15 +76,6 @@ function placeKept(place: Place): boolean {
 
 /** Whether a step may land on an entry now: kept, and for Work's places, Work on. */
 export function placeAlive(place: Place): boolean {
-  if (place.kind === "tab" && oneDocketEnabled()) {
-    const tab = workspaceTabsStore.getState().tabs.find(t => t.id === place.tabId);
-    if (!tab) return false;
-    const catalog = workspaceStore.getSnapshot();
-    const session = sessionStore.get(tab.focusedId);
-    if (session) return threadWorkspace(session, catalog) !== null;
-    const visit = editorVisit(tab, catalog);
-    return visit !== null && (!visit?.id || catalog.workspaces.some(w => currentCopy(w, catalog) && localEditor(tab, w, catalog)));
-  }
   if (place.kind === "workspace") return workSwitch.hosts().has(place.environmentId) && !!emptyJob(place);
   return placeKept(place) && (place.kind === "tab" || workSwitch.anyOn());
 }
@@ -98,21 +85,6 @@ const set = (next: PlaceVisits): void => {
 };
 // The first paint's buttons read whether there is somewhere to go (stores/placeSteps.ts).
 placeVisitsStore.subscribe((next) => placeStepsStore.setState({ canBack: canStep(next, "back"), canForward: canStep(next, "forward") }));
-
-/** A new sheet is a selection inside the current Tasks visit. Keep
- * Back pointing to that sheet without adding another step. */
-export function selectTaskVisit(workspaceId: string, task: string | undefined) {
-  const visits = placeVisitsStore.getState();
-  const here = visits.entries[visits.cursor];
-  if (visits.restoring || here?.kind !== "view" || here.view.view !== "tasks" ||
-      here.view.workspaceId !== workspaceId || here.view.task === task || !viewWorkspace(here)) return;
-  const entries = visits.entries.slice();
-  const view = { ...here.view };
-  if (task) view.task = task;
-  else delete view.task;
-  entries[visits.cursor] = { ...here, view };
-  set({ ...visits, entries });
-}
 
 let tokens = 0;
 
@@ -176,9 +148,6 @@ export function restorePlace(place: Place, activateTab: (tabId: string) => void)
       const session = tab ? sessionStore.get(tab.focusedId) : undefined;
       const at = session ? project.placeOfSession(session) : null;
       changePlace(at === null ? null : placeKind(at, catalog), land(() => {
-        // A tab activation follows its exact copy. Do not report success
-        // for a thread the native path reader cannot currently show.
-        if (session && oneDocketEnabled() && threadWorkspace(session, workspaceStore.getSnapshot()) === null) return false;
         activateTab(place.tabId);
       }));
       return;

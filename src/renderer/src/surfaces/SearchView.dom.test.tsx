@@ -60,7 +60,7 @@ vi.mock("../lib/tcserver/store", async () => {
   };
 });
 vi.mock("../work/shell/lifeosLive", () => ({ useLiveDown: () => ({}), savedOfState: () => null }));
-vi.mock("../oneDocket/switch/paneOwnership", () => ({ currentCopy: (w: unknown) => w }));
+vi.mock("../lib/search/currentCopy", () => ({ currentCopy: (w: unknown) => w }));
 vi.mock("../lib/tcserver/workspaces", () => ({ workspaceStore: { getSnapshot: () => ({ workspaces: h.workspaces }) }, useWorkspaces: () => h.workspaces, useWorkspaceIcon: () => undefined }));
 // The rail's name for a workspace's folder (workspaceNameAt, proven in workspaces.test.ts): its own name here.
 vi.mock("../hooks/useWorkspaceNameAt", () => ({
@@ -93,7 +93,7 @@ vi.mock("../chrome/WindowControls", () => ({ WindowControls: () => <span /> }));
 vi.mock("../chrome/FileTypeIcon", () => ({ FileTypeIcon: () => <span data-icon="file" /> }));
 vi.mock("../chrome/HarnessIcon", () => ({ HarnessIcon: () => <span data-icon="harness" /> }));
 
-import { publishSearchFrame } from "../oneDocket/features/search/bridge";
+import { publishSearchFrame } from "../lib/search/bridge";
 import { setWorkOn } from "../lib/workSwitch";
 import { SearchView } from "./SearchView";
 import { menuChunk } from "./chunks";

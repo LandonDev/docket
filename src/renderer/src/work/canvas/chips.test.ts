@@ -181,21 +181,3 @@ describe("a file chip's line", () => {
     expect(chipLine({ kind: "file", label: "Poster.png", ref: { at: "file", host: "box", path: "/w/Poster.png" } })).toBe('About this file: Poster.png ({"at":"file","host":"box","path":"/w/Poster.png"})');
   });
 });
-
-it("restores chips on a refused first send and keeps chips picked since", async () => {
-  const { enabled } = await import("../../oneDocket/switch");
-  const { vi } = await import("vitest");
-  vi.stubGlobal("localStorage", { getItem: () => "true" });
-  try {
-    expect(enabled()).toBe(true);
-    addContextChip("draft", task);
-    chipPort.get()!.send("draft", true, "read it");
-    addContextChip("draft", mail);
-    chipPort.get()!.settleSend?.("draft", false);
-    expect(contextChipsOf("draft")).toEqual([task, mail]);
-    expect(aboutFor("draft", () => false)).toBeUndefined();
-    chipPort.get()!.send("draft", true, "read it");
-    chipPort.get()!.settleSend?.("draft", true);
-    expect(contextChipsOf("draft")).toEqual([]);
-  } finally { vi.unstubAllGlobals(); }
-});

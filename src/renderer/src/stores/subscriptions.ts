@@ -1,8 +1,5 @@
-import { chipPort } from "../lib/contextChips";
-import { foreignWorkPane, restoredVisit } from "../oneDocket/switch/paneOwnership";
 import { subagentPort } from "../lib/subagentPort";
-import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
-import { enabled as oneDocketEnabled, subscribe as onFrameSwitch } from "../oneDocket/switch";
+import { frameCovered, onCoverChange } from "../lib/paneCover";
 import type { Session } from "../lib/session";
 import { registry } from "../lib/connection";
 import { isAppQuitting } from "../lib/appLifecycle";
@@ -22,7 +19,6 @@ import { looksLikeProject } from "../lib/recents";
 import { replaceProjectHistory } from "../lib/sessionHistory";
 import { installHostMarks, markSessionSeen, pruneLastSeen } from "../lib/sessionSeen";
 import { mayMarkRevealRead, onRevealHoldChange } from "../lib/revealRead";
-import { housedIds } from "../lib/workspaceSessions";
 import { createReadMarks } from "../lib/readMarks";
 import { focusSignal } from "../lib/tcserver/commands";
 import {
@@ -45,7 +41,7 @@ import { collectWorkspaceSnapshot, workspaceSnapshotKey } from "../lib/workspace
 import { environmentStore } from "./environment";
 import { placeVisitsModule } from "./placeSteps";
 import { focus } from "./focus";
-import { currentActivePane, currentDockCwd, currentSidebarCwd, project, projectStore } from "./project";
+import { currentDockCwd, currentSidebarCwd, project, projectStore } from "./project";
 import { installStallRecorder } from "../lib/stallRecorder";
 import { currentDock, terminalsStore } from "./terminals";
 import { activeSessionOf, workspace, workspaceTabsStore } from "./workspace";
@@ -98,10 +94,7 @@ export function currentActiveSession() {
 
 /** A page in a job with no pane must never mark the previous job's tab read. */
 function readableSessionId() {
-  const active = currentActiveSession();
-  const { projectCwd, selectedWorkspace } = projectStore.getState();
-  if (oneDocketEnabled() && foreignWorkPane(projectCwd, active, workspaceStore.getSnapshot(), selectedWorkspace)) return undefined;
-  return active?.id;
+  return currentActiveSession()?.id;
 }
 
 /** The visit trail follows the active tab; closed tabs fall out of it. */
@@ -235,17 +228,9 @@ export function installActiveSessionSync(): Teardown {
   // switch that crosses folders lands on the thread's own project.
   let selectionCwd = projectStore.getState().projectCwd;
   let selectionKey: string | undefined;
-  let previousDraft: Session | undefined;
   const syncSelection = () => {
     const { projectCwd } = projectStore.getState();
     const active = currentActiveSession();
-    const prior = previousDraft;
-    previousDraft = active && sessionStore.isDraft(active.id) ? active : undefined;
-    if (oneDocketEnabled() && active && previousDraft && prior?.id === active.id &&
-        prior.environmentId !== active.environmentId && !workViewNow()) {
-      // The native draft host picker moves the same session to a linked copy.
-      project.followSession(active);
-    }
     const key = `${active?.id ?? ""}\n${active?.projectId ?? ""}\n${active?.environmentId ?? ""}`;
     const moved = selectionCwd !== projectCwd;
     const changed = key !== selectionKey;
@@ -264,7 +249,7 @@ export function installActiveSessionSync(): Teardown {
     if (!catalog.loaded || !selectedProjectId) return;
     const meta = catalog.projects.find((p) => p.id === selectedProjectId);
     // A delayed or removed computer is not an explicit choice of loose chat.
-    if (meta?.archived || (!meta && !oneDocketEnabled())) project.selectProject(null);
+    if (meta?.archived || !meta) project.selectProject(null);
   };
 
   // First boot after the upgrade: remembered folders become workspaces.
@@ -272,16 +257,7 @@ export function installActiveSessionSync(): Teardown {
   let workspacesKey: readonly [boolean, string, unknown, string] | undefined;
   const ensureWorkspace = () => {
     const catalog = workspaceStore.getSnapshot();
-    const { projectCwd, selectedWorkspace } = projectStore.getState();
-    if (selectedWorkspace && oneDocketEnabled()) {
-      workspaceStore.restorePathOwner(projectCwd, selectedWorkspace);
-      if (!selectedWorkspace.id) {
-        const row = workspaceByPath(workspaceStore.workspaces, projectCwd);
-        if (row?.environmentId === selectedWorkspace.environmentId) {
-          projectStore.setState({ selectedWorkspace: { id: row.id, environmentId: row.environmentId } });
-        }
-      }
-    }
+    const { projectCwd } = projectStore.getState();
     const local = registry.primary().environmentId;
     const { currentId } = environmentStore.getState();
     const key = [catalog.loaded, projectCwd, catalog.workspaces, currentId] as const;
@@ -292,14 +268,12 @@ export function installActiveSessionSync(): Teardown {
     // Only a window on this machine opens local folders. On another host the
     // folder is that host's (its catalog may still be loading), and a local
     // workspace at its path would claim the folder for this Mac.
-    if (currentId !== local || (oneDocketEnabled() && selectedWorkspace)) return;
+    if (currentId !== local) return;
     if (looksLikeProject(projectCwd) && !workspaceByPath(catalog.workspaces, projectCwd)) {
       void createWorkspace(local, projectCwd).catch(() => undefined);
     }
   };
 
-  // The native layout keeps its existing local seen map. The enabled frame
-  // only records a full thread while its pane is visible and attended.
   // A focus change marks at once: the thread leaving at its latest updatedAt
   // (what landed while it was on screen, before the throttle flushed it),
   // then the one arriving. The active thread's own meta pushes (many a
@@ -311,7 +285,6 @@ export function installActiveSessionSync(): Teardown {
   const markId = (id: string | undefined) => {
     const meta = id ? sessionStore.metaOf(id) : null;
     if (!id || !meta || !workspaceTabsStore.getState().activeTabId || !mayMarkRevealRead()) return;
-    if (oneDocketEnabled() && (focusSignal.attended() !== id || focusSignal.shown() !== id || focusedId !== id)) return;
     if (marked?.id === id && marked.updatedAt === meta.updatedAt) return;
     marked = { id, updatedAt: meta.updatedAt };
     markSessionSeen(id, meta.updatedAt);
@@ -348,45 +321,8 @@ export function installActiveSessionSync(): Teardown {
   };
   sync();
   const scheduled = afterWrites(sync);
-  let parked: ReturnType<typeof projectStore.getState> | undefined;
   return teardownAll([
-    onFrameSwitch(() => {
-      const state = projectStore.getState();
-      const { projectCwd, selectedWorkspace } = state;
-      if (!oneDocketEnabled()) {
-        parked = state;
-        if (selectedWorkspace) projectStore.setState({ selectedWorkspace: undefined });
-      } else if (looksLikeProject(projectCwd)) {
-        const saved = parked?.projectCwd === projectCwd ? parked.selectedWorkspace : selectedWorkspace;
-        const { active, activeTab } = currentActivePane();
-        const catalog = workspaceStore.getSnapshot();
-        const view = workViewNow();
-        const { owner, park } = restoredVisit(projectCwd, active, activeTab, catalog, saved, view?.workspaceId);
-        if (park) workspace.setActiveTabId("");
-        if (owner) {
-          const projectId = !view && !park && active?.projectId;
-          projectStore.setState({ selectedWorkspace: owner, ...(projectId && { selectedProjectId: projectId }) });
-          workspaceStore.restorePathOwner(projectCwd, owner);
-        }
-        parked = undefined;
-      }
-      scheduled();
-    }),
-    // Closing a split changes focus within the same tab before React
-    // renders. Follow the surviving pane before the Work cover checks it.
-    workspaceTabsStore.subscribe((state, previous) => {
-      if (state.activeTabId !== previous.activeTabId || !state.activeTabId || !oneDocketEnabled()) return;
-      const before = previous.tabs.find(t => t.id === previous.activeTabId);
-      const tab = state.tabs.find(t => t.id === state.activeTabId);
-      if (!before || !tab || tab.focusedId === before.focusedId) return;
-      const session = sessionStore.get(tab.focusedId);
-      if (session) project.followSession(session);
-      else project.followEditor(tab);
-    }),
     onCoverChange(syncFocus),
-    focusSignal.onChange(() => {
-      if (oneDocketEnabled()) markId(focusedId);
-    }),
     onRevealHoldChange(() => markId(focusedId)),
     workspaceTabsStore.subscribe(scheduled),
     sessionStore.subscribe(scheduled),
@@ -417,7 +353,6 @@ export function installAutosave(): Teardown {
         projectStore.getState().projectCwd,
         terminalsStore.getState().docks,
         isPersistedThread,
-        oneDocketEnabled() ? projectStore.getState().selectedWorkspace : undefined,
       ),
     key: workspaceSnapshotKey,
     // A window on its way out has persisted already; a late auto-save
@@ -445,7 +380,6 @@ export function installAutosave(): Teardown {
       { equalityFn: (a, b) => a[0] === b[0] && a[1] === b[1] },
     ),
     projectStore.subscribe((s) => s.projectCwd, () => autosave.touch()),
-    projectStore.subscribe((s) => s.selectedWorkspace, () => autosave.touch()),
     terminalsStore.subscribe((s) => s.docks, () => autosave.touch()),
     sessionStore.subscribe(onSessions),
   ];
@@ -608,17 +542,6 @@ export function isUnsentDraft(sessionId: string): boolean {
   return !!session && session.blocks.length === 0 && !session.handoffCard;
 }
 
-/** Keep unsent content and user picks in place. Untouched starter panes can still be reclaimed. */
-export function keepDraftPane(id: string): boolean {
-  if (chipPort.get()?.count(id)) return true;
-  const key = projectDrafts.keyOfDraft(id);
-  const draft = key && projectDrafts.get(key);
-  if (!draft) return sessionStore.isDraft(id); // Preserve standalone drafts, but allow native reuse of blank host panes.
-  return !!(draft.attachments.length || draft.segments.some(segment => !("text" in segment) || segment.text.length) ||
-    draft.title || draft.accessPicked || draft.modelPicked || draft.master || draft.successor ||
-    draft.threadRules || draft.threadType !== "chat");
-}
-
 /** A tab holding only a project's draft closes once another tab is active. */
 export function installDraftTabSweep(): Teardown {
   let shown = workspaceTabsStore.getState().activeTabId;
@@ -629,9 +552,7 @@ export function installDraftTabSweep(): Teardown {
     if (!activeTabId || activeTabId === shown) return;
     const leaving = shown;
     shown = activeTabId;
-    // Shelf Back can return to this exact pane, including in-memory attachments.
-    const preserve = oneDocketEnabled();
-    workspaceTabsStore.setState((state) => dropLeftDrafts(state, leaving, id => isUnsentDraft(id) && !(preserve && keepDraftPane(id))));
+    workspaceTabsStore.setState((state) => dropLeftDrafts(state, leaving, isUnsentDraft));
   };
   return workspaceTabsStore.subscribe(afterWrites(sync));
 }
@@ -640,9 +561,6 @@ export function installDraftTabSweep(): Teardown {
 /** The hosts' read marks over the seen map, and the writes back to them
  *  (lib/readMarks.ts; CLAUDE.md "Read and unread: the host's mark"). */
 export function installReadMarks(): Teardown {
-  // FocusSignal flushes in a microtask. On an A → cover → B visit the signal may
-  // still point at A when the cover leaves. Let B's own focus event resume marks.
-  let exact = oneDocketEnabled();
   const parked = () => !workspaceTabsStore.getState().activeTabId;
   const covered = () => frameCovered() || parked();
   const coverChanged = (listener: () => void) => {
@@ -670,30 +588,15 @@ export function installReadMarks(): Teardown {
     environmentOf: (id) => sessionStore.environmentOf(id),
     onMetaChange: (listener) => sessionStore.onMetaChange((changes) => listener(changes.ids)),
     linkOf: (environmentId) => registry.link(environmentId),
-    exact: () => exact,
     canOperate: (env) => {
       const caps = registry.link(env)?.transport?.hello?.caps ?? registry.statusOf(env)?.lastHello?.caps;
       return !caps || caps.includes("operate") || caps.includes("admin");
     },
-    bulkIds: (ids) => {
-      const all = sessionStore.metas();
-      const housed = housedIds(all);
-      const selected = new Set(ids);
-      return all.filter((meta) => selected.has(meta.id) && !meta.archived && !housed.has(meta.id)).map((m) => m.id);
-    },
-    mayRead: () => {
-      if (parked() || !mayMarkRevealRead()) return false;
-      if (!exact) return true;
-      const shell = shellStore.getState();
-      if (workViewNow() || anyViewOpen(shell) || shell.settingsOpen) return false;
-      const root = readableSessionId();
-      return !!root && (subagentPort.shownOf(root)?.id ?? root) === focusSignal.attended();
-    },
+    mayRead: () => !parked() && mayMarkRevealRead(),
     attended: () => covered() ? null : focusSignal.attended(),
     shown: () => covered() ? null : focusSignal.shown(),
     onFocusChange: (listener) => teardownAll([
       focusSignal.onChange(listener), onRevealHoldChange(listener), coverChanged(listener),
-      onFrameSwitch(() => { exact = oneDocketEnabled(); listener(); }),
     ]),
   });
   const uninstall = installHostMarks(marks);

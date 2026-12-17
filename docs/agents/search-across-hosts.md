@@ -2,6 +2,8 @@
 
 ## One Docket
 
+This describes the 1.0.524 pilot. The [current app](one-docket.md) always opens the classic layout.
+
 With One Docket on, the frame’s Search button, the menu and ⌘K (Ctrl+K on Windows and Linux) open the same SearchView. ⌘⇧K keeps the Work picker. ⌘P opens files and ⌘O opens the folder picker on the active computer. A command that names another computer keeps it. ⌘J searches chats only while the footer has focus. Elsewhere it keeps the terminal binding. Editors keep their own shortcuts.
 
 - `oneDocket/features/search` uses the frame’s catalog. Code results include repositories and named projects. A checkout can search a partner only when the catalog verifies their shared identity. Two folders with the same name or URL do not qualify. A broken link leaves the current Code folder searchable. File results keep the answering connection, absolute path, line and column. A jump moves only the matching tab, even when another computer has the same path open.

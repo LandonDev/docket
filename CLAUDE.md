@@ -265,7 +265,7 @@ Read the file a task touches before changing that subject.
 - **Work return** — a Work workspace reopens on its view, thread and places: one record per window
   (lib/workReturn.ts reads, work/shell/returnRecord.ts writes, ReturnHost.tsx moves). [docs/agents/work-return.md](docs/agents/work-return.md)
 - **Search across hosts** — lib/crossHostSearch.ts, FTS5 per host (turnIndex.ts).
-  oneDocket/features/search adds Work, exact routes and previews that preserve unread state.
+  lib/search/ holds shared search helpers. Work keeps its own picker.
   [docs/agents/search-across-hosts.md](docs/agents/search-across-hosts.md)
 - **One project across hosts** — linked projects by `linkId`, settings homed on
   the box, one rail, host glyphs (remote/projectLinks.ts, lib/linkedRail.ts); a far start with no checkout
@@ -278,8 +278,8 @@ Read the file a task touches before changing that subject.
   lines that never start a turn (src/main/server/threadNotes.ts,
   notesPrompts.ts). [docs/agents/thread-notes.md](docs/agents/thread-notes.md)
 - [ETAs](docs/agents/etas.md) — src/main/server/eta/ holds finishes up to 30s, learns review and resume times and tracks Persistent separately. Score runs in Settings or scripts/eta-report.ts. Activity uses `eta.summaries`.
-- [Away](docs/agents/away-from-computer.md) per host and scope. One Docket uses
-  `away.history` on demand. A provider without `note_decision` keeps its report.
+- [Away](docs/agents/away-from-computer.md) per host and scope. The desktop shows
+  decisions inline. A provider without `note_decision` keeps its report.
 - **Add-ons** — MCP servers every harness reaches through `app`, one copy
   on the box, grants in aliax-core; any thread sets one up (src/main/server/addons/).
   [docs/agents/add-ons.md](docs/agents/add-ons.md)
@@ -341,7 +341,7 @@ Read the file a task touches before changing that subject.
   MasterBoard, Design/, `gen:ios-tokens`, `gen:ios-icons`, look guard, Work, Computers,
   `tempcode://` handoff links and simulator checks.
 - **The iPad** — the desk from 1,000 pt (`DeskSides`, Sources/Desk/), `TC_PAD` proofs. [docs/agents/ipad-layout.md](docs/agents/ipad-layout.md)
-- [Read marks](docs/agents/read-and-unread.md) — The host owns the mark. One Docket and iOS call
+- [Read marks](docs/agents/read-and-unread.md) — The host owns the mark. iOS calls
   `session.markRead` with observed `updatedAt` as `at` and any `unreadVersion`.
   `session.markUnread` bumps it. Review later uses `reviewPins.list` and `reviewPins.set`.
 - **Files and the editors on the phone** — a file's page (`FileReaderPage`, `Route.file`, `ReaderVerbs`), a deck's notes and
@@ -385,7 +385,7 @@ Read the file a task touches before changing that subject.
 - **Speed** — budgets D, H, G, L, P and Work’s B, `bun run perf`, soak, stamps, caches, sync hashes,
   `saveIndexRefresh`, rate pushes, board, /ui compression, database writes, `historyReadGate.ts`, reader pool.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
-- [One Docket](docs/agents/one-docket.md) defaults off. [Catalog sync](docs/agents/one-docket-catalog.md) needs a direct box owner connection. [Pilot](docs/agents/one-docket-pilot.md)
+- [One Docket](docs/agents/one-docket.md) is off during the rebuild. `App.tsx` loads only the classic layout. Keep the boundary in `lib/oneDocketFence.test.ts`.
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.

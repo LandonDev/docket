@@ -26,7 +26,6 @@ import { initialProjectState, project, projectStore } from "./project";
 import {
   installActiveSessionSync,
   installReadMarks,
-  keepDraftPane,
   installAutosave,
   installBootTasks,
   installHistoryRefresh,
@@ -406,7 +405,7 @@ describe("installActiveSessionSync", () => {
 
   it("sends no host read mark under a cover, then marks the latest update on return", async () => {
     const { focusSignal } = await import("../lib/tcserver/commands");
-    const { coverFrame } = await import("../oneDocket/switch/cover");
+    const { coverFrame } = await import("../lib/paneCover");
     vi.spyOn(focusSignal, "attended").mockReturnValue("s-a");
     vi.spyOn(focusSignal, "shown").mockReturnValue("s-a");
     const request = vi.fn(async (_method: string, _params: unknown, _options?: unknown) => undefined);
@@ -430,184 +429,9 @@ describe("installActiveSessionSync", () => {
     }
   });
 
-  it.each(["tasks", "files", "scheduling", "search", "reveal"])("keeps a parked thread unread through %s, switch-off and reactivation until selected", async view => {
-    const { focusSignal } = await import("../lib/tcserver/commands");
-    const { enterWorkPage } = await import("../oneDocket/switch/places");
-    const { setEnabled } = await import("../oneDocket/switch");
-    const { openWorkView, setWorkOn } = await import("../lib/workSwitch");
-    const storage = new Map<string, string>();
-    vi.stubGlobal("localStorage", { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v) });
-    setEnabled(true);
-    setWorkOn("local", true);
-    workspaceStore.hydrate([{ environmentId: "local", workspaces: [{ id: "job", kind: "work", path: "/job", name: "Operations" }], projects: [] }]);
-    const request = vi.fn(async (_method: string, _params: unknown, _options?: unknown) => undefined);
-    vi.spyOn(registry, "link").mockReturnValue({ ...registry.primary(), connected: true, request } as never);
-    setTabs([tab("a")]);
-    project.setProjectCwd("/repo");
-    sessionStore.mutate([session("s-a")]);
-    sessionStore.adopt(meta({ updatedAt: 7, readAt: 7 }));
-    focusSignal.pane("local", "s-a");
-    await microtasks();
-    vi.useFakeTimers();
-    const offLocal = installActiveSessionSync();
-    const offHost = installReadMarks();
-    try {
-      const { choose, stillChosen } = await import("../lib/workSwitch");
-      const open = () => openWorkView({ workspaceId: "job", view: view === "search" ? "files" : view });
-      let pending: number | undefined;
-      if (view === "reveal") {
-        const { revealInWindow } = await import("../lib/revealPort");
-        await revealInWindow({ target: { view: "tasks", workspaceId: "job" }, workspace: { id: "job", path: "/job" } }, vi.fn());
-      } else if (view === "search") {
-        // A direct Files hit enters the job before its host opens the file.
-        project.enterWorkspace("/job");
-        pending = choose();
-      } else enterWorkPage("/job", () => {
-        if (view === "tasks") open();
-        else pending = choose();
-      }, vi.fn());
-      await microtasks();
-      if (pending !== undefined) {
-        expect.soft(workspaceTabsStore.getState().activeTabId).toBe("");
-        expect(stillChosen(pending, null, "job")).toBe(true);
-        open();
-      }
-      request.mockClear();
-      sessionStore.adopt(meta({ updatedAt: 18, readAt: 7 }));
-      openWorkView(null);
-      await microtasks();
-      shell.openSettings();
-      setEnabled(false);
-      shell.closeOverlays();
-      focusSignal.window(false);
-      await microtasks();
-      focusSignal.window(true);
-      await vi.advanceTimersByTimeAsync(5500);
-      expect.soft(markSessionSeen).not.toHaveBeenCalledWith("s-a", 18);
-      expect.soft(request.mock.calls.filter(([method]) => method === "session.markRead")).toEqual([]);
-      expect.soft(focusSignal.shown()).toBeNull();
-      setEnabled(true);
-      await vi.advanceTimersByTimeAsync(5500);
-      expect(projectStore.getState().selectedWorkspace).toEqual({ environmentId: "local", id: "job" });
-      expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 18);
-      expect(request.mock.calls.filter(([method]) => method === "session.markRead")).toEqual([]);
-      expect.soft(workspaceTabsStore.getState().activeTabId).toBe("");
-      project.setProjectCwd("/repo");
-      workspace.setActiveTabId("a");
-      focusSignal.pane("local", "s-a");
-      await vi.advanceTimersByTimeAsync(5500);
-      expect(markSessionSeen).toHaveBeenCalledWith("s-a", 18);
-      expect(request).toHaveBeenCalledWith("session.markRead", { items: [{ sessionId: "s-a", at: 18 }] }, { retry: false });
-    } finally {
-      offLocal();
-      offHost();
-      focusSignal.left("s-a");
-      await microtasks();
-      setWorkOn("local", false);
-      vi.useRealTimers();
-    }
-  });
-
-  it("keeps the previous workspace unread after a page closes in an empty job", async () => {
-    const { openWorkView } = await import("../lib/workSwitch");
-    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
-    workspaceStore.hydrate([{ environmentId: "local", workspaces: [{ id: "job", kind: "work", path: "/job", name: "Operations" }], projects: [] }]);
-    setTabs([tab("a")]);
-    sessionStore.mutate([session("s-a")]);
-    project.setProjectCwd("/job");
-    openWorkView({workspaceId: "job", view: "tasks"});
-    teardown = installActiveSessionSync();
-    sessionStore.adopt(meta({updatedAt: 17}));
-    await flush();
-    openWorkView(null);
-    await flush();
-    expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 17);
-    project.setProjectCwd("/repo");
-    await flush();
-    expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 17);
-    workspace.setActiveTabId("a");
-    await flush();
-    expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 17);
-    const { focusSignal } = await import("../lib/tcserver/commands");
-    focusSignal.pane("local", "s-a");
-    await flush();
-    expect(markSessionSeen).toHaveBeenCalledWith("s-a", 17);
-    focusSignal.left("s-a");
-    await flush();
-  });
-
-  it("freezes eligible roots and children for Mark all read and leaves the master's batch alone", async () => {
-    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
-    const request = vi.fn(async (_method: string, _params: unknown, _options?: unknown) => undefined);
-    vi.spyOn(registry, "link").mockReturnValue({ ...registry.primary(), connected: true, request } as never);
-    for (const row of [
-      { id: "root", updatedAt: 12 },
-      { id: "child", parentId: "root", updatedAt: 33 },
-      { id: "master", isMaster: true, updatedAt: 55 },
-      { id: "batch", masterId: "master" },
-      { id: "nested", parentId: "batch" },
-      { id: "old", archived: true },
-    ]) sessionStore.adopt(meta({ ...row, readAt: 0 }));
-    teardown = installReadMarks();
-    const marks = vi.mocked(installHostMarks).mock.calls[0][0];
-    marks.read(["root", "child", "master", "batch", "nested", "old"], 20);
-    sessionStore.adopt(meta({ id: "root", updatedAt: 100, readAt: 0 }));
-    await (marks as import("../lib/readMarks").ReadMarks).flushNow();
-    expect(request).toHaveBeenCalledWith("session.markRead", { items: expect.arrayContaining([
-      { sessionId: "root", at: 12 }, { sessionId: "child", at: 33 }, { sessionId: "master", at: 55 },
-    ]) }, { retry: false });
-    expect((request.mock.calls[0][1] as { items: unknown[] }).items).toHaveLength(3);
-  });
-
-  it("records only the visible, attended full thread and never a later update behind a preview", async () => {
-    const { focusSignal } = await import("../lib/tcserver/commands");
-    const { coverFrame } = await import("../oneDocket/switch/cover");
-    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
-    const request = vi.fn(async (_method: string, _params: unknown, _opts?: unknown) => undefined);
-    const reads = () => request.mock.calls.filter(([method]) => method === "session.markRead");
-    vi.spyOn(registry, "link").mockReturnValue({ ...registry.primary(), connected: true, request } as never);
-    setTabs([tab("a")]);
-    sessionStore.mutate([session("s-a")]);
-    sessionStore.adopt(meta({ updatedAt: 7, readAt: 1, unreadVersion: 0 }));
-    focusSignal.window(false);
-    focusSignal.pane("local", "s-a");
-    await microtasks();
-    vi.useFakeTimers();
-    const offLocal = installActiveSessionSync();
-    const offHost = installReadMarks();
-    let reveal = () => {};
-    try {
-      await vi.advanceTimersByTimeAsync(5000);
-      focusSignal.visible(false);
-      focusSignal.window(true);
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(markSessionSeen).not.toHaveBeenCalled();
-      expect(reads()).toEqual([]);
-      focusSignal.visible(true);
-      await microtasks();
-      expect(markSessionSeen).toHaveBeenCalledWith("s-a", 7);
-      reveal = coverFrame(() => {});
-      sessionStore.adopt(meta({ updatedAt: 18, readAt: 1, unreadVersion: 0 }));
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 18);
-      expect(reads()).toEqual([
-        ["session.markRead", { items: [{ sessionId: "s-a", at: 7, unreadVersion: 0 }] }, { retry: false }],
-      ]);
-    } finally {
-      offLocal();
-      offHost();
-      reveal();
-      focusSignal.left("s-a");
-      focusSignal.visible(true);
-      focusSignal.window(true);
-      await microtasks();
-      vi.useRealTimers();
-    }
-  });
-
   it("parks host focus while retaining the native panel and Work command target", async () => {
     const { focusSignal } = await import("../lib/tcserver/commands");
-    const { coverFrame, consumeCoveredCommand } = await import("../oneDocket/switch/cover");
+    const { coverFrame, consumeCoveredCommand } = await import("../lib/paneCover");
     const { rightPanel } = await import("../lib/rightPanel");
     const { codeCommandRefused } = await import("../lib/nativeMenuState");
     setTabs([tab("a")]);
@@ -638,7 +462,7 @@ describe("installActiveSessionSync", () => {
 
   it("does not mark A on the host or locally when a covered update is followed by a visit to B", async () => {
     const { focusSignal } = await import("../lib/tcserver/commands");
-    const { coverFrame } = await import("../oneDocket/switch/cover");
+    const { coverFrame } = await import("../lib/paneCover");
     const request = vi.fn(async (_method: string, _params: unknown, _options?: unknown) => undefined);
     vi.spyOn(registry, "link").mockReturnValue({ ...registry.primary(), connected: true, request } as never);
     setTabs([tab("a"), tab("b")], "a");
@@ -674,7 +498,7 @@ describe("installActiveSessionSync", () => {
   });
 
   it("ignores incoming updates while the frame covers a thread and marks it on return", async () => {
-    const { coverFrame, consumeCoveredCommand } = await import("../oneDocket/switch/cover");
+    const { coverFrame, consumeCoveredCommand } = await import("../lib/paneCover");
     const reveal = vi.fn();
     const close = coverFrame(reveal);
     setTabs([tab("a")]);
@@ -1226,30 +1050,7 @@ function draftPicksOf(s: Session) {
 }
 
 describe("installDraftTabSweep", () => {
-  it("allows reuse of an empty host pane while keeping standalone drafts", () => {
-    sessionStore.mutate([session("blank-host"), session("standalone")]);
-    sessionStore.adopt(meta({ id: "blank-host" }));
-    expect(keepDraftPane("blank-host")).toBe(false);
-    expect(keepDraftPane("standalone")).toBe(true);
-  });
-
-  it("still drops a completely untouched starter tab with the frame enabled", async () => {
-    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
-    try {
-      projectDrafts.reload();
-      const draft = session("draft", { projectId: "p1" });
-      sessionStore.mutate([draft]);
-      projectDrafts.put("p1", { ...draftPicksOf(draft), threadType: "chat", segments: [], attachments: [] });
-      setTabs([tab("a", { layout: leaf("draft"), focusedId: "draft" }), tab("b")], "a");
-      teardown = installDraftTabSweep();
-      workspace.setActiveTabId("b");
-      await microtasks();
-      expect(workspaceTabsStore.getState().tabs.map(t => t.id)).toEqual(["b"]);
-    } finally { vi.unstubAllGlobals(); }
-  });
-
   it.each(["a", "b"])("defers starter cleanup while parked until the next real tab is %s", async (next) => {
-    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
     projectDrafts.reload();
     const draft = session("s-a", { projectId: "p1" });
     sessionStore.mutate([draft]);
@@ -1262,26 +1063,6 @@ describe("installDraftTabSweep", () => {
     workspace.setActiveTabId(next);
     await microtasks();
     expect(workspaceTabsStore.getState().tabs.map(t => t.id)).toEqual(next === "a" ? ["a", "b"] : ["b"]);
-  });
-
-  it("keeps the draft pane for Shelf Back and leaves the native record intact after switch-off", async () => {
-    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
-    projectDrafts.reload();
-    const draft = session("draft", { projectId: "p1" });
-    sessionStore.mutate([draft]);
-    projectDrafts.put("p1", { ...draftPicksOf(draft), segments: [{ text: "unsent" }], attachments: [] });
-    setTabs([tab("a", { layout: leaf("draft"), focusedId: "draft" }), tab("b")], "a");
-    teardown = installDraftTabSweep();
-    workspace.setActiveTabId("b");
-    await microtasks();
-    expect(workspaceTabsStore.getState().tabs.map(t => t.id)).toEqual(["a", "b"]);
-    vi.unstubAllGlobals();
-    workspace.setActiveTabId("a");
-    await microtasks();
-    workspace.setActiveTabId("b");
-    await microtasks();
-    expect(workspaceTabsStore.getState().tabs.map(t => t.id)).toEqual(["b"]);
-    expect(projectDrafts.get("p1")?.segments).toEqual([{ text: "unsent" }]);
   });
 
   it("switching projects twice and back leaves no extra tab and no extra session", async () => {

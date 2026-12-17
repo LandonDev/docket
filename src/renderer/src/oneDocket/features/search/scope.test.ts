@@ -2,8 +2,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { EnvironmentStatus } from "../../../lib/connection/types";
 import { parseSearchQuery } from "../../../lib/crossHostSearch";
 import { projectCatalog } from "../catalog/catalog";
-import { checkoutPairs, permitted, projectResults } from "./scope";
-import { openHostLink, projectPickerHost, publishSearchFrame } from "./bridge";
+import { checkoutPairs, permitted, projectResults } from "../../../lib/search/scope";
+import { openHostLink, projectPickerHost, publishSearchFrame } from "../../../lib/search/bridge";
 import type { FramePorts } from "../../ports";
 
 const location = { environmentId: "local", workspaceId: "a" };

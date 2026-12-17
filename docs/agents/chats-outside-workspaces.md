@@ -23,6 +23,8 @@
 
 ## One Docket chat bar
 
+This describes the 1.0.524 pilot. The [current app](one-docket.md) always opens the classic layout.
+
 With One Docket on, the frame loads `oneDocket/features/footer/entry.ts` on demand.
 The left menu names the destination and computer. Chats and Work Chats open
 their separate homes (`~` and `~work`). Each starts with null project and

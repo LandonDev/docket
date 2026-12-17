@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useShownSubagent } from "../../../lib/shownSubagent";
 import { focusSignal } from "../../../lib/tcserver/commands";
 import { threadsCovered, useShell } from "../../../stores/shell";
-import { frameCovered, onCoverChange } from "../../switch/cover";
+import { frameCovered, onCoverChange } from "../../../lib/paneCover";
 import type { OpenWorkView } from "../../../lib/workSwitch";
 import type { WorkspaceTab } from "../../../lib/layout";
 

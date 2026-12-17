@@ -1,5 +1,3 @@
-import { enabled as oneDocketEnabled } from "../oneDocket/switch";
-import { projectStore } from "../stores/project";
 import { APP_NAME } from "@shared/appName";
 import { invoke, ask, windowPersisted } from "./native";
 import {
@@ -309,7 +307,6 @@ export async function persistQuitState(
   activeTabId: string,
   projectCwd: string,
   projectTerminals: ProjectTerminalDock[] = [],
-  owner = projectStore.getState().selectedWorkspace,
 ): Promise<void> {
   // Electron's quit may skip pagehide: the drafts' last keystrokes go now.
   projectDrafts.flush();
@@ -323,7 +320,6 @@ export async function persistQuitState(
         projectCwd,
         projectTerminals,
         isPersistedThread,
-        oneDocketEnabled() ? owner : undefined,
       ),
     ).catch(() => undefined),
   ]);
@@ -337,7 +333,6 @@ async function persistBootingResume(workspace: ResumedWorkspace): Promise<void> 
     workspace.activeTabId,
     workspace.projectCwd,
     workspace.projectTerminals ?? [],
-    workspace.selectedWorkspace,
   );
 }
 

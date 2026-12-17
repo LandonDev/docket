@@ -221,7 +221,7 @@ describe("a new thread about a hit", () => {
 });
 
 it("routes a Work search to the answering host and refuses another job with the same ID", async () => {
-  const { publishSearchFrame } = await import("../../oneDocket/features/search/bridge");
+  const { publishSearchFrame } = await import("../../lib/search/bridge");
   const { setWorkOn } = await import("../../lib/workSwitch");
   const { registry } = await import("../../lib/connection");
   const { workspaceStore } = await import("../../lib/tcserver/workspaces");

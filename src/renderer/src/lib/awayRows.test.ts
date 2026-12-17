@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import type { Block } from "../../../lib/session";
-import { accountEntries, conversationRows } from "./quiet";
+import type { Block } from "./session";
+import { accountEntries, conversationRows } from "./awayRows";
 
 it("keeps old prose, denials, failed tools, approvals and code cards intact", () => {
   const notice = (kind: string) => ({ role: "system", notice: { kind: "away", away: { kind, text: "ok" } } });

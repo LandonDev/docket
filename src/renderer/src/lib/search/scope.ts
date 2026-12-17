@@ -1,12 +1,20 @@
-import { capsMay } from "../../../lib/linkMay";
+import { capsMay } from "../linkMay";
 import type { SearchHit } from "@shared/work/search";
-import type { ProjectHit } from "../../../lib/appSearch";
-import type { EnvironmentStatus } from "../../../lib/connection/types";
-import { fuzzyMatch } from "../../../lib/fuzzy";
-import type { ProjectPair } from "../../../lib/projectPairs";
-import type { WorkspaceMeta } from "../../../lib/tcserver/types";
-import type { NativeTarget } from "../../ports";
-import type { CatalogSnapshot } from "../catalog/types";
+import type { ProjectHit } from "../appSearch";
+import type { EnvironmentStatus } from "../connection/types";
+import { fuzzyMatch } from "../fuzzy";
+import type { ProjectPair } from "../projectPairs";
+import type { WorkspaceMeta } from "../tcserver/types";
+
+export type NativeTarget = { host: string; workspaceId: string; projectId?: string | null };
+type Copy = { host: string; workspaceId: string; environmentId: string; name: string; state: string; reason?: string };
+type Group<T> = { key: readonly unknown[]; label: string; archived?: boolean; copies: readonly T[] };
+type Project = Group<Copy & { projectId: string; cwd: string; archived: boolean }> & { kind: string };
+export type SearchCatalog = {
+  repos?: readonly Group<Copy & { path: string }>[];
+  projects: readonly Project[];
+  nativeProjects?: readonly Project[];
+};
 
 export function permitted(status: EnvironmentStatus | undefined, work = false) {
   return status?.transport === "open" && !!status.lastHello && capsMay(status.lastHello, work ? "work.search.query" : "session.search");
@@ -18,7 +26,7 @@ export type ProjectResult = ProjectHit & { target: NativeTarget };
 
 // Use only the catalog's validated groups. A local project can share its
 // parent's cwd, so picking a checkout by longest path alone is unsafe.
-export function checkoutPairs(catalog: CatalogSnapshot | undefined, location: SearchLocation, cwd: string): ProjectPair[] {
+export function checkoutPairs(catalog: SearchCatalog | undefined, location: SearchLocation, cwd: string): ProjectPair[] {
   if (!catalog || !location.workspaceId) return [];
   const { environmentId, workspaceId, projectId } = location;
   const here = (copy: { environmentId: string; workspaceId: string }) =>
@@ -42,7 +50,7 @@ export function checkoutPairs(catalog: CatalogSnapshot | undefined, location: Se
     : [];
 }
 
-export function projectResults(catalog: CatalogSnapshot | undefined, host: string, text: string): ProjectResult[] {
+export function projectResults(catalog: SearchCatalog | undefined, host: string, text: string): ProjectResult[] {
   if (!catalog) return [];
   const hits: ProjectResult[] = [];
   const add = (target: NativeTarget, path: string, name: string) => {

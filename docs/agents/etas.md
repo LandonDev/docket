@@ -7,6 +7,8 @@ a clock time he can read off the board. Read this before changing
 
 ## One Docket activity
 
+This describes the 1.0.524 pilot. The [current app](one-docket.md) always opens the classic layout.
+
 The opt-in frame loads `src/renderer/src/oneDocket/features/activity/entry.ts`.
 Call `connect()` once per window. Read `getSnapshot()` and `subscribe(listener)`
 from the returned store. Pass `setInterest(refs)` the union of visible

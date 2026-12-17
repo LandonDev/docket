@@ -1,4 +1,3 @@
-import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import { LOCAL_ENVIRONMENT_ID } from "./connection";
 import { isPlaceholderTitle } from "@server/shared/placeholderTitles";
 import { collapseBlankTabs, isBlankSession } from "./blankTabs";
@@ -292,11 +291,6 @@ function restoreDraft(record: DraftRecord, saved: Session): Session {
   return draft;
 }
 
-function matchesOwner(record: DraftRecord, saved: Session) {
-  return record.environmentId === saved.environmentId && (record.workspaceId ?? null) === (saved.workspaceId ?? null) &&
-    (record.projectId ?? null) === (saved.projectId ?? null);
-}
-
 function dropUnsentDrafts(
   tabs: WorkspaceTab[],
   sessions: Map<string, Session>,
@@ -309,7 +303,7 @@ function dropUnsentDrafts(
   if (unsent.size === 0) return;
   const active = tabs.find((tab) => tab.id === activeTabId);
   const keepId = active && unsent.has(active.focusedId) ? active.focusedId : null;
-  let kept = keepId ? sessions.get(keepId)! : null;
+  const kept = keepId ? sessions.get(keepId)! : null;
   let shownId: string | null = null;
   // The draft on screen claims its project's record first when it has none.
   const order = keepId ? [keepId, ...[...unsent].filter((id) => id !== keepId)] : [...unsent];
@@ -325,13 +319,6 @@ function dropUnsentDrafts(
     }
     const key = original ?? drafts.keyOf(session);
     const record = projectDrafts.get(key);
-    // Linked projects share a key. A foreign record must stay untouched
-    // and must never replace a tab in this saved workspace.
-    if (record && oneDocketEnabled() && !matchesOwner(record, session) && !drafts.known?.(record.id)) {
-      if (kept?.id === id) kept = null;
-      sessions.delete(id);
-      continue;
-    }
     if (!record || drafts.known?.(record.id)) {
       projectDrafts.put(key, { ...draftPicks(session), segments: [], attachments: [] });
     }

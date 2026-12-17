@@ -22,7 +22,7 @@ import { openNative, type Actions } from "../../navigation/native";
 import type { CatalogSnapshot, FramePorts, Route } from "../../ports";
 import { focusSignal } from "../../../lib/tcserver/commands";
 import { subagentPort } from "../../../lib/subagentPort";
-import { coverFrame } from "../../switch/cover";
+import { coverFrame } from "../../../lib/paneCover";
 import { BesideFocus, besideTab, useSplit } from "./beside";
 import { directory, jobPages, matches, selected } from "./directory";
 import { Favorites, preferences } from "./favorites";

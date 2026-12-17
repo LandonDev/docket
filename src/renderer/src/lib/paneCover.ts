@@ -1,4 +1,4 @@
-import type { AppCommandId } from "../../lib/appCommands";
+import type { AppCommandId } from "./appCommands";
 
 /** Overview and the compact navigation obscure the native pane without unmounting it.
  * The native read tracker and both keyboard and menu commands need the same answer. */

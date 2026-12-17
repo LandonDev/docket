@@ -183,24 +183,20 @@ describe("EnvLink", () => {
 });
 
 it("opts only enabled messages on a supporting host into quiet Away prompts", async () => {
-  const link = new EnvLink("box", "remote");
-  const session = new Scripted();
-  const transport = session.asTransport();
-  const ask = vi.spyOn(session, "request").mockResolvedValue(null);
-  link.setSession(transport);
-  let enabled = false;
-  vi.stubGlobal("localStorage", { getItem: () => String(enabled) });
-  try {
-    for (const [feature, on] of [[true, false], [false, true], [true, true]]) {
-      transport.hello = { features: feature ? ["away.history"] : [] } as unknown as typeof transport.hello;
-      enabled = on;
+  for (const [feature, on] of [[true, false], [false, true], [true, true]]) {
+    const link = new EnvLink("box", "remote", on || undefined);
+    const session = new Scripted();
+    const transport = session.asTransport();
+    const ask = vi.spyOn(session, "request").mockResolvedValue(null);
+    transport.hello = { features: feature ? ["away.history"] : [] } as unknown as typeof transport.hello;
+    link.setSession(transport);
+    try {
       for (const method of ["session.create", "session.send", "queue.add", "session.events"]) {
         await link.request(method, { sessionId: "a" });
         expect(ask.mock.calls.at(-1)?.[1]).toEqual({ sessionId: "a", ...(feature && (on || method !== "session.create") && method !== "session.events" && { quietAway: on }) });
       }
+    } finally {
+      link.setSession(null);
     }
-  } finally {
-    vi.unstubAllGlobals();
-    link.setSession(null);
   }
 });

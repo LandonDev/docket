@@ -3,10 +3,10 @@ import { THREAD_LABELS } from "./threads/threadTypes";
 import { sameData, useKept } from "../lib/keptValue";
 import { Mail } from "../work/icons";
 import { useWorkHosts } from "../lib/workSwitch";
-import { openResult } from "../oneDocket/features/search/open";
-import { useSearchCatalog } from "../oneDocket/features/search/bridge";
-import { checkoutPairs, permitted, projectResults, type SearchLocation, type WorkResult } from "../oneDocket/features/search/scope";
-import { useWorkResults } from "../oneDocket/features/search/useWorkResults";
+import { openResult } from "../lib/search/open";
+import { useSearchCatalog } from "../lib/search/bridge";
+import { checkoutPairs, permitted, projectResults, type SearchLocation, type WorkResult } from "../lib/search/scope";
+import { useWorkResults } from "../lib/search/useWorkResults";
 import { modOrCtrl } from "../lib/keys";
 import { CircleCheck, File, Folder, MessageSquare, Search, StickyNote } from "../chrome/icons";
 import {

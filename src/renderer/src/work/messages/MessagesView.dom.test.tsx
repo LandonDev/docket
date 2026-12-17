@@ -8,7 +8,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { tooltipChunk } from "../../components/ui/tooltip";
-import { coverFrame } from "../../oneDocket/switch/cover";
+import { coverFrame } from "../../lib/paneCover";
 import { beginRevealNavigation } from "../../lib/revealRead";
 import { MessagesDataProvider } from "./data";
 import { CHATS, fixtureData, JOB, type FixtureOptions } from "./fixtures";

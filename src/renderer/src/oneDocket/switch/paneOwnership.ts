@@ -1,3 +1,5 @@
+import { draftDestination, linkedDestination } from "../../lib/draftDestination";
+import { currentCopy } from "../../lib/search/currentCopy";
 import type { WorkEntry } from "../../lib/workSwitch";
 import { sameFolder } from "../../lib/projectContext";
 import { landingOf, seenNow } from "../../lib/projectLanding";
@@ -9,6 +11,8 @@ import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { WORK_CHATS, workspaceByPath, workspaceIdOf, workspaceStore, type WorkspaceCatalog } from "../../lib/tcserver/workspaces";
 import { draftKeyOf, projectDrafts, type DraftPlace } from "../../lib/projectDrafts";
 import { sessionStore, type SessionShell } from "../../lib/tcserver/store";
+
+export { currentCopy, draftDestination, linkedDestination };
 
 type Owner = { environmentId: string; cwd: string; projectId?: string | null; workspaceId?: string | null; scope?: string };
 
@@ -127,23 +131,6 @@ export function entryWorkspace(catalog: WorkspaceCatalog, path: string, owner?: 
 }
 
 /** Path-based native controls can address only the copy that owns that path. */
-export function currentCopy(selected: WorkspaceMeta, catalog: WorkspaceCatalog) {
-  // Work pages and filed threads also look up the workspace by ID alone.
-  if (catalog.workspaces.some(w => w.id === selected.id && w.environmentId !== selected.environmentId)) return;
-  const w = workspaceByPath(catalog.workspaces, selected.path);
-  return catalog.loaded && w && w.id === selected.id && w.environmentId === selected.environmentId &&
-    w.kind === selected.kind && w.linkId === selected.linkId && w.sector === selected.sector ? w : undefined;
-}
-
-/** An explicit null means loose chat. Only a plain folder visit can infer a project. */
-export function draftDestination(w: WorkspaceMeta, catalog: WorkspaceCatalog, projectId?: string | null) {
-  const matches = catalog.projects.filter(p => !p.archived && p.environmentId === w.environmentId && p.workspaceId === w.id &&
-    (projectId === undefined ? sameProjectPath(p.cwd, w.path) : p.id === projectId));
-  if (matches.length > 1 || (projectId && !matches.length)) return null;
-  const project = matches[0];
-  return { environmentId: w.environmentId, workspaceId: w.id, projectId: project?.id ?? null, cwd: project?.cwd ?? w.path };
-}
-
 /** The workspace may have changed while its page or thread was visible.
  * Do not ask the legacy ID-only reader where a new draft belongs. */
 export function workspaceDraft(selected: WorkspaceMeta, projectId?: string | null, catalog = workspaceStore.getSnapshot()) {
@@ -151,23 +138,6 @@ export function workspaceDraft(selected: WorkspaceMeta, projectId?: string | nul
   if (!w) return null;
   const place = projectId === undefined ? draftDestination(w, catalog) : linkedDestination(w, catalog, projectId);
   return place && canOpenDraft(place, catalog) ? place : null;
-}
-
-export function linkedDestination(w: WorkspaceMeta, catalog: WorkspaceCatalog, projectId: string | null) {
-  let place = draftDestination(w, catalog, projectId);
-  if (!place && projectId && w.linkId) {
-    // The native folder remembers one project across linked computers.
-    // Resolve that selection only through an unambiguous linked project.
-    const sources = catalog.projects.filter(p => p.id === projectId && !p.archived &&
-      catalog.workspaces.some(other => other.id === p.workspaceId && other.environmentId === p.environmentId && other.linkId === w.linkId));
-    const source = sources.length === 1 ? sources[0] : undefined;
-    if (!source) return null;
-    const twins = catalog.projects.filter(p => !p.archived && p.workspaceId === w.id && p.environmentId === w.environmentId &&
-      source.linkId && p.linkId === source.linkId);
-    if (twins.length !== 1) return null;
-    place = draftDestination(w, catalog, twins[0]!.id);
-  }
-  return place;
 }
 
 /** A shared project key can point at a different computer's unsent draft. */

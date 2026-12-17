@@ -1,4 +1,4 @@
-import { draftKeyOf, draftPicks, filedDraft, movedDraftKey, projectDrafts, type DraftPlace } from "../lib/projectDrafts";
+import { draftKeyOf, filedDraft, movedDraftKey, projectDrafts, type DraftPlace } from "../lib/projectDrafts";
 import { useMemo } from "react";
 import { useStore } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
@@ -25,13 +25,11 @@ import {
   workspaceStore,
   type WorkspaceCatalog,
 } from "../lib/tcserver/workspaces";
-import { choose, stillChosen } from "../lib/workSwitch";
 import type { WorkspaceOwner } from "../lib/inFlight";
 import type { ProjectMeta } from "../lib/tcserver/types";
-import { enabled as oneDocketEnabled } from "../oneDocket/switch";
-import { currentCopy, draftDestination, editorVisit, foreignWorkPane, linkedDestination, localEditor, ownsPane, paneOwner } from "../oneDocket/switch/paneOwnership";
+import { linkedDestination } from "../lib/draftDestination";
 import { planWorkspaceTabClose } from "../lib/workspaceTabGroups";
-import { activeSessionOf, useWorkspaceTabs, workspace, workspaceTabsStore } from "./workspace";
+import { activeSessionOf, useWorkspaceTabs, workspaceTabsStore } from "./workspace";
 
 /**
  * Where the window is: the workspace folder, the project picked inside it,
@@ -203,68 +201,16 @@ const selectionFor = (state: ProjectState, cwd: string) => {
     : loadSelectedProject(cwd, catalog);
 };
 
-/** Search, Review and window reveals can enter a job before its file or
- * thread resolves. Park the old pane whether or not the visit updates recents. */
-export function parkForeignWorkPane(cwd: string) {
-  const catalog = workspaceStore.getSnapshot();
-  const job = workspaceByPath(catalog.workspaces, cwd);
-  if (job?.kind !== "work") return;
-  const { activeTab, active } = currentActivePane();
-  if (activeTab && (active ? foreignWorkPane(cwd, active, catalog) : !localEditor(activeTab, job, catalog))) {
-    workspace.setActiveTabId("");
-  }
+export function visitWorkspace(cwd: string, _owner: WorkspaceOwner | undefined, catalog: WorkspaceCatalog) {
+  return workspaceByPath(catalog.workspaces, cwd);
 }
 
-/** Undefined allows the native Chats fallback. Null means the selected
- * computer is unavailable, even if another computer now owns the path. */
-export function visitWorkspace(cwd: string, owner: WorkspaceOwner | undefined, catalog: WorkspaceCatalog) {
-  const row = workspaceByPath(catalog.workspaces, cwd);
-  if (!owner || !oneDocketEnabled()) return row;
-  return row && row.environmentId === owner.environmentId && (!owner.id || row.id === owner.id) && currentCopy(row, catalog) ? row : null;
-}
+export type DraftScope = { projectId?: string | null } | { cwd: string };
 
-export type DraftScope = { projectId?: string | null } | { cwd: string } | DraftPlace;
-
-/** Resolve against the visit at the time of the action. Only the two global
- * chat lists have no workspace (undefined). A missing target refuses the
- * action (null), including an old project that has no local linked copy. */
-export function draftTarget(scope: DraftScope, catalog: WorkspaceCatalog, state = projectStore.getState()) {
-  if (!oneDocketEnabled()) return "environmentId" in scope ? scope : undefined;
-  const { projectCwd, selectedWorkspace, selectedProjectId } = state;
-  const row = visitWorkspace(projectCwd, selectedWorkspace, catalog);
-  if (!row) {
-    if (row === null || looksLikeProject(projectCwd) || "environmentId" in scope ||
-        ("projectId" in scope && scope.projectId)) return null;
-    return undefined;
-  }
-  const w = currentCopy(row, catalog);
-  if (!w) return null;
-  if ("environmentId" in scope) {
-    if (scope.workspaceId !== w.id || scope.environmentId !== w.environmentId) return null;
-    return draftDestination(w, catalog, scope.projectId);
-  }
-  if ("cwd" in scope && !sameProjectPath(scope.cwd, w.path)) {
-    const projects = catalog.projects.filter(p => p.workspaceId === w.id && p.environmentId === w.environmentId &&
-      !p.archived && sameProjectPath(p.cwd, scope.cwd));
-    return projects.length === 1 ? draftDestination(w, catalog, projects[0]!.id) : null;
-  }
-  const id = "projectId" in scope && scope.projectId !== undefined ? scope.projectId : selectedProjectId;
-  return linkedDestination(w, catalog, id);
-}
-
-function changeWorkspace(cwd: string, remember: boolean, pane?: WorkspaceOwner) {
-  const framed = oneDocketEnabled();
-  if (framed && pane) workspaceStore.restorePathOwner(cwd, pane);
-  else if (framed) parkForeignWorkPane(cwd);
-  const row = framed ? pane ?? workspaceByPath(workspaceStore.getSnapshot().workspaces, cwd) : undefined;
+function changeWorkspace(cwd: string, remember: boolean) {
   update(s => {
     const next = moveToWorkspace(s, cwd, selectionFor(s, cwd), remember ? rememberProject(cwd) : s.recents);
-    if (row?.id === s.selectedWorkspace?.id && row?.environmentId === s.selectedWorkspace?.environmentId) return next;
-    // Only an actual move to another copy may release the stale project
-    // on an otherwise identical path.
-    const replaced = row && s.selectedWorkspace && sameProjectPath(cwd, s.projectCwd);
-    return { ...next, ...(replaced && { selectedProjectId: null }),
-      selectedWorkspace: row && { ...(row.id && { id: row.id }), environmentId: row.environmentId } };
+    return s.selectedWorkspace ? { ...next, selectedWorkspace: undefined } : next;
   });
 }
 
@@ -274,18 +220,10 @@ export const project = {
   enterWorkspace: (cwd: string) => changeWorkspace(cwd, true),
   /** Move to `cwd` without touching the recents. */
   setProjectCwd: (cwd: string) => changeWorkspace(cwd, false),
-  /** Follow the exact tab with the frame on. The old rail treats linked
-   * copies as a single folder (lib/linkedRail.ts). */
-  followWorkspace: (cwd: string, pane?: WorkspaceOwner) => {
-    const { projectCwd, selectedWorkspace } = projectStore.getState();
-    const framed = oneDocketEnabled();
-    const same = framed ? sameProjectPath(cwd, projectCwd) : sameFolder(cwd, projectCwd, workspaceStore.getSnapshot());
-    const changedOwner = framed && pane && (pane.environmentId !== selectedWorkspace?.environmentId || pane.id !== selectedWorkspace?.id);
-    if (!same || changedOwner) changeWorkspace(cwd, true, pane);
+  /** Linked copies share a folder in the rail. */
+  followWorkspace: (cwd: string) => {
+    if (!sameFolder(cwd, projectStore.getState().projectCwd, workspaceStore.getSnapshot())) changeWorkspace(cwd, true);
   },
-  /** A pick of the workspace the window's thread already lives in: nothing
-   *  opens, but a header left on another folder follows the thread. True
-   *  when the thread was there, so the caller stops. */
   /** The window goes where a thread it shows lives: a thread outside every
    *  workspace to the home, whatever folder it runs in (on the Mac or the
    *  box), so the next New chat drafts there and never in the window's last
@@ -298,12 +236,7 @@ export const project = {
       if (projectStore.getState().projectCwd !== place) project.setProjectCwd(place);
       return;
     }
-    if (looksLikeProject(place)) {
-      const owner = oneDocketEnabled() && session.environmentId
-        ? paneOwner(place, { ...session, environmentId: session.environmentId }, undefined, workspaceStore.getSnapshot())
-        : undefined;
-      project.followWorkspace(place, owner);
-    }
+    if (looksLikeProject(place)) project.followWorkspace(place);
   },
   /** The rail's place a thread belongs to, as `followSession` would follow it: a workspace's path, the Chats (`~`)
    *  or the Work Chats; null while the catalog has not loaded. Writes nothing. */
@@ -317,15 +250,6 @@ export const project = {
   alreadyIn: (threadCwd: string | undefined, cwd: string): boolean => {
     if (!threadCwd || !sameProjectPath(threadCwd, cwd)) return false;
     project.followWorkspace(cwd);
-    return true;
-  },
-  followEditor: (tab: WorkspaceTab) => {
-    if (!oneDocketEnabled()) return false;
-    const visit = editorVisit(tab, workspaceStore.getSnapshot());
-    if (visit === undefined) return false;
-    if (visit?.id && visit.environmentId) {
-      project.followWorkspace(visit.path, { id: visit.id, environmentId: visit.environmentId });
-    } else if (visit?.path === "~" || visit?.path === WORK_CHATS) project.setProjectCwd(visit.path);
     return true;
   },
   /** Pick a project in this workspace; the choice is remembered per folder. */
@@ -353,58 +277,23 @@ export function useActivePane(): {
   );
 }
 
-/** Only a folder picked by the user may register a new workspace.
- * A refresh or a late reply must never move a different visit's draft. */
-export async function registerDraftFolder(id: string, path: string, computer: string | undefined, mine: number) {
-  const source = sessionStore.get(id);
-  const catalog = workspaceStore.getSnapshot();
-  if (!source || !catalog.loaded || !looksLikeProject(path) || workspaceByPath(catalog.workspaces, path) ||
-      (source.workspaceId && sameProjectPath(source.cwd, path)) || !sessionStore.isDraft(id)) return false;
-  const host = computer ?? source.environmentId;
-  if (!host) return false;
-  const current = () => oneDocketEnabled() && stillChosen(mine, null, "") && currentActivePane().active?.id === id;
-  if (!current()) return;
-  const { createWorkspace } = await import("../lib/tcserver/projects");
-  if (!current()) return;
-  const row = await createWorkspace(host, path).catch(() => null);
-  if (!current()) return;
-  const draft = sessionStore.get(id);
-  if (!draft || draft.environmentId !== source.environmentId || draft.workspaceId !== source.workspaceId ||
-      draft.projectId !== source.projectId || draft.cwd !== source.cwd || !row || row.environmentId !== host ||
-      !sameProjectPath(row.path, path) || !currentCopy(row, workspaceStore.getSnapshot())) return false;
-  return fileWorkDraft(id, { environmentId: host, workspaceId: row.id, cwd: row.path, projectId: null });
-}
-
 /** File a live draft without changing its ID, tab or composer. */
 export function fileWorkDraft(sessionId: string, to: DraftPlace): boolean {
   const current = sessionStore.get(sessionId);
   if (!current || !sessionStore.isDraft(sessionId) || sessionStore.metaOf(sessionId)) return false;
-  const catalog = workspaceStore.getSnapshot();
-  const framed = oneDocketEnabled();
-  const destination = catalog.workspaces.find(w => w.id === to.workspaceId && w.environmentId === to.environmentId);
-  if (framed) {
-    if (to.workspaceId) {
-      if (!destination || !currentCopy(destination, catalog)) return false;
-      const place = draftDestination(destination, catalog, to.projectId);
-      if (!place || (!sameProjectPath(destination.path, to.cwd) && !sameProjectPath(place.cwd, to.cwd))) return false;
-    } else if (to.projectId) return false;
-    choose();
-  }
   const moved = filedDraft(current, to);
   const from = projectDrafts.keyOfDraft(sessionId);
   if (from) {
     const toScope = draftKeyOf(to, workspaceStore.getSnapshot());
     const key = movedDraftKey({ fromKey: from, toScope, id: sessionId, record: k => projectDrafts.get(k), sent: id => !!sessionStore.metaOf(id) });
     projectDrafts.move(from, key);
-    if (framed) projectDrafts.put(key, draftPicks(moved));
   }
   // The workspace change checks the pane's owner. Move the draft first
   // so that its tab and caret stay put, even during synchronous updates.
   sessionStore.mutate((prev) => prev.map((s) => (s.id === sessionId ? moved : s)));
   if (to.workspaceId !== current.workspaceId || to.environmentId !== current.environmentId) {
-    project.enterWorkspace(normalizeProjectPath(framed && destination ? destination.path : to.cwd));
+    project.enterWorkspace(normalizeProjectPath(to.cwd));
   }
-  if (framed && currentActivePane().active?.id === sessionId) project.selectProject(to.projectId);
   return true;
 }
 
@@ -445,22 +334,10 @@ export function currentGitCwd(): string {
   return gitCwdOf(currentActivePane().active, currentSidebarCwd());
 }
 
-/** Native file tabs have no project key. Only offer neighbours from the
- * selected visit, so closing an empty job's last file parks the window. */
 export function planEditorClose(closingTabId: string) {
   const { tabs } = workspaceTabsStore.getState();
   const sessions = sessionStore.getSnapshot();
-  const catalog = workspaceStore.getSnapshot();
-  const { projectCwd, selectedWorkspace } = projectStore.getState();
-  const row = oneDocketEnabled() ? visitWorkspace(projectCwd, selectedWorkspace, catalog) : undefined;
-  const local = row === undefined ? tabs : tabs.filter(tab => {
-    if (tab.id === closingTabId) return true;
-    if (!row) return false;
-    const session = sessions.find(s => s.id === tab.focusedId);
-    return session ? ownsPane(row, session, catalog, true) : localEditor(tab, row, catalog);
-  });
-  if (row !== undefined && local.length === 1 && (!row || row.kind === "work")) return { action: "park" } as const;
-  return planWorkspaceTabClose({ tabs: local, sessions, closingTabId, scope: "project" });
+  return planWorkspaceTabClose({ tabs, sessions, closingTabId, scope: "project" });
 }
 
 /** Resolve a file for the tab and computer that requested it. A lookup
@@ -472,7 +349,7 @@ export function fileDestination() {
   const job = read();
   const localCwd = () => {
     const state = projectStore.getState();
-    if (!activeTabId && job && (oneDocketEnabled() || state.selectedWorkspace)) {
+    if (!activeTabId && job && state.selectedWorkspace) {
       return linkedDestination(job, workspaceStore.getSnapshot(), state.selectedProjectId)?.cwd ?? job.path;
     }
     return currentSidebarCwd();

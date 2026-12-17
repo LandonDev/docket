@@ -2,6 +2,8 @@
 
 ## One Docket
 
+This describes the 1.0.524 pilot. The [current app](one-docket.md) always opens the classic layout.
+
 Choose **Away history** (the moon on narrow windows) to search decisions,
 reasons, threads, workspaces, projects and computers. Results show the
 original notice text, local time and source thread, newest first. Click a

@@ -1,5 +1,7 @@
 # One Docket workspace catalog
 
+This describes the 1.0.524 pilot. The [current app](one-docket.md) always opens the classic layout.
+
 The frame loads `src/renderer/src/oneDocket/features/catalog/entry.ts` only when
 `docket.oneDocket.enabled.v1` is true. It calls the default export's `connect()`,
 reads `getSnapshot()`, listens with `subscribe(listener)` and calls `dispose()`

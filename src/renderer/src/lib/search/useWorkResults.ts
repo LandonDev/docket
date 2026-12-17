@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { SEARCH_TEXT_MAX } from "@shared/work/search";
-import type { ParsedQuery } from "../../../lib/crossHostSearch";
-import type { WorkspaceMeta } from "../../../lib/tcserver/types";
-import { SearchController, liveDeps } from "../../../work/search/controller";
-import { askHost, searchHosts } from "../../../work/search/hosts";
-import { savedOfState, useLiveDown } from "../../../work/shell/lifeosLive";
-import { downWords } from "../../../work/shell/lifeosDown";
-import { connectingWords } from "../../../work/shell/lifeosWords";
-import { asksNetwork, busy, rowsOf, withLifeosLine } from "../../../work/search/model";
+import type { ParsedQuery } from "../crossHostSearch";
+import type { WorkspaceMeta } from "../tcserver/types";
+import { SearchController, liveDeps } from "../../work/search/controller";
+import { askHost, searchHosts } from "../../work/search/hosts";
+import { savedOfState, useLiveDown } from "../../work/shell/lifeosLive";
+import { downWords } from "../../work/shell/lifeosDown";
+import { connectingWords } from "../../work/shell/lifeosWords";
+import { asksNetwork, busy, rowsOf, withLifeosLine } from "../../work/search/model";
 import type { WorkResult } from "./scope";
 
 const kinds = ["task", "mail", "project", "file", "doc"];

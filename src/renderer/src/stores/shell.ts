@@ -13,7 +13,6 @@ import {
 } from "../lib/settings";
 import type { InstalledUpdate } from "../lib/updateNotice";
 import { choose } from "../lib/workSwitch";
-import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 
 /**
  * The window chrome's own state: which panels and full-screen views are open,
@@ -320,14 +319,6 @@ shellStore.subscribe((state) => state.computersView, (view) => saveComputersView
 const update = (reducer: (state: ShellState) => ShellState) =>
   shellStore.setState(reducer);
 
-// Claim navigation at the user action, before a delayed theme callback
-// or host reply can run. Rendering, restoring data and closing a cover
-// inside the winning action must not supersede that same action.
-const openDestination = (reducer: (state: ShellState) => ShellState) => {
-  if (oneDocketEnabled()) choose();
-  update(reducer);
-};
-
 /** The bound actions: each applies a reducer above to the live store. */
 export const shell = {
   closeViews: () => update(closeViews),
@@ -335,47 +326,47 @@ export const shell = {
   toggleProjectRail: () => update(toggleProjectRail),
   foldRail: () => update(foldRail),
   unfoldRail: () => update(unfoldRail),
-  openFilePicker: () => openDestination(openFilePicker),
+  openFilePicker: () => update(openFilePicker),
   closeFilePicker: () => update((s) => patch(s, { filePickerOpen: false })),
-  openSymbolPicker: () => openDestination(openSymbolPicker),
+  openSymbolPicker: () => update(openSymbolPicker),
   closeSymbolPicker: () => update((s) => patch(s, { symbolPickerOpen: false })),
-  openFilesSearch: () => openDestination(openFilesSearch),
+  openFilesSearch: () => update(openFilesSearch),
   openSearchView: () => {
     perfMark("page-switch", "search");
-    openDestination(openSearchView);
+    update(openSearchView);
   },
   closeSearchView: () => update((s) => patch(s, { searchViewOpen: false })),
   openInbox: () => {
     perfMark("page-switch", "inbox");
-    openDestination(openInbox);
+    update(openInbox);
   },
   closeInbox: () => update((s) => patch(s, { inboxViewOpen: false })),
   openOutbox: () => {
     perfMark("page-switch", "outbox");
-    openDestination(openOutbox);
+    update(openOutbox);
   },
   closeOutbox: () => update((s) => patch(s, { outboxViewOpen: false })),
   openComputers: (view?: ComputersViewId) => {
     perfMark("page-switch", "computers");
-    openDestination((s) => openComputers(s, view));
+    update((s) => openComputers(s, view));
   },
   /** The place's own choice of view. */
   showComputersView: (view: ComputersViewId) => update((s) => patch(s, { computersView: view, computerPage: null })),
   openComputerPage: (page: ComputerPageId) => {
     perfMark("page-switch", "computers");
-    openDestination((s) => openComputerPage(s, page));
+    update((s) => openComputerPage(s, page));
   },
   /** Back from a computer's page to the view under it. */
   closeComputerPage: () => update((s) => patch(s, { computerPage: null })),
   closeComputers: () => update((s) => patch(s, { computersViewOpen: false })),
   openMasters: () => {
     perfMark("page-switch", "masters");
-    openDestination(openMasters);
+    update(openMasters);
   },
   closeMasters: () => update((s) => patch(s, { mastersViewOpen: false })),
   openPrototypes: (place: PrototypesPlace) => {
     perfMark("page-switch", "prototypes");
-    openDestination((s) => openPrototypes(s, place));
+    update((s) => openPrototypes(s, place));
   },
   closePrototypes: () => update((s) => patch(s, { prototypesView: null })),
   /** The page's key: opens it, or closes it when it is the page on screen. */
@@ -392,17 +383,17 @@ export const shell = {
     update((s) => openWorkPlace(s, id));
   },
   openNotes: () => {
-    openDestination(openNotes);
+    update(openNotes);
   },
   closeNotes: () => update((s) => patch(s, { notesViewOpen: false })),
   openAccountsPage: (page: AliaxPageId) => {
     perfMark("page-switch", page);
-    openDestination((s) => openAccountsPage(s, page));
+    update((s) => openAccountsPage(s, page));
   },
   closeAccountsPage: () => update((s) => patch(s, { accountsPage: null })),
   openSettings: (section?: SettingsSectionId) => {
     perfMark("page-switch", "settings");
-    openDestination((s) => openSettings(s, section));
+    update((s) => openSettings(s, section));
   },
   closeSettings: () => update((s) => patch(s, { settingsOpen: false })),
   selectSettingsSection: (section: SettingsSectionId) =>

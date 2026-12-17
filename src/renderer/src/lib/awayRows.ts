@@ -1,20 +1,5 @@
-import { useSyncExternalStore } from "react";
 import type { TimelineEntry } from "@server/shared/contract-batch";
-import type { Block } from "../../../lib/session";
-import { registry } from "../../../lib/connection/registry";
-import { useOneDocket } from "../../switch";
-
-const subscribe = (notify: () => void) => registry.subscribe(notify);
-const noop = () => () => {};
-
-// Older hosts still need their inline log as the only way to see a choice.
-export function useQuietAway(environmentId: string) {
-  const enabled = useOneDocket();
-  return useSyncExternalStore(
-    enabled ? subscribe : noop,
-    () => enabled && !!registry.statusOf(environmentId).lastHello?.features?.includes("away.history"),
-  );
-}
+import type { Block } from "./session";
 
 export function conversationRows(blocks: Block[]): Block[] {
   const routine = (block: Block) => {

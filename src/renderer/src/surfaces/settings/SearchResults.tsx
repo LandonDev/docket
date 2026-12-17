@@ -1,4 +1,3 @@
-import { showWorkspaceManager, useWorkspaceManager, workspaceResult } from "../../oneDocket/features/settings/launcher";
 import { useEffect } from "react";
 import { PageEmpty } from "../../components/page";
 import { usePointerHighlight } from "../../hooks/usePointerHighlight";
@@ -24,7 +23,6 @@ export const RESULTS_TITLE = "Results";
 
 /** Opens a result: its page, scrolled to its row with the fill held on it; the field is cleared so the list shows where he is. */
 export function openResult(result: SearchResult): void {
-  if (result.act === "manage-workspaces") showWorkspaceManager(true);
   settingsSearch.clear();
   if (result.act === "add-computer") {
     openAddComputer();
@@ -44,7 +42,6 @@ export function useSearchResults(): SearchResult[] {
   const { query } = useSettingsSearch();
   const window = useListWindow();
   // Add-ons and skills by name: asked once, here, inside Settings.
-  const manager = useWorkspaceManager();
   const addons = addonNames.useExtras();
   const skills = skillNames.useExtras();
   // Folders by name, as Files lists them on this computer: each opens Files.
@@ -63,7 +60,7 @@ export function useSearchResults(): SearchResult[] {
   const jobsOn = [...new Set(useWorkspaces().filter((workspace) => workspace.kind === "work" && workHosts.has(workspace.environmentId)).map((workspace) => workspace.environmentId))];
   // Found only where the list offers it (the press is mounted).
   const { addComputer } = useSettingsKnown();
-  return searchSettings(query, settingsList(window), { mac: thisDesktopInLine() }, [...(manager ? [workspaceResult] : []), ...addons, ...skills, ...(window.work ? [...SIGN_IN_NAMES, ...folders] : []), ...(addComputer ? [ADD_COMPUTER_RESULT] : [])], { web: window.web, mac: window.platform === "darwin", work: window.work, workHere, jobsOn, workCount, placesDiffer });
+  return searchSettings(query, settingsList(window), { mac: thisDesktopInLine() }, [...addons, ...skills, ...(window.work ? [...SIGN_IN_NAMES, ...folders] : []), ...(addComputer ? [ADD_COMPUTER_RESULT] : [])], { web: window.web, mac: window.platform === "darwin", work: window.work, workHere, jobsOn, workCount, placesDiffer });
 }
 
 /**

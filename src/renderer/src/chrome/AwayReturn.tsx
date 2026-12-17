@@ -1,4 +1,3 @@
-import { useOneDocket } from "../oneDocket/switch";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onAwayPush, startAway } from "../lib/away";
 import { workSwitch } from "../lib/workSwitch";
@@ -26,13 +25,8 @@ type Props = {
  * on, the toast is Work's ("Held 7, decided 4 without you"), and Review
  * opens Work's list (work/outbox).
  */
-export function AwayReturn(props: Props) {
-  const quiet = useOneDocket();
+export function AwayReturn({ onOpen }: Props) {
   useEffect(() => startAway(), []);
-  return quiet ? null : <LegacyReturn {...props} />;
-}
-
-function LegacyReturn({ onOpen }: Props) {
   const [review, setReview] = useState<AwayDecidedThread[] | null>(null);
   const [work, setWork] = useState<AwayReport | null>(null);
   const open = useRef(onOpen);

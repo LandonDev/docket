@@ -15,7 +15,7 @@ import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import { canEscape } from "../../frame/Frame";
 import { threadKey } from "../../navigation/routes";
 import type { FramePorts } from "../../ports";
-import { coverFrame, frameCovered } from "../../switch/cover";
+import { coverFrame, frameCovered } from "../../../lib/paneCover";
 import { watchHistory, type History, type RecordRow } from "./history";
 import "./history.css";
 
