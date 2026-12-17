@@ -674,3 +674,11 @@ const WEEKEND_LISTED = WEEKEND_BOARD.timeline.filter((e) => e.kind === "status" 
 /** The same weekend after one look at 5:30 AM that read the five updates listed then and went no further: they are
  *  under the rule now, the four it folded are still unseen, and the head's update came since. */
 export const WEEKEND_READ_BOARD: FixtureBoard = { ...WEEKEND_BOARD, seen: { at: NIGHT_SEEN.at, lookedAt: night(5, 30), also: [...WEEKEND_LISTED].sort((a, b) => a - b) } };
+
+/** The planner took a follow-up while both builds still work. */
+const plannerRows: FixtureRow[] = [
+  { meta: base({ id: "plan", title: "Plan offline search", threadType: "planning", status: "running", activity: "Checking the storage budget", createdAt: 1 }), digest: { eta: due(night(7, 52), far(33)), todos: todos(1, 3, ["Read the follow-up", "Check index size", "Update the plan"]) }, agents: null, landed: false },
+  { meta: base({ id: "index", title: "Build the local index", planThreadId: "plan", status: "running", activity: "Testing incremental updates", createdAt: 2 }), digest: { eta: due(night(7, 27), far(75)), todos: todos(3, 4, ["Read the schema", "Write the index", "Add updates", "Test updates"]) }, agents: null, landed: false },
+  { meta: base({ id: "results", title: "Show offline results", planThreadId: "plan", status: "running", activity: "Adding the empty state", createdAt: 3 }), digest: { eta: due(night(7, 42), far(50)) }, agents: null, landed: false },
+];
+export const PLANNER_BOARD: FixtureBoard = { rows: plannerRows, batch: batchOf(plannerRows, [], []), status: null, timeline: [], clock: NIGHT_CLOCK, lookedAt: NIGHT_CLOCK };

@@ -1415,8 +1415,8 @@ this is the short one.
   board that throws outside a row leaves the master as its transcript
   alone under "Couldn't load the board" and Retry (`BoardFailed`), tagged
   `thread=<master> view=master`. A plan that started several builds lends
-  its row to the first and each later build is its own row (`foldRows`):
-  rows never share a key, which kept `useBoardLayout`'s snapshot from
+  its key to the first build. While the planner works again, it gets its own row, title and progress (`foldRows`). When it rests, the first build takes its title again.
+  Rows never share a key, which kept `useBoardLayout`'s snapshot from
   settling (React #185 on "Update 35 more"). A Needs you or Working row
   is two lines or more (LAYOUT "The rows, on columns"; master/MasterRow.tsx; `boardLine` and `rowClock` in
   master/rowBody.ts): the type glyph (a star for a sub-master, whose line

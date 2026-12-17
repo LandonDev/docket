@@ -345,8 +345,16 @@ describe('linkPlanHandoff (the archive and the row)', () => {
     expect(reg.archived).toEqual([])
     expect(reg.get('p')!.implementationId).toBe('b1')
   })
-  it('never archives a planner mid-turn (a build started by hand while it speaks)', async () => {
-    reg.add('p', { planPath: planFile(), status: 'running' })
+  it('keeps an idle planner whose agents still work, even though the session list omits them', async () => {
+    const plan = reg.add('p', { planPath: planFile(), status: 'idle', background: { agents: ['a'], tasks: [], watchingSince: null, batch: null } })
+    reg.listSessions = () => [{ ...plan, background: null }]
+    await reg.create({ threadType: 'implementation', planPath: plan.planPath!, provider: 'claude', model: 'm', title: 'By hand' })
+    expect(reg.get('p')!.implementationId).toBe('b1')
+    expect(reg.archived).toEqual([])
+  })
+
+  it.each(['starting', 'running', 'waiting', 'watching', 'paused', 'queued'] as const)('never archives a %s planner when a build starts by hand', async (status) => {
+    reg.add('p', { planPath: planFile(), status })
     await reg.create({ threadType: 'implementation', planPath: reg.get('p')!.planPath!, provider: 'claude', model: 'm', title: 'By hand' })
     expect(reg.archived).toEqual([])
     expect(reg.rows[0].event).toMatchObject({ type: 'plan-handoff', how: 'manual', title: 'By hand' })

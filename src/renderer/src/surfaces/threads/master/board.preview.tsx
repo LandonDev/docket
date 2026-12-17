@@ -19,7 +19,8 @@ import { Button } from "../../../components/ui/button";
 import { Toggle } from "../../../components/ui/toggle";
 import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
-import { AGENT_TIMES_ROWS, AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_SUMMED, NIGHT_SUMMED_BOARD, NIGHT_SUMMING, NIGHT_UNTIMED_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
+import { foldRows } from "./useMasterModel";
+import { AGENT_TIMES_ROWS, AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_SUMMED, NIGHT_SUMMED_BOARD, NIGHT_SUMMING, NIGHT_UNTIMED_BOARD, PLANNER_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
 import { AccountNow, AccountRow, type AccountPresses } from "./AccountRows";
 import { clockOf, needsHim, needsLine, type BoardGroupId, type WorkingSort } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
@@ -622,4 +623,13 @@ export function MasterSettledChat() {
   const template = FIXTURE_ROWS[0];
   const chat = { ...template, meta: { ...template.meta, id: "guide-quick", title: "Quick question", status: "idle" as const, threadType: "chat" as const }, digest: {}, agents: null, landed: false };
   return <BoardPreview rows={[...FIXTURE_ROWS, chat]} />;
+}
+
+export function BoardPlanner() {
+  const metas = PLANNER_BOARD.rows.map((row) => row.meta);
+  const rows = foldRows(metas, metas, "m").map(({ meta, title }) => ({
+    ...PLANNER_BOARD.rows.find((row) => row.meta.id === meta.id)!,
+    meta: { ...meta, title },
+  }));
+  return <Frame title="Offline search" crop={HALF} height={520} column={<BoardColumn board={{ ...PLANNER_BOARD, rows }} />} />;
 }

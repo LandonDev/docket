@@ -69,8 +69,8 @@ export function masterChildrenOf(metas: readonly SessionMeta[], masterId: string
 
 /**
  * The children as rows. A build whose `planThreadId` names a thread of
- * the same batch takes that plan's row (its key and title); the plan,
- * archived after the start or not, is never a second row. A plan that
+ * the same batch keeps the plan's key. While the planner works again it
+ * gets a separate key and both rows use their own titles. A plan that
  * started several builds lends its row to the first (children come oldest
  * first) and each later build is a row of its own, so no two rows share a
  * key: a repeated key never lets the layout settle (`boardLayout`), and the
@@ -90,15 +90,22 @@ export function foldRows(
     return plan && plan.masterId === masterId && !plan.parentId ? plan : null;
   };
   const taken = new Set<string>();
+  const planners: MasterRowModel[] = [];
   const rows: MasterRowModel[] = [];
   for (const child of children) {
     const lent = planOf(child);
     const plan = lent && !taken.has(lent.id) ? lent : null;
     if (plan) taken.add(plan.id);
-    rows.push({ key: plan?.id ?? child.id, meta: child, plan, title: plan?.title || child.title });
+    if (plan && boardGroupOf(plan, { wait: null, blocked: false }) !== "landed") {
+      planners.push({ key: `planner:${plan.id}`, meta: plan, plan: null, title: plan.title });
+      rows.push({ key: plan.id, meta: child, plan: null, title: child.title });
+    } else {
+      rows.push({ key: plan?.id ?? child.id, meta: child, plan, title: plan?.title || child.title });
+    }
   }
   return rows
-    .filter((r) => !(r.plan === null && taken.has(r.meta.id)))
+    .filter((r) => !taken.has(r.meta.id))
+    .concat(planners)
     .sort((a, b) => (a.plan ?? a.meta).createdAt - (b.plan ?? b.meta).createdAt);
 }
 

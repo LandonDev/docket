@@ -12,7 +12,7 @@
   `implementContext` fix one — with planPath set, the plan thread seeded,
   the title from the plan's `#` heading; `implementationId` on the plan and
   `planThreadId` on the build link them, a `plan-handoff` row lands on the
-  plan, and `plans.archiveAfterStart` (default on) archives the plan thread.
+  plan, and `plans.archiveAfterStart` (default on) archives the plan thread only at rest (idle or done, no agents at work).
   The build, like every thread started with a first message (app_start_thread,
   spawn_agent, a cross-host `thread.start`/`thread.spawn`, `session.create`
   with `firstMessage`, which the renderer's `startThread` sends unless this

@@ -43,7 +43,7 @@ private func plain(_ text: String?) -> String? { text?.replacingOccurrences(of: 
         #expect(MasterBoard.metas(listed: listed, answered: []).map(\.id) == ["a"])
     }
 
-    @Test("a build takes its plan's row and title; the plan is never a second row") func foldsAPlanAndItsBuild() {
+    @Test("a build takes its plan's row and title; the resting plan folds") func foldsAPlanAndItsBuild() {
         let plan = meta("plan", createdAt: 5, title: "Pricing survey", threadType: .planning, masterId: "m")
         let build = meta("build", createdAt: 30, title: "Implement it", threadType: .implementation, masterId: "m", planThreadId: "plan")
         let other = meta("x", createdAt: 10, title: "Live strip", threadType: .implementation, masterId: "m")
@@ -64,6 +64,15 @@ private func plain(_ text: String?) -> String? { text?.replacingOccurrences(of: 
         #expect(rows.map(\.sessionId) == ["b1", "b2"])
         #expect(rows.map(\.title) == ["Pricing survey", "Implement it again"])
         #expect(Set(rows.map(\.id)).count == rows.count)
+    }
+
+    @Test("a planner back at work has its own row while the first build keeps its key") func resumedPlanner() {
+        let plan = meta("plan", status: .running, createdAt: 1, title: "Search", threadType: .planning, masterId: "m")
+        let build = meta("build", createdAt: 2, title: "Index", masterId: "m", planThreadId: "plan")
+        let rows = MasterBoard.foldRows(children: [plan, build], all: [plan, build], masterId: "m")
+        #expect(rows.map(\.key) == ["planner:plan", "plan"])
+        #expect(rows.map(\.title) == ["Search", "Index"])
+        #expect(rows.map(\.status) == [.running, .idle])
     }
 
     @Test("an archived plan still lends its title; a plan in another batch does not fold") func archivedAndForeignPlans() {

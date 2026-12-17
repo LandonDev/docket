@@ -214,6 +214,30 @@ describe("a plan and its build are one row", () => {
     expect(rows.map((r) => r.plan?.id ?? null)).toEqual([plan.id, null, null]);
   });
 
+  it.each(["starting", "running", "waiting", "watching", "paused", "queued"] as const)("shows the %s planner beside its builds until it rests", (status) => {
+    const plan = meta(status, { threadType: "planning", title: "Search" });
+    for (const buildStatus of ["idle", "running"] as const) {
+      const a = meta(buildStatus, { planThreadId: plan.id, title: "Index" });
+      const b = meta(buildStatus, { planThreadId: plan.id, title: "Query" });
+      const all = [plan, a, b];
+      const of = (id: string) => all.find((m) => m.id === id) ?? null;
+      const layout = boardLayout("m", all, of, [], []);
+      expect(layout.rows.map((r) => r.key)).toEqual([`planner:${plan.id}`, plan.id, b.id]);
+      expect(layout.rows[0]).toMatchObject({ id: plan.id, planId: null, group: status === "waiting" ? "needs" : status === "queued" ? "waiting" : "working" });
+      expect(boardLayout("m", all, of, [], [], layout)).toBe(layout);
+      expect(foldRows(all, all, "m").map((r) => r.title)).toEqual(["Search", "Index", "Query"]);
+      const rested = [{ ...plan, status: "idle" as const }, a, b];
+      expect(foldRows(rested, rested, "m").map((r) => r.key)).toEqual([plan.id, b.id]);
+    }
+  });
+
+  it("shows a running planner even before the archive flag clears", () => {
+    const plan = meta("running", { threadType: "planning", archived: true });
+    const build = meta("idle", { planThreadId: plan.id });
+    const rows = foldRows([build], [plan, build], "m");
+    expect(rows.map((r) => r.meta.id)).toEqual([plan.id, build.id]);
+  });
+
   it("a prototype showing looks sits under Needs you, by its digest; once he has picked, under Landed", () => {
     const proto = meta("idle", { threadType: "prototype", title: "Menu looks" });
     const of = (id: string) => (id === proto.id ? proto : null);

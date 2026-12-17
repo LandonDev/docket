@@ -428,7 +428,10 @@ export function linkPlanHandoff(reg: PlanFlowRegistry, created: SessionMeta): vo
     how: autoStarts.has(plan.id) ? 'auto' : 'manual'
   })
   const settings = resolvePlanSettings(reg, plan.projectId)
-  if (settings.archiveAfterStart && !plan.archived && !LIVE.has(plan.status)) {
+  // A second build can start while the planner waits for an answer or watches its agents.
+  // Only get decorates the stored session with its live agents.
+  const current = settings.archiveAfterStart ? reg.get(plan.id) : null
+  if (current && !current.archived && (current.status === 'idle' || current.status === 'done') && !current.background?.agents.length) {
     void reg.setArchived(plan.id, true)
   }
 }

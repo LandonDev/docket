@@ -362,7 +362,7 @@ Read the file a task touches before changing that subject.
 - **Prototype threads** — show looks, never land: `pin_look`, rounds, notes, Build this; a workspace's design system (shared/designSystem.ts) in
   their first message; live looks in a fenced frame (main/lookLive.ts); the Prototypes page. [docs/agents/prototype-threads.md](docs/agents/prototype-threads.md)
 - **Master threads** — a master's batch, queue, cap, standing rules,
-  steps (`batch_gate`, `deploy_watch` report later), board (its orders, `boardOrders.ts`; row selection), status, timeline,
+  steps (`batch_gate`, `deploy_watch` report later), board (active planners, `boardOrders.ts`, row selection), status, timeline,
   Also send to; the Masters page (shared/mastersPage.ts); orchestration retired; Master a type in a draft (chrome/DraftType.tsx),
   still the pin; a code chat pins itself at its first `app_start_thread` (`selfPin`); a master edits until
   a batch thread is live (`masterEditRefusal`); a sub-master lands only; start again on another computer (`restart_elsewhere`, startAgain.ts); "New master from this…" carries rules,

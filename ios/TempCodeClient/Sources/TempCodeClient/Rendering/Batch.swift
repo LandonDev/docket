@@ -98,8 +98,8 @@ public enum MasterBoard {
             return sessionId
         }
 
-        static func local(_ child: SessionMeta, plan: SessionMeta?) -> Row {
-            Row(key: plan?.id ?? child.id, source: .local(child), plan: plan, title: (plan?.title.isEmpty == false ? plan?.title : nil) ?? child.title, sessionId: child.id, environmentId: nil, status: child.status, threadType: child.threadType, provider: child.provider, model: child.model, meta: child, createdAt: (plan ?? child).createdAt, linkDown: false)
+        static func local(_ child: SessionMeta, plan: SessionMeta?, key: String? = nil) -> Row {
+            Row(key: key ?? plan?.id ?? child.id, source: .local(child), plan: plan, title: (plan?.title.isEmpty == false ? plan?.title : nil) ?? child.title, sessionId: child.id, environmentId: nil, status: child.status, threadType: child.threadType, provider: child.provider, model: child.model, meta: child, createdAt: (plan ?? child).createdAt, linkDown: false)
         }
 
         static func remote(_ remote: RemoteChild) -> Row {
@@ -108,7 +108,7 @@ public enum MasterBoard {
     }
 
     /// foldRows: a build whose planThreadId names a thread of the same batch
-    /// takes that plan's row (its key and title); the plan is never a second
+    /// keeps its key. A planner back at work gets its own title and a separate
     /// row. `all` is the whole store so an archived plan still lends its
     /// title. Remote children append as their own rows (never folded),
     /// oldest first with the locals by createdAt.
@@ -118,15 +118,21 @@ public enum MasterBoard {
             return plan.masterId == masterId && plan.parentId == nil ? plan : nil
         }
         var taken = Set<String>()
+        var planners: [Row] = []
         var rows: [Row] = []
         for child in children {
             // A plan that started several builds lends its row to the first (children come oldest first); each
             // later build is a row of its own, so no two rows share a key.
             let plan = planOf(child).flatMap { taken.contains($0.id) ? nil : $0 }
             if let plan { taken.insert(plan.id) }
-            rows.append(.local(child, plan: plan))
+            if let plan, group(status: plan.status, agentsOut: plan.background?.agents.isEmpty == false, wait: nil, blocked: false) != .landed {
+                planners.append(.local(plan, plan: nil, key: "planner:\(plan.id)"))
+                rows.append(.local(child, plan: nil, key: plan.id))
+            } else {
+                rows.append(.local(child, plan: plan))
+            }
         }
-        rows = rows.filter { !($0.plan == nil && taken.contains($0.sessionId)) }
+        rows = rows.filter { !taken.contains($0.sessionId) } + planners
         rows += remote.map(Row.remote)
         return rows.sorted { ($0.createdAt, $0.key) < ($1.createdAt, $1.key) }
     }
