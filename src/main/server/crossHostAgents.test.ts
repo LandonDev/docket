@@ -521,7 +521,7 @@ describe('CrossHostAgents: start, spawn, supervise', () => {
     const call = seen[0]
     expect(call.method).toBe('thread.start')
     // It says what it knows as an owner (R3-S3): a landing there asks it with a provisional hold.
-    expect(call.params.caller).toEqual({ environmentId: BOX, sessionId: 'box-thread', title: 'Box thread', permission: 'auto', protocol: 1, master: false, fenced: false })
+    expect(call.params.caller).toEqual({ environmentId: BOX, sessionId: 'box-thread', title: 'Box thread', permission: 'auto', protocol: 1, master: false, fenced: false, routine: false })
     expect(call.params.args).toMatchObject({ cwd: '/srv/agents/work/temp-code', workRoot: '/srv/agents/work', firstMessage: 'go' })
     expect(JSON.parse(settings.get(`${CHILDREN_PREFIX}box-thread`)!)).toMatchObject([{ environmentId: MAC, sessionId: 'mac1', kind: 'started' }])
   })

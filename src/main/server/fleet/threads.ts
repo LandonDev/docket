@@ -16,7 +16,7 @@ import {
 import type { SessionMeta } from '@shared/events'
 import { materialLineOf } from '@shared/forward'
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
-import { reachConfirmed, workHomeOfSession, type Reach, type ScopeFacts } from '../work/scope'
+import { reachConfirmed, routineRunUp, workHomeOfSession, type Reach, type ScopeFacts } from '../work/scope'
 import { everyThreadOf, KEPT_ON_THE_BOX } from './everyThread'
 
 /**
@@ -36,7 +36,8 @@ export const FLEET_CALL_MS = 20_000
  * - A Work reader sees only Work threads of its own job (the same sector, or a workspace of the same link), and no
  *   code thread. A marked code reader sees nothing here.
  * - A code reader sees every plain code thread, and a fenced one only while its job's link grants the reader's own
- *   workspace (`reachConfirmed`), under the line naming the job.
+ *   workspace (`reachConfirmed`), or while he has Read every Work thread on for that workspace (the box asked,
+ *   `everyThreadGrant`; Purdue withheld from a reader a routine may have started), under the line naming the job.
  */
 export async function fleetSees(
   facts: ScopeFacts,
@@ -53,7 +54,7 @@ export async function fleetSees(
     return sameSector || sameLink ? 'words' : null
   }
   if (!fencedSession(thread)) return 'words'
-  const r = await reachConfirmed(facts, { host: reader.host, fenced: false, ...(reader.workspace ? { workspace: reader.workspace } : {}) }, thread, pull)
+  const r = await reachConfirmed(facts, { host: reader.host, fenced: false, ...(reader.workspace ? { workspace: reader.workspace } : {}), ...(reader.routine !== undefined ? { routine: reader.routine } : {}) }, thread, pull)
   return r === 'state' ? null : r
 }
 
@@ -106,19 +107,20 @@ export class FleetThreads {
   // ── the asking side: a thread's tool ─────────────────────────────────
 
   /** The reader's own fence and job, as its host says them. */
-  private self(session: SessionMeta): Pick<FleetReader, 'scope' | 'fenced' | 'sector' | 'workspace'> {
+  private self(session: SessionMeta): Pick<FleetReader, 'scope' | 'fenced' | 'sector' | 'workspace' | 'routine'> {
     const workspace = this.deps.workspaceOf?.(session) ?? null
     return {
       scope: sessionScopeOf(session),
       fenced: fencedSession(session),
       sector: this.deps.sectorOf?.(session) ?? null,
-      ...(workspace ? { workspace } : {})
+      ...(workspace ? { workspace } : {}),
+      routine: routineRunUp((id) => this.deps.session(id), session.id) !== null
     }
   }
 
   private callerOf(session: SessionMeta): CrossHostCaller {
     const s = this.self(session)
-    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, fenced: s.fenced, ...(s.workspace ? { workspace: s.workspace } : {}) }
+    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, fenced: s.fenced, ...(s.workspace ? { workspace: s.workspace } : {}), routine: s.routine }
   }
 
   /**
@@ -164,7 +166,8 @@ export class FleetThreads {
         // Fenced by its host's stamp, or by being Work by its own word: either one fences it.
         fenced: caller.fenced === true || scope === 'work',
         sector: said.sector ?? null,
-        ...(caller.workspace ? { workspace: caller.workspace } : {})
+        ...(caller.workspace ? { workspace: caller.workspace } : {}),
+        ...(caller.routine !== undefined ? { routine: caller.routine } : {})
       }
       if (!mayRead(reader, 'box')) throw new Error(`refused: ${this.deps.hostName(from)} does not read the threads of his other computers`)
       return this.fan(reader, args, from, caller, true)

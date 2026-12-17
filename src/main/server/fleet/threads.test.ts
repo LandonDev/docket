@@ -257,3 +257,71 @@ describe('thread.fleet everyThread: a computer asks the box', () => {
     }
   })
 })
+
+describe('Read every Work thread across his computers', () => {
+  const kinds: Record<string, HostKind> = { env_mac: 'own', env_mini: 'own', env_pc: 'managed', env_lent: 'given' }
+  const list = [{ host: 'env_mac', workspaceId: 'code', linkId: 'wl_code' }]
+  const onBox = (sides: unknown[] = list) =>
+    new EveryThread({ environmentId: 'env_box', settings: { getSetting: () => JSON.stringify(sides), setSetting: () => {} }, isBox: () => true, kindOf: (h) => kinds[h] ?? null, box: () => null, ask: async () => false })
+  const docket: FleetReader = { ...codeReader, workspace: { id: 'code', linkId: 'wl_code' }, routine: false }
+  const under = async (sides: unknown[] | undefined, body: () => Promise<void>) => {
+    setEveryThread(onBox(sides))
+    try {
+      await body()
+    } finally {
+      setEveryThread(null)
+    }
+  }
+
+  it("gives his own computer's reader of a listed workspace every job's threads under its job's line, and no other workspace any", () =>
+    under(undefined, async () => {
+      expect(await fleetSees(facts, docket, HYPIXEL, null)).toEqual({ job: 'hypixel' })
+      expect(await fleetSees(facts, docket, PURDUE, null)).toEqual({ job: 'purdue' })
+      expect(await fleetSees(facts, { ...docket, workspace: { id: 'site', linkId: 'wl_site' } }, HYPIXEL, null)).toBeNull()
+      expect(await fleetSees(facts, { ...docket, workspace: undefined }, HYPIXEL, null)).toBeNull()
+    }))
+
+  it('holds off once he turns it off on the box', () =>
+    under([], async () => {
+      expect(await fleetSees(facts, docket, HYPIXEL, null)).toBeNull()
+    }))
+
+  it('grants a reader on a given or managed computer nothing, whatever workspace it names', () =>
+    under(undefined, async () => {
+      for (const host of ['env_pc', 'env_lent', 'env_stranger']) expect(await fleetSees(facts, { ...docket, host }, HYPIXEL, null)).toBeNull()
+    }))
+
+  it('carries nothing to a marked reader or a Work reader', () =>
+    under(undefined, async () => {
+      expect(await fleetSees(facts, { ...docket, fenced: true }, HYPIXEL, null)).toBeNull()
+      expect(await fleetSees(facts, { ...docket, scope: 'work', fenced: true, sector: 'purdue' }, HYPIXEL, null)).toBeNull()
+    }))
+
+  it('withholds Purdue from a far reader a routine may have started: one that says so, or an older host that says nothing', () =>
+    under(undefined, async () => {
+      const { routine: _r, ...older } = docket
+      for (const reader of [{ ...docket, routine: true }, older]) {
+        expect(await fleetSees(facts, reader, PURDUE, null)).toBeNull()
+        expect(await fleetSees(facts, reader, HYPIXEL, null)).toEqual({ job: 'hypixel' })
+      }
+    }))
+
+  it("the box passes the asking thread's workspace and routine mark on to the reader it fans out", async () => {
+    const { fleet: f, calls } = fleet({ peers: () => PEERS })
+    const asker = { ...caller(), workspace: { id: 'code', linkId: 'wl_code' }, routine: false }
+    await f.serve(asker, { op: 'list', linkId: null, reader: { scope: 'code', sector: null } }, 'env_mac')
+    expect(calls.map(([, a]) => a.reader).every((r) => r?.routine === false && r.workspace?.linkId === 'wl_code')).toBe(true)
+    calls.length = 0
+    await f.serve({ ...asker, routine: undefined }, { op: 'list', linkId: null, reader: { scope: 'code', sector: null } }, 'env_mac')
+    expect(calls.every(([, a]) => a.reader?.routine === undefined)).toBe(true)
+  })
+
+  it("a thread stamps its routine mark from its own start: his own thread is clean, one with a lost starter is a routine's", async () => {
+    const LOST = thread('lost', { projectId: 'p1', startedBy: 'a-thread-long-gone' } as Partial<SessionMeta>)
+    const stamped: (boolean | undefined)[] = []
+    const g = fleet({ environmentId: 'env_mac', box: () => 'env_box', session: (id) => [...ALL, LOST].find((s) => s.id === id) ?? null, call: async <T,>(_e: string, c: CrossHostCaller) => (stamped.push(c.routine), { op: 'list', rows: [], missed: [] }) as T })
+    await g.fleet.ask(CODE, { op: 'list', linkId: null })
+    await g.fleet.ask(LOST, { op: 'list', linkId: null })
+    expect(stamped).toEqual([false, true])
+  })
+})

@@ -108,7 +108,7 @@ import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
 import { materialLineOf } from '@shared/forward'
 import { builtInSector } from '@shared/work/sectors'
-import { writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, OUTSIDE_LINKS, checkLinked, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
+import { writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, OUTSIDE_READ, checkLinked, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
 import { briefAllowed, taskChip, notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
@@ -916,7 +916,7 @@ export class CrossHostThreads {
         const meta = this.own(caller, a.sessionId)
         // app_read_thread's far route asks the one rule too (A R6-S1): no link now, no words; linked, under the line.
         const reach = await this.reachOf(caller, meta, ctx.from)
-        if (reach === 'state') throw new Error(`refused: thread "${a.sessionId}" ${OUTSIDE_LINKS}; its status is ${meta.status}. Nothing of its words reaches your workspace now.`)
+        if (reach === 'state') throw new Error(`refused: thread "${a.sessionId}" ${OUTSIDE_READ}; its status is ${meta.status}. Nothing of its words reaches your workspace now.`)
         const rows = this.deps.registry.eventsRange(a.sessionId, a.afterSeq ?? 0, a.limit ?? 200)
         const dirs = (this.deps.attachmentDirs ?? ((m: SessionMeta) => attachmentDirsOf(m)))(meta)
         const result: ThreadEventsResult = {
@@ -2040,7 +2040,7 @@ export class CrossHostThreads {
       if (!source || (meta.linkFrom && (meta.linkFrom.host !== source.host || meta.linkFrom.workspaceId !== source.workspaceId))) return 'state'
     }
     // A grant for a job on another host is confirmed with that host first (A R9-S2).
-    return reachConfirmed(facts, { host: caller.environmentId, ...(caller.fenced !== undefined ? { fenced: caller.fenced } : {}), ...(caller.workspace ? { workspace: caller.workspace } : {}) }, meta, this.linkPull())
+    return reachConfirmed(facts, { host: caller.environmentId, ...(caller.fenced !== undefined ? { fenced: caller.fenced } : {}), ...(caller.routine !== undefined ? { routine: caller.routine } : {}), ...(caller.workspace ? { workspace: caller.workspace } : {}) }, meta, this.linkPull())
   }
 
 

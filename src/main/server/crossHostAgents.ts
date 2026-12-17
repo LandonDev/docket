@@ -1296,7 +1296,7 @@ export class CrossHostAgents {
     // Its fence and its own workspace as this host stamps them: the thread's host reads both by the one reach rule
     // (work/scope.ts `reach`), the workspace against the job's link rows (A R7-S2).
     const workspace = this.deps.workspaceOf?.(session) ?? null
-    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, master: !!session.isMaster, fenced: fencedSession(session), ...(workspace ? { workspace } : {}) }
+    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, master: !!session.isMaster, fenced: fencedSession(session), routine: routineRunUp((id) => this.deps.sessions.get(id), session.id) !== null, ...(workspace ? { workspace } : {}) }
   }
 
   /** Read the author here on every write, including a kept start retried
