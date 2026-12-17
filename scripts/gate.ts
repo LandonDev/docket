@@ -227,6 +227,7 @@ const BRIDGE_PATHS = [...COMPUTER_PATHS, 'src/main/server/remote/**', 'src/main/
  *  `src/renderer/src/lib/*Guard.test.ts` or `scripts/*guard*.test.ts` must
  *  join the list (gate.test.ts). */
 export const GUARD_TESTS = [
+  'src/main/server/eta/jobGuard.test.ts',
   'src/renderer/src/lib/accessGuard.test.ts',
   'src/renderer/src/lib/bonesGuard.test.ts',
   'src/renderer/src/lib/busyLabelGuard.test.ts',
@@ -725,6 +726,7 @@ export const fmtCap = (ms: number): string => (ms % 60_000 === 0 ? `${ms / 60_00
  * only and leaves the rest to publish.
  */
 export const TIER_PATHS: { pattern: string; tier: Tier; why: string }[] = [
+  { pattern: 'src/main/server/eta/**', tier: 'commit', why: 'the whole-job replay in the guards row' },
   { pattern: 'scripts/lib/soakNav.ts', tier: 'publish', why: 'the renderer navigation proof' },
   { pattern: 'ios/**', tier: 'publish', why: 'the Swift packages and the app' },
   { pattern: 'scripts/gen-swift-contract.ts', tier: 'publish', why: 'the Swift contract generator' },

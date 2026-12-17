@@ -2,7 +2,7 @@
 
 Settings → Computers → Expected Times and `bun scripts/eta-report.ts` show Jobs first. Turns keeps the older figures. A job can span several turns, so a turn that ends before a review no longer counts as a finished build in Jobs. The estimator still learns from each turn. The desktop reads the full report. The phone generator still reads its existing fields from the smaller result schema.
 
-The related guides are [etas.md](etas.md) for the host and turns, [ios-client.md](ios-client.md) for the phone, and the companion threads’ guides as they ship. See `etas-rounds.md` for reviews, `etas-briefs.md` for tasks, `etas-forecast.md` for the forecast, [Known waits](#known-waits) for delays and [Check job forecasts](#check-job-forecasts) for the replay check. The batch schedule and the desktop display stay in `etas.md`.
+The related guides are [etas.md](etas.md) for the host and turns, [ios-client.md](ios-client.md) for the phone, and the companion threads’ guides as they ship. See `etas-rounds.md` for reviews, `etas-briefs.md` for tasks, [etas-forecast.md](etas-forecast.md) for the forecast, [Known waits](#known-waits) for delays and [Check job forecasts](#check-job-forecasts) for the replay check. The batch schedule and the desktop display stay in `etas.md`.
 
 ## Boundaries
 
@@ -32,9 +32,9 @@ NODE_ENV=test .temp-code/bin/heavy bunx vitest run src/main/server/eta/jobGuard.
 
 The test replays 30 days of traces without message text. It prints the cutoff in its name and warns after 45 days. For each scope it checks the median absolute miss at the first forecast and at 25%, 50% and 75% of elapsed time. It also checks the progress error halfway through the work. A rise over half a minute or half a point fails. Missing scores and changes to the job count fail too.
 
-The forecast in `jobGuard.test.ts` plays the recorded answers until the whole-job model supplies a `JobForecast`. Connect the same function the host uses there when the model lands. On an improvement, run the test with `UPDATE_JOB_BASELINE=1`, inspect the diff in `baseline.json` and commit both changes together. The test checks for losses before it writes.
+The guard runs the host's `forecastJob` on timed evidence for batch builds through landing. It keeps recorded answers for other scopes. Set `ETA_REMOVE_ROUNDS=1` to check that removing the review stage fails the test. On an improvement, run the test with `UPDATE_JOB_BASELINE=1`, inspect the diff in `baseline.json` and commit both changes together. The test checks for losses before it writes.
 
-To renew the sample, run `bun scripts/eta-job-replay.ts --days 30 --at <ISO> --write` through the heavy queue. The script opens the databases read-only. Compare the old and new models on the same new traces. Use the old model's scores and matching cutoff for the initial baseline on that sample. Review the fixture and baseline together.
+To renew the sample, run `bun scripts/eta-job-replay.ts --days 30 --at <ISO> --write` through the heavy queue. Then [add the timed evidence and fit the model](etas-forecast.md#repeat-the-comparison). The scripts open the databases read-only. Compare the old and new models on the same new traces. Use the old model's scores and matching cutoff for the initial baseline on that sample. Review the fixture and baseline together.
 
 ### Expected Times
 

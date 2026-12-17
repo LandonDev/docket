@@ -3279,6 +3279,39 @@ public struct ThreadEta: Codable, Hashable, Sendable {
             self.floor = floor
         }
     }
+    public struct Job: Codable, Hashable, Sendable {
+        public struct Ends: Codable, Hashable, Sendable {
+            public let build: Int?
+            public let review: Int?
+            public let landing: Int?
+
+            public init(build: Int? = nil, review: Int? = nil, landing: Int? = nil) {
+                self.build = build
+                self.review = review
+                self.landing = landing
+            }
+        }
+
+        public let now: String
+        public let by: String?
+        public let round: Int?
+        public let rounds: Double?
+        public let cap: Int?
+        public let between: Bool?
+        public let ends: Ends?
+        public let weak: Bool?
+
+        public init(now: String, by: String? = nil, round: Int? = nil, rounds: Double? = nil, cap: Int? = nil, between: Bool? = nil, ends: Ends? = nil, weak: Bool? = nil) {
+            self.now = now
+            self.by = by
+            self.round = round
+            self.rounds = rounds
+            self.cap = cap
+            self.between = between
+            self.ends = ends
+            self.weak = weak
+        }
+    }
 
     public let at: Int
     public let low: Int
@@ -3294,8 +3327,9 @@ public struct ThreadEta: Codable, Hashable, Sendable {
     public let after: [After]?
     public let startAt: Int?
     public let progress: Progress?
+    public let job: Job?
 
-    public init(at: Int, low: Int, high: Int, asOf: Int, slip: Int? = nil, late: Int? = nil, basis: EtaBasis, finishing: Bool? = nil, step: Step? = nil, steps: [EtaStep]? = nil, more: Int? = nil, after: [After]? = nil, startAt: Int? = nil, progress: Progress? = nil) {
+    public init(at: Int, low: Int, high: Int, asOf: Int, slip: Int? = nil, late: Int? = nil, basis: EtaBasis, finishing: Bool? = nil, step: Step? = nil, steps: [EtaStep]? = nil, more: Int? = nil, after: [After]? = nil, startAt: Int? = nil, progress: Progress? = nil, job: Job? = nil) {
         self.at = at
         self.low = low
         self.high = high
@@ -3310,6 +3344,7 @@ public struct ThreadEta: Codable, Hashable, Sendable {
         self.after = after
         self.startAt = startAt
         self.progress = progress
+        self.job = job
     }
 }
 
@@ -3685,19 +3720,34 @@ public struct BoardDigest: Codable, Hashable, Sendable {
                 self.step = step
             }
         }
+        public struct Job: Codable, Hashable, Sendable {
+            public let startedAt: Int
+            public let endedAt: Int?
+            public let end: String?
+            public let runs: Int
+
+            public init(startedAt: Int, endedAt: Int? = nil, end: String? = nil, runs: Int) {
+                self.startedAt = startedAt
+                self.endedAt = endedAt
+                self.end = end
+                self.runs = runs
+            }
+        }
 
         public let kept: Bool
         public let first: First?
         public let moves: [Move]
         public let more: Int?
         public let finish: Int?
+        public let job: Job?
 
-        public init(kept: Bool, first: First? = nil, moves: [Move], more: Int? = nil, finish: Int? = nil) {
+        public init(kept: Bool, first: First? = nil, moves: [Move], more: Int? = nil, finish: Int? = nil, job: Job? = nil) {
             self.kept = kept
             self.first = first
             self.moves = moves
             self.more = more
             self.finish = finish
+            self.job = job
         }
     }
     public struct Agent: Codable, Hashable, Sendable {
@@ -3720,13 +3770,15 @@ public struct BoardDigest: Codable, Hashable, Sendable {
         public let asOf: Int
         public let slip: Int?
         public let progress: Progress?
+        public let stage: String?
 
-        public init(finishing: Bool? = nil, at: Int, asOf: Int, slip: Int? = nil, progress: Progress? = nil) {
+        public init(finishing: Bool? = nil, at: Int, asOf: Int, slip: Int? = nil, progress: Progress? = nil, stage: String? = nil) {
             self.finishing = finishing
             self.at = at
             self.asOf = asOf
             self.slip = slip
             self.progress = progress
+            self.stage = stage
         }
     }
 

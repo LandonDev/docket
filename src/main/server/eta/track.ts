@@ -1,4 +1,5 @@
 import type { AgentEvent } from '@shared/events'
+import { capIn } from './scores'
 import { foldTodo, newTodoFold, type TodoFold } from '../todos'
 import { estimateIn, kindOf, stripEstimate, type StepKind } from './kinds'
 
@@ -65,6 +66,8 @@ export interface TrackRun {
   rounds: number
   /** what its messages say of reviews (`reviewAsk`): one is asked for, there is no round limit, or they name a limit */
   asks: boolean
+  directReview?: boolean
+  jobCap?: number
   noLimit: boolean
   capped?: boolean
   /** the worked clock at its first sign of a review (a reviewer spawned, a status that names one) and at its first call to land: where its work gave way to each (work.ts "phases") */
@@ -354,8 +357,15 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
       foldTodo(t.todo, event, ts)
       const fresh = t.todo.list !== before && t.todo.list.length === 0 && before.length > 0
       const ask = reviewAsk(e)
+      const direct = 'directReview' in e ? !!e.directReview : reviewAsk({ text: event.text }).asks
+      const cap = capIn(event.text ?? '')
+      const request = (run: TrackRun) => {
+        if (direct) run.directReview = true
+        if (cap !== null) run.jobCap = cap
+      }
       if (isWorking(t.status) && t.run) {
         t.run.steers++
+        request(t.run)
         said(t.run, ask)
         break
       }
@@ -368,6 +378,7 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
         t.lastReviewer = 0
         if (fresh || !unfinished) t.steps = []
       } else said(t.run, ask)
+      request(t.run)
       syncSteps(t, ts, facts, false)
       break
     }
@@ -560,6 +571,7 @@ const has = (words: string): string => `instr(${BRIEF_SQL}, '${words}') > 0`
 const ASKS_SQL = `(${has('sol-loop')} OR ${has('sol loop')} OR ${has('council')})`
 export const REVIEW_ASK_SQL = {
   asks: ASKS_SQL,
+  direct: ASKS_SQL.replaceAll(BRIEF_SQL, "lower(coalesce(json_extract(payload, '$.text'), ''))"),
   noLimit: `(${has('no round limit')} OR (${has('no limit')} AND (${ASKS_SQL} OR ${has('round')})))`,
   capped: `((${has('stop after ')} AND ${has(' round')}) OR ${has(' rounds at most')})`
 } as const

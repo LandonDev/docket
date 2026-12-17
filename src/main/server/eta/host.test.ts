@@ -907,7 +907,16 @@ describe('a batch on the host', () => {
     r.etas.refused('a', { gate: true, askedAt: T0 })
     r.clock.now += MIN
     r.etas.landed('a', r.clock.now - MIN)
-    // Later in the same run the next slice runs long: no check failed for it.
+    // Landing closes this job. A later slice starts with no red gate.
+    expect(r.etas.thread(r.metas.get('a')!)).toBeNull()
+    r.row('a', 3, { type: 'turn-complete' })
+    r.row('a', 3, { type: 'status', status: 'idle' })
+    r.row('a', 4, { type: 'user-text', text: 'Another slice.' })
+    r.row('a', 4, { type: 'status', status: 'running' })
+    r.clock.now = T0 + 4 * MIN
+    estimate(r, 'a', [20, 10, 10])
+    r.etas.tick()
+    r.clock.now += MIN
     estimate(r, 'a', [240, 10, 10])
     r.etas.tick()
     const facts = (): Record<string, unknown>[] => r.facts.filter((f) => f.entry.sessionId === 'a').map((f) => f.entry)
@@ -3242,7 +3251,7 @@ describe('the start, and a thread own minutes on the host', () => {
   })
 
   it('gives a thread waiting to start, the same thread once started, and one the master will start the same class of length', async () => {
-    const r = rig({ slots: () => ({ cap: 4, running: 0 }) })
+    const r = rig({ landable: () => false, slots: () => ({ cap: 4, running: 0 }) })
     r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
     // The class: first runs of builds in a batch, an hour and a half in the middle, far past the middle of every run.
     for (let i = 0; i < 60; i++) r.etas.model.add('start/implementation/batch/first', (80 + (i % 21)) * MIN)
@@ -3273,12 +3282,10 @@ describe('the start, and a thread own minutes on the host', () => {
     expect(high).toBeGreaterThan(middle)
     expect(r.etas.jobBrief(build).split('\n')[1]).toContain('"Review round 1 (10m)"')
     expect(Buffer.byteLength(r.etas.jobBrief(build))).toBeLessThanOrEqual(640)
-    // Fixes are a job key: four samples are not five.
-    expect(line).not.toContain('its fixes')
-    for (let i = 0; i < 4; i++) r.etas.model.add('job-fix/self/r1/implementation/opus/high', 7 * MIN)
-    expect(first(build)).not.toContain('its fixes')
-    r.etas.model.add('job-fix/self/r1/implementation/opus/high', 7 * MIN)
-    expect(first(build)).toContain(', its fixes 7,')
+    // The job seed supplies read and fix samples from completed rounds.
+    const fix = r.etas.model.read('job-fix/own/r1/implementation/opus')!
+    expect(fix.n).toBeGreaterThanOrEqual(5)
+    expect(line).toContain(`, its fixes ${Math.max(1, Math.round(fix.median / MIN))},`)
     // Its model's level: said once five of its builds are judged under these words.
     expect(line).not.toContain('builds said')
     for (let i = 0; i < 5; i++) r.etas.model.add('ownLevel/w4/opus/claude', 0.5)
@@ -3302,7 +3309,7 @@ describe('the start, and a thread own minutes on the host', () => {
     const r = rig({ slots: () => ({ cap: 4, running: 0 }) })
     const m = r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
     const answer = r.etas.planThreads(m, { threads: [{ title: 'Sync engine', minutes: 300 }, { title: 'A look', type: 'research' }] })
-    expect(answer).toMatch(/\nFor your minutes: implementation threads in a batch here have worked .+ in the middle \(.+ to .+ for 8 in 10\)\./)
+    expect(answer).toMatch(/\nFor your minutes: research threads in a batch here have worked .+ in the middle \(.+ to .+ for 8 in 10\)\./)
     expect(answer).toMatch(/\nA review round \(the read and its fixes\) is about .+; a review runs 2 to 3 rounds in the middle, 6 at the long end\. Give each thread the whole job's minutes, rounds and landing in them\. Call again the moment a thread is added, sent back or dropped, and say why in your status\.$/)
     // An empty plan is given nothing to set minutes beside.
     expect(r.etas.planThreads(m, { threads: [] })).not.toContain('For your minutes')
@@ -3321,7 +3328,7 @@ describe('the start, and a thread own minutes on the host', () => {
     // Four finished on another model are too few to speak of.
     for (let i = 0; i < 4; i++) r.etas.model.add('job/implementation/gpt', 20 * MIN)
     const answer = r.etas.planThreads(m, { threads: [{ title: 'Sync engine', minutes: 300 }, { title: 'Importer', minutes: 90 }] })
-    expect(answer).toMatch(/\nAn implementation job on Opus took \d+ min from start to landing in the middle \(\d+ to \d+\), with 2 returns\.\n/)
+    expect(answer).toMatch(/\nAn implementation job on Opus took \d+ min from start to landing in the middle \(\d+ to \d+\), with \d+ returns\.\n/)
     expect(answer).not.toContain('on GPT')
     // The whole job stands in place of the start class.
     expect(answer).not.toContain('implementation threads in a batch here have worked')
@@ -3753,12 +3760,14 @@ describe('a thing of a known kind', () => {
     put(3, 300, { type: 'notice', text: 'a notice is no work' })
     put(4, 900, { type: 'status', status: 'idle' })
     const rows = db.prepare(`SELECT ${TRACK_PAYLOAD_SQL.replaceAll('{events}', 'events')} AS payload FROM events WHERE session_id = 'a' ORDER BY seq`).all() as { payload: string }[]
-    expect(JSON.parse(rows[0].payload)).toEqual({ type: 'user-text', newPass: null, chars: 2, asks: 0, noLimit: 0, capped: 0 })
+    expect(JSON.parse(rows[0].payload)).toEqual({ type: 'user-text', newPass: null, chars: 2, directReview: 0, asks: 0, noLimit: 0, capped: 0 })
     expect(JSON.parse(rows[3].payload)).toMatchObject({ type: 'status', status: 'idle', prev: 200 })
   })
 })
 
 describe("the history of a thread's times (what was said beside what came true)", () => {
+  // These histories close at rest. Builds that must land have their own tests in host.job.test.ts.
+  const turnRig = (over: Partial<EtasDeps> = {}) => rig({ landable: () => false, ...over })
   const batch = (r: Rig): void => {
     r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
     started(r, 'a', { masterId: 'm', title: 'The status feed' } as Partial<SessionMeta>)
@@ -3780,7 +3789,7 @@ describe("the history of a thread's times (what was said beside what came true)"
   }
 
   it('keeps the time first said, each told move with its cause and the step it was on, and the end of the run', () => {
-    const r = rig()
+    const r = turnRig()
     batch(r)
     estimate(r, 'a', [20, 10, 10])
     expect(r.etas.past(r.metas.get('a')!)).toBeNull()
@@ -3810,7 +3819,7 @@ describe("the history of a thread's times (what was said beside what came true)"
   })
 
   it('is there after a restart: the plan is read back, so a move across it is a move and never a second first time', async () => {
-    const r = rig()
+    const r = turnRig()
     batch(r)
     estimate(r, 'a', [20, 10, 10])
     r.etas.tick()
@@ -3834,7 +3843,7 @@ describe("the history of a thread's times (what was said beside what came true)"
 
   it("keeps a thread's times on the host that runs it when its master is another host's, and tells no one here", () => {
     // No master of this host has the thread: its batch is run from elsewhere, which asks for its time over the link.
-    const r = rig({ openMasters: () => [] })
+    const r = turnRig({ openMasters: () => [] })
     started(r, 'x', { masterId: 'far-master', title: 'Remote proof' } as Partial<SessionMeta>)
     estimate(r, 'x', [20, 10, 10])
     r.etas.board('far-master')
@@ -3852,7 +3861,7 @@ describe("the history of a thread's times (what was said beside what came true)"
   })
 
   it('says what is true of a thread that ended before any time was kept: when it came to rest, and that nothing was kept', async () => {
-    const r = rig()
+    const r = turnRig()
     r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
     const old = started(r, 'old', { masterId: 'm', title: 'From before' } as Partial<SessionMeta>)
     rests(r, 'old', 12)
@@ -3867,7 +3876,7 @@ describe("the history of a thread's times (what was said beside what came true)"
   })
 
   it('marks a thread that never had a time as kept with none said, once', () => {
-    const r = rig()
+    const r = turnRig()
     r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
     r.meta('q', { masterId: 'm', title: 'A quick answer' } as Partial<SessionMeta>)
     r.row('q', 0, { type: 'user-text', text: 'hi' })
@@ -3882,7 +3891,7 @@ describe("the history of a thread's times (what was said beside what came true)"
   })
 
   it('ends no run on a stop mid-turn, and keeps a finished run standing through a later turn that said no time', () => {
-    const r = rig()
+    const r = turnRig()
     batch(r)
     estimate(r, 'a', [20, 10, 10])
     r.etas.tick()
@@ -3907,7 +3916,7 @@ describe("the history of a thread's times (what was said beside what came true)"
   })
 
   it('carries the newest four moves and counts the rest', () => {
-    const r = rig()
+    const r = turnRig()
     batch(r)
     estimate(r, 'a', [20, 10, 10])
     r.etas.tick()
@@ -3925,7 +3934,7 @@ describe("the history of a thread's times (what was said beside what came true)"
 
   describe('the read of the history (Sol, five faults)', () => {
     it('opens with the time a board first read, though that was before any tick: a change before the tick is a move from it', () => {
-      const r = rig()
+      const r = turnRig()
       batch(r)
       estimate(r, 'a', [20, 10, 10])
       // The board reads its row before the half-minute tick has looked at the batch.
@@ -3941,7 +3950,7 @@ describe("the history of a thread's times (what was said beside what came true)"
     })
 
     it('ends no run on a turn that failed, though it completed: the run goes on, and its first time said stands', () => {
-      const r = rig()
+      const r = turnRig()
       batch(r)
       estimate(r, 'a', [20, 10, 10])
       r.etas.tick()
@@ -3962,7 +3971,7 @@ describe("the history of a thread's times (what was said beside what came true)"
     })
 
     it('ends no run for a master of its own that is stopped while its batch is open', () => {
-      const r = rig({ subOpen: (m) => m.id === 's' })
+      const r = turnRig({ subOpen: (m) => m.id === 's' })
       r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
       started(r, 's', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
       started(r, 'c', { masterId: 's', title: 'Offline banner' } as Partial<SessionMeta>)
@@ -3979,7 +3988,7 @@ describe("the history of a thread's times (what was said beside what came true)"
     })
 
     it('finds the end of a run the host was down for: its rows say when it came to rest', async () => {
-      const r = rig()
+      const r = turnRig()
       batch(r)
       estimate(r, 'a', [20, 10, 10])
       r.etas.tick()
@@ -4000,7 +4009,7 @@ describe("the history of a thread's times (what was said beside what came true)"
     })
 
     it('puts down a row the table would not take at the next chance, so a restart tells the master no move twice', async () => {
-      const r = rig()
+      const r = turnRig()
       batch(r)
       estimate(r, 'a', [20, 10, 10])
       r.etas.tick()
@@ -4024,7 +4033,7 @@ describe("the history of a thread's times (what was said beside what came true)"
     })
 
     it('keeps every turn of a job through a third start', () => {
-      const r = rig()
+      const r = turnRig()
       batch(r)
       for (const [i, minute] of [10, 30, 50].entries()) {
         if (i) {
@@ -4043,7 +4052,7 @@ describe("the history of a thread's times (what was said beside what came true)"
 
   describe('the narrow read of those fixes (Sol)', () => {
     it("opens a thread's history with a time given of it, never one worked out for another row", () => {
-      const r = rig()
+      const r = turnRig()
       batch(r)
       started(r, 'b', { masterId: 'm', title: 'The estimates' } as Partial<SessionMeta>)
       estimate(r, 'a', [20, 10, 10])
@@ -4064,7 +4073,7 @@ describe("the history of a thread's times (what was said beside what came true)"
     })
 
     it('ends no run for a master of its own at rest with a thread named and none started: its plan is its time still', () => {
-      const r = rig()
+      const r = turnRig()
       r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
       started(r, 's', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
       estimate(r, 's', [5, 1, 1])
@@ -4079,7 +4088,7 @@ describe("the history of a thread's times (what was said beside what came true)"
     })
 
     it("gives an open run no end from before its last time said: that end is another run's, or its rows were not read whole", async () => {
-      const r = rig()
+      const r = turnRig()
       batch(r)
       estimate(r, 'a', [5, 2, 2])
       r.etas.tick()
@@ -4104,7 +4113,7 @@ describe("the history of a thread's times (what was said beside what came true)"
     })
 
     it('answers a thread own view with the end its rows hold, at the first ask after a restart', async () => {
-      const r = rig()
+      const r = turnRig()
       batch(r)
       estimate(r, 'a', [20, 10, 10])
       r.etas.tick()
@@ -4119,7 +4128,7 @@ describe("the history of a thread's times (what was said beside what came true)"
     })
 
     it('never says nothing was kept of a thread whose rows are only owed, and reads no table for it meanwhile', () => {
-      const r = rig()
+      const r = turnRig()
       batch(r)
       r.db.exec(`CREATE TRIGGER no_rows BEFORE INSERT ON eta_history BEGIN SELECT RAISE(ABORT, 'busy'); END`)
       estimate(r, 'a', [20, 10, 10])
@@ -4134,7 +4143,7 @@ describe("the history of a thread's times (what was said beside what came true)"
     })
 
     it('says no end for a master of its own that was stopped with its batch open and never timed', async () => {
-      const r = rig({ subOpen: (m) => m.id === 's' })
+      const r = turnRig({ subOpen: (m) => m.id === 's' })
       r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
       r.meta('s', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
       r.row('s', 0, { type: 'user-text', text: 'go' })
@@ -4148,7 +4157,7 @@ describe("the history of a thread's times (what was said beside what came true)"
   })
 
   it('forgets a removed thread', () => {
-    const r = rig()
+    const r = turnRig()
     batch(r)
     estimate(r, 'a', [20, 10, 10])
     r.etas.tick()
@@ -5059,7 +5068,7 @@ describe('subagents on the host', () => {
   })
 
   it('gives a thread at rest behind its subagent the time that one is due, and its batch a finish', async () => {
-    const r = rig()
+    const r = rig({ landable: () => false })
     taught(r, 40)
     r.meta('m', { isMaster: true, status: 'watching' } as Partial<SessionMeta>)
     const meta = r.meta('a', { masterId: 'm' } as Partial<SessionMeta>)
@@ -5223,7 +5232,7 @@ describe('subagents on the host', () => {
   })
 
   it('leaves a batch thread history open while a subagent of it still works: its result is not in', () => {
-    const r = rig()
+    const r = rig({ landable: () => false })
     taught(r, 40)
     r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
     started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
@@ -5268,7 +5277,7 @@ describe('subagents on the host', () => {
   })
 
   it('writes the finish of a thread behind a subagent at the end of the run its report began', () => {
-    const r = rig()
+    const r = rig({ landable: () => false })
     taught(r, 40)
     r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
     started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)

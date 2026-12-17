@@ -1690,19 +1690,34 @@ public enum Methods {
                         self.step = step
                     }
                 }
+                public struct Job: Codable, Hashable, Sendable {
+                    public let startedAt: Int
+                    public let endedAt: Int?
+                    public let end: String?
+                    public let runs: Int
+
+                    public init(startedAt: Int, endedAt: Int? = nil, end: String? = nil, runs: Int) {
+                        self.startedAt = startedAt
+                        self.endedAt = endedAt
+                        self.end = end
+                        self.runs = runs
+                    }
+                }
 
                 public let kept: Bool
                 public let first: First?
                 public let moves: [Move]
                 public let more: Int?
                 public let finish: Int?
+                public let job: Job?
 
-                public init(kept: Bool, first: First? = nil, moves: [Move], more: Int? = nil, finish: Int? = nil) {
+                public init(kept: Bool, first: First? = nil, moves: [Move], more: Int? = nil, finish: Int? = nil, job: Job? = nil) {
                     self.kept = kept
                     self.first = first
                     self.moves = moves
                     self.more = more
                     self.finish = finish
+                    self.job = job
                 }
             }
 
@@ -1742,11 +1757,13 @@ public enum Methods {
                 public let status: String
                 public let turn: Int?
                 public let landed: Int?
+                public let open: Bool?
 
-                public init(status: String, turn: Int? = nil, landed: Int? = nil) {
+                public init(status: String, turn: Int? = nil, landed: Int? = nil, open: Bool? = nil) {
                     self.status = status
                     self.turn = turn
                     self.landed = landed
+                    self.open = open
                 }
             }
 

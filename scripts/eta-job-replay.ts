@@ -1,10 +1,16 @@
 /** bun scripts/eta-job-replay.ts [--days 30] [--at ISO] [--db path] [--write] */
 import { Database } from 'bun:sqlite'
-import { gzipSync } from 'node:zlib'
-import { existsSync, writeFileSync } from 'node:fs'
+import { gzipSync, gunzipSync } from 'node:zlib'
+import { readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { jobAccuracy } from '../src/main/server/eta/accuracy'
-import { readJobs, recorded, replayJob, savedResult, type JobForecast } from '../src/main/server/eta/jobReplay'
+import {
+  readJobs,
+  recorded,
+  replayJob,
+  savedResult,
+  type JobForecast
+} from '../src/main/server/eta/jobReplay'
 
 export function option(name: string, fallback: string): string {
   const i = process.argv.indexOf('--' + name)
@@ -23,17 +29,119 @@ export function readOnly(file = option('db', '/srv/agents/temp-code-data/docket.
 
 export function replay(db: Database, at: number, days: number, forecast: JobForecast = recorded) {
   const { traces, ...coverage } = readJobs(db, at - days * 86_400_000, at)
-  const results = traces.map((trace) => (forecast === recorded ? savedResult(trace) : replayJob(trace, forecast)))
+  const results = traces.map((trace) =>
+    forecast === recorded ? savedResult(trace) : replayJob(trace, forecast)
+  )
   return { at, days, jobs: jobAccuracy(results), traces, results, coverage }
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv.includes('--compare')) {
+  const { trialResults, fitJobs, cutoff } = await import('../src/main/server/eta/jobTrial')
+  const trial: import('../src/main/server/eta/jobTrial').Trial = JSON.parse(
+    gunzipSync(
+      readFileSync(new URL('../src/main/server/eta/jobReplay.fixture.json.gz', import.meta.url))
+    ).toString()
+  )
+  const db = readOnly()
+  const master = '674cced4-8fbd-42a8-b18c-4b29cfa6b9be'
+  const examples = db
+    .prepare(
+      `WITH morning AS (
+    SELECT r.ended_at FROM eta_runs r JOIN sessions s ON s.id=r.session_id
+    WHERE s.master_id=? AND r.type='implementation' AND r.clean=1 AND r.started_at>=unixepoch('2026-12-17 12:00:00')*1000
+    ORDER BY r.ended_at LIMIT 31)
+    SELECT session_id, title, min(started_at) AS start,max(ended_at) AS finish,
+    (SELECT eta-at FROM eta_history WHERE session_id=s.id AND kind='first' AND at<=? ORDER BY at LIMIT 1) AS retained
+    FROM eta_runs r JOIN sessions s ON s.id=r.session_id
+    WHERE master_id=? AND r.type='implementation' AND r.ended_at<=(SELECT max(ended_at) FROM morning)
+    AND r.clean=1 GROUP BY session_id HAVING max(first)=1 AND count(*)>1 AND sum(rounds)=0 AND min(started_at)>=unixepoch('2026-12-17 12:00:00')*1000`
+    )
+    .all(master, trial.at, master) as {
+    session_id: string
+    title: string
+    start: number
+    finish: number
+    retained: number | null
+  }[]
+  for (const kind of ['recorded', 'all', 'split'] as const) {
+    const stats = kind === 'recorded' ? null : fitJobs(trial, kind)
+    if (stats) {
+      if (option('seed', '') === kind)
+        writeFileSync(
+          new URL('../src/main/server/eta/jobSeed.json', import.meta.url),
+          JSON.stringify(stats) + '\n'
+        )
+      console.log(
+        kind,
+        Object.entries(stats)
+          .filter(([k]) =>
+            /^job-(score-|burst-)?again\/(gap\/[^/]+|(?:own|master)\/r[12])$/.test(k)
+          )
+          .map(([k, v]) => k + '=' + v.mean)
+          .join(' ')
+      )
+    }
+    const result =
+      kind === 'recorded'
+        ? trial.traces.map((t) => replayJob(t))
+        : trialResults(trial, kind, stats!)
+    for (const period of ['fit', 'week', 'full']) {
+      const a = result.filter(
+        (d) =>
+          d.job.scope === 'lands' &&
+          (period === 'full' || (period === 'week') === d.job.ended_at! > cutoff(trial))
+      )
+      for (const [label, data] of [
+        ['all', a],
+        ['review', a.filter((x) => x.reviews?.length)],
+        ['none', a.filter((x) => !x.reviews?.length)]
+      ] as const) {
+        const s = jobAccuracy(data)[0]
+        console.log(
+          kind,
+          period,
+          label,
+          s.jobs,
+          ...[
+            s.first?.miss,
+            s.quarter?.miss,
+            s.half?.miss,
+            s.threeQuarter?.miss,
+            s.last?.miss,
+            s.ratio,
+            s.percent
+          ].map((v) => v?.toFixed(2))
+        )
+      }
+    }
+    for (const example of examples) {
+      const d = result.find(
+        (item) =>
+          item.job.session_id === example.session_id && item.job.started_at === example.start
+      )
+      console.log(
+        kind,
+        example.title,
+        ...[
+          example.retained,
+          d?.record.first_at ? d.forecasts.first - d.record.first_at : null,
+          d ? d.job.ended_at! - example.start : null,
+          example.finish - example.start
+        ].map((ms) => ms == null ? 'missing' : (ms / 60000).toFixed(1))
+      )
+    }
+  }
+  db.close()
+} else if (import.meta.main) {
   const db = readOnly()
   const at = Date.parse(option('at', new Date().toISOString()))
   const { traces, results, ...report } = replay(db, at, Number(option('days', '30')))
   db.close()
   if (process.argv.includes('--write')) {
-    writeFileSync(new URL('../src/main/server/eta/jobReplay.fixture.json.gz', import.meta.url), gzipSync(JSON.stringify({ at, days: report.days, traces })))
+    writeFileSync(
+      new URL('../src/main/server/eta/jobReplay.fixture.json.gz', import.meta.url),
+      gzipSync(JSON.stringify({ at, days: report.days, traces }))
+    )
   }
   console.log(JSON.stringify(report, null, 2))
 }

@@ -110,6 +110,19 @@ export const EtaAfterSchema = z.object({
 })
 export type EtaAfter = z.infer<typeof EtaAfterSchema>
 
+// Job stages are strings so older readers can ignore a stage they do not know.
+export const EtaStageSchema = z.object({
+  now: z.string(),
+  by: z.string().optional(),
+  round: z.number().int().optional(),
+  rounds: z.number().optional(),
+  cap: z.number().int().optional(),
+  between: z.boolean().optional(),
+  ends: z.object({ build: z.number().int().optional(), review: z.number().int().optional(), landing: z.number().int().optional() }).optional(),
+  weak: z.boolean().optional()
+})
+export type EtaStage = z.infer<typeof EtaStageSchema>
+
 /** The most steps a thread's time lists. */
 export const ETA_STEPS_MAX = 12
 
@@ -127,7 +140,8 @@ export const ThreadEtaSchema = EtaSchema.extend({
   /** a thread that has not started: when it is expected to */
   startAt: z.number().int().optional(),
   /** how far through its run it is (`percentOf(progress, asOf, now)`). Absent where a percent would not mean enough: a thread at work with no task list */
-  progress: EtaProgressSchema.optional()
+  progress: EtaProgressSchema.optional(),
+  job: EtaStageSchema.optional()
 })
 export type ThreadEta = z.infer<typeof ThreadEtaSchema>
 
@@ -142,7 +156,8 @@ export const AgentEtaSchema = z.object({
   asOf: z.number().int(),
   /** as `Eta.slip` */
   slip: z.number().int().optional(),
-  progress: EtaProgressSchema.optional()
+  progress: EtaProgressSchema.optional(),
+  stage: z.string().optional()
 })
 export type AgentEta = z.infer<typeof AgentEtaSchema>
 
@@ -154,7 +169,8 @@ export const MetaEtaSchema = z.object({
   /** as `Eta.slip` */
   slip: z.number().int().optional(),
   /** the step it is on */
-  step: z.string().optional()
+  step: z.string().optional(),
+  stage: z.string().optional()
 })
 export type MetaEta = z.infer<typeof MetaEtaSchema>
 
@@ -260,7 +276,8 @@ export const EtaPastSchema = z.object({
   moves: z.array(EtaPastMoveSchema),
   /** told moves left out, between `first` and `moves` */
   more: z.number().int().optional(),
-  finish: z.number().int().optional()
+  finish: z.number().int().optional(),
+  job: z.object({ startedAt: z.number().int(), endedAt: z.number().int().optional(), end: z.string().optional(), runs: z.number().int() }).optional()
 })
 export type EtaPast = z.infer<typeof EtaPastSchema>
 
@@ -279,7 +296,8 @@ export const EtaSummarySchema = z.object({
   phase: z.enum(['thread', 'queued', 'review', 'landing', 'finishing', 'batch', 'held']),
   time: ActivityTimeSchema.nullable(),
   latestStep: z.string().optional(),
-  heldBy: BatchEtaSchema.shape.heldBy
+  heldBy: BatchEtaSchema.shape.heldBy,
+  job: EtaStageSchema.optional()
 })
 export type EtaSummary = z.infer<typeof EtaSummarySchema>
 export const EtaSummariesResultSchema = z.object({
@@ -296,7 +314,7 @@ export type EtaGetResult = z.infer<typeof EtaGetResultSchema>
 /** Where a thread stands on the host that runs it, said in the same answer as its time: the host that runs its
  *  batch may hold an older record of it. `turn`: the turn it is in, counted from its first message; `landed`:
  *  the turn it last landed in (-1: it landed, in a turn not known). */
-export const EtaThreadStateSchema = z.object({ status: z.string(), turn: z.number().int().optional(), landed: z.number().int().optional() })
+export const EtaThreadStateSchema = z.object({ status: z.string(), turn: z.number().int().optional(), landed: z.number().int().optional(), open: z.boolean().optional() })
 export const EtaBoardResultSchema = z.object({ threads: z.record(z.string(), ThreadEtaSchema), batch: BatchEtaSchema, states: z.record(z.string(), EtaThreadStateSchema).optional() })
 export type EtaBoardResult = z.infer<typeof EtaBoardResultSchema>
 

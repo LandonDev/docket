@@ -607,7 +607,14 @@ fresh batches before drawing conclusions about a model or effort.
   limit's reset from the provider's text: the limits lane fills
   `resetsAt` (failureKind.ts `opensAt`).
 
-- **Review and landing from the start** (2026-12-08; his order after a
+- **Review and landing from the start** (2026-12-17). For batch builds that
+  land, [the job forecast](etas-forecast.md) replaces the turn tail when
+  review lies ahead. It uses build work alone from the list or phase clock.
+  A thread can have a review time between turns. The host closes history
+  and observations when the job ends. The following figures describe the
+  earlier turn model.
+
+  **Turn estimates** (2026-12-08; his order after a
   night on which three threads ran 13 to 58 minutes late for "the review
   asked for another round" and "the test queue is longer"). **What the
   history says** (5,557 clean runs of five minutes or more): of builds
@@ -1893,7 +1900,12 @@ fresh batches before drawing conclusions about a model or effort.
   of a moved time: `<eta-moved>` already tells the master, with the clock
   time in his zone.
 
-- **The percent** (2026-12-07; `src/shared/etaPercent.ts` `percentOf`,
+- **The percent** (2026-12-17). A build through landing carries worked
+  time across turns. [Job progress](etas-forecast.md#progress) includes
+  likely fixes and landing. It stands still during a master's review.
+  Other turns use the rule below.
+
+  **Turn progress** (2026-12-07; `src/shared/etaPercent.ts` `percentOf`,
   `EtaProgress` in contract-eta.ts, host.ts `withProgress`,
   `heldProgress`, `batchProgress`). How far through its run a thread is,
   as a whole percent from the estimator itself, never from the count of

@@ -31,6 +31,8 @@ import type { Milestone, TrackStep } from './track'
  */
 
 export interface WorkFacts {
+  /** Only the steps before review. Never use a whole turn to time this part. */
+  buildOnly?: boolean
   milestone?: Milestone
   /** the thread type ('implementation', 'planning', …) */
   type: string
@@ -348,7 +350,7 @@ const TAIL_MOST = 0.9
  */
 export function tailOf(f: WorkFacts, model: Model, left: number): { tail: TailLeft; share: number } | null {
   // A subagent's result is its report to the thread above: it has no review and no landing of its own to count.
-  if (f.sub) return null
+  if (f.sub || f.buildOnly) return null
   const p = phasesLeft(f, model, true)
   if (!p) return null
   // A call to land is out now; or one was made and refused, and the thread works toward the next.
@@ -389,7 +391,7 @@ export function calibKey(f: WorkFacts): string {
 }
 
 /** Two readings of one length weighed by their spreads (each a middle and an sd of logs): the surer one counts for more. */
-function weigh(a: { median: number; sd: number }, b: { median: number; sd: number }): { median: number; sd: number } {
+export function weigh(a: { median: number; sd: number }, b: { median: number; sd: number }): { median: number; sd: number } {
   const wa = 1 / (a.sd * a.sd)
   const wb = 1 / (b.sd * b.sd)
   return { median: Math.exp((Math.log(a.median) * wa + Math.log(b.median) * wb) / (wa + wb)), sd: Math.sqrt(1 / (wa + wb)) }
@@ -409,7 +411,7 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
   const listed = f.steps.length > 0
 
   // From the whole: threads like it, given it has worked this long.
-  const whole = model.read(runKey(f, f.steps.length))
+  const whole = model.read(f.buildOnly ? phaseKey('work', f) : runKey(f, f.steps.length))
   const fromWhole = whole ? Math.max(leftOf(whole.median, whole.sd, f.worked), 1_000) : null
 
   // The thread's pace: how its finished steps ran against steps of their kind.
@@ -457,13 +459,13 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
   ]
   // A review with no round limit: a loop that passes two rounds runs two more in the middle and four more one time
   // in four, so the far end is to take four long rounds more, and the time itself two usual rounds (below).
-  const round = f.noLimit ? model.read('review-round') : null
-  const allowance = f.noLimit ? Math.round(4 * (round ? round.median * Math.exp(round.sd) : 30 * 60_000)) : 0
-  const more = f.noLimit ? Math.round(NO_LIMIT_ROUNDS * (round?.median ?? 20 * 60_000)) : 0
+  const round = f.noLimit && !f.buildOnly ? model.read('review-round') : null
+  const allowance = f.noLimit && !f.buildOnly ? Math.round(4 * (round ? round.median * Math.exp(round.sd) : 30 * 60_000)) : 0
+  const more = f.noLimit && !f.buildOnly ? Math.round(NO_LIMIT_ROUNDS * (round?.median ?? 20 * 60_000)) : 0
 
   // Before it has worked, with no list: the start table's answer, whole. (The features are the running reading's:
   // what was truly left at this moment still teaches its fit.)
-  const start = !listed && f.worked < START_MS ? startLength(f, model) : null
+  const start = !f.buildOnly && !listed && f.worked < START_MS ? startLength(f, model) : null
   if (start) {
     const base = Math.max(leftOf(start.median, start.sd, f.worked), 60_000)
     const after = tailOf(f, model, base + more)
@@ -484,7 +486,7 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
   }
 
   let history: { median: number; sd: number } | null = null
-  const weights = blend ? (listed ? blend.listed : blend.bare) : null
+  const weights = blend && !f.buildOnly ? (listed ? blend.listed : blend.bare) : null
   if (weights?.length && (listed ? fromSteps && fromWhole : fromWhole)) {
     history = { median: Math.exp(dot(weights, features)) * 60_000, sd: listed ? blend!.sd.listed : blend!.sd.bare }
   } else if (fromSteps && fromWhole) {
@@ -514,7 +516,7 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
   // have had: the far side and the near side each by its own spread, since a thread runs long by more than it
   // runs short, and each by how long the thread has worked, since a thread an hour in misses unlike one five minutes in.
   const key = calibKey(f)
-  const calib = model.get(key)
+  const calib = f.buildOnly ? null : model.get(key)
   let left = said.median
   // The range is history's, with or without minutes of the thread's own: no run has yet shown they narrow it.
   let up = (history ?? said).sd
@@ -525,7 +527,7 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
     up = sideSpread(model, sideKey(key, 'Up', f.worked)) ?? sd
     down = sideSpread(model, sideKey(key, 'Down', f.worked)) ?? sd
   }
-  left = phaseEstimate(f, model, left)
+  if (!f.buildOnly) left = phaseEstimate(f, model, left)
   const base = left
   left += more
   // Its review and its landing, where they are counted after its list: the listed steps end that much sooner. The

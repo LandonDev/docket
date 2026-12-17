@@ -36,10 +36,13 @@ import { askLine, askNow, askedNow, RESUMED_MS, SCOPE_CHARS, type AskEvent, type
 import { persistentEta } from './persistent'
 import { PERSISTENT_REFRESH_MS, runsPersistent } from '@shared/catalog'
 import { Observations } from './observations'
-import { recordJob } from './jobs'
+import jobSeed from './jobSeed.json'
+import { jobCause } from './job'
+import { JobHost } from './jobHost'
+import { jobsFor, type JobRow, recordJob } from './jobs'
 import type { ReviewRule } from '@shared/standingRules'
 import { resetOf, slotFor, waitsFor } from './waits'
-import { recordRound } from './rounds'
+import { roundsFor, recordRound } from './rounds'
 import { EtaHistory } from './history'
 import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldRefusal, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, landingKey, ownLevel, phaseKey, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
@@ -94,7 +97,7 @@ export const TRACK_ROWS_SQL = `json_extract(payload, '$.type') IN ('status', 'tu
  *  table read, db.ts `readRows`), so a stretch a dead harness left "running" is not read as work. */
 export const TRACK_PAYLOAD_SQL = `CASE json_extract(payload, '$.type')
   WHEN 'user-text' THEN json_object('type', 'user-text', 'newPass', json_extract(payload, '$.newPass'), 'chars', length(json_extract(payload, '$.text')),
-    'asks', ${REVIEW_ASK_SQL.asks}, 'noLimit', ${REVIEW_ASK_SQL.noLimit}, 'capped', ${REVIEW_ASK_SQL.capped})
+    'directReview', ${REVIEW_ASK_SQL.direct}, 'asks', ${REVIEW_ASK_SQL.asks}, 'noLimit', ${REVIEW_ASK_SQL.noLimit}, 'capped', ${REVIEW_ASK_SQL.capped})
   WHEN 'status' THEN json_set(payload, '$.prev', ${prevWorkSql('{events}')})
   WHEN 'tool-result' THEN json_object('type', 'tool-result', 'callId', json_extract(payload, '$.callId'), 'output', substr(json_extract(payload, '$.output'), 1, 40))
   ELSE payload END`
@@ -251,6 +254,7 @@ interface Look {
  *  `states`): its status, the turn it is in (`Track.turn`), and the turn it last landed in (-1: landed, in a
  *  turn not known). */
 export interface FarState {
+  open?: boolean
   status: string
   turn?: number
   landed?: number
@@ -287,6 +291,7 @@ interface Shot {
 
 export class Etas {
   readonly model: Model
+  private readonly jobHost: JobHost
   /** The same table as a subagent reads and teaches it: trees of its own, the root threads' behind them (model.ts `SubModel`). */
   private readonly subModel: SubModel
   readonly blend: Blend | null
@@ -414,7 +419,8 @@ export class Etas {
   constructor(private readonly deps: EtasDeps) {
     this.now = deps.now ?? Date.now
     const file = seed as unknown as { blend: Blend | null; subBlend?: Blend | null; stats: Stats }
-    this.model = new Model(file.stats)
+    const jobs: Stats = jobSeed
+    this.model = new Model({ ...file.stats, ...jobs })
     this.subModel = new SubModel(this.model)
     seedOperations(this.model)
     this.blend = file.blend
@@ -493,6 +499,7 @@ export class Etas {
         // A row that does not read is dropped at the next write.
       }
     }
+    this.jobHost = new JobHost(deps, this.model, (key, value) => this.sample(key, value), j => this.jobEnded(j), id => this.touch([id]))
   }
 
   // ── following the host ──────────────────────────────────────────────
@@ -538,6 +545,7 @@ export class Etas {
       this.loading.delete(meta.id)
       this.shown.delete(meta.id)
       this.shots.delete(meta.id)
+      this.jobHost.forget(meta.id)
       // What rested on it is looked at again, once: a thread that waited for it waits no more, and a batch it
       // held open with no time has one now. A batch's own thread is known to it whether or not its state was ever
       // pushed here (one stopped since before the host started); any other counts only if it was heard of.
@@ -795,6 +803,7 @@ export class Etas {
   /** The host is closing: nothing more is followed or looked at. */
   dispose(): void {
     this.closed = true
+    this.jobHost.dispose()
     this.detach()
   }
 
@@ -835,6 +844,7 @@ export class Etas {
     this.history.forget(sessionIds)
     for (const id of sessionIds) {
       this.observations.forget(id)
+      this.jobHost.forget(id)
       this.tracks.delete(id)
       this.loading.delete(id)
       this.startShown.delete(id)
@@ -1159,9 +1169,10 @@ export class Etas {
       if (!persistent) this.teach(fact, ctx)
       if (fact.fact !== 'run') continue
       recordJob(this.deps.db, jobs => jobs.runEnded({ ...meta, landable: this.deps.landable?.(meta) }, fact))
-      // A batch thread's run ended with its turn: the finish its expected times are set beside (history.ts). A
-      // stop mid-turn ends nothing: the run goes on when it is taken up.
-      if (fact.turned) {
+      // Builds stay open through landing. Other batch threads show their provisional
+      // end at rest. A stop mid-turn leaves both histories open.
+      const whole = ctx.batch && !meta.isMaster && this.canLand(meta)
+      if (fact.turned && !whole) {
         this.ended(meta, fact.at)
         if (!meta.isMaster && !meta.failure && !this.agentsOut(meta)) this.observations.finish(sessionId, fact.startedAt, fact.at, fact.took)
       }
@@ -1180,7 +1191,7 @@ export class Etas {
       if (!persistent && fact.clean && minutes) this.sample(`planRatio/${ctx.type}`, Math.max(fact.took, 5_000) / (minutes * MIN))
       if (fact.clean) {
         this.shots.delete(sessionId)
-        this.shown.delete(sessionId)
+        if (!whole) this.shown.delete(sessionId)
         this.plannedMinutes.delete(sessionId)
       }
     }
@@ -1206,6 +1217,19 @@ export class Etas {
     }
   }
 
+  /** The merge service can finish a job during a turn, or long after it. */
+  private jobEnded(j: JobRow): void {
+    if (j.scope !== 'lands' || !j.ended_at) return
+    const id = j.session_id
+    this.history.finish(id, j.ended_at)
+    this.observations.finishJob(id, j.started_at, j.ended_at, j.worked)
+    this.told.delete(`${j.master_id}:${id}`)
+    this.shown.delete(id)
+    this.progress.delete(id)
+    this.percents.delete(id)
+    this.touch([id])
+  }
+
   /**
    * A batch thread came to rest after a completed turn: its run's end in its history, unless it has no result
    * (a turn that failed completes too) or its work goes on without it (a master of its own, stopped with its
@@ -1213,6 +1237,7 @@ export class Etas {
    */
   private ended(meta: SessionMeta, at: number): void {
     if (!meta.masterId || meta.parentId || this.unended(meta)) return
+    if (jobsFor(this.deps.db).open(meta.id)?.scope === 'lands') return
     this.history.finish(meta.id, at)
     this.told.delete(`${meta.masterId}:${meta.id}`)
     // Its row says how its times went from now on: looked at again, whenever this was folded.
@@ -1347,11 +1372,15 @@ export class Etas {
 
   // ── a thread's time ─────────────────────────────────────────────────
 
+  private canLand(meta: SessionMeta): boolean {
+    return this.deps.landable?.(meta) ?? (meta.scope !== 'work' && (meta.threadType === 'implementation' || meta.threadType === 'orchestration'))
+  }
+
   private facts(meta: SessionMeta, track: Track, now: number): WorkFacts {
     const facts = factsOf(track, whoOf(meta), now)
     // A batch thread's result is a landing where it works toward a branch the batch lands; outside a batch the host
     // cannot say, and runs like it do (work.ts `tailOf`).
-    return meta.masterId && !meta.parentId ? { ...facts, lands: this.deps.landable ? this.deps.landable(meta) : meta.threadType === 'implementation' } : facts
+    return meta.masterId && !meta.parentId ? { ...facts, lands: this.canLand(meta) } : facts
   }
 
   /**
@@ -1445,10 +1474,10 @@ export class Etas {
     }
     const reviews = this.reviews(meta)
     const work = known(phaseKey('work', who))
-    const round = known('review-round')
-    const fixes = known('job-fix')
+    const round = known(`job-review/own/r1/${who.type}/${who.family}`) ?? known('job-review') ?? known('review-round')
+    const fixes = known(`job-fix/own/r1/${who.type}/${who.family}`) ?? known('job-fix')
     const landing = known('landing')
-    const rounds = known('job-rounds') ?? known(phaseKey('rounds', who))
+    const rounds = known(`job-rounds/${who.type}/${who.family}`) ?? known('job-rounds') ?? known(phaseKey('rounds', who))
     // Its model's level under these words, else under the ones before: what builds that said an hour took.
     const level = [ESTIMATE_WORDS_VERSION, ESTIMATE_WORDS_VERSION - 1].map((words) => ownLevel({ ...who, words }, this.model)).find((l) => l.judged >= BRIEF_MIN)
     return jobBrief({
@@ -1639,7 +1668,8 @@ export class Etas {
       // (`board`), so the master's host counts it as it is counted here, not as a thread that stopped.
       const behind = c.status === 'idle' && !c.failure && !!this.shown.get(c.id)?.eta.basis.agents && this.agentsOut(c)
       const status = (open && (c.status === 'idle' || c.status === 'done')) || behind ? 'watching' : c.status === 'idle' && this.deps.done && !this.deps.done(c) ? 'stopped' : c.status
-      out[c.id] = { status, ...(turn !== undefined ? { turn } : {}), ...(landed !== undefined ? { landed } : {}) }
+      const job = jobsFor(this.deps.db).open(c.id)
+      out[c.id] = { status, ...(job?.scope === 'lands' ? { open: true } : {}), ...(turn !== undefined ? { turn } : {}), ...(landed !== undefined ? { landed } : {}) }
     }
     return out
   }
@@ -1699,12 +1729,15 @@ export class Etas {
     // At rest behind them: its turn is over and their report will wake it (batch.ts `done`: it is not done).
     const behind = !!agents && meta.status === 'idle' && !meta.failure
     const track = this.tracks.get(meta.id)
+    const store = meta.masterId && !meta.parentId && !meta.isMaster ? jobsFor(this.deps.db) : null
+    const open = store?.open(meta.id) ?? null
     if (!track) {
-      if (!this.loading.has(meta.id) && (isWorking(meta.status) || queued || behind || !!meta.failure)) void this.ensure(meta.id).then(() => this.touch([meta.id]))
+      if (!this.loading.has(meta.id) && (isWorking(meta.status) || queued || behind || !!meta.failure || open?.scope === 'lands')) void this.ensure(meta.id).then(() => this.touch([meta.id]))
       return null
     }
     const limit = this.limitOf(meta, now)
-    if (!isWorking(meta.status) && !limit && !behind) {
+    const between = open?.scope === 'lands' && !!track.rest?.turned && !behind && !meta.failure && (meta.status === 'idle' || meta.status === 'done')
+    if (!isWorking(meta.status) && !limit && !behind && !between) {
       if (track.run && !meta.isMaster && !queued && !track.rest?.turned) {
         this.observations.sample(meta.id, track.run.startedAt, now, null, meta.status, this.facts(meta, track, now))
       }
@@ -1714,8 +1747,15 @@ export class Etas {
     // A thread at rest on a limit goes on with the run it left.
     const facts = this.facts(meta, track, now)
     // Its run over and a subagent still out: its result is that one's report, due when the subagent is.
-    if (!track.run) return behind ? this.behindAgents(meta, track, agents!, now) : null
-    const work = this.workOf(meta.id, facts)
+    if (!track.run && !between) return behind ? this.behindAgents(meta, track, agents!, now) : null
+    // A turn can keep talking after its landing. It cannot start a new job.
+    const run = track.run?.startedAt ?? open!.recent ?? open!.started_at
+    const landed = this.landedTurn.get(meta.id)
+    if (facts.lands && !open && (landed === undefined || landed < 0 || landed >= track.turn) && store?.jobAt(meta.id, run)?.closed) return null
+    const turn = between ? null : this.workOf(meta.id, facts)
+    const job = this.jobHost.forecast(meta, track, facts, now, open, between, turn?.left)
+    const started = job?.start ?? open?.started_at ?? run
+    const work = job?.work ?? turn
     const working = isWorking(meta.status)
     const gateAhead = working ? (this.deps.gateAhead?.(meta.id) ?? 0) : 0
     const gateRunning = working ? (this.deps.gateRunning?.(meta.id) ?? null) : null
@@ -1744,14 +1784,14 @@ export class Etas {
     // A subagent lands nothing of its own: it waits in no line at the merge queue.
     const waits: KnownWaits = { gate, limit, restart, ...(working && !gate && !meta.parentId ? { line: this.lineWait(meta, facts, work, now) } : {}), ...(agents ? { agents } : {}) }
     const before = this.shown.get(meta.id)
-    const closed = working ? track.run.closedAt : undefined
-    const grace = closed !== undefined && now >= closed && now - closed < FINISH_GRACE_MS && before?.run === track.run.startedAt
+    const closed = working && !job ? track.run?.closedAt : undefined
+    const grace = closed !== undefined && now >= closed && now - closed < FINISH_GRACE_MS && before?.run === started
     // With no open step the whole-run prior can replace the last few seconds by hours.
     // Reuse the finish only, never the completed steps or the wait that used to set it.
-    const read = threadEta({ now, status: meta.status, work, steps: track.steps, waits })
+    const read = threadEta({ now, status: meta.status, work, job: job?.work, steps: between ? [] : track.steps, waits })
     const persistent = runsPersistent(meta.provider, meta.model, meta.reasoning)
     const planned = !facts.steps.length && this.plannedMinutes.has(meta.id)
-    let eta = read && persistent ? persistentEta(read, planned || !!gate || !!agents) : read
+    let eta = read && persistent && !between ? persistentEta(read, planned || !!gate || !!agents) : read
     if (closed !== undefined && read && !gate && !agents && !read.basis.waits?.length) {
       if (grace && (!eta || eta.at > before.eta.at) && !before.eta.basis.agents && !before.eta.basis.waits?.length) {
         const { at, low, high, asOf, basis } = before.eta
@@ -1770,7 +1810,7 @@ export class Etas {
     // The start table's answer gives way to the running one after the first minute: its range goes with it, though
     // the time may be held.
     const freshRange = this.startShown.has(meta.id) && !work?.start
-    const settled = settle(before, eta, track.run?.startedAt ?? 0, now, { floor: earliest({ now, status: meta.status, waits }), noSooner: !!meta.busyWith?.quietSince, ...(freshRange ? { freshRange } : {}) })
+    const settled = settle(before, eta, started, now, { floor: earliest({ now, status: meta.status, waits }), noSooner: !!meta.busyWith?.quietSince, ...(freshRange ? { freshRange } : {}) })
     // A held time says the waits it was worked out with: a line at the merge queue that came, went or changed by
     // less than a move worth showing is in neither the time nor its words (a hover never names minutes the time
     // shown leaves out).
@@ -1786,15 +1826,24 @@ export class Etas {
     else this.startShown.delete(meta.id)
     // The answer is remembered as it was shown (held, and past the gate's floor): that is what the range is judged
     // around. One shown for a thread at rest on a limit counts a wait, not work, and is not remembered.
-    const out = settled && track.run ? this.withProgress(meta, track, facts, work, settled.eta, now, behind && !working && !limit) : (settled?.eta ?? null)
-    if (!meta.isMaster) this.observations.sample(meta.id, track.run.startedAt, now, out, meta.status, facts, work)
+    if (settled && facts.lands && !settled.eta.job) {
+      settled.eta.job = { now: facts.landing ? 'landing' : 'build', ends: { landing: settled.eta.at } }
+    }
+    const prior = open && open.recent !== run ? open.worked : 0
+    const progressFacts = facts.lands ? { ...facts, worked: job?.worked ?? prior + facts.worked } : facts
+    const out = settled ? this.withProgress(meta, track, progressFacts, work, settled.eta, now, behind && !working && !limit, started, job?.work.workLeft) : null
+    if (!meta.isMaster) this.observations.sample(meta.id, run, now, out, meta.status, facts, work)
+    if (job && settled && !settled.eta.basis.agents && !limit) this.jobHost.shoot(meta.id, now, job.worked, job.work)
     // With it, the percent this very answer says, where it says one to a reader (a master's own turn is said none:
     // its row is its batch's): what the percent's live score is read from, to the point a reader was shown.
     const pct = out?.progress && !meta.isMaster ? percentOf({ ...out.progress, floor: undefined }, out.asOf, now) : undefined
     // Nor is one whose time is a subagent's (`basis.agents`): the run is judged by its own worked clock, which stops
     // when it ends its turn to wait for the report, so that answer would teach the thread's own keys a miss of the
     // subagent's length and score a percent the thread never said of its own work.
-    if (work && settled && track.run && isWorking(meta.status) && !settled.eta.basis.agents) this.shoot(meta.id, track.run.startedAt, facts, { raw: work.raw, left: Math.max(settled.eta.at - now, MIN), ...(work.more ? { more: work.more } : {}), ...(pct !== undefined ? { pct } : {}) })
+    if (work && settled && track.run && isWorking(meta.status) && !settled.eta.basis.agents) {
+      // Job duration and progress are never calibration samples of a single turn.
+      if (turn) this.shoot(meta.id, track.run.startedAt, facts, { raw: turn.raw, left: job ? turn.left : Math.max(settled.eta.at - now, MIN), ...(turn.more ? { more: turn.more } : {}), ...(!facts.lands && pct !== undefined ? { pct } : {}) })
+    }
     return out
   }
 
@@ -1806,22 +1855,26 @@ export class Etas {
    * `asOf`, so nothing here changes while the time is held and the clock runs. Sent only for a thread with a task
    * list: with none, past its first minutes, the percent was 20 points off in the middle over the box's history.
    */
-  private withProgress(meta: SessionMeta, track: Track, facts: WorkFacts, work: ReturnType<typeof workLeft>, eta: ThreadEta, now: number, /** at rest behind a subagent, its run still open */ behind = false): ThreadEta {
-    const rate = isWorking(meta.status) ? 1 : 0
+  private withProgress(meta: SessionMeta, track: Track, facts: WorkFacts, work: ReturnType<typeof workLeft>, eta: ThreadEta, now: number, /** at rest behind a subagent, its run still open */ behind = false, started = track.run?.startedAt ?? 0, remaining?: number): ThreadEta {
+    const previous = this.percents.get(meta.id)
+    if (eta.job?.between && previous?.run === started && previous.sent.rate === 0 && previous.sent.worked === Math.round(facts.worked)) {
+      return { ...eta, progress: previous.sent }
+    }
+    const rate = isWorking(meta.status) && !eta.job?.between && !(eta.job && eta.basis.agents) ? 1 : 0
     // At rest behind a subagent its own clock stands still, as the worked clock it is judged by does: the whole is
     // the work so far and everything to the finish as it stood when the time was last worked out (the wait and what
     // its list has left), so the percent holds through the wait and, when the report wakes it, goes on from there.
-    const left = rate ? eta.at - now : behind ? eta.at - eta.asOf : (work?.left ?? 0)
+    const left = remaining ?? (rate ? eta.at - now : behind ? eta.at - eta.asOf : (work?.left ?? 0))
     const total = Math.max(facts.worked + left, facts.worked + 1_000)
     // As of the time's `asOf`, counted back at the rate it counts on by, so a reader at this instant gets the work
     // behind it exactly, whatever the clock did since then (a stop and a start under a held time: the figure may
     // then be below zero, which a reader with an older clock reads as 0).
     const base = { worked: Math.round(facts.worked - rate * Math.max(now - eta.asOf, 0)), total: Math.round(total), rate }
-    const progress = this.heldProgress(meta.id, track.run?.startedAt ?? 0, base, eta.asOf, eta, now, this.planOf(meta))
+    const progress = this.heldProgress(meta.id, started, base, eta.asOf, eta, now, this.planOf(meta))
     this.progress.set(meta.id, { progress, asOf: eta.asOf })
     // A subagent says one with no list too: over the box's finished subagents its percent was as near the truth
     // with none (12 points off in the middle) as a thread's is with one (docs/agents/etas.md "Subagents").
-    return track.steps.length || meta.parentId ? { ...eta, progress } : eta
+    return track.steps.length || meta.parentId || eta.job ? { ...eta, progress } : eta
   }
 
   /**
@@ -1888,7 +1941,7 @@ export class Etas {
         stack.push(kid)
         // A line is drawn for one at work: one at rest behind its own subagents is passed through to them.
         const eta = isWorking(kid.status) ? this.thread(kid) : null
-        if (eta) out[id] = { ...(eta.finishing ? { finishing: true } : {}), at: eta.at, asOf: eta.asOf, ...(eta.slip ? { slip: eta.slip } : {}), ...(eta.progress ? { progress: eta.progress } : {}) }
+        if (eta) out[id] = { stage: eta.job?.now ?? (eta.after?.find(a => a.status === 'in_progress')?.kind ?? 'build'), ...(eta.finishing ? { finishing: true } : {}), at: eta.at, asOf: eta.asOf, ...(eta.slip ? { slip: eta.slip } : {}), ...(eta.progress ? { progress: eta.progress } : {}) }
       }
     }
     return Object.keys(out).length ? out : null
@@ -2041,7 +2094,7 @@ export class Etas {
   /** The thread's time, short, for its own header and a master's brief. */
   metaEta(sessionId: string): MetaEta | null {
     const eta = this.shown.get(sessionId)?.eta
-    return eta ? { ...(eta.finishing ? { finishing: true } : {}), at: eta.at, ...(eta.slip ? { slip: eta.slip } : {}), ...(eta.step ? { step: eta.step.name } : {}) } : null
+    return eta ? { ...(eta.job ? { stage: eta.job.now } : {}), ...(eta.finishing ? { finishing: true } : {}), at: eta.at, ...(eta.slip ? { slip: eta.slip } : {}), ...(eta.step ? { step: eta.step.name } : {}) } : null
   }
 
   /** The batch's finish as last shown, for a brief that must change nothing (mastersBrief.ts). */
@@ -2636,8 +2689,9 @@ export class Etas {
       } else {
         const eta = this.eta(meta)
         const after = eta?.after?.find((s) => s.status === 'in_progress')
-        const phase = meta.status === 'queued' ? 'queued' : eta?.finishing ? 'finishing' : after?.kind ?? 'thread'
-        rows.push({ sessionId, run, latestStep, phase, time: eta ? ActivityTimeSchema.parse(eta) : null })
+        const stage = eta?.job?.now
+        const phase = meta.status === 'queued' ? 'queued' : eta?.finishing ? 'finishing' : stage === 'review' || stage === 'fixes' ? 'review' : stage === 'landing' ? 'landing' : after?.kind ?? 'thread'
+        rows.push({ sessionId, run, latestStep, phase, ...(eta?.job ? { job: eta.job } : {}), time: eta ? ActivityTimeSchema.parse(eta) : null })
       }
     }
     return { asOf: this.now(), rows }
@@ -3060,7 +3114,24 @@ export class Etas {
     if (meta.parentId || !meta.masterId || meta.archived || (meta.status !== 'idle' && meta.status !== 'done')) return null
     // At rest with its run still open: its rows may hold an end no one here heard (`ensure`).
     if (this.history.plan(meta.id) && !this.tracks.has(meta.id) && !this.loading.has(meta.id)) void this.ensure(meta.id)
-    return this.history.past(meta.id) ?? { kept: false, moves: [] }
+    const past = this.history.past(meta.id) ?? { kept: false, moves: [] }
+    // A job with no opening forecast still has a finish. An earlier
+    // job's last board entry cannot identify this job after a restart.
+    const j = this.deps.db.prepare(`SELECT scope, started_at, ended_at, closed, end, runs
+      FROM eta_jobs WHERE session_id=? ORDER BY started_at DESC LIMIT 1`).get(meta.id) as Pick<JobRow, 'scope' | 'started_at' | 'ended_at' | 'closed' | 'end' | 'runs'> | undefined
+    if (!j || j.scope !== 'lands') return past
+    const job = { startedAt: j.started_at, runs: j.runs, ...(j.closed && j.ended_at ? { endedAt: j.ended_at, end: j.end ?? undefined } : {}) }
+    const history = past.first && past.first.at >= j.started_at ? past : { kept: past.kept, moves: [] }
+    return j.closed ? { ...history, job, finish: j.ended_at ?? undefined } : { kept: past.kept, moves: [], job }
+  }
+
+  /** The newest event since the forecast a move is measured from. */
+  jobMoveCause(id: string, since: number) {
+    const db = this.deps.db
+    const start = jobsFor(db).open(id)?.started_at ?? this.tracks.get(id)?.run?.startedAt
+    if (start === undefined) return undefined
+    const rows = roundsFor(db).of(id, start, this.now()).filter(r => r.how !== 'order')
+    return jobCause(rows, Math.max(since, start), plansFor(db).latest(id))
   }
 
   /** The same for a thread's own view, which has no row to say when it ended: a thread nothing was kept for says when it came to rest, from its rows. */
@@ -3070,7 +3141,7 @@ export class Etas {
     // when it came to rest.
     await this.ensure(meta.id)
     const past = this.past(meta)
-    if (!past || past.kept) return past
+    if (!past || past.kept || past.job) return past
     // Only an end: a thread stopped mid-turn, one that failed, or a master whose work goes on, came to rest and did not finish.
     const rest = this.tracks.get(meta.id)?.rest
     return rest?.turned && !this.unended(meta) ? { ...past, finish: rest.at } : past

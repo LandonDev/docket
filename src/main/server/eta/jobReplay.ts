@@ -1,3 +1,5 @@
+import type { JobRound } from './job'
+import type { TrackStep } from './track'
 import { hasTable, pastJobs, settleJobs, type JobRow, type JobRun, type ReadDb } from './jobs'
 
 type Window = Pick<JobRun, 'started_at' | 'ended_at' | 'worked' | 'turned'>
@@ -6,13 +8,18 @@ interface Sample {
   eta: number | null
   pct: number | null
   worked: number | null
-  kind: 'first' | 'move' | 'finish' | 'sample'
+  kind: 'first' | 'move' | 'finish' | 'sample' | 'tick'
   started: number
 }
 export interface JobTrace {
   job: JobRow
   runs: Window[]
   rows: Sample[]
+  project?: string
+  cap?: number
+  words?: number
+  rounds?: JobRound[]
+  inputs?: { at: number; asks: boolean; landing: boolean; steps: TrackStep[] }[]
   reviews?: string[]
 }
 
@@ -28,11 +35,12 @@ export interface JobState {
   at: number
   turn: number
   between: boolean
+  betweenSince?: number
   worked: number
   left: number | null
   percent: number | null
 }
-export type JobForecast = (state: JobState) => { left: number; percent: number | null } | null
+export type JobForecast = (state: JobState) => { left: number; percent: number | null; total?: number } | null
 export const recorded: JobForecast = (state) => (state.left === null ? null : { left: state.left, percent: state.percent })
 
 function read<T extends { session_id: string }>(db: ReadDb, table: string, projection: string, ids: string[], suffix = '') {
@@ -207,7 +215,9 @@ export function replayJob(trace: JobTrace, forecast: JobForecast = recorded): Jo
         value = r.worked
         clocks.push({ at: time, worked: prior + value })
       }
-      if (r.kind !== 'sample' || !board || r.eta === null) eta = r.eta
+      if (r.kind === 'tick') {
+        if (eta === null) continue
+      } else if (r.kind !== 'sample' || !board || r.eta === null) eta = r.eta
       else if (eta === null && boardAt !== undefined && r.at >= boardAt) eta = r.eta
       if (r.pct !== null || r.kind === 'finish') percent = r.pct
       states.push({
@@ -220,7 +230,16 @@ export function replayJob(trace: JobTrace, forecast: JobForecast = recorded): Jo
     }
     prior += run.worked
     clocks.push({ at: to, worked: prior })
-    if (to < end) states.push({ ...base, at: to, worked: prior, between: true, left: null, percent: null })
+    if (to < end) {
+      states.push({ ...base, at: to, worked: prior, between: run.turned, betweenSince: to, left: null, percent: null })
+      // New hosts keep reporting while the master reads. An older host
+      // left this interval blank. Never borrow the next turn's first row.
+      const next = runs[i + 1]?.started_at ?? end
+      for (const r of rows) {
+        if (r.at <= to || r.at >= next || r.kind !== 'sample' || r.started !== from) continue
+        states.push({ ...base, at: r.at, worked: prior, between: run.turned, betweenSince: to, left: r.eta === null ? null : Math.max(0, r.eta - r.at), percent: r.pct })
+      }
+    }
   }
   const said = states.map((s) => ({ ...s, guess: forecast(s) }))
   const readings = said.filter((s) => s.guess !== null && s.at < end)
@@ -244,7 +263,8 @@ export function replayJob(trace: JobTrace, forecast: JobForecast = recorded): Jo
       const a = clocks[index],
         b = clocks[index + 1]
       const worked = b ? a.worked + ((b.worked - a.worked) * (at - a.at)) / (b.at - a.at) : a.worked
-      progress.push({ point, miss: Math.abs(guess.percent - Math.min(100, (100 * worked) / job.worked)) })
+      const pct = guess.total && !s.between ? Math.min(99, Math.floor((100 * (s.worked + at - s.at)) / guess.total)) : guess.percent
+      progress.push({ point, miss: Math.abs(pct - Math.min(100, (100 * worked) / job.worked)) })
     }
     return guess ? Math.max(at, s.at + guess.left) : at
   }

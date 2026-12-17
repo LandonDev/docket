@@ -9,6 +9,13 @@ import { BENCH_TIMING } from './lib/computerBench'
 import { parseProofLine } from '../src/shared/releasePhases'
 
 describe('the step list', () => {
+  it('runs the job replay guard for estimator changes at commit', () => {
+    const path = 'src/main/server/eta/job.ts'
+    expect(tiersForPaths([path]).get('commit')).toEqual([path])
+    expect(GUARD_TESTS).toContain('src/main/server/eta/jobGuard.test.ts')
+  })
+
+
   it('has unique names, a tier and a lane on every step, and the hook-facing steps in the commit tier', () => {
     const names = STEPS.map((s) => s.name)
     expect(new Set(names).size).toBe(names.length)

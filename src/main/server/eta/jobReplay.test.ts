@@ -117,3 +117,35 @@ it('backfills in the background, counts untimed landings and gives Settings and 
   expect(reportWords(report)).toContain('Turns')
   db.close()
 })
+
+it('keeps later scores, fixes and master returns out of earlier readings',async()=>{
+ const {visibleRounds}=await import('./jobTrial')
+ const row={by:'own' as const,began_at:1,ended_at:3,fixed_at:6,review_ms:2,fix_ms:3,passed:0,low:7,gap:2}
+ const rows=[row,{...row,by:'master' as const}]
+ expect(visibleRounds(rows,0)).toEqual([])
+ expect(visibleRounds(rows,2)).toEqual([{...row,ended_at:null,fixed_at:null,review_ms:null,fix_ms:null,passed:null,low:null,gap:null}])
+ expect(visibleRounds(rows,3)).toEqual(rows.map(r=>({...r,fixed_at:null,fix_ms:null})))
+ expect(visibleRounds(rows,6)).toEqual(rows)
+})
+
+it('keeps the same review start and worked clock across board samples at rest', () => {
+  const seen: number[] = []
+  const timed: JobTrace = {
+    ...trace,
+    rows: [...trace.rows, { kind: 'sample', at: 45 * m, started: 0, worked: null, eta: 95 * m, pct: 50 }]
+  }
+  const result = replayJob(timed, s => {
+    if (s.between) {
+      seen.push(s.betweenSince!)
+      expect(s.worked).toBe(30 * m)
+    }
+    return s.left === null ? null : { left: s.left, percent: s.percent, total: 60 * m }
+  })
+  expect(seen).toEqual([30 * m, 30 * m])
+  expect(result.forecasts.half).toBe(95 * m)
+  expect(result.progress.find(p => p.point === 50)?.miss).toBe(0)
+  replayJob({ ...timed, runs: [{ ...runs[0], turned: false }, runs[1]] }, s => {
+    expect(s.between).toBe(false)
+    return null
+  })
+})

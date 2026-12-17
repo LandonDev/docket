@@ -1,4 +1,5 @@
 import { ETA_STEPS_MAX, type Eta, type EtaAfter, type EtaMoveWhy, type EtaWait, type ThreadEta } from '@shared/contract-eta'
+import type { JobWork } from './job'
 import { isWorking, type TrackStep } from './track'
 import { RANGE_UP_Z, type WorkLeft } from './work'
 
@@ -37,6 +38,7 @@ export interface ThreadNow {
   status: string
   /** the work left of its run; null with no basis */
   work: WorkLeft | null
+  job?: JobWork
   steps: readonly TrackStep[]
   waits?: KnownWaits
 }
@@ -78,7 +80,7 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
   } else if (t.status === 'idle' && t.waits?.agents && t.waits.agents.until > now) {
     // At rest behind a subagent: its run goes on when that one reports.
     base = t.waits.agents.until
-  } else return null
+  } else if (!t.job?.stage.between) return null
   // A subagent it has out: its own result comes no sooner than that one's.
   const agents = t.waits?.agents && t.waits.agents.until > now ? t.waits.agents : null
 
@@ -124,12 +126,20 @@ export function threadEta(t: ThreadNow): ThreadEta | null {
   const shown = Math.max(at, minute(now) + MIN)
   // Its review and its landing after the list: the review ends inside the time, the landing with it.
   const after: EtaAfter[] = []
-  const tail = t.status === 'queued' || isWorking(t.status) ? work.tail : undefined
+  const tail = t.status === 'queued' || t.job?.stage.between || isWorking(t.status) ? work.tail : undefined
   // The review follows the list: never said to end before the last task listed does, nor past the result.
   const listed = Math.max(minute(now) + MIN, ...steps.map((s) => s.at ?? 0))
   if (tail?.review) after.push({ kind: 'review', status: tail.review.on ? 'in_progress' : 'pending', at: Math.min(Math.max(minute(base + tail.review.until + pausedBy(tail.review.until)), listed), shown), rounds: tail.review.rounds })
   if (tail?.land) after.push({ kind: 'landing', status: tail.land.on ? 'in_progress' : 'pending', at: shown })
+  const stageEnd = (ms: number) => Math.min(shown, minute(base + ms + pausedBy(ms)))
+  const job = t.job
+  if (job && job.wait > 0 && job.stage.between) holds.push({ kind: 'review', ms: Math.round(job.wait) })
   return {
+    ...(job ? { job: { ...job.stage, ends: {
+      ...(job.build ? { build: stageEnd(job.build) } : {}),
+      ...(job.review ? { review: stageEnd(job.build + job.review) } : {}),
+      landing: shown
+    } } } : {}),
     at: shown,
     // Behind a subagent, no sooner than the near end of that one's own range.
     low: Math.min(Math.max(minute(base + Math.max(work.low, floor * 0.8) + pausedBy(work.low)), behind ? minute(agents.low) : 0), shown),
@@ -244,6 +254,11 @@ export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null
   }
   if (passed && at - prev.promise >= MIN / 2) eta.slip = minute(at - prev.promise)
   else delete eta.slip
+  const job = (eta as ThreadEta).job
+  if (job?.ends) {
+    const { build, review } = job.ends
+    ;(eta as ThreadEta).job = { ...job, ends: { ...(build ? { build: Math.min(build, at) } : {}), ...(review ? { review: Math.min(review, at) } : {}), landing: at } }
+  }
   const steps = (next as unknown as ThreadEta).steps
   if (steps) {
     const before = (prev.eta as unknown as ThreadEta).steps ?? []

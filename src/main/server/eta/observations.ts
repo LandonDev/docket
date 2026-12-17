@@ -46,6 +46,17 @@ export class Observations {
     }
   }
 
+  /** Retain run clocks for replay, but judge every turn at the same acceptance. */
+  finishJob(id: string, start: number, at: number, total: number): void {
+    this.last.delete(id)
+    try {
+      this.db.prepare(`UPDATE eta_observations SET ended_at=?, total=? WHERE session_id=? AND batch=0 AND started_at>=? AND ended_at IS NULL AND at<=?`)
+        .run(at, total, id, start, at)
+    } catch (err) {
+      this.failed(err)
+    }
+  }
+
   finish(id: string, start: number | null, at: number, total: number | null): void {
     this.last.delete(start === null ? 'batch:' + id : id)
     try {
