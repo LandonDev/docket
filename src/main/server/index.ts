@@ -3654,6 +3654,7 @@ export async function startServer(
     openMasters: () => batchRuns.openMasters(),
     subOpen: (meta) => batchRuns.subBatchOpen(meta),
     mergeOwed: (masterId) => batchRuns.mergeOwed(masterId),
+    reviewRule: (meta) => registry.masterRules.rulesFor(meta)?.review ?? null,
     landable: (thread) => canLand({ threadType: (thread.threadType ?? null) as SessionMeta['threadType'], scope: (thread.scope ?? undefined) as SessionMeta['scope'] }),
     fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
     whisper: (masterId, line) => registry.whisper(masterId, line),

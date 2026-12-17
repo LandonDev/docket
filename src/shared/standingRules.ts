@@ -400,3 +400,9 @@ export function standingLine(rules: EffectiveRules): string {
 export function masterEditNotice(rules: EffectiveRules): string {
   return `<master-rules>\nThe person changed your batch's standing rules. They now read: ${standingLine(rules)}.${rules.lines.length ? ` The lines: ${rules.lines.map((l) => `"${l}"`).join('; ')}.` : ''} The app tells every thread of the batch; do not relay them.\n</master-rules>`
 }
+
+/** The Claude seats share the Opus mark. All other seats use Sol's. */
+export function passMark(rule: ReviewRule | null, family: string): number | null {
+  if (!rule) return null
+  return /^(?:claude|opus|sonnet|haiku|fable)$/i.test(family) ? rule.opus : rule.sol
+}

@@ -35,6 +35,8 @@ import { persistentEta } from './persistent'
 import { PERSISTENT_REFRESH_MS, runsPersistent } from '@shared/catalog'
 import { Observations } from './observations'
 import { recordJob } from './jobs'
+import type { ReviewRule } from '@shared/standingRules'
+import { recordRound } from './rounds'
 import { EtaHistory } from './history'
 import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldRefusal, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, landingKey, ownLevel, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
@@ -227,6 +229,7 @@ export interface EtasDeps {
   now?: () => number
   /** How long a batch step of each kind takes before this host has run one, in ms; absent: the box's own measured table (operations.ts STEP_DEFAULT_MS). */
   stepDefaults?: Record<string, number>
+  reviewRule?(meta: SessionMeta): ReviewRule | null
 }
 
 /** One look at a batch: what the outlook was given (the same look can be counted from another moment), what it
@@ -925,6 +928,7 @@ export class Etas {
   }
 
   private onRow(row: EventRow): void {
+    recordRound(this.deps.db, (rounds) => rounds.observe(this.deps, row))
     const e = row.event
     // A row the work wrote is a sign of life for its thread's worked clock, a subagent's for the thread above it.
     if (WORK_ROWS.has(e.type)) this.alive(row.sessionId, row.ts)
@@ -975,6 +979,7 @@ export class Etas {
     // A landing's length is the merge service's to say (`landed`): what a call's reply tells of it is the history's alone.
     const taught = live ? facts.filter((f) => f.fact !== 'landing') : []
     if (taught.length) this.learned(sessionId, taught)
+    if (live) recordRound(this.deps.db, (rounds) => rounds.folded(sessionId, e, row.ts, track))
   }
 
   // ── minutes kept true (restate.ts) ──────────────────────────────────
@@ -1449,6 +1454,7 @@ export class Etas {
    * a moment before the oldest start kept) it is -1: not known, and the batch says so.
    */
   private noteLanding(sessionId: string, askedAt: number | undefined): void {
+    recordRound(this.deps.db, (rounds) => rounds.landed(sessionId, this.now()))
     const track = this.tracks.get(sessionId)
     const turn = !track ? -1 : askedAt === undefined ? track.turn : (turnAt(track, askedAt) ?? -1)
     this.landedTurn.set(sessionId, turn)
