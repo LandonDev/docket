@@ -49,6 +49,8 @@ import { landsNothing } from './landsNothing'
 import { suppressSettleReports, waitForSettled } from './orchestration'
 import { harnessConfigFiles, landsNoHarnessFiles, linkBranch, MARKED_LANDS_AT_FULL_ACCESS, markedLandsOwnBranch, markedUnpushedWords } from './work/links/rule'
 import { marked } from './work/scope'
+import { projectThread } from '@shared/work/ids'
+import { PROJECT_MATERIAL_RULE } from './work/preamble'
 import type { SessionRegistry } from './sessions'
 
 /**
@@ -1144,7 +1146,7 @@ export class MergeReviews {
       if (kept.length) return notLanded(landsNoHarnessFiles(branch, target, kept))
     }
     const { settings } = this.deps.registry.effectiveReview(session.projectId)
-    if (!settings.beforeMerge) {
+    if (!settings.beforeMerge && !projectThread(session)) {
       return this.mergeAndRow(session, flight, {
         runId: nanoid(10),
         sessionId: session.id,
@@ -1169,7 +1171,7 @@ export class MergeReviews {
     }
     // A head this thread already got through review merges without a second one.
     const passed = [...this.runs.values()].find(
-      (r) => r.sessionId === session.id && r.state === 'passed' && r.head === bundle.head && r.branch === branch
+      (r) => r.sessionId === session.id && r.state === 'passed' && r.head === bundle.head && r.branch === branch && (!projectThread(session) || (r.base === bundle.base && r.target === target))
     )
     if (passed) {
       passed.push = push
@@ -1195,7 +1197,7 @@ export class MergeReviews {
     const words = `Review by ${label(run.provider, run.model)} failed to run (${failed})`
     return {
       ...notLanded(
-        `HELD: ${words}, in ${REVIEW_TRIES} tries; the merge did not run and nothing was merged into ${run.target}. Call ${MERGE_BRANCH_TOOL_NAME} again to land ${run.branch}: that call reviews it afresh. If the reviewer cannot run at all, the user can change or turn off the review for this project in Settings → Reviews.`
+        `HELD: ${words}, in ${REVIEW_TRIES} tries; the merge did not run and nothing was merged into ${run.target}. Call ${MERGE_BRANCH_TOOL_NAME} again to land ${run.branch}: that call reviews it afresh. If the reviewer cannot run at all, the user can change${projectThread(session) ? '' : ' or turn off'} the review for this project in Settings → Reviews.`
       ),
       ended: { outcome: 'refused', detail: `${words}, in ${REVIEW_TRIES} tries` }
     }
@@ -1374,6 +1376,10 @@ export class MergeReviews {
         return { failed: `the reviewer was still ${now.status === 'queued' ? 'queued' : 'starting'} after ${settings.maxMinutes} min and never began`, run }
       }
       run.state = 'done'
+      if (projectThread(session)) {
+        this.forget(run)
+        return { failed: 'the reviewer timed out without a report', run }
+      }
       return this.mergeAndRow(session, flight, run, 'timeout')
     }
     // Settled without a report: the review failed to run (its own status
@@ -1393,7 +1399,8 @@ export class MergeReviews {
     const stub = this.stubBrief()
     return `<merge-review>
 You are the reviewer for a merge of branch ${bundle.branch} into ${bundle.target} in ${bundle.cwd}. Your working directory is a clean checkout of the commit under review (${bundle.head.slice(0, 10)}), made for this review: read the change there, not in any other folder, where files may have been edited since. Read-only: edit nothing, run nothing that changes the tree; read files and run git's read commands as you need.
-Find correctness defects in this change — behaviour that goes wrong under concrete inputs or states — not style, not taste. Verify every candidate against the code before reporting it: a finding you confirmed is CONFIRMED, one you could not is PLAUSIBLE. Rank the most severe first.
+Find correctness defects in this change — behaviour that goes wrong under concrete inputs or states — not style, not taste. Verify every candidate against the code before reporting it: a finding you confirmed is CONFIRMED, one you could not is PLAUSIBLE. Rank the most severe first.${projectThread(session) ? `
+Read the full diff and commit messages. Flag any job material that would leave the computer without the owner's explicit request. ${PROJECT_MATERIAL_RULE}` : ''}
 When done, call ${REPORT_FINDINGS_TOOL_NAME} ONCE with every finding (file, 1-indexed line, one-sentence summary, the concrete failure scenario, verdict), an empty list when the change is sound, then stop. Only that call counts; prose in your reply is not read.${again ? ` A first reviewer of this change ended without making that call, so its review counted for nothing: make the call, even with an empty list.` : ''}${stub}
 
 ## The implementation thread's brief
@@ -1613,12 +1620,13 @@ ${bundle.diff}
           await open()
           const cwd = await this.branchTree(session, run)
           await open()
-          if (cwd) await this.rebaseIfMoved(run, cwd)
+          if (cwd && !projectThread(session)) await this.rebaseIfMoved(run, cwd)
           await open()
           if (!marked(session)) return this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push, undefined, open)
           // His press passes the review, never the rule on what a marked thread lands: the branch as it stands now is
           // read, a commit made since the review with it, and that one commit is what merges.
           const head = await this.git.headOf(run.cwd, run.branch)
+          if (projectThread(session) && head !== run.head) throw new MergeRefusal('The branch changed since review. Call merge_branch again for a fresh review.')
           const kept = await this.harnessFiles(run.cwd, run.target, head)
           if (kept.length) throw new MergeRefusal(landsNoHarnessFiles(run.branch, run.target, kept).replace(/^refused: /, ''))
           return this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push, head, open)
@@ -1781,7 +1789,10 @@ ${bundle.diff}
     if (stop.aborted) return { kind: 'cancelled' }
     let rebased = false
     try {
-      rebased = await this.rebaseIfMoved(run, cwd, true)
+      // A rebase changes the diff. Never record a pass for a head the reviewer did not see.
+      if (projectThread(session) && await this.git.targetMoved(run.cwd, run.branch, run.target))
+        throw new MergeRefusal('The target moved. Rebase the branch and call merge_branch again for a fresh review.')
+      if (!projectThread(session)) rebased = await this.rebaseIfMoved(run, cwd, true)
     } catch (err) {
       return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate: null, rebased: false }
     }

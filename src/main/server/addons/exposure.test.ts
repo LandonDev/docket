@@ -81,6 +81,19 @@ const session = (id: string): SessionMeta => ({ id }) as SessionMeta
 const names = async (client: Client) => (await client.listTools()).tools.map((t) => t.name).sort()
 
 describe('AddonExposure', () => {
+  it('rechecks a project’s scope before dispatching a Claude tool left open across an unlink', async () => {
+    const s = setup()
+    s.workspace.set('p', 'job')
+    const row = s.store.set({ name: 'fake', workspaceId: 'job', spec }, person)
+    s.ready(row.id, [echo('fake__echo')])
+    const app = await appServer()
+    s.exposure.attach({ ...session('p'), linkFrom: { by: 'thread', host: 'box', workspaceId: 'job', projectSector: 'purdue' } }, app.instance)
+    expect(await names(app.client)).toContain('fake__echo')
+    s.workspace.set('p', null)
+    expect(await app.client.callTool({ name: 'fake__echo', arguments: { text: 'stale' } })).toMatchObject({ isError: true })
+    expect(s.calls).toEqual([])
+  })
+
   it('the app\'s own tools are always loaded, a management tool and the add-on tools are not, and the schema lists verbatim', async () => {
     const s = setup()
     const row = s.store.set({ name: 'fake', workspaceId: null, spec, description: 'A fake add-on' }, person)

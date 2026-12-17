@@ -942,7 +942,10 @@ const WORKSPACE_SETTING_PREFIXES = ['orchestration-rules', 'thread-defaults', 't
 function parseLinkFrom(json: string): LinkFrom | undefined {
   try {
     const v = JSON.parse(json) as Partial<LinkFrom>
-    return typeof v.host === 'string' && typeof v.workspaceId === 'string' && (v.by === 'thread' || v.by === 'owner') ? { host: v.host, workspaceId: v.workspaceId, by: v.by } : undefined
+    if (typeof v.host !== 'string' || typeof v.workspaceId !== 'string' || (v.by !== 'thread' && v.by !== 'owner')) return undefined
+    const mark: LinkFrom = { host: v.host, workspaceId: v.workspaceId, by: v.by }
+    if (v.by === 'thread' && typeof v.projectSector === 'string') mark.projectSector = v.projectSector
+    return mark
   } catch {
     return undefined
   }

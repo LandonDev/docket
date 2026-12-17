@@ -1,4 +1,4 @@
-import { fencedSession } from '@shared/work/ids'
+import { fencedSession, projectThread } from '@shared/work/ids'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { SessionMeta } from '@shared/events'
@@ -52,7 +52,7 @@ export function inputSchemaOf(json: Record<string, unknown>): z.ZodType {
 }
 
 type Binding = { addonId: string; tool: string; key: string; register: () => { remove(): void } }
-type Attachment = { sessionId: string; work: boolean; instance: McpServerLike; listed: Map<string, { binding: Binding; handle: { remove(): void } }>; released: boolean }
+type Attachment = { sessionId: string; work: boolean; project: boolean; instance: McpServerLike; listed: Map<string, { binding: Binding; handle: { remove(): void } }>; released: boolean }
 
 export class AddonExposure {
   private readonly attached = new Map<string, Attachment>()
@@ -65,7 +65,7 @@ export class AddonExposure {
 
   /** Register the thread's add-on tools on its app server and keep them in step; a later attach for the same session replaces this one. The answer releases this attachment only. */
   attach(session: SessionMeta, instance: McpServerLike): () => void {
-    const a: Attachment = { sessionId: session.id, work: fencedSession(session), instance, listed: new Map(), released: false }
+    const a: Attachment = { sessionId: session.id, work: fencedSession(session), project: projectThread(session), instance, listed: new Map(), released: false }
     this.attached.set(session.id, a)
     this.sync(a)
     return () => {
@@ -133,6 +133,9 @@ export class AddonExposure {
             },
             async (args, extra) => {
               try {
+                // An unlink can revoke a Claude tool without changing the add-on itself.
+                if (a.project && (a.released || !visibleTools(this.deps.store, this.deps.workspaceOf(a.sessionId))
+                  .some(t => t.row.id === addonId && t.tool.name === tool.name))) throw new Error('This project no longer has access to that tool.')
                 return await this.deps.call(addonId, tool.name, args, { signal: extra.signal, sessionId: a.sessionId, work: a.work })
               } catch (error) {
                 return { content: [{ type: 'text', text: (error as Error).message }], isError: true }

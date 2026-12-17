@@ -235,7 +235,7 @@ import type { ForeignThreadRead } from './crossHostAgents'
 import { removePages } from './htmlRender'
 import { composePreambled, decidePreamble, normalizePreamble } from './projectPreamble'
 import { MasterRules } from './masterRules'
-import { fencedSession, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
+import { fencedSession, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
 import { batchMayHold, checkLinked, hostOf, linkedWorkspaceName, marked, oneJob, reachConfirmed, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
@@ -4945,6 +4945,13 @@ export class SessionRegistry {
       if (!own) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree cut from the workspace's default branch, and ${workspace?.name ?? 'its workspace'} is not a git checkout with one; nothing was started.`)
       cwd = own
     }
+    // The project row names the shared checkout. A child stays in its parent's private tree.
+    if (params.parentId && projectThread({ linkFrom })) {
+      const parent = this.store.getSession(params.parentId)
+      if (!parent || (parent.projectId ?? null) !== (params.projectId ?? null)) throw new WorkRefused('A project child stays in its parent’s repo.')
+      cwd = parent.cwd
+      if (!project) workspace = this.store.listWorkspaces().find(w => w.id === parent.workspaceId)
+    }
     // A code thread the host itself runs in a checkout of its own, whatever its project's folder: a merge's reviewer
     // reads the commit under review there (mergeReview.ts), never the project's shared checkout. The host's word
     // alone: a create from a client or a tool names no folder for a project's thread (`params.cwd`, above).
@@ -6059,7 +6066,7 @@ export class SessionRegistry {
     // A marked code thread opens with the link's head (work/preamble.ts linkPreambleHead), whatever else applies.
     if (marked(meta)) {
       const starter = [meta.startedBy, meta.parentId].map((id) => (id ? this.store.getSession(id) : null)).find((s) => !!s)
-      return linkPreambleHead({ job: linkedWorkspaceName(this.scopeFacts(), meta.linkFrom!, 'work'), starter: starter?.title ?? null, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) })
+      return linkPreambleHead({ ...(projectThread(meta) ? { projectFolder: meta.cwd } : {}), job: linkedWorkspaceName(this.scopeFacts(), meta.linkFrom!, 'work'), starter: starter?.title ?? null, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) })
     }
     if (sessionScopeOf(meta) !== 'work') return null
     // A thread with no Work home (work/scope.ts) is told it is outside every workspace: it has no job's accounts.

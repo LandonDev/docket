@@ -211,7 +211,7 @@ export const CreateSessionParams = z.object({
   scope: SessionScopeSchema.optional(),
   /** Work: what the thread is about (a task, a mail, an event or a selection); the host links it in LifeOS. */
   about: ContextChipSchema.optional(),
-  /** His own create from a job into a code workspace it is linked to (Open a code thread…): the thread is listed with the job, not marked (docs/agents/workspace-links.md). */
+  /** With scope 'work', start fenced in this job's repo. Without it, keep the old owner create. */
   fromJob: z.object({ host: z.string().min(1).max(200), workspaceId: z.string().min(1).max(200) }).optional(),
   /** "New master from this…": a master that follows this one, with what it carries (masterSuccessor.ts). Makes it a master. */
   successor: SuccessorPickSchema.optional()

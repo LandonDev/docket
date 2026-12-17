@@ -1345,11 +1345,13 @@ public struct SessionMeta: Codable, Hashable, Sendable {
         public let host: String
         public let workspaceId: String
         public let by: By
+        public let projectSector: String?
 
-        public init(host: String, workspaceId: String, by: By) {
+        public init(host: String, workspaceId: String, by: By, projectSector: String? = nil) {
             self.host = host
             self.workspaceId = workspaceId
             self.by = by
+            self.projectSector = projectSector
         }
     }
     public struct WorkOutcome: Codable, Hashable, Sendable {

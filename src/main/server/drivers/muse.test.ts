@@ -447,7 +447,7 @@ describe('the muse driver over the fake host', () => {
     }
   })
 
-  it.skipIf(process.platform !== 'linux')('a Work thread serves fenced: its Work dirs, cwd its empty root, its folder an extra root, no inherited TBH_*; a code thread as before', async () => {
+  it.skipIf(process.platform !== 'linux').each([{ scope: 'work' as const }, { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' as const, projectSector: 'purdue' } }])('uses the Work dirs and empty root without inherited hooks for %o', async (stamp) => {
     const base = mkdtempSync(join(tmpdir(), 'muse-work-drv-'))
     const root = join(base, 'muse-accounts')
     const folder = join(base, 'folder')
@@ -461,7 +461,7 @@ describe('the muse driver over the fake host', () => {
       Object.fromEntries(readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean).map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)]))
     const recorded = () => readFileSync(record, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
     try {
-      const work = ctxFor({ id: 'w1', cwd: folder, scope: 'work' } as Partial<SessionMeta>)
+      const work = ctxFor({ id: 'w1', cwd: folder, ...stamp } as Partial<SessionMeta>)
       const h = await museDriver.start(work.ctx)
       handles.push(h)
       const pid = h.pid!()!
@@ -479,7 +479,7 @@ describe('the muse driver over the fake host', () => {
       // An agent's .mcp.json in the root is gone at the next start.
       writeFileSync(join(threadRoot, '.mcp.json'), '{}')
       await h.dispose()
-      const again = await museDriver.start(ctxFor({ id: 'w1', cwd: folder, scope: 'work' } as Partial<SessionMeta>).ctx)
+      const again = await museDriver.start(ctxFor({ id: 'w1', cwd: folder, ...stamp } as Partial<SessionMeta>).ctx)
       handles.push(again)
       expect(existsSync(join(threadRoot, '.mcp.json'))).toBe(false)
 

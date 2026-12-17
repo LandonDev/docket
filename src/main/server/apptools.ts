@@ -12,7 +12,6 @@ import type { McpSdkServerConfigWithInstance, Options } from '@anthropic-ai/clau
 import { createSdkMcpServer, tool } from './claudeSdk'
 import {
   CATALOG,
-  offeredProviders,
   resolveModel,
   supportsContext1m,
   REASONING_LEVELS,
@@ -22,7 +21,7 @@ import {
 import type { SessionMeta } from '@shared/events'
 import { ROLE_LABEL, RULE_ROLES, fillFromRecipe, pickWords, roleOfStart, type RuleRole } from '@shared/standingRules'
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
-import { codeToolsHidden, FENCED_TITLE, fencedSession, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
+import { codeToolsHidden, FENCED_TITLE, fencedSession, projectThread, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import { ThreadTypeSchema, type ThreadType, type WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
 import { claudeInputOf } from './work/toolInput'
@@ -179,6 +178,8 @@ import {
   hostOf,
   linksOf,
   marked,
+  projectJob,
+  providerIds,
   scopeFactsOf,
   sideOf,
   reach,
@@ -471,7 +472,7 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       // The thread's own token: the server answers an app.* call only for the thread it was made for (bridgeCallRefusal).
       TEMP_CODE_APP_TOKEN: bridge.tokens.tokenFor(sessionId),
       // The providers its tools may name, fixed at spawn: the catalog's, less any this host does not offer (offeredProviders).
-      TEMP_CODE_PROVIDERS: offeredProviders().join(','),
+      TEMP_CODE_PROVIDERS: providerIds(row).join(','),
       // The Mac bridge's per-thread token, only while the thread's bridge is on (macTools.ts).
       ...(desktop ? (macToolsHooks.current?.bridgeEnv(sessionId) ?? {}) : {}),
       // Fixed at spawn: a scope that gains its first add-on or loses its last reboots the harness at its next turn (addons/scopeFlip.ts).
@@ -583,10 +584,6 @@ export function appAskCancel(caller: SessionMeta, args: { call: string | number 
   control?.abort()
   return !!control
 }
-
-/** The providers the tools name, read when a thread's tools are built: Antigravity joins only once
- *  this host offers it (`offeredProviders`, docs/agents/antigravity.md). */
-const providerIds = (): [ProviderId, ...ProviderId[]] => offeredProviders() as [ProviderId, ...ProviderId[]]
 
 /** The thread tools' words, as a model reads them (scripts/app-mcp-bridge.mjs says the same; lane N2 added hosts and query). */
 export const LIST_THREADS_DESCRIPTION = "This project's threads: id, title, type, status, model, plan, transcript, last activity."
@@ -1239,6 +1236,8 @@ async function startAcrossLink(
 ): Promise<{ threadId: string; title: string; host?: string; cwd?: string; status?: string } | string> {
   const callerNow = reg.get(caller.id) ?? caller
   const facts = scopeFactsOf(reg)
+  if (projectThread(callerNow) && (args.environmentId?.trim() || projectJob(facts, callerNow)?.id !== args.workspaceId))
+    return 'refused: a project thread can start Work only in its own job.'
   const fromWork = sessionScopeOf(callerNow) === 'work'
   const home = fromWork ? workHomeOfSession(facts, callerNow) : null
   if (fromWork && typeof home === 'string') return 'refused: this Work thread has no job to link from, so it starts no threads across a link.'
@@ -1353,7 +1352,10 @@ export function hasLinks(reg: SessionRegistry, caller: SessionMeta): boolean {
 export function appLinkedWorkspaces(reg: SessionRegistry, caller: SessionMeta): Record<string, unknown>[] {
   const own = linkSideOfThread(reg, caller)
   if (!own) return []
-  const rows = linksOf(scopeFactsOf(reg))
+  const facts = scopeFactsOf(reg)
+  const rows = linksOf(facts)
+  const job = projectThread(caller) ? projectJob(facts, caller) : null
+  if (projectThread(caller) && !job) return []
   const here = own.side.host
   if (own.work)
     return rows
@@ -1375,6 +1377,7 @@ export function appLinkedWorkspaces(reg: SessionRegistry, caller: SessionMeta): 
         return [...copies, ...far]
       })
   return rows
+    .filter(r => !job || (r.workHost === here && r.workWorkspaceId === job.id))
     .filter((r) => (r.codeHost === own.side.host && r.codeWorkspaceId === own.side.workspaceId) || (!!r.codeLinkId && r.codeLinkId === own.side.linkId))
     .map((r) => ({ kind: 'job', name: r.workName, host: r.workHost, workspaceId: r.workWorkspaceId, start: r.workHost === here ? 'app_start_thread with workspaceId (chat, research, planning or implementation)' : `app_start_thread with workspaceId and environmentId "${r.workHost}" (chat, research, planning or implementation)` }))
 }
@@ -1836,12 +1839,12 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             linkedTask: LinkedTaskSchema.optional().describe('One Docket Work master only. Use the chosen workspace and host. Repeat the same operation to check it.')
           } : {}),
           threadType: ThreadTypeSchema,
-          provider: z.enum(providerIds()),
+          provider: z.enum(providerIds(session)),
           model: z
             .string()
             .optional()
             .describe(
-              `Defaults per provider: ${providerIds().map((p) => `${p}=${CATALOG[p].defaultModel}`).join(', ')}`
+              `Defaults per provider: ${providerIds(session).map((p) => `${p}=${CATALOG[p].defaultModel}`).join(', ')}`
             ),
           reasoning: z
             .enum(REASONING_LEVELS)

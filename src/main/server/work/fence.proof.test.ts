@@ -286,10 +286,10 @@ describe('Claude Code: a planted server in every source', () => {
       expect(control.spawned).toContain('plant_named_app')
 
       // ── fenced: what the driver builds for a Work thread ──
-      const fenced = (cwd: string): Options => {
+      const fenced = (cwd: string, session: Parameters<typeof fenceWorkOptions>[1] = { scope: 'work' }): Options => {
         // the Work root, put back as it is at every spawn
         const root = ensureClaudeWorkRoot({ root: harness, scope: 'global', pointer, personDir: person, personJson: join(person, '.claude.json'), log: () => {} })
-        return fenceWorkOptions({ ...base(cwd, root), extraArgs: claudeExtraArgs({ model: 'claude-opus-5-5', scope: 'work' }) }, { scope: 'work' }, { work: true })
+        return fenceWorkOptions({ ...base(cwd, root), extraArgs: claudeExtraArgs({ model: 'claude-opus-5-5', ...session }) }, session, { work: true })
       }
       const apiBefore = marks(marker('api')).length
 
@@ -298,7 +298,8 @@ describe('Claude Code: a planted server in every source', () => {
       plantFolder(workFolder, marker('work'))
       // (2) a thread a Work thread started on another project: every project-level plant is there
       plantFolder(otherProject, marker('other'))
-      const [inWork, inOther] = await Promise.all([claudeCase(fenced(workFolder), marker('work'), 14_000), claudeCase(fenced(otherProject), marker('other'), 14_000)])
+      const project = { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' as const, projectSector: 'purdue' } }
+      const [inWork, inOther] = await Promise.all([claudeCase(fenced(workFolder), marker('work'), 14_000), claudeCase(fenced(otherProject, project), marker('other'), 14_000)])
 
       // (3) an agent wrote into the Work root itself: servers in the root's own .claude.json, plugins in its settings
       const root = join(harness, 'claude-config-work', 'global')

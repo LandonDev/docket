@@ -2958,11 +2958,12 @@ describe('the thread cancels its own landing', () => {
 
 describe('a marked thread lands only while it may: its access and its link, read live', () => {
   /** A code thread a job's thread started across a link, on its own branch. */
-  const markedSetup = (over: { linked?: (s: SessionMeta) => Promise<string | null>; treeAt?: () => void; hold?: MergeReviewDeps['hold']; queue?: GateQueue } = {}) => {
+  const markedSetup = (over: { targetMoved?: boolean; linked?: (s: SessionMeta) => Promise<string | null>; treeAt?: () => void; hold?: MergeReviewDeps['hold']; queue?: GateQueue } = {}) => {
     let id = ''
     const trees = new Map<string, string>()
     const { git, calls } = fakeGit({
       branchOf: async (cwd: string) => (cwd === '/wt' ? `tc/link-${id}` : 'master'),
+      targetMoved: async () => over.targetMoved ?? false,
       worktreeOf: async () => '/wt',
       treeAt: async (_cwd: string, dir: string, sha: string) => {
         trees.set(dir, sha)
@@ -2977,6 +2978,43 @@ describe('a marked thread lands only while it may: its access and its link, read
     return { reviews, impl, calls, runs }
   }
   const lower = (sid: string): void => void reg.sessions.set(sid, { ...reg.sessions.get(sid)!, permission: 'ask' as SessionMeta['permission'] })
+
+  it('requires a review of the project diff even with optional review off, and refuses any other branch', async () => {
+    const { reviews, impl, calls } = markedSetup()
+    impl.linkFrom!.projectSector = 'purdue'
+    expect(await reviews.mergeBranch(impl, { branch: 'other' })).toContain('tc/link-')
+    const pending = reviews.mergeBranch(impl, {})
+    await tick()
+    const reviewer = reg.reviewer()!
+    expect(calls).toEqual([])
+    const brief = reg.sent.find(s => s.id === reviewer.id)!.text
+    expect(brief).toContain('Keep the job’s mail')
+    expect(brief).toContain('+const y = 1')
+    reviews.reportFindings(reviewer, { findings: [] })
+    expect(await pending).toContain('pushed to origin')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('holds a reviewed project branch when landing would rebase it', async () => {
+    const { reviews, impl, calls } = markedSetup({ targetMoved: true })
+    impl.linkFrom!.projectSector = 'purdue'
+    const pending = reviews.mergeBranch(impl, {})
+    await tick()
+    reviews.reportFindings(reg.reviewer()!, { findings: [] })
+    expect(await pending).toContain('fresh review')
+    expect(calls).toEqual([])
+  })
+
+  it('a project review cannot time out into a merge', async () => {
+    vi.useFakeTimers()
+    reg.setReview({ ...ON, maxMinutes: 2 })
+    const { reviews, impl, calls } = markedSetup()
+    impl.linkFrom!.projectSector = 'purdue'
+    const pending = reviews.mergeBranch(impl, {})
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(await pending).toMatch(/HELD: .*timed out/)
+    expect(calls).toEqual([])
+  })
 
   it('access lowered while the checkout is made: the step never runs and nothing merges', async () => {
     let sid = ''

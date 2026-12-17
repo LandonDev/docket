@@ -154,10 +154,14 @@ export const sessionScopeOf = (session: { scope?: SessionScope | null }): Sessio
 
 /**
  * Whether a thread runs inside Work's fence (docs/agents/workspace-links.md "The risk"): a Work thread, and a code
- * thread a job's thread started across a workspace link (marked, `linkFrom.by === 'thread'`). The harness fence, the
+ * thread with a 'thread' mark, including a project thread. The harness fence, the
  * add-ons, skills, the Mac and the hidden app tools ask this, never the scope alone.
  */
 export const fencedSession = (session: { scope?: SessionScope | null; linkFrom?: { by: string } | null }): boolean => session.scope === 'work' || session.linkFrom?.by === 'thread'
+
+// A project thread stays a marked code thread even on a host that predates projectSector.
+export const projectThread = (session: { linkFrom?: { by: string; projectSector?: string } | null }): boolean =>
+  session.linkFrom?.by === 'thread' && session.linkFrom.projectSector !== undefined
 
 /**
  * Whether a thread's words may reach a reader's model, or its state alone (docs/agents/workspace-links.md "Reach
@@ -183,7 +187,7 @@ export const statusOnlyReport = (child: { id: string; status: string }): string 
  * Whether the code tools are kept from a thread (docs/agents/workspace-links.md "What a marked thread keeps"):
  * `merge_branch`, `report_findings` and the batch's gate. A Work thread alone (a Work plan completes through `plan_complete` as a code plan does). A marked code thread
  * keeps them: it plans, lands its own branch through the gate and sits in a batch, inside every other part of the
- * fence. Landing sends nothing of the job's; the sending tools are what `fencedSession` holds.
+ * fence. A project thread's diff goes through review before a push.
  */
 export const codeToolsHidden = (session: { scope?: SessionScope | null }): boolean => sessionScopeOf(session) === 'work'
 

@@ -246,7 +246,7 @@ describe('with the Work switch on', () => {
     const purdue = await workWorkspace('purdue')
     const plan = await registry.startWith({ threadType: 'planning', workspaceId: purdue.id }, 'plan it')
     const far = vi.fn(async () => ({ threadId: 'far', title: 'far' }))
-    setAppCrossHost({ startThread: far } as never)
+    setAppCrossHost({ place: () => ({ host: 'mac' }), startThread: far } as never)
     const ask = (over: Record<string, unknown>) => appStartThread(registry, registry.get(plan.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'do it', environmentId: 'mac', ...over } as never)
     expect(await ask({ planPath: plan.planPath })).toBe(WORK_PLAN_STAYS)
     // the planner's own plan, named or not
@@ -288,7 +288,7 @@ describe('with the Work switch on', () => {
       expect(child).toMatchObject({ scope: 'work', parentId: parent.id, workspaceId: purdue.id, cwd: purdue.path })
       // another host: the spawn goes to CrossHostAgents, whose own calls carry the workspace (crossHostAgents.ts, work/hosts.test.ts)
       const far = vi.fn(async () => [{ agentId: 'mac:c1', title: 't', cwd: '/w', host: 'mac' }])
-      setCrossHostAgents({ children: () => [], spawn: far } as never)
+      setCrossHostAgents({ place: () => ({ host: 'mac' }), children: () => [], spawn: far } as never)
       await orchSpawnAgent(registry.get(parent.id)!, { task: 'on the mac', model: 'claude-opus-5-5', provider: 'claude', environmentId: 'mac' })
       expect(far).toHaveBeenCalledWith(expect.objectContaining({ id: parent.id, scope: 'work' }), 'mac', expect.any(Array))
     })

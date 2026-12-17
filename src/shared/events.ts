@@ -737,6 +737,8 @@ export interface LinkFrom {
   host: string
   workspaceId: string
   by: 'thread' | 'owner'
+  /** Set only on a project thread's 'thread' mark. Older hosts still read the fence. */
+  projectSector?: string
 }
 
 export interface SessionMeta {

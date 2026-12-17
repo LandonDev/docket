@@ -1,3 +1,4 @@
+import { projectThread } from '@shared/work/ids'
 import { visibleRows } from '@shared/addons'
 import type { AddonRow, AddonStatus, AddonTool } from '@shared/contract-addons'
 import type { ProjectMeta } from '@shared/domain'
@@ -60,6 +61,11 @@ export const LINKED_SCOPE = '~linked:'
 /** A Work thread's scope key, by Work's rule when it is configured, else the closed scope; a marked code thread's linked scope; null for any other code thread. */
 const workScopeKey = (session: SessionMeta, sessions?: ScopeSessions): string | null => {
   if (session.scope === 'work') return work ? (work.scopeOf(session) ?? WORK_UNSCOPED) : WORK_UNSCOPED
+  if (projectThread(session)) {
+    // Keep only the job's managed LifeOS key and global add-ons marked for Work.
+    const job = work?.scopeOf(session)
+    return job ? `${LINKED_SCOPE}${job}` : WORK_UNSCOPED
+  }
   if (session.linkFrom?.by !== 'thread') return null
   const own = (session.projectId ? sessions?.getProject(session.projectId)?.workspaceId : null) ?? session.workspaceId
   return own ? `${LINKED_SCOPE}${own}` : WORK_UNSCOPED

@@ -2,14 +2,13 @@
 
 A Work thread reads mail, pages and files that other people wrote, and it
 runs at his default access (full access, as he sets it; new-thread-access.md). So three things hold for it that do not
-hold for a code thread, and all three follow any thread it starts:
+hold for an ordinary code thread. Children inherit the fence.
 
 1. It loads no MCP server but the app's own. The owner's own servers, a
    plugin's, an account's connectors and a config file in the folder are
    kept out, per harness, at every source.
-2. It cannot start, spawn, adopt or move its way into a code thread, on
-   this host or another. A code thread loads the owner's servers and
-   sending keys.
+2. It cannot start, spawn, adopt or move its way into an unfenced code
+   thread on any host. A marked code thread keeps the fence.
 3. It is told, in fixed words, whose instructions count and that nothing is
    sent by shell.
 
@@ -29,8 +28,10 @@ and never changes. A thread is a Work thread when:
 
 The third is "scope follows the parent". A thread a Work thread spawns or
 starts is a Work thread of the parent's own workspace (a Work Chat's is a
-Work Chat), whatever folder or project the create names, or the create is
-refused. It is never made a code thread.
+Work Chat). A start across a link into a repo makes a marked code thread.
+The owner can request a [project thread](workspace-links.md#project-threads)
+in a linked repo. Its code row keeps the mark and the job’s sector.
+`projectJob` checks the current link for tool calls, mentions and add-ons.
 
 `stampScope` refuses:
 
@@ -674,7 +675,8 @@ before (threads.test.ts, sessions-notes.test.ts):
 
 ## With the switch off, and for a code thread
 
-Nothing changes. Shown three ways:
+Turning Work off leaves ordinary code alone and keeps existing project
+threads fenced without Work tools. The ordinary code checks follow.
 
 - work/registry.test.ts: a code thread's stored row and the text its
   harness is handed are the same with the switch off and on, for a loose

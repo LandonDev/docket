@@ -1,6 +1,10 @@
 # Review before merge: an optional second model between the gate and the merge
 
-- Off by default. Settings → Reviews holds the global set; a project's
+- [Project threads](workspace-links.md#project-threads) always need review.
+  The reviewer must check the diff and commit messages for job material.
+  A timeout holds the merge. A changed branch needs fresh review.
+  If the target moved, rebase and call `merge_branch` again.
+- For other threads, review defaults to off. Settings → Reviews holds the global set; a project's
   settings sheet (its Reviews section) overrides it whole, with "Use global
   setting" to go back. Keys: `review` and `review:project:<id>` in the
   settings table (`src/shared/review.ts` ReviewSettingsSchema: beforeMerge,

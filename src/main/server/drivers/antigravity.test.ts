@@ -19,6 +19,7 @@ const fixture = (name: string): string => (isAbsolute(name) ? name : join(proces
 
 const play = { transcript: '', seen: '' }
 vi.mock('./binaries', () => ({
+  threadCaps: () => ({}),
   AGY_NO_UPDATE: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' },
   resolveAgyBinary: async () => ({ path: fakeBin, version: '1.5.26' }),
   // What this server's environment could hold: a Gemini key and a Google project that must never reach agy.
@@ -754,9 +755,9 @@ describe('the antigravity driver over the fake agy', () => {
     expect(prompt[1]).toMatchObject({ mimeType: 'image/png', data: 'iVBORw==' })
   })
 
-  it('a Work thread starts fenced: its own config dir and an empty root, the account\'s data linked, the app\'s server alone', async () => {
+  it.each([{ scope: 'work' as const }, { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' as const, projectSector: 'purdue' } }])('isolates config and plugins and loads only the app for %o', async (stamp) => {
     profileDir('spare')
-    const t = ctxFor('1.5.26/open.jsonl', { scope: 'work' } as Partial<SessionMeta>)
+    const t = ctxFor('1.5.26/open.jsonl', stamp)
     const h = await t.start()
     const base = join(dir, 'antigravity-work', t.ctx.session.id)
     const gemini = join(base, 'gemini')

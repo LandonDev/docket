@@ -69,6 +69,8 @@ import { allLinks } from './links/store'
 import { setLinkRunner } from './links/host'
 import { serveLinkAsk } from './links/index'
 import { hostReadOf } from './peer'
+import { projectThread } from '@shared/work/ids'
+import { rowOf } from './sessionRow'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { routinesHostPart } from './routines/host'
 import { linksHostPart } from './links/host'
@@ -271,7 +273,7 @@ function failing(why: string): never {
 
 /** A thread's Work tools as one mount serves them to Claude (apptools.ts `withWorkTools`) and to the bridge (`app.workTools`, `app.workCall`). */
 export interface WorkToolMount {
-  /** The thread's tools and its scope; null while Work is off, for a code thread, and for a thread with no scope. */
+  /** The thread's Work tools and scope, or null while Work is off or the thread has no grant. */
   of(session: Pick<SessionMeta, 'id' | 'scope'>): { scope: WorkScope; tools: WorkTool[] } | null
   /** The same tools as the bridge lists them. */
   listing(session: Pick<SessionMeta, 'id' | 'scope'>): WorkToolListing[]
@@ -448,9 +450,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
    * A code thread of a linked workspace reads its jobs (docs/agents/workspace-links.md "See all"): `LINK_READ_TOOLS`
    * alone, on a harness Work offers, each under its job's scope, here or on the job's host.
    */
-  const linkMount = (sessionId: string): { scope: WorkScope; tools: WorkTool[] } | null => {
-    const row = deps.registry.get(sessionId)
-    if (!row || !WORK_PROVIDERS.includes(row.provider)) return null
+  const linkMount = (row: SessionMeta): { scope: WorkScope; tools: WorkTool[] } | null => {
+    const sessionId = row.id
     const workspace = workspaceOfSession(scopeFactsOf(deps.registry), row)
     if (!workspace || workspace.kind === 'work') return null
     const code = { host: deps.environmentId, workspaceId: workspace.id, linkId: workspace.linkId ?? null }
@@ -484,11 +485,15 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   })
   const tools: WorkToolMount = {
     of(session) {
-      // The row decides, never the switch alone: a code thread has no Work tools but its links' reads, and asking costs it nothing.
       if (!settings.enabled()) return null
-      if (session.scope !== 'work') return linkMount(session.id)
+      // Always read the stored mark. After unlink, never fall back to reads of the repo's other jobs.
+      if (session.scope !== 'work') {
+        const row = rowOf(deps.registry, session.id)
+        if (!row || !WORK_PROVIDERS.includes(row.provider)) return null
+        if (!projectThread(row)) return linkMount(row)
+      }
       const scope = ctx.scopeOf(session.id)
-      if (!scope) return null
+      if (!scope || (session.scope !== 'work' && !scope.sector)) return null
       const { tools: list, seen } = moduleTools(scope)
       // The frame's own: every Work thread may read Connections.
       if (!seen.has(healthTool.name)) list.push(healthTool)
@@ -507,7 +512,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       const mounted = tools.of(session)
       const tool = mounted?.tools.find((t) => t.name === name)
       if (!mounted || !tool) {
-        // A code thread holds a Work token only for its links' reads; any other name is told plainly.
+        // A revoked link can leave a running bridge with a token but no tools.
         if (session.scope !== 'work' && !mounted) throw new Error(`unknown tool: ${name}`)
         const words = !settings.enabled() ? WORK_OFF_WORDS : unknownToolWords(name, mounted?.tools.map((t) => t.name) ?? [])
         return { content: [{ type: 'text', text: words }], isError: true }

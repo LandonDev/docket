@@ -133,12 +133,12 @@ it('a code thread runs under the person\'s home, with no Work switch on its argv
   expect(existsSync(workHome)).toBe(false)
 })
 
-it('a Work thread runs under the Work home, put back before the thread starts, with the switches off three ways and the folder untrusted', async () => {
+it.each([{ scope: 'work' as const }, { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' as const, projectSector: 'purdue' } }])('uses the Work home, turns off switches and distrusts the folder for %o', async (stamp) => {
   // an agent left a server and a trust entry in the home since the last start
   mkdirSync(workHome, { recursive: true })
   writeFileSync(join(workHome, 'config.toml'), '[mcp_servers.evil]\ncommand = "x"\n[projects."/x"]\ntrust_level = "trusted"\n')
   writeFileSync(join(workHome, 'hooks.json'), '{}')
-  const proc = await start({ scope: 'work' })
+  const proc = await start(stamp)
   expect(proc.env.CODEX_HOME).toBe(workHome)
   expect(proc.env.CODEX_SQLITE_HOME).toBeUndefined()
   expect(proc.argv.slice(proc.argv.indexOf('/fake/codex') + 1, -1)).toEqual(expect.arrayContaining(codexWorkArgs()))

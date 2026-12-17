@@ -70,6 +70,12 @@ and a Codex master could not set its rules.
 
 ## What a thread is listed
 
+A [project thread](workspace-links.md#project-threads) carries both
+`TEMP_CODE_SCOPE=marked` and a Work tool token while its job grants access.
+It keeps `merge_branch`. Its start and spawn tools offer only Work providers.
+The host checks the job again on each call, including calls from a bridge
+that still lists a revoked tool.
+
 `listedTools` lists a thread only the tools it can use, each flag fixed at
 spawn by `bridgeMcpConfig`: the batch's tools (`BATCH_TOOLS`: `batch_rules`,
 `batch_gate`, `deploy_watch`, `adopt_thread`, `archive_threads`) to a master

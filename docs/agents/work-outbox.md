@@ -11,6 +11,12 @@ it: the Outbox, a Work thread's Results and the return from Away
 [work.md](work.md) says how the `outbox` pillar is mounted;
 `.temp-code/plans/work-architecture.md` §6 is the design.
 
+[Project threads](workspace-links.md#project-threads) use the same hold.
+`ctx.scopeOf` names the job for the held row and for the origin the host
+adds to LifeOS drafts. `office_mail_send` creates an `office.mail.send`
+item through `ctx.held.create`. A LifeOS draft appears as `mail.send`.
+The thread cannot approve either item.
+
 ## Only what leaves him
 
 His decision of 2026-12-06: in Work, only a send, a post, a share, a publish

@@ -5,14 +5,14 @@ import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import type { LinkFrom, SessionMeta } from '@shared/events'
-import { builtInSector, fencedSession, NotBuilt, SectorKeySchema, parseWorkSettings, sessionScopeOf, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
+import { builtInSector, fencedSession, NotBuilt, SectorKeySchema, parseWorkSettings, projectThread, sessionScopeOf, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
 import { workRoot } from '../workRoot'
 import type { SectorAuthorization } from './modules'
 import type { ScopePart, WorkDeps } from './ctx'
 import { rowOf } from './sessionRow'
-import { keySectorsOf, linked, notLinkedWords, type LinkSide } from './links/rule'
+import { codeSideIs, keySectorsOf, linked, notLinkedWords, type LinkSide } from './links/rule'
 import { scopeLinks } from './links/rows'
 
 export { notItsProjectWords, notLinkedWords } from './links/rule'
@@ -210,13 +210,14 @@ export function workspaceOfSession(facts: ScopeFacts, session: Pick<SessionMeta,
 }
 
 /**
- * A Work thread's scope from its row, or null for a code thread. The row
+ * Work scope from a Work row or a project thread's current link. The row
  * was stamped at create, so nothing here walks to a parent: a child carries
  * its parent's workspace itself.
  */
 export function workScopeOf(facts: ScopeFacts, session: SessionMeta | null | undefined, here: { host: string; away(): boolean }): WorkScope | null {
-  if (!session || sessionScopeOf(session) !== 'work') return null
-  const home = workHomeOfSession(facts, session)
+  if (!session) return null
+  const home = sessionScopeOf(session) === 'work' ? workHomeOfSession(facts, session) : projectJob(facts, session)
+  if (!home) return null
   const workspace = typeof home === 'string' ? null : home
   return {
     sessionId: session.id,
@@ -270,6 +271,7 @@ export function acrossLink(facts: ScopeFacts, caller: SessionMeta, other: Sessio
   const home = workHomeOfSession(facts, workThread)
   const code = workspaceOfSession(facts, codeThread)
   if (typeof home === 'string' || !code || !workspacesLinked(facts, sideOf(facts, home), sideOf(facts, code))) return false
+  if (projectThread(codeThread) && projectJob(facts, codeThread)?.id !== home.id) return false
   if (verb === 'read' || !fromWork) return true
   return marked(other) && other.linkFrom!.workspaceId === home.id && other.linkFrom!.host === hostOf(facts)
 }
@@ -421,7 +423,7 @@ export function workHomeOfSession(facts: ScopeFacts, session: Pick<SessionMeta, 
 
 /** The add-on scope key of a thread: its Work workspace, `WORK_HOME` for a Work Chat, `WORK_ORPHAN` for one with no Work home; null for a code thread (addons/scope.ts). */
 export function workAddonScope(facts: ScopeFacts, session: SessionMeta): string | null {
-  if (sessionScopeOf(session) !== 'work') return null
+  if (sessionScopeOf(session) !== 'work') return projectJob(facts, session)?.id ?? null
   const home = workHomeOfSession(facts, session)
   return home === 'chat' ? WORK_HOME : home === 'orphan' ? WORK_ORPHAN : home.id
 }
@@ -440,6 +442,10 @@ export function mentionReachOf(facts: ScopeFacts, session: SessionMeta | null, d
   const workspace = workspaceOfSession(facts, where)
   const work = session ? sessionScopeOf(session) === 'work' : workspace ? workspaceKindOf(workspace) === 'work' : !!draft?.work
   const sessionId = session?.id ?? null
+  if (session && projectThread(session)) {
+    const job = projectJob(facts, session)
+    return job?.sector ? { work: true, workspaceId: job.id, sectors: [job.sector], sessionId } : null
+  }
   if (!work) {
     // A linked code workspace's sectors are its jobs' (links/rule.ts keySectorsOf), as its LifeOS key's are.
     const sectors = workspace ? keySectorsOf({ ...workspace, work: false }, linksOf(facts), hostOf(facts)) : []
@@ -496,6 +502,28 @@ export interface Stamp {
   linkFrom?: LinkFrom
 }
 
+/** Only the job's own row can supply its tools. A code workspace's key may span several jobs.
+ * Check the live link, sector and custom sector owner at birth and on every use. */
+function linkedJob(facts: ScopeFacts, from: Pick<LinkFrom, 'host' | 'workspaceId'>, code: WorkspaceMeta): WorkspaceMeta | null {
+  if (from.host !== hostOf(facts) || workspaceKindOf(code) !== 'code') return null
+  const job = facts.workspaces().find(w => w.id === from.workspaceId)
+  if (!job?.sector || workspaceKindOf(job) !== 'work' || job.home) return null
+  const side = sideOf(facts, code)
+  const link = linksOf(facts).find(r => r.workHost === from.host && r.workWorkspaceId === job.id &&
+    r.workSector === job.sector && codeSideIs(r, side))
+  if (!link) return null
+  if (!builtInSector(job.sector) && (!link.sectorOwner || link.sectorOwner !== linkSource.grant?.(job.id, job.sector))) return null
+  return job
+}
+
+export function projectJob(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | null {
+  const from = session.linkFrom
+  if (!from || !projectThread(session)) return null
+  const code = workspaceOfSession(facts, session)
+  const job = code && linkedJob(facts, from, code)
+  return job && job.sector === from.projectSector ? job : null
+}
+
 /** A code thread that came across a link: marked (`by: 'thread'`) or his own from the job (`by: 'owner'`). */
 export interface CodeStamp {
   scope: 'code'
@@ -519,6 +547,26 @@ export function stampScope(facts: ScopeFacts, input: StampInput): Stamp | CodeSt
   const namedIsCode = !!named && workspaceKindOf(named) !== 'work'
   // A marked code thread's mark follows its parent and its starter, as scope does; once marked, always marked.
   const markedUp = [row(asked.parentId), row(asked.startedBy)].find((s) => marked(s)) ?? null
+  // Older hosts refuse Work scope in a repo, so a project create cannot silently become an owner thread.
+  if (asked.scope === 'work' && asked.fromJob) {
+    if (!input.enabled) throw new WorkRefused(WORK_OFF)
+    const from = asked.fromJob
+    if (!namedIsCode || asked.startedBy || asked.parentId)
+      throw new WorkRefused('A project thread needs the job and its linked repo.')
+    const job = linkedJob(facts, from, named)
+    if (!job?.sector) throw new WorkRefused('This computer cannot confirm the job and its link to this repo.')
+    return { scope: 'code', linkFrom: { host: from.host, workspaceId: job.id, by: 'thread', projectSector: job.sector } }
+  }
+  if (markedUp && projectThread(markedUp)) {
+    const job = projectJob(facts, markedUp)
+    if (!job || !input.enabled) throw new WorkRefused('The project thread no longer has access to this job.')
+    if (asked.scope === 'work' || (named && !namedIsCode)) {
+      if (named?.id !== job.id || asked.parentId) throw new WorkRefused('A project thread can start Work only in its own job.')
+    } else {
+      if (named && linkedJob(facts, markedUp.linkFrom!, named)?.id !== job.id) throw new WorkRefused(notLinkedWords(named.name, job.name))
+      return { scope: 'code', linkFrom: markedUp.linkFrom! }
+    }
+  }
   // Work → code, across a link: only a start (a Work thread's subagent is a Work thread), into a code workspace its job is linked to.
   const starter = work(asked.startedBy)
   if (starter && !asked.parentId && namedIsCode && asked.scope !== 'work') {
@@ -738,7 +786,7 @@ export const scopePart: ScopePart = (ctx, deps, homes) => {
   const here = { host: deps.environmentId, away: () => deps.away?.on('work') ?? false }
   // The add-on registry reads a thread's scope from here: a Work thread sees its workspace's rows and the global ones marked for Work.
   configureAddonScope({
-    scopeOf: (session) => workAddonScope(facts, session),
+    scopeOf: (session) => projectThread(session) && !ctx.enabled() ? null : workAddonScope(facts, session),
     isWork: (workspaceId) => workspaceId === WORK_HOME || workspaceId === WORK_ORPHAN || facts.workspaces().some((w) => w.id === workspaceId && workspaceKindOf(w) === 'work'),
     forWork: (addonId) => deps.addons?.workMarks(addonId)?.forWork ?? false,
     lifeosRow: (addonId) => deps.addons?.workMarks(addonId)?.role === 'lifeos'

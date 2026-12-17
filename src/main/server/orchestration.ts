@@ -58,7 +58,8 @@ import type { HostCatalog, PeerCatalogs } from './peerCatalogs'
 import { ANY_HOST_ALIAS, encodeAgentId, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
 import { foldTodo, newTodoFold, tallyOf } from './todos'
 import { computerActivity } from '@shared/computer/words'
-import { FENCED_TITLE, fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
+import { WORK_PROVIDERS } from '@shared/work/providers'
+import { FENCED_TITLE, fencedSession, projectThread, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
 import { materialLineOf } from '@shared/forward'
 import { taskAccess } from './work/links/rows'
 import { taskReport } from './work/links/rule'
@@ -69,7 +70,7 @@ import { hasUserText, historyReads, PENDING_TAIL_MAX_ROWS, readTail, type TailRe
 
 // Work's scope rule for the app tools (apptools.ts), which may load nothing under work/ itself. work/scope.ts is
 // the host's own rule, not a pillar: it imports no pillar, not the registry and not the mount (work/scope.test.ts).
-export { acrossLink, confirmFarDesktop, farWorkHomeOf, fenced, hostOf, linksOf, marked, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused } from './work/scope'
+export { acrossLink, confirmFarDesktop, farWorkHomeOf, fenced, hostOf, linksOf, marked, projectJob, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused } from './work/scope'
 // A narrowed thread's rule for the app bridge (apptools.ts). work/narrowing.ts loads only the module registry, which
 // names each pillar behind a lazy loader, and asks the loaded ones inside a guard: a pillar's fault narrows the
 // thread at a call, never stops the host at boot (work/load.test.ts).
@@ -206,7 +207,8 @@ export function recipePickProblem(pick: RolePick): string | null {
 
 /** The providers the tools name, read when a thread's tools are built: Antigravity joins only once
  *  this host offers it (`offeredProviders`, docs/agents/antigravity.md). */
-const providerIds = (): [ProviderId, ...ProviderId[]] => offeredProviders() as [ProviderId, ...ProviderId[]]
+export const providerIds = (session?: SessionMeta | null): [ProviderId, ...ProviderId[]] =>
+  offeredProviders().filter(p => !session || !projectThread(session) || WORK_PROVIDERS.includes(p)) as [ProviderId, ...ProviderId[]]
 
 /** Writing subagents get a git worktree by default so parallel edits
  *  can't collide. Falls back to the parent cwd outside a git repo. */
@@ -1673,16 +1675,16 @@ export const AGENT_TITLE_DESCRIPTION =
   'A short name for this agent, 3 to 6 plain words, the way a thread is titled ("Review the payment flow"). The transcript, the rail and the Agents list name the agent by it. Omitted, the app titles it from the task.'
 
 /** Fields a single spawn and each batch entry share. */
-const spawnSpecShape = () => ({
+const spawnSpecShape = (parent: SessionMeta) => ({
   provider: z
-    .enum(providerIds())
+    .enum(providerIds(parent))
     .optional()
     .describe('Which harness runs the agent (omit to derive from the model)'),
   model: z
     .string()
     .optional()
     .describe(
-      `Model id. Defaults per provider: ${providerIds().map((p) => `${p}=${CATALOG[p].defaultModel}`).join(', ')}`
+      `Model id. Defaults per provider: ${providerIds(parent).map((p) => `${p}=${CATALOG[p].defaultModel}`).join(', ')}`
     ),
   reasoning: z
     .enum(REASONING_LEVELS)
@@ -1729,7 +1731,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
         'spawn_agent',
         `Spawn a subagent session and send it its task. Returns the agent id. The agent works asynchronously — use wait_for_agent to collect its result. To fan out, pass \`agents\` (up to ${SPAWN_BATCH_MAX} entries, each with its own task) instead of \`task\`: one call starts the whole batch and returns every agent id; the top-level fields are defaults each entry may override. Give each agent a \`title\` of 3 to 6 plain words: the person sees it by that name.`,
         {
-          ...spawnSpecShape(),
+          ...spawnSpecShape(parent),
           environmentId: z.string().optional().describe(hostParamDescription()),
           needs: z.array(z.string()).optional().describe(NEEDS_PARAM_DESCRIPTION),
           task: z
@@ -1737,7 +1739,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
             .optional()
             .describe('The complete, self-contained task prompt (one agent; omit when passing agents)'),
           agents: z
-            .array(z.object({ ...spawnSpecShape(), task: z.string().describe('This agent\'s task') }))
+            .array(z.object({ ...spawnSpecShape(parent), task: z.string().describe('This agent\'s task') }))
             .max(SPAWN_BATCH_MAX)
             .optional()
             .describe(

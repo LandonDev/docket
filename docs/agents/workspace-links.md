@@ -47,19 +47,48 @@ removes a link. Nothing reaches a workspace that is not linked. The plan was `.t
 ## The stamp: `linkFrom`
 
 `sessions.link_from` (`SessionMeta.linkFrom`) is stamped once by `stampScope` (work/scope.ts):
-`{host, workspaceId, by}`, the other side of the link a thread came across.
+`{host, workspaceId, by, projectSector?}`, the other side of the link a thread came across.
 
 - A code thread a Work thread starts across a link: `by: 'thread'`, the **marked** thread. The row keeps it for
   good: it is how a report, the column and the board know where the thread came from.
 - A Work thread a code thread starts across a link: `by: 'thread'`; a Work thread in every way, its preamble's first
   paragraph saying a code thread of that workspace started it.
-- His own create from a job into a linked code workspace (`session.create {fromJob}`): `by: 'owner'`, listed with
-  the job, not marked.
+- His own create with `fromJob` alone keeps `by: 'owner'`. It appears with the job and loads his own servers.
+- A create in the same repo with both `fromJob` and `scope: 'work'` starts a project thread. See below.
 - The mark follows a marked thread's subagents and starts, and a plan's build from the planner itself
   (planFlow.ts). `linkPlanHandoff` binds a marked build only to a marked planner. Once marked, always marked.
 - A marked thread starts only in a code workspace its own job is linked to: a `projectId` of any other is refused
   at the stamp with the named sentence (`refuseUnlinked`), so the mark never carries the link's grant into another
   repo.
+
+## Project threads
+
+To start one, pass the repo’s `workspaceId` or `projectId`, `scope: 'work'` and
+`fromJob: {host, workspaceId}` to `session.create`. Only an owner create takes
+this combination. The host checks the job here, its sector and its live link
+to this checkout or its `linkId`. A custom sector also needs its owner’s grant.
+An older host rejects a Work create in a repo.
+
+The row keeps code scope and `by: 'thread'` with the job’s `projectSector`.
+Even a reader that ignores the extra field sees the mark. Code children
+inherit it and use the parent’s private checkout. A separate start in Work
+can name only this job. The host checks the link and sector again for each
+Work call. Turning Work off, unlinking or changing sector removes access.
+The fence stays. Linking a repo never changes a thread already in it.
+
+The project thread gets this job’s Work tools, its managed LifeOS key and
+global add-ons marked for Work. A repo key can span jobs, so it stays out.
+The thread keeps the marked code tools and can land only its own branch.
+Each new diff needs review, even when optional review is off. The thread
+and reviewer both hear the same rule about the job’s mail, files and people.
+Keep that material out of commits, branch names, pull requests and commands
+that leave the computer unless the owner asked for exactly that. A shell
+can still copy material into Git. Neither the preamble nor review filters
+the bytes a command sends.
+
+`work/projectThreads.test.ts` checks two jobs sharing a repo, children,
+provider limits, revocation and held sends. `mergeReview.test.ts` covers
+mandatory review and timeout.
 
 ## Starts across the link
 
@@ -135,9 +164,9 @@ this host and `projectId` for the workspace alone. Use a new operation ID for ea
 `fencedSession` (src/shared/work/ids.ts) is true for a Work thread and a marked code thread. Every check that keeps a
 thread inside the fence asks it:
 
-- the harness fence on Claude Code, Codex and Muse (no MCP server but the app's own, the Work skill root, the
-  standing rule where compaction does not reach), held to those three harnesses at create, model change and boot;
-- add-ons: its code workspace's managed `lifeos` row and the global rows marked for Work (`LINKED_SCOPE`,
+- the harness fence on Claude Code, Codex, Muse and Antigravity (no MCP server but the app's own, the Work skill root, the
+  standing rule where compaction does not reach), held to those four harnesses at create, model change and boot;
+- add-ons: the managed `lifeos` row of its repo (its job for a project thread) and global rows marked for Work (`LINKED_SCOPE`,
   addons/scope.ts); `addon_add`, `addon_remove`, `skill_write`, `skill_remove` refused;
 - no Mac bridge tools and no computer use, here or carried to a Mac;
 - Away treats it as a code thread: it follows the Away switch for Code on the host it runs on, for questions and

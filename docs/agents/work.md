@@ -1225,10 +1225,12 @@ is [work-connections.md](work-connections.md).
 ## Tools
 
 One tool set serves Claude, Codex, Muse and Antigravity. `work.tools.of(session)`
-returns a thread's tools: none while Work is off, none unless the row says
-`scope: 'work'`, then whatever each module's `tools(scope)` answers for the
-scope `ctx.scopeOf` gives. A tool with a bad name, a name used twice or an
-input that is not a `z.object` is left out and logged.
+returns no tools while Work is off. Work threads and
+[project threads](workspace-links.md#project-threads) get each module’s
+`tools(scope)` for the scope `ctx.scopeOf` gives. Other linked code threads
+get only `LINK_READ_TOOLS`. Unlinked code threads get no Work tools.
+The mount skips and logs a bad name, a duplicate or an input that fails
+the `z.object` check.
 
 - **Claude**: `withWorkTools` adds an MCP server named `work` and allows
   `mcp__work__<name>`. A thread with no Work tools gets its options back

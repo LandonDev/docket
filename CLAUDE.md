@@ -400,9 +400,10 @@ Read the file a task touches before changing that subject.
   shared file and reaches the frame only through `WorkCtx`
   (`work/pillarReach.test.ts`); the screens are the rail's Work heading, Work
   Chats, the column's views (`WORK_VIEWS`), the canvas pane and Settings → Work
-  ([docs/agents/work.md](docs/agents/work.md)). Scope and the fence: a Work
-  thread is stamped once at create, follows its parent or starter on any host,
-  is a chat, research, plan or build (`WORK_THREAD_TYPES`), and loads only the app's MCP server on Claude Code, Codex, Muse and Antigravity
+  ([docs/agents/work.md](docs/agents/work.md)). Work and project threads
+  keep their birth fence on Claude Code, Codex, Muse and Antigravity.
+  In a linked repo, `scope: 'work'` plus `fromJob` grants one job’s tools
+  and requires review of each diff
   ([work-scope.md](docs/agents/work-scope.md)). The hold: every act that sends,
   posts, shares, books or submits is a held kind made through
   `ctx.held.create`, as is an agent's change to a file others can open
