@@ -1124,7 +1124,10 @@ const PAGES: Record<
                   { step: "kind", state: "done", line: "Yours alone" },
                   { step: "accounts", state: "done" },
                   { step: "sync:memory", state: "working" },
+                  // Rows Ready for work fixes from here carry its press; the grants need hands at the mini.
+                  { step: "ghAuth", state: "needs", line: "Not signed in", fixes: ["ghAuth"] },
                   { step: "grants", state: "needs", line: "Open System Settings › Privacy & Security on the Mac mini" },
+                  { step: "checkouts", state: "needs", line: "3 linked projects with none here", fixes: ["checkouts"] },
                   { step: "ready", state: "waiting" },
                 ],
               }
@@ -1165,7 +1168,7 @@ const PAGES: Record<
           { check: "node", title: "node", state: "ready", line: "24.11.1" },
           { check: "git", title: "git", state: "ready", line: "2.50.1" },
           { check: "gh", title: "gh", state: "ready", line: "2.83.0" },
-          { check: "ghAuth", title: "GitHub sign-in", state: "needs", line: "Run gh auth login there: it shows a code to type in any browser" },
+          { check: "ghAuth", title: "GitHub sign-in", state: "needs", line: "Not signed in", fix: { method: "host.gh.login", params: {}, label: "Sign in" } },
           { check: "checkouts", title: "Checkouts", state: "needs", line: "3 linked projects with none here", fix: { method: "project.cloneAll", params: { projects: [] }, label: "Clone all" } },
           { check: "backup", title: "Backups", state: "none", word: "Off", line: "Not set up on this Mac: scripts/mac/install-backup.sh" },
         ],

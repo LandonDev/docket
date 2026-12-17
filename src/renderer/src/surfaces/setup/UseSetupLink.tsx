@@ -12,7 +12,9 @@ import { giveSetupFolders, leaveSetup, onDevicesPush, peekSetupLink, readSetupSt
 import { pickFolders } from "../../lib/fs";
 import { thisDesktopInLine, thisDesktopName } from "../../lib/native";
 import { allDone, givesText, landStep } from "../settings/hosts/computersText";
-import { ChecklistRow } from "../settings/computers/SetupRun";
+import { ChecklistRow, FixRow, useChecklistFixes } from "../settings/computers/SetupRun";
+import { useHost } from "../settings/parts/hostRpc";
+import { LOCAL_ENVIRONMENT_ID } from "../../lib/connection";
 import { hostOf } from "./setupFlow";
 
 /**
@@ -247,6 +249,9 @@ function Steps({
 }) {
   const close = useModalClose();
   const steps = state.steps;
+  // A row Ready for work can fix (Install, Sign in, Clone all, Turn on) has that press here, on this computer.
+  const host = useHost(LOCAL_ENVIRONMENT_ID);
+  const fixes = useChecklistFixes(host, checklistOf(state));
   const [busy, setBusy] = useState<SetupStep | "read" | "leave" | null>(null);
   const [errors, setErrors] = useState<Partial<Record<SetupStep, string>>>({});
   const reread = async (): Promise<void> => {
@@ -295,6 +300,20 @@ function Steps({
         ) : null}
         {checklistOf(state).map((row) => {
           const step = isLinkStep(row.step) ? row.step : null;
+          if (row.fixes?.length)
+            return (
+              <FixRow
+                key={row.step}
+                host={host}
+                row={row}
+                giver={state.giver}
+                fixes={fixes.fixesOf(row)}
+                onDone={() => {
+                  void fixes.reread();
+                  void onReread();
+                }}
+              />
+            );
           return (
             <ChecklistRow
               key={row.step}

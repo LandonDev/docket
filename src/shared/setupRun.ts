@@ -31,7 +31,13 @@ export const RunRowSchema = z.object({
   /** The row's own words where its title says too little: the kind, the tools missing, where to click. */
   line: z.string().max(300).optional(),
   /** A failed row's reason. */
-  reason: z.string().max(500).optional()
+  reason: z.string().max(500).optional(),
+  /**
+   * The readiness checks behind this row whose fix is a press from afar (Install, Sign in, Clone all, Turn on): their
+   * names alone, never a fix's params, which may be long (Clone all's projects). The window reads each fix from that
+   * computer's `host.readiness` when it draws the press. Absent in a record from before the presses: the row has none.
+   */
+  fixes: z.array(z.string().min(1).max(32)).max(8).optional()
 })
 export type RunRow = Omit<z.infer<typeof RunRowSchema>, 'step'> & { step: RunStep }
 
@@ -77,15 +83,18 @@ function syncRow(kind: string, records: readonly SyncStatus[]): RunRow | null {
 
 const READY_STATE: Record<ReadyRow['state'], RunState> = { ready: 'done', needs: 'needs', none: 'skipped', unknown: 'waiting' }
 
-/** Several readiness rows as one: the worst of them, the line of the first that needs him. */
+/** Several readiness rows as one: the worst of them, the line of the first that needs him, the checks a press fixes. */
 function foldReady(step: RunStep, rows: readonly ReadyRow[]): RunRow | null {
   if (rows.length === 0) return null
   const states = rows.map((r) => READY_STATE[r.state])
   const worst = (['needs', 'waiting', 'done', 'skipped'] as const).find((s) => states.includes(s)) ?? 'skipped'
   const first = rows.find((r) => READY_STATE[r.state] === worst)
   if (worst === 'done' || worst === 'skipped') return { step, state: worst }
-  const missing = rows.filter((r) => r.state === 'needs').map((r) => r.title)
-  return { step, state: worst, line: step === 'tools' && missing.length ? `Missing: ${missing.join(', ')}` : first?.line }
+  const needs = rows.filter((r) => r.state === 'needs')
+  const missing = needs.map((r) => r.title)
+  const fixes = needs.filter((r) => r.fix).map((r) => r.check)
+  const line = step === 'tools' && missing.length ? `Missing: ${missing.join(', ')}` : first?.line
+  return { step, state: worst, ...(line !== undefined ? { line } : {}), ...(fixes.length ? { fixes } : {}) }
 }
 
 const TOOLS: readonly ReadyCheck[] = ['bun', 'node', 'git', 'gh']

@@ -244,7 +244,7 @@ export function OtherComputerPage({ environmentId, advancedOpen = false }: { env
     return (
       <>
         <VersionSection host={host} />
-        <Setup envId={environmentId} />
+        <Setup host={host} />
         <WorkRow environmentId={environmentId} />
         <SyncSection environmentId={environmentId} />
         <Permissions host={host} />
@@ -278,7 +278,7 @@ function InReach({ host, web, advancedOpen }: { host: Host; web: boolean; advanc
   return (
     <>
       {web ? null : <VersionSection host={host} />}
-      {web ? null : <Setup envId={environmentId} />}
+      {web ? null : <Setup host={host} />}
       <ThreadsRows host={host} rows="pc" saysWhoCan={false} />
       <AgentApps host={host} rows="pc" />
       <Ready host={host} rows="pc" />

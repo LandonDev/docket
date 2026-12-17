@@ -3263,6 +3263,8 @@ export async function startServer(
   })
   // Ready for work (readiness.ts): what this computer lacks to run threads with nobody at it.
   const readiness = new ReadinessReader({
+    // A fix ran (a tool installed, gh signed in, the keeper on, checkouts cloned): the setup checklist shows it now.
+    onForget: () => void setupThisPc.publish(),
     // The box reads its own rows and its Windows VM's; a managed computer says who administers it (G5).
     platform: process.platform === 'linux' && isHeadless() ? 'box' : process.platform,
     managed: () => storedManaged(store),
@@ -5594,6 +5596,7 @@ export async function startServer(
             break
           case 'project.cloneAll':
             sendFrame({ id: req.id, ok: true, result: await cloneAll(linkedCopies, req.params, { afar: principal.kind !== 'local' }) })
+            readiness.forget()
             break
           case 'project.settings.get':
             sendFrame({ id: req.id, ok: true, result: registry.getProjectSettings(req.params.projectId) })
@@ -6574,6 +6577,7 @@ export async function startServer(
             // Carried out first: a launchctl that fails leaves the setting as it was.
             const state = options.keeper.apply(req.params.on)
             store.setSetting(KEEPER_KEY, req.params.on ? '1' : '0')
+            readiness.forget()
             sendFrame({ id: req.id, ok: true, result: state })
             break
           }

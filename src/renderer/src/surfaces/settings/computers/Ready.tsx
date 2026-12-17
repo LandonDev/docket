@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { drawnRows, READY_FIX_METHODS, type Readiness, type ReadyRow, type ReadyState } from "@server/shared/readiness";
+import { useState, type ReactNode } from "react";
+import { drawnRows, READY_FIX_METHODS, type Readiness, type ReadyFix, type ReadyRow, type ReadyState } from "@server/shared/readiness";
 import { PageRow, PageSection } from "../../../components/page";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../../../components/ui/sheet";
 import { BusyLabel, Button } from "../../../components/ui/button";
@@ -74,24 +74,8 @@ export function Ready({ host, rows }: { host: Host; rows: "here" | "pc" }) {
 }
 
 function ReadyLine({ host, row, onDone }: { host: Host; row: ReadyRow; onDone: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [signIn, setSignIn] = useState(false);
   const mark = readyMark(row);
-  const fix = row.fix && (READY_FIX_METHODS as readonly string[]).includes(row.fix.method) && host.may(row.fix.method, row.fix.params) ? row.fix : null;
-  const run = async (): Promise<void> => {
-    if (!fix) return;
-    if (fix.method === "host.gh.login") return setSignIn(true);
-    setBusy(true);
-    setError(null);
-    const failed = await host.request<unknown>(fix.method, fix.params).then(
-      (answer) => (fix.method === "host.tools.install" && !installed(answer as ToolResult) ? (answer as ToolResult).line : null),
-      (err: unknown) => refusalWords(err),
-    );
-    setBusy(false);
-    if (failed) setError(failed);
-    else onDone();
-  };
+  const { press, error } = useFixPress(host, pressable(host, [row]), onDone);
   return (
     <PageRow
       data-ready={row.check}
@@ -99,11 +83,48 @@ function ReadyLine({ host, row, onDone }: { host: Host; row: ReadyRow; onDone: (
       description={<StatusMark className={STATE_LINE} state={mark.state} word={mark.word} detail={row.line} />}
       error={error ?? undefined}
     >
-      {fix ? (
-        <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run()}>
-          <BusyLabel busy={busy} label={fix.label} />
-        </Button>
-      ) : null}
+      {press}
+    </PageRow>
+  );
+}
+
+/** The fixes of these rows this window may press: a method of `READY_FIX_METHODS`, where this key may send it. */
+export const pressable = (host: Host, rows: readonly ReadyRow[]): ReadyFix[] =>
+  rows.flatMap((row) => (row.fix && (READY_FIX_METHODS as readonly string[]).includes(row.fix.method) && host.may(row.fix.method, row.fix.params) ? [row.fix] : []));
+
+/**
+ * A row's one press, here and on the setup checklist (SetupRun.tsx): the first fix's verb, spinning while the computer
+ * works. Several fixes run in turn (the checklist's Tools: one Install for each missing tool). The GitHub sign-in opens
+ * its card on this window; a tool's Install that left no tool says why, under the row. `press` is null with no fix.
+ */
+export function useFixPress(host: Host, fixes: readonly ReadyFix[], onDone: () => void): { press: ReactNode; error: string | null } {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [signIn, setSignIn] = useState(false);
+  const first = fixes[0];
+  if (!first) return { press: null, error };
+  const run = async (): Promise<void> => {
+    if (first.method === "host.gh.login") return setSignIn(true);
+    setBusy(true);
+    setError(null);
+    const failed: string[] = [];
+    for (const fix of fixes) {
+      const line = await host.request<unknown>(fix.method, fix.params).then(
+        (answer) => (fix.method === "host.tools.install" && !installed(answer as ToolResult) ? (answer as ToolResult).line : null),
+        (err: unknown) => refusalWords(err),
+      );
+      if (line) failed.push(fixes.length > 1 && typeof fix.params.tool === "string" ? `${fix.params.tool}: ${line}` : line);
+    }
+    setBusy(false);
+    if (failed.length) setError(failed.join(" · "));
+    // A press that did anything reads again: one tool of two installed is a row that moved.
+    if (failed.length < fixes.length) onDone();
+  };
+  const press = (
+    <>
+      <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run()}>
+        <BusyLabel busy={busy} label={first.label} />
+      </Button>
       {signIn ? (
         <GitHubSignIn
           host={host}
@@ -113,8 +134,9 @@ function ReadyLine({ host, row, onDone }: { host: Host; row: ReadyRow; onDone: (
           }}
         />
       ) : null}
-    </PageRow>
+    </>
   );
+  return { press, error };
 }
 
 /** An install that left the tool there; one listed or failed says its line under the row. */

@@ -64,6 +64,7 @@ const PAGES = [
   "computer-box-advanced",
   "computer-box-key",
   "computer-pc",
+  "computer-mini",
   "publish",
   "publish-running",
   "job",

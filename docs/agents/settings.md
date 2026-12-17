@@ -259,7 +259,8 @@ through `useSaved`.
   updater's line there instead ("Ready to install 1.0.N", or in red why the last install failed), its Update… sends
   `host.update`, and Update when idle (`pc.updateIdle`) sits under it; Threads on <computer>; Agent apps; Ready for work (`here.ready`, `pc.ready`, `computers/Ready.tsx`: a row a
   check of `host.readiness` not yet ready, its `StatusMark` and one line, its fix the row's one press where this key may
-  send it; what is ready behind one open row, "N checks ready" (`here.readyAll`, `pc.readyAll`), whose sheet lists it;
+  send it (`useFixPress`, shared with the setup checklist's rows in `SetupRun.tsx`, whose Setup section, `pc.setupRun`,
+  sits above while a setup runs: pc-setup.md "A row's fix"); what is ready behind one open row, "N checks ready" (`here.readyAll`, `pc.readyAll`), whose sheet lists it;
   none for a key that may not read it; several-computers.md "Ready for work"); Your MCP servers; Who can sign in (this
   window's own key, by its socket's hello, leads its line with "This Mac" ("This browser" at /ui) in its kind word's
   place, "This browser, manages the box, used just now", and its Remove…

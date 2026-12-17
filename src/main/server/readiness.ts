@@ -71,6 +71,8 @@ export type Runner = (file: string, args: readonly string[]) => Promise<Ran>
 export interface ReadinessDeps {
   /** Whose rows: a platform, or `box` for the headless Linux agent host (index.ts). */
   platform?: string
+  /** A fix just ran (`forget`): the setup checklist folds again now, not at its next tick (index.ts). */
+  onForget?: () => void
   /** Who administers this computer, where the giver's manifest made it managed (devices/given.ts `storedManaged`). */
   managed?: () => ManagedBy | null
   /** Windows: Git Bash's path, the staged claude.exe's, and why computer use is off (null when it may run). */
@@ -117,9 +119,10 @@ export class ReadinessReader {
 
   constructor(private readonly deps: ReadinessDeps = {}) {}
 
-  /** Read again at the next ask: a tool just landed or a sign-in ended. */
+  /** Read again at the next ask: a tool just landed, a sign-in ended, the keeper turned on or checkouts were cloned. */
   forget(): void {
     this.kept = null
+    this.deps.onForget?.()
   }
 
   read(): Promise<Readiness> {

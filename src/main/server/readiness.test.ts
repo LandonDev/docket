@@ -92,6 +92,18 @@ describe('ReadinessReader', () => {
     expect(calls.length).toBe(ran * 2)
   })
 
+  it('reads again at once after a fix and tells the setup checklist to fold now', async () => {
+    const { run, calls } = fake()
+    let folds = 0
+    const reader = new ReadinessReader({ platform: 'linux', run, home: home(false), now: () => 1_000, checkouts: async () => null, onForget: () => folds++ })
+    await reader.read()
+    const ran = calls.length
+    reader.forget()
+    expect(folds).toBe(1)
+    await reader.read()
+    expect(calls.length).toBe(ran * 2)
+  })
+
   it('reads the shared tools alone on a platform that names no checks, and skips a backup with no job', async () => {
     const { run, calls } = fake()
     const read = await new ReadinessReader({ platform: 'linux', run, home: home(false), checkouts: async () => null }).read()

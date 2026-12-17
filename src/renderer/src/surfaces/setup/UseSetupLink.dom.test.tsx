@@ -5,6 +5,20 @@ import type { SetupPeek, SetupState } from "@server/shared/contract-devices";
 import { fakeDevicesLink } from "../../lib/devicesClient.testkit";
 import { UseSetupLinkDialog } from "./UseSetupLink";
 
+/** This computer, as the dialog's presses reach it (hostRpc's `useHost`): its own server, every press allowed. */
+const here = vi.hoisted(() => {
+  const calls: { method: string; params: unknown }[] = [];
+  const request = async (method: string, params?: unknown): Promise<unknown> => {
+    calls.push({ method, params });
+    if (method === "host.readiness")
+      return { platform: "darwin", at: 0, rows: [{ check: "checkouts", title: "Checkouts", state: "needs", line: "31 linked projects with none here", fix: { method: "project.cloneAll", params: { projects: [{ projectLinkId: "pl_1" }] }, label: "Clone all" } }] };
+    return { results: [] };
+  };
+  const link = { environmentId: "local", connected: true, onOpen: () => () => {}, onPush: () => () => {}, request };
+  return { calls, host: { environmentId: "local", link, connected: true, name: { name: "Mac mini", own: true }, may: () => true, request } };
+});
+vi.mock("../settings/parts/hostRpc", async (original) => ({ ...(await original<object>()), useHost: () => here.host }));
+
 const pickFolders = vi.hoisted(() => vi.fn(async () => ["C:\\Users\\landon\\Purdue"]));
 vi.mock("../../lib/fs", () => ({ pickFolders }));
 
@@ -178,6 +192,34 @@ describe("UseSetupLinkDialog", () => {
       fireEvent.click(within(document.querySelector<HTMLElement>("[data-setup-leave]")!).getByRole("button", { name: "Leave" }));
       await waitFor(() => expect(link.calls.find((c) => c.method === "devices.setup.run")?.params).toEqual({ op: "leave", left: true }));
       await waitFor(() => expect(closed).toHaveBeenCalled());
+    } finally {
+      link.restore();
+    }
+  });
+
+  it("gives a row Ready for work can fix its press on this computer, and reads the checklist again after it", async () => {
+    const state: SetupState = {
+      ...started,
+      steps: [
+        { step: "link", state: "done" },
+        { step: "allow", state: "done" },
+      ],
+      rows: [
+        { step: "link", state: "done" },
+        { step: "allow", state: "done" },
+        { step: "checkouts", state: "needs", line: "31 linked projects with none here", fixes: ["checkouts"] },
+        { step: "ready", state: "waiting" },
+      ],
+      done: false,
+    };
+    const link = fakeDevicesLink((method) => (method === "devices.setup.state" ? state : { ok: true }));
+    here.calls.length = 0;
+    try {
+      render(<UseSetupLinkDialog onClose={() => {}} phase={{ at: "steps", state }} />);
+      fireEvent.click(await within(step("checkouts")).findByRole("button", { name: "Clone all" }));
+      await waitFor(() => expect(link.methods()).toContain("devices.setup.state"));
+      expect(here.calls.map((c) => c.method)).toEqual(["host.readiness", "project.cloneAll", "host.readiness"]);
+      expect(here.calls[1]!.params).toEqual({ projects: [{ projectLinkId: "pl_1" }] });
     } finally {
       link.restore();
     }

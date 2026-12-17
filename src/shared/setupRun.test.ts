@@ -56,6 +56,30 @@ describe('runRows', () => {
     expect(rows.at(-1)).toEqual({ step: 'ready', state: 'needs', line: '1 check needs you' })
   })
 
+  it("names the checks a press fixes, never a fix's params, and none on a row that needs hands there", () => {
+    const fix = (method: NonNullable<ReadyRow['fix']>['method'], params: Record<string, unknown> = {}) => ({ fix: { method, params, label: 'Press' } })
+    const rows = runRows(steps(), {
+      kind: 'own',
+      sync: [],
+      readiness: ready(
+        { ...row('bun', 'needs'), ...fix('host.tools.install', { tool: 'bun' }) },
+        { ...row('gh', 'needs'), ...fix('host.tools.install', { tool: 'gh' }) },
+        row('git', 'needs'),
+        { ...row('node', 'ready'), ...fix('host.tools.install', { tool: 'node' }) },
+        { ...row('ghAuth', 'needs'), ...fix('host.gh.login') },
+        { ...row('checkouts', 'needs'), ...fix('project.cloneAll', { projects: [{ linkId: 'a', remote: 'https://github.com/x/a' }] }) },
+        row('accessibility', 'needs', 'Open System Settings › Privacy'),
+        { ...row('keeper', 'needs'), ...fix('keeper.set', { on: true }) }
+      )
+    })
+    expect(rows.find((r) => r.step === 'tools')).toEqual({ step: 'tools', state: 'needs', line: 'Missing: bun, gh, git', fixes: ['bun', 'gh'] })
+    expect(rows.find((r) => r.step === 'ghAuth')?.fixes).toEqual(['ghAuth'])
+    expect(rows.find((r) => r.step === 'checkouts')?.fixes).toEqual(['checkouts'])
+    expect(rows.find((r) => r.step === 'keeper')?.fixes).toEqual(['keeper'])
+    expect(rows.find((r) => r.step === 'grants')).toEqual({ step: 'grants', state: 'needs', line: 'Open System Settings › Privacy' })
+    expect(JSON.stringify(rows)).not.toContain('github.com')
+  })
+
   it('gives a given computer no tools, GitHub sign-in or checkouts, and holds none of them against it', () => {
     const rows = runRows(
       steps().map((s) => ({ ...s, state: 'done' as const })),
@@ -100,6 +124,12 @@ describe('readRun', () => {
     const run = readRun({ envId: 'pc', name: 'PC', giver: 'Mac', startedAt: 1, at: 2, rows: [{ step: 'link', state: 'done' }, { step: 'x', state: 'later-state' }] })
     expect(run?.rows).toEqual([{ step: 'link', state: 'done' }])
     expect(readRun({ envId: 'pc' })).toBeNull()
+  })
+
+  it("reads a record from before the presses, and keeps a row's fixes", () => {
+    const head = { envId: 'pc', name: 'PC', giver: 'Mac', startedAt: 1, at: 2 }
+    expect(readRun({ ...head, rows: [{ step: 'tools', state: 'needs', line: 'Missing: gh' }] })?.rows[0].fixes).toBeUndefined()
+    expect(readRun({ ...head, rows: [{ step: 'tools', state: 'needs', fixes: ['gh'] }] })?.rows[0].fixes).toEqual(['gh'])
     expect(readRun(null)).toBeNull()
   })
 })

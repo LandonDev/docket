@@ -636,11 +636,17 @@ CX-KHTVYn5-u, "One-stop setup").
   for work, which counts only the checks no row above names. A given or managed
   computer has no Tools, GitHub sign-in or Checkouts rows. A row is waiting, working,
   done, failed (its reason), `needs` him at that computer (its line says where to
-  click) or skipped. The run is done when every row is done or skipped.
+  click) or skipped. The run is done when every row is done or skipped. A row whose
+  readiness rows still need a fix that works from afar names those checks in `fixes`
+  (Tools the missing tools that have Install, GitHub sign-in `ghAuth`, Checkouts, Kept
+  running): their names alone, never a fix's params (Clone all's projects are long), so the
+  record stays small and an older reader drops the field; a row from before it has none.
 - **The computer** (devices/setup/useLink.ts) folds the rows on each step, every 30 s
   while unfinished (`RUN_TICK_MS`; every five minutes once nothing moved for ten, `QUIET_MS`; every ten
   minutes while left), at boot (`resume`) and when a window reads `devices.setup.state` half a minute
-  after the last fold. When the rows moved it keeps them in its setup
+  after the last fold, and at once after a fix runs there (`host.tools.install`, `host.gh.login` once
+  it ends, `keeper.set`, `project.cloneAll` call `ReadinessReader.forget`, whose `onForget` publishes).
+  When the rows moved it keeps them in its setup
   state (`devices.setup.state`'s `rows`; `done` is the checklist's), pushes
   `device-setup-run` to its windows, and once Allow made its key a device key writes
   the record to the box (`devices.run` op `put`). A fold that moved nothing writes
@@ -660,19 +666,27 @@ CX-KHTVYn5-u, "One-stop setup").
   `DEVICE_METHODS` and `OWN_ALLOWED`.
 - **The screens.** On the computer, the setup dialog draws the checklist
   (`ChecklistRow`, surfaces/settings/computers/SetupRun.tsx) with Retry and Add folders…
-  on the link steps, and a last row Leave setup: left, the first screen stays shut at
+  on the link steps, a row's fix (`FixRow`) on a row with `fixes`, and a last row Leave setup: left, the first screen stays shut at
   launch until he picks it up (`SetupFirstRun`). On the giver, the computer's page has
   a Setup section (`SetupRun.tsx`, map row `pc.setupRun`) while a run is unfinished: the same
-  rows read through `devices.setup.run`, and Leave; left, one row "Setup left, n of m
+  rows read through `devices.setup.run` with the same fixes, and Leave; left, one row "Setup left, n of m
   done" with Pick up. Overview's sentence says "Setting up, 7 of 12" for that computer
   (`runLine`, lib/setupRuns.ts). The window's one local method is `devices.setup.run`
   (`read`, `list`, `leave`).
+- **A row's fix** (`useChecklistFixes`, `FixRow`): the window reads each fix from that
+  computer's `host.readiness` as it draws, and offers it under Ready for work's rule
+  (`pressable`: a method of `READY_FIX_METHODS` this key `may` send), through Ready for
+  work's own press (`useFixPress`, Ready.tsx): Install, Sign in (GitHub's card), Clone all,
+  Turn on, in the mark's place, spinning while it works. Tools is one Install that installs
+  each missing tool in turn, since one row reads best with one press; a tool it could not
+  install says why under the row, by name. A key that may not, a computer out of reach or a
+  failed read leaves the row its line and mark; while the read is out the press is a bone.
+  A row that needs hands there (Accessibility and Screen Recording) has no fix, so no press.
+  After a press the window reads Ready for work and the checklist again, and the computer
+  has folded already.
 - **Not yet.** The link carries the kind and the accounts tick; agent apps installed as
-  steps are lane K2. Tools and the GitHub sign-in are presses in Ready for work ("Tools
-  and the GitHub sign-in" below); the installers and setup over SSH are below ("From nothing"). A press on the giver that fixes a row
-  on the computer goes through the manage table (`keeper.set` is one of its rows;
-  Ready for work's `READY_FIX_METHODS` is the seam).
-- **Tests:** shared/setupRun.test.ts, devices/setup/run.test.ts (its own id only;
+  steps are lane K2; the installers and setup over SSH are below ("From nothing").
+- **Tests:** shared/setupRun.test.ts (a row's `fixes`), server/readiness.test.ts (`onForget`), devices/setup/run.test.ts (its own id only;
   dropped at Remove; picked up after a restart), devices/setup/useLink.test.ts,
   SetupRun.dom.test.tsx, UseSetupLink.dom.test.tsx, the Overview tests.
 
@@ -706,8 +720,8 @@ For the giver and his own computers: bun, node, git and gh, and gh's sign-in, fr
   has Install (a listed one says its command on its line, "Not installed. Asks for an admin password there: …"), and
   GitHub sign-in has Sign in, which opens the code on this window as a card (`GitHubSignIn.tsx`): the code with the
   time it has left, Open GitHub and Copy code; it asks every 2 s and closes itself once gh is signed in; a failure
-  takes the code's place with Retry; Cancel stops gh. The setup checklist's Tools and GitHub sign-in rows follow at
-  the next read.
+  takes the code's place with Retry; Cancel stops gh. The setup checklist's Tools and GitHub sign-in rows carry the
+  same presses ("A row's fix" above) and read again once one ends.
 - **Tests:** shared/tools.test.ts (the command per platform; nothing under `sudo`), shared/readiness.test.ts,
   shared/manage.test.ts, server/hostTools.test.ts (a stand-in gh and installer), GitHubSignIn.dom.test.tsx (the card
   and both presses).
