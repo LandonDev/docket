@@ -753,6 +753,27 @@ A computer with no Docket gets it, and opens on its setup link, in one step (pla
   target is `host` or `user@host` and nothing that could be an option. The answer is the installer's last lines
   (anything shaped like a setup link blanked) or a refusal in his words: the key refused, no such name, Remote Login
   off, a changed host key, the installer's own "Docket was not installed: …", or 15 minutes passed.
+- **The vault on a Mac that never ran Aliax** (src/main/aliax/keychainItem.ts, called by `configureAliax` before
+  the first read): the vault's key is the `aliax Safe Storage` Keychain item that the Aliax app's safeStorage makes,
+  so a Mac that never ran Aliax had none, and its first screen said `Vault locked: Keychain item "aliax Safe
+  Storage" unavailable` on a pasted link (the Mac mini, 2026-12-17). Docket now makes the item the way Electron's
+  safeStorage would: service `aliax Safe Storage`, account `aliax Key` (Electron's rule is `<app name> Key` outside
+  the Mac App Store), a password of 16 random bytes in base64. If Aliax is installed later it finds and uses the
+  same item; macOS asks once whether Aliax may read it, since `security` made it. The rules:
+  - It looks with `security find-generic-password -s` (no `-w`: no secret read, no prompt for one) and makes the
+    item only when that exits 44, errSecItemNotFound (-25300) cut to its low byte. Any other answer (a locked
+    Keychain, a denied prompt, an SSH session, a timeout) makes nothing, and the vault stays locked as before.
+  - `add-generic-password` runs without `-U`, so it never updates an item; if one appeared meanwhile (exit 45,
+    errSecDuplicateItem) Docket takes it. Nothing here deletes or replaces an item: a wrong key would strand every
+    sealed secret.
+  - The password never goes in argv. `-w <password>` would show it in the process list while the tool runs, so
+    `-w` goes last with no value and the tool asks for it twice; Docket starts `security` in its own session (no
+    terminal), where getpass(3) reads both answers from stdin. Nothing the tool prints is kept, and no log line
+    holds the password.
+  - An isolated vault (`TEMP_CODE_ALIAX_DATA_DIR`, tests, dev instances) and every other platform use a key file,
+    and the step only acts on `chromiumKey` mode, so `secretsModeFor` alone decides; they never run `security`.
+  - Tests: keychainItem.test.ts with a fake `security`. The real proof needs a macOS user with no such item and is
+    run there by a Mac child, never on his own user.
 - **Tests:** scripts/install/install.test.ts (install.sh run for real against a feed in a folder, with stand-ins for
   the Mac's tools: checksum, team, install, open with the link, the link file deleted, nothing echoed; the Linux
   tarball's check; install.ps1 parsed where pwsh is, and its rules), launchLink.test.ts, useLink.test.ts ("a launch

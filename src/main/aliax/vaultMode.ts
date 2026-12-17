@@ -33,7 +33,8 @@ export function safeStorageWrap(store: SafeStorageLike): KeyWrap {
 
 /**
  * How this host seals the vault. macOS (not isolated): the Keychain item
- * Aliax's safeStorage made, so both apps read one vault. Windows: a key file
+ * Aliax's safeStorage made, so both apps read one vault (made by Docket when
+ * Aliax never ran, keychainItem.ts). Windows: a key file
  * whose password safeStorage seals for this user, so a copied
  * `%APPDATA%\aliax` opens for nobody else. Linux (the box) and an isolated
  * vault elsewhere: the plain key file, mode 0600.

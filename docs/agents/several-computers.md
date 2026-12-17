@@ -1145,6 +1145,8 @@ Once, on a new Mac (the mini, the 16-inch after `start-fresh.sh`):
    nothing; a step that fails says where to do it by hand and the rest go on. It refuses as root and anywhere but a
    Mac. scripts/mac/firstSetup.test.ts runs it twice on a scratch home with stand-ins for the macOS tools.
 4. Install Docket and open it; paste a setup link made on the giver ("One of my own computers" on); press Allow there.
+   A Mac that never ran Aliax has no `aliax Safe Storage` Keychain item; Docket makes it before the vault first
+   opens (pc-setup.md "From nothing").
 5. Grant Accessibility and Screen Recording when Docket asks; allow its background item. Sign GitHub in from Ready for work's Sign in, on any of his windows (the code shows there).
 6. Only if it builds for iOS: install Xcode and open it once.
 

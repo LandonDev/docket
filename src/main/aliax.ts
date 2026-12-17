@@ -13,6 +13,7 @@ import { accountSyncHooks } from './server/remote/accountSync'
 import { renewCodexSignIn } from './server/codexRenew'
 import { fakeProviderRewrite, Upstream } from './server/upstream'
 import { secretsModeFor } from './aliax/vaultMode'
+import { ensureSafeStorageItem } from './aliax/keychainItem'
 import { keepLaunchFactsIn } from './server/launchFacts'
 
 /** An isolated instance (TEMP_CODE_USER_DATA) may keep its own vault, so a test never reads the real one. */
@@ -71,7 +72,8 @@ export function upstream(): Upstream {
  * Point aliax-core at Aliax's data. On macOS secrets open with the same
  * Keychain item Electron's safeStorage made for Aliax, so the first read
  * prompts once for "aliax Safe Storage"; a denied prompt leaves the vault
- * locked, never broken. A Linux host has no Keychain and no Aliax app, and
+ * locked, never broken. A Mac that never ran Aliax has no such item: it is
+ * made here, before the first read, the way safeStorage would (aliax/keychainItem.ts). A Linux host has no Keychain and no Aliax app, and
  * an isolated vault has no Keychain item: both seal with their own key file
  * (<dataDir>/vault.key, mode 0600), the same bytes under a different lock.
  * On Windows that key file's password is sealed by safeStorage (DPAPI, this
@@ -81,10 +83,13 @@ export function upstream(): Upstream {
 export function configureAliax(environmentId?: string): void {
   // The accounts picture and the doctor's rows a launch answers before their reads come back (launchFacts.ts).
   keepLaunchFactsIn(() => app.getPath('userData'))
+  const secrets = secretsModeFor(process.platform, !!ISOLATED_VAULT, safeStorage)
+  const item = ensureSafeStorageItem(secrets)
+  if (item === 'made' || item === 'failed') console.warn('[vault]', item === 'made' ? 'made the Keychain item for a Mac that never ran Aliax' : 'could not make the missing Keychain item')
   configure({
     dataDir: ALIAX_DATA_DIR,
     fetch: (input, init) => upstream().fetch(input, init),
-    secrets: secretsModeFor(process.platform, !!ISOLATED_VAULT, safeStorage),
+    secrets,
     appName: 'temp-code',
     environmentId,
     // The embedded Stats page reads what Aliax's would: every fresh usage
