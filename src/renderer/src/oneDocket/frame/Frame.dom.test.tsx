@@ -37,9 +37,9 @@ const actions = {
 const props = { actions, backRef: { current: null }, activityOpen: false, setActivityOpen: vi.fn(), park: vi.fn() };
 const online = { ...IDLE_STATUS, transport: "open" as const, fresh: true, lastHello: { ...HELLO, environmentId: "box", build: { headless: true } } } as typeof IDLE_STATUS;
 
-function mockTabs() {
+function mockTabs(room = 600) {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    return new DOMRect(0, 0, this.matches(".one-sample, .one-sample-more") ? 100 : 600, 32);
+    return new DOMRect(0, 0, this.matches(".one-sample, .one-sample-more") ? 100 : room, 32);
   });
 }
 
@@ -645,7 +645,9 @@ it("lets Back leave Overview after dismissing a lost caller instead of retrying 
 
 it("keeps the opening tab order through a press and a session meta push until the next window", async () => {
   const other = { ...job, id: "two", path: "/two", name: "Workshop", sector: "lab" };
-  workspaceStore.hydrate([{ environmentId: "box", workspaces: [job, other, repo], projects: [] }]);
+  const extra = { ...repo, id: "tools", path: "/tools", name: "Tools" };
+  mockTabs(320);
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [job, other, repo, extra], projects: [] }]);
   const original = sessionStore.metaOf("linked")!;
   const update = (updatedAt: number) => sessionStore.injectPush({
     push: "session", session: { ...original, id: "second", workspaceId: other.id, cwd: other.path, updatedAt },
@@ -655,8 +657,15 @@ it("keeps the opening tab order through a press and a session meta push until th
   const view = render(<Frame {...props} />);
   const initial = labels();
   expect(initial.slice(0, 2)).toEqual(["Operations", "Workshop"]);
+  actions.onSelectProject.mockImplementationOnce(path => project.setProjectCwd(path));
   fireEvent.click(screen.getByRole("button", { name: "Workshop" }));
   expect(labels()).toEqual(initial);
+  const selected = () => document.querySelector(".one-choice[aria-current=true]")?.getAttribute("aria-label");
+  expect(selected()).toBe("Workshop");
+  fireEvent.click(screen.getByRole("button", { name: "More workspaces" }));
+  const menu = () => screen.getAllByRole("menuitem").map(el => el.textContent);
+  await screen.findByRole("menuitem", { name: "Repository" });
+  expect(menu()).toEqual(["Repository", "Tools"]);
   await act(async () => {
     await new Promise<void>(resolve => {
       const unsubscribe = sessionStore.onMetaChange(() => {
@@ -668,6 +677,8 @@ it("keeps the opening tab order through a press and a session meta push until th
   });
   expect(sessionStore.metaOf("second")?.updatedAt).toBe(50);
   expect(labels()).toEqual(initial);
+  expect(selected()).toBe("Workshop");
+  expect(menu()).toEqual(["Repository", "Tools"]);
   view.unmount();
   render(<Frame {...props} />);
   expect(labels().slice(0, 2)).toEqual(["Workshop", "Operations"]);

@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { saveTabGroupColor } from "../../lib/tabGroups";
-import { workspaceIdentity } from "../identity";
+import { workspaceIdentity, type WorkspaceKey } from "../identity";
 import { inWorkspaceOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
 import { visibleRows, WorkspaceRow } from "./WorkspaceRow";
 
@@ -35,11 +35,14 @@ const activity = ["first", "second", "other", "old", "new"].map((workspaceId, in
   row: { workspace: { host: workspaceId === "other" ? "local" : "box", workspaceId } },
   updatedAt: index + 1,
 }));
+const join = {
+  id: "join", madeAt: 1, workHost: "box", workWorkspaceId: first.id, workSector: first.sector,
+  workName: first.name, codeHost: "box", codeWorkspaceId: repo.id, codeName: repo.name, codeLinkId: repo.linkId,
+};
 function rows(online = new Set(["box", "local"])) {
   const identity = workspaceIdentity({
     workspaces, primary: "local", box: "box", ownOrder: [], reachable: online, workOn: online,
-    links: [{ id: "join", madeAt: 1, workHost: "box", workWorkspaceId: first.id, workSector: first.sector,
-      workName: first.name, codeHost: "box", codeWorkspaceId: repo.id, codeName: repo.name, codeLinkId: repo.linkId }],
+    links: [join],
   });
   const items = workspaceRows(identity, new Set(workspaces.map(w => w.path)), online, new Map(), {});
   const order = workspaceOrder([], items, identity, activity);
@@ -50,16 +53,40 @@ it("orders jobs before lone repos and includes linked repo activity from every c
   expect(rows().map(row => row.label)).toEqual(["First", "Second", "Recent", "Older"]);
 });
 
-it("keeps a slot through a new link stamp and a brief absence, then appends new keys", () => {
+it("puts late jobs ahead of local repos and removes only the repo that joins one", () => {
+  const online = new Set(["box", "local"]);
+  const local = [
+    { ...repo, environmentId: "local", id: "other" },
+    { ...repo, environmentId: "local", id: "z", name: "Zeta", linkId: "wl_z", path: "/z" },
+    { ...repo, environmentId: "local", id: "a", name: "Alpha", linkId: "wl_a", path: "/a" },
+  ];
+  let order: readonly WorkspaceKey[] = [];
+  function arrive(jobs: typeof first[], linked = false) {
+    const workspaces = [...local, ...jobs];
+    const identity = workspaceIdentity({
+      workspaces, primary: "local", box: "box", ownOrder: [], reachable: online, workOn: online,
+      links: linked ? [join] : [],
+    });
+    const items = workspaceRows(identity, new Set(workspaces.map(w => w.path)), online, new Map(), {});
+    order = workspaceOrder(order, items, identity, activity);
+    return inWorkspaceOrder(order, items, row => row.key).map(row => row.label);
+  }
+  expect(arrive([])).toEqual(["Repo", "Alpha", "Zeta"]);
+  expect(arrive([first])).toEqual(["First", "Repo", "Alpha", "Zeta"]);
+  expect(arrive([first, second])).toEqual(["First", "Second", "Repo", "Alpha", "Zeta"]);
+  expect(arrive([first, second], true)).toEqual(["First", "Second", "Alpha", "Zeta"]);
+});
+
+it("keeps a slot through a new link stamp and a brief absence, then appends within each group", () => {
   const online = new Set(["box", "local"]);
   const identity = workspaceIdentity({
     workspaces, primary: "local", box: "box", ownOrder: [], reachable: online, workOn: online, links: [],
   });
   const items = workspaceRows(identity, new Set(workspaces.map(w => w.path)), online, new Map(), {});
-  const initial = workspaceOrder(["code:box:repo", "job:two"], [], identity, activity);
-  expect(initial).toEqual(["code:wl_repo", "job:two"]);
+  const initial = workspaceOrder(["job:two", "code:box:repo"], [], identity, activity);
+  expect(initial).toEqual(["job:two", "code:wl_repo"]);
   const order = workspaceOrder(initial, items, identity, activity);
-  expect(order.slice(0, 3)).toEqual(["code:wl_repo", "job:two", "job:one"]);
+  expect(order.slice(0, 3)).toEqual(["job:two", "job:one", "code:wl_repo"]);
   expect(workspaceOrder(order, items, identity, [])).toBe(order);
 });
 

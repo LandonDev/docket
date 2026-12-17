@@ -46,8 +46,10 @@ The top row uses `oneDocket/identity`. A job holds all the repos he linked
 to it. A repo in two jobs appears in both. Only a repo outside every job
 gets its own tab. Until the synced order is connected, jobs come first,
 then lone repos. Each group starts with the most recent thread activity
-when the window opens. New tabs append. Pressing a tab or receiving a
-thread update leaves the order alone. Pages uses the frame’s
+when the window opens. Jobs that arrive later go after the last job and
+before the first repo. New repos go at the end. When a repo joins a
+job, its own tab disappears. The remaining tabs keep their order through
+link changes, tab presses and thread updates. Pages uses the frame’s
 `workspaceOrder` for its job list.
 A tab keeps its look by workspace key and honours older custom looks.
 More workspaces holds the next tab until about four letters fit beside

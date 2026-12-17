@@ -72,11 +72,18 @@ export function workspaceOrder(
     }
   }
   added.sort((a, b) =>
-    Number(b.key.startsWith("job:")) - Number(a.key.startsWith("job:")) ||
     (latest.get(b.key) ?? 0) - (latest.get(a.key) ?? 0) ||
     a.label.localeCompare(b.label) || a.key.localeCompare(b.key),
   );
-  return [...known, ...added.map(row => row.key)];
+  // The local repo list can arrive before any job. Extend each group
+  // without sorting the tabs that are already in the window.
+  const end = known.findLastIndex(key => key.startsWith("job:")) + 1;
+  const jobs = added.filter(row => row.key.startsWith("job:"));
+  const repos = added.filter(row => row.key.startsWith("code:"));
+  return [
+    ...known.slice(0, end), ...jobs.map(row => row.key),
+    ...known.slice(end), ...repos.map(row => row.key),
+  ];
 }
 
 // Pages can also list jobs without a visible tab. Keep those at the end.
