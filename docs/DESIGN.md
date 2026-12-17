@@ -6596,12 +6596,16 @@ Each root supplies its own layout to the shared shell. The first frame
 includes the pane. Keep the conversation, composer, master board and Work
 screens intact. One Docket owns the space for the Mac window controls.
 It never draws the classic sidebar. Start the top row with Back, then
-Forward when available, then Activity on wide screens. Keep the Panel
-toggle at the pane’s top right. Native pages keep Back.
+Forward when available, then Activity on wide screens. Keep Activity’s
+28px slot even when there is no list. While Overview covers the pane,
+only Overview reads as selected. Away history keeps its own Back and
+hides the top row’s navigation buttons in place. Keep the Panel toggle
+at the pane’s top right. Native pages keep Back.
 
 Show Update, Watched, Sign in and Limits below the top row when needed.
 Keep a single stopped limit and its count on one line with Resume at the
-right. Preserve reset times when they explain an automatic retry.
+right. Start all notice text 40px in. Leave 4px between the limit and
+its count. Preserve reset times when they explain an automatic retry.
 An open that takes over 300 ms or fails uses one 32px line over the pane.
 It moves no rows.
 
@@ -6621,8 +6625,11 @@ when all tabs fit and none are hidden. A thread update keeps the order.
 Tab order, visibility, colour, mascot and page stars share the workspace layout record.
 Offer edits only after the host confirms the window may write.
 Put New… at the end of More, or after the last tab when More is absent.
-The sheet offers Project and Code folder. A project tab lists each linked
-repo by name with its own actions. Removing a link keeps the repo.
+The 448px New workspace dialog offers Project and Code folder. Use Name
+and the sector picker for a project. Keep Cancel available when the
+window lacks permission. A project tab’s Code group lists each linked
+repo by name and ends with Add code when available. Removing a link
+keeps the repo. Group the four moves under Move. Keep Hide tab separate.
 Offer deletion only for a single unlinked code folder. Give the thread count
 before deletion. Keep sector names out of Rename and Customize.
 Keep computer names and glyphs out of tabs and More workspaces. Only unread counts
@@ -6634,19 +6641,39 @@ Use one activity list for a job and its repos across computers. Show
 the step and model on each thread. Add a host glyph only when the list
 spans computers. Keep that choice through filters and folds. Chats and
 Work Chats use plain headings. An empty Work Chats list needs one muted
-line. Leave off the zero.
+line. Leave off the zero. On a finished row, put the project on the
+left and the time on the right of one line. Drop a full task bar.
+Keep the batch count so the reader can expand it. If all threads share
+one offline computer, dim the rows and say so once above them. In a
+mixed list put Offline beside the computer glyph.
 
 Put Away, Usage and the thread menu at the foot of the list. Usage opens
 a popover. Keep the thread menu in the title bar when the foot is out of
 view. Never show both triggers at once. Put Agents, Computer and Open
 beside in the thread footer. The draft picker leads with the project,
 then its code projects. Keep All chats distinct from the current choice.
-Leave room for notices above the controls.
+Leave room for notices above the controls. Show whole chat titles when
+they all fit. Otherwise cap each tab at 240px. All chats opens with the
+current workspace filter pressed. Below 420px of panel width, use one
+Filter picker. A resting chat shows its time under the model instead
+of a status mark. A draft keeps Draft.
 
-Pages groups Changes, Files, Terminal and Plan under each repo name.
+Keep the top edge of Pages and All chats fixed as results change.
+The Pages mark follows its label by 4px. When the label gives way, put
+the mark at the icon’s corner. Use each workspace’s own glyph. Keep
+Project settings distinct from Settings. Put Mark all read at the foot
+under a hairline. Pages groups Changes, Files, Terminal and Plan under
+each repo name.
 Keep Go to file and Find in Files on the tree toolbar. Dim Terminal and
 explain why when the repo has no local copy. Workspace, chat tab and
 keyboard moves take effect without animation.
+
+In Workspaces, put the model beside the title and the time beside
+the project. Give a running clock its own line. In Catch-up, pair the
+workspace with the time or status. In Timeline, align the model mark
+with the title text and end the Now rule above the step. In narrow
+Inspector and Timeline rows, give the title the full width and put the
+status below it at the right.
 
 An Overview result adds a 36px return line and hairline. Back, type and
 title come first. Workspace, computer and model yield in that order.

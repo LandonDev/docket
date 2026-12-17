@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, MessageMultiple, Minus, PanelLeft, PanelRight, Plus } from "../../chrome/icons";
+import { ChevronDown, ChevronLeft, ChevronRight, MessageMultiple, Minus, MoveVertical, PanelLeft, PanelRight, Plus } from "../../chrome/icons";
 import { RowsMenu, type MenuRow, type RowsMenuProps } from "../../chrome/menuRows";
 import { tabAppearance } from "../features/layout/appearance";
 import { WorkspaceGlyph } from "../../chrome/WorkspaceGlyph";
@@ -198,6 +198,7 @@ export function WorkspaceRow({
   ports,
   layout,
   active,
+  covered = false,
   home,
   chatCount,
   onChats,
@@ -208,6 +209,7 @@ export function WorkspaceRow({
   ports: Pick<FramePorts, "rail" | "navigate" | "workspaceOrder" | "workspaceLinks">;
   layout: LayoutSnapshot;
   active: string;
+  covered?: boolean;
   home: boolean;
   chatCount: number;
   onChats(): void;
@@ -300,13 +302,15 @@ export function WorkspaceRow({
     const target = railActions && ports.workspaceLinks.identity.tabs.find(t => t.key === row.key);
     const actions: MenuRow[] = [];
     if (!readOnly && ids.length > 1) {
-      actions.push(
-        { kind: "item", id: "first", label: "Move to start", icon: PanelLeft, disabled: index === 0 },
-        { kind: "item", id: "left", label: "Move left", icon: ChevronLeft, disabled: index === 0 },
-        { kind: "item", id: "right", label: "Move right", icon: ChevronRight, disabled: index === ids.length - 1 },
-        { kind: "item", id: "last", label: "Move to end", icon: PanelRight, disabled: index === ids.length - 1 },
-        { kind: "sep" },
-      );
+      actions.push({
+        kind: "sub", id: "move", label: "Move", icon: () => <MoveVertical className="rotate-90" />,
+        items: [
+          { kind: "item", id: "first", label: "Move to start", icon: PanelLeft, disabled: index === 0 },
+          { kind: "item", id: "left", label: "Move left", icon: ChevronLeft, disabled: index === 0 },
+          { kind: "item", id: "right", label: "Move right", icon: ChevronRight, disabled: index === ids.length - 1 },
+          { kind: "item", id: "last", label: "Move to end", icon: PanelRight, disabled: index === ids.length - 1 },
+        ],
+      });
     }
     if (!readOnly) actions.push({ kind: "item", id: "hide", label: "Hide tab", icon: Minus });
     const props: RowsMenuProps = {
@@ -353,7 +357,7 @@ export function WorkspaceRow({
             size="sm"
             aria-label="Chats"
             tabIndex={current ? -1 : 0}
-            aria-current={home || undefined}
+            aria-current={(!covered && home) || undefined}
             onClick={onChats}
             className="one-choice one-chats"
           >
@@ -383,7 +387,7 @@ export function WorkspaceRow({
               key={row.key}
               row={row}
               keep={cuts[rows.indexOf(row)] ?? lastWord(row.label)}
-              selected={active === row.key}
+              selected={!covered && active === row.key}
               extra={row === extra}
               index={index}
               sortable={readOnly || visible.length < 2 ? undefined : sortable}

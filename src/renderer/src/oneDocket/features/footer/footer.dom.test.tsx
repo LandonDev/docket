@@ -6,6 +6,7 @@ import { saveComposerDraft, takeComposerDraft } from "../../../lib/composerDraft
 import { IDLE_STATUS, registry } from "../../../lib/connection";
 import { HELLO } from "../../../lib/connection/testing";
 import { newTab } from "../../../lib/layout";
+import { dayTime } from "../../../lib/duration";
 import { draftKeyOf, projectDrafts } from "../../../lib/projectDrafts";
 import { newSession } from "../../../lib/session";
 import { sessionStore } from "../../../lib/tcserver/store";
@@ -165,6 +166,22 @@ it("uses the live slots, cycles nine project chats and a workspace chat and hold
   expect(titles()).toHaveLength(9);
 });
 
+it.each([1, 2, 9])("uses uncapped chat titles until all %i tabs no longer fit", async count => {
+  const style = document.createElement("style");
+  style.textContent = ".od-chat-measure > span { width: 325px }";
+  document.head.appendChild(style);
+  try {
+    await setup(count, false, Array.from({ length: count }, (_, i) => "Review the long report for chapter " + i));
+    expect(titles()).toHaveLength(Math.min(count, 3));
+    for (const title of titles()) {
+      expect(title.closest<HTMLElement>(".od-chat-slot")!.style.width).toBe(count === 9 ? "240px" : "365px");
+      expect(!!title.querySelector("[data-middle-cut]")).toBe(count === 9);
+    }
+  } finally {
+    style.remove();
+  }
+});
+
 it("keeps the whole short name after End even when nine tabs share prefixes", async () => {
   await setup(9, false, ["Review the tables", "Release checklist", "A", "B", "C", "D", "E", "F", "Revisit layout"]);
   fireEvent.keyDown(selected(), { key: "End" });
@@ -286,12 +303,15 @@ it("shows one title on phones, with search and close available from either end",
   await setup(9);
   expect(titles()).toHaveLength(1);
   fireEvent.click(selected());
-  const dialog = within(await screen.findByRole("dialog"));
+  const dialog = within(await screen.findByRole("dialog", { name: "All chats" }));
   const result = dialog.getByRole("button", { name: "Title 2" });
   expect(result.textContent).not.toContain("Alpha in Source");
   expect(result.textContent).not.toContain("Box");
   expect(result.getAttribute("aria-description")).not.toContain("Box");
-  expect(result.textContent).toContain("Idle");
+  expect(result.textContent).not.toContain("Idle");
+  expect(result.textContent).toContain(dayTime(1));
+  expect(dialog.getByLabelText("Filter").textContent).toBe("Source");
+  expect(dialog.getByRole("button", { name: "Source", pressed: true })).toBeTruthy();
   const close = dialog.getByRole("button", { name: "Close tab Title 2" });
   expect(close.parentElement?.className).toContain("focus-visible");
   fireEvent.click(close);

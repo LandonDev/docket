@@ -2,11 +2,14 @@ import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "reac
 import { HostGlyph } from "../../../chrome/HostGlyph";
 import { X } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";
+import { ChoiceSelect } from "../../../components/choice-select";
 import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Dialog } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import { ItemButton } from "../../../components/ui/item";
 import { spansHosts } from "../../../lib/hostSpan";
+import { dayTime } from "../../../lib/duration";
+import { marksAtRest } from "../../../lib/threadStripModel";
 import { bareKey } from "../../../lib/keys";
 import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
 import { housedIds, threadRow } from "../../../lib/workspaceSessions";
@@ -17,9 +20,23 @@ import { StatusMark } from "../../../components/ui/status";
 import { reveal } from "../../../components/ui/reveal";
 import { details, chatStatus } from "./details";
 
-function ChatStatus({ chat }: { chat: Chat }) {
+function ChatDetails({ chat, place, host }: { chat: Chat; place: boolean; host: boolean }) {
   const mark = chatStatus(chat);
-  return mark ? <StatusMark state={mark.state} detail={mark.detail} still /> : <span className="text-xs text-muted-foreground">Draft</span>;
+  const resting = mark && !marksAtRest(mark.state);
+  return (
+    <>
+      {!mark && <span className="text-xs text-muted-foreground">Draft</span>}
+      {mark && !resting && <StatusMark state={mark.state} detail={mark.detail} still />}
+      {(place || host || chat.offline || resting) && (
+        <span className="flex items-center gap-2 text-xs text-muted-foreground">
+          {place && <span className="truncate">{chat.scope.place}</span>}
+          {host && <HostGlyph environmentId={chat.environmentId} />}
+          {chat.offline && <span className="shrink-0">Offline</span>}
+          {resting && chat.meta && <span className="ml-auto shrink-0 tabular-nums">{dayTime(chat.meta.updatedAt)}</span>}
+        </span>
+      )}
+    </>
+  );
 }
 
 const filters = ["All", "Here", "Masters", "Running", "Waiting", "Unread"] as const;
@@ -92,6 +109,12 @@ export default function Search({
     point(undefined);
     show(batch);
   }
+  function changeFilter(next: Filter) {
+    select(next);
+    reset();
+    input.current?.focus();
+  }
+  const options = filters.map(value => ({ value, label: value === "Here" ? active.scope.label : value }));
   return (
     <Dialog
       open
@@ -100,13 +123,13 @@ export default function Search({
       }}
     >
       <ModalPanel
-        title={active.scope.place}
+        title="All chats"
         size="sm"
         instant
         closeLabel="Close search"
         initialFocus={input}
         finalFocus={trigger}
-        className="od-chat-picker max-h-[85dvh] [&_[data-slot=dialog-title]]:line-clamp-2 [&_[data-slot=dialog-title]]:[overflow-wrap:anywhere]"
+        className="od-chat-picker @container top-[max(0.5rem,10dvh)] max-h-[calc(100dvh-max(0.5rem,10dvh)-0.5rem)] translate-y-0 starting:translate-y-0"
       >
         <ModalBody className="shrink-0 gap-2 pb-2">
           <Input
@@ -131,21 +154,20 @@ export default function Search({
               }
             }}
           />
-          <div className="flex flex-wrap gap-1">
-            {filters.map((f) => (
+          <ChoiceSelect label="Filter" size="sm" className="max-w-full @min-[420px]:hidden"
+            value={filter} options={options} onChange={changeFilter} />
+          <div className="hidden gap-1 @min-[420px]:flex">
+            {options.map(({ value: f, label }) => (
               <Button
                 key={f}
                 variant="ghost"
                 size="sm"
-                className="min-w-0 max-w-full px-2 aria-pressed:bg-muted"
+                className="min-w-0 shrink-0 px-2 aria-pressed:bg-muted data-[here]:shrink"
+                data-here={f === "Here" || undefined}
                 aria-pressed={f === filter}
-                onClick={() => {
-                  select(f);
-                  reset();
-                  input.current?.focus();
-                }}
+                onClick={() => changeFilter(f)}
               >
-                <span className="truncate">{f === "Here" ? active.scope.label : f}</span>
+                <span className="truncate">{label}</span>
               </Button>
             ))}
           </div>
@@ -171,14 +193,7 @@ export default function Search({
                     <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{chat.title}</span>
                     {chat.meta && <ModelMark meta={chat.meta} className="max-w-[40%]" />}
                   </span>
-                  <ChatStatus chat={chat} />
-                  {(filter !== "Here" || mixed.has(chat.scope.key) || chat.offline) && (
-                    <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                      {filter !== "Here" && <span className="truncate">{chat.scope.place}</span>}
-                      {mixed.has(chat.scope.key) && <HostGlyph environmentId={chat.environmentId} />}
-                      {chat.offline && <span>Offline</span>}
-                    </span>
-                  )}
+                  <ChatDetails chat={chat} place={filter !== "Here"} host={mixed.has(chat.scope.key)} />
                 </span>
               </ItemButton>
               {tabs.length > 1 && tabs.includes(chat) && (

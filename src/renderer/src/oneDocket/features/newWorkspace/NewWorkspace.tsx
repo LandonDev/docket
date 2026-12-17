@@ -1,12 +1,11 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { WORKSPACE_NAME_MAX } from "@shared/domain";
 import { headlessOf } from "@shared/linkHomes";
-import { ErrorLine } from "../../../chrome/ConfirmDialog";
+import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { Field } from "../../../chrome/DialogField";
 import { ChoiceToggle } from "../../../components/choice-toggle";
-import { BusyLabel, Button } from "../../../components/ui/button";
+import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { Input } from "../../../components/ui/input";
-import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "../../../components/ui/sheet";
 import { registry, useEnvironmentStatuses, type EnvironmentStatus } from "../../../lib/connection";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
 import { capsMay } from "../../../lib/linkMay";
@@ -31,41 +30,56 @@ export function NewWorkspace({ rail, identity, close }: Props) {
   const statuses = useEnvironmentStatuses();
   const home = creationHome(registry.primaryEnvironmentId, hosts, statuses);
   const allowed = home && registry.holds(home) && capsMay(statuses.get(home)?.lastHello, "workspace.create");
-  const [kind, setKind] = useState<"job" | "code">(allowed ? "job" : "code");
   const [pending, setPending] = useState(false);
-  const [open, setOpen] = useState(true);
-  const dismiss = () => setOpen(false);
   return (
-    <Sheet open={open} onOpenChange={next => { if (!pending) setOpen(next); }} onOpenChangeComplete={next => { if (!next) close(); }}>
-      <SheetContent showCloseButton={!pending} className="h-fit max-h-[calc(100dvh-1.5rem)]">
-        <SheetHeader>
-          <SheetTitle>New workspace</SheetTitle>
-        </SheetHeader>
-        <div className="px-5 pb-4">
-          <ChoiceToggle label="Workspace type" value={kind} onChange={setKind} disabled={pending}
-            options={[{ value: "job", label: "Project" }, { value: "code", label: "Code folder" }]} />
-        </div>
-        {kind === "code" ? (
-          <SheetFooter>
-            <Button variant="ghost" onClick={dismiss}>Cancel</Button>
-            <Button onClick={() => { dismiss(); rail.onOpenProject?.(undefined, "Add workspace"); }}>Choose folder…</Button>
-          </SheetFooter>
-        ) : home && allowed ? (
-          <ProjectForm key={home} home={home} identity={identity} rail={rail} close={dismiss}
-            pending={pending} setPending={setPending} />
-        ) : (
-          <p role="status" className="px-5 pb-5 text-muted-foreground">
-            {home ? "You don’t have permission to create a project here." : "Turn on Work in Settings to create a project."}
-          </p>
-        )}
-      </SheetContent>
-    </Sheet>
+    <WorkspaceDialog home={home} start={allowed ? "job" : "code"} pending={pending} close={close}
+      chooseFolder={() => rail.onOpenProject?.(undefined, "Add workspace")}>
+      {home && allowed && (
+        <ProjectForm key={home} home={home} identity={identity} rail={rail} close={close}
+          pending={pending} setPending={setPending} />
+      )}
+    </WorkspaceDialog>
+  );
+}
+
+type Kind = "job" | "code";
+
+export function WorkspaceDialog({ home, start, pending, close, chooseFolder, children }: {
+  home: string | null; start: Kind; pending: boolean; close(): void; chooseFolder(): void; children?: ReactNode;
+}) {
+  const [kind, setKind] = useState(start);
+  return (
+    <Modal title="New workspace" size="sm" busy={pending} onClose={close}>
+      <ModalBody className="pb-0">
+        <ChoiceToggle label="Workspace type" value={kind} onChange={setKind} disabled={pending}
+          options={[{ value: "job", label: "Project" }, { value: "code", label: "Code folder" }]} />
+      </ModalBody>
+      {kind === "code" ? (
+        <>
+          <ModalBody><p className="text-muted-foreground">You can add it to a project later.</p></ModalBody>
+          <DialogFooter onCancel={close} confirmLabel="Choose folder…" closeOnConfirm onConfirm={() => {
+            close();
+            chooseFolder();
+          }} />
+        </>
+      ) : children || (
+        <>
+          <ModalBody>
+            <p role="status" className="text-muted-foreground">
+              {home ? "You don’t have permission to create a project here." : "Turn on Work in Settings to create a project."}
+            </p>
+          </ModalBody>
+          <DialogFooter onCancel={close} />
+        </>
+      )}
+    </Modal>
   );
 }
 
 function ProjectForm({ rail, identity, home, close, pending, setPending }: Props & {
   home: string; pending: boolean; setPending(value: boolean): void;
 }) {
+  const dismiss = useModalClose();
   const directory = useSectors(home);
   const [selection, setSelection] = useState<Selection>({ key: null });
   const [name, setName] = useState("");
@@ -88,20 +102,20 @@ function ProjectForm({ rail, identity, home, close, pending, setPending }: Props
     };
     try {
       const job = await createWorkWorkspace(home, options);
-      close();
+      if (dismiss) dismiss(close);
+      else close();
       rail.onSelectProject(job.path);
+      return;
     } catch (err) {
       setError(dialogErrorWords(err));
     }
     setPending(false);
   }
   return (
-    <form className="flex min-h-0 flex-1 flex-col" onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-5 pb-5">
-        <Field label="Project name">
-          <Input autoFocus aria-label="Project name" value={name} maxLength={WORKSPACE_NAME_MAX} disabled={pending}
-            onChange={event => { setName(event.target.value); setError(null); setOperation(crypto.randomUUID()); }} />
-        </Field>
+    <form onSubmit={event => { event.preventDefault(); void submit(); }}>
+      <ProjectFields name={name} pending={pending} valid={valid} close={close}
+        error={used ? `${used.label} already uses this sector.` : error}
+        onName={next => { setName(next); setError(null); setOperation(crypto.randomUUID()); }}>
         <SectorPicker environmentId={home} value={selection.key} directory={directory} disabled={pending}
           onChange={next => {
             if (next.key && (!trimmed || (selection.key && trimmed === sectorText(directory, selection.key)))) {
@@ -111,12 +125,26 @@ function ProjectForm({ rail, identity, home, close, pending, setPending }: Props
             setError(null);
             setOperation(crypto.randomUUID());
           }} />
-        <ErrorLine error={used ? `${used.label} already uses this sector.` : error} />
-      </div>
-      <SheetFooter className="border-t border-border">
-        <Button type="button" variant="ghost" disabled={pending} onClick={close}>Cancel</Button>
-        <Button type="submit" disabled={!valid || pending}><BusyLabel busy={pending} label="Create project" /></Button>
-      </SheetFooter>
+      </ProjectFields>
     </form>
+  );
+}
+
+export function ProjectFields({ name, onName, pending, valid, error, children, close }: {
+  name: string; onName(value: string): void; pending: boolean; valid: boolean;
+  error: string | null; children: ReactNode; close(): void;
+}) {
+  return (
+    <>
+      <ModalBody>
+        <Field label="Name">
+          <Input autoFocus value={name} maxLength={WORKSPACE_NAME_MAX} disabled={pending}
+            onChange={event => onName(event.target.value)} />
+        </Field>
+        {children}
+        <ErrorLine error={error} />
+      </ModalBody>
+      <DialogFooter onCancel={close} confirmLabel="Create project" pending={pending} disabled={!valid} />
+    </>
   );
 }

@@ -139,10 +139,22 @@ function renderRow(tabs: Row[], hidden: WorkspaceKey[] = [], follow = false, wid
   const model = { identity, links: [], state: () => writable ? "ready" as const : "readonly" as const, retry: vi.fn(), add: vi.fn(), remove: vi.fn() };
   const ports = { workspaceOrder: layout.order, navigate: vi.fn(), workspaceLinks: model };
   const onSelect = vi.fn();
-  const view = render(<header><WorkspaceRow rows={tabs} layout={layout} ports={ports} active="" home chatCount={0}
-    onChats={vi.fn()} onSelect={onSelect} empty={null} /></header>);
-  return { view, onSelect, ports, model };
+  const row = (active = "", covered = false) => (
+    <header><WorkspaceRow rows={tabs} layout={layout} ports={ports} active={active} home={!active} covered={covered}
+      chatCount={0} onChats={vi.fn()} onSelect={onSelect} empty={null} /></header>
+  );
+  const view = render(row());
+  return { view, onSelect, ports, model, row };
 }
+
+it.each([["", "Chats"], ["job:two", "Second"]])("keeps the tab stop for %s under Overview without selection", (active, label) => {
+  const { view, row } = renderRow(rows());
+  view.rerender(row(active, true));
+  expect(view.container.querySelector("[aria-current]")).toBeNull();
+  expect(screen.getByRole("button", { name: label }).tabIndex).toBe(0);
+  view.rerender(row(active));
+  expect(screen.getByRole("button", { name: label }).getAttribute("aria-current")).toBe("true");
+});
 
 it("inserts new jobs before the repos when the saved list has no jobs", () => {
   expect(tabOrder(["code:wl_site"], ["job:new", "job:other", "code:wl_site", "code:wl_next"]))
@@ -186,6 +198,10 @@ it("moves a tab without opening it or changing a hidden slot", async () => {
   const set = vi.spyOn(workspaceLayout, "setOrder").mockImplementation(() => {});
   const { onSelect } = renderRow(tabs, [tabs[1].key]);
   fireEvent.contextMenu(screen.getByRole("button", { name: "First" }));
+  const move = await screen.findByRole("menuitem", { name: "Move" });
+  expect(screen.queryByText("Move right")).toBeNull();
+  fireEvent.click(move);
+  expect((await screen.findByRole("menuitem", { name: "Move left" })).getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(await screen.findByRole("menuitem", { name: "Move right" }));
   expect(set).toHaveBeenCalledExactlyOnceWith([tabs[2].key, tabs[1].key, tabs[0].key, tabs[3].key]);
   expect(onSelect).not.toHaveBeenCalled();
@@ -235,9 +251,11 @@ it.each(["keyboard", "pointer"])("moves an overflow tab by %s without opening it
   const item = await screen.findByRole("menuitem", { name: "Second" });
   if (input === "keyboard") fireEvent.keyDown(item, { key: "F10", shiftKey: true });
   else fireEvent.contextMenu(item);
-  const move = await screen.findByRole("menuitem", { name: "Move to start" });
+  const move = await screen.findByRole("menuitem", { name: "Move" });
   expect(move.closest('[role="menu"]')?.textContent).toContain("Second");
-  fireEvent.click(move);
+  if (input === "keyboard") fireEvent.keyDown(move, { key: "ArrowRight" });
+  else fireEvent.click(move);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Move to start" }));
   expect(set).toHaveBeenCalledExactlyOnceWith([tabs[1].key, tabs[0].key, tabs[2].key, tabs[3].key]);
   expect(onSelect).not.toHaveBeenCalled();
 });

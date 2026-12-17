@@ -121,8 +121,8 @@ export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: M
   }
 
   const rows = verbs(main, false);
-  if (tab.job) {
-    rows.push({ kind: "sep" });
+  if (tab.job && (tab.code.length || model.state(tab.job) !== "readonly")) {
+    rows.push({ kind: "sep" }, { kind: "label", label: "Code" });
     for (const code of tab.code) {
       const items = verbs(code, true).map(item => item.kind === "item" ? { ...item, id: item.id + "/" + code.key } : item);
       rows.push({ kind: "sub", label: code.label, icon: Folder, id: code.key, items, disabled: !items.length,

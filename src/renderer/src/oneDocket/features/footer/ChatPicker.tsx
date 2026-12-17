@@ -44,7 +44,7 @@ function useFit(names: string[], active: number) {
     const layout = () => {
       // clientWidth rounds up. A fraction of a pixel matters at the last close target.
       const space = Math.floor(parseFloat(getComputedStyle(el).width) || el.clientWidth);
-      const widths = Array.from(text.children, (span) => Math.min(maxTabWidth, Math.ceil(parseFloat(getComputedStyle(span).width) || 0) + 40));
+      const widths = Array.from(text.children, (span) => Math.ceil(parseFloat(getComputedStyle(span).width) || 0) + 40);
       resize({
         space,
         widths,
@@ -61,12 +61,15 @@ function useFit(names: string[], active: number) {
       window.removeEventListener("resize", layout);
     };
   }, [titles]);
-  const widths = size.widths.length === names.length ? size.widths : names.map(() => maxTabWidth);
+  const natural = size.widths.length === names.length ? size.widths : names.map(() => maxTabWidth);
+  const widths = natural.reduce((sum, width) => sum + width, 0) <= size.space
+    ? natural
+    : natural.map(width => Math.min(width, maxTabWidth));
   const range = size.phone ? { start: active, end: active + 1 } : fitTabs(widths, first, active, size.space);
   useLayoutEffect(() => {
     if (!size.phone) setFirst(range.start);
   }, [range.start, size.phone]);
-  return { ...size, ...range, widths, rail, measure };
+  return { ...size, ...range, widths, natural, rail, measure };
 }
 
 // An empty draft can have no composer anchor. Seat the stack above the
@@ -115,7 +118,7 @@ const Strip = memo(function Strip({ ports, ref }: { ports: FooterPorts; ref: Ref
   );
   const names = tabs.map((tab) => tab.title);
   const cuts = tabEnds(names);
-  const { rail, measure, phone, widths, space, start, end } = useFit(names, index);
+  const { rail, measure, phone, widths, natural, space, start, end } = useFit(names, index);
   const trigger = useRef<HTMLButtonElement>(null);
   const key = active?.key;
 
@@ -249,7 +252,7 @@ const Strip = memo(function Strip({ ports, ref }: { ports: FooterPorts; ref: Ref
                       }
                     }}
                   >
-                    {widths[i] === maxTabWidth ? (
+                    {widths[i]! < natural[i]! ? (
                       <TabName name={chat.title} keep={cuts[i] ?? lastWord(chat.title)} titleRef={() => {}} />
                     ) : (
                       <span className="truncate">{chat.title}</span>

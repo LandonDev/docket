@@ -171,7 +171,7 @@ clock limits and cleanup.
 
 ## Workspace actions
 
-**New…** follows the last tab or ends **More workspaces**. The sheet
+**New…** follows the last tab or ends **More workspaces**. The dialog
 offers a Work project or a code folder. A project uses the linked box
 when Work is on there, otherwise this computer with Work on. A read-only
 link cannot create a project. The folder button opens the rail’s existing
@@ -179,14 +179,15 @@ local picker. The shell handles known folders and the setup of new ones.
 
 The table follows the old door numbers. `OneLayout` passes its existing
 rail callbacks through `FramePorts.rail`. The menu and dialogs
-live in `features/workspaceMenu`, and the sheet in `features/newWorkspace`.
+live in `features/workspaceMenu`. The New workspace dialog lives in
+`features/newWorkspace`.
 
-| Doors | Classic action | Tab or sheet |
+| Doors | Classic action | Tab or dialog |
 | --- | --- | --- |
 | 1 | Add workspace | New… → Code folder → Choose folder… uses `onOpenProject`. |
 | 2 | Work + | New… → Project uses `SectorPicker`, allows no sector, and opens the result of `createWorkWorkspace` through `onSelectProject`. |
 | 14, 15 | Rename and Customize | Sector jobs take their names from LifeOS. Other names use workspace.rename, which writes linked names at home. Customize saves colour and mascot by workspace key for the owner. |
-| 16, 17 | Pin, Unpin and manual order | Move to start puts a tab first. Drag or move it back to unpin. The synced order replaces the rail’s local pinned group. |
+| 16, 17 | Pin, Unpin and manual order | Move → Move to start puts a tab first. Drag or move it back to unpin. The synced order replaces the rail’s local pinned group. |
 | 18 | Reveal | Only a local code copy has a folder the desktop can reveal. A browser has no local file manager. |
 | 19 | Mark all read | A tab marks its job and every repo thread that counts towards its badge. A repo submenu marks only that repo’s threads in this project. The rail sends marks to each thread’s host. |
 | 20 | Pause, Resume, Stop and Archive done | Each uses the same batch scope and confirmation rules as the rail. Job actions cover the job. Each linked repo has its own submenu and scope. |
@@ -231,7 +232,7 @@ narrow window when a top bar shortcut drops out.
 | Outbox and Work search (49, 56, 63) | Pages → Across Work. Connections also lives here. |
 | Chats and Work Chats (51, 52) | Open Chats in the tab row. Find Work Chats below Chats when Work is on, or under Across Work. |
 | Search and Inbox (53, 54) | Search in the top bar. Inbox has a wide-screen shortcut. Pages → Docket also offers both. |
-| Notes, Masters, Computers, Mark all read, Accounts and Stats (55, 57–60) | Pages → Docket on desktop. Mark all read requires a direct press. |
+| Notes, Masters, Computers, Mark all read, Accounts and Stats (55, 57–60) | Pages → Docket on desktop. Mark all read sits at the foot of Pages. |
 | New thread, thread list and chat tabs (67, 69, 70) | New thread in the top bar. Select a row in Activity or return to an open chat in the footer. **All chats** searches history. |
 | Working (72) | Overview → Running. |
 | Window controls and development label (74, 76) | The frame reserves room for window controls. The development label belongs to development builds. |
@@ -247,12 +248,22 @@ dialogs and menus in charge of their own keys.
 threads in a single list. A batch has one root. Read threads without a
 saved result can still appear in Recent. Show a computer glyph only if
 the list spans computers. A fold or filter does not change that choice.
+When one computer holds every thread and goes offline, the list uses
+`awaySentence` once. Finished rows share a line for project and time.
+Only a batch keeps its count when all tasks finish.
+
+**All chats** starts in the current workspace. The other filters search
+across workspaces. The field stays put as results change. Below 420px
+one picker replaces the filter buttons. Resting chats show the update
+time. The strip caps titles only when the whole set will not fit.
 [Chats outside workspaces](chats-outside-workspaces.md) explains the
 two chat homes, new drafts and closing a footer tab.
 
 ## Overview
 
-**Workspaces** groups rows by workspace. **Catch-up** puts results first.
+**Workspaces** pairs the model with the title and the time with the
+project. **Catch-up** pairs the workspace with the time or status.
+Narrow Inspector and Timeline rows give the title a full line.
 **Inspector** shows details beside the list when there is room.
 **Timeline** shows elapsed time and the forecast. Expand a batch to see
 its children in place. A child keeps its own model, host and results.
@@ -274,6 +285,10 @@ Open **Pages**, type a name and press Enter to visit the first
 match. Escape closes the directory. From Chats or a repo you can pick a
 job and then a page. Star a page to put it in the wide top bar. **More
 favorites** holds the rest. On narrow windows use Pages.
+
+The field stays put as results change. Workspace rows use the same
+glyphs as the tabs. **Project settings** opens the job’s settings.
+**Mark all read** sits below the directory and needs a direct press.
 
 `features/pages/directory.ts` reads the Work view and place registries.
 `useDirectory.ts` resolves the workspace and dispatches the choice.
@@ -331,4 +346,12 @@ outside the repository. For a code change, run the relevant tests with
 
 ### Workspace menu commands (14–16, 18–23, 26–27)
 
-### New workspace sheet (1–2)
+The tab menu groups all four moves under **Move**. **Hide tab** stays
+in the main menu. On a project, **Code** heads the repo submenus and
+**Add code…** when available.
+
+### New workspace dialog (1–2)
+
+**Project** asks for a name and an optional sector. **Code folder**
+opens the local folder picker. When Work is off or the window lacks
+permission, the Project view explains why and offers only Cancel.

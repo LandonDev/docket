@@ -551,6 +551,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
             layout={layout}
             rows={rows}
             active={active ?? ""}
+            covered={overview}
             home={cwd === "~" || cwd === WORK_CHATS}
             chatCount={(counts.byKey.get("chats") ?? 0) + (counts.byKey.get("workChats") ?? 0)}
             onChats={() => navigate(chats)}
