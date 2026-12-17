@@ -3,7 +3,7 @@ import type { ServerPush } from "@server/shared/contract";
 import { VIDEO_CLOSE, VIDEO_RETRIES, type VideoOpenAnswer, type VideoSizeAnswer } from "@server/shared/contract-video";
 import { SIZE_REST_MS } from "@server/shared/video/guestSize";
 import { afterClose, RETRY_DELAYS_MS, streamUrl, type FromWorker, type ToWorker } from "./messages";
-import { LINGER_MS, VideoStreams, type StreamLink, type WorkerLike } from "./streams";
+import { LINGER_MS, VideoStreams, lingerOf, type StreamLink, type WorkerLike } from "./streams";
 import { nextEdge, pixelRatioOf, SHRINK_QUIET_MS, videoEdge } from "./support";
 
 beforeEach(() => vi.useFakeTimers());
@@ -706,6 +706,24 @@ describe("the window's streams", () => {
     r.streams.acquire("box", "t1", { edge: 640, take: true });
     await settle();
     expect(r.posted.at(-1)).toMatchObject({ t: "open", stream: 2 });
+  });
+
+  it("closes a whole screen as its last place goes, with no linger, yet keeps it through a place that asks again at once", async () => {
+    const r = rig();
+    const a = r.streams.acquire("env_mini", "screen:env_mini", { edge: 1920, take: true });
+    await settle();
+    // the place's own re-ask (its size or drive changed) comes before the next task: the stream stays
+    a.release();
+    const b = r.streams.acquire("env_mini", "screen:env_mini", { edge: 1920, take: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.opens()).toHaveLength(1);
+    expect(r.closes()).toEqual([]);
+    // the pick moved on: closed at once, not 1.5 s later
+    b.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.closes()).toEqual(["s1"]);
+    expect(lingerOf("screen:env_mini")).toBe(0);
+    expect(lingerOf("t1")).toBe(LINGER_MS);
   });
 
   it("asks again when the RPC socket comes back, and when a place shows a stream that was over", async () => {

@@ -625,7 +625,11 @@ first wanted; nothing of it is in the first paint.
 - **One stream per host and thread in a window** (`VideoStreams`,
   streams.ts). The browser canvas, the Computer section, a Computers tile
   and the full view each put a canvas on the same stream; the host runs
-  one encoder. A stream closes 1.5 seconds after its last place has gone.
+  one encoder. A stream closes 1.5 seconds after its last place has gone; a
+  whole screen's at once (`lingerOf`: a place that asks again in the same task
+  keeps it), so a pick away from a screen in Screens ends its capture and its
+  sign on that computer without waiting, and three quick picks never hold
+  three (scripts/perf/budgets.ts P06).
   A place asks for the width it shows the picture at, less only what its
   measured element holds around it (`inset`: the right panel's section and
   the browser canvas have 12px a side, a tile and the stage none), in the
@@ -867,14 +871,20 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
 
 - **On the phone** a tile a computer in the Computers list, and Take over
   after Face ID ("The phone", "A whole screen").
-- **On his ask.** Overview's menu on another Mac or PC has Show screen (only
-  on a desktop, never this window's own computer, for a key with `approve`,
-  and never for a computer the box's binding calls given or managed:
-  `screenMachine` in surfaces/computers/ComputerMenu.tsx). The
-  screen then stays a tile in the Computers place's Screens view until he
-  closes it (`lib/screens.ts`, kept in `docket.computers.screens`); no host
-  lists a row for it. Its bar is the Mac's name, "Whole screen", Sharper,
-  Take over and Close.
+- **On his pick.** Screens lists every Mac and PC this window may ask to
+  watch (`screenMachines`, lib/screenMachines.ts: a desktop, never this
+  window's own computer, a lane its key may `video.open` on, and the watch
+  rule's own `mayAskToWatch` by the box's binding, so never a given or managed
+  one), one row each with no picture (surfaces/computers/ScreenList.tsx). A
+  press on a row puts that screen on the stage and remembers it, per window,
+  in `docket.computers.stage` (`pickRow`, `pickScreen`; the old asked list,
+  `docket.computers.screens`, is read once and moved over). Overview's Show
+  screen asks the same rule (`screenMachine`) and picks it there. Its tile is
+  made in the window (`screenTile`; lib/computerTiles.ts `useComputers`, kept out of the first paint, makes one for every listed
+  computer; no host lists a row for it), and only the stage mounts its
+  picture, so only the staged screen asks for a stream. Its bar is the Mac's
+  name, "Whole screen", Sharper, Take over and Stop watching, which clears the
+  pick: the stage says "Pick a computer" and the stream closes.
 - **The way it goes.** The tile's entry is drawable (`screenTile` gives it
   `previewable`, `previewHost` the computer, `previewKey` its screen key), so
   `useComputerVideo` asks the box on the lane relayed to that Mac,

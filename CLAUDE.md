@@ -215,7 +215,7 @@ Read the file a task touches before changing that subject.
   One status a sync kind: `SyncStatus` in the `sync` host-facts part; the box answers `sync.status`,
   `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per platform
   (src/shared/readiness.ts); `scripts/mac/first-setup.sh`. A window sees his other computers through the box, each a relayed lane in
-  its registry (lib/farHosts.ts, `mayOpenLane`).
+  its registry (lib/farHosts.ts, `mayOpenLane`); Screens lists the ones it may watch (lib/screenMachines.ts).
   Threads see the fleet in their fence; branch claims (fleet/). Another's settings: the manage
   table (shared/manage.ts) with Open on, Copy to (copyThere.ts); Remove's hooks (farewell.ts); `revokeWithMade`. [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
@@ -310,7 +310,7 @@ Read the file a task touches before changing that subject.
   ComputerServiceKit/FlowControl.swift); a PC's from tc-computer.exe on a named pipe: Windows.Graphics.Capture and
   Media Foundation's H.264 encoder, native/tc-computer-win/src/video, §30); a Mac's or PC's whole screen, `screen:<envId>`, watched or
   driven (screenVideo.ts, screenWheel.ts, lib/screens.ts; the phone's, Face ID first); the desktop's worker viewer
-  (lib/video), the Computers place's Screens (surfaces/ComputersView.tsx, in ComputersPlace.tsx beside Overview); the phone's viewer (ios/TempCodeClient Video/, `LivePicture`). [docs/agents/live-video.md](docs/agents/live-video.md)
+  (lib/video), Screens, a list beside one stage, only it streaming (ComputersView.tsx, computers/ScreenList.tsx); the phone's viewer (ios/TempCodeClient Video/, `LivePicture`). [docs/agents/live-video.md](docs/agents/live-video.md)
 - **Load** — each computer's CPU and memory, Docket's part: `load.get`, server/load/, drawn by surfaces/computers/; host facts (`apps`: versions) sent when moved, `hosts.facts`, `hosts` push (shared/hostFacts.ts, server/hostFacts.ts, remote/hostsTable.ts). [docs/agents/host-load.md](docs/agents/host-load.md)
 - **Keep awake** — the Mac's display held awake while threads work (server/keepAwake.ts); a passwordless screen saver is not a lock (shared/screenState.ts). [docs/box.md](docs/box.md) "Keep awake"
 - **Background work and watching** — what a thread runs, in one line

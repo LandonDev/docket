@@ -1,3 +1,4 @@
+import { useMemo, useSyncExternalStore } from "react";
 import type { HostKind, HostKinds } from "@server/shared/computerKind";
 import { mayAskToWatch, shownKind } from "@server/shared/video/watchRule";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
@@ -97,3 +98,12 @@ export function screenMachinesNow(): ScreenMachinesInput {
 
 /** Whether Screens lists this computer's whole screen now: Overview's Show screen asks it. */
 export const screenMachine = (id: string): boolean => screenMachines(screenMachinesNow()).includes(id);
+
+const subscribe = (fn: () => void) => registry.subscribe(fn);
+const listedNow = (): string => screenMachines(screenMachinesNow()).join("\n");
+
+/** The computers Screens lists, live: read again as any link, its hello or its caps move; the same array while they do not. */
+export function useScreenMachines(): readonly string[] {
+  const key = useSyncExternalStore(subscribe, listedNow);
+  return useMemo(() => (key ? key.split("\n") : []), [key]);
+}

@@ -4,7 +4,6 @@ import { canTakeOver, findComputer, tileKey, viewKey } from "./computers";
 import {
   WHOLE_SCREEN,
   clearPick,
-  hideScreen,
   movedStage,
   pickRow,
   pickScreen,
@@ -13,11 +12,10 @@ import {
   screenAskEdge,
   screenOfRow,
   screenRowKey,
-  screenTiles,
+  screenTile,
   screensStore,
   setScreenDriving,
   setScreenSharp,
-  showScreen,
 } from "./screens";
 
 afterEach(() => {
@@ -25,7 +23,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const tiles = () => screenTiles(screensStore.getState(), (env) => (env === "env_mini" ? "Mac mini" : "MacBook Pro"));
+const mini = () => screenTile("env_mini", "Mac mini", screensStore.getState());
 const kept = () => JSON.parse(localStorage.getItem("docket.computers.stage")!);
 
 describe("the stage's record", () => {
@@ -64,30 +62,22 @@ describe("the stage's record", () => {
     expect(kept()).toEqual({ pick: "env_mini\nscreen:env_mini", sharp: {} });
     pickRow("box\nvm:windows");
     expect(screensStore.getState().pick).toBe("box\nvm:windows");
-    expect(tiles()).toEqual([]);
     clearPick();
     expect(kept()).toEqual({ pick: null, sharp: {} });
   });
 });
 
-describe("the picked screen", () => {
-  it("is one tile, named by its computer and keyed by it", () => {
-    showScreen("env_mini");
-    showScreen("env_pro");
-    expect(tiles().map((t) => [t.title, t.where, t.computer, t.entry.host])).toEqual([["MacBook Pro", WHOLE_SCREEN, "screen:env_pro", "env_pro"]]);
-    pickScreen("env_mini");
-    const all = tiles();
-    const mini = all[0]!;
+describe("a whole screen's tile", () => {
+  it("is named by its computer and keyed by it, picked or not", () => {
+    const tile = mini();
+    expect([tile.title, tile.where, tile.computer, tile.entry.host]).toEqual(["Mac mini", WHOLE_SCREEN, "screen:env_mini", "env_mini"]);
     // no thread holds it: the full view and the pop-out find it by its own name
-    expect(viewKey(mini)).toBe("screen:env_mini");
-    expect(tileKey(mini, all)).toBe(screenRowKey("env_mini"));
-    expect(findComputer(all, "env_mini", "screen:env_mini", "")).toBe(mini);
-    expect(canTakeOver(mini)).toBe(true);
-    // Close takes another computer's screen off nothing; its own leaves the stage
-    hideScreen("env_pro");
-    expect(tiles()).toHaveLength(1);
-    hideScreen("env_mini");
-    expect(tiles()).toEqual([]);
+    expect(viewKey(tile)).toBe("screen:env_mini");
+    expect(tileKey(tile, [tile])).toBe(screenRowKey("env_mini"));
+    expect(findComputer([tile], "env_mini", "screen:env_mini", "")).toBe(tile);
+    expect(canTakeOver(tile)).toBe(true);
+    // its stream is asked on that computer's lane, by the screen's key
+    expect(tile.entry).toMatchObject({ host: "env_mini", previewable: true, previewHost: "env_mini", previewKey: "screen:env_mini" });
   });
 
   it("is asked for at 1,920 at most, 2,560 with Sharper kept per computer whether or not it has the stage, and a thread's window as its place wants", () => {
@@ -96,7 +86,7 @@ describe("the picked screen", () => {
     expect(screenAskEdge("screen:env_mini", 1200)).toBe(1200);
     setScreenSharp("env_mini", true);
     expect(screenAskEdge("screen:env_mini", 3840)).toBe(2560);
-    expect(tiles()[0]!.screen).toEqual({ sharp: true });
+    expect(mini().screen).toEqual({ sharp: true });
     setScreenSharp("env_pro", true);
     expect(kept()).toEqual({ pick: "env_mini\nscreen:env_mini", sharp: { env_mini: true, env_pro: true } });
     setScreenSharp("env_mini", false);
@@ -104,15 +94,13 @@ describe("the picked screen", () => {
     expect(screenAskEdge("t1", 3840)).toBe(3840);
   });
 
-  it("says he drives it once his Take over answered, as the row a thread's computer has would, until Hand back or Close", () => {
-    pickScreen("env_mini");
+  it("says he drives it once his Take over answered, as the row a thread's computer has would, until Hand back", () => {
     setScreenDriving("env_mini", true);
-    expect(tiles()[0]).toMatchObject({ driving: true, entry: { row: { driver: "owner" } } });
+    expect(mini()).toMatchObject({ driving: true, entry: { row: { driver: "owner" } } });
     // who drives is never kept past the window's life
-    expect(kept()).toEqual({ pick: "env_mini\nscreen:env_mini", sharp: {} });
-    hideScreen("env_mini");
-    pickScreen("env_mini");
-    expect(tiles()[0]!.driving).toBe(false);
-    expect(tiles()[0]!.entry.row.driver).toBeUndefined();
+    expect(localStorage.getItem("docket.computers.stage")).toBeNull();
+    setScreenDriving("env_mini", false);
+    expect(mini().driving).toBe(false);
+    expect(mini().entry.row.driver).toBeUndefined();
   });
 });

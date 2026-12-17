@@ -6,25 +6,56 @@ import { closeFullWindow, fullWindowTarget, toggleFullScreen } from "../lib/full
 import { closePopOut, popOutTarget, requestStage } from "../lib/popOut";
 import { registry } from "../lib/connection/registry";
 import { degradedNow } from "../lib/connection/degraded";
-import { awayWords, ComputersPage, computersState, ComputersView, LOST_TRIES, lostPlate, pictureFrame, RestingVmPicture, Tile, tileLine } from "./ComputersView";
+import { awayWords, ComputersPage, computersState, ComputersView, LOST_TRIES, lostPlate, PICK_A_COMPUTER, pictureFrame, RestingVmPicture, Stage, tileLine } from "./ComputersView";
 import fixtures from "./ComputersView.fixtures";
 import type { BarReading } from "./threads/computer/ComputerBar";
 import { tile } from "./threads/computer/FullWindow.fixtures";
 import { restingVmTiles } from "../lib/winvmWake";
-import { pickScreen, resetScreens, screenTiles, screensStore } from "../lib/screens";
+import { pickScreen, resetScreens, screenRowKey, screenTile, screensStore } from "../lib/screens";
+import { tileKey } from "../lib/computers";
+import { hostState, type HostState } from "@shared/hostState";
 
-const h = vi.hoisted(() => ({ tiles: [] as ComputerTile[], desktop: true, streams: [] as { key: string; take: boolean | undefined; run: boolean }[], ended: null as string | null, refused: null as string | null, retried: 0, readings: {} as Record<string, BarReading> }));
+const h = vi.hoisted(() => ({
+  tiles: [] as ComputerTile[],
+  // the computers Screens lists (lib/screenMachines.ts), and every computer's state in his order
+  machines: [] as string[],
+  hosts: [] as HostState[],
+  desktop: true,
+  streams: [] as { key: string; take: boolean | undefined; run: boolean }[],
+  // each stream a place holds now, by its key, and every acquire there has been
+  open: new Map<string, number>(),
+  acquires: [] as string[],
+  ended: null as string | null,
+  refused: null as string | null,
+  retried: 0,
+  readings: {} as Record<string, BarReading>,
+}));
 const lock = vi.hoisted(() => ({ locked: false }));
 vi.mock("../lib/screens", async (original) => ({ ...(await original<typeof import("../lib/screens")>()), useScreenLocked: (env: string) => !!env && lock.locked }));
-vi.mock("../lib/computers", async (original) => ({ ...(await original<typeof import("../lib/computers")>()), useComputers: () => h.tiles }));
+vi.mock("../lib/computerTiles", async (original) => ({ ...(await original<typeof import("../lib/computerTiles")>()), useComputers: () => h.tiles }));
+vi.mock("../lib/screenMachines", async (original) => ({ ...(await original<typeof import("../lib/screenMachines")>()), useScreenMachines: () => h.machines }));
+vi.mock("../lib/hostState", async (original) => ({ ...(await original<typeof import("../lib/hostState")>()), useHostStates: () => h.hosts }));
 vi.mock("../lib/computerSessions", async (original) => ({ ...(await original<typeof import("../lib/computerSessions")>()), previewContext: () => ({ desktop: h.desktop, localId: null }) }));
 vi.mock("./threads/computer/Viewport", async (original) => {
   const actual = await original<typeof import("./threads/computer/Viewport")>();
+  const { useEffect } = await import("react");
   return {
     ...actual,
     // the stream itself is the viewport tests' business: here, what a tile asks of it
     useLiveStream: (entry: { previewKey?: string } | null, run: boolean, _box: unknown, _measure: unknown, opts?: { take?: boolean; read?: boolean }) => {
       h.streams.push({ key: entry?.previewKey ?? "", take: opts?.take, run });
+      // what videoStreams would hold: one acquire while the place runs, released as it goes
+      const held = entry?.previewKey ?? "";
+      useEffect(() => {
+        if (!run || !held) return;
+        h.acquires.push(held);
+        h.open.set(held, (h.open.get(held) ?? 0) + 1);
+        return () => {
+          const n = (h.open.get(held) ?? 1) - 1;
+          if (n) h.open.set(held, n);
+          else h.open.delete(held);
+        };
+      }, [held, run]);
       const state = h.refused ? { status: "ended", reason: "refused", refused: h.refused } : h.ended ? { status: "ended", reason: h.ended } : { status: "live", app: "Chromium", window: "Concur", width: 1280, height: 800, drawn: true };
       return { state, retry: () => void h.retried++, canvas: { current: null }, ring: { current: null }, mode: "video", reading: opts?.read ? h.readings[entry?.previewKey ?? ""] : null };
     },
@@ -36,6 +67,11 @@ vi.mock("../chrome/TitleBar", () => ({ OverlayNav: () => null }));
 
 beforeEach(() => {
   h.tiles = [];
+  h.machines = [];
+  h.hosts = [];
+  h.open.clear();
+  h.acquires.length = 0;
+  resetScreens();
   h.desktop = true;
   h.streams.length = 0;
   h.ended = null;
@@ -50,7 +86,9 @@ afterEach(() => {
 
 /** One computer on the stage, its bar in the header, with no picture drawn: what the bar holds. */
 const staged = (t: ComputerTile, onOpenSession: (thread: string, host: string) => void = () => undefined, picture?: React.ReactNode) =>
-  render(<ComputersPage tiles={[t]} onOpenSession={onOpenSession} pictureOf={() => picture ?? null} size={{ width: 1200, height: 800 }} />);
+  render(<ComputersPage tiles={[t]} remembered={tileKey(t, [t])} onOpenSession={onOpenSession} pictureOf={() => picture ?? null} size={{ width: 1200, height: 800 }} />);
+/** The Windows VM's row, which comes to the stage as the page opens only as his remembered pick. */
+const VM = "box\nvm:windows";
 const bar = (): HTMLElement => document.querySelector<HTMLElement>('[data-slot="computer-bar"]')!;
 
 describe("the Computers page", () => {
@@ -99,15 +137,18 @@ describe("the Computers page", () => {
     expect(screen.queryByRole("button", { name: "Delay 31 ms, details" })).toBeNull();
   });
 
-  it("draws every fixture: a tile for each computer, or the one empty state", () => {
+  it("draws every fixture: one stage at most, a row for each listed thing, or the one empty state", () => {
     for (const fixture of fixtures) {
       const view = render(<ComputersPage {...fixture.props} />);
-      expect(view.container.querySelectorAll('[data-slot="computer-tile"]'), fixture.name).toHaveLength(fixture.props.tiles.length);
-      if (!fixture.props.tiles.length) expect(view.container.textContent, fixture.name).toContain("Nothing is being driven");
+      const rows = (fixture.props.groups ?? []).flatMap((g) => g.rows).length;
+      // before the box answers the list is its sample's three rows, in bones
+      if (fixture.props.state?.kind === "reading") expect(view.getByLabelText("Loading computers").querySelectorAll("[data-screen-row]"), fixture.name).toHaveLength(3);
+      else expect(view.container.querySelectorAll("[data-screen-row]").length, fixture.name).toBe(rows);
+      expect(view.container.querySelectorAll('[data-slot="computer-tile"]').length, fixture.name).toBeLessThanOrEqual(1);
+      if (!fixture.props.tiles.length && fixture.props.state?.kind !== "reading") expect(view.container.textContent, fixture.name).toContain("Nothing is being driven");
       view.unmount();
     }
   });
-
   /** Council round 1, sitting E (R1-E20): "Nothing is being driven" before any computer answered and while one was away. */
   it("waits in the stage's shape until a connected computer answers, names computers away, and is idle only once all have", () => {
     expect(computersState([{ name: "The box", linked: true, read: false }, { name: "This Mac", linked: true, read: true }])).toEqual({ kind: "reading" });
@@ -136,61 +177,66 @@ describe("the Computers page", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("gives one computer the stage, with the others in a strip beside it, or under it on a narrow page", () => {
-    const layout = (n: number, width: number): { strip: string | undefined; stage: number } => {
-      const view = render(<ComputersPage tiles={Array.from({ length: n }, (_, i) => tile({ id: `box\nt${i}`, computer: `browser:t${i}` }))} onOpenSession={() => undefined} pictureOf={() => null} size={{ width, height: 860 }} />);
-      const found = { strip: view.container.querySelector<HTMLElement>('[data-slot="computer-tiles"]')!.dataset.strip, stage: view.container.querySelectorAll("[data-stage]").length };
+  it("puts the list beside the stage on the right, 176 to 240px and 16px from it, and under it on a page under 640px", () => {
+    const tiles = Array.from({ length: 3 }, (_, i) => tile({ id: `box\nt${i}`, title: `Thread ${i}`, computer: `browser:t${i}`, pane: `t${i}` }));
+    const layout = (width: number) => {
+      const view = render(<ComputersPage tiles={tiles} onOpenSession={() => undefined} pictureOf={() => null} size={{ width, height: 860 }} />);
+      const grid = view.container.querySelector<HTMLElement>('[data-slot="computer-tiles"]')!;
+      const found = { strip: grid.dataset.strip, columns: grid.style.gridTemplateColumns, gap: grid.className.includes("gap-4"), list: grid.lastElementChild!.querySelector('[data-slot="screen-list"]') !== null };
       view.unmount();
       return found;
     };
-    expect(layout(1, 1200)).toEqual({ strip: "none", stage: 1 });
-    expect(layout(3, 1200)).toEqual({ strip: "side", stage: 1 });
-    expect(layout(3, 520)).toEqual({ strip: "below", stage: 1 });
-    // two across under the stage, a row's captions share a line: the cells stretch and each picture sits on its caption
-    // (council round 4, sitting E: pushing the caption down left it 50px under a shorter picture)
-    const view = render(<ComputersPage tiles={Array.from({ length: 3 }, (_, i) => tile({ id: `box\nt${i}`, computer: `browser:t${i}` }))} onOpenSession={() => undefined} pictureOf={() => null} size={{ width: 520, height: 860 }} />);
-    const grid = view.container.querySelector<HTMLElement>('[data-slot="computer-tiles"]')!;
-    expect(grid.className).toContain("items-stretch");
-    const cell = [...grid.children].find((c) => !c.querySelector("[data-stage]"))!;
-    expect(cell.className).toContain("[&>article>*:first-child]:mt-auto");
-    expect(cell.className).not.toContain("last-child]:mt-auto");
-    // Council round 5, sitting E (Sol): a strip tile's press scale stood still under Reduced motion.
-    const pressed = cell.querySelector<HTMLElement>('[data-slot="computer-tile"]')!;
-    expect(pressed.className).toContain("active:scale-[0.98]");
-    expect(pressed.className).toContain("motion-reduce:active:scale-100");
-    view.unmount();
+    // the list is the grid's second cell: on the right, the stage's picture keeps the bar's left edge
+    expect(layout(1200)).toEqual({ strip: "side", columns: "minmax(0, 1fr) 210px", gap: true, list: true });
+    expect(layout(700).columns).toBe("minmax(0, 1fr) 176px");
+    expect(layout(2400).columns).toBe("minmax(0, 1fr) 240px");
+    expect(layout(520)).toEqual({ strip: "below", columns: "minmax(0, 1fr)", gap: true, list: true });
   });
-
-  it("puts on the stage the one that needs him, else the one that acted last, and a press on a strip tile puts that one there with the same element", () => {
+  it("puts a row on the stage at its press, remembers it, and lets nothing move there by itself while he watches", () => {
     const row = tile().entry.row;
-    const older = tile({ id: "box\na", title: "Older", computer: "browser:a", entry: { ...tile().entry, row: { ...row, threadId: "a", lastCallAt: 1 } } });
-    const newer = tile({ id: "box\nb", title: "Newer", computer: "browser:b", entry: { ...tile().entry, row: { ...row, threadId: "b", lastCallAt: 9 } } });
-    const view = render(<ComputersPage tiles={[older, newer]} onOpenSession={() => undefined} pictureOf={() => null} size={{ width: 1200, height: 860 }} />);
-    const staged = (): string | null => view.container.querySelector("[data-stage]")!.getAttribute("aria-label");
+    const older = tile({ id: "box\na", title: "Older", computer: "browser:a", pane: "a", entry: { ...tile().entry, row: { ...row, threadId: "a", lastCallAt: 1 } } });
+    const newer = tile({ id: "box\nb", title: "Newer", computer: "browser:b", pane: "b", entry: { ...tile().entry, row: { ...row, threadId: "b", lastCallAt: 9 } } });
+    const page = (tiles: ComputerTile[]) => <ComputersPage tiles={tiles} onOpenSession={() => undefined} pictureOf={() => null} size={{ width: 1200, height: 860 }} />;
+    const view = render(page([older, newer]));
+    const staged = (): string | null => view.container.querySelector("[data-stage]")?.getAttribute("aria-label") ?? null;
+    const current = (): string[] => [...view.container.querySelectorAll("[aria-current=true]")].map((el) => el.textContent ?? "");
+    // as the page opens, the one that acted last
     expect(staged()).toBe("Newer");
-    const olderTile = screen.getByRole("article", { name: "Older" });
-    screen.getByRole("button", { name: "Show Older" }).focus();
-    fireEvent.click(screen.getByRole("button", { name: "Show Older" }));
+    expect(current()).toEqual(["Newer"]);
+    // a row is one button; Enter or Space picks, as any button's
+    fireEvent.click(screen.getByRole("button", { name: "Older" }));
     expect(staged()).toBe("Older");
-    // Council round 3, sitting E: its press leaves with it, so the keyboard goes to the stage's bar, never to nothing
-    expect(document.activeElement?.closest('[data-slot="computer-bar"]')).not.toBeNull();
-    // the same element: only its place changed, so its picture is never made again
-    expect(screen.getByRole("article", { name: "Older" })).toBe(olderTile);
-    // nothing moves by itself: the newer one acting again leaves his pick where it is
-    view.rerender(<ComputersPage tiles={[older, { ...newer, entry: { ...newer.entry, row: { ...row, threadId: "b", lastCallAt: 50 } } }]} onOpenSession={() => undefined} pictureOf={() => null} size={{ width: 1200, height: 860 }} />);
+    expect(current()).toEqual(["Older"]);
+    expect(screensStore.getState().pick).toBe("box\na\nbrowser");
+    // the newer one acting again, and a card waiting on a newcomer, leave his pick where it is
+    const asking = tile({ id: "local\nc", title: "Asks", computer: "window:c", browser: false, entry: { ...tile().entry, host: "local", row: { ...row, threadId: "c", lastCallAt: 0, asking: { line: "Allow Frame.io to be used?" } } } });
+    view.rerender(page([older, { ...newer, entry: { ...newer.entry, row: { ...row, threadId: "b", lastCallAt: 50 } } }, asking]));
     expect(staged()).toBe("Older");
+    // its row goes: the stage asks for a pick, nothing else comes to it
+    view.rerender(page([newer, asking]));
+    expect(staged()).toBeNull();
+    expect(screen.getByText(PICK_A_COMPUTER)).not.toBeNull();
     view.unmount();
-    // one that waits on him takes the stage when he opens the page
-    const asking = tile({ id: "local\nc", title: "Asks", computer: "window:c", browser: false, entry: { ...tile().entry, row: { ...row, threadId: "c", lastCallAt: 0, asking: { line: "Allow Frame.io to be used?" } } } });
-    render(<ComputersPage tiles={[newer, asking]} onOpenSession={() => undefined} pictureOf={() => null} size={{ width: 1200, height: 860 }} />);
+    // one that waits on him takes the stage when he opens the page, before his remembered pick
+    resetScreens({ pick: "box\nb\nbrowser" });
+    render(page([newer, asking]));
     expect(document.querySelector("[data-stage]")!.getAttribute("aria-label")).toBe("Asks");
-    // its question leads the caption, and where it runs follows it
-    expect(screen.getByText("Allow Frame.io to be used?").className).toContain("text-foreground");
-    // the strip tile of the other carries no buttons of its own but the press
-    const strip = screen.getByRole("article", { name: "Newer" });
-    expect(within(strip).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Show Newer"]);
   });
 
+  it("opens on his remembered pick while it is listed, and with none of either on Pick a computer, asking no stream", () => {
+    h.machines = ["env_pro", "env_mini"];
+    h.hosts = [hostState({ id: "env_pro", name: "MacBook Pro 16" }), hostState({ id: "env_mini", name: "Mac mini" })];
+    h.tiles = [screenTile("env_pro", "MacBook Pro 16", screensStore.getState()), screenTile("env_mini", "Mac mini", screensStore.getState())];
+    const view = render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
+    expect(screen.getByText(PICK_A_COMPUTER)).not.toBeNull();
+    expect(document.querySelector("[data-stage]")).toBeNull();
+    expect(h.acquires).toEqual([]);
+    view.unmount();
+    pickScreen("env_mini");
+    render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
+    expect(document.querySelector("[data-stage]")!.getAttribute("aria-label")).toBe("Mac mini");
+    expect([...h.open.keys()]).toEqual(["screen:env_mini"]);
+  });
   it("pops the stage's computer out, and puts the computer he came back from on the stage", () => {
     const row = tile().entry.row;
     const a = tile({ id: "box\na", title: "First", computer: "browser:a", pane: "a", entry: { ...tile().entry, row: { ...row, threadId: "a", lastCallAt: 9 } } });
@@ -212,7 +258,7 @@ describe("the Computers page", () => {
     expect(screen.getByRole("article").querySelector('[data-slot="computer-bar"]')).toBeNull();
     const facts = bar().querySelector('[data-slot="facts"]')!;
     expect([...facts.children].map((c) => c.textContent)).toEqual(["Clicking Submit in Chromium", "the box"]);
-    fireEvent.click(screen.getByRole("button", { name: "File the March expense report" }));
+    fireEvent.click(within(bar()).getByRole("button", { name: "File the March expense report" }));
     expect(opened).toEqual([["t1", "box"]]);
     // a page he drives reads so, in the foreground
     cleanup();
@@ -279,11 +325,12 @@ describe("the Computers page", () => {
     expect(screen.getAllByRole("button").map((b) => b.textContent)).not.toContain("Take over");
   });
 
-  it("plays the stage's stream as the one he watches, a strip tile's without taking the box's display, and opens full screen on a click of the stage's picture, from where it is", () => {
-    h.tiles = [tile(), tile({ id: "box\nt2", computer: "browser:t2", entry: { ...tile().entry, previewKey: "t2", row: { ...tile().entry.row, threadId: "t2", lastCallAt: 0 } } })];
+  it("plays the stage's stream alone, taking the box's display, and opens full screen on a click of the stage's picture, from where it is", () => {
+    h.tiles = [tile(), tile({ id: "box\nt2", computer: "browser:t2", pane: "t2", entry: { ...tile().entry, previewKey: "t2", row: { ...tile().entry.row, threadId: "t2", lastCallAt: 0 } } })];
     render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
     expect(h.streams.findLast((s) => s.key === "t1")).toMatchObject({ take: true, run: true });
-    expect(h.streams.findLast((s) => s.key === "t2")).toMatchObject({ take: false, run: true });
+    // the other is a row: no picture, no stream
+    expect(h.streams.some((s) => s.key === "t2")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Live view of Expense report in Chromium" }));
     expect(fullWindowTarget()).toEqual({ host: "box", threadId: "t1", name: "Live view of Expense report in Chromium", from: { x: 0, y: 0, width: 0, height: 0 } });
     closeFullWindow();
@@ -293,6 +340,51 @@ describe("the Computers page", () => {
     closeFullWindow();
   });
 
+  /** scripts/perf/budgets.ts P06: the streams the view holds at rest, and what a pick costs. */
+  it("holds one stream with five computers listed, none with nothing picked, and one after three quick picks", () => {
+    const names: Record<string, string> = { env_pro: "MacBook Pro 16", env_mini: "Mac mini", env_gaming: "Gaming PC", env_studio: "Studio", env_air: "MacBook Air" };
+    h.machines = Object.keys(names);
+    h.hosts = h.machines.map((id) => hostState({ id, name: names[id]! }));
+    h.tiles = h.machines.map((id) => screenTile(id, names[id]!, screensStore.getState()));
+    const view = render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
+    expect(screen.getAllByRole("button", { name: /^(MacBook|Mac mini|Gaming|Studio)/ })).toHaveLength(5);
+    expect(h.acquires).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Mac mini" }));
+    expect([...h.open]).toEqual([["screen:env_mini", 1]]);
+    fireEvent.click(screen.getByRole("button", { name: "Gaming PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Studio" }));
+    fireEvent.click(screen.getByRole("button", { name: "MacBook Air" }));
+    expect([...h.open]).toEqual([["screen:env_air", 1]]);
+    expect(h.acquires).toEqual(["screen:env_mini", "screen:env_gaming", "screen:env_studio", "screen:env_air"]);
+    // Stop watching: the pick is cleared, the stage asks for one, and nothing streams
+    fireEvent.click(screen.getByRole("button", { name: "Stop watching" }));
+    expect(screensStore.getState().pick).toBeNull();
+    expect(screen.getByText(PICK_A_COMPUTER)).not.toBeNull();
+    expect(h.open.size).toBe(0);
+    // leaving the view releases what it held
+    fireEvent.click(screen.getByRole("button", { name: "Mac mini" }));
+    view.unmount();
+    expect(h.open.size).toBe(0);
+  });
+
+  it("lists his computers in his order with each one's word, the VM where its box stands, then what is driven under its label", () => {
+    h.machines = ["env_pro", "env_gaming"];
+    h.hosts = [hostState({ id: "env_pro", name: "MacBook Pro 16" }), hostState({ id: "box", name: "The box", platform: "linux" }), hostState({ id: "env_gaming", name: "Gaming PC", link: { transport: "offline" } })];
+    const row = tile().entry.row;
+    const asking = tile({ id: "box\nt6", title: "Trailer review round 3", computer: "browser:t6", pane: "t6", entry: { ...tile().entry, row: { ...row, threadId: "t6", lastCallAt: 2, asking: { line: "Allow Frame.io to be used?" } } } });
+    h.tiles = [tile(), asking, screenTile("env_pro", "MacBook Pro 16", screensStore.getState()), screenTile("env_gaming", "Gaming PC", screensStore.getState())];
+    render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
+    const lists = [screen.getByRole("list", { name: "Computers" }), screen.getByRole("list", { name: "Being driven" })];
+    expect(screen.getAllByRole("list")).toEqual(lists);
+    // the box's own screen is not listed: its VM is, where the box stands; a VM with no state yet is absent
+    expect(within(lists[0]!).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["MacBook Pro 16", "Gaming PC, Offline"]);
+    // the card's thread has the stage: its row wears it, with the amber mark and no word
+    const staged = within(lists[1]!).getByRole("button", { name: "Trailer review round 3" });
+    expect(staged.getAttribute("aria-current")).toBe("true");
+    expect(staged.querySelector('[data-slot="status-mark"]')!.getAttribute("data-state")).toBe("waiting");
+    expect(within(lists[1]!).getAllByRole("button").map((b) => b.textContent)).toEqual(["Trailer review round 3", "File the March expense report"]);
+    expect(screen.getByText("Being driven").className).toContain("text-muted-foreground");
+  });
   it("says a picture stopped on a plate with Retry as its press, as every face of the stage, and keeps the bar's controls", () => {
     h.tiles = [tile()];
     h.ended = "error";
@@ -310,9 +402,11 @@ describe("the Computers page", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
-  it("shows a whole screen he asked for as a screen, and a locked one as one Locked plate, asking no stream", () => {
+  it("shows a whole screen he picked as a screen, and a locked one as one Locked plate, asking no stream", () => {
     pickScreen("env_mini");
-    h.tiles = screenTiles(screensStore.getState(), () => "Mac mini");
+    h.machines = ["env_mini"];
+    h.hosts = [hostState({ id: "env_mini", name: "Mac mini" })];
+    h.tiles = [screenTile("env_mini", "Mac mini", screensStore.getState())];
     render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
     expect(h.streams.at(-1)).toMatchObject({ run: true });
     expect(document.querySelector('[data-slot="computer-plate"]')).toBeNull();
@@ -325,21 +419,19 @@ describe("the Computers page", () => {
     expect(h.streams.every((s) => !s.run)).toBe(true);
     expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
     lock.locked = false;
-    resetScreens();
   });
-
   it("says why a whole screen the computer would not show has no picture, with no Retry", () => {
     pickScreen("env_mini");
-    h.tiles = screenTiles(screensStore.getState(), () => "Mac mini");
+    h.machines = ["env_mini"];
+    h.hosts = [hostState({ id: "env_mini", name: "Mac mini" })];
+    h.tiles = [screenTile("env_mini", "Mac mini", screensStore.getState())];
     h.refused = "permission";
     render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
     const plate = document.querySelector<HTMLElement>('[data-slot="computer-plate"]')!;
     expect(plate.textContent).toContain("Screen Recording is off on Mac mini");
     expect(plate.textContent).toContain("Turn it on for Docket in System Settings there");
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-    resetScreens();
   });
-
   it("draws one muted line in place of a picture this desktop may not draw, naming the machine", () => {
     h.tiles = [tile({ shownOn: "Studio", where: "Studio", browser: false })];
     render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
@@ -349,20 +441,20 @@ describe("the Computers page", () => {
     expect(h.streams).toEqual([]);
   });
 
-  it("is a region named Computers; its title press closes the page and goes to the thread; the browser /ui draws no picture", () => {
+  it("is a region named Computers; its title press closes the page and goes to the thread; the browser /ui draws the list and no picture", () => {
     h.tiles = [tile()];
     const closed = vi.fn();
     const opened = vi.fn();
     const view = render(<ComputersView onClose={closed} onToggleSidebar={() => undefined} onOpenSession={opened} />);
     expect(screen.getByRole("region", { name: "Computers" })).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "File the March expense report" }));
+    fireEvent.click(within(bar()).getByRole("button", { name: "File the March expense report" }));
     expect(closed).toHaveBeenCalledTimes(1);
     expect(opened).toHaveBeenCalledWith("t1", "box");
     view.unmount();
     h.desktop = false;
     h.streams.length = 0;
     render(<ComputersView onClose={closed} onToggleSidebar={() => undefined} onOpenSession={opened} />);
-    expect(screen.getByRole("article")).not.toBeNull();
+    expect(screen.getByRole("navigation", { name: "Screens" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: /^Live view/ })).toBeNull();
     expect(h.streams).toEqual([]);
   });
@@ -374,14 +466,16 @@ describe("the Windows VM in every state", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
     vi.spyOn(registry, "link").mockReturnValue({ request: () => new Promise(() => undefined) } as never);
-    const page = (tiles: ComputerTile[]) => <ComputersPage tiles={tiles} onOpenSession={() => undefined} />;
+    const page = (tiles: ComputerTile[]) => <ComputersPage tiles={tiles} remembered={VM} onOpenSession={() => undefined} />;
     const view = render(page([]));
     view.rerender(page(restingVmTiles({ box: { state: "asleep", cannot: null, error: null } }, [], () => "The box")));
     await act(async () => {});
-    // 16px in on every side, in the VM's 16:10: 1168 wide, never 0
-    expect(document.querySelector<HTMLElement>('[data-stage] [data-slot="computer-picture-room"]')!.style.width).toBe("1168px");
+    // 16px in on every side, less the list's 210 and its 16px gap, in the VM's 16:10: 942 wide, never 0
+    expect(document.querySelector<HTMLElement>('[data-stage] [data-slot="computer-picture-room"]')!.style.width).toBe("942px");
   });
 
+  // the VM comes to the stage as the page opens as his remembered pick
+  beforeEach(() => resetScreens({ pick: VM }));
   const view = (): React.ReactElement => <ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />;
   const state = (s: string, cannot: string | null = null) => ({ state: s, step: null, error: null, cannot, sleepAfter: "30m", since: 1 });
   function host(answer: () => unknown) {
@@ -475,7 +569,7 @@ describe("the Windows VM in every state", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("in the strip waits for his press: asleep, no wake asked", async () => {
+  it("off the stage waits: asleep, no wake asked", async () => {
     const calls: string[] = [];
     render(<RestingVmPicture host="box" vm={{ state: "asleep", cannot: null, error: null }} place={{ stage: false }} wake={async () => void calls.push("wake")} />);
     await act(async () => {});
@@ -559,24 +653,23 @@ describe("driving from the page", () => {
     expect(document.activeElement).toBe(screen.getByRole("application"));
   });
 
-  it("hands the computer back by itself when the last place of his that shows it goes, and not when he handed back", async () => {
+  it("hands the computer back by itself when the stage that shows it goes, and not when he handed back", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const calls: { method: string; params: unknown }[] = [];
     vi.spyOn(registry, "link").mockReturnValue({ request: async (method: string, params: unknown) => void calls.push({ method, params }) } as never);
-    const view = render(<Tile tile={vmTile()} />);
+    const view = render(<Stage tile={vmTile()} />);
     view.unmount();
     await act(async () => void vi.advanceTimersByTime(1500));
     expect(calls).toEqual([{ method: "computer.drive", params: { computer: "vm:windows", driver: "agent" } }]);
-    // handed back with its own button (the row says so): nothing more is sent when the tile goes
+    // handed back with its own button (the row says so): nothing more is sent when the stage goes
     calls.length = 0;
-    const again = render(<Tile tile={vmTile()} />);
-    again.rerender(<Tile tile={vmTile({ driving: false })} />);
+    const again = render(<Stage tile={vmTile()} />);
+    again.rerender(<Stage tile={vmTile({ driving: false })} />);
     again.unmount();
     await act(async () => void vi.advanceTimersByTime(3000));
     expect(calls).toEqual([]);
     vi.useRealTimers();
   });
-
   it("keeps a stray Escape from closing the page while he drives: it is the computer's key then", () => {
     const closed = vi.fn();
     h.tiles = [vmTile()];
@@ -591,11 +684,12 @@ describe("driving from the page", () => {
 
   it("fills the stage with the VM's screen in its shape, and holds a window's picture to twice its pixels, drawn crisp", () => {
     const room = (): HTMLElement => document.querySelector<HTMLElement>('[data-slot="computer-picture-room"]')!;
-    const view = render(<ComputersPage tiles={[vmTile({ driving: false })]} onOpenSession={() => undefined} size={{ width: 3200, height: 1800 }} />);
+    const view = render(<ComputersPage tiles={[vmTile({ driving: false })]} remembered={VM} onOpenSession={() => undefined} size={{ width: 3200, height: 1800 }} />);
     // the room is 3168 by 1768, all of the page 16px in: the screen takes its full height
     expect(room().style.width).toBe("2828px");
     expect(room().className).not.toContain("pixelated");
-    view.rerender(<ComputersPage tiles={[tile()]} onOpenSession={() => undefined} size={{ width: 3200, height: 1800 }} />);
+    view.unmount();
+    render(<ComputersPage tiles={[tile()]} onOpenSession={() => undefined} size={{ width: 3200, height: 1800 }} />);
     expect(room().style.width).toBe("2560px");
     expect(room().className).toContain("[image-rendering:pixelated]");
     expect(screen.getByRole("button", { name: "Full screen" })).not.toBeNull();
@@ -609,7 +703,7 @@ describe("driving from the page", () => {
       vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", {}]]) as never);
       vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([{ id: "box", name: "The box", routes: [], credentialRef: null }] as never);
       const status = vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "reconnecting" } as never);
-      const tree = () => <ComputersPage tiles={[vmTile({ driving: false })]} vms={{ box: { state: "awake", cannot: null, error: null } }} onOpenSession={() => undefined} size={{ width: 1200, height: 800 }} />;
+      const tree = () => <ComputersPage tiles={[vmTile({ driving: false })]} remembered={VM} vms={{ box: { state: "awake", cannot: null, error: null } }} onOpenSession={() => undefined} size={{ width: 1200, height: 800 }} />;
       const shown = render(tree());
       // a blip inside the 1.5 s grace: the picture and its stream stay, every press live
       expect(document.querySelector('[data-face="plate"]')).toBeNull();
@@ -621,8 +715,8 @@ describe("driving from the page", () => {
       expect(screen.getByRole("status").textContent).toMatch(/^Reconnecting to /);
       // past it, the bar's presses stay in place, held, the link's words their tip
       for (const name of ["Take over", "Windows VM"]) {
-        expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
-        expect(screen.getByRole("button", { name }).closest("[data-held]")).not.toBeNull();
+        expect(within(bar()).getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
+        expect(within(bar()).getByRole("button", { name }).closest("[data-held]")).not.toBeNull();
       }
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
       expect(h.streams.at(-1)!.run).toBe(false);
@@ -631,7 +725,7 @@ describe("driving from the page", () => {
       status.mockReturnValue({ transport: "open" } as never);
       shown.rerender(tree());
       expect(screen.getByRole("button", { name: "Take over" }).hasAttribute("disabled")).toBe(false);
-      expect(screen.getByRole("button", { name: "Windows VM" }).hasAttribute("disabled")).toBe(false);
+      expect(within(bar()).getByRole("button", { name: "Windows VM" }).hasAttribute("disabled")).toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -648,7 +742,7 @@ describe("driving from the page", () => {
     const retried = vi.spyOn(registry, "retry").mockImplementation(() => undefined);
     vi.useFakeTimers();
     try {
-      render(<ComputersPage tiles={[vmTile({ driving: false })]} onOpenSession={() => undefined} size={{ width: 1200, height: 800 }} />);
+      render(<ComputersPage tiles={[vmTile({ driving: false })]} remembered={VM} onOpenSession={() => undefined} size={{ width: 1200, height: 800 }} />);
       await act(async () => {
         vi.advanceTimersByTime(1600);
       });

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject }
 import { Bone } from "@renderer/components/bones";
 import { cn } from "@renderer/lib/cn";
 import { Minimize2, PictureInPicture } from "../../../chrome/icons";
-import { driveName, handBack, tileScreen, useComputer, type ComputerTile } from "../../../lib/computers";
+import { driveName, handBack, tileScreen, type ComputerTile } from "../../../lib/computers";
+import { useComputer } from "../../../lib/computerTiles";
 import { useDriveHold } from "../../../lib/driveHold";
 import { DUR } from "../../../lib/ease";
 import { closeFullWindow, useFullWindow, type ScreenRect } from "../../../lib/fullWindow";

@@ -1,7 +1,7 @@
 /**
- * Where the Computers page puts its computers (docs/DESIGN.md "Computers"):
- * one has the stage, the others sit in a strip beside it, or under it when
- * the page is narrow. Pure, so the page and its test read the same numbers.
+ * Where Screens puts its stage and its list (docs/DESIGN.md "Computers"):
+ * one computer has the stage, the list sits beside it on the right, or under
+ * it when the page is narrow (the strip's old names, its widths unchanged). Pure, so the page and its test read the same numbers.
  * Sizes are CSS pixels.
  */
 

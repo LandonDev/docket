@@ -2,7 +2,8 @@ import { hostWords, nameInLine, takesWork, type HostState } from "@shared/hostSt
 
 /**
  * The Computers place (docs/DESIGN.md "Computers"): one home for his machines, its views chosen at the header's start.
- * Overview is every computer, its state and its load; Screens is every computer being driven now, live; Sync is every
+ * Overview is every computer, its state and its load; Screens is a list of every computer he may watch and every thing
+ * an agent drives, beside one stage that shows the one he picked, live; Sync is every
  * computer by kind of state (surfaces/computers/SyncView.tsx); Updates is every computer by Docket and agent app version
  * (surfaces/computers/UpdatesView.tsx).
  */

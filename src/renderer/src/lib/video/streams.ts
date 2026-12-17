@@ -71,6 +71,13 @@ export interface StreamHandle {
 /** A stream nobody shows is kept this long, for the place that is about to show it. */
 export const LINGER_MS = 1500;
 
+/**
+ * How long a stream nobody shows is kept: a whole screen's not past the task that released it (its place asks again in
+ * the next microtask when only its size or drive changed), so three quick picks in Screens never hold three captures
+ * and three signs (scripts/perf/budgets.ts P06); any other `LINGER_MS`.
+ */
+export const lingerOf = (key: string): number => (screenEnvOf(key) ? 0 : LINGER_MS);
+
 export interface StreamLink {
   readonly transport: { url: string } | null;
   request<T>(method: string, params?: unknown): Promise<T>;
@@ -259,7 +266,7 @@ export class VideoStreams {
         if (mine.size.places.delete(token)) this.sizeRoom(mine);
         if (mine.wants.size && this.entries.get(id) === mine) this.shrunk(mine);
         if (mine.wants.size || this.entries.get(id) !== mine) return;
-        mine.linger = setTimeout(() => this.drop(mine), LINGER_MS);
+        mine.linger = setTimeout(() => this.drop(mine), lingerOf(mine.key));
       },
     };
   }

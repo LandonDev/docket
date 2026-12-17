@@ -3,12 +3,13 @@
 // and the dom test that keeps them honest. The pictures are the recorded app
 // fixtures (src/main/server/computer/fixtures/apps): scratch content only.
 import type { ReactNode } from "react";
-import type { ComputerTile } from "../lib/computers";
+import { screenRows, tileKey, type ComputerTile, type ScreenGroup } from "../lib/computers";
+import { screenTile } from "../lib/screens";
 import { stoppedPlate, type ComputersPageProps, type Place } from "./ComputersView";
 import { drawnPixelated, fitStage, type PictureKind } from "../lib/stageLayout";
 import { VM_STILL, tile } from "./threads/computer/FullWindow.fixtures";
 import { PIXELATED, Viewport, ViewportLine, pictureClass, type PlateProps } from "./threads/computer/Viewport";
-import type { VmState } from "../lib/winvmWake";
+import { restingVmTiles, type VmState } from "../lib/winvmWake";
 
 const still = (app: string, state: string): string => new URL(`../../../main/server/computer/fixtures/apps/${app}/${state}/window.jpg`, import.meta.url).href;
 const noop = (): void => {};
@@ -41,7 +42,7 @@ const coming = sized(<Viewport fill face={{ kind: "skeleton" }} label="Live view
 const browser = tile({ entry: { ...tile().entry, row: { ...tile().entry.row, lastCallAt: 30 } } });
 const mac = tile({ id: "local\nt2", title: "Tidy the Downloads folder", doing: "Reading Finder", where: "Landon's MacBook", browser: false, pane: "t2", computer: "window:t2" });
 const driven = tile({ id: "box\nt3", title: "Renew the parking permit", doing: null, driving: true, pane: "t3", computer: "browser:t3" });
-const studio = tile({ id: "box\nt4", title: "Export the March invoices from the accounting app", doing: "Clicking Export in Numbers", where: "Studio", browser: false, shownOn: "Studio", pane: "t4", computer: "window:t4" });
+const studioDriven = tile({ id: "box\nt4", title: "Export the March invoices from the accounting app", doing: "Clicking Export in Numbers", where: "Studio", browser: false, shownOn: "Studio", pane: "t4", computer: "window:t4" });
 const asking = tile({
   id: "local\nt6",
   title: "Trailer review round 3",
@@ -64,14 +65,36 @@ const vm = tile({
 });
 const stopped = tile({ id: "box\nt5", title: "Book the arena for Saturday", doing: "Filling in the booking form", pane: "t5", computer: "browser:t5" });
 
+// Screens' list: five computers he may watch (his order, the Windows VM where the box stands), then what agents drive.
+const sharp = { sharp: {}, driving: {} };
+const pro = screenTile("env_pro", "MacBook Pro 16", sharp);
+const mini = screenTile("env_mini", "Mac mini", sharp);
+const gaming = screenTile("env_gaming", "Gaming PC", sharp);
+const studio = screenTile("env_studio", "Studio", sharp);
+const restingVm = restingVmTiles({ box: { state: "asleep", cannot: null, error: null, since: 1 } }, [], () => "the box")[0]!;
+/** The computers in his order; the box is listed for where its VM stands, its own screen is not. */
+const MACHINES = [
+  { id: "env_pro", name: "MacBook Pro 16", screen: true },
+  { id: "env_mini", name: "Mac mini", screen: true },
+  { id: "env_gaming", name: "Gaming PC", screen: true },
+  { id: "box", name: "The box", screen: false },
+  { id: "env_studio", name: "Studio", screen: true },
+];
+/** Each computer's one word, as `hostWords` says it: the Gaming PC asleep, Studio offline. */
+const WORDS: Record<string, string> = { env_gaming: "Asleep", env_studio: "Offline" };
+const listed = (sessions: readonly ComputerTile[], vms: Record<string, VmState> = { box: restingVm.vm! }): ScreenGroup[] =>
+  screenRows(MACHINES, {}, vms, sessions).map((g) => ({ ...g, rows: g.rows.map((r) => (r.kind === "screen" && WORDS[r.host] ? { ...r, word: WORDS[r.host]! } : r)) }));
+const computers = [pro, mini, gaming, studio, restingVm];
+
 const pictures = new Map<string, (place: Place) => ReactNode>([
   [stopped.id, ended()],
   [browser.id, shot("page", "Live view of Expense report in Chromium")],
   [mac.id, shot("doc", "Live view of Untitled in TextEdit")],
   [driven.id, shot("page", "Live view of Parking in Chromium")],
   [asking.id, shot("doc", "Live view of Review in Frame.io")],
-  [studio.id, elsewhere("Studio")],
+  [studioDriven.id, elsewhere("Studio")],
   [vm.id, shot("vm", "Live view of Windows VM", "screen")],
+  [mini.id, shot("vm", "Live view of Mac mini", "screen")],
 ]);
 const pictureOf = (t: ComputerTile, place: Place): ReactNode => (pictures.get(t.id) ?? coming)(place);
 
@@ -83,19 +106,18 @@ export interface ComputersFixture {
   props: ComputersPageProps;
 }
 
+const page = (sessions: ComputerTile[], more: Partial<ComputersPageProps> = {}): ComputersPageProps => ({ tiles: [...computers, ...sessions], groups: listed(sessions), onOpenSession: noop, pictureOf, remembered: null, ...more });
+
 const fixtures: ComputersFixture[] = [
-  { name: "One computer has the page (1440×900)", width: 1200, height: 860, props: { tiles: [browser], onOpenSession: noop, pictureOf } },
-  { name: "Three: the stage and a strip beside it (1440×900)", width: 1200, height: 860, props: { tiles: [browser, mac, studio], onOpenSession: noop, pictureOf } },
-  { name: "Three in a smaller window (900×700)", width: 660, height: 660, props: { tiles: [browser, mac, studio], onOpenSession: noop, pictureOf } },
-  { name: "A Mac's window on the stage: its own shape, Stop alone", width: 1200, height: 860, props: { tiles: [{ ...mac, entry: { ...mac.entry, row: { ...mac.entry.row, lastCallAt: 40 } } }, browser], onOpenSession: noop, pictureOf } },
-  { name: "He drives the page on the stage", width: 1200, height: 860, props: { tiles: [driven, mac], onOpenSession: noop, pictureOf } },
-  { name: "He drives the Windows VM: its keys beside Hand back", width: 660, height: 520, props: { tiles: [vm], onOpenSession: noop, pictureOf } },
-  { name: "One waits on him: it has the stage, its question in its caption", width: 1200, height: 860, props: { tiles: [browser, asking], onOpenSession: noop, pictureOf } },
-  { name: "A narrow page: the strip under the stage", width: 520, height: 760, props: { tiles: [browser, mac, asking], onOpenSession: noop, pictureOf } },
-  { name: "A pane 352 wide: the stage over a strip of one", width: 352, height: 640, props: { tiles: [browser, mac], onOpenSession: noop, pictureOf } },
-  { name: "A picture that stopped, and can be tried again", width: 660, height: 500, props: { tiles: [stopped], onOpenSession: noop, pictureOf } },
-  { name: "A first frame on its way", width: 660, height: 500, props: { tiles: [tile({ id: "box\nt9", computer: "browser:t9" })], onOpenSession: noop, pictureOf } },
-  { name: "Nothing is being driven", width: 820, height: 400, props: { tiles: [], onOpenSession: noop, pictureOf } },
+  { name: "Five computers, Mac mini on the stage, two things driven", width: 760, height: 520, props: page([browser, mac], { remembered: mini.id }) },
+  { name: "Nothing picked: the stage asks for a pick", width: 760, height: 440, props: page([]) },
+  { name: "A card waits: its thread has the stage as the page opens", width: 760, height: 520, props: page([browser, asking]) },
+  { name: "Before the box answers: the list's rows and the stage in bones", width: 760, height: 440, props: { tiles: [], onOpenSession: noop, pictureOf, state: { kind: "reading" }, remembered: null } },
+  { name: "A narrow page: the list under the stage", width: 520, height: 760, props: page([browser], { remembered: mini.id }) },
+  { name: "A smaller window (900×700): the thing driven last on the stage", width: 660, height: 660, props: page([browser, mac, studioDriven]) },
+  { name: "He drives the page on the stage", width: 760, height: 520, props: page([driven, mac]) },
+  { name: "A picture that stopped, and can be tried again", width: 660, height: 500, props: page([stopped]) },
+  { name: "Nothing is being driven and no computer to watch", width: 820, height: 400, props: { tiles: [], onOpenSession: noop, pictureOf, remembered: null } },
 ];
 
 export default fixtures;
@@ -114,7 +136,7 @@ const idleVm = tile({ ...vm, driving: false, idle: true, entry: { ...vm.entry, r
 const threadVm = tile({ ...vm, title: "Travel budget for nationals", doing: "Typing in Excel", driving: false, idle: false, entry: { ...vm.entry, row: { ...vm.entry.row, threadId: "t7", driver: undefined } } });
 const resting = (state: VmState): ComputerTile => tile({ ...idleVm, vm: state });
 const vmShot = shot("vm", "Live view of Windows VM", "screen");
-const one = (t: ComputerTile, picture: (place: Place) => ReactNode, more: Partial<ComputersPageProps> = {}): ComputersPageProps => ({ tiles: [t], onOpenSession: noop, pictureOf: (_t, place) => picture(place), vms: { box: t.vm ?? vmAt("awake") }, ...more });
+const one = (t: ComputerTile, picture: (place: Place) => ReactNode, more: Partial<ComputersPageProps> = {}): ComputersPageProps => ({ tiles: [t], remembered: tileKey(t, [t]), onOpenSession: noop, pictureOf: (_t, place) => picture(place), vms: { box: t.vm ?? vmAt("awake") }, ...more });
 
 /** One bar in every state (the prototypes' states.html and more.html). */
 export const barStates: { name: string; props: ComputersPageProps }[] = [

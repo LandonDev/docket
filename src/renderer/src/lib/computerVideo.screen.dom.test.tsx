@@ -42,7 +42,7 @@ vi.mock("./computerPreview", async (original) => {
 
 import { useComputerPreview } from "./computerPreview";
 import { registry } from "./connection/registry";
-import { resetScreens, screenRowKey, screenTiles, screensStore } from "./screens";
+import { resetScreens, screenRowKey, screenTile, screensStore } from "./screens";
 import { useLiveStream } from "../surfaces/threads/computer/Viewport";
 
 // the window's streams outlive a test by their linger: each test watches a computer of its own
@@ -67,7 +67,7 @@ afterEach(() => {
 });
 
 function renderTile() {
-  const tile = screenTiles(screensStore.getState(), () => "Mac mini")[0]!;
+  const tile = screenTile(ENV, "Mac mini", screensStore.getState());
   const measure = { current: Object.assign(document.createElement("div"), {}) };
   Object.defineProperty(measure.current, "clientWidth", { value: 3000 });
   const box = { current: document.createElement("div") };

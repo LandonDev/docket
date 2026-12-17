@@ -1505,7 +1505,7 @@ place, opened by a key many times a day: no motion on open or close.
   its menu (`surfaces/computers/ComputerMenu.tsx`, the rail's retired Hosts
   row's submenu): Switch to <name> (not for the computer on screen), Show
   screen (another Mac or PC of his this window may watch, never a given or
-  managed one: its whole screen joins Screens and opens it), Add workspace here…, Mark all read and the fleet switches over its threads,
+  managed one: it picks that computer in Screens and opens it), Add workspace here…, Mark all read and the fleet switches over its threads,
   then with two or more computers "Every computer", a submenu of the same
   switches over all of them, and last Settings, the page its name opens. A key that may only read gets Switch to and Settings;
   a computer away past its link's grace holds its own rows, its state their
@@ -1580,16 +1580,16 @@ place, opened by a key many times a day: no motion on open or close.
   installs" with a `ChoiceToggle`, When idle or Now; its primary, Update.
   Under 48rem a row stacks as Sync's does. Bones from a sample until the
   box answers; a failed read is one line with Retry. No motion.
-- **Screens** is the page every computer being driven now has always had
-  (`surfaces/ComputersView.tsx`, `lib/computers.ts`): the stage and the
-  strip, below. Its 40px header is the bar of the computer on the stage;
-  the place's name stays as its heading for a screen reader, and shows,
-  with the `Desktop` glyph, only when nothing is driven. A Mac's whole
-  screen he asked for from Overview is a tile here too, until he closes it
-  (`lib/screens.ts`): its title is the Mac's name, its line "Whole screen",
-  no thread behind it. To keep one
-  computer in view while he works he pops it out: the one thing in the app
-  that floats, because he asked for it.
+- **Screens** is one list of computers beside one stage
+  (`surfaces/ComputersView.tsx`, `surfaces/computers/ScreenList.tsx`,
+  `lib/computers.ts` `screenRows`): a press on a row puts that computer on
+  the stage. Its 40px header is the bar of the computer on the stage; the
+  place's name stays as its heading for a screen reader, and shows, with the
+  `Desktop` glyph, only when nothing is on the stage. A Mac's or a PC's whole
+  screen has no thread behind it: its title is the computer's name, its
+  line "Whole screen". Only the staged computer streams; a row opens nothing
+  (P06). To keep one computer in view while he works he pops it out: the one
+  thing in the app that floats, because he asked for it.
 - **The bar** (`ComputerBar`, surfaces/threads/computer/ComputerBar.tsx)
   is one 40px row that says whose computer it is and holds every press it
   has. One grammar in three places: docked as the page's header, afloat in
@@ -1644,8 +1644,10 @@ place, opened by a key many times a day: no motion on open or close.
   - **A whole screen's presses**: Sharper (a `Toggle`, 2,560 pixels in
     place of 1,920; it gives way under 640px), Take over (none while the Mac
     is locked; the Mac may refuse while he is using it, its words the
-    toast's), and Close, a quiet icon button, in Stop's place: nothing runs
-    on it to stop.
+    toast's), and Stop watching, a quiet icon button with an ✕, in Stop's
+    place: nothing runs on it to stop. It clears his pick, so the stage says
+    "Pick a computer" and the stream closes. The pop-out and full screen
+    have their own way out and no Stop watching.
   - **The views**, 8px on: Pop out and Full screen, quiet icon buttons
     with tips.
   Under 640px of its own width the delay and Pop out give way, whole;
@@ -1680,21 +1682,34 @@ place, opened by a key many times a day: no motion on open or close.
   arrow shows before the first shape and for shapes over 128 CSS pixels.
   A fully clear shape hides the cursor. A watcher sees the ring on a
   thread's click and no hardware pointer while he drives.
-- **The strip.** Every other computer is a live tile beside the stage, 176
-  to 240px wide, 16px from it and 16px apart: its picture, its thread's
-  title (13px medium; the amber waiting mark before it while a card waits
-  on him) and one 12px muted line. The strip goes under the stage, two
-  across, when the page is narrower than 640px. The page never scrolls
-  sideways. A strip tile has no buttons: the whole tile is one press, and
-  it puts that computer on the stage. A strip tile never takes the box's
-  one display: it plays video where a stream is free and the 4 fps picture
-  where it is not.
-- **Which one has the stage.** His press, until that computer leaves. With
-  no pick, the one that has it keeps it; when the page opens with none, the
-  one a card waits on, else the one that acted last. Nothing moves to the
-  stage by itself while he watches. The swap is at once, with no motion:
-  every tile is one element in one grid, and only its place changes, so no
-  picture is made again and no stream is opened again.
+- **The list** sits beside the stage on the right, 176 to 240px wide and
+  16px from it, so the picture's left edge stays under the bar's title; it
+  scrolls in its own column. Under 640px of page it goes under the stage,
+  one column. The page never scrolls sideways. It has no pictures: a row is
+  one `ItemButton` on one 32px line, the computer's glyph (the bar's: a
+  laptop for a Mac, the desktop for a PC and the Windows VM's screen, the
+  box's page), its name in 13px medium, cut with a tip, and at the row's end
+  one muted 12px word only when it is not simply up ("In use", "Locked",
+  "Asleep", "Offline", "Reconnecting…", "Signed out"; the VM's "Asleep",
+  "Waking", "Not set up"). First the computers he may watch (his Macs and
+  PCs, never this window's own, never a given or managed one:
+  `screenMachines`) in his order, the Windows VM, always named so, where its
+  box stands; they never move. Then 16px, "Being driven" in muted 12px, and
+  each thing an agent drives, the one that acted last first, the amber
+  waiting mark before its title while a card waits and no end word. The
+  label and group are absent with nothing driven. The staged row wears the
+  selected fill (`muted`) and `aria-current`, and says no word: the stage
+  says it. A press steps the fill at once and nothing scales. Each row is a
+  button in Tab order, Enter or Space picks; the arrow keys do not pick, or
+  a keypress would open a stream.
+- **Which one has the stage.** His press this visit; else the one kept from
+  before; else, as the view opens, the one a card waits on, then his
+  remembered pick while it is still listed (`docket.computers.stage`, per
+  window), then the thing that acted last; else none, and the stage is one
+  `Empty`, "Pick a computer", no line. Nothing moves to the stage by itself
+  while he watches: a stage whose row went asks for a pick. A pick is at
+  once, with no motion; the computer he left stops streaming (a whole
+  screen at once), and a drive held on it is handed back.
 - **The picture** is the Computer section's viewport with no cap of its
   own (`fill`): its place sizes it. Every face it has takes one size: the
   stream's frame, else the last frame that window saw of that computer,
@@ -1702,7 +1717,8 @@ place, opened by a key many times a day: no motion on open or close.
   one gives way to another. A skeleton until the first frame; a click on
   the stage's picture opens full screen. A session this desktop may not
   draw is one muted line in the box's place, naming the machine: "Shown on
-  Studio only". The browser /ui lists the tiles with no picture at all.
+  Studio only". The browser /ui draws the list and the stage's bar, with no
+  picture at all.
 - **The faces.** Each state has one: a plate of words, centred (13px
   medium, a 12px muted line under it, a spinner where it waits, one press
   where it has one), over the last picture washed back (`Plate`,
@@ -1739,14 +1755,15 @@ place, opened by a key many times a day: no motion on open or close.
   as it sleeps and wakes. On the stage a VM asleep or going to sleep wakes
   by itself, unless his own Sleep put it there: then it waits for Wake in
   the bar. A key that may not wake it asks no wake and sees it asleep; past
-  the link's grace no wake is asked, and a failed wake's Retry is held. In the strip it waits for his press, which puts it on the
-  stage. Take over on a VM that is not awake wakes it and then takes over:
+  the link's grace no wake is asked, and a failed wake's Retry is held. Off the stage it waits for his press on its row. Take over on a VM that is not awake wakes it and then takes over:
   one press. It has no Pop out or Full screen until it has a picture.
-- **Nothing driven** is the one `EmptyState`: "Nothing is being driven",
-  "A browser or an app an agent is using shows here, live." No action.
-  While a connected computer has not answered, the page is a bone in the
-  stage's shape (16 by 10, at most 960px wide) instead; a computer's failed
-  read counts as its answer, so the wait ends. With every computer away it
+- **Nothing in the list** (one Mac, no box, nothing driven; or `/ui` with
+  nothing driven) is the one `EmptyState`: "Nothing is being driven",
+  "A browser or an app an agent is using shows here, live." No action, and
+  no list. While a connected computer has not answered, the page is bones
+  from a sample instead: three rows in the list's place and one bone in the
+  stage's shape (16 by 10, at most 960px wide); a computer's failed read
+  counts as its answer, so the wait ends. With every computer away it
   is "Not connected to the box" (each named mid-line, "the box and
   Studio") with no line; with some away, the idle line names them in the
   description's place ("Not connected to Studio.").

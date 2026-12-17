@@ -180,6 +180,27 @@ export default journey({
       ), 'Away for Work')
       await expectRead(page, 'box away.get work', async () => (await read()).work, true)
     }),
+    step('Screens opens on its list and asks for no picture', async ({ pair }) => {
+      const { page } = pair
+      // every ask for a picture: a video.open on the app's link, or a /video/ socket the page opens
+      const asked: string[] = []
+      page.tap((method, params) => {
+        const { url, response } = params as { url?: string; response?: { payloadData?: string } }
+        if (method === 'Network.webSocketCreated' && url?.includes('/video/')) asked.push(url)
+        if (method === 'Network.webSocketFrameSent' && response?.payloadData?.includes('"video.open"')) asked.push('video.open')
+      })
+      await page.dismissPopups()
+      await page.key((process.platform === 'darwin' ? 'Meta' : 'Control') + '+Shift+l')
+      await page.until('Screens to draw its list, or say nothing is there', WAIT, () => page.eval(
+        `!!document.querySelector('[data-computers] [data-slot="screen-list"]') || /Nothing is being driven/.test(document.querySelector('[data-computers]')?.textContent ?? '')`
+      ))
+      // a fresh profile has no remembered pick and nothing is driven: the stage asks for one
+      const listed = await page.eval<boolean>(`!!document.querySelector('[data-computers] [data-slot="screen-list"]')`)
+      if (listed) assert.ok(await page.eval<boolean>(`!!document.querySelector('[data-computers] [data-slot="stage-empty"]')`), 'the stage did not say Pick a computer')
+      await new Promise((resolve) => setTimeout(resolve, 3000))
+      assert.deepEqual(asked, [], 'Screens asked for a picture with nothing picked')
+      await page.key('Escape')
+    }),
     step('end: The Work confirmation turns off only the desktop', async ({ pair }) => {
       const { page, box, win } = pair
       const read = () => Promise.all([workOn(pair, win), workOn(pair, box)])

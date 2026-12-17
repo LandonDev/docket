@@ -154,7 +154,8 @@ export const BUDGETS: Budget[] = [
   { id: 'P02', what: 'Watching it move', budget: '100 fps and more, capture to relay p95 15 ms: holds', rows: [], off: 'scripts/e2e-box-video.ts and scripts/e2e-video-viewer.ts.' },
   { id: 'P03', what: 'He hides the window or leaves the page', budget: 'stream closed in 1.5 s, engine gone in 61 s, every viewer', rows: [], off: 'scripts/e2e-box-video.ts, and the hidden-document tests of each viewer.' },
   { id: 'P04', what: 'The box browser left alone', budget: 'nothing left 11 min after the last use', rows: [], off: "A fake clock test of the box browser's idle stop (M12); 11 minutes is past a bench's time." },
-  { id: 'P05', what: 'The VM: wake, a door call, pointer and key delay, resize', budget: '15 s to a frame; 300 ms; 15 ms and 75 ms p95; 500 ms', rows: [], off: 'Needs a Windows VM and the master\'s yes: scripts/perf/vm-screen-bench.ts on a scratch machine, never the standing one.' }
+  { id: 'P05', what: 'The VM: wake, a door call, pointer and key delay, resize', budget: '15 s to a frame; 300 ms; 15 ms and 75 ms p95; 500 ms', rows: [], off: 'Needs a Windows VM and the master\'s yes: scripts/perf/vm-screen-bench.ts on a scratch machine, never the standing one.' },
+  { id: 'P06', what: 'Screens at rest and a pick', budget: "1 stream, the stage's (0 with nothing picked); 0 for a row; a pick 1 video.open, the screen it left closed at once; no wake of the VM without his press", rows: [], off: "Counted, not timed: the DOM test that counts acquires (ComputersView.dom.test.tsx, five listed, three quick picks) and streams.test.ts's screen linger; RestingVmPicture holds the VM's wake." }
 ]
 
 /** Whether a row id times a budget: `view-*` names every row that starts `view-`. */

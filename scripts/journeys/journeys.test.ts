@@ -71,11 +71,11 @@ it('registers every journey once with its file id, a shape and an end check', as
   }
 })
 
-it('runs the five Settings checks on one pair without a sandbox or the shared tools mount', async () => {
+it('runs the six Settings checks on one pair without a sandbox or the shared tools mount', async () => {
   const picks = options(['--only', 'J-computers', '--desk'])
   expect(picks.jobs).toHaveLength(1)
   const job = picks.jobs[0]!
-  expect(job.spec.steps).toHaveLength(5)
+  expect(job.spec.steps).toHaveLength(6)
   expect(job.spec.continueOnFailure).toBe(true)
   expect(walkSetup(job, picks.desk)).toMatchObject({ desk: false, sandbox: false, launch: { withoutTools: true } })
 })

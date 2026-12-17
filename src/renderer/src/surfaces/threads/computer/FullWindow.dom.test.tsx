@@ -28,7 +28,7 @@ vi.mock("../../../lib/native", async (original) => ({
   holdKeyboard: async (on: boolean) => (h.holds.push(on), on),
   onHeldKey: (fn: (key: "freed" | "closeWindow") => void) => ((h.heldKey = fn), () => void (h.heldKey = null)),
 }));
-vi.mock("../../../lib/computers", async (original) => ({ ...(await original<typeof import("../../../lib/computers")>()), useComputer: () => h.tile }));
+vi.mock("../../../lib/computerTiles", async (original) => ({ ...(await original<typeof import("../../../lib/computerTiles")>()), useComputer: () => h.tile }));
 vi.mock("./Viewport", async (original) => {
   const actual = await original<typeof import("./Viewport")>();
   return {

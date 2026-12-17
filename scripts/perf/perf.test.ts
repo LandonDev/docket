@@ -33,7 +33,7 @@ describe('the budgets and the rows', () => {
       ...Array.from({ length: 9 }, (_, i) => 'H0' + (i + 1)),
       ...Array.from({ length: 6 }, (_, i) => 'G0' + (i + 1)),
       ...Array.from({ length: 12 }, (_, i) => 'L' + String(i + 1).padStart(2, '0')),
-      ...Array.from({ length: 5 }, (_, i) => 'P0' + (i + 1))
+      ...Array.from({ length: 6 }, (_, i) => 'P0' + (i + 1))
     ])
   })
 

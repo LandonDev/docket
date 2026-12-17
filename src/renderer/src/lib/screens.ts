@@ -10,7 +10,8 @@ import { useHostLocked } from "./hostState";
  * put on the stage by its key (a computer's whole screen is `screenRowKey(env)`), and each computer's Sharper (2,560
  * in place of 1,920). Kept per window in `docket.computers.stage`; the old asked list (`docket.computers.screens`) is
  * read once and moved over: its newest computer becomes the pick, each Sharper moves, the old key goes. A screen has no
- * session row on any host, so its tile is drawn from the pick, as the Windows VM's resting tile is from its state. Who
+ * session row on any host, so its tile is made here (`screenTile`) for each computer Screens lists, as the Windows VM's
+ * resting tile is from its state. Who
  * drives a screen is this window's own: his Take over answered, and his Hand back ends it.
  */
 
@@ -122,15 +123,6 @@ export function clearPick(): void {
   if (screensStore.getState().pick !== null) save({ pick: null });
 }
 
-/** He asks to see a computer's screen: it takes the stage. Lane 3 moves its callers to `pickScreen`. */
-export const showScreen = (env: string): void => pickScreen(env);
-
-/** He closes a screen: it leaves the stage when it has it, and he no longer drives it. */
-export function hideScreen(env: string): void {
-  if (screenOfRow(screensStore.getState().pick) === env) clearPick();
-  setScreenDriving(env, false);
-}
-
 /** Sharper on a computer's screen, kept whether or not it has the stage. */
 export function setScreenSharp(env: string, sharp: boolean): void {
   const was = screensStore.getState().sharp;
@@ -151,12 +143,6 @@ export function screenAskEdge(key: string, wanted: number): number {
   const env = screenEnvOf(key);
   if (!env) return wanted;
   return Math.min(wanted, screensStore.getState().sharp[env] ? SCREEN_SHARP_EDGE : SCREEN_EDGE);
-}
-
-/** The picked screen's tile, when the pick is a computer's whole screen: one at most. */
-export function screenTiles(state: ScreensState, nameOf: (env: string) => string): ComputerTile[] {
-  const env = screenOfRow(state.pick);
-  return env ? [screenTile(env, nameOf(env), state)] : [];
 }
 
 /** A computer's whole screen as a tile: no thread holds it, so its row is made here. */

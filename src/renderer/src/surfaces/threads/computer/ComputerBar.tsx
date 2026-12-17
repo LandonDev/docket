@@ -12,7 +12,7 @@ import { Desktop, Globe, Keyboard, Laptop, LogIn, Moon, MoreHorizontal, RefreshC
 import { LazyPopover, RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { pressKeys } from "../../../lib/computerVideo";
 import { canTakeOver, handBack, takeOver, type ComputerTile } from "../../../lib/computers";
-import { hideScreen, setScreenSharp, useScreenLocked } from "../../../lib/screens";
+import { clearPick, setScreenSharp, useScreenLocked } from "../../../lib/screens";
 import { videoStreams } from "../../../lib/video/streams";
 import { Toggle } from "@renderer/components/ui/toggle";
 import { stopComputer } from "../../../lib/computerSessions";
@@ -84,7 +84,8 @@ export const THREAD_HOLDS = "A thread is using it";
  */
 export const glyphOf = (tile: Pick<ComputerTile, "computer" | "browser"> | null, machine?: HostKind): "screen" | "page" | "mac" | "pc" =>
   !tile || tile.computer.startsWith("vm:") ? "screen" : tile.browser ? "page" : machine === "pc" ? "pc" : "mac";
-const GLYPHS = { screen: Desktop, page: Globe, mac: Laptop, pc: Desktop } as const;
+/** Each glyph's drawing: the bar's and Screens' list's (surfaces/computers/ScreenList.tsx), so a row and the bar it stages wear one. */
+export const GLYPHS = { screen: Desktop, page: Globe, mac: Laptop, pc: Desktop } as const;
 /** The glyph on the title's line: its box the line's height, so it sits on the title whether a sentence stands under it or not. */
 function Glyph({ tile, small }: { tile: ComputerTile | null; small: boolean }) {
   // a window is on the machine that runs it: the Mac a box thread drives over the bridge, else the thread's host
@@ -146,7 +147,7 @@ function usePress(title: string) {
  * where it is, disabled, the link's words its tip (Stop with them: it is never taken away from someone who may stop).
  * A press this window's key may not use (`computer.drive`, `computer.stop`, a VM's wake) is not drawn.
  */
-export function StageControls({ tile, onTookOver, small = false, held = null }: { tile: ComputerTile; onTookOver?: () => void; small?: boolean; held?: string | null }) {
+export function StageControls({ tile, onTookOver, onStopWatching, small = false, held = null }: { tile: ComputerTile; onTookOver?: () => void; onStopWatching?: () => void; small?: boolean; held?: string | null }) {
   const { busy, press } = usePress(tile.title);
   const host = tile.entry.host;
   const mayDrive = useLinkMay(host, "computer.drive");
@@ -169,7 +170,7 @@ export function StageControls({ tile, onTookOver, small = false, held = null }: 
         </Button>
       </HeldTip>
     );
-  if (tile.screen) return <ScreenControls tile={tile} sharp={tile.screen.sharp} take={mayDrive && !locked} busy={busy} press={press} onTookOver={onTookOver} small={small} held={held} />;
+  if (tile.screen) return <ScreenControls tile={tile} sharp={tile.screen.sharp} take={mayDrive && !locked} busy={busy} press={press} onTookOver={onTookOver} onStopWatching={onStopWatching} small={small} held={held} />;
   const stop = <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" aria-label={`Stop ${tile.title}`} disabled={!!busy || !!held} onClick={() => press("stop", () => stopComputer(tile.entry), "Couldn't stop it")} />;
   const square = <Square className="size-2.5 fill-current" />;
   return (
@@ -211,9 +212,10 @@ export function StageControls({ tile, onTookOver, small = false, held = null }: 
 /**
  * A whole screen's presses (docs/DESIGN.md "Computers", "The bar"): Sharper, which sends it at 2,560 in place of 1,920
  * and opens its stream again; Take over, which its computer judges (it refuses while he uses it there, unless he allowed
- * that there); and Close, which takes the tile away. Nothing runs on it to stop.
+ * that there); and on Screens' stage Stop watching, which clears his pick: the stage says "Pick a computer" and the
+ * stream closes. Nothing runs on it to stop. The pop-out and full screen have their own way out, so no Stop watching.
  */
-function ScreenControls({ tile, sharp, take, busy, press, onTookOver, small, held }: { tile: ComputerTile; sharp: boolean; take: boolean; busy: string | null; press: ReturnType<typeof usePress>["press"]; onTookOver?: () => void; small: boolean; held: string | null }) {
+function ScreenControls({ tile, sharp, take, busy, press, onTookOver, onStopWatching, small, held }: { tile: ComputerTile; sharp: boolean; take: boolean; busy: string | null; press: ReturnType<typeof usePress>["press"]; onTookOver?: () => void; onStopWatching?: () => void; small: boolean; held: string | null }) {
   const env = tile.entry.host;
   return (
     <>
@@ -251,9 +253,17 @@ function ScreenControls({ tile, sharp, take, busy, press, onTookOver, small, hel
           </Button>
         </HeldTip>
       ) : null}
-      <ViewButton label="Close" onClick={() => hideScreen(env)}>
-        <X className="size-4" />
-      </ViewButton>
+      {onStopWatching ? (
+        <ViewButton
+          label="Stop watching"
+          onClick={() => {
+            clearPick();
+            onStopWatching();
+          }}
+        >
+          <X className="size-4" />
+        </ViewButton>
+      ) : null}
     </>
   );
 }
@@ -550,6 +560,8 @@ export interface ComputerBarProps {
   /** a press on the title: the thread */
   onOpenSession?: (threadId: string, host: string) => void;
   onTookOver?: () => void;
+  /** Screens' stage alone: a whole screen's Stop watching, after its pick is cleared */
+  onStopWatching?: () => void;
   /** where it runs, or null where the picture already names the machine */
   where?: string | null;
   /** the delay's numbers, as far as they are known */
@@ -577,7 +589,7 @@ export interface ComputerBarProps {
  * 16px, the driving words and a card's question in foreground), 36px in the 40px row; every press sits at its end,
  * always shown. The pop-out keeps its one 12px title line.
  */
-export function ComputerBar({ tile, held: given, name, onOpenSession, onTookOver, where, reading, onFaster, vm, screen = null, action, views, onMenuOpen, small = false, fold = true, className }: ComputerBarProps) {
+export function ComputerBar({ tile, held: given, name, onOpenSession, onTookOver, onStopWatching, where, reading, onFaster, vm, screen = null, action, views, onMenuOpen, small = false, fold = true, className }: ComputerBarProps) {
   const linkHeld = useHostHeld(tile?.entry.host);
   const held = given === undefined ? linkHeld : given;
   // Use Faster sets the VM's Detail (`work.winvm.settings`, admin), as the VM menu's Size and Detail do
@@ -618,7 +630,7 @@ export function ComputerBar({ tile, held: given, name, onOpenSession, onTookOver
       </span>
       {tile && (action || vm?.state !== "none") ? (
         <span data-slot="computer-controls" className="ms-2 flex shrink-0 items-center gap-1">
-          {action ?? <StageControls tile={tile} onTookOver={onTookOver} small={small} held={held} />}
+          {action ?? <StageControls tile={tile} onTookOver={onTookOver} onStopWatching={onStopWatching} small={small} held={held} />}
         </span>
       ) : null}
       {views ? <span className="ms-2 flex shrink-0 items-center gap-0.5">{views}</span> : null}

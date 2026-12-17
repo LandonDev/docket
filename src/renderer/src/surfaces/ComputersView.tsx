@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Button } from "@renderer/components/ui/button";
-import { Tip, useTruncated } from "@renderer/components/tip";
 import { FADE_IN } from "@renderer/components/ui/reveal";
-import { StatusMark } from "@renderer/components/ui/status";
 import { ChevronLeft, Desktop, Maximize2, PictureInPicture } from "../chrome/icons";
 import { OverlayNav } from "../chrome/TitleBar";
 import { WindowControls } from "../chrome/WindowControls";
 import { useDocumentVisible } from "../hooks/paneVisibility";
 import { cn } from "../lib/cn";
-import { driveName, handBack, tileKey, tileScreen, useComputers, viewKey, type ComputerTile } from "../lib/computers";
+import { driveName, handBack, screenRows, tileKey, tileScreen, viewKey, type ComputerTile, type ScreenGroup } from "../lib/computers";
+import { useComputers } from "../lib/computerTiles";
 import { registry } from "../lib/connection/registry";
 import { useHostHeld } from "../lib/connection/degraded";
 import { useLinkMay } from "../lib/linkMayCore";
@@ -18,37 +17,35 @@ import { computerSessionsStore, previewContext, startComputerSessions } from "..
 import { useEnvironments } from "../lib/connection/status";
 import { nameInLine } from "../lib/hostWords";
 import { awaySentence, hostWords, takesWork, type AwayHost } from "@shared/hostState";
-import { hostStateNow, useHostStatesKey } from "../lib/hostState";
+import { hostStateNow, useHostStates, useHostStatesKey } from "../lib/hostState";
+import { useInHisOrder } from "../lib/hostFacts";
+import { useScreenMachines } from "../lib/screenMachines";
+import { Empty, EmptyHeader, EmptyTitle } from "@renderer/components/ui/empty";
+import { ScreenList, ScreenListBones } from "./computers/ScreenList";
 import { Bone, Bones } from "@renderer/components/bones";
 import { useStore } from "zustand";
 import { offerFullScreen, openFullWindow, screenRectOf, useFullWindow, type ScreenRect } from "../lib/fullWindow";
 import { openPopOut, takeStageRequest, useStageRequest } from "../lib/popOut";
-import { drawnPixelated, fitStage, pictureKind, roomKnown, stageLayout, stageOf, type PictureKind, type Size } from "../lib/stageLayout";
+import { drawnPixelated, fitStage, pictureKind, roomKnown, stageLayout, stageOf, type PictureKind, type Size, type StageLayout } from "../lib/stageLayout";
 import { pixelRatioOf } from "../lib/video/support";
 import { usePageEscape } from "../lib/pageEscape";
 import { IS_MAC } from "../lib/platform";
 import { restingVm, restingVmTiles, useVmStates, vmPlate, wakeVm, type VmState } from "../lib/winvmWake";
-import { SCREEN_LOCKED, useScreenLocked, useStagePick } from "../lib/screens";
+import { SCREEN_LOCKED, pickRow, useScreenLocked, useStagePick } from "../lib/screens";
 import { screenRefusedWords } from "@server/shared/video/screen";
 import { useVmStill } from "../work/winvm/vmPresses";
 import { hostName } from "../lib/threadResources";
 import { EmptyState } from "./SurfaceSkeleton";
-import { ComputerBar, OpenSettingsButton, ViewButton, WakeButton, tileLine, vmScreenSeam, type BarReading } from "./threads/computer/ComputerBar";
+import { ComputerBar, OpenSettingsButton, ViewButton, WakeButton, vmScreenSeam, type BarReading } from "./threads/computer/ComputerBar";
 import { ENDED_WORDS, PIXELATED, Plate, RETRY_ENDS, Viewport, ViewportLine, liveFace, streamSize, useDrivingInput, useLiveStream, type PlateProps } from "./threads/computer/Viewport";
 import type { PreviewState } from "../lib/computerPreview";
 
 /**
- * Computers (docs/DESIGN.md "Computers"): every computer being driven now,
- * on every connected host, in one page over the thread area, like the Inbox
- * and the Outbox. One computer has the stage: its picture fits the page and
- * its caption sits under it with its controls, never behind a hover. The
- * others sit in a strip beside it, live, and a press puts one on the stage.
- * No card, no badge, no count, and nothing moves to the stage by itself.
- *
- * Every tile is one element in one grid whatever its place: a swap changes
- * only where it sits, so its canvas stays and no stream is opened again.
- * The stage takes the box's one display and is where he drives; a strip
- * tile plays video where a stream is free and the 4 fps picture where not.
+ * Screens (docs/DESIGN.md "Computers"): one list of the computers he may watch and the things agents drive, beside one
+ * stage, in a page over the thread area. A press on a row puts that computer on the stage; the list has no pictures.
+ * Only the staged computer mounts a picture, and so only it asks for a stream (scripts/perf/budgets.ts P06): a row opens
+ * nothing, and a pick away from a whole screen closes its stream at once. No card, no badge, no count, and nothing moves
+ * to the stage by itself while he watches.
  */
 
 export { tileLine } from "./threads/computer/ComputerBar";
@@ -78,7 +75,7 @@ function useSize(): [Size, (el: HTMLElement | null) => void, HTMLElement | null]
   return [size, setEl, el];
 }
 
-/** Where a tile is: on the stage with the room its picture may fill, or in the strip. */
+/** Where a picture is: on the stage with the room it may fill, or in a place with no room of its own (a preview's). */
 export type Place = { stage: true; room: Size } | { stage: false };
 
 /** The host's link drops: tried again this many times before the plate says the picture stopped, with Retry. */
@@ -103,7 +100,7 @@ function useNow(on: boolean): number {
 
 /**
  * A tile's picture, live, in the box its place gives it: the stage fits the stream's shape to its room (`fitStage`: a
- * whole computer's screen fills it, a window's picture stops at twice its own pixels); the strip's is the strip's width. The stream is asked for at that size. On the stage
+ * whole computer's screen fills it, a window's picture stops at twice its own pixels). The stream is asked for at that size. On the stage
  * it takes the box's one display and is his to drive; a press on Take over gives the picture the keyboard at once.
  * The Windows VM's opens on the picture it last slept on, under a lighter wash, until its first frame is drawn.
  */
@@ -206,8 +203,7 @@ function RetryButton({ onRetry, held = null }: { onRetry: () => void; held?: str
 
 /**
  * A stream that ended with the host linked, as every face of the stage is (docs/DESIGN.md "Computers", "The faces"): one
- * plate of words over the last picture washed back, Retry its press where retrying can help. A strip tile is one press
- * that puts it on the stage, so its plate has none.
+ * plate of words over the last picture washed back, Retry its press where retrying can help.
  */
 export function stoppedPlate(state: Extract<PreviewState, { status: "ended" | "failed" }>, still: string | null | undefined, retry: (() => void) | undefined, name?: string): PlateProps {
   // a whole screen the computer would not show says why, and what to do there; Retry cannot change its answer
@@ -240,8 +236,7 @@ const VM_SIZE = { width: 1280, height: 800 };
 /**
  * The Windows VM while it has no live picture: the desk it last slept on, washed back, with one plate of words
  * (`vmPlate`). On the stage a VM asleep or going to sleep wakes by itself, unless his own Sleep put it there (then it
- * waits for Wake, in the bar), and its plate counts the wake against the usual one; in the strip it waits for his
- * press. Not set up, the plate stands on the bare box and the bar's one press goes to Settings. A key that may not wake
+ * waits for Wake, in the bar), and its plate counts the wake against the usual one; off the stage it waits. Not set up, the plate stands on the bare box and the bar's one press goes to Settings. A key that may not wake
  * it asks for no wake (the host could only refuse it) and sees it asleep; while the host's link is down past its grace
  * no wake is asked either, and a failed wake's Retry is held with the link's words until it is back.
  */
@@ -281,41 +276,16 @@ export function RestingVmPicture({ host, vm, place, wake = wakeVm }: { host: str
   );
 }
 
-export interface TileProps {
-  tile: ComputerTile;
-  /** the picture; left out where no desktop draws one (the browser /ui): its name alone */
-  picture?: ReactNode;
-  /** on the stage, its bar the page's header; else a strip tile, a press on which puts it there */
-  stage?: boolean;
-  onStage?: () => void;
-}
-
-/** One computer, on the stage or in the strip: the same element either way, so its picture's canvas stays. */
-export function Tile({ tile, picture, stage = true, onStage }: TileProps) {
-  // a tile of the computer he drives holds his drive: leaving the page with nothing else of his showing it hands it back
+/**
+ * The computer on the stage: its picture, in its place. It holds his drive: picking another row, or leaving the page
+ * with nothing else of his showing that computer, hands it back by itself (lib/driveHold.ts). One element per staged
+ * computer, so a row that moves to the pane's thread (Take over) keeps its picture's canvas.
+ */
+export function Stage({ tile, picture }: { tile: ComputerTile; picture?: ReactNode }) {
   useDriveHold(`${tile.entry.host}\n${driveName(tile)}`, tile.driving, () => handBack(tile));
-  const line = tileLine(tile);
-  // where it runs is said once: a picture this desktop may not draw already names the machine
-  const where = picture && tile.shownOn ? null : tile.where;
-  const caption = [tile.title, line ?? where].filter(Boolean).join(", ");
-  // a caption the strip cuts reads whole in the tile's press's tip
-  const { ref: captionRef, cut } = useTruncated(caption);
   return (
-    <article data-slot="computer-tile" data-stage={stage || undefined} aria-label={tile.title} className={cn("relative flex min-w-0 flex-col", !stage && "gap-2 transition-transform duration-(--dur-fast) ease-(--ease-out) active:scale-[0.98] motion-reduce:active:scale-100", FADE_IN)}>
+    <article data-slot="computer-tile" data-stage aria-label={tile.title} className={cn("relative flex min-w-0 flex-col", FADE_IN)}>
       {picture}
-      {stage ? null : (
-        <div ref={captionRef} className="flex min-w-0 flex-col">
-          <span className="flex min-w-0 items-center gap-2 text-[13px] leading-5 font-medium">
-            {tile.entry.row.asking ? <StatusMark state="waiting" word={false} /> : null}
-            <span className="min-w-0 truncate">{tile.title}</span>
-          </span>
-          <span className="truncate text-xs leading-4 text-muted-foreground">{line ?? where}</span>
-          {/* the whole tile is the press that puts it on the stage */}
-          <Tip label={caption} disabled={!cut}>
-            <Button variant="link" aria-label={`Show ${tile.title}`} onClick={onStage} className="absolute inset-0 h-auto rounded-lg p-0" />
-          </Tip>
-        </div>
-      )}
     </article>
   );
 }
@@ -330,7 +300,10 @@ export interface PageFrame {
 }
 
 export interface ComputersPageProps {
+  /** every computer that may have the stage: the listed screens, the Windows VM in every state, each thing driven */
   tiles: readonly ComputerTile[];
+  /** the list's rows (lib/computers.ts `screenRows`); left out, each tile is its own row (`listOf`) */
+  groups?: readonly ScreenGroup[];
   onOpenSession: (threadId: string, host: string) => void;
   /** a tile's picture; the live one by default */
   pictureOf?: (tile: ComputerTile, place: Place) => ReactNode;
@@ -341,8 +314,10 @@ export interface ComputersPageProps {
   vms?: Readonly<Record<string, VmState>>;
   /** the delay's numbers of the stage's stream, as far as they are known (lib/video: the ping, the worker's draw) */
   reading?: BarReading | null;
-  /** what to say with nothing driven (`computersState`); a fixture's page is idle */
+  /** what to say with nothing listed (`computersState`); a fixture's page is idle */
   state?: ComputersState;
+  /** his pick remembered from before; this window's own (lib/screens.ts) when left out */
+  remembered?: string | null;
   /** a fixture's host link, down past its grace: the bar's presses held with these words (the page reads the registry) */
   held?: string | null;
 }
@@ -350,7 +325,7 @@ export interface ComputersPageProps {
 const IDLE: ComputersState = { kind: "idle", away: [] };
 
 /** The bar of the computer on the stage, as the page's header has it. */
-function StageBar({ tile, vm, picture, onOpenSession, onTookOver, pictureRect, reading, held }: { tile: ComputerTile; vm: VmState | null; picture: boolean; onOpenSession: (threadId: string, host: string) => void; onTookOver: () => void; pictureRect: () => ScreenRect | undefined; reading?: BarReading | null; held?: string | null }) {
+function StageBar({ tile, vm, picture, onOpenSession, onTookOver, onStopWatching, pictureRect, reading, held }: { tile: ComputerTile; vm: VmState | null; picture: boolean; onOpenSession: (threadId: string, host: string) => void; onTookOver: () => void; onStopWatching: () => void; pictureRect: () => ScreenRect | undefined; reading?: BarReading | null; held?: string | null }) {
   const isVm = tile.computer.startsWith("vm:");
   const views =
     picture && !tile.shownOn && !tile.vm ? (
@@ -373,6 +348,7 @@ function StageBar({ tile, vm, picture, onOpenSession, onTookOver, pictureRect, r
       held={held}
       onOpenSession={onOpenSession}
       onTookOver={onTookOver}
+      onStopWatching={onStopWatching}
       // where it runs is said once: a picture this desktop may not draw already names the machine
       where={picture && tile.shownOn ? null : tile.where}
       reading={reading}
@@ -432,34 +408,69 @@ function awayOf(id: string): { word?: string; sentence?: string } {
   return words.word ? { word: words.word, sentence: words.sentence } : {};
 }
 
-/** With nothing driven: bones in the stage's shape while a computer has not answered, else the one empty state. */
-function NothingDriven({ state }: { state: ComputersState }) {
-  if (state.kind === "reading")
-    return (
-      // The box names the wait; a stage has no words to measure, so it is one bone in the stage's box.
-      <div aria-busy="true" aria-label="Loading computers" data-computers-bones className="flex min-h-0 flex-1 items-start justify-center p-4">
-        <Bones label="" className="w-full max-w-[960px]">
-          <Bone className="aspect-[16/10] w-full rounded-lg" />
-        </Bones>
+/**
+ * The page while the box has not answered: bones from a sample, the list's three rows in its place and one 16:10 bone
+ * in the stage's, laid out as the page will be.
+ */
+function PageBones({ layout }: { layout: StageLayout }) {
+  return (
+    <div aria-busy="true" aria-label="Loading computers" data-computers-bones className="min-h-0 flex-1 overflow-hidden">
+      <div className="grid gap-4 p-4" style={gridOf(layout)}>
+        <div className="flex min-w-0 items-center justify-center" style={layout.strip === "side" ? { minHeight: layout.room.height } : undefined}>
+          <Bones label="" className="w-full max-w-[960px]">
+            <Bone className="aspect-[16/10] w-full rounded-lg" />
+          </Bones>
+        </div>
+        <div className="min-w-0">
+          <ScreenListBones />
+        </div>
       </div>
-    );
-  if (state.kind === "away") return <EmptyState title={awayWords(state.names)} />;
-  return <EmptyState title="Nothing is being driven" line={state.away.length ? `${awayWords(state.away)}.` : "A browser or an app an agent is using shows here, live."} />;
+    </div>
+  );
 }
 
-/** The page: its header (the stage's bar, or its name when nothing is driven), the stage and the strip, or the one empty state. */
-export function ComputersPage({ tiles, onOpenSession, pictureOf, size: given, frame, vms, reading, state = IDLE, held }: ComputersPageProps) {
+/** With nothing in the list: the one empty state, or the computers away. */
+function NothingDriven({ state }: { state: ComputersState }) {
+  if (state.kind === "away") return <EmptyState title={awayWords(state.names)} />;
+  return <EmptyState title="Nothing is being driven" line={state.kind === "idle" && state.away.length ? `${awayWords(state.away)}.` : "A browser or an app an agent is using shows here, live."} />;
+}
+
+/** The page's grid: the stage, then the list beside it on the right (176 to 240px, 16px from it), or under it. */
+function gridOf(layout: StageLayout): CSSProperties {
+  return layout.strip === "side" ? { gridTemplateColumns: `minmax(0, 1fr) ${layout.stripWidth}px` } : { gridTemplateColumns: "minmax(0, 1fr)" };
+}
+
+/** The list a page given only its tiles shows (a fixture's, a test's): each screen, VM and driven thing as its row. */
+export function listOf(tiles: readonly ComputerTile[]): ScreenGroup[] {
+  const machines = tiles.filter((t) => t.screen).map((t) => ({ id: t.entry.host, name: t.title, screen: true }));
+  const vms = Object.fromEntries(tiles.filter((t) => t.vm).map((t) => [t.entry.host, t.vm!] as const));
+  return screenRows(machines, {}, vms, tiles);
+}
+
+/** The words of the stage with nothing on it. */
+export const PICK_A_COMPUTER = "Pick a computer";
+
+/**
+ * The page: its header (the stage's bar, or the place's name when nothing is staged), the stage and the list beside it,
+ * or the one empty state when the list has nothing in it. Only the staged computer mounts a picture; a row opens nothing.
+ */
+export function ComputersPage({ tiles, groups: given, onOpenSession, pictureOf, size: givenSize, frame, vms, reading, state = IDLE, held, remembered: fixed }: ComputersPageProps) {
   const [measured, pageRef, page] = useSize();
-  const size = measured.width > 0 || !given ? measured : given;
+  const size = measured.width > 0 || !givenSize ? measured : givenSize;
+  const groups = useMemo(() => given ?? listOf(tiles), [given, tiles]);
   const [pick, setPick] = useState<string | null>(null);
   const [kept, setKept] = useState<string | null>(null);
-  const remembered = useStagePick();
+  // the view is opening: until it has settled on its list, his remembered pick (or a card waiting) may come to the stage
+  const [opening, setOpening] = useState(true);
+  const stored = useStagePick();
+  const remembered = fixed === undefined ? stored : fixed;
   const focusOnDrive = useRef(false);
   const [measuredReading, setMeasuredReading] = useState<{ key: string; reading: BarReading } | null>(null);
   const onReading = useCallback((key: string, reading: BarReading | null) => {
-    setMeasuredReading((was) => reading ? { key, reading } : was?.key === key ? null : was);
+    setMeasuredReading((was) => (reading ? { key, reading } : was?.key === key ? null : was));
   }, []);
-  const keyed = tiles.map((tile) => ({ tile, key: tileKey(tile, tiles), asking: !!tile.entry.row.asking, lastCallAt: tile.entry.row.lastCallAt }));
+  const tileOf = new Map(tiles.map((tile) => [tileKey(tile, tiles), tile] as const));
+  const rows = groups.flatMap((g) => g.rows).filter((r) => tileOf.has(r.key));
   // back from the pop-out: that computer has the stage, as his pick
   const asked = useStageRequest();
   useEffect(() => {
@@ -468,35 +479,37 @@ export function ComputersPage({ tiles, onOpenSession, pictureOf, size: given, fr
     takeStageRequest();
     if (found) setPick(tileKey(found, tiles));
   }, [asked, tiles]);
-  // until lane 3's list, every tile may come to the stage as it does today, and his remembered pick comes before the last to act
-  const front = stageOf(keyed, { pick, kept, remembered, opened: true });
+  const loading = state.kind === "reading";
+  const front = stageOf(rows, { pick, kept, remembered, opened: opening });
   if (front !== kept) setKept(front);
-  // A tile put on the stage leaves the strip, its press with it: the keyboard goes to the stage's bar (the header beside
-  // the tiles' scroller), never to nothing.
-  const barRoot = useRef<HTMLDivElement>(null);
-  const toStage = useRef(false);
-  useEffect(() => {
-    if (!toStage.current) return;
-    toStage.current = false;
-    const lost = !document.activeElement || document.activeElement === document.body;
-    if (lost) barRoot.current?.parentElement?.parentElement?.querySelector<HTMLElement>('[data-slot="computer-bar"] button:not(:disabled)')?.focus();
-  }, [front]);
-  const staged = tiles.find((tile) => tileKey(tile, tiles) === front);
+  // opened once the list it opened on is drawn: from then on nothing comes to the stage by itself
+  if (opening && !loading && (front !== null || rows.length > 0)) setOpening(false);
+  const staged = front ? tileOf.get(front) : undefined;
+  const choose = (key: string): void => {
+    setPick(key);
+    pickRow(key);
+  };
+  const stopWatching = (): void => {
+    setPick(null);
+    setKept(null);
+    setOpening(false);
+  };
   // ⌃⌘F takes the stage's computer full screen while it has a live picture here
   const offer = !pictureOf && staged && !staged.vm && !staged.shownOn ? { host: staged.entry.host, threadId: viewKey(staged), name: tileLabel(staged) } : null;
   useEffect(() => (offer ? offerFullScreen(offer) : undefined), [offer?.host, offer?.threadId, offer?.name]); // eslint-disable-line react-hooks/exhaustive-deps
-  const layout = stageLayout(size, tiles.length);
-  const picture =
-    pictureOf ??
-    ((tile: ComputerTile, place: Place) =>
-      tile.vm ? (
-        <RestingVmPicture host={tile.entry.host} vm={tile.vm} place={place} />
-      ) : tile.shownOn ? (
-        <ElsewherePicture machine={tile.shownOn} />
-      ) : (
-        <LivePicture tile={tile} place={place} focusOnDrive={focusOnDrive} readStage={tileKey(tile, tiles)} onReading={onReading} />
-      ));
-  const pictures = new Map(keyed.map(({ tile, key }) => [key, picture(tile, key === front ? { stage: true, room: layout.room } : { stage: false })]));
+  const layout = stageLayout(size, 2);
+  const place: Place = { stage: true, room: layout.room };
+  const picture = !staged
+    ? null
+    : pictureOf
+      ? pictureOf(staged, place)
+      : staged.vm ? (
+          <RestingVmPicture host={staged.entry.host} vm={staged.vm} place={place} />
+        ) : staged.shownOn ? (
+          <ElsewherePicture machine={staged.shownOn} />
+        ) : (
+          <LivePicture tile={staged} place={place} focusOnDrive={focusOnDrive} readStage={front!} onReading={onReading} />
+        );
   // where the stage's picture is on his screen: full screen grows it from there
   const pictureRect = (): ScreenRect | undefined => {
     const room = page?.querySelector("[data-stage] [data-slot=computer-picture-room]");
@@ -506,62 +519,56 @@ export function ComputersPage({ tiles, onOpenSession, pictureOf, size: given, fr
     <StageBar
       tile={staged}
       vm={staged.vm ?? vms?.[staged.entry.host] ?? null}
-      picture={!!pictures.get(front ?? "")}
+      picture={!!picture}
       onOpenSession={onOpenSession}
       onTookOver={() => void (focusOnDrive.current = true)}
+      onStopWatching={stopWatching}
       pictureRect={pictureRect}
       reading={reading ?? (!pictureOf && !staged.vm && !staged.shownOn && measuredReading?.key === front ? measuredReading?.reading : null)}
       held={held}
     />
   ) : null;
   const header = <ComputersHeader {...frame} bar={bar} />;
-  if (tiles.length === 0)
+  if (loading && !staged)
+    return (
+      <>
+        {header}
+        <div ref={pageRef} className="flex min-h-0 flex-1 flex-col">
+          <PageBones layout={layout} />
+        </div>
+      </>
+    );
+  if (!rows.length)
     return (
       <>
         {header}
         <NothingDriven state={state} />
       </>
     );
-  // the strip in the order they acted, the latest first; the elements stay in one order, so none is ever remade
-  const rank = new Map([...keyed].sort((a, b) => b.lastCallAt - a.lastCallAt || a.key.localeCompare(b.key)).map((k, i) => [k.key, i]));
-  const others = tiles.length - 1;
-  const grid: CSSProperties =
-    layout.strip === "side"
-      ? { gridTemplateColumns: `minmax(0, 1fr) ${layout.stripWidth}px`, gridTemplateRows: `repeat(${others}, auto) 1fr` }
-      : layout.strip === "below"
-        ? { gridTemplateColumns: `repeat(${Math.min(others, 2)}, minmax(0, 1fr))` }
-        : { gridTemplateColumns: "minmax(0, 1fr)" };
-  // the stage's picture sits in the middle of its room, both ways; under it on a narrow page the strip follows at once
-  const stagePlace: CSSProperties =
-    layout.strip === "side"
-      ? { gridColumn: 1, gridRow: `1 / span ${others + 1}`, minHeight: layout.room.height }
-      : layout.strip === "below"
-        ? { gridColumn: "1 / -1", gridRow: 1 }
-        : { minHeight: layout.room.height };
+  const side = layout.strip === "side";
   return (
     <>
       {header}
       <div ref={pageRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-none">
-        {/* Under the stage the strip runs two across: its cells stretch to the row and each picture sits on the tile's caption, so the pictures of a row share a foot, the captions a line, and each caption stays by its picture. */}
-        <div ref={barRoot} data-slot="computer-tiles" data-strip={layout.strip} className={cn("grid gap-4 p-4", layout.strip === "below" ? "items-stretch" : "items-start")} style={grid}>
-          {[...keyed]
-            .sort((a, b) => a.key.localeCompare(b.key))
-            .map(({ tile, key }) => {
-              const on = key === front;
-              return (
-                <div key={key} className={cn("min-w-0", on ? "flex items-center justify-center" : layout.strip === "below" && "[&>article]:h-full [&>article>*:first-child]:mt-auto")} style={on ? stagePlace : { gridColumn: layout.strip === "side" ? 2 : undefined, order: rank.get(key) }}>
-                  <Tile
-                    tile={tile}
-                    stage={on}
-                    onStage={() => {
-                      toStage.current = true;
-                      setPick(key);
-                    }}
-                    picture={pictures.get(key)}
-                  />
-                </div>
-              );
-            })}
+        <div data-slot="computer-tiles" data-strip={side ? "side" : "below"} className="grid items-start gap-4 p-4" style={gridOf(layout)}>
+          {/* The picture sits in the middle of its room both ways; with nothing on the stage the room says so. */}
+          <div className="flex min-w-0 items-center justify-center" style={side ? { minHeight: layout.room.height } : undefined}>
+            {staged ? (
+              <Stage key={front} tile={staged} picture={picture} />
+            ) : (
+              <div data-slot="stage-empty" className="flex min-w-0 flex-1 self-stretch" style={side ? undefined : { minHeight: Math.round(layout.room.width * 0.625) }}>
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyTitle>{PICK_A_COMPUTER}</EmptyTitle>
+                  </EmptyHeader>
+                </Empty>
+              </div>
+            )}
+          </div>
+          {/* Beside the stage the list scrolls in its own column, so the picture never moves with it. */}
+          <div className={cn("min-w-0", side && "overflow-x-hidden overflow-y-auto overscroll-contain")} style={side ? { maxHeight: layout.room.height } : undefined}>
+            <ScreenList groups={groups} current={front} onPick={choose} />
+          </div>
         </div>
       </div>
     </>
@@ -610,12 +617,16 @@ interface Props {
   lead?: ReactNode;
 }
 
-/** Screens, the Computers place's view of every computer being driven now (surfaces/ComputersPlace.tsx). */
+/**
+ * Screens, the Computers place's view (surfaces/ComputersPlace.tsx): every computer he may watch and every thing an agent
+ * drives, in one list beside one stage.
+ */
 export function ComputersView({ besideRail = false, onClose, onToggleSidebar, onOpenSession, lead }: Props) {
   const live = useComputers();
   const vms = useVmStates();
-  // the Windows VM is a tile in every state: drawn from its state while it has no row of its own
+  // the Windows VM may have the stage in every state: drawn from its state while it has no row of its own
   const tiles = useMemo(() => [...live, ...restingVmTiles(vms, live, hostName)], [live, vms]);
+  const groups = useScreenGroups(live, vms);
   const state = useComputersState();
   const close = useRef(onClose);
   close.current = onClose;
@@ -625,10 +636,11 @@ export function ComputersView({ besideRail = false, onClose, onToggleSidebar, on
     <div role="region" aria-label="Computers" data-computers className="flex min-h-0 min-w-0 flex-1 flex-col text-foreground">
       <ComputersPage
         tiles={tiles}
+        groups={groups}
         vms={vms}
         state={state}
         frame={{ besideRail, onClose, onToggleSidebar, lead }}
-        // the browser /ui draws no picture of any machine: the same tiles, their captions alone
+        // the browser /ui draws no picture of any machine: the list, and the stage's bar alone
         {...(previewContext().desktop ? {} : { pictureOf: () => null })}
         onOpenSession={(threadId, host) => {
           onClose();
@@ -637,4 +649,15 @@ export function ComputersView({ besideRail = false, onClose, onToggleSidebar, on
       />
     </div>
   );
+}
+
+/** The list's rows, live: the computers in his order, each listed screen with its state's word, the VM, each thing driven. */
+function useScreenGroups(live: readonly ComputerTile[], vms: Readonly<Record<string, VmState>>): ScreenGroup[] {
+  const hosts = useInHisOrder(useHostStates());
+  const listed = useScreenMachines();
+  return useMemo(() => {
+    const shown = new Set(listed);
+    const states = Object.fromEntries(hosts.map((h) => [h.id, h] as const));
+    return screenRows(hosts.map((h) => ({ id: h.id, name: h.name, screen: shown.has(h.id) })), states, vms, live);
+  }, [hosts, listed, vms, live]);
 }

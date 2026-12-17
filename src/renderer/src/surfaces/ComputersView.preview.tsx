@@ -5,6 +5,17 @@
 import { ComputersPage, RestingVmPicture } from "./ComputersView";
 import { restingVmTiles, type VmState } from "../lib/winvmWake";
 import fixtures, { barStates } from "./ComputersView.fixtures";
+import { registry } from "../lib/connection/registry";
+
+// The list's glyphs read each computer's platform from the registry: the preview's computers, with no socket to open.
+for (const [id, name, platform] of [
+  ["env_pro", "MacBook Pro 16", "darwin"],
+  ["env_mini", "Mac mini", "darwin"],
+  ["env_gaming", "Gaming PC", "win32"],
+  ["env_studio", "Studio", "darwin"],
+  ["box", "The box", "linux"],
+] as const)
+  registry.add({ id, name, routes: [], credentialRef: null, platform }, { paused: true });
 
 /** The page's header over its body: the stage's bar. */
 const HEADER = 40;
@@ -42,6 +53,7 @@ export function ComputersVm() {
             <div className="flex w-full flex-col border border-border bg-background" style={{ maxWidth: 960, height: 640 + HEADER }}>
               <ComputersPage
                 tiles={tiles}
+                remembered={tiles[0]?.id ?? null}
                 onOpenSession={() => undefined}
                 size={{ width: 960, height: 640 }}
                 pictureOf={(tile, place) => <RestingVmPicture host="box" vm={tile.vm!} place={place} wake={never} />}

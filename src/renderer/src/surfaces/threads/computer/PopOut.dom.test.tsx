@@ -7,7 +7,7 @@ import { streamOf, tile } from "./FullWindow.fixtures";
 import { LEFT_AFTER_MS, PopOut, PopOutView, mirrorDocument } from "./PopOut";
 
 const h = vi.hoisted(() => ({ tile: null as ComputerTile | null, streams: [] as { key: string; run: boolean }[], shapes: [] as number[], told: null as ((state: { on: boolean; popOut: boolean }) => void) | null }));
-vi.mock("../../../lib/computers", async (original) => ({ ...(await original<typeof import("../../../lib/computers")>()), useComputer: () => h.tile }));
+vi.mock("../../../lib/computerTiles", async (original) => ({ ...(await original<typeof import("../../../lib/computerTiles")>()), useComputer: () => h.tile }));
 vi.mock("../../../lib/native", async (original) => ({ ...(await original<typeof import("../../../lib/native")>()), setPopOutShape: (r: number) => void h.shapes.push(r), onWindowFullScreen: (fn: (state: { on: boolean; popOut: boolean }) => void) => ((h.told = fn), () => void (h.told = null)) }));
 vi.mock("./Viewport", async (original) => {
   const actual = await original<typeof import("./Viewport")>();

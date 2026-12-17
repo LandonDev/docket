@@ -1,14 +1,11 @@
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { useStore } from "zustand";
 import type { ComputerSessionRow } from "@server/shared/contract-computer";
 import { parseMacComputerKey } from "@server/shared/computer/macKey";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
-import { BOX_BROWSER_BUNDLE, computerSessionsStore, entriesOf, previewContext, startComputerSessions, type ComputerEntry, type PreviewContext } from "./computerSessions";
-import { threadRoot } from "./devServers";
-import { sessionStore, useSessionMetas } from "./tcserver/store";
-import { hostName } from "./threadResources";
+import { BOX_BROWSER_BUNDLE, computerSessionsStore, entriesOf, startComputerSessions, type ComputerEntry, type PreviewContext } from "./computerSessions";
 import { screenEnvOf } from "@server/shared/video/screen";
-import { screenRowKey, screenTiles, setScreenDriving, useScreensState } from "./screens";
+import { screenRowKey, setScreenDriving } from "./screens";
 import { hostWords, type HostState } from "@server/shared/hostState";
 import { platformOf } from "./hostPlatform";
 import { drivenScreen, type DrivenScreen } from "./video/videoInput";
@@ -93,30 +90,6 @@ export function computerTiles(
     }
   }
   return tiles.sort((a, b) => b.entry.row.lastCallAt - a.entry.row.lastCallAt || a.id.localeCompare(b.id));
-}
-
-/** Every computer being driven now, and the whole screen he picked, live. */
-export function useComputers(): ComputerTile[] {
-  useEffect(startComputerSessions, []);
-  const byHost = useStore(computerSessionsStore, (s) => s.byHost);
-  const screens = useScreensState();
-  const metas = useSessionMetas();
-  // only the titles of threads that drive something matter: the same string while none of them changed
-  const titles = useMemo(() => {
-    const driven = new Set(Object.values(byHost).flatMap((rows) => rows.map((r) => r.threadId)));
-    return new Map(metas.filter((m) => driven.has(m.id)).map((m) => [tileId(m.environmentId ?? LOCAL_ENVIRONMENT_ID, m.id), m.title ?? null] as const));
-  }, [byHost, metas]);
-  const key = [...titles].map(([id, title]) => `${id}\n${title ?? ""}`).join("\0");
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is the titles' content
-  const driven = useMemo(
-    () => computerTiles(byHost, (host, thread) => titles.get(tileId(host, thread)) ?? null, hostName, previewContext(), (id) => threadRoot(id, (t) => sessionStore.metaOf(t)?.parentId)),
-    [byHost, key],
-  );
-  // a screen is drawn where a picture may be (never at /ui)
-  return useMemo(() => {
-    const shown = previewContext().desktop ? screenTiles(screens, hostName) : [];
-    return shown.length ? [...driven, ...shown] : driven;
-  }, [driven, screens]);
 }
 
 /** The label over the list's second group: each thing an agent drives now. */
@@ -225,12 +198,6 @@ export function findComputer(tiles: readonly ComputerTile[], host: string, threa
 
 /** What a full window or a pop-out names a tile by: the Windows VM by its own name, which outlives the threads listed for it; any other by its thread. */
 export const viewKey = (tile: Pick<ComputerTile, "computer" | "entry">): string => (tile.computer.startsWith("vm:") || screenEnvOf(tile.computer) ? tile.computer : tile.entry.row.threadId);
-
-/** One tile by its host and thread, or null once nothing drives it. */
-export function useComputer(host: string, threadId: string): ComputerTile | null {
-  const tiles = useComputers();
-  return findComputer(tiles, host, threadId, threadRoot(threadId, (t) => sessionStore.metaOf(t)?.parentId));
-}
 
 /**
  * What a tile is to React: its thread, except the one browser page of a

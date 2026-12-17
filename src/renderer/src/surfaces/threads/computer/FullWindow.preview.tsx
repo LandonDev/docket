@@ -43,7 +43,8 @@ export function FullScreenProof({ display }: { display?: "MacBook" | "ASUS" }) {
     <div className="flex flex-col gap-8 p-4">
       {shown.map((d) => {
         const body = { width: d.width, height: d.height - HEADER };
-        const stage = fitStage(stageLayout(body, 1).room, VM, 2, "screen");
+        // the stage beside Screens' list, as the page lays it out
+        const stage = fitStage(stageLayout(body, 2).room, VM, 2, "screen");
         const full = fitStage(d, VM, 2, "screen");
         const win = fitStage(d, VM, 2, "window");
         return (
@@ -51,7 +52,7 @@ export function FullScreenProof({ display }: { display?: "MacBook" | "ASUS" }) {
             <figure data-proof={`stage ${d.name}`} className="m-0 flex flex-col gap-2">
               <figcaption className="text-xs text-muted-foreground">{`${d.name}, the stage: the page's body ${body.width} by ${body.height}, the VM's picture ${stage.width} by ${stage.height}`}</figcaption>
               <div className="flex flex-col bg-background" style={body}>
-                <ComputersPage tiles={[{ ...vmTile, driving: false }]} onOpenSession={noop} size={body} pictureOf={(_t, place) => shot("vm", "Live view of Windows VM", "screen")(place)} />
+                <ComputersPage tiles={[{ ...vmTile, driving: false }]} remembered={`${vmTile.entry.host}\nvm:windows`} onOpenSession={noop} size={body} pictureOf={(_t, place) => shot("vm", "Live view of Windows VM", "screen")(place)} />
               </div>
             </figure>
             <figure data-proof={`full ${d.name}`} className="m-0 flex flex-col gap-2">

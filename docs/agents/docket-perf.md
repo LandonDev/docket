@@ -32,6 +32,12 @@ D21–D32 cover navigation. `budgets.ts` names the stamp and case for each timed
 | D27–D30 | Usable and settled for Work views and Settings, plus the first shell for a cold open. Back and Forward inherit the destination's targets. |
 | D31–D32 | Asks awaited, script fetches, skeleton commits, nodes built, activations and long tasks. For themes, transition count and order, whole-window style recalculations, duration, delay and interruption. |
 
+P06 holds Screens' cost: at rest one stream, the stage's, and none with nothing picked; a list row opens no stream,
+takes no still and runs no low-rate picture; a pick is one `video.open`, and the whole screen it left closes at once
+(`lingerOf` in lib/video/streams.ts: no 1.5 s linger for a `screen:` key, so three quick picks never hold three
+captures). It is counted, not timed: ComputersView.dom.test.tsx counts the acquires with five computers listed, none
+picked and three quick picks; streams.test.ts holds the screen's linger.
+
 The pair reports times by case. A missing or cut-short navigation press fails its row. The publish soak reports counts and the emergency line at twice the applicable time target. Each judge check has a name in `NAV_CHECKS`. M0 leaves `NAV_ENFORCED_CHECKS` empty.
 
 ## What times each
