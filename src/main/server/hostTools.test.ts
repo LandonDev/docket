@@ -63,6 +63,40 @@ describe('host.tools.install', () => {
 })
 
 describe('host.gh.login', () => {
+  it('shares one clipboard code with callers during setup and after spawn', async () => {
+    let spawned!: () => void
+    const ready = new Promise<void>((resolve) => { spawned = resolve })
+    let children = 0
+    const { host } = tools({
+      have: { gh: { ok: false, out: '' } },
+      spawn: () => {
+        children++
+        spawned()
+        return node(GH_WAITS.replace('First copy your one-time code: 4F2A-9C1B', 'One-time code (4F2A-9C1B) copied to clipboard'))
+      }
+    })
+    const first = host.start()
+    const second = host.start()
+    await ready
+    const [answer, early, reopened] = await Promise.all([first, second, host.start()])
+    host.cancel()
+    expect(answer).toMatchObject({ state: 'waiting', code: '4F2A-9C1B' })
+    expect(early).toEqual(answer)
+    expect(reopened).toEqual(answer)
+    expect(children).toBe(1)
+  })
+
+  it.each(['! First copy your one-time code: ABCD-1234', '! One-time code (ABCD-1234) copied to clipboard'])('scrubs %s on failure', async (line) => {
+    const output = line.replace('ABCD-1234', '\x1b[1mABCD-1234\x1b[0m')
+    const { host } = tools({
+      have: { gh: { ok: false, out: '' } },
+      spawn: () => node('process.stderr.write(' + JSON.stringify(output) + '); process.exitCode = 1')
+    })
+    await host.start()
+    await expect.poll(() => host.read().state).toBe('failed')
+    expect(host.read()).toMatchObject({ reason: expect.not.stringContaining('ABCD-1234') })
+  })
+
   it("answers gh's code at once, then signs in when he types it", async () => {
     const t = tools({ have: { gh: { ok: false, out: 'You are not logged into any GitHub hosts.' } } })
     const started = await t.host.start()

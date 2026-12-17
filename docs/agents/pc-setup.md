@@ -697,6 +697,7 @@ For the giver and his own computers: bun, node, git and gh, and gh's sign-in, fr
   no browser (`GH_BROWSER` a command that does nothing) and answers once gh printed its one-time code (`waiting`,
   with the code, github.com/login/device and when it runs out, 15 minutes); `read` says how it stands (`done` with the
   account, `failed` with gh's reason); `cancel` stops gh. A computer signed in already answers `done` and runs nothing.
+  Docket reads the code after a colon or in parentheses. gh 2.108 uses parentheses when it copies the code to the clipboard itself.
   gh keeps its token in its own store; neither the code nor gh's output is logged or kept past the sign-in.
 - **Who.** Both are rows of the manage table (`manage`, src/shared/manage.ts `TOOL_ROWS`): the giver's window and his
   phone on his own computers, an `own` computer on another `own` one and on the giver once he turned it on there;

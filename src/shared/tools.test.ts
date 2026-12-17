@@ -53,6 +53,20 @@ describe('toolWay: the command per platform', () => {
 })
 
 describe('ghCodeOf: the code gh prints', () => {
+  it.each([
+    '! First copy your one-time code: ABCD-1234',
+    'First, copy your one-time code: ABCD-1234',
+    '! One-time code (ABCD-1234) copied to clipboard',
+    '! Failed to copy one-time code to clipboard\n! First copy your one-time code: ABCD-1234'
+  ])('reads plain and bold codes in %s', (line) => {
+    expect(ghCodeOf(line)?.code).toBe('ABCD-1234')
+    expect(ghCodeOf(line.replace('ABCD-1234', '\x1b[1mABCD-1234\x1b[0m'))?.code).toBe('ABCD-1234')
+  })
+
+  it.each(['Failed to copy one-time code to clipboard', 'one-time code: abcd-1234', 'one-time code: ABCD-12345'])('rejects %s', (line) => {
+    expect(ghCodeOf(line)).toBeNull()
+  })
+
   it('reads the code and the address', () => {
     const out = '! First copy your one-time code: 4F2A-9C1B\nOpen this URL to continue in your web browser: https://github.com/login/device\n'
     expect(ghCodeOf(out)).toEqual({ code: '4F2A-9C1B', url: 'https://github.com/login/device' })

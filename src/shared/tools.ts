@@ -69,10 +69,19 @@ export interface GhCode {
 
 const GH_DEVICE_URL = 'https://github.com/login/device'
 
-/** The code and address gh prints ("! First copy your one-time code: ABCD-1234"), or null until it has. */
+const GH_CODE = /one-time code(?:\s*:\s*([A-Z0-9]{4}-[A-Z0-9]{4})\b|\s*\(([A-Z0-9]{4}-[A-Z0-9]{4})\))/gi
+const plainGhOutput = (out: string): string => out.replace(/(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g, '')
+
+export function scrubGhCodes(out: string): string {
+  return plainGhOutput(out).replace(GH_CODE, '')
+}
+
+/** gh prints the code after a colon or in parentheses when it copies the code itself. */
 export function ghCodeOf(out: string): GhCode | null {
-  const code = /one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(out)?.[1]
-  if (!code) return null
+  out = plainGhOutput(out)
+  const match = out.matchAll(GH_CODE).next().value
+  const code = match?.[1] ?? match?.[2]
+  if (!code || code !== code.toUpperCase()) return null
   const url = /https:\/\/github\.com\/login\/device\S*/.exec(out)?.[0] ?? GH_DEVICE_URL
   return { code, url: url.replace(/[.,]+$/, '') }
 }

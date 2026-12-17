@@ -1,5 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { ghCodeOf, GH_LOGIN_ARGS, toolWay, type GhLogin, type Tool, type ToolHave, type ToolResult } from '@shared/tools'
+import { ghCodeOf, scrubGhCodes, GH_LOGIN_ARGS, toolWay, type GhLogin, type Tool, type ToolHave, type ToolResult } from '@shared/tools'
 import type { Ran } from '@shared/readiness'
 
 /**
@@ -65,6 +65,7 @@ interface Login {
 
 export class HostTools {
   private installing: Promise<unknown> = Promise.resolve()
+  private starting: Promise<GhLogin> | null = null
   private login: Login | null = null
   /** The last sign-in's end, kept for the card that asks after it. */
   private ended: GhLogin = { state: 'none' }
@@ -146,7 +147,18 @@ export class HostTools {
   async start(): Promise<GhLogin> {
     const refused = this.refusal()
     if (refused) throw new Error(refused)
+    if (this.starting) return this.starting
     if (this.login) return this.login.state
+    const starting = this.startLogin()
+    this.starting = starting
+    try {
+      return await starting
+    } finally {
+      if (this.starting === starting) this.starting = null
+    }
+  }
+
+  private async startLogin(): Promise<GhLogin> {
     const status = await this.deps.run('gh', ['auth', 'status'])
     if (status.missing) throw new Error('Install gh on that computer first.')
     if (status.ok) return (this.ended = { state: 'done', account: /Logged in to \S+ (?:account|as) (\S+)/.exec(status.out)?.[1] ?? null })
@@ -178,7 +190,7 @@ export class HostTools {
         if (this.login !== login) return resolve()
         this.login = null
         const account = /Logged in as (\S+)/.exec(out)?.[1] ?? null
-        this.ended = code === 0 ? { state: 'done', account } : { state: 'failed', reason: lastLine(out.replace(/one-time code:\s*\S+/g, '')) || 'gh stopped before the sign-in finished.' }
+        this.ended = code === 0 ? { state: 'done', account } : { state: 'failed', reason: lastLine(scrubGhCodes(out)) || 'gh stopped before the sign-in finished.' }
         resolve()
       }
       child.once('close', finish)
@@ -212,6 +224,7 @@ export class HostTools {
     const login = this.login
     if (!login) return this.ended
     this.login = null
+    this.starting = null
     clearTimeout(login.timer)
     login.child.kill()
     this.ended = { state: 'failed', reason }
