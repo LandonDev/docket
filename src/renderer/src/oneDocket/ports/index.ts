@@ -50,7 +50,10 @@ export interface Providers {
   results: (Store & { set(ref: ResultRef, saved: boolean, expectedRevision: number, operationId: string): Promise<unknown> }) | null;
 }
 
+export type RailActions = import("../../shell/AppShell").ShellParts["rail"];
+
 export interface FramePorts extends Providers {
+  rail?: RailActions;
   version: 1;
   identity: WorkspaceIdentity;
   workspaceOrder: readonly WorkspaceKey[];
@@ -70,6 +73,7 @@ export interface FramePorts extends Providers {
 }
 
 export const owners = {
+  doors: ["notices", "sideFoot"],
   settings: ["settings"],
   footer: ["footer", "chatPicker"],
   pages: ["pages", "favorites"],

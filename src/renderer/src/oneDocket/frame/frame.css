@@ -16,17 +16,17 @@
   display: none;
 }
 /* The upper bar owns navigation. Pages keep their Back button. */
-.one-window [data-rail-nav] button[aria-label="Workspaces"],
+.one-window .app-shell [data-rail-nav],
+.one-window .app-shell [data-stand-ins],
 .one-window .body-glass header button[aria-label="Sidebar"] {
   display: none;
 }
+@media (min-width: 761px) {
+  .one-window > .one-side[data-folded] {
+    display: none;
+  }
+}
 @media (max-width: 760px) {
-  .one-window [data-rail-nav] > span {
-    display: none;
-  }
-  .one-window > .row-start-1:has(button[aria-label="Back to Overview"]) ~ .app-shell [data-rail-nav] button[aria-label="Back"] {
-    display: none;
-  }
   .one-window .one-top {
     flex-wrap: wrap;
     row-gap: 0;

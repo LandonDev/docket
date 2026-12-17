@@ -232,7 +232,7 @@ it("closes and reopens without losing the native tab, thread, reply or first dra
   projectDrafts.clear(key);
 });
 
-it("opens a scoped search from the focused footer only and filters children, empty and all", async () => {
+it("keeps Terminal on J and opens the scoped search with Shift J", async () => {
   const { actions } = await setup(1);
   expect(titles()).toHaveLength(1);
   fireEvent.keyDown(selected(), { key: "Delete" });
@@ -241,8 +241,10 @@ it("opens a scoped search from the focused footer only and filters children, emp
   const chord = (target: HTMLElement) =>
     command({ target, key: "j", ctrlKey: true } as unknown as KeyboardEvent, { lightboxOpen: false });
   expect(chord(document.body)).toEqual({ id: "toggle_terminal" });
-  expect(chord(selected())).toBeNull();
+  expect(chord(selected())).toEqual({ id: "toggle_terminal" });
   fireEvent.keyDown(selected(), { key: "j", ctrlKey: true });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  fireEvent.keyDown(document.body, { key: "J", ctrlKey: true, shiftKey: true });
   const input = await screen.findByRole("textbox");
   expect(screen.queryByRole("button", { name: "Global" })).toBeNull();
   fireEvent.click(button("All"));

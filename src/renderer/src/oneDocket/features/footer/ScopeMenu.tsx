@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { ChevronDown } from "../../../chrome/icons";
 import { RowsMenu } from "../../../chrome/menuRows";
 import { Button } from "../../../components/ui/button";
@@ -9,6 +9,7 @@ import { WORK_CHATS, workspaceByPath, workspaceStore } from "../../../lib/tcserv
 import { choose, useWorkHosts, workStartPort, workSwitch } from "../../../lib/workSwitch";
 import type { FramePorts } from "../../ports";
 import { useFooterPorts, type FooterPorts, useChatScope } from "./chats";
+import { projectRows, useProjectSheet } from "../doors/Projects";
 import type { Choice } from "./scopes";
 
 export function ScopeMenu({ ports }: { ports: FramePorts }) {
@@ -52,12 +53,14 @@ const Menu = memo(function Menu({ ports }: { ports: FooterPorts }) {
   const row = meta ?? pane;
   const scope = row && scopeOf(row);
   const work = useWorkHosts();
+  const { show, dialog } = useProjectSheet(ports.rail);
+  const [manage, setManage] = useState<ReturnType<typeof projectRows> | null>(null);
   if (!scope || !current || !row || row.archived || statuses.get(row.environmentId)?.transport === "unauthorized") return null;
   if (row.scope === "work" && !work.has(row.environmentId)) return null;
   const options = choices(scope, work.size > 0);
   const label = "New thread in";
   return (
-    <div className="od-chat-scope" data-chat-footer="">
+    <div className="od-chat-scope">
       <RowsMenu
         side="top"
         align="start"
@@ -69,12 +72,20 @@ const Menu = memo(function Menu({ ports }: { ports: FooterPorts }) {
             <ChevronDown aria-hidden />
           </Button>
         }
-        rows={options.map(({ key, label, description }) => ({ kind: "item", id: key, label, description, checked: key === scope.choice }))}
+        onOpenChange={open => {
+          if (open && ports.rail) setManage(projectRows(ports.identity, scope.key, current.sessionId, show));
+        }}
+        rows={[
+          ...options.map(({ key, label, description }) => ({ kind: "item" as const, id: key, label, description, checked: key === scope.choice })),
+          ...(manage?.rows.length ? [{ kind: "sep" as const }, ...manage.rows] : []),
+        ]}
         onPick={(id) => {
           const choice = options.find(option => option.key === id);
           if (choice) pick(ports, choice);
+          else manage?.pick(id);
         }}
       />
+      {dialog}
     </div>
   );
 });

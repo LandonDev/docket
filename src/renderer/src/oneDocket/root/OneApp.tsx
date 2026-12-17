@@ -27,6 +27,7 @@ export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
   return (
     <div className="one-window grid h-full min-h-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-background text-foreground">
       <Frame
+        rail={rail}
         actions={{
           onSelectProject: rail.onSelectProject,
           onSelectProjectCard: rail.onSelectProjectCard,

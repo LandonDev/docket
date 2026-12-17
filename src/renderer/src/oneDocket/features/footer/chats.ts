@@ -24,7 +24,7 @@ export type Chat = {
   meta?: SessionMeta;
 };
 
-export type FooterPorts = Pick<FramePorts, "navigate" | "openThread" | "identity"> & {
+export type FooterPorts = Pick<FramePorts, "navigate" | "openThread" | "identity" | "rail"> & {
   current?: ThreadRef;
 };
 
@@ -35,19 +35,20 @@ export function useFooterPorts(ports: FramePorts): FooterPorts {
   useLayoutEffect(() => {
     latest.current = ports;
   }, [ports]);
-  const { identity } = ports;
+  const { identity, rail } = ports;
   const route = ports.getRoute();
   const current = route.kind === "thread" ? route.thread : undefined;
   const host = current?.host;
   const sessionId = current?.sessionId;
   return useMemo<FooterPorts>(
     () => ({
+      rail,
       current: host && sessionId ? { host, sessionId } : undefined,
       identity,
       navigate: (...args) => latest.current.navigate(...args),
       openThread: (...args) => latest.current.openThread(...args),
     }),
-    [host, sessionId, identity],
+    [host, sessionId, identity, rail],
   );
 }
 

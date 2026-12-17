@@ -396,3 +396,25 @@ it("marks failures and requests with the cause, omits a lone computer and dates 
   expect(screen.queryByText("Box")).toBeNull();
   expect(screen.getByText("Read this").closest("button")?.textContent).toMatch(/\d+:\d{2}/);
 });
+
+it("uses the rail rename handler on a double click while the thread’s computer is linked", async () => {
+  const { registry } = await import("../../../lib/connection");
+  const holds = vi.spyOn(registry, "holds").mockReturnValue(true);
+  const rename = vi.fn();
+  const { ports } = setup([row("First")]);
+  ports.rail = { onRenameSession: rename } as never;
+  try {
+    const view = render(<Sidebar ports={ports} />);
+    fireEvent.doubleClick(screen.getByText("First"));
+    const field = screen.getByRole("textbox");
+    fireEvent.change(field, { target: { value: "A new title" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(rename).toHaveBeenCalledWith("First", "A new title");
+    holds.mockReturnValue(false);
+    view.rerender(<Sidebar ports={{ ...ports }} />);
+    fireEvent.doubleClick(screen.getByText("First"));
+    expect(screen.queryByRole("textbox")).toBeNull();
+  } finally {
+    holds.mockRestore();
+  }
+});

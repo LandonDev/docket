@@ -123,7 +123,7 @@ it("keeps the origin badge and pending project out of Chats before activity load
   expect(badge("Chats")).toBeUndefined();
 });
 
-it("puts the drawer toast at the bottom edge and returns it to the focused pane on close", () => {
+it("puts the drawer toast above its controls and returns it to the focused pane on close", () => {
   const pane = document.createElement("div");
   const release = registerToastAnchor(pane);
   try {
@@ -131,7 +131,7 @@ it("puts the drawer toast at the bottom edge and returns it to the focused pane 
     expect(toastAnchor()).toBe(pane);
     frame.rerender(<Frame {...props} activityOpen />);
     expect(toastAnchor()?.closest(".one-side[data-open]")).toBeTruthy();
-    expect(toastAnchor()?.classList.contains("bottom-0")).toBe(true);
+    expect(toastAnchor()?.classList.contains("one-side-foot")).toBe(true);
     frame.rerender(<Frame {...props} />);
     expect(toastAnchor()).toBe(pane);
   } finally {
@@ -880,5 +880,28 @@ it("keeps the active composer when filing into another job with its own draft", 
     off();
     stop();
     for (const key of ["loose:source", "loose:job", "loose:job#draft:moving"]) projectDrafts.clear(key);
+  }
+});
+
+it("folds only One Docket’s activity column and sends a phone sidebar command to its drawer", () => {
+  let compact = false;
+  vi.stubGlobal("matchMedia", () => ({
+    matches: compact,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  try {
+    render(<Frame {...props} rail={{} as never} />);
+    fireEvent.click(screen.getByRole("button", { name: "Hide activity" }));
+    expect(document.querySelector(".one-side[data-folded]")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show activity" }));
+    expect(document.querySelector(".one-side[data-folded]")).toBeNull();
+    compact = true;
+    act(() => shell.toggleProjectRail());
+    expect(props.setActivityOpen).toHaveBeenLastCalledWith(true);
+    expect(document.querySelector("[data-native-navigation]")).toBeNull();
+    act(() => shell.toggleProjectRail());
+  } finally {
+    vi.unstubAllGlobals();
   }
 });

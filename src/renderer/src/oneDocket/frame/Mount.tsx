@@ -3,6 +3,7 @@ import type { Actions } from "../navigation/resolve";
 
 export type FrameProps = {
   actions: Actions;
+  rail?: import("../ports").RailActions;
   backRef: RefObject<(() => boolean) | null>;
   park: (on: boolean) => void;
   setActivityOpen: (on: boolean) => void;

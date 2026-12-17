@@ -1,0 +1,138 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { emptyAccounts } from "@server/shared/accounts";
+import * as signIn from "../../../chrome/SignInRow";
+import * as update from "../../../chrome/UpdateRow";
+import * as away from "../../../lib/away";
+import { noteBootResume, resetBootResume } from "../../../lib/bootResume";
+import { registry } from "../../../lib/connection";
+import { sessionStore } from "../../../lib/tcserver/store";
+import { limitStripChunk, menuChunk } from "../../../surfaces/chunks";
+import { warmMenus } from "../../../chrome/menuRows";
+import { IS_MAC } from "../../../lib/platform";
+import * as watchers from "../../../lib/videoWatchers";
+import * as accounts from "../../../stores/accounts";
+import type { FramePorts } from "../../ports";
+import { Notices } from "./Notices";
+import { SideFoot } from "./SideFoot";
+import { navigationRows } from "./ThreadActions";
+import { doorKey } from "./shortcut";
+
+const toast = vi.hoisted(() => vi.fn());
+const warm = vi.hoisted(() => vi.fn());
+vi.mock("../../../chrome/toastSync", () => ({ loadToast: async () => toast }));
+vi.mock("../../../lib/monaco/focusBoot", () => ({ warmProjectForCwd: warm }));
+vi.mock("../../../stores/project", async original => ({
+  ...await original<typeof import("../../../stores/project")>(),
+  useProjectCwds: () => ({ sidebarCwd: "/folder", gitCwd: "/repo" }),
+}));
+
+const whatsNew = vi.fn();
+const ports = { rail: { onOpenWhatsNew: whatsNew }, getRoute: () => ({ kind: "chats" }) } as unknown as FramePorts;
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  sessionStore.reset();
+  resetBootResume();
+  localStorage.clear();
+});
+
+it("keeps routine update checks out of the header and opens the installed notes through the rail", () => {
+  vi.spyOn(signIn, "useSignInTarget").mockReturnValue(null);
+  const state = vi.spyOn(update, "useUpdateRowState").mockReturnValue({ kind: "check" });
+  const view = render(<Notices ports={ports} />);
+  expect(view.container.textContent).toBe("");
+  state.mockReturnValue({ kind: "updated", version: "1.2" });
+  view.rerender(<Notices ports={ports} />);
+  fireEvent.click(screen.getByRole("button", { name: /what's new/i }));
+  expect(whatsNew).toHaveBeenCalledWith("1.2");
+  expect(warm).toHaveBeenCalledExactlyOnceWith("/repo");
+});
+
+it("keeps Sign in and Stop independent and never prints the viewer's name", async () => {
+  vi.spyOn(signIn, "useSignInTarget").mockReturnValue("codex");
+  vi.spyOn(update, "useUpdateRowState").mockReturnValue(null);
+  vi.spyOn(watchers, "useVideoWatchers").mockReturnValue([{ name: "Private name", driving: true }] as never);
+  const stop = vi.spyOn(watchers, "stopWatchers").mockResolvedValue(null);
+  const view = render(<Notices ports={ports} />);
+  expect(view.container.textContent).not.toContain("Private name");
+  expect(screen.getByText(/Sign in to ChatGPT/)).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: /controlling.*Stop/ })); });
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it("announces resumed threads once across remounts without naming computers", async () => {
+  vi.spyOn(signIn, "useSignInTarget").mockReturnValue(null);
+  vi.spyOn(update, "useUpdateRowState").mockReturnValue(null);
+  noteBootResume("first", 2, 42);
+  noteBootResume("second", 3, 43);
+  const view = render(<Notices ports={ports} />);
+  await waitFor(() => expect(toast).toHaveBeenCalledWith("5 threads resumed after restart"));
+  view.unmount();
+  render(<Notices ports={ports} />);
+  expect(toast).toHaveBeenCalledOnce();
+});
+
+it("uses the existing Away switch and keeps usage per provider", async () => {
+  vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
+  vi.spyOn(away, "startAway").mockImplementation(() => {});
+  const toggle = vi.spyOn(away, "toggleAway").mockImplementation(() => {});
+  await menuChunk.load();
+  warmMenus();
+  const snapshot = emptyAccounts();
+  snapshot.providers.claude.profiles = [{ name: "personal", email: "", createdAt: 1, active: true }];
+  vi.spyOn(accounts, "useAccounts").mockReturnValue({ snapshot, loaded: true } as never);
+  render(<SideFoot ports={ports} />);
+  fireEvent.click(screen.getByRole("switch"));
+  expect(toggle).toHaveBeenCalledWith("code");
+  expect(await screen.findByRole("button", { name: /Claude usage/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Usage" }));
+  expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("Claude");
+});
+
+it("keeps the existing thread actions and drops machine destinations", () => {
+  const actions = navigationRows([
+    { kind: "item", id: "rename", label: "Rename" },
+    { kind: "sep" },
+    { kind: "sub", id: "open-on", label: "Open on", items: [] },
+    { kind: "item", id: "move:remote", label: "Move" },
+    { kind: "item", id: "moving", label: "Moving" },
+  ]);
+  expect(actions).toEqual([{ kind: "item", id: "rename", label: "Rename" }]);
+});
+
+it.each(["p", "j"] as const)("uses shifted %s and leaves native keys, repeats and editors alone", key => {
+  const chord = { key, metaKey: IS_MAC, ctrlKey: !IS_MAC, shiftKey: true };
+  const press = (extra: KeyboardEventInit = {}) => new KeyboardEvent("keydown", { ...chord, ...extra });
+  expect(doorKey(press(), key)).toBe(true);
+  expect(doorKey(press({ shiftKey: false }), key)).toBe(false);
+  expect(doorKey(press({ altKey: true }), key)).toBe(false);
+  expect(doorKey(press({ repeat: true }), key)).toBe(false);
+  const editor = document.createElement("div");
+  editor.dataset.editorKeys = "document";
+  const event = press();
+  editor.dispatchEvent(event);
+  expect(doorKey(event, key)).toBe(false);
+});
+
+it("puts one limit notice in the frame for a stopped thread even after its link is gone", async () => {
+  await limitStripChunk.load();
+  vi.spyOn(signIn, "useSignInTarget").mockReturnValue(null);
+  vi.spyOn(update, "useUpdateRowState").mockReturnValue(null);
+  const now = Date.now();
+  sessionStore.hydrate([{ environmentId: "gone", sessions: [{
+    id: "stopped", provider: "claude", model: "claude-fable-5-2", status: "idle",
+    title: "Stopped", cwd: "/repo", parentId: null, archived: false, createdAt: 1, updatedAt: 1,
+    canContinue: true, treeCanContinue: true,
+    failure: {
+      kind: "rate_limited", account: null, summary: "Limit", cause: "No room.",
+      limit: { window: { model: "Fable" }, resetsAt: now + 60000, asOf: now, room: false },
+      resume: { state: "spent", made: 3 },
+    },
+  } as never] }]);
+  const { container } = render(<Notices ports={ports} />);
+  await waitFor(() => expect(container.querySelectorAll("[data-limit]")).toHaveLength(1));
+  expect(container.textContent).toContain("1 thread stopped");
+});

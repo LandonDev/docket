@@ -3,6 +3,8 @@ import { ChevronRight } from "../../../chrome/icons";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
 import { useRowKeys } from "../useRowKeys";
 import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
+import { registry } from "../../../lib/connection";
+import { linkMay } from "../../../lib/linkMay";
 import { cn } from "../../../lib/cn";
 import { Region } from "../../../components/bones";
 import { useWorkOn } from "../../../lib/workSwitch";
@@ -19,6 +21,7 @@ import type { ResultsSnapshot } from "../results/entry";
 import { scope, type Item, type ListSection } from "./scope";
 import { PendingStatus } from "../PendingStatus";
 import { ActivityLine } from "./ActivityLine";
+import { ThreadActions } from "../doors/ThreadActions";
 import "./sidebar.css";
 
 const PAGE_SIZE = 40;
@@ -101,11 +104,13 @@ function List({
     const { ref } = item.row;
     const key = threadKey(ref);
     const owner = threadWorkspace(ports.identity, item.row);
+    const env = hosts.get(ref.host)?.environmentId;
     if (!provisional(ref.host)) refs.push(ref);
     return (
       <div key={key}>
         <ActivityLine
           item={item}
+          rename={env && registry.holds(env) && linkMay(env, "session.rename") ? ports.rail?.onRenameSession : undefined}
           section={section}
           host={hosts.get(ref.host)}
           showHost={!!owner && mixed.has(owner)}
@@ -182,26 +187,28 @@ function List({
   useEffect(() => interest(JSON.parse(ids)), [interest, ids]);
   return (
     <aside ref={container} data-chat-lists={groups.has("Chats") || undefined} className="local-activity" aria-label="Workspace activity">
-      <div ref={edges} {...keys} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", OVERFLOW_FADE_Y_EDGE)}>
-        <div className="p-2">
-          {searchable && (
-            <Input
-              className="mb-2"
-              type="search"
-              aria-label="Filter activity by title"
-              placeholder="Filter"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setLimits({});
-              }}
-            />
-          )}
-          {sections.length ? sections : (
-            <p className="p-2 text-muted-foreground">{term ? "No matching threads" : "No activity in this workspace"}</p>
-          )}
+      <ThreadActions rail={ports.rail}>
+        <div ref={edges} {...keys} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", OVERFLOW_FADE_Y_EDGE)}>
+          <div className="p-2">
+            {searchable && (
+              <Input
+                className="mb-2"
+                type="search"
+                aria-label="Filter activity by title"
+                placeholder="Filter"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setLimits({});
+                }}
+              />
+            )}
+            {sections.length ? sections : (
+              <p className="p-2 text-muted-foreground">{term ? "No matching threads" : "No activity in this workspace"}</p>
+            )}
+          </div>
         </div>
-      </div>
+      </ThreadActions>
     </aside>
   );
 }

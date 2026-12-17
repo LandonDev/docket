@@ -80,3 +80,33 @@ it("makes the project draft without a repo and delegates the linked code draft t
     vi.restoreAllMocks();
   }
 });
+
+it("keeps code project actions linked, separates the archive and skips unlinked computers", async () => {
+  const { registry } = await import("../../../lib/connection");
+  const { workspaceStore } = await import("../../../lib/tcserver/workspaces");
+  const { projectRows } = await import("../doors/Projects");
+  const show = vi.fn();
+  const key = identity.tabs.find(t => t.code.length)!.key;
+  vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue(catalog as never);
+  const link = vi.spyOn(registry, "link").mockReturnValue(undefined);
+  try {
+    expect(projectRows(identity, key, undefined, show).rows).toEqual([]);
+    link.mockReturnValue({ connected: true } as never);
+    const { rows, pick } = projectRows(identity, key, undefined, show);
+    expect(rows.map(r => "label" in r && r.label)).toEqual(["Project actions", "Archived projects", "New project…"]);
+    const [manage, archived, create] = rows;
+    if (manage.kind !== "sub" || archived.kind !== "sub" || create.kind !== "item") throw Error("Missing actions");
+    expect(manage.items).toHaveLength(1);
+    expect(archived.items).toHaveLength(1);
+    pick(create.id);
+    expect(show).toHaveBeenCalledWith({ kind: "new", workspace: workspaces[1] });
+    const entry = manage.items[0];
+    if (entry.kind !== "sub") throw Error("Missing code project");
+    const settings = entry.items[0];
+    if (settings.kind !== "item") throw Error("Missing settings");
+    pick(settings.id);
+    expect(show).toHaveBeenLastCalledWith({ kind: "settings", project, workspace: workspaces[0] });
+  } finally {
+    vi.restoreAllMocks();
+  }
+});

@@ -1,4 +1,6 @@
 import { dueClock, noFinishWords } from "@shared/etaWords";
+import { useState } from "react";
+import { InlineRename } from "../../../chrome/WorkspaceSessions";
 import { HostGlyph } from "../../../chrome/HostGlyph";
 import { Star, ChevronRight } from "../../../chrome/icons";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
@@ -41,6 +43,7 @@ export function ActivityLine({
   expanded,
   toggle,
   open,
+  rename,
 }: {
   item: Item;
   host?: ActivityHost;
@@ -50,7 +53,9 @@ export function ActivityLine({
   expanded: boolean;
   toggle: () => void;
   open: FramePorts["openThread"];
+  rename?: (id: string, title: string) => void;
 }) {
+  const [editing, edit] = useState(false);
   const { row, unread, pins } = item;
   const offline = !host || host.state === "offline" || host.state === "stale";
   const eta = !offline && !row.heldBy && row.forecast;
@@ -70,10 +75,20 @@ export function ActivityLine({
   lines.delete(title);
   lines.delete(section);
   const done = finished(item);
+  if (editing && rename) return (
+    <div className="px-2 py-2" data-thread-row="">
+      <InlineRename
+        className="text-[13px]"
+        value={title}
+        onCancel={() => edit(false)}
+        onCommit={next => { edit(false); rename(row.ref.sessionId, next); }}
+      />
+    </div>
+  );
   return (
     <>
       <div className="local-entry" data-thread-row="" data-current={current || undefined}>
-        <ItemButton className="local-thread" aria-current={current || undefined} onClick={() => open(row.ref)}>
+        <ItemButton className="local-thread" data-menu-id={row.ref.sessionId} aria-current={current || undefined} onDoubleClick={() => rename && edit(true)} onClick={() => open(row.ref)}>
           <span className="local-pair local-heading">
             {row.isMaster ? (
               <Star aria-label="Master" className="size-4 shrink-0" />

@@ -5,11 +5,14 @@ import { Button } from "../../../components/ui/button";
 import { ItemButton } from "../../../components/ui/item";
 import { registerToastAnchor, subscribeToastAnchor, toastAnchor } from "../../../lib/toastAnchor";
 import { defineChunk } from "../../../lib/lazyChunk";
-import { bareKey, keyHint, modOrCtrl } from "../../../lib/keys";
+import { bareKey, keyHint } from "../../../lib/keys";
 import { lastWord, TabName } from "../../../work/canvas/TabName";
 import { tabEnds } from "../../../work/canvas/tabShrink";
 import type { FramePorts } from "../../ports";
 import { useFooterPorts, type FooterPorts, fitTabs, readClosed, saveClosed, useChats, type Chat } from "./chats";
+import { frameCovered } from "../../../lib/paneCover";
+import { ThreadActions } from "../doors/ThreadActions";
+import { doorKey } from "../doors/shortcut";
 import { details } from "./details";
 
 const picker = defineChunk("chatSearch", () => import("./Search"));
@@ -157,8 +160,7 @@ const Strip = memo(function Strip({ ports, ref }: { ports: FooterPorts; ref: Ref
       if (["Shift", "Alt", "Control", "Meta"].includes(e.key)) return;
       keyboard.current = null;
       if (e.key === "Escape" || e.key === "Tab") pending.current = null;
-      if (e.isComposing || e.defaultPrevented || e.altKey || e.shiftKey || !modOrCtrl(e) || e.key.toLowerCase() !== "j") return;
-      if (!(e.target instanceof Element && e.target.closest("[data-chat-footer]"))) return;
+      if (!trigger.current || frameCovered() || !doorKey(e, "j")) return;
       e.preventDefault();
       search(true);
     }
@@ -208,66 +210,69 @@ const Strip = memo(function Strip({ ports, ref }: { ports: FooterPorts; ref: Ref
   const hidden = tabs.length - (end - start);
   const label = "Search " + active.scope.place;
   return (
-    <nav ref={footerAnchor} className="od-chat-strip" aria-label="Open chats" data-chat-footer="">
-      <div className="od-chat-rail" ref={rail}>
-        <div ref={measure} aria-hidden className="od-chat-measure">
-          {names.map((name, i) => (
-            <span key={i}>{name}</span>
-          ))}
+    <nav ref={footerAnchor} className="od-chat-strip" aria-label="Open chats" data-chat-tabs="">
+      <ThreadActions rail={ports.rail}>
+        <div className="od-chat-rail" ref={rail}>
+          <div ref={measure} aria-hidden className="od-chat-measure">
+            {names.map((name, i) => (
+              <span key={i}>{name}</span>
+            ))}
+          </div>
+          {tabs.slice(start, end).map((chat, offset) => {
+            const i = start + offset;
+            const description = details(chat);
+            return (
+              <div key={chat.key} className="od-chat-slot" style={{ width: phone ? "100%" : Math.min(space, widths[i]!) }}>
+                <Tip
+                  side="top"
+                  label={
+                    <span className="grid min-w-0">
+                      <span className="truncate">{chat.title}</span>
+                      <span className="truncate">{description}</span>
+                    </span>
+                  }
+                >
+                  <ItemButton
+                    className="od-chat-tab"
+                    data-menu-id={chat.id}
+                    tabIndex={chat === active ? 0 : -1}
+                    aria-label={"Chat " + chat.title}
+                    aria-description={description}
+                    aria-current={chat === active || undefined}
+                    onKeyDown={(e) => move(e, i)}
+                    onClick={(e) => {
+                      if (phone) search(true);
+                      else if (chat !== active) {
+                        keyboard.current = e.detail === 0 ? chat.key : null;
+                        ports.openThread(chat.ref);
+                      }
+                    }}
+                  >
+                    {widths[i] === maxTabWidth ? (
+                      <TabName name={chat.title} keep={cuts[i] ?? lastWord(chat.title)} titleRef={() => {}} />
+                    ) : (
+                      <span className="truncate">{chat.title}</span>
+                    )}
+                  </ItemButton>
+                </Tip>
+                {!phone && tabs.length > 1 && (
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    className="od-chat-close"
+                    tabIndex={-1}
+                    aria-label={"Close tab " + chat.title}
+                    onClick={(e) => close(chat, e.detail === 0)}
+                  >
+                    <X aria-hidden />
+                  </Button>
+                )}
+              </div>
+            );
+          })}
         </div>
-        {tabs.slice(start, end).map((chat, offset) => {
-          const i = start + offset;
-          const description = details(chat);
-          return (
-            <div key={chat.key} className="od-chat-slot" style={{ width: phone ? "100%" : Math.min(space, widths[i]!) }}>
-              <Tip
-                side="top"
-                label={
-                  <span className="grid min-w-0">
-                    <span className="truncate">{chat.title}</span>
-                    <span className="truncate">{description}</span>
-                  </span>
-                }
-              >
-                <ItemButton
-                  className="od-chat-tab"
-                  tabIndex={chat === active ? 0 : -1}
-                  aria-label={"Chat " + chat.title}
-                  aria-description={description}
-                  aria-current={chat === active || undefined}
-                  onKeyDown={(e) => move(e, i)}
-                  onClick={(e) => {
-                    if (phone) search(true);
-                    else if (chat !== active) {
-                      keyboard.current = e.detail === 0 ? chat.key : null;
-                      ports.openThread(chat.ref);
-                    }
-                  }}
-                >
-                  {widths[i] === maxTabWidth ? (
-                    <TabName name={chat.title} keep={cuts[i] ?? lastWord(chat.title)} titleRef={() => {}} />
-                  ) : (
-                    <span className="truncate">{chat.title}</span>
-                  )}
-                </ItemButton>
-              </Tip>
-              {!phone && tabs.length > 1 && (
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  className="od-chat-close"
-                  tabIndex={-1}
-                  aria-label={"Close tab " + chat.title}
-                  onClick={(e) => close(chat, e.detail === 0)}
-                >
-                  <X aria-hidden />
-                </Button>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <Tip side="top" label={label} shortcut={keyHint("mod+J")}>
+      </ThreadActions>
+      <Tip side="top" label={label} shortcut={keyHint("mod+shift+J")}>
         <Button
           {...picker.intent}
           ref={trigger}

@@ -2,9 +2,10 @@ import { coverFrame } from "../../lib/paneCover";
 import { useRailRecents } from "../../stores/project";
 import { unreadByTab, type WorkspaceKey } from "../identity";
 import { tabFor } from "../navigation/workspaces";
-import { shell } from "../../stores/shell";
+import { shell, shellStore, useShell } from "../../stores/shell";
+import { useVisitNav } from "../../hooks/useVisitNav";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Blocks, ChevronLeft, Inbox, Layers, PanelLeft, Plus, Search, Settings } from "../../chrome/icons";
+import { Blocks, ChevronLeft, ChevronRight, Inbox, Layers, PanelLeft, Plus, Search, Settings } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { IconButton, TrafficLightSpacer } from "../../chrome/TitleBar";
 import { WindowControls } from "../../chrome/WindowControls";
@@ -69,7 +70,7 @@ export function canEscape(event: KeyboardEvent) {
   );
 }
 
-export default function Frame({ actions, park, backRef, nativeOverlay, activityOpen, setActivityOpen }: FrameProps) {
+export default function Frame({ actions, rail, park, backRef, nativeOverlay, activityOpen, setActivityOpen }: FrameProps) {
   const { slots, activitySnapshot: activity, ...providers } = useFeatures();
   const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, identity, workspaceLinks, snapshot, active, layout } = usePlaces();
   const child = useShownSubagent(route.kind === "thread" ? route.thread.sessionId : null);
@@ -431,9 +432,17 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
     backRef.current = intercept;
   });
 
+  const columnOpen = useShell(s => s.projectRailOpen);
+  const { canGoBack, canGoForward } = useVisitNav();
   const hasList = "workspaceKey" in route && !!route.workspaceKey;
+  // The shell handles both the native menu and the platform shortcut. At
+  // phone width a change toggles the drawer, never the hidden desktop column.
+  useLayoutEffect(() => shellStore.subscribe(s => s.projectRailOpen, () => {
+    if (hasList && window.matchMedia?.("(max-width: 760px)").matches) setActivityOpen(!activityOpen);
+  }), [hasList, activityOpen, setActivityOpen]);
   const ports: FramePorts = {
     ...providers,
+    rail,
     identity,
     workspaceOrder: ordered,
     workspaceLinks,
@@ -548,10 +557,20 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
           </div>
           <div className="one-tools flex items-center gap-1">
             <div className="one-back">
-              {(overview || failure || opening || previewed) && (
+              {(overview || failure || opening || previewed || (rail && canGoBack && !returnTo && route.kind !== "utility")) && (
                 <IconButton label="Back" onClick={back}><ChevronLeft /></IconButton>
               )}
             </div>
+            {rail?.onGoForward && canGoForward && !covered && (
+              <IconButton label="Forward" onClick={rail.onGoForward}><ChevronRight /></IconButton>
+            )}
+            {rail && hasList && !overview && (
+              <div className="one-wide">
+                <IconButton label={columnOpen ? "Hide activity" : "Show activity"} onClick={shell.toggleProjectRail}>
+                  <PanelLeft />
+                </IconButton>
+              </div>
+            )}
             <Button
               size="sm"
               variant="ghost"
@@ -642,6 +661,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
           </div>
           <WindowControls />
         </header>
+        {slot("notices")}
         {returnTo && !covered && !failure && slot("returnControls",
           <div className="flex h-9 items-center border-b border-border px-3">
             <Button size="sm" variant="ghost" aria-label="Back to Overview" onClick={back}><ChevronLeft /> Back to Overview</Button>
@@ -672,9 +692,14 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
         )}
       </div>
       {!overview && route.kind !== "utility" && (
-        <div data-open={activityOpen || undefined} className="one-side relative col-start-1 row-start-2 row-end-4 min-h-0">
+        <div data-open={activityOpen || undefined} data-folded={!columnOpen || undefined} className="one-side relative col-start-1 row-start-2 row-end-4 flex min-h-0 flex-col">
           {slot("sidebar")}
-          {activityOpen && <div ref={registerToastAnchor} className="absolute inset-x-0 bottom-0 h-0" />}
+          <div
+            ref={activityOpen ? registerToastAnchor : undefined}
+            className="one-side-foot max-h-[40%] shrink-0 overflow-x-hidden overflow-y-auto overscroll-contain"
+          >
+            {slot("sideFoot")}
+          </div>
         </div>
       )}
       {!overview && route.kind === "thread" && (
