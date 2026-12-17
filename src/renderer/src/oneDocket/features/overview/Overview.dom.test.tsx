@@ -119,7 +119,12 @@ it('defaults to Workspaces, releases folded groups, and opens the observed saved
   localStorage.setItem('docket.overview.view', 'wrong')
   const { interest, openThread } = setup()
   expect(screen.getByRole('combobox', { name: 'View' }).textContent).toContain('Workspaces')
-  fireEvent.click(screen.getByRole('button', { name: 'Work 2' }))
+  const heading = screen.getByRole('button', { name: 'Work 2' })
+  const arrow = heading.lastElementChild!
+  expect(arrow.classList.contains('rotate-90')).toBe(true)
+  fireEvent.click(heading)
+  expect(heading.lastElementChild).toBe(arrow)
+  expect(arrow.classList.contains('rotate-90')).toBe(false)
   expect(interest).toHaveBeenLastCalledWith([])
   fireEvent.click(screen.getByRole('button', { name: 'Review later 1' }))
   fireEvent.click(row('Report'))
@@ -254,7 +259,12 @@ it('restores a pending child by identity even when it starts running during the 
     pendingChildren: [{ title: run.title, ref: run.ref, status: 'queued' }]
   })
   const { update, ports, openThread } = setup([root])
-  fireEvent.click(screen.getByLabelText('Threads in Batch'))
+  const fold = screen.getByLabelText('Threads in Batch')
+  const arrow = fold.firstElementChild!
+  expect(arrow.classList.contains('rotate-90')).toBe(false)
+  fireEvent.click(fold)
+  expect(fold.firstElementChild).toBe(arrow)
+  expect(arrow.classList.contains('rotate-90')).toBe(true)
   fireEvent.click(screen.getByText('Compile'))
   expect(openThread).toHaveBeenCalledWith(run.ref, undefined)
   expect(overviewPosition(ports)).toMatchObject({ index: 1, order: [{ thread: root.ref }, { thread: run.ref }] })

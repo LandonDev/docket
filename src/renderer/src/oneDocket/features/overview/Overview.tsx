@@ -1,9 +1,11 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { WorkspaceGlyph, workspaceLook } from '../../../chrome/WorkspaceGlyph'
-import { ChevronDown, ChevronRight, MessageMultiple } from '../../../chrome/icons'
+import { ChevronRight, MessageMultiple } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
+import { DISCLOSURE_CHEVRON } from '../../../components/ui/disclosure'
 import { Empty, EmptyTitle, EmptyDescription, EmptyHeader } from '../../../components/ui/empty'
 import { ItemButton } from '../../../components/ui/item'
+import { cn } from '../../../lib/cn'
 import { clockTime } from '../../../lib/duration'
 import { aliasKeys } from '../../../lib/linkedRail'
 import { useWorkspaces } from '../../../lib/tcserver/workspaces'
@@ -215,7 +217,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
                 expand(next)
               }}
             >
-              {isOpen ? <ChevronDown /> : <ChevronRight />}
+              <ChevronRight aria-hidden className={cn(DISCLOSURE_CHEVRON, isOpen && 'rotate-90')} />
               {item.complete} of {total} {total === 1 ? 'thread' : 'threads'}
             </ItemButton>
             {isOpen && (
@@ -312,7 +314,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
                       >
                         {glyph(id)}
                         <span className="truncate">{label}</span>
-                        {collapsed.includes(id) ? <ChevronRight /> : <ChevronDown />}
+                        <ChevronRight aria-hidden className={cn(DISCLOSURE_CHEVRON, !collapsed.includes(id) && 'rotate-90')} />
                       </ItemButton>
                     ) : (
                       label && <h3>{label}</h3>
