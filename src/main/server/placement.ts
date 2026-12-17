@@ -9,7 +9,7 @@ import type { HostKind } from '@shared/computerKind'
  * The rule, in turn: only his own computers (the giver, `own`, an old full key) whose link is up, never a given or
  * managed computer or one whose kind the box cannot tell, and the asker only for `any`; the Windows VM is never a host
  * row. Those on the platform a need names (`mac`, `windows`, `linux`), then those that meet every other need, the ones
- * whose facts say so before the ones whose facts are silent; for screen work only those he is not at, while one fits;
+ * whose facts say so before the silent ones (Work needs an explicit yes); for screen work only those he is not at, while one fits;
  * then his order, the rest by name; then the first that is open (a free slot for the asker and nothing tight). None
  * open: the shortest line, where the start waits (E1).
  */
@@ -36,8 +36,8 @@ export function meets(h: Pick<HostEntry, 'platform' | 'facts'>, need: string): b
   return platform ? platform.on(h.platform) : hasNeed(h.facts, need)
 }
 
-/** The needs of a start with nothing named: `any` when one names Windows or Linux, else a Mac (E2). */
-export const needsAnyComputer = (needs: readonly string[]): boolean => needs.some((n) => n === 'windows' || n === 'linux')
+/** The needs of a start with nothing named: `any` for Work, Windows or Linux, else a Mac (E2). */
+export const needsAnyComputer = (needs: readonly string[]): boolean => needs.some((n) => ['windows', 'linux', 'work'].includes(n.trim().toLowerCase()))
 
 export type Placed = { host: string; why: string } | { host: null; why: string }
 
@@ -75,14 +75,18 @@ export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonl
   const mac = need.mac || all.includes('mac')
   const what = mac ? 'Mac' : 'computer'
   const platforms = all.filter((n) => PLATFORM_NEEDS[n] && n !== 'mac')
-  const needs = all.filter((n) => !PLATFORM_NEEDS[n])
+  const needs = all.filter((n) => !PLATFORM_NEEDS[n] && n !== 'work')
   const pool = hosts.filter(
     (h) => h.link === 'up' && (h.environmentId === caller ? !!need.asker : placeable(h.kind)) && (!mac || isMac(h))
   )
   if (!pool.length) return { host: null, why: `no ${what} of his own is online` }
   const on = pool.filter((h) => platforms.every((n) => meets(h, n)))
   if (!on.length) return { host: null, why: `no ${what} of his own online runs ${list(platforms.map((n) => PLATFORM_NEEDS[n].words))}` }
-  const fits = on.filter((h) => needs.every((n) => hasNeed(h.facts, n) !== false))
+  // Older computers do not report Work. Never send a Work start there, even when every known host is busy.
+  const work = all.includes('work')
+  const ready = work ? on.filter((h) => h.facts.has?.work === true) : on
+  if (!ready.length) return { host: null, why: `no ${what} online reports Work on and LifeOS connected` }
+  const fits = ready.filter((h) => needs.every((n) => hasNeed(h.facts, n) !== false))
   if (!fits.length) return { host: null, why: `no ${what} online has ${list(needs)}` }
   // Screen work goes to a computer he is not at; the one he is at takes it only when no other fits (decision 11).
   const screen = needs.includes('screen')
@@ -110,6 +114,7 @@ export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonl
     const ahead = chosen.facts.threads?.waiting ?? 0
     why.push(`no ${what} had a free slot, so the thread waits in line there${ahead ? ` behind ${ahead}` : ''}`)
   }
+  if (work) why.push('Work is on and LifeOS is connected')
   const met = needs.filter((n) => hasNeed(chosen.facts, n) === true)
   if (met.length) why.push(`it has ${list(met)}`)
   const silent = silentOn(chosen)
@@ -131,7 +136,8 @@ export interface ListedHost {
   order: number | null
   /** Whether he is at it; null where there is no one to be at or it did not say. */
   here: boolean | null
-  has: Record<string, boolean>
+  /** Work is null when the computer did not report it. */
+  has: Record<string, boolean | null> & { work: boolean | null }
   /** Cores busy of its cores, memory used as a share, and what is tight. */
   load: { cpu: number | null; cores: number; memory: number; tight: string[] } | null
   threads: { running: number; waiting: number; cap: number; free: number } | null
@@ -143,7 +149,7 @@ export function listHosts(hosts: readonly HostEntry[], order: readonly string[])
   const place = places(order)
   return hosts.map((h) => {
     const { load, threads, here, has } = h.facts
-    const flags: Record<string, boolean> = {}
+    const flags: ListedHost['has'] = { work: null }
     for (const [k, v] of Object.entries(has ?? {})) if (typeof v === 'boolean') flags[k] = v
     return {
       name: h.name,

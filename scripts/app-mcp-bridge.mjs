@@ -205,7 +205,7 @@ const NEEDS_PARAM = {
   type: 'array',
   items: { type: 'string' },
   description:
-    'Must have: `mac`, `windows`, `linux`, `xcode`, `simulator`, `signing`, `screen`. Alone: a Mac; `windows` or `linux`: any computer.'
+    'Search Macs for `mac`, `xcode`, `simulator`, `signing`, `screen`. Search all hosts for `windows`, `linux` or `work` (Work on, LifeOS connected).'
 }
 
 /** The host's REASONING_LEVELS (src/shared/catalog.ts), held equal by app-bridge.test.ts: `persistent` is a

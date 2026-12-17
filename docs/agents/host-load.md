@@ -205,8 +205,8 @@ a part it does not know, so later lanes add parts without a new message.
 | `load` | cores, CPU busy, memory used of the whole (the limit where there is one), what is tight | 15 s |
 | `threads` | running, waiting, the cap, and `free`: as sent to a computer, the slots that computer may take here (the lower of its cross-host room and the cap's); on a computer's own row, the cap's alone | 15 s |
 | `here` | he is at it: awake, unlocked, touched in the last 2 minutes; absent on the box | 15 s |
-| `has` | a screen, the computer-use service with both grants | boot, a window forward, 10 min |
-| `docket` | version and sha | the same |
+| `has` | a screen, the computer-use service with both grants, and `work` (Work on and LifeOS connected) | boot, a window forward, 10 min, and when grants or Work readiness change |
+| `docket` | version and sha | boot, a window forward, 10 min, and when the updater changes |
 | `sync` | every sync record this computer keeps, one a computer and kind (several-computers.md "One status a kind") | 15 s, and at once after a Sync now |
 | `checkouts` | each linked checkout: project, branch, ahead, behind, uncommitted, fetched at; read by checkouts.ts in a round the slow read starts (`slow`; one `git status --porcelain=v2 --branch` a checkout), the collector takes the last round from memory (one-project-across-hosts.md "Checkouts on each computer") | with the slow parts, and at once after a round |
 | `apps` | each agent app found and its version (claude, codex, muse, antigravity, cursor), as the Doctor last read them (binaries.ts `doctorVersions`, in memory): whether a row such as GPT-6.3 Astra (Codex 0.177.0) runs there. Nothing reads it yet to gate the spawn table, `list_hosts` or the picker | with the slow parts, and at once when a Doctor read moves a version (`onAppVersions`, `appsMoved`) |
@@ -227,7 +227,11 @@ the ones sent (`partMoved`, `INNER_STAMPS`), so "last synced" is never more
 than ten minutes behind and an idle computer sends nothing between. A
 checkouts round the slow read starts says only what it found; Sync now also
 says it is syncing as it starts. `has` is read again when the
-computer-use service's grants change.
+computer-use service's grants change. The collector starts before Work
+and reports `work: false` until the switch is on and the LifeOS session
+says it is connected. It listens to both from the time Work starts.
+Sign-out, loss of the connection or switching Work off clears the fact
+at once. Older computers omit `work`, which means unknown.
 
 On the wire the facts ride what already goes (relayServe.ts):
 peer.register carries every part, and each peer.presence after it only the
@@ -291,7 +295,8 @@ computer alone), lib/settingsMapGuard.dom.test.tsx (`here.load` and
 moved, the inner stamps held, the merge, the words, the order),
 server/hostFacts.test.ts (quiet within a step, a no-op sync round said to
 no one, the slow rounds on the slow read, the free slots per caller, here,
-focus), checkouts.test.ts (no timer past the first round),
+focus, Work), placement.server.test.ts (Work changes across two headless
+servers), checkouts.test.ts (no timer past the first round),
 remote/hostsTable.test.ts (the answer, the pushes), relayServe.test.ts
 (every part with register, the moved ones with presence, all again after a
 drop), peerCalls.test.ts (both schemas carry facts and keep an unknown

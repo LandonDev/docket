@@ -1036,7 +1036,7 @@ export interface SpawnAgentSpec {
   context1m?: boolean
   /** Run on another host (crossHostAgents.ts): `mac`, or an environment id. Top-level only: one host per call. */
   environmentId?: string
-  /** What the host must have (placement.ts): `mac`, `windows`, `linux`, `xcode`, `screen`, …; with no environmentId, a Mac is picked, or any computer for `windows` or `linux`. Top-level only. */
+  /** What the host must have (placement.ts): `mac`, `windows`, `linux`, `xcode`, `screen`, …; with no environmentId, a Mac is picked, or any computer for `windows`, `linux` or `work`. Top-level only. */
   needs?: string[]
   /** `false`: the child starts without the project preamble its parent carried (projectPreamble.ts). */
   preamble?: boolean
@@ -1688,7 +1688,7 @@ const spawnSpecShape = () => ({
 export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the Mac placement picks, `any` to place by `needs`, `box` for the one linked host, or a host's environment id. Use the Mac for Xcode, the simulator, Mac apps, computer use or its files; use the box for its checkouts and services. Its agent id comes back as `<host>:<id>`. Mac work is a child ON the Mac (`environmentId: \"mac\"`), never a child here using mac_* tools. At a host's cap it waits in line there; never start it here instead."
 
 /** `needs` on a single spawn and app_start_thread (placement.ts): an open list read in each computer's facts. */
-export const NEEDS_PARAM_DESCRIPTION = 'Must have: `mac`, `windows`, `linux`, `xcode`, `simulator`, `signing`, `screen`. Alone: a Mac; `windows` or `linux`: any computer.'
+export const NEEDS_PARAM_DESCRIPTION = 'Search Macs for `mac`, `xcode`, `simulator`, `signing`, `screen`. Search all hosts for `windows`, `linux` or `work` (Work on, LifeOS connected).'
 
 /** The description with the hosts reachable right now appended: "Reachable now: mac = Landon Mac (env_…)". */
 export function hostParamDescription(): string {
@@ -1832,12 +1832,11 @@ ${spawnableModels(rules, role)}
 Agent types: ${AGENT_TYPES.join(', ')} — implementers write code, explorers
 read/investigate, reviewers judge, orchestrators sub-orchestrate.
 
-A host: spawn_agent (and app_start_thread) take \`environmentId\`: \`mac\`
-for this thread's Mac, else the default Mac, or a host's environment id.
-Use it for anything that needs Xcode, the iOS simulator, a Mac app, or files
-on the Mac — the agent runs there as an ordinary thread the Mac app shows
-under This Mac, its id comes back as \`<host>:<id>\`, and every supervision
-tool routes by that id. If the link drops mid-wait the result says
+spawn_agent and app_start_thread take a host id in \`environmentId\`.
+Omit it with \`needs: ["work"]\` to pick a host with Work on and LifeOS connected.
+For Xcode, the iOS simulator, Mac apps or Mac files, use \`mac\` for this
+thread's Mac or the default Mac. The agent runs under This Mac.
+Supervise it by its \`<host>:<id>\`. If the link drops mid-wait the result says
 \`linkDown\` with the last state seen; wait again once the Mac is back.
 Work meant for the Mac is \`spawn_agent\` with \`environmentId: "mac"\`:
 the child runs on the Mac as a Mac thread. Never spawn a child here for it

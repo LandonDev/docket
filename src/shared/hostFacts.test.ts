@@ -57,6 +57,18 @@ describe('mergeFacts', () => {
 })
 
 describe('HostFactsSchema', () => {
+  it('keeps Work on the wire and leaves an older computer’s answer unknown', () => {
+    const has = { at: 1, display: true, computer: false }
+    const old = HostFactsSchema.parse({ has })
+    expect(old.has).toEqual(has)
+    expect(old.has?.work).toBeUndefined()
+    const ready = HostFactsSchema.parse({ has: { ...has, at: 2, work: true } })
+    const off = HostFactsSchema.parse({ has: { ...has, at: 3, work: false } })
+    expect(ready.has?.work).toBe(true)
+    expect(factsMoved(old, off)).toEqual(off)
+    expect(mergeFacts(ready, off).has?.work).toBe(false)
+  })
+
   it('keeps a part a later lane adds', () => {
     const parsed = HostFactsSchema.parse({ kind: { at: 1, kind: 'own' }, here: { at: 1, here: true } })
     expect(parsed).toEqual({ kind: { at: 1, kind: 'own' }, here: { at: 1, here: true } })

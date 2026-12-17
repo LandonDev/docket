@@ -5224,11 +5224,13 @@ public struct HostEntry: Codable, Hashable, Sendable {
             public let at: Double
             public let display: Bool
             public let computer: Bool
+            public let work: Bool?
 
-            public init(at: Double, display: Bool, computer: Bool) {
+            public init(at: Double, display: Bool, computer: Bool, work: Bool? = nil) {
                 self.at = at
                 self.display = display
                 self.computer = computer
+                self.work = work
             }
         }
         public struct Docket: Codable, Hashable, Sendable {

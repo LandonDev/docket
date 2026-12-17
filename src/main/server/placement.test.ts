@@ -67,6 +67,31 @@ describe('pickHost', () => {
     expect(pickHost({ needs: ['xcode', 'signing'] }, [host('mbp16', { has: { xcode: false } })], [], BOX)).toEqual({ host: null, why: 'no computer online has xcode and signing' })
   })
 
+  it('requires Work on and LifeOS connected before comparing order and free slots', () => {
+    const hosts = [
+      host('off', { has: { work: false } }),
+      host('old', { has: {} }),
+      host('studio', { free: 0, has: { work: true } }),
+      host('pc', { platform: 'win32', has: { work: true } }),
+      host('mini', { has: { work: true } })
+    ]
+    const order = ['off', 'old', 'studio', 'mini', 'pc']
+    expect(pickHost({ needs: ['work'] }, hosts, order, BOX)).toEqual({
+      host: 'mini', why: 'mini: studio has no free slot or is busy; Work is on and LifeOS is connected'
+    })
+    expect(pickHost({ needs: ['work', 'windows'] }, hosts, order, BOX).host).toBe('pc')
+    expect(pickHost({ needs: ['work'] }, hosts.slice(0, 3), order, BOX).host).toBe('studio')
+  })
+
+  it('refuses Work when every computer is off, silent, or outside his own computers', () => {
+    const old = host('old', { has: {} })
+    expect(meets(old, 'work')).toBeUndefined()
+    const hosts = [old, host('silent'), host('off', { has: { work: false } }), host('given', { kind: 'given', has: { work: true } })]
+    expect(pickHost({ needs: ['work'] }, hosts, [], BOX)).toEqual({
+      host: null, why: 'no computer online reports Work on and LifeOS connected'
+    })
+  })
+
   it('screen work goes to a Mac he is not at; the one he is at only when no other fits', () => {
     const hosts = [host('mbp14', { here: true, has: {} }), host('mini', { free: 0, waiting: 2, has: {} })]
     const got = pickHost({ needs: ['screen'], mac: true }, hosts, ['mbp14', 'mini'], BOX)
@@ -127,7 +152,8 @@ describe('pickHost across kinds (G6)', () => {
     expect(pickHost({ needs: ['windows', 'linux'], asker: true }, fleet, [], BOX)).toEqual({ host: null, why: 'no computer of his own online runs Windows and Linux' })
   })
 
-  it('needs with nothing named mean any computer only when they name Windows or Linux', () => {
+  it('needs with nothing named mean any computer for Work, Windows or Linux', () => {
+    expect(needsAnyComputer([' Work '])).toBe(true)
     expect(needsAnyComputer(['windows'])).toBe(true)
     expect(needsAnyComputer(['linux', 'screen'])).toBe(true)
     expect(needsAnyComputer(['xcode'])).toBe(false)
@@ -135,6 +161,11 @@ describe('pickHost across kinds (G6)', () => {
 })
 
 describe('listHosts', () => {
+  it('distinguishes Work ready, unavailable and unknown in the answer to list_hosts', () => {
+    const hosts = [host('ready', { has: { work: true } }), host('off', { has: { work: false } }), host('old', { has: {} }), host('silent')]
+    expect(listHosts(hosts, []).map((row) => row.has.work)).toEqual([true, false, null, null])
+  })
+
   it('names each computer, its kind, its place in his order and its figures', () => {
     const self = { ...host(BOX, { kind: undefined, platform: 'linux' }), own: true as const }
     const rows = listHosts([self, host('mini', { here: false, has: { xcode: true } }), host('pc', { kind: 'managed', platform: 'win32' })], ['mini', BOX])

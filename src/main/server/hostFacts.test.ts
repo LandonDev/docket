@@ -50,7 +50,7 @@ describe('HostFactsCollector', () => {
   it('reads every part at start and says nothing of it', () => {
     const { facts, told } = make()
     expect(facts.snapshot()).toEqual({
-      has: { at: 1_000, display: true, computer: false },
+      has: { at: 1_000, display: true, computer: false, work: false },
       docket: { at: 1_000, version: '1.0.9', sha: 'abc' },
       load: { at: 1_000, cores: 2, cpu: null, memUsed: 8_192 * 2 ** 20, memTotal: 16_384 * 2 ** 20, tight: [] },
       threads: { at: 1_000, running: 3, waiting: 2, cap: 8, free: 5 }
@@ -206,6 +206,27 @@ describe('HostFactsCollector', () => {
     facts.tick()
     expect(reads).toBe(0)
     expect(facts.snapshot()).toEqual({})
+  })
+
+  it('reports Work only while on and connected, and tells peers as soon as that changes', () => {
+    const { facts, told, later } = make()
+    facts.workMoved(true, false)
+    facts.workMoved(false, true)
+    expect(told()).toBe(0)
+    later()
+    facts.workMoved(true, true)
+    expect(facts.snapshot('peer').has).toEqual({ at: 16_000, display: true, computer: false, work: true })
+    later()
+    facts.focus()
+    facts.workMoved(true, true)
+    expect(told()).toBe(1)
+    expect(facts.snapshot().has?.at).toBe(16_000)
+    facts.workMoved(true, false)
+    expect(facts.snapshot().has?.work).toBe(false)
+    facts.workMoved(true, true)
+    facts.workMoved(false, true)
+    expect(facts.snapshot().has?.work).toBe(false)
+    expect(told()).toBe(4)
   })
 
   it('reads the slow parts again on focus', () => {

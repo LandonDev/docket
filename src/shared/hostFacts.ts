@@ -48,7 +48,9 @@ export const HasFactSchema = z.object({
   /** A screen to work on (not a headless host). */
   display: z.boolean(),
   /** The computer-use service with both grants (Accessibility and Screen Recording), where the platform has one. */
-  computer: z.boolean()
+  computer: z.boolean(),
+  /** Work is on and LifeOS is connected. Older hosts say nothing about Work. */
+  work: z.boolean().optional()
 })
 export type HasFact = z.infer<typeof HasFactSchema>
 

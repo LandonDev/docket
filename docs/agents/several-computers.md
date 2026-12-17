@@ -962,10 +962,10 @@ thread nobody sent by id. It reads `hosts.facts`' rows (presence, kind, facts) a
    host row.
 2. Those on the platform a need names: `mac`, `windows` and `linux` are read in the row's platform, never in the
    facts (`PLATFORM_NEEDS`, `meets`); two platforms meet none.
-3. Those that meet every other need. `needs` is an open list read in the facts' `has` (`screen` is a display with
-   both grants): a computer whose facts say it lacks one is out, one whose facts say nothing of it comes after those
-   that say they have it. `has` holds only `display` and `computer` today, so `xcode`, `simulator` and `signing` rank
-   but never refuse until a lane adds them.
+3. A request for `work` needs `has.work: true`. The computer must have Work on and LifeOS connected. A computer
+   that says nothing about Work cannot take the thread, even if it has a free slot. For every other need in
+   `has`, a computer that says it lacks one is out. A computer that says nothing comes after those that have it.
+   `screen` needs both `display` and `computer`. No computer reports `xcode`, `simulator` or `signing` yet.
 4. Screen work goes to a computer he is not at (`here`); the one he is at takes it only when no other fits.
 5. His order, the rest by name.
 6. The first that is open: a free slot for the asker (`threads.free`) and nothing tight. None open: the shortest
@@ -973,11 +973,11 @@ thread nobody sent by id. It reads `hosts.facts`' rows (presence, kind, facts) a
 
 Its answer says where and why ("Mac mini: MacBook Pro 16 has no free slot or is busy"). Who calls it:
 
-- `mac`, and `needs` with nothing named, on `spawn_agent` and `app_start_thread` (crossHostAgents.ts `place`, with
+- `mac`, and other needs that default to a Mac, on `spawn_agent` and `app_start_thread` (crossHostAgents.ts `place`, with
   his order then the default Mac as the order). `placeStart` (orchestration.ts) fixes the host once, so the catalog
   check and the start read the same answer, and the answer carries `placed`. A named host, or the thread's own Mac,
   is taken as named unless it lacks a need ("MacBook Pro 14 does not run Windows").
-- `any` (`ANY_HOST_ALIAS`), and `needs` naming `windows` or `linux` with nothing named (`needsAnyComputer`): every
+- `any` (`ANY_HOST_ALIAS`), and `needs` naming `windows`, `linux` or `work` with nothing named (`needsAnyComputer`): every
   computer of his reachable from here and this host too, in his order (`pickAny`). The box takes `linux`, his own PC
   `windows`; the Purdue PC and the Windows VM never. A pick of this host starts the thread here, `placed` saying why;
   a batch entry or a far call that resolves `any` to this host is refused with "leave environmentId out". A host that
@@ -990,9 +990,11 @@ Its answer says where and why ("Mac mini: MacBook Pro 16 has no free slot or is 
 
 `list_hosts` (orchestrator tool and the bridge's, `app.listHosts`) gives a thread the same rows: name, id, platform,
 kind, online, whether placement may pick it (the asker's own row too, for `any`), its place in his order, what it has, whether he is at it, load and
-threads. A host that keeps no facts (a Mac) says so.
+threads. For `has.work`, true means ready, false means Work is off or LifeOS is not connected, and null means
+the computer did not report it. A host that keeps no facts says so. Asking for `work` does not create a workspace
+or change where a thread starts when its workspace already names a computer.
 
-**Tests.** `placement.test.ts` (the rule as a table; "across kinds (G6)"), `crossHostAgents.test.ts` "placement (E2)"
+**Tests.** `placement.test.ts` (the rule across kinds and Work states), `placement.server.test.ts` (two headless hosts and a test LifeOS), `crossHostAgents.test.ts` "placement (E2)"
 (with `any` and the platform needs), `orchestration.test.ts` (`placeStart` here),
 `computer/chooseMac.test.ts`, `computer/bridge.test.ts` (a call with no Mac), `app-bridge.test.ts` (list_hosts and
 needs), `promptBudget.test.ts`.

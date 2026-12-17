@@ -20,7 +20,7 @@ export interface HostFactsDeps {
   idleS?: () => number | null
   /** The screen locked or the machine asleep (presence.ts). */
   away?: () => boolean
-  has: () => Omit<HasFact, 'at'>
+  has: () => Pick<HasFact, 'display' | 'computer'>
   docket: { version: string; sha: string | null }
   /** Its updater's state and the setting "Update when idle" (update.ts, updateIdle.ts); absent where it cannot update. */
   updater?: () => Pick<NonNullable<HostFacts['docket']>, 'update' | 'whenIdle'>
@@ -59,6 +59,7 @@ export class HostFactsCollector {
    *  computer that sits at the line does not send it every 15 s. */
   private tight: ('cpu' | 'memory')[] | null = null
   private tightRead = ''
+  private work = false
   private quickReads = 0
   private started = false
   private readonly listeners = new Set<() => void>()
@@ -206,9 +207,20 @@ export class HostFactsCollector {
     this.readSync()
   }
 
+  /** Work mounts after the first read. Either the switch or the LifeOS session can change this fact. */
+  workMoved(enabled: boolean, connected: boolean): void {
+    this.work = enabled && connected
+    if (!this.started) return
+    this.readHas()
+    this.tell()
+  }
+
+  private readHas(): void {
+    this.set('has', { at: this.now(), ...this.deps.has(), work: this.work })
+  }
+
   private readSlow(): void {
-    const at = this.now()
-    this.set('has', { at, ...this.deps.has() })
+    this.readHas()
     this.readDocket()
     this.readCheckouts()
     this.readApps()

@@ -4276,6 +4276,13 @@ export async function startServer(
     setAppWork({ tools: started.tools })
     work = started
     workMounted(started)
+    // A failed Work mount has no session and leaves has.work false.
+    void lifeosHost().then(({ session }) => {
+      const changed = () => hostFacts.workMoved(started.settings.enabled(), session.connected())
+      started.settings.onChange(changed)
+      session.onChange(changed)
+      changed()
+    }, () => {})
   }
   if (!options.workAfter) await mountWork()
   /** Work's pushes to one socket: at once when Work is mounted, else from its mount on, unless the socket went first. */
