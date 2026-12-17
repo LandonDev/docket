@@ -28,7 +28,7 @@ import { pixelRatioOf } from "../lib/video/support";
 import { usePageEscape } from "../lib/pageEscape";
 import { IS_MAC } from "../lib/platform";
 import { restingVm, restingVmTiles, useVmStates, vmPlate, wakeVm, type VmState } from "../lib/winvmWake";
-import { SCREEN_LOCKED, useScreenLocked } from "../lib/screens";
+import { SCREEN_LOCKED, useScreenLocked, useStagePick } from "../lib/screens";
 import { useVmStill } from "../work/winvm/vmPresses";
 import { hostName } from "../lib/threadResources";
 import { EmptyState } from "./SurfaceSkeleton";
@@ -447,6 +447,7 @@ export function ComputersPage({ tiles, onOpenSession, pictureOf, size: given, fr
   const size = measured.width > 0 || !given ? measured : given;
   const [pick, setPick] = useState<string | null>(null);
   const [kept, setKept] = useState<string | null>(null);
+  const remembered = useStagePick();
   const focusOnDrive = useRef(false);
   const [measuredReading, setMeasuredReading] = useState<{ key: string; reading: BarReading } | null>(null);
   const onReading = useCallback((key: string, reading: BarReading | null) => {
@@ -461,7 +462,8 @@ export function ComputersPage({ tiles, onOpenSession, pictureOf, size: given, fr
     takeStageRequest();
     if (found) setPick(tileKey(found, tiles));
   }, [asked, tiles]);
-  const front = stageOf(keyed, pick, kept);
+  // until lane 3's list, every tile may come to the stage as it does today, and his remembered pick comes before the last to act
+  const front = stageOf(keyed, { pick, kept, remembered, opened: true });
   if (front !== kept) setKept(front);
   // A tile put on the stage leaves the strip, its press with it: the keyboard goes to the stage's bar (the header beside
   // the tiles' scroller), never to nothing.

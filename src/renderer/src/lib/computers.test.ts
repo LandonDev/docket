@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComputerSessionRow } from "@server/shared/contract-computer";
 import { macComputerKey } from "@server/shared/contract-maccomputer";
-import { canTakeOver, computerTiles, viewKey, computersMark, driveName, findComputer, handBack, takeOver, tileKey } from "./computers";
+import { BEING_DRIVEN, WINDOWS_VM, canTakeOver, computerTiles, viewKey, computersMark, driveName, findComputer, handBack, screenRows, takeOver, tileKey, vmWord, type ScreenMachine } from "./computers";
+import type { HostState } from "@server/shared/hostState";
 import { restingVm, restingVmTiles, type VmState } from "./winvmWake";
 import { registry } from "./connection/registry";
 import { Transport, type SocketLike } from "./connection/transport";
@@ -268,3 +269,76 @@ describe("the Windows VM", () => {
   });
 });
 
+
+describe("Screens' list", () => {
+  const up = (id: string, name: string, link: HostState["link"] = { is: "online" }, at?: boolean): HostState => ({ id, name, own: false, platform: "darwin", link, ...(at ? { at } : {}) });
+  const machines: ScreenMachine[] = [
+    { id: "env_pro", name: "MacBook Pro 16", screen: true },
+    { id: "box", name: "The box", screen: false },
+    { id: "env_mini", name: "Mac mini", screen: true },
+    { id: "env_pc", name: "Gaming PC", screen: true },
+    { id: "env_lent", name: "Lent PC", screen: false },
+  ];
+  const states: Record<string, HostState> = {
+    env_pro: up("env_pro", "MacBook Pro 16"),
+    env_mini: up("env_mini", "Mac mini", { is: "online" }, true),
+    env_pc: up("env_pc", "Gaming PC", { is: "asleep" }),
+  };
+  const asleep: VmState = { state: "asleep", cannot: null, error: null };
+  const driven = (over: Partial<ComputerSessionRow> & { threadId: string }, host = "box") =>
+    computerTiles({ [host]: [row({ apps: chromium, ...over })] }, titleOf, nameOf, mac)[0]!;
+  const keys = (groups: ReturnType<typeof screenRows>) => groups.map((g) => [g.label, g.rows.map((r) => [r.key, r.name, r.word])]);
+
+  it("lists the computers in his order, the VM where its host stands, each with one word when it is not simply up", () => {
+    expect(keys(screenRows(machines, states, { box: asleep }, []))).toEqual([
+      [
+        null,
+        [
+          ["env_pro\nscreen:env_pro", "MacBook Pro 16", null],
+          ["box\nvm:windows", WINDOWS_VM, "Asleep"],
+          ["env_mini\nscreen:env_mini", "Mac mini", "In use"],
+          ["env_pc\nscreen:env_pc", "Gaming PC", "Asleep"],
+        ],
+      ],
+    ]);
+  });
+
+  it("says each state's one word, and the VM's own", () => {
+    const word = (link: HostState["link"]) => screenRows([machines[0]!], { env_pro: up("env_pro", "MacBook Pro 16", link) }, {}, [])[0]!.rows[0]!.word;
+    expect(word({ is: "locked" })).toBe("Locked");
+    expect(word({ is: "offline", since: 5 })).toBe("Offline");
+    expect(word({ is: "trying", first: false, retryAt: null })).toBe("Reconnecting…");
+    expect(word({ is: "refused" })).toBe("Signed out");
+    // a state not known yet says nothing
+    expect(screenRows([machines[0]!], {}, {}, [])[0]!.rows[0]!.word).toBeNull();
+    expect((["asleep", "going-to-sleep", "waking", "setting-up", "none", "awake"] as const).map((state) => vmWord({ state, cannot: null, error: null }))).toEqual([
+      "Asleep",
+      "Asleep",
+      "Waking",
+      "Setting up",
+      "Not set up",
+      null,
+    ]);
+  });
+
+  it("puts what agents drive under Being driven, the one that acted last first, and folds the VM's session into its row", () => {
+    const fix = driven({ threadId: "b1", lastCallAt: 4 });
+    const book = driven({ threadId: "b2", lastCallAt: 8, asking: true } as never);
+    const vm = driven({ threadId: "w1", lastCallAt: 9, computer: "vm:windows", asking: true } as never);
+    const groups = screenRows(machines, states, { box: asleep }, [fix, book, vm]);
+    expect(groups.map((g) => g.label)).toEqual([null, BEING_DRIVEN]);
+    expect(groups[1]!.rows.map((r) => [r.name, r.asking, r.word, r.lastCallAt, r.tile === book || r.tile === fix])).toEqual([
+      ["Book the room", true, null, 8, true],
+      ["File the expense report", false, null, 4, true],
+    ]);
+    // the VM keeps its own name and place; the thread that holds it is the bar's title, and its card marks the row
+    expect(groups[0]!.rows[1]).toMatchObject({ key: "box\nvm:windows", kind: "vm", name: WINDOWS_VM, word: null, asking: true, lastCallAt: null, tile: vm });
+  });
+
+  it("has a VM whose host is not in his list after the rest, and no group that would be empty", () => {
+    expect(keys(screenRows([], {}, { box: asleep }, []))).toEqual([[null, [["box\nvm:windows", WINDOWS_VM, "Asleep"]]]]);
+    expect(screenRows([], {}, {}, [])).toEqual([]);
+    const only = screenRows([], {}, {}, [driven({ threadId: "b1" })]);
+    expect(only.map((g) => g.label)).toEqual([BEING_DRIVEN]);
+  });
+});

@@ -96,13 +96,38 @@ export function drawnPixelated(width: number, frame: Size | null, dpr: number): 
   return whole >= 2 && Math.abs(scale - whole) * frame.width < whole;
 }
 
-/** Which computer has the stage: his pick while it is there; else the one kept from before; else the one that needs him; else the one that acted last. */
-export function stageOf<T extends { key: string; asking: boolean; lastCallAt: number }>(tiles: readonly T[], pick: string | null, kept: string | null): string | null {
-  if (pick && tiles.some((t) => t.key === pick)) return pick;
-  if (kept && tiles.some((t) => t.key === kept)) return kept;
-  const asking = tiles.find((t) => t.asking);
+/** What the stage reads of a row: a computer's (`lastCallAt` null) never moves; a session ranks by when it acted. */
+export interface StageCandidate {
+  key: string;
+  asking: boolean;
+  lastCallAt: number | null;
+}
+
+export interface StageChoice {
+  /** his press this visit */
+  pick: string | null;
+  /** the one on the stage before this render */
+  kept: string | null;
+  /** his pick remembered from before (lib/screens.ts) */
+  remembered: string | null;
+  /** the view is opening: only then does anything come to the stage by itself */
+  opened: boolean;
+}
+
+/**
+ * Which row has the stage: his press this visit; else the one kept from before; else, as the view opens, a session
+ * whose card waits, then his remembered pick while it is still listed, then the session that acted last; else none.
+ * Nothing moves to the stage by itself while he watches: once open, a stage whose row went is empty.
+ */
+export function stageOf(rows: readonly StageCandidate[], choice: StageChoice): string | null {
+  const listed = (key: string | null): key is string => !!key && rows.some((r) => r.key === key);
+  if (listed(choice.pick)) return choice.pick;
+  if (listed(choice.kept)) return choice.kept;
+  if (!choice.opened) return null;
+  const asking = rows.find((r) => r.asking);
   if (asking) return asking.key;
-  let last: T | null = null;
-  for (const t of tiles) if (!last || t.lastCallAt > last.lastCallAt) last = t;
+  if (listed(choice.remembered)) return choice.remembered;
+  let last: StageCandidate | null = null;
+  for (const r of rows) if (r.lastCallAt !== null && (!last || r.lastCallAt > (last.lastCallAt ?? 0))) last = r;
   return last?.key ?? null;
 }

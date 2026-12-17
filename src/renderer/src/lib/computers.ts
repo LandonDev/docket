@@ -8,7 +8,8 @@ import { threadRoot } from "./devServers";
 import { sessionStore, useSessionMetas } from "./tcserver/store";
 import { hostName } from "./threadResources";
 import { screenEnvOf } from "@server/shared/video/screen";
-import { screenTiles, setScreenDriving, useScreensState } from "./screens";
+import { screenRowKey, screenTiles, setScreenDriving, useScreensState } from "./screens";
+import { hostWords, type HostState } from "@server/shared/hostState";
 import { platformOf } from "./hostPlatform";
 import { drivenScreen, type DrivenScreen } from "./video/videoInput";
 import type { VmState } from "./winvmWake";
@@ -94,7 +95,7 @@ export function computerTiles(
   return tiles.sort((a, b) => b.entry.row.lastCallAt - a.entry.row.lastCallAt || a.id.localeCompare(b.id));
 }
 
-/** Every computer being driven now, and every whole screen he asked to see, live. */
+/** Every computer being driven now, and the whole screen he picked, live. */
 export function useComputers(): ComputerTile[] {
   useEffect(startComputerSessions, []);
   const byHost = useStore(computerSessionsStore, (s) => s.byHost);
@@ -112,7 +113,102 @@ export function useComputers(): ComputerTile[] {
     [byHost, key],
   );
   // a screen is drawn where a picture may be (never at /ui)
-  return useMemo(() => (previewContext().desktop && Object.keys(screens.asked).length ? [...driven, ...screenTiles(screens, hostName)] : driven), [driven, screens]);
+  return useMemo(() => {
+    const shown = previewContext().desktop ? screenTiles(screens, hostName) : [];
+    return shown.length ? [...driven, ...shown] : driven;
+  }, [driven, screens]);
+}
+
+/** The label over the list's second group: each thing an agent drives now. */
+export const BEING_DRIVEN = "Being driven";
+/** The Windows VM's row, whatever holds it: its own name, never a thread's. */
+export const WINDOWS_VM = "Windows VM";
+const VM_COMPUTER = "vm:windows";
+
+/** One computer of the list's input, in his order: `screen` when its whole screen is listed (lib/screenMachines.ts). */
+export interface ScreenMachine {
+  id: string;
+  name: string;
+  screen: boolean;
+}
+
+/** A row of Screens' list. */
+export interface ScreenRow {
+  /** the stage's key and the remembered pick's: a screen's `screenRowKey`, the VM's and a session's `tileKey` */
+  key: string;
+  kind: "screen" | "vm" | "session";
+  /** the computer that answers it */
+  host: string;
+  name: string;
+  /** the one muted word at its end when it is not simply up; a session has none */
+  word: string | null;
+  /** a card waits on the session (the VM's, while one holds it) */
+  asking: boolean;
+  /** when a session last acted, which ranks its group; null for a computer, which never moves */
+  lastCallAt: number | null;
+  /** the session's tile, or the VM's while a session holds it */
+  tile: ComputerTile | null;
+}
+
+export interface ScreenGroup {
+  /** null for the computers, which need none */
+  label: string | null;
+  rows: ScreenRow[];
+}
+
+/** The VM's word at its row's end: asleep, waking, not set up; awake says nothing. */
+export function vmWord(vm: VmState | undefined): string | null {
+  switch (vm?.state) {
+    case "asleep":
+    case "going-to-sleep":
+      return "Asleep";
+    case "waking":
+      return "Waking";
+    case "setting-up":
+      return "Setting up";
+    case "none":
+      return "Not set up";
+    default:
+      return null;
+  }
+}
+
+/**
+ * The list's rows (docs/DESIGN.md "Computers", Screens): first the computers in his order, each listed screen with
+ * its state's one word (`hostWords`), the Windows VM where its host stands; then, under "Being driven", each thing an
+ * agent drives, the one that acted last first. The VM's own sessions are its row, never a second one. No group is
+ * empty: with nothing driven there is one.
+ */
+export function screenRows(
+  machines: readonly ScreenMachine[],
+  states: Readonly<Record<string, HostState | undefined>>,
+  vms: Readonly<Record<string, VmState>>,
+  sessions: readonly ComputerTile[],
+): ScreenGroup[] {
+  const vmTile = new Map(sessions.filter((t) => t.computer === VM_COMPUTER).map((t) => [t.entry.host, t] as const));
+  const vmHosts = new Set([...Object.keys(vms), ...vmTile.keys()]);
+  const vmRow = (host: string): ScreenRow => {
+    const tile = vmTile.get(host) ?? null;
+    return { key: tileId(host, VM_COMPUTER), kind: "vm", host, name: WINDOWS_VM, word: tile ? null : vmWord(vms[host]), asking: !!tile?.entry.row.asking, lastCallAt: null, tile };
+  };
+  const computers: ScreenRow[] = [];
+  for (const m of machines) {
+    if (m.screen) {
+      const state = states[m.id];
+      computers.push({ key: screenRowKey(m.id), kind: "screen", host: m.id, name: m.name, word: state ? hostWords({ ...state, own: false }).word : null, asking: false, lastCallAt: null, tile: null });
+    }
+    if (vmHosts.delete(m.id)) computers.push(vmRow(m.id));
+  }
+  // a VM whose host is not in his list still shows, after the rest
+  for (const host of [...vmHosts].sort()) computers.push(vmRow(host));
+  const driven = sessions
+    .filter((t) => t.computer !== VM_COMPUTER && !t.screen && !t.vm)
+    .map((t): ScreenRow => ({ key: tileKey(t, sessions), kind: "session", host: t.entry.host, name: t.title, word: null, asking: !!t.entry.row.asking, lastCallAt: t.entry.row.lastCallAt, tile: t }))
+    .sort((a, b) => (b.lastCallAt ?? 0) - (a.lastCallAt ?? 0) || a.key.localeCompare(b.key));
+  const groups: ScreenGroup[] = [];
+  if (computers.length) groups.push({ label: null, rows: computers });
+  if (driven.length) groups.push({ label: BEING_DRIVEN, rows: driven });
+  return groups;
 }
 
 /**

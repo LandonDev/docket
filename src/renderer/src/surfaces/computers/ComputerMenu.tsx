@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { Eye, FolderPlus, Globe, LogIn, Settings } from "../../chrome/icons";
 import { RowsContextMenu, tidy, type MenuRow } from "../../chrome/menuRows";
 import { heldRows, hostsHeld } from "../../chrome/hostOffline";
-import { LOCAL_ENVIRONMENT_ID, registry } from "../../lib/connection/registry";
+import { registry } from "../../lib/connection/registry";
 import { requestEnvironmentSwitch } from "../../lib/environmentSwitch";
 import { linkMay } from "../../lib/linkMayCore";
 import { threadsToMarkReadOnHost } from "../../lib/markRead";
@@ -16,9 +16,8 @@ import { selectionFor } from "../../lib/threadBatchSelection";
 import { environmentStore } from "../../stores/environment";
 import { shell } from "../../stores/shell";
 import { computerLoadPage } from "../../lib/computerPage";
-import { previewContext } from "../../lib/computerSessions";
-import { platformOf } from "../../lib/hostPlatform";
-import { showScreen } from "../../lib/screens";
+import { pickScreen } from "../../lib/screens";
+import { screenMachine } from "../../lib/screenMachines";
 
 /**
  * A computer's menu (docs/DESIGN.md "Computers"): the context menu of its block on Overview, as the rail's retired
@@ -99,25 +98,9 @@ function factsOf(id: string): ComputerMenuFacts {
     everyCounts: batchCounts(metas, { ...sel, scope: EVERYWHERE }),
     everyUnread: environments.reduce((n, e) => n + threadsToMarkReadOnHost(metas, e.id).ids.length, 0),
     held: hostsHeld([id]),
-    // a picture is drawn on a desktop alone, of a Mac or a PC that is not this one and is his own, for a key that may watch
-    screen: previewContext().desktop && id !== LOCAL_ENVIRONMENT_ID && screenMachine(id) && linkMay(id, "video.open"),
+    // the rule Screens lists computers by (lib/screenMachines.ts)
+    screen: screenMachine(id),
   };
-}
-
-/** The computers whose whole screen a picture shows (docs/agents/live-video.md "A whole screen"). */
-const SCREEN_PLATFORMS: ReadonlySet<string> = new Set(["darwin", "win32"]);
-
-/**
- * A Mac or a PC of his own, whose whole screen a picture may show. A given or a managed computer (the box's binding,
- * as a hello says it) never shows its screen from afar, so it is not offered.
- */
-export function screenMachine(id: string): boolean {
-  if (!SCREEN_PLATFORMS.has(platformOf(id) ?? "")) return false;
-  for (const e of registry.environmentsSnapshot()) {
-    const kind = registry.statusOf(e.id).lastHello?.kinds?.[id]?.kind;
-    if (kind) return kind !== "given" && kind !== "managed";
-  }
-  return true;
 }
 
 function markRead(ids: readonly string[]): void {
@@ -134,7 +117,7 @@ export function pickComputerRow(pick: string, id: string, onAddWorkspace: (envir
   if (verb === "settings") shell.openSettings(computerLoadPage(id));
   else if (verb === "switch") requestEnvironmentSwitch(id);
   else if (verb === "screen") {
-    showScreen(id);
+    pickScreen(id);
     shell.openComputers("screens");
   }
   else if (verb === "add") onAddWorkspace(id);

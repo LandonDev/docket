@@ -6,67 +6,137 @@ import type { ComputerTile } from "./computers";
 import { useHostLocked } from "./hostState";
 
 /**
- * The whole screens he asked to see (docs/agents/live-video.md "A whole screen"): a Mac of his by its environment id,
- * shown as a tile in the Computers place's Screens view until he closes it. A screen has no session row on any host,
- * so the tile is drawn from this list, as the Windows VM's resting tile is from its state. Kept per window in
- * `docket.computers.screens`; Sharper (2,560 in place of 1,920) is kept with it. Who drives a screen is this window's
- * own: his Take over answered, and his Hand back ends it.
+ * The stage he picked in Screens (docs/agents/live-video.md "A whole screen"): one remembered pick, the row he last
+ * put on the stage by its key (a computer's whole screen is `screenRowKey(env)`), and each computer's Sharper (2,560
+ * in place of 1,920). Kept per window in `docket.computers.stage`; the old asked list (`docket.computers.screens`) is
+ * read once and moved over: its newest computer becomes the pick, each Sharper moves, the old key goes. A screen has no
+ * session row on any host, so its tile is drawn from the pick, as the Windows VM's resting tile is from its state. Who
+ * drives a screen is this window's own: his Take over answered, and his Hand back ends it.
  */
 
-const KEY = "docket.computers.screens";
+const KEY = "docket.computers.stage";
+/** The asked list before the stage: read once by `read`, then removed. */
+const OLD_KEY = "docket.computers.screens";
 export const WHOLE_SCREEN = "Whole screen";
 /** The plate of a screen at its lock screen. */
 export const SCREEN_LOCKED = "Locked";
 
-export interface AskedScreen {
-  /** when he asked: the newest is the one that acted last, so the stage takes it when nothing else is picked */
-  at: number;
-  sharp: boolean;
+/** What a window keeps of its stage. */
+export interface StageRecord {
+  /** the row he last put on the stage, by its key; null: nothing picked, the stage says "Pick a computer" */
+  pick: string | null;
+  /** each computer whose screen he asked Sharper, by its environment id */
+  sharp: Record<string, true>;
 }
 
-interface ScreensState {
-  asked: Record<string, AskedScreen>;
+interface ScreensState extends StageRecord {
+  /** each computer whose screen he drives from this window: never kept past the window's life */
   driving: Record<string, true>;
 }
 
-function read(): Record<string, AskedScreen> {
+/** A computer's whole screen as a row of the list and a tile of the stage: computers.ts `tileId`'s shape, the host then the key. */
+export const screenRowKey = (env: string): string => `${env}\n${screenKey(env)}`;
+
+/** The computer whose whole screen a row's key names; null for the VM's row and a driven thing's. */
+export function screenOfRow(key: string | null): string | null {
+  if (!key) return null;
+  const cut = key.indexOf("\n");
+  const env = cut > 0 ? key.slice(0, cut) : null;
+  return env && key === screenRowKey(env) && screenEnvOf(key.slice(cut + 1)) === env ? env : null;
+}
+
+const EMPTY: StageRecord = { pick: null, sharp: {} };
+
+function sharpOf(raw: unknown): Record<string, true> {
+  const out: Record<string, true> = {};
+  if (raw && typeof raw === "object") for (const [env, on] of Object.entries(raw)) if (on === true) out[env] = true;
+  return out;
+}
+
+/** The asked list moved to a stage: its newest computer is the pick, each Sharper is kept. */
+export function movedStage(raw: unknown): StageRecord {
+  if (!raw || typeof raw !== "object") return EMPTY;
+  let newest: { env: string; at: number } | null = null;
+  const sharp: Record<string, true> = {};
+  for (const [env, ask] of Object.entries(raw as Record<string, { at?: unknown; sharp?: unknown } | null>)) {
+    if (typeof ask?.at !== "number") continue;
+    if (!newest || ask.at > newest.at) newest = { env, at: ask.at };
+    if (ask.sharp === true) sharp[env] = true;
+  }
+  return { pick: newest ? screenRowKey(newest.env) : null, sharp };
+}
+
+function parse(raw: string): StageRecord {
+  const value = JSON.parse(raw) as Partial<StageRecord> | null;
+  return { pick: typeof value?.pick === "string" ? value.pick : null, sharp: sharpOf(value?.sharp) };
+}
+
+function write(stage: StageRecord): void {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, Partial<AskedScreen>>;
-    const out: Record<string, AskedScreen> = {};
-    for (const [env, s] of Object.entries(raw)) if (typeof s?.at === "number") out[env] = { at: s.at, sharp: s.sharp === true };
-    return out;
+    localStorage.setItem(KEY, JSON.stringify(stage));
   } catch {
-    return {};
+    // a full or closed store keeps the stage for this window's life
   }
 }
 
-export const screensStore = createStore<ScreensState>(() => ({ asked: typeof localStorage === "undefined" ? {} : read(), driving: {} }));
-
-function save(asked: Record<string, AskedScreen>): void {
-  screensStore.setState({ asked });
+/** The window's stage: the new key, else the old asked list moved over once. */
+export function readStage(): StageRecord {
+  if (typeof localStorage === "undefined") return EMPTY;
+  let stage = EMPTY;
   try {
-    localStorage.setItem(KEY, JSON.stringify(asked));
+    const kept = localStorage.getItem(KEY);
+    if (kept !== null) return parse(kept);
+    const old = localStorage.getItem(OLD_KEY);
+    if (old === null) return EMPTY;
+    stage = movedStage(JSON.parse(old));
   } catch {
-    // a full or closed store keeps the list for this window's life
+    // an unreadable record: nothing picked
   }
+  write(stage);
+  try {
+    localStorage.removeItem(OLD_KEY);
+  } catch {
+    // the old key is read again next time, to the same stage
+  }
+  return stage;
 }
 
-/** He asks to see a computer's screen: its tile comes, or comes forward. */
-export function showScreen(env: string, now = Date.now()): void {
-  const asked = screensStore.getState().asked;
-  save({ ...asked, [env]: { at: now, sharp: asked[env]?.sharp ?? false } });
+export const screensStore = createStore<ScreensState>(() => ({ ...readStage(), driving: {} }));
+
+function save(next: Partial<StageRecord>): void {
+  screensStore.setState(next);
+  const { pick, sharp } = screensStore.getState();
+  write({ pick, sharp });
 }
 
-/** He closes a screen's tile. */
+/** He puts a row on the stage: it is remembered for the next time Screens opens in this window. */
+export function pickRow(key: string): void {
+  if (screensStore.getState().pick !== key) save({ pick: key });
+}
+
+/** He picks a computer's whole screen (the list's row, Overview's Show screen). */
+export const pickScreen = (env: string): void => pickRow(screenRowKey(env));
+
+/** Stop watching: nothing is picked, and the stage says "Pick a computer". */
+export function clearPick(): void {
+  if (screensStore.getState().pick !== null) save({ pick: null });
+}
+
+/** He asks to see a computer's screen: it takes the stage. Lane 3 moves its callers to `pickScreen`. */
+export const showScreen = (env: string): void => pickScreen(env);
+
+/** He closes a screen: it leaves the stage when it has it, and he no longer drives it. */
 export function hideScreen(env: string): void {
-  const { [env]: _gone, ...rest } = screensStore.getState().asked;
-  save(rest);
+  if (screenOfRow(screensStore.getState().pick) === env) clearPick();
   setScreenDriving(env, false);
 }
 
+/** Sharper on a computer's screen, kept whether or not it has the stage. */
 export function setScreenSharp(env: string, sharp: boolean): void {
-  const asked = screensStore.getState().asked;
-  if (asked[env]) save({ ...asked, [env]: { ...asked[env], sharp } });
+  const was = screensStore.getState().sharp;
+  if (!!was[env] === sharp) return;
+  const { [env]: _was, ...rest } = was;
+  save({ sharp: sharp ? { ...rest, [env]: true } : rest });
 }
 
 export function setScreenDriving(env: string, on: boolean): void {
@@ -80,45 +150,46 @@ export function setScreenDriving(env: string, on: boolean): void {
 export function screenAskEdge(key: string, wanted: number): number {
   const env = screenEnvOf(key);
   if (!env) return wanted;
-  return Math.min(wanted, screensStore.getState().asked[env]?.sharp ? SCREEN_SHARP_EDGE : SCREEN_EDGE);
+  return Math.min(wanted, screensStore.getState().sharp[env] ? SCREEN_SHARP_EDGE : SCREEN_EDGE);
 }
 
-/** The screens' tiles, newest ask first. */
+/** The picked screen's tile, when the pick is a computer's whole screen: one at most. */
 export function screenTiles(state: ScreensState, nameOf: (env: string) => string): ComputerTile[] {
-  return Object.entries(state.asked)
-    .sort(([, a], [, b]) => b.at - a.at)
-    .map(([env, ask]) => {
-      const key = screenKey(env);
-      const name = nameOf(env);
-      const driving = !!state.driving[env];
-      const row: ComputerSessionRow = {
-        threadId: key,
-        since: ask.at,
-        lastCallAt: ask.at,
-        apps: [{ name, bundleId: null, window: null }],
-        running: null,
-        tier: null,
-        computer: key,
-        ...(driving ? { driver: "owner" as const } : {}),
-      };
-      return {
-        // computers.ts `tileId`'s shape: the host, then the key
-        id: `${env}\n${key}`,
-        // the lane relayed to that computer answers its stream and its Take over
-        entry: { host: env, row, previewable: false },
-        title: name,
-        doing: null,
-        // the title names the computer; its line says it is the whole of it, not one window there
-        where: WHOLE_SCREEN,
-        driving,
-        browser: false,
-        pane: key,
-        shownOn: null,
-        computer: key,
-        idle: false,
-        screen: { sharp: ask.sharp },
-      };
-    });
+  const env = screenOfRow(state.pick);
+  return env ? [screenTile(env, nameOf(env), state)] : [];
+}
+
+/** A computer's whole screen as a tile: no thread holds it, so its row is made here. */
+export function screenTile(env: string, name: string, state: Pick<ScreensState, "sharp" | "driving">): ComputerTile {
+  const key = screenKey(env);
+  const driving = !!state.driving[env];
+  const row: ComputerSessionRow = {
+    threadId: key,
+    since: 0,
+    lastCallAt: 0,
+    apps: [{ name, bundleId: null, window: null }],
+    running: null,
+    tier: null,
+    computer: key,
+    ...(driving ? { driver: "owner" as const } : {}),
+  };
+  return {
+    // computers.ts `tileId`'s shape: the host, then the key
+    id: screenRowKey(env),
+    // the lane relayed to that computer answers its stream and its Take over
+    entry: { host: env, row, previewable: false },
+    title: name,
+    doing: null,
+    // the title names the computer; its line says it is the whole of it, not one window there
+    where: WHOLE_SCREEN,
+    driving,
+    browser: false,
+    pane: key,
+    shownOn: null,
+    computer: key,
+    idle: false,
+    screen: { sharp: !!state.sharp[env] },
+  };
 }
 
 /** A screen's computer is at its lock screen: the picture is a "Locked" plate and Take over is not offered. */
@@ -126,11 +197,16 @@ export function useScreenLocked(env: string): boolean {
   return useHostLocked(env);
 }
 
+/** The remembered pick, for the stage. */
+export function useStagePick(): string | null {
+  return useStore(screensStore, (s) => s.pick);
+}
+
 export function useScreensState(): ScreensState {
   return useStore(screensStore);
 }
 
 /** For tests. */
-export function resetScreens(asked: Record<string, AskedScreen> = {}): void {
-  screensStore.setState({ asked, driving: {} });
+export function resetScreens(stage: Partial<StageRecord> = {}): void {
+  screensStore.setState({ ...EMPTY, ...stage, driving: {} });
 }

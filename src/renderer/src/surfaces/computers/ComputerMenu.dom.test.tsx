@@ -9,7 +9,8 @@ import { resetThreadBatchForTests, useBatchPending } from "../../lib/threadBatch
 import { shell } from "../../stores/shell";
 import { warmMenus } from "../../chrome/menuRows";
 import { menuChunk } from "../chunks";
-import { ComputerMenu, computerMenuRows, pickComputerRow, screenMachine, type ComputerMenuFacts } from "./ComputerMenu";
+import { ComputerMenu, computerMenuRows, pickComputerRow, type ComputerMenuFacts } from "./ComputerMenu";
+import { screenMachine } from "../../lib/screenMachines";
 import { resetScreens, screensStore } from "../../lib/screens";
 
 /**
@@ -25,6 +26,9 @@ vi.mock("../../lib/markRead", async (original) => ({
   ...(await original<typeof import("../../lib/markRead")>()),
   threadsToMarkReadOnHost: (_metas: unknown, id: string) => ({ ids: [`${id}-unread`], at: 5 }),
 }));
+
+// a desktop: Show screen is offered on one alone (lib/screenMachines.ts)
+vi.mock("../../lib/computerSessions", async (original) => ({ ...(await original<typeof import("../../lib/computerSessions")>()), previewContext: () => ({ desktop: true, localId: null }) }));
 
 beforeAll(async () => {
   await menuChunk.load();
@@ -160,7 +164,7 @@ describe("a computer's menu", () => {
     expect(ids({ ...facts, screen: false })).not.toContain("screen");
     const open = vi.spyOn(shell, "openComputers").mockImplementation(() => undefined);
     pickComputerRow("screen", "env_mini", () => undefined);
-    expect(screensStore.getState().asked.env_mini).toBeTruthy();
+    expect(screensStore.getState().pick).toBe("env_mini\nscreen:env_mini");
     expect(open).toHaveBeenCalledWith("screens");
     resetScreens();
   });
@@ -201,15 +205,16 @@ describe("a computer's menu", () => {
     expect(items().filter((name) => name !== "Every computer")).toEqual(["Switch to box", "Settings"]);
   });
 
-  it("offers a screen of his own Macs and PCs, never of a given or managed computer or the box", () => {
+  it("offers a screen of his own Macs and PCs, never of a given or managed computer, one the box names no kind for, or the box", () => {
     const MINI = env("env_mini", "Mac mini");
     const GAMING = env("env_gaming", "Gaming PC");
     const PURDUE = env("env_purdue", "Purdue PC");
     const LENT = env("env_lent", "Lent PC");
+    const AIR = env("env_air", "MacBook Air");
     const box = status("open", "linux");
-    box.lastHello = { ...box.lastHello!, kinds: { env_gaming: { kind: "own" }, env_purdue: { kind: "managed" }, env_lent: { kind: "given" } } as never };
-    hosts([LOCAL, BOX, MINI, GAMING, PURDUE, LENT], { env_box: box, env_mini: status("open", "darwin"), env_gaming: status("open", "win32"), env_purdue: status("open", "win32"), env_lent: status("open", "win32") });
-    expect(["env_mini", "env_gaming", "env_purdue", "env_lent", "env_box"].filter(screenMachine)).toEqual(["env_mini", "env_gaming"]);
+    box.lastHello = { ...box.lastHello!, caps: ["read", "operate", "approve", "give"], kinds: { env_mini: { kind: "admin" }, env_gaming: { kind: "own" }, env_purdue: { kind: "managed" }, env_lent: { kind: "given" } } as never };
+    hosts([LOCAL, BOX, MINI, GAMING, PURDUE, LENT, AIR], { env_box: box, env_air: status("open", "darwin"), env_mini: status("open", "darwin"), env_gaming: status("open", "win32"), env_purdue: status("open", "win32"), env_lent: status("open", "win32") });
+    expect(["local", "env_mini", "env_gaming", "env_purdue", "env_lent", "env_air", "env_box"].filter(screenMachine)).toEqual(["env_mini", "env_gaming"]);
   });
 
   it("has no Switch to on the computer on screen", async () => {

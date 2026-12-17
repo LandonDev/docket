@@ -99,16 +99,33 @@ describe("the Computers page's stage", () => {
     expect(drawnPixelated(1280, null, 2)).toBe(false);
   });
 
-  it("keeps his pick while it is there, then what had the stage, then the one that needs him, then the one that acted last", () => {
-    const tiles = [
+  it("keeps his press while it is there, then what had the stage; as the view opens, the one that needs him, his remembered pick, then the one that acted last", () => {
+    const rows = [
+      { key: "mini", asking: false, lastCallAt: null },
       { key: "a", asking: false, lastCallAt: 3 },
       { key: "b", asking: false, lastCallAt: 9 },
       { key: "c", asking: true, lastCallAt: 1 },
     ];
-    expect(stageOf(tiles, "a", "b")).toBe("a");
-    expect(stageOf(tiles, "gone", "b")).toBe("b");
-    expect(stageOf(tiles, null, null)).toBe("c");
-    expect(stageOf(tiles.slice(0, 2), null, "gone")).toBe("b");
-    expect(stageOf([], null, null)).toBeNull();
+    const at = (over: Partial<Parameters<typeof stageOf>[1]>) => stageOf(rows, { pick: null, kept: null, remembered: null, opened: true, ...over });
+    expect(at({ pick: "a", kept: "b", remembered: "mini" })).toBe("a");
+    expect(at({ pick: "gone", kept: "b", remembered: "mini" })).toBe("b");
+    expect(at({ remembered: "mini" })).toBe("c");
+    expect(stageOf(rows.slice(0, 3), { pick: null, kept: "gone", remembered: "mini", opened: true })).toBe("mini");
+    // a remembered pick no longer listed gives way to the session that acted last, never to a computer
+    expect(stageOf(rows.slice(0, 3), { pick: null, kept: null, remembered: "gone", opened: true })).toBe("b");
+    expect(stageOf(rows.slice(0, 1), { pick: null, kept: null, remembered: null, opened: true })).toBeNull();
+    expect(stageOf([], { pick: null, kept: null, remembered: "mini", opened: true })).toBeNull();
+  });
+
+  it("moves nothing to the stage by itself while he watches", () => {
+    const rows = [
+      { key: "mini", asking: false, lastCallAt: null },
+      { key: "c", asking: true, lastCallAt: 1 },
+    ];
+    // what had the stage went: the stage is empty, not the card that waits nor his remembered pick
+    expect(stageOf(rows, { pick: null, kept: "gone", remembered: "mini", opened: false })).toBeNull();
+    expect(stageOf(rows, { pick: null, kept: null, remembered: "mini", opened: false })).toBeNull();
+    expect(stageOf(rows, { pick: "mini", kept: "c", remembered: null, opened: false })).toBe("mini");
+    expect(stageOf(rows, { pick: null, kept: "c", remembered: "mini", opened: false })).toBe("c");
   });
 });

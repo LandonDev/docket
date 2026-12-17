@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resetScreens, screenTiles, screensStore, showScreen } from "../../../lib/screens";
+import { pickScreen, resetScreens, screenTiles, screensStore } from "../../../lib/screens";
 import { ComputerBar } from "./ComputerBar";
 
 const lock = vi.hoisted(() => ({ locked: false }));
@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 const screenTile = () => {
-  showScreen("env_mini", 1);
+  pickScreen("env_mini");
   return screenTiles(screensStore.getState(), () => "Mac mini")[0]!;
 };
 const names = (): string[] => screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent ?? "");
@@ -32,9 +32,10 @@ describe("a whole screen's bar", () => {
   it("keeps Sharper with the screen, and Close takes the tile away", () => {
     render(<ComputerBar tile={screenTile()} />);
     fireEvent.click(screen.getByRole("button", { name: "Sharper" }));
-    expect(screensStore.getState().asked.env_mini!.sharp).toBe(true);
+    expect(screensStore.getState().sharp).toEqual({ env_mini: true });
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screensStore.getState().asked).toEqual({});
+    expect(screensStore.getState().pick).toBeNull();
+    expect(screensStore.getState().sharp).toEqual({ env_mini: true });
   });
 
   it("offers no Take over while its computer is locked", () => {

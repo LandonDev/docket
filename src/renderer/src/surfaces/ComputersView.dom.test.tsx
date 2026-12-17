@@ -11,7 +11,7 @@ import fixtures from "./ComputersView.fixtures";
 import type { BarReading } from "./threads/computer/ComputerBar";
 import { tile } from "./threads/computer/FullWindow.fixtures";
 import { restingVmTiles } from "../lib/winvmWake";
-import { resetScreens, screenTiles, screensStore, showScreen } from "../lib/screens";
+import { pickScreen, resetScreens, screenTiles, screensStore } from "../lib/screens";
 
 const h = vi.hoisted(() => ({ tiles: [] as ComputerTile[], desktop: true, streams: [] as { key: string; take: boolean | undefined; run: boolean }[], ended: null as string | null, retried: 0, readings: {} as Record<string, BarReading> }));
 const lock = vi.hoisted(() => ({ locked: false }));
@@ -310,7 +310,7 @@ describe("the Computers page", () => {
   });
 
   it("shows a whole screen he asked for as a screen, and a locked one as one Locked plate, asking no stream", () => {
-    showScreen("env_mini", 1);
+    pickScreen("env_mini");
     h.tiles = screenTiles(screensStore.getState(), () => "Mac mini");
     render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
     expect(h.streams.at(-1)).toMatchObject({ run: true });
