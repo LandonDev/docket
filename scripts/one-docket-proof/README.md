@@ -1,12 +1,15 @@
 # One Docket proof on the box
 
-Run on the Linux box as the checkout owner. Use an existing build in a checkout
-under `/srv/agents/work`. Start in that checkout. Set `P` to the script in the
-proof worktree if your branch lacks it.
+Run on the Linux box as the checkout owner. Pick a dedicated proof worktree
+under `/srv/agents/work/temp-code/.claude/worktrees/` with its own installed
+`node_modules` and an existing build. Replace the example worktree below
+with yours. Never rebuild in the main checkout or under `/srv/agents/docket-builds/`.
+Set `P` to the script in the proof worktree if your branch lacks it.
 
 ```bash
 set -e
 umask 077
+cd /srv/agents/work/temp-code/.claude/worktrees/one-docket-kit-preflight || exit 1
 TREE=$(pwd -P)
 P="$TREE/scripts/one-docket-proof/proof"
 if [[ ! -x "$P" ]]; then
@@ -58,7 +61,8 @@ tree on their own, run
 ```bash
 set -e
 cd "$TREE" || exit 1
-test ! -L node_modules
+[[ $(pwd -P) == /srv/agents/work/temp-code/.claude/worktrees/?* ]]
+[[ -d node_modules && ! -L node_modules ]]
 node_modules/.bin/electron-builder install-app-deps
 ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron -e "require('node-pty')"
 ```

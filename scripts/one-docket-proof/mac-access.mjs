@@ -103,7 +103,9 @@ export function remoteFailure({ status, stderr, code, signal }) {
     .map((line) => {
       const normalized = line.replace(/\\+/g, '/').replace(/%2f/gi, '/')
       if (
-        /(?:\/(?:Users|home|root|srv\/agents\/home)|~)(?:\/|\s|$)/i.test(normalized) ||
+        /(?:\/(?:Users|home|root|srv\/agents\/(?:home|(?:docket|temp-code)-data))|~)(?:\/|\s|$)/i.test(
+          normalized
+        ) ||
         /token|authorization|bearer|cookie|pass(?:word|wd|phrase)|secret|(?:api|access|private)[ _-]?key|\bkey\s*[:=]|https?:\/\/\S+@/i.test(
           line
         ) ||

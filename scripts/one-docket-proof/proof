@@ -11,6 +11,12 @@ case ${1:-} in
   copy|pair|window)
     [[ $# == 3 && $3 =~ ^[1-9][0-9]{3,4}$ && $3 -ge 1024 && $3 -le 65535 && $3 -ne 7677 ]]
     tree=$(realpath "$2")
+    if [[ $1 == copy ]]; then
+      [[ $tree == /srv/agents/work/temp-code/.claude/worktrees/?* ]] ||
+        { echo 'Use a private proof worktree. Refusing the main checkout and docket-builds.' >&2; exit 1; }
+      [[ -d $tree/node_modules && ! -L $tree/node_modules ]] ||
+        { echo 'Use a private node_modules directory.' >&2; exit 1; }
+    fi
     [[ -x "$tree/node_modules/electron/dist/electron" && -f "$tree/out/main/boot.js" ]]
     name=box-copy
     if [[ $1 == window ]]; then

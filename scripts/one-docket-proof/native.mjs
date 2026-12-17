@@ -1,9 +1,9 @@
 // Check with the Electron binary that launches the proof. A system Node
 // process can load a different ABI and give a misleading result.
 import { execFileSync } from 'node:child_process'
-import { realpathSync } from 'node:fs'
+import { lstatSync, realpathSync } from 'node:fs'
 import { userInfo } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 const probe = [
   "if (process.versions.electron !== require('./node_modules/electron/package.json').version) throw Error('Unexpected Electron version')",
@@ -44,7 +44,17 @@ export function checkNative(tree, platform, run) {
   }
 }
 
+function requireWorktree(tree) {
+  if (!tree.startsWith('/srv/agents/work/temp-code/.claude/worktrees/'))
+    throw Error('Use a private proof worktree. Refusing the main checkout and docket-builds.')
+}
+
 export function boxNative(tree) {
+  requireWorktree(resolve(tree))
+  tree = realpathSync(tree)
+  requireWorktree(tree)
+  if (!lstatSync(join(tree, 'node_modules')).isDirectory())
+    throw Error('Use a private node_modules directory')
   checkNative(tree, 'linux', (command, args, options) =>
     execFileSync(command, args, {
       cwd: tree,

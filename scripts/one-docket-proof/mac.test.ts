@@ -1,4 +1,5 @@
-import { checkNative } from './native.mjs'
+import { spawnSync } from 'node:child_process'
+import { boxNative, checkNative } from './native.mjs'
 import { gzipSync } from 'node:zlib'
 import { pin, pack, prime, verifyKit } from './mac-kit.mjs'
 import { describe, expect, it, vi } from 'vitest'
@@ -352,6 +353,8 @@ describe('remote kit diagnostics', () => {
       'at /Users/example/Library/Application Support/Docket',
       '/srv/agents/home/.bun/bin/bun',
       '/home/other/file',
+      '/srv/agents/docket-data/private',
+      '/srv/agents/temp-code-data/private',
       '~/Downloads',
       'Authorization: Bearer example',
       'tc_abc.xyz',
@@ -363,7 +366,7 @@ describe('remote kit diagnostics', () => {
     ]
     const message = remoteFailure({ status: 1, stderr: lines.join('\n') }).message
     expect(message.split('\n').slice(1)).toEqual([
-      ...Array(10).fill('[redacted]'),
+      ...Array(12).fill('[redacted]'),
       'error: CouldntReadCurrentDirectory'
     ])
   })
@@ -380,6 +383,31 @@ describe('native preflight', () => {
       rmSync(tree, { recursive: true })
     }
   }
+  it.each(['/srv/agents/work/temp-code', '/srv/agents/docket-builds/abcdef', '/tmp/other'])(
+    'rejects %s before attempting a rebuild',
+    (tree) => {
+      expect(() => boxNative(tree)).toThrow('private proof worktree')
+    }
+  )
+  it('guards both the canonical tree and private dependencies in the shell before launch', () =>
+    fixture((tree) => {
+      const worktrees = join(tree, '.claude/worktrees')
+      const build = join(tree, 'docket-builds/abcdef')
+      const checkout = join(worktrees, 'proof')
+      mkdirSync(build, { recursive: true })
+      mkdirSync(checkout, { recursive: true })
+      symlinkSync(tree, join(worktrees, 'main'))
+      symlinkSync(join(tree, 'node_modules'), join(checkout, 'node_modules'))
+      const script = readFileSync(join(import.meta.dirname, 'proof'), 'utf8')
+        .replace('/srv/agents/home/.one-docket-proof', join(tree, 'scratch'))
+        .replace('/srv/agents/work/temp-code/.claude/worktrees', worktrees)
+      const check = (dir: string) =>
+        spawnSync('bash', ['-c', script, 'proof', 'copy', dir, '18643'], { encoding: 'utf8' })
+          .stderr
+      for (const dir of [tree, build, join(worktrees, 'main')])
+        expect(check(dir)).toContain('private proof worktree')
+      expect(check(checkout)).toContain('private node_modules')
+    }))
   it('rebuilds before the Linux check and blocks on failure', () =>
     fixture((tree) => {
       const run = vi.fn()
