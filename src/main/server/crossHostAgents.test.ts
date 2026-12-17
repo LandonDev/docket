@@ -7,7 +7,7 @@ import { CROSS_HOST_OFFER, CROSS_HOST_REACH, encodeAgentId, type CrossHostCallPa
 import type { SessionMeta } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
 import { CHILDREN_PREFIX, CrossHostAgents, placingWords, type RemoteLanding } from './crossHostAgents'
-import { CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, setBatchOwnerLookup } from './orchestration'
+import { CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, placeStart, setBatchOwnerLookup } from './orchestration'
 import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { BatchTimeline } from './batchTimeline'
 import { openDb, Store } from './db'
@@ -379,6 +379,50 @@ describe('CrossHostAgents: placement (E2)', () => {
     expect(() => fleet(rows).agents.place('box-thread', MAC2, ['xcode'])).toThrow('MacBook Pro 16 does not have xcode')
     expect(fleet(rows, { bridged: MAC2 }).agents.place('box-thread', 'mac')).toEqual({ host: MAC2, why: null })
     expect(fleet(rows, { bridged: MAC2 }).agents.place('box-thread', 'mac', ['xcode']).host).toBe(MINI)
+  })
+
+  describe.each([true, false, undefined])('a start when the computer reports work = %s', (work) => {
+    const has: Record<string, boolean> = work === undefined ? {} : { work }
+
+    it('searches all computers when no host is named', () => {
+      const { agents } = fleet({ ...four, [PC]: { ...four[PC], has } })
+      const result = placeStart(agents, parent.id, undefined, ['work'])
+      expect(result).toEqual(work
+        ? { environmentId: PC, placed: 'PC: the first computer that fits; Work is on and LifeOS is connected' }
+        : 'refused: no computer online reports Work on and LifeOS connected')
+    })
+
+    it('keeps the attached Mac only if ready, otherwise picks another ready Mac', () => {
+      const { agents } = fleet({ ...four, [MAC2]: { kind: 'own', has }, [MINI]: { kind: 'own', has: { work: true } } }, { bridged: MAC2 })
+      expect(placeStart(agents, parent.id, 'mac', ['work'])).toMatchObject({ environmentId: work ? MAC2 : MINI })
+    })
+
+    it('takes the named computer or refuses it by name, even with another ready computer', () => {
+      const { agents } = fleet({ ...four, [MAC2]: { kind: 'own', has }, [MINI]: { kind: 'own', has: { work: true } } })
+      const expected = work ? { environmentId: MAC2 } : 'refused: MacBook Pro 16 does not have Work on with LifeOS connected'
+      expect(placeStart(agents, parent.id, MAC2, ['work'])).toEqual(expected)
+      expect(placeStart(agents, parent.id, MAC2, [' WoRk ', 'WORK'])).toEqual(expected)
+    })
+
+    it('requires the same fact of the single linked box', () => {
+      const hosts = () => ({ hosts: [{ ...entry(BOX2, { platform: 'linux', has }), name: 'The box' }], order: [] })
+      const { agents } = setup({ linked: { [BOX2]: linkedBox().request }, hosts })
+      expect(placeStart(agents, parent.id, 'box', ['work'])).toEqual(work
+        ? { environmentId: BOX2 }
+        : 'refused: The box does not have Work on with LifeOS connected')
+    })
+  })
+
+  it('refuses Work without a facts table, even with a Mac attached or named', () => {
+    const { agents } = setup({ bridged: MAC })
+    expect(placeStart(agents, parent.id, 'mac', [' Work '])).toBe('refused: no Mac online reports Work on and LifeOS connected')
+    expect(placeStart(agents, parent.id, MAC, ['work'])).toBe(`refused: ${MAC} does not have Work on with LifeOS connected`)
+  })
+
+  it('normalizes platform needs for named and unnamed starts', () => {
+    const { agents } = fleet(four)
+    expect(placeStart(agents, parent.id, undefined, [' Windows '])).toMatchObject({ environmentId: PC })
+    expect(placeStart(agents, parent.id, MAC, [' Windows '])).toBe('refused: MacBook Pro 14 does not run Windows')
   })
 
   it('list_hosts reads the same table', () => {

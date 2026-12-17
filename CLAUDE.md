@@ -200,9 +200,9 @@ Read the file a task touches before changing that subject.
   `peers.hardware.<envId>`): reported; refused only behind the box's `peers.identity.enforce` (off):
   calls as a computer its link is not (`BOUND_PEER_METHODS`, remote/peerBound.ts; `tc-local identity.*`). A copied Mac runs `scripts/mac/start-fresh.sh` before it opens. A copy asks before its data opens: its own
   (the copy set aside, freshMove.ts) or Quit; a replace waits for his Allow (copyChoice.ts).
-  `mac` is the thread's Mac, else placement's pick, never a PC; placement (`pickHost`,
-  server/placement.ts) takes his own computers by `needs` (`mac`, `windows`, `linux`, `work` with Work on and LifeOS connected), his order and a free slot, `any` this host too, never a given or managed one, and
-  says why (`placed`, `list_hosts`; computer/chooseMac.ts for a box thread with no Mac); a thread on one of his computers starts threads on another through the box (`thread.forward`, remote/threadForward.ts, shared/forwarding.ts) and runs commands there (`bridge.forward`, remote/bridgeForward.ts; the target's policy for the asker); moves one between any two, the box relaying, keeping none (`session.move`, both ends by `mayAct`, shared/moving.ts; `move_thread`); his order of computers and release Mac
+  `mac` prefers the attached Mac. `pickHost` (server/placement.ts) ranks his own computers by `needs`, order and free slots.
+  `any` includes this host. `work` requires Work on and LifeOS connected. See `placed`, `list_hosts` and computer/chooseMac.ts.
+  A thread on one of his computers starts threads on another through the box (`thread.forward`, remote/threadForward.ts, shared/forwarding.ts) and runs commands there (`bridge.forward`, remote/bridgeForward.ts; the target's policy for the asker); moves one between any two, the box relaying, keeping none (`session.move`, both ends by `mayAct`, shared/moving.ts; `move_thread`); his order of computers and release Mac
   (`hosts.order`, `hosts.releaseMac`, on the box: rulesSync kind `hosts`; remote/hostComputers.ts; "his own" is `ownComputer`). One name per computer, kept there: `host.name`, else its Computer Name or hostname
   (src/main/hostLabel.ts, `host.name.set`); rows fold by stamp, never by name (`pastIdentities`). Between Macs the box relays a workspace preamble (never to a managed one), memory nudges, harness
   config (newest file wins ; harnessSync.ts, the giver's Take; a home each, peerHomes.ts) and a Mac's publish (`release.announce`); backups carry `mac-<short id>` (`shortEnvId`). A computer's kind (giver, own, given,

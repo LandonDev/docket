@@ -36,8 +36,14 @@ export function meets(h: Pick<HostEntry, 'platform' | 'facts'>, need: string): b
   return platform ? platform.on(h.platform) : hasNeed(h.facts, need)
 }
 
+const needName = (name: string): string => name.trim().toLowerCase()
+export const normalizedNeeds = (needs: readonly string[]): string[] => [...new Set(needs.map(needName).filter(Boolean))]
+
+/** Work is a requirement even on a named or attached computer that reports no facts. */
+export const hasWork = (host: HostEntry | undefined): boolean => host?.facts.has?.work === true
+
 /** The needs of a start with nothing named: `any` for Work, Windows or Linux, else a Mac (E2). */
-export const needsAnyComputer = (needs: readonly string[]): boolean => needs.some((n) => ['windows', 'linux', 'work'].includes(n.trim().toLowerCase()))
+export const needsAnyComputer = (needs: readonly string[]): boolean => needs.some((n) => ['windows', 'linux', 'work'].includes(needName(n)))
 
 export type Placed = { host: string; why: string } | { host: null; why: string }
 
@@ -71,7 +77,7 @@ const list = (names: readonly string[]): string =>
   names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 
 export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonly string[], caller: string): Placed {
-  const all = [...new Set((need.needs ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean))]
+  const all = normalizedNeeds(need.needs ?? [])
   const mac = need.mac || all.includes('mac')
   const what = mac ? 'Mac' : 'computer'
   const platforms = all.filter((n) => PLATFORM_NEEDS[n] && n !== 'mac')
@@ -84,7 +90,7 @@ export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonl
   if (!on.length) return { host: null, why: `no ${what} of his own online runs ${list(platforms.map((n) => PLATFORM_NEEDS[n].words))}` }
   // Older computers do not report Work. Never send a Work start there, even when every known host is busy.
   const work = all.includes('work')
-  const ready = work ? on.filter((h) => h.facts.has?.work === true) : on
+  const ready = work ? on.filter(hasWork) : on
   if (!ready.length) return { host: null, why: `no ${what} online reports Work on and LifeOS connected` }
   const fits = ready.filter((h) => needs.every((n) => hasNeed(h.facts, n) !== false))
   if (!fits.length) return { host: null, why: `no ${what} online has ${list(needs)}` }

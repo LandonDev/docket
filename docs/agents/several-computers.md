@@ -955,7 +955,8 @@ box's ticket, `host=`, no spare), `src/shared/computerKind.test.ts` (`mayOpenLan
 ## Placement
 
 `pickHost(need, hosts, order, caller)` (src/main/server/placement.ts, pure) picks which of his computers takes a
-thread nobody sent by id. It reads `hosts.facts`' rows (presence, kind, facts) and his order:
+thread nobody sent by id. It reads `hosts.facts`' rows (presence, kind, facts) and his order.
+Docket trims each need and ignores case, so an unnamed start with `needs: [" Windows "]` looks for a Windows PC.
 
 1. Only his own computers whose link is up: the giver, `own`, an old full key (`ownComputer`). Never a given or
    managed computer, or one whose kind the box cannot tell, and the asker only for `any`. The Windows VM is never a
@@ -975,8 +976,9 @@ Its answer says where and why ("Mac mini: MacBook Pro 16 has no free slot or is 
 
 - `mac`, and other needs that default to a Mac, on `spawn_agent` and `app_start_thread` (crossHostAgents.ts `place`, with
   his order then the default Mac as the order). `placeStart` (orchestration.ts) fixes the host once, so the catalog
-  check and the start read the same answer, and the answer carries `placed`. A named host, or the thread's own Mac,
-  is taken as named unless it lacks a need ("MacBook Pro 14 does not run Windows").
+  check and the start read the same answer, and the answer carries `placed`. A named host that lacks a need gets
+  a refusal by name. When a start asks for `work`, even a named host or the linked box must report it. If the
+  attached Mac cannot confirm Work, `mac` looks for another Mac that can.
 - `any` (`ANY_HOST_ALIAS`), and `needs` naming `windows`, `linux` or `work` with nothing named (`needsAnyComputer`): every
   computer of his reachable from here and this host too, in his order (`pickAny`). The box takes `linux`, his own PC
   `windows`; the Purdue PC and the Windows VM never. A pick of this host starts the thread here, `placed` saying why;

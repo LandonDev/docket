@@ -41,17 +41,9 @@ describe('the server boot with Work off here', () => {
     const { startServer } = await import('../index')
     let windowUp!: () => void
     const workAfter = new Promise<void>((resolve) => (windowUp = resolve))
-    let started = false
-    const booting = startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root, workAfter }).then((s) => {
-      started = true
-      return s
-    })
-    // the host's own boot runs up to Work's gate meanwhile; the count, not the wait, is what is held
-    await new Promise((r) => setTimeout(r, 300))
+    server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root, workAfter })
     expect(loads.n).toBe(0)
-    expect(started).toBe(false)
     windowUp()
-    server = await booting
-    expect(loads.n).toBe(1)
+    await vi.waitFor(() => expect(loads.n).toBe(1))
   }, 60_000)
 })

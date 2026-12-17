@@ -60,7 +60,7 @@ import { ARCHIVE_THREADS_TOOL_NAME } from '@shared/gate'
 import { BRIEF_MAX, BRIEF_PREFIX } from './startAgain'
 import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from './remote/peerCalls'
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
-import { listHosts, meets, needsAnyComputer, pickHost, PLATFORM_NEEDS, type ListedHost } from './placement'
+import { hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, PLATFORM_NEEDS, type ListedHost } from './placement'
 import type { HostsAnswer } from '@shared/hostFacts'
 import { WorkRefused } from './work/scope'
 
@@ -411,19 +411,20 @@ export class CrossHostAgents {
   /**
    * `resolveHost` with needs (placement.ts): `mac`, or needs with nothing
    * named, picks among his Macs by need, his order and what is open, and says
-   * why (`why`); `any`, or needs naming Windows or Linux with nothing named,
+   * why (`why`); `any`, or needs naming Windows, Linux or Work with nothing named,
    * picks among all his computers, this one too (`here`). A named host or the
    * thread's own Mac is taken as named, unless it lacks a need.
    */
-  place(sessionId: string, environmentId?: string | null, needs: readonly string[] = []): { host: string; why: string | null; here?: true } {
+  place(sessionId: string, environmentId?: string | null, requested: readonly string[] = []): { host: string; why: string | null; here?: true } {
     const reachable = this.deps.links.reachable()
+    const needs = normalizedNeeds(requested)
     const wanted = environmentId?.trim() || (needs.length ? (needsAnyComputer(needs) ? ANY_HOST_ALIAS : MAC_HOST_ALIAS) : undefined)
     const lacks = (id: string): string | null => {
       const row = this.deps.hosts?.().hosts.find((h) => h.environmentId === id)
-      const missing = row ? needs.filter((n) => meets(row, n) === false) : []
+      const missing = needs.filter((n) => n === 'work' ? !hasWork(row) : row && meets(row, n) === false)
       if (!missing.length) return null
       const runs = missing.filter((n) => PLATFORM_NEEDS[n]).map((n) => `does not run ${PLATFORM_NEEDS[n].words}`)
-      const has = missing.filter((n) => !PLATFORM_NEEDS[n])
+      const has = missing.filter((n) => !PLATFORM_NEEDS[n]).map((n) => n === 'work' ? 'Work on with LifeOS connected' : n)
       return `${row?.name ?? id} ${[...runs, ...(has.length ? [`does not have ${has.join(', ')}`] : [])].join(' and ')}`
     }
     if (wanted === ANY_HOST_ALIAS) return this.pickAny(needs)
@@ -434,7 +435,11 @@ export class CrossHostAgents {
     }
     if (wanted === BOX_HOST_ALIAS) {
       const linked = reachable.filter((r) => r.via === 'link')
-      if (linked.length === 1) return { host: linked[0].id, why: null }
+      if (linked.length === 1) {
+        const refusal = needs.includes('work') && lacks(linked[0].id)
+        if (refusal) throw new Error(refusal)
+        return { host: linked[0].id, why: null }
+      }
       if (linked.length === 0)
         throw new Error('no host is linked from here right now: save the box under Settings → Hosts, or name a host registered here by its environment id')
       throw new Error(`several hosts are linked from here (${linked.map((r) => r.id).join(', ')}): pass environmentId`)
@@ -477,7 +482,10 @@ export class CrossHostAgents {
   /** Placement among the Macs online here; with no facts table, the default Mac alone (`why` null). */
   private pickMac(online: readonly string[], needs: readonly string[] = []): { host: string | null; why: string | null } {
     const table = this.deps.hosts?.()
-    if (!table) return { host: this.macs.pick(online), why: null }
+    if (!table) {
+      if (needs.includes('work')) return { host: null, why: 'no Mac online reports Work on and LifeOS connected' }
+      return { host: this.macs.pick(online), why: null }
+    }
     const macs = new Set(online.filter((id) => this.macs.isMac(id)))
     // His order first, then the default Mac (the giver's while he has set none), then the rest by name.
     const fallback = this.macs.pick([...macs])
