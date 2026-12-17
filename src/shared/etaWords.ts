@@ -1,4 +1,4 @@
-import type { BatchEta, Eta, EtaAfter, EtaBasis, EtaMoveWhy, EtaPast, EtaStage, Usual } from './contract-eta'
+import type { BatchEta, Eta, EtaAfter, EtaBasis, EtaCause, EtaMoveWhy, EtaPast, EtaStage, Usual } from './contract-eta'
 
 /**
  * How an expected time is said (docs/agents/etas.md "The words"): a
@@ -338,6 +338,39 @@ const WHY_WORDS: Record<EtaMoveWhy, (step?: string) => string> = {
   estimate: () => 'it gave a new estimate',
   'thread-started': (t) => (t ? `"${t}" started` : 'a thread started'),
   other: () => 'the expected time moved'
+}
+
+/** An empty answer leaves the older reason in place. Titles travel separately. */
+export function causeWords(cause?: EtaCause): string {
+  if (!cause) return ''
+  const round = cause.round ? `review round ${cause.round}` : 'the review'
+  const score = cause.score == null ? '' : ` (${cause.score}/10)`
+  switch (cause.kind) {
+    case 'threads-added':
+      return cause.count === 1 ? '1 thread was added' : cause.count ? `${cause.count} threads were added` : 'threads were added'
+    case 'round-failed':
+      return `${round} needs fixes${score}`
+    case 'round-passed':
+      return `${round} passed${score}`
+    case 'restated':
+      switch (cause.why) {
+        case 'scope': return 'the scope grew'
+        case 'harder': return 'a step took more work than expected'
+        case 'findings': return 'the review called for fixes'
+        case 'blocked': return 'the thread was blocked'
+        default: return 'it gave a new estimate'
+      }
+    case 'wait':
+      switch (cause.why) {
+        case 'restart': return 'the host is restarting'
+        case 'review': return 'the thread is waiting for review'
+        case 'resume':
+        case 'slot': return 'the thread is waiting for a slot'
+        case 'gate-queue': return 'the merge queue grew'
+        case 'limit': return 'the thread reached a usage limit'
+      }
+  }
+  return ''
 }
 
 /** Why a time moved, in plain words with no time in them: what the host writes as a timeline entry's `text`. `step` names the step where one is the cause. */

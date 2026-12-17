@@ -26,7 +26,7 @@ interface Rig {
   set(id: string, over: Partial<SessionMeta>): void
 }
 
-function rig(over: Partial<EtasDeps> & { /** false: the model as the host starts it, with no level judged */ model?: false } = {}, db = new DatabaseSync(':memory:'), boot = T0): Rig {
+function rig(over: Partial<EtasDeps> & { /** false: the model as the host starts it, with no level judged */ model?: false; unjudgedPlans?: boolean } = {}, db = new DatabaseSync(':memory:'), boot = T0): Rig {
   const clock = { now: boot }
   const metas = new Map<string, SessionMeta>()
   const listeners: ((row: EventRow) => void)[] = []
@@ -68,6 +68,8 @@ function rig(over: Partial<EtasDeps> & { /** false: the model as the host starts
   // The forecasts below were worked out with a thread's minutes read as it said them: an Opus thread's level judged
   // at 1 many times over (work.ts `ownLevel`; the trials' 0.29 has its own tests).
   if (over.model !== false) etas.model.add('ownLevel/w1/opus/claude', 1, 3_000)
+  // The hand-timed schedules use a master whose last three whole jobs took exactly the stated minutes.
+  if (!over.unjudgedPlans && !etas.model.get('planRatio/implementation/job')) etas.model.add('planRatio/implementation/job', 1, 3)
   const meta = (id: string, o: Partial<SessionMeta> = {}): SessionMeta => {
     const m = { id, parentId: null, title: id, status: 'running', threadType: 'implementation', model: 'claude-opus-5-5', provider: 'claude', archived: false, createdAt: T0, ...o } as unknown as SessionMeta
     metas.set(id, m)
@@ -761,18 +763,19 @@ describe('a batch on the host', () => {
       expect(Math.round((eta.at - eta.startAt!) / MIN)).toBe(300)
     })
 
-    it("corrects a master's minutes by how such minutes have run here, once three have been judged, and by nothing else", () => {
-      const r = rig()
+    it("weighs early minutes against jobs and uses the full correction after three judgments", () => {
+      const r = rig({ unjudgedPlans: true })
       batch(r)
       // Steps' own ratios say nothing of a master's minutes.
       const sample = (key: string, value: number): void => (r.etas as unknown as { sample(key: string, value: number): void }).sample(key, value)
       for (let i = 0; i < 30; i++) sample('ratio/build/opus', 0.1)
       const length = (etas = r.etas): number => { etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'Later', type: 'implementation', minutes: 100 }] }); const c = etas.batch('m').coming[0]; return Math.round((c.eta!.at - c.startAt!) / MIN) }
-      expect(length()).toBe(100)
-      sample('planRatio/implementation', 2)
-      sample('planRatio/implementation', 2)
-      expect(length()).toBe(100)
-      sample('planRatio/implementation', 2)
+      const history = r.etas.model.read('job/implementation')!.median / MIN
+      expect(length()).toBe(Math.round(Math.sqrt(100 * history)))
+      sample('planRatio/implementation/job', 2)
+      sample('planRatio/implementation/job', 2)
+      expect(length()).toBe(Math.round(Math.sqrt(200 * history)))
+      sample('planRatio/implementation/job', 2)
       expect(length()).toBe(200)
       // After a restart three months on, the three still count as judged though together they weigh under one: the correction stands.
       r.clock.now += 90 * 24 * 3_600_000
@@ -782,7 +785,7 @@ describe('a batch on the host', () => {
       const old = new DatabaseSync(':memory:')
       old.exec(`CREATE TABLE eta_samples (at INTEGER NOT NULL, key TEXT NOT NULL, value REAL NOT NULL)`)
       for (let i = 0; i < 3; i++) old.prepare(`INSERT INTO eta_samples VALUES (?, 'ratio/thread/implementation', 3)`).run(T0)
-      const moved = rig({}, old)
+      const moved = rig({ unjudgedPlans: true }, old)
       expect(moved.etas.model.get('planRatio/implementation')?.n).toBeCloseTo(3, 1)
       expect(moved.etas.model.get('ratio/thread/implementation')).toBeUndefined()
     })
@@ -930,7 +933,7 @@ describe('a batch on the host', () => {
     expect(facts().at(-1)!.why).toBe('gate-failed')
   })
 
-  it('starts a planned thread when the threads it waits for are at rest, their lists finished or not', () => {
+  it('starts a planned thread once its prerequisites have landed, their lists finished or not', () => {
     const r = rig()
     batch(r)
     r.steps.set('m', [{ id: 'gate', name: 'Gate', kind: 'gate', status: 'pending', detail: '', at: null, log: [] }])
@@ -941,6 +944,8 @@ describe('a batch on the host', () => {
     // Both end their turns: one merged and stopped with tasks still open in its list (a thread between slices), the other with every task done.
     for (const [i, id] of ['a', 'b'].entries()) {
       if (i) for (const task of ['1', '2', '3']) r.row(id, 20, { type: 'tool-call', callId: `d${task}`, name: 'TaskUpdate', input: { taskId: task, status: 'completed' } })
+      r.etas.landed(id)
+      r.row(id, 20, { type: 'turn-complete' })
       r.row(id, 20, { type: 'status', status: 'idle' })
       r.set(id, { status: 'idle' })
     }
@@ -1019,6 +1024,7 @@ describe('a batch on the host', () => {
     const p2 = () => r.etas.batch('m').coming.find((c) => c.title === 'P2 the phone half')!
     notDone.add('a')
     for (const id of ['a', 'b']) {
+      r.etas.landed(id)
       r.row(id, 20, { type: 'status', status: 'idle' })
       r.set(id, { status: 'idle' })
     }
@@ -1547,6 +1553,7 @@ describe('a batch on the host', () => {
         expect(two.batch.finish!.at).toBe(Math.max(two.threads.get('long')!.at, two.threads.get('short')!.at))
         expect(two.threads.get('long')!.at).toBeGreaterThan(two.threads.get('short')!.at)
         // The later one is done: the head is the row left, at once.
+        r.etas.landed('long')
         r.row('long', 3, { type: 'status', status: 'done' })
         r.set('long', { status: 'done' })
         const one = r.etas.board('m')
@@ -1558,6 +1565,7 @@ describe('a batch on the host', () => {
           r.steps.set('m', [step(id, 'shell', 'passed', { startedAt: r.clock.now, endedAt: r.clock.now + 5 * MIN })])
           r.etas.tick()
         }
+        r.etas.landed('short')
         r.row('short', 4, { type: 'status', status: 'done' })
         r.set('short', { status: 'done' })
         r.steps.set('m', [step('a', 'shell', 'running', { startedAt: r.clock.now }), step('b', 'shell', 'passed', { startedAt: r.clock.now - 60 * MIN, endedAt: r.clock.now - 55 * MIN })])
@@ -1979,6 +1987,7 @@ describe('a batch on the host', () => {
           expect(Math.abs(row.eta!.at - (first + 2 * run))).toBeLessThanOrEqual(MIN)
           // The thread that has landed owes none: its run is on the engine's line, and the finish is where it was.
           landed.add('b')
+          r.etas.landed('b')
           left.push('tests')
           r.row('b', 3, { type: 'status', status: 'done' })
           r.set('b', { status: 'done' })
@@ -3253,8 +3262,8 @@ describe('the start, and a thread own minutes on the host', () => {
   it('gives a thread waiting to start, the same thread once started, and one the master will start the same class of length', async () => {
     const r = rig({ landable: () => false, slots: () => ({ cap: 4, running: 0 }) })
     r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
-    // The class: first runs of builds in a batch, an hour and a half in the middle, far past the middle of every run.
-    for (let i = 0; i < 60; i++) r.etas.model.add('start/implementation/batch/first', (80 + (i % 21)) * MIN)
+    // Give this non-landing build the same measured job and first-turn length.
+    for (const key of ['start/implementation/batch/first', 'job/implementation/opus/default/opus-5-5']) r.etas.model.add(key, 90 * MIN, 3000)
     r.meta('q', { masterId: 'm', status: 'queued', title: 'Sync engine' } as Partial<SessionMeta>)
     await r.etas.ensure('q')
     r.etas.planThreads(r.metas.get('m')!, { threads: [{ title: 'Conflict screen' }] })

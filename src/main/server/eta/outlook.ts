@@ -1,4 +1,5 @@
 import type { BatchEta, Coming, Eta, EtaWait, PlannedThread } from '@shared/contract-eta'
+import { mergeQueue } from './jobSchedule'
 import { pass } from './bound'
 import { spreadOf } from './estimate'
 import { leftOf, phi, phiInv } from './model'
@@ -78,8 +79,10 @@ export interface OutlookStep {
 
 export interface OutlookInput {
   now: number
+  /** One local merge check. Each job already includes its own. */
+  mergeMs?: number
   children: readonly OutlookChild[]
-  planned: readonly (PlannedThread & { whole: Length | null; /** its result will be a landing (`OutlookChild.lands`) */ lands?: boolean })[]
+  planned: readonly (PlannedThread & { from?: 'history' | 'master'; whole: Length | null; /** its result will be a landing (`OutlookChild.lands`) */ lands?: boolean })[]
   /** the batch's steps still to run or running, in order */
   steps: readonly OutlookStep[]
   /** a step of the batch failed, which stops the rest until it is run again: no finish */
@@ -113,6 +116,8 @@ export interface OutlookInput {
 }
 
 export interface Outlook extends BatchEta {
+  /** Additional wait where local landings overlap. */
+  mergeWait?: Map<string, number>
   /** the time of each thread that has not started: its row's (the digest's) */
   queued: Record<string, { startAt: number; eta: Eta; wait: EtaWait }>
   /** the threads still out that have no time: they hold the finish open */
@@ -212,6 +217,18 @@ export function outlook(input: OutlookInput): Outlook {
   // A start said to a reader: the minute it falls in, and for a thing that could start now, now.
   const startAt = (start: number): number => (start <= 0 ? now : Math.max(minute(now + start), now))
   const outs = new Map<string, Out>()
+  const reserve = mergeQueue(input.mergeMs ?? 0)
+  const mergeWait = new Map<string, number>()
+  const land = <T extends { median: number }>(id: string, start: number, length: T): T => {
+    const wait = reserve(start + length.median)
+    if (!wait) return length
+    mergeWait.set(id, wait)
+    return { ...length, median: length.median + wait }
+  }
+  const extraWait = (id: string): EtaWait[] => {
+    const ms = mergeWait.get(id)
+    return ms ? [{ kind: 'gate-queue', ms: Math.round(ms) }] : []
+  }
   const held: string[] = []
   const queued: Outlook['queued'] = {}
 
@@ -252,18 +269,20 @@ export function outlook(input: OutlookInput): Outlook {
   // The threads with a time: working, or stopped on a limit that lifts.
   // The latest time any row of the batch shows, from now: the head's, when no end step follows (below).
   let lastRow = 0
-  for (const c of input.children) {
+  const due = input.mergeMs ? [...input.children].sort((a, b) => (a.eta?.at ?? Infinity) - (b.eta?.at ?? Infinity)) : input.children
+  for (const c of due) {
     if (c.done || c.queued) continue
     if (!c.eta) {
       // One outside the batch holds only the thread that waits for it.
       if (!c.outside) held.push(c.id)
       continue
     }
-    const s = spreadOf(c.eta, now)
+    const own = spreadOf(c.eta, now)
+    const s = c.lands === true && !c.far && !c.outside ? land(c.id, 0, own) : own
     outs.set(c.id, { start: 0, median: s.median, sd: s.sd })
     if (c.outside) continue
     ends.set(c.id, endOf(0, s))
-    lastRow = Math.max(lastRow, c.eta.at - now)
+    lastRow = Math.max(lastRow, c.eta.at - now + (mergeWait.get(c.id) ?? 0))
   }
   const finishOf = (id: string): number | null => {
     const o = outs.get(id)
@@ -347,8 +366,8 @@ export function outlook(input: OutlookInput): Outlook {
       left = left.filter((x) => !out.has(x.id))
       continue
     }
-    const whole = q.whole
-    const start = least(Math.max(slot.at, at), whole.median)
+    const start = least(Math.max(slot.at, at), q.whole.median)
+    const whole = c.lands === true && !c.outside ? land(c.id, start, q.whole) : q.whole
     // A slot open before it is ready stands free until it starts: a thread the master will start may run in it.
     if (!reserved && slot.at < start) gaps.push({ at: slot.at, until: start })
     const owner = slot.at > at ? slot.id : undefined
@@ -368,7 +387,7 @@ export function outlook(input: OutlookInput): Outlook {
     for (const id of after) covered.add(id)
     if (after.length) waitsOf.set(c.id, after)
     const wait: EtaWait = { kind: behind && start === at && !owner ? 'sibling' : 'slot', ms: Math.round(ahead(start)) }
-    queued[c.id] = { startAt: startAt(start), eta: etaOf(now, start, whole, 'history', [wait]), wait }
+    queued[c.id] = { startAt: startAt(start), eta: etaOf(now, start, whole, 'history', [wait, ...extraWait(c.id)]), wait }
     lastRow = Math.max(lastRow, queued[c.id].eta.at - now)
   }
 
@@ -382,7 +401,7 @@ export function outlook(input: OutlookInput): Outlook {
   // not 9:10). A host that says nothing of its slots puts no such wait on it.
   const slotted = !!input.slots
   for (let i = waiting.length; i < room && i < waiting.length + input.planned.length; i++) opens.unshift({ at: base })
-  const takeSlot = (at: number, length?: number): { at: number; id?: string; gap?: true } | undefined => {
+  const takeSlot = (at: number, length?: number, lands = false): { at: number; id?: string; gap?: true } | undefined => {
     if (debt > 0) {
       opens.splice(0, debt)
       debt = 0
@@ -395,11 +414,20 @@ export function outlook(input: OutlookInput): Outlook {
     for (let j = 0; j < opens.length; j++) if (opens[j].at <= at) i = j
     const own = i >= 0 ? Math.max(at, opens[i].at) : Infinity
     let g = -1
-    if (length !== undefined) for (let j = 0; j < gaps.length; j++) if (Math.max(at, gaps[j].at) + length <= gaps[j].until && (g < 0 || Math.max(at, gaps[j].at) < Math.max(at, gaps[g].at))) g = j
+    // The slot must cover the merge wait too. Check without reserving a
+    // place until we know which slot the job will actually take.
+    const until = (start: number) => {
+      const due = start + length!
+      return due + (lands ? reserve(due, false) : 0)
+    }
+    if (length !== undefined) for (let j = 0; j < gaps.length; j++) {
+      const start = Math.max(at, gaps[j].at)
+      if (until(start) <= gaps[j].until && (g < 0 || start < Math.max(at, gaps[g].at))) g = j
+    }
     const inGap = g >= 0 ? Math.max(at, gaps[g].at) : Infinity
     // At the same moment the stretch is taken: it costs no one a slot.
     if (g >= 0 && inGap <= own) {
-      const rest = { at: inGap + length!, until: gaps[g].until }
+      const rest = { at: until(inGap), until: gaps[g].until }
       // What is left of the stretch before it is free too.
       const lead = { at: gaps[g].at, until: inGap }
       gaps.splice(g, 1, ...(lead.at < lead.until ? [lead] : []), ...(rest.at < rest.until ? [rest] : []))
@@ -471,14 +499,14 @@ export function outlook(input: OutlookInput): Outlook {
     if (!pick) {
       for (const p of pending) {
         unknown.add(p.id)
-        coming.push({ kind: 'planned', id: p.id, title: p.title, ...(p.threadType ? { threadType: p.threadType } : {}), ...(p.after?.length ? { after: p.after } : {}) })
+        coming.push({ kind: 'planned', ...(p.from ? { from: p.from } : {}), id: p.id, title: p.title, ...(p.threadType ? { threadType: p.threadType } : {}), ...(p.after?.length ? { after: p.after } : {}) })
       }
       break
     }
     const { p, waits, direct, before } = pick
     let start = pick.start
     pending = pending.filter((x) => x !== p)
-    const entry: Coming = { kind: 'planned', id: p.id, title: p.title, ...(p.threadType ? { threadType: p.threadType } : {}), ...(p.after?.length ? { after: p.after } : {}) }
+    const entry: Coming = { kind: 'planned', ...(p.from ? { from: p.from } : {}), id: p.id, title: p.title, ...(p.threadType ? { threadType: p.threadType } : {}), ...(p.after?.length ? { after: p.after } : {}) }
     if (!p.whole) lengthless.push(p.id)
     if (p.whole && start !== null) {
       waitsOf.set(`planned:${p.id}`, direct)
@@ -489,7 +517,7 @@ export function outlook(input: OutlookInput): Outlook {
       // Whether it runs in a stretch another thread's slot stands free: that slot is then no slot it frees.
       let inGap = false
       if (slotted) {
-        const slot = takeSlot(start, p.whole.median)
+        const slot = takeSlot(start, p.whole.median, p.lands)
         if (!slot) {
           unknown.add(p.id)
           coming.push(entry)
@@ -503,7 +531,8 @@ export function outlook(input: OutlookInput): Outlook {
         }
       }
       start = least(start, p.whole.median)
-      const end = start + p.whole.median
+      const whole = p.lands ? land(`planned:${p.id}`, start, p.whole) : p.whole
+      const end = start + whole.median
       if (slotted && !inGap) {
         const j = opens.findIndex((f) => f.at > end)
         opens.splice(j < 0 ? opens.length : j, 0, { at: end, id: `planned:${p.id}` })
@@ -513,11 +542,13 @@ export function outlook(input: OutlookInput): Outlook {
         covered.add(owner)
       }
       const carried = [...before, ...(owner && ends.has(owner) ? [ends.get(owner)!] : [])]
-      plannedOut.set(p.id, { start, median: p.whole.median, sd: p.whole.sd })
-      ends.set(`planned:${p.id}`, endOf(start, p.whole, carried))
+      plannedOut.set(p.id, { start, median: whole.median, sd: whole.sd })
+      ends.set(`planned:${p.id}`, endOf(start, whole, carried))
       for (const id of waits) covered.add(id)
       entry.startAt = startAt(start)
-      entry.eta = etaOf(now, start, p.whole, p.minutes ? 'estimates' : 'history', start > 0 ? [{ kind: slotWait ? 'slot' : 'sibling', ms: Math.round(start) }] : [])
+      entry.eta = etaOf(now, start, whole, p.minutes ? 'estimates' : 'history', start > 0 ? [{ kind: slotWait ? 'slot' : 'sibling', ms: Math.round(start) }] : [])
+      const extra = extraWait(`planned:${p.id}`)
+      if (extra.length) entry.eta.basis.waits = [...(entry.eta.basis.waits ?? []), ...extra]
       lastRow = Math.max(lastRow, entry.eta.at - now)
     } else {
       // One with no length known still takes its slot when it is ready, and when it frees it is not known.
@@ -708,5 +739,5 @@ export function outlook(input: OutlookInput): Outlook {
         asOf: now,
         basis: { from: measuredOnly ? 'measured' : 'history', samples }
       }
-  return { ...(finish ? { finish } : {}), coming, queued, held, missing, lengthless, ...(threadsAt !== undefined ? { threadsAt: rowsEnd ? minute(now + threadRows) : threadsAt } : {}), running: runningSteps }
+  return { ...(mergeWait.size ? { mergeWait } : {}), ...(finish ? { finish } : {}), coming, queued, held, missing, lengthless, ...(threadsAt !== undefined ? { threadsAt: rowsEnd ? minute(now + threadRows) : threadsAt } : {}), running: runningSteps }
 }

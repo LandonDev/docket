@@ -1671,6 +1671,23 @@ public enum Methods {
                             }
                         }
                     }
+                    public struct Cause: Codable, Hashable, Sendable {
+                        public let kind: String
+                        public let count: Int?
+                        public let titles: [String]?
+                        public let round: Int?
+                        public let score: Double?
+                        public let why: String?
+
+                        public init(kind: String, count: Int? = nil, titles: [String]? = nil, round: Int? = nil, score: Double? = nil, why: String? = nil) {
+                            self.kind = kind
+                            self.count = count
+                            self.titles = titles
+                            self.round = round
+                            self.score = score
+                            self.why = why
+                        }
+                    }
 
                     public let at: Int
                     public let eta: Int
@@ -1678,15 +1695,17 @@ public enum Methods {
                     public let percent: Int?
                     public let was: Int
                     public let why: Why
+                    public let cause: Cause?
                     public let step: String?
 
-                    public init(at: Int, eta: Int, on: String? = nil, percent: Int? = nil, was: Int, why: Why, step: String? = nil) {
+                    public init(at: Int, eta: Int, on: String? = nil, percent: Int? = nil, was: Int, why: Why, cause: Cause? = nil, step: String? = nil) {
                         self.at = at
                         self.eta = eta
                         self.on = on
                         self.percent = percent
                         self.was = was
                         self.why = why
+                        self.cause = cause
                         self.step = step
                     }
                 }

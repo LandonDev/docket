@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { START_AGAIN_RULE_MAX, START_AGAIN_RULE_MIN } from './startAgain'
-import { AgentEtaSchema, EtaMoveWhySchema, EtaPastSchema, EtaSchema, ThreadEtaSchema } from './contract-eta'
+import { AgentEtaSchema, EtaCauseSchema, EtaMoveWhySchema, EtaPastSchema, EtaSchema, ThreadEtaSchema } from './contract-eta'
 import { DigestLooksSchema } from './looks'
 
 /**
@@ -503,6 +503,7 @@ export const TimelineEntrySchema = z.object({
   eta: z.number().int().optional(),
   was: z.number().int().optional(),
   why: EtaMoveWhySchema.optional(),
+  cause: EtaCauseSchema.optional(),
   /** the row the entry was read from, which a press scrolls a transcript to: a `message`'s and a `status`'s on the
    *  master's log, a `thread-status`'s and a `decision`'s on that thread's own log; absent on a fact with no row */
   seq: z.number().int().optional(),

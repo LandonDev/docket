@@ -1,5 +1,7 @@
-import type { Eta } from '@shared/contract-eta'
-import { hold } from './estimate'
+import { replayJob, type JobForecast, type JobTrace } from './jobReplay'
+import { batchShots, type Trace, type WallShot } from './replay'
+import type { Eta, EtaCause, EtaMoveWhy, PlannedThread } from '@shared/contract-eta'
+import { hold, whyMoved as threadMove, type Glance } from './estimate'
 import type { Outlook } from './outlook'
 
 /**
@@ -35,7 +37,8 @@ function timesOf(p: Plan): Map<string, number> {
  * wait ended or began is another plan: it is counted from then, never from before it could start.
  */
 export function planShape(p: Plan): string {
-  const waits = (eta: Eta | undefined): string => (eta ? (eta.basis.waits ?? []).map((w) => w.kind).join('+') || 'free' : 'none')
+  const waits = (eta: Eta | undefined): string =>
+    eta ? (eta.basis.waits ?? []).map((w) => w.kind).join('+') || 'free' : 'none'
   return JSON.stringify([
     Object.entries(p.queued)
       .map(([id, q]) => `${id}:${q.wait.ms > 0 ? q.wait.kind : 'free'}`)
@@ -64,4 +67,113 @@ export function stands(kept: Plan, fresh: Plan, now: number): boolean {
     if (was === undefined || was <= now || hold(was, at, now) !== was) return false
   }
   return true
+}
+
+/** A title may stay through several calls to plan_threads. Its id changes only on addition. */
+export function addedThreads(
+  before: readonly string[],
+  next: readonly Pick<PlannedThread, 'id' | 'title'>[]
+): EtaCause | undefined {
+  const known = new Set(before)
+  const added = next.filter((p) => !known.has(p.id))
+  if (added.length)
+    return {
+      kind: 'threads-added',
+      count: added.length,
+      titles: added.slice(0, 3).map((p) => p.title)
+    }
+  return undefined
+}
+
+export interface ScheduleGlance extends Glance {
+  planned?: string[]
+  addition?: EtaCause
+  wait?: string
+}
+
+/** A move can cross the reporting threshold several looks after the call.
+ * Binding an entry to its thread in the meantime is not a new plan. */
+export function notePlan(
+  glance: ScheduleGlance,
+  next: readonly Pick<PlannedThread, 'id' | 'title'>[]
+) {
+  const addition = addedThreads(glance.planned ?? [], next)
+  if (addition) glance.addition = addition
+  glance.planned = next.map((p) => p.id)
+}
+
+/** Keep the old reason on the wire. A batch has no step of its own to run early or late. */
+export function whyMoved(
+  before: ScheduleGlance | undefined,
+  after: ScheduleGlance,
+  later: boolean,
+  cause?: EtaCause
+): { why: EtaMoveWhy; text?: string; cause?: EtaCause } {
+  if (after.planned) {
+    if (cause) return { why: 'more-work', cause }
+    return { why: after.late && !before?.late ? 'late' : 'other' }
+  }
+  const move = threadMove(before, after, later)
+  if (move.why === 'gate-failed') return move
+  if (cause?.kind === 'restated') return { why: 'estimate', cause }
+  if (cause?.kind === 'round-failed') return { why: 'review-round', cause }
+  if (cause?.kind === 'round-passed') return { why: 'less-work', cause }
+  if (later && after.wait && (after.wait !== before?.wait || move.why === 'queue')) {
+    return {
+      why: after.wait === 'limit' ? 'limit' : 'queue',
+      cause: { kind: 'wait', why: after.wait }
+    }
+  }
+  return move
+}
+
+/** Set the batch replay's wall shots against acceptance, including the
+ * gap after a turn. Forecasts see only their own state at the time of
+ * each reading. A second job of the same thread starts a new series. */
+export function jobBatchShots(
+  traces: readonly JobTrace[],
+  looks: ReadonlyMap<string, readonly number[]>,
+  forecast: JobForecast
+) {
+  const walls: WallShot[] = []
+  const children: Trace[] = []
+  for (const trace of traces) {
+    const j = trace.job
+    const masterId = j.master_id
+    if (
+      !masterId ||
+      !j.closed ||
+      j.ended_at === null ||
+      j.end === 'given-up' ||
+      (j.scope !== 'lands' && j.scope !== 'batch')
+    )
+      continue
+    const start = j.started_at
+    const end = j.ended_at
+    const times = looks.get(masterId)?.filter((at) => at >= start && at < end)
+    if (!times?.length) continue
+    const id = j.session_id
+    const readings: { at: number; due: number | null }[] = []
+    replayJob(trace, (state) => {
+      const guess = forecast(state)
+      readings.push({ at: state.at, due: guess ? state.at + guess.left : null })
+      return guess
+    })
+    children.push({
+      id,
+      masterId,
+      type: j.type,
+      model: j.family,
+      createdAt: start,
+      events: [],
+      reviews: []
+    })
+    for (const at of times) {
+      const due = readings.findLast((r) => r.at <= at)?.due
+      if (due == null) continue
+      const left = Math.max(due - at, 0)
+      walls.push({ id, at, left, low: left, high: left, truth: end - at })
+    }
+  }
+  return batchShots(children, walls)
 }

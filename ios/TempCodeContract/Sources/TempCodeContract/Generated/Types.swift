@@ -2935,6 +2935,23 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
             }
         }
     }
+    public struct Cause: Codable, Hashable, Sendable {
+        public let kind: String
+        public let count: Int?
+        public let titles: [String]?
+        public let round: Int?
+        public let score: Double?
+        public let why: String?
+
+        public init(kind: String, count: Int? = nil, titles: [String]? = nil, round: Int? = nil, score: Double? = nil, why: String? = nil) {
+            self.kind = kind
+            self.count = count
+            self.titles = titles
+            self.round = round
+            self.score = score
+            self.why = why
+        }
+    }
     public struct Summary: Codable, Hashable, Sendable {
         public let through: Int
         public let count: Int
@@ -2956,13 +2973,14 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
     public let eta: Int?
     public let was: Int?
     public let why: Why?
+    public let cause: Cause?
     public let seq: Int?
     public let work: Bool?
     public let fenceKnown: Bool?
     public let summary: Summary?
     public let orderId: String?
 
-    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil, eta: Int? = nil, was: Int? = nil, why: Why? = nil, seq: Int? = nil, work: Bool? = nil, fenceKnown: Bool? = nil, summary: Summary? = nil, orderId: String? = nil) {
+    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil, eta: Int? = nil, was: Int? = nil, why: Why? = nil, cause: Cause? = nil, seq: Int? = nil, work: Bool? = nil, fenceKnown: Bool? = nil, summary: Summary? = nil, orderId: String? = nil) {
         self.kind = kind
         self.at = at
         self.text = text
@@ -2974,6 +2992,7 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
         self.eta = eta
         self.was = was
         self.why = why
+        self.cause = cause
         self.seq = seq
         self.work = work
         self.fenceKnown = fenceKnown
@@ -3420,6 +3439,7 @@ public struct Coming: Codable, Hashable, Sendable {
     }
 
     public let kind: Kind
+    public let from: String?
     public let id: String
     public let title: String
     public let threadType: String?
@@ -3429,8 +3449,9 @@ public struct Coming: Codable, Hashable, Sendable {
     public let startAt: Int?
     public let eta: Eta?
 
-    public init(kind: Kind, id: String, title: String, threadType: String? = nil, stepKind: String? = nil, after: [String]? = nil, landing: Landing? = nil, startAt: Int? = nil, eta: Eta? = nil) {
+    public init(kind: Kind, from: String? = nil, id: String, title: String, threadType: String? = nil, stepKind: String? = nil, after: [String]? = nil, landing: Landing? = nil, startAt: Int? = nil, eta: Eta? = nil) {
         self.kind = kind
+        self.from = from
         self.id = id
         self.title = title
         self.threadType = threadType
@@ -3741,6 +3762,23 @@ public struct BoardDigest: Codable, Hashable, Sendable {
                     }
                 }
             }
+            public struct Cause: Codable, Hashable, Sendable {
+                public let kind: String
+                public let count: Int?
+                public let titles: [String]?
+                public let round: Int?
+                public let score: Double?
+                public let why: String?
+
+                public init(kind: String, count: Int? = nil, titles: [String]? = nil, round: Int? = nil, score: Double? = nil, why: String? = nil) {
+                    self.kind = kind
+                    self.count = count
+                    self.titles = titles
+                    self.round = round
+                    self.score = score
+                    self.why = why
+                }
+            }
 
             public let at: Int
             public let eta: Int
@@ -3748,15 +3786,17 @@ public struct BoardDigest: Codable, Hashable, Sendable {
             public let percent: Int?
             public let was: Int
             public let why: Why
+            public let cause: Cause?
             public let step: String?
 
-            public init(at: Int, eta: Int, on: String? = nil, percent: Int? = nil, was: Int, why: Why, step: String? = nil) {
+            public init(at: Int, eta: Int, on: String? = nil, percent: Int? = nil, was: Int, why: Why, cause: Cause? = nil, step: String? = nil) {
                 self.at = at
                 self.eta = eta
                 self.on = on
                 self.percent = percent
                 self.was = was
                 self.why = why
+                self.cause = cause
                 self.step = step
             }
         }

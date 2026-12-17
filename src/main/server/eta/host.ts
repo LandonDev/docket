@@ -9,18 +9,19 @@ import {
   type BatchEta,
   type Eta,
   type EtaMoveWhy,
+  type EtaCause,
   type EtaPast,
   type MetaEta,
   type PlannedThread,
   type ThreadEta,
   type Usual, type EtaReport, type EtaProgress } from '@shared/contract-eta'
-import { clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
+import { causeWords, clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { isSettleReport } from '@shared/session-lifecycle'
 import { FENCED_TITLE, fencedSession, sessionScopeOf, wordsReach } from '@shared/work/ids'
-import { earliest, moved, settle, threadEta, whyMoved, type Glance, type KnownWaits, type Shown, type Told } from './estimate'
+import { earliest, moved, settle, threadEta, type KnownWaits, type Shown, type Told } from './estimate'
 import { budgeted, FORECAST_BUDGET_MS, ForecastStopped, pass } from './bound'
-import { PLAN_HOLD_MAX_MS, planShape, stands } from './schedule'
+import { notePlan, whyMoved, type ScheduleGlance as Glance, PLAN_HOLD_MAX_MS, planShape, stands } from './schedule'
 import { ESTIMATE_MAX_MINUTES, kindOf, whoOf, type Who } from './kinds'
 import { classifyCommand, commandKey } from './commands'
 import { STEP_DEFAULT_MS, halfLifeOf, loadStretch, seedOperations } from './operations'
@@ -38,6 +39,7 @@ import { PERSISTENT_REFRESH_MS, runsPersistent } from '@shared/catalog'
 import { Observations } from './observations'
 import jobSeed from './jobSeed.json'
 import { jobCause } from './job'
+import { jobLength, masterEstimate, PlanJudgments, ratioKey, recipeFor, stepKey, stepLength, stepWorkspace } from './jobSchedule'
 import { JobHost } from './jobHost'
 import { jobsFor, type JobRow, recordJob } from './jobs'
 import type { ReviewRule } from '@shared/standingRules'
@@ -200,7 +202,7 @@ export interface EtasDeps {
   /** The masters with a batch still open (batch.ts `openMasters`). */
   openMasters?(): string[]
   /** One fact for the master's timeline (batchTimeline.ts `eta`). */
-  fact?(masterId: string, entry: { at: number; sessionId?: string; title?: string; eta: number; was?: number; why?: EtaMoveWhy; text?: string }): void
+  fact?(masterId: string, entry: { at: number; sessionId?: string; title?: string; eta: number; was?: number; why?: EtaMoveWhy; cause?: EtaCause; text?: string }): void
   /** A line the master reads at its next wake, never a turn (registry.whisper). */
   whisper?(masterId: string, line: string): void
   /** A host line for a thread's open turn and no other (registry.whisperLive, `running`): true once it is handed to the model
@@ -2175,6 +2177,8 @@ export class Etas {
     return this.look(masterId).batch.finish ?? null
   }
 
+  private judgments?: PlanJudgments
+
   private outlookNow(masterId: string): Look {
     const now = this.now()
     const children = this.deps.children(masterId).filter((c) => !c.archived)
@@ -2183,6 +2187,17 @@ export class Etas {
     // A batch the engine has closed runs no step, whatever its stored list still holds; one the master has only
     // planned is yet to open.
     const open = !this.deps.openMasters || this.deps.openMasters().includes(masterId) || this.planned.has(masterId)
+    const master = this.deps.meta(masterId)
+    const workspace = stepWorkspace(this.deps.db, master)
+    const jobs = jobsFor(this.deps.db)
+    if (!this.judgments && (this.planned.has(masterId) || this.plannedMinutes.size)) {
+      this.judgments = new PlanJudgments()
+      const off = this.judgments.watch(jobs, (key, value) => this.sample(key, value))
+      this.offs.push(() => {
+        off()
+        this.judgments = undefined
+      })
+    }
     const batchSteps = open ? (this.deps.steps?.(masterId) ?? []) : []
     const eachLanding = new Set(this.deps.eachLanding?.(masterId) ?? [])
     // The checks still to start after a landing, as the engine has them: one keeps the last landing's outcome
@@ -2191,10 +2206,10 @@ export class Etas {
     const byId = new Map(batchSteps.map((s) => [s.id, s]))
     const checksLeft = landingLeft?.map((id) => {
       const step = byId.get(id)
-      return step ? { id, name: step.name, kind: step.kind, usual: this.stepUsual(step.kind) } : { usual: null }
+      return step ? { id, name: step.name, kind: step.kind, usual: this.stepUsual(step.kind, workspace, step.name) } : { usual: null }
     })
     // The checks the rules run after each landing: one run of them is owed for every landing still to come.
-    const landingChecks = batchSteps.filter((s) => eachLanding.has(s.id)).map((s) => ({ id: s.id, name: s.name, kind: s.kind, usual: this.stepUsual(s.kind) }))
+    const landingChecks = batchSteps.filter((s) => eachLanding.has(s.id)).map((s) => ({ id: s.id, name: s.name, kind: s.kind, usual: this.stepUsual(s.kind, workspace, s.name) }))
     // A thread owes a run while its landing is still to come: one that has made none, or one that landed and is
     // in a later turn than the one it landed in (it was sent back, and works again or waits to). The rest of the
     // turn a landing was made in (its report after the merge, a question to him in it, the background work it
@@ -2203,7 +2218,7 @@ export class Etas {
     // whether it owes is not known: the checks are listed with no time and the batch has no finish, never one
     // that leaves them out.
     const lands = (t: { id: string; threadType?: string | null; scope?: string | null }): boolean | 'unsure' => {
-      if (!landingChecks.length) return false
+      if (!open) return false
       const landed = this.deps.lands?.(masterId, t) ?? null
       if (landed === null) return false
       if (landed === 0) return true
@@ -2222,6 +2237,8 @@ export class Etas {
     const outside = new Map<string, OutlookChild>()
     const input: OutlookChild[] = children.map((c, n) => {
       pass('look: the batch\'s threads', n, children.length)
+      const minutes = this.plannedMinutes.get(c.id)
+      if (minutes) this.judgments?.remember(c.id, minutes)
       const base = { id: c.id, title: c.title, createdAt: c.createdAt }
       if (c.status === 'queued') {
         const met = !c.after || (this.deps.afterMet?.(c) ?? false)
@@ -2247,7 +2264,9 @@ export class Etas {
       // A master whose own board names threads it has started none of has work the engine cannot speak of (no
       // batch is open for it yet): at rest after its turn, it is not done while that plan stands.
       const plans = !!c.isMaster && (this.planned.get(c.id)?.length ?? 0) > 0
-      const done = (c.threadType === 'prototype' ? atRest && engine : engine) && !plans
+      // The scheduler may start a sibling while the master still owes this job a review.
+      const waiting = open && (c.status === 'idle' || c.status === 'done') && jobs.open(c.id)?.scope === 'lands'
+      const done = !waiting && (c.threadType === 'prototype' ? atRest && engine : engine) && !plans
       // A master of its own with a batch still open is not done until that batch is (batch.ts `done`), whatever
       // its own turn has left: its time is its batch's finish where that is later, and none while that batch has none.
       // So is one whose own board has threads it will start and has started none of (no batch is open yet for the
@@ -2342,10 +2361,11 @@ export class Etas {
       const atRest = status === 'done' || status === 'idle'
       const atOdds = !live && atRest && !!said
       if (atOdds) unresolved = true
-      const done = answered && atRest && !atOdds
-      const timed = answered && !atOdds && (isWorking(status) || status === 'queued')
+      const waiting = open && !!live?.open
+      const done = answered && atRest && !atOdds && !waiting
+      const timed = answered && !atOdds && (isWorking(status) || status === 'queued' || (waiting && atRest))
       // Whether its next landing owes the checks: its own host says which turn it is in and which it landed in.
-      const owes: boolean | 'unsure' = !landingChecks.length || f.landed == null ? false : f.landed === 0 ? true : !live || live.turn === undefined || live.landed === undefined || live.landed < 0 ? 'unsure' : live.turn > live.landed
+      const owes: boolean | 'unsure' = !open || f.landed == null ? false : f.landed === 0 ? true : !live || live.turn === undefined || live.landed === undefined || live.landed < 0 ? 'unsure' : live.turn > live.landed
       return { f, done, eta: timed ? fresh : null, owes }
     })
     const farDone = (f: { id: string }): boolean => farView.find((v) => v.f.id === f.id)?.done ?? false
@@ -2375,7 +2395,7 @@ export class Etas {
     const steps = batchSteps
       .filter((s) => (s.kind === 'land' ? (s === land && this.landPass.has(masterId)) || s === merge : s.status === 'pending' || s.status === 'running'))
       .map((s) => {
-        const usual = this.stepUsual(s.kind)
+        const usual = this.stepUsual(s.kind, workspace, s.name)
         // A step that has begun may still wait its turn on the gate queue: its length starts when its run does.
         // Asked for this batch's own run of the step: another batch may have one on the queue under the same words.
         const queue = s.status === 'running' && s.kind !== 'land' ? (this.deps.stepQueue?.(masterId, s.id) ?? null) : null
@@ -2392,7 +2412,7 @@ export class Etas {
       })
       // The engine lands first whatever order the rules list the steps in: the merge stands ahead of the end steps.
       .sort((a, b) => Number(b.kind === 'land') - Number(a.kind === 'land'))
-    const planned = (this.planned.get(masterId) ?? []).map((p) => ({ ...p, whole: this.plannedLength(p), ...(lands({ id: p.id, threadType: p.threadType ?? 'implementation' }) ? { lands: true as const } : {}) }))
+    const planned = (this.planned.get(masterId) ?? []).map((p) => ({ ...p, ...this.plannedLength(p, master), ...(lands({ id: p.id, threadType: p.threadType ?? 'implementation' }) ? { lands: true as const } : {}) }))
     // The batch's threads on other hosts: known at once from this host's own record, timed as their hosts answer.
     // One that errored or stopped is not done (the batch's end waits on it): with no time it holds the finish open.
     // A time its host gave while it worked says nothing once it has stopped: only a working or queued one keeps it,
@@ -2442,6 +2462,7 @@ export class Etas {
     const given: OutlookInput = {
       now,
       children: input,
+      mergeMs: Math.round(this.gateEach('land')),
       planned,
       steps,
       stuck,
@@ -2456,12 +2477,9 @@ export class Etas {
   }
 
   /** How long a batch step of this kind takes: its own runs alone, since a gate says nothing of a publish. */
-  private stepUsual(kind: string): Length | null {
-    const stat = this.model.get(`bstep/${kind}`)
-    if (!stat || stat.n <= 0) return null
-    const sd = stat.n >= 2 ? Math.min(Math.max(Math.sqrt(stat.m2 / (stat.n - 1)), 0.2), 1) : 0.5
-    // A gate and a release are the box's cores at work: stretched by its load now (a step an hour off will meet another load, not known).
-    return { median: Math.exp(stat.mean) * loadStretch(kind, this.load()), sd, n: stat.n }
+  private stepUsual(kind: string, workspace?: string | null, name?: string): Length | null {
+    const length = stepLength(this.model, kind, workspace, name)
+    return length && { ...length, median: length.median * loadStretch(kind, this.load()) }
   }
 
   /**
@@ -2518,33 +2536,35 @@ export class Etas {
       }
       return null
     }
-    const facts = this.facts(meta, track, this.now())
-    // A run left open goes on from where it stood; with none, the thread starts anew.
-    const work = this.workOf(meta.id, track.run ? facts : { ...facts, worked: 0, steps: [] })
+    const now = this.now()
+    const facts = this.facts(meta, track, now)
+    const open = jobsFor(this.deps.db).open(meta.id)
+    const turn = track.run ? this.workOf(meta.id, facts) : null
+    const between = !track.run && !!track.rest?.turned && open?.scope === 'lands'
+    const job = track.run || between ? this.jobHost.forecast(meta, track, facts, now, open, between, turn?.left) : null
+    const work = job?.work ?? turn
     if (work) return { median: work.left, sd: Math.max(Math.log(Math.max(work.high, work.left) / Math.max(work.left, 1)) / RANGE_UP_Z, 0.15), n: work.samples }
     const minutes = this.plannedMinutes.get(meta.id)
-    return minutes ? this.masterLength(meta.threadType ?? 'chat', minutes) : this.wholeOf(meta, track.run?.brief ?? 2_000)
+    const type = meta.threadType ?? 'chat'
+    const history = jobLength(this.model, type, meta)
+    if (minutes) return this.masterLength(type, minutes, history)
+    return history ?? this.wholeOf(meta, track.run?.brief ?? 2_000)
   }
 
-  /**
-   * A master's own minutes for a thread it named: they stand. They are corrected only by how such minutes have run
-   * on this host (`planRatio/<type>`: a thread's true length over what its master said), once three have been
-   * judged; never pulled toward what threads of the type usually take, since a master that says a day means a day.
-   */
-  private masterLength(type: string, minutes: number): Length {
-    const ratio = this.model.get(`planRatio/${type}`)
-    const count = this.judged.get(`planRatio/${type}`) ?? 0
-    const judged = ratio && count >= 3 ? ratio : null
-    // Three judged stand however little they weigh after a long rest; their spread is read only while they weigh enough to have one.
-    const sd = judged && judged.n > 1.5 ? Math.min(Math.max(Math.sqrt(judged.m2 / (judged.n - 1)), 0.3), 1) : MASTER_SD
-    return { median: minutes * MIN * (judged ? Math.exp(judged.mean) : 1), sd, n: judged ? count : 0 }
+  /** Until three jobs have closed, split the weight on the log scale. */
+  private masterLength(type: string, minutes: number, history = jobLength(this.model, type)): Length {
+    const key = ratioKey(type)
+    const ratio = this.model.get(key)
+    return masterEstimate(minutes, history, ratio, this.judged.get(key) ?? ratio?.n ?? 0)
   }
 
-  private plannedLength(p: PlannedThread): Length | null {
+  private plannedLength(p: PlannedThread, master: SessionMeta | null) {
     const type = p.threadType ?? 'implementation'
-    const read = this.model.read(`runAll/${type}`)
-    const whole = this.classOf(type) ?? (read ? { median: read.median, sd: read.sd, n: read.n } : null)
-    return p.minutes ? this.masterLength(type, p.minutes) : whole
+    const pick = recipeFor(type, master, id => this.deps.meta(id))
+    const history = jobLength(this.model, type, pick)
+    if (p.minutes) return { whole: this.masterLength(type, p.minutes, history), from: 'master' as const }
+    const whole = history ?? this.classOf(type) ?? this.model.read(`runAll/${type}`)
+    return { whole, ...(whole ? { from: 'history' as const } : {}) }
   }
 
   /**
@@ -2556,6 +2576,8 @@ export class Etas {
     const now = this.now()
     const kept = this.looks.get(masterId)
     if (kept && !fresh && now - kept.at < 1_000 && now >= kept.at && now < kept.until) return kept
+    const last = this.told.get(`${masterId}:`)
+    if (last) notePlan(last.glance, this.planned.get(masterId) ?? [])
     const look = this.outlookOf(masterId)
     const shape = planShape(look.out)
     const anchor = this.anchors.get(masterId)
@@ -2579,6 +2601,16 @@ export class Etas {
     } catch {
       // What holds it cannot be named: nothing is said.
     }
+    // Reflect the schedule's wait on the same row. Leave the thread's
+    // own forecast alone so a second look never charges it twice.
+    for (const [id, ms] of look.out.mergeWait ?? []) {
+      const eta = look.times.get(id)
+      if (!eta) continue
+      const waits = [...(eta.basis.waits ?? []), { kind: 'gate-queue' as const, ms }]
+      const ends = eta.job?.ends
+      const job = ends?.landing ? { ...eta.job!, ends: { ...ends, landing: ends.landing + ms } } : eta.job
+      look.times.set(id, { ...eta, at: eta.at + ms, low: eta.low + ms, high: eta.high + ms, basis: { ...eta.basis, waits }, ...(job ? { job } : {}) })
+    }
     // A thread not yet started: its row's time is the plan's own, the one its dependents and the head rest on.
     // Nothing of it is behind it (0 percent), unless it worked before and waits to go on.
     for (const c of look.children) {
@@ -2589,19 +2621,35 @@ export class Etas {
         continue
       }
       const track = this.tracks.get(c.id)
-      const worked = track?.run ? track.worked : 0
-      const whole = { worked, total: worked + Math.max(q.eta.at - q.startAt, 1_000), rate: 0 }
+      const job = jobsFor(this.deps.db).open(c.id)
+      const prior = (job?.worked ?? 0) - (track?.run && job?.recent === track.run.startedAt ? job.contribution ?? 0 : 0)
+      const worked = prior + (track?.run ? track.worked : 0)
+      const whole = { worked, total: worked + Math.max(q.eta.at - q.startAt - (look.out.mergeWait?.get(c.id) ?? 0), 1_000), rate: 0 }
       // One that worked before and waits to go on holds its percent by the same rule as when it works.
-      const progress = track?.run && worked > 0 ? this.heldProgress(c.id, track.run.startedAt, whole, q.eta.asOf, q.eta, now, this.planOf(c)) : whole
+      const progress = (job || track?.run) && worked > 0 ? this.heldProgress(c.id, job?.started_at ?? track!.run!.startedAt, whole, q.eta.asOf, q.eta, now, this.planOf(c)) : whole
       this.progress.set(c.id, { progress, asOf: q.eta.asOf })
-      const row = { ...q.eta, startAt: q.startAt, ...(worked === 0 || track?.steps.length ? { progress } : {}) }
+      const row = { ...q.eta, startAt: q.startAt, ...(job || worked === 0 || track?.steps.length ? { progress } : {}) }
       look.times.set(c.id, row)
       if (track?.run && !c.isMaster) this.observations.sample(c.id, track.run.startedAt, now, row, c.status, this.facts(c, track, now))
     }
     const withHeld = heldBy ? { ...settled, heldBy } : settled
     let progress: EtaProgress | null = null
     try {
-      progress = this.batchProgress(masterId, look, withHeld, now)
+      // A job may have landed mid-turn. Count work through acceptance,
+      // including short runs and excluding anything written after landing.
+      if (withHeld.finish) {
+        const done = this.deps.db.prepare(`SELECT session_id, SUM(worked) AS ms FROM eta_jobs
+          WHERE master_id=? AND scope IN ('lands','batch') GROUP BY session_id`).all(masterId) as { session_id: string; ms: number }[]
+        for (const { session_id, ms } of done) {
+          this.doneWorked.set(session_id, ms)
+          if (this.doneWorked.size > 2000) this.doneWorked.delete(this.doneWorked.keys().next().value!)
+        }
+      }
+      const coming = withHeld.coming.map(c => {
+        const wait = look.out.mergeWait?.get(`planned:${c.id}`)
+        return wait && c.eta ? { ...c, eta: { ...c.eta, at: c.eta.at - wait } } : c
+      })
+      progress = this.batchProgress(masterId, look, { ...withHeld, coming }, now)
     } catch (err) {
       this.failed(err)
     }
@@ -3057,6 +3105,7 @@ export class Etas {
   private glance(meta: SessionMeta, eta: ThreadEta): Glance {
     const track = this.tracks.get(meta.id)
     return {
+      wait: eta.basis.holds?.[0]?.kind ?? eta.basis.waits?.find(w => w.ms > 0 && ['gate-queue', 'slot', 'limit'].includes(w.kind))?.kind,
       limited: !!meta.failure && LIMITS.has(meta.failure.kind),
       redGates: track?.run?.redGates ?? 0,
       redOpen: !!track?.run?.redOpen,
@@ -3082,19 +3131,22 @@ export class Etas {
     const held = this.told.get(key)
     const plan = sessionId ? this.history.plan(sessionId) : (held?.told ?? null)
     const late = !!eta.slip
+    const planned = this.planned.get(masterId) ?? []
+    if (!sessionId) glance.planned = planned.map(p => p.id)
     if (!plan) {
       if (sessionId) this.firstSaid(masterId, sessionId, eta, glance, now)
       else this.told.set(key, { told: { at: eta.at, asOf: now, late }, glance })
       return null
     }
     if (!moved(plan, eta)) return null
-    const { why, text: step } = sessionId ? whyMoved(held?.glance, glance, eta.at > plan.at) : { why: (eta.slip && !plan.late ? 'late' : 'other') as EtaMoveWhy, text: undefined }
+    const event = sessionId ? this.jobMoveCause(sessionId, plan.asOf) : eta.at > plan.at ? held?.glance.addition : undefined
+    const { why, text: step, cause } = whyMoved(held?.glance, glance, eta.at > plan.at, event)
     this.told.set(key, { told: { at: eta.at, asOf: now, late }, glance })
     if (sessionId) this.history.move(sessionId, now, plan.at, eta.at, why, late, step, glance.step, saidPercent(eta, now, true))
     if (quiet) return null
     // The entry's text is the cause alone: a clock time written here would be in this host's zone, not his screen's.
-    const text = moveCause(why, step)
-    this.deps.fact?.(masterId, { at: now, ...(sessionId ? { sessionId, title } : {}), eta: eta.at, was: plan.at, why, text })
+    const text = causeWords(cause) || moveCause(why, step)
+    this.deps.fact?.(masterId, { at: now, ...(sessionId ? { sessionId, title } : {}), eta: eta.at, was: plan.at, why, text, ...(cause ? { cause } : {}) })
     const words = etaMoveWords({ eta: eta.at, was: plan.at, why, text }, now, zone)
     return `${sessionId ? title : 'The batch'}: ${words.charAt(0).toLowerCase()}${words.slice(1)}${why === 'other' ? '' : ` (was ${clockWords(plan.at, now, zone)})`}`
   }
@@ -3149,6 +3201,7 @@ export class Etas {
 
   /** A batch step that ended teaches how long its kind takes. */
   private steps(masterId: string): void {
+    const workspace = stepWorkspace(this.deps.db, this.deps.meta(masterId))
     for (const step of this.deps.steps?.(masterId) ?? []) {
       const key = `${masterId}:${step.id}`
       const mark = `${step.status}:${step.startedAt ?? 0}`
@@ -3163,7 +3216,7 @@ export class Etas {
       // The land step is open from the first landing: only the engine's own pass at the end has a length.
       if (step.kind === 'land') {
         const since = this.landPass.get(masterId)
-        if (since) this.sample('bstep/land', Math.max(step.endedAt - since, 1_000) / loadStretch('land', this.load()))
+        if (since) this.sample(stepKey('land', workspace, step.name), Math.max(step.endedAt - since, 1_000) / loadStretch('land', this.load()))
         this.landPass.delete(masterId)
         continue
       }
@@ -3174,7 +3227,7 @@ export class Etas {
       this.stepTook.delete(`${masterId}/${step.id}`)
       // Kept at the length it would have had on a quiet box, as `stepUsual` reads it: by the load as its run on the
       // queue ended (the reading the queue's own sample of that run took), else the load now.
-      this.sample(`bstep/${step.kind}`, Math.max(Math.min(ran?.ms ?? Infinity, step.endedAt - step.startedAt), 1_000) / loadStretch(step.kind, ran?.load ?? this.load()))
+      this.sample(stepKey(step.kind, workspace, step.name), Math.max(Math.min(ran?.ms ?? Infinity, step.endedAt - step.startedAt), 1_000) / loadStretch(step.kind, ran?.load ?? this.load()))
     }
   }
 
@@ -3584,8 +3637,7 @@ function zoneNote(zone: string | undefined, now: number): string {
   }
 }
 
-/** The spread taken for a master's minutes before any have been judged (of logs: about half as long to twice as long, 8 times in 10). */
-const MASTER_SD = 0.6
+
 
 /** A thread that has begun under a master's minutes and has no list of its own yet: what is left of those minutes, never nothing, with the range it had kept in proportion. */
 function byMinutes<T extends { left: number; raw: number; low: number; high: number }>(work: T, said: Length, worked: number): T {

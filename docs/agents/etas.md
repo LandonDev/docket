@@ -1024,7 +1024,13 @@ fresh batches before drawing conclusions about a model or effort.
   nothing for a while (`busyWith.quietSince`) never sooner than it was
   shown.
 
-- **The batch** (`eta/outlook.ts` `outlook`, pure). Its finish is its
+- **The batch** (`eta/outlook.ts` `outlook`, pure). Each child counts through
+  the end of its job. A build between turns still owes a result until it
+  lands or the batch closes. A remote host says so with `open`. A job
+  without a time holds the finish open. Batch progress counts work through
+  acceptance and excludes slot and merge waits. A new turn keeps the work
+  from the earlier turns of that job. The scheduler still decides who may start.
+  Its finish is its
   slowest path: the threads working now; the threads queued behind them
   (each starts when its `after` sibling is due, or takes a slot: one the
   host has free now (admission's cap less what runs), else the next one a
@@ -1034,16 +1040,16 @@ fresh batches before drawing conclusions about a model or effort.
   thread on another host frees none here; with no slot in sight it has no
   time); the threads the
   master said it will start; then the batch's own steps, one after another,
-  each by how long its kind has taken here, which for a step that ran on
-  the gate queue is what the queue says its run took as it ends (`onRun`
+  each by its own runs under `bstep/<kind>/<workspace>/<name>`. With few
+  runs, `stepUsual` gives more weight to the kind. For a step that ran on
+  the gate queue the host uses the length the queue reports (`onRun`
   with the run's key, `Etas.stepRan`), never the time since it began to
   wait its turn (`bstep/<kind>`; before any run, what such a step took on
   the box, operations.ts `STEP_DEFAULT_MS` from operations.md §5.11:
   4 min for a gate (3.5 in the middle of ten), 8 a release (7.9), 12 a
   publish (6.9 on the Mac and 3 for the Windows leg), 2 a deploy from a
   release (1.9); the first build guessed 12, 6, 30 and 6. Counted as one
-  sample; a step's length is read from its own runs alone, `stepUsual`,
-  since a gate says nothing of a publish). A step that already runs is
+  sample for the kind). A step that already runs is
   under way beside the threads still out, never in their place. One that
   has begun but waits its turn on the gate queue (`GateQueue.stateOf`, by
   the run's own key, batch.ts `stepRunKey`: the master and the step's id,
@@ -1067,6 +1073,9 @@ fresh batches before drawing conclusions about a model or effort.
   step's own row where one is still to start (it starts after every
   thread, allowing that one of several runs long), else whichever row is
   latest; the far end of its range keeps the doubt.
+  When two local jobs need the merge queue at once, the next waits for
+  the check ahead. Each length already includes its own check, so only
+  the overlap delays the job and anything waiting for it.
   **The checks a landing still owes are rows, and the finish counts them**
   (the council's round 7). A batch that runs checks after each landing
   owes one run of them for every landing still to come (`lands`: a thread
@@ -1327,13 +1336,17 @@ fresh batches before drawing conclusions about a model or effort.
   here or on another host (`matchTitle`: the entry with the same words,
   else the only one that holds the title or is held by it as whole words;
   where two could be meant neither goes; a thread takes one entry, once),
-  so nothing shows twice, and the
-  thread keeps the master's minutes until it has a list of its own. **A
-  master's minutes stand** (`masterLength`): they are corrected only by how
-  such minutes have run on this host (`planRatio/<type>`, once three have
-  been judged), never pulled toward what threads of the type usually take:
-  a master that says a day means a day. (The first build weighed them a
-  third against the type's usual length: 300 minutes read as 55.) A chain
+  so nothing shows twice. `Coming.from` says `master` when the master
+  supplied minutes and `history` when the host used past jobs alone.
+  The host reads `job/<type>/<family>/<tier>` for the recipe's model.
+  `masterLength` multiplies the minutes by the ratio of work through
+  acceptance to the minutes given. It reads only `planRatio/<type>/job`
+  to exclude older first-turn samples. With fewer than three judgments
+  the host takes the geometric mean of that estimate and the class
+  length if it has one. The next reported delay after an addition carries
+  `threads-added`, the count and up to three titles from the latest call
+  that added entries. Starting a named thread does not erase the cause.
+  A chain
   of entries adds up: each starts when what it waits for ends, one that
   waits for several starts when all are probably done (`allDone`), and only
   the ends of chains are counted in the finish, each with the doubt of its
@@ -1345,6 +1358,28 @@ fresh batches before drawing conclusions about a model or effort.
   for a thread with no time, or in a ring with other entries, shows with no
   time, and the tool's answer says which name matched nothing. `BatchEta.coming` is the planned threads, then the
   batch's steps, in the order they are expected.
+
+  **Replay, December 17.** Over the 30 days ending at 19:10 UTC, the
+  store retained 19 batch finishes and only two days of display samples.
+  The table gives median absolute error in minutes at the same three
+  readings as `accuracy.ts`. The partial replay used the job fixture,
+  plans visible by each reading, and ratios from jobs already closed.
+  It kept the recorded forecast when no schedule could be rebuilt.
+  The logs lack historical slot counts and the full batch step list.
+  Some masters added most work after the opening forecast. This test
+  cannot establish live accuracy.
+
+  | Reading | Recorded | Partial replay | Rebuilt | Goal |
+  | --- | ---: | ---: | ---: | ---: |
+  | First | 87.4 | 94.4 | 12/19 | 45 |
+  | Halfway | 37.2 | 33.1 | 13/19 | 20 |
+  | Last | 3.8 | 3.8 | 8/19 | 5 |
+
+  Separately, `schedule.ts` `jobBatchShots` passes child readings through
+  `batchShots` with the time to acceptance as truth. At five-minute
+  intervals with at least two timed jobs, the median miss went from
+  36.5 minutes over 793 readings to 35.0 over 803. On December 17 the
+  moves to 1:23, 2:09 and 3:03 PM Central carried 5, 8 and 5 additions.
 
 - **Kept current** (`eta/host.ts` `Etas`). A row that moves a track, a meta
   that changes, the gate queue: the thread's row on a watched board is

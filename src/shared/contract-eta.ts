@@ -191,6 +191,8 @@ export type PlannedThread = z.infer<typeof PlannedThreadSchema>
 export const ComingSchema = z.object({
   /** a thread the master will start, or one of the batch's own steps (test, release, publish, deploy) */
   kind: z.enum(['planned', 'step']),
+  /** What supplied a planned job's length, history or master. */
+  from: z.string().optional(),
   id: z.string(),
   title: z.string(),
   threadType: z.string().optional(),
@@ -230,6 +232,17 @@ export const ETA_MOVE_WHYS = ['step-late', 'step-early', 'more-work', 'less-work
 export const EtaMoveWhySchema = z.enum(ETA_MOVE_WHYS)
 export type EtaMoveWhy = z.infer<typeof EtaMoveWhySchema>
 
+/** More detail for readers that know this cause. Older readers still get why. */
+export const EtaCauseSchema = z.object({
+  kind: z.string(),
+  count: z.number().int().optional(),
+  titles: z.array(z.string()).max(3).optional(),
+  round: z.number().int().optional(),
+  score: z.number().optional(),
+  why: z.string().optional()
+})
+export type EtaCause = z.infer<typeof EtaCauseSchema>
+
 /** How long a thing of a known kind has been taking (`eta.usual`): a check, a landing, a review round, a batch step, a command. */
 export const UsualSchema = z.object({
   median: z.number().int(),
@@ -259,7 +272,7 @@ export const PAST_MOVES_MAX = 4
 export const EtaSaidSchema = z.object({ at: z.number().int(), eta: z.number().int(), on: z.string().optional(), /** the percent done the time was said with, where one was said (etaPercent.ts) */ percent: z.number().int().optional() })
 
 /** A told move of a thread's time: when, from what to what, and why (`step` names the step where one is the cause). */
-export const EtaPastMoveSchema = EtaSaidSchema.extend({ was: z.number().int(), why: EtaMoveWhySchema, step: z.string().optional() })
+export const EtaPastMoveSchema = EtaSaidSchema.extend({ was: z.number().int(), why: EtaMoveWhySchema, cause: EtaCauseSchema.optional(), step: z.string().optional() })
 export type EtaPastMove = z.infer<typeof EtaPastMoveSchema>
 
 /**
