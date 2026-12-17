@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type { Capability } from '@shared/capabilities'
-import { START_ONCE, ThreadSpawnArgsSchema, ThreadStartArgsSchema, workAskArgs, type CrossHostCallParams, type CrossHostPeerMethod } from '@shared/contract-crosshost'
+import { CrossHostSettledSchema, START_ONCE, ThreadSpawnArgsSchema, ThreadStartArgsSchema, workAskArgs, type CrossHostCallParams, type CrossHostPeerMethod } from '@shared/contract-crosshost'
 import type { MacBridgePolicy } from '@shared/contract-macbridge'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { ClientRequestSchema } from '@shared/contract'
@@ -16,7 +16,12 @@ import { openDb, Store } from '../db'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
 import { cancelMirrors } from '../mirror'
 import { farWorkHomeOf, orchSpawnAgent, scopeFactsOf, setBatchOwnerLookup, setCrossHostAgents, setOrchestrationRegistry } from '../orchestration'
-import { PeerRefusal } from '../remote/peerCalls'
+import { lifeosSeamsFor } from './lifeos/ctx'
+import { memoryDeviceToken } from './lifeos/deviceToken'
+import { FakeOutboxLifeos } from './outbox/rig'
+import { outbox } from './outbox'
+import { outboxHostOf } from './outbox/ctx'
+import { PeerRefusal, type LinkRequest } from '../remote/peerCalls'
 import { CrossHostThreads, STARTING_KEY } from '../remote/crossHostThreads'
 import type { HostTransport } from '../remote/hostLinks'
 import { SessionRegistry } from '../sessions'
@@ -144,7 +149,7 @@ const linkFrom = (from: string): HostTransport => ({
   }
 })
 
-function makeHost(id: string, modules: WorkModule[], opts: { work?: boolean; old?: boolean } = {}): Host {
+function makeHost(id: string, modules: WorkModule[], opts: { work?: boolean; old?: boolean; report?: LinkRequest; deliver?: boolean } = {}): Host {
   const dir = join(root, id === BOX ? 'box' : 'mac')
   mkdirSync(dir, { recursive: true })
   const db = openDb(join(dir, 'app.db'))
@@ -158,14 +163,14 @@ function makeHost(id: string, modules: WorkModule[], opts: { work?: boolean; old
       store: over,
       registry,
       environments: () => [...hosts.keys()].filter((e) => e !== id).map((e) => ({ id: e, name: e === BOX ? 'The box' : 'The Mac' })),
-      link: () => null,
+      link: () => opts.report ?? null,
       pathMap: () => ({ roots: {}, prefixes: {} }),
       workRoot: () => dir,
       log: () => {}
     })
   const threads = threadsOver(registry)
   const host: Host = { id, dir, db, store, registry, threads, threadsOver, work: null as never, policy: 'read+run', old: opts.old === true }
-  const agents = new CrossHostAgents({ environmentId: id, store, sessions: { get: (sid) => registry.get(sid), append: () => {}, deliverAgentReport: () => {} }, links: linkFrom(id), macPeerOf: () => null, workRoot: () => dir, workHomeOf: (s) => farWorkHomeOf(scopeFactsOf(registry), s), log: () => {} })
+  const agents = new CrossHostAgents({ environmentId: id, store, sessions: opts.deliver ? registry : { get: (sid) => registry.get(sid), append: () => {}, deliverAgentReport: () => {} }, links: linkFrom(id), macPeerOf: () => null, workRoot: () => dir, workHomeOf: (s) => farWorkHomeOf(scopeFactsOf(registry), s), log: () => {} })
   host.work = startWork(
     {
       db,
@@ -488,6 +493,123 @@ describe('threads across a workspace link, on two hosts', () => {
       appStartThread(box.registry, master, { ...args, ...over })
     return { ...pair, master, start, args, query }
   }
+
+  it('Unify keeps one Mac child, one grant, one report and an unsent reply across both host restarts', async ({ onTestFinished }) => {
+    onTestFinished(() => { lifeosSeamsFor.current = null })
+    lifeosSeamsFor.current = { tokens: memoryDeviceToken() }
+    const lifeos = new FakeOutboxLifeos()
+    const query = lifeos.query
+    lifeos.query = async <T>(fn: string, args?: Record<string, unknown>): Promise<T> =>
+      fn === 'tasks:get' && args?.id === 'form' ? { task: { sector: 'unify' } } as T : query<T>(fn, args)
+    const bootBox = () => {
+      const box = makeHost(BOX, [links, outbox], { work: false, deliver: true })
+      box.work.ctx.lifeos = {
+        connected: () => true, owner: () => lifeos, jwt: async () => 'fixture',
+        subscribe: (fn, args, on) => {
+          const watcher = { fn, args: (args ?? {}) as Record<string, unknown>, on: on as (value: unknown) => void }
+          lifeos.watchers.push(watcher)
+          return () => { lifeos.watchers.splice(lifeos.watchers.indexOf(watcher), 1) }
+        }
+      }
+      box.work.settings.set({ enabled: true })
+      lifeos.fire()
+      actAs(box)
+      return box
+    }
+    let box = bootBox()
+    // Lose the acknowledgement after the owner has accepted the actual settle.
+    // The Mac must recover its owed report from disk, with the same source sequence.
+    const report = vi.fn(async (method: string, params?: unknown) => {
+      if (method !== 'crossHost.settled') throw new Error(method)
+      const answer = agentsOf(box).settled(MAC, CrossHostSettledSchema.parse(params))
+      if (report.mock.calls.length === 1) throw new Error('lost acknowledgement')
+      return answer
+    })
+    let mac = makeHost(MAC, [links], { report })
+    const useBoxRows = () => setLinkSource({ host: BOX, rows: () => allLinks(box.db) })
+    useBoxRows()
+    const job = await workWorkspace(box, 'Unify', 'unify')
+    const repo = join(mac.dir, 'unify')
+    initRepo(repo)
+    const code = await mac.registry.createWorkspace(repo, 'Unify')
+    const project = await mac.registry.createProject(code.id, 'main', 'local')
+    await setLink(box.work.ctx, { workWorkspaceId: job, code: { host: MAC, workspaceId: code.id, name: code.name }, linked: true },
+      { kind: 'local', caps: ['read', 'operate', 'approve', 'admin'] })
+    const grants = allLinks(box.db)
+    expect(grants).toHaveLength(1)
+    await vi.waitFor(() => expect(allLinks(mac.db)).toEqual(grants))
+    const master = await box.registry.startWith({ threadType: 'chat', workspaceId: job, master: true }, 'Check the Unify form')
+    const start = () => appStartThread(box.registry, box.registry.get(master.id)!, {
+      provider: 'claude', threadType: 'implementation', firstMessage: 'Fix the form', environmentId: MAC,
+      workspaceId: code.id, projectId: project.id, linkedTask: { oneDocket: true, taskId: 'form', operationId: 'unify-1' }
+    })
+    const delivery = vi.spyOn(box.registry, 'deliverAgentReport')
+    lose.when = (method, wire) => method === 'thread.start' && !!(wire.args as { link?: unknown }).link
+    const pending = await start()
+    expect(pending).toMatchObject({ state: 'pending', master: { host: BOX, sessionId: master.id } })
+    const child = await madeOn(mac, master.id)
+    const ref = { host: MAC, sessionId: child.id }
+    expect(pending).toMatchObject({ child: ref })
+    const identity = { id: child.id, masterId: master.id, startedBy: master.id, projectId: project.id,
+      linkFrom: { host: BOX, workspaceId: job, by: 'thread' } }
+    expect(child).toMatchObject(identity)
+    expect(mac.registry.getProject(child.projectId!)?.workspaceId).toBe(code.id)
+    await vi.waitFor(() => expect(sent.get(child.id)).toHaveLength(1))
+    expect(await start()).toMatchObject({ child: ref, state: 'running' })
+    mac.registry.append(child.id, { type: 'assistant-text', text: 'Fixed the Unify form.' } as AgentEvent)
+    mac.registry.append(child.id, { type: 'turn-complete' } as AgentEvent)
+    mac.registry.append(child.id, { type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(delivery).toHaveBeenCalledTimes(1), { timeout: 3000 })
+    const [to, result] = delivery.mock.calls[0]!
+    expect(to).toBe(master.id)
+    expect(result.text).toContain('Work task form (operation unify-1)')
+    expect(result.text).toContain('Fixed the Unify form.')
+    expect(result.settleSeq).toEqual(expect.any(Number))
+    const receipt = await start()
+    if (typeof receipt === 'string' || !receipt.result) throw new Error('Missing linked task result')
+    expect(receipt.result).toEqual({ sourceSeq: result.settleSeq, material: 'Fixed the Unify form.' })
+    const draft = lifeos.draft({ host: BOX, threadId: master.id, workspaceId: job, sector: 'unify',
+      to: ['reply@example.test'], subject: 'Unify', text: receipt.result.material })
+    lifeos.fire()
+    const checkDraft = () => {
+      const host = outboxHostOf(box.work.ctx)!
+      expect(host.outbox.list().items).toMatchObject([{ ref: { id: draft }, state: 'held', sessionId: master.id,
+        workspaceId: job, payload: { message: { text: 'Fixed the Unify form.' } } }])
+      expect(host.store.grants({ all: true })).toEqual([])
+      expect(lifeos.mutations()).toEqual([])
+    }
+    await vi.waitFor(checkDraft)
+    for (const host of [mac, box]) {
+      host.work.close()
+      host.threads.close()
+      await host.registry.close()
+      host.db.close()
+      hosts.delete(host.id)
+    }
+    box = bootBox()
+    const replay = vi.spyOn(box.registry, 'deliverAgentReport')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      mac = makeHost(MAC, [links], { report })
+      useBoxRows()
+      await vi.advanceTimersByTimeAsync(30_000)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(report).toHaveBeenCalledTimes(2)
+    expect(report.mock.calls[1]![1]).toMatchObject({ sessionId: child.id, settleSeq: result.settleSeq })
+    expect(replay).not.toHaveBeenCalled()
+    expect(await start()).toMatchObject({ child: ref, state: 'settled', result: { sourceSeq: result.settleSeq, material: 'Fixed the Unify form.' } })
+    expect(box.registry.list()).toMatchObject([{ id: master.id, workspaceId: job, isMaster: true }])
+    expect(mac.registry.list()).toMatchObject([identity])
+    expect(mac.registry.getProject(child.projectId!)?.workspaceId).toBe(code.id)
+    expect(agentsOf(box).batchChildren(master.id)).toHaveLength(1)
+    expect(briefsOf(mac, child.id)).toBe(1)
+    expect(sent.get(child.id)).toHaveLength(1)
+    expect(allLinks(box.db)).toEqual(grants)
+    expect(allLinks(mac.db)).toEqual(grants)
+    await vi.waitFor(checkDraft)
+  })
 
   it('links one task child, reads before replay after a lost answer, and returns the source result to the master once', async () => {
     const { box, mac, job, master, start, args, query } = await taskPair()
