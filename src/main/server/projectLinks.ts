@@ -138,10 +138,18 @@ async function cloneCopy(deps: EnsureLinkedDeps, args: EnsureLinkedArgs, lookedF
   const refused = from.afar ? (deps.cloneRefusal?.() ?? null) : null
   if (refused) return { row: null, note: refused }
   const repo = args.workspaceGithubRepo?.trim()
-  if (!repo || !deps.cloneRepo) return { row: null, note: `no checkout of ${name} on this host, and no GitHub repo to clone it from` }
   const dest = cloneDest(deps.workRoot(), args.callerWorkspacePath, lookedFor)
-  if (!dest) return { row: null, note: `no checkout of ${name} on this host, and no folder in its work root to clone into` }
   const exists = deps.exists ?? isDir
+  if (!repo || !deps.cloneRepo) {
+    // With no repo to clone, a copy he put in the work root by hand is taken as the mapped folder is (`findWorkspace`).
+    if (dest && exists(dest)) {
+      if (args.dryRun) return { row: null, note: `takes the folder at ${dest}`, would: dest }
+      return { row: await deps.createWorkspace(dest, { linkId: args.workspaceLinkId }), note: `took the folder at ${dest}` }
+    }
+    const at = lookedFor ?? dest
+    return { row: null, note: `no copy of ${name} at ${at ?? 'this host'}, and no GitHub repo on record to clone it from: copy it there by hand` }
+  }
+  if (!dest) return { row: null, note: `no checkout of ${name} on this host, and no folder in its work root to clone into` }
   if (exists(dest)) {
     const there = deps.repoAt ? await deps.repoAt(dest) : null
     if (repoKey(there) !== repoKey(repo)) return { row: null, note: `${dest} is already there and is not a checkout of ${repo}` }

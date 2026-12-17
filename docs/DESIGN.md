@@ -1643,10 +1643,14 @@ place, opened by a key many times a day: no motion on open or close.
     up has Open Settings in their place; after his own Sleep, Wake.
   - **A whole screen's presses**: Sharper (a `Toggle`, 2,560 pixels in
     place of 1,920; it gives way under 640px), Take over (none while the Mac
-    is locked; the Mac may refuse while he is using it, its words the
-    toast's; while he drives, Hand back alone; a Take over that ended on that
-    computer, his Stop there or its switch, takes "You are driving" away
-    here too), and Stop watching, a quiet icon button with an ✕, in Stop's
+    is locked; the Mac may refuse while he is using it, and its why takes
+    the line's place in foreground until his next press or two minutes:
+    "In use. Try again after 2 idle minutes, or allow Take over in Settings
+    there", with no toast but in the pop-out, whose bar has no line; while
+    he drives, Hand back alone; a Take over that ended on that computer, his
+    Stop there or its switch, takes "You are driving" away here too, and
+    "The Take over ended there" says so when his drive stream opened only to
+    watch), and Stop watching, a quiet icon button with an ✕, in Stop's
     place: nothing runs on it to stop. It clears his pick, so the stage says
     "Pick a computer" and the stream closes. The pop-out and full screen
     have their own way out and no Stop watching.

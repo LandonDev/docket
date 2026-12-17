@@ -29,7 +29,9 @@ export const CheckoutRowSchema = z.object({
   /** Files that differ from HEAD, untracked ones too. */
   uncommitted: z.number().int(),
   /** The last fetch that went through, by this computer's clock; null when it never fetched (no sign-in). */
-  fetchedAt: z.number().nullable()
+  fetchedAt: z.number().nullable(),
+  /** Its folder is here but no git checkout (several repos inside, or none): nothing to fetch, pull or count behind. */
+  notGit: z.literal(true).optional()
 })
 export type CheckoutRow = z.infer<typeof CheckoutRowSchema>
 
@@ -129,8 +131,9 @@ export function checkoutsStatus(r: {
  * A checkout in his words: "main, 3 behind, 2 uncommitted"; "main, in step"; "Not here"; and for one Clone cannot make,
  * why: "Not here, no GitHub repo on record".
  */
-export function checkoutWords(row: Pick<CheckoutRow, 'branch' | 'ahead' | 'behind' | 'uncommitted'> | null, block: CloneBlock | null = null): string {
+export function checkoutWords(row: Pick<CheckoutRow, 'branch' | 'ahead' | 'behind' | 'uncommitted' | 'notGit'> | null, block: CloneBlock | null = null): string {
   if (!row) return block ? `Not here, ${CLONE_BLOCK_WORDS[block].charAt(0).toLowerCase()}${CLONE_BLOCK_WORDS[block].slice(1)}` : 'Not here'
+  if (row.notGit) return CLONE_BLOCK_WORDS['not-git']
   const parts = [row.branch ?? 'Detached']
   if (row.behind) parts.push(`${row.behind} behind`)
   if (row.ahead) parts.push(`${row.ahead} ahead`)

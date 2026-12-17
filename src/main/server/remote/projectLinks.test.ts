@@ -34,6 +34,8 @@ function catalog(workspaces: WorkspaceMeta[] = [], projects: ProjectMeta[] = [])
     calls,
     ensured,
     fail: null as string | null,
+    /** folders on this host, for a copy put in place by hand */
+    dirs: new Set<string>(),
     listWorkspaces: () => workspaces.map((w) => ({ ...w })),
     listProjects: () => projects.map((p) => ({ ...p })),
     linkCatalog(args: CatalogLinkArgs) {
@@ -61,7 +63,7 @@ function catalog(workspaces: WorkspaceMeta[] = [], projects: ProjectMeta[] = [])
           linkCatalog: host.linkCatalog,
           pathMap: () => ({ roots: {}, prefixes: {} }),
           workRoot: () => '/root',
-          exists: () => false
+          exists: (path) => host.dirs.has(path)
         },
         args
       )
@@ -214,7 +216,7 @@ describe('ProjectLinker: the checkouts Ready for work lacks', () => {
   })
 
   it('says by name which it cannot clone and why, and never sends them to Clone all', async () => {
-    const { peer, linker } = setup()
+    const { local, peer, linker } = setup()
     peer.workspaces.push(
       ws('wr', '/srv/SchedUni', 1, { linkId: 'wl_r' }),
       ws('wc', '/srv/CosmicClient', 1, { linkId: 'wl_c', git: false }),
@@ -228,6 +230,11 @@ describe('ProjectLinker: the checkouts Ready for work lacks', () => {
       { name: 'CosmicClient', why: 'not-git' }
     ])
     expect(missing?.linked).toBe(3)
+    // a copy he put in the work root by hand: Clone all takes it, so it counts as one to clone
+    local.dirs.add('/root/SchedUni')
+    const again = await linker.uncopied()
+    expect(again?.projects.map((p) => p.name)).toEqual(['SchedUni', 'shop'])
+    expect(again?.cannot).toEqual([{ name: 'CosmicClient', why: 'not-git' }])
   })
 })
 

@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs'
 import {
   checkoutsStatus,
   FETCH_EVERY_MS,
@@ -12,6 +13,14 @@ import {
 import { actingKind, mayAct, type Caller, type ComputerKind, type HostKind } from '@shared/computerKind'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { SyncStatus } from '@shared/syncStatus'
+
+const isDirectory = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
 
 /**
  * This computer's linked checkouts (plan two, lane L4; docs/agents/one-project-across-hosts.md "Checkouts on each
@@ -30,6 +39,8 @@ export interface CheckoutsDeps {
   signedIn: () => Promise<boolean>
   read: (cwd: string) => Promise<Omit<CheckoutRow, 'project' | 'name' | 'fetchedAt'>>
   fetch: (cwd: string) => Promise<void>
+  /** A folder is there (a checkout or not); a stand-in's in tests. */
+  exists?: (cwd: string) => boolean
   pull: (cwd: string) => Promise<void>
   /** The box's list (its linked projects and his picks), or null when there is none to ask. */
   list: () => Promise<CheckoutsList | null>
@@ -127,19 +138,23 @@ export class Checkouts {
     const failures: string[] = []
     for (const { project, cwd } of this.linked()) {
       const last = this.fetchedAt.get(project.linkId!)
+      let fetchFailed: string | null = null
       if (signedIn && (fetchAll || last === undefined || started - last >= FETCH_EVERY_MS)) {
         try {
           await this.deps.fetch(cwd)
           this.fetchedAt.set(project.linkId!, this.now())
         } catch (err) {
-          failures.push(`${project.name}: ${firstLine(err)}`)
+          fetchFailed = `${project.name}: ${firstLine(err)}`
         }
       }
       try {
         const read = await this.deps.read(cwd)
         rows.push({ project: project.linkId!, name: project.name, ...read, fetchedAt: this.fetchedAt.get(project.linkId!) ?? null })
+        if (fetchFailed) failures.push(fetchFailed)
       } catch {
-        // Not a checkout (a folder gone, or never a repo): no row, as a project with no copy here.
+        // A folder that is no checkout (CosmicClient: several repos inside, none at its top) has nothing to fetch, so
+        // its fetch is no failure: it is a row that says so. A folder gone has no row, as a project with no copy here.
+        if ((this.deps.exists ?? isDirectory)(cwd)) rows.push({ project: project.linkId!, name: project.name, branch: null, ahead: null, behind: null, uncommitted: 0, fetchedAt: null, notGit: true })
       }
     }
     this.rows = rows

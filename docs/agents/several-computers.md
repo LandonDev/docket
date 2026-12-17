@@ -1164,8 +1164,18 @@ while Work is off or the host cannot have one.
 it (`extra.managed`, devices/given.ts `storedManaged`). Its first row is "Managed by Purdue", and every fix becomes
 words on its line (`managedRows`): nothing runs on it at another computer's press.
 
+**Checkouts.** The linked projects every connected peer holds with no copy here (remote/projectLinks.ts `uncopied`),
+split by whether Clone can make them (`cloneBlock`, shared/checkouts.ts): a project whose folder there is no git
+checkout, or with no GitHub repo on record, and no copy already in place here (a dry run of `ensureLinked`), is named
+with why, to copy by hand, and never sent. "2 linked projects to clone" needs him, with Clone all; "6 left, 2 to clone,
+4 to copy by hand. No GitHub repo on record: SchedUni, …" needs him, with Clone 2 projects, which takes only those
+two; "4 left, none can be cloned from here: copy them by hand. …" is `none`, "Can't clone", with no press, so it does
+not hold Ready for work or setup's checklist open (`fixes` lists only rows with a press). Once he copies one in place,
+the next read counts it to clone, and Clone all takes the folder. The repo each peer names is
+read again from its checkout's git config at `workspace.list` (`listWorkspacesFresh`, sessions.ts).
+
 **States.** `ready` (Ready), `needs` (Needs you), `none` (a fact that is neither, in its own word: FileVault On, Xcode
-Not installed, Signing None, Backups Off) and `unknown` (Not checked). Where macOS needs hands the line says where to
+Not installed, Signing None, Backups Off, Checkouts Can't clone) and `unknown` (Not checked). Where macOS needs hands the line says where to
 click ("System Settings › Lock Screen"). The page draws each row not yet ready, in order, and puts what is ready
 behind one row, "N checks ready", whose sheet lists it: the section shows what needs him.
 

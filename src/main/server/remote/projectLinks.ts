@@ -284,7 +284,9 @@ export class ProjectLinker {
     const cannot: { name: string; why: CloneBlock }[] = []
     for (const { notGit, ...p } of missing.values()) {
       const why = cloneBlock({ ...p, ...(notGit ? { notGit } : {}) })
-      if (why) cannot.push({ name: p.name, why })
+      // a copy already in place here (put there by hand) is one Clone all takes, repo or none
+      const there = why ? await this.deps.ensureLinked({ ...p, clone: true, dryRun: true }).then((r) => r.cwd !== null, () => false) : false
+      if (why && !there) cannot.push({ name: p.name, why })
       else projects.push(p)
     }
     return { projects, cannot, linked: linked.size }

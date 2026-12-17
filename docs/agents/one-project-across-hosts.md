@@ -210,10 +210,28 @@ names the far child).
   `mayAct` 'syncPolicy'; a given or managed computer's is fixed). The Sync view's Checkouts cell opens a computer's checkouts
   from its menu, Choose projects… (surfaces/settings/computers/CheckoutsDialog.tsx): each linked project
   with its line and a switch for the pick, then Clone (`project.cloneAll` there
-  for the picked ones it lacks) and Pull (`checkouts.pull {project}` there,
+  for the picked ones it lacks and can clone) and Pull (`checkouts.pull {project}` there,
   fast-forward only, for the picked ones behind with nothing of their own on
   top), both on his press alone and refused from afar on a given or managed
-  computer. L3 moves it into the Sync view's Checkouts cell.
+  computer. L3 moves it into the Sync view's Checkouts cell. A project Clone
+  cannot make says why on its line and is left out of Clone (`cloneBlock`):
+  "Not here, not a git project" where the box's folder is no checkout
+  (`checkoutsList` marks it `notGit`), "Not here, no GitHub repo on record"
+  where its workspace names no repo; with only those left there is no Clone.
+  The repo comes from each checkout's git config as it is now:
+  `workspace.list` and `checkouts.list` read the configs that changed again,
+  at most every 30 s (`listWorkspacesFresh`, sessions.ts). Until 2026-12-17
+  only the GitHub inbox's refresh read them, which the box never ran, so a
+  workspace opened before its origin was set kept no repo (SchedUni,
+  SeeTheReaction and UnifyLeagues-v2 on the box). With no repo, Clone takes
+  a copy he put by hand at its mapped folder or in the work root, as a far
+  start does; else its note names the folder it looked for ("no copy of
+  SchedUni at …, and no GitHub repo on record to clone it from: copy it
+  there by hand"). A linked folder here that is no git checkout (CosmicClient:
+  several repos inside, none at its top) is a row `notGit`, "Not a git
+  project": nothing to fetch, pull or count behind, and its fetch is never a
+  failure of the checkouts kind (`Checkouts.runRound`), so no computer's
+  setup checklist stays red for it.
 - **Phone.** `ProjectPairs` folds by `linkId` alone, Home draws one row per
   linked project with the `HostGlyph`, the settings sheet saves on the home
   (`ProjectLinks.settingsHome`); the test server's `TC_IOS_SECOND_HOST=1`

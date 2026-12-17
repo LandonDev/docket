@@ -330,11 +330,20 @@ describe('ensureLinked {clone}: a checkout made on first use (D3)', () => {
     expect(workspaces).toEqual([])
   })
 
-  it('no repo known: nothing to clone, said so', async () => {
+  it('no repo known: nothing to clone, said so with the folder it looked for', async () => {
     const { deps, cloned } = withClone()
     const r = await ensureLinked(deps, args({ clone: true }))
     expect(cloned).toEqual([])
-    expect(r).toMatchObject({ cwd: null, note: 'no checkout of alpha on this host, and no GitHub repo to clone it from' })
+    expect(r).toMatchObject({ cwd: null, note: `no copy of alpha at ${BOX_ROOT}/alpha, and no GitHub repo on record to clone it from: copy it there by hand` })
+  })
+
+  it('no repo known: a copy he put in the work root by hand is taken, on a dry run too', async () => {
+    const outside = { callerWorkspacePath: '/Users/landon/Code/alpha' }
+    const there = withClone({ dirs: [`${BOX_ROOT}/alpha`] })
+    expect(await ensureLinked(there.deps, args({ clone: true, dryRun: true, ...outside }))).toMatchObject({ cwd: `${BOX_ROOT}/alpha`, project: null })
+    const took = await ensureLinked(there.deps, args({ clone: true, ...outside }))
+    expect(there.cloned).toEqual([])
+    expect(took).toMatchObject({ cwd: `${BOX_ROOT}/alpha`, project: { name: 'Alpha', linkId: 'pl_alpha' }, note: `took the folder at ${BOX_ROOT}/alpha` })
   })
 
   it("one of his own computers takes a clone asked from afar; a given one refuses it (the kind, not the giver's pins)", async () => {
@@ -400,7 +409,7 @@ describe('ensureLinked {clone}: a checkout made on first use (D3)', () => {
     const r = await cloneAll(deps, { projects: [first, none, beta] }, { afar: false })
     expect(r.results.map((x) => [x.projectLinkId, x.project?.name ?? null, x.note])).toEqual([
       ['pl_alpha', 'Alpha', `cloned ${REPO} into ${BOX_ROOT}/alpha`],
-      ['pl_none', null, 'no checkout of none on this host, and no GitHub repo to clone it from'],
+      ['pl_none', null, `no copy of none at ${BOX_ROOT}/none, and no GitHub repo on record to clone it from: copy it there by hand`],
       ['pl_beta', 'Beta', null]
     ])
     expect(cloned).toEqual([`${REPO} → ${BOX_ROOT}/alpha`])

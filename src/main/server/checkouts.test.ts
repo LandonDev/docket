@@ -35,6 +35,7 @@ function make(over: Partial<CheckoutsDeps> = {}) {
     list: async () => list,
     moved: () => void moved++,
     now: () => now,
+    exists: () => false,
     ...over
   })
   return {
@@ -50,6 +51,24 @@ function make(over: Partial<CheckoutsDeps> = {}) {
 }
 
 describe('Checkouts', () => {
+  it('says a linked folder that is no checkout is not a git project, and never a failed fetch', async () => {
+    // CosmicClient: a plain folder holding several repos, linked on every computer
+    const t = make({ exists: (cwd) => cwd === '/work/aliax', fetch: async (cwd) => {
+      if (cwd === '/work/aliax') throw new Error('Not a git repository')
+    } })
+    await t.checkouts.round()
+    expect(t.checkouts.snapshot()?.rows.find((r) => r.project === 'p2')).toEqual({ project: 'p2', name: 'aliax', branch: null, ahead: null, behind: null, uncommitted: 0, fetchedAt: null, notGit: true })
+    expect(t.checkouts.records()[0]).toMatchObject({ state: 'in-step', detail: null })
+  })
+
+  it('still says a checkout whose fetch failed', async () => {
+    const t = make({ fetch: async (cwd) => {
+      if (cwd === '/work/temp-code') throw new Error('could not read Username')
+    } })
+    await t.checkouts.round()
+    expect(t.checkouts.records()[0]).toMatchObject({ state: 'failed', detail: 'Could not fetch temp-code: could not read Username' })
+  })
+
   it('says it is syncing as Sync now starts, and has no timer of its own past the first round', async () => {
     const t = make()
     await t.checkouts.syncNow()

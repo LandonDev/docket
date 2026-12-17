@@ -141,6 +141,15 @@ describe("CheckoutsDialog", () => {
     expect(clone.projects.map((p) => p.projectLinkId)).toEqual(["p1"]);
   });
 
+  it("says a linked folder there that is no checkout is not a git project, with nothing to clone or pull", async () => {
+    list = { projects: [project("p3", "CosmicClient", { notGit: true })], picks: {} };
+    takeRow("env_box", { environmentId: "env_pc", name: "Gaming PC", link: "up", since: 0, facts: { checkouts: { at: 5, rows: [row("p3", "CosmicClient", { branch: null, ahead: null, behind: null, uncommitted: 0, fetchedAt: null, notGit: true })] } } } as never);
+    render(<CheckoutsDialog environmentId="env_pc" name="Gaming PC" onClose={() => {}} />);
+    await flush();
+    expect(document.querySelector("[data-checkout='p3']")!.textContent).toContain("Not a git project");
+    expect(document.querySelector("[data-slot='dialog-footer']")).toBeNull();
+  });
+
   it("offers no Clone when nothing left can be cloned", async () => {
     list = { projects: [noRepo("p2", "SchedUni"), project("p3", "CosmicClient", { notGit: true })], picks: {} };
     takeRow("env_box", { environmentId: "env_pc", name: "Gaming PC", link: "up", since: 0, facts: { checkouts: { at: 5, rows: [] } } } as never);

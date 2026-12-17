@@ -914,8 +914,19 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   Mac judges it alone (`ScreenDrive`): the watch rule, then its lock, then
   whether he is using it now, the 120 s idle rule (`HERE_IDLE_MS`), unless he
   turned on "Allow Take over while I'm using it" there
-  (`computer.screen.takeover`, `screenTakeover` in the computer settings). Its
-  refusal's words are the toast's (`screenDriveRefusal`). Once it holds, a
+  (`computer.screen.takeover`, `screenTakeover` in the computer settings).
+  Its refusal is said where he looks: the stage's bar puts it in its line's
+  place, in foreground, until his next press, a Take over that holds, or two
+  minutes (`setScreenRefused`, lib/screens.ts; `screenDriveLine`,
+  src/shared/video/screen.ts). The in-use refusal reads "In use. Try again
+  after 2 idle minutes, or allow Take over in Settings there", an older
+  computer's words too; any other is the computer's own sentence. No toast
+  says it again; the pop-out, whose bar has no line, keeps the toast with the
+  computer's whole sentence (`screenDriveRefusal`). The switch is local-only
+  (`computer.settings.set`), so the words name where it is rather than offer
+  a press. The list's row already says "In use" before the press (the `here`
+  fact); the window cannot see the far switch, so Take over is never held
+  ahead of the answer. Once it holds, a
   screen stream opened with `drive` takes input (`VideoPublishArgs.drive`,
   the answer's `drive`); his input goes viewer → box relay →
   `PublishedFeed.input` → the publish socket → `ServiceVideoFeed.input` → the
@@ -930,13 +941,18 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   up), then tells the Mac. The Take over also ends with the switch turned
   off, his Stop on the Mac, and five seconds after the last screen stream
   goes (`SCREEN_DRIVE_GRACE_MS`), so a window that closed never leaves the Mac
-  driven. A screen has no host row that says who drives it, so the window
+  driven. A screen stream still opening holds it as a live one does
+  (`VideoPublisher` `screensOpening`): the window swaps its watch stream for a
+  drive stream by closing one and asking the other, and a capture that took
+  longer than the grace to start used to hand back inside the swap, so his
+  press went to "You are driving" and back to Take over with no word. A screen has no host row that says who drives it, so the window
   keeps it (`setScreenDriving`) and drops it when the Take over ends
   elsewhere: when the screen's stream ends (his Stop there closes it with
   `ended`), and when a stream asked with `drive` opens only to watch, which
   `video.open`'s answer says (`drive: false`, sent only to an ask with
   `drive`; lib/video/streams.ts `dropScreenDrive`). Then the bar's "You are
-  driving" goes and Take over is back. While it holds the Mac says he is not at it (`here` false), since
+  driving" goes and Take over is back; after a drive ask that opened to watch
+  the bar's line says "The Take over ended there" (`SCREEN_DRIVE_ENDED`). While it holds the Mac says he is not at it (`here` false), since
   the picture's input is his from elsewhere.
 - **No picture to give way to.** A screen never runs the 4 fps preview
   (`useLiveStream` asks it for nothing on a screen key). A refused

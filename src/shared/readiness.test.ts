@@ -149,11 +149,11 @@ describe('readiness rows', () => {
       title: 'Checkouts',
       state: 'none',
       word: "Can't clone",
-      line: '4 left, none can be cloned from here. No GitHub repo on record: SeeTheReaction, SchedUni, UnifyLeagues-v2. Not a git project: CosmicClient'
+      line: '4 left, none can be cloned from here: copy them by hand. No GitHub repo on record: SeeTheReaction, SchedUni, UnifyLeagues-v2. Not a git project: CosmicClient'
     })
     expect(checkoutsRow({ projects: [project], cannot: cannot.slice(3) }, 31)).toMatchObject({
       state: 'needs',
-      line: '2 left, 1 to clone. Not a git project: CosmicClient',
+      line: '2 left, 1 to clone, 1 to copy by hand. Not a git project: CosmicClient',
       fix: { method: 'project.cloneAll', params: { projects: [project] }, label: 'Clone 1 project' }
     })
   })
