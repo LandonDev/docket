@@ -96,8 +96,19 @@ export function verifyBoot(db, environments) {
 export function settle(db, oldId, id) {
   db.exec('BEGIN')
   for (const [table, filter] of Object.entries(pending)) db.exec('DELETE FROM ' + table + filter)
-  // batch.resumeAfterBoot would dispatch the next command as soon as the
-  // copied threads settle. Preserve the board, but remove the restart work.
+  // Deleting parked_reports alone is not enough. A stopped member can
+  // wake its master and park a fresh report when the registry boots.
+  // Keep the threads, master flags and timeline, without live membership.
+  db.exec(`
+    UPDATE sessions SET master_id=NULL WHERE master_id IS NOT NULL;
+    DELETE FROM settings WHERE
+      key IN ('crossHost.starting','crossHost.unsaid','crossHost.owedLandings',
+              'crossHost.childrenOwed','crossHost.archiveOwed')
+      OR key GLOB 'crossHost.batch.*' OR key GLOB 'crossHost.children.*'
+      OR key GLOB 'crossHost.holder.*' OR key GLOB 'crossHost.owner.*'
+      OR key GLOB 'crossHost.gaveUp.*' OR key GLOB 'crossHost.settleOwed.*'
+      OR key GLOB 'crossHost.forwardOwed.*';`)
+  // batch.parseRow also restores older afterDeploy and landingOwed records.
   const update = db.prepare('UPDATE settings SET value=? WHERE key=?')
   for (const { key, value } of db
     .prepare("SELECT key,value FROM settings WHERE key GLOB 'batch:*'")
@@ -106,9 +117,15 @@ export function settle(db, oldId, id) {
     batch.armed = false
     for (const field of [
       'phase',
+      'afterDeploy',
       'gateCall',
       'deployWatch',
       'landingDebts',
+      'landingOwed',
+      'landedLate',
+      'held',
+      'holds',
+      'pending',
       'ranChildren',
       'blocked'
     ])

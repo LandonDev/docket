@@ -136,8 +136,12 @@ The script requires free space for `docket.db`, its WAL and 10 GiB. It opens
 the hot file for reading and runs `VACUUM main INTO`. In the copy it clears
 saved routes, push registrations, key hashes, webhooks, queued starts,
 resume records, pending reviews and merges, reports, device changes,
-mail nudges, fleet update requests and waiting Outbox items. It stops active sessions, disarms
-batches and disables routines. The copy keeps historical key IDs. Its
+mail nudges, fleet update requests and waiting Outbox items. It stops active
+sessions, disarms batches and disables routines. Both the box and Mac copies
+detach local and remote batch members and drop held landings and queued
+reports. Otherwise a stopped child can send a new report at boot. The copies
+keep master flags, threads, timelines and completed steps. A new parked report
+still stops startup. The copy keeps historical key IDs. Its
 local Work links point to a fresh environment ID. Check `pending` in
 `ready.json` for the post-boot counts, including saved environments.
 Every count must be zero. The host checkout stays read-only. An archive

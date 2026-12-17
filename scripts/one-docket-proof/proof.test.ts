@@ -37,7 +37,6 @@ function pendingDatabase(db: DatabaseSync) {
     'resume_after_boot',
     'owed_starts',
     'saved_queues',
-    'parked_reports',
     'limit_stops',
     'limit_resumes',
     'device_offers',
@@ -50,7 +49,9 @@ function pendingDatabase(db: DatabaseSync) {
     'remote_push'
   ]
   for (const t of clear) db.exec(`CREATE TABLE ${t}(id); INSERT INTO ${t} VALUES(1);`)
-  db.exec(`CREATE TABLE remote_keys(id,hash,salt,webhook_url,webhook_secret);
+  db.exec(`CREATE TABLE parked_reports(session_id TEXT PRIMARY KEY,reports TEXT NOT NULL);
+      INSERT INTO parked_reports VALUES('master','[{"text":"<batch-report>blocked</batch-report>"}]');
+      CREATE TABLE remote_keys(id,hash,salt,webhook_url,webhook_secret);
       INSERT INTO remote_keys VALUES(1,'hash','salt','url','secret');
       CREATE TABLE work_held_acts(state,dismissed_at);
       INSERT INTO work_held_acts VALUES ('held',NULL),('live',NULL),('failed',NULL),('scheduled',NULL),('sending',NULL),('stale',NULL),('sent',NULL);
@@ -59,11 +60,12 @@ function pendingDatabase(db: DatabaseSync) {
       CREATE TABLE work_routines(enabled); INSERT INTO work_routines VALUES(1);
       CREATE TABLE sessions(status,busy_since,owes_first);
       INSERT INTO sessions VALUES('running',1,1),('starting',1,0),('watching',1,0),('waiting',1,0),('queued',1,0),('idle',NULL,0);
+      ALTER TABLE sessions ADD COLUMN master_id TEXT;
       CREATE TABLE settings(key,value); INSERT INTO settings(key) VALUES('remote.environments.a'),('remote.publicOrigin'),('fleet.wants'),('fleet.asked'),('work.enabled'),('landing:rearm:a'),('landing:promised:b'),('gate:waiting:c'),('review:run:d');
       INSERT INTO settings VALUES('batch:a','{"armed":true,"phase":{},"ranChildren":[],"blocked":{},"steps":[{"status":"running"},{"status":"passed"}]}');
       CREATE TABLE work_links_rows(work_host,code_host,sector_owner);
       INSERT INTO work_links_rows VALUES('box','other','box'),('other','box',NULL);`)
-  return clear
+  return [...clear, 'parked_reports']
 }
 
 describe('box proof', () => {
@@ -116,6 +118,73 @@ describe('box proof', () => {
     db.exec('INSERT INTO device_rekeys VALUES(1)')
     expect(() => verifyBoot(db, [])).toThrow('device_rekeys')
     db.close()
+  })
+
+  it('detaches members only in the snapshot and still rejects new parked reports', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'od-batch-'))
+    const source = new DatabaseSync(':memory:')
+    try {
+      pendingDatabase(source)
+      source.exec(`ALTER TABLE sessions ADD COLUMN is_master INTEGER DEFAULT 0;
+        UPDATE sessions SET is_master=1 WHERE status='idle';
+        UPDATE sessions SET master_id='master' WHERE status IN ('running','queued');
+        INSERT INTO settings VALUES('batch:master','{"masterId":"master","armed":true,"held":["child"],"holds":{"child":{}},"pending":["child"],"landingOwed":["gate"],"landingDebts":[{}],"landedLate":true,"gateCall":"started","afterDeploy":"deploy","deployWatch":{},"landed":["finished"],"steps":[{"kind":"land","status":"running"}]}');`)
+      for (const key of [
+        'crossHost.starting',
+        'crossHost.unsaid',
+        'crossHost.owedLandings',
+        'crossHost.childrenOwed',
+        'crossHost.archiveOwed',
+        'crossHost.batch.master',
+        'crossHost.children.master',
+        'crossHost.holder.child',
+        'crossHost.owner.child',
+        'crossHost.gaveUp.child',
+        'crossHost.settleOwed.child',
+        'crossHost.forwardOwed.child'
+      ])
+        source.prepare("INSERT INTO settings VALUES(?, '[]')").run(key)
+      const file = join(dir, 'snapshot.db')
+      source.prepare('VACUUM main INTO ?').run(file)
+      const copy = new DatabaseSync(file)
+      try {
+        settle(copy, 'box', 'copy')
+        expect(verifyBoot(copy, [])).toMatchObject({
+          parked_reports: 0,
+          owed_starts: 0,
+          saved_queues: 0,
+          settings: 0
+        })
+        expect(
+          copy
+            .prepare(
+              'SELECT count(*) n, count(master_id) members, sum(is_master) masters FROM sessions'
+            )
+            .get()
+        ).toEqual({ n: 6, members: 0, masters: 1 })
+        expect(copy.prepare("SELECT key FROM settings WHERE key GLOB 'crossHost.*'").all()).toEqual(
+          []
+        )
+        const batch = copy.prepare("SELECT value FROM settings WHERE key='batch:master'").get()
+        expect(JSON.parse(String(batch?.value))).toEqual({
+          masterId: 'master',
+          armed: false,
+          landed: ['finished'],
+          steps: [{ kind: 'land', status: 'skipped' }]
+        })
+        expect(source.prepare('SELECT count(master_id) n FROM sessions').get()).toEqual({ n: 2 })
+        expect(source.prepare('SELECT session_id FROM parked_reports').get()).toEqual({
+          session_id: 'master'
+        })
+        copy.exec("INSERT INTO parked_reports VALUES('master','[{}]')")
+        expect(() => verifyBoot(copy, [])).toThrow('parked_reports')
+      } finally {
+        copy.close()
+      }
+    } finally {
+      source.close()
+      rmSync(dir, { recursive: true })
+    }
   })
 
   it('refuses a nonlocal socket, an absent listener, peer logs, a grant change or a resume', () => {
@@ -294,7 +363,9 @@ describe('proof credential recovery', () => {
   })
   it('counts proof credentials and the run pairing even with a different name', () => {
     const db = new DatabaseSync(':memory:')
-    db.exec(`CREATE TABLE remote_keys(id,name,created_at,revoked_at,created_by);
+    db.exec(`CREATE TABLE parked_reports(session_id TEXT PRIMARY KEY,reports TEXT NOT NULL);
+      INSERT INTO parked_reports VALUES('master','[{"text":"<batch-report>blocked</batch-report>"}]');
+      CREATE TABLE remote_keys(id,name,created_at,revoked_at,created_by);
     INSERT INTO remote_keys VALUES('old','od-old',5,NULL,NULL),('other','regular',20,NULL,'pairing:else'),('used','od-done',21,22,NULL);
     CREATE TABLE remote_pairings(id,name,created_at,consumed_at,expires_at);
     INSERT INTO remote_pairings VALUES ('a','od-old',19,NULL,100),('b','other',20,NULL,100),('c','od-used',21,22,100),('d','od-expired',22,NULL,50);`)
