@@ -68,13 +68,12 @@ export function validRoute(value: unknown): value is Route {
   }
 }
 
-export type Place = { workspaceKey: WorkspaceKey; thread?: ThreadRef; page?: Page };
+export type Place = { workspaceKey: WorkspaceKey; page?: Page };
 const KEY = "docket.oneDocket.places.v2";
 const LIMIT = 64;
 function clean(raw: unknown): Place | null {
   if (!record(raw) || !key(raw.workspaceKey)) return null;
   const spot: Place = { workspaceKey: raw.workspaceKey };
-  if (threadRef(raw.thread)) spot.thread = { host: raw.thread.host, sessionId: raw.thread.sessionId };
   if (raw.workspaceKey.startsWith("job:") && raw.page) spot.page = pageOf(raw.page);
   return spot;
 }
@@ -89,7 +88,7 @@ function windows(): Record<string, unknown> {
   return {};
 }
 
-/** Native placeVisits owns Back and Forward. This index only remembers ordinary entry. */
+/** Page history by workspace key. The rail owns ordinary entry and thread selection. */
 export function createPlaces(windowId = returnWindow()) {
   try {
     localStorage.removeItem("docket.oneDocket.places.v1");

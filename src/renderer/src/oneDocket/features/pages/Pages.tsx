@@ -19,7 +19,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const other = model.jobs.find((c) => c.key === chosen);
+  const other = model.jobs.find((c) => c.address === chosen);
   const across = model.groups.slice(model.current ? 1 : 0);
   const groups = other ? [{ name: other.name, items: jobPages(other.address) }, ...across] : model.groups;
   const stars = useFavorites(ports, other ?? model.current, !!(other || model.job));
@@ -30,14 +30,14 @@ export function Pages({ ports }: { ports: FramePorts }) {
     : model.jobs.filter(
         (job) =>
           job !== model.job &&
-          ((job.name + " " + job.computer + " pages").toLowerCase().includes(filter.trim().toLowerCase()) ||
+          ((job.name + " pages").toLowerCase().includes(filter.trim().toLowerCase()) ||
             (!model.job && jobPages(job.address).some((item) => matches(item, filter)))),
       );
 
   function browse(key: string | null) {
     setChosen(key);
     if (list.current) list.current.scrollTop = 0;
-    const job = model.jobs.find((c) => c.key === key);
+    const job = model.jobs.find((c) => c.address === key);
     if (!job || !jobPages(job.address).some((item) => matches(item, filter))) setFilter("");
     field.current?.focus();
   }
@@ -130,17 +130,16 @@ export function Pages({ ports }: { ports: FramePorts }) {
                 <h3 className="mb-1 px-1 text-xs font-medium text-muted-foreground">Workspaces</h3>
                 {jobs.map((job) => (
                   <Button
-                    key={job.key}
+                    key={job.address}
                     variant="ghost"
                     size="sm"
-                    onClick={() => browse(job.key)}
+                    onClick={() => browse(job.address)}
                     className="flex h-7 w-full justify-start gap-2 px-1 font-normal"
-                    aria-label={job.name + " pages on " + job.computer}
+                    aria-label={job.name + " pages"}
                   >
                     <Folder />
                     <span className="truncate">{job.name}</span>
-                    <span className="ms-auto truncate text-muted-foreground">{job.computer}</span>
-                    <ChevronRight />
+                    <ChevronRight className="ms-auto" />
                   </Button>
                 ))}
               </section>

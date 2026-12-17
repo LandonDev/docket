@@ -69,8 +69,8 @@ export function canEscape(event: KeyboardEvent) {
 }
 
 export default function Frame({ actions, park, backRef, nativeOverlay, activityOpen, setActivityOpen }: FrameProps) {
-  const { slots, catalogSnapshot: _catalog, activitySnapshot: activity, ...providers } = useFeatures();
-  const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, places, identity, workspaceLinks, snapshot, active } = usePlaces();
+  const { slots, activitySnapshot: activity, ...providers } = useFeatures();
+  const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, identity, workspaceLinks, snapshot, active } = usePlaces();
   const child = useShownSubagent(route.kind === "thread" ? route.thread.sessionId : null);
   const displayed = displayedRoute(route, child, host);
   const displayedKey = displayed.kind === "thread" ? threadKey(displayed.thread) : null;
@@ -182,8 +182,8 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
   const rows = useMemo(() => {
     const visible = new Set(recents.map(row => row.path));
     const online = new Set([...statuses].filter(([env, s]) => s.transport === "open" && registry.holds(env)).map(([env]) => env));
-    return workspaceRows(identity, visible, online, counts.byKey, labels);
-  }, [identity, recents, statuses, counts.byKey, labels]);
+    return workspaceRows(identity, visible, online, counts.byKey, labels, threads);
+  }, [identity, recents, statuses, counts.byKey, labels, threads]);
 
   // Keep the same cover through an Overview to Activity switch. Even a synchronous
   // reveal between those screens could mark the hidden pane read on the host.
@@ -368,7 +368,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
       pending.current = null;
       fail({ ...issue, route: next, mode });
     };
-    const issue = openRoute(next, open, local, places.get, snapshot, report);
+    const issue = openRoute(next, open, local, snapshot, report);
     transition.current = prior !== placeState.pending ? placeState.pending : null;
     if (issue) return report(issue);
     // A different theme takes its old picture before committing the new pane.
@@ -646,9 +646,11 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
           <div ref={alert} role="alert" className="one-notice">
             <StatusMark state="failed" />
             <span className="min-w-0 flex-1 break-words">{failure.reason}</span>
-            <Button size="sm" variant="ghost" onClick={retry}>
-              Retry
-            </Button>
+            {failure.retryable !== false && (
+              <Button size="sm" variant="ghost" onClick={retry}>
+                Retry
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={dismissFailure}>
               Dismiss
             </Button>

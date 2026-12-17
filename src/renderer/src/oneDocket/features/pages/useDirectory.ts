@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
-import { useEnvironmentStatuses, registry } from "../../../lib/connection";
+import { useEnvironmentStatuses } from "../../../lib/connection";
 import { loadArchivedProjects, normalizeProjectPath } from "../../../lib/recents";
 import { useWorkspaceCatalog, workspaceByPath, workspaceStore } from "../../../lib/tcserver/workspaces";
 import { sessionStore } from "../../../lib/tcserver/store";
@@ -50,18 +50,25 @@ export function useDirectory(ports: FramePorts) {
     if (status?.transport === "unauthorized" || (w.kind === "work" && !hosts.has(w.environmentId))) return [];
     const ref = { workspaceId: w.id, host: hostOf(w.environmentId, status, localId) };
     const key = refKey(ref);
-    const address = ports.identity.groupFor(ref)?.key ?? workspaceKey(w, ref.host);
+    const group = ports.identity.groupFor(ref);
+    const address = group?.key ?? workspaceKey(w, ref.host);
     const row = byCopy.get(key);
     if (row?.archived) return [];
-    return [
-      { ref, key, address, row, w, name: row?.label ?? w.name, computer: registry.environment(w.environmentId)?.name ?? w.environmentId },
-    ];
+    return [{ ref, key, address, row, w, name: group?.label ?? row?.label ?? w.name }];
   });
   const current = choices.find((c) =>
     target ? refKey(target) === c.key : "workspaceKey" in route ? route.workspaceKey === c.address : c.w === visit,
   );
-  const jobs = choices.filter((c) => hosts.has(c.w.environmentId) && allowedPage(c.w, "tasks"));
-  const job = jobs.find((c) => c === current);
+  // Keep the native checkout for Changes. Browse each job once by address,
+  // even if this thread belongs to a different copy from the job home.
+  const byJob = new Map<string, (typeof choices)[number]>();
+  for (const choice of choices) {
+    if (!allowedPage(choice.w, "tasks")) continue;
+    const { address } = choice;
+    if (!byJob.has(address) || choice === current) byJob.set(address, choice);
+  }
+  const jobs = [...byJob.values()];
+  const job = current && byJob.get(current.address);
   const session = route.kind === "thread" ? route.thread.sessionId : "";
   const room = usePanelRoom(session);
   const panel = usePanelReach(session);

@@ -55,9 +55,7 @@ export function usePlaces() {
       const prior = places.get(tab.key);
       const consumed = prior?.page?.view === page.view && Object.keys(page).length === 1;
       places.remember({ ...prior, workspaceKey: tab.key, page: consumed ? prior.page : page });
-    } else if (!view && thread && (!current || tab)) {
-      places.remember({ workspaceKey, thread });
     }
-  }, [places, workspaceKey, current, tab, page, view, utility, thread, session, statuses, host]);
-  return { ...model, workspaces, projects, current, target, cwd, location, route, places, active: tab?.key };
+  }, [places, current, tab, page, utility, session, statuses, host]);
+  return { ...model, workspaces, projects, current, target, cwd, location, route, active: tab?.key };
 }

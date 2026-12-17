@@ -25,7 +25,7 @@ export function pendingVisit(next: Route, mode: Mode) {
     if (next.kind === "thread" && (actual.kind !== "thread" || actual.thread.host !== next.thread.host || actual.thread.sessionId !== next.thread.sessionId)) return;
     if (next.kind === "page" && (actual.kind !== "page" || actual.page.view !== next.page.view)) return;
     if (next.kind === "utility" && (actual.kind !== "utility" || actual.utility !== next.utility)) return;
-    if ("workspaceKey" in next && next.workspaceKey &&
+    if (next.kind !== "thread" && "workspaceKey" in next && next.workspaceKey &&
         (!("workspaceKey" in actual) || actual.workspaceKey !== next.workspaceKey)) return;
     const destination = placeNow();
     if (!destination || placeVisitsStore.getState().restoring) return;

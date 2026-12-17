@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode }
 import { ChevronDown, MessageMultiple } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { WorkspaceGlyph, workspaceLook } from "../../chrome/WorkspaceGlyph";
-import { Tip } from "../../components/tip";
+import { Tip, useTruncated } from "../../components/tip";
 import { Button, buttonVariants } from "../../components/ui/button";
 import { bareKey } from "../../lib/keys";
 import { TabName, lastWord } from "../../work/canvas/TabName";
@@ -10,7 +10,7 @@ import { tabEnds } from "../../work/canvas/tabShrink";
 import type { Row } from "./rows";
 
 function glyph(row: Row, size: string) {
-  return <WorkspaceGlyph {...workspaceLook(row.glyph)} projectKey={row.glyph} workspaceId={row.glyph} className={size} />;
+  return <WorkspaceGlyph {...workspaceLook(row.glyph)} projectKey={row.key} workspaceId={row.repoId} className={size} />;
 }
 
 function menuRow(row: Row): MenuRow {
@@ -28,7 +28,19 @@ export function visibleRows(rows: Row[], active: string, room: number, widths: n
     rows.findIndex((row) => row.key === active),
   );
   const { first, length } = interval(index, room, widths, more);
-  return rows.slice(first, first + Math.max(1, length));
+  // Only the extra neighbour can shrink. Reserve its glyph, a short
+  // readable name and, when present, its unread count.
+  const used = widths.slice(first, first + length).reduce((sum, w) => sum + w + 4, more);
+  const spare = room - used;
+  const visible = rows.slice(first, first + Math.max(1, length));
+  if (length && length + 1 < rows.length) {
+    for (const i of [first + length, first - 1]) {
+      const extra = rows[i];
+      if (!extra || spare < (extra.count ? 88 : 60)) continue;
+      return { visible: i < first ? [extra, ...visible] : [...visible, extra], extra };
+    }
+  }
+  return { visible, extra: undefined };
 }
 
 function interval(index: number, room: number, widths: number[], more: number) {
@@ -103,6 +115,50 @@ function useRoom(selected: number, size: number) {
   return { rail, measure, ...fit };
 }
 
+function TabContents({ row, keep, titleRef }: {
+  row: Row;
+  keep?: number | null;
+  titleRef?: (node: HTMLElement | null) => void;
+}) {
+  return (
+    <>
+      {titleRef ? glyph(row, "size-4 shrink-0") : <span className="size-4 shrink-0" />}
+      <span className="one-name min-w-0" data-label={row.label}>
+        {titleRef && <TabName name={row.label} keep={keep} titleRef={titleRef} />}
+      </span>
+      {row.count > 0 && <span className="one-count shrink-0 text-xs font-medium tabular-nums text-muted-foreground">{row.count}</span>}
+    </>
+  );
+}
+
+function WorkspaceButton({ row, keep, selected, focusable, extra, onSelect }: {
+  row: Row;
+  keep: number | null;
+  selected: boolean;
+  focusable: boolean;
+  extra: boolean;
+  onSelect(row: Row): void;
+}) {
+  const { ref, cut } = useTruncated(row.label);
+  const label = row.detail ? row.label + ", " + row.detail : row.label;
+  return (
+    <Tip label={label} disabled={!cut && !row.detail} side="bottom">
+      <Button
+        variant="ghost"
+        size="sm"
+        className={extra ? "one-choice min-w-0 shrink" : "one-choice"}
+        data-offline={row.offline || undefined}
+        tabIndex={focusable ? 0 : -1}
+        aria-current={selected || undefined}
+        aria-label={label}
+        onClick={() => onSelect(row)}
+      >
+        <TabContents row={row} keep={keep} titleRef={ref} />
+      </Button>
+    </Tip>
+  );
+}
+
 export function WorkspaceRow({
   rows,
   active,
@@ -133,7 +189,7 @@ export function WorkspaceRow({
     ),
     rows.length,
   );
-  const visible = visibleRows(rows, active, room, widths, moreWidth);
+  const { visible, extra } = visibleRows(rows, active, room, widths, moreWidth);
   const more = rows.filter((row) => !visible.includes(row));
   const names = rows.map((row) => row.label);
   const cuts = tabEnds(names);
@@ -141,18 +197,6 @@ export function WorkspaceRow({
   function pick(key: string) {
     const row = rows.find((row) => row.key === key);
     if (row) onSelect(row);
-  }
-  function contents(row: Row, measuring = false) {
-    const i = rows.indexOf(row);
-    return (
-      <>
-        {measuring ? <span className="size-4 shrink-0" /> : glyph(row, "size-4 shrink-0")}
-        <span className="one-name" data-label={row.label}>
-          {!measuring && <TabName name={row.label} keep={cuts[i] ?? lastWord(row.label)} titleRef={() => {}} />}
-        </span>
-        {row.count > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{row.count}</span>}
-      </>
-    );
   }
   const probe = buttonVariants({ variant: "ghost", size: "sm" });
   return (
@@ -179,7 +223,7 @@ export function WorkspaceRow({
           <div ref={measure} className="flex w-max gap-1">
             {rows.map((row) => (
               <span key={row.key} className={probe + " one-sample"}>
-                {contents(row, true)}
+                <TabContents row={row} />
               </span>
             ))}
           </div>
@@ -188,26 +232,17 @@ export function WorkspaceRow({
             <ChevronDown />
           </span>
         </div>
-        {visible.map((row) => {
-          const key = row.key;
-          const label = row.detail ? row.label + ", " + row.detail : row.label;
-          return (
-            <Tip key={key} label={label} side="bottom">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="one-choice"
-                data-offline={row.offline || undefined}
-                tabIndex={current && active === key ? 0 : -1}
-                aria-current={active === key || undefined}
-                aria-label={label}
-                onClick={() => onSelect(row)}
-              >
-                {contents(row)}
-              </Button>
-            </Tip>
-          );
-        })}
+        {visible.map((row) => (
+          <WorkspaceButton
+            key={row.key}
+            row={row}
+            keep={cuts[rows.indexOf(row)] ?? lastWord(row.label)}
+            selected={active === row.key}
+            extra={row === extra}
+            focusable={current && active === row.key}
+            onSelect={onSelect}
+          />
+        ))}
         {more.length > 0 && (
           <RowsMenu
             label="More workspaces"

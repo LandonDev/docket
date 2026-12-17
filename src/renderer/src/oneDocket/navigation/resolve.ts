@@ -7,14 +7,12 @@ import { currentCopy } from "../../lib/search/currentCopy";
 import { sessionStore } from "../../lib/tcserver/store";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceByPath, workspaceIdOf, workspaceStore, WORK_CHATS } from "../../lib/tcserver/workspaces";
-import { returnFor } from "../../lib/workReturn";
 import { choose, openWorkView, stillChosen, workSwitch, workViewNow } from "../../lib/workSwitch";
 import { shell, type ShellState } from "../../stores/shell";
 import { WORK_VIEWS, type WorkViewId } from "../../work/views/registry";
 import type { WorkspaceIdentity } from "../identity";
 import { hostOf, provisional } from "./host";
-import { tabFor } from "./workspaces";
-import { pageOf, record, type Place, type Route, type ThreadRef, type Utility, type WorkspaceKey } from "./routes";
+import { pageOf, type Route, type ThreadRef, type Utility } from "./routes";
 
 export interface Actions {
   onSelectProject(path: string, after?: () => void): void;
@@ -70,8 +68,8 @@ const utilities = {
   review: () => shell.openWorkPlace("review"),
 };
 
-export type Failure = { reason: string; environmentId?: string };
-const missing = { reason: "This place is no longer available." };
+export type Failure = { reason: string; environmentId?: string; retryable?: boolean };
+const missing = { reason: "This place is no longer available.", retryable: false };
 export function allowedPage(w: WorkspaceMeta, view: string) {
   return w.kind === "work" && !!w.sector && workSwitch.hosts().has(w.environmentId) && Object.hasOwn(WORK_VIEWS, view);
 }
@@ -96,8 +94,9 @@ function checkThread(route: ThreadRoute, local: string | null, identity: Workspa
     const group = identity.groupFor(member);
     const row = group?.copies.find(w => w.environmentId === env && w.id === id);
     if (!row || (row.kind === "work" && !workSwitch.hosts().has(env))) return missing;
-    if (route.workspaceKey && tabFor(identity, member, sessionStore.metaOf(ref.sessionId)?.linkFrom)?.key !== route.workspaceKey) return missing;
-  } else if (session.workspaceId || session.projectId || (route.workspaceKey && route.workspaceKey !== (id === WORK_CHATS ? "workChats" : "chats"))) return missing;
+  } else if (session.workspaceId || session.projectId) return missing;
+  // A link change can move this member to a different tab. usePlaces
+  // derives that tab from current membership once the thread opens.
   return null;
 }
 
@@ -105,7 +104,6 @@ export function openRoute(
   route: Destination,
   actions: Actions,
   local: string | null,
-  recall: (key: WorkspaceKey) => Place | undefined,
   snapshot: () => WorkspaceIdentity,
   lateFailure?: (issue: Failure) => void,
 ): Failure | null {
@@ -165,15 +163,9 @@ export function openRoute(
     const projectId = route.kind === "workspace" ? route.projectId : undefined;
     if (projectId && !catalog.projects.some(p => p.id === projectId && !p.archived &&
       group.copies.some(w => w.id === p.workspaceId && w.environmentId === p.environmentId))) return missing;
-    const saved = route.kind === "workspace" && !projectId ? recall(resolved) : undefined;
-    const page = pageOf(route.kind === "page" ? route.page : saved?.page);
-    if (route.kind === "page" && (!page || !allowedPage(row, page.view))) return missing;
-    if (page && allowedPage(row, page.view)) {
-      const task = route.kind === "workspace" && page.view === "tasks" && returnFor(row).places?.tasks;
-      if (record(task)) {
-        if (typeof task.task === "string") page.task = task.task;
-        else delete page.task;
-      }
+    if (route.kind === "page") {
+      const page = pageOf(route.page);
+      if (!page || !allowedPage(row, page.view)) return missing;
       actions.onSelectProject(path, () => openWorkView({ ...page, workspaceId: row.id, view: WORK_VIEWS[page.view as WorkViewId].id }));
     } else if (projectId) {
       actions.onSelectProject(path, () => actions.onSelectProjectCard?.(projectId));
@@ -184,8 +176,8 @@ export function openRoute(
       if (landing) void actions.thread(landing.id);
       else actions.onSelectProject(path, () => actions.onNewChat?.(null));
     } else {
-      // A saved thread may have given way to running or unread work.
-      // Only the native rail knows which session should win this press.
+      // The rail picks running, then unread, then most recent. For a job,
+      // its workReturn thread takes priority and the rail restores its view.
       actions.onSelectProject(path);
     }
     return null;

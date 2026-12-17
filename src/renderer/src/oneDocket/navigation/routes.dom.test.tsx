@@ -46,9 +46,10 @@ it("drops v1, persists IDs only, caps history and separates windows", () => {
   places.remember(data);
   expect(localStorage.getItem(key)).not.toContain("SECRET");
   const second = createPlaces("b");
-  expect(second.get(workspaceKey)).toEqual({ workspaceKey, page: { view: "tasks", task: "one" }, thread: { host: "box", sessionId: "s" } });
-  second.remember({ workspaceKey, thread: { host: "mac", sessionId: "other" } });
-  expect(createPlaces("a").get(workspaceKey)?.thread?.sessionId).toBe("s");
+  expect(second.get(workspaceKey)).toEqual({ workspaceKey, page: { view: "tasks", task: "one" } });
+  second.remember({ workspaceKey, page: { view: "agenda" } });
+  expect(localStorage.getItem(key)).not.toContain("thread");
+  expect(createPlaces("a").get(workspaceKey)?.page?.task).toBe("one");
   second.forget(workspaceKey);
   expect(createPlaces("b").get(workspaceKey)).toBeUndefined();
   for (let i = 0; i < 65; i++) places.remember({ workspaceKey: `code:box:${i}` });
@@ -59,15 +60,14 @@ it("drops v1, persists IDs only, caps history and separates windows", () => {
 
 it("moves saved places to a new stamp without replacing the existing linked place", () => {
   const places = createPlaces("a");
-  const thread = { host: "box", sessionId: "s" };
-  places.remember({ workspaceKey: "code:box:repo", thread });
+  places.remember({ workspaceKey: "code:box:repo" });
   const moves = new Map([["code:box:repo", "code:wl_repo"]] as const);
   places.move(moves);
-  expect(createPlaces("a").get("code:wl_repo")).toEqual({ workspaceKey: "code:wl_repo", thread });
+  expect(createPlaces("a").get("code:wl_repo")).toEqual({ workspaceKey: "code:wl_repo" });
   places.remember({ workspaceKey: "code:box:repo" });
   places.move(moves);
   expect(places.get("code:box:repo")).toBeUndefined();
-  expect(places.get("code:wl_repo")?.thread).toEqual(thread);
+  expect(places.get("code:wl_repo")).toEqual({ workspaceKey: "code:wl_repo" });
 });
 
 it("keeps places in memory if storage is unavailable", () => {

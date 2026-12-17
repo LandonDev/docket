@@ -131,7 +131,7 @@ it("supports keyboard workspace navigation, Space preview and instant full open 
   const home = screen.getByRole("button", { name: "Chats" });
   home.focus();
   fireEvent.keyDown(home, { key: "ArrowRight" });
-  expect(document.activeElement?.textContent).toContain("Repository");
+  expect(document.activeElement?.textContent).toContain("Operations");
   fireEvent.keyDown(document.activeElement!, { key: "Home" });
   expect(document.activeElement).toBe(home);
   fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
@@ -709,6 +709,20 @@ it("opens equal names by repo, without computer text or a submenu", async () => 
     expect(actions.onSelectProject).toHaveBeenLastCalledWith(path);
   }
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+it("offers only Dismiss when a workspace disappears during navigation", () => {
+  let finish!: () => void;
+  vi.spyOn(scheme, "changePlace").mockImplementation((_theme, run) => { finish = run; });
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: "Repository" }));
+  act(() => workspaceStore.hydrate([{ environmentId: "box", workspaces: [job], projects: [] }]));
+  act(() => finish());
+  expect(screen.getByRole("alert").textContent).toContain("no longer available");
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(actions.onSelectProject).not.toHaveBeenCalled();
 });
 
 it("keeps the job tab and Retry when this window has no link to its home", () => {

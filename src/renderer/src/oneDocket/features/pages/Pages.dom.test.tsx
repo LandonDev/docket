@@ -61,7 +61,7 @@ function ports(route: Route = { version: 2, kind: "workspace", workspaceKey }): 
     back: vi.fn(),
     openThread: vi.fn(),
     navigate: vi.fn((next) => {
-      if (next.kind !== "overview") expect(openRoute(next, actions, null, () => undefined, snapshot)).toBeNull();
+      if (next.kind !== "overview") expect(openRoute(next, actions, null, snapshot)).toBeNull();
     }),
   };
 }
@@ -160,10 +160,29 @@ it("offers a specific job from global Chats and opens Files directly", async () 
   render(<Pages ports={ports({ version: 2, kind: "chats", workspaceKey: "chats" })} />);
   await show();
   expect(screen.queryByText("Files")).toBeNull();
-  fireEvent.click(button("Operations pages on Box"));
+  fireEvent.click(button("Operations pages"));
   fireEvent.click(button("Open Files"));
   expect(workViewNow()).toEqual({ workspaceId: job.id, view: "files" });
   expect(actions.draft).not.toHaveBeenCalled();
+});
+
+it("lists one job by sector and never matches a computer in the page filter", async () => {
+  workspaceStore.hydrate([
+    { environmentId: "other", workspaces: [{ ...job, id: "other-job", path: "/other" }], projects: [] },
+    { environmentId: "box", workspaces: [job, repo], projects: [] },
+  ]);
+  setWorkOn("other", true);
+  project.setProjectCwd("~");
+  render(<Pages ports={ports({ version: 2, kind: "chats", workspaceKey: "chats" })} />);
+  const input = await show();
+  expect(screen.getAllByRole("button", { name: /Operations pages/ })).toHaveLength(1);
+  expect(button("Operations pages").textContent).toBe("Operations");
+  fireEvent.change(input, { target: { value: "Operations Box" } });
+  expect(screen.queryByText("Operations")).toBeNull();
+  fireEvent.change(input, { target: { value: "" } });
+  fireEvent.click(button("Operations pages"));
+  fireEvent.click(button("Open Files"));
+  expect(workViewNow()).toEqual({ workspaceId: job.id, view: "files" });
 });
 
 it("hides job pages and shared edits when unavailable, keeping native shortcuts without sync", async () => {
@@ -424,7 +443,7 @@ it("finds an exact page from global Chats without picking a workspace on the use
   const input = await show();
   fireEvent.change(input, { target: { value: "Files" } });
   expect(screen.queryByLabelText("Open Files")).toBeNull();
-  fireEvent.click(button("Operations pages on Box"));
+  fireEvent.click(button("Operations pages"));
   expect(button("Open Files")).toBeTruthy();
   expect(screen.queryByLabelText("Open Mail")).toBeNull();
   expect(api.navigate).not.toHaveBeenCalled();

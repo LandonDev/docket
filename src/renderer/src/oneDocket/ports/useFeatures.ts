@@ -8,14 +8,13 @@ const entries = import.meta.glob("../features/*/entry.ts");
 function capture(features: Features) {
   return {
     features,
-    catalogSnapshot: readSnapshot(features.catalog),
     activitySnapshot: readSnapshot(features.activity),
     shared: readSnapshot(features.catalogSync) ?? null,
   };
 }
 
 export function useFeatures() {
-  const [{ features, catalogSnapshot, activitySnapshot, shared }, publish] = useState(() => capture(initial()));
+  const [{ features, activitySnapshot, shared }, publish] = useState(() => capture(initial()));
   const [visible] = useState(visibleThreads);
   useEffect(() => loadFeatures(entries, next => publish(capture(next))), []);
   const { catalog, activity } = features;
@@ -31,5 +30,5 @@ export function useFeatures() {
     visible.use(activity);
     return () => visible.use(null);
   }, [visible, activity]);
-  return { ...features, catalogSnapshot, activitySnapshot, interest: visible.interest };
+  return { ...features, activitySnapshot, interest: visible.interest };
 }

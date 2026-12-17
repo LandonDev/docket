@@ -44,8 +44,11 @@ The classic app shows Away decisions inline and leaves `EnvLink`'s
 
 The top row uses `oneDocket/identity`. A job holds all the repos he linked
 to it. A repo in two jobs appears in both. Only a repo outside every job
-gets its own tab. More workspaces opens the same tabs as the row. A
-repeated name shows its repo in the tip and menu. Arrow keys, Home and
+gets its own tab. Until the synced order is connected, jobs come first,
+then lone repos. Each group starts with the most recent thread activity.
+A tab keeps its look by workspace key and honours older custom looks.
+More workspaces opens the same tabs as the row. A tip expands a cut name
+or shows the repo for a repeated name. Arrow keys, Home and
 End move focus. Enter opens the workspace.
 
 `navigation/workspaces.ts` reads the workspace store and mounts
@@ -53,7 +56,8 @@ End move focus. Enter opens the workspace.
 The hook reads each job home’s links and listens for replacement pushes.
 The existing host feed and Work
 switch tell `jobHome` which copies can serve a page. A missing home keeps
-the tab and shows **This job is out of reach.** with **Retry**.
+the tab and shows **This job is out of reach.** with **Retry**. A deleted
+workspace offers **Dismiss** alone.
 
 `navigation/routes.ts` defines Route v2. Use `workspaceKey` for a tab or
 page. Code uses `code:<linkId>`, jobs use `job:<sector>`, and a row with
@@ -64,9 +68,11 @@ native target checks a saved result. The frame gives slots the same
 
 `navigation/resolve.ts` sends the linked rail’s leader path or the job
 home’s path to `rail.onSelectProject`. The rail owns the landing and draft.
-A direct Work page takes precedence over saved places. The One root drops
+A plain job press restores its thread and view through `workReturn`. Only
+an explicit page route sets a page after entry. A thread follows its host
+and session ID even if its repo changes jobs. The One root drops
 `docket.oneDocket.places.v1` on first use. Each window keeps up to 64
-places by key in `docket.oneDocket.places.v2`. A new link stamp moves the
+page records in `docket.oneDocket.places.v2`. A new link stamp moves the
 old key. Native Back and Forward still own the visit trail.
 
 ## Workspace sync and older desktops
@@ -149,7 +155,7 @@ The list keeps its view, search, filters, sort, time range, folded workspaces an
 
 ## Pages and favorites
 
-Open **Pages** from the top bar. Type a name and press Enter to open the first match. Mark all read needs a direct press. Escape closes the directory. From Chats or Code, choose a Work workspace by name and computer, then a page. This works even if the job has no project or chat. The directory lists the job’s own Projects separately from **All projects**, Today, Review and Outbox. Search for Meeting or Scheduling to reach Agenda. Choose an event there to prepare or follow up, or use Agenda’s Scheduling control.
+Open **Pages** from the top bar. Type a name and press Enter to open the first match. Mark all read needs a direct press. Escape closes the directory. From Chats or Code, choose a job by name, then a page. Each job appears once across all its copies. This works even if the job has no project or chat. The directory lists the job’s own Projects separately from **All projects**, Today, Review and Outbox. Search for Meeting or Scheduling to reach Agenda. Choose an event there to prepare or follow up, or use Agenda’s Scheduling control.
 
 Workspaces start with Mail, Tasks, Agenda and Messages. On a wide screen the top bar shows the first four available favorites and puts the rest under More favorites. On a small screen use Pages. A Code thread with a checkout and room for its panel can open Changes. The Work switch on each computer controls which jobs appear. A page keeps its own sign-in, account and access checks.
 

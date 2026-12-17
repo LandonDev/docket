@@ -12,7 +12,7 @@ import { searchPorts } from "../ports/search";
 import type { FramePorts } from "../ports";
 import { openRoute, type Actions } from "./resolve";
 import { tabFor, useWorkspaces } from "./workspaces";
-import type { Place, Route } from "./routes";
+import type { Route } from "./routes";
 
 const repo = { name: "Site", id: "repo", path: "/site", linkId: "wl_site", git: true, createdAt: 1 };
 const job = { name: "Lab", id: "job", path: "/lab", git: false, kind: "work", sector: "lab", createdAt: 2 };
@@ -31,8 +31,8 @@ const snapshot = () => workspaceIdentity({
   primary: "local", box: "box", ownOrder: [], workOn: workSwitch.hosts(), reachable,
   workspaces: workspaceStore.getSnapshot().workspaces, links: [],
 });
-function open(route: Exclude<Route, { kind: "overview" }>, place?: Place) {
-  return openRoute(route, actions, "mac", () => place, snapshot);
+function open(route: Exclude<Route, { kind: "overview" }>) {
+  return openRoute(route, actions, "mac", snapshot);
 }
 
 beforeEach(() => {
@@ -63,27 +63,15 @@ it("passes the rail leader path once, including a route from before the linker s
   expect(actions.onNewChat).not.toHaveBeenCalled();
 });
 
-it("leaves a fresh landing to the rail even if the remembered thread still exists", () => {
-  const draft = newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id });
-  sessionStore.mutate([draft]);
-  const workspaceKey = "code:wl_site";
-  expect(open({ version: 2, kind: "workspace", workspaceKey }, {
-    workspaceKey, thread: { host: "box", sessionId: draft.id },
-  })).toBeNull();
-  expect(actions.onSelectProject).toHaveBeenCalledExactlyOnceWith("/local");
-  expect(actions.thread).not.toHaveBeenCalled();
-});
-
-it("opens saved and explicit pages at the current job home and refuses a missing home", () => {
+it("leaves a job’s thread and page to workReturn and only supplies a callback for explicit pages", () => {
   const workspaceKey = "job:lab";
-  const page = { view: "tasks", task: "pick" };
-  expect(open({ version: 2, kind: "workspace", workspaceKey }, { workspaceKey, page })).toBeNull();
-  expect(actions.onSelectProject).toHaveBeenCalledWith("/lab", expect.any(Function));
-  expect(workViewNow()).toEqual({ workspaceId: "job", ...page });
+  expect(open({ version: 2, kind: "workspace", workspaceKey })).toBeNull();
+  expect(actions.onSelectProject).toHaveBeenCalledExactlyOnceWith("/lab");
+  expect(workViewNow()).toBeNull();
   reachable.delete("box");
-  const direct = { version: 2, kind: "page", workspaceKey, page: { view: "agenda" } } as const;
-  expect(open(direct, { workspaceKey, page })).toBeNull();
-  expect(workViewNow()).toEqual({ workspaceId: "other", view: "agenda" });
+  const direct = { version: 2, kind: "page", workspaceKey, page: { view: "tasks", task: "pick" } } as const;
+  expect(open(direct)).toBeNull();
+  expect(workViewNow()).toEqual({ workspaceId: "other", view: "tasks", task: "pick" });
   reachable.clear();
   expect(open(direct)?.reason).toMatch(/job is out of reach/);
   expect(actions.onSelectProject).toHaveBeenCalledTimes(2);
@@ -92,7 +80,7 @@ it("opens saved and explicit pages at the current job home and refuses a missing
 it("does not use a stale page or the wrong project on a direct chat visit", () => {
   const workspaceKey = "job:lab";
   openWorkView(null);
-  open({ version: 2, kind: "chats", workspaceKey }, { workspaceKey, page: { view: "tasks" } });
+  open({ version: 2, kind: "chats", workspaceKey });
   expect(actions.onNewChat).toHaveBeenCalledWith(null);
   expect(workViewNow()).toBeNull();
   expect(open({ version: 2, kind: "workspace", workspaceKey, projectId: "missing" })).toBeTruthy();
@@ -109,12 +97,32 @@ it("keeps a draft on its own computer and refuses a moved or missing result", ()
   const route = { version: 2, kind: "thread", thread, anchor: 42, workspaceKey: "code:wl_site" } as const;
   expect(open({ ...route, thread: { ...thread, host: "mac" } })).toBeTruthy();
   expect(open({ ...route, target: { host: "box", workspaceId: "job" } })).toBeTruthy();
-  expect(open({ ...route, workspaceKey: "job:lab" })).toBeTruthy();
   reachable.delete("box");
   expect(open(route)).toBeTruthy();
   reachable.add("box");
   expect(open(route)).toBeNull();
   expect(actions.thread).toHaveBeenCalledExactlyOnceWith(draft.id, 42);
+});
+
+it.each(["unjoin", "second job"])("opens the same thread after a link change (%s)", change => {
+  const draft = newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id });
+  sessionStore.mutate([draft]);
+  const other = { ...job, id: "second", path: "/second", sector: "second" };
+  const links = change === "unjoin" ? [] : [job, other].map((w, madeAt) => ({
+    id: "link" + madeAt, madeAt, workHost: "box", workWorkspaceId: w.id, workSector: w.sector,
+    workName: w.name, codeHost: "box", codeWorkspaceId: repo.id, codeName: repo.name, codeLinkId: repo.linkId,
+  }));
+  const identity = workspaceIdentity({
+    primary: "box", box: "box", ownOrder: [], workOn: workSwitch.hosts(), reachable,
+    workspaces: [repo, job, other].map(row => ({ ...row, environmentId: "box" })), links,
+  });
+  const target = { host: "box", workspaceId: repo.id };
+  const thread = { host: "box", sessionId: draft.id };
+  const workspaceKey = change === "unjoin" ? "job:lab" : "code:wl_site";
+  expect(openRoute({ version: 2, kind: "thread", thread, target, workspaceKey }, actions, "mac", () => identity)).toBeNull();
+  expect(actions.thread).toHaveBeenCalledExactlyOnceWith(draft.id, undefined);
+  expect(tabFor(identity, target, { host: "box", workspaceId: other.id })?.key)
+    .toBe(change === "unjoin" ? "code:wl_site" : "job:second");
 });
 
 it("keeps a mirrored workspace visible without a link and refuses it without asking for a computer", () => {
@@ -172,7 +180,7 @@ it("rechecks the job after a theme delay before asking the rail to enter", async
   vi.spyOn(scheme, "changePlace").mockImplementation((_kind, run) => { enter = run; });
   const fail = vi.fn();
   openRoute({ version: 2, kind: "page", workspaceKey: "job:lab", page: { view: "tasks" } },
-    actions, null, () => undefined, snapshot, fail);
+    actions, null, snapshot, fail);
   reachable.clear();
   enter();
   expect(fail).toHaveBeenCalledWith(expect.objectContaining({ reason: "This job is out of reach." }));
