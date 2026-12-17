@@ -6602,7 +6602,8 @@ An Overview result adds a 36px return line and hairline. Back, type and
 title come first. Workspace, computer and model yield in that order.
 Previous and Next flank the rank and full filter count. Count expanded
 children in place. Keep the order from the press. Step among loaded
-results only.
+results only. On phones, allow two title lines and reserve one character
+for the slash between the numbers.
 
 The activity column is 288px up to a third of the window. Align the
 section name, glyph and foot icon 16px in, and the title and details

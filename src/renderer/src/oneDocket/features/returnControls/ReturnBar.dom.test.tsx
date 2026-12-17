@@ -94,6 +94,7 @@ it('shows the open thread and its full rank at the end of a loaded page', () => 
   expect(screen.getByText('Planning')).toBeTruthy()
   expect(screen.getByText('Studio')).toBeTruthy()
   expect(screen.getByRole('status').textContent).toBe('137 of 420')
+  expect(screen.getByRole('status').style.minWidth).toBe('calc(6ch + var(--ov-between, 4ch))')
   const next = screen.getByLabelText('Next result')
   expect(next.getAttribute('aria-disabled')).toBe('true')
   expect(next.getAttribute('aria-description')).toBe('More results are in Overview')

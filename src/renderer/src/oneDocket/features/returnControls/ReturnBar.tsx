@@ -102,7 +102,7 @@ export function ReturnBar({ sequence, back, open }: { sequence?: Sequence; back:
           <span
             role="status"
             className="text-center text-xs tabular-nums text-muted-foreground"
-            style={{ minWidth: String(total).length * 2 + 4 + 'ch' }}
+            style={{ minWidth: `calc(${String(total).length * 2}ch + var(--ov-between, 4ch))` }}
           >
             <span className="ov-rank">{rank}</span>
             <span className="ov-of"> of </span>

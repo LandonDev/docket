@@ -17,6 +17,7 @@
     display: none;
   }
   .ov-return {
+    --ov-between: 1ch;
     padding-inline: 4px;
   }
   .ov-return-title {

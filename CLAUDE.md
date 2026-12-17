@@ -341,9 +341,9 @@ Read the file a task touches before changing that subject.
   MasterBoard, Design/, `gen:ios-tokens`, `gen:ios-icons`, look guard, Work, Computers,
   `tempcode://` handoff links and simulator checks.
 - **The iPad** — the desk from 1,000 pt (`DeskSides`, Sources/Desk/), `TC_PAD` proofs. [docs/agents/ipad-layout.md](docs/agents/ipad-layout.md)
-- [Read marks](docs/agents/read-and-unread.md) — The thread’s host owns the mark. One Docket and iOS send observed
-  `updatedAt` as `at` plus `unreadVersion` when present to `session.markRead`.
-  `session.markUnread` bumps the version. Review later uses `reviewPins.list` and `reviewPins.set`.
+- [Read marks](docs/agents/read-and-unread.md) — The host owns the mark. One Docket and iOS call
+  `session.markRead` with observed `updatedAt` as `at` and any `unreadVersion`.
+  `session.markUnread` bumps it. Review later uses `reviewPins.list` and `reviewPins.set`.
 - **Files and the editors on the phone** — a file's page (`FileReaderPage`, `Route.file`, `ReaderVerbs`), a deck's notes and
   filmstrip, its place kept (`ReaderPlaces`), renders in memory alone (`ReaderCache`), native Comments and Review Changes
   (`WorkComments`, `WorkReview`, `ReaderFrame`), Page Preview with Print (`PagePreviewSource`), the hosted editor on a `.tcdoc`
@@ -385,7 +385,7 @@ Read the file a task touches before changing that subject.
 - **Speed** — budgets D, H, G, L, P and Work’s B, `bun run perf`, soak, stamps, caches, sync hashes,
   `saveIndexRefresh`, rate pushes, board, /ui compression, database writes, `historyReadGate.ts`, reader pool.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
-- [One Docket](docs/agents/one-docket.md) defaults off. [Catalog setup and sync](docs/agents/one-docket-catalog.md) require a direct box owner connection. [Pilot](docs/agents/one-docket-pilot.md)
+- [One Docket](docs/agents/one-docket.md) defaults off. [Catalog sync](docs/agents/one-docket-catalog.md) needs a direct box owner connection. [Pilot](docs/agents/one-docket-pilot.md)
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.
