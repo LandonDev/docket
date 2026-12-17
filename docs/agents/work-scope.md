@@ -158,8 +158,9 @@ ordinary code thread.
 | `thread.fleet` (not `thread.start`) | lists, searches or reads its threads for a reader the box names (lane N2): a Work reader gets only Work threads of its own job (sector or link id), never a code thread; a code reader a Work job's thread only across a link that grants its workspace (`fleetSees`, fleet/threads.ts) |
 | `call` | runs a Work module's method for `ctx.peer` (below). Starts nothing |
 
-- A far Work start or spawn on a thread’s behalf requires `caller.fenced`.
-  A sector alone cannot put a thread inside the Work fence.
+- A far Work start or spawn on a thread’s behalf requires `caller.fenced`
+  unless a code thread starts the linked job. For that start the job’s home
+  must confirm the link. A sector alone never grants access.
 - `app_start_thread` with `environmentId` from a Work thread sends `start`.
 - `spawn_agent` with `environmentId` from a Work thread (since F1) sends
   `thread.spawn` with `work`: the parent's workspace as that host matches it

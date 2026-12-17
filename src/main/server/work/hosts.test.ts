@@ -1432,15 +1432,17 @@ describe('threads across a workspace link, on two hosts', () => {
     expect(mac.registry.list()).toEqual([])
   })
 
-  it('a far job start needs both a fenced caller and the link', async () => {
+  it('a linked code thread can start Work at the job home only while the link stands', async () => {
     const { box, mac, job, code, row } = await linkedPair()
     actAs(mac)
     setLinkSource({ host: MAC, rows: () => [...allLinks(box.db), ...allLinks(mac.db)] })
     const caller = await mac.registry.startWith({ threadType: 'chat', workspaceId: code.id }, 'go')
     const start = (thread: SessionMeta) => appStartThread(mac.registry, thread, {
       threadType: 'research', provider: 'claude', firstMessage: 'what does the job say', environmentId: BOX, workspaceId: job })
-    expect(await start(mac.registry.get(caller.id)!)).toMatch(/only a fenced thread/)
-    expect(box.registry.list()).toEqual([])
+    expect(await start(mac.registry.get(caller.id)!)).toMatchObject({ host: BOX })
+    expect(box.registry.list().find(s => s.startedBy === caller.id)).toMatchObject({
+      scope: 'work', workspaceId: job, linkFrom: { host: MAC, workspaceId: code.id, by: 'thread' }
+    })
     const marked = await mac.registry.startWith({ threadType: 'chat', workspaceId: code.id }, 'go',
       { linkFrom: { host: BOX, workspaceId: job, by: 'thread' } })
     await start(mac.registry.get(marked.id)!)
@@ -1448,6 +1450,8 @@ describe('threads across a workspace link, on two hosts', () => {
     expect(far).toMatchObject({ scope: 'work', workspaceId: job, linkFrom: { host: MAC, workspaceId: code.id, by: 'thread' } })
     dropLink(box.db, row)
     expect(await start(mac.registry.get(marked.id)!)).toMatch(/is not linked to purdue/)
+    expect(await start(mac.registry.get(caller.id)!)).toMatch(/is not linked to purdue/)
+    expect(box.registry.list()).toHaveLength(2)
   })
 })
 

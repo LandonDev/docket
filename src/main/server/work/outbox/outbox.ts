@@ -1205,6 +1205,11 @@ export class Outbox {
     return held ? this.withChanged({ ...held, effect: this.effect(held.kind, held.payload, held.scheduledFor !== undefined), ...(LATER[held.kind] && held.state === 'held' ? { later: true as const } : {}) }) : null
   }
 
+  /** Retirement must also preserve scheduled sends and LifeOS items awaiting a decision. */
+  hasOpenIn(workspaceId: string): boolean {
+    return this.store.hasWaitingIn(workspaceId) || this.undecided().some(item => item.workspaceId === workspaceId)
+  }
+
   /** How many items wait on the owner (`needsHim`): this host's and LifeOS's. A mail he scheduled is his press already. */
   waiting(): number {
     return this.store.waiting() + this.undecided().filter((i) => needsHim(i)).length

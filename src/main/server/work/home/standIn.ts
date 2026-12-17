@@ -1,3 +1,5 @@
+import { activeRules } from '../rules/store'
+import { outboxHostOf } from '../outbox/ctx'
 import { StandInCleanup } from './cleanup'
 import { jobName, jobNames } from '../../jobAuthority'
 import { mkdirSync, mkdtempSync, rmdirSync } from 'node:fs'
@@ -18,7 +20,7 @@ import { WORK_OFF, workFoldersRoot } from '../scope'
 import type { WorkHomes } from './index'
 import { sameJob } from './rule'
 
-type Answer = { claim: Home; settings?: WorkspaceWorkSettings; links?: WorkspaceLink[] }
+type Answer = { claim: Home; settings?: WorkspaceWorkSettings; links?: WorkspaceLink[]; rules?: string[] }
 const denied = 'Only your own computers can run this job.'
 const wrong = 'This job belongs to another LifeOS account or sector.'
 const unavailable = (name: string) => new Error(`Cannot reach this job on ${name}. Check that Work is on there and try again.`)
@@ -35,7 +37,7 @@ export function mountStandIns(ctx: WorkCtx, deps: WorkDeps, homes: WorkHomes): v
   jobNames(ctx.db, id => service.name(id))
   jobNames(deps.store, id => service.name(id))
   services.set(ctx, service)
-  deps.registry.checkStandIn = row => service.checkLocal(row)
+  deps.registry.checkStandIn = row => service.checkStart(row)
   deps.crossHostThreads?.serveStandIns((job, from) => service.ensure(job, from),
     (job, from, code, grant) => service.linkedJob(job, from, code, grant))
   deps.crossHostAgents?.setStandInJob(session => {
@@ -56,10 +58,20 @@ export class StandIns {
 
   readonly cleanup: StandInCleanup
   constructor(private ctx: WorkCtx, private deps: WorkDeps, private homes: WorkHomes) {
-    this.cleanup = new StandInCleanup(deps, job => this.locate(job), async () => { await lifeosHostOf(ctx)?.reconcile() })
+    this.cleanup = new StandInCleanup(deps, job => this.locate(job),
+      async () => { await lifeosHostOf(ctx)?.reconcile() },
+      id => outboxHostOf(ctx)?.outbox.hasOpenIn(id) ?? true)
   }
 
   private async locate(job: Job): Promise<Home | null> {
+    const row = this.row(job.sector)
+    const location = await this.locationOnBox(job)
+    // Remember only a refusal. No settings, links or rules survive the call.
+    if (row?.home) this.cleanup.markChanged(row, row.home !== location?.home)
+    return location
+  }
+
+  private async locationOnBox(job: Job): Promise<Home | null> {
     if (!this.route.ownHost?.()) throw new Error(denied)
     if (this.route.box) return this.homes.location(job)
     const link = this.route.link?.()
@@ -75,7 +87,7 @@ export class StandIns {
       throw new Error('Only your own window on this computer can remove a stand-in.')
     const row = this.deps.registry.listWorkspaces().find(w => w.id === id && w.home && w.kind === 'work')
     if (!row) throw new Error('This job is not a stand-in.')
-    await this.cleanup.retire(row)
+    if (!await this.cleanup.retire(row)) throw new Error('This job still has threads or open outbox items here.')
   }
 
   private get route() { return this.deps.homeRoute! }
@@ -99,6 +111,16 @@ export class StandIns {
     return { sector, sectorOwner: ownerTag(account) }
   }
 
+  async checkStart(row: WorkspaceMeta): Promise<void> {
+    const job = this.checkLocal(row)
+    if (this.route.box || this.route.link?.()?.connected) await this.locate(job)
+    const current = this.row(job.sector)
+    if (!current || current.id !== row.id || current.home !== row.home || this.cleanup.changed(row))
+      throw new Error('The home of this job changed. Start it on its current home.')
+    if (!sameJob(this.checkLocal(current), job)) throw new Error(wrong)
+    this.cleanup.touch(current)
+  }
+
   /** Called only on the direct box link, including a reverse call to a desktop home. */
   readHere(from: string, raw: unknown): Omit<Answer, 'claim'> {
     if (this.route.box ? from !== this.ctx.host : this.route.link?.()?.id !== from) throw new Error(denied)
@@ -106,6 +128,7 @@ export class StandIns {
     const row = this.row(job.sector)
     if (!this.ctx.enabled() || !this.route.ownHost?.() || !row || row.home || read === 'claim' || read === 'locate') throw new Error(denied)
     if (!builtInSector(job.sector) && this.ctx.lifeos.sectorGrant?.(row.id, job.sector) !== job.sectorOwner) throw new Error(wrong)
+    if (read === 'rules') return { rules: activeRules(this.ctx.db, row.id) }
     if (read === 'settings') return { settings: this.ctx.settings.workspace(row.id) }
     return { links: allLinks(this.ctx.db).filter(l => l.workHost === this.ctx.host && l.workWorkspaceId === row.id &&
       l.workSector === job.sector && (builtInSector(job.sector) || l.sectorOwner === job.sectorOwner)) }
@@ -145,7 +168,7 @@ export class StandIns {
     return answer
   }
 
-  async read(row: WorkspaceMeta, read: 'settings' | 'links'): Promise<Answer> {
+  async read(row: WorkspaceMeta, read: 'settings' | 'links' | 'rules'): Promise<Answer> {
     const job = this.checkLocal(row)
     if (!row.home) throw new Error(wrong)
     try {
@@ -153,7 +176,7 @@ export class StandIns {
       const now = this.row(job.sector)
       if (answer.claim.home !== row.home || !now || now.id !== row.id || now.home !== row.home ||
         !sameJob(this.checkLocal(now), job) || !answer[read]) throw new Error(wrong)
-      this.cleanup.touch(now)
+      if (read !== 'rules') this.cleanup.touch(now)
       return answer
     } catch { throw unavailable(jobName(this.ctx.db, row.home)) }
   }
@@ -193,7 +216,8 @@ export class StandIns {
       const location = await this.locate(job).catch(() => undefined)
       check()
       verify?.()
-      if (location !== undefined && location?.home !== here.home) await this.cleanup.retire(here)
+      if (location !== undefined && location?.home !== here.home && !await this.cleanup.retire(here))
+        throw new Error('The home of this job changed. Existing threads and outbox items stay here.')
     }
     const { claim } = await this.ask({ job, read: 'claim' })
     check()

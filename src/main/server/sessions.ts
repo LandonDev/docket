@@ -4906,10 +4906,6 @@ export class SessionRegistry {
       enabled: workEnabled(this.store)
     })
     const stamp = stamped?.scope === 'work' ? stamped : null
-    if (stamp?.workspace?.home) {
-      if (!this.checkStandIn) throw new WorkRefused('Work could not check this job.')
-      this.checkStandIn(stamp.workspace)
-    }
     // A marked thread's own start in a code workspace, for a job of another host: this host's rows are a copy that can
     // lag his unlink, so the link is confirmed with the job's host first, and refused when it cannot be (Sol R3-S2).
     if (stamped?.scope === 'code' && stamped.linkFrom?.by === 'thread' && !params.parentId && stamped.linkFrom.host !== hostOf(this.scopeFacts())) {
@@ -5038,6 +5034,10 @@ export class SessionRegistry {
       ...(linkFrom ? { linkFrom } : {}),
       createdAt: now,
       updatedAt: now
+    }
+    if (stamp?.workspace?.home) {
+      if (!this.checkStandIn) throw new WorkRefused('Work could not check this job.')
+      await this.checkStandIn(stamp.workspace)
     }
     // A far Work start is its host's to place in a batch, unless the master is here: then this host's rule decides,
     // before the first send (a Work thread joins only its own job's batch, work/scope.ts batchMayHold).
@@ -5842,6 +5842,14 @@ export class SessionRegistry {
         ...((steerId ?? receiptId) ? { steerId: steerId ?? receiptId } : {}),
         ...(carried.length ? { reports: carried } : {})
       })
+      // The home's rules belong only in this delivery. Neither the stored
+      // preamble nor the watchdog's retry keeps them. A retry asks again.
+      let prompt = out
+      if (meta.scope === 'work' && !command && this.jobGuidance) {
+        prompt = await this.jobGuidance.prepare(sessionId, out, first)
+        if (this.closed) return 'failed'
+        if (retryStill && !retryStill()) return stoodDown()
+      }
       const deliver = (h: DriverHandle): Promise<void> => {
         // The driver has the owed brief from here: nothing is owed at a boot.
         if (owedRecord) this.dropKeptOwed(sessionId, text)
@@ -5852,7 +5860,7 @@ export class SessionRegistry {
         }
         flight.record = silenceRecord()
         this.inFlightOf(sessionId).add(flight)
-        return h.send(out, sendAttachments, { ...steer, retry: flight.record })
+        return h.send(prompt, sendAttachments, { ...steer, retry: flight.record })
       }
       // Kept before the harness has it: a Stop while the send is in flight finds it.
       if (steerId && !this.steerWords.has(steerId))
@@ -7789,8 +7797,9 @@ export class SessionRegistry {
 
   /** The Work mount checks a stand-in against this host and the job’s home. */
   withJobLinks?: <T>(row: WorkspaceMeta, run: () => T | Promise<T>) => Promise<T>
+  jobGuidance?: Pick<import('./work/home/guidance').StandInGuidance, 'prepare' | 'changed'>
   withJobSettings?: <T>(row: WorkspaceMeta, run: () => T | Promise<T>) => Promise<T>
-  checkStandIn?: (row: WorkspaceMeta) => void
+  checkStandIn?: (row: WorkspaceMeta) => Promise<void>
 
   /**
    * Work's say on a move (work/peer.ts sets it). A Work thread keeps its

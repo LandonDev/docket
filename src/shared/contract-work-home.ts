@@ -9,7 +9,7 @@ const sectors = [
 ] as const
 const job: z.ZodType<Job> = z.union(sectors)
 const target = { home: z.string().min(1).max(200) }
-export const StandInRequest = z.object({ job, read: z.enum(['claim', 'settings', 'links', 'locate']) }).strict()
+export const StandInRequest = z.object({ job, read: z.enum(['claim', 'settings', 'links', 'locate', 'rules']) }).strict()
 export type StandInRequest = z.infer<typeof StandInRequest>
 export const HomeRequests = [
   request('work.standIn.ensure', StandInRequest),

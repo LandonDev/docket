@@ -27,6 +27,7 @@ import {
   recipePickProblem,
   orchSpawnAgent,
   placeStart,
+  needsJobPlacement,
   setCrossHostAgents,
   setOrchestrationRegistry,
   setPeerCatalogs,
@@ -1050,6 +1051,15 @@ it("names each harness's own subagent tool as it truly stands: Claude's disabled
   for (const provider of ['codex', 'muse', 'cursor'] as const) {
     expect(builtInSubagents(provider)).not.toMatch(/disabled|Task or Agent|invoke_subagent/)
   }
+})
+
+it('a job start or spawn consults placement only for a stand-in, needs or an explicit any', () => {
+  expect(needsJobPlacement(undefined, {})).toBe(false)
+  expect(needsJobPlacement(null, { needs: [] })).toBe(false)
+  expect(needsJobPlacement('env_home', {})).toBe(true)
+  expect(needsJobPlacement(null, { needs: ['work'] })).toBe(true)
+  expect(needsJobPlacement(undefined, { environmentId: 'any' })).toBe(true)
+  expect(needsJobPlacement('env_home', { environmentId: 'env_other' })).toBe(false)
 })
 
 it('placeStart: `any` that picks this host starts here, saying why; a far pick is its id (G6)', () => {

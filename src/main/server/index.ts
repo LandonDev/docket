@@ -323,6 +323,7 @@ import {
   orchListHosts,
   orchSendToAgent,
   orchSpawnAgent,
+  needsJobPlacement,
   orchWaitForAgent,
   recipePickProblem,
   setCrossHostAgents,
@@ -1138,6 +1139,7 @@ export async function startServer(
         mastersWatchRef?.onPeerPush(from, push)
         relayRosterRef?.onPush(from, push)
         if (given?.onPeerPush(from, push)) return
+        if (push.push === 'work.rules') registry.jobGuidance?.changed(from)
         // A full key's computer is offered a device key in its place (devices/rekeyHere.ts).
         if (rekeyHereRef?.onPeerPush(from, push)) return
         // The giver hears its computers' news from the box: a setup link's claim, an ack (the first manifest after Allow).
@@ -6944,7 +6946,7 @@ export async function startServer(
             const job = caller.scope === 'work' && workHomeOfSession(scopeFactsOf(registry), caller)
             const args = req.params
             const place = job && typeof job !== 'string' && job.sector && !args.workspaceId && !args.projectId &&
-              !args.master && !args.after && !args.planPath && !args.seedThreadIds?.length && (!args.environmentId || args.environmentId === 'any')
+              !args.master && !args.after && !args.planPath && !args.seedThreadIds?.length && needsJobPlacement(job.home, args)
             const start = async () => appStartThread(registry, caller, place
               ? { ...args, environmentId: await crossHostAgents.placeJob(job.home, args.needs), needs: undefined } : args)
             const result = job && typeof job !== 'string' && job.home && req.params.workspaceId && registry.withJobLinks

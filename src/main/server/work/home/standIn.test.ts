@@ -1,3 +1,8 @@
+import type { DriverCtx, DriverHandle } from '../../drivers/types'
+import { rules } from '../rules'
+import { addRule, editRule, listRules } from '../rules/store'
+import { outbox } from '../outbox'
+import { outboxHostOf } from '../outbox/ctx'
 import { z } from 'zod'
 import { UNUSED_MS } from './cleanup'
 import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
@@ -22,6 +27,26 @@ import { mountStandInCalls } from './calls'
 import type { HomeRoute } from './index'
 import { standIns } from './standIn'
 
+const sent = vi.fn()
+const whisper = vi.fn(async (_text: string) => true)
+vi.mock('../../drivers', () => {
+  const driver = (id: string) => ({
+    id,
+    start: async (ctx: DriverCtx): Promise<DriverHandle> => ({
+      confirmsSteers: true,
+      async send(text, _attachments, opts) {
+        sent(text, opts?.retry)
+        ctx.emit({ type: 'status', status: 'running' })
+      },
+      whisper,
+      interrupt: () => {},
+      alive: () => true,
+      dispose: async () => {}
+    })
+  })
+  return { BUILT_IN_DRIVERS: { claude: driver('claude'), codex: driver('codex') } }
+})
+
 const job = { sector: 'purdue' }
 const by: Principal = { kind: 'remote', audience: 'client', name: 'Peer', caps: ['admin'], keyId: 'owned' }
 let root: string
@@ -33,7 +58,7 @@ function host(environmentId: string, route: HomeRoute) {
   store.setSetting('workspace.root', join(root, environmentId))
   const registry = new SessionRegistry(store)
   const deps: WorkDeps = { db, store, registry, environmentId, dataDir: root, homeRoute: route, log: () => {} }
-  const work = mountStandInCalls(startWork(deps, [links, {
+  const work = mountStandInCalls(startWork(deps, [links, outbox, rules, {
     id: 'files', ensure() {}, tools: () => ['files_list', 'office_open'].map(name => ({
       name, description: 'Check local access', input: z.object({}), readOnly: true,
       async run(_, ctx) {
@@ -60,6 +85,8 @@ beforeEach(async () => {
   peer = host('peer', { box: false, link: () => link, ownHost: () => true, name: () => 'Home' })
   await box.work.createWorkspace({ ...job, name: 'Purdue' }, { kind: 'local', caps: ['admin'] })
   ask.mockClear()
+  sent.mockClear()
+  whisper.mockClear()
 })
 afterEach(async () => {
   for (const h of [peer, box]) {
@@ -251,16 +278,33 @@ it('keeps a stand-in while the box is unavailable, retires it on release and pre
   expect(readFileSync(join(dirname(row.path), 'Recovered', basename(row.path) + '-' + row.id, 'draft'), 'utf8')).toBe('mine')
 })
 
-it('replaces a stand-in on a changed claim without erasing history', async () => {
+it('keeps a live thread and its draft after a home change and refuses new starts', async () => {
   const row = await peer.service.ensure(job, 'box')
   const thread = await peer.registry.create({ threadType: 'chat', workspaceId: row.id }, { eager: false })
   box.db.prepare('UPDATE work_job_homes SET home=?, name=? WHERE sector=?').run('desktop', 'Desk', job.sector)
   box.route.holds = async () => true
+  const { store } = outboxHostOf(peer.work.ctx)!
+  const held = store.insert({ workspaceId: row.id, sessionId: thread.id, sector: job.sector, kind: 'addon.call',
+    summary: 'Draft', origin: 'test', why: 'rule', verb: 'Send', payload: {}, pressOnly: true })
+  const removed = vi.fn()
+  peer.registry.onWorkspaceDeleted(removed)
+  await peer.service.cleanup.sweep()
+  await expect(peer.service.ensure(job, 'box')).rejects.toThrow('home of this job changed')
+  await expect(peer.registry.create({ threadType: 'chat', workspaceId: row.id }, { eager: false })).rejects.toThrow('home of this job changed')
+  await expect(peer.service.remove(row.id, LOCAL_PRINCIPAL)).rejects.toThrow('open outbox')
+  expect(removed).not.toHaveBeenCalled()
+  expect(store.get(held.id)).toMatchObject({ state: 'held', workspaceId: row.id })
+  expect(peer.registry.get(thread.id)?.workspaceId).toBe(row.id)
+  expect(existsSync(row.path)).toBe(true)
+  store.discard(held.id, 'owner')
+  await peer.service.cleanup.sweep()
+  expect(removed).not.toHaveBeenCalled()
+  await peer.registry.delete(thread.id)
   const next = await peer.service.ensure(job, 'box')
   expect(next.home).toBe('desktop')
   expect(next.id).not.toBe(row.id)
+  expect(removed).toHaveBeenCalledOnce()
   expect(existsSync(row.path)).toBe(false)
-  expect(peer.db.prepare('SELECT id FROM sessions WHERE id=?').get(thread.id)).toBeTruthy()
 })
 
 it('expires an unused stand-in only after thirty days without a thread', async () => {
@@ -327,4 +371,95 @@ it('requires the exact task grant and confirms each incoming linked read at the 
   await expect(read('other')).rejects.toThrow('not linked')
   expect(run).toHaveBeenCalledTimes(1)
   expect(allLinks(peer.db)).toEqual([])
+})
+
+it.each(['held', 'scheduled', 'failed', 'sending', 'live', 'stale'])('keeps a threadless row while its %s outbox item is open', async state => {
+  const row = await peer.service.ensure(job, 'box')
+  const { store } = outboxHostOf(peer.work.ctx)!
+  const held = store.insert({ workspaceId: row.id, sessionId: null, sector: job.sector, kind: 'mail.send',
+    summary: 'Draft', origin: 'test', why: 'lifeos', verb: 'Send', payload: {}, runKey: 'lifeos:outbox:pending' })
+  peer.db.prepare('UPDATE work_held_acts SET state=? WHERE id=?').run(state, held.id)
+  box.db.prepare('DELETE FROM work_job_homes WHERE sector=?').run(job.sector)
+  await peer.service.cleanup.sweep()
+  await peer.service.cleanup.sweep(Date.now() + UNUSED_MS + 1)
+  await expect(peer.service.ensure(job, 'box')).rejects.toThrow('home of this job changed')
+  await expect(peer.service.remove(row.id, LOCAL_PRINCIPAL)).rejects.toThrow('open outbox')
+  expect(peer.registry.listWorkspaces()[0]?.id).toBe(row.id)
+  expect(store.get(held.id)?.state).toBe(state)
+  expect(existsSync(row.path)).toBe(true)
+})
+
+it('allows an existing row offline until the box reports a home change', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  const link = peer.route.link
+  peer.route.link = () => null
+  const start = () => peer.registry.create({ threadType: 'chat', workspaceId: row.id }, { eager: false })
+  await expect(start()).resolves.toMatchObject({ workspaceId: row.id })
+  peer.route.link = link
+  box.db.prepare('DELETE FROM work_job_homes WHERE sector=?').run(job.sector)
+  await peer.service.cleanup.sweep()
+  peer.route.link = () => null
+  await expect(start()).rejects.toThrow('home of this job changed')
+})
+
+it('delivers only the home’s active rules to the provider, never storing them in the stand-in or its retry', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  const home = box.registry.listWorkspaces()[0]!
+  const one = addRule(box.db, home.id, 'Use short greetings.')
+  const two = addRule(box.db, home.id, 'Never use this disabled line.')
+  editRule(box.db, two.id, { on: false })
+  const thread = await peer.registry.startWith({ threadType: 'chat', provider: 'codex', workspaceId: row.id }, 'Draft a reply.')
+  const [prompt, retry] = sent.mock.calls[0]!
+  expect(prompt).toContain('Use short greetings.')
+  expect(prompt.indexOf('Use short greetings.')).toBeLessThan(prompt.indexOf('## The task'))
+  expect(prompt).not.toContain('disabled line')
+  expect(JSON.stringify(retry)).not.toContain('short greetings')
+  expect(JSON.stringify(peer.registry.eventsAfter(thread.id, 0))).not.toContain('short greetings')
+  expect(listRules(peer.db, row.id)).toEqual([])
+  editRule(box.db, one.id, { text: 'Start with the date.' })
+  peer.registry.jobGuidance!.changed('unknown')
+  expect(whisper).not.toHaveBeenCalled()
+  peer.registry.jobGuidance!.changed('box')
+  await vi.waitFor(() => expect(whisper.mock.calls[0]?.[0]).toContain('Start with the date.'))
+  editRule(box.db, one.id, { on: false })
+  peer.registry.jobGuidance!.changed('box')
+  await vi.waitFor(() => expect(whisper.mock.calls[1]?.[0]).toContain('no active house rules'))
+  expect(listRules(peer.db, row.id)).toEqual([])
+  expect(JSON.stringify(peer.registry.eventsAfter(thread.id, 0))).not.toContain('Start with the date.')
+})
+
+it('starts with a named notice when rules are unavailable and reads them afresh on the next turn', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  addRule(box.db, box.registry.listWorkspaces()[0]!.id, 'Include the deadline.')
+  box.work.settings.set({ enabled: false })
+  const thread = await peer.registry.startWith({ threadType: 'chat', provider: 'codex', workspaceId: row.id }, 'Prepare a note.')
+  expect(sent.mock.calls[0]?.[0]).toContain('Could not read the house rules on Home.')
+  expect(sent.mock.calls[0]?.[0]).not.toContain('Include the deadline.')
+  peer.registry.append(thread.id, { type: 'status', status: 'idle' })
+  box.work.settings.set({ enabled: true })
+  await peer.registry.send(thread.id, 'Try again.')
+  expect(sent.mock.calls[1]?.[0]).toContain('Include the deadline.')
+  expect(sent.mock.calls[1]?.[0]).not.toContain('Could not read')
+})
+
+it('checks active turns even without a desktop push and stops checking after they settle', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  const thread = await peer.registry.create({ threadType: 'chat', workspaceId: row.id }, { eager: false })
+  const live = vi.spyOn(peer.registry, 'whisperLive').mockResolvedValue(true)
+  peer.store.updateSession(thread.id, { status: 'running' })
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    await peer.registry.jobGuidance!.prepare(thread.id, 'Read the plan.', false)
+    addRule(box.db, box.registry.listWorkspaces()[0]!.id, 'Keep headings short.')
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(live).toHaveBeenCalledWith(thread.id, expect.stringContaining('Keep headings short.'), true)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(live).toHaveBeenCalledOnce()
+    peer.store.updateSession(thread.id, { status: 'idle' })
+    ask.mockClear()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(ask).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
 })

@@ -417,8 +417,9 @@ A linked code reader asking a stand-in for a Work tool also needs the
 home’s answer. An unlink stops these reads and new starts even if a code
 copy lags.
 
-Only a thread inside the Work fence can start a Work thread on another
-computer. A marked code thread also needs a live link to that job.
+A code thread can start a Work thread on another computer when the job’s
+home confirms its link. This applies to ordinary and marked code threads.
+A start without a link requires the Work fence.
 
 For example, his Work master can run on the box with a copy of baseheroui
 there and one on the Mac.

@@ -963,8 +963,8 @@ If the home cannot take the thread, it passes the `work` need and any other need
 to `pickHost`. It considers the local computer, the box and reachable giver or
 `own` peers. The destination checks Work, LifeOS and the [job](work.md#running-a-job-elsewhere)
 before it starts a thread. A move asks the destination to prepare the same job.
-An unnamed spawn with no extra needs stays local on the job’s home or an
-independent copy. It need not wait for the box or a LifeOS status update.
+An unnamed start or spawn with no extra needs stays local on the job’s home
+or an independent copy. It need not wait for the box or a LifeOS status update.
 
 1. Only his own computers whose link is up: the giver, `own`, an old full key (`ownComputer`). Never a given or
    managed computer, or one whose kind the box cannot tell, and the asker only for `any`. The Windows VM is never a

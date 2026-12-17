@@ -144,6 +144,11 @@ export function hostCatalogView(sessionId: string, environmentId: string | undef
   }
 }
 
+// At home, an unnamed start without needs need not wait for box or LifeOS facts.
+export function needsJobPlacement(home: string | null | undefined, args: { environmentId?: string; needs?: readonly string[] }): boolean {
+  return args.environmentId === ANY_HOST_ALIAS || (!args.environmentId && (!!home || !!args.needs?.length))
+}
+
 /**
  * Where a start with `mac`, `any` or `needs` goes (crossHostAgents.ts `place`),
  * fixed once to a host id so every later step reads the same answer, and why
@@ -1206,8 +1211,7 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
   const parentNow = registry.get(parent.id) ?? parent
   // `mac` and `needs` are placed once, here: the catalog check and the start read the host it picked.
   const job = sessionScopeOf(parentNow) === 'work' && workHomeOfSession(scopeFactsOf(registry), parentNow)
-  if (job && typeof job !== 'string' && job.sector && crossHost?.placeJob &&
-      (asked.environmentId === ANY_HOST_ALIAS || (!asked.environmentId && (job.home || asked.needs?.length)))) {
+  if (job && typeof job !== 'string' && job.sector && crossHost?.placeJob && needsJobPlacement(job.home, asked)) {
     try { asked = { ...asked, environmentId: await crossHost.placeJob(job.home, asked.needs), needs: undefined } }
     catch (err) { return `refused: ${err instanceof Error ? err.message : String(err)}` }
   }

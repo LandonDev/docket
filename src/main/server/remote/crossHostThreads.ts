@@ -1534,10 +1534,10 @@ export class CrossHostThreads {
    * that does not reach this line never started anything.
    */
   private async startWork(caller: CrossHostCaller, args: ThreadStartArgs, work: Extract<ThreadWork, { kind: 'start' }>, id: string | undefined, from: string): Promise<ThreadStartResult> {
-    if (!caller.fenced) throw new Error('refused: only a fenced thread can start a Work thread on another computer.')
     if (!workEnabled(this.deps.store)) throw new Error(WORK_OFF)
     // A code thread of another host starts a Work thread here only in a job its workspace is linked to (docs/agents/workspace-links.md).
     const across = args.link?.kind === 'work' ? args.link : null
+    if (!across && !caller.fenced) throw new Error('refused: only a fenced thread can start a Work thread on another computer.')
     const job = across ? (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === across.jobId && workspaceKindOf(w) === 'work') : null
     if (across && (across.from.host !== caller.environmentId || (caller.workspace && caller.workspace.id !== across.from.workspaceId)))
       throw new Error('refused: the call names another workspace')

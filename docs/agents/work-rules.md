@@ -106,6 +106,17 @@ Chat and a code thread get neither. The module reads the database it was
 handed in `ensure`, so the part needs no running context; the mail pillar's
 line follows it.
 
+On a [stand-in](work.md#running-a-job-elsewhere), `home/guidance.ts` asks
+the job’s home for the active rules in order before each message. It adds
+them to the provider’s input and keeps them out of the saved preamble and
+retry queue. If the home cannot answer, the message names it and tells the
+thread to continue without house rules.
+
+During a turn, a rule change on the box prompts a fresh read. A check every
+15 seconds covers desktop homes and missed notices. The stand-in keeps
+only a digest in memory and sends changes to the running thread. A sleeping
+thread reads the rules when it next runs.
+
 ## Voice
 
 The `voice_examples` tool dates sent mail in `hisZone(ctx)`.

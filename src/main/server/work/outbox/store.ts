@@ -864,6 +864,11 @@ export class HeldStore {
     return { interrupted, missed }
   }
 
+  /** Include scheduled sends and rows without a card while they can still change. */
+  hasWaitingIn(workspaceId: string): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM ${HELD_TABLE} WHERE workspace_id = ? AND ${WAITING_SQL} LIMIT 1`).get(workspaceId)
+  }
+
   /** A deleted workspace's waiting rows can no longer go: its add-ons and its key went with it. The rows stay, as the log. */
   closeWorkspace(workspaceId: string, why: string): number {
     const at = this.now()

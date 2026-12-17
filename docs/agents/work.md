@@ -846,12 +846,13 @@ If the job has no row here, the destination makes a Work row with
 under Work. It never pairs the row by folder, name or link. An existing
 independent copy keeps its own settings, links and files.
 
-A registered owner peer can ask the box for the location, claim, settings or links
-of one sector over `work.standIn.ensure`. The box checks the claim afresh.
+A registered owner peer can ask the box for one sector’s location, claim,
+settings, links or active house rules over `work.standIn.ensure`. The box
+checks the claim afresh.
 For a desktop home it asks that computer over `work.standIn.read` on its
 registered link. Only the box can ask a desktop. The home reads its own
-settings or links for the job. A stand-in keeps the answer for one call.
-It cannot edit these settings or links. Mac actions check again before
+settings, links or [rules](work-rules.md#the-preamble) for the job. A
+stand-in uses the answer for one call and cannot change it. Mac actions check again before
 dispatch. Each computer keeps its own LifeOS credentials.
 
 If a home cannot answer, the box can still confirm the recorded claim and
@@ -866,13 +867,17 @@ No switch, grant or earned offer can release them. Only the local LifeOS
 key service can install the stand-in’s LifeOS add-on.
 
 `work/home/cleanup.ts` checks the box’s map at startup and hourly. A
-released or changed home retires the old row. A start also checks for a
-move before it tries the new home. A failed lookup leaves the row alone.
-With no threads left, 30 days of disuse also retire it. The owner’s local
-window can call `work.standIn.remove` with the workspace ID. No thread or
-remote key can call it.
+released or changed home stops new starts there. Existing threads and
+outbox items stay in place. A start also checks the map. If the box
+disconnects, an existing stand-in can still start a thread unless the
+box has reported a change.
 
-Retirement keeps thread history and asks LifeOS to revoke the key. If
+Docket retires a stand-in after a home change or 30 days of disuse.
+The owner’s local window can also call `work.standIn.remove` with the
+workspace ID. No thread or remote key can call it. All three paths wait
+until no thread or open outbox item remains, including scheduled sends.
+
+Retirement asks LifeOS to revoke the key. If
 LifeOS is offline, the key service retries when it reconnects. Docket
 removes an empty scratch folder or moves files into `Work/Recovered`.
 It leaves a folder alone if its path or disk identity changed.

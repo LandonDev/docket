@@ -1,3 +1,4 @@
+import { StandInGuidance } from './guidance'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { z } from 'zod'
 import type { WorkspaceMeta } from '@shared/domain'
@@ -15,6 +16,8 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   const registry = deps.registry
   const rowOf = (id?: string | null) => id ? registry.listWorkspaces().find(w => w.id === id && w.kind === 'work' && w.home) : undefined
   const forThread = (id: string) => rowOf(work.ctx.scopeOf(id)?.workspaceId)
+  const guidance = new StandInGuidance(deps, service, forThread)
+  registry.jobGuidance = guidance
   const settings = async <T>(row: WorkspaceMeta, run: () => T) =>
     withSettings(row.id, (await service.read(row, 'settings')).settings!, run)
 
@@ -79,6 +82,8 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
     })
   }
   return { ...work, close() {
+    guidance.close()
+    if (registry.jobGuidance === guidance) registry.jobGuidance = undefined
     service.cleanup.close()
     work.close()
   }, async handle(req, by, socket) {
