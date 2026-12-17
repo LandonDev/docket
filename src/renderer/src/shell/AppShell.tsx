@@ -18,6 +18,7 @@ import {
   type DraftPlace,
   type DraftRetype,
 } from "../lib/projectDrafts";
+import { holdFirstSend } from "../lib/firstSend";
 import { draftKeyForSource, type DraftSource } from "../lib/sourceDraft";
 import { invoke, listen, getCurrentWindow, isWebMode, listenForReveal, message, tray } from "../lib/native";
 import { openFromTray } from "../lib/trayOpen";
@@ -2824,8 +2825,9 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
         const { alsoTo } = options;
         void talkChunk.load().then((talk) => talk.alsoSendTold(alsoTo, text), () => undefined);
       }
+      const first = sessionStore.isDraft(sessionId) && !sessionStore.isProvisional(sessionId);
       const draftKey = projectDrafts.keyOfDraft(sessionId);
-      if (draftKey) projectDrafts.clear(draftKey);
+      if (draftKey && !first) projectDrafts.clear(draftKey);
       const workCwd = sessionWorkCwd(current);
       const harnessText = composeNoteMessage(noteCard, text);
 
@@ -2971,6 +2973,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
 
       if (!live) return;
 
+      const finishDraft = first ? holdFirstSend(current, draftKey, text, attachments) : undefined;
       void (async () => {
         // A split-pane handoff brings its brief along; a harness switch is
         // the server's own transcript handoff — the send carries the new
@@ -3010,8 +3013,10 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
           }
         } catch (error: unknown) {
           if (turnGen.current.get(sessionId) !== gen) return;
-          noteSystem(sessionId, notSentWords(error, registry.environment(current.environmentId)?.name));
+          const reason = notSentWords(error, registry.environment(current.environmentId)?.name);
+          if (!finishDraft?.(reason)) noteSystem(sessionId, reason);
         } finally {
+          finishDraft?.();
           if (turnGen.current.get(sessionId) !== gen) return;
           setSessions((prev) =>
             prev.map((s) => (s.id === sessionId ? stopStreaming(s) : s)),

@@ -37,3 +37,18 @@ export function giveComposerFiles(sessionId: string, files: Attachment[]): void 
   const draft = drafts.get(sessionId)
   drafts.set(sessionId, { segments: draft?.segments ?? [], attachments: [...(draft?.attachments ?? []), ...files] })
 }
+
+// A refusal belongs to the sending field, even after focus moves to another split.
+type Restore = (draft: ComposerDraft, reason: string) => void
+const restorers = new Map<string, Restore>()
+
+export function onRefusedDraft(id: string, restore: Restore): () => void {
+  restorers.set(id, restore)
+  return () => {
+    if (restorers.get(id) === restore) restorers.delete(id)
+  }
+}
+
+export function restoreRefusedDraft(id: string, draft: ComposerDraft, reason: string): void {
+  restorers.get(id)?.(draft, reason)
+}

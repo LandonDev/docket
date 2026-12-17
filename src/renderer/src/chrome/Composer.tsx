@@ -88,7 +88,7 @@ import {
   type ComposerInputHandle,
   type ComposerToken
 } from './ComposerInput'
-import { saveComposerDraft, takeComposerDraft, takeComposerFiles } from '../lib/composerDrafts'
+import { onRefusedDraft, saveComposerDraft, takeComposerDraft, takeComposerFiles } from '../lib/composerDrafts'
 import { projectDrafts, type DraftPlace } from '../lib/projectDrafts'
 import { commandMenuChunk, draftTypeChunk, lightboxChunk, talkChunk, workCanvasChunk, workComposerChunk } from '../surfaces/chunks'
 import { preloadWhenIdle } from '../lib/lazyChunk'
@@ -725,7 +725,20 @@ export function Composer({
     } else if (initialDraft) {
       el.restore([{ text: initialDraft }])
     }
+    const stop = sessionId && onRefusedDraft(sessionId, (refused, reason) => {
+      const later = el.snapshot()
+      if (segmentsText(refused.segments)) {
+        el.restore(later.length ? [...refused.segments, { text: '\n\n' }, ...later] : refused.segments)
+      }
+      if (refused.attachments.length) {
+        const files = mergeAttachments(refused.attachments, attachmentsRef.current)
+        setAttachments(files)
+        syncHasValue(el.value(), files)
+      }
+      setAttachNote(reason)
+    })
     return () => {
+      if (stop) stop()
       // Attachments in a saved draft keep their preview URLs for the next
       // mount; anything else goes.
       if (draftSaveRef.current) clearTimeout(draftSaveRef.current)
@@ -943,9 +956,11 @@ export function Composer({
     // The chips go as lines of the message; a draft's first one also rides its create (commands.ts ensureCreated).
     const also = isMaster ? alsoTo : []
     const extra = also.length > 0 ? { alsoTo: also } : undefined
+    if (draft && isDraft) saveProjectDraft()
     const taken = onSubmit((sessionId && chipPort.get()?.send(sessionId, draft, text, pressed?.chips)) || text, files, intent === 'pause' ? 'send' : intent, extra)
     // Nothing took it: his words stay in the field, with the reason the caller gave, else "Not sent" alone.
     if (taken === false || typeof taken === 'string') {
+      if (sessionId && draft && isDraft) chipPort.get()?.settleSend?.(sessionId, false)
       setAttachNote(refusalWords(taken))
       return
     }

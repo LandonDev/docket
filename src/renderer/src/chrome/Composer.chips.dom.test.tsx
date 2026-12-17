@@ -60,6 +60,13 @@ describe("the composer's chip row", () => {
     await waitFor(() => expect(row(view)!.querySelectorAll("[data-chip]")).toHaveLength(1), LOADED);
   });
 
+  it("returns a first chip when the shell refuses the press immediately", () => {
+    mount({ onSubmit: () => "this chat is closed" });
+    act(() => addContextChip("draft-c", task));
+    fireEvent.click(send());
+    expect(contextChipsOf("draft-c")).toEqual([task]);
+  });
+
   it("sends a chip by itself: Send is live with nothing typed, and the message is the chip's line", async () => {
     const onSubmit = vi.fn();
     const view = mount({ onSubmit });

@@ -19,6 +19,7 @@ import { sessionStore } from "../../lib/tcserver/store";
 const NONE: readonly ContextChip[] = [];
 /** A composer holds a few things a message is about, not a list. */
 export const CHIPS_MAX = 8;
+const submitted = new Map<string, { text: string; chips: readonly ContextChip[] }>();
 const chips = new Map<string, readonly ContextChip[]>();
 /** Chips a draft's first send carries that sit in no composer: a docked chat whose head already names its subject (work/dock). */
 const sendChips = new Map<string, readonly ContextChip[]>();
@@ -152,6 +153,7 @@ export function useContextChips(sessionId: string | undefined): readonly Context
 
 /** Test seam: forget everything (a module-level store). */
 export function resetContextChips(): void {
+  submitted.clear();
   chips.clear();
   abouts.clear();
   sendChips.clear();
@@ -162,7 +164,19 @@ chipPort.set({
   snapshot: (sessionId) => contextChipsOf(sessionId),
   send(sessionId, firstSend, text, pressed) {
     const sent = takeContextChips(sessionId, firstSend, pressed);
+    if (firstSend && sent.length && sessionStore.isDraft(sessionId)) submitted.set(sessionId, { text, chips: sent });
     return withContextChips(sent, text);
+  },
+  submittedText: id => submitted.get(id)?.text,
+  settleSend(id, created) {
+    const held = submitted.get(id);
+    if (!held) return;
+    submitted.delete(id);
+    if (!created) {
+      abouts.delete(id);
+      const later = contextChipsOf(id).filter(c => !held.chips.some(prev => same(prev, c)));
+      put(id, [...held.chips, ...later]);
+    }
   },
   about: createAbout,
 });

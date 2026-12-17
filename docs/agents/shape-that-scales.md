@@ -46,7 +46,10 @@ proof and the sizing rules; the pieces, by name:
   and Open archived (`SessionGone`); the new-chat screen is a project's one
   remembered draft (lib/projectDrafts.ts, keyed like the strip order, never
   a chip, opened by every New thread path through App's `openProjectDraft`;
-  its draft row's "Name this thread" field (chrome/DraftTitleField.tsx, 80
+  lib/firstSend.ts holds the draft until the host creates the thread. If
+  the host refuses, the sending pane gets its words, chips, files and picks
+  back. Later input stays after them and focus stays where he put it.
+  Its draft row's "Name this thread" field (chrome/DraftTitleField.tsx, 80
   characters, kept on the record as `title`) is the thread's title from the
   first send, `session.create { title }`: a title that is no placeholder
   (src/shared/placeholderTitles.ts) is never sliced from the message nor

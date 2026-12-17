@@ -116,7 +116,7 @@ Read the file a task touches before changing that subject.
   [docs/agents/code-only-updates.md](docs/agents/code-only-updates.md)
 - **A new thread's access and model** — his New threads set on every start path, one rule a side:
   `newThreadPermission` (src/shared/defaults.ts), `newThreadAccess` and `withNewThreadModel`
-  (lib/session.ts); the guard lib/accessGuard.test.ts. Full access allows what Away allows
+  (lib/session.ts). lib/firstSend.ts keeps refused drafts. Guard: lib/accessGuard.test.ts. Full access allows what Away allows
   (`decideAsk`, shared/away.ts). [docs/agents/new-thread-access.md](docs/agents/new-thread-access.md)
 - **Workspace links** — only he links a job to code. A Work master's `linkedTask` keeps one batch child
   per operation. `linkFrom` fences it through landing. Mail stays held (work/links/, pillar 66).

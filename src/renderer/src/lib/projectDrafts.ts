@@ -15,7 +15,7 @@ import type { ProjectMeta, ThreadType } from "./tcserver/types";
  * project's copies share their link id, a loose chat its workspace's
  * `loose:` key). The record keeps the draft's session id, so the composer's
  * mount finds it and the first send keeps one id from draft to thread;
- * sending clears it.
+ * the host creating the thread clears it.
  *
  * Pasted bytes (an attachment with no `path`) never reach localStorage: they
  * live in memory by draft id and rejoin the record within the run.
