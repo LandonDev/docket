@@ -59,7 +59,7 @@ it('groups explicit copies, separates loose homes, and counts a linked thread ju
 })
 it('keeps saves by host and event, independent of the native unread rule', () => {
   const { counts } = select(data.items, initial, now)
-  expect(counts).toEqual({ All: 7, Running: 1, Unread: 2, Waiting: 1, 'Needs me': 1, Finished: 4, 'Review later': 1 })
+  expect(counts).toEqual({ All: 7, Running: 1, Unread: 2, Waiting: 1, 'Needs you': 1, Finished: 4, 'Review later': 1 })
   const { selected } = select(data.items, { ...initial, filter: 'Review later' }, now)
   expect(selected.map((i) => i.row)).toEqual([done])
   expect(selected[0].pins.map((p) => p.ref.seq)).toEqual([5, 2])

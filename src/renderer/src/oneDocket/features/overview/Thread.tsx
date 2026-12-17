@@ -16,7 +16,11 @@ export function Title({ item }: { item: Item }) {
   const { row, unread } = item
   return (
     <span className="ov-title">
-      {row.isMaster ? <Star aria-label="Master" className="size-4 shrink-0" /> : <TypeGlyph type={row.threadType} className="size-4" />}
+      {row.isMaster ? (
+        <Star aria-label="Master" className="size-4 shrink-0" />
+      ) : (
+        <TypeGlyph type={row.threadType} className="size-4" />
+      )}
       <span className={unread ? 'font-semibold' : 'font-medium'}>{row.title || 'Untitled thread'}</span>
       {unread && <span className="sr-only">Unread</span>}
       {item.pins.length > 0 && <Pin aria-label="Saved" className="size-3 shrink-0 text-muted-foreground" />}
@@ -50,25 +54,45 @@ export function Timing({ item, now }: { item: Item; now: number }) {
   const offline = !host || host.state === 'offline' || host.state === 'stale'
   const eta = liveForecast(item)
   const mark = attention(item)
-  const status = offline ? 'Offline' : row.stalled ? 'Stalled'
-    : row.phase === 'finishing' || row.forecast?.finishing ? 'Finishing' : null
+  const status = offline
+    ? 'Offline'
+    : row.stalled
+      ? 'Stalled'
+      : row.phase === 'finishing' || row.forecast?.finishing
+        ? 'Finishing'
+        : null
+  const noEstimate = !eta && !status && !mark && state === 'Running'
   const reason = row.status === 'error' ? row.latestStep || detail(item) : detail(item)
   return (
     <span className="ov-time">
-      {mark && <StatusMark state={mark} detail={reason !== state && reason !== STATUS_WORD[mark] && reason !== row.title ? reason : undefined} />}
+      {mark && (
+        <StatusMark
+          state={mark}
+          detail={reason !== state && reason !== STATUS_WORD[mark] && reason !== row.title ? reason : undefined}
+        />
+      )}
       {status && <span>{status}</span>}
-      {row.activeElapsed != null && <span className="ov-duration">{duration(row.activeElapsed)}</span>}
+      {row.activeElapsed != null && (
+        <span className="ov-duration">
+          {duration(row.activeElapsed)}
+          {noEstimate && ', no estimate'}
+        </span>
+      )}
       {eta && row.estimatedPercent != null && <strong className="text-foreground">{row.estimatedPercent}%</strong>}
       {eta ? (
         <span>
           <span className="sr-only">Estimated finish </span>~{dueClock(eta.at, now)}
         </span>
       ) : state === 'Finished' ? (
-        <Tip label={new Date(row.updatedAt).toLocaleDateString() + ' ' + clockTime(row.updatedAt)}><span>
-          {new Date(row.updatedAt).toDateString() === new Date(now).toDateString() ? clockTime(row.updatedAt) : day.format(row.updatedAt)}
-        </span></Tip>
+        <Tip label={new Date(row.updatedAt).toLocaleDateString() + ' ' + clockTime(row.updatedAt)}>
+          <span>
+            {new Date(row.updatedAt).toDateString() === new Date(now).toDateString()
+              ? clockTime(row.updatedAt)
+              : day.format(row.updatedAt)}
+          </span>
+        </Tip>
       ) : (
-        !status && !mark && state === 'Running' && <span>{row.activeElapsed != null ? ', no estimate' : 'No estimate'}</span>
+        noEstimate && row.activeElapsed == null && <span>No estimate</span>
       )}
     </span>
   )
@@ -130,18 +154,18 @@ export function Thread({
         onKeyDown={(event) => previewKeyDown(event, preview)}
       >
         {!grouped && (
-          <TruncateTip text={item.space.name}><span className="ov-space truncate">
-            {item.space.name}
-          </span></TruncateTip>
+          <TruncateTip text={item.space.name}>
+            <span className="ov-space truncate">{item.space.name}</span>
+          </TruncateTip>
         )}
         <Title item={item} />
         <span className="ov-model">
           <ModelMark meta={row} />
         </span>
         {!attention(item) && step !== title && step !== item.state && (
-          <TruncateTip text={step}><span className="ov-detail">
-            {step}
-          </span></TruncateTip>
+          <TruncateTip text={step}>
+            <span className="ov-detail">{step}</span>
+          </TruncateTip>
         )}
         {context && <span className="ov-context truncate">{context}</span>}
         {showHost && <Host item={item} />}

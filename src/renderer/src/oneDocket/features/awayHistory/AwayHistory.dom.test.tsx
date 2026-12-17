@@ -90,17 +90,21 @@ it("opens only by request, searches the reason, host and workspace, and routes t
 });
 
 it("distinguishes a failed read, no history and no matches, and retries without navigating", async () => {
-  const { openThread, trigger } = setup(
+  const { openThread } = setup(
     vi
       .fn()
       .mockRejectedValueOnce(Error("failed"))
       .mockResolvedValueOnce({ ...results, rows: [] })
       .mockResolvedValue(results),
   );
+  expect((await screen.findByText(/did not answer/)).classList.contains("text-destructive")).toBe(true);
   fireEvent.click(await screen.findByText("Retry"));
   await screen.findByText("No decisions recorded yet.");
   fireEvent.click(screen.getByLabelText("Back from Away history"));
-  fireEvent.click(trigger);
+  // Waking the tooltip can remount its trigger.
+  const reopened = screen.getByRole("button", { name: "Away history" });
+  expect(document.activeElement).toBe(reopened);
+  fireEvent.click(reopened);
   await screen.findByText("Renewals");
   const field = screen.getByLabelText("Search Away history");
   fireEvent.change(field, { target: { value: "missing" } });

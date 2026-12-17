@@ -26,14 +26,18 @@ export function ReturnBar({ sequence, back, open }: { sequence?: Sequence; back:
     window.addEventListener('pointerdown', stop, options)
     window.addEventListener('keydown', stop, options)
     window.addEventListener('blur', stop, { signal: guard.signal })
-    window.addEventListener('focusin', (event) => {
-      const field = event.target
-      if (!(field instanceof Element) || !field.closest('[data-composer-input]')) return stop()
-      queueMicrotask(() => {
-        if (!guard.signal.aborted && document.activeElement === field) back.focus({ preventScroll: true })
-        stop()
-      })
-    }, options)
+    window.addEventListener(
+      'focusin',
+      (event) => {
+        const field = event.target
+        if (!(field instanceof Element) || !field.closest('[data-composer-input]')) return stop()
+        queueMicrotask(() => {
+          if (!guard.signal.aborted && document.activeElement === field) back.focus({ preventScroll: true })
+          stop()
+        })
+      },
+      options
+    )
     return stop
   }, [])
   const item = sequence?.identities?.[sequence.index]
@@ -42,35 +46,78 @@ export function ReturnBar({ sequence, back, open }: { sequence?: Sequence; back:
   const more = !next && sequence && (sequence.ranks?.at(-1) ?? total) < total
   const title = item?.title || 'Untitled thread'
   return (
-    <div className="ov-return flex items-center gap-1 border-b border-border bg-sidebar px-3" role="group" aria-label="Overview results">
+    <div
+      className="ov-return flex items-center gap-1 border-b border-border bg-sidebar px-3"
+      role="group"
+      aria-label="Overview results"
+    >
       <Button ref={button} variant="ghost" size="sm" aria-label="Back to Overview" onClick={back}>
         <ChevronLeft />
-        <span>Back<span className="ov-back-long"> to Overview</span></span>
-      </Button>
-      {item && <>
-        {item.isMaster ? <Star aria-label="Master" className="size-4 shrink-0" /> : <TypeGlyph type={item.threadType} className="size-4 shrink-0" />}
-        <Tip side="bottom" label={[title, item.space, item.host, modelMarkName(item.provider,item.model)].filter(Boolean).join(', ')}>
-          <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-        </Tip>
-        <span className="ov-return-facts flex items-center gap-3 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1">
-            {item.glyph && item.workspaceId ? <WorkspaceGlyph {...workspaceLook(item.glyph)} projectKey={item.glyph} workspaceId={item.workspaceId} className="size-3.5" /> : <MessageMultiple className="size-3.5" />}
-            <span className="max-w-40 truncate">{item.space}</span>
-          </span>
-          {item.host && <span className="flex items-center gap-1"><HostGlyph bare environmentId={item.environmentId} /><span className="max-w-40 truncate">{item.host}</span></span>}
-          <ModelMark meta={item} />
+        <span>
+          Back<span className="ov-back-long"> to Overview</span>
         </span>
-      </>}
+      </Button>
+      {item && (
+        <>
+          {item.isMaster ? (
+            <Star aria-label="Master" className="size-4 shrink-0" />
+          ) : (
+            <TypeGlyph type={item.threadType} className="size-4 shrink-0" />
+          )}
+          <Tip
+            side="bottom"
+            label={[title, item.space, item.host, modelMarkName(item.provider, item.model)].filter(Boolean).join(', ')}
+          >
+            <span className="ov-return-title min-w-0 flex-1 truncate font-medium">{title}</span>
+          </Tip>
+          <span className="ov-return-facts flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1">
+              {item.glyph && item.workspaceId ? (
+                <WorkspaceGlyph
+                  {...workspaceLook(item.glyph)}
+                  projectKey={item.glyph}
+                  workspaceId={item.workspaceId}
+                  className="size-3.5"
+                />
+              ) : (
+                <MessageMultiple className="size-3.5" />
+              )}
+              <span className="max-w-40 truncate">{item.space}</span>
+            </span>
+            {item.host && (
+              <span className="flex items-center gap-1">
+                <HostGlyph bare environmentId={item.environmentId} />
+                <span className="max-w-40 truncate">{item.host}</span>
+              </span>
+            )}
+            <ModelMark meta={item} />
+          </span>
+        </>
+      )}
       {sequence && (
         <>
           <IconButton label="Previous result" disabled={!previous} onClick={() => previous && open(previous)}>
             <ChevronLeft />
           </IconButton>
-          <span role="status" className="text-center text-xs tabular-nums text-muted-foreground" style={{ minWidth: (String(total).length * 2 + 4) + 'ch' }}>
-            {rank}<span className="ov-of"> of </span>{total}
+          <span
+            role="status"
+            className="text-center text-xs tabular-nums text-muted-foreground"
+            style={{ minWidth: String(total).length * 2 + 4 + 'ch' }}
+          >
+            <span className="ov-rank">{rank}</span>
+            <span className="ov-of"> of </span>
+            {total}
           </span>
           <Tip label={more ? 'More results are in Overview' : 'Next result'}>
-            <Button variant="ghost" size="icon-sm" aria-disabled={!next} aria-label="Next result" className="aria-disabled:opacity-50" onClick={() => next && open(next)}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-disabled={!next}
+              aria-label="Next result"
+              aria-description={more ? 'More results are in Overview' : undefined}
+              className="aria-disabled:opacity-50"
+              onClick={() => next && open(next)}
+            >
               <ChevronRight />
             </Button>
           </Tip>

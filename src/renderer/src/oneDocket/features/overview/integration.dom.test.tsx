@@ -58,8 +58,8 @@ it('shares batch priority with the sidebar and keeps global counts independent o
   const data = dataset(activity, undefined, undefined, {}, 0)
   const criteria = { ...initial, scope: data.spaces.find((s) => s.name === 'a')!.key }
   const { counts } = select(data.items, criteria, 20)
-  expect(counts).toMatchObject({ All: 5, Running: 1, Waiting: 2, 'Needs me': 1, Unread: 1 })
-  for (const [name, items] of local.groups) expect(counts[name === 'Needs you' ? 'Needs me' : name]).toBe(items.length)
+  expect(counts).toMatchObject({ All: 5, Running: 1, Waiting: 2, 'Needs you': 1, Unread: 1 })
+  for (const [name, items] of local.groups) expect(counts[name]).toBe(items.length)
   expect(select(data.items, initial, 20).counts.Running).toBe(2)
   expect(select(data.items, { ...criteria, query: 'model-only-on-child' }, 20).selected.map((i) => i.row)).toEqual([child])
 })

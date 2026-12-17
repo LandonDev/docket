@@ -26,6 +26,7 @@ import { foreignWorkPane } from "../switch/paneOwnership";
 import { EmptyWorkPane } from "./Mount";
 import Frame, { canEscape } from "./Frame";
 import { groupedRows } from "./rows";
+import { readFileSync } from "node:fs";
 import { visibleRows } from "./WorkspaceRow";
 
 const target = { host: "box", workspaceId: "job" };
@@ -45,7 +46,14 @@ const props = { actions, backRef: { current: null }, navigationOpen: false, show
 const online = { ...IDLE_STATUS, transport: "open" as const, fresh: true, lastHello: { ...HELLO, environmentId: "box" } };
 const thread = { host: "box", sessionId: "linked" };
 
+function mockTabs() {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return new DOMRect(0, 0, this.matches(".one-sample, .one-sample-more") ? 100 : 600, 32);
+  });
+}
+
 beforeEach(() => {
+  mockTabs();
   const statuses = new Map([["box", online]]);
   vi.spyOn(registry, "statuses").mockReturnValue(statuses);
   vi.spyOn(registry, "statusOf").mockReturnValue(online);
@@ -223,7 +231,6 @@ it("returns focus to the thread row after opening its preview button", async () 
 
 it("hides locally archived workspaces until the native rail restores them", async () => {
   const { archiveProject, loadArchivedProjects, rememberProject } = await import("../../lib/recents");
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
   render(<Frame {...props} />);
   const row = () => screen.queryByRole("button", { name: /Repository on/ });
   expect(row()).toBeTruthy();
@@ -246,7 +253,6 @@ it("keeps the real workspace label on an Overview thread after a local archive",
 
 it("drops a pending workspace change when the frame unmounts on switch-off", () => {
   vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
   const frame = render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /Repository on/ }));
   expect(placeState.pending).toBeTruthy();
@@ -255,13 +261,15 @@ it("drops a pending workspace change when the frame unmounts on switch-off", () 
   expect(actions.draft).not.toHaveBeenCalled();
 });
 
-it("gives the selected workspace name room before shrinking its neighbors", () => {
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
+it("reserves space for whole tabs and puts only the selected workspace in the Tab order", () => {
   render(<Frame {...props} />);
   const selected = screen.getByRole("button", { name: /Operations on/ });
   expect(selected.getAttribute("aria-current")).toBe("true");
-  expect(selected.classList.contains("shrink-0")).toBe(true);
-  expect(screen.getByRole("button", { name: /Repository on/ }).classList.contains("shrink")).toBe(true);
+  const nav = selected.closest("nav")!;
+  expect(Array.from(nav.querySelectorAll("button")).filter(b => b.tabIndex === 0)).toEqual([selected]);
+  expect(selected.querySelector("[data-tab-name]")).toBeTruthy();
+  expect(document.querySelector(".one-back")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Repository on/ }).querySelector("[data-tab-name]")).toBeTruthy();
 });
 
 it("keeps the active copy visible in a narrow window and groups only catalog copies", () => {
@@ -274,7 +282,10 @@ it("keeps the active copy visible in a narrow window and groups only catalog cop
     count: 1,
   }));
   const key = refKey(rows[2]!.target);
-  expect(visibleRows(rows, key, 160)).toEqual([rows[2]]);
+  expect(visibleRows(rows, key, 160, [90, 90, 90], 48)).toEqual([rows[2]]);
+  expect(visibleRows(rows, key, 235, [90, 90, 90], 48)).toEqual([rows[2]]);
+  expect(visibleRows(rows, key, 236, [90, 90, 90], 48)).toEqual(rows.slice(1));
+  expect(visibleRows(rows, key, 278, [90, 90, 90], 48)).toEqual(rows);
   expect(groupedRows(rows, undefined, key)).toEqual(rows);
   const grouped = groupedRows(
     rows,
@@ -334,7 +345,6 @@ it("keeps a delayed page and an ordinary workspace on the selected host and repo
   let commit!: () => void;
   vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { commit = run; });
   project.setProjectCwd(repo.path);
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
   render(<Frame {...props} />);
   const open = () => fireEvent.click(screen.getByRole("button", { name: /Operations on Box/ }));
   openNative({ kind: "page", version: 1, target, page: { view: "tasks" } }, actions, null, () => undefined);
@@ -502,7 +512,8 @@ it.each(["Escape", "Back", "Cancel"])("cancels a delayed owner lookup with %s", 
   render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
   fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
-  expect(screen.getByRole("status", { name: "Opening thread" })).toBeTruthy();
+  expect(screen.queryByText("Opening thread")).toBeNull();
+  expect((await screen.findByRole("status", { name: "Opening thread" })).closest(".one-notice")).toBeTruthy();
   if (action === "Escape") fireEvent.keyDown(window, { key: "Escape" });
   else fireEvent.click(screen.getByRole("button", { name: action }));
   await act(async () => finish(true));
@@ -737,7 +748,7 @@ it.each(["Back", "Escape", "Cancel"])("keeps Overview open after %s cancels a de
   render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
   fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
-  expect(screen.getByText("Opening thread")).toBeTruthy();
+  expect(await screen.findByText("Opening thread")).toBeTruthy();
   if (how === "Escape") fireEvent.keyDown(window, { key: "Escape" });
   else fireEvent.click(screen.getByRole("button", { name: how }));
   await act(async () => finish());
@@ -1296,7 +1307,6 @@ it.each(["Search", "Settings", "Inbox", "Files", "Today", "refresh"])(
     setEnabled(true);
     project.setProjectCwd(repo.path);
     vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
     render(<Frame {...props} />);
     fireEvent.click(screen.getByRole("button", { name: /Operations on/ }));
     expect(placeState.pending).toBeTruthy();
@@ -1363,7 +1373,7 @@ it.each(["lookup", "load"] as const)("keeps Search in front of a pending thread 
   render(<Frame {...props} actions={{ ...actions, thread }} />);
   fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
   fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
-  expect(screen.getByText("Opening thread")).toBeTruthy();
+  expect(await screen.findByText("Opening thread")).toBeTruthy();
   await act(async () => {
     shell.openSearchView();
     release();
@@ -1383,7 +1393,7 @@ it("keeps a pending lookup through passive catalog discovery", async () => {
   fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
   fireEvent.click(screen.getByRole("button", { name: /Review schedule/ }));
   act(() => workspaceStore.hydrate([{ environmentId: "box", projects: [], workspaces: [job, { ...repo, path: "/discovered" }] }]));
-  expect(screen.getByText("Opening thread")).toBeTruthy();
+  expect(await screen.findByText("Opening thread")).toBeTruthy();
   await act(async () => finish(true));
   expect(actions.thread).toHaveBeenCalledOnce();
   expect(screen.queryByText("Opening thread")).toBeNull();
@@ -1423,7 +1433,6 @@ it("keeps Overview covered through passive discovery and cancels its deferred wo
   const { frameCovered } = await import("../switch/cover");
   project.setProjectCwd("/discovered");
   vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 32));
   const frame = render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
   fireEvent.click(screen.getByRole("button", { name: /Operations on/ }));
@@ -2569,4 +2578,48 @@ it("lets Back leave Overview after dismissing a lost caller instead of retrying 
   fireEvent.click(screen.getByText("Dismiss"));
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
+});
+
+it("drops toolbar details before moving a whole inactive tab to the menu", () => {
+  const steps: string[] = [];
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const step = this.closest("header")?.dataset.fit;
+    if (step && this.matches(".one-probe > div")) steps.push(step);
+    const width = this.matches(".one-probe > div") ? 408 : this.matches(".one-sample") ? 202 :
+      this.matches(".one-sample-more") ? 48 : 320;
+    return new DOMRect(0, 0, width, 32);
+  });
+  render(<Frame {...props} />);
+  expect(steps.slice(0, 5)).toEqual(["full", "counts", "history", "favorites", "pages"]);
+  const active = screen.getByRole("button", { name: /Operations on/ });
+  expect(active.tabIndex).toBe(0);
+  expect(active.closest("nav")?.querySelectorAll("button.one-choice")).toHaveLength(2);
+  const more = screen.getByLabelText("More workspaces");
+  expect(more.textContent).toBe("+1");
+  fireEvent.keyDown(active, { key: "End" });
+  expect(document.activeElement).toBe(more);
+  expect(document.querySelector(".one-side")?.classList.contains("row-end-4")).toBe(true);
+});
+
+it("moves only the empty Mac inset into the frame and preserves both native controls", () => {
+  const css = readFileSync(__dirname + "/frame.css", "utf8");
+  const page = (enabled: boolean) => (
+    <div className={enabled ? "one-window" : ""}>
+      <style>{css}</style>
+      <div className="app-shell">
+        <header data-tauri-drag-region="deep">
+          <div className="w-[78px] shrink-0" />
+          <button>Sidebar</button>
+          <button>Back</button>
+        </header>
+      </div>
+    </div>
+  );
+  const { container, rerender } = render(page(true));
+  expect(css).toContain("78px");
+  const spacer = container.querySelector("header > div")!;
+  expect(getComputedStyle(spacer).display).toBe("none");
+  for (const control of screen.getAllByRole("button")) expect(getComputedStyle(control).display).not.toBe("none");
+  rerender(page(false));
+  expect(getComputedStyle(spacer).display).not.toBe("none");
 });

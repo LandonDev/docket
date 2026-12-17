@@ -660,7 +660,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
         </header>
         {returnTo && !covered && !failure && slot("returnControls",
           <div className="flex h-9 items-center border-b border-border px-3">
-            <Button size="sm" variant="ghost" onClick={back}><ChevronLeft /> Back to Overview</Button>
+            <Button size="sm" variant="ghost" aria-label="Back to Overview" onClick={back}><ChevronLeft /> Back to Overview</Button>
           </div>
         )}
         {opening && showWait && (

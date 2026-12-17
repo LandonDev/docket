@@ -132,7 +132,7 @@ it("fits whole tabs around the active one, even after shrinking below one title"
 it("uses the live slots, cycles nine chats and holds focus through a late composer mount", async () => {
   await setup(9);
   expect(titles()).toHaveLength(9);
-  expect(selected().getAttribute("aria-description")).toBe("Chat with gpt-5 on Box\nAlpha in Source\nIdle");
+  expect(selected().getAttribute("aria-description")).toBe("Chat, gpt-5, Box, Idle");
   for (const [key, number] of [
     ["End", 8],
     ["ArrowRight", 0],
@@ -278,7 +278,12 @@ it("shows one title on phones, with search and close available from either end",
   expect(titles()).toHaveLength(1);
   fireEvent.click(selected());
   const dialog = within(await screen.findByRole("dialog"));
-  fireEvent.click(dialog.getByRole("button", { name: "Close tab Title 2" }));
+  const result = dialog.getByRole("button", { name: "Title 2" });
+  expect(result.textContent).not.toContain("Alpha in Source");
+  expect(result.textContent).toContain("Idle");
+  const close = dialog.getByRole("button", { name: "Close tab Title 2" });
+  expect(close.parentElement?.className).toContain("focus-visible");
+  fireEvent.click(close);
   fireEvent.click(dialog.getByRole("button", { name: "Close search" }));
   search();
   const field = await screen.findByRole("textbox");
@@ -361,4 +366,13 @@ it("fits the actual fractional space even when clientWidth rounds up", async () 
   } finally {
     style.remove();
   }
+});
+
+it("uses the host's waiting detail once and keeps a live request ahead of it", async () => {
+  const { chatStatus } = await import("./details");
+  const waiting = { status: "waiting", statusDetail: "Approve Bash" };
+  const status = (meta: object) => chatStatus({ meta } as Parameters<typeof chatStatus>[0]);
+  expect(status(waiting)).toMatchObject({ state: "waiting", detail: "Approve Bash" });
+  expect(status({ ...waiting, waitingOn: "Read" })?.detail).toBe("Approve Read");
+  expect(status({ ...waiting, statusDetail: "Needs you" })?.detail).toBeNull();
 });

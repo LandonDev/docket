@@ -19,11 +19,18 @@
   .ov-return {
     padding-inline: 4px;
   }
-  .ov-return .ov-of {
-    font-size: 0;
+  .ov-return-title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 16px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
-  .ov-return .ov-of::after {
+  .ov-return .ov-of {
+    display: none;
+  }
+  .ov-return .ov-rank::after {
     content: "/";
-    font-size: 12px;
   }
 }

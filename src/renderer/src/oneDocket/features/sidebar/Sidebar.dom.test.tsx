@@ -178,17 +178,19 @@ it("stops interest while the compact drawer is hidden and restores it after nati
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      constructor(cb: ResizeObserverCallback) {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (!target.matches(".local-activity")) return;
         resize = (width) =>
-          cb([{ contentRect: { width, height: 600 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+          this.cb([{ contentRect: { width, height: 600 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
       }
-      observe() {}
       disconnect() {}
     },
   );
   const thread = row("Focus");
   const { ports, interest } = setup([thread]);
   render(<Sidebar ports={ports} />);
+  expect(screen.getByLabelText("Show native sidebar").closest(".local-foot")).toBeTruthy();
   act(() => resize(320));
   expect(interest).toHaveBeenLastCalledWith([thread.ref]);
   fireEvent.click(screen.getByLabelText("Show native sidebar"));
@@ -205,10 +207,18 @@ it("keeps nested batches reachable in reverse arrival order and counts only clos
   const { ports, interest, openThread, snap } = setup([leaf, sub, root]);
   const view = render(<Sidebar ports={ports} />);
   expect(screen.getByText("0 of 1 thread")).toBeTruthy();
-  fireEvent.click(screen.getByLabelText("Threads in Root"));
+  const first = screen.getByText("Root").closest("button")!;
+  first.focus();
+  fireEvent.keyDown(first, { key: "ArrowRight" });
   fireEvent.click(screen.getByLabelText("Threads in Sub"));
   expect(interest).toHaveBeenLastCalledWith([root.ref, sub.ref, leaf.ref]);
-  expect(screen.getByText("Inspect output").title).toContain("Run checks");
+  expect(screen.getByText("Inspect output").getAttribute("aria-description")).toContain("Run checks");
+  fireEvent.keyDown(first, { key: "End" });
+  expect(document.activeElement).toBe(screen.getByText("Leaf").closest("button"));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(screen.getByLabelText("Threads in Sub"));
+  fireEvent.keyDown(document.activeElement!, { key: "Home" });
+  expect(document.activeElement).toBe(first);
   expect(screen.queryByText("Run checks")).toBeNull();
   fireEvent.click(screen.getByText("Leaf"));
   expect(openThread).toHaveBeenCalledWith(leaf.ref);
@@ -236,7 +246,7 @@ it("keeps running rows stable, queued pointers waiting and avoids duplicate stat
   expect(order()).toEqual(["A", "B"]);
   expect(scope(route, undefined, snap, undefined, {}, 500)?.groups.get("Waiting")?.[0].row.title).toBe("Batch");
   render(<Sidebar ports={ports} />);
-  expect(screen.getAllByText("Needs you")).toHaveLength(1);
+  expect(screen.getAllByText("Needs you")).toHaveLength(2);
   fireEvent.click(screen.getByLabelText("Threads in Batch"));
   expect(screen.getByText("Queued")).toBeTruthy();
 });
@@ -248,7 +258,10 @@ it("uses ordinals for multiple saved results and opens the original sequence", (
   );
   render(<Sidebar ports={ports} />);
   expect(screen.getByText("Write summary")).toBeTruthy();
-  fireEvent.click(screen.getByText("Saved result 2"));
+  const last = screen.getByText("Saved result 2").closest("button")!;
+  fireEvent.keyDown(screen.getByText("Saved result 1").closest("button")!, { key: "End" });
+  expect(document.activeElement).toBe(last);
+  fireEvent.click(last);
   expect(openThread).toHaveBeenCalledWith(chat.ref, 27);
 });
 
@@ -298,4 +311,17 @@ it("keeps the selected running thread beyond the first page without mounting int
   expect(screen.getAllByText("Run 55")).toHaveLength(1);
   expect(document.activeElement).toBe(screen.getByText("Run 50").closest("button"));
   expect(interest).toHaveBeenLastCalledWith(rows.slice(0, 80).map((item) => item.ref));
+});
+
+it("marks failures and requests with the cause, omits a lone computer and dates a finished row", () => {
+  const { ports } = setup([
+    row("Fault", { status: "error", latestStep: "Usage cap" }),
+    row("Review", { status: "idle", needsYou: true, latestStep: "Approve Bash" }),
+    row("Read this", { status: "idle", readAt: 0, updatedAt: Date.now() }),
+  ]);
+  render(<Sidebar ports={ports} />);
+  expect(screen.getByText("Usage cap").closest('[data-state="failed"]')?.textContent).toContain("Failed");
+  expect(screen.getByText("Approve Bash").closest('[data-state="waiting"]')?.textContent).toContain("Needs you");
+  expect(screen.queryByText("Box")).toBeNull();
+  expect(screen.getByText("Read this").closest("button")?.textContent).toMatch(/\d+:\d{2}/);
 });

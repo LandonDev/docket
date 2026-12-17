@@ -171,18 +171,18 @@ export default function Search({
               </ItemButton>
               {tabs.length > 1 && tabs.includes(chat) && (
                 <span className={reveal("row", { row: true })}>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  className="size-8 shrink-0"
-                  aria-label={"Close tab " + chat.title}
-                  onClick={() => {
-                    input.current?.focus();
-                    close(chat);
-                  }}
-                >
-                  <X />
-                </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    className="size-8 shrink-0"
+                    aria-label={"Close tab " + chat.title}
+                    onClick={() => {
+                      input.current?.focus();
+                      close(chat);
+                    }}
+                  >
+                    <X />
+                  </Button>
                 </span>
               )}
             </div>

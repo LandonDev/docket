@@ -6,7 +6,7 @@ import { finishOf, needsOf, threadOut, type HeldMaster } from '@shared/mastersRu
 import { isStaleWatch } from '@shared/watch'
 import { sessionScopeOf } from '@shared/work/ids'
 import type { ProjectMeta, SessionMeta } from '../../../lib/tcserver/types'
-import { threadStatus } from '../../../lib/threadStripModel'
+import { displayStatus } from '../displayStatus'
 import { turnElapsed } from '../../../lib/turnClock'
 import { housedIds } from '../../../lib/workspaceSessions'
 import { boardGroupOf, waitOf } from '../../../surfaces/threads/master/boardModel'
@@ -252,7 +252,7 @@ export function projectActivity(
     const forecast =
       summary?.heldBy || (m.isMaster && (m.failure || brief?.failure)) ? null : available
     const currentTask = m.tasks?.current ?? null
-    const detail = threadStatus({
+    const detail = displayStatus({
       status: m.status,
       statusDetail: m.statusDetail,
       activity: m.activity,

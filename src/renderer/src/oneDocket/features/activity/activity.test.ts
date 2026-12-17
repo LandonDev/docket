@@ -229,3 +229,8 @@ it('attributes a subagent question to its root and keeps the paused clock when o
     { title: 'root', activeElapsed: 80 }
   ])
 })
+
+it('retains the host approval detail when the list has no live request', () => {
+  const { rows } = snapshot([meta('request', { status: 'waiting', statusDetail: 'Approve Bash' })])
+  expect(rows[0].latestStep).toBe('Approve Bash')
+})

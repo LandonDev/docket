@@ -14,14 +14,6 @@ import type { FramePorts } from "../../ports";
 import type { ActivityHost } from "../activity/activity";
 import { finished, type Item, type Section } from "./scope";
 
-export function statusWord(status: string) {
-  return status === "error"
-    ? "Failed"
-    : status === "waiting"
-      ? "Needs you"
-      : status.charAt(0).toUpperCase() + status.slice(1);
-}
-
 function Counts({ item }: { item: Item }) {
   const { row, children, pending } = item;
   const batch = row.isMaster && children.length + pending.length > 0;
@@ -65,11 +57,15 @@ export function ActivityLine({
   const title = row.title || "Untitled thread";
   const wait = row.wait && causeWords(row.wait, row.model ?? "");
   const batch = item.children.length + item.pending.length > 0;
-  const state = threadStateOf(row.status);
+  const own = threadStateOf(row.status);
+  const state = row.needsYou && ["idle", "done", "working", "watching"].includes(own) ? "waiting" : own;
   const marked = ["paused", "stopped", "failed", "waiting", "queued"].includes(state);
-  const status = row.heldBy ? noFinishWords(row.heldBy) : wait ||
-    (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : null);
-  const detail = [row.latestStep, row.currentTask].find((line) => line && line !== title && line !== section && line !== STATUS_WORD[state]);
+  const status = row.heldBy
+    ? noFinishWords(row.heldBy)
+    : wait || (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : null);
+  const detail = [row.latestStep, row.currentTask].find(
+    (line) => line && line !== title && line !== section && line !== STATUS_WORD[state],
+  );
   const lines = new Set([detail, status]);
   lines.delete(title);
   lines.delete(section);
@@ -84,19 +80,27 @@ export function ActivityLine({
             ) : (
               <TypeGlyph type={row.threadType} className="size-4" />
             )}
-            <TruncateTip text={title}><span className={cn("local-title", unread ? "font-semibold" : "font-medium")}>
-              {title}
-            </span></TruncateTip>
+            <TruncateTip text={title}>
+              <span className={cn("local-title", unread ? "font-semibold" : "font-medium")}>{title}</span>
+            </TruncateTip>
             <ModelMark meta={row} />
           </span>
           <span className="local-details">
-            {marked ? <StatusMark state={state} detail={status || detail} /> : [...lines].map((line) => {
-              if (!line) return null;
-              const task = line === detail && row.currentTask && row.currentTask !== detail ? row.currentTask : undefined;
-              return <Tip key={line} label={task ? [task, line].join("\n") : line}>
-                <span className="line-clamp-2" aria-description={task}>{line}</span>
-              </Tip>;
-            })}
+            {marked ? (
+              <StatusMark state={state} detail={status || detail} />
+            ) : (
+              [...lines].map((line) => {
+                if (!line) return null;
+                const task = line === detail && row.currentTask && row.currentTask !== detail ? row.currentTask : undefined;
+                return (
+                  <Tip key={line} label={task ? [task, line].join("\n") : line}>
+                    <span className="line-clamp-2" aria-description={task}>
+                      {line}
+                    </span>
+                  </Tip>
+                );
+              })
+            )}
             {(done || row.activeElapsed != null || eta) && (
               <span className="local-pair flex-wrap">
                 {row.activeElapsed != null && <span>{duration(row.activeElapsed)}</span>}
@@ -116,18 +120,22 @@ export function ActivityLine({
                 )}
               </span>
             )}
-            {(item.project || offline || showHost) && <span className="local-pair">
-              {item.project && (
-                <TruncateTip text={item.project}><span className="truncate text-foreground">
-                  {item.project}
-                </span></TruncateTip>
-              )}
-              {offline && <span className="shrink-0">Offline</span>}
-              {showHost && <span className={cn("flex min-w-0 items-center gap-1", item.project && "ml-auto max-w-[60%]")}>
-                <HostGlyph environmentId={row.environmentId} bare />
-                <span className="truncate">{host?.name || row.ref.host}</span>
-              </span>}
-            </span>}
+            {(item.project || offline || showHost) && (
+              <span className="local-pair">
+                {item.project && (
+                  <TruncateTip text={item.project}>
+                    <span className="truncate text-foreground">{item.project}</span>
+                  </TruncateTip>
+                )}
+                {offline && <span className="shrink-0">Offline</span>}
+                {showHost && (
+                  <span className={cn("flex min-w-0 items-center gap-1", item.project && "ml-auto max-w-[60%]")}>
+                    <HostGlyph environmentId={row.environmentId} bare />
+                    <span className="truncate">{host?.name || row.ref.host}</span>
+                  </span>
+                )}
+              </span>
+            )}
             {!batch && <Counts item={item} />}
           </span>
         </ItemButton>

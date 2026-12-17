@@ -144,7 +144,7 @@
     display: none;
   }
 }
-.one-top:is([data-fit="compact"],[data-fit="minimal"]) :is(.one-chats .one-name,.one-count,.one-more svg,.one-sample-more svg) {
+.one-top:is([data-fit="compact"],[data-fit="minimal"]) :is(.one-chats .one-name,.one-host,.one-count,.one-more svg,.one-sample-more svg) {
   display: none;
 }
 .one-top:is([data-fit="compact"],[data-fit="minimal"]) nav :is(.one-choice,.one-sample,.one-more,.one-sample-more) {
@@ -152,6 +152,13 @@
 }
 .one-top[data-fit="minimal"] {
   column-gap: 4px;
+}
+.one-top[data-fit="minimal"] nav .one-choice:not(.one-chats) {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.one-top nav .one-chats {
+  min-width: 24px;
 }
 .one-top[data-fit="minimal"] nav :is(.one-choice,.one-sample):not(.one-chats) > :first-child {
   display: none;
@@ -190,7 +197,7 @@
 }
 /* Native pages use besideRail to remove Back and Sidebar too. The empty
    caption spacer alone belongs to the upper title bar. */
-.one-window .app-shell [data-tauri-drag-region="deep"] > div.w-\[78px\].shrink-0:first-child:empty {
+.one-window .app-shell [data-tauri-drag-region="deep"] > div[class~="w-[78px]"].shrink-0:first-child:empty {
   display: none;
 }
 .one-notice {

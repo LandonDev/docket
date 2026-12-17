@@ -30,7 +30,7 @@ confirmed layout. See [migration and access checks](one-docket-catalog.md#migrat
 
 ## Workspace access
 
-Only the box owner can read or edit the [shared catalog](one-docket-catalog.md#owner-reconnect-and-rollback) over a direct admin connection. A device key cannot do either, even with admin access.
+Only the box owner can read or edit the [shared catalog](one-docket-catalog.md#owner-reconnect-and-rollback) over a direct admin connection. Keys marked `device`, `own` or `pending` cannot do either, even with admin access. Other Macs marked `own` use their native lists.
 
 In workspace settings, choose **New sector** while adding a Work workspace or changing a standalone repo’s sector. Create saves the name in LifeOS and selects the new key for review. Only **Create and link** or **Link sector** grants access. Cancel leaves the sector in LifeOS. For a repo linked to jobs, manage access on those jobs. An existing job keeps its sector.
 
@@ -51,22 +51,24 @@ The top row keeps the current workspace in view. More workspaces lists the rest.
 
 ## Workspace activity
 
+Tab reaches each section and its list once. Up and Down move between rows and saved results. Right expands a batch and Left folds it. Home and End reach the ends of the list.
+
 The sidebar shows the first 40 top-level threads in each section and the selected top-level thread if it falls outside that page. Counts include the rest. **Filter activity by title** searches all top-level titles when a section has more than 40 threads. **Show more threads** adds 40 and moves focus to the first new row. Folding a section or switching to the native sidebar releases its forecast requests.
 
 ## Overview
 
 Open **Overview** in the top bar. It starts in Workspaces and remembers the last view on this device in `docket.overview.view`. The other controls stay with the open window. Away history has its own slot in the same bar.
 
-- **Workspaces** groups threads by workspace. Select a heading to fold or expand the group. The sidebar and Overview count each batch once under its master. Select the thread count to expand nested batches in any view. Each child keeps its own host, model, saved results and estimate. Global Chats and Work Chats stay separate.
+- **Workspaces** groups threads by workspace. Select a heading to fold or expand the group. The sidebar counts each batch once. Overview counts children in place when you expand a batch. Select the thread count to expand nested batches in any view. Each child keeps its own host, model, saved results and estimate. Global Chats and Work Chats stay separate.
 - **Catch-up** lists results first, with ongoing work beside them on wide screens and below them on narrow screens. The time range limits finished results and keeps ongoing work in view.
 - **Inspector** shows details beside the list when there’s room. Use Info to inspect any row.
 - **Timeline** shows elapsed time as a solid bar and the forecast as stripes. A dot marks a finished thread. Scale changes the axis without filtering the list. When the axis crosses midnight, both ends show the date.
 
-All four use the same workspace, time range, search, sort and filter. Search matches words across titles, steps, workspace, project, model name or ID and computer. Counts cover all matches. Search and Review later list matching children directly. Overview starts with 100 matches. **Show more threads** adds another 100. Running, Unread, Waiting, Needs me, Finished and Review later can overlap. An unread result can also be finished and saved.
+All four use the same workspace, time range, search, sort and filter. Search matches words across titles, steps, workspace, project, model name or ID and computer. Counts cover all matches. Search and Review later list matching children directly. Overview starts with 100 matches. **Show more threads** adds another 100. Running, Unread, Waiting, Needs you, Finished and Review later can overlap. An unread result can also be finished and saved.
 
 Click a row or press Enter to open the full thread. Info or Space previews it without marking it read. A queued child shows its title, computer and status until its thread starts. In a preview, **Mark read** applies to the observed update. **Review later** saves an exact host event when a connected owner supplies one. A saved thread can have several results. The filter opens its newest available save. Each result in the preview opens its own event. Remove clears only that save. See [Read and unread](read-and-unread.md).
 
-**Previous result** and **Next result** follow the list’s order when you first opened a thread, even if new results arrive. A saved result keeps its exact computer, workspace, thread and event. If the Mac opens only the newest messages first, the jump waits for older messages to load. **Back to Overview** or an unhandled Escape returns to the list at the last thread you viewed. On small screens the button reads **Overview** or **Back**. Editors, menus, dialogs and text composition take Escape first.
+**Previous result** and **Next result** follow the list’s order when you first opened a thread, even if new results arrive. The return line names the thread and shows its rank among all matches. To reach the next page, go back to Overview and choose **Show more threads**. A saved result keeps its exact computer, workspace, thread and event. If the Mac opens only the newest messages first, the jump waits for older messages to load. **Back to Overview** or an unhandled Escape returns to the list at the last thread you viewed. On small screens the button reads **Back**. Editors, menus, dialogs and text composition take Escape first.
 
 The list keeps its view, search, filters, sort, time range, folded workspaces and expanded batches. If a matching thread moves below the loaded pages, Overview keeps that thread in reach without loading the intervening pages. If reading clears a row from Unread, the next surviving row takes its place. If none follows, focus moves to the preceding row, then to the first new row or the empty list. Back again returns to the original workspace, draft or Work page. If it’s unavailable, retry or dismiss the error.
 

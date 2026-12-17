@@ -107,17 +107,19 @@ export function FavoriteStar({ stars, id, label }: { stars: Stars; id: string; l
   const pinned = stars.ids.includes(id);
   const title = (pinned ? "Unpin " : "Pin ") + label;
   return (
-    <Tip label={title}><Button
-      size="icon-sm"
-      variant="ghost"
-      className="page-pin text-muted-foreground aria-pressed:text-foreground"
-      aria-label={title}
-      aria-pressed={pinned}
-      disabled={!stars.editable}
-      onClick={() => stars.toggle(id, label)}
-    >
-      <Star className={pinned ? "fill-current" : undefined} />
-    </Button></Tip>
+    <Tip label={title}>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        className="page-pin text-muted-foreground aria-pressed:text-foreground"
+        aria-label={title}
+        aria-pressed={pinned}
+        disabled={!stars.editable}
+        onClick={() => stars.toggle(id, label)}
+      >
+        <Star className={pinned ? "fill-current" : undefined} />
+      </Button>
+    </Tip>
   );
 }
 
@@ -172,18 +174,20 @@ export function Favorites({ ports }: { ports: FramePorts }) {
     <div className="page-favorites" role="group" aria-label="Favorite pages">
       {pinned.slice(0, 4).map((item) => (
         <Tip label={item.label} key={item.id} side="bottom">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="one-choice"
-          disabled={item === changes && holdChanges}
-          aria-label={item.label}
-          aria-current={selected(item, model.route) || undefined}
-          onClick={() => model.open(item)}
-        >
-          <item.icon />
-          <span className="one-name" data-label={item.label}>{item.label}</span>
-        </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="one-choice"
+            disabled={item === changes && holdChanges}
+            aria-label={item.label}
+            aria-current={selected(item, model.route) || undefined}
+            onClick={() => model.open(item)}
+          >
+            <item.icon />
+            <span className="one-name" data-label={item.label}>
+              {item.label}
+            </span>
+          </Button>
         </Tip>
       ))}
       {pinned.length > 4 && (

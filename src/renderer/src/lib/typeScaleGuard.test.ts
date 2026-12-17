@@ -1,3 +1,4 @@
+import { oneDocketStyles } from "./oneDocketStyles.testkit";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -75,4 +76,17 @@ describe("Work's type scale guard", () => {
     }
     expect(off).toEqual([]);
   });
+});
+
+it("uses the chrome and title scales in every One Docket stylesheet", () => {
+  const styles = oneDocketStyles();
+  expect(styles.length).toBeGreaterThan(0);
+  const hits: string[] = [];
+  for (const { file, css } of styles) {
+    css.walkDecls(/^(font-size|line-height)$/, (decl) => {
+      const scale = decl.prop === "font-size" ? ["12px", "13px", "14px", "16px"] : ["16px", "20px", "22px", "24px"];
+      if (!scale.includes(decl.value)) hits.push(`${file}:${decl.source?.start?.line} ${decl}`);
+    });
+  }
+  expect(hits).toEqual([]);
 });

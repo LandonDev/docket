@@ -13,7 +13,8 @@ import type { FramePorts, Store, ThreadRef } from "../../ports";
 import type { ActivitySnapshot } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
 import { scope, type Item, type Section } from "./scope";
-import { ActivityLine, statusWord } from "./ActivityLine";
+import { PendingStatus } from "../PendingStatus";
+import { ActivityLine } from "./ActivityLine";
 import "./sidebar.css";
 
 const PAGE_SIZE = 40;
@@ -110,7 +111,7 @@ function List({
             {item.pending.map((c) => (
               <ItemButton key={threadKey(c.ref)} className="local-toggle" onClick={() => ports.openThread(c.ref)}>
                 <span className="truncate">{c.title}</span>
-                <span>{statusWord(c.status)}</span>
+                <PendingStatus status={c.status} />
               </ItemButton>
             ))}
           </div>

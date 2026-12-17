@@ -6582,6 +6582,43 @@ while its read is out, the line kept until the answer replaces it. A drag of
 a file over it shows the drop wash of the document surface ("Drop to
 add"). It wears Work's theme and follows it.
 
+## One Docket
+
+The switch starts off. In One Docket the frame owns the title bar and
+the only space for the Mac window controls. Native pages keep Back and
+Sidebar. Above the pane, a wait longer than 300 ms or a failed open uses
+one 32px line over the content. It moves no rows.
+
+The top row is 40px plus a hairline. Leave 12px between the workspace,
+favorite, tool and action groups and 4px within each. Measure names at
+the selected weight. A workspace name gets up to 160px before a middle
+cut. Give up Overview counts, the Away history label, favorite labels
+and the Pages label in that order. Put whole tabs under More workspaces,
+keeping the current one in view. A repeated name gets the computer glyph
+and the menu names its computer. At 760px and below use two rows. Activity
+covers the pane until dismissed, even with the native sidebar open.
+
+An Overview result adds a 36px return line and hairline. Back, type and
+title come first. Workspace, computer and model yield in that order.
+Previous and Next flank the rank and full filter count. Count expanded
+children in place. Keep the order from the press. Step among loaded
+results only.
+
+The activity column is 288px up to a third of the window. Align the
+section name, glyph and foot icon 16px in, and the title and details
+40px in. Use 13/20 for titles, 12/16 for details, 2px between lines and
+12px per nested level. The native strip is 40px wide. The foot meets
+the chat strip on one hairline over a 36px row. Reserve 28px for Close
+and 12px at the start of a chat tab. A phone shows one title. Touch
+controls need at least 44px of height.
+
+All four Overview views use a 12px inset, 8px row padding and 13/20
+semibold column heads. The preview uses 16px insets and 12px gaps.
+Pressed filters use muted fill and foreground ink. Use StatusMark for
+thread states across Overview, Activity and the chat picker. Each list
+takes one Tab stop. Arrow keys move focus, Home and End reach the ends,
+Enter opens and Space previews an Overview result.
+
 ## The transcript
 
 The target is Claude desktop's Code tab with our tool icons and humanized

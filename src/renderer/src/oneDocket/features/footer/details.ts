@@ -1,5 +1,5 @@
 import { statusText } from "../../../components/ui/status";
-import { threadStatus } from "../../../lib/threadStripModel";
+import { displayStatus } from "../displayStatus";
 import { duration } from "../../../lib/format";
 import { modelLabel } from "../../../lib/threads/agents";
 import { turnElapsed } from "../../../lib/turnClock";
@@ -7,7 +7,7 @@ import { THREAD_LABELS } from "../../../surfaces/threads/threadTypes";
 import type { Chat } from "./chats";
 
 export function chatStatus({ meta }: Chat) {
-  return meta && threadStatus({ ...meta, failure: meta.failure?.summary });
+  return meta && displayStatus({ ...meta, failure: meta.failure?.summary });
 }
 
 export function details(chat: Chat) {

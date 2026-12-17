@@ -116,7 +116,7 @@
   border-radius: var(--radius-md);
 }
 .ov-line > [data-slot='button'] {
-  margin-top: 2px;
+  margin-top: 4px;
   color: var(--muted-foreground);
 }
 .ov-line[data-active] {
@@ -156,7 +156,7 @@
   align-items: flex-start;
 }
 .ov-title svg {
-  margin-top: 1px;
+  margin-top: 0;
   flex-shrink: 0;
 }
 .ov-title > span:first-of-type,
@@ -374,7 +374,8 @@
 .ov-axis > span {
   position: absolute;
   height: 4px;
-  top: calc(50% - 2px);
+  top: 50%;
+  translate: 0 -50%;
   background: currentColor;
 }
 .ov-elapsed {
@@ -439,6 +440,8 @@
   margin-top: 12px;
 }
 .ov-preview h2 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
   font-size: 16px;
   line-height: 24px;
 }
@@ -580,9 +583,6 @@
   overflow-anchor: none;
 }
 
-.ov-time .ov-duration + span:last-child {
-  margin-inline-start: -4px;
-}
 .ov-time [data-slot='status-mark'] {
   max-width: 100%;
   white-space: normal;

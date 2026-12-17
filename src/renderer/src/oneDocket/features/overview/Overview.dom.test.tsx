@@ -248,6 +248,8 @@ it.each(views)('folds nested threads in %s without losing the child forecast, re
   expect(row('Compile').textContent).toContain('62%')
   fireEvent.click(row('Compile'))
   expect(overviewPosition(ports)?.order.map((o) => o.thread)).toEqual([root.ref, sub.ref, saved.ref, child.ref])
+  expect(overviewPosition(ports)).toMatchObject({ ranks: [1, 2, 3, 4], total: 4 })
+  expect(screen.getByLabelText('All 4')).toBeTruthy()
   expect(overviewPosition(ports)?.expanded).toHaveLength(2)
   fireEvent.click(screen.getByLabelText('Threads in Master'))
   expect(interest).toHaveBeenLastCalledWith([root.ref])
@@ -260,7 +262,7 @@ it('shows a status only once when the preview has no step', () => {
   localStorage.setItem('docket.overview.view', 'Inspector')
   setup([item('Check release', { status: 'waiting' })])
   const preview = within(screen.getByRole('complementary'))
-  expect(preview.getAllByText('Needs me')).toHaveLength(1)
+  expect(preview.getAllByText('Needs you')).toHaveLength(1)
 })
 
 it('uses one device clock for Timeline labels and finished rows', () => {
@@ -439,4 +441,28 @@ it('keeps a read result that still matches beyond page two without subscribing t
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Record 225' } })
   expect(screen.queryByText('Record 104')).toBeNull()
   expect(row('Record 225')).toBeTruthy()
+})
+
+it('counts unloaded rows inside a workspace before the next visible group', () => {
+  localStorage.setItem('docket.overview.view', 'Workspaces')
+  const items = Array.from({ length: 106 }, (_, i) => item('Thread ' + String(i).padStart(3, '0'), {
+    workspace: { ...workspace, workspaceId: i % 2 ? 'B' : 'A' }
+  }))
+  const { ports } = setup(items)
+  const list = document.querySelector('.ov-list')!
+  expect(Array.from(list.querySelectorAll('button')).filter(b => b.tabIndex === 0)).toHaveLength(1)
+  expect(list.querySelectorAll('.ov-row')).toHaveLength(100)
+  fireEvent.click(row('Thread 001'))
+  const pos = overviewPosition(ports)!
+  expect(pos.total).toBe(106)
+  expect(pos.ranks?.[pos.index]).toBe(54)
+  expect(pos.identities?.[pos.index].title).toBe('Thread 001')
+})
+
+it.each(views)('uses the same status words and causes in %s', (view) => {
+  localStorage.setItem('docket.overview.view', view)
+  setup([item('Fault', { status: 'error', latestStep: 'Usage cap' }), item('Review', { status: 'waiting', latestStep: 'Approve Bash' })])
+  expect(row('Fault').querySelector('[data-state="failed"]')?.textContent).toContain('Usage cap')
+  expect(row('Review').querySelector('[data-state="waiting"]')?.textContent).toContain('Approve Bash')
+  expect(screen.queryByText('Needs me')).toBeNull()
 })

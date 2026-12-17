@@ -9,8 +9,11 @@ export function useRowKeys(container: RefObject<HTMLElement | null>, selector: s
   }
   function settle(group: Element) {
     const rows = buttons(group);
-    const stop = rows.find(row => row === document.activeElement) ?? rows.find(row => row.dataset.stop)
-      ?? rows.find(row => row.getAttribute("aria-current") === "true") ?? rows[0];
+    const stop =
+      rows.find((row) => row === document.activeElement) ??
+      rows.find((row) => row.dataset.stop) ??
+      rows.find((row) => row.getAttribute("aria-current") === "true") ??
+      rows[0];
     for (const row of rows) {
       const active = row === stop;
       if (row.tabIndex !== (active ? 0 : -1)) row.tabIndex = active ? 0 : -1;
@@ -44,15 +47,19 @@ export function useRowKeys(container: RefObject<HTMLElement | null>, selector: s
       event.preventDefault();
       rows[next[event.key as keyof typeof next]]?.focus();
     } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-      const batch = row.matches("[aria-expanded]") ? row : row.closest("[data-thread-row]")?.querySelector<HTMLButtonElement>(":scope > [aria-expanded]");
+      const batch = row.matches("[aria-expanded]")
+        ? row
+        : row.closest("[data-thread-row]")?.querySelector<HTMLButtonElement>(":scope > [aria-expanded]");
       const right = event.key === "ArrowRight";
       if (batch && (batch.getAttribute("aria-expanded") === "true") !== right) {
         event.preventDefault();
         batch.click();
       } else if (!right) {
-        const parent = row.parentElement?.closest("[data-children]");
-        const toggle = parent?.previousElementSibling;
-        if (toggle instanceof HTMLElement) {
+        const container = row.closest("[data-children]")?.parentElement ?? row.closest("[data-thread-row]")?.parentElement;
+        const toggle = container?.querySelector<HTMLButtonElement>(
+          ":scope > [data-thread-row] > [aria-expanded], :scope > [aria-expanded]",
+        );
+        if (toggle) {
           event.preventDefault();
           toggle.focus();
         }

@@ -8,12 +8,13 @@ export type Result = {
   unavailable?: boolean
 }
 
-export type Identity = Pick<ActivityRow, 'title' | 'threadType' | 'isMaster' | 'environmentId'> & Partial<Pick<ActivityRow, 'model' | 'provider'>> & {
-  space: string
-  workspaceId?: string
-  glyph?: string
-  host?: string
-}
+export type Identity = Pick<ActivityRow, 'title' | 'threadType' | 'isMaster' | 'environmentId'> &
+  Partial<Pick<ActivityRow, 'model' | 'provider'>> & {
+    space: string
+    workspaceId?: string
+    glyph?: string
+    host?: string
+  }
 export type Sequence = {
   order: readonly Result[]
   index: number

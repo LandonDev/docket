@@ -341,7 +341,7 @@ Read the file a task touches before changing that subject.
   MasterBoard, Design/, `gen:ios-tokens`, `gen:ios-icons`, look guard, Work, Computers,
   `tempcode://` handoff links and simulator checks.
 - **The iPad** — the desk from 1,000 pt (`DeskSides`, Sources/Desk/), `TC_PAD` proofs. [docs/agents/ipad-layout.md](docs/agents/ipad-layout.md)
-- [Read marks](docs/agents/read-and-unread.md) — One Docket and iOS send observed
+- [Read marks](docs/agents/read-and-unread.md) — The thread’s host owns the mark. One Docket and iOS send observed
   `updatedAt` as `at` plus `unreadVersion` when present to `session.markRead`.
   `session.markUnread` bumps the version. Review later uses `reviewPins.list` and `reviewPins.set`.
 - **Files and the editors on the phone** — a file's page (`FileReaderPage`, `Route.file`, `ReaderVerbs`), a deck's notes and

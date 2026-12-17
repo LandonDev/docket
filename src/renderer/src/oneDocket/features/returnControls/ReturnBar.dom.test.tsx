@@ -81,3 +81,22 @@ it.each(['late mount', 'pointerdown', 'keydown'])('respects composer focus after
   await Promise.resolve()
   expect(document.activeElement).toBe(reason === 'late mount' ? screen.getByLabelText('Back to Overview') : field)
 })
+
+it('shows the open thread and its full rank at the end of a loaded page', () => {
+  const open = vi.fn()
+  const identity = { title: 'Review schedule', space: 'Planning', host: 'Studio', environmentId: 'studio',
+    isMaster: false, threadType: 'chat' as const, provider: 'codex' as const, model: 'gpt-5' }
+  render(<ReturnBar back={vi.fn()} open={open} sequence={{
+    order: [{ thread: { host: 'studio', sessionId: 'last' } }], index: 0,
+    identities: [identity], ranks: [137], total: 420
+  }} />)
+  expect(screen.getByText('Review schedule')).toBeTruthy()
+  expect(screen.getByText('Planning')).toBeTruthy()
+  expect(screen.getByText('Studio')).toBeTruthy()
+  expect(screen.getByRole('status').textContent).toBe('137 of 420')
+  const next = screen.getByLabelText('Next result')
+  expect(next.getAttribute('aria-disabled')).toBe('true')
+  expect(next.getAttribute('aria-description')).toBe('More results are in Overview')
+  fireEvent.click(next)
+  expect(open).not.toHaveBeenCalled()
+})

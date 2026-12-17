@@ -1,3 +1,4 @@
+import { oneDocketStyles } from "./oneDocketStyles.testkit";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import ts from "typescript";
@@ -91,4 +92,21 @@ describe("the space guard", () => {
     expect(hits("const a = (\n  <span>\n    Release\n  </span>\n);", "a.tsx")).toEqual([]);
     expect(hits('const a = "  padded ";', "a.ts")).toEqual([]);
   });
+});
+
+it("keeps One Docket insets and gaps on the four pixel grid", () => {
+  const styles = oneDocketStyles();
+  expect(styles.length).toBeGreaterThan(0);
+  const hits: string[] = [];
+  for (const { file, css } of styles) {
+    css.walkDecls(/^(?:(?:padding|margin|inset)(?:-\w+)*|(?:row-|column-)?gap|top|bottom|left|right)$/, (decl) => {
+      for (const match of decl.value.matchAll(/(\d+(?:\.\d+)?)px/g)) {
+        const size = Number(match[1]);
+        // The two pixel lead between a title and a detail is part of the type scale.
+        if (decl.prop === "gap" && match.index === 0 && size === 2) continue;
+        if (size % 4) hits.push(`${file}:${decl.source?.start?.line} ${decl}`);
+      }
+    });
+  }
+  expect(hits).toEqual([]);
 });

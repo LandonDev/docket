@@ -18,6 +18,7 @@ import type { FramePorts, Store, ThreadRef } from '../../ports'
 import type { ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
 import { returnRow, type Identity, type Result } from '../returnControls/sequence'
+import { PendingStatus } from '../PendingStatus'
 import { useRowKeys } from '../useRowKeys'
 import { Controls } from './Controls'
 import { dataset, flatten, groupBy, initial, section, select, views, type Criteria, type Item, type View } from './model'
@@ -61,10 +62,6 @@ function containsThread(item: Item, key: string): boolean {
   return item.key === key || item.pending.some((child) => threadKey(child.ref) === key) ||
     item.children.some((child) => containsThread(child, key))
 }
-function pendingLabel(status: string) {
-  return status.charAt(0).toUpperCase() + status.slice(1)
-}
-
 const tickDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 
 function TimelineTicks({ now, scale }: { now: number; scale: number }) {
@@ -378,7 +375,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
                       onClick={() => openRow(child.ref)}
                     >
                       <span className="truncate">{child.title}</span>
-                      <span className="ml-auto">{pendingLabel(child.status)}</span>
+                      <span className="ml-auto"><PendingStatus status={child.status} /></span>
                     </ItemButton>
                     <Button tabIndex={-1} size="icon-sm" variant="ghost" aria-label={'Preview ' + child.title} onClick={() => inspect(child.ref)}>
                       <Info />
@@ -496,7 +493,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
               </Button>
             </div>
             <h2>{queued.title}</h2>
-            <p>{pendingLabel(queued.status)}</p>
+            <p><PendingStatus status={queued.status} /></p>
             <Button size="sm" onClick={() => openRow(queued.ref)}>
               Open thread
             </Button>
