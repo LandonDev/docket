@@ -393,6 +393,7 @@ Read the file a task touches before changing that subject.
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.
   [docs/agents/work-kit.md](docs/agents/work-kit.md)
+  [Saved Excel controls](docs/agents/excel-controls.md) covers the read-only checkbox and form readers.
 - **Work** — a job as a workspace (one per sector per host), behind one switch
   per host, on once his desktop pairs (`work.set`); code branches on the row
   (`workspaces.kind`, `sessions.scope`), never on the switch. The frame: `WORK_MODULES`, `WorkCtx`, one tool mount

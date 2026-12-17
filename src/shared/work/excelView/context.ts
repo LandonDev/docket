@@ -24,9 +24,13 @@ export function excelContext(data: Uint8Array, source: ImportResult): ExcelConte
     }
     return xml
   }
+  let relationships = 0
   function rels(part: string) {
     const xml = text(relsPath(part))
-    if (xml && xml.length > 2 * MiB) throw new Error('Too many Excel relationships to display')
+    relationships += xml?.length ?? 0
+    if ((xml && xml.length > 2 * MiB) || relationships > 8 * MiB) {
+      throw new Error('Too many Excel relationships to display')
+    }
     return parseRels(xml, part)
   }
 
