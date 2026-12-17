@@ -21,6 +21,13 @@ export type WorkspaceIdentity = WorkspaceGroups & {
   tabsFor(ref: MemberRef): readonly WorkspaceTab[];
 };
 
+/** Match the saved copy first, then its cross-computer stamp if that copy is absent. */
+export function codeForLink(snapshot: WorkspaceGroups, link: WorkspaceLink): CodeGroup | undefined {
+  const code = snapshot.groupFor({ host: link.codeHost, workspaceId: link.codeWorkspaceId })
+    ?? (link.codeLinkId ? snapshot.groups.get(`code:${link.codeLinkId}`) : undefined);
+  return code?.kind === "code" ? code : undefined;
+}
+
 /** Pass the current link rows (a list or its replacement push). Grouping
  * changes navigation only. It never grants access or creates a link. */
 export function workspaceIdentity(input: GroupInput & { links: readonly WorkspaceLink[] }): WorkspaceIdentity {
@@ -31,9 +38,8 @@ export function workspaceIdentity(input: GroupInput & { links: readonly Workspac
   for (const link of [...input.links].sort((a, b) => a.madeAt - b.madeAt)) {
     const job = groupFor({ host: link.workHost, workspaceId: link.workWorkspaceId })
       ?? (link.workSector ? groups.get(`job:${link.workSector}`) : undefined);
-    const code = groupFor({ host: link.codeHost, workspaceId: link.codeWorkspaceId })
-      ?? (link.codeLinkId ? groups.get(`code:${link.codeLinkId}`) : undefined);
-    if (job?.kind !== "job" || code?.kind !== "code") continue;
+    const code = codeForLink(snapshot, link);
+    if (job?.kind !== "job" || !code) continue;
     const members = joined.get(job) ?? new Set<CodeGroup>();
     members.add(code);
     joined.set(job, members);

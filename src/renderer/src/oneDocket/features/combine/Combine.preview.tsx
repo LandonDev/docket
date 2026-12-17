@@ -1,4 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { WorkspaceLink } from "@shared/contract-work-links";
+import { Toaster } from "../../../components/ui/toaster";
+import { showAdded } from "./useWorkspaceLinks";
 import { Button } from "../../../components/ui/button";
 import { workspaceIdentity, type GroupInput } from "../../identity";
 import { AddDialog } from "./AddDialog";
@@ -18,37 +21,82 @@ const input: GroupInput = {
   ],
 };
 
-type Scene = "loading" | "offline" | "failed" | "list" | "confirm" | "empty" | "controls";
+const site: WorkspaceLink = {
+  id: "site", workHost: "box", workWorkspaceId: "campus", workName: "Campus", workSector: "campus",
+  codeHost: "box", codeWorkspaceId: "site", codeName: "Site", codeLinkId: "wl_site", madeAt: 1,
+};
+const docs = { ...site, id: "docs", codeWorkspaceId: "docs", codeName: "Docs", codeLinkId: null, madeAt: 2 };
+const long = "Community outreach and student services website for the university extension program";
+const jobKey = "job:campus";
+const codeKey = "code:wl_site";
+
+type Scene = "loading" | "offline" | "failed" | "list" | "confirm" | "empty" | "controls"
+  | "linked" | "remove" | "removeError" | "toast" | "menu" | "longRow" | "longTitle" | "error" | "sectionLoading";
+
 export function CombinePreview({ side = "job", scene = "list" }: { side?: "job" | "code"; scene?: Scene }) {
   const [ready, setReady] = useState(false);
   const [closed, setClosed] = useState(false);
-  const jobKey = "job:campus";
-  const codeKey = "code:wl_site";
+  const [links, setLinks] = useState<WorkspaceLink[]>(() =>
+    ["linked", "remove", "removeError", "longRow", "toast"].includes(scene) ? [site, docs] : []);
+  const [css, setCss] = useState("");
   const identity = workspaceIdentity({
-    ...input, links: [],
-    workspaces: input.workspaces.filter((w) =>
-      scene === "empty" ? (w.kind === "work") === (side === "job")
-        : scene === "list" || scene === "confirm" || scene === "controls" || w.kind !== "work" || w.id === "campus"),
+    ...input, links,
+    workspaces: input.workspaces
+      .filter((w) => scene !== "empty" || (w.kind === "work") === (side === "job"))
+      .map((w) => scene === "longRow" && w.linkId || scene === "longTitle" && (side === "job" ? w.id === "campus" : w.linkId)
+        ? { ...w, name: long } : w),
   });
   const model: WorkspaceLinks = {
-    identity, links: [],
-    state: () => !ready && (scene === "loading" || scene === "offline" || scene === "failed") ? scene : "ready",
+    identity, links,
+    state: (job) => {
+      if (ready) return "ready";
+      if (scene === "sectionLoading" || scene === "loading") return "loading";
+      if (scene === "offline") return job.key === "job:press" ? "readonly" : "offline";
+      if (scene === "failed") return "failed";
+      return "ready";
+    },
     retry: () => setReady(true),
-    set: async () => {},
+    add: async () => {
+      if (scene === "error") throw new Error("Access changed. Check the project and try again.");
+    },
+    remove: async (_, row) => {
+      if (scene === "removeError") throw new Error("Access changed. Check the project and try again.");
+      setLinks((rows) => rows.filter((item) => item.id !== row.id));
+    },
   };
+  useEffect(() => {
+    if (scene !== "toast") return;
+    const job = identity.groups.get(jobKey);
+    const code = identity.groups.get(codeKey);
+    if (job?.kind === "job" && code?.kind === "code") {
+      showAdded(job, code, async () => setLinks([docs]));
+    }
+    // Static previews need the stylesheet Sonner inserts into the document head.
+    const timer = setTimeout(() => setCss([...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent ?? "").filter((text) => text.includes("data-sonner-toaster")).join("\n")), 50);
+    return () => clearTimeout(timer);
+  }, [scene]);
+
   const from = identity.groups.get(side === "job" ? jobKey : codeKey)!;
+  const controls = scene === "controls" || closed;
+  const menu = controls || scene === "menu";
+  const section = controls || links.length > 0 || scene === "sectionLoading" || scene === "toast";
+  const close = () => setClosed(true);
   return (
-    <div data-preview-stage="" className="h-[480px] bg-background">
-      {scene === "controls" || closed ? (
+    <div data-preview-stage="" data-preview-toast-frame="" className="h-[480px] bg-background">
+      {section || menu ? (
         <div className="mx-auto max-w-md space-y-4 p-4">
-          <AddToJobItem model={model} onAdded={() => setClosed(true)} codeKey={codeKey} label="Site menu" trigger={<Button variant="secondary">Site</Button>}
-            rows={[]} onPick={() => {}} />
-          <CodeSection model={model} onAdded={() => setClosed(true)} jobKey={jobKey} />
+          {menu && (
+            <AddToJobItem model={model} onAdded={close} codeKey={codeKey} label="Site menu" trigger={<Button variant="secondary">Site</Button>}
+              rows={[]} onPick={() => {}} />
+          )}
+          {section && <CodeSection model={model} onAdded={close} jobKey={jobKey} />}
         </div>
       ) : (
-        <AddDialog model={model} onAdded={() => setClosed(true)} from={from} onClose={() => setClosed(true)}
-          initialChoice={scene === "confirm" ? side === "job" ? codeKey : jobKey : undefined} />
+        <AddDialog model={model} onAdded={close} from={from} onClose={close}
+          initialChoice={scene === "confirm" || scene === "error" ? side === "job" ? codeKey : jobKey : undefined} />
       )}
+      {scene === "toast" && <><style>{css}</style><Toaster /></>}
     </div>
   );
 }

@@ -4,9 +4,8 @@ import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { RadioChoice, RadioGroup } from "../../../components/ui/radio-group";
-import { dialogErrorWords } from "../../../lib/dialogErrorWords";
 import type { CodeKey, JobGroup, JobKey, WorkspaceGroup } from "../../identity";
-import type { Pair, WorkspaceLinks } from "./useWorkspaceLinks";
+import { linkError, type Pair, type WorkspaceLinks } from "./useWorkspaceLinks";
 
 export type OnRepoAdded = (project: JobKey, repo: CodeKey) => void;
 
@@ -20,29 +19,22 @@ type Props = {
 
 const row = "min-h-8 items-center rounded-md px-1 [overflow-wrap:anywhere] pointer-coarse:min-h-11";
 
-export function LinkStatus({ job, model }: { job: JobGroup; model: WorkspaceLinks }) {
-  const state = model.state(job);
-  if (state === "ready") return null;
-  if (state === "loading") {
-    return (
-      <Bones label="Loading repos">
-        <RadioGroup disabled>
-          {["Workspace", "Code workspace", "Project"].map((label) => (
-            <RadioChoice key={label} value={label} label={label} className={row} />
-          ))}
-        </RadioGroup>
-      </Bones>
-    );
-  }
+export function LinkStatus({ jobs, model }: { jobs: JobGroup[]; model: WorkspaceLinks }) {
+  const offline = jobs.filter((job) => model.state(job) === "offline");
+  const failed = jobs.filter((job) => model.state(job) === "failed");
+  const retry = [...offline, ...failed];
+  const names = (group: JobGroup[]) => new Intl.ListFormat("en").format(group.map((job) => job.label));
+  const words = [
+    offline.length && `${names(offline)} ${offline.length === 1 ? "is" : "are"} out of reach.`,
+    failed.length && `Couldn’t load repos for ${names(failed)}.`,
+    jobs.length === 1 && model.state(jobs[0]) === "readonly" && `You can only view repos in ${jobs[0].label}.`,
+  ].filter(Boolean).join(" ");
+  if (!words) return null;
   return (
     <div className="flex min-h-8 items-center gap-2 text-[13px] text-muted-foreground">
-      <span role="status" className="min-w-0 [overflow-wrap:anywhere]">
-        {state === "offline" ? `${job.label} is out of reach.`
-          : state === "readonly" ? `You can only view repos in ${job.label}.`
-          : `Couldn’t load repos for ${job.label}.`}
-      </span>
-      {state !== "readonly" && (
-        <Button data-retry="" variant="secondary" size="sm" className="pointer-coarse:min-h-11" onClick={() => model.retry(job)}>Retry</Button>
+      <span role="status" className="min-w-0 [overflow-wrap:anywhere]">{words}</span>
+      {retry.length > 0 && (
+        <Button data-retry="" variant="secondary" size="sm" className="pointer-coarse:min-h-11" onClick={() => model.retry(...retry)}>Retry</Button>
       )}
     </div>
   );
@@ -54,6 +46,7 @@ function available(model: WorkspaceLinks, from: WorkspaceGroup) {
   const jobs = model.identity.tabs.filter((tab) => tab.job && (from.kind === "code" || tab.key === from.key));
   for (const { job, code } of jobs) {
     if (!job) continue;
+    if (from.kind === "code" && model.state(job) === "readonly") continue;
     if (model.state(job) !== "ready") {
       unavailable.push(job);
       continue;
@@ -79,7 +72,7 @@ export function AddDialog(props: Props) {
     <Modal
       title={from.kind === "job" ? `Add code to ${from.label}` : `Add ${from.label} to a project`}
       size="sm"
-      className="[&_header]:[overflow-wrap:anywhere] pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_header_button]:min-w-11"
+      className="[&_[data-slot=dialog-title]]:truncate [&_[data-slot=dialog-title]]:text-nowrap pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_header_button]:min-w-11 pointer-coarse:[&_header_button]:-mt-2.5"
       onClose={onClose}
       busy={pending}
       initialFocus={() => body.current?.querySelector<HTMLElement>("[data-combine-list] [role=radio], [data-retry]") ?? true}
@@ -106,9 +99,9 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
     setPending(true);
     setError(null);
     try {
-      await model.set(selected, true);
+      await model.add(selected);
     } catch (err) {
-      setError(dialogErrorWords(err) || "Couldn’t add the repo. Try again.");
+      setError(linkError(err, selected.job) || "Couldn’t add the repo. Try again.");
       setPending(false);
       lock.current = false;
       return;
@@ -144,23 +137,27 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
             ))}
           </RadioGroup>
         )}
-        {loading && <LinkStatus job={loading} model={model} />}
-        {unavailable.filter((job) => model.state(job) !== "loading").map((job) => (
-          <LinkStatus key={job.key} job={job} model={model} />
-        ))}
+        {loading && (
+          <Bones label={from.kind === "job" ? "Loading repos" : "Loading projects"}>
+            <RadioGroup disabled>
+              {["Workspace", "Code workspace", "Project"].map((label) => (
+                <RadioChoice key={label} value={label} label={label} className={row} />
+              ))}
+            </RadioGroup>
+          </Bones>
+        )}
+        <LinkStatus jobs={unavailable} model={model} />
         {!choices.length && !unavailable.length && (
           <p className="text-[13px] text-muted-foreground">
             {from.kind === "job" ? "No repos left to add." : "No projects left to add this repo to."}
           </p>
         )}
         {choices.length > 0 && (
-          <p role="status" className="text-[13px] leading-5 [overflow-wrap:anywhere]">
-            {selected
-              ? `Threads in ${selected.job.label} will work in ${selected.code.label}.`
-              : <span className="text-muted-foreground">Choose {from.kind === "job" ? "a repo" : "a project"}.</span>}
+          <p role="status" className="min-h-5 text-[13px] leading-5 [overflow-wrap:anywhere]">
+            {selected && `Threads in ${selected.job.label} will work in ${selected.code.label}.`}
           </p>
         )}
-        <ErrorLine error={error} />
+        <ErrorLine error={unavailable.some((job) => model.state(job) === "offline" && error === `${job.label} is out of reach.`) ? null : error} />
       </ModalBody>
       <DialogFooter onCancel={onClose} confirmLabel="Add" disabled={!selected} pending={pending} onConfirm={add} />
     </>

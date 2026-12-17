@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { WorkspaceLink } from "@shared/contract-work-links";
 import { registry, IDLE_STATUS } from "../../../lib/connection";
@@ -61,7 +61,7 @@ async function add(box: FakeTransport, side: "job" | "code") {
   if (side === "job") click("Add code…");
   else {
     click("Site menu");
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Add to a job…" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Add to a project…" }));
   }
   const radio = await screen.findByRole("radio", { name: side === "job" ? "Site" : "Campus" });
   expect(screen.getAllByRole("radio")).toHaveLength(1);
@@ -89,9 +89,9 @@ it("adds from either side, folds, undoes and removes on the home alone", async (
   await reply(box, [], false);
   expect(tabs()).toBe("code:wl_site,job:campus");
   await add(box, "code");
-  click("Remove from Campus");
+  click("Remove Site");
   expect(box.pendingMethods()).toEqual([]);
-  click("Remove from Campus");
+  click("Remove");
   await reply(box, [], false);
   expect(tabs()).toBe("code:wl_site,job:campus");
   expect(go).toHaveBeenCalledTimes(2);
@@ -120,10 +120,12 @@ it("does not undo a later replacement grant", async () => {
 it("retries a failed list, then shows a refused press without changing tabs", async () => {
   const box = connect("box");
   render(<Window />);
-  click("Add code…");
+  expect(screen.queryByText("Add code…")).toBeNull();
   await act(async () => box.requests.shift()!.reject(new Error("offline")));
+  expect(screen.queryByText("Add code…")).toBeNull();
   click("Retry");
   await reply(box, []);
+  click("Add code…");
   fireEvent.click(await screen.findByRole("radio", { name: "Site" }));
   click("Add");
   await act(async () => box.requests.shift()!.reject(new Error("refused: access changed.")));
@@ -136,6 +138,7 @@ it("keeps an unreachable job visible and retries without a picker or a write", (
   const retry = vi.spyOn(registry, "retry").mockImplementation(() => {});
   render(<Window data={{ ...input, reachable: new Set() }} />);
   expect(screen.getByText("Campus is out of reach.")).toBeTruthy();
+  expect(screen.queryByText("Add code…")).toBeNull();
   click("Retry");
   expect(retry.mock.calls).toEqual([["box"], ["local"]]);
 });
@@ -145,7 +148,7 @@ it("keeps a read-only key from adding and removing", async () => {
   render(<Window />);
   await reply(box, [grant]);
   expect(screen.queryByText("Add code…")).toBeNull();
-  expect(screen.queryByText("Remove")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
   expect(screen.getByText("Site")).toBeTruthy();
 });
 
@@ -156,8 +159,8 @@ it("keeps one list per home and preserves a second job when removing the first",
   render(<Window data={{ ...input, workspaces: [...input.workspaces, other] }} />);
   expect(box.pendingMethods()).toEqual(["work.links.list"]);
   await reply(box, [grant, second]);
-  click("Remove from Campus");
-  click("Remove from Campus");
+  click("Remove Site");
+  click("Remove");
   await reply(box, [second], false);
   expect(tabs()).toBe("job:campus,job:studio");
   expect(box.requests).toEqual([]);
@@ -178,8 +181,8 @@ it("uses the wire id of code away from the job and removes the saved pair after 
   await act(async () => request.resolve({ links: [remote] }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   view.rerender(<Window />);
-  click("Remove from Campus");
-  click("Remove from Campus");
+  click("Remove Site");
+  click("Remove");
   const remove = box.requests.shift()!;
   expect(remove).toMatchObject({ method: "work.links.set", params: { ...params, linked: false } });
   await act(async () => remove.resolve({ links: [] }));
@@ -198,4 +201,108 @@ it.each([[], [{ ...grant, id: "another-grant" }]].map((links) => ({ links })))("
   expect(tabs()).toBe(links.length ? "job:campus" : "code:wl_site,job:campus");
   expect(go).not.toHaveBeenCalled();
   expect(toast).not.toHaveBeenCalled();
+});
+
+// Before the linker stamps both copies the saved pairs can be distinct.
+const oldCopy: WorkspaceLink = {
+  ...grant, id: "old", madeAt: 1, codeHost: "env_mac", codeWorkspaceId: "copy", codeLinkId: null,
+};
+it("undoes the saved grant even when another row now leads its repo group", async () => {
+  const box = connect("box");
+  render(<Window />);
+  await reply(box, []);
+  await add(box, "job");
+  act(() => box.deliver({ push: "work.links", links: [oldCopy, grant] }));
+  toast.mock.calls[0][1].action.onClick();
+  await reply(box, [oldCopy], false);
+  expect(tabs()).toBe("job:campus");
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(box.requests).toEqual([]);
+});
+
+it("removes the exact row selected before a second row appeared", async () => {
+  const box = connect("box");
+  render(<Window />);
+  await reply(box, [oldCopy]);
+  click("Remove Site");
+  act(() => box.deliver({ push: "work.links", links: [grant, oldCopy] }));
+  click("Remove");
+  const request = box.requests.shift()!;
+  expect(request).toMatchObject({
+    method: "work.links.set",
+    params: { workWorkspaceId: "campus", linked: false, code: { host: "env_mac", workspaceId: "copy", linkId: null } },
+  });
+  await act(async () => request.resolve({ links: [grant] }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getAllByRole("button", { name: /Remove/ })).toHaveLength(1);
+  expect(box.requests).toEqual([]);
+});
+
+it("keeps the failure inside the Remove confirmation and lets the same press retry", async () => {
+  const box = connect("box");
+  render(<Window />);
+  await reply(box, [grant]);
+  click("Remove Site");
+  click("Remove");
+  await act(async () => box.requests.shift()!.reject(new Error("refused: access changed.")));
+  const dialog = screen.getByRole("alertdialog", { name: "Remove Site from Campus?" });
+  expect(within(dialog).getByText("Access changed.")).toBeTruthy();
+  expect(tabs()).toBe("job:campus");
+  click("Remove");
+  await reply(box, [], false);
+  expect(tabs()).toBe("code:wl_site,job:campus");
+});
+
+it("groups two unreachable projects and retries each connection once", async () => {
+  const retry = vi.spyOn(registry, "retry").mockImplementation(() => {});
+  const other = { ...job, id: "studio", name: "Studio", sector: "studio" };
+  render(<Window data={{ ...input, workspaces: [...input.workspaces, other], reachable: new Set() }} />);
+  click("Site menu");
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Add to a project…" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByText("Campus and Studio are out of reach.")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Retry" }));
+  expect(retry.mock.calls).toEqual([["box"], ["local"]]);
+});
+
+it("leaves read-only projects out of the repo dialog", async () => {
+  const box = connect("box");
+  const local = connect("local");
+  vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", { ...IDLE_STATUS, lastHello: { ...HELLO, key: "read", caps: ["read"] } }]]));
+  const other = { ...job, id: "studio", name: "Studio", sector: "studio", environmentId: "local" };
+  render(<Window data={{ ...input, workspaces: [...input.workspaces, other] }} />);
+  await reply(box, []);
+  await reply(local, []);
+  click("Site menu");
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Add to a project…" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.queryByText(/Campus/)).toBeNull();
+  expect(dialog.getByRole("radio", { name: "Studio" })).toBeTruthy();
+});
+
+it.each(["Add", "Undo"])("names the project when %s loses its connection", async (action) => {
+  const box = connect("box");
+  render(<Window />);
+  await reply(box, []);
+  if (action === "Add") {
+    click("Add code…");
+    fireEvent.click(await screen.findByRole("radio", { name: "Site" }));
+    click("Add");
+  } else {
+    await add(box, "job");
+    toast.mock.calls[0][1].action.onClick();
+  }
+  await act(async () => box.requests.shift()!.reject(new Error("not connected")));
+  if (action === "Add") expect(screen.getByText("Campus is out of reach.")).toBeTruthy();
+  else expect(toast.error).toHaveBeenCalledWith("Campus is out of reach.");
+});
+
+it("keeps the subscription when the same homes arrive in a different order", async () => {
+  const box = connect("box");
+  const view = render(<Window />);
+  await reply(box, []);
+  view.rerender(<Window data={{ ...input, workspaces: [...input.workspaces].reverse() }} />);
+  expect(box.requests).toEqual([]);
+  act(() => box.deliver({ push: "work.links", links: [grant] }));
+  expect(tabs()).toBe("job:campus");
 });
