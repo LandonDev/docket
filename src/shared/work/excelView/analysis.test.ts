@@ -348,3 +348,18 @@ it('omits hidden rows and columns when reading a grid range for results or a mis
   expect(pivot.detail).toContain('North | 6 | — | 54')
   expect(items.find((i) => i.kind === 'chart')?.detail).toContain('1 = —, 2 = 6, 3 = 96')
 })
+
+it('does not present a truncated pivot filter as All', () => {
+  const ctx = fixture('pivot.xlsx', (parts) => {
+    const part = 'xl/pivotTables/pivotTable1.xml'
+    parts[part] = strToU8(
+      strFromU8(parts[part]!).replace(
+        '<items count="3">',
+        '<items count="1030">' + '<item x="0"/>'.repeat(1026) + '<item x="1" h="1"/>'
+      )
+    )
+  })
+  const detail = readAnalysis(ctx).find((i) => i.kind === 'pivot' && i.sheet === 'Pivot')?.detail
+  expect(detail).toContain('Year = Selection unavailable')
+  expect(detail).toContain('East | 66')
+})

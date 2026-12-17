@@ -57,7 +57,7 @@ function readCache(xml: string): Cache {
     const members: string[] = []
     // The item index spans mixed types. Keep blank entries in place.
     const source = first(field.inner, 'sharedItems')?.inner ?? ''
-    for (const m of source.matchAll(/<(?:[\w.-]+:)?([snbdme])(?=[\s/>])([^>]*)>/g)) {
+    for (const m of source.matchAll(/<(?:[\w.-]+:)?([snbdme])(?=[\s/>])([^<>]*)>/g)) {
       if (members.length >= memberLimit || !remaining) break
       remaining--
       const v = attrs(m[2]!).v
@@ -88,9 +88,10 @@ function pivot(ctx: ExcelContext, tab: SheetPart, xml: string, cache?: Cache): E
     const items = elements(fields[i]?.inner ?? '', 'item', memberLimit + 1)
     const caption = (el?: El) =>
       plain(el?.attrs.n) || cache?.fields[i]?.members[Number(el?.attrs.x)]
-    let selected = 'All'
+    let selected = !fields[i] || items.length > memberLimit ? 'Selection unavailable' : 'All'
     if (a.item !== undefined && a.item !== '1048832')
-      selected = caption(items[Number(a.item)]) || 'Selection unavailable'
+      selected =
+        (Number(a.item) < memberLimit && caption(items[Number(a.item)])) || 'Selection unavailable'
     else if (
       items.some((it) => on(it.attrs.h)) ||
       on(fields[i]?.attrs.multipleItemSelectionAllowed)
