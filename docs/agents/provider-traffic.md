@@ -30,6 +30,48 @@ routed to (aliax-core's `forward`). Two listeners:
   (src/main/server/gatewayShape.ts). Without the flag no body is parsed.
   `bun run script:measure-first-request` reads these lines
   (docs/agents/prompt-overhead.md).
+- **Codex's sign-in mode** (drivers/codexSignIn.ts). Codex honours
+  `chatgpt_base_url` only in ChatGPT sign-in mode. With no auth.json it is in
+  API-key mode with no key and calls `api.openai.com/v1/responses` itself: the
+  gateway never sees the request and the thread stops on 401 "Missing bearer
+  or basic authentication" (the Mac mini, 2026-12-17, whose Codex nobody had
+  signed in to by hand). So where the person's Codex home (`$CODEX_HOME`, else
+  `~/.codex`, `%USERPROFILE%\.codex` on Windows) holds no auth.json, the
+  driver resolves the thread's port first and starts the app-server with
+  `-c chatgpt_base_url="<port>"` on its argv (model/list and the usage reads
+  go there too), never warm; `initialize` opts into the experimental API;
+  then, if `account/read` finds no account (a keyring sign-in is left
+  alone), `account/login/start {type: 'chatgptAuthTokens'}` signs it in with
+  placeholders: an unsigned JWT with no `exp` and the account id
+  `docket-routed`. Codex keeps such tokens in memory alone (its ephemeral
+  store; codex-rs app-server-protocol v2/account.rs, the same shape from
+  0.158.0 to 0.178.0) and never refreshes them on a clock; after a 401 it
+  asks the client (`account/chatgptAuthTokens/refresh`) and the driver
+  refuses, since the gateway already replayed that 401. The gateway replaces
+  the Authorization header on every request and drops a `chatgpt-account-id`
+  carrying the placeholder (`dropRoutedPlaceholder`), so the placeholder
+  never leaves the machine; it is written to no file and no log. An
+  auth.json that exists is never opened: only its presence is asked. Why not
+  a file: a placeholder auth.json in `~/.codex` would sign in his terminal's
+  codex too, which goes to chatgpt.com directly and would send it there and
+  refresh it at auth.openai.com; a Docket-owned `CODEX_HOME` would move every
+  thread's rollouts and resume. No config key forces ChatGPT mode without a
+  sign-in (`forced_login_method` only refuses the other mode). The trade:
+  `chatgptAuthTokens` is marked internal and experimental, so a Codex that
+  drops it fails at start in his words (`CODEX_SIGN_IN_REFUSED`). With no
+  account to route (no gateway port) the thread refuses before it spawns
+  (`CODEX_NO_ACCOUNT`); the Agent apps row says the same while Codex is
+  installed with no auth.json and no Codex profile (`codexRowWarning`, from
+  `doctor.get`), and the raw 401 reads "Codex is not signed in on this
+  computer" (failureKind.ts). Codex installed after boot: a `doctor.get`
+  that finds it where the boot's version read found none
+  (`noticeCodexFound`), and every install or update of it, read its version
+  and speed tiers again and tell the linked hosts (`codexAppeared`); the
+  gateway's port, certificate and routing never depended on the CLI. Owed: a
+  live run on a scratch macOS user with no `~/.codex/auth.json` and an
+  admitted Codex account (a Mac thread): install Codex from Agent apps,
+  start a Codex thread, see a reply and a `gateway-dispatch` in its trace,
+  and no auth.json made.
 - **Antigravity takes no gateway lane.** A thread on provider `antigravity`
   runs Google's unmodified `agy acp` (drivers/antigravity.ts), and that child
   makes its own calls to Google under the sign-in in its own profile folder.

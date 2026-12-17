@@ -282,7 +282,8 @@ import { antigravityUsage } from './antigravityUsage'
 import { probeCatalogOf, probeCatalogs } from './drivers/catalogProbe'
 import { codexTiersReady, probeCodexTiers, startCodexTiers } from './drivers/codexTiers'
 import { forgetClaudeTiers, startClaudeTiers } from './drivers/claudeTiers'
-import { forgetCodexVersion, installedCodexVersion } from './drivers/codexVersion'
+import { forgetCodexVersion, installedCodexVersion, noticeCodexFound } from './drivers/codexVersion'
+import { codexRowWarning, codexSignInFile } from './drivers/codexSignIn'
 import { backfillMirrors, cappedThreadDigest, clearFencedMirrors, stopMirrors } from './mirror'
 import { bootMark, bootNote } from './boot'
 import { setLimitMissLog } from './limitText'
@@ -4471,6 +4472,17 @@ export async function startServer(
     void startCodexTiers(store) // which service tiers the codex account has, per model
     void installedCodexVersion() // hides catalog rows the installed codex cannot run
   }
+  /** Codex installed or updated since boot: what the boot read of it (version, speed tiers) is read again, and the linked hosts hear the rows. */
+  const codexAppeared = async (): Promise<void> => {
+    forgetCodexVersion()
+    await Promise.all([installedCodexVersion(), probeCodexTiers(store)])
+    rulesSync.catalogChanged()
+  }
+  /** The Codex row with why a thread cannot reach an account here, when it cannot (codexSignIn.ts). */
+  const codexRowOf = <R extends { found: boolean; error?: string }>(row: R): R => {
+    const warning = codexRowWarning(row, codexSignInFile(), accounts.snapshot().providers.codex?.profiles.length ?? 0)
+    return warning ? { ...row, error: warning } : row
+  }
 
   // Background IntelliJ index warming: shortly after startup, then every
   // 10 minutes (catches HEAD moves from commits/branch switches). Both
@@ -5611,6 +5623,9 @@ export async function startServer(
           case 'doctor.get': {
             const live = registry.liveAppVersions()
             const report = Object.fromEntries(Object.entries(await runDoctor({ updates: req.params?.updates })).map(([id, row]) => [id, heldUpdates.withWaiting(id, withOlderThreads(row, live[id]))])) as Awaited<ReturnType<typeof runDoctor>>
+            // Codex installed since the boot's read: its catalog rows and speed tiers are read again, as a boot would.
+            if (noticeCodexFound(report.codex.found)) void codexAppeared()
+            report.codex = codexRowOf(report.codex)
             const java = await javaDoctor()
             const { process, port, timings } = gateway.status()
             sendFrame({
@@ -5642,8 +5657,7 @@ export async function startServer(
           case 'providers.update': {
             const updated = await heldUpdates.update(req.params.provider, req.params.when)
             if (req.params.provider === 'codex') {
-              forgetCodexVersion()
-              await installedCodexVersion()
+              await codexAppeared()
             }
             sendFrame({ id: req.id, ok: true, result: withOlderThreads(updated, registry.liveAppVersions()[req.params.provider]) })
             break
@@ -5651,8 +5665,7 @@ export async function startServer(
           case 'providers.install': {
             const installed = await installProvider(req.params.provider)
             if (req.params.provider === 'codex') {
-              forgetCodexVersion()
-              await installedCodexVersion()
+              await codexAppeared()
             }
             sendFrame({ id: req.id, ok: true, result: installed })
             break

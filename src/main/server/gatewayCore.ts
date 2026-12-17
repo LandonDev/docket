@@ -30,6 +30,7 @@ import { SERVICE_OF, type AccountProvider } from '@shared/accounts'
 import { newTrace, upstreamTrace, type UpstreamTrace } from './upstream'
 import { GatewayControlTimeout } from './gatewayWire'
 import { shapeEnabled, shapeLine, startShape } from './gatewayShape'
+import { dropRoutedPlaceholder } from './drivers/codexSignIn'
 
 /**
  * The gateway's byte path, wherever it runs: the listeners, the scope
@@ -414,8 +415,11 @@ export class GatewayCore {
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse, scope?: RouteScope): Promise<void> {
-    if (scope) req.url = scopedCodexPath(req.url ?? '/', scope)
-    else req.url = rebindWarmPath(req.url ?? '/', (id) => this.warm.get(id))
+    if (scope) {
+      req.url = scopedCodexPath(req.url ?? '/', scope)
+      // A computer signed in through the gateway alone: its placeholder account id never goes upstream.
+      dropRoutedPlaceholder(req.headers)
+    } else req.url = rebindWarmPath(req.url ?? '/', (id) => this.warm.get(id))
     const c = this.options.control
     if (await handleControl(req, res, OWNER, { pid: this.options.pid, usage: (serviceId, force) => c.usage(serviceId, force) })) return
     const parsed = splitPath(req.url ?? '/')

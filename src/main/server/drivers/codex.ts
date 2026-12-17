@@ -17,7 +17,8 @@ import { toolDisplay } from './display'
 import { bridgeMcpConfig } from '../apptools'
 import { httpAppTools } from './harness/httpAppTools'
 import { researchWriteRoots } from '../orchestration'
-import { routedEndpointFor } from '../endpoint'
+import { routedEndpointFor, type RoutedEndpoint } from '../endpoint'
+import { CODEX_NO_ACCOUNT, CODEX_REFRESH_METHOD, CodexSignInError, codexInitParams, codexRoutedArgs, codexSignInFile, ensureCodexSignIn } from './codexSignIn'
 import { gateway } from '../gateway'
 import { observeCodexSnapshot } from '../gatewayObserve'
 import { serviceTierFor } from './codexTiers'
@@ -466,6 +467,10 @@ export class AppServerConn {
     this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n')
   }
 
+  respondError(id: number | string, code: number, message: string): void {
+    this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }) + '\n')
+  }
+
   kill(): void {
     this.proc.kill()
   }
@@ -806,6 +811,9 @@ export const codexDriver: HarnessDriver = {
     const env: NodeJS.ProcessEnv = { ...(await harnessEnv()), [THREAD_MARK]: session.id, ...metaCodexEnv(session), ...(workHome ? { CODEX_HOME: workHome } : {}) }
     // Another variable would move the thread's databases out of the Work home, back beside the person's.
     if (workHome) delete env.CODEX_SQLITE_HOME
+    // No sign-in file on this computer: the process is pointed at the gateway and signed in in memory (codexSignIn.ts).
+    // A Meta row brings its own provider block and key.
+    const routedSignIn = !isMetaModel(session.provider, session.model) && !codexSignInFile()
 
     const computerImages = codexComputerImages()
     let pictureSeq = 0
@@ -1505,6 +1513,11 @@ export const codexDriver: HarnessDriver = {
         })
         return
       }
+      // A 401 handed to the in-memory sign-in: the gateway already replayed it under every account it could.
+      if (method === CODEX_REFRESH_METHOD) {
+        conn.respondError(id, -32000, 'Docket routes this computer through its gateway; no fresh token here')
+        return
+      }
       const legacy = method === 'execCommandApproval' || method === 'applyPatchApproval'
       const isApproval = legacy || method.endsWith('/requestApproval')
       if (!isApproval) {
@@ -1588,7 +1601,13 @@ export const codexDriver: HarnessDriver = {
       // initialized, when one waits; else a cold spawn that becomes the
       // shape to keep warm. A retry after a boot death always spawns cold.
       // A Work thread spawns cold: a process kept warm since an earlier start read the Work home before this one put it back.
-      const warm = attempt === 1 && !work && process.env.TEMP_CODE_WARM_HARNESS !== '0' ? codexWarm.adopt(spec) : null
+      // A routed sign-in needs the thread's own port on the argv, so it never adopts a warm process.
+      let routed: RoutedEndpoint | null = null
+      if (routedSignIn) {
+        routed = await routedEndpointFor('codex', { thread: session.id, route: ctx.route ?? null, model: session.model })
+        if (!routed.url) throw new CodexSignInError(CODEX_NO_ACCOUNT)
+      }
+      const warm = attempt === 1 && !work && !routedSignIn && process.env.TEMP_CODE_WARM_HARNESS !== '0' ? codexWarm.adopt(spec) : null
       if (warm?.proc.alive) {
         conn = warm.proc
         conn.attach(onNotify, onRequest, onExit)
@@ -1597,14 +1616,15 @@ export const codexDriver: HarnessDriver = {
         noteWarmAdopted(warm.id, session.id)
       } else {
         if (warm) warm.proc.kill()
-        conn = new AppServerConn(binPath, env, session.cwd, onNotify, onRequest, onExit, spec.args)
+        conn = new AppServerConn(binPath, env, session.cwd, onNotify, onRequest, onExit, routed?.url ? [...codexRoutedArgs(routed.url), ...spec.args] : spec.args)
       }
       // The send's span says whether the app-server was adopted warm or spawned cold.
       ctx.mark?.('handle', warm?.proc.alive ? 'warm' : 'cold')
       try {
         if (!warm?.proc.alive) {
-          await conn.request('initialize', { clientInfo: CODEX_CLIENT_INFO })
+          await conn.request('initialize', codexInitParams(CODEX_CLIENT_INFO, routedSignIn))
         }
+        if (routedSignIn && (await ensureCodexSignIn(conn)) === 'routed') console.log(`[codex] ${session.id}: no sign-in here; signed in through the gateway`)
         // Per process, warm ones too: the store's folder of this moment, before the thread starts.
         heldRoot = null
         wantedRoot = skillScope ? codexSkillRoot(skillScope.workspaceId) : null
@@ -1620,9 +1640,9 @@ export const codexDriver: HarnessDriver = {
           : stdioEntry
         // Provider traffic goes through Aliax's shim or our own gateway, which
         // swap in this thread's account's token.
-        const routed = await routedEndpointFor('codex', { thread: session.id, route: ctx.route ?? null, model: session.model })
-        const endpoint = routed.url
-        account = routed.account
+        const endpointNow = routed ?? (await routedEndpointFor('codex', { thread: session.id, route: ctx.route ?? null, model: session.model }))
+        const endpoint = endpointNow.url
+        account = endpointNow.account
         const writeRoots = researchWriteRoots(session)
         // The speed the row says now; the thread holds it from here (`tierSent`).
         const serviceTier = tierOf(tuneNow())
@@ -1731,7 +1751,7 @@ export const codexDriver: HarnessDriver = {
         if (!(err instanceof AppServerExit || err instanceof AppServerTimeout) || backoff === undefined) {
           disposed = true // expected exit, don't also report it as a crash
           appTools?.close()
-          throw new Error(`codex app-server handshake failed: ${err instanceof Error ? err.message : String(err)}`)
+          throw err instanceof CodexSignInError ? err : new Error(`codex app-server handshake failed: ${err instanceof Error ? err.message : String(err)}`)
         }
         console.log(`[codex] ${session.id}: app-server boot attempt ${attempt} died (${(err as Error).message}); retrying in ${backoff}ms`)
         await new Promise((r) => setTimeout(r, backoff))

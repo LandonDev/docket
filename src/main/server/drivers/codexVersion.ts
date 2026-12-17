@@ -12,6 +12,8 @@ const execFileP = promisify(execFile)
  * codex is missing or will not answer. Forgotten after `providers.update`.
  */
 let probe: Promise<string | null> | null = null
+/** The last read's answer; undefined until one settles. */
+let last: string | null | undefined
 
 /** Pure: the dotted version in a `--version` line, else null. */
 export function parseCodexVersion(stdout: string): string | null {
@@ -29,6 +31,7 @@ export function installedCodexVersion(): Promise<string | null> {
       return null
     }
   })().then((version) => {
+    last = version
     setInstalledCodexVersion(version)
     if (version) console.log(`[catalog] codex ${version}`)
     return version
@@ -39,4 +42,15 @@ export function installedCodexVersion(): Promise<string | null> {
 /** After an update of the CLI: the next read asks again. */
 export function forgetCodexVersion(): void {
   probe = null
+  last = undefined
+}
+
+/**
+ * A Doctor read that finds codex where the last version read found none (installed after boot, by the Agent apps
+ * sheet or by hand): that read is forgotten so the next asks again. True when it was.
+ */
+export function noticeCodexFound(found: boolean): boolean {
+  if (!found || last !== null) return false
+  forgetCodexVersion()
+  return true
 }

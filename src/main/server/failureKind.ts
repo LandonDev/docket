@@ -7,6 +7,7 @@ import { codexBucketKey, limitModelName } from '@shared/codexBuckets'
 import { splitPath } from 'aliax-core'
 import { AGY_FRESH_SESSION, AGY_MODEL_REFUSED, AGY_NO_CAPACITY, AGY_PROTOCOL_UNKNOWN, AGY_REQUEST_REFUSED, AGY_SIGNED_OUT, resetIn } from './drivers/harness/antigravityWords'
 import type { NetworkInfo } from './gatewayCore'
+import { CODEX_DIRECT_401, CODEX_NO_ACCOUNT, CODEX_SIGN_IN_REFUSED } from './drivers/codexSignIn'
 
 /**
  * Why a turn failed, decided here in main and never re-derived in a
@@ -84,6 +85,9 @@ export interface FailureContext {
   /** The plan the refused account is on ("Pro"), when the host knows it; read only where the provider refused the model for the account. */
   plan?: () => string | null
 }
+
+const codexUnsigned = (ctx: FailureContext): boolean =>
+  ctx.provider === 'codex' && (CODEX_DIRECT_401.test(ctx.message) || ctx.message.includes(CODEX_NO_ACCOUNT) || ctx.message.includes(CODEX_SIGN_IN_REFUSED))
 
 const routedOf = (ctx: FailureContext): RoutedProvider | null => (ctx.routed !== undefined ? ctx.routed : routedProviderOf(ctx.provider, ctx.model))
 /** A Meta 429's Retry-After, as the gateway keeps it on the refusal (seconds), for the card's line. */
@@ -163,6 +167,8 @@ export function failureKindOf(ctx: FailureContext): FailureKind {
   // The host knows more than the words: an account gone from the vault
   // explains every 401 and every "no account" the harness reported.
   if (ctx.account && ctx.accountKnown === false) return 'account_unknown'
+  // Codex with no sign-in of its own and none Docket could give it (codexSignIn.ts): no session lapsed, none was there.
+  if (codexUnsigned(ctx)) return 'oauth_expired'
   const gateway = ctx.gateway ?? null
   if (gateway?.timeout || gateway?.code === 'credential_timeout' || /credential_timeout/i.test(text)) return 'network'
   if (routedOf(ctx) === 'meta') {
@@ -260,6 +266,14 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
   const model = ctx.model ?? 'The model'
   switch (kind) {
     case 'oauth_expired':
+      if (codexUnsigned(ctx)) {
+        const cause = ctx.message.includes(CODEX_SIGN_IN_REFUSED)
+          ? CODEX_SIGN_IN_REFUSED
+          : ctx.message.includes(CODEX_NO_ACCOUNT)
+            ? CODEX_NO_ACCOUNT
+            : 'Codex found no usable sign-in here and called OpenAI directly instead of through Docket. Sign in to Codex on this computer again.'
+        return { summary: 'Codex is not signed in on this computer', cause }
+      }
       if (ctx.provider === 'antigravity') {
         return { summary: 'Not signed in to Antigravity', cause: 'No Google account is signed in for it on this computer.' }
       }

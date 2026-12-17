@@ -791,6 +791,10 @@ A computer with no Docket gets it, and opens on its setup link, in one step (pla
     and the step only acts on `chromiumKey` mode, so `secretsModeFor` alone decides; they never run `security`.
   - Tests: keychainItem.test.ts with a fake `security`. The real proof needs a macOS user with no such item and is
     run there by a Mac child, never on his own user.
+- **Codex with nobody signed in.** A new computer gets its Codex account as an admission (the box owns it), and
+  nothing writes Codex's own sign-in there. A Codex thread on it is signed in through the gateway in memory, with
+  placeholders, and no auth.json is made (provider-traffic.md "Codex's sign-in mode"). With no Codex account given,
+  the Agent apps row and the thread both say so: give it His accounts, or add a ChatGPT account.
 - **Tests:** scripts/install/install.test.ts (install.sh run for real against a feed in a folder, with stand-ins for
   the Mac's tools: checksum, team, install, open with the link, the link file deleted, nothing echoed; the Linux
   tarball's check; install.ps1 parsed where pwsh is, and its rules), launchLink.test.ts, useLink.test.ts ("a launch
