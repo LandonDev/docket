@@ -54,6 +54,8 @@ export interface WorkspaceMeta {
   kind?: WorkspaceKind
   /** The LifeOS sector the workspace links to (a code workspace may carry one too); absent or null: none. */
   sector?: SectorKey | null
+  /** A Work stand-in names the computer holding the job. Absent or null on a home row. */
+  home?: string | null
   createdAt: number
 }
 

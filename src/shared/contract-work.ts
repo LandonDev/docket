@@ -3,6 +3,7 @@ import type { MethodCapability } from './capabilities'
 import type { PillarId } from './work/ids'
 import type { WorkSettings } from './work/scope'
 import { request, type CapsOf } from './work/wire'
+import { HOME_CAPS, HomeRequests } from './contract-work-home'
 import { RevealParamsSchema } from './contract-work-reveal'
 import { OUTBOX_CAPS, OUTBOX_RELAY, OutboxRequestSchemas, type OutboxPush } from './contract-work-outbox'
 import { CANVAS_CAPS, CANVAS_RELAY, CanvasRequestSchemas, type CanvasPush } from './contract-work-canvas'
@@ -68,6 +69,7 @@ export interface ScreenUseCounts {
 const BridgeCallSchema = z.union([z.string(), z.number()])
 
 export const WorkCoreRequestSchemas = [
+  ...HomeRequests,
   /** → WorkSettings: the Work switch on this host */
   z.object({ id: z.string(), method: z.literal('work.get'), params: z.object({}).optional() }),
   /** → WorkSettings: sets it, on this host alone; a client writes it to every host it is linked to */
@@ -117,6 +119,7 @@ export const WorkCoreRequestSchemas = [
 export type WorkSettingsPush = { push: 'work'; settings: WorkSettings }
 
 export const WORK_CORE_CAPS = {
+  ...HOME_CAPS,
   'work.get': 'read',
   'work.set': 'admin',
   'work.workspace.get': 'read',
@@ -322,7 +325,7 @@ export const WORK_PILLAR_CONTRACTS: Record<PillarId, { requests: readonly z.ZodT
  * crosses.
  */
 // A watch's pushes go to the socket that asked, on the host whose pane it is: never carried.
-export const WORK_CORE_RELAY = { 'work.reveal': 'screen', 'work.watch': 'never' } as const
+export const WORK_CORE_RELAY = { 'work.home.claim': 'never', 'work.home.list': 'never', 'work.reveal': 'screen', 'work.watch': 'never' } as const
 const relayRows: Record<string, 'screen' | 'never'> = Object.assign({}, WORK_CORE_RELAY, ...Object.values(WORK_PILLAR_CONTRACTS).map((c) => c.relay))
 const remoteMethods = Object.entries(WORK_CAPS as Record<string, MethodCapability>)
   .filter(([, cap]) => cap !== 'local')

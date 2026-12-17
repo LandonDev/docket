@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -52,7 +52,7 @@ beforeEach(() => {
     nameOf: () => null,
     onRegister: (fn: () => void) => (registered.push(fn), () => {})
   } as unknown as PeerCalls
-  work = startWork({ db, store, registry, environmentId: 'env_box', dataDir: root, peers, peerCalls, log: () => {} }, [office])
+  work = startWork({ db, store, registry, homeRoute: { box: true }, environmentId: 'env_box', dataDir: root, peers, peerCalls, log: () => {} }, [office])
   store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: true }))
 })
 afterEach(async () => {
@@ -140,5 +140,22 @@ describe('a new Work workspace', () => {
     await call('work.office.filesCopySet', { workspaceId: old.id, on: false })
     expect(work.settings.workspace(old.id).windowsVm).toBe(false)
     expect(await call('work.office.filesCopyGet', { workspaceId: old.id })).toEqual({ on: false })
+  })
+})
+
+describe('claim before making the folder', () => {
+  it('makes one job when the same computer races two creates', async () => {
+    const results = await Promise.allSettled(['First', 'Other'].map(name => work.createWorkspace({ name, sector: 'ref' }, by)))
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    expect(registry.listWorkspaces().filter(w => w.sector === 'ref')).toHaveLength(1)
+  })
+
+  it('makes no folder when the box is offline and still permits a job without a sector', async () => {
+    work.close()
+    work = startWork({ db, store, registry, homeRoute: { box: false }, environmentId: 'mini', dataDir: root }, [])
+    await expect(work.createWorkspace({ name: 'Ref', sector: 'ref' }, by)).rejects.toThrow('offline')
+    expect(existsSync(join(root, 'Work', 'Ref'))).toBe(false)
+    expect(registry.listWorkspaces()).toEqual([])
+    expect(await work.createWorkspace({ name: 'Notes' }, by)).toMatchObject({ kind: 'work', name: 'Notes' })
   })
 })

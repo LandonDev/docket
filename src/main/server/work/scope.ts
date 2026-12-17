@@ -703,7 +703,7 @@ export function joinNewDesktops(
   return fresh
 }
 
-export const scopePart: ScopePart = (ctx, deps) => {
+export const scopePart: ScopePart = (ctx, deps, homes) => {
   // The links every scope check across a link reads: this host's own rows and its copies (links/store.ts).
   setLinkSource({ grant: (id, key) => ctx.lifeos.sectorGrant?.(id, key), host: deps.environmentId, rows: () => allLinks(deps.db) })
   const facts = scopeFactsOf(deps.registry)
@@ -759,12 +759,25 @@ export const scopePart: ScopePart = (ctx, deps) => {
         authorization.check()
         if (!ctx.enabled()) throw new WorkRefused(WORK_OFF)
       }
-      const all = deps.registry.listWorkspaces()
-      const taken = sector ? all.find((w) => workspaceKindOf(w) === 'work' && w.sector === sector) : null
-      if (taken && sector && account && operation && taken.name === ((params.name ?? '').trim() || sector) &&
-        authorization?.matches(taken.id, operation)) return taken
-      if (taken) throw new WorkRefused(`this host already has a Work workspace for ${sector}: ${taken.name}`)
       const name = (params.name ?? '').trim() || sector || 'Work'
+      const existing = (rows: WorkspaceMeta[]): WorkspaceMeta | undefined => {
+        const taken = sector && rows.find(w => workspaceKindOf(w) === 'work' && w.sector === sector)
+        if (!taken) return
+        if (account && operation && taken.name === name && authorization?.matches(taken.id, operation)) return taken
+        throw new WorkRefused(`refused: ${taken.name} already lives on ${homes.name(taken.home ?? deps.environmentId)}.`)
+      }
+      let all = deps.registry.listWorkspaces()
+      if (sector) {
+        const retry = existing(all)
+        if (retry) return retry
+        await homes.beforeCreate(sector, account, by)
+        // The switch, account and local rows may all have changed while the box answered.
+        if (!ctx.enabled()) throw new WorkRefused(WORK_OFF)
+        authorization?.check()
+        all = deps.registry.listWorkspaces()
+        const concurrent = existing(all)
+        if (concurrent) return concurrent
+      }
       const root = workFoldersRoot(deps.store)
       // The app makes the folder; a name already used here (a workspace's, or Work Chats') gets a number.
       const used = new Set(all.map((w) => w.path))

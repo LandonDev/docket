@@ -491,6 +491,8 @@ export function openDb(path: string): DatabaseSync {
     `ALTER TABLE workspaces ADD COLUMN kind TEXT NOT NULL DEFAULT 'code'`,
     // The LifeOS sector the workspace links to (a code workspace may carry one); NULL: none.
     `ALTER TABLE workspaces ADD COLUMN sector TEXT`,
+    // A Work stand-in names the home computer. NULL on the home row and on older rows.
+    `ALTER TABLE workspaces ADD COLUMN home TEXT`,
     // JSON WorkspaceWorkSettings (src/shared/work/scope.ts); NULL: the defaults.
     `ALTER TABLE workspaces ADD COLUMN work_settings TEXT`,
     // 'code' | 'work', stamped once at create and kept across a move.
@@ -2374,9 +2376,9 @@ export class Store {
   insertWorkspace(w: WorkspaceMeta): void {
     this
       .stmt(
-        `INSERT INTO workspaces (id, name, path, git, created_at, github_repo, github_repo_checked_at, link_id, kind, sector) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO workspaces (id, name, path, git, created_at, github_repo, github_repo_checked_at, link_id, kind, sector, home) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(w.id, w.name, w.path, w.git ? 1 : 0, w.createdAt, w.githubRepo ?? null, w.githubRepoCheckedAt ?? null, w.linkId ?? null, w.kind === 'work' ? 'work' : 'code', w.sector ?? null)
+      .run(w.id, w.name, w.path, w.git ? 1 : 0, w.createdAt, w.githubRepo ?? null, w.githubRepoCheckedAt ?? null, w.linkId ?? null, w.kind === 'work' ? 'work' : 'code', w.sector ?? null, w.kind === 'work' ? w.home ?? null : null)
   }
 
   /** The LifeOS sector a workspace links to (Work, docs/agents/work.md); null unlinks it. */
@@ -2417,6 +2419,7 @@ export class Store {
       link_id: string | null
       kind: string | null
       sector: string | null
+      home: string | null
       created_at: number
     }[]
     return rows.map((r) => ({
@@ -2432,9 +2435,10 @@ export class Store {
       // Rides only a row that has one, so a workspace with none reads as it did.
       ...withDesignSystem(r.design_system),
       linkId: r.link_id,
-      // Work's two fields ride only a row that has them, so a code workspace reads as it did.
+      // Work's fields ride only a row that has them, so a code workspace reads as it did.
       ...(r.kind === 'work' ? { kind: 'work' as const } : {}),
       ...(r.sector ? { sector: r.sector } : {}),
+      ...(r.kind === 'work' && r.home ? { home: r.home } : {}),
       createdAt: r.created_at
     }))
   }

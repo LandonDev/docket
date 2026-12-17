@@ -233,7 +233,7 @@ Settings → Work.
   Chats can be searched with no job yet.
   The heading's + opens the menu the chunk answers
   through `workRailPort` (work/shell/WorkRailHost.tsx): one row per sector
-  no Work workspace has yet (one click makes it on `workHome()`: the host
+  no Work workspace has yet (one click asks to make it on `workHome()`, the host
   picked on the Work page, else the box, else this machine); while the home
   session is down, its state in the rule's words as the row's description
   with the rule's press as the row (Sign in…, Show the code…, both opening
@@ -789,6 +789,24 @@ One record answers it for every screen (the thread's head, the column's outcome 
   `ThreadHeader.work.dom.test.tsx`, `projects/hostDone.dom.test.ts`; journey J62 (a thread holds a mail, its head
   shows it, Send from the head's sheet queues it and the head lets it go).
 
+## One home for a job
+
+The box keeps one row per claimed sector in `work_job_homes` (`work/home/store.ts`).
+At startup it fills missing entries from its own Work rows, even with Work off.
+A custom sector also needs its LifeOS owner tag. A stored binding tells the
+box who owns the row at boot. It grants no access to LifeOS.
+
+A window asks `work.home.list` for `{ homes, copies }`. On a desktop this asks
+the box, then checks that desktop's rows. Each second copy names the computer,
+workspace, sector and home. The scan skips code, rows without sectors and
+stand-ins. It moves no files and changes no workspace. Run
+`bun --preload ./scripts/lib/electron-stub.ts scripts/e2e-work-home.ts` for the
+two-server check. An optional copied catalog path also checks the six box jobs.
+
+One Docket's `jobHome` follows a stand-in's mark. If the marks disagree or
+the home cannot answer, the tab stays and the job has no open home. Without
+a mark it tries the box, this computer and then his own computers in order.
+
 ## The core columns
 
 All defaulted, so the build before them still reads and writes the database
@@ -799,6 +817,7 @@ live in `db.ts` and `addonStore.ts`; nobody else appends to `db.ts`'s list.
 |---|---|---|
 | `workspaces.kind` (`'code'` default) | `'work'`: a job | `insertWorkspace`; `WorkspaceMeta.kind` |
 | `workspaces.sector` | the LifeOS sector it links to; a code workspace may carry one | `setWorkspaceSector`; `WorkspaceMeta.sector` |
+| `workspaces.home` | a stand-in names the computer with the job's folder. NULL on a home or older row | `insertWorkspace`, `WorkspaceMeta.home` |
 | `workspaces.work_settings` | JSON `WorkspaceWorkSettings` | `getWorkspaceWorkSettings`, `setWorkspaceWorkSettings`; `ctx.settings` |
 | `sessions.scope` (`'code'` default) | stamped once at create, kept across a move | `insertSession`; `SessionMeta.scope` |
 | `sessions.routine_run_id` | the routine run that started the thread | `insertSession`; `SessionMeta.routineRunId` |
@@ -1107,8 +1126,9 @@ hook. The canvas is the first user (docs/agents/work-canvas.md).
 `work.createWorkspace`, and a `session.create` that asks for Work (`scope:
 'work'`, or an `about` chip) passes `work.admitSession` first; both are
 answered by work/scope.ts. With the switch off each is refused (`Work is off
-on this host`). With it on, the workspace is made (the app's own folder
-under `<work root>/Work`), and the create is admitted: its scope is stamped
+on this host`). With it on, a job with a sector first needs the box's
+claim ([work-scope.md](work-scope.md)). The app makes the folder under
+`<work root>/Work`. For a new thread, its scope is stamped
 where the row is made (`stampScope`, called by `SessionRegistry.create`),
 which also refuses what Work cannot honour. A create with an `about` chip
 is admitted whether or not LifeOS answers, and the thread is linked to the

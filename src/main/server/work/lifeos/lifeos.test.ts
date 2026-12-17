@@ -101,7 +101,7 @@ function boot(): Work {
     hostName: 'box',
     session: { pollMs: 10, retryMs: [20], liveGraceMs: 60 }
   }
-  const w = startWork({ db, store, registry, environmentId: 'env_box', dataDir: dir, addons, addonRpc, addonGrants, storeSync, log: (line) => wire.push(line) }, [lifeos, links])
+  const w = startWork({ db, store, registry, homeRoute: { box: true }, environmentId: 'env_box', dataDir: dir, addons, addonRpc, addonGrants, storeSync, log: (line) => wire.push(line) }, [lifeos, links])
   lifeosSeamsFor.current = null
   w.pushes.onPush((p) => wire.push(JSON.stringify(p)))
   return w

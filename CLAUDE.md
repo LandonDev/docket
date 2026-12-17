@@ -392,9 +392,9 @@ Read the file a task touches before changing that subject.
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.
   [docs/agents/work-kit.md](docs/agents/work-kit.md)
   [Saved Excel controls](docs/agents/excel-controls.md).
-- **Work** — a job as a workspace (one per sector per host), behind one switch
-  per host, on once his desktop pairs (`work.set`); code branches on the row
-  (`workspaces.kind`, `sessions.scope`), never on the switch. The frame: `WORK_MODULES`, `WorkCtx`, one tool mount
+- **Work** — the box records one home per job sector (`work/home/`). Each host turns Work
+  on at desktop pairing (`work.set`). Code checks `workspaces.kind` and `sessions.scope`.
+  `WORK_MODULES` and `WorkCtx` share one tool mount
   (`withWorkTools`, `app.workTools`); the composer's `@` for Work's things, a
   pillar's `mentions` within `mentionReachOf` (work-canvas.md "Mentions"); a pillar fills its own folder, edits no
   shared file and reaches the frame only through `WorkCtx`

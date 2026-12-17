@@ -51,9 +51,21 @@ off; nothing new of Work is made. A code create gets `null` from
 - **Work workspaces.** `workspace.create {kind: 'work'}` makes the app's own
   folder, `<work root>/Work/<name>`, and a row with `kind: 'work'`, the
   sector and `git: false` (`createWorkspace` in work/scope.ts;
-  `SessionRegistry.createWorkspace` writes the row). One Work workspace per
-  sector on a host. A folder that is already a code workspace cannot become
-  one.
+  `SessionRegistry.createWorkspace` writes the row). A code workspace keeps its folder.
+  Before making a folder for a sector, `createWorkspace` checks LifeOS when
+  required, checks local rows and claims the sector at the box. A second
+  computer gets the home's name. With the box offline, creation waits for a retry.
+  A lost reply leaves the claim in place. Only that computer can retry.
+  After the reply the host checks the switch, account and local rows again.
+  A job without a sector needs no claim.
+- **Who may claim.** The box accepts `work.home.claim` from its own local
+  window or the registered peer socket of the giver or an active `own`
+  computer. It checks the key and binding on each call. The socket names
+  the home. A remote window of either kind can also make a job on the box.
+  A desktop forwards only its own window's create. No thread, phone, MCP key,
+  given or managed computer can claim. Neither home method takes a relayed lane.
+  Custom sectors must match both sector and owner. A Work row never joins by
+  `linkId`. See [One home for a job](work.md#one-home-for-a-job).
 - **Work Chats.** A Work thread outside every workspace: `workspaceId`
   null, `projectId` null, running in `<work root>/Work/Chats`. The
   add-on scope of a Work Chat is `WORK_HOME` (`"~work"`).

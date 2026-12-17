@@ -1904,9 +1904,10 @@ public struct WorkspaceMeta: Codable, Hashable, Sendable {
     public let linkId: String?
     public let kind: WorkspaceKind?
     public let sector: String?
+    public let home: String?
     public let createdAt: Int
 
-    public init(id: String, name: String, path: String, git: Bool, accountPins: AccountPins? = nil, githubRepo: String? = nil, githubRepoCheckedAt: Int? = nil, preamble: String? = nil, preambleEnabled: Bool? = nil, designSystem: DesignSystem? = nil, linkId: String? = nil, kind: WorkspaceKind? = nil, sector: String? = nil, createdAt: Int) {
+    public init(id: String, name: String, path: String, git: Bool, accountPins: AccountPins? = nil, githubRepo: String? = nil, githubRepoCheckedAt: Int? = nil, preamble: String? = nil, preambleEnabled: Bool? = nil, designSystem: DesignSystem? = nil, linkId: String? = nil, kind: WorkspaceKind? = nil, sector: String? = nil, home: String? = nil, createdAt: Int) {
         self.id = id
         self.name = name
         self.path = path
@@ -1920,6 +1921,7 @@ public struct WorkspaceMeta: Codable, Hashable, Sendable {
         self.linkId = linkId
         self.kind = kind
         self.sector = sector
+        self.home = home
         self.createdAt = createdAt
     }
 }

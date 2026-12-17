@@ -38,7 +38,8 @@ names the far child).
   first clears a link a Work workspace carries from before
   (`registry.unlinkWorkWorkspaces`): two hosts' Work workspaces of one folder
   name may be two jobs of different sectors, and a link would let one job's
-  threads use the other's key. A far Work start finds its workspace by sector
+  threads use the other's key. The box records [one home per job sector](work.md#one-home-for-a-job).
+  A far Work start finds its workspace by sector
   there (docs/agents/work-scope.md). The same run makes the
   copies still missing, both ways (`makeCopies`): a project with no link id,
   not archived, in a paired workspace whose other copy has no project of

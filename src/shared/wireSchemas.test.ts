@@ -520,3 +520,11 @@ describe("M5b: a job's small places on the phone", () => {
     expect(W.RemotePushSchema.parse({ push: 'work.routines.plays', workspaceId: 'w1' })).toEqual({ push: 'work.routines.plays', workspaceId: 'w1' })
   })
 })
+
+it('keeps a Work home in workspace updates and reads older rows unchanged', () => {
+  const job = { id: 'w', name: 'Purdue', path: '/p', git: false, kind: 'work', sector: 'purdue', createdAt: 1 }
+  for (const row of [job, { ...job, home: null }, { ...job, home: 'env_box' }]) {
+    const event = { push: 'workspaces', workspaces: [row] }
+    expect(W.WorkspacesPushSchema.parse(event)).toEqual(event)
+  }
+})

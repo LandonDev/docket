@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { configure } from 'aliax-core'
 import { WebSocket } from 'ws'
 import type { Capability } from '@shared/capabilities'
@@ -17,6 +17,9 @@ let root: string
 let server: RunningServer
 
 beforeAll(async () => {
+  vi.stubEnv('TEMP_CODE_HEADLESS', '1')
+  vi.stubEnv('TEMP_CODE_BUILD_PLATFORM', 'linux')
+  vi.stubEnv('TEMP_CODE_NO_PROVIDER_CLI', '1')
   root = mkdtempSync(join(tmpdir(), 'tc-work-server-'))
   configure({
     dataDir: join(root, 'aliax'),
@@ -33,6 +36,7 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => {
   await server.close()
+  vi.unstubAllEnvs()
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -151,10 +155,13 @@ describe('Work on a running host, as it ships', () => {
     // on: a Work workspace is the app's own folder under the work root (this test's own), and a create that only reads cannot make one
     server.store.setSetting('workspace.root', join(root, 'workroot'))
     expect(await phone.request('workspace.create', { kind: 'work', name: 'Purdue' })).toMatchObject({ ok: false })
+    await me.request('host.name.set', { name: 'Test Box' })
+    expect(await admin.request('work.home.claim', { sector: 'purdue' })).toMatchObject({ ok: false })
+    expect(await admin.request('workspace.create', { kind: 'work', sector: 'purdue' })).toMatchObject({ ok: false })
     const made = await me.request('workspace.create', { kind: 'work', name: 'Purdue', sector: 'purdue' })
     expect(made).toMatchObject({ ok: true, result: { kind: 'work', sector: 'purdue', name: 'Purdue', git: false } })
     expect((made.result as { path: string }).path).toBe(join(root, 'workroot', 'Work', 'Purdue'))
-    expect(await me.request('workspace.create', { kind: 'work', name: 'Purdue again', sector: 'purdue' })).toMatchObject({ ok: false, error: 'this host already has a Work workspace for purdue: Purdue' })
+    expect(await me.request('workspace.create', { kind: 'work', name: 'Purdue again', sector: 'purdue' })).toMatchObject({ ok: false, error: 'refused: Purdue already lives on Test Box.' })
     expect(await me.request('work.set', { enabled: false })).toMatchObject({ ok: true, result: { enabled: false } })
     // off again: the workspace stays, and nothing new of Work is made
     expect(await me.request('workspace.create', { kind: 'work', name: 'Cosmic' })).toMatchObject({ ok: false, error: 'Work is off on this host' })

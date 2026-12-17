@@ -514,7 +514,7 @@ function requireWorkspacePath(path: string | undefined): string {
 
 /** Who a socket's request is from, as Work's modules read it (work/modules.ts `Caller`). */
 function workCaller(principal: Principal): WorkCaller {
-  return principal.kind === 'local' ? { kind: 'local', caps: LOCAL_CAPS, ...(principal.thread !== undefined ? { fromThread: true } : {}) } : { kind: 'remote', caps: principal.caps, audience: principal.audience, via: principal.via }
+  return principal.kind === 'local' ? { kind: 'local', caps: LOCAL_CAPS, ...(principal.thread !== undefined ? { fromThread: true } : {}) } : { kind: 'remote', caps: principal.caps, keyId: principal.keyId, client: principal.client, audience: principal.audience, via: principal.via }
 }
 
 /** Which rows are Work's, for the gate that keeps code settings off a Work project (workProjectGate.ts). */
@@ -4296,6 +4296,18 @@ export async function startServer(
       // The listener's own fence, so a module that reaches a file through an id judges a remote key as the listener would.
       remoteFence: { roots: () => remoteRoots(), denied: () => [computerHistoryRoot], secret: isOwnerSecret },
       hostLive: (envId) => deviceBindings.mayRoute(envId),
+      homeRoute: {
+        box: !!build.headless && !givenHost.current(),
+        link: () => peers.all().find(l => givenHost.current() ? given?.isBox(l.id) : l.build?.headless && l.env.caps.includes('admin') && !l.env.caps.includes('device')) ?? null,
+        name: id => id === environmentId ? hostLabel() : hostNameOf(id),
+        kind: (key, peer) => {
+          if (peer && (peer === environmentId || peerCalls.registrantOf(peer) !== key)) return null
+          if (givers.isGiver(key)) return peer ? kindHere(peer)?.kind ?? null : 'giver'
+          const bound = deviceBindings.byKey(key)
+          if (!bound || (peer && peer !== bound.envId) || !deviceBindings.live(bound.envId)) return null
+          return deviceBindings.kindOf(bound.envId)?.kind ?? null
+        }
+      },
       peers,
       peerCalls,
       crossHostThreads,
@@ -5409,7 +5421,7 @@ export async function startServer(
         }
         // Work: the switch, the bridge's tool methods and every pillar's own methods, through the one mount.
         if (isWorkMethod(req.method)) {
-          const worked = await (work ?? (await workUp)).handle(req, principal, { signal: workSocket.signal, send: sendFrame })
+          const worked = await (work ?? (await workUp)).handle(req, principal, { signal: workSocket.signal, send: sendFrame, peer: peerCalls.environmentOf(connection) ?? undefined })
           if (worked.handled) return sendFrame({ id: req.id, ok: true, result: worked.result })
         }
         const planned = handleProjectPlan(req, projectPlans)

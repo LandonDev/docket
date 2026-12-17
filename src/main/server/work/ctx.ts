@@ -84,6 +84,7 @@ import { fencedItem } from './canvas/store'
 import type { WatchAnswer, WatchSeatAnswer } from '@shared/contract-work-working'
 import { mirrorFiles, projectsOverview } from './projects/overview'
 import { shortHostName } from '@shared/hostNames'
+import { WorkHomes, type HomeRoute } from './home'
 import { hostLabel } from '../../hostLabel'
 
 /**
@@ -108,6 +109,7 @@ import { hostLabel } from '../../hostLabel'
 const SIGN_IN_PILLARS: ReadonlySet<string> = new Set(['browser', 'office', 'msforms'])
 
 export interface WorkDeps {
+  homeRoute?: HomeRoute
   db: DatabaseSync
   store: Store
   registry: SessionRegistry
@@ -170,7 +172,7 @@ export interface WorkAdmission {
   /** A `session.create` that asks for Work (`scope: 'work'`) or carries `about`: throws to refuse. The router calls it for no other create; the scope itself is stamped where the row is made. */
   admitSession(params: CreateSessionParams, by: Caller): void
 }
-export type ScopePart = (ctx: WorkCtx, deps: WorkPartDeps) => Pick<WorkCtx, 'scopeOf' | 'mentionReach'> & WorkAdmission
+export type ScopePart = (ctx: WorkCtx, deps: WorkPartDeps, homes: WorkHomes) => Pick<WorkCtx, 'scopeOf' | 'mentionReach'> & WorkAdmission
 
 /**
  * The context, with each member from the file of the milestone that owns
@@ -188,7 +190,7 @@ export type ScopePart = (ctx: WorkCtx, deps: WorkPartDeps) => Pick<WorkCtx, 'sco
  *   service                           work/service/ctx.ts      milestone 18
  *   tell                              work/digest/ctx.ts       round 3, row 10
  */
-export function buildWorkCtx(deps: WorkPartDeps, settings: WorkSettingsStore, push: WorkSend): { ctx: WorkCtx; admission: WorkAdmission } {
+export function buildWorkCtx(deps: WorkPartDeps, settings: WorkSettingsStore, push: WorkSend): { ctx: WorkCtx; admission: WorkAdmission; homes: WorkHomes } {
   const ctx = {
     db: deps.db,
     clock: workClock(),
@@ -211,7 +213,8 @@ export function buildWorkCtx(deps: WorkPartDeps, settings: WorkSettingsStore, pu
       return Object.fromEntries(keys.map((key) => [key, failing(why)])) as T
     }
   }
-  const { scopeOf, mentionReach, ...admission } = part('scope.ts', ['scopeOf', 'mentionReach', 'createWorkspace', 'admitSession'], () => scopePart(ctx, deps))
+  const homes = new WorkHomes(deps, hostLabel)
+  const { scopeOf, mentionReach, ...admission } = part('scope.ts', ['scopeOf', 'mentionReach', 'createWorkspace', 'admitSession'], () => scopePart(ctx, deps, homes))
   Object.assign(
     ctx,
     { scopeOf, mentionReach },
@@ -236,7 +239,7 @@ export function buildWorkCtx(deps: WorkPartDeps, settings: WorkSettingsStore, pu
     // Not a member: what each thread left him, folded into its session summary (threads/record.ts).
     part('threads/record.ts', [], () => (threadRecordsPart(ctx, deps), {}))
   )
-  return { ctx, admission }
+  return { ctx, admission, homes }
 }
 
 /**
@@ -288,7 +291,7 @@ export interface Work extends WorkAdmission {
   settings: WorkSettingsStore
   /** One Work request: a method that is not Work's comes back unhandled; an unbuilt one throws `NotBuilt`. `socket.signal` aborts when the caller's socket goes; a module's handler and a bridge's tool call both hear it. */
   /** `socket.send`: the asking socket's own pushes, for what one window's request makes for it alone (`Caller.reply`). */
-  handle(req: ClientRequest, principal: SocketPrincipal, socket?: { signal?: AbortSignal; send?(p: WorkPush): void }): Promise<Handled>
+  handle(req: ClientRequest, principal: SocketPrincipal, socket?: { peer?: string; signal?: AbortSignal; send?(p: WorkPush): void }): Promise<Handled>
   /** One socket's pushes: every Work push, less the ones that name a capability its principal lacks. */
   pushes: { onPush(send: (p: WorkPush) => void, principal?: SocketPrincipal): () => void }
   tools: WorkToolMount
@@ -336,7 +339,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   }
   /** What the parts asked to run only while Work is on. */
   const whileOn: (() => (() => void) | void)[] = []
-  const { ctx, admission } = buildWorkCtx({ ...deps, whileOn: (run) => void whileOn.push(run) }, settings, broadcast)
+  const { ctx, admission, homes } = buildWorkCtx({ ...deps, whileOn: (run) => void whileOn.push(run) }, settings, broadcast)
   const byId = new Map<PillarId, WorkModule>(sound.map((m) => [m.id, m]))
 
   // ── start and stop with the switch ──────────────────────────────────
@@ -686,6 +689,10 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     },
     async handle(req, principal, socket) {
       switch (req.method) {
+        case 'work.home.list':
+          return handled(await homes.list(principal))
+        case 'work.home.claim':
+          return handled(homes.receive(req.params, principal, socket?.peer))
         case 'work.get':
           return handled(settings.get())
         case 'work.set':

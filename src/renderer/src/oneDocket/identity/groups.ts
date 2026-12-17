@@ -60,9 +60,17 @@ export function workspaceKey(row: WorkspaceMeta, host = row.environmentId): Code
 /** The caller supplies only the owner's computers (giver or own) in ownOrder. */
 export function jobHome(copies: readonly WorkspaceMeta[], computers: Computers): WorkspaceMeta | null {
   const { box, primary, ownOrder, workOn, reachable } = computers;
-  for (const env of [box, primary, ...ownOrder]) {
+  const order = [box, primary, ...ownOrder];
+  // A mark names the wire host, even when this window calls it "local".
+  // A stand-in cannot serve the job if its home is missing or the marks disagree.
+  const marks = new Set(copies.flatMap((w) =>
+    w.kind === "work" && w.home && order.includes(w.environmentId) ? [w.home] : [],
+  ));
+  if (marks.size > 1) return null;
+  for (const env of order) {
     if (env === null || !workOn.has(env) || !reachable.has(env)) continue;
-    const copy = copies.find((w) => w.kind === "work" && w.environmentId === env);
+    if (marks.size && !marks.has(computers.hostIds?.get(env) ?? env)) continue;
+    const copy = copies.find((w) => w.kind === "work" && w.environmentId === env && !w.home);
     if (copy) return copy;
   }
   return null;

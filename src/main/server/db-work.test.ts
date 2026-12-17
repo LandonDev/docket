@@ -59,6 +59,7 @@ describe("Work's core columns", () => {
     const db = openDb(path)
     expect(columns(db, 'workspaces')).toMatchObject({
       kind: { type: 'TEXT', notnull: 1, dflt_value: "'code'" },
+      home: { type: 'TEXT', notnull: 0, dflt_value: null },
       sector: { type: 'TEXT', notnull: 0, dflt_value: null },
       work_settings: { type: 'TEXT', notnull: 0, dflt_value: null }
     })
@@ -91,6 +92,7 @@ describe("Work's core columns", () => {
       `DROP INDEX sessions_routine_run`,
       `ALTER TABLE workspaces DROP COLUMN kind`,
       `ALTER TABLE workspaces DROP COLUMN sector`,
+      `ALTER TABLE workspaces DROP COLUMN home`,
       `ALTER TABLE workspaces DROP COLUMN work_settings`,
       `ALTER TABLE sessions DROP COLUMN scope`,
       `ALTER TABLE sessions DROP COLUMN routine_run_id`,
@@ -101,7 +103,7 @@ describe("Work's core columns", () => {
 
     const db = openDb(path)
     const store = new Store(db)
-    expect(db.prepare(`SELECT kind, sector, work_settings FROM workspaces WHERE id = 'w-old'`).get()).toEqual({ kind: 'code', sector: null, work_settings: null })
+    expect(db.prepare(`SELECT kind, sector, home, work_settings FROM workspaces WHERE id = 'w-old'`).get()).toEqual({ kind: 'code', sector: null, home: null, work_settings: null })
     expect(db.prepare(`SELECT scope, routine_run_id FROM sessions WHERE id = 's-old'`).get()).toEqual({ scope: 'code', routine_run_id: null })
     expect(store.listWorkspaces()[0]).not.toHaveProperty('kind')
     expect(store.getSession('s-old')).not.toHaveProperty('scope')
@@ -115,7 +117,7 @@ describe("Work's core columns", () => {
     store.insertProject(project('p-code'))
     store.insertSession(meta('s-code'))
     for (const row of [store.listWorkspaces()[0], store.listProjects()[0], store.getSession('s-code')!])
-      for (const key of ['kind', 'sector', 'scope', 'routineRunId', 'lifeosProjectId']) expect(row, key).not.toHaveProperty(key)
+      for (const key of ['kind', 'sector', 'home', 'scope', 'routineRunId', 'lifeosProjectId']) expect(row, key).not.toHaveProperty(key)
     expect(db.prepare(`SELECT kind FROM workspaces`).get()).toEqual({ kind: 'code' })
     expect(db.prepare(`SELECT scope FROM sessions`).get()).toEqual({ scope: 'code' })
     db.close()

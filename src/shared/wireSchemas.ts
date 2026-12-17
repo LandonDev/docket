@@ -554,6 +554,7 @@ export const WorkspaceMetaSchema = z.object({
   linkId: z.string().nullable().optional(),
   kind: WorkspaceKindSchema.optional(),
   sector: z.string().nullable().optional(),
+  home: z.string().nullable().optional(),
   createdAt: z.number().int()
 })
 

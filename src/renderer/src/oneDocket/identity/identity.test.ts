@@ -89,6 +89,20 @@ describe("job home", () => {
     expect(jobHome(copies, { ...computers, workOn: new Set(["first", "guest"]) })).toBe(copies[1]);
   });
 
+  it("follows an explicit home before the box and resolves this window's wire id", () => {
+    expect(jobHome([...copies, { ...job("first"), home: "env_home" }], computers)).toBe(copies[3]);
+    expect(jobHome([{ ...garden, home: "first" }, copies[1], copies[3]], computers)).toBe(copies[1]);
+    expect(jobHome([{ ...job("guest"), home: "first" }, garden], computers)).toBe(garden);
+  });
+
+  it("keeps the tab without a home when marks conflict or the named job cannot open", () => {
+    const stand = { ...job("local"), home: "first" };
+    expect(identity([stand, garden]).tabs[0].job?.home).toBeNull();
+    expect(jobHome([stand, copies[1], garden], { ...computers, reachable: new Set(["box", "local"]) })).toBeNull();
+    expect(jobHome([stand, copies[1], garden], { ...computers, workOn: new Set(["box", "local"]) })).toBeNull();
+    expect(jobHome([stand, copies[1], { ...garden, home: "second" }], computers)).toBeNull();
+  });
+
   it("keeps an out-of-reach job and never asks an unknown or borrowed computer", () => {
     const unknown = job("unknown");
     const model = identity([unknown, copies[0]]);
