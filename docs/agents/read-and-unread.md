@@ -117,3 +117,55 @@
   (tcserver/store.ts `bumpSoon`); waiting on a frame there held the badge
   and the rail still until the window came back, as the Mac's live check
   found. Windows and Linux show none.
+
+## One Docket
+
+The enabled frame follows the same roots, children and master rules. Both
+the local map and the host follow the visible, attended pane. A preview,
+a covered pane, an inactive window and a hidden document leave the mark
+alone. The frame never samples a departing pane again. Mark all read
+takes each selected thread's current `updatedAt` before queuing the batch.
+It skips archives and threads housed under a master. A later update
+therefore stays unread, even if a client reconnects before it sends.
+
+An explicit `session.markUnread` increments `sessions.unread_version` even
+when the thread already reads unread. The host includes `unreadVersion`
+in the meta. The frame echoes it with each `{sessionId, at}` in
+`session.markRead`. The host ignores a stale version. A client that sees
+the reset drops its queued mark and holds off automatic reads until the
+next visit. A master's post and a routine can still flag news without
+starting that hold. Older clients omit the version. Older hosts without
+`readAt` keep the window's local map.
+
+### Review later
+
+The owner database stores only `session_id`, `seq` and the event time in
+`review_pins`. Each host supplies its own ID. A save checks the exact
+durable assistant message or turn-complete event in the hot or cold log.
+It never follows a newer result. A missing event has `available: false`
+and the owner can still remove the pin. A hidden source never appears.
+The move module carries pins with the thread, keeps them hidden during
+import and refuses a move to a host that cannot keep them. Read marks,
+thread pins, favorites, approvals and Work's Review stay independent.
+
+Hosts advertise `reviewPins`. A read key can call `reviewPins.list` for
+`{revision, pins: [{ref, ts, available}]}` and hear `review-pins-changed`.
+Send `{watch: false}` to stop listening. An operate key can call
+`reviewPins.set({ref, saved, expectedRevision, operationId})` with
+`ref = {host, sessionId, seq}`. Use the revision of that host. A successful
+write and its receipt commit together. Replaying the same request returns
+the original revision. A different request needs a new operation ID.
+A conflict calls for a fresh list and an explicit retry.
+
+The frame loads `oneDocket/features/results/entry.ts` only while enabled.
+`ports.results.getSnapshot()` exposes `{version: 1, hosts, pins, changes}`.
+Each host reports its state, writability and confirmed revision. Call
+`set(ref, saved, expectedRevision, operationId)` on the provider. Show
+confirmed pins separately from pending or unsaved changes. Reconnect and
+invalidation refresh the list without replaying writes. Loss of access
+clears that host's pins. Switch-off drops the watches and keeps host data.
+
+Tests cover the store and moves in `sessionMoveModules.test.ts`, the
+socket contract in `reviewPins.server.test.ts`, and the frame in
+`features/results/entry.test.ts`, `readMarks.test.ts` and
+`subscriptions.test.ts`. See `db-read.test.ts` for stale reads.

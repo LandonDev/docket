@@ -858,6 +858,8 @@ export interface SessionMeta {
    *  unread. Unread is `updatedAt > readAt`. Absent from a host older than
    *  the mark, whose clients keep their own seen maps. */
   readAt?: number
+  /** Changes on explicit Mark unread, even when readAt was already zero. */
+  unreadVersion?: number
   /** Work (src/shared/work/ids.ts): 'work' on a Work thread, stamped once at
    *  create and kept across a move; absent on a code thread, so a code
    *  thread's meta is what it was before the column. */

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { leaf, newFileTab, newTab, newTerminalFile, type WorkspaceTab } from "../lib/layout";
 import { loadSelectedProject, saveSelectedProject } from "../lib/projectContext";
 import { newSession, type Session } from "../lib/session";
-import { markSessionSeen, pruneLastSeen } from "../lib/sessionSeen";
+import { installHostMarks, markSessionSeen, pruneLastSeen } from "../lib/sessionSeen";
 import { listSessionsByProject, saveWorkspaceSnapshot } from "../lib/sessionStore";
 import { withDockOpen } from "../lib/projectTerminal";
 import { environment, environmentStore } from "./environment";
@@ -527,7 +527,82 @@ describe("installActiveSessionSync", () => {
     expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 17);
     workspace.setActiveTabId("a");
     await flush();
+    expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 17);
+    const { focusSignal } = await import("../lib/tcserver/commands");
+    focusSignal.pane("local", "s-a");
+    await flush();
     expect(markSessionSeen).toHaveBeenCalledWith("s-a", 17);
+    focusSignal.left("s-a");
+    await flush();
+  });
+
+  it("freezes eligible roots and children for Mark all read and leaves the master's batch alone", async () => {
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
+    const request = vi.fn(async (_method: string, _params: unknown, _options?: unknown) => undefined);
+    vi.spyOn(registry, "link").mockReturnValue({ ...registry.primary(), connected: true, request } as never);
+    for (const row of [
+      { id: "root", updatedAt: 12 },
+      { id: "child", parentId: "root", updatedAt: 33 },
+      { id: "master", isMaster: true, updatedAt: 55 },
+      { id: "batch", masterId: "master" },
+      { id: "nested", parentId: "batch" },
+      { id: "old", archived: true },
+    ]) sessionStore.adopt(meta({ ...row, readAt: 0 }));
+    teardown = installReadMarks();
+    const marks = vi.mocked(installHostMarks).mock.calls[0][0];
+    marks.read(["root", "child", "master", "batch", "nested", "old"], 20);
+    sessionStore.adopt(meta({ id: "root", updatedAt: 100, readAt: 0 }));
+    await (marks as import("../lib/readMarks").ReadMarks).flushNow();
+    expect(request).toHaveBeenCalledWith("session.markRead", { items: expect.arrayContaining([
+      { sessionId: "root", at: 12 }, { sessionId: "child", at: 33 }, { sessionId: "master", at: 55 },
+    ]) }, { retry: false });
+    expect((request.mock.calls[0][1] as { items: unknown[] }).items).toHaveLength(3);
+  });
+
+  it("records only the visible, attended full thread and never a later update behind a preview", async () => {
+    const { focusSignal } = await import("../lib/tcserver/commands");
+    const { coverFrame } = await import("../oneDocket/switch/cover");
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null, setItem: vi.fn() });
+    const request = vi.fn(async (_method: string, _params: unknown, _opts?: unknown) => undefined);
+    const reads = () => request.mock.calls.filter(([method]) => method === "session.markRead");
+    vi.spyOn(registry, "link").mockReturnValue({ ...registry.primary(), connected: true, request } as never);
+    setTabs([tab("a")]);
+    sessionStore.mutate([session("s-a")]);
+    sessionStore.adopt(meta({ updatedAt: 7, readAt: 1, unreadVersion: 0 }));
+    focusSignal.window(false);
+    focusSignal.pane("local", "s-a");
+    await microtasks();
+    vi.useFakeTimers();
+    const offLocal = installActiveSessionSync();
+    const offHost = installReadMarks();
+    let reveal = () => {};
+    try {
+      await vi.advanceTimersByTimeAsync(5000);
+      focusSignal.visible(false);
+      focusSignal.window(true);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(markSessionSeen).not.toHaveBeenCalled();
+      expect(reads()).toEqual([]);
+      focusSignal.visible(true);
+      await microtasks();
+      expect(markSessionSeen).toHaveBeenCalledWith("s-a", 7);
+      reveal = coverFrame(() => {});
+      sessionStore.adopt(meta({ updatedAt: 18, readAt: 1, unreadVersion: 0 }));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 18);
+      expect(reads()).toEqual([
+        ["session.markRead", { items: [{ sessionId: "s-a", at: 7, unreadVersion: 0 }] }, { retry: false }],
+      ]);
+    } finally {
+      offLocal();
+      offHost();
+      reveal();
+      focusSignal.left("s-a");
+      focusSignal.visible(true);
+      focusSignal.window(true);
+      await microtasks();
+      vi.useRealTimers();
+    }
   });
 
   it("parks host focus while retaining the native panel and Work command target", async () => {

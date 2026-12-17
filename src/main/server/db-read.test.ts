@@ -95,6 +95,26 @@ describe('sessions.read_at', () => {
     db.close()
   })
 
+  it('does not let another device replay a read from before Mark unread', async () => {
+    const db = openDb(join(root, 'explicit.db'))
+    const store = new Store(db)
+    store.insertSession(meta('a'))
+    const registry = new SessionRegistry(store)
+    const read = (unreadVersion: number) => registry.markRead([{ sessionId: 'a', at: 100, unreadVersion }])
+    read(0)
+    expect(registry.get('a')?.readAt).toBe(100)
+    registry.markUnread(['a'], true)
+    read(0)
+    expect(registry.get('a')).toMatchObject({ readAt: 0, unreadVersion: 1, updatedAt: 100 })
+    registry.markUnread(['a'], true)
+    read(1)
+    expect(registry.get('a')).toMatchObject({ readAt: 0, unreadVersion: 2, updatedAt: 100 })
+    read(2)
+    expect(registry.get('a')?.readAt).toBe(100)
+    await registry.close()
+    db.close()
+  })
+
   it('a later edit unreads the thread until it is read again', () => {
     const db = openDb(':memory:')
     const store = new Store(db)

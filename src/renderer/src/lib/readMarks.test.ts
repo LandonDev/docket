@@ -3,7 +3,7 @@ import { createReadMarks, MAX_WAIT_MS, QUIET_MS, type MarkMeta } from "./readMar
 
 /** The hosts' read marks on the desktop (CLAUDE.md "Read and unread: the host's mark"). */
 
-function rig(metas: MarkMeta[], hosts: Record<string, string> = {}) {
+function rig(metas: MarkMeta[], hosts: Record<string, string> = {}, exact = false) {
   const byId = new Map(metas.map((m) => [m.id, m]));
   const metaListeners = new Set<(ids: ReadonlySet<string>) => void>();
   const focusListeners = new Set<() => void>();
@@ -39,6 +39,9 @@ function rig(metas: MarkMeta[], hosts: Record<string, string> = {}) {
     linkOf: link,
     attended: () => focus.attended,
     mayRead: () => focus.mayRead,
+    exact: () => exact,
+    bulkIds: (ids) => ids,
+    canOperate: (env) => env !== "read-only",
     shown: () => focus.shown,
     onFocusChange: (l) => (focusListeners.add(l), () => focusListeners.delete(l)),
     setTimer: (fn, ms) => {
@@ -175,6 +178,70 @@ describe("readMarks", () => {
     await r.advance(MAX_WAIT_MS);
     expect(r.sent).toEqual([]);
     r.restore();
+  });
+
+  it("freezes each bulk timestamp before later updates and skips read keys", async () => {
+    const r = rig([
+      { id: "a", updatedAt: 10, readAt: 0, unreadVersion: 0 },
+      { id: "b", updatedAt: 300, readAt: 0, unreadVersion: 3 },
+      { id: "c", updatedAt: 100, readAt: 0 },
+    ], { c: "read-only" }, true);
+    try {
+      r.marks.read(["a", "b", "c"], 25);
+      r.update({ id: "a", updatedAt: 99, readAt: 0, unreadVersion: 0 });
+      await r.advance(QUIET_MS);
+      expect(r.sent).toEqual([{ env: "local", items: [
+        { sessionId: "a", at: 10, unreadVersion: 0 },
+        { sessionId: "b", at: 300, unreadVersion: 3 },
+      ] }]);
+      expect(r.marks.marks()).toEqual({ a: 10, b: 300, c: 0 });
+    } finally { r.restore(); }
+  });
+
+  it("keeps Mark unread through stale queued reads, until the next full open", async () => {
+    const r = rig([{ id: "a", updatedAt: 50, readAt: 0, unreadVersion: 0 }], {}, true);
+    try {
+      r.focus.shown = r.focus.attended = "a";
+      r.focusMoved();
+      r.update({ id: "a", updatedAt: 50, readAt: 0, unreadVersion: 1 });
+      r.update({ id: "a", updatedAt: 60, readAt: 0, unreadVersion: 1 });
+      r.focus.shown = r.focus.attended = null;
+      r.focusMoved();
+      await r.advance(QUIET_MS);
+      expect(r.sent).toEqual([]);
+      expect(r.marks.markOf?.("a")).toBe(0);
+      r.focus.shown = r.focus.attended = "a";
+      r.focusMoved();
+      await r.advance(QUIET_MS);
+      expect(r.sent).toEqual([{ env: "local", items: [{ sessionId: "a", at: 60, unreadVersion: 1 }] }]);
+    } finally { r.restore(); }
+  });
+
+  it("keeps reading a visible master's own news without treating it as an explicit hold", async () => {
+    const r = rig([{ id: "master", updatedAt: 10, readAt: 10, unreadVersion: 0 }], {}, true);
+    try {
+      r.focus.shown = r.focus.attended = "master";
+      r.focusMoved();
+      r.update({ id: "master", updatedAt: 12, readAt: 0, unreadVersion: 0 });
+      await r.advance(QUIET_MS);
+      expect(r.sent).toEqual([{ env: "local", items: [{ sessionId: "master", at: 12, unreadVersion: 0 }] }]);
+    } finally { r.restore(); }
+  });
+
+  it("drops an offline read on explicit unread or removal and never replays it to a new owner", async () => {
+    const hosts = { a: "box", b: "box", c: "box" };
+    const r = rig(Object.keys(hosts).map(id => ({ id, updatedAt: 20, readAt: 2 })), hosts, true);
+    try {
+      r.connected.set("box", false);
+      r.marks.read(["a", "b", "c"], 20);
+      await r.advance(QUIET_MS);
+      r.update({ id: "a", updatedAt: 20, readAt: 0 });
+      r.remove("b");
+      hosts.c = "mac";
+      await r.open("box");
+      expect(r.sent).toEqual([]);
+      expect(r.marks.marks()).toEqual({ a: 0, c: 2 });
+    } finally { r.restore(); }
   });
 
   it("a mark made while the host is away goes out when its link opens again", async () => {

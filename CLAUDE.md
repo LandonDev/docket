@@ -345,7 +345,9 @@ Read the file a task touches before changing that subject.
 - **The iPad** — the desk from 1,000 pt (`DeskSides`, Sources/Desk/), `TC_PAD` proofs. [docs/agents/ipad-layout.md](docs/agents/ipad-layout.md)
 - **Read and unread** — the host owns a thread's read mark
   (`sessions.read_at`, `SessionMeta.readAt`; `session.markRead` and
-  `session.markUnread`), laid over each client's map; masters, the dot, the Dock badge.
+  `session.markUnread`). One Docket guards reads with `unreadVersion` and
+  saves Review later separately by event (`reviewPins.list`, `reviewPins.set`).
+  See also masters, the dot and the Dock badge.
   [docs/agents/read-and-unread.md](docs/agents/read-and-unread.md)
 - **Files and the editors on the phone** — a file's page (`FileReaderPage`, `Route.file`, `ReaderVerbs`), a deck's notes and
   filmstrip, its place kept (`ReaderPlaces`), renders in memory alone (`ReaderCache`), native Comments and Review Changes

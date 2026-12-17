@@ -546,6 +546,9 @@ export function openDb(path: string): DatabaseSync {
     db.exec(`ALTER TABLE sessions ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0`)
     db.exec(`UPDATE sessions SET read_at = updated_at`)
   }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'unread_version'").get()) {
+    db.exec('ALTER TABLE sessions ADD COLUMN unread_version INTEGER NOT NULL DEFAULT 0')
+  }
   // The limit resume's columns, each checked and added by itself: an exit between two of them leaves the next boot
   // adding only what is still missing.
   const addLimitColumn = (table: string, column: string, type: string): void => {
@@ -729,6 +732,7 @@ interface SessionRowRaw {
   master_id: string | null
   after_id: string | null
   read_at: number | null
+  unread_version: number
   scope: string | null
   routine_run_id: string | null
   link_from?: string | null
@@ -801,6 +805,7 @@ function toMeta(r: SessionRowRaw): SessionMeta {
     masterId: r.master_id ?? null,
     after: r.after_id ?? null,
     readAt: r.read_at ?? 0,
+    unreadVersion: r.unread_version,
     // Work's two fields ride only a row that has them, so a code thread's meta is what it was.
     ...(r.scope === 'work' ? { scope: 'work' as const } : {}),
     ...(r.routine_run_id ? { routineRunId: r.routine_run_id } : {}),
@@ -1223,9 +1228,9 @@ export class Store {
    *  it; absent = as it stands). Never moves back and never past the row's
    *  updatedAt; not an edit, so updated_at stays put (the mark would
    *  otherwise unread the thread it marks). Null when nothing moved. */
-  markSessionRead(id: string, at?: number): SessionMeta | null {
+  markSessionRead(id: string, at?: number, unreadVersion?: number): SessionMeta | null {
     const cur = this.getSession(id)
-    if (!cur) return null
+    if (!cur || (unreadVersion !== undefined && unreadVersion !== cur.unreadVersion)) return null
     const next = Math.min(at ?? cur.updatedAt, cur.updatedAt)
     if (next <= (cur.readAt ?? 0)) return null
     this.stmt(`UPDATE sessions SET read_at = ? WHERE id = ?`).run(next, id)
@@ -1233,10 +1238,11 @@ export class Store {
   }
 
   /** The person asked to see the thread again: unread until next seen. */
-  markSessionUnread(id: string): SessionMeta | null {
+  markSessionUnread(id: string, explicit = false): SessionMeta | null {
     const cur = this.getSession(id)
-    if (!cur || (cur.readAt ?? 0) === 0) return null
-    this.stmt(`UPDATE sessions SET read_at = 0 WHERE id = ?`).run(id)
+    if (!cur || (!explicit && (cur.readAt ?? 0) === 0)) return null
+    // A queued read can predate even a second Mark unread at read_at = 0.
+    this.stmt(`UPDATE sessions SET read_at = 0, unread_version = unread_version + ? WHERE id = ?`).run(explicit ? 1 : 0, id)
     return this.rowWritten(id)
   }
 

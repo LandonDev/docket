@@ -22,6 +22,7 @@ import { looksLikeProject } from "../lib/recents";
 import { replaceProjectHistory } from "../lib/sessionHistory";
 import { installHostMarks, markSessionSeen, pruneLastSeen } from "../lib/sessionSeen";
 import { mayMarkRevealRead, onRevealHoldChange } from "../lib/revealRead";
+import { housedIds } from "../lib/workspaceSessions";
 import { createReadMarks } from "../lib/readMarks";
 import { focusSignal } from "../lib/tcserver/commands";
 import {
@@ -297,7 +298,8 @@ export function installActiveSessionSync(): Teardown {
     }
   };
 
-  // What is on screen counts as read, and the rail knows what is on screen.
+  // The native layout keeps its existing local seen map. The enabled frame
+  // only records a full thread while its pane is visible and attended.
   // A focus change marks at once: the thread leaving at its latest updatedAt
   // (what landed while it was on screen, before the throttle flushed it),
   // then the one arriving. The active thread's own meta pushes (many a
@@ -309,6 +311,7 @@ export function installActiveSessionSync(): Teardown {
   const markId = (id: string | undefined) => {
     const meta = id ? sessionStore.metaOf(id) : null;
     if (!id || !meta || !workspaceTabsStore.getState().activeTabId || !mayMarkRevealRead()) return;
+    if (oneDocketEnabled() && (focusSignal.attended() !== id || focusSignal.shown() !== id || focusedId !== id)) return;
     if (marked?.id === id && marked.updatedAt === meta.updatedAt) return;
     marked = { id, updatedAt: meta.updatedAt };
     markSessionSeen(id, meta.updatedAt);
@@ -381,6 +384,9 @@ export function installActiveSessionSync(): Teardown {
       else project.followEditor(tab);
     }),
     onCoverChange(syncFocus),
+    focusSignal.onChange(() => {
+      if (oneDocketEnabled()) markId(focusedId);
+    }),
     onRevealHoldChange(() => markId(focusedId)),
     workspaceTabsStore.subscribe(scheduled),
     sessionStore.subscribe(scheduled),
@@ -636,6 +642,7 @@ export function installDraftTabSweep(): Teardown {
 export function installReadMarks(): Teardown {
   // FocusSignal flushes in a microtask. On an A → cover → B visit the signal may
   // still point at A when the cover leaves. Let B's own focus event resume marks.
+  let exact = oneDocketEnabled();
   const parked = () => !workspaceTabsStore.getState().activeTabId;
   const covered = () => frameCovered() || parked();
   const coverChanged = (listener: () => void) => {
@@ -663,10 +670,31 @@ export function installReadMarks(): Teardown {
     environmentOf: (id) => sessionStore.environmentOf(id),
     onMetaChange: (listener) => sessionStore.onMetaChange((changes) => listener(changes.ids)),
     linkOf: (environmentId) => registry.link(environmentId),
-    mayRead: () => !parked() && mayMarkRevealRead(),
+    exact: () => exact,
+    canOperate: (env) => {
+      const caps = registry.link(env)?.transport?.hello?.caps ?? registry.statusOf(env)?.lastHello?.caps;
+      return !caps || caps.includes("operate") || caps.includes("admin");
+    },
+    bulkIds: (ids) => {
+      const all = sessionStore.metas();
+      const housed = housedIds(all);
+      const selected = new Set(ids);
+      return all.filter((meta) => selected.has(meta.id) && !meta.archived && !housed.has(meta.id)).map((m) => m.id);
+    },
+    mayRead: () => {
+      if (parked() || !mayMarkRevealRead()) return false;
+      if (!exact) return true;
+      const shell = shellStore.getState();
+      if (workViewNow() || anyViewOpen(shell) || shell.settingsOpen) return false;
+      const root = readableSessionId();
+      return !!root && (subagentPort.shownOf(root)?.id ?? root) === focusSignal.attended();
+    },
     attended: () => covered() ? null : focusSignal.attended(),
     shown: () => covered() ? null : focusSignal.shown(),
-    onFocusChange: (listener) => teardownAll([focusSignal.onChange(listener), onRevealHoldChange(listener), coverChanged(listener)]),
+    onFocusChange: (listener) => teardownAll([
+      focusSignal.onChange(listener), onRevealHoldChange(listener), coverChanged(listener),
+      onFrameSwitch(() => { exact = oneDocketEnabled(); listener(); }),
+    ]),
   });
   const uninstall = installHostMarks(marks);
   return () => {

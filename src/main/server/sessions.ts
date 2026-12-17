@@ -1074,9 +1074,9 @@ export class SessionRegistry {
    *  mark"): each one's read mark moves up to its `at`, else to the row as
    *  it stands; clients hear the meta. Unknown ids are skipped (a thread
    *  deleted while a client's write was queued), never an error. */
-  markRead(items: readonly { sessionId: string; at?: number }[]): void {
-    for (const { sessionId, at } of items) {
-      const next = this.store.markSessionRead(sessionId, at)
+  markRead(items: readonly { sessionId: string; at?: number; unreadVersion?: number }[]): void {
+    for (const { sessionId, at, unreadVersion } of items) {
+      const next = this.store.markSessionRead(sessionId, at, unreadVersion)
       this.noteRead(next ?? this.row(sessionId))
       if (next) this.notifyMeta(next, 'read')
     }
@@ -1118,10 +1118,10 @@ export class SessionRegistry {
   }
 
   /** Mark as unread: each thread reads unread until it is seen again. */
-  markUnread(sessionIds: readonly string[]): void {
+  markUnread(sessionIds: readonly string[], explicit = false): void {
     for (const id of sessionIds) {
       this.readThrough.delete(id)
-      const next = this.store.markSessionUnread(id)
+      const next = this.store.markSessionUnread(id, explicit)
       if (next) this.notifyMeta(next, 'read')
     }
   }

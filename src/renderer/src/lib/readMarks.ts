@@ -24,7 +24,7 @@ export const MAX_WAIT_MS = 5000;
 /** At most this many marks in one request (the contract caps at 5,000). */
 export const BATCH = 2000;
 
-export type MarkMeta = { id: string; updatedAt: number; readAt?: number };
+export type MarkMeta = { id: string; updatedAt: number; readAt?: number; unreadVersion?: number };
 
 export type MarkLink = {
   readonly connected: boolean;
@@ -42,13 +42,18 @@ export type ReadMarksDeps = {
   /** The thread the person looks at, the one on screen, and their changes. */
   attended(): string | null;
   mayRead?(): boolean;
+  /** The enabled frame requires a visible, attended pane and exact marks. */
+  exact?(): boolean;
+  canOperate?(environmentId: string): boolean;
+  bulkIds?(ids: readonly string[]): readonly string[];
   shown(): string | null;
   onFocusChange(listener: () => void): () => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
 };
 
-type HostQueue = { items: Map<string, number>; first: number | null; timer: unknown; offOpen: (() => void) | null };
+type Mark = { sessionId: string; at: number; unreadVersion?: number };
+type HostQueue = { items: Map<string, Mark>; first: number | null; timer: unknown; offOpen: (() => void) | null };
 
 export type ReadMarks = HostMarks & { dispose(): void; flushNow(): Promise<void> };
 
@@ -59,7 +64,10 @@ export function createReadMarks(deps: ReadMarksDeps): ReadMarks {
   /** Each mark-keeping host's mark, by thread. */
   const hostRead = new Map<string, number>();
   /** What this window sent and has not heard back yet, by thread. */
-  const pending = new Map<string, number>();
+  const pending = new Map<string, Mark>();
+  const versions = new Map<string, number>();
+  let held: string | null = null;
+  let disposed = false;
   const queues = new Map<string, HostQueue>();
   let snapshot: SeenMap | null = null;
   let shownId = deps.shown();
@@ -70,18 +78,33 @@ export function createReadMarks(deps: ReadMarksDeps): ReadMarks {
     for (const listener of listeners) listener(ids);
   };
 
+  function cancel(id: string) {
+    if (pending.delete(id)) for (const queue of queues.values()) queue.items.delete(id);
+  }
+
   /** Folds a meta's mark in; true when the overlay moved. */
   const take = (id: string, meta: MarkMeta | null): boolean => {
     const before = hostRead.get(id);
     if (!meta || meta.readAt === undefined) {
-      pending.delete(id);
+      cancel(id);
+      versions.delete(id);
       if (before === undefined) return false;
       hostRead.delete(id);
       return true;
     }
+    const version = versions.get(id);
+    const reset = deps.exact?.() && before !== undefined && (
+      meta.unreadVersion === undefined ? meta.readAt < before : version !== undefined && version !== meta.unreadVersion
+    );
+    if (meta.unreadVersion !== undefined) versions.set(id, meta.unreadVersion);
+    else versions.delete(id);
     const want = pending.get(id);
-    if (want !== undefined && meta.readAt >= Math.min(want, meta.updatedAt)) pending.delete(id);
-    if (before === meta.readAt) return false;
+    if (reset) {
+      cancel(id);
+      if (meta.readAt === 0 && deps.attended() === id) held = id;
+    } else if (want && meta.readAt >= Math.min(want.at, meta.updatedAt)) cancel(id);
+    if (!reset && before === meta.readAt) return false;
+    if (meta.readAt > 0 && held === id) held = null;
     hostRead.set(id, meta.readAt);
     return true;
   };
@@ -101,19 +124,34 @@ export function createReadMarks(deps: ReadMarksDeps): ReadMarks {
     }
     queue.offOpen?.();
     queue.offOpen = null;
-    const items = [...queue.items].map(([sessionId, at]) => ({ sessionId, at }));
+    const items = [...queue.items.values()];
     queue.items.clear();
     queue.first = null;
     for (let i = 0; i < items.length; i += BATCH) {
-      const chunk = items.slice(i, i + BATCH);
+      if (disposed) return;
+      const chunk = items.slice(i, i + BATCH).filter((mark) => {
+        const id = mark.sessionId;
+        if (pending.get(id) !== mark) return false;
+        if (deps.environmentOf(id) === environmentId && deps.canOperate?.(environmentId) !== false) return true;
+        cancel(id);
+        notify(new Set([id]));
+        return false;
+      });
+      if (!chunk.length) continue;
       try {
         await link.request("session.markRead", { items: chunk }, { retry: false });
-      } catch {
-        // Not delivered for sure: back in line for the next open or mark.
-        for (const { sessionId, at } of chunk) {
-          if ((queue.items.get(sessionId) ?? -1) < at) queue.items.set(sessionId, at);
+      } catch (error) {
+        if (disposed) return;
+        if (/forbidden|unauthorized/i.test(String(error))) {
+          for (const mark of chunk) if (pending.get(mark.sessionId) === mark) cancel(mark.sessionId);
+          notify(new Set(chunk.map((mark) => mark.sessionId)));
+          continue;
         }
-        if (!queue.offOpen) queue.offOpen = link.onOpen(() => void send(environmentId));
+        // Not delivered for sure: back in line for the next open or mark.
+        for (const mark of chunk) {
+          if (pending.get(mark.sessionId) === mark) queue.items.set(mark.sessionId, mark);
+        }
+        if (queue.items.size && !queue.offOpen) queue.offOpen = link.onOpen(() => void send(environmentId));
       }
     }
   };
@@ -134,13 +172,15 @@ export function createReadMarks(deps: ReadMarksDeps): ReadMarks {
       const meta = id ? deps.metaOf(id) : null;
       if (!meta || meta.readAt === undefined) continue; // the host keeps no marks: the window's map answers
       const mark = Math.min(at ?? meta.updatedAt, meta.updatedAt);
-      if (mark <= Math.max(meta.readAt, pending.get(id) ?? -1)) continue;
+      if (mark <= Math.max(meta.readAt, pending.get(id)?.at ?? -1)) continue;
       const environmentId = deps.environmentOf(id);
-      if (!environmentId) continue;
-      pending.set(id, mark);
+      if (!environmentId || deps.canOperate?.(environmentId) === false) continue;
+      const item: Mark = { sessionId: id, at: mark };
+      if (deps.exact?.() && meta.unreadVersion !== undefined) item.unreadVersion = meta.unreadVersion;
+      pending.set(id, item);
       let queue = queues.get(environmentId);
       if (!queue) queues.set(environmentId, (queue = { items: new Map(), first: null, timer: null, offOpen: null }));
-      queue.items.set(id, mark);
+      queue.items.set(id, item);
       touched.add(environmentId);
       if (id !== shownId) moved.add(id);
     }
@@ -151,7 +191,9 @@ export function createReadMarks(deps: ReadMarksDeps): ReadMarks {
   // The thread the person looks at is read, and stays read as it moves.
   let attendedId = deps.attended();
   const readAttended = () => {
-    if (attendedId && deps.mayRead?.() !== false) read([attendedId]);
+    if (!attendedId || deps.mayRead?.() === false) return;
+    if (deps.exact?.() && (held === attendedId || deps.shown() !== attendedId || deps.attended() !== attendedId)) return;
+    read([attendedId]);
   };
   readAttended();
 
@@ -165,8 +207,9 @@ export function createReadMarks(deps: ReadMarksDeps): ReadMarks {
   const offFocus = deps.onFocusChange(() => {
     const leaving = attendedId;
     attendedId = deps.attended();
-    // The thread leaving as it stands (what landed before the next write), then the one arriving.
-    if (leaving && leaving !== attendedId && deps.mayRead?.() !== false) read([leaving]);
+    // Never sample a hidden pane on departure. Its last observed update is already queued.
+    if (held && deps.shown() !== held) held = null;
+    if (!deps.exact?.() && leaving && leaving !== attendedId && deps.mayRead?.() !== false) read([leaving]);
     readAttended();
     const shown = deps.shown();
     if (shown !== shownId) {
@@ -180,14 +223,14 @@ export function createReadMarks(deps: ReadMarksDeps): ReadMarks {
     marks() {
       if (snapshot) return snapshot;
       const out: SeenMap = {};
-      for (const [id, at] of hostRead) out[id] = Math.max(at, pending.get(id) ?? 0);
+      for (const [id, at] of hostRead) out[id] = Math.max(at, pending.get(id)?.at ?? 0);
       // The window's own on-screen thread is the window's to say.
       if (shownId) delete out[shownId];
       return (snapshot = out);
     },
     markOf(id) {
       const at = id === shownId ? undefined : hostRead.get(id);
-      return at === undefined ? undefined : Math.max(at, pending.get(id) ?? 0);
+      return at === undefined ? undefined : Math.max(at, pending.get(id)?.at ?? 0);
     },
     updatedAtOf(id) {
       return deps.metaOf(id)?.updatedAt;
@@ -197,12 +240,14 @@ export function createReadMarks(deps: ReadMarksDeps): ReadMarks {
       return () => listeners.delete(listener);
     },
     read(ids, at) {
-      read(ids, at);
+      if (deps.exact?.() && deps.bulkIds) read(deps.bulkIds([...ids]));
+      else read(ids, at);
     },
     async flushNow() {
       await Promise.all([...queues.keys()].map((environmentId) => send(environmentId)));
     },
     dispose() {
+      disposed = true;
       offMeta();
       offFocus();
       for (const queue of queues.values()) {

@@ -7,6 +7,8 @@ import type { WorkPush } from '@shared/contract-work'
 import type { SessionMeta } from '@shared/events'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
+import { createReviewPins } from './reviewPins'
+import { SetReviewPinSchema } from '@shared/contract-reviewPins'
 import { dropLanding, finalDigest, MoveExport, MoveImports, registerMoveModule, tableMoveModule, type MoveHost, type MoveModule } from './sessionMove'
 import { SessionMover, handleSessionMove } from './remote/sessionMover'
 import type { PeerLink } from './remote/peers'
@@ -316,5 +318,92 @@ describe('the canvas items follow a moved thread', () => {
     expect(pushes).toContainEqual({ push: 'work.canvas', sessionId: ROOT, items: [expect.objectContaining({ id: made.id, workspaceId: `ws-${BOX}` })] })
     expect(mac.db.prepare(`SELECT count(*) AS n FROM work_canvas_items`).get()).toEqual({ n: 0 })
     expect(existsSync(join(mac.data, 'canvas', ROOT))).toBe(false)
+  })
+})
+
+describe('Review later', () => {
+  const connect = (h: Host) => createReviewPins(h.db, h.env, h.store, h.registry)
+  const answer = (h: Host, text = 'answer') => h.store.appendEvent(ROOT, { type: 'assistant-text', text, delta: false })
+  const save = (seq: number, expectedRevision = 0, operationId = 'first') => ({
+    ref: { host: MAC, sessionId: ROOT, seq }, saved: true, expectedRevision, operationId
+  })
+
+  it('keeps exact results across restarts, concurrent clients and a later unread update', () => {
+    seed()
+    const pins = connect(mac)
+    const changed = vi.fn()
+    pins.onChange(changed)
+    const first = answer(mac)
+    mac.registry.markRead([{ sessionId: ROOT, at: 1 }])
+    const before = mac.store.getSession(ROOT)
+    expect(pins.set(save(first.seq))).toEqual({ state: 'applied', revision: 1 })
+    expect(mac.store.getSession(ROOT)).toEqual(before)
+    const next = answer(mac, 'newer')
+    mac.store.updateSession(ROOT, { title: 'newer' })
+    mac.registry.markRead([{ sessionId: ROOT, at: 1 }])
+    const meta = mac.store.getSession(ROOT)!
+    expect(meta.updatedAt).toBeGreaterThan(meta.readAt!)
+    expect(pins.set(save(next.seq, 0, 'other'))).toEqual({ state: 'conflict', revision: 1 })
+    expect(pins.set(save(next.seq, 1, 'retry'))).toEqual({ state: 'applied', revision: 2 })
+    expect(pins.list().pins.map(p => p.ref.seq)).toEqual([next.seq, first.seq])
+    const remove = { ...save(first.seq, 2, 'remove'), saved: false }
+    expect(pins.set(remove).revision).toBe(3)
+    expect(changed).toHaveBeenCalledTimes(3)
+    pins.dispose()
+    const reopened = connect(mac)
+    expect(reopened.set(save(first.seq))).toEqual({ state: 'applied', revision: 1 })
+    expect(() => reopened.set(save(next.seq))).toThrow(/already used/)
+    expect(reopened.list()).toEqual({ revision: 3, pins: [{ ref: save(next.seq).ref, ts: next.ts, available: true }] })
+    expect(mac.store.getSession(ROOT)).toEqual(meta)
+  })
+
+  it('refuses ephemeral, streaming, non-result, missing, hidden and wrong-host sources', () => {
+    seed()
+    const pins = connect(mac)
+    const chunk = mac.store.appendEvent(ROOT, { type: 'assistant-text', text: 'draft', delta: true })
+    const last = answer(mac)
+    expect(SetReviewPinSchema.safeParse(save(-1)).success).toBe(false)
+    for (const seq of [1, chunk.seq, 999]) expect(pins.set(save(seq)).state).toBe('unavailable')
+    const request = save(last.seq)
+    expect(pins.set({ ...request, ref: { ...request.ref, host: BOX } }).state).toBe('unavailable')
+    mac.db.prepare('UPDATE sessions SET moving_to = ? WHERE id = ?').run(BOX, ROOT)
+    expect(pins.set(request).state).toBe('unavailable')
+    mac.db.prepare('UPDATE sessions SET moving_to = NULL, moving_from = ? WHERE id = ?').run(BOX, ROOT)
+    expect(pins.set(request).state).toBe('unavailable')
+    expect(pins.list()).toEqual({ revision: 0, pins: [] })
+  })
+
+  it('reads archived events, keeps a missing event unavailable and allows its removal', () => {
+    seed()
+    const pins = connect(mac)
+    const row = mac.store.appendEvent(ROOT, { type: 'turn-complete' })
+    mac.store.updateSession(ROOT, { archived: true })
+    mac.store.moveToCold(ROOT)
+    expect(pins.set(save(row.seq)).state).toBe('applied')
+    expect(pins.list().pins[0].available).toBe(true)
+    mac.db.prepare('DELETE FROM cold.events WHERE session_id = ? AND seq = ?').run(ROOT, row.seq)
+    expect(pins.list().pins[0]).toEqual({ ref: save(row.seq).ref, ts: row.ts, available: false })
+    expect(pins.set({ ...save(row.seq, 1, 'remove'), saved: false }).state).toBe('applied')
+    expect(pins.list().pins).toEqual([])
+  })
+
+  it('moves the anchor with the source and invalidates both hosts only when the move succeeds', async () => {
+    seed()
+    const source = connect(mac)
+    const row = answer(mac)
+    source.set(save(row.seq))
+    const left = vi.fn()
+    source.onChange(left)
+    await expect(mac.mover.move({ sessionId: ROOT, to: BOX })).rejects.toThrow(/review-pins/)
+    expect(source.list().pins).toHaveLength(1)
+    expect(left).not.toHaveBeenCalled()
+    const target = connect(box)
+    const arrived = vi.fn()
+    target.onChange(arrived)
+    await mac.mover.move({ sessionId: ROOT, to: BOX })
+    expect(source.list().pins).toEqual([])
+    expect(left).toHaveBeenCalledOnce()
+    expect(arrived).toHaveBeenCalledOnce()
+    expect(target.list()).toEqual({ revision: 1, pins: [{ ref: { ...save(row.seq).ref, host: BOX }, ts: row.ts, available: true }] })
   })
 })
