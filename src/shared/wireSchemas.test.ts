@@ -235,7 +235,7 @@ describe('devices, deploy, the bridge, accounts', () => {
 
 describe('the notice kinds', () => {
   it('are the literals the server appends', () => {
-    expect(NoticeKindSchema.options).toEqual(['review', 'gate', 'batch', 'account-gone', 'plan-build', 'away', 'limit', 'landing'])
+    expect(NoticeKindSchema.options).toEqual(['review', 'gate', 'batch', 'account-gone', 'plan-build', 'away', 'limit', 'landing', 'harness'])
     const kinds: AgentEvent[] = [
       { type: 'notice', kind: 'review', message: 'Reviewed' },
       { type: 'notice', kind: 'gate', message: 'Gate passed' },

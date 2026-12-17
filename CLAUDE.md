@@ -268,7 +268,7 @@ Read the file a task touches before changing that subject.
   lib/search/ holds shared search helpers. Work keeps its own picker.
   [docs/agents/search-across-hosts.md](docs/agents/search-across-hosts.md)
 - **One project across hosts** — linked projects by `linkId`, settings homed on
-  the box, one rail, no manual import (remote/projectLinks.ts, lib/linkedRail.ts); a far start with no checkout
+  the box, one rail, host glyphs, no manual import (remote/projectLinks.ts, lib/linkedRail.ts); a far start with no checkout
   clones the repo first, `project.cloneAll` for Clone all (server/projectLinks.ts); checkouts, his pick (checkouts.ts).
   [docs/agents/one-project-across-hosts.md](docs/agents/one-project-across-hosts.md)
 - **Chats outside every workspace** — a thread with no project or workspace is

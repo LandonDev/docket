@@ -41,6 +41,7 @@ export type ActivityRow = {
 export type ActivitySnapshot = { version: 1; revision: number; hosts: readonly unknown[]; rows: readonly ActivityRow[] };
 export type ResultRef = ThreadRef & { seq: number };
 export interface Providers {
+  // catalog and catalogSync stay null until “Routes by workspace” switches navigation to oneDocket/identity/ keys.
   catalog: (Store<CatalogSnapshot> & { resolveTarget(ref: unknown): unknown; setShared?(snapshot: unknown): void }) | null;
   activity: (Store<ActivitySnapshot> & { setInterest(refs: readonly ThreadRef[]): void }) | null;
   catalogSync: (Store & { apply(change: unknown, baseRevision: number, operationId: string): Promise<unknown> }) | null;
