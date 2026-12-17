@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import { ActKindSchema } from '@shared/work/acts'
+import { HELD_WHYS } from '@shared/contract-work-outbox'
+import type { ActKinds } from './kinds'
 import type { DatabaseSync } from 'node:sqlite'
 import { registerMoveModule } from '../../sessionMove'
 
@@ -6,13 +9,20 @@ import { registerMoveModule } from '../../sessionMove'
 // schedule, attempt or result can be imported, even by an older sender.
 const text = z.string()
 const pending = z.object({
-  id: text, session_id: text, sector: text.nullable(), kind: text, origin: text,
-  why: text, summary: text, verb: text, account: text.nullable(), payload: text,
+  id: text, session_id: text, sector: text.nullable(), kind: ActKindSchema, origin: text,
+  why: z.enum(HELD_WHYS), summary: text, verb: text, account: text.nullable(), payload: text,
   run_key: text, routine_run_id: text.nullable(), created_at: z.number(), updated_at: z.number()
 }).strict()
 const keys = Object.keys(pending.shape)
 const protectedRow = `(s.project_press = 1 OR s.opened_repo IS NOT NULL OR s.far_starter = 'project'
   OR json_extract(s.link_from,'$.projectSector') IS NOT NULL OR json_extract(s.link_from,'$.projectPress') = 1)`
+
+// Install the locks with the tables even if the Outbox fails to start.
+// Refuse incoming acts until this host has registered its own definitions.
+const definitions = new WeakMap<DatabaseSync, ActKinds>()
+export function registerHeldKinds(db: DatabaseSync, kinds: ActKinds) {
+  definitions.set(db, kinds)
+}
 
 export function registerHeldMoves(db: DatabaseSync) {
   if (!db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'project_press'").get()) return
@@ -49,6 +59,19 @@ export function registerHeldMoves(db: DatabaseSync) {
         const local = job.get(id)
         if (!ids.includes(id) || !protectedId.get(id) || row.run_key !== `host:${row.id}` ||
             (local?.sector ?? null) !== row.sector) throw new Error('This approval belongs to a different thread or job.')
+        const def = definitions.get(db)?.get(row.kind)
+        if (!def || def.store !== 'host') throw new Error('This computer cannot hold that kind of approval.')
+        const payload = def.payload.parse(JSON.parse(row.payload))
+        const words = def.words(payload)
+        // The list and the detail must describe the same act. Derive the
+        // sender from the bound payload, including an Outlook invitation.
+        const fields = payload as { account?: unknown; event?: { account?: unknown }; addonId?: string; tool?: string }
+        const account = row.kind === 'office.calendar.op' ? fields.event?.account : fields.account
+        if ((account ?? null) !== row.account) throw new Error('The account does not match this approval.')
+        row.summary = words.summary
+        row.verb = words.verb
+        row.origin = row.kind === 'addon.call' ? `addon:${fields.addonId}/${fields.tool}` : row.kind === 'computer.act' ? 'computer' : 'app'
+        row.payload = JSON.stringify(payload)
         add.run(...keys.map(k => row[k as keyof typeof row]), local?.id ?? null)
       }
     },

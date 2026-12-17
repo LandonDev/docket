@@ -80,7 +80,8 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   tools.call = async (session, name, args, signal) => {
     const run = async () => {
       const live = registry.rowOf(session.id)
-      if (live?.linkFrom?.projectSector) await repos.confirm(live)
+      if (!live) throw new Error('Cannot verify this thread for a Work call.')
+      if (live.linkFrom?.projectSector) await repos.confirm(live)
       return call(session, name, args, signal)
     }
     const row = forThread(session.id)

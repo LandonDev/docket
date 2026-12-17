@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -102,7 +103,7 @@ afterEach(async () => {
   cancelMirrors()
   await registry.close()
   db.close()
-  rmSync(root, { recursive: true, force: true })
+  await rm(root, { recursive: true, force: true, maxRetries: 3 })
 })
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' })

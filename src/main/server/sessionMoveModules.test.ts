@@ -70,7 +70,7 @@ function makeHost(env: string, name: string, peer: () => Host): Host {
     connected: true,
     async request<R>(method: string, params: unknown): Promise<R> {
       const req = ClientRequestSchema.parse({ id: 'x', method, params: JSON.parse(JSON.stringify(params)) })
-      const out = await handleSessionMove(req, peer().mover)
+      const out = await handleSessionMove(req, peer().mover, { environmentId: env, kind: 'own' })
       if (!out.handled) throw new Error(`unhandled ${method}`)
       return JSON.parse(JSON.stringify(out.result ?? null)) as R
     }

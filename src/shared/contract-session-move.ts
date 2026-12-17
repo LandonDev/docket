@@ -280,10 +280,10 @@ const request = <M extends string, P extends z.ZodType>(
 
 export const SessionMoveRequestSchemas = [
   /** Move a thread from `from` (default this host) to `to`: run here when this host is an end that reaches the other, else carried by the box (shared/moving.ts). → SessionMoveResult. */
-  request('session.move', z.object({ sessionId: ID, to: ID, from: ID.optional() })),
+  request('session.move', z.object({ sessionId: ID, to: ID, from: ID.optional(), byTool: z.literal(true).optional() })),
   /** Peer RPCs, admin. The receiver of a push. → SessionImportBeginAnswer. */
   /** `asker`: the box carried this move for another (shared/moving.ts); the receiver judges it again of itself. */
-  request('session.import.begin', z.object({ manifest: SessionMoveManifestSchema, asker: MoveAskerSchema.optional() })),
+  request('session.import.begin', z.object({ manifest: SessionMoveManifestSchema, relaySource: ID.optional(), asker: MoveAskerSchema.optional() })),
   request('session.import.part', SessionMoveFrameSchema),
   /** → { digest }: the receiver's own digest of what it holds; the rows stay provisional. */
   /** After begin, before any part: the branch's blobs, then the step that fetches, checks out and applies. → SessionMoveBranchLanding. */
@@ -294,7 +294,7 @@ export const SessionMoveRequestSchemas = [
   request('session.import.release', z.object({ moveId: ID.optional(), sessionId: ID })),
   request('session.import.abort', z.object({ moveId: ID.optional(), sessionId: ID.optional() })),
   /** The source of a pull. → SessionMoveManifest (the thread is frozen here from now). */
-  request('session.export.begin', z.object({ sessionId: ID, moveId: ID, to: ID, asker: MoveAskerSchema.optional() })),
+  request('session.export.begin', z.object({ sessionId: ID, moveId: ID, to: ID, byTool: z.literal(true).optional(), asker: MoveAskerSchema.optional() })),
   /** The puller names the commits it holds; the source makes the bundle (when it needs one). → SessionExportBranchAnswer. */
   request('session.export.branch.begin', z.object({ moveId: ID, have: z.array(COMMIT).max(16) })),
   /** → SessionMoveBlobFrame. */

@@ -604,6 +604,7 @@ describe('the LifeOS add-on', () => {
       seen.push(out.args ?? {})
       return out
     }
+    await expect(decide('missing', 'draft_mail', {})).rejects.toThrow(/verify this thread/)
     rig.thread('t-sub', { scope: 'work', workspaceId: 'ws-purdue', parentId: 't-work' } as Partial<SessionMeta>)
     rig.thread('t-run', { scope: 'work', workspaceId: 'ws-purdue', routineRunId: 'run-9' } as Partial<SessionMeta>)
     const stamp = { app: 'tempcode', threadId: 't-work', host: 'env_box', workspaceId: 'ws-purdue' }

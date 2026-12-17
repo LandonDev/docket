@@ -419,6 +419,8 @@ Read the file a task touches before changing that subject.
   Antigravity. In a linked repo, `scope: 'work'` and `fromJob` request one job’s tools.
   A job thread can open a linked repo with `repo_open`. Each diff needs review.
   Project moves need `threads.projectMove`, his own computers and a live home link.
+  Only he may move a protected thread. The batch tool checks every row at the source.
+  Restore skips hooks and filters. The Outbox checks each arriving act by kind.
   Each held project act needs his press. The rule follows children and messages
   on every computer ([work-scope.md](docs/agents/work-scope.md)).
   Use `ctx.held.create` for sends, posts, shares, bookings, submissions and edits to

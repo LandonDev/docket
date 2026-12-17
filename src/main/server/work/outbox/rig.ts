@@ -23,7 +23,7 @@ import { openDb, Store } from '../../db'
 import type { Notifier } from '../../remote/notifier'
 import type { Tell } from '@shared/work/tell'
 import type { SessionRegistry } from '../../sessions'
-import { startWork, type Work } from '../ctx'
+import { startWork, type Work, type WorkDeps } from '../ctx'
 import { lifeosSeamsFor } from '../lifeos/ctx'
 import type { LifeosClient } from '../lifeos/ctx'
 import type { WorkModule } from '../modules'
@@ -263,6 +263,7 @@ export class FakeOutboxLifeos implements LifeosClient {
 }
 
 export interface Rig {
+  deps: WorkDeps
   dir: string
   work: Work
   host: OutboxHost
@@ -363,21 +364,19 @@ export async function makeRig(opts: { modules?: WorkModule[]; reuse?: { dir: str
   const notifier = { held: (sessionId: string, body: string, ref: unknown) => void notices.push({ sessionId, body, ref }) } as unknown as Notifier
   const lifeos = new FakeOutboxLifeos()
   lifeosSeamsFor.current = { address: { url: 'https://lifeos.test', mcpUrl: LIFEOS_MCP } }
-  const work = startWork(
-    {
-      db,
-      store,
-      registry: registry as unknown as SessionRegistry,
-      environmentId: 'env_box',
-      dataDir: dir,
-      addons,
-      addonHost,
-      away: away as unknown as AwayService,
-      notifier: () => notifier,
-      log: (line) => void logs.push(line)
-    },
-    opts.modules ?? [outboxModule]
-  )
+  const deps: WorkDeps = {
+    db,
+    store,
+    registry: registry as unknown as SessionRegistry,
+    environmentId: 'env_box',
+    dataDir: dir,
+    addons,
+    addonHost,
+    away: away as unknown as AwayService,
+    notifier: () => notifier,
+    log: (line) => void logs.push(line)
+  }
+  const work = startWork(deps, opts.modules ?? [outboxModule])
   // LifeOS as the hold calls it, in the context's place: the connection itself is the lifeos part's and has its own tests.
   work.ctx.lifeos = {
     connected: () => lifeos.connected,
@@ -442,6 +441,7 @@ export async function makeRig(opts: { modules?: WorkModule[]; reuse?: { dir: str
     logs,
     away,
     sessions,
+    deps,
     workspaces,
     cards,
     workspace(id, extra = {}) {

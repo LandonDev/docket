@@ -94,6 +94,10 @@ The rule follows the thread and its children when they move.
 `freezeForMove` checks the other computer’s offer and owner binding.
 The host names the computer to update if it cannot verify support for
 `threads.projectMove`. A box that carries the move checks both peers.
+A direct push must name the computer bound to the sending socket.
+On a relay, the box checks the source against the connection it chose.
+Only the registered box can pass that source to the destination.
+The person who asked for the move may be on a third computer.
 A direct probe asks the destination for the job. The destination asks
 the home for the exact grant again at import. It finds or creates the
 stand-in and resolves the checkout by `linkId`. It can fetch a linked
@@ -101,7 +105,12 @@ checkout with `project.ensureLinked`. A sender cannot choose a local path.
 
 The source saves the thread’s work in `refs/docket/wip/<thread>` and
 sends a Git bundle over the move connection. It does not push to origin.
+A message that passes the press rule also makes a move use a bundle.
+The source refuses a private child under an ordinary root before it can push.
 If Git would omit a changed secret from the snapshot the move stops.
+The receiver takes Git objects only. During restore it disables hooks,
+filter drivers, file monitors and submodule recursion. The snapshot
+cannot supply Git settings.
 The receiver restores the saved tree on `tc/link-<thread>`, with the
 original branch tip and uncommitted edits. A return trip leaves the old
 tree in place under a different branch name. Work keeps its job folder
@@ -252,7 +261,9 @@ thread inside the fence asks it:
   the job."; a host-made try (a boot resume, a report drain, a limit's resume) writes that line on the thread, once,
   where he reads it (`LEGACY_SHARED_MARKED`, sessions.ts `handleFor` and `send`; R2-S4, R3-O2, R4-S6);
 - it starts only a Work thread of a linked job on another host and spawns no subagent there.
-  A move needs a pinned project sector and both computers’ consent.
+  A move needs a pinned project sector and both computers’ support.
+  Only the person can move a protected thread from a window. A batch master cannot move one, even after adopting it.
+  The source checks every frozen row, including threads that took the press rule from a message.
 - its first message opens with `linkPreambleHead` (work/preamble.ts), which tells it to land with `merge_branch`
   and never to push by hand.
 

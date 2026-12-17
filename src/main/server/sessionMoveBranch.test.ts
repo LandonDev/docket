@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -447,4 +447,37 @@ it('returns the private branch without overwriting a later edit on the old compu
   expect(readFileSync(join(old, 'keep'), 'utf8')).toBe('edit after departure')
   expect(git(base, 'branch', '--show-current')).toBe('master')
   expect(status(base)).toEqual([])
+})
+
+it('restores a bundle with tracked hooks and filter attributes without running them or changing Git config', async () => {
+  const src = repo('source')
+  const dest = cloneOf(src, 'destination')
+  const ran = join(T, 'ran')
+  const hook = join(src, 'tracked-hooks', 'post-checkout')
+  put(hook, `#!/bin/sh\necho hook >> "${ran}"\n`)
+  chmodSync(hook, 0o755)
+  put(join(src, '.gitattributes'), 'note filter=note\n')
+  put(join(src, 'note'), 'first\n')
+  git(src, 'add', '.')
+  git(src, 'commit', '-qm', 'track hook')
+  const head = git(src, 'rev-parse', 'HEAD')
+  put(join(src, 'note'), 'second\n')
+  git(src, 'commit', '-qam', 'snapshot')
+  const commit = git(src, 'rev-parse', 'HEAD')
+  const bundle = join(T, 'carry.bundle')
+  git(src, 'bundle', 'create', bundle, 'HEAD')
+  git(dest, 'config', 'core.hooksPath', 'tracked-hooks')
+  git(dest, 'config', 'core.fsmonitor', `echo monitor >> "${ran}"`)
+  git(dest, 'config', 'filter.note.smudge', `echo filter >> "${ran}"; cat`)
+  git(dest, 'config', 'filter.note.required', 'true')
+  git(dest, 'config', 'submodule.recurse', 'true')
+  const before = readFileSync(join(dest, '.git/config'), 'utf8')
+  const plan = await planProjectBranch(dest, join(T, 'link-one'), runGit)
+  const ticket = { id: 'one', home: 'box', job: 'work', sector: 'life', grant: 'link', workspaceLink: 'site',
+    projectLink: null, target: 'master', opened: false }
+  const land = await landProjectBranch(plan, { head, commit, ticket }, bundle, runGit)
+  expect(readFileSync(join(land.cwd, 'note'), 'utf8')).toBe('second\n')
+  expect(existsSync(join(land.cwd, 'tracked-hooks/post-checkout'))).toBe(true)
+  expect(existsSync(ran)).toBe(false)
+  expect(readFileSync(join(dest, '.git/config'), 'utf8')).toBe(before)
 })

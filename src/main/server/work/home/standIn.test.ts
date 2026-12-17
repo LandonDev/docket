@@ -3,6 +3,8 @@ import { prepareBranch } from '../../sessionMoveBranch'
 import { snapshot } from '../../remote/wipRefs'
 import { ensureMovedTable } from '../canvas/move'
 import { ensureCanvasTables } from '../canvas/store'
+import { officeActs } from '../office/held'
+import { WORK_MODULES, type WorkModule } from '../modules'
 import { HeldStore } from '../outbox/store'
 import { execFileSync } from 'node:child_process'
 import { loadClaudeSdk } from '../../claudeSdk'
@@ -549,6 +551,8 @@ it.each([true, false])('starts a project through its home and confirms calls aft
     const list = () => peer.work.tools.call(thread, 'files_list', {}, new AbortController().signal)
     await expect(list()).resolves.toHaveProperty('content')
     await peer.registry.projectSites!.confirm(thread)
+    const lookup = vi.spyOn(peer.registry, 'rowOf').mockReturnValue(null)
+    try { await expect(list()).rejects.toThrow(/verify this thread/) } finally { lookup.mockRestore() }
     const follow = await peer.registry.create({ workspaceId: standIn.id, startedBy: thread.id, threadType: 'chat' }, { eager: false })
     expect(follow.scope).toBe('work')
     expect(projectPressUp(key => peer.store.getSession(key), follow.id)).toBe(true)
@@ -940,6 +944,8 @@ function moveHost(h: typeof box): MoveHost {
 
 it.each([false, true])('moves a private branch and a waiting act to a fresh stand-in (repo_open %s)', async opened => {
   vi.stubEnv('HOME', root)
+  const office: WorkModule = { id: 'office', ensure() {}, acts: officeActs({ carrier: () => null }) }
+  WORK_MODULES.push(office)
   try {
     const owner = box.store.listWorkspaces()[0]!
     const linkId = 'wl_us6SyCKUcKhm'
@@ -962,7 +968,8 @@ it.each([false, true])('moves a private branch and a waiting act to a fresh stan
     const child = await box.registry.create({ parentId: id }, { eager: false })
     const held = new HeldStore(box.db)
     const item = held.insert({ workspaceId: owner.id, sessionId: id, sector: job.sector, kind: 'office.mail.send',
-      summary: 'Draft', origin: 'app', why: 'pillar', verb: 'Send', payload: { text: 'only when approved' } })
+      summary: 'Wrong summary', origin: 'other', why: 'pillar', verb: 'Discard', account: 'owner@example.org',
+      payload: { host: 'box', account: 'owner@example.org', to: ['reader@example.org'], subject: 'Test', html: 'only when approved' } })
     const src = moveHost(box)
     const dst = moveHost(peer)
     const { ticket, cwd } = await box.registry.projectSites!.departure(id)
@@ -992,6 +999,14 @@ it.each([false, true])('moves a private branch and a waiting act to a fresh stan
     kind = 'own'
     const waiting = new HeldStore(peer.db)
     if (opened) {
+      const modules = exp.manifest.modules!
+      const sent = modules['project-held'][0] as Record<string, unknown>
+      for (const change of [{ kind: 'unknown' }, { kind: 'mail.send' }, { payload: '{}' }, { account: 'other@example.org' }]) {
+        const altered = { ...exp.manifest, modules: { ...modules, 'project-held': [{ ...sent, ...change }] } }
+        await expect(incoming.begin(altered)).rejects.toThrow()
+        expect(waiting.get(item.id)).toBeNull()
+        expect(peer.store.getSession(id)).toBeNull()
+      }
       await incoming.begin(exp.manifest)
       expect(() => waiting.claim(item.id, 'owner')).toThrow(/moving/)
       await incoming.forget('move')
@@ -1012,7 +1027,8 @@ it.each([false, true])('moves a private branch and a waiting act to a fresh stan
     const row = peer.store.getSession(id)!
     const standIn = peer.registry.listWorkspaces().find(w => w.kind === 'work')!
     expect(standIn.home).toBe('box')
-    expect(waiting.get(item.id)).toMatchObject({ pressOnly: true, state: 'held', workspaceId: standIn.id, grantId: null, decidedBy: null })
+    expect(waiting.get(item.id)).toMatchObject({ pressOnly: true, state: 'held', workspaceId: standIn.id, grantId: null,
+      decidedBy: null, origin: 'app', verb: 'Send', account: 'owner@example.org', summary: 'Send to reader@example.org: Test' })
     const fresh = row.openedRepo?.cwd ?? row.cwd
     expect(fresh).not.toBe(copy)
     expect(localGit(copy, 'status', '--porcelain')).toBe('')
@@ -1033,5 +1049,8 @@ it.each([false, true])('moves a private branch and a waiting act to a fresh stan
     await confirm()
     dropLink(box.db, link)
     await expect(confirm()).rejects.toThrow(/link|changed/)
-  } finally { vi.unstubAllEnvs() }
+  } finally {
+    WORK_MODULES.splice(WORK_MODULES.indexOf(office), 1)
+    vi.unstubAllEnvs()
+  }
 })

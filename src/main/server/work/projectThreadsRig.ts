@@ -1,10 +1,10 @@
 import { expect, onTestFinished, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import type { WORK_PROVIDERS } from '@shared/work/providers'
-import type { SessionRegistry } from '../sessions'
+import { JobRepos } from './repoOpen'
 import { files } from './files'
 import { links } from './links'
-import { addLink } from './links/store'
+import { addLink, allLinks } from './links/store'
 import { mail } from './mail'
 import { office } from './office'
 import { outbox } from './outbox'
@@ -23,12 +23,13 @@ export async function linkedRig(withOffice = false) {
   const db = rig.work.ctx.db
   addLink(db, pair('ws-purdue', 'ws-code'))
   addLink(db, pair('other', 'ws-code', 'cosmic'))
-  const registry = {
-    get: (id: string) => rig.sessions.get(id) ?? null,
-    getProject: () => null,
-    listWorkspaces: () => [...rig.workspaces.values()],
-    researchRootOf: () => null
-  } as unknown as SessionRegistry
+  // The mount and the add-on gate must see the same live rows. This rig owns
+  // the job here, so its home reads the current links from this database.
+  const registry = Object.assign(rig.deps.registry, { researchRootOf: () => null })
+  registry.projectSites = new JobRepos(rig.work, rig.deps, {
+    repoLinks: async job => allLinks(db).filter(l => l.workHost === here && l.workWorkspaceId === job.id && l.workSector === job.sector),
+    projectJob: async () => { throw new Error('This test has no remote job.') }
+  })
   const linkFrom = { host: here, workspaceId: 'ws-purdue', by: 'thread' as const, projectSector: 'purdue' }
   const thread = (provider: typeof WORK_PROVIDERS[number]) => rig.thread('project-' + provider, { provider, workspaceId: 'ws-code', linkFrom })
   return { rig, db, registry, thread }

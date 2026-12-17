@@ -724,11 +724,17 @@ export class MoveRefused extends Error {}
 const markOf = (row: Row) => typeof row.link_from === 'string' && row.link_from ? JSON.parse(row.link_from) : null
 export const privateProject = (row: Row) => !!row.opened_repo || projectThread({ linkFrom: markOf(row) })
 
+export const protectedMove = (row: Row) => !!row.opened_repo || !!row.project_press ||
+  row.far_starter === 'project' || projectPressRequired({ linkFrom: markOf(row) })
+
+export function checkToolMove(rows: readonly Row[]): void {
+  if (rows.some(row => protectedMove(row) || markOf(row)?.by === 'thread'))
+    throw new MoveRefused('Only the person can move a protected thread from a window.')
+}
+
 /** Older hosts discard the pinned job and the press requirement on delegated Work. */
 export function checkProjectMove(host: MoveHost, peer: string, rows: readonly Row[]): void {
-  if (rows.some(row => row.opened_repo || row.project_press || row.far_starter === 'project' ||
-      (typeof row.link_from === 'string' && row.link_from && projectPressRequired({ linkFrom: JSON.parse(row.link_from) }))) &&
-      !host.projectMoves?.(peer)) throw new MoveRefused(`Both computers must support project threads. Update Docket on ${host.peerName?.(peer) ?? peer} and use one of your own computers.`)
+  if (rows.some(protectedMove) && !host.projectMoves?.(peer)) throw new MoveRefused(`Both computers must support project threads. Update Docket on ${host.peerName?.(peer) ?? peer} and use one of your own computers.`)
 }
 
 interface BranchState {

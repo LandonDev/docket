@@ -36,7 +36,7 @@ import { DEPLOY_HELPERS_HINT, type DeployStatus, type HostJobStatus, type HostLo
 import { StandingPatchSchema } from '@shared/rules'
 import { RULE_ROLES, hasStandingPatch, standingLine, type EffectiveRules, type RolePick, type StandingPatch } from '@shared/standingRules'
 import type { SessionMeta } from '@shared/events'
-import { fencedSession, sessionScopeOf } from '@shared/work/ids'
+import { fencedSession, projectPressRequired, sessionScopeOf } from '@shared/work/ids'
 import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, MOVE_THREAD_TOOL_NAME, NEEDS_YOU_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, logTail } from '@shared/gate'
@@ -486,7 +486,7 @@ export interface BatchesDeps {
   /** the batch's children on other hosts; absent where there are none */
   remote?: RemoteBatchLike
   /** a thread moved between two computers, on this host's own word (remote/sessionMover.ts `move`): move_thread's */
-  move?: (p: { sessionId: string; from: string; to: string }) => Promise<{ sessionId: string; to: string }>
+  move?: (p: { sessionId: string; from: string; to: string; byTool: true }) => Promise<{ sessionId: string; to: string }>
   /** where a thread's landing stands while merge_branch still runs for it, else null (mergeReview.ts `landing`): such a child is not done */
   landing?: (sessionId: string) => string | null
   /** the Mac's publish job over the peer link; absent where there is no peer link */
@@ -1368,9 +1368,12 @@ export class Batches {
     const from = m.environmentId ?? here
     if (from === args.to) return `refused: "${m.title}" is already on that computer`
     if (m.status !== 'idle' && m.status !== 'done' && m.status !== 'error') return `refused: "${m.title}" is ${m.status}; a thread moves only at rest`
+    // A far member's host checks the frozen rows. Never trust the batch's cached scope.
+    if (m.local && (projectPressRequired(m.local) || m.local.farStarter === 'project' || m.local.linkFrom?.by === 'thread'))
+      return 'refused: only the person can move a protected thread from a window'
     let moved: { sessionId: string; to: string }
     try {
-      moved = await this.deps.move({ sessionId: m.sessionId, from, to: args.to })
+      moved = await this.deps.move({ sessionId: m.sessionId, from, to: args.to, byTool: true })
     } catch (err) {
       return `refused: "${m.title}" stays where it is (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`
     }

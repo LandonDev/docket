@@ -71,7 +71,11 @@ computers support `threads.projectMove`.
 
 A protected thread carries waiting host acts with their ids and payloads.
 The source locks them during the move. The receiver maps them to the local
-job and sets `press_only`. The move carries no grants, decisions or schedules.
+job and sets `press_only`. It accepts only a host kind it knows, parses
+the payload with that kind’s schema and rebuilds the summary, verb and
+origin. The account on the row must match the payload. This checks
+consistency, not whether the job owns a provider account.
+The move carries no grants, decisions or schedules.
 The source gives up the waiting rows when it records the move. If the move
 fails, the source keeps them and the receiver drops its hidden copy.
 A live, scheduled, failed or in-flight act must settle or be cancelled first.

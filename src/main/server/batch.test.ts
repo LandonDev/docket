@@ -9155,6 +9155,24 @@ function matrixFile(): string | null {
 
 describe('Batches: move_thread (lane N5)', () => {
   const PC = `env_${'p'.repeat(22)}`
+  it('refuses an adopted project thread and other protected members before calling the mover', async () => {
+    const link = { by: 'thread' as const, host: 'local', workspaceId: 'job' }
+    const members = [
+      meta('project', { linkFrom: { ...link, projectSector: 'purdue' } }),
+      meta('marked', { linkFrom: link }),
+      meta('recipient', { projectPress: true }),
+      meta('remote-start', { farStarter: 'project' })
+    ]
+    const w = world({ children: [meta('m'), ...members] })
+    const move = vi.fn()
+    const b = w.make({ move })
+    for (const member of members) {
+      expect((await b.adoptAll('m', [member.id])).adopted).toContain(member.id)
+      expect(await b.moveTool(w.sessions.get('m')!, { threadId: member.id, to: PC })).toMatch(/only the person/)
+    }
+    expect(move).not.toHaveBeenCalled()
+  })
+
   it('moves a thread of the batch at rest and adopts it where it landed; a far one\'s old record goes; refuses one at work, one of no batch, and a move that failed', async () => {
     const w = world({ children: [meta('m'), meta('a', { masterId: 'm', title: 'Cart fix' }), meta('busy', { masterId: 'm', status: 'running', title: 'Busy' }), meta('loose')] })
     const remote = { ...fakeRemote([far('x1', { status: 'idle' })]), movedAway: (masterId: string, envId: string, sessionId: string) => gone.push([masterId, envId, sessionId]) }
@@ -9174,10 +9192,10 @@ describe('Batches: move_thread (lane N5)', () => {
     })
     const master = w.sessions.get('m')!
     expect(await b.moveTool(master, { threadId: 'a', to: PC })).toBe(`Moved "Cart fix" to ${PC}; it is ${PC}:a in your batch now.`)
-    expect(moves).toEqual([{ sessionId: 'a', from: 'env_here', to: PC }])
+    expect(moves).toEqual([{ sessionId: 'a', from: 'env_here', to: PC, byTool: true }])
     // A far one moves from its host, and its record there goes.
     expect(await b.moveTool(master, { threadId: `${MACID}:x1`, to: PC })).toMatch(/^Moved "Far x1"/)
-    expect(moves.at(-1)).toEqual({ sessionId: 'x1', from: MACID, to: PC })
+    expect(moves.at(-1)).toEqual({ sessionId: 'x1', from: MACID, to: PC, byTool: true })
     expect(gone).toEqual([['m', MACID, 'x1']])
     // Back to this host: adopted here by its own id.
     expect(await b.moveTool(master, { threadId: `${MACID}:x1`, to: 'env_here' })).toMatch(/it is x1 in your batch now/)

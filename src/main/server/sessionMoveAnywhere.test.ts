@@ -77,6 +77,7 @@ function boxListener(from: Host): MoveLink {
   const box = hosts.get(BOX)!
   return {
     env: { name: 'box' },
+    features: box.features,
     async request<T>(method: string, params?: unknown): Promise<T> {
       const req = ClientRequestSchema.parse({ id: 'x', method, params: wire(params) }) as ClientRequest & { params: Record<string, unknown> }
       const asker: MoveAsker = { environmentId: from.env, kind: from.kind === 'box' ? 'giver' : from.kind }
@@ -86,7 +87,8 @@ function boxListener(from: Host): MoveLink {
         const why = moveRefusal({ caller: asker.kind, from: end(String(req.params.from ?? BOX)), to: end(String(req.params.to)) })
         if (why) throw new Error(`forbidden: ${why}`)
         moveAsker = asker
-      } else if (req.method === 'session.import.begin' || req.method === 'session.export.begin') req.params.asker = asker
+      } else if (req.method === 'session.import.begin') moveAsker = asker
+      else if (req.method === 'session.export.begin') req.params.asker = asker
       const out = await handleSessionMove(req, box.mover, moveAsker)
       if (!out.handled) throw new Error(`unhandled ${method}`)
       return wire(out.result) as T
@@ -231,6 +233,27 @@ describe('a move between two computers, through the box', () => {
     // Support alone is not authority to install a raw stamp without its live grant.
     await expect(move()).rejects.toThrow(/verify the project/)
     expect(row(pc)).toBeUndefined()
+  })
+
+  it('keeps the press rule from a message on an owner move and refuses every tool route', async () => {
+    seed(mini, true)
+    seed(pc)
+    seed(box)
+    mini.store.insertSession(meta({ id: 'writer', cwd: shop(mini), projectPress: true }))
+    mini.registry.admitThreadWrite(ROOT, 'writer')
+    expect(mini.store.getSession(ROOT)?.projectPress).toBe(true)
+    for (const [caller, target] of [[mini, box], [box, pc], [pc, pc], [giver, pc]]) {
+      await expect(caller.mover.move({ sessionId: ROOT, from: mini.env, to: target.env, byTool: true })).rejects.toThrow(/person can move a protected thread/)
+      expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
+      expect(row(target)).toBeUndefined()
+    }
+    box.features = HOST_FEATURES.filter(f => f !== PROJECT_MOVE_FEATURE)
+    await expect(giver.mover.move({ sessionId: ROOT, from: mini.env, to: pc.env, byTool: true }))
+      .rejects.toThrow(/Update Docket on box/)
+    box.features = HOST_FEATURES
+    await mini.mover.move({ sessionId: ROOT, to: pc.env })
+    expect(pc.store.getSession(ROOT)).toMatchObject({ projectPress: true })
+    expect(pc.store.getSession(ROOT)?.linkFrom).toBeUndefined()
   })
 
   it.each(['opened_repo', 'project_press'])('refuses %s by name when the receiver cannot keep the approval rule', async column => {
@@ -385,6 +408,35 @@ describe('a move between two computers, through the box', () => {
 })
 
 describe('the box\'s calls on a computer', () => {
+  it.each(['pull', 'relay'])('rejects a %s when the export names another source', async route => {
+    seed(mini, true)
+    const target = route === 'pull' ? box : pc
+    seed(target)
+    const begin = mini.mover.exportBegin.bind(mini.mover)
+    mini.mover.exportBegin = async params => ({ ...await begin(params), from: giver.env })
+    await expect(box.mover.move({ sessionId: ROOT, from: mini.env, to: target.env })).rejects.toThrow(/did not answer|not asked for/)
+    expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
+    expect(row(target)).toBeUndefined()
+    expect(relays(box)).toBe(0)
+  })
+
+  it('checks the direct socket and the registered relay source independently of the supplied asker', async () => {
+    seed(mini, true)
+    seed(pc)
+    seed(box)
+    const manifest = await mini.mover.exportBegin({ sessionId: ROOT, moveId: 'bound', to: pc.env })
+    const asker = { environmentId: mini.env, kind: 'own' as const }
+    const forged = { manifest: { ...manifest, to: BOX }, relaySource: mini.env, asker }
+    await expect(boxListener(pc).request('session.import.begin', forged)).rejects.toThrow(/source does not match/)
+    const request = ClientRequestSchema.parse({ id: '1', method: 'session.import.begin', params: forged })
+    await expect(handleSessionMove(request, box.mover)).rejects.toThrow(/source does not match/)
+    const receiver = peerCallLink(pc, from => from === BOX)
+    await expect(receiver.request('session.import.begin', { manifest, asker, relaySource: giver.env })).rejects.toThrow(/source does not match/)
+    await expect(receiver.request('session.import.begin', { manifest, asker })).rejects.toThrow(/source does not match/)
+    expect(row(pc)).toBeUndefined()
+    expect(row(box)).toBeUndefined()
+  })
+
   it('are served only from the box it links to, and a call that begins a move must name its asker', async () => {
     seed(mini, true)
     const notTheBox = peerCallLink(mini, () => false)

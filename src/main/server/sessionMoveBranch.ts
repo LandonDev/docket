@@ -71,6 +71,21 @@ export const runGit: GitRunner = async (cwd, args, opts = {}) => {
   }
 }
 
+// A checkout can select a driver with .gitattributes or supply a relative
+// hooks directory. Override the destination's drivers for this operation only.
+// A bundle supplies Git objects, never config. Refuse if we cannot read the keys.
+async function restoreGit(repo: string, run: GitRunner, privateTree = false): Promise<GitRunner> {
+  const flags = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false',
+    '-c', 'submodule.recurse=false', '-c', 'fetch.recurseSubmodules=false',
+    '-c', 'gc.auto=0', '-c', 'maintenance.auto=false']
+  if (privateTree) flags.push('-c', 'protocol.file.allow=never')
+  const keys = await run(repo, [...flags, 'config', '--null', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$'], { ok: [1] })
+  for (const key of new Set(keys.stdout.split('\0').filter(Boolean))) {
+    flags.push('-c', key + (key.endsWith('.required') ? '=false' : '='))
+  }
+  return (cwd, args, opts) => run(cwd, [...flags, ...args], opts)
+}
+
 const tryGit = async (git: GitRunner, cwd: string, args: string[], opts?: Parameters<GitRunner>[2]): Promise<string | null> => {
   try {
     return (await git(cwd, args, opts)).stdout
@@ -408,6 +423,7 @@ const isClean = async (git: GitRunner, dir: string): Promise<boolean> => ((await
 export async function planBranchLanding(projectCwd: string, b: SessionMoveBranch, git: GitRunner = runGit): Promise<SessionMoveBranchPlan | null> {
   const inside = await tryGit(git, projectCwd, ['rev-parse', '--is-inside-work-tree'])
   if (inside?.trim() !== 'true') return null
+  git = await restoreGit(projectCwd, git)
   const have = new Set<string>()
   const add = (s: string | null): void => {
     const t = s?.trim()
@@ -477,7 +493,7 @@ async function fastForward(git: GitRunner, dir: string, head: string): Promise<b
  * its own behind) when the commit cannot be brought here.
  */
 export async function landBranch(input: LandBranchInput): Promise<SessionMoveBranchLanding> {
-  const git = input.git ?? runGit
+  const git = await restoreGit(input.projectCwd, input.git ?? runGit)
   const { projectCwd, plan, branch: b } = input
   const log = input.log ?? (() => {})
   const notes: string[] = []
@@ -612,6 +628,7 @@ async function applyPatch(git: GitRunner, cwd: string, patchPath: string, clean:
 
 /** An aborted move: a worktree the move made goes; a checkout it switched goes back when the tree is clean. */
 export async function undoBranchLanding(projectCwd: string, landing: SessionMoveBranchLanding, previousBranch: string | null, git: GitRunner = runGit): Promise<void> {
+  git = await restoreGit(projectCwd, git)
   if (landing.created && existsSync(landing.cwd)) {
     await tryGit(git, projectCwd, ['worktree', 'remove', '--force', landing.cwd])
     rmSync(landing.cwd, { recursive: true, force: true })
@@ -637,6 +654,7 @@ export async function landProjectBranch(plan: SessionMoveBranchPlan, project: No
   const branch = `tc/link-${id}`
   const ref = `refs/docket/wip/${id}`
   if (!COMMIT.test(head) || !COMMIT.test(commit) || existsSync(cwd)) throw new Error('Invalid project move.')
+  git = await restoreGit(repo, git, true)
   if (bundle) await git(repo, ['bundle', 'unbundle', bundle], { timeoutMs: 300_000 })
   const parents = (await git(repo, ['rev-list', '--parents', '-n1', commit])).stdout.trim()
   if (commit !== head && parents !== `${commit} ${head}`) throw new Error('The work in progress is not based on this branch.')

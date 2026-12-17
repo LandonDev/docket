@@ -65,6 +65,7 @@ function makeHost(env: string, name: string, work: (home: string) => string, pee
   const host: MoveHost = {
     db,
     environmentId: env,
+    projectMoves: () => true,
     dataDir: data,
     home: () => home,
     workRoot: () => workRoot,
@@ -90,7 +91,7 @@ function makeHost(env: string, name: string, work: (home: string) => string, pee
         wire = { ...wire, part }
       }
       const req = ClientRequestSchema.parse({ id: 'x', method, params: wire })
-      const out = await handleSessionMove(req, peer().mover)
+      const out = await handleSessionMove(req, peer().mover, { environmentId: env, kind: 'own' })
       if (!out.handled) throw new Error(`unhandled ${method}`)
       if (faults.loseAnswer?.has(method)) throw new Error(`${method} timed out`)
       return JSON.parse(JSON.stringify(out.result ?? null)) as T
@@ -355,7 +356,7 @@ describe('moving a thread', () => {
       sessions: [{ id: '../escape', cwd: boxProject() }], folds: [], project: null, workspace: null,
       events: {}, files: [], transcriptMissing: [], parts: 0, dirty: [], dirtyMore: 0, checkpoints: false
     }
-    await expect(box.mover.importBegin(manifest)).rejects.toThrow(/bad session id/)
+    await expect(box.mover.importBegin(manifest, { environmentId: MAC, kind: 'giver' })).rejects.toThrow(/bad session id/)
   })
 
   it('a corrupted part is refused on arrival; nothing lands and the source thaws', async () => {
@@ -476,6 +477,27 @@ describe('the branch travels', { timeout: 20_000 }, () => {
     expect(box.resources).toEqual([{ sessionId: ROOT, path: boxWt, branch: 'ios/home' }])
     expect(existsSync(wt)).toBe(true)
     expect(status(wt)).toEqual([' M src/a.ts', '?? notes.md'])
+  })
+
+  it.each(['private child', 'message'])('does not push before moving a tree with a %s', async mark => {
+    repos()
+    seedBox()
+    featureOn(macProject())
+    seedMac()
+    const bare = join(T, 'origin.git')
+    git(T, 'init', '--bare', '-q', bare)
+    git(macProject(), 'remote', 'add', 'origin', bare)
+    if (mark === 'private child') {
+      mac.db.prepare("UPDATE sessions SET opened_repo = '{}' WHERE id = ?").run(CHILD)
+      await expect(mac.mover.move({ sessionId: ROOT, to: BOX })).rejects.toThrow(/private checkout/)
+      expect(raw(mac, ROOT)).toMatchObject({ moving_to: null, moved_to: null })
+    } else {
+      mac.registry.admitThreadWrite(ROOT, true)
+      const result = await mac.mover.move({ sessionId: ROOT, to: BOX })
+      expect(result.branch?.transport).toBe('bundle')
+      expect(box.store.getSession(ROOT)?.projectPress).toBe(true)
+    }
+    expect(git(T, '--git-dir', bare, 'for-each-ref', '--format=%(refname)')).toBe('')
   })
 
   it('pushed to origin, but the box cannot fetch from it: the Mac sends a bundle instead', async () => {

@@ -2946,6 +2946,8 @@ export async function startServer(
       }
       return asker
     }
+    // A push must come from its source. Keep the socket identity outside the wire params.
+    if (req.method === 'session.import.begin') return asker
     req.params.asker = asker
     return undefined
   }

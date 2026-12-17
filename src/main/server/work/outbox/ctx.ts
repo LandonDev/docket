@@ -11,6 +11,7 @@ import { WORK_MODULES, type ActKindDef, type WorkCtx } from '../modules'
 import { scopeFactsOf, workAddonScope, WORK_ORPHAN } from '../scope'
 import { rowOf } from '../sessionRow'
 import { addonCallKind, makeAddonGate, sealAddonMatcher } from './catch'
+import { registerHeldKinds } from './move'
 import { ActKinds, ActNotSent, ActStale } from './kinds'
 import { calendarOpKind, LifeosHeldItems, mailSendKind } from './lifeosHeld'
 import { EarnedStore } from './earned'
@@ -174,7 +175,11 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     const gate = makeAddonGate({ outbox, store, addons, sessions: deps.registry, mcpUrl, isWorkScope, originOf: origin, modules: () => WORK_MODULES, ctx, log: ctx.log })
     const door = deps.addonHost.setGate({ ...gate, async decide(call) {
       const row = call.sessionId && rowOf(deps.registry, call.sessionId)
-      if (row && row.linkFrom?.projectSector) await deps.registry.projectSites?.confirm(row)
+      if (call.sessionId != null && !row) throw new Error('Cannot verify this thread for an add-on call.')
+      if (row && row.linkFrom?.projectSector) {
+        if (!deps.registry.projectSites) throw new Error('Cannot verify this project with its home.')
+        await deps.registry.projectSites.confirm(row)
+      }
       return gate.decide(call)
     } })
     // What a Work subagent's LifeOS write made, read from LifeOS's own answer, kept by the subagent (work/working.ts).
@@ -233,6 +238,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   kinds.register(computerAct)
   kinds.register(mailSendKind)
   kinds.register(calendarOpKind)
+  registerHeldKinds(deps.db, kinds)
   configureComputerHold({
     hold(call) {
       const payload: ComputerActPayload = {
