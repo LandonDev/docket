@@ -2,6 +2,7 @@ import type { ManagedBy } from './computerKind'
 import type { WinvmState } from './contract-work-winvm'
 import { parseLockPolicy } from './screenState'
 import { toolWay, type Tool, type ToolHave } from './tools'
+import { cloneBlockWords, type CloneBlock } from './checkouts'
 
 /**
  * Ready for work (docs/agents/several-computers.md "Ready for work"): what a computer has and lacks to run threads
@@ -269,13 +270,22 @@ export function ghAuthRow(ran: Ran, helper?: Ran): ReadyRow {
   return row('ghAuth', 'needs', 'Not signed in', { fix: { method: 'host.gh.login', params: {}, label: 'Sign in' } })
 }
 
-/** The linked projects with no checkout here (D3), and the Clone all that makes them. Null when no link can tell. */
-export function checkoutsRow(missing: { projects: readonly Record<string, unknown>[] } | null, linked: number): ReadyRow | null {
+/**
+ * The linked projects with no checkout here (D3), and the Clone all that makes them. Those no computer can clone (no
+ * GitHub repo on record, no git checkout) are said by name and why, and never sent: "4 to clone" needs him and has the
+ * press; "6 left, 4 to clone" clones the 4; "4 left, none can be cloned from here" has no press and does not hold Ready
+ * for work open, since nothing here would move it. Null when no link can tell.
+ */
+export function checkoutsRow(missing: { projects: readonly Record<string, unknown>[]; cannot?: readonly { name: string; why: CloneBlock }[] } | null, linked: number): ReadyRow | null {
   if (!missing) return null
-  if (missing.projects.length === 0) return linked ? row('checkouts', 'ready', `All ${plural(linked, 'linked project')}`) : null
-  return row('checkouts', 'needs', `${plural(missing.projects.length, 'linked project')} with none here`, {
-    fix: { method: 'project.cloneAll', params: { projects: missing.projects }, label: 'Clone all' },
-  })
+  const n = missing.projects.length
+  const cannot = missing.cannot ?? []
+  if (n === 0 && cannot.length === 0) return linked ? row('checkouts', 'ready', `All ${plural(linked, 'linked project')}`) : null
+  const why = cloneBlockWords(cannot)
+  if (n === 0) return row('checkouts', 'none', `${cannot.length} left, none can be cloned from here. ${why}`, { word: "Can't clone" })
+  const fix: ReadyFix = { method: 'project.cloneAll', params: { projects: missing.projects }, label: cannot.length ? `Clone ${plural(n, 'project')}` : 'Clone all' }
+  if (!cannot.length) return row('checkouts', 'needs', `${plural(n, 'linked project')} to clone`, { fix })
+  return row('checkouts', 'needs', `${n + cannot.length} left, ${n} to clone. ${why}`, { fix })
 }
 
 /** The backup job (scripts/mac/install-backup.sh): its plist, loaded in launchd, and the repo password in the Keychain. */

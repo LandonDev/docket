@@ -3,6 +3,7 @@ import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import { memoryStore, SyncLedger } from './syncLedger'
 import type { ServerPush } from '@shared/contract'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
+import { cloneBlock, type CloneBlock } from '@shared/checkouts'
 import type { EnsureLinkedResult } from '@shared/wireSchemas'
 import {
   decideLink,
@@ -248,21 +249,23 @@ export class ProjectLinker {
    * here, each as `project.cloneAll` takes it, and how many linked projects they hold. A Work workspace's and an
    * archived project are left out. Null with no link up.
    */
-  async uncopied(source?: string): Promise<{ projects: CloneAllArgs['projects']; linked: number } | null> {
+  async uncopied(source?: string): Promise<{ projects: CloneAllArgs['projects']; cannot: { name: string; why: CloneBlock }[]; linked: number } | null> {
     const links = this.deps.peers.all().filter((l) => l.connected && (!source || l.id === source))
     if (!links.length) return null
     const here = new Set(this.deps.registry.listProjects().flatMap((p) => (p.linkId ? [p.linkId] : [])))
     const linked = new Set<string>()
-    const projects: CloneAllArgs['projects'] = []
+    // per linked project with no copy here, the first peer's way to clone it, else the first peer that has one
+    const missing = new Map<string, CloneAllArgs['projects'][number] & { notGit?: true }>()
     for (const link of links) {
       const [peerWs, peerPr] = await Promise.all([link.request<WorkspaceMeta[]>('workspace.list'), link.request<ProjectMeta[]>('project.list')])
       const workspaces = new Map(peerWs.filter((w) => w.linkId && w.kind !== 'work').map((w) => [w.id, w]))
       for (const p of peerPr) {
         const ws = workspaces.get(p.workspaceId)
-        if (!p.linkId || p.archived || !ws?.linkId || linked.has(p.linkId)) continue
+        if (!p.linkId || p.archived || !ws?.linkId) continue
         linked.add(p.linkId)
-        if (here.has(p.linkId)) continue
-        projects.push({
+        const had = missing.get(p.linkId)
+        if (here.has(p.linkId) || (had && !cloneBlock(had))) continue
+        const base = {
           projectLinkId: p.linkId,
           workspaceLinkId: ws.linkId,
           name: p.name,
@@ -271,10 +274,20 @@ export class ProjectLinker {
           callerWorkspacePath: ws.path,
           callerProjectCwd: p.cwd,
           ...(ws.githubRepo ? { workspaceGithubRepo: ws.githubRepo } : {})
-        })
+        }
+        const project = ws.git === false ? { ...base, notGit: true as const } : base
+        // a peer that cannot be cloned from does not hide another that can
+        if (!had || !cloneBlock(project)) missing.set(p.linkId, project)
       }
     }
-    return { projects, linked: linked.size }
+    const projects: CloneAllArgs['projects'] = []
+    const cannot: { name: string; why: CloneBlock }[] = []
+    for (const { notGit, ...p } of missing.values()) {
+      const why = cloneBlock({ ...p, ...(notGit ? { notGit } : {}) })
+      if (why) cannot.push({ name: p.name, why })
+      else projects.push(p)
+    }
+    return { projects, cannot, linked: linked.size }
   }
 
   private async link(id: string, workspaces?: WorkspaceSnapshot): Promise<void> {

@@ -161,6 +161,12 @@ describe('checkoutsList', () => {
       picks: { mac: ['p1'] }
     })
   })
+
+  it('marks a project whose folder is no git checkout, which no computer can clone', () => {
+    const list = checkoutsList({ projects: [project({ name: 'CosmicClient' })], workspaces: [workspace({ git: false, githubRepo: null })], workRoot: '/work', picks: {} })
+    expect(list.projects[0]).toMatchObject({ name: 'CosmicClient', notGit: true })
+    expect(list.projects[0]).not.toHaveProperty('workspaceGithubRepo')
+  })
 })
 
 describe('the pick on the box', () => {

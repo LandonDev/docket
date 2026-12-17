@@ -973,6 +973,9 @@ export function shellReadUrls(command: string): string[] {
   return out
 }
 
+/** How often `workspace.list` reads the checkouts' git configs again (`listWorkspacesFresh`). */
+export const REPOS_FRESH_MS = 30_000
+
 /** `owner/name` of a checkout's github.com origin, or null (no spawn). */
 async function githubRepoOf(path: string): Promise<string | null> {
   const url = await originRemoteUrl(path)
@@ -3943,10 +3946,29 @@ export class SessionRegistry {
     return this.store.listWorkspaces()
   }
 
+  /**
+   * `workspace.list`'s answer: each checkout's GitHub repo as its git config says now (an origin added after the
+   * workspace was opened, a remote moved), read again at most every `REPOS_FRESH_MS` and only where that config
+   * changed. The inbox refresh alone used to read them, and a host that runs no inbox (the box) kept the repo it saw at
+   * create: null for a checkout whose origin came later, so Clone all had nothing to clone it from.
+   */
+  async listWorkspacesFresh(now = Date.now()): Promise<WorkspaceMeta[]> {
+    if (now - this.reposReadAt >= REPOS_FRESH_MS) {
+      this.reposReadAt = now
+      this.reposReading ??= this.refreshWorkspaceRepos()
+        .catch(() => undefined)
+        .finally(() => (this.reposReading = null))
+    }
+    if (this.reposReading) await this.reposReading
+    return this.store.listWorkspaces()
+  }
+  private reposReadAt = -Infinity
+  private reposReading: Promise<unknown> | null = null
+
   /** Re-reads the GitHub repo of every git workspace whose git config changed
    *  since it was last read (or was never read). Reads files only, never
    *  spawns, and pushes the catalog only when a slug changed. The inbox
-   *  refresh calls this; nothing runs it at boot. */
+   *  refresh and `workspace.list` (`listWorkspacesFresh`) call this. */
   async refreshWorkspaceRepos(): Promise<WorkspaceMeta[]> {
     let changed = false
     for (const ws of this.store.listWorkspaces()) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkoutLines, checkoutsStatus, checkoutWords, keepsCheckouts, pickedFor, pullable, verbWords, withPick } from './checkouts'
+import { checkoutLines, checkoutsStatus, checkoutWords, cloneBlock, cloneBlockWords, keepsCheckouts, pickedFor, pullable, verbWords, withPick } from './checkouts'
 
 const row = (over = {}) => ({ project: 'p1', name: 'a', branch: 'main', ahead: 0, behind: 0, uncommitted: 0, fetchedAt: 1, ...over })
 const base = { host: 'mac', on: true, running: false, rows: [row()], picked: ['p1'], at: 5, tried: 5, error: null }
@@ -51,8 +51,25 @@ describe('checkoutWords and pullable', () => {
   })
 })
 
+describe('what keeps Clone from making a project', () => {
+  it('is no git checkout first, then no GitHub repo on record; a repo clones', () => {
+    expect(cloneBlock({ notGit: true })).toBe('not-git')
+    expect(cloneBlock({})).toBe('no-repo')
+    expect(cloneBlock({ workspaceGithubRepo: ' ' })).toBe('no-repo')
+    expect(cloneBlock({ workspaceGithubRepo: 'LandonDev/SchedUni' })).toBeNull()
+    expect(checkoutWords(null, 'no-repo')).toBe('Not here, no GitHub repo on record')
+    expect(checkoutWords(null, 'not-git')).toBe('Not here, not a git project')
+  })
+
+  it('groups the reasons by name, at most four names a reason', () => {
+    expect(cloneBlockWords([])).toBe('')
+    expect(cloneBlockWords([{ name: 'CosmicClient', why: 'not-git' }, { name: 'SchedUni', why: 'no-repo' }])).toBe('No GitHub repo on record: SchedUni. Not a git project: CosmicClient')
+    expect(cloneBlockWords(['a', 'b', 'c', 'd', 'e'].map((name) => ({ name, why: 'no-repo' as const })))).toBe('No GitHub repo on record: a, b, c, 2 more')
+  })
+})
+
 describe('checkoutLines, withPick and verbWords', () => {
-  const p = (id: string, name = id) => ({ projectLinkId: id, name }) as import('./checkouts').CheckoutProject
+  const p = (id: string, name = id) => ({ projectLinkId: id, name, workspaceGithubRepo: `LandonDev/${name}` }) as import('./checkouts').CheckoutProject
   const list = { projects: [p('p1', 'temp-code'), p('p2', 'aliax'), p('p3', 'lifeos')], picks: { mac: ['p1', 'p2'] } }
   it('marks each project kept or not, with its checkout, and what Clone and Pull take', () => {
     const fact = { rows: [row({ project: 'p1', behind: 2 }), row({ project: 'p3', behind: 1 })] }
@@ -65,6 +82,8 @@ describe('checkoutLines, withPick and verbWords', () => {
     expect(view.clone.map((c) => c.projectLinkId)).toEqual(['p2'])
     expect(view.pull.map((r) => r.project)).toEqual(['p1'])
     expect(checkoutLines(list, 'pc', 'given', fact).clone).toEqual([])
+    // a project with no repo to clone from is said on its line, never taken by Clone
+    expect(checkoutLines({ ...list, projects: [...list.projects, { projectLinkId: 'p4', name: 'SchedUni' } as import('./checkouts').CheckoutProject], picks: { mac: ['p2', 'p4'] } }, 'mac', 'own', fact).clone.map((c) => c.projectLinkId)).toEqual(['p2'])
   })
   it('turns one project on or off from the pick, or from every project when there is none', () => {
     expect(withPick(list, 'mac', 'p3', true)).toEqual(['p1', 'p2', 'p3'])

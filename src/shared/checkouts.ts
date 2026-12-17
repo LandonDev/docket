@@ -45,9 +45,34 @@ export const CheckoutsFactSchema = z.object({
 })
 export type CheckoutsFact = z.infer<typeof CheckoutsFactSchema>
 
-/** A linked project as the box has it, with what project.ensureLinked needs to clone it elsewhere. */
-export const CheckoutProjectSchema = EnsureLinkedArgsSchema.omit({ dryRun: true, clone: true })
+/**
+ * A linked project as the box has it, with what project.ensureLinked needs to clone it elsewhere. `notGit`: its folder
+ * there is no git checkout, so no computer can clone it.
+ */
+export const CheckoutProjectSchema = EnsureLinkedArgsSchema.omit({ dryRun: true, clone: true }).extend({ notGit: z.literal(true).optional() })
 export type CheckoutProject = z.infer<typeof CheckoutProjectSchema>
+
+/** Why a linked project with no checkout here cannot be cloned: no git checkout behind it, or no GitHub repo on record. */
+export type CloneBlock = 'not-git' | 'no-repo'
+
+/** What keeps Clone from making a project here, or null when it can: the repo it would clone from is the only way in. */
+export const cloneBlock = (p: { workspaceGithubRepo?: string; notGit?: true }): CloneBlock | null => (p.notGit ? 'not-git' : p.workspaceGithubRepo?.trim() ? null : 'no-repo')
+
+/** A block in his words, as the Checkouts dialog's line and the readiness row group them. */
+export const CLONE_BLOCK_WORDS: Record<CloneBlock, string> = { 'no-repo': 'No GitHub repo on record', 'not-git': 'Not a git project' }
+
+/** The reasons a list of projects cannot be cloned, grouped: "No GitHub repo on record: SchedUni, SeeTheReaction. Not a git project: CosmicClient". */
+export function cloneBlockWords(cannot: readonly { name: string; why: CloneBlock }[]): string {
+  return (['no-repo', 'not-git'] as const)
+    .map((why) => {
+      const names = cannot.filter((c) => c.why === why).map((c) => c.name)
+      if (!names.length) return null
+      const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names
+      return `${CLONE_BLOCK_WORDS[why]}: ${shown.join(', ')}`
+    })
+    .filter((w): w is string => !!w)
+    .join('. ')
+}
 
 /** `checkouts.list`: the box's linked projects and his pick for each computer (null: the default for its kind). */
 export type CheckoutsList = { projects: CheckoutProject[]; picks: Record<string, string[] | null> }
@@ -100,9 +125,12 @@ export function checkoutsStatus(r: {
   return { ...base, state: r.at === null ? 'behind' : 'in-step' }
 }
 
-/** A checkout in his words: "main, 3 behind, 2 uncommitted"; "main, in step"; "Not here". */
-export function checkoutWords(row: Pick<CheckoutRow, 'branch' | 'ahead' | 'behind' | 'uncommitted'> | null): string {
-  if (!row) return 'Not here'
+/**
+ * A checkout in his words: "main, 3 behind, 2 uncommitted"; "main, in step"; "Not here"; and for one Clone cannot make,
+ * why: "Not here, no GitHub repo on record".
+ */
+export function checkoutWords(row: Pick<CheckoutRow, 'branch' | 'ahead' | 'behind' | 'uncommitted'> | null, block: CloneBlock | null = null): string {
+  if (!row) return block ? `Not here, ${CLONE_BLOCK_WORDS[block].charAt(0).toLowerCase()}${CLONE_BLOCK_WORDS[block].slice(1)}` : 'Not here'
   const parts = [row.branch ?? 'Detached']
   if (row.behind) parts.push(`${row.behind} behind`)
   if (row.ahead) parts.push(`${row.ahead} ahead`)
@@ -128,7 +156,7 @@ export type CheckoutLine = { project: CheckoutProject; kept: boolean; row: Check
 
 /**
  * The Checkouts dialog's rows for one computer: every linked project the box lists, whether his pick keeps it there,
- * and its checkout from that computer's facts; then what Clone (kept, not here) and Pull (kept, behind, nothing of its
+ * and its checkout from that computer's facts; then what Clone (kept, not here, with a repo to clone) and Pull (kept, behind, nothing of its
  * own on top) would take.
  */
 export function checkoutLines(
@@ -142,7 +170,8 @@ export function checkoutLines(
   const lines = list.projects.map((project) => ({ project, kept: kept.has(project.projectLinkId), row: rows.get(project.projectLinkId) ?? null }))
   return {
     lines,
-    clone: lines.filter((l) => l.kept && !l.row).map((l) => l.project),
+    // a project no computer can clone is left out: its line says why
+    clone: lines.filter((l) => l.kept && !l.row && !cloneBlock(l.project)).map((l) => l.project),
     pull: lines.flatMap((l) => (l.kept && l.row && pullable(l.row) ? [l.row] : []))
   }
 }

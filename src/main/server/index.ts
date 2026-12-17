@@ -2750,14 +2750,15 @@ export async function startServer(
   // Checkouts as a synced kind (checkouts.ts, shared/checkouts.ts): each linked checkout read every 10 minutes and
   // fetched at most every 30 where gh is signed in, said in the facts' checkouts part; his pick of projects per computer
   // is held on the box (`checkoutsAnswer` below); Pull on his press, fast-forward only.
-  const checkoutsAnswer = (): CheckoutsList => {
+  const checkoutsAnswer = async (): Promise<CheckoutsList> => {
     const ids = [environmentId, ...hostsTable.answer().hosts.map((h) => h.environmentId)]
     const picks: Record<string, string[] | null> = {}
     for (const id of new Set(ids)) {
       const pick = syncPolicyBookRef?.pickOf(id) ?? null
       if (pick) picks[id] = pick
     }
-    return checkoutsList({ projects: registry.listProjects(), workspaces: registry.listWorkspaces(), workRoot: workRoot(store).root, picks })
+    // each checkout's repo as its origin says now: the repo Clone clones from on another computer
+    return checkoutsList({ projects: registry.listProjects(), workspaces: await registry.listWorkspacesFresh(), workRoot: workRoot(store).root, picks })
   }
   const checkouts = new Checkouts({
     environmentId,
@@ -5720,6 +5721,8 @@ export async function startServer(
             })
             break
           case 'workspace.list':
+            // the repo each checkout's origin names now, which a peer's Clone all clones from (remote/projectLinks.ts)
+            await registry.listWorkspacesFresh()
             sendFrame({ id: req.id, ok: true, result: workspacesFor() })
             break
           case 'workspace.root':
@@ -7360,7 +7363,7 @@ export async function startServer(
             break
           case 'checkouts.list': {
             const box = syncPolicyBook ? null : policyHome()
-            sendFrame({ id: req.id, ok: true, result: box ? await box.request<CheckoutsList>('checkouts.list', {}) : checkoutsAnswer() })
+            sendFrame({ id: req.id, ok: true, result: box ? await box.request<CheckoutsList>('checkouts.list', {}) : await checkoutsAnswer() })
             break
           }
           case 'checkouts.pick.set': {
@@ -7375,7 +7378,7 @@ export async function startServer(
             }
             // Through the same caller rule as sync.policy.set (policyCallerRef).
             syncPolicyBook.setPick(policyCallerRef!(principal, connection), req.params.host, req.params.projects)
-            sendFrame({ id: req.id, ok: true, result: checkoutsAnswer() })
+            sendFrame({ id: req.id, ok: true, result: await checkoutsAnswer() })
             break
           }
           case 'checkouts.pull':

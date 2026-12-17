@@ -42,6 +42,7 @@ import {
 import type { KeeperState } from '@shared/contract-keeper'
 import type { ManagedBy } from '@shared/computerKind'
 import type { ToolHave } from '@shared/tools'
+import type { CloneBlock } from '@shared/checkouts'
 import { toolHave } from './hostTools'
 import { harnessEnv } from './drivers/binaries'
 import { computerUnavailable } from './computer/binary'
@@ -95,7 +96,7 @@ export interface ReadinessDeps {
   /** tc-computer's grants, null where computer use is not here. */
   grants?: () => Promise<{ accessibility: boolean; screenRecording: boolean } | null>
   /** The linked projects with no copy here, as `project.cloneAll` takes them, and how many are linked; null when no link can say. */
-  checkouts?: () => Promise<{ projects: Record<string, unknown>[]; linked: number } | null>
+  checkouts?: () => Promise<{ projects: Record<string, unknown>[]; cannot?: { name: string; why: CloneBlock }[]; linked: number } | null>
   run?: Runner
   home?: string
   uid?: number

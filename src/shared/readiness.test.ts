@@ -131,8 +131,30 @@ describe('readiness rows', () => {
     expect(checkoutsRow({ projects: [] }, 4)).toMatchObject({ state: 'ready', line: 'All 4 linked projects' })
     expect(checkoutsRow({ projects: [project] }, 4)).toMatchObject({
       state: 'needs',
-      line: '1 linked project with none here',
+      line: '1 linked project to clone',
       fix: { method: 'project.cloneAll', params: { projects: [project] }, label: 'Clone all' }
+    })
+  })
+
+  it('checkouts: says which it cannot clone and why, clones the rest, and holds nothing open for those alone', () => {
+    const project = { projectLinkId: 'pl_1', workspaceLinkId: 'wl_1', name: 'docket' }
+    const cannot = [
+      { name: 'SeeTheReaction', why: 'no-repo' as const },
+      { name: 'SchedUni', why: 'no-repo' as const },
+      { name: 'UnifyLeagues-v2', why: 'no-repo' as const },
+      { name: 'CosmicClient', why: 'not-git' as const }
+    ]
+    expect(checkoutsRow({ projects: [], cannot }, 31)).toEqual({
+      check: 'checkouts',
+      title: 'Checkouts',
+      state: 'none',
+      word: "Can't clone",
+      line: '4 left, none can be cloned from here. No GitHub repo on record: SeeTheReaction, SchedUni, UnifyLeagues-v2. Not a git project: CosmicClient'
+    })
+    expect(checkoutsRow({ projects: [project], cannot: cannot.slice(3) }, 31)).toMatchObject({
+      state: 'needs',
+      line: '2 left, 1 to clone. Not a git project: CosmicClient',
+      fix: { method: 'project.cloneAll', params: { projects: [project] }, label: 'Clone 1 project' }
     })
   })
 
@@ -298,7 +320,7 @@ describe('a managed computer', () => {
     expect(managed[0]).toEqual({ check: 'managed', title: 'Managed by Purdue', state: 'none', word: 'Managed', line: 'Its administrators set its policies, so each fix is made there' })
     expect(managed.some((r) => r.fix)).toBe(false)
     expect(managed[1]!.line).toBe('Does not open at login: turn it on in Settings on that computer')
-    expect(managed[2]!.line).toBe('1 linked project with none here: clone them from Settings on that computer')
+    expect(managed[2]!.line).toBe('1 linked project to clone: clone them from Settings on that computer')
     expect(managed[3]).toEqual(rows[2])
     expect(managed[4]!.line).toContain('gh auth setup-git --hostname github.com')
   })

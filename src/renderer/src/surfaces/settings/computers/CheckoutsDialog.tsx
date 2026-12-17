@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { checkoutLines, checkoutWords, verbWords, withPick, type CheckoutProject, type CheckoutsList } from "@server/shared/checkouts";
+import { checkoutLines, checkoutWords, cloneBlock, verbWords, withPick, type CheckoutProject, type CheckoutsList } from "@server/shared/checkouts";
 import type { CloneAllResult } from "@server/shared/wireSchemas";
 import { PageEmpty, PageRow } from "../../../components/page";
 import { SettingSwitch } from "../../../components/setting-switch";
@@ -17,8 +17,9 @@ import { SectionRead } from "./read";
 /**
  * A computer's checkouts (L4; docs/agents/one-project-across-hosts.md "Checkouts on each computer"): every linked
  * project the box lists, each with its checkout there and a switch for his pick, which the box keeps; Clone makes the
- * picked ones it lacks and Pull fast-forwards the picked ones behind, both run on that computer. The lines follow its
- * facts, which it sends once a round or a press moved them.
+ * picked ones it lacks and Pull fast-forwards the picked ones behind, both run on that computer. A project no computer
+ * can clone (no GitHub repo on record, not a git project) says so on its line and is left out of Clone. The lines follow
+ * its facts, which it sends once a round or a press moved them.
  */
 export function CheckoutsDialog({ environmentId, name, onClose }: { environmentId: string; name: string; onClose: () => void }) {
   useHostFactsFeed();
@@ -71,7 +72,7 @@ function CheckoutsBody({ list, environmentId, onList }: { list: CheckoutsList; e
             key={line.project.projectLinkId}
             data-checkout={line.project.projectLinkId}
             title={<span className="block truncate">{line.project.name}</span>}
-            description={fact ? checkoutWords(line.row) : "Not read yet"}
+            description={fact ? checkoutWords(line.row, cloneBlock(line.project)) : "Not read yet"}
           >
             <SettingSwitch label={`Keep ${line.project.name} here`} on={line.kept} disabled={busy !== null || !may.pick} onChange={(on) => pick(line.project.projectLinkId, on)} />
           </PageRow>

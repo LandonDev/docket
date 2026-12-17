@@ -200,7 +200,8 @@ export function checkoutsList(r: {
       callerWorkspacePath: ws.path,
       callerProjectCwd: p.cwd,
       callerWorkRoot: r.workRoot,
-      ...(ws.githubRepo ? { workspaceGithubRepo: ws.githubRepo } : {})
+      ...(ws.githubRepo ? { workspaceGithubRepo: ws.githubRepo } : {}),
+      ...(ws.git === false ? { notGit: true as const } : {})
     })
   }
   const projects = [...byLink.values()]

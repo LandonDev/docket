@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
-import { SessionRegistry } from './sessions'
+import { REPOS_FRESH_MS, SessionRegistry } from './sessions'
 
 vi.mock('./drivers', () => ({ BUILT_IN_DRIVERS: {} }))
 
@@ -99,6 +99,19 @@ it('refreshWorkspaceRepos resolves rows that were never checked (pre-migration) 
     ['plain', null]
   ])
   expect(after[1].githubRepoCheckedAt).toBeNull()
+})
+
+it('workspace.list answers the repo an origin added after the workspace was opened, read again at most every 30 s', async () => {
+  // SchedUni on the box: opened before its origin was set, so its row said no repo and Clone all had nothing to clone
+  const dir = await checkout('late', null)
+  await registry.createWorkspace(dir)
+  expect((await registry.listWorkspacesFresh(1_000_000))[0].githubRepo).toBeNull()
+  await run('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/LandonDev/SchedUni.git'])
+  const later = new Date(Date.now() + 5_000)
+  await utimes(join(dir, '.git', 'config'), later, later)
+  // inside the 30 s nothing is read again
+  expect((await registry.listWorkspacesFresh(1_000_000 + REPOS_FRESH_MS - 1))[0].githubRepo).toBeNull()
+  expect((await registry.listWorkspacesFresh(1_000_000 + REPOS_FRESH_MS))[0].githubRepo).toBe('LandonDev/SchedUni')
 })
 
 it('deleting a workspace leaves the others’ repos intact', async () => {

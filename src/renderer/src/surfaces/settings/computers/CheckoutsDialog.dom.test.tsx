@@ -12,7 +12,7 @@ import { CheckoutsDialog } from "./CheckoutsDialog";
  * Clone for the picked ones it lacks and Pull for the picked ones behind, run on that computer.
  */
 
-const project = (id: string, name: string): CheckoutProject => ({
+const project = (id: string, name: string, over: Partial<CheckoutProject> = {}): CheckoutProject => ({
   projectLinkId: id,
   workspaceLinkId: `ws-${id}`,
   name,
@@ -20,7 +20,13 @@ const project = (id: string, name: string): CheckoutProject => ({
   mode: "local",
   callerWorkspacePath: `/srv/work/${name}`,
   callerProjectCwd: `/srv/work/${name}`,
+  workspaceGithubRepo: `LandonDev/${name}`,
+  ...over,
 });
+const noRepo = (id: string, name: string): CheckoutProject => {
+  const { workspaceGithubRepo: _, ...rest } = project(id, name);
+  return rest;
+};
 const row = (id: string, name: string, over: Partial<CheckoutRow> = {}): CheckoutRow => ({ project: id, name, branch: "master", ahead: 0, behind: 0, uncommitted: 0, fetchedAt: 1, ...over });
 
 let list: CheckoutsList;
@@ -117,6 +123,30 @@ describe("CheckoutsDialog", () => {
     takeRow("env_box", { environmentId: "env_pc", name: "Gaming PC", link: "up", since: 0, facts: { checkouts: { at: 5, rows: [row("p1", "temp-code")] } } } as never);
     render(<CheckoutsDialog environmentId="env_pc" name="Gaming PC" onClose={() => {}} />);
     await flush();
+    expect(document.querySelector("[data-slot='dialog-footer']")).toBeNull();
+  });
+
+  it("says on each line why a project cannot be cloned, and Clone takes only those it can", async () => {
+    list = { projects: [project("p1", "temp-code"), noRepo("p2", "SchedUni"), project("p3", "CosmicClient", { notGit: true })], picks: {} };
+    takeRow("env_box", { environmentId: "env_pc", name: "Gaming PC", link: "up", since: 0, facts: { checkouts: { at: 5, rows: [] } } } as never);
+    render(<CheckoutsDialog environmentId="env_pc" name="Gaming PC" onClose={() => {}} />);
+    await flush();
+    const line = (id: string) => document.querySelector(`[data-checkout='${id}']`)!.textContent;
+    expect(line("p1")).toContain("Not here");
+    expect(line("p2")).toContain("Not here, no GitHub repo on record");
+    expect(line("p3")).toContain("Not here, not a git project");
+    fireEvent.click(screen.getByRole("button", { name: "Clone temp-code" }));
+    await flush();
+    const clone = requests.find((r) => r.method === "project.cloneAll")!.params as { projects: CheckoutProject[] };
+    expect(clone.projects.map((p) => p.projectLinkId)).toEqual(["p1"]);
+  });
+
+  it("offers no Clone when nothing left can be cloned", async () => {
+    list = { projects: [noRepo("p2", "SchedUni"), project("p3", "CosmicClient", { notGit: true })], picks: {} };
+    takeRow("env_box", { environmentId: "env_pc", name: "Gaming PC", link: "up", since: 0, facts: { checkouts: { at: 5, rows: [] } } } as never);
+    render(<CheckoutsDialog environmentId="env_pc" name="Gaming PC" onClose={() => {}} />);
+    await flush();
+    expect(screen.queryByRole("button", { name: /^Clone/ })).toBeNull();
     expect(document.querySelector("[data-slot='dialog-footer']")).toBeNull();
   });
 });

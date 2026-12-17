@@ -206,10 +206,28 @@ describe('ProjectLinker: the checkouts Ready for work lacks', () => {
           callerProjectCwd: '/srv/shop/.wt/beta',
           workspaceGithubRepo: 'LandonDev/shop'
         }
-      ]
+      ],
+      cannot: []
     })
     link.connected = false
     expect(await linker.uncopied()).toBeNull()
+  })
+
+  it('says by name which it cannot clone and why, and never sends them to Clone all', async () => {
+    const { peer, linker } = setup()
+    peer.workspaces.push(
+      ws('wr', '/srv/SchedUni', 1, { linkId: 'wl_r' }),
+      ws('wc', '/srv/CosmicClient', 1, { linkId: 'wl_c', git: false }),
+      ws('wg', '/srv/shop', 1, { linkId: 'wl_g', githubRepo: 'LandonDev/shop' })
+    )
+    peer.projects.push(pr('r', 'wr', 'SchedUni', 1, { linkId: 'pl_r' }), pr('c', 'wc', 'CosmicClient', 1, { linkId: 'pl_c' }), pr('g', 'wg', 'shop', 1, { linkId: 'pl_g' }))
+    const missing = await linker.uncopied()
+    expect(missing?.projects.map((p) => p.name)).toEqual(['shop'])
+    expect(missing?.cannot).toEqual([
+      { name: 'SchedUni', why: 'no-repo' },
+      { name: 'CosmicClient', why: 'not-git' }
+    ])
+    expect(missing?.linked).toBe(3)
   })
 })
 
