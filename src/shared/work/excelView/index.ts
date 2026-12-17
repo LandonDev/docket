@@ -17,8 +17,9 @@ const warning = (label: string, sheet?: string): ExcelItem => ({ kind: 'warning'
 
 // Some gaps in the grid have no separate reader. Never pass through raw part names,
 // parser errors or relationship targets from the package.
+export const SHEET_PROTECTION_NOTICE = 'Check sheet protection in Excel.'
 const gaps: Record<string, string> = {
-  sheetProtection: 'Check sheet protection in Excel.',
+  sheetProtection: SHEET_PROTECTION_NOTICE,
   sheetsSharingAPart: 'Excel sheets share the same data. Some tabs are missing.',
   sharedFormulaFollowersBeforeMaster: 'Some shared formulas are missing.'
 }

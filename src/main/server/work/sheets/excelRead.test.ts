@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { importXlsx } from 'work-kit/sheet/xlsx'
 import { readExcelView } from '@shared/work/excelView'
 import type { ExcelItem } from '@shared/work/excelView/types'
-import { excelRange } from './excelRead'
+import { excelRange, excelReadItems } from './excelRead'
 import { sheetReadLines } from './tools'
 import { parseA1 } from './a1'
 
@@ -28,6 +28,15 @@ describe('saved Excel details in a range', () => {
     for (const kind of ['link', 'split', 'group']) expect(items.some(i => i.kind === kind)).toBe(true)
     expect(source.workbook).toEqual(before)
     expect(Buffer.from(bytes)).toEqual(sample)
+  })
+
+  it('keeps a chart anchor supplied only by the preview and separates partial previews from unknown answers', () => {
+    const chart: ExcelItem = { kind: 'chart', anchor: answer.anchor, sheet: 'Budget', label: 'Private title', limited: true }
+    const items = excelReadItems([chart], { charts: [], pictures: [], warnings: [] })
+    expect(lines(items)).toContain('C2 · saved "chart"')
+    expect(lines(items)).toContain('previews are partial')
+    expect(lines(items)).not.toMatch(/Private title|may still hold a control/)
+    expect(lines([...items, { ...answer, state: 'unknown' }])).toContain('may still hold a control')
   })
 
   it('does not report blanks for a worksheet missing from the package', () => {

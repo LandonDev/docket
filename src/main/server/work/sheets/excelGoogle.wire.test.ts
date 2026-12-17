@@ -10,6 +10,7 @@ import type { SessionMeta } from '@shared/events'
 import type { CanvasSource, WorkScope } from '@shared/work'
 import { openDb, Store } from '../../db'
 import type { SessionRegistry } from '../../sessions'
+import { fetchedFile, registerCanvasFetcher } from '../canvas/fetch'
 import { canvasStoreOf } from '../canvas/store'
 
 /**
@@ -94,6 +95,80 @@ describe('what waits in Excel', () => {
     expect(await tool('sheet_read', { item, range: 'D9' })).toContain('Comment body')
     expect(await tool('sheet_read', { item, range: 'F2' })).not.toMatch(/I7|K7|3, 8, 5/)
     expect(readFileSync(path)).toEqual(before)
+  })
+
+  it('opens a fetched Mail workbook and reads both kinds of checkbox without changing the copy', async () => {
+    const bytes = readFileSync(join(import.meta.dirname, '../../../../shared/work/excelView/controls.test.xlsx'))
+    const source: CanvasSource = {
+      at: 'mail', threadId: 'thread', messageId: 'message', partId: '1', name: 'Answers.xlsx',
+      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: bytes.length
+    }
+    const item = canvasStoreOf(db).open('t1', { kind: 'sheet', source, title: source.name })
+    const off = registerCanvasFetcher({ at: 'mail', fetch: async (_item, _ctx, to) => writeFileSync(to.dest, bytes) })
+    try {
+      await call('work.canvas.fetch', { itemId: item.id })
+      const view = await call<SheetView & { first: { format: string; data: string } }>('work.sheets.open', { itemId: item.id, first: true })
+      expect(view.first.format).toBe('xlsx')
+      expect(view.first.data).toBe(bytes.toString('base64'))
+      const read = await tool('sheet_read', { item: item.id, range: 'C2:C6' })
+      expect(read).toContain('C2 · saved "Checkbox, No, checked"\nC3 · saved "Checkbox, No, unchecked"')
+      expect(read).toContain('C4 1 · saved "Checkbox, checked"\nC5 0 · saved "Checkbox, unchecked"\nC6 blank')
+      expect(readFileSync(fetchedFile(dir, item)).equals(bytes)).toBe(true)
+    } finally {
+      off()
+    }
+  })
+
+  it.each([
+    ['objects.xlsx', 'Objects!G10', 'G10 · saved "image"'],
+    ['objects.xlsx', 'Second!B2', 'B2 "#VALUE!" · saved "image"'],
+    ['objects.xlsx', 'Objects!G20', 'G20 · saved "text A text box"'],
+    ['charts.xlsx', 'Data!J2:K2', 'J2 · saved "sparkline"  |  K2 · saved "chart"'],
+    ['charts.xlsx', 'Data!T50', 'T50 · saved "chart"'],
+    ['charts.xlsx', 'Data!K82', 'K82 · saved "chart"'],
+    ['pivot.xlsx', 'Pivot!A6', 'A6 "Sum - Units" · saved "pivot"'],
+    ['layout.xlsx', 'Split!C2', 'C2 3 · saved "split"'],
+    ['protect_print.xlsx', 'Report!B3', 'B3 2'],
+    ['macro.xlsm', 'Main!B1', 'B1 · saved "Button, Press Me"']
+  ])('reads %s at %s without returning preview data or changing the package', async (name, range, expected) => {
+    const item = open(name, name)
+    const view = await call<SheetView & { first: { data: string } }>('work.sheets.open', { itemId: item, first: true })
+    const bytes = readFileSync(join(CORPUS, name))
+    expect(view.first.data).toBe(bytes.toString('base64'))
+    const read = await tool('sheet_read', { item, range })
+    expect(read.split('\n')).toContain(expected)
+    if (name === 'protect_print.xlsx') expect(read).toContain('Check sheet protection in Excel.')
+    expect(read).not.toMatch(/data:image|https?:|xl\/|SalesByRegion|Radar|may still hold a control/)
+    expect(readFileSync(join(dir, name)).equals(bytes)).toBe(true)
+  })
+
+  it('reports a native chart only at its anchor without offering an extra Excel switch', async () => {
+    const item = open('print/chart-print.xlsx', 'Native.xlsx')
+    expect((await call<SheetView>('work.sheets.open', { itemId: item })).reach).toBeUndefined()
+    expect(await tool('sheet_read', { item, range: 'D5' })).toContain('· saved "chart"')
+    expect(await tool('sheet_read', { item, range: 'E5' })).not.toContain('· saved')
+  })
+
+  it('applies uncached filter criteria to both cells and picture anchors in visible reads', async () => {
+    const objects = open('objects.xlsx', 'Filtered.xlsx')
+    const visible = await tool('sheet_read', { item: objects, range: 'A2:G10', rows: 'visible' })
+    expect(visible).not.toMatch(/A2 |G2 · saved/)
+    expect(visible).toContain('3 hidden rows left out')
+    expect(visible).toContain('G10 · saved "image"')
+    expect(await tool('sheet_read', { item: objects, range: 'G3:G4', rows: 'visible' })).toContain('2 hidden rows left out')
+    expect(await tool('sheet_read', { item: objects, range: 'G2' })).toContain('G2 · saved "image"')
+  })
+
+  it('refuses an unbounded visible filter without exposing cells or changing ordinary reads', async () => {
+    const file = join(dir, 'Complex.xlsx')
+    const files = unzipSync(readFileSync(join(CORPUS, 'objects.xlsx')))
+    const part = 'xl/worksheets/sheet1.xml'
+    files[part] = strToU8(strFromU8(files[part]).replace('operator="greaterThan" val="10"', 'val="a*b*c*d"'))
+    writeFileSync(file, zipSync(files))
+    const read = await tool('sheet_read', { file, range: 'A2:G10', rows: 'visible' })
+    expect(read).toContain('too complex')
+    expect(read).not.toMatch(/item1|saved "image"/)
+    expect(await tool('sheet_read', { file, range: 'G2' })).toContain('G2 · saved "image"')
   })
 
   it('filters controls before returning visible rows and rereads a changed file', async () => {

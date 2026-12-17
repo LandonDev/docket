@@ -22,3 +22,24 @@ read ActiveX payloads, display password text or fetch an external link.
 checkboxes over empty cells, four modern checkboxes across two tabs, ordinary
 Booleans, a note, a text box and a chart sheet. Run `controls.test.ts` after
 a Work-kit update.
+
+## What the sheet reader sees
+
+`excelRead.ts` combines saved controls and previews with the grid’s own
+chart and picture anchors. It lists objects only at their starting cells.
+A chart with both a grid entry and a preview appears once. A partial
+preview or a sheet protection notice says nothing about missing checkboxes.
+A failed control read still warns before the cell values.
+
+For `rows: "visible"`, `jobs.ts` uses the saved filter row list when present.
+Otherwise it applies the filter to the requested rows, even when the filter
+column falls outside the request. The same rows disappear from the cell
+and object results. For an uncached filter, the reader checks up to 256
+columns, 10,000 values per list and 255 characters per condition. A pattern
+can have one `*` plus a trailing `*`. Beyond those limits the reader stops
+and asks the caller to check in Excel. A normal read still works.
+
+`excelGoogle.wire.test.ts` checks a fetched Mail copy and real workbook
+opens. It compares package bytes before and after the read. In
+`objects.xlsx`, the filter hides the picture at G2 and keeps G10.
+In `charts.xlsx`, J2 holds a sparkline and K2 starts a chart.

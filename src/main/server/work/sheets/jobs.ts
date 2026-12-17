@@ -8,7 +8,7 @@ import type { SheetCellDiff, SheetMutationJson, SheetReach } from '@shared/contr
 import { RULES_SET, type ObjectIds, type ObjectListKind, type RulesSetParams } from '@shared/work/sheets'
 import { readExcelView } from '@shared/work/excelView'
 import type { ExcelItem } from '@shared/work/excelView/types'
-import { excelRange, type ExcelRead } from './excelRead'
+import { excelRange, excelReadItems, type ExcelRead } from './excelRead'
 import { cellName, colName, rangeCells, READ_MAX_CELLS, type A1Range } from './a1'
 import { readThemeXml } from 'work-kit/format/theme'
 import { defaultPageSetup, type SheetPageSetup } from 'work-kit/sheet/pages'
@@ -103,7 +103,7 @@ export function reachOf(report: Pick<ImportReport, 'unsupported'>): SheetReach |
 }
 
 /** The last few imports, by path and the file's stamp: a 100,000-row file imports in about a second. */
-type PackageImport = { workbook: IWorkbookData; report: ImportReport; excel: ExcelItem[] }
+type PackageImport = { workbook: IWorkbookData; report: ImportReport; excel: ExcelItem[]; hasDetails: boolean }
 const imported = new Map<string, PackageImport & { stamp: string }>()
 const KEEP = 3
 
@@ -119,8 +119,9 @@ export function importPackage(path: string): PackageImport {
   const bytes = new Uint8Array(readFileSync(path))
   const source = importXlsx(bytes)
   // No preview bytes, target URLs or chart data in the host cache or worker reply.
-  const excel = readExcelView(bytes, source).map(({ kind, sheet, anchor, label, state, caption, limited }) => ({ kind, sheet, anchor, label, state, caption, limited }))
-  const got = { workbook: source.workbook, report: source.report, excel }
+  const details = readExcelView(bytes, source)
+  const excel = excelReadItems(details, source.objects)
+  const got = { workbook: source.workbook, report: source.report, excel, hasDetails: details.length > 0 }
   imported.set(path, { stamp, ...got })
   while (imported.size > KEEP) imported.delete(imported.keys().next().value!)
   return got
@@ -128,11 +129,11 @@ export function importPackage(path: string): PackageImport {
 
 export function inspect(path: string): Inspected {
   try {
-    const { workbook, report, excel } = importPackage(path)
+    const { workbook, report, hasDetails } = importPackage(path)
     const sheets = workbook.sheetOrder.map((id) => ({ id, name: workbook.sheets[id]?.name ?? id }))
     // Every workbook has a sheet: none read means the importer could not read this one (a .xlsb's or Strict's parts).
     if (!sheets.length) throw new Error('xlsx: a workbook with no sheets')
-    return { sheets, date1904: report.date1904, reach: reachOf(report) ?? (excel.length ? { parts: [], to: 'excel' } : null) }
+    return { sheets, date1904: report.date1904, reach: reachOf(report) ?? (hasDetails ? { parts: [], to: 'excel' } : null) }
   } catch (err) {
     // A file the importer refuses (Strict OOXML, a password, a binary .xlsb, a hostile zip) is not ours to edit. Its
     // cause is said in the window's words, naming this computer (workErrorWords).
@@ -181,12 +182,12 @@ export function sheetOf(workbook: IWorkbookData, name: string | undefined): { id
 
 export function readPackageRange(path: string, range: A1Range, rows?: 'all' | 'visible'): SheetRead {
   const { workbook, excel } = importPackage(path)
-  const read = readWorkbookRange(workbook, range, colName)
+  const read = readWorkbookRange(workbook, range, colName, rows === 'visible')
   if (rows && excel.length) read.excel = excelRange(excel, read.sheet, range, new Set(rows === 'visible' ? read.hidden : []))
   return read
 }
 
-export function readWorkbookRange(workbook: IWorkbookData, range: A1Range, colName: (col: number) => string): SheetRead {
+export function readWorkbookRange(workbook: IWorkbookData, range: A1Range, colName: (col: number) => string, visible = false): SheetRead {
   if (rangeCells(range) > READ_MAX_CELLS) throw new Error(`A read is at most ${READ_MAX_CELLS.toLocaleString('en')} cells: ask for a smaller range.`)
   const sheet = sheetOf(workbook, range.sheet)
   const data = workbook.sheets[sheet.id]?.cellData ?? {}
@@ -201,25 +202,48 @@ export function readWorkbookRange(workbook: IWorkbookData, range: A1Range, colNa
     }
     cells.push(row)
   }
-  // A filter's hidden rows are hidden in the file, as rows hidden by hand are: the importer marks both.
   const rows = workbook.sheets[sheet.id]?.rowData ?? {}
-  // The importer keeps the rows a filter hides on the filter, not on the rows.
   const found = filterOf(workbook, sheet.id)
-  const filteredOut = new Set(found?.filteredOut)
+  const filteredOut = new Set(found?.cachedFilteredOut)
+  // Like Univer, trust a saved row list, even an empty one. Without it the
+  // grid applies the criteria. Only evaluate rows in this visible read.
+  if (visible && found?.filterColumns?.length && !found.cachedFilteredOut) {
+    const { ref, filterColumns } = found
+    const startRow = Math.max(ref.startRow, range.startRow - 1) // filteredOutRows skips the header
+    const endRow = Math.min(ref.endRow, range.endRow)
+    if (startRow < endRow) {
+      if (filterColumns.length > 256 || !filterColumns.every(canCheckColumn)) {
+        throw new Error('This filter is too complex to check visible rows here. Check the rows in Excel.')
+      }
+      for (const row of filteredOutRows({ ...ref, startRow, endRow }, filterColumns, (r, c) => data[r]?.[c])) filteredOut.add(row)
+    }
+  }
   const hidden: number[] = []
   for (let r = range.startRow; r <= range.endRow; r++) if (rows[r]?.hd === 1 || filteredOut.has(r)) hidden.push(r)
-  return { sheet: sheet.name, cells, hidden, ...(found ? { filter: found.filter } : {}) }
+  return { sheet: sheet.name, cells, hidden, ...(found ? { filter: { ref: found.ref, columns: found.filterColumns?.map(c => c.colId) ?? [] } } : {}) }
+}
+
+// Imported criteria bypass the agent tool's input limits. Bound the work
+// before calling the writer's filter evaluator. Its wildcard regex can
+// backtrack between stars, so allow one variable gap and a trailing star.
+function canCheckColumn(column: FilterColumn): boolean {
+  if (column.filters) return column.filters.filters.length <= 10_000
+  return (column.customFilters?.customFilters ?? []).every(({ val }) => {
+    if (typeof val !== 'string') return true
+    if (val.length > 255) return false
+    const pattern = val.replace(/\*$/, '')
+    return pattern.indexOf('*') === pattern.lastIndexOf('*')
+  })
 }
 
 /** A sheet's filter as the importer models it: its range, the columns it has criteria on and the rows it hides. */
-function filterOf(workbook: IWorkbookData, sheet: string): { filter: NonNullable<SheetRead['filter']>; filteredOut: number[] } | null {
+type SavedFilter = { ref: Box; filterColumns?: FilterColumn[]; cachedFilteredOut?: number[] }
+function filterOf(workbook: IWorkbookData, sheet: string): SavedFilter | null {
   const data = workbook.resources?.find((x) => x.name === RULE_RESOURCES.filters)?.data
   if (!data) return null
   try {
-    const f = (JSON.parse(data) as Record<string, { ref?: Box; filterColumns?: { colId: number }[]; cachedFilteredOut?: number[] } | null>)[sheet]
-    if (!f?.ref) return null
-    const ref = { startRow: f.ref.startRow, endRow: f.ref.endRow, startColumn: f.ref.startColumn, endColumn: f.ref.endColumn }
-    return { filter: { ref, columns: (f.filterColumns ?? []).map((c) => c.colId) }, filteredOut: f.cachedFilteredOut ?? [] }
+    const f = (JSON.parse(data) as Record<string, SavedFilter | null>)[sheet]
+    return f?.ref ? f : null
   } catch {
     return null
   }

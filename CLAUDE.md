@@ -373,7 +373,7 @@ Read the file a task touches before changing that subject.
   runner's `+renderer` formats, `ready`, his press and the shared-file rule.
   [docs/agents/work-editors.md](docs/agents/work-editors.md)
 - **Saved Excel details** — `src/shared/work/excelView/index.ts` serves the grid and `sheet_read`.
-  A blank cell can hold a checked box. Keep saved objects out of the edit log.
+  A blank cell can hold a checked box. `excelRead.ts` also reports chart and picture anchors. Keep saved objects out of the edit log.
 - **Work: money** — receipts to a ledger by job (pillar 60): `Money/Ledger.tcsheet` in the workspace's
   folder, read by header name; rules and sums in `src/shared/work/money.ts`;
   every way in waits in `work_money_inbox` for his accept; RapidOCR reads a receipt, never a model; no act kind,

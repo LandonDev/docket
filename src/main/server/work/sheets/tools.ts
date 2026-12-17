@@ -372,7 +372,9 @@ export function sheetReadLines(rows: SheetRead['cells'], excel?: SheetRead['exce
     if (cut) break
   }
   if (!lines.length) lines.push(unknown ? '(no cell values returned)' : '(every cell in that range is empty)')
-  if (excel?.other) lines.unshift('Excel objects are listed by anchor only. Open workbook details for previews, links and source data.')
+  if (excel?.other) lines.unshift('Excel objects appear at their anchor cells. Check the grid or workbook details for previews.')
+  if (excel?.protection) lines.unshift(excel.protection)
+  if (excel?.partial) lines.unshift('Some Excel previews are partial. Check the original in Excel.')
   if (excel?.incomplete) lines.unshift('Some Excel details are missing or uncertain. A cell without a value may still hold a control. Check in Excel.')
   if (cut || excel?.truncated) lines.unshift('Limited result. Some text or answers were left out. Read a smaller range before treating cells as blank.')
   return lines
