@@ -251,6 +251,7 @@
 @source "../../../node_modules/work-kit/src/sheet/data/DataLayer.tsx";
 @source "../../../node_modules/work-kit/src/sheet/data/FilterMenu.tsx";
 @source "../../../node_modules/work-kit/src/sheet/data/SortDialog.tsx";
+@source "../../../node_modules/work-kit/src/sheet/data/checkbox.ts";
 @source "../../../node_modules/work-kit/src/sheet/data/chrome.ts";
 @source "../../../node_modules/work-kit/src/sheet/data/conditions.ts";
 @source "../../../node_modules/work-kit/src/sheet/data/menu.tsx";
@@ -349,6 +350,7 @@
 @source "../../../node_modules/work-kit/src/sheet/tables/presets.ts";
 @source "../../../node_modules/work-kit/src/sheet/tables/refs.ts";
 @source "../../../node_modules/work-kit/src/sheet/typed.ts";
+@source "../../../node_modules/work-kit/src/sheet/xlsx/checkboxes.ts";
 @source "../../../node_modules/work-kit/src/sheet/xlsx/comments.ts";
 @source "../../../node_modules/work-kit/src/sheet/xlsx/features.ts";
 @source "../../../node_modules/work-kit/src/sheet/xlsx/index.ts";
