@@ -12,11 +12,17 @@ import { useProject, visitWorkspace } from "../../../stores/project";
 import { shell } from "../../../stores/shell";
 import { ownerTab, type CodeKey, type MemberRef, type WorkspaceKey } from "../../identity";
 import { consumeCoveredCommand } from "../../../lib/paneCover";
-import type { FramePorts } from "../../ports";
+import type { FramePorts, RailActions } from "../../ports";
 import { directory, projectPages, type Group, type Item } from "./directory";
 import { inWorkspaceOrder } from "../../frame/rows";
 import { projectChoices } from "./project";
+import { useRepoPage } from "../doors/useRepoPage";
 import { checkoutFor, type Checkout } from "./RepoChanges";
+
+async function showRelease(rail?: RailActions) {
+  const { BUNDLED_RELEASE } = await import("../../../lib/bundledRelease");
+  rail?.onOpenWhatsNew?.(BUNDLED_RELEASE.version, BUNDLED_RELEASE.notes);
+}
 
 export function useDirectory(ports: FramePorts) {
   const route = ports.getRoute();
@@ -41,6 +47,7 @@ export function useDirectory(ports: FramePorts) {
   const room = usePanelRoom(session);
   const panel = usePanelReach(session);
   const child = useShownThread(session);
+  const repoPage = useRepoPage(ports, route);
   const [review, setReview] = useState<{ key: CodeKey; checkout?: Checkout; owner: string } | null>(null);
   const repo = review && identity.groups.get(review.key);
   const changes = review && repo?.kind === "code" && review.owner === JSON.stringify(route)
@@ -58,7 +65,8 @@ export function useDirectory(ports: FramePorts) {
       markAllSeen(ids, at);
       return;
     }
-    if (to === "changes") {
+    if (to === "whatsNew") return void showRelease(ports.rail);
+    if (to === "changes" || to === "files" || to === "goToFile" || to === "terminal" || to === "plan") {
       const code = item.repo && identity.groups.get(item.repo);
       if (!code || code.kind !== "code") return;
       const active = target && code.copies.find(w => w.id === target.workspaceId && identity.wireHost(w.environmentId) === target.host);
@@ -67,6 +75,7 @@ export function useDirectory(ports: FramePorts) {
       const checkout = checkoutFor(code, active && {
         environmentId: active.environmentId, workspaceId: active.id, cwd: project ? project.cwd : active.path,
       });
+      if (to !== "changes") return repoPage.open(to, code, checkout);
       if (session && active && (active.git || project) && panel && !child && room &&
           rightPanel.focused() === session && rightPanel.reaches(session)) {
         choose();
@@ -83,10 +92,10 @@ export function useDirectory(ports: FramePorts) {
     if (to === "workSearch") return openWorkSearch();
     if (to === "connections") return shell.openSettings("connections");
     if (to === "load") return shell.openComputers("overview");
-    shell.openAccountsPage(to);
+    (ports.rail?.onOpenAccountsPage ?? shell.openAccountsPage)(to);
   }
   function returnTo(environmentId: string, sessionId: string) {
     ports.openThread({ host: identity.wireHost(environmentId), sessionId });
   }
-  return { current, jobs, job, groups, route, open, changes, belongs, returnTo };
+  return { current, jobs, job, groups, route, open, changes, repoPage: repoPage.dialog, belongs, returnTo };
 }

@@ -140,6 +140,7 @@ it("lists each registered place and keeps the two project routes distinct", () =
     "load",
     "global",
     "read",
+    "whatsNew",
     "settings",
   ]);
 });
@@ -344,6 +345,9 @@ it("mixes job pages and repo changes and only writes stars under the project", a
   api.workspaceLinks = { identity: api.identity, links, state: () => "ready", add: vi.fn(), remove: vi.fn(), retry: vi.fn() };
   render(<><Favorites ports={api} /><Pages ports={api} /></>);
   await show();
+  expect(button("Open Files in Code")).toBeTruthy();
+  expect(button("Open Go to file in Code")).toBeTruthy();
+  expect(button("Open Plan in Code")).toBeTruthy();
   const changes = button("Open Changes in Code");
   expect(changes.closest("li")?.contains(button("Remove Code"))).toBe(true);
   const section = changes.closest("section")!;

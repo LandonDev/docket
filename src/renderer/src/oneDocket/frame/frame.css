@@ -122,7 +122,7 @@
     width: 28px;
     padding: 0;
   }
-  .one-top:is([data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .one-pages span {
+  .one-top:is([data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .one-pages > span:not([data-slot]) {
     display: none;
   }
 }

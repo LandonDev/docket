@@ -6,6 +6,9 @@ import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Dialog, DialogTrigger } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import type { FramePorts } from "../../ports";
+import { keyHint } from "../../../lib/keys";
+import { usePageMarks } from "../doors/pageMarks";
+import { usePagesKey } from "../doors/shortcut";
 import { ProjectCode } from "./ProjectCode";
 import type { CodeKey, JobKey } from "../../identity";
 import { addedRoute } from "./project";
@@ -19,6 +22,7 @@ import "./pages.css";
 export function Pages({ ports }: { ports: FramePorts }) {
   usePageLayout(ports);
   const model = useDirectory(ports);
+  const marks = usePageMarks();
   const [added, setAdded] = useState<{ project: JobKey; repo: CodeKey } | null>(null);
   useLayoutEffect(() => {
     if (!added) return;
@@ -29,6 +33,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
+  usePagesKey(() => { setFilter(""); setChosen(null); setOpen(true); });
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const other = model.jobs.find((c) => c.key === chosen);
@@ -60,11 +65,13 @@ export function Pages({ ports }: { ports: FramePorts }) {
   }
   function visit(item: Item) {
     setOpen(false);
+    marks.prepare(item.id);
     model.open(item);
   }
   return (
     <>
       <PageControls model={model} />
+      {model.repoPage}
       {model.changes && <RepoChanges {...model.changes} />}
       <Dialog
         open={open}
@@ -76,8 +83,8 @@ export function Pages({ ports }: { ports: FramePorts }) {
           }
         }}
       >
-        <Tip label="Pages"><DialogTrigger render={<Button size="sm" variant="ghost" aria-label="Pages" className="one-pages" />}>
-          <Blocks /> <span>Pages</span>
+        <Tip label="Pages" shortcut={keyHint("mod+shift+P")}><DialogTrigger render={<Button size="sm" variant="ghost" aria-label="Pages" aria-description={marks.top ? "New activity" : undefined} className="one-pages" />}>
+          <Blocks /> <span>Pages</span>{marks.top}
         </DialogTrigger></Tip>
         <ModalPanel
           title="Pages"
@@ -129,12 +136,13 @@ export function Pages({ ports }: { ports: FramePorts }) {
                               size="sm"
                               variant="ghost"
                               aria-label={"Open " + item.label}
+                              aria-description={marks.description(item.id)}
                               aria-current={selected(item, model.route) || undefined}
                               className="h-7 min-w-0 flex-1 justify-start gap-2 px-1 font-normal"
                               onClick={() => visit(item)}
                             >
                               <item.icon className="text-muted-foreground" />
-                              <span className="truncate">{item.label}</span>
+                              {marks.label(item.id, item.label)}
                             </Button>
                             {item.favorite && <FavoriteStar stars={stars} id={item.favorite} label={item.label} />}
                           </div>

@@ -2,7 +2,11 @@ import type { CodeKey, WorkspaceTab } from "../../identity";
 import {
   ChartBar,
   Desktop,
+  FileText,
+  Folder,
   GitCompare,
+  Milestone,
+  Terminal,
   Inbox,
   Layers,
   Link,
@@ -21,7 +25,8 @@ import { workPlaceRows } from "../../../lib/workPlaces";
 import { rowOfView, workColumnViews, workViewRows, WORK_VIEWS } from "../../../work/views/registry";
 import { type Route, type Utility, type TabKey } from "../../navigation/routes";
 
-type Action = "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes";
+export type RepoAction = "files" | "goToFile" | "terminal" | "plan";
+type Action = RepoAction | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes";
 export type Item = {
   id: string;
   label: string;
@@ -98,6 +103,7 @@ export function directory(work: boolean, web = isWebMode()): Group[] {
       chats("global"),
       action("read", "Mark all read", ListChecks),
       ...(web ? [] : [action("accounts", "Accounts", Users), action("stats", "Stats", ChartBar)]),
+      action("whatsNew", "What's New", FileText),
       utility("settings", "Settings", Settings),
     ],
   });
@@ -129,17 +135,25 @@ export function selected(item: Item, route: Route) {
   return route.kind === "utility" && item.to.kind === "utility" && route.utility === item.to.utility;
 }
 
-/** Keep one Changes destination for each repo, including repos without an
- * open thread. A solo repo keeps its original shortcut when it stands alone. */
-export function projectPages(tab: WorkspaceTab): Item[] {
+/** Qualify repo rows in joined projects so they never shadow a Work page. */
+export function projectPages(tab: WorkspaceTab, web = isWebMode()): Item[] {
   const items = tab.job ? jobPages(tab.job.key) : [];
+  const rows = [
+    changes,
+    action("files", "Files", Folder),
+    action("goToFile", "Go to file", Search),
+    ...(web ? [] : [action("terminal", "Terminal", Terminal)]),
+    action("plan", "Plan", Milestone),
+  ];
   for (const repo of tab.code) {
-    const id = tab.job ? "changes:" + repo.key : "changes";
-    items.push({
-      ...changes, id, favorite: id, repo: repo.key,
-      label: tab.job ? "Changes in " + repo.label : changes.label,
-      aliases: [repo.label],
-    });
+    for (const row of rows) {
+      const id = tab.job ? row.id + ":" + repo.key : row.id;
+      items.push({
+        ...row, id, repo: repo.key, favorite: row.favorite && id,
+        label: tab.job ? row.label + " in " + repo.label : row.label,
+        aliases: [repo.label],
+      });
+    }
   }
   return [...items, workspaceChats(tab.key)];
 }

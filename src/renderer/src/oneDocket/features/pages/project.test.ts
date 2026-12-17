@@ -25,11 +25,15 @@ it("shows the home once, even inside a linked repo, with Changes for each repo",
   expect(jobs).toEqual([current]);
   expect(current?.w.id).toBe("b");
   const pages = projectPages(current!.tab);
-  expect(pages.filter(p => p.repo).map(p => p.favorite)).toEqual(["changes:code:wl_site", "changes:code:box:d"]);
+  expect(pages.filter(p => p.repo && p.favorite).map(p => p.favorite)).toEqual(["changes:code:wl_site", "changes:code:box:d"]);
   for (const id of ["mail", "tasks", "agenda", "files"]) {
     expect(pages.find(p => p.id === id)?.to).toMatchObject({ kind: "page", workspaceKey: key });
   }
-  expect(projectPages(identity.tabs.find(t => !t.job)!).map(p => p.id)).toEqual(["changes", "loose"]);
+  expect(new Set(pages.map(p => p.id)).size).toBe(pages.length);
+  expect(pages.filter(p => p.repo === "code:box:d").map(p => p.label)).toContain("Files in API");
+  const solo = identity.tabs.find(t => !t.job)!;
+  expect(projectPages(solo, false).map(p => p.id)).toEqual(["changes", "files", "goToFile", "terminal", "plan", "loose"]);
+  expect(projectPages(solo, true).some(p => p.to === "terminal")).toBe(false);
 });
 it("waits for the link before selecting a repo", () => {
   expect(addedRoute([], key, "code:wl_site")).toBeUndefined();

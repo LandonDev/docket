@@ -8,7 +8,7 @@ import { AddDialog, LinkStatus, readOnlyDescription } from "../combine/AddDialog
 import type { Item } from "./directory";
 import { FavoriteStar, type useFavorites } from "./favorites";
 
-// The directory gives each linked repo one destination, one star and
+// The directory gives each linked repo one set of pages, one star and
 // the same link actions as the empty project's Code section.
 export function ProjectCode({ model, job, items, stars, visit, onAdded, showAdd }: {
   model: WorkspaceLinks; job: JobGroup; items: Item[];
@@ -33,14 +33,14 @@ export function ProjectCode({ model, job, items, stars, visit, onAdded, showAdd 
           const repo = repos.find(row => row.key === item.repo);
           if (!repo) return null;
           return (
-            <li key={repo.key} className="flex min-w-0 items-center">
+            <li key={item.id} className="flex min-w-0 items-center">
               <Button size="sm" variant="ghost" className="h-7 min-w-0 flex-1 justify-start gap-2 px-1 font-normal pointer-coarse:min-h-11"
                 aria-label={"Open " + item.label} onClick={() => visit(item)}>
                 <item.icon className="text-muted-foreground" />
                 <span className="truncate">{item.label}</span>
               </Button>
-              <FavoriteStar stars={stars} id={item.id} label={item.label} />
-              {state === "ready" && (
+              {item.favorite && <FavoriteStar stars={stars} id={item.favorite} label={item.label} />}
+              {state === "ready" && item.to === "changes" && (
                 <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive pointer-coarse:min-h-11"
                   aria-label={"Remove " + repo.label} onClick={() => setRemoving(repo.key)}>Remove</Button>
               )}

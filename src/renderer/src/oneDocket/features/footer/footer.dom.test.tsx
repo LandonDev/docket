@@ -34,6 +34,10 @@ const search = () => fireEvent.click(strip().getByRole("button", { name: /Search
 beforeEach(() => {
   vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", online]]));
   vi.spyOn(registry, "holds").mockReturnValue(true);
+  // Overview subscribes to the Outbox as soon as Work turns on.
+  const subscribe = () => () => {};
+  const box = { request: async () => ({ items: [], waiting: 0 }), onOpen: subscribe, onPush: subscribe, onClose: subscribe };
+  vi.spyOn(registry, "link").mockImplementation(id => id === "box" ? box as never : undefined);
   vi.spyOn(registry, "statusOf").mockReturnValue(online);
   vi.spyOn(registry, "environment").mockReturnValue({ id: "box", name: "Box", routes: [], credentialRef: null });
   vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([registry.environment("box")!]);

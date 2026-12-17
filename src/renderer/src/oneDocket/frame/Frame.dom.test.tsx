@@ -49,10 +49,15 @@ function mockTabs(room = 600) {
 beforeEach(() => {
   mockTabs();
   vi.spyOn(registry, "holds").mockReturnValue(true);
-  // Overview reads the Outbox when Work comes on for this fixture’s box.
+  // Overview and the Pages marks read and subscribe to the box Outbox.
   const linkOf = registry.linkOf.bind(registry);
-  const box = { environmentId: "box", request: async () => ({ items: [], waiting: 0, offers: [] }) };
+  const subscribe = () => () => {};
+  const box = {
+    environmentId: "box", request: async () => ({ items: [], waiting: 0, offers: [] }),
+    onOpen: subscribe, onPush: subscribe, onClose: subscribe,
+  };
   vi.spyOn(registry, "linkOf").mockImplementation(id => id === "box" ? box as never : linkOf(id));
+  vi.spyOn(registry, "link").mockImplementation(id => id === "box" ? box as never : undefined);
   const statuses = new Map([["box", online]]);
   vi.spyOn(registry, "statuses").mockReturnValue(statuses);
   vi.spyOn(registry, "statusOf").mockReturnValue(online);
@@ -824,6 +829,7 @@ it("offers only Dismiss when a workspace disappears during navigation", () => {
 
 it("keeps the job tab and Retry when this window has no link to its home", () => {
   vi.mocked(registry.holds).mockReturnValue(false);
+  vi.mocked(registry.link).mockReturnValue(undefined);
   const lookup = vi.spyOn(registry, "linkOf").mockImplementation(() => { throw Error("no link"); });
   render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: "Operations" }));
