@@ -53,6 +53,42 @@ one Mac and a favourite starred on another both stand
 Tests: src/shared/appearanceSync.test.ts, remote/appearanceSync.test.ts,
 lib/appearanceSync.dom.test.ts.
 
+## Workspace layout
+
+Tab order, page stars and hidden tabs share one record per host. The classic
+rail keeps its own order. The new window store exists independently of the
+tab row and Pages. Wiring those controls comes in the next pass.
+
+- `src/shared/workspaceLayout.ts` stamps the full order, each page star
+  within a workspace and each tab's visibility. False values keep a late
+  update from restoring a removed star or hiding a tab again. Newest wins.
+  Equal times sort by the JSON text of the value so both ends agree.
+- `src/main/server/remote/workspaceLayoutSync.ts` keeps the record in
+  `workspaceLayout`. Hosts use the same peer exchange as themes
+  (`remote/preferenceSync.ts`). The local window and a linked host use
+  `workspaceLayout.get`, `workspaceLayout.set` and the `workspaceLayout`
+  push. The Looks option applies. Off keeps edits here. Follow takes the
+  box's record and accepts no edits. Only the giver and own computers
+  write across the link. A given or managed computer follows by default.
+- In `src/renderer/src/oneDocket/features/layout/index.ts`, call
+  `workspaceLayout.start()` once on mount and call its return value on
+  unmount. Pass `workspaceLayout.subscribe` and `workspaceLayout.getSnapshot`
+  to `useSyncExternalStore`. The snapshot has `order`, a `hidden` set,
+  `favorites(key, defaults)` and `follow`. Pages supplies the default IDs.
+  Pass the full order, including hidden keys, to `setOrder(keys)`. Use
+  `star(key, page)`, `unstar(key, page)`, `hide(key)` and `show(key)`.
+  The window keeps a copy in `docket.workspaceLayout.v1` for startup and
+  exchanges changes with its own host at each connection.
+- Pass `identity.moves` to `moveKeys` when identity changes. A saved move
+  stays in the record so a late choice under the old key still counts.
+  `moveSavedOrder` keeps the first position and `moveSavedState` merges
+  the choices under the new key without changing their times.
+
+Run `bun scripts/e2e-workspace-layout.ts` with an optional path to a
+catalog dump. Two scratch desktops edit while the scratch box is down.
+The proof checks all three records at reconnect and changes the PC from
+given to own to managed.
+
 ## Place to theme
 
 A window wears the theme of the place selected in its rail.

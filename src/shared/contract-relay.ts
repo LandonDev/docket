@@ -364,6 +364,8 @@ export const RELAY_NOT_CARRIED: readonly ClientRequest['method'][] = [
   // Themes and models are kept in step by the hosts themselves (remote/appearanceSync.ts); a window writes its own host's.
   'appearance.get',
   'appearance.set',
+  'workspaceLayout.get',
+  'workspaceLayout.set',
   // The one set of thread defaults lives on the box and every computer follows it (RulesSync): the phone writes the
   // report's master on a host it is paired with itself, never through another's relay.
   'defaults.set',

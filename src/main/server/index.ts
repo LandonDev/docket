@@ -126,6 +126,7 @@ import type { SpawnAddonHost } from './addons/addonWire'
 import { approverOf, assertMayAnswer, type Writer } from '@shared/addons'
 import { AwaySync } from './remote/awaySync'
 import { APPEARANCE_REFUSAL, AppearanceBook, AppearanceSync, writesAppearance } from './remote/appearanceSync'
+import { WorkspaceLayoutBook, WorkspaceLayoutSync } from './remote/workspaceLayoutSync'
 import { SessionMover, handleSessionMove, onMovePeerPush, type MoveLink } from './remote/sessionMover'
 import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
 import { createAwayHistory } from './awayHistory'
@@ -1157,6 +1158,7 @@ export async function startServer(
         storeSync.onPeerPush(from, push)
         if (awaySync.onPeerPush(from, push)) return
         if (appearanceSync.onPeerPush(from, push)) return
+        if (layoutSync.onPeerPush(from, push)) return
         if (syncPolicyHere.onPeerPush(from, push)) return
         if (convergeRef?.onPeerPush(push)) return
         // A linked host's dev servers, forwarded here (remote/macPorts.ts).
@@ -1214,7 +1216,10 @@ export async function startServer(
   // Everything a link starts once the host took this computer's registration.
   function linkOpened(id: string, workspaces: WorkspaceSnapshot): void {
     // The Mac claims the giver before its first sync after the upgrade, so its pushes are the giver's (devices/giver.ts).
-    void claimGiverOn(id).finally(() => void accountSync.syncWith(id))
+    void claimGiverOn(id).finally(() => {
+      void accountSync.syncWith(id)
+      void layoutSync.linkUp(id)
+    })
     void accountSync.pushHeadroom(id)
     void harnessSync.syncWith(id, 'link-up')
     void memorySync.syncWith(id, 'link-up')
@@ -1341,6 +1346,9 @@ export async function startServer(
     moved: () => {
       hostFacts.syncMoved()
       appearanceSync.policyMoved()
+      layoutSync.policyMoved()
+      layoutBook.announce()
+      for (const link of peers.all()) if (link.connected) void layoutSync.linkUp(link.id)
     }
   })
   const policyOf = (kind: SyncPolicyKind) => () => syncPolicyHere.value(kind)
@@ -1607,6 +1615,9 @@ export async function startServer(
   const appearanceBook = new AppearanceBook(store)
   const appearanceSync = new AppearanceSync({ book: appearanceBook, peers, policy: policyOf('looks') })
   appearanceSync.start()
+  const layoutBook = new WorkspaceLayoutBook(store, () => syncPolicyHere.value('looks') === 'follow')
+  const layoutSync = new WorkspaceLayoutSync({ book: layoutBook, peers, policy: policyOf('looks') })
+  layoutSync.start()
   // Moving one thread between this host and a peer (remote/sessionMover.ts); its stop on a usage limit goes with it (limitMove.ts).
   registerMoveModule(db, limitMoveModule())
   // The first message's rules his Stop left owed go with it too; an older host refuses by name (firstRulesMove.ts).
@@ -4688,6 +4699,7 @@ export async function startServer(
     // Away from computer: every change of the state or the tally, to every client.
     const offAway = away.onChange((snapshot) => sendFrame({ push: 'away', ...snapshot }))
     const offAppearance = appearanceBook.onChange((appearance) => sendFrame({ push: 'appearance', appearance }))
+    const offLayout = layoutBook.onChange(workspaceLayout => sendFrame({ push: 'workspaceLayout', workspaceLayout, follow: layoutBook.follows() }))
     // His rename of this computer, from any window: every client shows the new name at once.
     const offHostName = onHostLabel((name) => sendFrame({ push: 'host-name', name }))
     const onComputers = (): void => sendFrame({ push: 'device-acked', envId: '' })
@@ -6595,6 +6607,13 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result })
             break
           }
+          case 'workspaceLayout.get':
+            sendFrame({ id: req.id, ok: true, result: layoutBook.read() })
+            break
+          case 'workspaceLayout.set':
+            layoutBook.write(callerSeen(principal, connection, true).caller, req.params.workspaceLayout)
+            sendFrame({ id: req.id, ok: true, result: layoutBook.read() })
+            break
           case 'appearance.get':
             sendFrame({ id: req.id, ok: true, result: { appearance: appearanceBook.get() } })
             break
@@ -7288,6 +7307,7 @@ export async function startServer(
       offBootResume()
       offAway()
       offAppearance()
+      offLayout()
       offHostName()
       computersListeners.delete(onComputers)
       setupListeners.delete(onSetup)

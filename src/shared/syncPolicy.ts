@@ -112,7 +112,8 @@ export const POLICY_WRITES: Readonly<Record<string, SyncPolicyKind>> = {
   'harness.commit': 'harness',
   'memory.exchange': 'memory',
   'memory.files': 'memory',
-  'appearance.set': 'looks'
+  'appearance.set': 'looks',
+  'workspaceLayout.set': 'looks'
 }
 
 /** The kinds in his words. */

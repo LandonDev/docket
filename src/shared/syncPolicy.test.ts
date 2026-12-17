@@ -74,6 +74,7 @@ describe('the box refuses a write the row does not hold edit for', () => {
     expect(policyRefusal('harness.manifest', row('edit'))).toMatch(/is off/)
     expect(policyRefusal('memory.exchange', row('edit'))).toBeNull()
     expect(policyRefusal('appearance.set', row('edit'))).toMatch(/follow only/)
+    expect(policyRefusal('workspaceLayout.set', row('edit'))).toMatch(/follow only/)
   })
 
   it('never refuses a read, a method outside the policy, or a caller with no row (his phone, the box)', () => {

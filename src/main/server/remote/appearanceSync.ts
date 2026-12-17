@@ -1,8 +1,6 @@
-import type { ServerPush } from '@shared/contract'
+import { PreferenceSync, type PreferenceSyncDeps } from './preferenceSync'
 import { mergeAppearance, parseAppearance, type Appearance, type AppearanceField } from '@shared/appearanceSync'
 import { actingKind, type HostKind } from '@shared/computerKind'
-import type { Peers } from './peers'
-import type { SyncPolicyValue } from '@shared/syncPolicy'
 
 /**
  * Themes and the composer's models, one record on every computer
@@ -61,96 +59,10 @@ export const writesAppearance = (kind: HostKind): boolean => {
 
 export const APPEARANCE_REFUSAL = 'forbidden: a given or managed computer follows themes and models and writes none'
 
-export interface AppearanceSyncDeps {
-  book: Pick<AppearanceBook, 'get' | 'take' | 'onChange'>
-  peers: Pick<Peers, 'get' | 'all'>
-  /** This computer's sync option for themes and models (remote/syncPolicy.ts): off takes and sends none, follow sends none. */
-  policy?: () => SyncPolicyValue
-  log?: (line: string) => void
-}
+export type AppearanceSyncDeps = PreferenceSyncDeps<Appearance>
 
-export class AppearanceSync {
-  /** The link whose push is being merged: what it said is not sent back to it. */
-  private source: string | null = null
-  /** Links that refused a write this time up: this computer follows them. */
-  private readonly followOnly = new Set<string>()
-  private off: (() => void) | null = null
-
-  constructor(private readonly deps: AppearanceSyncDeps) {}
-
-  private policy(): SyncPolicyValue {
-    return this.deps.policy?.() ?? 'edit'
-  }
-
-  /** This computer's sync options moved: a host that refused a write is asked again at the next change. */
-  policyMoved(): void {
-    this.followOnly.clear()
-  }
-
-  private log(line: string): void {
-    ;(this.deps.log ?? ((l: string) => console.log(`[appearance-sync] ${l}`)))(line)
-  }
-
-  start(): void {
-    if (this.off) return
-    this.off = this.deps.book.onChange((appearance) => this.send(appearance))
-  }
-
-  close(): void {
-    this.off?.()
-    this.off = null
-  }
-
-  /** A link came up: take its newer fields, then give it ours. */
-  async linkUp(id: string): Promise<void> {
-    const link = this.deps.peers.get(id)
-    if (!link?.connected || this.policy() === 'off') return
-    this.followOnly.delete(id)
-    try {
-      const theirs = (await link.request<{ appearance: Appearance }>('appearance.get', {})).appearance
-      this.takeFrom(id, theirs)
-    } catch (err) {
-      // A host from before C2 has no record: nothing to follow or to give.
-      this.log(`${link.env.name}: ${message(err)}`)
-      return
-    }
-    await this.write(id, this.deps.book.get())
-  }
-
-  /** A peer's `appearance` push: merged. Consumes it. */
-  onPeerPush(from: string, push: ServerPush): boolean {
-    if (push.push !== 'appearance') return false
-    if (this.policy() !== 'off') this.takeFrom(from, push.appearance)
-    return true
-  }
-
-  private takeFrom(id: string, appearance: Appearance): void {
-    this.source = id
-    try {
-      this.deps.book.take(appearance)
-    } finally {
-      this.source = null
-    }
-  }
-
-  private send(appearance: Appearance): void {
-    for (const link of this.deps.peers.all()) {
-      if (!link.connected || link.id === this.source || this.followOnly.has(link.id)) continue
-      void this.write(link.id, appearance)
-    }
-  }
-
-  private async write(id: string, appearance: Appearance): Promise<void> {
-    const link = this.deps.peers.get(id)
-    if (!link?.connected || this.followOnly.has(id) || this.policy() !== 'edit') return
-    try {
-      await link.request('appearance.set', { appearance })
-    } catch (err) {
-      // Refused for its kind: it follows that host from now on. Anything else waits for the next link-up.
-      if (/^forbidden\b/.test(message(err))) this.followOnly.add(id)
-      this.log(`${link.env.name}: ${message(err)}`)
-    }
+export class AppearanceSync extends PreferenceSync<Appearance> {
+  constructor(deps: AppearanceSyncDeps) {
+    super(deps, 'appearance', push => push.push === 'appearance' ? push.appearance : undefined)
   }
 }
-
-const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
