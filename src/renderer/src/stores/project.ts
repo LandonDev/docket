@@ -1,4 +1,4 @@
-import { draftKeyOf, filedDraft, movedDraftKey, projectDrafts, type DraftPlace } from "../lib/projectDrafts";
+import { draftKeyOf, draftPicks, filedDraft, movedDraftKey, projectDrafts, type DraftPlace } from "../lib/projectDrafts";
 import { useMemo } from "react";
 import { useStore } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
@@ -29,7 +29,8 @@ import { choose } from "../lib/workSwitch";
 import type { WorkspaceOwner } from "../lib/inFlight";
 import type { ProjectMeta } from "../lib/tcserver/types";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
-import { currentCopy, draftDestination, foreignWorkPane, linkedDestination, localEditor, paneOwner } from "../oneDocket/switch/workPane";
+import { currentCopy, draftDestination, foreignWorkPane, linkedDestination, localEditor, ownsPane, paneOwner } from "../oneDocket/switch/workPane";
+import { planWorkspaceTabClose } from "../lib/workspaceTabGroups";
 import { activeSessionOf, useWorkspaceTabs, workspace, workspaceTabsStore } from "./workspace";
 
 /**
@@ -354,21 +355,25 @@ export function fileWorkDraft(sessionId: string, to: DraftPlace): boolean {
     if (to.workspaceId) {
       if (!destination || !currentCopy(destination, catalog)) return false;
       const place = draftDestination(destination, catalog, to.projectId);
-      if (!place || !sameProjectPath(destination.path, to.cwd)) return false;
+      if (!place || (!sameProjectPath(destination.path, to.cwd) && !sameProjectPath(place.cwd, to.cwd))) return false;
     } else if (to.projectId) return false;
     choose();
   }
+  const moved = filedDraft(current, to);
   const from = projectDrafts.keyOfDraft(sessionId);
   if (from) {
     const toScope = draftKeyOf(to, workspaceStore.getSnapshot());
-    projectDrafts.move(from, movedDraftKey({ fromKey: from, toScope, id: sessionId, record: (k) => projectDrafts.get(k), sent: (id) => !!sessionStore.metaOf(id) }));
+    const key = movedDraftKey({ fromKey: from, toScope, id: sessionId, record: k => projectDrafts.get(k), sent: id => !!sessionStore.metaOf(id) });
+    projectDrafts.move(from, key);
+    if (framed) projectDrafts.put(key, draftPicks(moved));
   }
   // The workspace change checks the pane's owner. Move the draft first
   // so that its tab and caret stay put, even during synchronous updates.
-  sessionStore.mutate((prev) => prev.map((s) => (s.id === sessionId ? filedDraft(s, to) : s)));
+  sessionStore.mutate((prev) => prev.map((s) => (s.id === sessionId ? moved : s)));
   if (to.workspaceId !== current.workspaceId || to.environmentId !== current.environmentId) {
     project.enterWorkspace(normalizeProjectPath(framed && destination ? destination.path : to.cwd));
   }
+  if (framed && currentActivePane().active?.id === sessionId) project.selectProject(to.projectId);
   return true;
 }
 
@@ -407,6 +412,24 @@ export function currentSidebarCwd(): string {
 /** The checkout git commands run in, as of now. */
 export function currentGitCwd(): string {
   return gitCwdOf(currentActivePane().active, currentSidebarCwd());
+}
+
+/** Native file tabs have no project key. Only offer neighbours from the
+ * selected visit, so closing an empty job's last file parks the window. */
+export function planEditorClose(closingTabId: string) {
+  const { tabs } = workspaceTabsStore.getState();
+  const sessions = sessionStore.getSnapshot();
+  const catalog = workspaceStore.getSnapshot();
+  const { projectCwd, selectedWorkspace } = projectStore.getState();
+  const row = oneDocketEnabled() ? visitWorkspace(projectCwd, selectedWorkspace, catalog) : undefined;
+  const local = row === undefined ? tabs : tabs.filter(tab => {
+    if (tab.id === closingTabId) return true;
+    if (!row) return false;
+    const session = sessions.find(s => s.id === tab.focusedId);
+    return session ? ownsPane(row, session, catalog, true) : localEditor(tab, row, catalog);
+  });
+  if (row !== undefined && local.length === 1 && (!row || row.kind === "work")) return { action: "park" } as const;
+  return planWorkspaceTabClose({ tabs: local, sessions, closingTabId, scope: "project" });
 }
 
 /** Resolve a file for the tab and computer that requested it. A lookup

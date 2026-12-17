@@ -1,5 +1,6 @@
 import { chipPort } from "../lib/contextChips";
-import { foreignWorkPane, restoredVisit } from "../oneDocket/switch/workPane";
+import { focusedFileTab } from "../lib/layout";
+import { foreignWorkPane, paneOwner, restoredVisit } from "../oneDocket/switch/workPane";
 import { subagentPort } from "../lib/subagentPort";
 import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
 import { enabled as oneDocketEnabled, subscribe as onFrameSwitch } from "../oneDocket/switch";
@@ -368,6 +369,20 @@ export function installActiveSessionSync(): Teardown {
         parked = undefined;
       }
       scheduled();
+    }),
+    // Closing a split changes focus within the same tab before React
+    // renders. Follow the surviving pane before the Work cover checks it.
+    workspaceTabsStore.subscribe((state, previous) => {
+      if (state.activeTabId !== previous.activeTabId || !state.activeTabId || !oneDocketEnabled()) return;
+      const before = previous.tabs.find(t => t.id === previous.activeTabId);
+      const tab = state.tabs.find(t => t.id === state.activeTabId);
+      if (!before || !tab || tab.focusedId === before.focusedId) return;
+      const session = sessionStore.get(tab.focusedId);
+      if (session) project.followSession(session);
+      else {
+        const file = focusedFileTab(tab);
+        if (file) project.followWorkspace(file.cwd, paneOwner(file.cwd, undefined, tab, workspaceStore.getSnapshot()));
+      }
     }),
     onCoverChange(syncFocus),
     onRevealHoldChange(() => markId(focusedId)),

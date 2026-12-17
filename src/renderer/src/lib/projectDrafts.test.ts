@@ -221,3 +221,17 @@ describe("planProjectDraft", () => {
     expect(session).toMatchObject({ id: "d1", cwd: "/work/alpha", threadType: "planning", blocks: [], createdAt: 5 });
   });
 });
+
+it("keeps the submitted words across a late refusal and blank field saves until the first send succeeds", () => {
+  projectDrafts.put("plain", base);
+  projectDrafts.holdSend("plain", "Look at @file", []);
+  projectDrafts.put("plain", { segments: [], attachments: [] });
+  projectDrafts.settleSend(base.id, false);
+  projectDrafts.put("plain", { segments: [], attachments: [] });
+  projectDrafts.flush();
+  projectDrafts.reload();
+  expect(projectDrafts.get("plain")?.segments).toEqual([{ text: "Look at @file" }]);
+  projectDrafts.holdSend("plain", "second try", []);
+  projectDrafts.settleSend(base.id, true);
+  expect(projectDrafts.get("plain")).toBeUndefined();
+});

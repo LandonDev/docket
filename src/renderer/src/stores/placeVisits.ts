@@ -1,4 +1,5 @@
-import { currentCopy, threadWorkspace } from "../oneDocket/switch/workPane";
+import { focusedFileTab } from "../lib/layout";
+import { currentCopy, localEditor, threadWorkspace } from "../oneDocket/switch/workPane";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import { createStore } from "zustand/vanilla";
 import {
@@ -82,8 +83,12 @@ function placeKept(place: Place): boolean {
 export function placeAlive(place: Place): boolean {
   if (place.kind === "tab" && oneDocketEnabled()) {
     const tab = workspaceTabsStore.getState().tabs.find(t => t.id === place.tabId);
-    const session = tab && sessionStore.get(tab.focusedId);
-    return !!tab && (!session || threadWorkspace(session, workspaceStore.getSnapshot()) !== null);
+    if (!tab) return false;
+    const catalog = workspaceStore.getSnapshot();
+    const session = sessionStore.get(tab.focusedId);
+    if (session) return threadWorkspace(session, catalog) !== null;
+    const file = focusedFileTab(tab);
+    return !file?.environmentId || catalog.workspaces.some(w => currentCopy(w, catalog) && localEditor(tab, w, catalog));
   }
   if (place.kind === "workspace") return workSwitch.hosts().has(place.environmentId) && !!emptyJob(place);
   return placeKept(place) && (place.kind === "tab" || workSwitch.anyOn());

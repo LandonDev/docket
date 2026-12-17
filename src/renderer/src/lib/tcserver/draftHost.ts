@@ -20,14 +20,19 @@ export const DRAFT_HOST_UNKNOWN = "This thread's host is not connected yet. Try 
 
 /** A frame draft already has an owner. Never use a different computer's
  * row to route its first message, even if that row has the same ID. */
-export function ownsDraftTarget(draft: Draft, catalog: Catalog): boolean {
+export const DRAFT_OWNER_CHANGED = "This draft belongs to another computer or workspace. Open its original copy to send.";
+export function draftRefusal(draft: Draft, catalog: Catalog): string | null {
   const { environmentId, projectId, workspaceId } = draft;
   const project = projectId ? catalog.projects.find(p => p.id === projectId && p.environmentId === environmentId) : undefined;
-  if (projectId && (!project || project.archived || (workspaceId && project.workspaceId !== workspaceId))) return false;
+  if (project?.archived) return "This project is archived. Restore it before sending.";
   const id = workspaceId ?? project?.workspaceId;
-  if (!id) return !projectId;
+  if (!id) return projectId ? DRAFT_HOST_UNKNOWN : null;
   const rows = catalog.workspaces.filter(w => w.id === id);
-  return rows.length === 1 && rows[0]!.environmentId === environmentId;
+  if (!rows.length) return DRAFT_HOST_UNKNOWN;
+  if (rows.length > 1) return "More than one computer has this workspace ID. Choose a different workspace.";
+  if (rows[0]!.environmentId !== environmentId || (project && project.workspaceId !== id)) return DRAFT_OWNER_CHANGED;
+  if (projectId && !project) return "This project is unavailable on the selected computer. Check the project before sending.";
+  return null;
 }
 
 /** The draft's host by the catalog; null while the catalog does not know its project or workspace. */

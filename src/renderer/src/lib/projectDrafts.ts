@@ -2,7 +2,7 @@ import { createStore } from "zustand/vanilla";
 import { WORK_CHATS } from "./tcserver/workspaces";
 import type { ThreadRules } from "@server/shared/rules";
 import type { SuccessorPick } from "@server/shared/contract";
-import type { ComposerSegment } from "./composerText";
+import { segmentsText, type ComposerSegment } from "./composerText";
 import { HARNESS_LABEL, newThreadAccess, withNewThreadModel, type Attachment, type HarnessId, type RuntimeMode, type Session } from "./session";
 import { stripScopeKey } from "./threadHeaderModel";
 import type { ProjectMeta, ThreadType } from "./tcserver/types";
@@ -151,6 +151,9 @@ export const projectDraftsStore = createStore<{ records: DraftRecords }>()(() =>
 }));
 
 /** Pasted attachments by draft id: this run only. */
+// The input clears synchronously. A delayed first create may still fail
+// after preparing a mention or attachment, or after a catalog refresh.
+const heldSends = new Map<string, "sending" | "refused">();
 const pastedById = new Map<string, Attachment[]>();
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -172,6 +175,25 @@ export const projectDrafts = {
     const kept = pastedById.get(record.id);
     return kept?.length ? { ...record, attachments: [...record.attachments, ...kept] } : record;
   },
+  holdSend(key: string, text: string, attachments: Attachment[]): void {
+    const draft = projectDrafts.get(key);
+    if (!draft) return;
+    const segments = segmentsText(draft.segments) === text ? draft.segments : [{ text }];
+    heldSends.delete(draft.id);
+    projectDrafts.put(key, { segments, attachments });
+    heldSends.set(draft.id, "sending");
+    projectDrafts.flush();
+  },
+  settleSend(id: string, created: boolean): void {
+    if (!heldSends.has(id)) return;
+    const key = projectDrafts.keyOfDraft(id);
+    if (!created && key) {
+      heldSends.set(id, "refused");
+      return;
+    }
+    heldSends.delete(id);
+    if (key) projectDrafts.clear(key);
+  },
   /** Merge `patch` into the key's record; a key with none needs the whole
    *  record (an `id` and its place) to start one. */
   put(key: string, patch: DraftPatch, now = Date.now()): void {
@@ -180,6 +202,10 @@ export const projectDrafts = {
     if (!prev && !patch.id) return;
     const { attachments, ...rest } = patch;
     const id = patch.id ?? prev!.id;
+    if (patch.segments && heldSends.has(id)) {
+      if (heldSends.get(id) === "sending" || (!segmentsText(patch.segments) && !attachments?.length)) return;
+      heldSends.delete(id);
+    }
     let stored = prev?.attachments ?? [];
     if (attachments) {
       stored = attachments.filter((f) => !pasted(f)).map(storable);
@@ -196,6 +222,7 @@ export const projectDrafts = {
     const { records } = projectDraftsStore.getState();
     const prev = records[key];
     if (!prev) return;
+    heldSends.delete(prev.id);
     pastedById.delete(prev.id);
     const { [key]: _gone, ...rest } = records;
     projectDraftsStore.setState({ records: rest });
@@ -232,6 +259,7 @@ export const projectDrafts = {
   reload(now = Date.now()): void {
     if (writeTimer) clearTimeout(writeTimer);
     writeTimer = null;
+    heldSends.clear();
     pastedById.clear();
     projectDraftsStore.setState({ records: loadProjectDrafts(now) });
   },

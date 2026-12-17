@@ -9,7 +9,8 @@ import { markKeyNav } from "./lib/navByKey";
 import { registry } from "./lib/connection";
 import { notSentWords } from "./lib/dialogErrorWords";
 import { environmentOfCwd } from "./lib/tcserver/projects";
-import { DRAFT_HOST_UNKNOWN, ownsDraftTarget } from "./lib/tcserver/draftHost";
+import { chipPort } from "./lib/contextChips";
+import { DRAFT_OWNER_CHANGED, draftRefusal } from "./lib/tcserver/draftHost";
 import { copiesOf, newThreadContext, preferredHost } from "./lib/projectHostChoice";
 import {
   draftKeyOf,
@@ -211,6 +212,7 @@ import {
   projectStore,
   visitWorkspace,
   draftTarget,
+  planEditorClose,
   type DraftScope,
   selectedProjectOf,
   sidebarCwdOf,
@@ -247,7 +249,6 @@ import {
   filterTabsForProject,
   filterTabsForWorkspace,
   planCloseFocused,
-  planWorkspaceTabClose,
   tabProjectKey,
   workspaceTabCwd,
 } from "./lib/workspaceTabGroups";
@@ -957,7 +958,7 @@ export default function App() {
     ): { id: string; placed: boolean } => {
       const draft = resolveProjectDraft(scope, opts);
       if (!draft) {
-        draftUnavailable();
+        if (opts.placement !== "replace") draftUnavailable();
         return { id: "", placed: false };
       }
       if (opts.takePane) {
@@ -1362,12 +1363,7 @@ export default function App() {
       const current = workspaceTabsStore.getState().tabs;
       const index = current.findIndex((t) => t.id === id);
       if (index < 0) return;
-      const closePlan = planWorkspaceTabClose({
-        tabs: current,
-        sessions: sessionStore.getSnapshot(),
-        closingTabId: id,
-        scope: "project",
-      });
+      const closePlan = planEditorClose(id);
       const closing = current[index];
       // A thread chip never closes; archive hides it instead.
       if (tabProjectKey(closing, sessionStore.getSnapshot()) !== null) {
@@ -1392,7 +1388,7 @@ export default function App() {
         const nextActiveTabId =
           closePlan.action === "close" ? closePlan.nextActiveTabId : undefined;
         editors.forgetFiles(closingFiles.map((file) => file.id));
-        workspaceActions.closeTab(id);
+        workspaceActions.closeTab(id, closePlan.action === "park");
         if (id === workspaceTabsStore.getState().activeTabId && nextActiveTabId) {
           activateTab(nextActiveTabId);
         }
@@ -1446,12 +1442,11 @@ export default function App() {
           const withoutPane = removePane(tab.layout, paneId);
           if (!withoutPane) {
             editors.forgetFiles([fileId]);
-            const closePlan = planWorkspaceTabClose({
-              tabs: workspaceTabsStore.getState().tabs,
-              sessions: sessionStore.getSnapshot(),
-              closingTabId: tab.id,
-              scope: "project",
-            });
+            const closePlan = planEditorClose(tab.id);
+            if (closePlan.action === "park") {
+              workspaceActions.closeTab(tab.id, true);
+              return;
+            }
             if (closePlan.action === "close") {
               onCloseTab(
                 tab.id,
@@ -2302,6 +2297,12 @@ export default function App() {
         setComposerFocused(true);
         return;
       }
+      if (framed && current && sessionStore.isDraft(sessionId) && isBlankSession(current)) {
+        const to = { ...moved, environmentId: environmentForContext(moved) };
+        if (!to.workspaceId || !fileWorkDraft(sessionId, to)) return draftUnavailable();
+        workspaceActions.leaveGroupIfMoved(sessionId, projectName(normalized), projectOfTab);
+        return;
+      }
       // A blank draft moving between workspaces takes the new one's defaults.
       const fresh = current && isBlankSession(current) ? seededSession(moved, normalized) : null;
       setSessions((prev) =>
@@ -2944,17 +2945,36 @@ export default function App() {
       }
       if (isPreparingHandoff(current)) return;
       // Return a reason before the composer or its native record is cleared.
-      if (oneDocketEnabled() && sessionStore.isDraft(sessionId) &&
-          !ownsDraftTarget(current, workspaceStore.getSnapshot())) return DRAFT_HOST_UNKNOWN;
+      const first = oneDocketEnabled() && sessionStore.isDraft(sessionId);
+      if (first) {
+        const reason = draftRefusal(current, workspaceStore.getSnapshot());
+        if (reason) {
+          chipPort.get()?.settleSend?.(sessionId, false);
+          return reason;
+        }
+      }
       // A master's Also send to: the same words to each picked master, as his own message there (lib/alsoSend.ts).
       if (options?.alsoTo?.length) {
         const { alsoTo } = options;
         void talkChunk.load().then((talk) => talk.alsoSendTold(alsoTo, text), () => undefined);
       }
-      // A project's draft becomes this thread: its record is done with, so
-      // the next New thread starts from the defaults.
       const draftKey = projectDrafts.keyOfDraft(sessionId);
-      if (draftKey) projectDrafts.clear(draftKey);
+      if (first && draftKey) {
+        projectDrafts.holdSend(draftKey, chipPort.get()?.submittedText?.(sessionId) ?? text, attachments);
+      } else if (draftKey) projectDrafts.clear(draftKey);
+      let stopWaiting: (() => void) | undefined;
+      const settleFirst = () => {
+        if (!stopWaiting) return;
+        stopWaiting();
+        stopWaiting = undefined;
+        const created = !!sessionStore.metaOf(sessionId);
+        projectDrafts.settleSend(sessionId, created);
+        chipPort.get()?.settleSend?.(sessionId, created);
+      };
+      // The turn can keep streaming long after the host has accepted the draft.
+      if (first) stopWaiting = sessionStore.onMetaChange(() => {
+        if (sessionStore.metaOf(sessionId)) settleFirst();
+      });
       const workCwd = sessionWorkCwd(current);
       const harnessText = composeNoteMessage(noteCard, text);
 
@@ -2988,7 +3008,7 @@ export default function App() {
             );
           } catch (error: unknown) {
             noteSystem(sessionId, notSentWords(error, registry.environment(current.environmentId)?.name));
-          }
+          } finally { settleFirst(); }
         })();
         return;
       }
@@ -3021,7 +3041,7 @@ export default function App() {
             );
           } catch (error: unknown) {
             noteSystem(sessionId, notSentWords(error, registry.environment(current.environmentId)?.name));
-          }
+          } finally { settleFirst(); }
         })();
         return;
       }
@@ -3098,7 +3118,7 @@ export default function App() {
         }),
       );
 
-      if (!live) return;
+      if (!live) return settleFirst();
 
       void (async () => {
         // A split-pane handoff brings its brief along; a harness switch is
@@ -3121,8 +3141,11 @@ export default function App() {
           const prepared = await prepareAttachments(current.environmentId, attachments);
           const prompt = await preparePrompt(current.environmentId, harnessText);
           const derived = await deriveMentionAttachments(text, workCwd);
+          const ready = sessionStore.get(sessionId) ?? current;
+          if (first && (ready.environmentId !== current.environmentId || ready.workspaceId !== current.workspaceId ||
+              ready.projectId !== current.projectId)) throw new Error(DRAFT_OWNER_CHANGED);
           await serverCommands.send(
-            sessionStore.get(sessionId) ?? current,
+            ready,
             wrap
               ? wrapHandoffPrompt(wrap.text, wrap.from, prompt.trim() || CONTINUE_PROMPT)
               : prompt,
@@ -3140,6 +3163,7 @@ export default function App() {
           if (turnGen.current.get(sessionId) !== gen) return;
           noteSystem(sessionId, notSentWords(error, registry.environment(current.environmentId)?.name));
         } finally {
+          settleFirst();
           if (turnGen.current.get(sessionId) !== gen) return;
           setSessions((prev) =>
             prev.map((s) => (s.id === sessionId ? stopStreaming(s) : s)),

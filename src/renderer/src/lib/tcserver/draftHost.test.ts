@@ -26,7 +26,7 @@ vi.mock("../macBridge", () => ({ bridgeNewThread: async () => undefined, bridges
 
 import { newSession } from "../session";
 import { ensureCreated } from "./commands";
-import { DRAFT_HOST_UNKNOWN, DRAFT_HOST_WAIT_MS, draftHostOf } from "./draftHost";
+import { DRAFT_OWNER_CHANGED, DRAFT_HOST_UNKNOWN, draftRefusal, DRAFT_HOST_WAIT_MS, draftHostOf } from "./draftHost";
 import { workspaceStore } from "./workspaces";
 
 const boxLists = { environmentId: "box", workspaces: [{ id: "w1", path: "/w", kind: "work" }], projects: [{ id: "p1", workspaceId: "w1", cwd: "/w" }] };
@@ -117,9 +117,18 @@ it.each([{ workspaceId: "w1" }, { workspaceId: "w1", projectId: "p1" }])("the fr
   vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null });
   try {
     workspaceStore.hydrate([boxLists]);
-    await expect(ensureCreated(draft("wrong", ctx))).rejects.toThrow(DRAFT_HOST_UNKNOWN);
+    await expect(ensureCreated(draft("wrong", ctx))).rejects.toThrow(DRAFT_OWNER_CHANGED);
     expect(wire.creates).toHaveLength(0);
     await ensureCreated({ ...draft("right", ctx), environmentId: "box" });
     expect(wire.creates.map(c => c.environmentId)).toEqual(["box"]);
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("explains an archived project and a duplicate workspace separately from a slow catalog", () => {
+  workspaceStore.hydrate([boxLists]);
+  const catalog = workspaceStore.getSnapshot();
+  const target = { environmentId: "box", projectId: "p1", workspaceId: "w1" };
+  expect(draftRefusal(target, { ...catalog, projects: catalog.projects.map(p => ({ ...p, archived: true })) })).toContain("archived");
+  expect(draftRefusal(target, { ...catalog, workspaces: [...catalog.workspaces, ...catalog.workspaces] })).toContain("workspace ID");
+  expect(draftRefusal(target, { workspaces: [], projects: [] })).toBe(DRAFT_HOST_UNKNOWN);
 });

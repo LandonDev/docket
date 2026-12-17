@@ -10,7 +10,7 @@ import { linkMay } from "../linkMayCore";
 import { sessionStore } from "./store";
 import { workspaceStore } from "./workspaces";
 import { enabled as oneDocketEnabled } from "../../oneDocket/switch";
-import { draftHost, DRAFT_HOST_UNKNOWN, ownsDraftTarget } from "./draftHost";
+import { draftHost, DRAFT_OWNER_CHANGED, draftRefusal } from "./draftHost";
 import { chipPort } from "../contextChips";
 import type { ClientRequest, CreateSessionReply, ForwardResult } from "@shared/contract";
 import type {
@@ -88,7 +88,8 @@ function serverCwd(cwd: string): string | undefined {
 /** The link of a session the store knows; a draft's is its project's or workspace's host, never the window's own (draftHost.ts). */
 async function linkOfSession(session: Pick<Session, "id" | "environmentId" | "projectId" | "workspaceId">): Promise<Link> {
   if (oneDocketEnabled() && !sessionStore.metaOf(session.id) && !sessionStore.isProvisional(session.id)) {
-    if (!ownsDraftTarget(session, workspaceStore.getSnapshot())) throw new Error(DRAFT_HOST_UNKNOWN);
+    const refusal = draftRefusal(session, workspaceStore.getSnapshot());
+    if (refusal) throw new Error(refusal);
     return registry.linkOf(session.environmentId);
   }
   return sessionStore.linkFor(session.id) ?? registry.linkOf(await draftHost(session, workspaceStore));
@@ -270,8 +271,10 @@ async function createDraft(session: Session, first?: FirstSend): Promise<{ meta:
     throw new Error(SUCCESSOR_MOVED);
   const link = await linkOfSession(session);
   const fold = await foldOf(session, link.environmentId, first);
-  if (oneDocketEnabled() && (link.environmentId !== session.environmentId ||
-      !ownsDraftTarget(session, workspaceStore.getSnapshot()))) throw new Error(DRAFT_HOST_UNKNOWN);
+  if (oneDocketEnabled()) {
+    const refusal = draftRefusal(session, workspaceStore.getSnapshot());
+    if (refusal || link.environmentId !== session.environmentId) throw new Error(refusal ?? DRAFT_OWNER_CHANGED);
+  }
   // What the draft's first send was about (lib/contextChips.ts): the host links the thread to it.
   const about = chipPort.get()?.about(session.id);
   const wire = await link.request<WireSessionMeta>("session.create", {

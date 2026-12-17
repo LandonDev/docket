@@ -17,6 +17,9 @@ export interface ChipPort {
    * is kept for its create. `pressed`: the chips of a press that waited; only they go, and a chip added since stays.
    */
   send(sessionId: string, firstSend: boolean, text: string, pressed?: readonly ContextChip[]): string;
+  /** Keep the original words and chips available until a first send succeeds. */
+  submittedText?(sessionId: string): string | undefined;
+  settleSend?(sessionId: string, created: boolean): void;
   /** What `session.create` says the new thread is about, until the thread exists. */
   about(sessionId: string): ContextChip | undefined;
 }

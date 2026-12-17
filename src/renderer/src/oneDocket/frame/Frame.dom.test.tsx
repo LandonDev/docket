@@ -2375,3 +2375,68 @@ it("follows a cross-workspace Search split and the pane chosen on return", async
   expect(currentActivePane().active?.id).toBe(work.id);
   expect(workspaceTabsStore.getState().activeTabId).toBe(tab.id);
 });
+
+it("filing a global draft and then choosing No project moves its record and selection together", async () => {
+  const { setEnabled } = await import("../switch");
+  const { draftTarget } = await import("../../stores/project");
+  const { projectDrafts, draftPicks } = await import("../../lib/projectDrafts");
+  setEnabled(true);
+  const p = { id: "chosen", workspaceId: repo.id, cwd: repo.path };
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo], projects: [p] }]);
+  const draft = newSession("box", "codex", "~");
+  const tab = newTab(draft.id);
+  project.setProjectCwd("~");
+  sessionStore.mutate([draft]);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  projectDrafts.put("loose:", { ...draftPicks(draft), segments: [{ text: "Unsent" }], attachments: [] });
+  const to = { environmentId: "box", workspaceId: repo.id, cwd: p.cwd, projectId: p.id };
+  try {
+    expect(fileWorkDraft(draft.id, to)).toBe(true);
+    expect(projectDrafts.get("loose:")).toBeUndefined();
+    expect(draftTarget({}, workspaceStore.getSnapshot())).toEqual(to);
+    expect(fileWorkDraft(draft.id, { ...to, projectId: null })).toBe(true);
+    expect(draftTarget({}, workspaceStore.getSnapshot())).toEqual({ ...to, projectId: null });
+    expect(projectDrafts.get("loose:repo")).toMatchObject({ id: draft.id, projectId: null, segments: [{ text: "Unsent" }] });
+  } finally { projectDrafts.clear(projectDrafts.keyOfDraft(draft.id)!); }
+});
+
+it.each([0, 1])("closing side %s of a cross-workspace split follows the survivor immediately", async side => {
+  const { setEnabled } = await import("../switch");
+  const { installActiveSessionSync } = await import("../../stores/subscriptions");
+  const { closeLeaf, splitPane } = await import("../../lib/layout");
+  setEnabled(true);
+  const rows = [job, repo];
+  const sessions = rows.map(w => newSession("box", "codex", w.path, undefined, undefined, { workspaceId: w.id }));
+  sessionStore.mutate(sessions);
+  const closing = sessions[side]!;
+  const tab = newTab(closing.id);
+  tab.layout = splitPane(tab.layout, closing.id, "right", sessions[1 - side]!.id);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  project.enterWorkspace(rows[side]!.path);
+  const stop = installActiveSessionSync();
+  try {
+    workspace.setTabs([closeLeaf(tab, closing.id)!]);
+    expect(projectStore.getState().selectedWorkspace?.id).toBe(rows[1 - side]!.id);
+    expect(workspaceTabsStore.getState().activeTabId).toBe(tab.id);
+  } finally { stop(); }
+});
+
+it("closing the only file in an empty job skips the parked foreign tab and Back skips a missing file owner", async () => {
+  const { setEnabled } = await import("../switch");
+  const { placeAlive } = await import("../../stores/placeVisits");
+  const { openFileInWorkspace } = await import("../../stores/workspaceActions");
+  const { planEditorClose } = await import("../../stores/project");
+  setEnabled(true);
+  const s = newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id });
+  sessionStore.mutate([s]);
+  const parked = newTab(s.id);
+  project.enterWorkspace(job.path);
+  const file = newFileTab("/job/doc", job.path, false, "monaco", "box");
+  const opened = openFileInWorkspace(initialWorkspaceTabsState([parked], ""), file, false);
+  workspaceTabsStore.setState(opened, true);
+  const place = { kind: "tab", tabId: opened.activeTabId } as const;
+  expect(placeAlive(place)).toBe(true);
+  expect(planEditorClose(opened.activeTabId)).toEqual({ action: "park" });
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo], projects: [] }]);
+  expect(placeAlive(place)).toBe(false);
+});
