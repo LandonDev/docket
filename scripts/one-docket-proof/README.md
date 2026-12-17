@@ -173,8 +173,9 @@ Never run these commands in `~/IdeaProjects/temp-code`.
 - before start: commits differ, `ssh -G` shows a forward or local command, the plist has `CFBundleURLTypes`, free space short, another origin in Local Storage
 - any start or check error or timeout, no retry
 - any Keychain or TCC prompt, second tray icon, notification, stolen shortcut or new `tc-computer` process, never press Allow
-- `sudo -n fs_usage` refused
-- any write outside the scratch profile
+- the sandbox canary, `sandbox_check` or Electron's start under the sandbox fails: stop; the run waits for the owner
+- any sandbox refusal from the proof, attempted outside write, non-loopback connection, unexpected home file, lost watcher or late sample
+- any new Docket window or installed app activity. Never follow a link, including a `docket://` URL
 - any process left after stop
 - if the install still fails on a private fetch, stop and report, never restore git config or a credential helper
 
@@ -305,21 +306,46 @@ entry qualifies. The launcher skips links, harnesses, vaults, keys,
 cookies, network state and partitions. Scrub and install refuse a profile
 lock, linked database, WAL or journal. Never remove those by hand.
 
-Start the trace by command name **before** launch so it covers startup,
-helpers and restarts. Keep the logs private. Check the process list now
-and again during the run. If the trace fails, stop here.
+### Required sandbox and watchers
+
+No sandbox, no run. Never type a password. The launcher runs the copy,
+scrub, key installation, checks, Electron, CDP walk, evidence staging and
+cleanup through `/usr/bin/sandbox-exec`. The host controller handles SSH
+outside the wall. It passes inputs to the workers through pipes. Electron
+uses `--no-sandbox` only under this outer sandbox, since Chromium cannot
+nest a second sandbox. Never run the entry script or worker commands by hand.
+
+The policy denies writes under the account home, `/Volumes` and
+`/Applications`. It allows the scratch profile (including its home, vault
+and Work root), `~/od-proof-src`, `/dev`, the OS user temp and cache dirs,
+and only the Saved Application State, Caches and HTTPStorages entries for
+`com.github.Electron`. It denies outbound connections except localhost,
+and denies sending Apple Events. With the same policy, the tree's Electron
+must write a scratch file and get `EPERM` for both a home canary and a TCP
+connection to the documentation address `192.0.2.1`. A timeout fails.
+
+Bun calls libSystem's `sandbox_check` before driving the app and after
+each restart. The private watcher checks all marked PIDs, watches
+`log stream --style ndjson --predicate 'sender == "Sandbox"'` and samples
+`lsof` every 1–2 seconds. It tracks installed windows and activation using
+Core Graphics and AppKit. Keep the installed app in the background.
+Review `.od-proof/refusals.ndjson` and `.od-proof/violation.json` privately
+if the watcher stops the run. A blocked attempt is itself a finding.
+
+The sudo trace is optional. If `sudo -n true` fails, skip the trace.
+Never request sudo access or use the trace as a substitute for the sandbox.
 
 ```bash
 TRACE_DIR=$(mktemp -d)
 ps -axww | grep '[t]c-computer' || true
-sudo -n fs_usage -w -f filesys Electron 'Electron Helper' \
-  'Electron Helper (Renderer)' 'Electron Helper (GPU)' \
-  'Electron Helper (Plugin)' 'Electron Helper (Utility)' \
-  > "$TRACE_DIR/files.log" 2> "$TRACE_DIR/fs-usage.err" </dev/null &
-trace=$!
-sleep 1
-ps -p "$trace" -o command= | grep -q fs_usage
-test ! -s "$TRACE_DIR/fs-usage.err"
+trace=
+if sudo -n true 2>/dev/null; then
+  sudo -n fs_usage -w -f filesys Electron 'Electron Helper' \
+    'Electron Helper (Renderer)' 'Electron Helper (GPU)' \
+    'Electron Helper (Plugin)' 'Electron Helper (Utility)' \
+    > "$TRACE_DIR/files.log" 2> "$TRACE_DIR/fs-usage.err" </dev/null &
+  trace=$!
+fi
 ```
 
 Run the copy and launch in the background and retain its output privately.
@@ -334,8 +360,8 @@ and job folders, and checks settings and the launch snapshot for live box
 references. It refuses home paths in settings, including saved checkout
 picks and batch worktrees. It uses the tunnel's public hello to confirm
 the copy ID, then installs a fresh copy key through the pinned helper. It starts Electron
-with `env -i`, a private home and vault, the proof switch, provider probes
-off and no remote listener. The Mac has network access. Inspect only.
+with a fresh environment, private home and vault, the proof switch, provider
+probes off and no remote listener. Inspect only.
 Do not send a turn or change a real checkout.
 
 ### During the run
@@ -343,8 +369,8 @@ Do not send a turn or change a real checkout.
 - [ ] Watch from startup for a Keychain or TCC permission prompt, a second
   tray icon, a notification or a new global shortcut. Stop on any of them.
 - [ ] Check that the proof starts no `tc-computer` process. Compare the
-  process list with the one before launch.
-- [ ] Check the trace during the run and again after shutdown. The filter
+  process list with the one before launch. Watch for any activity in the installed app.
+- [ ] If you started the optional trace, check it during the run and after shutdown. The filter
   hides scratch paths before it looks for other paths, so a rename can
   still show its other endpoint. Inspect the original lines for writes,
   including file descriptors opened earlier. Check the process and PID
@@ -353,14 +379,17 @@ Do not send a turn or change a real checkout.
 
 ```bash
 check_trace() {
+  test -n "$trace" || return 0
   awk -v dir="$D/" '{
     while ((i=index($0,dir))) $0=substr($0,1,i-1) "scratch:" substr($0,i+length(dir))
     print NR, $0
   }' "$TRACE_DIR/files.log" | grep -E '[[:space:]]/' > "$TRACE_DIR/outside.log" || test "$?" = 1
   cat "$TRACE_DIR/outside.log"
 }
-ps -p "$trace" -o command= | grep -q fs_usage
-test ! -s "$TRACE_DIR/fs-usage.err"
+if test -n "$trace"; then
+  ps -p "$trace" -o command= | grep -q fs_usage
+  test ! -s "$TRACE_DIR/fs-usage.err"
+fi
 ps -axww | grep '[t]c-computer' || true
 check_trace
 ```
@@ -372,7 +401,7 @@ check_trace
   attempt. The log must show startup without grant loss before CDP reads
   the local workspace and project lists. The marked app must own the
   loopback debug port.
-- [ ] Watch the trace and screen throughout the walk. Stop immediately
+- [ ] Watch the screen and any optional trace throughout the walk. Stop immediately
   at any point listed above. Stop the walk by its own PID first if it
   is still running, then follow the shutdown steps.
 
@@ -394,7 +423,12 @@ A mirror row alone cannot prove a live connection.
 The walk starts in the old layout. It opens Settings with Command-comma,
 selects General, finds One Docket under Window, flips the switch and
 captures “Restart to apply”. It presses the app's own Restart and requires
-a new marked PID, fresh boot log and successful checks. Each restart
+a new marked PID, fresh boot log and successful checks. The proof entry
+records the app's own `app.relaunch` request and lets the app quit. The
+controller waits for that PID to exit and repeats the same sandbox command.
+The watcher must attest the new PID before the app bundle loads. This checks
+the app's decision to restart and the resulting launch, not Electron's
+native relaunch executable. Each restart
 allows two minutes for boot, two seconds to settle and two minutes for
 checks. The script stops on a missing root or copy connection after 30 seconds,
 or a missing control or CDP reply after 15 seconds.
@@ -429,14 +463,20 @@ On failure, stop and report immediately. Do not rerun the walk.
 
 ```bash
 node "$M" stop
-ps -p "$trace" -o command= | grep -q fs_usage
-sudo -n /bin/kill -INT "$trace"
-wait "$trace" || true
-test -s "$TRACE_DIR/files.log"
-check_trace
+if test -n "$trace"; then
+  ps -p "$trace" -o command= | grep -q fs_usage
+  sudo -n /bin/kill -INT "$trace"
+  wait "$trace" || true
+  test -s "$TRACE_DIR/files.log"
+  check_trace
+fi
 ```
 
-Confirm the trace covers shutdown and review it before cleaning.
+After shutdown the sandboxed worker runs `find -newer` over the original
+checkout and job roots. A hit is a question for the owner, never proof of
+who wrote it. Keep `.od-proof/sweep.json` and the private NUL-separated
+`newer.paths` if there are changes or skipped roots. Report the result to
+the master before cleaning. Review the optional trace if present.
 
 ```bash
 if ps -axwwE | grep -q '[t]emp-code-od-proof'; then
@@ -446,7 +486,9 @@ fi
 ```
 
 For a completed walk, send only the eleven screenshots and report. The
-script uses SCP with a fixed receiver as `agents` under
+sandboxed worker stages the files in a private folder under the scratch
+clone's `.git`. The host removes the staging folder after transfer. It
+uses SCP with a fixed receiver as `agents` under
 `box:/srv/agents/home/.one-docket-proof/mac-rehearsal/<run-id>/`.
 It checks ownership and file count. No raw catalog, key or trace travels
 with the evidence. After a successful transfer, clean the scratch profile,
@@ -467,6 +509,9 @@ Clean refuses a locked profile. Stop and clean the box copy with
 `"$P" stop mac-rehearsal-box` and `"$P" clean mac-rehearsal-box`. Only a Mac run can prove
 APFS cloning, the real profile, SSH forwarding, Electron startup and
 restart, permissions, CDP, folder safety, the six rows and shutdown.
+Only the Mac can prove the policy compiles, the canary returns both
+expected errors, libSystem sees every process inside the wall, the log
+stream and file samples work without root, and no prompts appear.
 
 ## Run a Work thread on a second computer
 
@@ -623,4 +668,4 @@ verify the key belongs to the interrupted run and use its printed command.
 Repeat the audit. Keep any remaining directory until cleanup succeeds.
 
 Run the safety tests from the proof checkout with
-`NODE_ENV=test ./node_modules/.bin/vitest run scripts/one-docket-proof/{proof,mac,owner}.test.ts`.
+`NODE_ENV=test ./node_modules/.bin/vitest run scripts/one-docket-proof/{proof,mac,owner,mac-wall}.test.ts`.

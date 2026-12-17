@@ -114,9 +114,10 @@ export async function windowLists(debug, dir) {
     redirect: 'error',
     signal: AbortSignal.timeout(5000)
   })
-  const page = (await pages.json()).find(
-    (p) => p.type === 'page' && p.url.split(/[?#]/, 1)[0] === appOrigin + '/index.html'
-  )
+  const renderers = (await pages.json()).filter((p) => p.type === 'page')
+  if (renderers.length !== 1 || renderers[0].url.split(/[?#]/, 1)[0] !== appOrigin + '/index.html')
+    throw Error('Unexpected proof page')
+  const page = renderers[0]
   const url = page?.webSocketDebuggerUrl
   if (!url?.startsWith('ws://' + origin + '/devtools/page/')) throw Error('Missing proof page')
   const socket = new WebSocket(url)

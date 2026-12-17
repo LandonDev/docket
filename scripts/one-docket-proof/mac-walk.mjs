@@ -1,11 +1,23 @@
 // Run with Bun. Use its WebSocket directly. SQLite checks stay in the Node
 // launcher and complete before this process can ask the renderer to act.
 import { execFileSync } from 'node:child_process'
-import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import {
+  constants,
+  copyFileSync,
+  mkdtempSync,
+  rmSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync
+} from 'node:fs'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { base, login, remote, transfer } from './mac-access.mjs'
+import { checkMarked, checkWatcher, libSystem } from './mac-check.mjs'
+import { wall, inside, payload, tree } from './mac-wall.mjs'
 import { appOrigin } from './mac-storage.mjs'
 import { compareMirror, summary, tabEvidence, expectedTabs, readRow } from './mac-compare.mjs'
 
@@ -28,12 +40,7 @@ function safeLog() {
   return text.length
 }
 
-function checked(previous, offset) {
-  const args = previous ? ['restarted', String(previous.pid), String(offset)] : ['check']
-  execFileSync('node', [join(import.meta.dirname, 'mac.mjs'), ...args], {
-    timeout: previous ? 245000 : 125000,
-    stdio: ['ignore', 'inherit', 'inherit']
-  })
+function checked(previous) {
   const run = load('run'),
     proof = load('evidence')
   if (
@@ -64,6 +71,7 @@ export function target(pages, port) {
   const url = matches[0]?.webSocketDebuggerUrl
   if (
     matches.length !== 1 ||
+    pages.filter((p) => p.type === 'page').length !== 1 ||
     !Number.isInteger(port) ||
     port < 1024 ||
     port > 65535 ||
@@ -74,7 +82,12 @@ export function target(pages, port) {
   return url
 }
 
-async function page(run) {
+async function page(run, check) {
+  const guard = () => {
+    checkWatcher(run)
+    checkMarked(run, check)
+  }
+  guard()
   const port = run.debug
   const res = await fetch('http://127.0.0.1:' + port + '/json/list', {
     redirect: 'error',
@@ -83,6 +96,7 @@ async function page(run) {
   const ws = new WebSocket(target(await res.json(), port))
   let seq = 0
   function request(method, params = {}) {
+    guard()
     safeLog()
     return new Promise((resolve, reject) => {
       const id = ++seq
@@ -142,6 +156,7 @@ export function setting(action, on) {
   const section = row?.closest('section')?.querySelector('h2')?.textContent.trim()
   if (
     !toggle ||
+    toggle.closest('a,[href],[role=link]') ||
     toggle.disabled ||
     section !== 'Window' ||
     toggle.getAttribute('aria-checked') !== String(on)
@@ -157,7 +172,8 @@ export function setting(action, on) {
     toggle.click()
     return true
   }
-  if (!pending || !restart || restart.disabled) return false
+  if (!pending || !restart || restart.disabled || restart.closest('a,[href],[role=link]'))
+    return false
   if (action === 'restart') setTimeout(() => restart.click(), 75)
   return true
 }
@@ -177,7 +193,7 @@ async function switchLayout(cdp, one) {
     `(()=>{
     const buttons=[...document.querySelectorAll('[aria-label="Settings"] button[data-nav]')]
     const general=buttons.find(b=>b.textContent.trim()==='General'||b.getAttribute('aria-label')==='General')
-    if(!general)return false
+    if(!general || general.closest('a,[href],[role=link]'))return false
     general.click()
     return true
   })()`,
@@ -197,101 +213,173 @@ async function switchLayout(cdp, one) {
   return offset
 }
 
-async function walk() {
-  let { run, proof } = checked()
-  const catalog = JSON.parse(remote(run.identity, 'cat ' + base + '/catalog.json'))
+async function stageWalk({ previous, stage, catalog, prior }, check) {
+  const { run, proof } = checked(previous)
+  if (stages[prior?.stages.length ?? 0] !== stage) throw Error('Unexpected walk stage')
   const expected = expectedTabs(catalog, run.sourceId)
   if (!expected.length) throw Error('Empty private catalog')
-  mkdirSync(out, { mode: 0o700 })
-  const report = {
+  if (stage === 'old') mkdirSync(out, { mode: 0o700 })
+  const report = prior ?? {
     commit: run.commit,
     marker: run.marker,
     catalogAt: catalog.takenAt,
     expected: summary(expected),
     stages: []
   }
-  for (const stage of stages) {
-    const one = stage === 'one'
-    const mirror = compareMirror(catalog, run, proof)
-    const cdp = await page(run)
-    let offset
-    const current = { stage, pid: run.pid, checkedAt: proof.checkedAt, mirror, shots: [] }
-    try {
-      const root = one
-        ? '!!document.querySelector(".one-window") && !document.querySelector("[data-native-navigation]")'
-        : '!!document.querySelector("[data-native-navigation]") && !document.querySelector(".one-window")'
-      await cdp.wait(root, stage + ' root', 30000)
-      const link = 'window.__docket.registry.linkOf(' + JSON.stringify(proof.box) + ')'
-      await cdp.wait(link + '?.connected', 'copy connection', 30000)
-      current.boxWorkspaces = await cdp.evaluate(
-        link + ".request('workspace.list',{}).then(rows=>rows.length)"
-      )
-      if (!current.boxWorkspaces) throw Error('Empty workspace list on the copy')
-      await sleep(1000)
-      for (const width of widths) {
-        await cdp.resize(width)
-        if (!(await cdp.evaluate(root))) throw Error('Wrong navigation root')
-        const row = one
-          ? await cdp.wait('(' + readRow.toString() + ')()', 'workspace row')
-          : undefined
-        await cdp.shot(stage + '-' + width, width)
-        current.shots.push({
-          width,
-          native: !one,
-          row: one ? tabEvidence(expected, row) : undefined
-        })
-      }
-      report.stages.push(current)
-      if (stage !== 'restored') offset = await switchLayout(cdp, one)
-      else await cdp.request('Emulation.clearDeviceMetricsOverride')
-    } finally {
-      cdp.close()
+  if (report.marker !== run.marker || report.commit !== run.commit) throw Error('Walk run changed')
+  const one = stage === 'one'
+  const mirror = compareMirror(catalog, run, proof)
+  const cdp = await page(run, check)
+  let offset
+  const current = { stage, pid: run.pid, checkedAt: proof.checkedAt, mirror, shots: [] }
+  try {
+    const root = one
+      ? '!!document.querySelector(".one-window") && !document.querySelector("[data-native-navigation]")'
+      : '!!document.querySelector("[data-native-navigation]") && !document.querySelector(".one-window")'
+    await cdp.wait(root, stage + ' root', 30000)
+    const link = 'window.__docket.registry.linkOf(' + JSON.stringify(proof.box) + ')'
+    await cdp.wait(link + '?.connected', 'copy connection', 30000)
+    current.boxWorkspaces = await cdp.evaluate(
+      link + ".request('workspace.list',{}).then(rows=>rows.length)"
+    )
+    if (!current.boxWorkspaces) throw Error('Empty workspace list on the copy')
+    await sleep(1000)
+    for (const width of widths) {
+      await cdp.resize(width)
+      if (!(await cdp.evaluate(root))) throw Error('Wrong navigation root')
+      const row = one
+        ? await cdp.wait('(' + readRow.toString() + ')()', 'workspace row')
+        : undefined
+      await cdp.shot(stage + '-' + width, width)
+      current.shots.push({
+        width,
+        native: !one,
+        row: one ? tabEvidence(expected, row) : undefined
+      })
     }
-    if (offset) ({ run, proof } = checked(run, offset))
+    report.stages.push(current)
+    if (stage !== 'restored') offset = await switchLayout(cdp, one)
+    else await cdp.request('Emulation.clearDeviceMetricsOverride')
+  } finally {
+    cdp.close()
   }
+  if (offset)
+    return {
+      offset,
+      previous: {
+        pid: run.pid,
+        debug: run.debug,
+        marker: run.marker,
+        identity: run.identity,
+        commit: run.commit
+      },
+      prior: report
+    }
   safeLog()
   const passed = report.stages[1].shots.every(({ row }) => row.match)
   writeFileSync(join(out, 'report.json'), JSON.stringify({ ...report, passed }, null, 2), {
     flag: 'wx',
     mode: 0o600
   })
-  console.log(
-    'Returned to old layout. Expected tabs:',
-    expected.length,
-    'Matched all widths:',
-    passed
-  )
   if (!passed) throw Error('Tab mismatch. Stop and report. Preserve the private evidence.')
+  return { passed, expected: expected.length }
 }
 
-function upload() {
+function stageUpload(dest) {
   const run = load('run'),
     report = load('walk/report')
   if (
     run.pid ||
     run.tunnel ||
+    run.watcher ||
     lstatSync(join(profile, 'SingletonLock'), { throwIfNoEntry: false }) ||
     realpathSync(out) !== out ||
     run.marker !== report.marker ||
     run.commit !== report.commit
   )
     throw Error('Stop this proof before uploading its evidence')
-  login(run.identity)
-  console.log(
-    'Evidence owned by agents at',
-    transfer(
-      run.identity,
-      run.marker,
-      files.map((f) => join(out, f))
-    )
-  )
+  if (realpathSync(dest) !== dest || !dest.startsWith(join(tree, '.git/od-upload-')))
+    throw Error('Unexpected staging directory')
+  for (const file of files) {
+    const source = join(out, file)
+    if (!lstatSync(source).isFile() || lstatSync(source).nlink !== 1)
+      throw Error('Unexpected evidence file')
+    copyFileSync(source, join(dest, file), constants.COPYFILE_EXCL)
+  }
+  return { identity: run.identity, marker: run.marker }
 }
 
-if (process.argv[1] === import.meta.filename) {
+function command(...args) {
+  execFileSync('node', [join(import.meta.dirname, 'mac.mjs'), ...args], {
+    timeout: args[0] === 'restarted' ? 250000 : 305000,
+    stdio: ['ignore', 'inherit', 'inherit']
+  })
+}
+
+async function main(action) {
   if (process.platform !== 'darwin' || !process.versions.bun) throw Error('Run with Bun on a Mac')
   process.umask(0o077)
-  if (realpathSync(state) !== state) throw Error('Unexpected scratch directory')
-  if (process.argv[2] === 'walk') await walk()
-  else if (process.argv[2] === 'upload') upload()
-  else throw Error('Use walk or upload')
+  if (action === '--inside') {
+    const check = await libSystem()
+    check([process.pid])
+    if (realpathSync(state) !== state) throw Error('Unexpected scratch directory')
+    const input = payload()
+    if (input.identityOnly) {
+      process.stdout.write(JSON.stringify(load('run').identity))
+      return
+    }
+    const result = input.dest ? stageUpload(input.dest) : await stageWalk(input, check)
+    process.stdout.write(JSON.stringify(result))
+    return
+  }
+  const policy = wall()
+  const stage = (input) =>
+    inside(
+      policy,
+      process.execPath,
+      ['--no-env-file', import.meta.filename, '--inside'],
+      input,
+      180000
+    )
+  if (action === 'upload') {
+    const dest = mkdtempSync(join(tree, '.git/od-upload-'))
+    try {
+      const { identity, marker } = stage({ dest })
+      login(identity)
+      console.log(
+        'Evidence owned by agents at',
+        transfer(
+          identity,
+          marker,
+          files.map((name) => join(dest, name))
+        )
+      )
+    } finally {
+      rmSync(dest, { recursive: true })
+    }
+    return
+  }
+  if (action !== 'walk') throw Error('Use walk or upload')
+  try {
+    const identity = login(stage({ identityOnly: true }))
+    const catalog = JSON.parse(remote(identity, 'cat ' + base + '/catalog.json'))
+    command('check')
+    let result = {}
+    for (const name of stages) {
+      result = stage({ stage: name, catalog, ...result })
+      if (result.offset) command('restarted', String(result.previous.pid), String(result.offset))
+    }
+    if (!result.passed) throw Error('Incomplete proof walk')
+    console.log(
+      'Returned to old layout. Expected tabs',
+      result.expected,
+      'Matched all widths',
+      result.passed
+    )
+  } catch (e) {
+    command('stop')
+    throw e
+  }
 }
+
+if (process.argv[1] === import.meta.filename) await main(process.argv[2])

@@ -621,11 +621,13 @@ describe('Mac launch without a device', () => {
   it('checks the local runtime lists and refuses another debug endpoint', async () => {
     const dir = '/private/proof'
     const path = redirect(dir, '/Users/test/path')
+    let extra = false
     let target = 'ws://127.0.0.1:19777/devtools/page/1'
     let cwd = path
     vi.stubGlobal('fetch', async () =>
       Response.json([
-        { url: appOrigin + '/index.html?place=0', type: 'page', webSocketDebuggerUrl: target }
+        { url: appOrigin + '/index.html?place=0', type: 'page', webSocketDebuggerUrl: target },
+        ...(extra ? [{ url: 'about:blank', type: 'page' }] : [])
       ])
     )
     vi.stubGlobal(
@@ -652,6 +654,9 @@ describe('Mac launch without a device', () => {
     )
     try {
       await expect(windowLists(19777, dir)).resolves.toEqual({ workspaces: 1, projects: 1 })
+      extra = true
+      await expect(windowLists(19777, dir)).rejects.toThrow('Unexpected proof page')
+      extra = false
       cwd = '/Users/test/path'
       await expect(windowLists(19777, dir)).rejects.toThrow('checkout')
       target = 'ws://other.invalid/devtools/page/1'

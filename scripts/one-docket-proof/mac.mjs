@@ -3,12 +3,11 @@ import { execFileSync, spawn } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import { once } from 'node:events'
 import {
-  closeSync,
   lstatSync,
   mkdirSync,
-  openSync,
   readFileSync,
   readlinkSync,
+  unlinkSync,
   realpathSync,
   rmSync
 } from 'node:fs'
@@ -17,13 +16,17 @@ import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { macRun, read, root, save } from './data.mjs'
-import { scratchName, sourceOf, stateDir, verifyEntries } from './mac-copy.mjs'
+import { copyProfile, scratchName, sourceOf, stateDir, verifyEntries } from './mac-copy.mjs'
 import { windowLists } from './mac-paths.mjs'
 import { checkTunnel, profileStep } from './mac-profile.mjs'
 import { helperPath, revision } from './revision.mjs'
 
 import { ssh, sshArgs, login, remote, guardClean } from './mac-access.mjs'
 export { verifySsh } from './mac-access.mjs'
+
+import { originalRoots, sweep } from './mac-sweep.mjs'
+import { beforeBatch, checkSelf, checkWatcher, marked, processes } from './mac-check.mjs'
+import { wall, sandbox, wrap, inside, payload, canary, tree, electron } from './mac-wall.mjs'
 
 const socket = root + '/' + macRun + '/in.sock'
 const ps = '/bin/ps'
@@ -120,40 +123,40 @@ function owned(pid, mark) {
   return true
 }
 
-function detach(command, args, output) {
-  const fd = openSync(output, 'wx', 0o600)
-  try {
-    const child = spawn(command, args, { cwd: state, detached: true, stdio: ['ignore', fd, fd] })
-    if (!child.pid) throw Error('Could not start ' + command)
-    child.unref()
-    return child.pid
-  } finally {
-    closeSync(fd)
-  }
+function detach(command, args, env = process.env) {
+  const child = spawn(command, args, { cwd: tree, detached: true, stdio: 'ignore', env })
+  if (!child.pid) throw Error('Could not start ' + command)
+  child.unref()
+  return child.pid
 }
 const tunnelMark = (run) => '/tmp/od-' + run.marker
 const appMark = (run) => '--one-docket-proof-run=' + run.marker
 
-// The layout switch calls app.relaunch. Accept the replacement PID only
-// from this profile's lock and only with this run's argument still present.
-function followRelaunch(run) {
+// Only the controller can select a new Electron PID. Do not adopt a
+// replacement just because it acquired the original profile's lock.
+function checkLock(run) {
   const path = dir + '/SingletonLock'
   if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) return
   const pid = Number(readlinkSync(path).match(/-(\d+)$/)?.[1])
-  if (pid !== run.pid && owned(pid, appMark(run))) {
-    run.pid = pid
-    save(runFile, run)
-  }
+  if (pid !== run.pid) throw Error('Unexpected replacement Electron process')
 }
 
 async function stop(run) {
-  followRelaunch(run)
   for (const [key, mark] of [
     ['pid', appMark(run)],
-    ['tunnel', tunnelMark(run)]
+    ['tunnel', tunnelMark(run)],
+    ['watcher', '--od-watch=' + run.marker]
   ]) {
     const pid = run[key]
     if (!pid) continue
+    if (key === 'watcher') {
+      const end = Date.now() + 10000
+      while (marked(processes(), run.marker).length) {
+        deadline(end, 'Proof helper shutdown')
+        await sleep(200)
+      }
+      await sleep(1300)
+    }
     if (owned(pid, mark)) {
       process.kill(pid, 'SIGTERM')
       const end = Date.now() + 15000
@@ -167,9 +170,10 @@ async function stop(run) {
   }
 }
 
-async function check(run, launchEnd = Infinity) {
+async function check(run, info, launchEnd = Infinity) {
   const end = Math.min(launchEnd, Date.now() + 120000)
-  followRelaunch(run)
+  beforeBatch(run)
+  checkLock(run)
   if (
     !run.pid ||
     !run.tunnel ||
@@ -179,8 +183,6 @@ async function check(run, launchEnd = Infinity) {
     throw Error('Proof is offline')
   if (!startupLog(readFileSync(log, 'utf8'), run)) throw Error('Missing startup evidence')
   if (revision() !== run.commit) throw Error('Mac proof scripts changed')
-  login(run.identity)
-  const info = credentials(run.commit, run.identity)
   await checkTunnel(info)
   if (sourceOf(support).sourceId !== run.sourceId) throw Error('Installed identity changed')
   const pending = profileStep('check', dir, run, info)
@@ -193,6 +195,7 @@ async function check(run, launchEnd = Infinity) {
     ),
     run.debug
   )
+  beforeBatch(run)
   const lists = await windowLists(run.debug, dir)
   if (!startupLog(readFileSync(log, 'utf8'), run)) throw Error('Lost startup evidence')
   const db = new DatabaseSync(join(dir, 'docket.db'), { readOnly: true })
@@ -215,125 +218,7 @@ async function check(run, launchEnd = Infinity) {
     debug: run.debug,
     checkedAt: Date.now()
   })
-  console.log('Ready on 127.0.0.1:' + run.debug)
-}
-
-async function restarted(run, oldPid, offset) {
-  if (!Number.isSafeInteger(offset) || offset < 1 || oldPid !== run.pid)
-    throw Error('Invalid restart checkpoint')
-  const end = Date.now() + 120000
-  run.logFrom = offset
-  for (;;) {
-    deadline(end, 'Mac Restart')
-    const ready = startupLog(readFileSync(log, 'utf8'), run)
-    followRelaunch(run)
-    if (run.pid !== oldPid && ready && !owned(oldPid, appMark(run))) break
-    await sleep(250)
-  }
-  await sleep(2000)
-  await check(run)
-}
-
-async function start(tree, endpoint) {
-  const launchEnd = Date.now() + 720000
-  const identity = login()
-  if (endpoint !== socket) throw Error('Expected the copy box socket')
-  const app = realpathSync(tree)
-  const electron = app + '/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'
-  if (
-    app !== join(userInfo().homedir, 'od-proof-src') ||
-    app !== realpathSync(join(import.meta.dirname, '../..')) ||
-    !lstatSync(app + '/out/main/boot.js').isFile() ||
-    !lstatSync(electron).isFile()
-  )
-    throw Error('Use an unpackaged Mac build')
-  const plist = execFileSync('/usr/bin/plutil', ['-p', join(electron, '../../Info.plist')], {
-    encoding: 'utf8'
-  })
-  if (plist.includes('CFBundleURLTypes')) throw Error('Electron bundle registers URL handlers')
-  const commit = revision()
-  guardClean(userInfo().homedir, app, commit)
-  const info = credentials(commit, identity)
-  execFileSync(
-    process.execPath,
-    [
-      '--input-type=module',
-      '-e',
-      "import {copyProfile} from './mac-copy.mjs'; process.umask(0o077); copyProfile(process.argv[1])",
-      support
-    ],
-    { cwd: import.meta.dirname, timeout: 300000, stdio: ['ignore', 'ignore', 'inherit'] }
-  )
-  const run = readRun()
-  run.commit = commit
-  run.identity = identity
-  for (const folder of ['home', 'aliax', 'work']) mkdirSync(join(state, folder))
-  profileStep('scrub', dir, run, info)
-  profileStep('preflight', dir, run, info)
-  save(runFile, run)
-  try {
-    run.tunnel = detach(
-      ssh,
-      [
-        ...sshArgs(identity, true),
-        '-N',
-        '-M',
-        '-S',
-        tunnelMark(run),
-        '-o',
-        'ExitOnForwardFailure=yes',
-        '-L',
-        '127.0.0.1:18643:' + endpoint,
-        'box'
-      ],
-      state + '/ssh.log'
-    )
-    save(runFile, run)
-    const end = Date.now() + 30000
-    while (true) {
-      if (!owned(run.tunnel, tunnelMark(run))) throw Error('Tunnel exited')
-      try {
-        await checkTunnel(info)
-        break
-      } catch (e) {
-        if (Date.now() > end) throw e
-        await sleep(300)
-      }
-    }
-    deadline(end, 'Mac tunnel')
-    const fresh = credentials(commit, identity, true)
-    if (fresh.environmentId !== info.environmentId) throw Error('Copy changed')
-    profileStep('install', dir, run, fresh)
-    profileStep('check', dir, run, credentials(commit, identity))
-    await checkTunnel(fresh)
-    if (sourceOf(support).sourceId !== run.sourceId) throw Error('Installed identity changed')
-    const probe = createServer()
-    probe.listen(0, '127.0.0.1')
-    await once(probe, 'listening')
-    run.debug = probe.address().port
-    probe.close()
-    await once(probe, 'close')
-    const env = Object.entries(macEnv(dir, run.debug)).map(([k, v]) => k + '=' + v)
-    const entries = verifyEntries(dir)
-    save(state + '/preflight.json', { commit, disk: run.disk, entries })
-    run.pid = detach(
-      '/usr/bin/env',
-      ['-i', ...env, electron, app, '--tempcode-bundle-code', appMark(run)],
-      log
-    )
-    save(runFile, run)
-    const until = Date.now() + 120000
-    while (!startupLog(readFileSync(log, 'utf8'), run)) {
-      if (Date.now() > until || !owned(run.pid, appMark(run))) throw Error('Mac proof did not boot')
-      await sleep(300)
-    }
-    await sleep(2000)
-    deadline(until, 'Mac startup')
-    await check(run, launchEnd)
-  } catch (e) {
-    await stop(run)
-    throw e
-  }
+  return run.debug
 }
 
 function cleanBuild(run, keep) {
@@ -347,27 +232,96 @@ function cleanBuild(run, keep) {
   rmSync('od-proof-src', { recursive: true })
 }
 
-async function main([action, tree, endpoint]) {
-  if (process.platform !== 'darwin') throw Error('Mac only')
-  process.umask(0o077)
+// The controller only receives launch metadata. The source paths, environment
+// IDs and private profile stay in the sandbox. Credential input goes by pipe.
+function metadata({ marker, commit, identity, pid, tunnel, debug, watcher }) {
+  return { marker, commit, identity, pid, tunnel, debug, watcher }
+}
+
+async function prepare({ commit, identity, info }) {
   if (realpathSync(support) !== support) throw Error('Unexpected Application Support path')
-  if (action === 'start') return start(tree, endpoint)
-  if (!['check', 'restarted', 'stop', 'clean'].includes(action))
-    throw Error('Use start TREE SOCKET, check, stop or clean')
-  if (
-    action === 'clean' &&
-    (process.argv.length > 4 || (tree !== undefined && tree !== '--keep-source'))
-  )
-    throw Error('Use clean [--keep-source]')
-  const keep = tree === '--keep-source'
-  if (!lstatSync(dir, { throwIfNoEntry: false }) && ['stop', 'clean'].includes(action)) {
-    if (action === 'clean') cleanBuild(undefined, keep)
+  const started = Date.now()
+  copyProfile(support)
+  const run = readRun()
+  run.started = started
+  const db = new DatabaseSync(join(dir, 'docket.db'), { readOnly: true })
+  try {
+    run.roots = originalRoots(db)
+  } finally {
+    db.close()
+  }
+  run.commit = commit
+  run.identity = identity
+  for (const folder of ['home', 'aliax', 'work']) mkdirSync(join(state, folder))
+  profileStep('scrub', dir, run, info)
+  profileStep('preflight', dir, run, info)
+  save(runFile, run)
+  return metadata(run)
+}
+
+async function connect(run, { tunnel, info }) {
+  run.tunnel = tunnel
+  save(runFile, run)
+  const end = Date.now() + 30000
+  for (;;) {
+    if (!owned(run.tunnel, tunnelMark(run))) throw Error('Tunnel exited')
+    try {
+      await checkTunnel(info)
+      break
+    } catch (e) {
+      if (Date.now() > end) throw e
+      await sleep(300)
+    }
+  }
+  deadline(end, 'Mac tunnel')
+}
+
+async function install(run, { fresh, info }) {
+  if (fresh.environmentId !== info.environmentId) throw Error('Copy changed')
+  profileStep('install', dir, run, fresh)
+  profileStep('check', dir, run, info)
+  await checkTunnel(fresh)
+  if (sourceOf(support).sourceId !== run.sourceId) throw Error('Installed identity changed')
+  const probe = createServer()
+  probe.listen(0, '127.0.0.1')
+  await once(probe, 'listening')
+  run.debug = probe.address().port
+  probe.close()
+  await once(probe, 'close')
+  const entries = verifyEntries(dir)
+  save(state + '/preflight.json', { commit: run.commit, disk: run.disk, entries })
+  save(runFile, run)
+  return metadata(run)
+}
+
+async function worker(action, input) {
+  checkSelf()
+  if (action === 'prepare') return prepare(input)
+  if (realpathSync(support) !== support) throw Error('Unexpected Application Support path')
+  if (!lstatSync(dir, { throwIfNoEntry: false }) && ['stop', 'clean'].includes(action)) return null
+  const run = readRun()
+  if (action === 'watch') {
+    run.watcher = input.pid
+    save(runFile, run)
+    const until = Date.now() + 10000
+    while (!lstatSync(join(state, 'watch.json'), { throwIfNoEntry: false })) {
+      deadline(until, 'Proof watcher')
+      await sleep(100)
+    }
+    checkWatcher(run)
     return
   }
-  const run = readRun()
-  if (action === 'check') return check(run)
-  if (action === 'restarted') return restarted(run, Number(tree), Number(endpoint))
+  if (action === 'restart') return restartRequest(run, input)
+  if (action === 'boot') return boot(run, input)
+  if (action === 'metadata') return metadata(run)
+  if (action === 'connect') return connect(run, input)
+  if (action === 'install') return install(run, input)
+  if (action === 'check') return check(run, input.info, input.end)
+  if (!['stop', 'clean'].includes(action)) throw Error('Unknown sandbox operation')
   await stop(run)
+  sweep(run)
+  if (lstatSync(join(state, 'violation.json'), { throwIfNoEntry: false }))
+    throw Error('Safety stop. Keep the private refusal evidence and report to the master.')
   if (action === 'clean') {
     if (lstatSync(dir + '/SingletonLock', { throwIfNoEntry: false }))
       throw Error('Scratch profile still locked')
@@ -375,7 +329,180 @@ async function main([action, tree, endpoint]) {
       throw Error('Unexpected profile')
     process.chdir(support)
     rmSync(scratchName, { recursive: true })
-    cleanBuild(run, keep)
+  }
+  return metadata(run)
+}
+
+function controller(policy) {
+  return (action, input = {}, timeout) =>
+    inside(policy, process.execPath, [import.meta.filename, '--inside', action], input, timeout)
+}
+
+function prepareStart(policy, call, app, endpoint) {
+  if (
+    endpoint !== socket ||
+    app !== tree ||
+    !lstatSync(join(tree, 'out/main/boot.js')).isFile() ||
+    !lstatSync(electron).isFile()
+  )
+    throw Error('Use the unpackaged proof tree and copy socket')
+  const plist = execFileSync('/usr/bin/plutil', ['-p', join(electron, '../../Info.plist')], {
+    encoding: 'utf8'
+  })
+  if (plist.includes('CFBundleURLTypes')) throw Error('Electron bundle registers URL handlers')
+  const commit = revision()
+  guardClean(userInfo().homedir, app, commit)
+  const identity = login()
+  const info = credentials(commit, identity)
+  const run = call('prepare', { commit, identity, info }, 300000)
+  canary(policy, run.marker)
+  const tunnel = detach(ssh, [
+    ...sshArgs(identity, true),
+    '-N',
+    '-M',
+    '-S',
+    tunnelMark(run),
+    '-o',
+    'ExitOnForwardFailure=yes',
+    '-L',
+    '127.0.0.1:18643:' + endpoint,
+    'box'
+  ])
+  try {
+    call('connect', { tunnel, info }, 36000)
+    const fresh = credentials(commit, identity, true)
+    if (fresh.environmentId !== info.environmentId) throw Error('Copy changed')
+    return call('install', { fresh, info: credentials(commit, identity) })
+  } catch (error) {
+    if (owned(tunnel, tunnelMark(run))) process.kill(tunnel, 'SIGTERM')
+    throw error
+  }
+}
+
+export function restartRecord(run, oldPid, offset, request) {
+  if (
+    !Number.isSafeInteger(offset) ||
+    offset < 1 ||
+    oldPid !== run.pid ||
+    request.pid !== oldPid ||
+    request.marker !== run.marker
+  )
+    throw Error('Invalid app restart checkpoint')
+}
+
+async function restartRequest(run, { oldPid, offset, end }) {
+  const path = join(state, 'restart.json')
+  while (!lstatSync(path, { throwIfNoEntry: false }) || owned(oldPid, appMark(run))) {
+    checkWatcher(run)
+    deadline(end, 'App restart')
+    await sleep(150)
+  }
+  restartRecord(run, oldPid, offset, read(path))
+  checkWatcher(run)
+  unlinkSync(path)
+  run.logFrom = offset
+  delete run.pid
+  save(runFile, run)
+  return metadata(run)
+}
+
+async function boot(run, { pid, end }) {
+  run.pid = pid
+  save(runFile, run)
+  while (
+    !lstatSync(log, { throwIfNoEntry: false }) ||
+    !startupLog(readFileSync(log, 'utf8'), run)
+  ) {
+    checkWatcher(run)
+    deadline(end, 'Mac startup')
+    if (!owned(pid, appMark(run))) throw Error('Mac proof did not boot')
+    await sleep(250)
+  }
+  await sleep(2000)
+  deadline(end, 'Mac startup')
+  beforeBatch(run)
+}
+
+export function appArgs(policy, run) {
+  // The shell opens the log only after entering the wall. exec preserves
+  // the PID, and the same command handles the initial launch and both restarts.
+  return wrap(policy, '/bin/sh', [
+    '-ec',
+    'umask 077; cd "$1"; shift; exec "$@" >>app.log 2>&1',
+    'proof',
+    state,
+    electron,
+    '--no-sandbox',
+    join(import.meta.dirname, 'mac-electron.cjs'),
+    '--tempcode-bundle-code',
+    appMark(run)
+  ])
+}
+
+function launch(policy, call, run, end) {
+  deadline(end, 'Launch')
+  const pid = detach(sandbox, appArgs(policy, run), {
+    ...macEnv(dir, run.debug),
+    OD_APP_MARKER: run.marker
+  })
+  try {
+    call('boot', { pid, end }, Math.max(1, end - Date.now() + 3000))
+  } catch (error) {
+    if (owned(pid, appMark(run))) process.kill(pid, 'SIGKILL')
+    throw error
+  }
+}
+
+async function main([action, arg, endpoint]) {
+  if (process.platform !== 'darwin') throw Error('Mac only')
+  process.umask(0o077)
+  if (action === '--inside') {
+    const result = await worker(arg, payload())
+    process.stdout.write(JSON.stringify(result ?? null))
+    return
+  }
+  const policy = wall()
+  const call = controller(policy)
+  if (action === 'stop' || action === 'clean') {
+    if (
+      action === 'clean' &&
+      (process.argv.length > 4 || (arg !== undefined && arg !== '--keep-source'))
+    )
+      throw Error('Use clean [--keep-source]')
+    const result = call(action, {}, 300000)
+    if (action === 'clean') cleanBuild(result, arg === '--keep-source')
+    return
+  }
+  if (!['start', 'check', 'restarted'].includes(action))
+    throw Error('Use start TREE SOCKET, check, stop or clean')
+  const startEnd = Date.now() + 720000
+  let run
+  try {
+    if (action === 'start') {
+      run = prepareStart(policy, call, arg, endpoint)
+      const watcher = detach(
+        sandbox,
+        wrap(policy, '/usr/bin/env', [
+          'bun',
+          '--no-env-file',
+          join(import.meta.dirname, 'mac-watch.mjs'),
+          '--od-watch=' + run.marker
+        ])
+      )
+      call('watch', { pid: watcher }, 15000)
+      launch(policy, call, run, Date.now() + 120000)
+    } else if (action === 'restarted') {
+      const end = Date.now() + 120000
+      run = call('restart', { oldPid: Number(arg), offset: Number(endpoint), end })
+      launch(policy, call, run, end)
+    } else run = call('metadata')
+    login(run.identity)
+    const info = credentials(run.commit, run.identity)
+    const debug = call('check', { info, end: startEnd })
+    console.log('Ready on 127.0.0.1:' + debug)
+  } catch (error) {
+    if (action !== 'start' || run) call('stop', {}, 300000)
+    throw error
   }
 }
 
