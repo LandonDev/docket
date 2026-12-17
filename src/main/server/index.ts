@@ -4314,11 +4314,8 @@ export async function startServer(
         ownHost: () => !fenced() && selfKind() !== 'given',
         unbound: key => !deviceBindings.byKey(key) && remoteAuth.getKey(key)?.revokedAt === null,
         managedSector: key => deviceBindings.byKey(key)?.managed?.sector,
-        removed: (id, key) => {
-          const binding = deviceBindings.get(id)
-          if (binding) return binding.state === 'retired'
-          return !!key && !peerCalls.online(id) && remoteAuth.getKey(key)?.revokedAt !== null
-        },
+        binding: id => deviceBindings.get(id),
+        lostGiver: (id, key) => !peerCalls.online(id) && remoteAuth.getKey(key)?.revokedAt !== null,
         holds: async (id, sector) => {
           const kind = kindHere(id)?.kind
           if (kind !== 'giver' && kind !== 'own') return
@@ -5447,7 +5444,7 @@ export async function startServer(
         }
         // Work: the switch, the bridge's tool methods and every pillar's own methods, through the one mount.
         if (isWorkMethod(req.method)) {
-          const worked = await (work ?? (await workUp)).handle(req, principal, { signal: workSocket.signal, send: sendFrame, peer: peerCalls.environmentOf(connection) ?? undefined })
+          const worked = await (work ?? (await workUp)).handle(req, principal, { signal: workSocket.signal, send: sendFrame, peer: peerCalls.environmentOf(connection) ?? (peerEndpointSocket ? null : undefined) })
           if (worked.handled) return sendFrame({ id: req.id, ok: true, result: worked.result })
         }
         const planned = handleProjectPlan(req, projectPlans)

@@ -62,7 +62,9 @@ off; nothing new of Work is made. A code create gets `null` from
 - **Who may claim.** The box accepts `work.home.claim` and `work.home.release`
   from its own window or the registered peer socket of the giver or an
   `own` computer. The box checks the key and binding on each call. The
-  socket names the home for a claim. Neither method takes a relayed lane.
+  socket names the home for a claim. A peer can release only its own claim.
+  His direct owner window may also release another computer's claim after
+  the box checks the home. Neither method takes a relayed lane.
   A window on his own computer can make a job there, directly or over a
   lane the box vouches for as the giver's or an `own` computer's. That
   computer claims the job on its own link. His phone can make a built-in

@@ -292,7 +292,7 @@ export interface Work extends WorkAdmission {
   settings: WorkSettingsStore
   /** One Work request: a method that is not Work's comes back unhandled; an unbuilt one throws `NotBuilt`. `socket.signal` aborts when the caller's socket goes; a module's handler and a bridge's tool call both hear it. */
   /** `socket.send`: the asking socket's own pushes, for what one window's request makes for it alone (`Caller.reply`). */
-  handle(req: ClientRequest, principal: SocketPrincipal, socket?: { peer?: string; signal?: AbortSignal; send?(p: WorkPush): void }): Promise<Handled>
+  handle(req: ClientRequest, principal: SocketPrincipal, socket?: { peer?: string | null; signal?: AbortSignal; send?(p: WorkPush): void }): Promise<Handled>
   /** One socket's pushes: every Work push, less the ones that name a capability its principal lacks. */
   pushes: { onPush(send: (p: WorkPush) => void, principal?: SocketPrincipal): () => void }
   tools: WorkToolMount

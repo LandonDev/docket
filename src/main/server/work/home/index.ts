@@ -1,4 +1,5 @@
 import type { HostKind } from '@shared/computerKind'
+import type { DeviceBinding } from '@shared/contract-devices'
 import type { Principal } from '@shared/capabilities'
 import type { Claim, Home, HomeList, HomeTarget, Job } from '@shared/contract-work-home'
 import { builtInSector } from '@shared/work/ids'
@@ -15,7 +16,8 @@ type BoxLink = Pick<PeerLink, 'connected' | 'request'> & { id?: string; env: { n
 
 export interface HomeRoute {
   box: boolean
-  removed?(id: string, key: string | null): boolean
+  binding?(id: string): Pick<DeviceBinding, 'state' | 'computerKind'> | null
+  lostGiver?(id: string, key: string): boolean
   holds?(id: string, sector: string): Promise<unknown>
   ownHost?(): boolean
   unbound?(key: string): boolean
@@ -25,6 +27,9 @@ export interface HomeRoute {
   kind?(key: string, peer?: string): HostKind | null
   name?(id: string): string | null
 }
+
+const LIST_PROBE_MS = 3000
+type Probe = { home: string; until: number; answer: Promise<Home['status']> }
 
 const denied = 'refused: only your own computers can claim a job.'
 const offline = (box = 'the box') => new Error(`refused: job homes live on ${box}. It is offline.`)
@@ -36,6 +41,7 @@ type HomeDeps = Pick<WorkDeps, 'db' | 'environmentId' | 'homeRoute'> & {
 export class WorkHomes {
   private readonly map?: HomeStore
   private readonly creating = new Set<string>()
+  private readonly probes = new Map<string, Probe>()
 
   constructor(private readonly deps: HomeDeps, private readonly here: () => string) {
     if (deps.homeRoute?.box) this.map = new HomeStore(deps.db, deps.environmentId, here(), deps.registry.listWorkspaces(), deps.homeRoute.name)
@@ -68,12 +74,31 @@ export class WorkHomes {
     return this.holds(sector)
   }
 
-  private async status(row: Home, key: string | null): Promise<Home['status']> {
+  private async status(row: Home, key: string | null, useCache = false): Promise<Home['status']> {
     if (row.home === this.deps.environmentId) return this.holds(row.sector) ? undefined : 'missing'
     const route = this.deps.homeRoute
-    if (route?.removed?.(row.home, key)) return 'removed'
+    const binding = route?.binding?.(row.home)
+    const removed = binding
+      ? binding.state === 'retired' || binding.computerKind !== 'own'
+      : key && route?.lostGiver?.(row.home, key)
+    if (removed || !useCache) {
+      this.probes.delete(row.sector)
+      return removed ? 'removed' : this.probe(row)
+    }
+
+    // Lists share a pending call. Start the three seconds when the home answers.
+    const cached = this.probes.get(row.sector)
+    if (cached?.home === row.home && cached.until > Date.now()) return cached.answer
+    const probe = { home: row.home, until: Infinity, answer: this.probe(row) }
+    this.probes.set(row.sector, probe)
+    const answer = await probe.answer
+    probe.until = Date.now() + LIST_PROBE_MS
+    return answer
+  }
+
+  private async probe(row: Home): Promise<Home['status']> {
     try {
-      const held = await route?.holds?.(row.home, row.sector)
+      const held = await this.deps.homeRoute?.holds?.(row.home, row.sector)
       if (held === true) return
       if (held === false) return 'missing'
     } catch { /* A lost answer proves nothing about the row. */ }
@@ -101,7 +126,7 @@ export class WorkHomes {
     const map = this.map
     const homes = map
       ? await Promise.all(map.list().filter(row => !sector || row.sector === sector).map(async row => {
-          const status = await this.status(row, map.stamp(row.sector)?.key ?? null)
+          const status = await this.status(row, map.stamp(row.sector)?.key ?? null, true)
           return status ? { ...row, status } : row
         }))
       : (await this.link().request<HomeList>('work.home.list', {})).homes
@@ -110,7 +135,7 @@ export class WorkHomes {
   }
 
   /** The box receives this over the main process's registered peer link. A window cannot choose a host. */
-  private claimant(by: Principal, peer?: string): string {
+  private claimant(by: Principal, peer?: string | null): string {
     if (!this.map) throw new Error(denied)
     let home = this.deps.environmentId
     if (by.kind === 'local') {
@@ -123,23 +148,34 @@ export class WorkHomes {
     return home
   }
 
-  receive(job: Job, by: Principal, peer?: string): Claim {
+  receive(job: Job, by: Principal, peer?: string | null): Claim {
     const home = this.claimant(by, peer)
-    return this.map!.claim({ ...job, home, name: this.name(home) }, by.kind === 'remote' ? by.keyId : undefined)
+    const answer = this.map!.claim({ ...job, home, name: this.name(home) }, by.kind === 'remote' ? by.keyId : undefined)
+    if (answer.ok) this.probes.delete(job.sector)
+    return answer
   }
 
-  async release(target: HomeTarget, by: Principal, peer?: string): Promise<{ released: true }> {
-    this.claimant(by, peer)
+  /** Only a direct owner window may release another computer's claim. A peer awaiting registration is null. */
+  private checkRelease(target: HomeTarget, by: Principal, peer?: string | null): void {
+    if (by.kind === 'remote' && peer === undefined && this.map && by.audience === 'client' &&
+        by.client !== 'phone' && !by.via && this.owns(by.keyId)) return
+    const caller = this.claimant(by, peer)
+    if (by.kind === 'remote' && target.home !== caller) throw new Error(denied)
+  }
+
+  async release(target: HomeTarget, by: Principal, peer?: string | null): Promise<{ released: true }> {
+    this.checkRelease(target, by, peer)
     const map = this.map!
     const row = map.list().find(r => r.sector === target.sector)
     const stamp = map.stamp(target.sector)
     const changed = 'The job’s home changed. Check again.'
     if (!row || !stamp || row.home !== target.home || !sameJob(row, target)) throw new Error(changed)
     const status = await this.status(row, stamp.key)
-    this.claimant(by, peer)
+    this.checkRelease(target, by, peer)
     if (status === 'offline') throw new Error(`Couldn’t check the job on ${row.name}. Try again when it’s online.`)
     if (!status) throw new Error(`The job still lives on ${row.name}.`)
     if (!map.release(row, stamp.id)) throw new Error(changed)
+    this.probes.delete(row.sector)
     return { released: true }
   }
 

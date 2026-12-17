@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LOCAL_PRINCIPAL, type Principal } from '@shared/capabilities'
 import { ClientRequestSchema } from '@shared/contract'
 import type { HostKind } from '@shared/computerKind'
@@ -170,13 +170,14 @@ it('requires the right home, owner and current claim for release', async () => {
   box.receive(first, LOCAL_PRINCIPAL)
   await expect(stale).rejects.toThrow('changed')
   expect((await box.list(remote)).homes[0].status).toBe('missing')
-  await expect(box.release(target, remote, 'mini')).resolves.toEqual({ released: true })
+  await expect(box.release(target, remote, 'mini')).rejects.toThrow('only your own')
+  await expect(box.release(target, remote)).resolves.toEqual({ released: true })
 })
 
 it('keeps an offline claim, reports a removed computer and lets the owner release it', async () => {
   let removed = false
   const host = mount('box', {
-    box: true, kind: () => 'own', removed: (id, key) => removed && id === 'mini' && key === 'key',
+    box: true, kind: () => 'own', lostGiver: (id, key) => removed && id === 'mini' && key === 'key',
     holds: async () => { throw new Error('no link') }
   })
   const target = { ...job, home: 'mini' }
@@ -207,4 +208,67 @@ it('checks the binding again after the home answers a list or release', async ()
   kind = 'own'
   await expect(host.release({ ...job, home: 'mini' }, remote, 'mini')).rejects.toThrow('only your own')
   expect((await host.list(LOCAL_PRINCIPAL)).homes).toHaveLength(1)
+})
+
+it('limits a peer to its own home and allows a direct owner window to release another home', async () => {
+  const host = mount('box', { box: true, kind: () => kind, holds: async () => false })
+  const target = { ...job, home: 'mini' }
+  host.receive(job, remote, 'mini')
+  await expect(host.release(target, remote, 'other')).rejects.toThrow('only your own')
+  await expect(host.release(target, remote, null)).rejects.toThrow('only your own')
+  for (const by of [{ ...remote, via: 'relay' }, { ...remote, audience: 'mcp' as const }, { ...remote, client: 'phone' as const }])
+    await expect(host.release(target, by)).rejects.toThrow('only your own')
+  await expect(host.release(target, remote, 'mini')).resolves.toEqual({ released: true })
+  host.receive(job, remote, 'mini')
+  kind = 'given'
+  await expect(host.release(target, remote)).rejects.toThrow('only your own')
+  kind = 'giver'
+  await expect(host.release(target, remote)).resolves.toEqual({ released: true })
+})
+
+it.each(['given', 'managed'] as const)('reports a former home now %s as removed and permits release', async computerKind => {
+  let changed = false
+  const host = mount('box', {
+    box: true, kind: () => 'own',
+    binding: () => ({ state: 'active', computerKind: changed ? computerKind : 'own' }),
+    holds: async () => true
+  })
+  host.receive(job, remote, 'mini')
+  expect((await host.list(LOCAL_PRINCIPAL)).homes[0].status).toBeUndefined()
+  changed = true
+  expect((await host.list(LOCAL_PRINCIPAL)).homes[0].status).toBe('removed')
+  await expect(host.release({ ...job, home: 'mini' }, LOCAL_PRINCIPAL)).resolves.toEqual({ released: true })
+})
+
+it('shares each pending probe and keeps its answer for three seconds per sector', async () => {
+  const holds = vi.fn(async () => true)
+  const host = mount('box', { box: true, kind: () => 'own', holds })
+  host.receive(job, remote, 'mini')
+  host.receive({ sector: 'ref' }, remote, 'mini')
+  vi.useFakeTimers()
+  try {
+    await Promise.all([host.list(remote), host.list(LOCAL_PRINCIPAL)])
+    expect(holds).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(2999)
+    await host.list(remote)
+    expect(holds).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(1)
+    await host.list(remote)
+    expect(holds).toHaveBeenCalledTimes(4)
+    host.receive(job, remote, 'mini')
+    await host.list(remote)
+    expect(holds).toHaveBeenCalledTimes(5)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('never uses a cached missing answer for release', async () => {
+  const holds = vi.fn(async () => true).mockResolvedValueOnce(false)
+  const host = mount('box', { box: true, kind: () => 'own', holds })
+  host.receive(job, remote, 'mini')
+  expect((await host.list(remote)).homes[0].status).toBe('missing')
+  await expect(host.release({ ...job, home: 'mini' }, LOCAL_PRINCIPAL)).rejects.toThrow('still lives')
+  expect(holds).toHaveBeenCalledTimes(2)
+  expect((await host.list(remote)).homes[0].status).toBeUndefined()
 })

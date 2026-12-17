@@ -796,6 +796,10 @@ At startup it fills missing entries from its own Work rows, even with Work off.
 A custom sector also needs its LifeOS owner tag. A stored binding tells the
 box who owns the row at boot. It grants no access to LifeOS.
 
+On a computer other than the box, that computer checks a direct window's
+own key to prove it belongs to him. The computer sends the claim over its
+own link to the box. The box checks the computer's binding.
+
 A window asks `work.home.list` for `{ homes, copies }`. On a desktop this asks
 the box, then checks that desktop's rows. Each second copy names the computer,
 workspace, sector and home. The scan skips code, rows without sectors and
@@ -806,11 +810,15 @@ computer cannot read the map.
 The box checks a remote home with a reverse `peer.call` on the registered
 link to that computer. Only the box can ask. The reply says whether the
 computer holds the sector's row or is making it. A home with no row has
-`status: 'missing'`. A retired computer or a lost giver with a revoked key
-has `'removed'`. A computer that cannot answer has `'offline'`. The box
-omits the field when the home holds the job.
+`status: 'missing'`. The box reports `'removed'` for a retired computer,
+one now given or managed, or a lost giver with a revoked key. A computer
+that cannot answer has `'offline'`. The box omits the field when the home
+holds the job. Lists share each home and sector's answer for three seconds.
+The box checks the binding on every read.
 
-On his press, `work.home.release` takes the sector, home and, for a custom
+A peer may release only its own claim. His window on the box or a direct
+owner window may release any claim that passes a fresh check.
+`work.home.release` takes the sector, home and, for a custom
 sector, owner tag. It returns `{ released: true }` only for a missing job
 or a removed home. The box checks again before it drops a claim. It keeps
 the claim if the home cannot answer, a retry renewed the claim during the
