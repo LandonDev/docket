@@ -48,15 +48,21 @@ export class WorkspaceLayoutBook {
   // Reading it cannot renew ownership, enable writes or start peer sync.
   readCached(box: string, generation: number) {
     if (this.access !== 'pending') throw new Error(LAYOUT_REFUSED)
-    let own: Confirmation | null
+    let own: (Confirmation & { seenAt?: number }) | null
     try {
       own = JSON.parse(this.store.getSetting(OWN) ?? 'null')
     } catch {
       throw new Error(LAYOUT_REFUSED)
     }
+    if (!own || own.box !== box || own.generation !== generation || !Number.isSafeInteger(own.at))
+      throw new Error(LAYOUT_REFUSED)
+    const previous = own.seenAt ?? own.at
     const now = this.now()
-    if (!own || own.box !== box || own.generation !== generation || !Number.isSafeInteger(own.at) ||
-        own.at > now || now - own.at > OWN_LIFETIME) throw new Error(LAYOUT_REFUSED)
+    if (!Number.isSafeInteger(previous) || previous < own.at || now < previous) throw new Error(LAYOUT_REFUSED)
+    // Persist even an expired attempt, so resetting the clock and restarting
+    // cannot bring back a cache whose 30 days have already elapsed.
+    if (now > previous) this.store.setSetting(OWN, JSON.stringify({ ...own, seenAt: now }))
+    if (now - own.at > OWN_LIFETIME) throw new Error(LAYOUT_REFUSED)
     return { workspaceLayout: this.saved(), follow: true }
   }
 

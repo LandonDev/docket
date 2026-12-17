@@ -83,12 +83,14 @@ The tab row and Pages still need to connect to the new store.
   clears its windows. On his own computers the Looks option applies.
   Off keeps edits here. Follow takes the box's record and accepts no edits.
 - A paired computer saves the time the box confirmed `own` in
-  `workspaceLayout.own`, with the box ID and pairing generation. On restart
-  the local window may read its saved copy for up to 30 days after that
-  confirmation, even if ownership changed while the computer was off.
-  It cannot write or sync until the box confirms ownership this launch.
-  A read never renews the time. Once confirmed, the computer can edit
-  offline for the rest of that run.
+  `workspaceLayout.own`, with the box ID and pairing generation.
+  **A computer demoted on the box while offline can still read its stored
+  copy for up to 30 days after the last ownership confirmation.** Only
+  the local window can read it. The host saves the latest time it sees
+  on a cached read, even after expiry, and refuses reads if the clock
+  goes back below that time. Reads never extend the 30 days. The host
+  erases the copy as soon as it learns of the demotion. Writing and
+  syncing require fresh confirmation on each launch.
 - In `src/renderer/src/oneDocket/features/layout/index.ts`, call
   `workspaceLayout.start()` once on mount and call its return value on
   unmount. Pass `workspaceLayout.subscribe` and `workspaceLayout.getSnapshot`
@@ -98,8 +100,10 @@ The tab row and Pages still need to connect to the new store.
   `star(key, page)`, `unstar(key, page)`, `hide(key)` and `show(key)`.
   The host saves changes. The window holds them in memory and exchanges
   them with its own host at each connection.
-- Call `moveKeys(identity.moves, identity.wireHost)` with the first complete
-  identity, even if the map is empty, and again whenever identity changes.
+- Call `moveKeys(identity.moves, identity.wireHost, identity.groups.keys())`
+  with the first complete identity and whenever it changes. The group keys
+  distinguish a visible standalone workspace from a missing copy. Keep the
+  last link and tab position while the copy is missing.
   Keep temporary `local` and `web` keys in the window until hello supplies a wire key.
   The record remembers the last link for each wire key with a group choice.
   After both identity and the record arrive, the store checks which copies

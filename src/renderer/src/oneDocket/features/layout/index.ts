@@ -3,7 +3,7 @@ import type { WorkspaceLayoutPush } from "@shared/contract-workspaceLayout";
 import type { EnvLink } from "../../../lib/connection/link";
 import { registry } from "../../../lib/connection/registry";
 import type { WorkspaceKey } from "../../identity";
-import { carryLinkedChoices, reconcileLinks, rememberLinks, resolveWindowKeys, snapshot, type KeyMoves } from "./snapshot";
+import { reconcileLinks, rememberLinks, resolveWindowKeys, snapshot, type KeyMoves } from "./snapshot";
 
 export type { LayoutSnapshot } from "./snapshot";
 type Answer = Omit<WorkspaceLayoutPush, "push">;
@@ -129,15 +129,17 @@ export function createWorkspaceLayoutStore() {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    moveKeys(current: KeyMoves, wireHost?: (host: string) => string) {
-      if (identityReady && current.size === moves.size && [...current].every(([from, to]) => moves.get(from) === to)) return;
-      // An empty first identity is meaningful: every saved link may have
-      // gone away while no window was open.
-      const carried = identityReady
-        ? carryLinkedChoices(record, moves, current, entries, stamp)
-        : reconcileLinks(record, current, stamp);
+    moveKeys(current: KeyMoves, wireHost?: (host: string) => string, visible: Iterable<WorkspaceKey> = []) {
+      // Identity omits standalone copies from its moves. Mark them here
+      // so a missing computer cannot look like an explicit unlink.
+      const known = new Map(current);
+      for (const key of [...visible, ...current.values()]) {
+        if (key.startsWith("code:") && key.includes(":", 5) && !known.has(key)) known.set(key, key);
+      }
+      if (identityReady && known.size === moves.size && [...known].every(([from, to]) => moves.get(from) === to)) return;
+      const carried = reconcileLinks(record, known, stamp, moves);
       identityReady = true;
-      moves = new Map(current);
+      moves = known;
       const next = rememberLinks(resolveWindowKeys(carried, moves, wireHost), moves, stamp);
       const changed = next !== record;
       update(next, follow, true);

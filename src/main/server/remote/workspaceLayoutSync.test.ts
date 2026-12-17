@@ -189,3 +189,30 @@ it('allows a local cached read for 30 days on the same pairing without extending
   offline.setAccess('pending')
   expect(read).toThrow(/forbidden/)
 })
+
+it('remembers the latest cached read across restarts, including a read after expiry', () => {
+  const day = 86_400_000
+  const at = 100 * day
+  const settings = new Map<string, string>()
+  const store = {
+    getSetting: (key: string) => settings.get(key) ?? null,
+    setSetting(key: string, value: string | null) {
+      if (value === null) settings.delete(key)
+      else settings.set(key, value)
+    }
+  }
+  const owner = new WorkspaceLayoutBook(store, () => false, () => at)
+  owner.setAccess('allowed', { box: 'box', generation: 1, at })
+  owner.write(null, star)
+  function restart(days: number) {
+    const offline = new WorkspaceLayoutBook(store, () => false, () => at + days * day)
+    offline.setAccess('pending')
+    return offline.readCached('box', 1).workspaceLayout
+  }
+  expect(restart(12)).toEqual(star)
+  expect(() => restart(11)).toThrow(/forbidden/)
+  expect(restart(12)).toEqual(star)
+  expect(restart(29)).toEqual(star)
+  expect(() => restart(31)).toThrow(/forbidden/)
+  expect(() => restart(30)).toThrow(/forbidden/)
+})

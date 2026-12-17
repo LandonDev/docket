@@ -216,7 +216,7 @@ it.each(["unlink", "relink"])("keeps edits made on the link through %s and a win
   const original = peer.read().workspaces?.[linked];
   const target = action === "unlink" ? wire : "code:wl_2";
   const moves = target === wire ? new Map() : new Map([[wire, target]]);
-  store.moveKeys(moves);
+  store.moveKeys(moves, undefined, [target]);
   await flush();
   expect(peer.read().workspaces?.[wire]).toEqual(original);
   expect(store.getSnapshot().order).toEqual([job, target, "chats"]);
@@ -224,7 +224,7 @@ it.each(["unlink", "relink"])("keeps edits made on the link through %s and a win
   expect(store.getSnapshot().hidden.has(target)).toBe(true);
   stop();
   const saved = createWorkspaceLayoutStore();
-  saved.moveKeys(moves);
+  saved.moveKeys(moves, undefined, [target]);
   const close = saved.start(peer.link);
   await flush();
   expect(saved.getSnapshot().order).toEqual([job, target, "chats"]);
@@ -259,7 +259,7 @@ it("retains linked edits when the only known copy unlinks before hello", () => {
   store.moveKeys(new Map([[solo, linked]]));
   store.star(linked, "files");
   store.setOrder([linked, job]);
-  store.moveKeys(new Map());
+  store.moveKeys(new Map(), undefined, [solo]);
   expect(store.getSnapshot().order).toEqual([solo, job]);
   store.moveKeys(new Map([[solo, wire]]));
   expect(store.getSnapshot().order).toEqual([wire, job]);
@@ -281,10 +281,10 @@ it.each(["identity first", "record first"])("recovers a link removed with no win
   expect(peer.read().links?.[wire]?.value).toBe(linked);
   expect(JSON.stringify(peer.read())).not.toContain("code:local:");
   const fresh = createWorkspaceLayoutStore();
-  if (sequence === "identity first") fresh.moveKeys(new Map());
+  if (sequence === "identity first") fresh.moveKeys(new Map(), undefined, [wire]);
   const close = fresh.start(peer.link);
   await flush();
-  if (sequence === "record first") fresh.moveKeys(new Map());
+  if (sequence === "record first") fresh.moveKeys(new Map(), undefined, [wire]);
   await flush();
   expect(fresh.getSnapshot().order).toEqual([job, wire, "chats"]);
   expect(fresh.getSnapshot().favorites(wire, ["changes"])).toEqual(["files"]);
@@ -328,7 +328,7 @@ it("shows a recovered cached link locally and publishes the current choices only
   };
   const peer = host(saved, true);
   const store = createWorkspaceLayoutStore();
-  store.moveKeys(new Map());
+  store.moveKeys(new Map(), undefined, [wire]);
   const stop = store.start(peer.link);
   await flush();
   expect(store.getSnapshot().order).toEqual([wire, job]);
@@ -341,4 +341,41 @@ it("shows a recovered cached link locally and publishes the current choices only
   expect(peer.read().workspaces?.[wire].hidden).toEqual({ at: at + 2, value: false });
   expect(store.getSnapshot().hidden.size).toBe(0);
   stop();
+});
+
+it("retains a missing copy's hint and order until the window sees it unlinked", async () => {
+  const at = Date.now();
+  const saved = {
+    order: { at, value: [job, linked] },
+    links: { [wire]: { at, value: linked } },
+    workspaces: { [linked]: { favorites: { files: { at, value: true } } } },
+  };
+  const peer = host(saved);
+  const store = createWorkspaceLayoutStore();
+  store.moveKeys(new Map(), undefined, [job]);
+  const stop = store.start(peer.link);
+  await flush();
+  expect(peer.request).toHaveBeenCalledTimes(1);
+  expect(store.getSnapshot().order).toEqual([job, linked]);
+  store.moveKeys(new Map([[solo, linked], [wire, linked]]), () => "pc");
+  store.moveKeys(new Map(), undefined, [job]);
+  store.hide(job);
+  await flush();
+  expect(peer.read().links).toEqual(saved.links);
+  expect(peer.read().order).toEqual(saved.order);
+  expect(peer.read().workspaces?.[wire]).toBeUndefined();
+  store.moveKeys(new Map(), undefined, [job, wire]);
+  await flush();
+  expect(peer.read().links?.[wire].value).toBeNull();
+  expect(peer.read().order?.value).toEqual([job, wire]);
+  expect(store.getSnapshot().favorites(wire)).toEqual(["files"]);
+  stop();
+});
+
+it("does not count a vanished window alias as a second missing copy", () => {
+  const store = createWorkspaceLayoutStore();
+  store.moveKeys(new Map([[solo, linked], [wire, linked]]), () => "pc");
+  store.setOrder([linked, job]);
+  store.moveKeys(new Map(), undefined, [wire]);
+  expect(store.getSnapshot().order).toEqual([wire, job]);
 });

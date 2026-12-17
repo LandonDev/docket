@@ -55,7 +55,7 @@ export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boole
 
 // A choice made on a group belongs to its departing copies too. Keep the
 // original clocks so a newer choice on a copy or its next group still wins.
-export function carryLinkedChoices(
+function carryLinkedChoices(
   record: WorkspaceLayout, before: KeyMoves, after: KeyMoves,
   entries: ReadonlyMap<WorkspaceKey, LayoutEntry>, stamp: (order: { at: number }) => number,
 ): WorkspaceLayout {
@@ -64,10 +64,16 @@ export function carryLinkedChoices(
   const rows: Record<string, LayoutEntry> = {};
   const known = new Set([...before].filter(([key]) => !isWindowKey(key)).map(([, link]) => link));
   for (const [wire, link] of before) {
-    if (!wire.startsWith("code:") || after.get(wire) === link) continue;
+    if (wire === link || !wire.startsWith("code:") || after.get(wire) === link) continue;
     // Before hello a local copy can be the only known member. Once its
     // wire key exists, skip the duplicate alias and ordinary host renames.
     if (isWindowKey(wire) && (known.has(link) || link.includes(":", 5))) continue;
+    // A missing copy may be offline. Leave its group in place until we
+    // see the copy under a different link or as a standalone workspace.
+    if (!after.has(wire)) {
+      live.add(link);
+      continue;
+    }
     const choices = entries.get(link);
     if (choices) rows[wire] = choices;
     const copies = departed.get(link) ?? [];
@@ -89,28 +95,29 @@ export function carryLinkedChoices(
 }
 
 // Record only the membership needed to recover a saved group choice.
-// A missing mapping retires the hint so later edits to the old group
-// cannot follow a copy that has already left.
+// A self mapping means we actually saw the standalone workspace.
 export function rememberLinks(record: WorkspaceLayout, moves: KeyMoves, stamp: (old?: { at: number }) => number) {
   const links: NonNullable<WorkspaceLayout["links"]> = {};
   const order = new Set(record.order?.value);
   for (const [wire, link] of moves) {
-    if (isWindowKey(wire) || !wire.startsWith("code:") || !link.startsWith("code:")) continue;
-    if (!order.has(link) && !record.workspaces?.[link]) continue;
+    if (wire === link || isWindowKey(wire) || !wire.startsWith("code:") || !link.startsWith("code:")) continue;
     const old = record.links?.[wire];
+    if (!old?.value && !order.has(link) && !record.workspaces?.[link]) continue;
     if (old?.value !== link) links[wire] = { value: link, at: stamp(old) };
   }
   for (const [wire, old] of Object.entries(record.links ?? {})) {
-    if (old.value && !links[wire] && moves.get(wire as WorkspaceKey) !== old.value)
+    if (old.value && moves.get(wire as WorkspaceKey) === wire)
       links[wire] = { value: null, at: stamp(old) };
   }
   return Object.keys(links).length ? mergeWorkspaceLayout(record, { links }) : record;
 }
 
-export function reconcileLinks(record: WorkspaceLayout, moves: KeyMoves, stamp: (old?: { at: number }) => number) {
-  const before = new Map<WorkspaceKey, WorkspaceKey>();
+export function reconcileLinks(
+  record: WorkspaceLayout, moves: KeyMoves, stamp: (old?: { at: number }) => number, previous?: KeyMoves,
+) {
+  const before = new Map(previous);
   for (const [wire, link] of Object.entries(record.links ?? {})) {
-    if (link.value) before.set(wire as WorkspaceKey, link.value as WorkspaceKey);
+    if (link.value && !before.has(wire as WorkspaceKey)) before.set(wire as WorkspaceKey, link.value as WorkspaceKey);
   }
   const prior = snapshot(record, before, false);
   const carried = carryLinkedChoices(record, before, moves, prior.entries, stamp);
