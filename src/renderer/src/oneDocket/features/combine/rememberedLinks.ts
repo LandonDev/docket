@@ -42,7 +42,7 @@ export function offlineLinks(job: JobGroup, input: GroupInput, reads: ReadonlyMa
   const wire = (id: string) => input.hostIds?.get(id) ?? id;
   const marks = new Set(job.copies.flatMap((copy) => copy.home ? [copy.home] : []));
   const candidates = job.copies.filter((copy) => !copy.home
-    && (!input.reachable.has(copy.environmentId) || !input.workOn.has(copy.environmentId))
+    && !input.reachable.has(copy.environmentId)
     && reads.get(wire(copy.environmentId))?.rows.some((row) => row.workWorkspaceId === copy.id));
   if (candidates.length) {
     const ids = candidates.map((copy) => copy.environmentId);
@@ -64,5 +64,5 @@ export function offlineLinks(job: JobGroup, input: GroupInput, reads: ReadonlyMa
   const links = reads.get(host)?.rows.filter((row) => row.workSector && job.key === `job:${row.workSector}`);
   if (!links?.length) return null;
   const id = [...(input.hostIds ?? [])].find(([, value]) => value === host)?.[0] ?? host;
-  return { id, rows: links };
+  return input.reachable.has(id) ? null : { id, rows: links };
 }

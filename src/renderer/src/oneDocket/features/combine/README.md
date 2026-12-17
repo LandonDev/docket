@@ -10,6 +10,10 @@ Both entry points use the same link. The hook reads each job home once on connec
 
 The layout keeps the last confirmed links for each home in memory and in local storage by wire ID. When the home is out of reach, those links keep repos in the project. Retry asks for the home again. Add and Remove wait for a fresh answer. An empty answer clears the saved links.
 
+While `model.state(job)` differs from `"ready"`, use the identity built from saved links for display only. Never offer to start a thread in the repo or perform any other action on the strength of saved membership alone.
+
+A reachable computer with Work off yields to the live home. Once the registry has loaded, the window forgets links for computers it no longer lists.
+
 For an isolated preview, run the following from the checkout root.
 
 ```sh

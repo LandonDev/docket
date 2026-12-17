@@ -515,3 +515,57 @@ it("does not let another home's cached copy restore a removed link", async () =>
   render(<Window data={{ ...data, reachable: new Set() }} />);
   expect(tabs()).toBe("code:wl_site,job:campus,job:studio");
 });
+
+it("lets the live home take over when the reachable box turns Work off", async () => {
+  const box = connect("box");
+  const local = connect("local");
+  const view = render(<Window />);
+  await reply(box, [grant]);
+  expect(tabs()).toBe("job:campus");
+  view.rerender(<Window data={{ ...input, workOn: new Set(["local"]) }} />);
+  expect(local.pendingMethods()).toEqual(["work.links.list"]);
+  await reply(local, []);
+  expect(tabs()).toBe("code:wl_site,job:campus");
+  expect(screen.queryByText("Campus is out of reach.")).toBeNull();
+  expect(button("Add code…")).toBeTruthy();
+  expect(box.requests).toEqual([]);
+});
+
+it("never shows kept membership for a reachable marked home with Work off", () => {
+  localStorage.setItem("docket.oneDocket.links.v1.box", JSON.stringify([grant]));
+  const workspaces = input.workspaces.filter((w) => w.environmentId === "local")
+    .map((w) => w.kind === "work" ? { ...w, home: "box" } : w);
+  render(<Window data={{ ...input, workspaces, workOn: new Set(["local"]) }} />);
+  expect(tabs()).toBe("code:wl_site,job:campus");
+});
+
+it("waits for the registry, then drops forgotten hosts but keeps registered offline and aliased homes", () => {
+  const prefix = "docket.oneDocket.links.v1.";
+  for (const host of ["box", "env_mac", "gone"]) {
+    localStorage.setItem(prefix + host, JSON.stringify([{ ...grant, workHost: host }]));
+  }
+  vi.useFakeTimers();
+  try {
+    const view = render(<Window data={{ ...boxDown, hostIds: undefined }} />);
+    act(() => vi.advanceTimersByTime(20_000));
+    expectOfflineProject();
+    act(() => { connect("local"); });
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(localStorage.getItem(prefix + "box")).toBeTruthy();
+    act(() => { registry.add({ id: "box", name: "Box", routes: [], credentialRef: null }, { paused: true }); });
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(localStorage.getItem(prefix + "env_mac")).toBeTruthy();
+    view.rerender(<Window data={boxDown} />);
+    expect(localStorage.getItem(prefix + "gone")).toBeNull();
+    expect(localStorage.getItem(prefix + "env_mac")).toBeTruthy();
+    expect(localStorage.getItem(prefix + "box")).toBeTruthy();
+    expectOfflineProject();
+
+    act(() => registry.remove("box"));
+    expect(localStorage.getItem(prefix + "box")).toBeNull();
+    expect(tabs()).toBe("code:wl_site,job:campus");
+    expect(localStorage.getItem(prefix + "env_mac")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});

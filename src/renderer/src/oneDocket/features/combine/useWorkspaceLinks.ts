@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { WorkspaceLink } from "@shared/contract-work-links";
 import { isConnectionFailure, registry, useEnvironments } from "../../../lib/connection";
 import { useLinksMay } from "../../../lib/linkMay";
@@ -44,6 +44,29 @@ export function useWorkspaceLinks(input: GroupInput): WorkspaceLinks {
   const environments = useEnvironments();
   const homes = useRef(new Map<string, Home>());
   const [reads, setReads] = useState(savedReads);
+  const registering = environments.length > 0;
+  const [loaded, setLoaded] = useState(false);
+  // As in workSwitch, give saved and relayed computers time to register.
+  useEffect(() => {
+    if (!registering || loaded) return;
+    const timer = setTimeout(() => setLoaded(true), 15_000);
+    return () => clearTimeout(timer);
+  }, [registering, loaded]);
+  useEffect(() => {
+    if (!loaded) return;
+    const hosts = new Set(environments.map(({ id }) => input.hostIds?.get(id) ?? id));
+    // Before hello, either alias could still resolve to a saved wire ID.
+    if (hosts.has("local") || hosts.has("web")) return;
+    const removed = [...reads.keys()].filter((host) => !hosts.has(host));
+    if (!removed.length) return;
+    for (const host of removed) saveLinks(host, []);
+    setReads((previous) => {
+      const next = new Map(previous);
+      for (const host of removed) next.delete(host);
+      return next;
+    });
+  }, [loaded, environments, input.hostIds, reads]);
+
   const jobs = [...workspaceGroups({ ...input, workspaces: input.workspaces.filter((w) => w.kind === "work") }).groups.values()]
     .filter((group) => group.kind === "job");
   const wire = (id: string) => input.hostIds?.get(id) ?? id;
