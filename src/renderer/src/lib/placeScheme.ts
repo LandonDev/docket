@@ -1,3 +1,4 @@
+import { onWorkspacePolicy, workspacePolicy } from "./workspacePolicy";
 import { projectStore } from "../stores/project";
 import {
   isLightScheme,
@@ -29,7 +30,7 @@ export function placeKind(projectCwd: string, catalog: Pick<WorkspaceCatalog, "l
   if (projectCwd === WORK_CHATS) return "work";
   if (projectCwd === "~") return "code";
   const workspace = workspaceByPath(catalog.workspaces, projectCwd);
-  if (workspace) return workspace.kind === "work" ? "work" : "code";
+  if (workspace) return workspace.kind === "work" || workspacePolicy()?.job(workspace) ? "work" : "code";
   // A folder no row names is taken for a code folder once the catalog has loaded. (It is loaded
   // from its first host's answer: a Work workspace on a host that has not answered and left no row
   // in the launch mirror is judged code until its row arrives.)
@@ -239,10 +240,12 @@ export function watchPlace(): () => void {
   };
   const offProject = projectStore.subscribe(follow);
   const offCatalog = workspaceStore.subscribe(follow);
+  const offPolicy = onWorkspacePolicy(follow);
   follow();
   return () => {
     offProject();
     offCatalog();
+    offPolicy();
   };
 }
 

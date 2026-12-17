@@ -5,6 +5,17 @@ import { threadsCovered, useShell } from "../../../stores/shell";
 import { frameCovered, onCoverChange } from "../../../lib/paneCover";
 import type { OpenWorkView } from "../../../lib/workSwitch";
 import type { WorkspaceTab } from "../../../lib/layout";
+import type { JobKey } from "../../identity";
+
+const storageKey = (job: JobKey) => "docket.beside." + job;
+export function prefersBeside(job: JobKey) {
+  try { return localStorage.getItem(storageKey(job)) !== "page"; }
+  catch { return true; }
+}
+export function rememberBeside(job: JobKey, enabled: boolean) {
+  try { localStorage.setItem(storageKey(job), enabled ? "split" : "page"); }
+  catch { /* The current split still works without persistence. */ }
+}
 
 type Split = { page: OpenWorkView; tab: string; thread: string };
 let split: Split | null = null;

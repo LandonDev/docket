@@ -490,3 +490,21 @@ describe("council round 2: the press and the receipt agree with the head", () =>
     expect(summaryHead([], [echo])).not.toMatch(/call/);
   });
 });
+
+it("keeps the press on a project request and explains why it waits", async () => {
+  const { registerWorkspacePolicy } = await import("../../lib/workspacePolicy");
+  const { sessionStore } = await import("../../lib/tcserver/store");
+  const meta = vi.spyOn(sessionStore, "metaOf").mockReturnValue({ id: "t1", title: "Roster" } as never);
+  const stop = registerWorkspacePolicy({ needsPress: () => true } as never);
+  try {
+    const el = await drawn();
+    expect(el.textContent).toContain("Sends in this thread always wait for you.");
+    expect(el.querySelector("[data-outbox-auto-offer]")).toBeNull();
+    expect(sendButton().textContent).toBe("Send 2 of 3");
+    expect(world.calls.some(c => c.method === "work.outbox.request.decide")).toBe(false);
+  } finally {
+    cleanup();
+    stop();
+    meta.mockRestore();
+  }
+});

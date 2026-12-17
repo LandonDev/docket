@@ -275,7 +275,7 @@ it("keeps the native draft, Agenda position and Files tabs on return", async () 
   agenda.resetAgendaPlace();
 });
 
-it("shares only the matching single pane and parks it when the page changes", () => {
+it("keeps the matching pane beside each page on wide screens until explicitly parked", () => {
   const session = newSession("box", "codex", job.path, undefined, undefined, { workspaceId: job.id });
   sessionStore.mutate([session]);
   const tab = newTab(session.id);
@@ -293,11 +293,16 @@ it("shares only the matching single pane and parks it when the page changes", ()
     vi.spyOn(focusSignal, "left").mockImplementation(() => {});
     const { result } = renderHook(useSplit);
     render(<Pages ports={api} />);
-    fireEvent.click(button("Show thread beside page"));
     expect(besideTab(result.current, page, tab)).toBe(true);
     expect(besideTab(result.current, page, newTab(session.id))).toBe(false);
     act(() => openWorkView({ workspaceId: job.id, view: "mail" }));
+    expect(result.current?.page.view).toBe("mail");
+    fireEvent.click(button("Show thread beside page"));
     expect(result.current).toBeNull();
+    act(() => openWorkView(page));
+    expect(result.current).toBeNull();
+    fireEvent.click(button("Show thread beside page"));
+    expect(besideTab(result.current, page, tab)).toBe(true);
     expect(button("Return to thread").closest(".one-wide")).toBeNull();
     const label = button("Return to thread").querySelector("span")!;
     expect(label.textContent).toBe("Thread");
@@ -376,6 +381,8 @@ it("mixes job pages and repo changes and only writes stars under the project", a
   await waitFor(() => expect(api.workspaceLinks?.remove).toHaveBeenCalledOnce());
   fireEvent.change(screen.getByLabelText("Find a page"), { target: { value: "Changes" } });
   expect(screen.getAllByLabelText("Open Changes in Code")).toHaveLength(1);
+  expect(screen.queryByText("Add code…")).toBeNull();
+  expect(screen.getAllByLabelText("Remove Code")).toHaveLength(1);
   fireEvent.click(button("Open Changes in Code"));
   expect(await screen.findByRole("dialog", { name: "Changes in Code" })).toBeTruthy();
 });
@@ -530,4 +537,39 @@ it("keeps the repo thread behind a page when the native job selects a different 
   expect(workspaceTabsStore.getState().activeTabId).toBe(tabs[0].id);
   fireEvent.click(button("Return to thread"));
   expect(api.openThread).toHaveBeenCalledWith({ host: "box", sessionId: code.id });
+});
+
+it("shows out of reach and retries Files and Code on the project without a computer picker", async () => {
+  const api = ports();
+  const retry = vi.fn();
+  api.workspaceLinks = { identity: api.identity, links: [], state: () => "offline", retry, add: vi.fn(), remove: vi.fn() };
+  render(<Pages ports={api} />);
+  await show();
+  expect(screen.getByText("Files are out of reach.")).toBeTruthy();
+  expect(screen.getByText("Code is out of reach.")).toBeTruthy();
+  expect(screen.queryByLabelText("Open Files")).toBeNull();
+  for (const retryButton of screen.getAllByRole("button", { name: "Retry" })) fireEvent.click(retryButton);
+  expect(retry).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("Box")).toBeNull();
+});
+
+it("opens project settings from Pages and reports another copy without a pretend Fold command", async () => {
+  const api = ports();
+  const status = { ...online, lastHello: { ...online.lastHello, build: { headless: true } } };
+  vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", status as typeof online]]));
+  const request = vi.fn(async () => ({
+    homes: [{ home: "box", sector: "purdue", name: "Office" }],
+    copies: [{ home: "box", sector: "purdue", workspaceId: "two", computer: "other" }],
+  }));
+  vi.spyOn(registry, "link").mockReturnValue({ connected: true, request } as never);
+  api.workspaceLinks = { identity: api.identity, links: [], state: () => "readonly", retry: vi.fn(), add: vi.fn(), remove: vi.fn() };
+  render(<Pages ports={api} />);
+  await show();
+  fireEvent.click(button("Project settings"));
+  const settings = await screen.findByRole("dialog", { name: "Project settings" });
+  expect(settings.textContent).toContain("Operations");
+  expect(settings.textContent).toContain("Sector purdue");
+  expect(settings.textContent).toContain("Lives on Office");
+  expect(settings.textContent).toContain("A second copy");
+  expect(settings.textContent).not.toMatch(/Fold|Release|Remove stand-in/);
 });

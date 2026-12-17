@@ -184,3 +184,19 @@ describe("ThreadHeader", () => {
     expect(screen.queryByTestId("crumb")).toBeNull();
   });
 });
+
+it("uses the job crumb for a linked code thread and keeps its terminal", async () => {
+  const { registerWorkspacePolicy } = await import("../lib/workspacePolicy");
+  const stop = registerWorkspacePolicy({ heading: () => job } as never);
+  const job = { id: "job", environmentId: "box" };
+  try {
+    scope.work = false;
+    const view = mount();
+    expect(screen.getByTestId("strip").dataset.chips).toBe("0");
+    expect(screen.getByTestId("strip").dataset.heading).toBe("t1");
+    expect(screen.getByTestId("crumb").dataset.project).toBe("");
+    expect(screen.getByTestId("thread-menu").dataset.terminal).toBe("true");
+    expect(screen.queryByTestId("plan-chip")).toBeNull();
+    view.unmount();
+  } finally { stop(); }
+});

@@ -13,3 +13,9 @@ Overview and Activity match held Outbox rows by project and session. A result ke
 The Code section follows the job pages. Each repo has one row for Changes, its star and, with write access, Remove. The layout store merges old stars with the host’s record on its first answer. Pin controls stay disabled until the host confirms write access.
 
 Overview and Activity use `threadWorkspace` to assign a thread to one tab. For a send without a job, both follow the session ID across computers only when the ID has one owner. Search publishes the current checkout through `SearchFrame.location`. The shared search view uses that location to search Work and code together and leaves out the computer controls. Classic search has no frame.
+
+Project pages open beside the current thread when there is room. Each window remembers that choice by job key. Resizing keeps the choice. On smaller screens, Return to thread closes the page.
+
+A project thread works in a private checkout. Changes checks the thread’s project and computer against the repo, reads its git index on that connection and opens the diff there. The shared Changes panel still serves the ordinary checkout. When a new split would crowd the thread, or the project has Beside thread turned off, the diff opens as a read-only preview with Return to thread.
+
+Project settings and first-send placement are described in [Project view](../project/README.md). The directory and settings use the same CodeSection for linking and removing repos.

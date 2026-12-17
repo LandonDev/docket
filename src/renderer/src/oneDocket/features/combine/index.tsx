@@ -1,22 +1,26 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Bones } from "../../../components/bones";
 import { ConfirmDialog } from "../../../chrome/ConfirmDialog";
 import { Folder, Plus } from "../../../chrome/icons";
 import { RowsMenu, type MenuRow, type RowsMenuProps } from "../../../chrome/menuRows";
 import { TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
-import type { CodeKey, JobKey } from "../../identity";
+import type { CodeGroup, CodeKey, JobKey } from "../../identity";
 import { AddDialog, LinkStatus, readOnlyDescription, type OnRepoAdded } from "./AddDialog";
 import type { WorkspaceLinks } from "./useWorkspaceLinks";
 
 export type { OnRepoAdded } from "./AddDialog";
 export { useWorkspaceLinks, type WorkspaceLinks } from "./useWorkspaceLinks";
 
-function RepoRow({ label, onRemove }: { label: string; onRemove?: () => void }) {
+function RepoRow({ label, onRemove, grouped }: { label: string; onRemove?: () => void; grouped?: boolean }) {
   return (
     <div className="flex min-h-7 items-center gap-2 ps-1 text-[13px]">
-      <Folder className="size-3.5 shrink-0 text-muted-foreground" />
-      <TruncateTip text={label}><span className="min-w-0 flex-1 truncate">{label}</span></TruncateTip>
+      {grouped ? (
+        <TruncateTip text={label}><h4 className="min-w-0 flex-1 truncate text-[13px] font-medium">{label}</h4></TruncateTip>
+      ) : <>
+        <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+        <TruncateTip text={label}><span className="min-w-0 flex-1 truncate">{label}</span></TruncateTip>
+      </>}
       {onRemove && (
         <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive pointer-coarse:min-h-11"
           aria-label={`Remove ${label}`} onClick={onRemove}>Remove</Button>
@@ -26,7 +30,12 @@ function RepoRow({ label, onRemove }: { label: string; onRemove?: () => void }) 
 }
 
 /** Mount inside the Pages directory, beside its other sections. */
-export function CodeSection({ model, jobKey, onAdded }: { model: WorkspaceLinks; jobKey: JobKey; onAdded: OnRepoAdded }) {
+export function CodeSection({ model, jobKey, onAdded, row, showAdd = true }: {
+  model: WorkspaceLinks; jobKey: JobKey; onAdded: OnRepoAdded;
+  /** Pages supplies the destinations under each repo. A filtered row returns null. */
+  row?(repo: CodeGroup): ReactNode;
+  showAdd?: boolean;
+}) {
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<CodeKey | null>(null);
   const tab = model.identity.tabs.find((t) => t.key === jobKey);
@@ -47,16 +56,20 @@ export function CodeSection({ model, jobKey, onAdded }: { model: WorkspaceLinks;
         <>
           {state !== "readonly" && <LinkStatus jobs={[job]} model={model} />}
           <ul aria-description={state === "readonly" ? readOnlyDescription(job) : undefined}>
-            {code.map((repo) => (
-              <li key={repo.key}>
-                <RepoRow label={repo.label}
-                  onRemove={state === "ready" ? () => setRemoving(repo.key) : undefined} />
-              </li>
-            ))}
+            {code.map((repo) => {
+              const content = row?.(repo);
+              if (content === null) return null;
+              return (
+                <li key={repo.key} className={row && "mb-2 last:mb-0"}>
+                  <RepoRow grouped={!!row} label={repo.label} onRemove={state === "ready" ? () => setRemoving(repo.key) : undefined} />
+                  {content}
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
-      {state === "ready" && (
+      {showAdd && state === "ready" && (
         <Button size="sm" variant="ghost" className="gap-2 px-1 font-normal pointer-coarse:min-h-11"
           onClick={() => setAdding(true)}><Plus className="text-muted-foreground" />Add code…</Button>
       )}

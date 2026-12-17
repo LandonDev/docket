@@ -1,4 +1,4 @@
-import type { WorkspaceIdentity, WorkspaceKey, WorkspaceTab } from "../../identity";
+import type { JobKey, WorkspaceIdentity, WorkspaceKey, WorkspaceTab } from "../../identity";
 import type { WorkspaceMeta, ProjectMeta } from "../../../lib/tcserver/types";
 import { workspaceByPath } from "../../../lib/tcserver/workspaces";
 import type { Route, WorkspaceRef } from "../../ports";
@@ -20,6 +20,7 @@ export type Scope = {
   choice: string;
 };
 export type Choice = {
+  jobKey?: JobKey;
   key: string;
   label: string;
   description?: string;
@@ -85,13 +86,13 @@ export function scopeIndex(
           if (seen.has(key)) continue;
           seen.add(key);
           result.push({
-            key, label: p.name, description: tab.job && p.name !== code.label ? code.label : undefined,
+            key, jobKey: tab.job?.key, label: p.name, description: tab.job && p.name !== code.label ? code.label : undefined,
             route: { version: 2, kind: "workspace", workspaceKey: code.key, projectId: p.id },
           });
         }
         // A repo without a project still has its own loose draft.
         if (tab.job && !seen.size) result.push({
-          key: code.key, label: code.label,
+          key: code.key, jobKey: tab.job.key, label: code.label,
           route: { version: 2, kind: "chats", workspaceKey: code.key },
         });
       }

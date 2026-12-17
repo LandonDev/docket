@@ -1,3 +1,4 @@
+import { onWorkspacePolicy, workspacePolicy } from "../lib/workspacePolicy";
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ThreadRules } from "@server/shared/rules";
 import type { ThreadType } from "../lib/tcserver/types";
@@ -121,7 +122,10 @@ export function ThreadHeader({
   });
   const host = useThreadHost(model.activeId);
   // A Work thread in front: no terminal and no project plan, both a code project's.
-  const work = useWorkSessionId(model.activeId ?? onScreenId);
+  const shownId = model.activeId ?? onScreenId;
+  const work = useWorkSessionId(shownId);
+  const job = useSyncExternalStore(onWorkspacePolicy, () => shownId ? workspacePolicy()?.heading(shownId) : undefined);
+  const place = job && { workspaceId: job.id, environmentId: job.environmentId };
   const masterIds = useMasterIds();
   // The active chip sits on either row: a settled thread on screen is on the
   // shelf; on the home, with no strip, it is the bar's title.
@@ -141,8 +145,9 @@ export function ThreadHeader({
   const empty = model.live.length === 0 && model.dormant.length === 0;
   // A Work thread in front has no strip of chips: the bar is its crumb, the job's dot, its project and its title.
   // An unsent Work draft: the bar is its crumb alone, the job's dot and its project, until it is sent.
-  const draftWhere = useDraftWhere(work ? (activeChip?.id ?? onScreenId) : null);
-  const workHeading = work && !draftWhere && activeChip;
+  const draftWhere = useDraftWhere(work || job ? (activeChip?.id ?? onScreenId) : null);
+  const workHeading = (work || job) && !draftWhere && activeChip;
+  const step = job && activeChip && (activeChip.thread.busyWith?.line || activeChip.thread.statusDetail || activeChip.thread.activity);
   // A Work view (Mail) or place (Today) over the thread: the bar names the job alone, not the thread it covers.
   const viewOver = useWorkView() !== null;
   const placeOver = useShell((s) => s.workPlace !== null);
@@ -155,7 +160,7 @@ export function ThreadHeader({
             ? { ...model, live: [], dormant: [], list: [...model.live, ...model.dormant], heading: workHeading && !covered ? activeChip : null }
             : model
         }
-        crumb={covered ? <WorkCrumb thread={activeChip.thread} last /> : workHeading ? <WorkCrumb thread={activeChip.thread} type={activeChip.thread.threadType ?? null} /> : draftWhere ? <WorkCrumb thread={draftWhere} last /> : undefined}
+        crumb={covered ? <WorkCrumb thread={place ?? activeChip.thread} last /> : workHeading ? <WorkCrumb thread={place ?? activeChip.thread} type={activeChip.thread.threadType ?? null} /> : draftWhere ? <WorkCrumb thread={place ?? draftWhere} last /> : undefined}
         planReady={planReady}
         renamingId={renamingId}
         onSelect={onSelect}
@@ -178,13 +183,16 @@ export function ThreadHeader({
           <TooltipProvider>
             <div className="flex shrink-0 items-center gap-0.5">
               {standIns}
-              {work ? null : <ProjectPlanChip />}
+              {!covered && step && step !== activeChip?.thread.title && (
+                <span className="me-2 hidden max-w-[22vw] truncate text-xs text-muted-foreground min-[960px]:block">{step}</span>
+              )}
+              {work || job ? null : <ProjectPlanChip />}
               <AgentsCue threadId={model.activeId} room={panelRoom} />
               <ComputerCue threadId={model.activeId} room={panelRoom} />
               {/* A Work thread on screen in its own seat: a view or place over it, or a draft, has nothing to open beside. */}
               {workHeading && !covered ? <OpenBesideButton threadId={activeChip.id} /> : null}
               <ThreadMenu
-                host={activeChip ? host.host : null}
+                host={activeChip && !job ? host.host : null}
                 cost={cost}
                 rows={activeChip ? menu.rowsFor(activeChip.id) : []}
                 onPick={(id) => activeChip && menu.onPick(activeChip.id, id)}

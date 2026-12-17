@@ -1,3 +1,4 @@
+import { prefersBeside } from "./beside";
 import { useMemo, useState } from "react";
 import { useInHisOrder } from "../../../lib/hostFacts";
 import { useEnvironments, useEnvironmentStatuses } from "../../../lib/connection";
@@ -18,7 +19,7 @@ import { directory, projectPages, type Group, type Item } from "./directory";
 import { inWorkspaceOrder } from "../../frame/rows";
 import { projectChoices } from "./project";
 import { useRepoPage, terminalTarget } from "../doors/useRepoPage";
-import { checkoutFor, type Checkout } from "./RepoChanges";
+import { checkoutFor, threadCheckout, type Checkout } from "./RepoChanges";
 
 async function showRelease(rail?: RailActions) {
   const { BUNDLED_RELEASE } = await import("../../../lib/bundledRelease");
@@ -51,9 +52,10 @@ export function useDirectory(ports: FramePorts) {
   const child = useShownThread(session);
   const repoPage = useRepoPage(ports, route);
   const [review, setReview] = useState<{ key: CodeKey; checkout?: Checkout; owner: string } | null>(null);
+  const beside = !!session && room && !child && (!job?.tab.job || prefersBeside(job.tab.job.key));
   const repo = review && identity.groups.get(review.key);
   const changes = review && repo?.kind === "code" && review.owner === JSON.stringify(route)
-    ? { repo, checkout: review.checkout, close: () => setReview(null), beside: !!session && room && !child }
+    ? { repo, checkout: review.checkout, close: () => setReview(null), beside, returnToThread: !!session }
     : undefined;
   const groups: Group[] = [];
   if (current) groups.push({ name: current.name, items: projectPages(current.tab) });
@@ -79,6 +81,12 @@ export function useDirectory(ports: FramePorts) {
     if (to === "changes" || to === "files" || to === "goToFile" || to === "terminal" || to === "plan") {
       const code = item.repo && identity.groups.get(item.repo);
       if (!code || code.kind !== "code") return;
+      const privateCopy = session && threadCheckout(code, session);
+      if (privateCopy) {
+        if (to !== "changes") return repoPage.open(to, code, privateCopy);
+        setReview({ key: code.key, checkout: privateCopy, owner: JSON.stringify(route) });
+        return;
+      }
       const active = target && code.copies.find(w => w.id === target.workspaceId && identity.wireHost(w.environmentId) === target.host);
       const project = active && target?.projectId && native.projects.find(p => !p.archived && p.id === target.projectId &&
         p.workspaceId === active.id && p.environmentId === active.environmentId);
@@ -86,7 +94,7 @@ export function useDirectory(ports: FramePorts) {
         environmentId: active.environmentId, workspaceId: active.id, cwd: project ? project.cwd : active.path,
       }, order);
       if (to !== "changes") return repoPage.open(to, code, checkout);
-      if (session && active && (active.git || project) && panel && !child && room &&
+      if (session && active && (active.git || project) && panel && beside &&
           rightPanel.focused() === session && rightPanel.reaches(session)) {
         choose();
         consumeCoveredCommand("toggle_panel");

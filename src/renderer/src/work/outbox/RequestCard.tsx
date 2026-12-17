@@ -1,3 +1,5 @@
+import { workspacePolicy } from "../../lib/workspacePolicy";
+import { useSessionMetaValue } from "../../lib/tcserver/store";
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Region } from "../../components/bones";
@@ -510,11 +512,12 @@ function DetailBones() {
 
 function RequestBody({ request, frame, host, onOpenSession, commands }: { request: HostRequest; frame: "card" | "page"; host?: (item: HostItem) => string; onOpenSession?: (sessionId: string, environmentId: string) => void; commands?: RefObject<DetailCommands | null> }) {
   const p = useRequestPress(request);
+  const needsPress = useSessionMetaValue(request.sessionId, meta => workspacePolicy()?.needsPress(meta));
   // His "Approve everything automatically" for the job, offered where the cards appear: one quiet press at the foot's
   // start, which asks once what goes and what of it deletes. Not while it is on (the card ends then), nor in a Work Chat.
   const auto = useAutoOffer(request.environmentId, request.workspaceId);
   const offer =
-    p.open && auto.offered ? (
+    p.open && !needsPress && auto.offered ? (
       <Button data-outbox-auto-offer variant="ghost" size="sm" className="text-muted-foreground" disabled={p.busy !== null || auto.busy} onClick={auto.ask}>
         <BusyLabel busy={auto.busy} label="Approve everything automatically…" align="start" />
       </Button>
@@ -522,7 +525,7 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
   // A grant he has earned, on the card he pressed: kept once taken, so its Undo stays after the host stops listing it.
   const [taken, setTaken] = useState<HostOffer | null>(null);
   const earned: HostOffer | null = request.offer ? { ...request.offer, environmentId: request.environmentId } : taken;
-  const earnedLine = (flush: boolean) => (earned ? <OfferLine key={earned.id} offer={earned} card flush={flush} onTaken={() => setTaken(earned)} /> : null);
+  const earnedLine = (flush: boolean) => (earned && !needsPress ? <OfferLine key={earned.id} offer={earned} card flush={flush} onTaken={() => setTaken(earned)} /> : null);
   const [picking, setPicking] = useState(false);
   const noop = () => {};
   useKeyVerbs(commands, { primary: () => void p.send(), edit: noop, discard: noop, later: noop, editing: () => false, cancelEdit: noop });
@@ -687,6 +690,9 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
           {p.head}
         </h3>
       </div>
+      {p.open && needsPress && (
+        <p className="mt-1 ps-[22px] text-[13px] leading-5 text-muted-foreground">Sends in this thread always wait for you.</p>
+      )}
       <DeletesLine deletes={p.deletesNow} surface="bg-card" className="mt-3" />
       {request.quote ? (
         <div className="mt-1 ps-[22px]">

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it } from "vitest";
-import { pageSpace, sharePage } from "./beside";
+import { pageSpace, prefersBeside, rememberBeside, sharePage } from "./beside";
 
 afterEach(() => { document.body.replaceChildren(); });
 
@@ -29,4 +29,13 @@ it("leaves a split, duplicate panes and a missing pane parked", () => {
     <div class="tab-parked"><div data-pane-id="one"></div></div>
   </main></div>`;
   for (const id of ["one", "two", "three"]) expect(pageSpace(id)).toBeUndefined();
+});
+
+it("keeps the page-only choice per project, independent of tab and repo", () => {
+  expect(prefersBeside("job:school")).toBe(true);
+  rememberBeside("job:school", false);
+  expect(prefersBeside("job:school")).toBe(false);
+  expect(prefersBeside("job:office")).toBe(true);
+  rememberBeside("job:school", true);
+  expect(prefersBeside("job:school")).toBe(true);
 });

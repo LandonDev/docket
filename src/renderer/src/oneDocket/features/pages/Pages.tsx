@@ -1,5 +1,6 @@
+import { useProjectPolicy } from "../project/start";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
-import { Blocks, ChevronRight, Folder } from "../../../chrome/icons";
+import { Blocks, ChevronRight, Folder, Settings } from "../../../chrome/icons";
 import { Tip, TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { ModalBody, ModalPanel } from "../../../chrome/Modal";
@@ -10,6 +11,9 @@ import { keyHint } from "../../../lib/keys";
 import { usePageMarks } from "../doors/pageMarks";
 import { usePagesKey } from "../doors/shortcut";
 import { EntryButton } from "../doors/EntryButton";
+import { ProjectSettings, Unavailable } from "../project/ProjectSettings";
+import { canRelease, matchingHome, outOfReach, useHomes } from "../project/homes";
+import { sectorName } from "../../../work/shell/actions";
 import { ProjectCode } from "./ProjectCode";
 import type { CodeKey, JobKey } from "../../identity";
 import { addedRoute } from "./project";
@@ -22,6 +26,7 @@ import "./pages.css";
 
 export function Pages({ ports }: { ports: FramePorts }) {
   usePageLayout(ports);
+  useProjectPolicy(ports);
   const model = useDirectory(ports);
   const marks = usePageMarks();
   const [added, setAdded] = useState<{ project: JobKey; repo: CodeKey } | null>(null);
@@ -32,6 +37,8 @@ export function Pages({ ports }: { ports: FramePorts }) {
     ports.navigate(route ?? { version: 2, kind: "workspace", workspaceKey: added.project });
   }, [added, ports]);
   const [open, setOpen] = useState(false);
+  const homes = useHomes(open, ports.identity);
+  const [settings, setSettings] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   usePagesKey(() => { setFilter(""); setChosen(null); setOpen(true); });
@@ -42,9 +49,28 @@ export function Pages({ ports }: { ports: FramePorts }) {
   const groups = other ? [{ name: other.name, items: projectPages(other.tab) }, ...across] : model.groups;
   const stars = useFavorites(other ?? model.current);
   const job = (other ?? model.job)?.tab.job;
+  const links = ports.workspaceLinks;
+  const settingsJob = model.jobs.find(c => c.key === "job:" + settings)?.tab.job;
+  const sector = job?.copies[0]?.sector;
+  const unavailable = job && links && outOfReach(job, links, matchingHome(homes.list, job));
+  const retry = () => {
+    if (job) links.retry(job);
+    homes.reload();
+  };
+  function addedRepo(project: JobKey, repo: CodeKey) {
+    setSettings(null);
+    setOpen(false);
+    setAdded({ project, repo });
+  }
+  const query = filter.trim().toLowerCase();
+  const showSettings = job && sector && links && "project settings".includes(query);
+  const missing = other ? [] : homes.list?.homes.filter(h => canRelease(h) &&
+    !model.jobs.some(c => c.key === "job:" + h.sector) && sectorName(h.sector).toLowerCase().includes(query)) ?? [];
   const showAdd = "add code".includes(filter.trim().toLowerCase());
   const visible = groups.map((group) => ({ ...group, items: group.items.filter((item) => matches(item, filter)) }));
-  const first = visible.flatMap((group) => group.items)[0];
+  const filesOffline = unavailable && visible[0]?.items.some(item => item.id === "files");
+  if (filesOffline) visible[0].items = visible[0].items.filter(item => item.id !== "files");
+  const first = visible.flatMap(group => group.items).find(item => !(unavailable && item.repo));
   const repos = job && ports.workspaceLinks ? visible[0]?.items.filter(item => item.repo) ?? [] : [];
   const code = job && ports.workspaceLinks && (showAdd || repos.length > 0);
   if (code) visible[0].items = visible[0].items.filter(item => !item.repo);
@@ -80,6 +106,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
         onOpenChange={(next) => {
           setOpen(next);
           if (next) {
+            setSettings(null);
             setFilter("");
             setChosen(null);
           }
@@ -109,6 +136,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                   // Search opens destinations. Marking all threads read needs its own button press.
                   if (!filter.trim() || first?.to === "read") return;
                   if (first) visit(first);
+                  else if (showSettings) setSettings(sector);
                   else if (jobs.length === 1) browse(jobs[0]!.key);
                 }
               }}
@@ -126,11 +154,19 @@ export function Pages({ ports }: { ports: FramePorts }) {
             {visible.map(
               (group, index) => (
                 <Fragment key={index}>
-                  {group.items.length > 0 && (
+                  {(group.items.length > 0 || (index === 0 && (showSettings || filesOffline))) && (
                     <section className="shrink-0">
-                      <TruncateTip text={group.name}><h3 className="mb-1 truncate px-1 text-xs font-medium text-muted-foreground">
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <TruncateTip text={group.name}><h3 className="mb-1 truncate px-1 text-xs font-medium text-muted-foreground">
                         {group.name}
-                      </h3></TruncateTip>
+                        </h3></TruncateTip>
+                        {index === 0 && showSettings && (
+                          <Button variant="ghost" size="sm" className="shrink-0 gap-1 text-muted-foreground"
+                            aria-label="Project settings" onClick={() => setSettings(sector)}>
+                            <Settings /> Settings
+                          </Button>
+                        )}
+                      </div>
                       <div className="page-items grid grid-cols-2 gap-x-2 gap-y-0.5">
                         {group.items.map((item) => (
                           <div key={item.id} className="flex min-w-0 items-center rounded-md has-aria-current:bg-foreground/7">
@@ -142,14 +178,13 @@ export function Pages({ ports }: { ports: FramePorts }) {
                           </div>
                         ))}
                       </div>
+                      {index === 0 && filesOffline && <Unavailable label="Files" retry={retry} />}
                     </section>
                   )}
                   {index === 0 && code && job && ports.workspaceLinks && (
-                    <ProjectCode model={ports.workspaceLinks} job={job} items={repos} unavailable={model.unavailable} stars={stars} visit={visit}
-                      showAdd={showAdd} onAdded={(project, repo) => {
-                        setOpen(false);
-                        setAdded({ project, repo });
-                      }} />
+                    unavailable ? <Unavailable label="Code" retry={retry} /> :
+                      <ProjectCode model={links} job={job} items={repos} unavailable={model.unavailable} stars={stars} visit={visit}
+                        showAdd={showAdd} onAdded={addedRepo} />
                   )}
                 </Fragment>
               ),
@@ -173,12 +208,28 @@ export function Pages({ ports }: { ports: FramePorts }) {
                 ))}
               </section>
             )}
-            {!code && !first && !jobs.length && (
+            {missing.length > 0 && (
+              <section>
+                <h3 className="mb-1 px-1 text-xs font-medium text-muted-foreground">Project homes</h3>
+                {missing.map(h => (
+                  <Button key={h.sector} variant="ghost" size="sm" className="w-full justify-start"
+                    onClick={() => setSettings(h.sector)}>
+                    <Settings /> {sectorName(h.sector)}
+                    <span className="ms-auto text-muted-foreground">{h.status === "removed" ? "Removed" : "Missing"}</span>
+                  </Button>
+                ))}
+              </section>
+            )}
+            {!code && !first && !showSettings && !filesOffline && !missing.length && !jobs.length && (
               <p role="status" className="px-1 py-2 text-[13px] text-muted-foreground">
                 No matching pages
               </p>
             )}
           </div>
+          {open && settings && links && (
+            <ProjectSettings key={settings} name={settingsJob?.label ?? sectorName(settings)} sector={settings}
+              job={settingsJob ?? undefined} homes={homes} links={links} onAdded={addedRepo} close={() => setSettings(null)} />
+          )}
         </ModalPanel>
       </Dialog>
     </>

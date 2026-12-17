@@ -7,7 +7,7 @@ import { workspaceTabsStore, useWorkspaceTabs } from "../../../stores/workspace"
 import { sessionStore, useSessionShells } from "../../../lib/tcserver/store";
 import { choose, openWorkView, useWorkView } from "../../../lib/workSwitch";
 import { useWorkspaceCatalog, workspaceIdOf } from "../../../lib/tcserver/workspaces";
-import { BesideFocus, besideTab, pageSpace, sharePage, showBeside, useSplit } from "./beside";
+import { BesideFocus, besideTab, pageSpace, prefersBeside, rememberBeside, sharePage, showBeside, useSplit } from "./beside";
 import type { useDirectory } from "./useDirectory";
 
 export function PageControls({ model }: { model: ReturnType<typeof useDirectory> }) {
@@ -43,9 +43,11 @@ export function PageControls({ model }: { model: ReturnType<typeof useDirectory>
     model.belongs(job.key, member, from);
   const canShare = owned && tab?.layout.type === "leaf" && tab.layout.id === thread.id;
   const shown = besideTab(split, page, tab);
+  const projectKey = job?.tab.job?.key;
+  const tabId = tab?.id;
   const leaf = canShare ? thread.id : null;
   useLayoutEffect(() => {
-    if (!leaf) return;
+    if (!leaf) { setWide(false); return; }
     const space = pageSpace(leaf);
     if (!space) {
       setWide(false);
@@ -58,15 +60,19 @@ export function PageControls({ model }: { model: ReturnType<typeof useDirectory>
     observer.observe(body);
     return () => observer.disconnect();
   }, [leaf, page]);
+  // A resize parks the pane without changing the project's preference.
+  // A new page must get a fresh reference, even in the same native tab.
+  useLayoutEffect(() => {
+    if (wide && page && leaf && tabId && projectKey && prefersBeside(projectKey)) {
+      showBeside({ page, tab: tabId, thread: leaf });
+    } else showBeside(null);
+  }, [wide, page, leaf, tabId, projectKey]);
   useLayoutEffect(() => {
     if (!leaf || !shown || !wide) return;
     const space = pageSpace(leaf);
     if (space) return sharePage(space);
     showBeside(null);
-  }, [leaf, shown, wide]);
-  useLayoutEffect(() => {
-    if (split && (!canShare || !shown || !wide)) showBeside(null);
-  }, [split, canShare, shown, wide]);
+  }, [leaf, shown, wide, page]);
   useLayoutEffect(() => () => showBeside(null), []);
   if (!here) return null;
   return (
@@ -95,7 +101,10 @@ export function PageControls({ model }: { model: ReturnType<typeof useDirectory>
           aria-label="Show thread beside page"
           aria-pressed={shown}
           className="aria-pressed:bg-foreground/10"
-          onClick={() => showBeside(shown ? null : { page, tab: tab.id, thread: thread.id })}
+          onClick={() => {
+            if (projectKey) rememberBeside(projectKey, !shown);
+            showBeside(shown ? null : { page, tab: tab.id, thread: thread.id });
+          }}
         >
           <Columns2 /> Beside thread
         </Button>

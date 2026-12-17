@@ -1,4 +1,5 @@
 import { memo, useState } from "react";
+import { rememberOrigin } from "../project/start";
 import { ChevronDown } from "../../../chrome/icons";
 import { RowsMenu } from "../../../chrome/menuRows";
 import { Button } from "../../../components/ui/button";
@@ -19,7 +20,7 @@ export function ScopeMenu({ ports }: { ports: FramePorts }) {
 
 // The shell owns the unsent draft, the composer and chooseCopy. Resolve
 // the destination again on press. Never start in the previous folder.
-export function pick(ports: FooterPorts, { route }: Choice) {
+export function pick(ports: FooterPorts, { route, jobKey }: Choice) {
   const key = route.workspaceKey;
   const start = workStartPort.get();
   if (key === "chats" || key === "workChats") {
@@ -43,7 +44,8 @@ export function pick(ports: FooterPorts, { route }: Choice) {
     return ports.navigate(route);
   }
   choose();
-  start(projectId, row.path);
+  const draft = start(projectId, row.path);
+  if (jobKey) rememberOrigin(draft, jobKey);
 }
 
 const Menu = memo(function Menu({ ports }: { ports: FooterPorts }) {

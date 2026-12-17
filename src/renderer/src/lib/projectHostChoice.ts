@@ -1,3 +1,4 @@
+import { workspacePolicy } from "./workspacePolicy";
 import type { EnsureLinkedArgs } from "@server/shared/projectLinks";
 import type { EnsureLinkedResult } from "@server/shared/wireSchemas";
 import type { StartOn } from "@server/shared/defaults"
@@ -91,6 +92,8 @@ export function newThreadContext<C extends { projectId: string | null; workspace
   projects: readonly ProjectMeta[],
   active: { environmentId: string; projectId?: string | null } | null | undefined,
 ): C {
+  const placed = workspacePolicy()?.place(ctx, projects);
+  if (placed) return { ...ctx, ...placed };
   const project = ctx.projectId ? projects.find((p) => p.id === ctx.projectId) : undefined;
   const copies = copiesOf(projects, project?.linkId);
   if (!project?.linkId || copies.length < 2) return ctx;

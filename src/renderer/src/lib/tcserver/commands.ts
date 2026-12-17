@@ -1,3 +1,4 @@
+import { workspacePolicy } from "../workspacePolicy";
 import { REASONING_LEVELS } from "@server/shared/catalog";
 import { nativeModelId } from "../models";
 import { bridgeFor, bridgeNewThread, bridgesNewThreads } from "../macBridge";
@@ -267,6 +268,7 @@ async function createDraft(session: Session, first?: FirstSend): Promise<{ meta:
   const fold = await foldOf(session, link.environmentId, first);
   // What the draft's first send was about (lib/contextChips.ts): the host links the thread to it.
   const about = chipPort.get()?.about(session.id);
+  const fromJob = workspacePolicy()?.origin(session, link.environmentId);
   const wire = await link.request<WireSessionMeta>("session.create", {
     id: session.id,
     // His picks on the draft, else none: the host's own defaults decide (lib/session.ts `newThreadAccess`, `withNewThreadModel`).
@@ -289,6 +291,7 @@ async function createDraft(session: Session, first?: FirstSend): Promise<{ meta:
     workspaceId: session.workspaceId ?? null,
     // A Work Chat's draft asks for Work; a Work workspace's thread is stamped by its workspace.
     ...(session.scope === "work" && !session.workspaceId && !session.projectId ? { scope: "work" as const } : {}),
+    ...(fromJob ? { scope: "work" as const, fromJob } : {}),
     ...(about ? { about } : {}),
     // The first send whole, for a host that runs its steps (`foldOf`): one request before the host has the turn.
     ...(fold ?? {}),
