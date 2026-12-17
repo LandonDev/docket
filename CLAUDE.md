@@ -122,6 +122,8 @@ Read the file a task touches before changing that subject.
   (`decideAsk`, shared/away.ts). [docs/agents/new-thread-access.md](docs/agents/new-thread-access.md)
 - **Workspace links** — only he links a job to code. A Work master's `linkedTask` keeps one batch child
   per operation. `linkFrom` fences it through landing. Mail stays held (work/links/, pillar 66).
+  Only a direct owner admin can read or edit the [workspace catalog](docs/agents/one-docket-catalog.md).
+  Its first write must be an explicit import. A catalog assignment grants no access.
   [docs/agents/workspace-links.md](docs/agents/workspace-links.md)
 - **Project preambles** — the house rules as markdown on the project row
   (`projects.preamble`), added to a thread's first message on every start

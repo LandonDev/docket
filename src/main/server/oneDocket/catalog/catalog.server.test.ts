@@ -11,6 +11,7 @@ let server: RunningServer
 const root = mkdtempSync(join(tmpdir(), 'docket-catalog-'))
 const clients: WebSocket[] = []
 beforeAll(async () => {
+  vi.stubEnv('TEMP_CODE_NO_PROVIDER_CLI', '1')
   vi.stubEnv('TEMP_CODE_HEADLESS', '1')
   vi.stubEnv('TEMP_CODE_BUILD_PLATFORM', 'linux')
   configure({
@@ -74,19 +75,29 @@ it('routes the two new requests on the live box socket, watches only on demand a
   const get = 'workspaceCatalog.get'
   const apply = 'workspaceCatalog.apply'
   expect(await b.rpc(get, { watch: true })).toMatchObject({ revision: 0 })
-  const add = {
+  const setup = {
     baseRevision: 0,
     operationId: 'one',
-    change: { type: 'workspace.create', label: 'Team' }
+    change: {
+      type: 'import',
+      workspaces: [{ source: ['repo', 'wl_team'], label: 'Team', repoKeys: [['repo', 'wl_team']] }],
+      projects: []
+    }
   }
-  const result = await a.rpc(apply, add)
+  const result = await a.rpc(apply, setup)
   expect(result).toMatchObject({ ok: true, revision: 1 })
-  expect(await a.rpc(apply, add)).toEqual(result)
+  expect(await a.rpc(apply, setup)).toEqual(result)
   expect(await b.rpc(get, {})).toMatchObject({ revision: 1, workspaces: [{ label: 'Team' }] })
   expect(b.pushes).toEqual([1])
   expect(a.pushes).toEqual([])
   expect(await b.rpc(get, { watch: false })).toBeNull()
-  expect(await a.rpc(apply, { ...add, baseRevision: 1, operationId: 'two' })).toMatchObject({
+  expect(
+    await a.rpc(apply, {
+      baseRevision: 1,
+      operationId: 'two',
+      change: { type: 'workspace.create', label: 'Next' }
+    })
+  ).toMatchObject({
     ok: true,
     revision: 2
   })

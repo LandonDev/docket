@@ -125,7 +125,9 @@ It returns the typed store or null. Subscribe to the store and read
 v1 layout with `getSnapshot()`. Null means use native lists. Only ready can write.
 Revision zero means the box has no layout yet. On explicit setup call
 `apply(importCatalog(ports.catalog.getSnapshot()), 0, crypto.randomUUID())`.
-Import the native projection once. Do not import on connect or reconnect.
+Only `import` can create revision one. With no native rows, send an explicit
+import with empty workspace and project arrays. An early create or reorder
+returns `invalid` and leaves setup available. Never import on reconnect.
 
 Use `apply(change, snapshot.revision, crypto.randomUUID())`. Only
 `{ok: true, revision, key?}` confirms a save. On `{ok: false, reason}`, keep the
@@ -159,8 +161,9 @@ response and pushes even when a later layout edit fails.
 The frame loads `catalogSync/entry.ts` through its existing feature switch.
 The client needs exactly one direct headless box with the current contract,
 `workspaceCatalog.v1` and an owner admin session. Both RPCs require admin.
-A model, MCP key, registered peer or relayed lane cannot read or change this
-layout. The model picker still uses `catalog.get`.
+The box rejects model calls, MCP keys, peer sockets and relayed requests.
+Device and pending keys cannot read, watch or edit the layout, even if an
+older key also carries admin. The model picker still uses `catalog.get`.
 
 `workspaceCatalog.get({watch:true})` returns the layout and subscribes this
 socket to `workspaceCatalog.changed` revision numbers. A newer number, a
@@ -181,8 +184,37 @@ account's live projection. A catalog read creates no tables.
 
 Turn off `docket.oneDocket.enabled.v1` to stop the watch and use the native
 lists. No reverse migration runs. Re-enable it to fetch the last committed
-layout. If the version is unknown, leave the data intact and use native
-routes until the client and box agree.
+layout. An edit based on an older revision still conflicts. A retry with a
+matching receipt returns the original result without undoing later changes.
+If the version is unknown, leave the data intact and use native routes until
+the client and box agree.
 
-Run the sync and socket checks with
-`NODE_ENV=test bunx vitest run src/main/server/oneDocket/catalog src/renderer/src/oneDocket/features/catalogSync`.
+## Migration and access checks
+
+Run these checks with a temporary home and test data.
+
+```sh
+NODE_ENV=test TEMP_CODE_NO_PROVIDER_CLI=1 TEMP_CODE_WARM_HARNESS=0 bunx vitest run \
+  src/main/server/oneDocket/catalog \
+  src/renderer/src/oneDocket/features/catalogSync \
+  src/renderer/src/oneDocket/navigation/migrationAccess.dom.test.tsx
+```
+
+`profileMigration.test.ts` copies a closed SQLite fixture and compares native
+rows across setup, a lost reply, a restart and a return to native lists.
+Two jobs share a repo. Revoking one grant leaves the other intact.
+`ownerAccess.server.test.ts` races direct windows on a temporary server and
+checks peer and read-only access, read marks and saved events.
+`migrationAccess.dom.test.tsx` checks the exact split pane and attachment
+owner through refusal, host loss and return from Overview.
+
+On 2026-12-17 the Mac and box ran these checks on `7b634f86a` with the
+migration fixes. Two Mac sync clients also reached a temporary Linux server
+over a private SSH socket. They replayed an empty setup, raced two edits
+at revision one and agreed on one workspace at revision two. A new client
+rejected the stale edit. The socket check used the box's loopback endpoint.
+The server tests checked remote keys separately.
+
+The [restart fixture](one-docket-pilot.md) uses two local registries.
+The [phone checks](ios-client.md) use Swift package tests with fake sockets.
+Neither check exercises production pairing or a packaged app.

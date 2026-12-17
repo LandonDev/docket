@@ -19,7 +19,9 @@ export function requireOwner(box: boolean, principal: Principal, peer: boolean):
     peer ||
     (principal.kind === 'local'
       ? principal.thread !== undefined
-      : principal.via || principal.caps.includes('device'))
+      : principal.via !== undefined ||
+        principal.provedEnv !== undefined ||
+        principal.caps.some((cap) => cap === 'device' || cap === 'own' || cap === 'pending'))
   )
     throw new Error('forbidden: the workspace catalog belongs to the box owner')
   mustBePerson(principal.kind === 'local' ? { kind: 'local', caps: ['admin'] } : principal, 'admin')

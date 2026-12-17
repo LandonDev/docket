@@ -25,6 +25,8 @@ import { addLink, allLinks, dropLink, ensureLinksRows } from './store'
 
 const sent = new Map<string, string[]>()
 const emits = new Map<string, (e: AgentEvent) => void>()
+// The registry asks for titles outside the driver. Keep that work inside the fixture too.
+vi.mock('../../drivers/title', () => ({ generateTitle: async () => null }))
 vi.mock('../../drivers', () => {
   const fake = (id: string) => ({
     id,
@@ -271,7 +273,11 @@ describe('across hosts', () => {
 
   it('a start into a host that is away says it is offline and that nothing was started', async () => {
     const { workThread } = await setup()
-    setAppCrossHost({ children: () => [], startThread: async () => { throw new Error('host offline: mac is not connected') } } as never)
+    setAppCrossHost({
+      children: () => [],
+      place: () => ({ host: 'mac' }),
+      startThread: async () => { throw new Error('host offline: mac is not connected') }
+    } as never)
     expect(await start(workThread.id, { workspaceId: 'far-code', environmentId: 'mac' })).toBe('refused: mac is offline; nothing was started. Retry when it is back.')
   })
 })

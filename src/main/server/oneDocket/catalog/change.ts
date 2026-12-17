@@ -39,6 +39,8 @@ export function edit(
   change: CatalogChange,
   sources: Sources
 ): false | true | Created {
+  // Even a reorder of an empty list would consume the one setup revision.
+  if (layout.revision === 0 && change.type !== 'import') return false
   const { workspaces, projects, aliases } = layout
   const { here, hosts } = sources
   const native = new Map(sources.workspaces.map((w) => [w.id, w]))

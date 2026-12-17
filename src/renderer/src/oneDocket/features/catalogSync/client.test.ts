@@ -58,7 +58,11 @@ it('converges after conflict, lost acknowledgement, archive and an offline edit 
   const { client: a, controls } = attach(store)
   const { client: b } = attach(store)
   await flush()
-  const create = { type: 'workspace.create', label: 'Team' } as const
+  const create: CatalogOperation['change'] = {
+    type: 'import',
+    workspaces: [{ source: ['job', box, 'team'], label: 'Team', repoKeys: [] }],
+    projects: []
+  }
   controls.loseReply = true
   expect(await a.apply(create, 0, 'add')).toEqual({ ok: false, reason: 'offline' })
   expect(a.getStatus().pending?.operationId).toBe('add')
