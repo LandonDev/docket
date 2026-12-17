@@ -392,7 +392,7 @@ Read the file a task touches before changing that subject.
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.
   [docs/agents/work-kit.md](docs/agents/work-kit.md)
   [Excel checkboxes](docs/agents/excel-controls.md).
-- **Work** — the box records one home per job sector (`work/home/`). It checks for a missing job or removed host before release. Each host turns Work
+- **Work** — the box confirms job homes by sector. Stand-ins ask home for settings and links (`work/home/`). Each host turns Work
   on at desktop pairing (`work.set`). Code checks `workspaces.kind` and `sessions.scope`.
   `WORK_MODULES` and `WorkCtx` share one tool mount
   (`withWorkTools`, `app.workTools`); the composer's `@` for Work's things, a

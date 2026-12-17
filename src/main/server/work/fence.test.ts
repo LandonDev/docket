@@ -94,7 +94,7 @@ describe('Claude: the hook that does not rest on configuration', () => {
 
     // a tool that uses another host's desktop is asked about at each call, since the workspace's setting can change after the spawn
     let allowed = true
-    const live = fenceWorkOptions({ ...base(), mcpServers: { app: {} as never, mac: {} as never } }, { scope: 'work' }, null, (toolName) => (toolName.startsWith('mcp__mac__') && !allowed ? 'this workspace may not use that Mac' : null))
+    const live = fenceWorkOptions({ ...base(), mcpServers: { app: {} as never, mac: {} as never } }, { scope: 'work' }, null, async (toolName) => (toolName.startsWith('mcp__mac__') && !allowed ? 'this workspace may not use that Mac' : null))
     const askLive = (tool_name: string): Promise<HookJSONOutput> => live.hooks!.PreToolUse![0].hooks[0]({ tool_name } as never, undefined, { signal: new AbortController().signal })
     expect(await askLive('mcp__mac__mac_run')).toEqual({ continue: true })
     allowed = false

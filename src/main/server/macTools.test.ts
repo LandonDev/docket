@@ -41,7 +41,7 @@ beforeAll(() => loadClaudeSdk())
 const farDesktop = vi.hoisted(() => ({ allow: false }))
 vi.mock('./work/scope', async (importOriginal) => {
   const real = await importOriginal<typeof import('./work/scope')>()
-  return { ...real, mayUseFarDesktop: (...a: Parameters<typeof real.mayUseFarDesktop>) => farDesktop.allow || real.mayUseFarDesktop(...a) }
+  return { ...real, confirmFarDesktop: (...a: Parameters<typeof real.confirmFarDesktop>) => farDesktop.allow || real.confirmFarDesktop(...a), mayUseFarDesktop: (...a: Parameters<typeof real.mayUseFarDesktop>) => farDesktop.allow || real.mayUseFarDesktop(...a) }
 })
 
 const dir = mkdtempSync(join(tmpdir(), 'tc-mactools-'))

@@ -406,7 +406,15 @@ and no other.
 
 ## Across hosts
 
-His Work master lives on the box; baseheroui has a copy there and one on the Mac.
+A [stand-in](work.md#running-a-job-elsewhere) has no links of its own.
+A thread asks the home for the job’s live links. A far code start from a
+stand-in carries the sector and custom owner tag. The destination asks the
+box to check the home’s grant against the destination’s own code row before
+it starts the thread. It marks the thread with the home’s workspace.
+An unlink at home therefore stops a new start even if a code copy lags.
+
+For example, his Work master can run on the box with a copy of baseheroui
+there and one on the Mac.
 
 - **The common case is one host.** `app_linked_workspaces` lists this host's copy of the code workspace first, and a
   start there involves no other host: the Work master, its code threads, their landings and the board are all on

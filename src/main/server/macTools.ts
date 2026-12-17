@@ -43,7 +43,7 @@ import { MacPause, isMacRead } from './macPause'
 import type { MacRunLive } from './macRunLive'
 import { callMacWrite, macWriteStages, type MacWriteStages } from './macWriteStage'
 import type { BridgeHost, MacCalls } from './remote/bridgeForward'
-import { mayUseFarDesktop } from './work/scope'
+import { confirmFarDesktop, mayUseFarDesktop } from './work/scope'
 import { fencedSession } from '@shared/work/ids'
 
 /**
@@ -323,7 +323,7 @@ export class MacTools {
     args = rest
     const macPeer = this.targetOf(session, host)
     // A Work thread reaches a Mac only while its workspace may use it: asked at every call, whichever harness makes it.
-    if (!mayUseFarDesktop(session, macPeer)) throw new Error(MAC_NOT_FOR_WORKSPACE)
+    if (!(session.scope === 'work' ? await confirmFarDesktop(session, macPeer) : mayUseFarDesktop(session, macPeer))) throw new Error(MAC_NOT_FOR_WORKSPACE)
     if (!this.deps.calls.online(macPeer, MAC_BRIDGE_OFFER))
       throw new Error(`Mac offline: ${macPeer} has no live link to this host`)
     if (method === 'mac.run' && !args.argv === !args.command)
@@ -482,7 +482,7 @@ export class MacTools {
       throw new Error(`unknown job ${jobId}: which computer it runs on is not known here (perhaps a restart since it started)`)
     const macPeer = started?.sessionId === sessionId ? started.host : this.targetOf(session, host)
     // A Work thread reaches a Mac only while its workspace may use it: asked at every call, whichever harness makes it.
-    if (!mayUseFarDesktop(session, macPeer)) throw new Error(MAC_NOT_FOR_WORKSPACE)
+    if (!(session.scope === 'work' ? await confirmFarDesktop(session, macPeer) : mayUseFarDesktop(session, macPeer))) throw new Error(MAC_NOT_FOR_WORKSPACE)
     if (!this.deps.calls.online(macPeer, MAC_BRIDGE_OFFER))
       throw new Error(`Mac offline: ${macPeer} has no live link to this host`)
     if (method === 'mac.jobStart' && !args.argv === !args.command)

@@ -48,7 +48,7 @@ import { loadClaudeSdk } from '../claudeSdk'
 import { masterEditRefusal } from '../batch'
 import { macToolsHooks, withMacTools } from '../macTools'
 import { computerHooks } from '../computer/mcp'
-import { mayUseFarDesktop } from '../work/scope'
+import { confirmFarDesktop, mayUseFarDesktop } from '../work/scope'
 import { fencedSession } from '@shared/work/ids'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf, narrowedToolRefusal } from '../work/narrowing'
@@ -709,7 +709,7 @@ export function fenceWorkOptions(
   session: { scope?: 'code' | 'work'; linkFrom?: { by: string } },
   root: { work?: true } | null,
   /** Asked at each call: why the thread may not use another host's desktop right now (its workspace's setting may have changed since the spawn), or null. */
-  farDesktop: (toolName: string) => string | null = () => null,
+  farDesktop: (toolName: string) => string | null | Promise<string | null> = () => null,
   /** Built-ins a pillar denies this thread alone, read at the spawn (narrowing.ts `harnessDeniedOf`). */
   denied: readonly string[] = []
 ): Options {
@@ -720,7 +720,7 @@ export function fenceWorkOptions(
   const deniedHere = (toolName: string): string | null => (denied.includes(toolName) ? `${toolName} is not available in this thread.` : denied.length ? narrowedToolRefusal(toolName) : null)
   const fence = async (hookInput: unknown): Promise<HookJSONOutput> => {
     const toolName = (hookInput as { tool_name?: unknown }).tool_name
-    const why = typeof toolName === 'string' ? (deniedHere(toolName) ?? workToolRefusal(toolName, servers) ?? farDesktop(toolName)) : null
+    const why = typeof toolName === 'string' ? (deniedHere(toolName) ?? workToolRefusal(toolName, servers) ?? await farDesktop(toolName)) : null
     if (!why) return { continue: true }
     return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }
   }
@@ -2172,12 +2172,16 @@ export const claudeDriver: HarnessDriver = {
       if (held.length) options.extraArgs = claudeExtraArgs(session, held)
     }
     // The fence around a Work thread, last: every server it mounts is in the options by now.
-    fenceWorkOptions(options, session, skillRoot, (toolName) => {
+    fenceWorkOptions(options, session, skillRoot, async (toolName) => {
       // The Mac bridge's tools, and computer use when this host has none of its own and carries it to a Mac:
       // allowed only while the workspace may use that Mac, asked now and not only at the spawn.
       const far = toolName.startsWith('mcp__mac__') || (toolName.startsWith('mcp__app__computer') && !computerHooks.current?.available())
       if (!far) return null
-      return mayUseFarDesktop(session, macToolsHooks.current?.macPeerOf(session.id).macPeer ?? null) ? null : `${toolName} is not available: this workspace may not use that Mac (its Work settings).`
+      const mac = macToolsHooks.current?.macPeerOf(session.id).macPeer ?? null
+      try {
+        const allowed = mac ? await confirmFarDesktop(session, mac) : mayUseFarDesktop(session, null)
+        return allowed ? null : `${toolName} is not available: this workspace may not use that Mac (its Work settings).`
+      } catch (err) { return err instanceof Error ? err.message : 'Could not check this job’s Work settings.' }
     }, session.scope === 'work' ? harnessDeniedOf(session.id) : [])
     // Every CLI spawn goes through the warm pool (claudeWarm.ts): a fresh
     // thread whose traffic our own gateway routes (the owner's, or no shim)

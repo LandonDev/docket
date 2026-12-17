@@ -223,7 +223,7 @@ describe('names', () => {
   })
 
   it('a workspace as another host matches it; all null for a Work Chat', () => {
-    expect(workHomeOf(purdue)).toEqual({ sector: 'purdue', workspaceLinkId: 'link-purdue', workspaceName: 'purdue', workspacePath: '/w/purdue' })
+    expect(workHomeOf(purdue)).toEqual({ sector: 'purdue', workspaceLinkId: null, workspaceName: 'purdue', workspacePath: '/w/purdue' })
     expect(workHomeOf(null)).toEqual({ sector: null, workspaceLinkId: null, workspaceName: null, workspacePath: null })
   })
 })

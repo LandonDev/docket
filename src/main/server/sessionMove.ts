@@ -1,3 +1,5 @@
+import { builtInSector } from '@shared/work/ids'
+import { workHomeOf } from './work/scope'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import {
@@ -291,12 +293,10 @@ export function finalDigest(chain: string, m: Pick<SessionMoveManifest, 'session
 }
 
 // ── Work: a thread keeps its job across a move ──────────────────────────
-// A Work thread reads its workspace's add-ons and its sector's key, so it must land in the workspace of the same job or
-// in none. Before a row leaves, the sender asks the receiver whether the thread's folder lands in that job's workspace
-// (work/peer.ts, `probe`); but the import also places a thread by its project's linked copy, which can sit in another
-// workspace. So the manifest says which job each Work thread is from, and the import checks the workspace it resolved.
+// The probe prepares the job before a row leaves. Check every Work row again
+// on import so no thread gains another job’s add-ons or sector key.
 
-const homeKey = (h: WorkHome): (string | null)[] => [h.sector, h.workspaceLinkId, h.workspaceName, h.workspacePath ?? null]
+const homeKey = (h: WorkHome): (string | null)[] => [h.sector, h.workspaceLinkId, h.workspaceName, h.workspacePath ?? null, ...(h.sectorOwner ? [h.sectorOwner] : [])]
 const CHAT_HOME: WorkHome = { sector: null, workspaceLinkId: null, workspaceName: null, workspacePath: null }
 
 /** The job each Work thread of these rows belongs to on this host: its Work workspace, all null for a Work Chat, no entry for one whose workspace is not Work's (work/scope.ts `workHomeOfSession`). */
@@ -314,32 +314,28 @@ export function workHomesOf(db: DatabaseSync, sessions: readonly Row[]): Record<
       continue
     }
     const w = workspace.get(wsId) as { name: string; path: string; kind: string; sector: string | null; link_id: string | null } | undefined
-    if (w?.kind === 'work') out[String(s.id)] = { sector: w.sector, workspaceLinkId: w.link_id, workspaceName: w.name, workspacePath: w.path }
+    if (w?.kind === 'work') out[String(s.id)] = workHomeOf({ ...w, id: String(wsId), kind: 'work', git: false, createdAt: 0, linkId: w.link_id })
   }
   return out
 }
 
-/**
- * Why a Work thread from `home` may not land in the Work workspace `landing`, or null when it is that job's: the same
- * link id, the same sector, or (for a workspace with neither) the same folder, and never two different sectors.
- * `home` undefined: the thread had no Work workspace on the sender. Landing in a code workspace is not asked here: the
- * thread keeps its fence there and has no job's add-ons to read.
- */
+/** Check every Work row against the landing job. A custom sector also
+ * needs the same LifeOS owner. Only two sectorless legacy rows can match by path. */
 export function workLandingRefusal(
   home: WorkHome | undefined,
-  landing: { name: string; path: string; sector: string | null; link_id: string | null },
+  landing: { name: string; path: string; sector: string | null; link_id: string | null; sectorOwner?: string },
   sameFolder: (senderPath: string) => boolean
 ): string | null {
   if (!home) return `the thread has no Work workspace on the other host and would join ${landing.name} here`
   if (!home.sector && !home.workspaceLinkId && !home.workspaceName && !home.workspacePath) return `a Work Chat would land in ${landing.name}, a job's workspace on this host`
   const job = home.sector ?? home.workspaceName ?? 'another job'
   const other = `the thread is from ${job} and would land in ${landing.name}, another job's workspace on this host`
-  if (home.sector && landing.sector && home.sector !== landing.sector) return other
-  const same =
-    (!!home.workspaceLinkId && home.workspaceLinkId === landing.link_id) ||
-    (!!home.sector && home.sector === landing.sector) ||
-    (!!home.workspacePath && sameFolder(home.workspacePath))
-  return same ? null : other
+  if (home.sector || landing.sector) {
+    if (!home.sector || home.sector !== landing.sector) return other
+    return builtInSector(home.sector) || (home.sectorOwner && home.sectorOwner === landing.sectorOwner) ? null : other
+  }
+  // Two legacy rows without a sector have no job key. They can never select a stand-in.
+  return home.workspacePath && sameFolder(home.workspacePath) ? null : other
 }
 
 // ── export ──────────────────────────────────────────────────────────────
@@ -570,7 +566,7 @@ export class MoveExport {
       folds,
       project,
       workspace,
-      projectLink: project ? (host.projectLink?.(project.id) ?? null) : null,
+      projectLink: project && root.scope !== 'work' ? (host.projectLink?.(project.id) ?? null) : null,
       events,
       files,
       transcriptMissing,
@@ -843,8 +839,13 @@ export class MoveImports {
       if (repo && plan) branch = { plan, repo, blobs: {}, previousBranch: null, landing: null }
     }
     // The project: this host's linked copy when the sender's is linked (a folder can hold two projects).
+    const job = root.scope === 'work' && manifest.workHomes?.[String(root.id)]
+    const sector = job && job.sector
+    const matched = sector && tableColumns(db, 'workspaces').has('kind')
+      ? db.prepare("SELECT id, path FROM workspaces WHERE kind = 'work' AND sector = ?").get(sector) as { id: string; path: string } | undefined : undefined
+    if (sector && (branch || manifest.projectLink)) throw new MoveRefused('A Work job cannot move by a code project link or branch.')
     const linked = await this.linkedCopy(manifest.projectLink ?? null, manifest.workRoot)
-    let rootCwd = branch ? branch.plan.cwd : land(String(root.cwd))
+    let rootCwd = matched?.path ?? (branch ? branch.plan.cwd : land(String(root.cwd)))
     // No branch to carry (an empty thread, or no checkout): a folder missing here is the linked copy's.
     if (!branch && !this.exists(rootCwd) && linked && this.exists(linked.cwd)) rootCwd = linked.cwd
     if (!branch && !this.exists(rootCwd)) throw new MoveRefused(`${rootCwd} does not exist on this host`)
@@ -852,7 +853,7 @@ export class MoveImports {
     // The workspace: the linked copy's, else the one at the remapped workspace path, else the deepest one holding the cwd.
     const workspaces = db.prepare(`SELECT id, path FROM workspaces`).all() as { id: string; path: string }[]
     const byPath = new Map(workspaces.map((w) => [stripSlash(w.path), w.id]))
-    let workspaceId: string | null = linked?.workspaceId ?? null
+    let workspaceId: string | null = matched?.id ?? linked?.workspaceId ?? null
     if (!workspaceId && manifest.workspace) {
       for (const c of landingCandidates(manifest.workspace.path, ctx)) {
         const hit = byPath.get(stripSlash(c))
@@ -876,11 +877,13 @@ export class MoveImports {
       const landing = db.prepare(`SELECT name, path, kind, sector, link_id FROM workspaces WHERE id = ?`).get(workspaceId) as
         | { name: string; path: string; kind: string; sector: string | null; link_id: string | null }
         | undefined
+      if (sector && landing?.kind !== 'work') throw new MoveRefused('This computer has no workspace for this job.')
       if (landing?.kind === 'work') {
         if (!manifest.workHomes) throw new MoveRefused(`the other host's build does not say which job a Work thread is from; update it, then move the thread`)
         const sameFolder = (senderPath: string): boolean => landingCandidates(senderPath, ctx).some((c) => stripSlash(c) === stripSlash(landing.path))
+        const { sectorOwner } = workHomeOf({ ...landing, id: workspaceId, kind: 'work', git: false, createdAt: 0 })
         for (const s of work) {
-          const why = workLandingRefusal(manifest.workHomes[String(s.id)], landing, sameFolder)
+          const why = workLandingRefusal(manifest.workHomes[String(s.id)], { ...landing, sectorOwner }, sameFolder)
           if (why) throw new MoveRefused(why)
         }
       }
@@ -888,7 +891,7 @@ export class MoveImports {
 
     const projects = db.prepare(`SELECT id, cwd FROM projects WHERE workspace_id = ?`).all(workspaceId) as { id: string; cwd: string }[]
     const projectAt = (cwd: string): string | null => projects.find((p) => stripSlash(p.cwd) === stripSlash(cwd))?.id ?? null
-    const rootProject = linked?.id ?? (manifest.project ? (projectAt(land(manifest.project.cwd)) ?? projectAt(rootCwd)) : projectAt(rootCwd))
+    const rootProject = matched ? null : linked?.id ?? (manifest.project ? (projectAt(land(manifest.project.cwd)) ?? projectAt(rootCwd)) : projectAt(rootCwd))
 
     const missing = new Set(manifest.transcriptMissing)
     const cols = tableColumns(db, 'sessions')
@@ -896,7 +899,7 @@ export class MoveImports {
     const landed = new Map<string, string>()
     const rows: Row[] = manifest.sessions.map((s) => {
       const id = String(s.id)
-      const cwd = id === manifest.rootId || s.cwd === root.cwd ? rootCwd : land(String(s.cwd))
+      const cwd = matched || id === manifest.rootId || s.cwd === root.cwd ? rootCwd : land(String(s.cwd))
       landed.set(id, cwd)
       const plan = typeof s.plan_path === 'string' && isAbsolute(s.plan_path) ? land(s.plan_path) : s.plan_path
       const project =

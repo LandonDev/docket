@@ -54,3 +54,11 @@ export const taskAccess = new WeakMap<object, {
   local(id: string): TaskBinding | undefined
   firstReport(id: string, seq?: number): boolean
 }>()
+
+// Only the calling thread's scope sees these rows. They never enter the
+// link store, LifeOS key calculation, sync, notifications or a peer pull.
+export const jobLinkReaders = new WeakMap<DatabaseSync, () => WorkspaceLink[]>()
+export function scopeLinks(db: DatabaseSync): WorkspaceLink[] {
+  const rows = jobLinkReaders.get(db)?.()
+  return rows?.length ? [...allLinks(db), ...rows] : allLinks(db)
+}

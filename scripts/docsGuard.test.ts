@@ -103,6 +103,7 @@ const NOT_WIRE: Record<string, string> = {
   'work.winvm.screen': 'src/main/server/work/winvm/index.ts', // a host setting
   'work.winvm.detail': 'src/main/server/work/winvm/index.ts', // a host setting
   'work.ownerName': 'src/main/server/work/preamble.ts', // a host setting
+  'work.standIn.read': 'src/shared/contract-macjobs.ts', // The box calls a desktop home over peer.call.
   'work.office.rangeWrite': 'src/main/server/work/peer.ts' // a peer call between hosts (`ctx.peer`), not a client request
 }
 

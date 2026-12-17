@@ -1696,15 +1696,14 @@ describe('a move: would the other host keep the thread a Work thread', () => {
     expect(await gate.refusal(MAC, box.registry.get(thread.id)!)).toMatch(/this host has no Work workspace for purdue/)
     await workWorkspace(mac, 'purdue')
     expect(await gate.refusal(MAC, box.registry.get(thread.id)!)).toBeNull()
-    // the job's workspace is there, but the thread's own folder, mapped onto that host, belongs to another job's:
-    // the move's import lands by folder, so the thread would read the other job's add-ons
+    // The sector wins even when a different job holds the old path.
     mac.db.prepare(`UPDATE workspaces SET sector = 'cosmic', name = 'cosmic' WHERE kind = 'work'`).run()
     mkdirSync(join(mac.dir, 'Work', 'purdue-elsewhere'), { recursive: true })
     await mac.registry.createWorkspace(join(mac.dir, 'Work', 'purdue-elsewhere'), 'purdue elsewhere', { kind: 'work', sector: 'purdue' })
-    expect(await gate.refusal(MAC, box.registry.get(thread.id)!)).toMatch(/the thread's folder lands in cosmic on this host, which is not the workspace for purdue \(purdue elsewhere\)/)
+    expect(await gate.refusal(MAC, box.registry.get(thread.id)!)).toBeNull()
     // and with no folder there at all for it to land in
     mac.db.prepare(`DELETE FROM workspaces WHERE name = 'cosmic'`).run()
-    expect(await gate.refusal(MAC, box.registry.get(thread.id)!)).toMatch(/has no folder for purdue elsewhere where the thread's own would land/)
+    expect(await gate.refusal(MAC, box.registry.get(thread.id)!)).toBeNull()
     mac.db.prepare(`UPDATE workspaces SET path = ? WHERE name = 'purdue elsewhere'`).run(join(mac.dir, 'Work', 'purdue'))
     expect(await gate.refusal(MAC, box.registry.get(thread.id)!)).toBeNull()
     mac.store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: false }))

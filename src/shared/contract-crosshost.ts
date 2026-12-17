@@ -1,3 +1,4 @@
+import { StandInRequest } from './contract-work-home'
 import { z } from 'zod'
 import { LinkedTaskSchema } from './contract-work-links'
 import { ProjectLinkFactsSchema } from './projectLinks'
@@ -160,7 +161,7 @@ const reasoningArg = z.enum(REASONING_LEVELS)
 //  - `call`: a Work tool's call to the same module there (`ctx.peer`), run
 //    under that host's bridge policy for the caller. Starts nothing.
 
-/** The Work workspace a thread belongs to, as another host can match it: by link id, by sector, by its folder. All null: a Work Chat. */
+/** The Work workspace a thread belongs to, as another host can match it: by sector and, for custom sectors, owner. All null: a Work Chat. */
 export const WorkHomeSchema = z.object({
   sectorOwner: z.string().optional(),
   /** The LifeOS sector the workspace links to. */
@@ -223,7 +224,7 @@ const CodeLinkSchema = z.object({
   workspaceId: z.string().min(1).max(200), projectId: z.string().max(200).nullable().optional()
 })
 export const ThreadLinkSchema = z.discriminatedUnion('kind', [
-  CodeLinkSchema,
+  CodeLinkSchema.extend({ standIn: StandInRequest.shape.job.optional() }),
   // A separate discriminator makes a peer from before task starts reject the call even after a downgrade.
   CodeLinkSchema.extend({
     kind: z.literal('task'),

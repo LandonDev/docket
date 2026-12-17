@@ -24,7 +24,7 @@ export interface WorkLoader {
 
 export async function loadWork(): Promise<WorkLoader> {
   try {
-    const [{ loadWorkModules }, { startWork }, { wordStoreDocs }] = await Promise.all([import('./modules'), import('./ctx'), import('./files/imports')])
+    const [{ loadWorkModules }, { startWork }, { wordStoreDocs }, { mountStandInCalls }] = await Promise.all([import('./modules'), import('./ctx'), import('./files/imports'), import('./home/calls')])
     await loadWorkModules()
     return {
       keptDocs(db, dataDir) {
@@ -36,7 +36,7 @@ export async function loadWork(): Promise<WorkLoader> {
       },
       start(deps) {
         try {
-          return startWork(deps)
+          return mountStandInCalls(startWork(deps), deps)
         } catch (err) {
           return inertWork(fault('did not start', err))
         }

@@ -330,6 +330,7 @@ import {
   setOrchestrationRegistry,
   setPeerCatalogs,
   farWorkHomeOf,
+  confirmFarDesktop,
   scopeFactsOf,
   workHomeOfSession,
   workspaceOfSession,
@@ -1161,6 +1162,15 @@ export async function startServer(
             if (link) void replyOverLink((method, params) => link.request(method, params), push.callId, { ok: false, error: refused }).catch(() => {})
             return
           }
+        }
+        if (push.push === 'peer.call' && push.method === 'work.standIn.read') {
+          const link = peers.get(from)
+          if (link) void import('./work/home/standIn').then(({ standIns }) => {
+            if (!work) throw new Error('Work is unavailable.')
+            return standIns(work.ctx).readHere(from, push.params?.args)
+          }).then(result => replyOverLink((method, params) => link.request(method, params), push.callId, { ok: true, result }),
+            () => replyOverLink((method, params) => link.request(method, params), push.callId, { ok: false, error: 'Cannot check that job.' })).catch(() => {})
+          return
         }
         if (push.push === 'peer.call' && push.method === 'work.home.holds') {
           const link = peers.get(from)
@@ -3223,6 +3233,7 @@ export async function startServer(
     const bridge = new ComputerBridge({
       calls: peerCalls,
       macPeerOf: (id) => macTools.macPeerOf(id).macPeer,
+      mayUseDesktop: confirmFarDesktop,
       pause: macTools.pause,
       sessions: { get: (id) => registry.get(id), list: () => registry.list() },
       store,
@@ -4322,6 +4333,12 @@ export async function startServer(
         managedSector: key => deviceBindings.byKey(key)?.managed?.sector,
         binding: id => deviceBindings.get(id),
         lostGiver: (id, key) => !peerCalls.online(id) && remoteAuth.getKey(key)?.revokedAt !== null,
+        ownedPeer: id => {
+          const key = peerCalls.registrantOf(id)
+          if (!key || remoteAuth.getKey(key)?.revokedAt !== null) return false
+          if (givers.isGiver(key)) return kindHere(id)?.kind === 'giver'
+          return deviceBindings.byKey(key)?.envId === id && deviceBindings.live(id) && kindHere(id)?.kind === 'own'
+        },
         holds: async (id, sector) => {
           const kind = kindHere(id)?.kind
           if (kind !== 'giver' && kind !== 'own') return
@@ -5447,6 +5464,11 @@ export async function startServer(
           const envId = deviceBindings.provedEnv(connection)
           if (!envId) throw new Error(`forbidden: ${req.method} is a given computer's proved socket's`)
           return sendFrame({ id: req.id, ok: true, result: req.method === 'devices.mail' ? deviceMailbox.mail(envId) : deviceMailbox.ack(envId, req.params.ack) })
+        }
+        if (req.method === 'work.standIn.ensure') {
+          const { standIns } = await import('./work/home/standIn')
+          const result = await standIns((work ?? await workUp).ctx).receive(req.params, principal, peerCalls.environmentOf(connection) ?? null)
+          return sendFrame({ id: req.id, ok: true, result })
         }
         // Work: the switch, the bridge's tool methods and every pillar's own methods, through the one mount.
         if (isWorkMethod(req.method)) {
@@ -6886,7 +6908,11 @@ export async function startServer(
           case 'app.linkedWorkspaces': {
             const caller = registry.get(req.params.sessionId)
             if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
-            sendFrame({ id: req.id, ok: true, result: appLinkedWorkspaces(registry, caller) })
+            const job = caller.scope === 'work' && workHomeOfSession(scopeFactsOf(registry), caller)
+            const list = () => appLinkedWorkspaces(registry, caller)
+            const result = job && typeof job !== 'string' && job.home && registry.withJobLinks
+              ? await registry.withJobLinks(job, list) : list()
+            sendFrame({ id: req.id, ok: true, result })
             break
           }
           case 'app.readThread': {
@@ -6915,11 +6941,15 @@ export async function startServer(
           case 'app.startThread': {
             const caller = registry.get(req.params.sessionId)
             if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
-            sendFrame({
-              id: req.id,
-              ok: true,
-              result: await appStartThread(registry, caller, req.params)
-            })
+            const job = caller.scope === 'work' && workHomeOfSession(scopeFactsOf(registry), caller)
+            const args = req.params
+            const place = job && typeof job !== 'string' && job.sector && !args.workspaceId && !args.projectId &&
+              !args.master && !args.after && !args.planPath && !args.seedThreadIds?.length && (!args.environmentId || args.environmentId === 'any')
+            const start = async () => appStartThread(registry, caller, place
+              ? { ...args, environmentId: await crossHostAgents.placeJob(job.home, args.needs), needs: undefined } : args)
+            const result = job && typeof job !== 'string' && job.home && req.params.workspaceId && registry.withJobLinks
+              ? await registry.withJobLinks(job, start) : await start()
+            sendFrame({ id: req.id, ok: true, result })
             break
           }
           // Agent HTML pages: errors go back as the frame's error string,

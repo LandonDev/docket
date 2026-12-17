@@ -61,13 +61,13 @@ import { materialLineOf } from '@shared/forward'
 import { taskAccess } from './work/links/rows'
 import { taskReport } from './work/links/rule'
 export { taskChip } from './work/links/rule'
-import { acrossLink, oneJob, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, withinFence, type Reach } from './work/scope'
+import { acrossLink, workHomeOfSession, oneJob, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, withinFence, type Reach } from './work/scope'
 import { defaultBranchOf } from './mergeBranch'
 import { hasUserText, historyReads, PENDING_TAIL_MAX_ROWS, readTail, type TailRegistry } from './historyReadGate'
 
 // Work's scope rule for the app tools (apptools.ts), which may load nothing under work/ itself. work/scope.ts is
 // the host's own rule, not a pillar: it imports no pillar, not the registry and not the mount (work/scope.test.ts).
-export { acrossLink, farWorkHomeOf, fenced, hostOf, linksOf, marked, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused } from './work/scope'
+export { acrossLink, confirmFarDesktop, farWorkHomeOf, fenced, hostOf, linksOf, marked, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused } from './work/scope'
 // A narrowed thread's rule for the app bridge (apptools.ts). work/narrowing.ts loads only the module registry, which
 // names each pillar behind a lazy loader, and asks the loaded ones inside a guard: a pillar's fault narrows the
 // thread at a call, never stops the host at boot (work/load.test.ts).
@@ -1205,6 +1205,11 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
   if (!registry) return 'orchestration registry not ready'
   const parentNow = registry.get(parent.id) ?? parent
   // `mac` and `needs` are placed once, here: the catalog check and the start read the host it picked.
+  const job = sessionScopeOf(parentNow) === 'work' && workHomeOfSession(scopeFactsOf(registry), parentNow)
+  if (job && typeof job !== 'string' && job.sector && crossHost?.placeJob && (!asked.environmentId || asked.environmentId === ANY_HOST_ALIAS)) {
+    try { asked = { ...asked, environmentId: await crossHost.placeJob(job.home, asked.needs), needs: undefined } }
+    catch (err) { return `refused: ${err instanceof Error ? err.message : String(err)}` }
+  }
   const at = placeStart(crossHost, parentNow.id, asked.environmentId, asked.needs)
   if (typeof at === 'string') return at
   const { needs: _needs, ...rest } = asked
@@ -1834,12 +1839,12 @@ read/investigate, reviewers judge, orchestrators sub-orchestrate.
 
 spawn_agent and app_start_thread take a host id in \`environmentId\`.
 For Xcode, the iOS simulator, Mac apps or Mac files, use \`mac\` for this
-thread's Mac or the default Mac. The agent runs under This Mac.
+thread's Mac or the default Mac.
+Use \`needs: ["work"]\` for Work with LifeOS signed in.
 Supervise it by its \`<host>:<id>\`. If the link drops mid-wait the result says
 \`linkDown\` with the last state seen; wait again once the Mac is back.
 Work meant for the Mac is \`spawn_agent\` with \`environmentId: "mac"\`:
-the child runs on the Mac as a Mac thread. Never spawn a child here for it
-in the hope it reaches the Mac through mac_* tools. Past the Mac's thread
+never spawn it here to reach the Mac through mac_* tools. Past the Mac's thread
 cap the child waits in line there and starts when one of yours ends; do not
 spawn the work on this host instead.
 

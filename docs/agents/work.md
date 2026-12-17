@@ -833,6 +833,33 @@ One Docket's `jobHome` follows a stand-in's mark. If the marks disagree or
 the home cannot answer, the tab stays and the job has no open home. Without
 a mark it tries the box, this computer and then his own computers in order.
 
+### Running a job elsewhere
+
+A far start, spawn or move probe asks `work/home/standIn.ts` for the job.
+The computer needs Work on and its own LifeOS sign-in. The box checks the
+registered caller and the claim for the sector. A custom sector also needs
+the same LifeOS owner. A giver, an `own` computer or the box can host the
+thread. A given or managed computer cannot.
+
+If the job has no row here, the destination makes a Work row with
+`home` set to the computer that holds the job and a new scratch folder
+under Work. It never pairs the row by folder, name or link. An existing
+independent copy keeps its own settings, links and files.
+
+A registered owner peer can ask the box for the claim, settings or links
+of one sector over `work.standIn.ensure`. The box checks the claim afresh.
+For a desktop home it asks that computer over `work.standIn.read` on its
+registered link. Only the box can ask a desktop. The home reads its own
+settings or links for the job. A stand-in keeps the answer for one call.
+It cannot edit these settings or links. Mac actions check again before
+dispatch. Each computer keeps its own LifeOS credentials.
+
+If a home cannot answer, the box can still confirm the recorded claim and
+the thread can start. A missing job, a removed home or a different owner
+stops a new stand-in. Calls that need the home’s settings or links name
+the unreachable home and grant nothing. The scratch folder holds local
+work. This step moves no job files.
+
 ## The core columns
 
 All defaulted, so the build before them still reads and writes the database

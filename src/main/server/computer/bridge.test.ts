@@ -47,7 +47,7 @@ afterEach(() => {
   for (const b of bridges.splice(0)) b.close()
 })
 
-function box(opts: { bridged?: string[]; offers?: string[]; trace?: boolean; chooseMac?: (bridged: Set<string>) => ComputerBridgeDeps['chooseMac'] } = {}) {
+function box(opts: { mayUseDesktop?: ComputerBridgeDeps['mayUseDesktop']; bridged?: string[]; offers?: string[]; trace?: boolean; chooseMac?: (bridged: Set<string>) => ComputerBridgeDeps['chooseMac'] } = {}) {
   const sessions = new Map<string, SessionMeta>([
     ['t1', meta('t1')],
     ['t2', meta('t2')],
@@ -88,6 +88,7 @@ function box(opts: { bridged?: string[]; offers?: string[]; trace?: boolean; cho
   const spans: string[] = []
   const bridge = new ComputerBridge({
     calls,
+    mayUseDesktop: opts.mayUseDesktop,
     macPeerOf: (id) => {
       for (let cur: string | null = id; cur; cur = sessions.get(cur)?.parentId ?? null) if (bridged.has(cur)) return MAC
       return null
@@ -188,6 +189,19 @@ describe('ComputerBridge: one call', () => {
     expect(b.ofMethod('mac.computer')[2].params.args.turn).not.toBe(c1.params.args.turn)
     b.reply(b.ofMethod('mac.computer')[2].callId, answer())
     await third
+  })
+
+  it('checks the job’s current settings before sending a queued call', async () => {
+    let online = false
+    const b = box({ mayUseDesktop: async () => {
+      if (!online) throw new Error('Cannot reach the job on Home.')
+      return false
+    } })
+    b.sessions.set('t1', meta('t1', { scope: 'work', permission: 'auto' } as Partial<SessionMeta>))
+    expect((await b.run('computer_observe', observe)).body).toContain('Home')
+    online = true
+    expect((await b.run('computer_observe', observe)).body).toContain('may not use')
+    expect(b.ofMethod('mac.computer')).toEqual([])
   })
 
   it("a Work thread's act goes only to a Mac that judges it: one that does not offer the hold gets its reads and nothing else", async () => {

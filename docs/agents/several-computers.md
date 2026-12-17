@@ -958,6 +958,12 @@ box's ticket, `host=`, no spare), `src/shared/computerKind.test.ts` (`mayOpenLan
 thread nobody sent by id. It reads `hosts.facts`' rows (presence, kind, facts) and his order.
 Docket trims each need and ignores case, so an unnamed start with `needs: [" Windows "]` looks for a Windows PC.
 
+For a job without a repo, `CrossHostAgents.placeJob` first tries the open home.
+If the home cannot take the thread, it passes the `work` need and any other needs
+to `pickHost`. It considers the local computer, the box and reachable giver or
+`own` peers. The destination checks Work, LifeOS and the [job](work.md#running-a-job-elsewhere)
+before it starts a thread. A move asks the destination to prepare the same job.
+
 1. Only his own computers whose link is up: the giver, `own`, an old full key (`ownComputer`). Never a given or
    managed computer, or one whose kind the box cannot tell, and the asker only for `any`. The Windows VM is never a
    host row.

@@ -93,6 +93,7 @@ export interface ComputerBridgeDeps {
   calls: Pick<PeerCalls, 'call' | 'cancel' | 'online' | 'offersOf'>
   /** The Mac a thread's bridge names (macTools.macPeerOf(id).macPeer). */
   macPeerOf: (sessionId: string) => string | null
+  mayUseDesktop?: (session: SessionMeta, mac: string) => Promise<boolean>
   pause: Pick<MacPause, 'isPaused' | 'guard' | 'rootOf'>
   sessions: { get(id: string): SessionMeta | null | undefined; list(): SessionMeta[] }
   store: { getSetting(k: string): string | null; setSetting(k: string, v: string | null): void }
@@ -312,6 +313,14 @@ export class ComputerBridge {
     // A Work thread's act is judged by the Mac's own read of the screen, whatever the model flagged (docs/agents/work-outbox.md).
     // A Mac from before that would run it unjudged, so to such a Mac a Work thread sends reads and nothing else.
     const work = meta?.scope === 'work'
+    // A queued call may outlive the job's permission to use this Mac.
+    if (work && this.deps.mayUseDesktop) {
+      try {
+        if (!await this.deps.mayUseDesktop(meta, mac)) return refusal('This job may not use that Mac. Check its Work settings.')
+      } catch (err) { return refusal(err instanceof Error ? err.message : 'Could not check this job’s Work settings.') }
+      const stopped = this.refusalFor(id, ctx.signal)
+      if (stopped || this.deps.macPeerOf(id) !== mac) return refusal(stopped ?? 'The Mac changed. Try again.')
+    }
     if (work && tool !== 'computer_observe' && !this.deps.calls.online(mac, MAC_COMPUTER_HOLD_OFFER)) return refusal(WORK_MAC_TOO_OLD)
     // His one-time code is asked on the Mac's own card (remote/macComputer.ts askCode); a Mac without it is told nothing
     // it cannot do, and the thread asks him in words, as B8's refusal says.

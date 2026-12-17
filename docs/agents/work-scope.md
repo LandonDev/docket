@@ -144,7 +144,7 @@ never a file his own threads load ([workspace-links.md](workspace-links.md) "Wha
 ### Across hosts
 
 A Work thread keeps its fence on every host, and a host that cannot keep
-it refuses. Whatever one host asks of another for Work rides `thread.start`
+it refuses. A far Work start or probe rides `thread.start`
 inside `work`, with `firstMessage` left **empty**
 (src/shared/contract-crosshost.ts). A host from before Work reads
 `firstMessage` as required and non-empty, so it refuses the call as
@@ -153,8 +153,8 @@ ordinary code thread.
 
 | Ask | What the far host does (`CrossHostThreads`, remote/crossHostThreads.ts) |
 |---|---|
-| `start` | makes a Work thread of **its own** Work workspace for that job (matched by link id, then sector, then folder), or a Work Chat for a Work Chat. Refuses when Work is off there or it has no such workspace. The thread's preamble reads as a child's |
-| `probe` | says whether such a thread would be kept a Work thread there. Starts nothing |
+| `start` | finds the job by sector and, for a custom sector, LifeOS owner. Makes a [stand-in](work.md#running-a-job-elsewhere) if needed. A Work Chat stays a Work Chat |
+| `probe` | checks the same job and prepares its row before a move. Starts no thread |
 | `thread.fleet` (not `thread.start`) | lists, searches or reads its threads for a reader the box names (lane N2): a Work reader gets only Work threads of its own job (sector or link id), never a code thread; a code reader a Work job's thread only across a link that grants its workspace (`fleetSees`, fleet/threads.ts) |
 | `call` | runs a Work module's method for `ctx.peer` (below). Starts nothing |
 
@@ -166,7 +166,7 @@ ordinary code thread.
   far host (`spawnWork`) makes the child a Work thread of its own workspace
   for the job, in that workspace's folder, never a worktree or a code
   project, its parent the caller and its preamble a child's; or refuses
-  when Work is off there or it has no such workspace.
+  when it cannot open that job or make its stand-in.
 - The rule is in `CrossHostAgents`' own calls (crossHostAgents.ts), read
   from the row as it is now, so it holds whichever caller reaches them (a
   Claude tool, the bridge's `app.spawnAgent`, the desktop's `batch.adopt`)
@@ -174,33 +174,15 @@ ordinary code thread.
   only as a Work start, spawns there only as a Work spawn (none when this
   host cannot name its workspace, `workHomeOf` unset, or it has none here),
   and a Work master adopts none from there.
-- **A move** (`sessionMove`): `SessionRegistry.freezeForMove` asks the
-  destination with a `probe` before any row leaves
-  (`registry.workMove`, set by work/peer.ts). A tree with a Work thread
-  anywhere in it goes only when the destination answers that Work is on,
-  that it has the workspace for the job, and that the thread's own folder,
-  mapped onto that host, lands in that same workspace: the move's import
-  places a thread by folder and knows no sectors, so without the last
-  check a thread of one job could land in another job's workspace and read
-  its add-ons. Refused, the freeze lifts and the thread stays, with the
-  reason by name. With no gate set (Work's mount did not come up), no Work
-  thread moves. A host from before Work cannot answer the probe,
-  and that is the refusal: its import would drop the `scope` column it
-  lacks and run the thread as a code thread.
-  The import checks again where it stands, for the route the probe cannot
-  see: it also places a thread by its project's linked copy, which can sit
-  in another workspace. The manifest names the job of every Work thread
-  in the bundle (`workHomes`, by session id: the workspace's sector, link
-  id, name and folder; all null for a Work Chat; no entry for a thread
-  with no Work workspace), and `MoveImports.begin` refuses a Work thread
-  that would land in a Work workspace of another job (`workLandingRefusal`,
-  sessionMove.ts: the same link id, the same sector, or for a workspace
-  with neither the same folder, and never two different sectors), a Work
-  Chat or a thread with no home that would gain a job there, and a bundle
-  whose sender does not say. A landing in a code workspace is left as it
-  was: the thread keeps its fence and reads no job. The commit's digest
-  covers the names, so a host that does not check them cannot land the
-  thread.
+- **A move** goes through `SessionRegistry.freezeForMove`. Before a row
+  leaves, `work/peer.ts` asks the destination to prepare the job with a
+  probe. Without Work or an answer the thread stays. The manifest names
+  each Work thread’s job in `workHomes`. The digest covers those entries,
+  including the owner tag for a custom sector. `MoveImports.begin` uses the
+  destination’s Work row and folder for the sector. It rejects a branch or
+  code project link for that job. `workLandingRefusal` checks every Work
+  thread in the tree against the landing job. A Work Chat cannot gain a
+  job. Only two older rows that both lack sectors can match by folder.
 
 ### `ctx.peer`: a Work tool on another host
 

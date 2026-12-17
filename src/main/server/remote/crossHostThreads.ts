@@ -231,7 +231,7 @@ export interface CrossHostThreadsDeps {
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull'>>
+    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** How to send on the link to a host, while it is up: the reply path of a `peer.call` served here. */
@@ -454,6 +454,13 @@ export class CrossHostThreads {
   // A task can resume before Work mounts, or while its job host is offline. The kept start
   // owns its brief. Retry the check on mount or the owner's next read, without a timer.
   private readonly awaitingGrant = new Set<string>()
+  private ensureStandIn?: (job: { sector: string; sectorOwner?: string }, from: string) => Promise<WorkspaceMeta>
+  private standInLink?: (job: { sector: string; sectorOwner?: string }, from: string, code: ReturnType<typeof sideOf>) => Promise<ReturnType<typeof sideOf> | null>
+  serveStandIns(ensure: NonNullable<CrossHostThreads['ensureStandIn']>, link: NonNullable<CrossHostThreads['standInLink']>): void {
+    this.standInLink = link
+    this.ensureStandIn = ensure
+  }
+
   private workCalls: WorkCallHandler | null = null
   /** Workspace links' asks from another host (work/links/index.ts `serveLinkAsk`): answered by the link, not the bridge policy. */
   private linkAsks: LinkAskHandler | null = null
@@ -796,7 +803,7 @@ export class CrossHostThreads {
         const start = ThreadStartArgsSchema.parse(softEffortFields(args))
         // Work's asks that start nothing (contract-crosshost.ts).
         if (start.work?.kind === 'probe') {
-          const answer = this.workProbe(start.work, start.workRoot)
+          const answer = await this.workProbe(start.work, ctx.from)
           line(`work probe → ${answer.work.enabled && answer.work.home ? 'kept' : (answer.work.why ?? 'refused')}`)
           return answer
         }
@@ -836,13 +843,13 @@ export class CrossHostThreads {
         // The master's standing rules come with its thread (masterRules.ts): kept here, so the first message carries them and so does everything the thread starts.
         // A newer word heard since (an edit between a lost answer and this start sent again) stands (`rulesAt`).
         if (start.masterId && start.rules) this.deps.registry.masterRules?.setMirror(start.masterId, start.rules, start.rulesAt)
-        const result = await this.underChildId(caller, start, (id) => this.dispatchStart(caller, start, id))
+        const result = await this.underChildId(caller, start, (id) => this.dispatchStart(caller, start, id, ctx.from))
         line(`started ${result.sessionId} in ${result.cwd}${result.cwdNote ? ` (${result.cwdNote})` : ''}${result.scope === 'work' ? ' as a Work thread' : ''}`)
         return result
       }
       case 'thread.spawn': {
         const spawn = ThreadSpawnArgsSchema.parse(args)
-        const result = spawn.work ? await this.spawnWork(caller, spawn, spawn.work) : await this.spawn(caller, spawn)
+        const result = spawn.work ? await this.spawnWork(caller, spawn, spawn.work, ctx.from) : await this.spawn(caller, spawn)
         line(`spawned ${result.sessionId} in ${result.cwd}${result.cwdNote ? ` (${result.cwdNote})` : ''}${result.scope === 'work' ? ' as a Work thread' : ''}`)
         return result
       }
@@ -1248,10 +1255,10 @@ export class CrossHostThreads {
   }
 
   /** The start path a start takes: a code start, a code start across a link, or a Work start. */
-  private dispatchStart(caller: CrossHostCaller, start: ThreadStartArgs, id?: string): Promise<ThreadStartResult> {
+  private dispatchStart(caller: CrossHostCaller, start: ThreadStartArgs, id?: string, from = caller.environmentId): Promise<ThreadStartResult> {
     const { link, work } = start
-    if (link && link.kind !== 'work') return this.startLinkedCode(caller, start, link, id)
-    return work?.kind === 'start' ? this.startWork(caller, start, work, id) : this.start(caller, start, id)
+    if (link && link.kind !== 'work') return this.startLinkedCode(caller, start, link, id, from)
+    return work?.kind === 'start' ? this.startWork(caller, start, work, id, from) : this.start(caller, start, id)
   }
 
   /**
@@ -1497,60 +1504,27 @@ export class CrossHostThreads {
 
   // ── Work ────────────────────────────────────────────────────────────
 
-  /**
-   * The Work workspace here a caller's workspace names: by link id, else the
-   * one linked to its sector, else the one at its folder (the path map).
-   * `chat`: the caller is a Work Chat, which has none. Null: this host has
-   * no such workspace.
-   */
-  private workHome(home: WorkHome, callerWorkRoot?: string): { chat: true } | { chat: false; workspace: WorkspaceMeta } | null {
-    if (!home.sector && !home.workspaceLinkId && !home.workspaceName && !home.workspacePath) return { chat: true }
-    const all = (this.deps.registry.listWorkspaces?.() ?? []).filter((w) => workspaceKindOf(w) === 'work')
-    if (home.sector && !builtInSector(home.sector)) {
-      const exact = all.find(w => w.sector === home.sector)
-      return exact && home.sectorOwner && workHomeOf(exact).sectorOwner === home.sectorOwner ? { chat: false, workspace: exact } : null
-    }
-    const mapped = home.workspacePath ? this.mapPath(home.workspacePath, callerWorkRoot) : null
-    const workspace =
-      (home.workspaceLinkId ? all.find((w) => w.linkId === home.workspaceLinkId) : undefined) ??
-      (home.sector ? all.find((w) => w.sector === home.sector) : undefined) ??
-      (mapped ? all.find((w) => stripSlash(w.path) === stripSlash(mapped)) : undefined)
-    // A workspace found another way still has to be the same job: never a thread of one sector in another's workspace.
-    if (!workspace || (workspace.sector && !builtInSector(workspace.sector)) || (home.sector && workspace.sector && workspace.sector !== home.sector)) return null
+  /** A job crosses by sector only. Never turn an unmatchable job into a Work Chat. */
+  private async workHome(home: WorkHome, from: string): Promise<{ chat: true } | { chat: false; workspace: WorkspaceMeta } | null> {
+    if (!home.sector) return home.workspaceLinkId || home.workspaceName || home.workspacePath || home.sectorOwner ? null : { chat: true }
+    const job = { sector: home.sector, ...(home.sectorOwner ? { sectorOwner: home.sectorOwner } : {}) }
+    const workspace = this.ensureStandIn ? await this.ensureStandIn(job, from)
+      : this.deps.registry.listWorkspaces?.().find(w => w.kind === 'work' && w.sector === home.sector && !w.home)
+    if (!workspace || workspace.kind !== 'work' || workspace.sector !== home.sector) return null
+    if (!builtInSector(home.sector) && (!home.sectorOwner || workHomeOf(workspace).sectorOwner !== home.sectorOwner)) return null
     return { chat: false, workspace }
   }
 
-  /**
-   * Where a moved thread of the caller's workspace would land here, as the
-   * move's import decides it: the workspace at the caller's folder mapped
-   * onto this host, else the deepest one holding that folder
-   * (sessionMove.ts). A move goes ahead only when that is the workspace the
-   * job names here: the import does not know sectors, and a thread of one job
-   * landed in another job's workspace would read that job's add-ons.
-   */
-  private workLanding(home: WorkHome, callerWorkRoot?: string): WorkspaceMeta | null {
-    const mapped = home.workspacePath ? this.mapPath(home.workspacePath, callerWorkRoot) : null
-    if (!mapped) return null
-    const at = stripSlash(mapped)
-    return (
-      (this.deps.registry.listWorkspaces?.() ?? [])
-        .filter((w) => at === stripSlash(w.path) || at.startsWith(`${stripSlash(w.path)}/`))
-        .sort((a, b) => b.path.length - a.path.length)[0] ?? null
-    )
-  }
-
-  /** Whether a Work thread of the caller's workspace would be kept one here. */
-  private workProbe(home: WorkHome, callerWorkRoot?: string): WorkProbeResult {
+  /** Probe before the sender freezes its tree. Import checks every row again. */
+  private async workProbe(home: WorkHome, from: string): Promise<WorkProbeResult> {
     if (!workEnabled(this.deps.store)) return { work: { enabled: false, home: false, why: WORK_OFF } }
-    const found = this.workHome(home, callerWorkRoot)
-    const name = home.sector ?? home.workspaceName ?? 'that job'
-    if (!found) return { work: { enabled: true, home: false, why: `this host has no Work workspace for ${name}` } }
-    if (found.chat) return { work: { enabled: true, home: true } }
-    // The folder the thread would land in must be that workspace's own, or the import would put it in another's.
-    const landing = this.workLanding(home, callerWorkRoot)
-    if (!landing) return { work: { enabled: true, home: false, why: `this host has no folder for ${found.workspace.name} where the thread's own would land` } }
-    if (landing.id !== found.workspace.id) return { work: { enabled: true, home: false, why: `the thread's folder lands in ${landing.name} on this host, which is not the workspace for ${name} (${found.workspace.name})` } }
-    return { work: { enabled: true, home: true } }
+    try {
+      const found = await this.workHome(home, from)
+      if (!found) throw new Error(`this host has no Work workspace for ${home.sector ?? home.workspaceName ?? 'that job'}`)
+      return { work: { enabled: true, home: true } }
+    } catch (err) {
+      return { work: { enabled: true, home: false, why: err instanceof Error ? err.message : String(err) } }
+    }
   }
 
   /**
@@ -1559,17 +1533,20 @@ export class CrossHostThreads {
    * for the sector, or a refusal. Its message came inside `work`, so a host
    * that does not reach this line never started anything.
    */
-  private async startWork(caller: CrossHostCaller, args: ThreadStartArgs, work: Extract<ThreadWork, { kind: 'start' }>, id?: string): Promise<ThreadStartResult> {
+  private async startWork(caller: CrossHostCaller, args: ThreadStartArgs, work: Extract<ThreadWork, { kind: 'start' }>, id: string | undefined, from: string): Promise<ThreadStartResult> {
     if (!workEnabled(this.deps.store)) throw new Error(WORK_OFF)
     // A code thread of another host starts a Work thread here only in a job its workspace is linked to (docs/agents/workspace-links.md).
     const across = args.link?.kind === 'work' ? args.link : null
     const job = across ? (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === across.jobId && workspaceKindOf(w) === 'work') : null
+    if (across && (across.from.host !== caller.environmentId || (caller.workspace && caller.workspace.id !== across.from.workspaceId)))
+      throw new Error('refused: the call names another workspace')
     if (across && !job) throw new Error(`this host has no Work workspace ${across.jobId}`)
     const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
     // The job's own rows are this host's: the check reads them, with no host to pull from (checkLinked).
-    if (across && job && (await checkLinked(facts, across.from, sideOf(facts, job), this.deps.environmentId, null)) !== 'linked')
+    const linked = () => checkLinked(facts, across!.from, sideOf(facts, job!), this.deps.environmentId, null, {}, { confirm: true })
+    if (across && job && (await (job.home && this.deps.registry.withJobLinks ? this.deps.registry.withJobLinks(job, linked) : linked())) !== 'linked')
       throw new Error(notLinkedWords('the calling workspace', job.name))
-    const home = job ? { chat: false as const, workspace: job } : this.workHome(work, args.workRoot)
+    const home = job ? { chat: false as const, workspace: job } : await this.workHome(work, from)
     if (!home) throw new Error(`this host has no Work workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
     const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
@@ -1617,7 +1594,7 @@ export class CrossHostThreads {
    * in a code workspace of this host the job is linked to, by this host's copy of the links, at his New threads
    * access for that workspace, marked. Its message came inside `link`, so a host from before links refused it.
    */
-  private async linkedDestination(caller: CrossHostCaller, link: Exclude<ThreadLink, { kind: 'work' }>) {
+  private async linkedDestination(caller: CrossHostCaller, link: Exclude<ThreadLink, { kind: 'work' }>, from = caller.environmentId) {
     const task = link.kind === 'task' ? link.task : null
     if (task && !workEnabled(this.deps.store)) throw new Error(WORK_OFF)
     const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
@@ -1626,7 +1603,15 @@ export class CrossHostThreads {
     if (link.from.host !== caller.environmentId) throw new Error('the start names another host as its job')
     // This host's rows are a copy of the job host's, which can lag his unlink while this start was on its way: the job
     // host confirms the link before the start (work/scope.ts checkLinked `confirm`, Sol R3-S2).
-    const found = await checkLinked(facts, link.from, sideOf(facts, code), link.from.host, this.linkPull(), {}, { confirm: true })
+    const standIn = link.kind === 'code' && link.standIn
+    let source = link.from
+    if (standIn) {
+      if (!caller.fenced || caller.workspace?.id !== link.from.workspaceId) throw new Error('refused: invalid Work caller')
+      const checked = await this.standInLink?.(standIn, from, sideOf(facts, code))
+      if (!checked) throw new Error(notLinkedWords(code.name, 'the calling job'))
+      source = checked
+    }
+    const found = standIn ? 'linked' : await checkLinked(facts, link.from, sideOf(facts, code), link.from.host, this.linkPull(), {}, { confirm: true })
     if (task && found === 'unasked') throw new GrantUnavailable()
     if (task && found === 'not-linked') throw new Error('refused: the task target is not linked')
     if (found === 'unasked') throw new Error(unaskedWords(code.name, 'the calling job', this.hostName(link.from.host)))
@@ -1640,11 +1625,11 @@ export class CrossHostThreads {
         row.workHost === caller.environmentId && row.workWorkspaceId === link.from.workspaceId &&
         row.codeHost === this.deps.environmentId && row.codeWorkspaceId === code.id)))
       throw new Error('refused: the linked target changed')
-    return { code, project }
+    return { code, project, source }
   }
 
-  private async startLinkedCode(caller: CrossHostCaller, args: ThreadStartArgs, link: Exclude<ThreadLink, { kind: 'work' }>, id?: string): Promise<ThreadStartResult> {
-    const { code, project } = await this.linkedDestination(caller, link)
+  private async startLinkedCode(caller: CrossHostCaller, args: ThreadStartArgs, link: Exclude<ThreadLink, { kind: 'work' }>, id: string | undefined, from: string): Promise<ThreadStartResult> {
+    const { code, project, source } = await this.linkedDestination(caller, link, from)
     const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
         id,
@@ -1664,7 +1649,7 @@ export class CrossHostThreads {
         ...(args.masterId && !this.deps.registry.get(args.masterId) ? { masterId: args.masterId } : {})
       },
       link.message,
-      { by: farBy(caller), linkFrom: { host: link.from.host, workspaceId: link.from.workspaceId, by: 'thread' }, ...this.keptBy(id) }
+      { by: farBy(caller), linkFrom: { host: source.host, workspaceId: source.workspaceId, by: 'thread' }, ...this.keptBy(id) }
     ))
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
@@ -1718,9 +1703,9 @@ export class CrossHostThreads {
    * refusal. Its task came inside `work`, so a host that does not reach this
    * line never started anything.
    */
-  private async spawnWork(caller: CrossHostCaller, args: ThreadSpawnArgs, work: ThreadSpawnWork): Promise<ThreadStartResult> {
+  private async spawnWork(caller: CrossHostCaller, args: ThreadSpawnArgs, work: ThreadSpawnWork, from: string): Promise<ThreadStartResult> {
     if (!workEnabled(this.deps.store)) throw new Error(WORK_OFF)
-    const home = this.workHome(work, args.workRoot)
+    const home = await this.workHome(work, from)
     if (!home) throw new Error(`this host has no Work workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
     const child = await this.startOwned(caller, undefined, (id) => this.deps.registry.startWith(
       {

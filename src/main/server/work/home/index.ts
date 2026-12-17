@@ -6,6 +6,8 @@ import { builtInSector } from '@shared/work/ids'
 import type { SectorAccount } from '@shared/work/sectors'
 import { ownerLinkKey } from '../../remote/linkDefaults'
 import type { PeerLink } from '../../remote/peers'
+import { mountStandIns, standIns } from './standIn'
+import type { WorkCtx } from '../modules'
 import type { WorkDeps } from '../ctx'
 import { ownerTag } from '../lifeos/bindings'
 import type { Caller } from '../modules'
@@ -18,6 +20,7 @@ export interface HomeRoute {
   box: boolean
   binding?(id: string): Pick<DeviceBinding, 'state' | 'computerKind'> | null
   lostGiver?(id: string, key: string): boolean
+  ownedPeer?(id: string): boolean
   holds?(id: string, sector: string): Promise<unknown>
   ownHost?(): boolean
   unbound?(key: string): boolean
@@ -45,6 +48,34 @@ export class WorkHomes {
 
   constructor(private readonly deps: HomeDeps, private readonly here: () => string) {
     if (deps.homeRoute?.box) this.map = new HomeStore(deps.db, deps.environmentId, here(), deps.registry.listWorkspaces(), deps.homeRoute.name)
+  }
+
+  async mayUseDesktop(ctx: WorkCtx, row: import('@shared/domain').WorkspaceMeta, host: string): Promise<boolean> {
+    const { settings } = await standIns(ctx).read(row, 'settings')
+    return !!settings?.mayUseDesktop.includes(host)
+  }
+
+  mountStandIns(ctx: WorkCtx, deps: WorkDeps): void {
+    if (deps.homeRoute) mountStandIns(ctx, deps, this)
+  }
+
+  /** Only a registered owner peer can ask the box. Neither end comes from the request. */
+  checkPeer(by: Principal, peer: string | null): void {
+    if (by.kind !== 'remote' || !peer) throw new Error(denied)
+    this.claimant(by, peer)
+    if (this.deps.homeRoute?.ownedPeer?.(peer) === false) throw new Error(denied)
+  }
+
+  async confirmed(job: Job): Promise<Home> {
+    const map = this.map
+    const row = map?.list().find(r => sameJob(job, r))
+    if (!map || !row) throw new Error('The box could not confirm this job. Check its sector and LifeOS account.')
+    const stamp = map.stamp(job.sector)!
+    const status = await this.status(row, stamp.key)
+    if (status === 'missing' || status === 'removed' || map.stamp(job.sector)?.id !== stamp.id ||
+        !map.list().some(r => r.home === row.home && sameJob(job, r)))
+      throw new Error(`The box could not confirm this job on ${row.name}.`)
+    return row
   }
 
   private owns(key: string, peer?: string): boolean {

@@ -13,7 +13,7 @@ import type { SectorAuthorization } from './modules'
 import type { ScopePart, WorkDeps } from './ctx'
 import { rowOf } from './sessionRow'
 import { keySectorsOf, linked, notLinkedWords, type LinkSide } from './links/rule'
-import { allLinks } from './links/rows'
+import { scopeLinks } from './links/rows'
 
 export { notItsProjectWords, notLinkedWords } from './links/rule'
 
@@ -43,7 +43,12 @@ export interface ScopeFacts {
 }
 
 /** Where `scopeFactsOf` reads the links: set once at boot by `scopePart`; a test sets its own. */
-let linkSource: { grant?(id: string, key: string): string | undefined; host: string; rows(): readonly WorkspaceLink[] } = { host: '', rows: () => [] }
+let linkSource: {
+  grant?(id: string, key: string): string | undefined
+  confirm?(row: WorkspaceMeta, run: () => Reach): Promise<Reach>
+  host: string
+  rows(): readonly WorkspaceLink[]
+} = { host: '', rows: () => [] }
 export const setLinkSource = (source: typeof linkSource): void => void (linkSource = source)
 /** The link rows the rule reads: the facts' own, else the ones `setLinkSource` gave. */
 export const linksOf = (facts: ScopeFacts): readonly WorkspaceLink[] => facts.links?.() ?? linkSource.rows()
@@ -346,6 +351,17 @@ export async function reachConfirmed(
   thread: SessionMeta,
   pull: ((host: string) => Promise<readonly { host: string }[] | null>) | null
 ): Promise<Reach> {
+  // A stand-in has no grant to consult on disk. Ask its home for this
+  // read alone. If it cannot answer, no words cross the link.
+  const readingWork = 'session' in reader && sessionScopeOf(reader.session) === 'work'
+  const sourceWork = sessionScopeOf(thread) === 'work'
+  if (sourceWork !== readingWork && linkSource.confirm && hostOf(facts) === linkSource.host) {
+    const work = sourceWork ? thread : 'session' in reader ? reader.session : null
+    const row = work && workHomeOfSession(facts, work)
+    if (row && typeof row !== 'string' && row.home && ('session' in reader || !reader.fenced)) {
+      return linkSource.confirm(row, () => reach(facts, reader, thread)).catch(() => 'state' as const)
+    }
+  }
   const reached = reach(facts, reader, thread)
   const mark = thread.linkFrom
   if (typeof reached !== 'object' || !marked(thread) || !mark || mark.host === hostOf(facts)) return reached
@@ -439,7 +455,7 @@ export function mentionReachOf(facts: ScopeFacts, session: SessionMeta | null, d
 export const workHomeOf = (workspace: WorkspaceMeta | null): { sector: string | null; workspaceLinkId: string | null; workspaceName: string | null; workspacePath: string | null; sectorOwner?: string } => ({
   ...(workspace?.sector && !builtInSector(workspace.sector) ? { sectorOwner: linkSource.grant?.(workspace.id, workspace.sector) } : {}),
   sector: workspace?.sector ?? null,
-  workspaceLinkId: workspace?.linkId ?? null,
+  workspaceLinkId: null,
   workspaceName: workspace?.name ?? null,
   workspacePath: workspace?.path ?? null
 })
@@ -600,6 +616,11 @@ export function workFolderName(name: string): string {
 export const workFoldersRoot = (store: { getSetting(key: string): string | null }): string => join(workRoot(store).root, 'Work')
 export const WORK_CHATS_FOLDER = 'Chats'
 
+let checkDesktop: ((session: SessionMeta, host: string) => Promise<boolean>) | undefined
+export async function confirmFarDesktop(session: SessionMeta, host: string): Promise<boolean> {
+  return checkDesktop && sessionScopeOf(session) === 'work' ? checkDesktop(session, host) : mayUseFarDesktop(session, host)
+}
+
 let desktops: ((session: SessionMeta) => readonly string[]) | null = null
 /**
  * Whether a thread may use another host's desktop: the Mac bridge's tools,
@@ -694,7 +715,7 @@ export function joinNewDesktops(
   const fresh = known.filter((id) => !seen.includes(id))
   if (!fresh.length) return []
   for (const w of deps.registry.listWorkspaces()) {
-    if (workspaceKindOf(w) !== 'work') continue
+    if (workspaceKindOf(w) !== 'work' || w.home) continue
     const now = settings.workspace(w.id).mayUseDesktop
     const add = fresh.filter((id) => !now.includes(id))
     if (add.length) settings.set(w.id, { mayUseDesktop: [...now, ...add] })
@@ -704,8 +725,14 @@ export function joinNewDesktops(
 }
 
 export const scopePart: ScopePart = (ctx, deps, homes) => {
+  homes.mountStandIns(ctx, deps)
   // The links every scope check across a link reads: this host's own rows and its copies (links/store.ts).
-  setLinkSource({ grant: (id, key) => ctx.lifeos.sectorGrant?.(id, key), host: deps.environmentId, rows: () => allLinks(deps.db) })
+  setLinkSource({
+    grant: (id, key) => ctx.lifeos.sectorGrant?.(id, key),
+    confirm: (row, run) => deps.registry.withJobLinks?.(row, run) ?? Promise.resolve('state'),
+    host: deps.environmentId,
+    rows: () => scopeLinks(deps.db)
+  })
   const facts = scopeFactsOf(deps.registry)
   // A Work scope's `away` is the Work switch alone: the Code switch never speaks for a Work thread.
   const here = { host: deps.environmentId, away: () => deps.away?.on('work') ?? false }
@@ -716,6 +743,12 @@ export const scopePart: ScopePart = (ctx, deps, homes) => {
     forWork: (addonId) => deps.addons?.workMarks(addonId)?.forWork ?? false,
     lifeosRow: (addonId) => deps.addons?.workMarks(addonId)?.role === 'lifeos'
   })
+  checkDesktop = async (session, host) => {
+    const row = workHomeOfSession(facts, session)
+    if (typeof row === 'string') return false
+    if (row.home) return homes.mayUseDesktop(ctx, row, host)
+    return mayUseFarDesktop(session, host)
+  }
   desktops = (session) => {
     const home = workHomeOfSession(facts, session)
     return typeof home === 'string' ? [] : ctx.settings.workspace(home.id).mayUseDesktop

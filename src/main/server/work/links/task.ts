@@ -8,7 +8,7 @@ import type { SessionRegistry } from '../../sessions'
 import type { WorkCtx } from '../modules'
 import { scopeFactsOf, workHomeOfSession } from '../scope'
 import { codeSideIs, briefAllowed } from './rule'
-import { allLinks, taskAccess } from './rows'
+import { scopeLinks, taskAccess } from './rows'
 
 type Settings = { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
 type Host = { registry: SessionRegistry; store: Settings; ctx: Pick<WorkCtx, 'enabled' | 'lifeos' | 'host' | 'db'> }
@@ -44,7 +44,7 @@ export function resolveLinkedTarget(caller: Caller, target: LinkedTarget) {
   const here = target.host === ctx.host
   const code = here ? registry.listWorkspaces().find((w) => w.id === target.workspaceId) : null
   if (here && (!code || workspaceKindOf(code) === 'work')) return null
-  const row = allLinks(ctx.db).find((r) => r.workHost === ctx.host && r.workWorkspaceId === home.id &&
+  const row = scopeLinks(ctx.db).find((r) => r.workHost === ctx.host && r.workWorkspaceId === home.id &&
     codeSideIs(r, { ...target, linkId: code?.linkId }))
   if (!row) return null
   if (here && target.projectId !== null) {

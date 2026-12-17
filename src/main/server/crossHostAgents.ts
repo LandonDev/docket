@@ -60,7 +60,7 @@ import { ARCHIVE_THREADS_TOOL_NAME } from '@shared/gate'
 import { BRIEF_MAX, BRIEF_PREFIX } from './startAgain'
 import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from './remote/peerCalls'
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
-import { hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, PLATFORM_NEEDS, type ListedHost } from './placement'
+import { isOpen, hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, PLATFORM_NEEDS, type ListedHost } from './placement'
 import type { HostsAnswer } from '@shared/hostFacts'
 import { WorkRefused } from './work/scope'
 
@@ -465,6 +465,31 @@ export class CrossHostAgents {
     throw new Error(
       `several hosts are linked (${pool.map((r) => r.id).join(', ')}): pass environmentId, or pick one for this thread with macBridge.thread.set (the thread menu, "Mac bridge")`
     )
+  }
+
+  /** Job threads prefer their open home. A busy home competes on the normal queue. */
+  async placeJob(home: string | null | undefined, needs: readonly string[] = []): Promise<string | undefined> {
+    const local = this.deps.hosts?.()
+    if (!local) return undefined
+    const self = this.deps.environmentId
+    const id = home ?? self
+    const box = this.jobBox?.()
+    // A desktop's own table lists the peers registered *to it*. Ask its
+    // box for the box's row, the other registered computers and their order.
+    const request = box && this.deps.link?.(box)
+    const answer = request ? await request('hosts.facts', {}, { timeoutMs: 2500 }).catch(() => null) as HostsAnswer | null : null
+    const table = answer && this.jobBox?.() === box && answer.hosts.some(h => h.own && h.environmentId === box)
+      ? { order: answer.order, hosts: [...local.hosts.filter(h => h.environmentId === self), ...answer.hosts.filter(h => h.environmentId !== self)] }
+      : local
+    const reach = new Set(this.deps.links.reachable().map(r => r.id))
+    const pool = table.hosts.filter(h => h.environmentId === self ||
+      (reach.has(h.environmentId) && (h.kind === 'giver' || h.kind === 'own' || (h.environmentId === box && h.own))))
+      .map(h => h.environmentId === box && h.own ? { ...h, kind: 'own' as const } : h)
+    const need = { needs: [...needs, 'work'], asker: true }
+    const preferred = pool.filter(h => h.environmentId === id && isOpen(h.facts))
+    const place = pickHost(need, preferred, [], self).host ?? pickHost(need, pool, table.order, self).host
+    if (!place) throw new Error('No computer has Work on with LifeOS signed in and meets these needs.')
+    return place === self ? undefined : place
   }
 
   /** `any`: placement among every computer of his reachable from here and this one (lane G6). */
@@ -1327,6 +1352,13 @@ export class CrossHostAgents {
   }
 
   /** app.startThread on a host: an ordinary thread there, listed under that host at once. */
+  private standInJob?: (session: SessionMeta) => { sector: string; sectorOwner?: string } | undefined
+  private jobBox?: () => string | undefined
+  setStandInJob(read: NonNullable<CrossHostAgents['standInJob']>, box: () => string | undefined): void {
+    this.standInJob = read
+    this.jobBox = box
+  }
+
   async startThread(
     caller: SessionMeta,
     environmentId: string | null | undefined,
@@ -1363,6 +1395,10 @@ export class CrossHostAgents {
     // parent's (work/scope.ts stampScope): that host's reach rule then asks the link at every read (A R6-S2).
     if (rest.work?.kind === 'start' && sessionScopeOf(session) === 'work' && session.linkFrom?.by === 'thread')
       rest.work = { ...rest.work, mark: { host: session.linkFrom.host, workspaceId: session.linkFrom.workspaceId } }
+    if (rest.link?.kind === 'code' && isWork(session)) {
+      const job = this.standInJob?.(session)
+      if (job) rest.link = { ...rest.link, standIn: job }
+    }
     const wire: ThreadStartArgs = { ...rest, ...(binding ? {} : { workRoot: this.deps.workRoot() }), ...membership, ...(childId ? { childId } : {}), ...(rules ? { rules, rulesAt: this.rulesStamp() } : {}), ...(project ? { project } : {}) }
     // What the host that takes this send says it does, read as it goes; none while it is out of reach (nothing goes).
     const startOnce = childId && this.deps.links.via(host) ? this.deps.links.offers(host, START_ONCE) : undefined

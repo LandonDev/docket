@@ -136,5 +136,5 @@ export const OWN_ALLOWED: ReadonlySet<string> = new Set([
   'work.office.filesCopyOut', 'work.office.filesCopySet',
  
   'work.routines.playRemove', 'work.routines.playSave', 'work.routines.remove', 'work.routines.save',
-  'work.home.claim', 'work.home.release', 'work.workspace.set', 'workspace.setAccounts', 'workspace.setDesignSystem', 'workspace.setPreamble'
+  'work.home.claim', 'work.standIn.ensure', 'work.home.release', 'work.workspace.set', 'workspace.setAccounts', 'workspace.setDesignSystem', 'workspace.setPreamble'
 ])

@@ -3886,7 +3886,7 @@ export class SessionRegistry {
   private readonly creatingWorkspaces = new Map<string, Promise<WorkspaceMeta>>()
 
   /** One workspace per real folder, including symlinks and trailing slashes. */
-  createWorkspace(path: string, name?: string, opts: { linkId?: string; kind?: 'work'; sector?: string | null } = {}): Promise<WorkspaceMeta> {
+  createWorkspace(path: string, name?: string, opts: { linkId?: string; kind?: 'work'; sector?: string | null; home?: string } = {}): Promise<WorkspaceMeta> {
     const key = workspacePathKey(path)
     const inFlight = this.creatingWorkspaces.get(key)
     if (inFlight) return inFlight
@@ -3895,7 +3895,7 @@ export class SessionRegistry {
     return run
   }
 
-  private async createWorkspaceNow(path: string, key: string, name: string | undefined, opts: { linkId?: string; kind?: 'work'; sector?: string | null }): Promise<WorkspaceMeta> {
+  private async createWorkspaceNow(path: string, key: string, name: string | undefined, opts: { linkId?: string; kind?: 'work'; sector?: string | null; home?: string }): Promise<WorkspaceMeta> {
     const existing = this.store.listWorkspaces().find((w) => workspacePathKey(w.path) === key)
     // A folder is one workspace: a Work create never turns a code workspace's folder into a job.
     if (existing && opts.kind === 'work' && workspaceKindOf(existing) !== 'work') throw new Error(`${existing.name} is a code workspace at that folder`)
@@ -3918,7 +3918,7 @@ export class SessionRegistry {
       githubRepo: git ? await githubRepoOf(path) : null,
       githubRepoCheckedAt: git ? Date.now() : null,
       ...(opts.linkId ? { linkId: opts.linkId } : {}),
-      ...(opts.kind === 'work' ? { kind: 'work' as const, ...(opts.sector ? { sector: opts.sector } : {}) } : {}),
+      ...(opts.kind === 'work' ? { kind: 'work' as const, ...(opts.sector ? { sector: opts.sector } : {}), ...(opts.home ? { home: opts.home } : {}) } : {}),
       createdAt: Date.now()
     }
     // A thread outside every workspace stays there: a workspace made later at
@@ -4894,6 +4894,10 @@ export class SessionRegistry {
       enabled: workEnabled(this.store)
     })
     const stamp = stamped?.scope === 'work' ? stamped : null
+    if (stamp?.workspace?.home) {
+      if (!this.checkStandIn) throw new WorkRefused('Work could not check this job.')
+      this.checkStandIn(stamp.workspace)
+    }
     // A marked thread's own start in a code workspace, for a job of another host: this host's rows are a copy that can
     // lag his unlink, so the link is confirmed with the job's host first, and refused when it cannot be (Sol R3-S2).
     if (stamped?.scope === 'code' && stamped.linkFrom?.by === 'thread' && !params.parentId && stamped.linkFrom.host !== hostOf(this.scopeFacts())) {
@@ -7771,6 +7775,11 @@ export class SessionRegistry {
     return this.sessionTree(rootId).map((s) => s.id)
   }
 
+  /** The Work mount checks a stand-in against this host and the job’s home. */
+  withJobLinks?: <T>(row: WorkspaceMeta, run: () => T | Promise<T>) => Promise<T>
+  withJobSettings?: <T>(row: WorkspaceMeta, run: () => T | Promise<T>) => Promise<T>
+  checkStandIn?: (row: WorkspaceMeta) => void
+
   /**
    * Work's say on a move (work/peer.ts sets it). A Work thread keeps its
    * scope across a move, so it goes only to a host that will keep it one:
@@ -8825,7 +8834,7 @@ export class SessionRegistry {
         if (meta.provider === 'claude' || (meta.provider === 'antigravity' && systemPromptMechanics(meta)?.includes(AWAY_MECHANICS)))
           this.awayToldAs.set(sessionId, this.awayDelivery(sessionId))
         else this.awayToldAs.delete(sessionId)
-        return driver.start({
+        const start = () => driver.start({
           // Drivers seed goal state from here (resume dedup, watcher init).
           session: { ...meta, goal: this.goalOf(sessionId) },
           route,
@@ -8887,6 +8896,8 @@ export class SessionRegistry {
             this.settleGoneHarness(sessionId)
           }
         })
+        const job = meta.scope === 'work' && workHomeOfSession(this.scopeFacts(), meta)
+        return job && typeof job !== 'string' && job.home && this.withJobSettings ? this.withJobSettings(job, start) : start()
       })
       .then(async (handle) => {
         this.starting.delete(sessionId)

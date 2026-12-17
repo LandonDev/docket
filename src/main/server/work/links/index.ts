@@ -111,6 +111,7 @@ export async function setLink(ctx: WorkCtx, params: { workWorkspaceId: string; c
     throw new Error(`unknown workspace: ${params.workWorkspaceId}`)
   }
   if (workspaceKindOf(work) !== 'work') throw new Error(`refused: ${work.name} is not a Work workspace; a link starts from a job`)
+  if (work.home) throw new Error(linksLiveElsewhere(work.name, host.hostName(work.home), false))
   let code = { host: params.code.host, workspaceId: params.code.workspaceId, linkId: params.code.linkId ?? null, name: params.code.name ?? params.code.workspaceId }
   if (code.host === ctx.host) {
     const local = host.workspaces().find((w) => w.id === code.workspaceId)
