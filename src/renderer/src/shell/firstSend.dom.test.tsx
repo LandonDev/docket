@@ -34,15 +34,17 @@ afterEach(() => {
   sessionStore.reset();
 });
 
-async function submitDraft({ fileOnly = false, early, preparing = false }: { fileOnly?: boolean; early?: "offline" | "handoff"; preparing?: boolean } = {}) {
+async function submitDraft({ fileOnly = false, early, preparing = false }: { fileOnly?: boolean; early?: "offline" | "handoff" | "thread-handoff"; preparing?: boolean } = {}) {
   const draft = { ...newSession("local"), draftTitle: "Check rates", draftMaster: true, threadType: "chat" as const, threadRules: { instructions: "Check dates" } };
   const { id } = draft;
-  sessionStore.mutate([early === "handoff" ? appendPreparingHandoff(draft, "codex", "claude") : draft]);
+  const existing = early === "thread-handoff";
+  if (existing) sessionStore.adopt({ ...wireMeta(id), environmentId: "local", status: "idle" }, { created: true });
+  sessionStore.mutate([early === "handoff" || existing ? appendPreparingHandoff(draft, "codex", "claude") : draft]);
   if (early === "offline") vi.spyOn(harness, "isLiveHarness").mockReturnValue(false);
   const file = { kind: "file" as const, id: "f", name: "prices.csv", path: "/prices.csv", size: 14, mimeType: "text/csv" };
-  projectDrafts.put("loose:", { ...draftPicks(draft), segments: [], attachments: [file] });
+  if (!existing) projectDrafts.put("loose:", { ...draftPicks(draft), segments: [], attachments: [file] });
   const task = { kind: "task", label: "Book a room", ref: { at: "lifeos", table: "tasks", id: "t" } } as const;
-  if (!fileOnly) addContextChip(id, task);
+  if (!fileOnly && !existing) addContextChip(id, task);
   let refuse!: (err: Error) => void;
   const request = vi.fn(() => new Promise<never>((_, reject) => { refuse = reject; }));
   vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "local", request } as unknown as ReturnType<typeof registry.linkOf>);
@@ -147,6 +149,14 @@ it.each(["offline", "handoff"] as const)("keeps the first press intact when the 
   expect(chipPort.get()?.submittedText?.(id)).toBeUndefined();
   expect(sessionStore.get(id)?.blocks.some(b => b.role === "user")).toBe(false);
   expect(projectDrafts.keyOfDraft(id)).toBe("loose:");
+});
+
+it("keeps the words in an existing thread while its handoff is being prepared", async () => {
+  const { id, field, request, container } = await submitDraft({ early: "thread-handoff" });
+  expect(sessionStore.isDraft(id)).toBe(false);
+  expect(request).not.toHaveBeenCalled();
+  expect(field().textContent).toBe("Check the price");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Not sent: the handoff is still being prepared");
 });
 
 it("ignores a second Enter while a first message with a file awaits creation", async () => {

@@ -2820,7 +2820,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
         return;
       }
       const first = sessionStore.isDraft(sessionId) && !sessionStore.isProvisional(sessionId);
-      if (isPreparingHandoff(current)) return first ? "the handoff is still being prepared" : undefined;
+      if (isPreparingHandoff(current)) return "the handoff is still being prepared";
       const live = isLiveHarness(current.harness);
       if (first && !live) return `${current.harness} is not connected yet — install and sign in to that provider, then retry.`;
       // A master's Also send to: the same words to each picked master, as his own message there (lib/alsoSend.ts).
