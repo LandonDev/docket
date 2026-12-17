@@ -85,7 +85,7 @@ struct VisibilityReporter: ViewModifier {
     }
 
     private var facts: Facts {
-        let active = scenePhase == .active
+        let active = scenePhase == .active && router.lifeSheets.uncovered
         return Facts(thread: active ? router.visible : nil, listVisible: active && (tab == .home || tab == .work) && !router.lists.isEmpty)
     }
 
@@ -181,6 +181,9 @@ struct RouteDestination: View {
             ChatScreen(environmentId: environmentId, workspaceId: workspaceId, chatId: chatId)
         case .person(let environmentId, let workspaceId, let personId):
             PersonScreen(environmentId: environmentId, workspaceId: workspaceId, personId: personId)
+        case .lifeTask(let environmentId, let workspaceId, let sector, let taskId):
+            WorkViewScreen(environmentId: environmentId, workspaceId: workspaceId, view: "tasks",
+                           task: (sector, taskId))
         case .lifeProject(let environmentId, let workspaceId, let projectId):
             WorkViewScreen(environmentId: environmentId, workspaceId: workspaceId, view: LifeViewScreen.Kind.projects.rawValue, project: projectId)
         case .prep(let environmentId, let workspaceId, let eventId):

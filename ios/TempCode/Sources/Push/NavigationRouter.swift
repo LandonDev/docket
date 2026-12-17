@@ -28,6 +28,8 @@ final class NavigationRouter {
     /// The needs-you item the last tapped notice named, until its master's board took it.
     private(set) var pendingNeed: PendingNeed?
     var visible: ThreadKey?
+    // The tab can change under a LifeKit sheet. Only the uncovered thread is visible.
+    var lifeSheets = LifeSheetVisibility()
     /// A sheet the last run had up, published once after the first frame of
     /// a cold launch; the view that owns it opens it and clears this.
     var restoredSheet: SheetMemory?

@@ -340,11 +340,11 @@ Read the file a task touches before changing that subject.
 - **The iOS contract** — `bun run gen:swift` makes `ios/TempCodeContract` from zod; never edit Generated/.
   [docs/agents/ios-contract.md](docs/agents/ios-contract.md)
 - **The iOS client** — ios/TempCodeClient, ios/TempCode, docs/IOS-DESIGN.md, the master's board (`MasterBoard`), the look (the kit in Design/,
-  `gen:ios-tokens`, `gen:ios-icons`, the look guard), Work, Computers, sim proofs. [docs/agents/ios-client.md](docs/agents/ios-client.md)
+  `gen:ios-tokens`, `gen:ios-icons`, the look guard), Work, Computers, phone links and simulator checks. [docs/agents/ios-client.md](docs/agents/ios-client.md)
 - **The iPad** — the desk from 1,000 pt (`DeskSides`, Sources/Desk/), `TC_PAD` proofs. [docs/agents/ipad-layout.md](docs/agents/ipad-layout.md)
 - **Read and unread** — the host owns a thread's read mark
   (`sessions.read_at`, `SessionMeta.readAt`; `session.markRead` and
-  `session.markUnread`). One Docket guards reads with `unreadVersion` and
+  `session.markUnread`). One Docket and iOS guard reads with `unreadVersion`. The host
   saves Review later separately by event (`reviewPins.list`, `reviewPins.set`).
   See also masters, the dot and the Dock badge.
   [docs/agents/read-and-unread.md](docs/agents/read-and-unread.md)

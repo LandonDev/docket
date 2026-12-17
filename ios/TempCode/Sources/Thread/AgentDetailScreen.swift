@@ -108,7 +108,6 @@ struct AgentDetailScreen: View {
         }
         .onDisappear {
             if router.visible == ThreadKey(environmentId: client.environment.id, sessionId: agentId) { router.visible = nil }
-            client.markSeen(agentId)
             client.closeThread(agentId)
         }
         // Rows landing: read by a view of its own, so this body does not run for them.

@@ -14,6 +14,9 @@ public struct ReadMarks: Sendable, Equatable {
     /// What waits to be sent, by thread.
     public private(set) var queued: [String: Int] = [:]
 
+    // Keep the revision from the observation through batching, failure and reconnect.
+    private var versions: [String: Int] = [:]
+
     public init() {}
 
     /// The person saw the thread up to `at` (as it stands when nil). True
@@ -23,6 +26,7 @@ public struct ReadMarks: Sendable, Equatable {
         guard let host = meta.readAt else { return false }
         let mark = min(at ?? meta.updatedAt, meta.updatedAt)
         guard mark > max(host, pending[meta.id] ?? -1) else { return false }
+        versions[meta.id] = meta.unreadVersion
         pending[meta.id] = mark
         queued[meta.id] = mark
         return true
@@ -32,31 +36,38 @@ public struct ReadMarks: Sendable, Equatable {
     /// host that keeps no marks takes nothing.
     public mutating func heard(_ meta: SessionMeta) {
         guard let want = pending[meta.id] else { return }
-        guard let host = meta.readAt else {
-            pending[meta.id] = nil
-            queued[meta.id] = nil
+        guard let host = meta.readAt, versions[meta.id] == meta.unreadVersion,
+              host < min(want, meta.updatedAt) else {
+            forget([meta.id])
             return
         }
-        if host >= min(want, meta.updatedAt) { pending[meta.id] = nil }
     }
 
     /// Everything queued, as one request's items; the queue empties.
     public mutating func take() -> [Methods.SessionMarkRead.Params.Item] {
-        let items = queued.sorted { $0.key < $1.key }.map { Methods.SessionMarkRead.Params.Item(sessionId: $0.key, at: $0.value) }
+        let items = queued.sorted { $0.key < $1.key }.map {
+            Methods.SessionMarkRead.Params.Item(sessionId: $0.key, at: $0.value, unreadVersion: versions[$0.key])
+        }
         queued = [:]
         return items
     }
 
-    /// A request that did not land: its marks wait for the next try, unless a newer one took their place.
+    /// A late failure must never restore an acknowledged, reset or removed mark.
     public mutating func requeue(_ items: [Methods.SessionMarkRead.Params.Item]) {
-        for item in items {
-            guard let at = item.at else { continue }
-            if (queued[item.sessionId] ?? -1) < at { queued[item.sessionId] = at }
-        }
+        for item in items where matches(item) { queued[item.sessionId] = item.at }
+    }
+
+    public mutating func refused(_ items: [Methods.SessionMarkRead.Params.Item]) {
+        for item in items where matches(item) { forget([item.sessionId]) }
+    }
+
+    private func matches(_ item: Methods.SessionMarkRead.Params.Item) -> Bool {
+        item.at != nil && pending[item.sessionId] == item.at && versions[item.sessionId] == item.unreadVersion
     }
 
     public mutating func forget(_ ids: some Sequence<String>) {
         for id in ids {
+            versions[id] = nil
             pending[id] = nil
             queued[id] = nil
         }

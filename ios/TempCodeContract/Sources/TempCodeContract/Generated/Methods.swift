@@ -1166,6 +1166,20 @@ public enum Methods {
         }
     }
 
+    public enum ReviewPinsList: ContractMethod {
+        public static let name = "reviewPins.list"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let watch: Bool?
+
+            public init(watch: Bool? = nil) {
+                self.watch = watch
+            }
+        }
+
+        public typealias Output = ReviewPinsSnapshot?
+    }
+
     public enum SessionMarkRead: ContractMethod {
         public static let name = "session.markRead"
 

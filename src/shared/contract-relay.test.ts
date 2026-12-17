@@ -106,6 +106,19 @@ describe('RELAY_METHODS', () => {
     expect(Object.entries(RELAY_METHODS).filter(([m, need]) => need === 'screen' && !isWorkMethod(m)).map(([m]) => m)).toEqual(['host.device.openXcode'])
     expect(RELAY_METHODS['work.reveal']).toBe('screen')
   })
+  it('keeps fleet watches, sync and updates on the paired connection, even for an admin', () => {
+    const direct = {
+      'hosts.facts': 'read', 'hosts.unwatch': 'read', 'sync.status': 'read', 'sync.now': 'admin',
+      'fleet.wants': 'read', 'fleet.update.run': 'admin', 'fleet.update.cancel': 'admin'
+    } as const
+    for (const method of Object.keys(direct) as (keyof typeof direct)[]) {
+      expect(contractMethods.has(method), method).toBe(true)
+      expect(METHOD_CAPABILITY[method], method).toBe(direct[method])
+      expect(RELAY_NOT_CARRIED).toContain(method)
+      expect(RELAY_BOX_LOCAL).not.toContain(method)
+      expect(RELAY_METHODS[method], method).toBeUndefined()
+    }
+  })
   it('covers every method the phone speaks (the Swift SUBSET)', () => {
     // scripts/ is outside tsconfig.node.json, so the SUBSET is read off the generator's text: its method('…') rows.
     const source = readFileSync(resolve(__dirname, '../../scripts/gen-swift-contract.ts'), 'utf8')
@@ -137,6 +150,11 @@ describe('the computers through the relay', () => {
 
 describe('read marks through the relay', () => {
   it('a Mac thread read on the phone is marked on the Mac', () => {
+    expect(RELAY_METHODS['reviewPins.list']).toBe('link')
+    expect(METHOD_CAPABILITY['reviewPins.list']).toBe('read')
+    expect(RELAY_METHODS['reviewPins.set']).toBe('link')
+    expect(METHOD_CAPABILITY['reviewPins.set']).toBe('operate')
+    expect(METHOD_CAPABILITY['session.markRead']).toBe('operate')
     expect(RELAY_METHODS['session.markRead']).toBe('link')
     expect(RELAY_METHODS['session.markUnread']).toBe('link')
   })

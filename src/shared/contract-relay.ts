@@ -346,6 +346,10 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
  *    PC's window is never driven from the picture.
  */
 export const RELAY_NOT_CARRIED: readonly ClientRequest['method'][] = [
+  // FleetSections.fleetSource uses a paired connection. The answering host owns the
+  // facts watch, coordinates sync and checks update requests with the box.
+  'hosts.facts', 'hosts.unwatch', 'sync.status', 'sync.now',
+  'fleet.wants', 'fleet.update.run', 'fleet.update.cancel',
   'workspaceCatalog.get', 'workspaceCatalog.apply',
   'host.deployStatus',
   'host.deploy',

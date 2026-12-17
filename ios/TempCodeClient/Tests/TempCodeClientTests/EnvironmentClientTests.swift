@@ -100,9 +100,9 @@ private func clientSession(_ id: String, title: String = "A thread", updatedAt: 
 private func seqs(_ rows: [EventRow]) -> [Int] { rows.map(\.seq) }
 
 /// A session on a host that keeps read marks.
-private func markedSession(_ id: String, updatedAt: Int, readAt: Int) -> SessionMeta {
+private func markedSession(_ id: String, updatedAt: Int, readAt: Int, version: Int? = nil, lastEvent: Int? = nil) -> SessionMeta {
     let m = clientSession(id, updatedAt: updatedAt)
-    return SessionMeta(id: m.id, parentId: nil, projectId: m.projectId, workspaceId: nil, threadType: m.threadType, planPath: nil, provider: m.provider, model: m.model, reasoning: m.reasoning, agentType: m.agentType, title: m.title, cwd: m.cwd, status: .idle, pinned: false, archived: false, permission: m.permission, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, readAt: readAt, createdAt: 1, updatedAt: updatedAt)
+    return SessionMeta(id: m.id, parentId: nil, projectId: m.projectId, workspaceId: nil, threadType: m.threadType, planPath: nil, provider: m.provider, model: m.model, reasoning: m.reasoning, agentType: m.agentType, title: m.title, cwd: m.cwd, status: .idle, pinned: false, archived: false, permission: m.permission, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, lastEventAt: lastEvent, readAt: readAt, unreadVersion: version, createdAt: 1, updatedAt: updatedAt)
 }
 
 @MainActor
@@ -111,14 +111,15 @@ private func markedSession(_ id: String, updatedAt: Int, readAt: Int) -> Session
         let rig = try ClientRig(caps: [.read, .operate])
         await rig.client.start()
         let fake = await rig.sockets.socket(0)
-        fake.hello()
+        fake.hello(caps: ["read", "operate"])
         await rig.answerShell(fake, sessions: [markedSession("s1", updatedAt: 10, readAt: 0), markedSession("s2", updatedAt: 10, readAt: 10)])
         #expect(await rig.wait { rig.client.currentSessions.count == 2 })
         // The host's marks decide: s1 is unread on the phone though it never looked.
         #expect(ThreadGroups.isUnseen(rig.client.session("s1")!, seen: rig.client.currentSeen, floor: 0))
         #expect(!ThreadGroups.isUnseen(rig.client.session("s2")!, seen: rig.client.currentSeen, floor: 0))
 
-        rig.client.markSeen("s1")
+        rig.client.threads["s1"] = ThreadState()
+        rig.client.visibleThread = "s1"
         // Read at once on the phone, sent once after the quiet beat.
         #expect(!ThreadGroups.isUnseen(rig.client.session("s1")!, seen: rig.client.currentSeen, floor: 0))
         let request = await rig.waitForRequest(fake, "session.markRead")
@@ -139,9 +140,114 @@ private func markedSession(_ id: String, updatedAt: Int, readAt: Int) -> Session
         fake.hello()
         await rig.answerShell(fake, sessions: [markedSession("s1", updatedAt: 10, readAt: 0)])
         #expect(await rig.wait { rig.client.currentSessions.count == 1 })
-        rig.client.markSeen("s1")
+        rig.client.threads["s1"] = ThreadState()
+        rig.client.visibleThread = "s1"
         try? await Task.sleep(for: .milliseconds(1700))
         #expect(rig.sent(fake, "session.markRead").isEmpty)
+    }
+
+    @Test func liveThreadCanObserveActivityWithoutAnEventRow() throws {
+        let rig = try ClientRig()
+        rig.client.adopt(markedSession("s", updatedAt: 40, readAt: 0, version: 1, lastEvent: 1_700_000_000_005))
+        var thread = ThreadState()
+        thread.rows = [textRow("s", seq: 1)]
+        thread.isLive = true
+        rig.client.threads["s"] = thread
+        rig.client.visibleThread = "s"
+        #expect(rig.client.currentSeen["s"] == SeenMark(at: 40, seq: 1))
+    }
+
+    @Test func focusedReadDoesNotFollowBackgroundMetadataOrOverrideUnread() async throws {
+        let rig = try ClientRig(caps: [.read, .operate])
+        await rig.client.start()
+        let host = await rig.sockets.socket(0)
+        host.hello(caps: ["read", "operate"])
+        await rig.answerShell(host, sessions: [markedSession("s", updatedAt: 20, readAt: 0, version: 3, lastEvent: 1_700_000_000_002)])
+        #expect(await rig.wait { rig.client.status.fresh })
+        var held = ThreadState()
+        held.rows = [textRow("s", seq: 1)]
+        rig.client.threads["s"] = held
+        rig.client.markSeen("s") // preview
+        #expect(rig.client.currentSeen["s"]?.at == 0)
+        rig.client.visibleThread = "s"
+        #expect(rig.client.currentSeen["s"]?.at != 20)
+        held.rows.append(textRow("s", seq: 2))
+        rig.client.threads["s"] = held
+        rig.client.markSeen("s")
+        await rig.client.setForeground(false)
+        rig.client.adopt(markedSession("s", updatedAt: 40, readAt: 0, version: 3))
+        rig.client.visibleThread = nil
+        // The lock drains only the earlier foreground observation, before any return.
+        let read = try #require(await rig.waitForRequest(host, "session.markRead"))
+        #expect(read.params == .object(["items": .array([.object(["sessionId": .string("s"), "at": .number(20), "unreadVersion": .number(3)])])]))
+        await rig.client.setForeground(true)
+        rig.client.visibleThread = "s"
+        rig.client.adopt(markedSession("s", updatedAt: 40, readAt: 0, version: 4))
+        host.refuse(id: read.id, error: "linkDown: offline")
+        rig.client.markSeen("s")
+        await rig.client.flushReads()
+        #expect(rig.sent(host, "session.markRead").count == 1)
+        #expect(rig.client.currentSeen["s"]?.at == 0)
+    }
+
+    @Test(arguments: [true, false])
+    func offlineReadRechecksAuthorityAndNeverReplaysAPhoneSend(operate: Bool) async throws {
+        let rig = try ClientRig(caps: [.read, .operate])
+        await rig.client.start()
+        let first = await rig.sockets.socket(0)
+        first.hello(caps: ["read", "operate"])
+        let meta = markedSession("s", updatedAt: 10, readAt: 0, version: 2)
+        await rig.answerShell(first, sessions: [meta])
+        #expect(await rig.wait { rig.client.status.fresh })
+        rig.client.threads["s"] = ThreadState()
+        rig.client.visibleThread = "s"
+        let send = Task { try await rig.client.send("s", text: "local fixture") }
+        let message = try #require(await rig.waitForRequest(first, "session.send"))
+        first.answer(id: message.id, result: "null")
+        try await send.value
+        rig.client.visibleThread = nil
+        first.serverClose(code: 1006)
+        #expect(await rig.wait { rig.client.status.transport == .reconnecting })
+        await rig.clock.advance(ms: 750)
+        let next = await rig.sockets.socket(1)
+        next.hello(caps: operate ? ["read", "operate"] : ["read"])
+        await rig.answerShell(next, sessions: [markedSession("s", updatedAt: 12, readAt: 0, version: 2)])
+        if operate {
+            let mark = try #require(await rig.waitForRequest(next, "session.markRead"))
+            #expect(mark.params == .object(["items": .array([.object(["sessionId": .string("s"), "at": .number(10), "unreadVersion": .number(2)])])]))
+            next.answer(id: mark.id, result: "null")
+        }
+        #expect(await rig.wait { rig.client.status.fresh })
+        #expect(rig.sent(next, "session.markRead").count == (operate ? 1 : 0))
+        #expect(rig.sent(next, "session.send").isEmpty)
+        #expect(rig.sent(next, "reviewPins.set").isEmpty)
+        #expect(ThreadGroups.isUnseen(rig.client.currentSession("s")!, seen: rig.client.currentSeen, floor: 0))
+    }
+
+    @Test(arguments: [true, false])
+    func resultLinkReadsOnlyItsHostAndEndsTheWatch(supported: Bool) async throws {
+        let rig = try ClientRig()
+        await rig.client.start()
+        let host = await rig.sockets.socket(0)
+        host.hello(features: supported ? ["reviewPins"] : nil)
+        await rig.answerShell(host, sessions: [markedSession("s", updatedAt: 20, readAt: 0)])
+        #expect(await rig.wait { rig.client.status.fresh })
+        let ref = ResultRef(host: "env_test", sessionId: "s", seq: 9)
+        #expect(await rig.client.resolve(.result(.init(host: "other", sessionId: "s", seq: 9))) == nil)
+        let open = Task { await rig.client.resolve(.result(ref)) }
+        if supported {
+            let list = try #require(await rig.waitForRequest(host, "reviewPins.list"))
+            host.answer(id: list.id, result: json(ReviewPinsSnapshot(revision: 1, pins: [.init(ref: ref, ts: 10, available: true)])))
+            #expect(await open.value == .thread(environmentId: "env_test", sessionId: "s", seq: 9))
+            let stop = try #require(await rig.waitForRequest(host, "reviewPins.list", count: 2))
+            #expect(stop.params == .object(["watch": .bool(false)]))
+            host.answer(id: stop.id, result: "null")
+        } else {
+            #expect(await open.value == nil)
+            #expect(rig.sent(host, "reviewPins.list").isEmpty)
+        }
+        #expect(rig.sent(host, "session.markRead").isEmpty)
+        #expect(rig.sent(host, "reviewPins.set").isEmpty)
     }
 
     @Test func `a cold launch paints the cached shell and tail before the socket is up`() async throws {

@@ -77,6 +77,9 @@ targets:
         CFBundleDisplayName: Docket
         CFBundleShortVersionString: "0.1"
         CFBundleVersion: "1"
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.landon.tempcode.ios
+            CFBundleURLSchemes: [tempcode]
         # The launch screen is the page's ground in each theme (LaunchGround, written by gen-ios-tokens.ts).
         UILaunchScreen:
           UIColorName: LaunchGround

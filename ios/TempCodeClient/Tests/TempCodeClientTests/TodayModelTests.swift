@@ -119,7 +119,7 @@ struct TodayModelTests {
         // A meeting, and its prep mark, open the meeting's page.
         #expect(TodayTarget.event(place, eventId: "e").route == .prep(environmentId: "mac", workspaceId: "w", eventId: "e"))
         #expect(TodayTarget.prep(place, eventId: "e").route == .prep(environmentId: "mac", workspaceId: "w", eventId: "e"))
-        #expect(TodayTarget.task(place, sector: "purdue", taskId: "t").route == .workView(environmentId: "mac", workspaceId: "w", view: "tasks"))
+        #expect(TodayTarget.task(place, sector: "purdue", taskId: "t").route == .lifeTask(environmentId: "mac", workspaceId: "w", sector: "purdue", taskId: "t"))
         #expect(TodayTarget.mail(place, threadId: "m").route == .workView(environmentId: "mac", workspaceId: "w", view: "mail"))
         #expect(TodayTarget.form(place, formId: "f", tenant: "t").route == .workView(environmentId: "mac", workspaceId: "w", view: "forms"))
         #expect(TodayTarget.chat(place, chatId: "c").route == .chat(environmentId: "mac", workspaceId: "w", chatId: "c"))

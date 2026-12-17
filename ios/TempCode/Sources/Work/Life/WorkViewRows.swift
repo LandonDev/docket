@@ -98,11 +98,14 @@ struct WorkViewScreen: View {
     let view: String
     /// On Projects: the one project's page in place of the list (`Route.lifeProject`).
     var project: String? = nil
+    var task: (sector: String, id: String)? = nil
 
     var body: some View {
         if let client = model.registry.client(environmentId), let workspace = client.workspaces.first(where: { $0.id == workspaceId }) {
             if let kind = LifeViewScreen.Kind(rawValue: view) {
-                if let refusal = client.work.key.lifeosRefusal(hostName: client.environment.name) {
+                if let task, !ContinuityLink.permitsTask(in: workspace, sector: task.sector, workOn: client.work.isOn) {
+                    EmptyState("Job Not Found", icon: .folder).tcGround()
+                } else if let refusal = client.work.key.lifeosRefusal(hostName: client.environment.name) {
                     // The host's real state, a Mac's locked screen or a key without approve (`KeyMay.lifeosRefusal`), and
                     // no Try Again the host would refuse every time; a locked Mac's page opens once it unlocks (the
                     // lane is observed).
@@ -111,7 +114,7 @@ struct WorkViewScreen: View {
                         .navigationTitle(kind.title)
                         .tcTitle(kind.title)
                 } else {
-                    LifeViewScreen(host: WorkLifeHost.of(client, workspace: workspace), view: kind, project: project)
+                    LifeViewScreen(host: WorkLifeHost.of(client, workspace: workspace), view: kind, project: project, linkedTask: task)
                 }
             } else if view == "files" {
                 FilesScreen(client: client, workspace: workspace)

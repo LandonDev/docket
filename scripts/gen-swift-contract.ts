@@ -44,6 +44,7 @@ import {
 import { RevealAnswerSchema, RevealTargetSchema } from '../src/shared/contract-work-reveal'
 import { SyncStatusSchema } from '../src/shared/syncStatus'
 import { SearchHitSchema, SearchOpenSchema } from '../src/shared/contract-work-search'
+import { ResultRefSchema, ReviewPinSchema, ReviewPinsSchema } from '../src/shared/contract-reviewPins'
 import { ReviewBodySchema } from '../src/shared/contract-work-review'
 import { VideoCopyAnswerSchema } from '../src/shared/contract-video'
 import {
@@ -213,6 +214,9 @@ export const SUBSET: SubsetEntry[] = [
   // the host's own rows: the review and gate payloads a notice carries, the preamble stamp
   type('PreambleStamp', PreambleStampSchema),
   type('ReviewFinding', ReviewFindingSchema),
+  type('ResultRef', ResultRefSchema),
+  type('ReviewPin', ReviewPinSchema),
+  type('ReviewPinsSnapshot', ReviewPinsSchema),
   type('ReviewNotice', ReviewNoticeSchema),
   type('LandingNotice', LandingNoticeSchema),
   type('GateStep', GateStepSchema),
@@ -411,6 +415,8 @@ export const SUBSET: SubsetEntry[] = [
   method('session.setMaster', z.null()),
   method('session.successorPlan', SuccessorPlanSchema),
   // read marks: the host owns a thread's read mark (SessionMeta.readAt)
+  // A saved-result link checks its source. Ending the watch returns null.
+  method('reviewPins.list', ReviewPinsSchema.nullable()),
   method('session.markRead', z.null()),
   method('session.markUnread', z.null()),
   method('session.start', W.SessionStartedSchema),

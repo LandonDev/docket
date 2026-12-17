@@ -20,6 +20,7 @@ struct RootView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @AppStorage("appearance") private var appearance = Appearance.system
     @State private var tab: AppTab
+    @State private var handoff: ContinuityLink?
     @State private var home: ShellNavigator
     @State private var work: ShellNavigator
     /// False for a save from before the Work tab until its Work screens have moved there (`moveWork`).
@@ -169,7 +170,9 @@ struct RootView: View {
         // A notification or Live Activity tap: its tab's sidebar at its root, the thread in its
         // project's shell in the detail, on its card. Work's places, screens and threads land in
         // the Work tab (`ShellPaths.tab`), the rest on Home.
-        .onChange(of: router.pending) { _, route in
+        // A notification or legacy thread link can arrive over a task the person is editing.
+        // Keep the current tab until the sheet itself closes.
+        .onChange(of: router.lifeSheets.uncovered ? router.pending : nil) { _, route in
             guard let route else { return }
             // A tap names its card: it lands there even this early in a cold launch.
             LaunchRestore.end()
@@ -189,6 +192,18 @@ struct RootView: View {
             router.pending = nil
         }
         .onOpenURL(perform: open)
+        .task(id: readyLink) {
+            guard let link = readyLink, let client = model.registry.client(link.host) else { return }
+            let route = await client.resolve(link)
+            guard !Task.isCancelled, readyLink == link, model.registry.client(link.host) === client else { return }
+            handoff = nil
+            if let route { router.pending = route }
+        }
+        .onChange(of: tab) { handoff = nil }
+        .onChange(of: handoffPosition) { old, next in
+            guard let old, let next else { return }
+            if old.moved(to: next, hosts: { HomeRows.inputs(model.registry.ordered, current: true) }) { handoff = nil }
+        }
         // Outermost, so the sheets the root presents (new thread, project settings, the fleet confirm) read
         // the window's size classes too (Design/SheetShape.swift); a sheet never reads its own.
         .publishesWindowClasses()
@@ -367,11 +382,29 @@ struct RootView: View {
         )
     }
 
+    private var handoffPosition: HandoffPosition? {
+        guard handoff != nil else { return nil }
+        guard let current = navigators.first(where: { $0.tab == tab }) else {
+            return HandoffPosition(sidebar: [], root: nil, depth: inboxPath.count)
+        }
+        return HandoffPosition(sidebar: current.sidebarPath, root: current.detailRoot, depth: current.detailStack.count)
+    }
+
+    // A cold link waits for the owning connection, never a like-named host.
+    private var readyLink: ContinuityLink? {
+        guard let link = handoff, model.ready, scenePhase == .active, router.lifeSheets.uncovered,
+              let client = model.registry.client(link.host), client.status.transport == .open,
+              client.status.fresh else { return nil }
+        if case .task = link, client.work.settings == nil { return nil }
+        return link
+    }
+
     /// A notification's or Live Activity's link: the thread it names, or Home for a group activity's card.
     private func open(_ url: URL) {
+        handoff = ContinuityLink(url: url)
         if let target = PushTarget(url: url) {
             router.open(target)
-        } else if url.host == "home" {
+        } else if url.scheme == "tempcode", url.host == "home" {
             tab = .home
             home.popToRoot()
         }

@@ -446,6 +446,40 @@ public struct ReviewFinding: Codable, Hashable, Sendable {
     }
 }
 
+public struct ResultRef: Codable, Hashable, Sendable {
+    public let host: String
+    public let sessionId: String
+    public let seq: Int
+
+    public init(host: String, sessionId: String, seq: Int) {
+        self.host = host
+        self.sessionId = sessionId
+        self.seq = seq
+    }
+}
+
+public struct ReviewPin: Codable, Hashable, Sendable {
+    public let ref: ResultRef
+    public let ts: Int
+    public let available: Bool
+
+    public init(ref: ResultRef, ts: Int, available: Bool) {
+        self.ref = ref
+        self.ts = ts
+        self.available = available
+    }
+}
+
+public struct ReviewPinsSnapshot: Codable, Hashable, Sendable {
+    public let revision: Int
+    public let pins: [ReviewPin]
+
+    public init(revision: Int, pins: [ReviewPin]) {
+        self.revision = revision
+        self.pins = pins
+    }
+}
+
 public struct ReviewNotice: Codable, Hashable, Sendable {
     public let runId: String
     public let reviewerId: String?

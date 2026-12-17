@@ -19,7 +19,7 @@ public enum ShellPaths {
             return lifePlaces.contains(place) ? .detail : .sidebar
         case .workspace, .archivedThreads, .archivedProjects, .outbox, .digest, .computers, .folder:
             return .sidebar
-        case .project, .thread, .prototypes, .look, .settings, .masters, .hosts, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeProject, .prep, .clash, .filesFile, .msformAnswers:
+        case .project, .thread, .prototypes, .look, .settings, .masters, .hosts, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .filesFile, .msformAnswers:
             return .detail
         }
     }
@@ -29,7 +29,7 @@ public enum ShellPaths {
     /// project's shell and a workspace are Work's when the lists say so (`isWork`).
     public static func tab(of route: Route, isWork: (Route) -> Bool) -> AppTab {
         switch route {
-        case .place, .outbox, .digest, .computers, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeProject, .prep, .clash, .folder, .filesFile, .msformAnswers:
+        case .place, .outbox, .digest, .computers, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .folder, .filesFile, .msformAnswers:
             return .work
         case .thread, .project, .workspace:
             return isWork(route) ? .work : .home
@@ -274,7 +274,12 @@ public struct ColumnMemory: Codable, Hashable, Sendable {
         self.sidebar = sidebar
         let saved = c.contains(.detailRoot) && (try? c.decodeNil(forKey: .detailRoot)) == false
         let root = try? c.decode(Route.self, forKey: .detailRoot)
-        detailRoot = saved ? root : nil
+        // Restore the job, never repeat a tap. Reopening its sheet can cover a cold thread link.
+        if case .lifeTask(let host, let job, _, _)? = root {
+            detailRoot = .workView(environmentId: host, workspaceId: job, view: "tasks")
+        } else {
+            detailRoot = saved ? root : nil
+        }
         detailStack = saved && root == nil ? nil : (try? c.decodeIfPresent(Data.self, forKey: .detailStack)) ?? nil
         sidebarShown = (try? c.decodeIfPresent(Bool.self, forKey: .sidebarShown)) ?? nil
         landing = (try? c.decodeIfPresent(WorkTab.ListLanding.self, forKey: .landing)) ?? nil
