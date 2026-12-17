@@ -6,7 +6,8 @@ import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverfl
 import { cn } from "../../../lib/cn";
 import { Region } from "../../../components/bones";
 import { useWorkOn } from "../../../lib/workSwitch";
-import { mixedWorkspaces, threadWorkspace } from "../activity/membership";
+import { threadWorkspace } from "../../identity";
+import { mixedWorkspaces } from "../activity/membership";
 import { Input } from "../../../components/ui/input";
 import { ItemButton } from "../../../components/ui/item";
 import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
@@ -93,7 +94,6 @@ function List({
   const edges = useOverflowEdges<HTMLDivElement>("y", { content: true });
   const keys = useRowKeys(container, "button:not(.local-section)", "section");
   const mixed = mixedWorkspaces(ports.identity, activity.rows);
-  const route = ports.getRoute();
   const hosts = new Map(activity.hosts.map((host) => [host.host, host]));
   const refs: ThreadRef[] = [];
   const sections = [];
@@ -147,11 +147,17 @@ function List({
         <ItemButton
           className="local-toggle local-section"
           aria-expanded={home ? undefined : !folds[name]}
-          aria-current={home && "workspaceKey" in route && route.workspaceKey === home ? "page" : undefined}
+          aria-label={home && !items.length ? "Open " + name : undefined}
           onClick={() => home ? ports.navigate({ version: 2, kind: "chats", workspaceKey: home }) : toggle(name)}
         >
-          <span className="font-semibold">{name}</span>
-          <span className="text-muted-foreground">{term ? `${items.length} of ${roots.length}` : roots.length}</span>
+          {items.length ? (
+            <>
+              <span className="font-semibold">{name}</span>
+              <span className="text-muted-foreground">{term ? `${items.length} of ${roots.length}` : roots.length}</span>
+            </>
+          ) : (
+            <span className="text-muted-foreground">{home === "workChats" ? "No Work chats" : "No chats"}</span>
+          )}
           {!home && <ChevronRight className={cn(DISCLOSURE_CHEVRON, !folds[name] && "rotate-90")} />}
         </ItemButton>
         {!folds[name] && items.slice(0, limit).map((item) => line(item, name))}

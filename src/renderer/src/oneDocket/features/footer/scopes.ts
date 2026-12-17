@@ -2,7 +2,7 @@ import type { WorkspaceIdentity, WorkspaceKey, WorkspaceTab } from "../../identi
 import type { WorkspaceMeta, ProjectMeta } from "../../../lib/tcserver/types";
 import { workspaceByPath } from "../../../lib/tcserver/workspaces";
 import type { Route, WorkspaceRef } from "../../ports";
-import { ownerTab } from "../activity/membership";
+import { ownerTab } from "../../identity";
 
 export type Owner = {
   environmentId: string;
@@ -17,6 +17,7 @@ export type Scope = {
   key: WorkspaceKey;
   label: string;
   place: string;
+  choice: string;
 };
 export type Choice = {
   key: string;
@@ -29,12 +30,15 @@ function home(work: boolean) {
   const label = work ? "Work Chats" : "Chats";
   const key = work ? "workChats" : "chats";
   return {
-    key, label, place: label + " outside workspaces",
+    key, choice: key, label, place: label + " outside workspaces",
     route: { version: 2, kind: "chats", workspaceKey: key },
   } as const;
 }
 
 const localKey = (env: string, id: string) => JSON.stringify([env, id]);
+
+const projectKey = (code: WorkspaceKey, p: ProjectMeta) =>
+  JSON.stringify([code, p.linkId || localKey(p.environmentId, p.id)]);
 
 /** All open panes in a tab share a strip. Only a new draft needs a
  * particular repo or project, and the shell still picks its copy. */
@@ -57,8 +61,12 @@ export function scopeIndex(
       if (prior?.environmentId === host) workspaceId = prior.id;
     }
     if (!workspaceId) return row.scope === "work" ? work : global;
-    const tab = ownerTab(identity, { host, workspaceId }, row.linkFrom);
-    if (tab) return { key: tab.key, label: tab.label, place: tab.label + " workspace chats" };
+    const member = { host, workspaceId };
+    const tab = ownerTab(identity, member, row.linkFrom);
+    const group = identity.groupFor(member);
+    if (!tab || !group) return;
+    const choice = project && group.kind === "code" ? projectKey(group.key, project) : group.key;
+    return { key: tab.key, choice, label: tab.label, place: tab.label + " workspace chats" };
   }
 
   function choices(active: Scope, workOn: boolean): Choice[] {
@@ -73,7 +81,7 @@ export function scopeIndex(
         const seen = new Set<string>();
         for (const p of projects) {
           if (p.archived || identity.groupFor({ host: p.environmentId, workspaceId: p.workspaceId }) !== code) continue;
-          const key = JSON.stringify([code.key, p.linkId || localKey(p.environmentId, p.id)]);
+          const key = projectKey(code.key, p);
           if (seen.has(key)) continue;
           seen.add(key);
           result.push({

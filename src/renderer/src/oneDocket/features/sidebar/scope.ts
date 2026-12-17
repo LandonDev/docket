@@ -2,7 +2,7 @@ import { rowUnread } from "../../../lib/sidebarRows";
 import { unreadCanShow } from "../../../lib/threadStripModel";
 import { refKey, threadKey, type WorkspaceRef } from "../../navigation/routes";
 import type { WorkspaceIdentity, WorkspaceKey } from "../../identity";
-import { threadWorkspace } from "../activity/membership";
+import { threadWorkspace } from "../../identity";
 import type { CatalogSnapshot } from "../../ports";
 import type { ActivityRow, ActivitySnapshot } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";

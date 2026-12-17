@@ -73,16 +73,41 @@ export function chatKey(scope: "work" | "code"): "chats" | "workChats" {
   return scope === "work" ? "workChats" : "chats";
 }
 
-/** The root items from activityRoots. The rail already decides whether
- * the host's mark can show. Only the master carries its batch's unread. */
+/** Shared repos follow the job where the thread started. Older threads
+ * without an origin use the first owner in tab order. */
+export function ownerTab(identity: WorkspaceIdentity, member: MemberRef, from?: MemberRef | null) {
+  const owners = identity.tabsFor(member);
+  const job = from && identity.groupFor(from);
+  return (job && owners.find(tab => tab.job === job)) || owners[0];
+}
+
+type ThreadHome = {
+  workspace: MemberRef | null;
+  scope: "work" | "code";
+  linkFrom?: MemberRef | null;
+  projectId?: string | null;
+  project?: { projectId: string } | null;
+  sector?: string | null;
+};
+
+/** Both the list and its badge wait for a filed thread's workspace.
+ * A Work row can still name its sector before that computer's list arrives. */
+export function threadWorkspace(identity: WorkspaceIdentity, row: ThreadHome, sector = row.sector): WorkspaceKey | undefined {
+  if (!row.workspace) return row.projectId || row.project ? undefined : chatKey(row.scope);
+  const owner = ownerTab(identity, row.workspace, row.linkFrom);
+  if (owner) return owner.key;
+  if (row.scope === "work" && sector) {
+    const key = `job:${sector}` as const;
+    if (identity.groups.has(key)) return key;
+  }
+}
+
+/** Only the master carries its batch's unread. */
 export type UnreadItem = {
   unread: boolean;
-  /** A Work thread can still name its sector while its computer's workspace list is missing. */
   sector?: string | null;
-  row: {
+  row: ThreadHome & {
     ref: { host: string; sessionId: string };
-    workspace: MemberRef | null;
-    scope: "work" | "code";
     housed: boolean;
     parentId?: string | null;
   };
@@ -91,24 +116,14 @@ export type UnreadItem = {
 export function unreadByTab(identity: WorkspaceIdentity, items: Iterable<UnreadItem>): Map<WorkspaceKey, number> {
   const counts = new Map<WorkspaceKey, number>();
   const seen = new Set<string>();
-  function count(key: WorkspaceKey): void {
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
   for (const { unread, row, sector } of items) {
     if (!unread || row.housed || row.parentId) continue;
     const id = JSON.stringify([identity.wireHost(row.ref.host), row.ref.sessionId]);
     if (seen.has(id)) continue;
+    const key = threadWorkspace(identity, row, sector);
+    if (!key) continue;
     seen.add(id);
-    if (!row.workspace) {
-      count(chatKey(row.scope));
-      continue;
-    }
-    const tabs = identity.tabsFor(row.workspace);
-    if (!tabs.length && row.scope === "work" && sector) {
-      const key = `job:${sector}` as const;
-      if (identity.groups.has(key)) count(key);
-    }
-    for (const tab of tabs) count(tab.key);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return counts;
 }

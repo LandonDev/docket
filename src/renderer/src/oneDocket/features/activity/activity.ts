@@ -49,6 +49,7 @@ export type ActivityRow = Pick<
 > & {
   ref: ThreadRef
   workspace: WorkspaceRef | null
+  sector?: string | null
   projectName?: string
   project: ProjectRef | null
   scope: 'work' | 'code'

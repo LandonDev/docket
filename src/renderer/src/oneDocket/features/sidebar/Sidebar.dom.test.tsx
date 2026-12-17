@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import { workspaceIdentity } from "../../identity";
+import { unreadByTab, workspaceIdentity } from "../../identity";
 import { setWorkOn, workSwitch } from "../../../lib/workSwitch";
 import { mixedWorkspaces } from "../activity/membership";
 import type { FramePorts, Route } from "../../ports";
 import type { ActivityRow } from "../activity/activity";
 import entry from "./entry";
-import { scope } from "./scope";
+import { activityRoots, scope } from "./scope";
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", undefined);
@@ -101,6 +101,34 @@ it("lists a job with every repo copy once and honors a shared repo’s origin", 
   expect(mixedWorkspaces(identity, snap.rows.slice(1))).toEqual(new Set());
 });
 
+it("matches each tab badge to its unread rows, even while workspaces load", () => {
+  const job = { ...copies[0], kind: "work" as const, sector: "lab", id: "job", name: "Lab" };
+  const other = { ...job, id: "other", sector: "other" };
+  const model = workspaceIdentity({
+    ...base, workspaces: [copies[0], copies[1], job, other],
+    links: [job, other].map(w => ({
+      id: w.id, workHost: "box", workWorkspaceId: w.id, workName: w.name, workSector: w.sector,
+      codeHost: "box", codeWorkspaceId: "w", codeLinkId: null, codeName: "Site", madeAt: 1,
+    })),
+  });
+  const { snap } = setup([
+    row("First owner"),
+    row("Origin", { linkFrom: { host: "box", workspaceId: "other", by: "thread" } }),
+    row("Unknown", { workspace: null, projectId: "late" }),
+    row("By sector", { workspace: { host: "away", workspaceId: "late" }, scope: "work", sector: "other" }),
+    row("Chat", { workspace: null }),
+    row("Work chat", { workspace: null, scope: "work" }),
+    row("Read", { workspace: remote, readAt: 200 }),
+  ].map(r => ({ ...r, status: "done" as const })));
+  const counts = unreadByTab(model, activityRoots(undefined, snap, undefined, {}, 0).values());
+  expect(Object.fromEntries(counts)).toEqual({ "job:lab": 1, "job:other": 2, chats: 1, workChats: 1 });
+  for (const key of [...model.tabs.map(t => t.key), "chats", "workChats"] as const) {
+    const { groups } = scope(key, model, snap, undefined, {}, 0, true);
+    const rows = key === "chats" ? groups.get("Chats")! : key === "workChats" ? groups.get("Work Chats")! : [...groups.values()].flat();
+    expect(rows.filter(r => r.unread).length, key).toBe(counts.get(key) ?? 0);
+  }
+});
+
 it("keeps loose Chats before Work Chats with no native member or unfiled project leak", () => {
   setWorkOn("box", true);
   const { ports, navigate } = setup([
@@ -115,6 +143,21 @@ it("keeps loose Chats before Work Chats with no native member or unfiled project
   expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "chats", workspaceKey: "workChats" });
   fireEvent.click(screen.getByText("Personal"));
   expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ kind: "thread", workspaceKey: "workChats" }));
+});
+
+it("only highlights the chat row and offers an empty Work home with no zero badge", () => {
+  setWorkOn("box", true);
+  const loose = row("Loose", { workspace: null });
+  const { ports, navigate } = setup([loose]);
+  const { container } = render(<Sidebar ports={{ ...ports, getRoute: () => ({
+    kind: "thread", thread: loose.ref, workspaceKey: "chats", version: 2,
+  }) }} />);
+  expect(container.querySelector(".local-section[aria-current]")).toBeNull();
+  expect(container.querySelector(".local-thread[aria-current]")).toBeTruthy();
+  const empty = screen.getByRole("button", { name: "Open Work Chats" });
+  expect(empty.textContent).toBe("No Work chats");
+  fireEvent.click(empty);
+  expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "chats", workspaceKey: "workChats" });
 });
 
 it("turns each section and batch chevron in place with its expanded state", () => {

@@ -174,13 +174,13 @@ describe("tabs and members", () => {
     expect(Object.fromEntries(counts)).toEqual({ "job:garden": 1, "job:shop": 1, workChats: 1 });
   });
 
-  it("counts a host's unread root once per tab, never its housed batch, children or read rows", () => {
+  it("counts a host's unread root only in its owning tab, never its housed batch, children or read rows", () => {
     const model = identity([local, far, garden, shop], [link(), shared]);
     const root = { ref: { host: site.host, sessionId: "same" }, workspace: site, scope: "code" as const, housed: false };
     const peer = { ...root, ref: { host: "box", sessionId: "same" }, workspace: { host: "box", workspaceId: "two" } };
     const work = { ...peer, scope: "work" as const, workspace: { host: "box", workspaceId: "job" } };
     const counts = unreadByTab(model, [
-      { row: root, unread: true }, { row: root, unread: true }, { row: peer, unread: true },
+      { row: root, unread: true }, { row: root, unread: true }, { row: { ...peer, linkFrom: { host: "box", workspaceId: shop.id } }, unread: true },
       { row: { ...root, ref: { ...root.ref, sessionId: "batch" }, housed: true }, unread: true },
       { row: { ...root, ref: { ...root.ref, sessionId: "child" }, parentId: "same" }, unread: true },
       { row: { ...root, ref: { ...root.ref, sessionId: "read" } }, unread: false },
@@ -188,7 +188,7 @@ describe("tabs and members", () => {
       { row: { ...work, ref: { host: "box", sessionId: "chat" }, workspace: null }, unread: true },
       { row: { ...root, ref: { host: "local", sessionId: "chat" }, workspace: null }, unread: true },
     ]);
-    expect(Object.fromEntries(counts)).toEqual({ "job:garden": 3, "job:shop": 2, chats: 1, workChats: 1 });
+    expect(Object.fromEntries(counts)).toEqual({ "job:garden": 2, "job:shop": 1, chats: 1, workChats: 1 });
   });
 });
 

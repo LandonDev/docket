@@ -1,20 +1,6 @@
 import { spansHosts } from "../../../lib/hostSpan";
-import { chatKey, type MemberRef, type WorkspaceIdentity, type WorkspaceKey } from "../../identity";
+import { threadWorkspace, type WorkspaceIdentity, type WorkspaceKey } from "../../identity";
 import type { ActivityRow } from "./activity";
-
-/** A shared repo can have several tabs. Match the route resolver's origin
- * rule, including its first owner for threads that predate the link. */
-export function ownerTab(identity: WorkspaceIdentity, member: MemberRef, from?: MemberRef | null) {
-  const owners = identity.tabsFor(member);
-  const job = from && identity.groupFor(from);
-  return (job && owners.find(tab => tab.job === job)) || owners[0];
-}
-
-export function threadWorkspace(identity: WorkspaceIdentity, row: ActivityRow): WorkspaceKey | undefined {
-  if (row.workspace) return ownerTab(identity, row.workspace, row.linkFrom)?.key;
-  // A project can arrive after its threads. Never put those threads in Chats.
-  if (!row.projectId && !row.project) return chatKey(row.scope);
-}
 
 /** Count the whole workspace before a search, page limit or batch fold. */
 export function mixedWorkspaces(identity: WorkspaceIdentity, rows: readonly ActivityRow[]) {
