@@ -96,6 +96,12 @@ function Axis({ item, scale, now }: { item: Item; scale: number; now: number }) 
   )
 }
 
+export function previewKeyDown(event: React.KeyboardEvent, preview: () => void) {
+  if (event.key !== ' ' || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+  event.preventDefault()
+  if (!event.repeat) preview()
+}
+
 export function Thread({
   item,
   view,
@@ -125,12 +131,7 @@ export function Thread({
         data-overview-key={item.key}
         aria-keyshortcuts="Space"
         onClick={open}
-        onKeyDown={(event) => {
-          if (event.key === ' ' && !event.nativeEvent.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey) {
-            event.preventDefault()
-            if (!event.repeat) preview()
-          }
-        }}
+        onKeyDown={(event) => previewKeyDown(event, preview)}
       >
         {!grouped && (
           <span className="ov-space truncate" title={item.space.name}>

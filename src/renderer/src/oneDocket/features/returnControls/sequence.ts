@@ -14,7 +14,8 @@ export function resultIndex({ order, index }: Sequence, route: Route) {
   const matches = (result: Result) =>
     threadKey(result.thread) === threadKey(route.thread) &&
     (!result.target ||
-      (route.target?.host === result.target.host && route.target.workspaceId === result.target.workspaceId &&
+      (route.target?.host === result.target.host &&
+        route.target.workspaceId === result.target.workspaceId &&
         (result.target.projectId === undefined || result.target.projectId === route.target.projectId)))
   if (order[index] && matches(order[index])) return index
   return order.findIndex(matches)

@@ -51,6 +51,7 @@ function setup(rows = [run, result], available = true) {
   const ports = {
     activity: { getSnapshot: () => activity },
     interest,
+    navigate: ({ thread, anchor }: { thread: ThreadRef; anchor?: number }) => openThread(thread, anchor),
     openThread,
     getRoute: () => (active ? { kind: 'overview', version: 1 } : { kind: 'thread', version: 1, thread: run.ref }),
     results: {
@@ -265,10 +266,79 @@ it('restores a pending child by identity even when it starts running during the 
   fireEvent.click(fold)
   expect(fold.firstElementChild).toBe(arrow)
   expect(arrow.classList.contains('rotate-90')).toBe(true)
-  fireEvent.click(screen.getByText('Compile'))
+  fireEvent.keyDown(screen.getByText('Compile'), { key: ' ' })
+  const preview = within(screen.getByRole('complementary'))
+  expect(preview.getByText('queued')).toBeTruthy()
+  expect(openThread).not.toHaveBeenCalled()
+  expect(marks.markSessionsSeen).not.toHaveBeenCalled()
+  fireEvent.click(preview.getByText('Close'))
+  fireEvent.click(screen.getByLabelText('Preview Compile'))
+  fireEvent.click(within(screen.getByRole('complementary')).getByText('Open thread'))
   expect(openThread).toHaveBeenCalledWith(run.ref, undefined)
   expect(overviewPosition(ports)).toMatchObject({ index: 1, order: [{ thread: root.ref }, { thread: run.ref }] })
   update([root], false)
   update([root, { ...run, master: root.ref, housed: true }])
   await waitFor(() => expect(document.activeElement).toBe(row('Compile')))
+})
+
+it('keeps the chosen event and both levels of expansion while another workspace stays folded', async () => {
+  const root = item('Master', { isMaster: true })
+  const sub = item('Nested', { isMaster: true, master: root.ref, housed: true })
+  const saved = { ...result, master: sub.ref, housed: true }
+  const other = item('Other', { workspace: { host: host.host, workspaceId: 'Archive' } })
+  const rows = [root, sub, saved, other]
+  const { ports, update, openThread } = setup(rows)
+  fireEvent.click(screen.getByLabelText('Archive 1'))
+  fireEvent.click(screen.getByLabelText('Threads in Master'))
+  fireEvent.click(screen.getByLabelText('Threads in Nested'))
+  fireEvent.click(screen.getByLabelText('Preview Report'))
+  fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'Saved result' }))
+  expect(openThread).toHaveBeenCalledWith(saved.ref, 21)
+  const visit = overviewPosition(ports)!
+  expect(visit.collapsed).toHaveLength(1)
+  expect(visit.expanded).toHaveLength(2)
+  expect(visit.order[visit.index]).toMatchObject({ thread: saved.ref, target: workspace, anchor: 21 })
+  update(rows, false)
+  update([other, root, sub, saved])
+  await waitFor(() => expect(document.activeElement).toBe(row('Report')))
+  expect(screen.getByLabelText('Archive 1').getAttribute('aria-expanded')).toBe('false')
+  expect(screen.getByLabelText('Threads in Nested').getAttribute('aria-expanded')).toBe('true')
+})
+
+it('ignores a stale DOM key and focuses the list if all unread rows vanish', async () => {
+  const { update, ports } = setup([result])
+  fireEvent.click(screen.getByLabelText('Unread 1'))
+  const list = screen.getByLabelText('Overview results')
+  const stale = document.createElement('div')
+  stale.dataset.overviewKey = 'stale'
+  list.prepend(stale)
+  fireEvent.click(row('Report'))
+  expect(overviewPosition(ports)?.order).toHaveLength(1)
+  stale.remove()
+  update([], false)
+  update([{ ...result, readAt: result.updatedAt }])
+  await waitFor(() => expect(document.activeElement).toBe(list))
+})
+
+it('holds the return offset through late forecasts and read marks until the reader scrolls', async () => {
+  const next = item('Tomorrow')
+  const { update } = setup([result, next])
+  const list = screen.getByLabelText('Overview results')
+  const original = row('Report')
+  let top = 1000
+  vi.spyOn(original, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, top - list.scrollTop, 200, 40))
+  list.scrollTop = 850
+  fireEvent.click(original)
+  update([result, next], false)
+  update([result, next])
+  await waitFor(() => expect(document.activeElement).toBe(original))
+  top += 14
+  update([result, next])
+  expect(list.scrollTop).toBe(864)
+  update([next])
+  expect(document.activeElement).toBe(row('Tomorrow'))
+  list.scrollTop = 90
+  fireEvent.scroll(list)
+  update([next, result])
+  expect(list.scrollTop).toBe(90)
 })

@@ -29,7 +29,7 @@ it('keeps the exact draft pane, editor tab and empty job without choosing a land
 it('identifies the child shown inside a Work pane without following a child on another computer', () => {
   const root = { version: 1, kind: 'thread', target, thread: { host: 'box', sessionId: 'parent' } } as const
   const child = { id: 'child', environmentId: 'remote' }
-  const host = (env: string) => env === 'remote' ? 'box' : 'mac'
+  const host = (env: string) => (env === 'remote' ? 'box' : 'mac')
   expect(displayedRoute(root, child, host)).toEqual({ ...root, thread: { host: 'box', sessionId: 'child' } })
   expect(displayedRoute(root, null, host)).toBe(root)
   expect(displayedRoute(root, { ...child, environmentId: 'local' }, host)).toBe(root)

@@ -5,11 +5,7 @@ import { Button } from '../../../components/ui/button'
 import { adjacent, type Result, type Sequence } from './sequence'
 import './return.css'
 
-export function ReturnBar({ sequence, back, open }: {
-  sequence?: Sequence
-  back: () => void
-  open: (result: Result) => void
-}) {
+export function ReturnBar({ sequence, back, open }: { sequence?: Sequence; back: () => void; open: (result: Result) => void }) {
   const button = useRef<HTMLButtonElement>(null)
   const previous = sequence && adjacent(sequence, -1)
   const next = sequence && adjacent(sequence, 1)

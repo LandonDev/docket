@@ -33,3 +33,18 @@
     display: inline;
   }
 }
+@media (max-width: 430px) {
+  .one-window .one-tools:has(.ov-return) .one-compact {
+    width: 32px;
+    height: 32px;
+  }
+  .one-window .one-tools:has(.ov-return) .one-compact svg {
+    display: block;
+  }
+  .one-window .one-tools:has(.ov-return) .one-compact span {
+    display: none;
+  }
+  .ov-return {
+    gap: 0;
+  }
+}

@@ -27,7 +27,8 @@ import { workViewRows } from "../../work/views/registry";
 import type { ActivitySnapshot } from "../features/activity/activity";
 import { activityRoots, section as activitySection } from "../features/sidebar/scope";
 import { placeAlive, restorePlace } from "../../stores/placeVisits";
-import { overviewCaller } from "../navigation/overviewCaller";
+import { useShownSubagent } from "../../lib/shownSubagent";
+import { displayedRoute, overviewCaller } from "../navigation/overviewCaller";
 import { pendingVisit } from "../navigation/history";
 import { allowedPage, loadThreadOwner, provisional, openNative, type Failure, type RailEntry } from "../navigation/native";
 import { refKey, threadKey, validRoute, type Mode, type Route, type ThreadRef, type Utility } from "../navigation/routes";
@@ -68,6 +69,10 @@ export function canEscape(event: KeyboardEvent) {
 export default function Frame({ actions, park, railRef, backRef, nativeOverlay, navigationOpen, showNavigation }: FrameProps) {
   const { slots, catalogSnapshot: catalog, activitySnapshot: activity, ...providers } = useFeatures();
   const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, places, index } = usePlaces(catalog);
+  const child = useShownSubagent(route.kind === "thread" ? route.thread.sessionId : null);
+  const displayed = displayedRoute(route, child, host);
+  const displayedKey = displayed.kind === "thread" ? threadKey(displayed.thread) : null;
+  const visitLocation = JSON.stringify([location, child?.id]);
   const lookup = useRef<number | null>(null);
   const openingId = useRef<string | null>(null);
   const [opening, setOpening] = useState(false);
@@ -224,18 +229,18 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     // A passive refresh can resolve the previous pane while an open is
     // still pending. Only the requested thread or a newer action wins.
     if (lookup.current !== null && stillChosen(lookup.current, null, "") &&
-        !(route.kind === "thread" && route.thread.sessionId === openingId.current)) return;
+        !(displayed.kind === "thread" && displayed.thread.sessionId === openingId.current)) return;
     // A native shortcut or rail click must also uncover the destination.
     transition.current = null;
     cancelLookup();
-    pending.current?.(route);
+    pending.current?.(displayed);
     pending.current = null;
     showOverview(false);
     preview(null);
-    remember((id) => (route.kind === "thread" && id === route.thread.sessionId ? id : null));
+    remember((id) => (id === displayedKey ? id : null));
     showNavigation(false);
     clearFailure();
-  }, [location, nativeOverlay, showNavigation]);
+  }, [visitLocation, nativeOverlay, showNavigation]);
   useEffect(() => {
     const wide = window.matchMedia?.("(min-width: 761px)");
     const resize = () => {
@@ -255,7 +260,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     }
     cancelLookup();
     pending.current = null;
-    remember(null);
+    remember(!overview && returnTo ? displayedKey : null);
   }
   function closePreview() {
     preview(null);
@@ -276,7 +281,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     else if (previewed) closePreview();
     else if (overview) {
       const origin = caller.current;
-      if (origin && origin.location !== location && (!origin.place || placeAlive(origin.place))) {
+      if (origin && origin.location !== visitLocation && (!origin.place || placeAlive(origin.place))) {
         // Keep Overview over the last result until the original pane commits.
         if (origin.place) {
           pending.current = pendingVisit(origin.route, "restore");
@@ -370,7 +375,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     if (next.kind === "overview") {
       showNavigation(false);
       if (!overview && !returnTo) {
-        caller.current = { ...overviewCaller(route), location };
+        caller.current = { ...overviewCaller(displayed), location: visitLocation };
         keepFallback(!slots.overview || !activity);
         focus.current = null;
       }
@@ -396,7 +401,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
           if (lookup.current !== request) return;
           cancelLookup();
           pending.current = null;
-          remember(null);
+          remember(!overview && returnTo ? displayedKey : null);
           if (stillChosen(request, null, "")) fail({ reason: "This thread could not open on this computer.", route: next, mode });
           return;
         }
@@ -424,7 +429,8 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
       showNavigation(false);
       showOverview(false);
     }
-    remember(mode === "push" && overview && next.kind === "thread" ? next.thread.sessionId : null);
+    const result = (mode === "push" && overview) || (mode === "replace" && returnTo);
+    remember(result && next.kind === "thread" ? threadKey(next.thread) : null);
   }
 
   useLayoutEffect(() => {
@@ -447,10 +453,11 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     openThread: (thread, anchor) => navigate({ version: 1, kind: "thread", thread, anchor }),
   };
   function slot(name: SlotName, fallback: ReactNode = null) {
+    if (name === "returnControls" && (!returnTo || covered || fallbackOverview || failure)) return fallback;
     const Component = name === "overview" && fallbackOverview ? undefined : slots[name];
     return Component ? (
       <Boundary key={name} fallback={fallback}>
-        <Component ports={ports} />
+        <Component ports={name === "returnControls" ? { ...ports, getRoute: () => displayed } : ports} />
       </Boundary>
     ) : (
       fallback
@@ -555,6 +562,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
               size="sm"
               variant="ghost"
               className="one-compact"
+              aria-label="Activity"
               aria-pressed={navigationOpen}
               onClick={() => {
                 choose();
@@ -567,7 +575,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
               }}
             >
               <PanelLeft />
-              Activity
+              <span>Activity</span>
             </Button>
             {slot(
               "pages",

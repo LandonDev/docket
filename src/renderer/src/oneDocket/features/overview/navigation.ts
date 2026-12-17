@@ -1,4 +1,5 @@
-import type { FramePorts, ThreadRef } from '../../ports'
+import type { FramePorts } from '../../ports'
+import type { Result } from '../returnControls/sequence'
 import type { Criteria, View } from './model'
 
 export type OverviewPosition = {
@@ -7,7 +8,7 @@ export type OverviewPosition = {
   collapsed: string[]
   expanded: string[]
   scale: number
-  order: { thread: ThreadRef; anchor?: number }[]
+  order: Result[]
   index: number
   offset: number
   scroll: number
@@ -20,7 +21,7 @@ export function overviewPosition(ports: FramePorts) {
   return positions.get(ports.interest)
 }
 export function openFromOverview(ports: FramePorts, position: OverviewPosition) {
-  const { thread, anchor } = position.order[position.index]
+  const { thread, target, anchor } = position.order[position.index]
   positions.set(ports.interest, position)
-  ports.openThread(thread, anchor)
+  ports.navigate({ version: 1, kind: 'thread', thread, target, anchor })
 }

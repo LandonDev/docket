@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { WorkspaceGlyph, workspaceLook } from '../../../chrome/WorkspaceGlyph'
-import { ChevronRight, MessageMultiple } from '../../../chrome/icons'
+import { ChevronRight, Info, MessageMultiple } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
 import { DISCLOSURE_CHEVRON } from '../../../components/ui/disclosure'
 import { Empty, EmptyTitle, EmptyDescription, EmptyHeader } from '../../../components/ui/empty'
@@ -16,11 +16,12 @@ import { threadKey } from '../../navigation/routes'
 import type { FramePorts, Store, ThreadRef } from '../../ports'
 import type { ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
+import { returnRow, type Result } from '../returnControls/sequence'
 import { Controls } from './Controls'
 import { dataset, flatten, groupBy, initial, section, select, views, type Criteria, type Item, type View } from './model'
 import { openFromOverview, overviewPosition } from './navigation'
 import { Preview } from './Preview'
-import { Thread } from './Thread'
+import { previewKeyDown, Thread } from './Thread'
 import './overview.css'
 
 const viewKey = 'docket.overview.view'
@@ -69,7 +70,9 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const [limit, more] = useState(pageSize)
   const list = useRef<HTMLDivElement>(null)
   const lastPreview = useRef<string | null>(null)
+  const previewOffset = useRef<number | null>(null)
   const returning = useRef(false)
+  const restored = useRef<{ row: HTMLElement; top: number } | null>(null)
   const pending = useRef(false)
   const now = useMinuteClock(visible) || Date.now()
   const workspaces = useWorkspaces()
@@ -84,6 +87,13 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const shown = nested ? flatten(roots, expanded) : roots
   const previewKey = ports.previewed && threadKey(ports.previewed)
   const explicit = previewKey && shown.find((i) => i.key === previewKey)
+  const queued =
+    previewKey && !explicit && nested
+      ? shown
+          .filter((item) => expanded.has(item.key))
+          .flatMap((item) => item.pending)
+          .find((child) => threadKey(child.ref) === previewKey)
+      : undefined
   const preview = explicit || (view === 'Inspector' ? shown[0] : undefined)
   const refs = visible ? shown.map((i) => i.row.ref).filter((r) => !provisional(r.host)) : []
   const refKeys = JSON.stringify(refs.map(threadKey).sort())
@@ -96,37 +106,81 @@ export function Overview({ ports }: { ports: FramePorts }) {
       Array.from(list.current?.querySelectorAll<HTMLElement>('[data-overview-key]') ?? [], (node) => [node.dataset.overviewKey!, node])
     )
   }
+  function inspect(ref: ThreadRef) {
+    const row = rowNodes().get(threadKey(ref))
+    const container = list.current
+    previewOffset.current = row && container ? row.getBoundingClientRect().top - container.getBoundingClientRect().top : null
+    restored.current = null
+    ports.preview(ref)
+  }
   useLayoutEffect(() => {
     if (!visible) {
+      restored.current = null
       returning.current = pending.current
       pending.current = false
       lastPreview.current = null
+      previewOffset.current = null
       return
     }
-    if (previewKey && !explicit) ports.preview(null)
+    if (previewKey && !explicit && !queued) ports.preview(null)
     if (previewKey !== lastPreview.current) {
-      if (explicit) list.current?.parentElement?.querySelector<HTMLElement>('[data-thread-preview] button')?.focus({ preventScroll: true })
-      else if (lastPreview.current) (rowNodes().get(lastPreview.current) ?? list.current)?.focus({ preventScroll: true })
+      // The preview can change the number of workspace columns.
+      const row = rowNodes().get(previewKey || lastPreview.current || '')
+      const container = list.current
+      if (row && container && previewOffset.current !== null) {
+        container.scrollTop += row.getBoundingClientRect().top - container.getBoundingClientRect().top - previewOffset.current
+      }
+      if (explicit || queued)
+        list.current?.parentElement?.querySelector<HTMLElement>('[data-thread-preview] button')?.focus({ preventScroll: true })
+      else if (lastPreview.current) {
+        previewOffset.current = null
+        ;(row ?? container)?.focus({ preventScroll: true })
+      }
       lastPreview.current = previewKey
     }
     if (!returning.current) return
     returning.current = false
     const position = overviewPosition(ports)
     if (!position || !list.current) return
-    const nodes = rowNodes()
-    const { order, index, offset, scroll } = position
-    const nearest = [...order.slice(index), ...order.slice(0, index).reverse()].find((t) => nodes.has(threadKey(t.thread)))
-    const target = nearest && nodes.get(threadKey(nearest.thread))
+    const { offset, scroll } = position
     const container = list.current
-    container.scrollTop = target
-      ? container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top - offset
-      : scroll
-    // The frame restores its own focus during layout. Prefer a surviving row
-    // once both the cover and the native pane have settled.
+    // Resolve after the frame restores focus. Reading a thread can remove
+    // its row or replace a queued child during that same layout pass.
     queueMicrotask(() => {
-      if (container.isConnected && !container.closest('[hidden]')) (target ?? container).focus({ preventScroll: true })
+      if (!container.isConnected || container.closest('[hidden]')) return
+      const target = returnRow(position, rowNodes())
+      container.scrollTop = target
+        ? container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top - offset
+        : scroll
+      const row = target ?? container
+      restored.current = { row, top: container.scrollTop }
+      row.focus({ preventScroll: true })
     })
-  }, [visible, previewKey, !!explicit])
+  }, [visible, previewKey, !!explicit, !!queued])
+
+  // Restoring interest can add forecast lines above the row after first paint.
+  // Hold its position only until the reader scrolls or moves focus elsewhere.
+  useLayoutEffect(() => {
+    const kept = restored.current
+    const container = list.current
+    if (!kept || !container) return
+    const focused = document.activeElement
+    if (container.scrollTop !== kept.top || (focused !== kept.row && (kept.row.isConnected || focused !== document.body))) {
+      restored.current = null
+      return
+    }
+    const position = overviewPosition(ports)
+    if (!position) return
+    const row = kept.row.isConnected && kept.row !== container ? kept.row : returnRow(position, rowNodes())
+    if (row) {
+      container.scrollTop += row.getBoundingClientRect().top - container.getBoundingClientRect().top - position.offset
+      kept.top = container.scrollTop
+    }
+    if (kept.row !== (row ?? container)) {
+      kept.row = row ?? container
+      kept.row.focus({ preventScroll: true })
+    }
+  }, [data, refKeys])
 
   function edit(patch: Partial<Criteria>) {
     if (previewKey) ports.preview(null)
@@ -149,7 +203,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
   }
   function open(item: Item, seq = anchor(item)) {
     if (criteria.filter === 'Review later' && !seq) {
-      ports.preview(item.row.ref)
+      inspect(item.row.ref)
       return
     }
     openRow(item.row.ref, seq)
@@ -162,14 +216,22 @@ export function Overview({ ports }: { ports: FramePorts }) {
     if (!container || !node) return
     // Pending children have no activity row yet. Follow keyboard order so
     // Back can also restore a child that became active while we were away.
-    const links = new Map<string, { thread: ThreadRef; anchor?: number }>()
+    const links = new Map<string, Result>()
     for (const item of shown) {
-      links.set(item.key, { thread: item.row.ref, anchor: item.key === key ? seq : anchor(item) })
+      const event = item.key === key ? seq : anchor(item)
+      links.set(item.key, {
+        thread: item.row.ref,
+        target: item.row.project ?? item.row.workspace ?? undefined,
+        anchor: event,
+        unavailable: criteria.filter === 'Review later' && event === undefined
+      })
       if (nested && expanded.has(item.key)) {
         for (const child of item.pending) links.set(threadKey(child.ref), { thread: child.ref })
       }
     }
-    const order = [...nodes.keys()].map((id) => links.get(id)!)
+    const order = [...nodes.keys()].map((id) => links.get(id)).filter((link): link is Result => !!link)
+    const index = order.findIndex((link) => threadKey(link.thread) === key)
+    if (index < 0) return
     pending.current = true
     openFromOverview(ports, {
       view,
@@ -177,9 +239,10 @@ export function Overview({ ports }: { ports: FramePorts }) {
       collapsed,
       expanded: [...expanded],
       scale,
-      index: [...nodes.keys()].indexOf(key),
+      index,
       order,
-      offset: node.getBoundingClientRect().top - container.getBoundingClientRect().top,
+      offset:
+        (previewKey === key ? previewOffset.current : null) ?? node.getBoundingClientRect().top - container.getBoundingClientRect().top,
       scroll: container.scrollTop
     })
   }
@@ -198,12 +261,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
         className={depth ? 'ov-child' : undefined}
         style={depth ? ({ '--ov-indent': Math.min(depth, 3) * 10 + 'px' } as CSSProperties) : undefined}
       >
-        <Thread
-          {...{ item, now, scale, view }}
-          active={preview === item}
-          open={() => open(item)}
-          preview={() => ports.preview(item.row.ref)}
-        />
+        <Thread {...{ item, now, scale, view }} active={preview === item} open={() => open(item)} preview={() => inspect(item.row.ref)} />
         {nested && total > 0 && (
           <>
             <ItemButton
@@ -224,15 +282,21 @@ export function Overview({ ports }: { ports: FramePorts }) {
               <>
                 {item.children.map((child) => thread(child, depth + 1))}
                 {item.pending.map((child) => (
-                  <ItemButton
-                    key={threadKey(child.ref)}
-                    data-overview-key={threadKey(child.ref)}
-                    className="ov-batch"
-                    onClick={() => openRow(child.ref)}
-                  >
-                    <span className="truncate">{child.title}</span>
-                    <span className="ml-auto">{child.status}</span>
-                  </ItemButton>
+                  <div key={threadKey(child.ref)} className="ov-line" data-active={queued === child || undefined}>
+                    <ItemButton
+                      data-overview-key={threadKey(child.ref)}
+                      className="ov-batch min-w-0 flex-1"
+                      aria-keyshortcuts="Space"
+                      onKeyDown={(event) => previewKeyDown(event, () => inspect(child.ref))}
+                      onClick={() => openRow(child.ref)}
+                    >
+                      <span className="truncate">{child.title}</span>
+                      <span className="ml-auto">{child.status}</span>
+                    </ItemButton>
+                    <Button size="icon-sm" variant="ghost" aria-label={'Preview ' + child.title} onClick={() => inspect(child.ref)}>
+                      <Info />
+                    </Button>
+                  </div>
                 ))}
               </>
             )}
@@ -250,6 +314,9 @@ export function Overview({ ports }: { ports: FramePorts }) {
           ref={list}
           tabIndex={-1}
           aria-label="Overview results"
+          onScroll={(event) => {
+            if (event.currentTarget.scrollTop !== restored.current?.top) restored.current = null
+          }}
           onKeyDown={(event) => {
             if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
             const rows = [...rowNodes().values()]
@@ -341,7 +408,22 @@ export function Overview({ ports }: { ports: FramePorts }) {
             </>
           )}
         </div>
-        {visible && preview && (
+        {visible && queued && (
+          <aside data-thread-preview="" aria-label="Thread preview" className="ov-preview" data-explicit="true">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-muted-foreground">{queued.ref.host}</span>
+              <Button size="sm" variant="ghost" onClick={() => ports.preview(null)}>
+                Close
+              </Button>
+            </div>
+            <h2>{queued.title}</h2>
+            <p>{queued.status}</p>
+            <Button size="sm" onClick={() => openRow(queued.ref)}>
+              Open thread
+            </Button>
+          </aside>
+        )}
+        {visible && !queued && preview && (
           <Preview
             key={preview.key}
             item={preview}

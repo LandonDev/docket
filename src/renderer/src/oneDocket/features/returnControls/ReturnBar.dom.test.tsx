@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { initial } from '../overview/model'
+import { openFromOverview, overviewPosition } from '../overview/navigation'
+import type { FramePorts } from '../../ports'
+import { ReturnControls } from './entry'
 import { ReturnBar } from './ReturnBar'
 
 afterEach(cleanup)
@@ -32,4 +36,38 @@ it('focuses Back on entry and keeps the same control while stepping through the 
   expect(open).toHaveBeenLastCalledWith(order[0])
   fireEvent.click(button)
   expect(back).toHaveBeenCalledOnce()
+})
+
+it('retains source order, computer and event until a new native pane commits', () => {
+  const first = { thread: { host: 'mac', sessionId: 'same' }, target: { host: 'mac', workspaceId: 'job' }, anchor: 41 }
+  const second = { thread: { host: 'box', sessionId: 'same' }, target: { host: 'box', workspaceId: 'repo' }, anchor: 29 }
+  const position = {
+    view: 'Inspector' as const,
+    criteria: initial,
+    scale: 30,
+    expanded: [],
+    collapsed: [],
+    index: 0,
+    order: [first, second],
+    offset: 340,
+    scroll: 2300
+  }
+  const navigate = vi.fn()
+  const route = (item: typeof first) => ({ version: 1 as const, kind: 'thread' as const, ...item })
+  const ports = {
+    navigate,
+    getRoute: () => route(first),
+    interest: vi.fn(),
+    back: vi.fn()
+  } as unknown as FramePorts
+  openFromOverview(ports, position)
+  const { rerender } = render(<ReturnControls ports={ports} />)
+  fireEvent.click(screen.getByLabelText('Next result'))
+  expect(navigate).toHaveBeenLastCalledWith(route(second), 'replace')
+  expect(overviewPosition(ports)?.index).toBe(0)
+  rerender(<ReturnControls ports={{ ...ports, getRoute: () => route(second) }} />)
+  expect(overviewPosition(ports)?.index).toBe(1)
+  fireEvent.click(screen.getByLabelText('Previous result'))
+  expect(navigate).toHaveBeenLastCalledWith(route(first), 'replace')
+  expect(overviewPosition({ ...ports, interest: vi.fn() })).toBeUndefined()
 })
