@@ -1,0 +1,148 @@
+.od-chat-scope,
+.od-chat-strip {
+  display: flex;
+  align-items: center;
+  height: 37px;
+  gap: 6px;
+  background: var(--sidebar);
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  min-width: 0;
+}
+.od-chat-scope {
+  flex: none;
+  max-width: min(19%, 175px);
+  padding-inline: 7px 6px;
+}
+.od-chat-strip {
+  flex: 1;
+  padding-inline-end: 7px;
+}
+.od-chat-scope button,
+.od-chat-strip .od-chat-browse {
+  flex: none;
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: 6px;
+  height: 28px;
+  font: inherit;
+  gap: 5px;
+}
+.od-chat-strip .od-chat-browse {
+  color: var(--muted-foreground);
+}
+.od-chat-scope button svg,
+.od-chat-strip .od-chat-browse svg {
+  color: var(--muted-foreground);
+  width: 13px;
+  height: 13px;
+}
+.od-chat-rail {
+  position: relative;
+  display: flex;
+  flex: 1;
+  height: 100%;
+  overflow: clip;
+  min-width: 0;
+}
+.od-chat-measure {
+  display: flex;
+  visibility: hidden;
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: max-content;
+  white-space: pre;
+  height: 0;
+  overflow: hidden;
+}
+.od-chat-slot {
+  display: flex;
+  align-items: center;
+  position: relative;
+  flex: none;
+  height: 100%;
+  min-width: 0;
+}
+.od-chat-strip .od-chat-tab {
+  flex: 1;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 26px 0 13px;
+  font: inherit;
+  letter-spacing: normal;
+  background: transparent;
+  color: var(--muted-foreground);
+  box-shadow: none;
+  transition: none;
+}
+.od-chat-tab :is([data-tab-name], [data-middle-cut]) {
+  max-width: 100%;
+}
+.od-chat-strip .od-chat-tab[aria-current="true"] {
+  background: var(--sidebar-group-selected);
+  color: var(--foreground);
+}
+.od-chat-slot .od-chat-close {
+  position: absolute;
+  inset-inline-end: 2px;
+  height: 24px;
+  width: 24px;
+  padding: 0;
+  color: var(--muted-foreground);
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+.od-chat-close svg {
+  width: 12px;
+  height: 12px;
+}
+.od-chat-slot:focus-within .od-chat-close {
+  opacity: 1;
+  pointer-events: auto;
+}
+.od-chat-strip .od-chat-slot button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .od-chat-slot:hover .od-chat-close {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .od-chat-strip button:hover {
+    color: var(--foreground);
+    background: var(--hover-fill);
+  }
+}
+@media (max-width: 679px) {
+  .od-chat-strip,
+  .od-chat-scope {
+    height: 43px;
+    gap: 2px;
+  }
+  .od-chat-scope {
+    max-width: 24%;
+    padding-inline: 4px 2px;
+  }
+  .od-chat-strip {
+    padding-inline-end: 4px;
+  }
+  .od-chat-scope button,
+  .od-chat-strip .od-chat-browse {
+    height: 36px;
+    padding-inline: 5px;
+  }
+  .od-chat-strip .od-chat-tab {
+    padding: 0 9px;
+    justify-content: center;
+  }
+  .od-chat-strip .od-chat-browse svg {
+    display: none;
+  }
+}

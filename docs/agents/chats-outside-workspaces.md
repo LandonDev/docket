@@ -20,3 +20,29 @@
 - The outward MCP's `start_session` with no `repo` makes one the same way
   (`workspaceId: null`, the home's thread defaults); a key below Full access
   runs it in `~/.temp-code/chats`, not at "~" (docs/remote-mcp.md).
+
+## One Docket chat bar
+
+With One Docket on, the frame loads `oneDocket/features/footer/entry.ts` on demand.
+The left menu names the destination and computer. Chats and Work Chats open
+their separate homes (`~` and `~work`). Each starts with null project and
+workspace IDs. Work Chats also requests Work scope. A workspace chat names
+its own computer and workspace and clears the project. A project names all
+three IDs. Linked projects share a list, and each thread opens on its own
+computer. If the group includes a Work home, the menu offers it before the
+current checkout. An unavailable copy never falls back to a recent repo.
+
+The bar shows titles from the open panes in that scope. Hover or focus a
+title for the full name, computer, model and run details. Left and Right
+cycle through open chats, including those that do not fit. Home and End go
+to the first and last. Delete closes a tab when another remains. The next
+tab takes its place, or the previous one at the end. A failed switch keeps
+the current tab.
+
+Close hides a tab from this bar for the window session. Only the computer
+and thread IDs go into session storage. Native panes, drafts, attachments
+and thread history stay with their owners. Open a thread again to restore
+its tab. Chats opens search, as does the title on a phone. With focus in
+the bar, ⌘J (Ctrl+J on Windows and Linux) opens the same picker. Elsewhere
+the terminal keeps its shortcut. Search starts in the current scope and
+includes child threads. All searches the available history across scopes.

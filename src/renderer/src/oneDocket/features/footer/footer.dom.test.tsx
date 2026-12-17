@@ -1,0 +1,317 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createKeyResolver } from "../../../lib/appCommands";
+import { saveComposerDraft, takeComposerDraft } from "../../../lib/composerDrafts";
+import { IDLE_STATUS, registry } from "../../../lib/connection";
+import { HELLO } from "../../../lib/connection/testing";
+import { newTab } from "../../../lib/layout";
+import { draftKeyOf, projectDrafts } from "../../../lib/projectDrafts";
+import { newSession } from "../../../lib/session";
+import { sessionStore } from "../../../lib/tcserver/store";
+import { workspaceStore } from "../../../lib/tcserver/workspaces";
+import { workSwitch, setWorkOn } from "../../../lib/workSwitch";
+import { project } from "../../../stores/project";
+import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from "../../../stores/workspace";
+import Frame from "../../frame/Frame";
+import { fitTabs, readClosed } from "./chats";
+
+const online = {
+  ...IDLE_STATUS,
+  transport: "open" as const,
+  fresh: true,
+  lastHello: { ...HELLO, environmentId: "box", name: "Box" },
+};
+const file = { id: "img", name: "Photo.png", data: "bytes", mimeType: "image/png", kind: "image" as const, size: 12 };
+const reply = { segments: [{ text: "Do not lose this" }], attachments: [file] };
+const button = (name: string) => screen.getByRole("button", { name });
+const strip = () => within(screen.getByRole("navigation", { name: "Open chats" }));
+const titles = () => strip().getAllByRole("button", { name: /^Chat / });
+const selected = () => titles().find((el) => el.hasAttribute("aria-current"))!;
+const search = () => fireEvent.click(strip().getByRole("button", { name: /Search/ }));
+
+beforeEach(() => {
+  vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", online]]));
+  vi.spyOn(registry, "statusOf").mockReturnValue(online);
+  vi.spyOn(registry, "environment").mockReturnValue({ id: "box", name: "Box", routes: [], credentialRef: null });
+  vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([registry.environment("box")!]);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
+  vi.stubGlobal("innerWidth", 1440);
+  setWorkOn("box", true);
+  project.setProjectCwd("/src");
+});
+
+afterEach(() => {
+  cleanup();
+  workspaceTabsStore.setState(initialWorkspaceTabsState(), true);
+  sessionStore.reset();
+  workspaceStore.reset();
+  workSwitch.reset();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+async function setup(count: number, draft = false) {
+  const repo = { id: "repo", name: "Source", path: "/src", git: true, createdAt: 1 };
+  const p = {
+    id: "alpha",
+    workspaceId: "repo",
+    name: "Alpha",
+    cwd: "/src",
+    mode: "local",
+    archived: false,
+    createdAt: 1,
+    branch: null,
+  };
+  const row = (id: string, title: string) => ({
+    id,
+    title,
+    status: "idle",
+    createdAt: 1,
+    updatedAt: 1,
+    threadType: "chat",
+    provider: "codex",
+    model: "gpt-5",
+    cwd: repo.path,
+    projectId: p.id,
+    workspaceId: null,
+    archived: false,
+    parentId: null,
+  });
+  const sessions = [
+    ...Array.from({ length: count }, (_, i) => row("s" + i, "Title " + i)),
+    { ...row("child", "Needle in a child"), parentId: "s0", status: "running" },
+    { ...row("secret", "Archived"), archived: true },
+    { ...row("global", "Global"), projectId: null, cwd: "~" },
+    { ...row("work", "Work"), projectId: null, scope: "work", cwd: "~" },
+    { ...row("loose", "Workspace"), projectId: null, workspaceId: repo.id },
+  ];
+  const hosts = [{ environmentId: "box", workspaces: [repo], projects: [p], sessions, cursor: null, writtenAt: 1 }];
+  workspaceStore.hydrate(hosts);
+  sessionStore.hydrate(hosts);
+  const open = sessions.filter((s) => !s.parentId && !s.archived).map((s) => sessionStore.get(s.id)!);
+  if (draft) open.unshift({ ...newSession("box", "codex", "/src"), id: "draft", projectId: p.id, draftTitle: "Local draft" });
+  sessionStore.mutate(open);
+  const tabs = open.map((s) => newTab(s.id));
+  workspaceTabsStore.setState(initialWorkspaceTabsState(tabs), true);
+  const thread = vi.fn(async (id: string) => {
+    const tab = tabs.find((t) => t.focusedId === id);
+    if (tab) workspace.setActiveTabId(tab.id);
+  });
+  const actions = {
+    thread,
+    activateTab: vi.fn(),
+    newThread: vi.fn(),
+    back: vi.fn(),
+    restore: vi.fn(),
+    chats: vi.fn(),
+    workChats: vi.fn(),
+    draft: vi.fn(),
+  };
+  const view = render(
+    <Frame actions={actions} backRef={{ current: null }} park={vi.fn()} navigationOpen={false} showNavigation={vi.fn()} />,
+  );
+  await screen.findByRole("navigation", { name: "Open chats" }, { timeout: 4000 });
+  return { view, actions, tabs };
+}
+
+it("fits whole tabs around the active one, even after shrinking below one title", () => {
+  const widths = [120, 180, 230, 150, 90, 190, 180, 170, 240];
+  for (const space of [95, 196, 320, 390, 680, 864, 1440]) {
+    for (let active = 0; active < 9; active++) {
+      const { start, end } = fitTabs(widths, 2, active, space);
+      expect(start).toBeLessThanOrEqual(active);
+      expect(end).toBeGreaterThan(active);
+      expect(widths.slice(start, end).reduce((sum, width) => sum + width, 0)).toBeLessThanOrEqual(Math.max(space, widths[active]!));
+    }
+  }
+});
+
+it("uses the live slots, cycles nine chats and holds focus through a late composer mount", async () => {
+  await setup(9);
+  expect(titles()).toHaveLength(9);
+  expect(selected().getAttribute("aria-description")).toContain("Alpha in Source on Box");
+  for (const [key, number] of [
+    ["End", 8],
+    ["ArrowRight", 0],
+    ["ArrowLeft", 8],
+    ["Home", 0],
+    ["ArrowRight", 1],
+  ] as const) {
+    fireEvent.keyDown(selected(), { key });
+    await waitFor(() => expect(document.activeElement).toBe(button("Chat Title " + number)));
+  }
+  const composer = document.createElement("textarea");
+  composer.dataset.composerInput = "";
+  document.body.append(composer);
+  composer.focus();
+  await waitFor(() => expect(document.activeElement).toBe(selected()));
+  fireEvent.pointerDown(composer);
+  composer.focus();
+  expect(document.activeElement).toBe(composer);
+  composer.remove();
+  fireEvent.keyDown(selected(), { key: "Delete" });
+  await waitFor(() => expect(selected()).toBe(button("Chat Title 2")));
+  expect(document.activeElement).toBe(selected());
+  expect(titles()).toHaveLength(8);
+});
+
+it("closes and reopens without losing the native tab, thread, reply or first draft", async () => {
+  const { actions, tabs } = await setup(2, true);
+  const draft = sessionStore.get("draft")!;
+  const key = draftKeyOf(draft, workspaceStore.getSnapshot());
+  projectDrafts.put(key, { ...reply, id: draft.id, model: draft.model });
+  saveComposerDraft("s0", reply);
+  fireEvent.click(button("Close tab Title 0"));
+  expect(actions.thread).not.toHaveBeenCalled();
+  fireEvent.click(button("Close tab Local draft"));
+  await waitFor(() => expect(titles()).toHaveLength(1));
+  expect(strip().queryByRole("button", { name: /Close tab/ })).toBeNull();
+  expect(sessionStore.metaOf("s0")?.archived).toBe(false);
+  expect(workspaceTabsStore.getState().tabs).toEqual(tabs);
+  expect(readClosed().size).toBe(2);
+  expect(JSON.stringify(sessionStorage)).not.toContain("bytes");
+  search();
+  const input = await screen.findByRole("textbox");
+  fireEvent.change(input, { target: { value: "local draft" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(selected()).toBe(button("Chat Local draft")));
+  expect(projectDrafts.get(key)).toMatchObject({ ...reply, model: draft.model });
+  search();
+  fireEvent.click(await screen.findByRole("button", { name: "Title 0" }));
+  await waitFor(() => expect(titles()).toHaveLength(3));
+  expect(readClosed().size).toBe(0);
+  expect(takeComposerDraft("s0")).toEqual(reply);
+  projectDrafts.clear(key);
+});
+
+it("opens a scoped search from the focused footer only and filters children, empty and all", async () => {
+  const { actions } = await setup(1);
+  expect(titles()).toHaveLength(1);
+  fireEvent.keyDown(selected(), { key: "Delete" });
+  expect(actions.thread).not.toHaveBeenCalled();
+  const command = createKeyResolver();
+  const chord = (target: HTMLElement) =>
+    command({ target, key: "j", ctrlKey: true } as unknown as KeyboardEvent, { lightboxOpen: false });
+  expect(chord(document.body)).toEqual({ id: "toggle_terminal" });
+  expect(chord(selected())).toBeNull();
+  fireEvent.keyDown(selected(), { key: "j", ctrlKey: true });
+  const input = await screen.findByRole("textbox");
+  expect(screen.queryByRole("button", { name: "Global" })).toBeNull();
+  fireEvent.click(button("All"));
+  expect(button("Global")).toBeTruthy();
+  expect(button("Work")).toBeTruthy();
+  expect(button("Workspace")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Archived" })).toBeNull();
+  fireEvent.click(button("Running"));
+  expect(button("Needle in a child")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "absent" } });
+  expect(screen.getByText("No matching threads.")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "needle" } });
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+  expect(actions.thread).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(actions.thread.mock.calls[0]?.[0]).toBe("child");
+});
+
+it("keeps the current tab when a neighbour fails to open", async () => {
+  await setup(3);
+  vi.spyOn(registry, "statusOf").mockReturnValue(IDLE_STATUS);
+  fireEvent.keyDown(selected(), { key: "Delete" });
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(titles()).toHaveLength(3);
+  expect(readClosed().size).toBe(0);
+});
+
+it("shows one title on phones, with search and close available from either end", async () => {
+  vi.stubGlobal("innerWidth", 320);
+  await setup(9);
+  expect(titles()).toHaveLength(1);
+  fireEvent.click(selected());
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button", { name: "Close tab Title 2" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Close search" }));
+  search();
+  const field = await screen.findByRole("textbox");
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await waitFor(() => expect(selected()).toBe(button("Chat Title 1")));
+  expect(titles()).toHaveLength(1);
+});
+
+it("keeps each loose home distinct in the live frame and recovers the project after returning", async () => {
+  const { tabs } = await setup(3);
+  fireEvent.click(button("Close tab Title 1"));
+  for (const [id, title, place] of [
+    ["global", "Global", "Chats outside workspaces"],
+    ["work", "Work", "Work Chats outside workspaces"],
+    ["loose", "Workspace", "Source workspace chats"],
+  ] as const) {
+    const tab = tabs.find((t) => t.focusedId === id)!;
+    await act(async () => {
+      workspace.setActiveTabId(tab.id);
+    });
+    expect(titles()).toHaveLength(1);
+    expect(selected()).toBe(button("Chat " + title));
+    expect(button("Switch chats").getAttribute("aria-description")).toBe(place + " on Box");
+  }
+  await act(async () => {
+    workspace.setActiveTabId(tabs[0]!.id);
+  });
+  expect(titles()).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: "Chat Title 1" })).toBeNull();
+});
+
+it("uses the selected computer's workspace chat and keeps global and Work routes separate", async () => {
+  const { actions } = await setup(3);
+  fireEvent.click(button("Switch chats"));
+  const menu = within(await screen.findByRole("menu"));
+  fireEvent.click(menu.getByText("Source"));
+  await waitFor(() => expect(actions.thread.mock.calls[0]?.[0]).toBe("loose"));
+  expect(actions.draft).not.toHaveBeenCalled();
+  for (const [name, action] of [
+    ["Work Chats", actions.workChats],
+    ["Chats", actions.chats],
+  ] as const) {
+    fireEvent.click(button("Switch chats"));
+    fireEvent.click(within(await screen.findByRole("menu")).getByText(name));
+    expect(action).toHaveBeenCalledOnce();
+  }
+});
+
+it("recovers from malformed window state and closes the last of three toward its left", async () => {
+  sessionStorage.setItem("docket.oneDocket.closedChats.v1", "{");
+  await setup(3);
+  fireEvent.keyDown(selected(), { key: "End" });
+  await waitFor(() => expect(selected()).toBe(button("Chat Title 2")));
+  fireEvent.keyDown(selected(), { key: "Delete" });
+  await waitFor(() => expect(selected()).toBe(button("Chat Title 1")));
+  expect(titles()).toHaveLength(2);
+});
+
+it("drops Work results when the host turns Work off and restores them when it returns", async () => {
+  await setup(1);
+  search();
+  fireEvent.click(await screen.findByRole("button", { name: "All" }));
+  expect(button("Work")).toBeTruthy();
+  act(() => setWorkOn("box", false));
+  expect(screen.queryByRole("button", { name: "Work" })).toBeNull();
+  expect(button("Global")).toBeTruthy();
+  act(() => setWorkOn("box", true));
+  expect(button("Work")).toBeTruthy();
+});
+
+it("fits the actual fractional space even when clientWidth rounds up", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(120);
+  const style = document.createElement("style");
+  style.textContent = ".od-chat-rail { width: 119.55px }";
+  document.head.appendChild(style);
+  try {
+    await setup(3);
+    expect(titles()).toHaveLength(2);
+  } finally {
+    style.remove();
+  }
+});

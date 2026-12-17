@@ -386,7 +386,7 @@ export function createKeyResolver(now: () => number = () => performance.now()) {
         return null;
       }
       if (typeof tab === "object" && "activate" in tab && within(target, PICKER)) return null;
-      if (tab === "toggle-terminal" && ctx.terminalToggle === false) return null;
+      if (tab === "toggle-terminal" && (ctx.terminalToggle === false || within(target, "[data-chat-footer]"))) return null;
       return fromTabCommand(tab);
     }
 

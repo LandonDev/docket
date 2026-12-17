@@ -1,0 +1,195 @@
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { HostGlyph } from "../../../chrome/HostGlyph";
+import { X } from "../../../chrome/icons";
+import { Button } from "../../../components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "../../../components/ui/dialog";
+import { Input } from "../../../components/ui/input";
+import { ItemButton } from "../../../components/ui/item";
+import { bareKey } from "../../../lib/keys";
+import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
+import { housedIds, threadRow } from "../../../lib/workspaceSessions";
+import { ModelMark } from "../../../surfaces/threads/ModelMark";
+import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
+import type { FramePorts } from "../../ports";
+import type { Chat } from "./chats";
+import { details, statusOf } from "./details";
+
+const filters = ["All", "Here", "Masters", "Running", "Waiting", "Unread"] as const;
+type Filter = (typeof filters)[number];
+const batch = 50;
+
+export default function Search({
+  active,
+  all,
+  tabs,
+  ports,
+  close,
+  dismiss,
+  trigger,
+}: {
+  active: Chat;
+  all: Map<string, Chat>;
+  tabs: Chat[];
+  ports: FramePorts;
+  close(chat: Chat): void;
+  dismiss(): void;
+  trigger: RefObject<HTMLButtonElement | null>;
+}) {
+  const [query, type] = useState("");
+  const [filter, select] = useState<Filter>("Here");
+  const [pointed, point] = useState<string>();
+  const [limit, show] = useState(batch);
+  const input = useRef<HTMLInputElement>(null);
+  const result = useRef<HTMLButtonElement>(null);
+  const seen = useLastSeen();
+  const floor = useSeenFloor();
+  const rows = useMemo(() => {
+    const chats = Array.from(all.values());
+    const housed = housedIds(chats.flatMap((chat) => (chat.meta ? [chat.meta] : [])));
+    const text = query.trim().toLowerCase();
+    return chats.filter((chat) => {
+      const m = chat.meta;
+      if (filter === "Here" && chat.scope.key !== active.scope.key) return false;
+      if (filter === "Masters" && !m?.isMaster) return false;
+      if (filter === "Running" && m?.status !== "running" && m?.status !== "starting") return false;
+      if (filter === "Waiting" && m?.status !== "waiting") return false;
+      if (filter === "Unread" && (!m || !threadRow(m, seen, floor, housed.has(chat.id)).unread)) return false;
+      return !text || [chat.title, m?.threadType, m?.model, details(chat)].join(" ").toLowerCase().includes(text);
+    });
+  }, [all, active.scope.key, query, filter, seen, floor]);
+  const cursor = Math.max(
+    0,
+    rows.findIndex((chat) => chat.key === pointed),
+  );
+  const current = rows[cursor];
+  useLayoutEffect(() => {
+    result.current?.scrollIntoView?.({ block: "nearest" });
+  }, [current?.key, filter, query]);
+
+  function open(chat: Chat) {
+    dismiss();
+    if (chat !== active) ports.openThread(chat.ref);
+  }
+  function reset() {
+    point(undefined);
+    show(batch);
+  }
+  return (
+    <Dialog
+      open
+      onOpenChange={(on) => {
+        if (!on) dismiss();
+      }}
+    >
+      <DialogContent
+        instant
+        initialFocus={input}
+        finalFocus={trigger}
+        showCloseButton={false}
+        className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0"
+      >
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-2.5 py-1.5">
+          <DialogTitle className="min-w-0 flex-1 truncate text-sm text-nowrap">{active.scope.place}</DialogTitle>
+          <Button variant="ghost" size="icon-sm" aria-label="Close search" onClick={dismiss}>
+            <X />
+          </Button>
+        </div>
+        <div className="flex shrink-0 flex-col gap-2 p-4 pb-2">
+          <Input
+            ref={input}
+            aria-label="Find a chat"
+            placeholder="Find a chat or child thread"
+            value={query}
+            onChange={(e) => {
+              type(e.target.value);
+              reset();
+            }}
+            onKeyDown={(e) => {
+              if (!bareKey(e) || e.nativeEvent.isComposing || !current) return;
+              if (e.key === "Enter") {
+                e.preventDefault();
+                open(current);
+              } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const i = (cursor + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+                point(rows[i]!.key);
+                show((old) => Math.max(old, i + 1));
+              }
+            }}
+          />
+          <div className="flex flex-wrap gap-1">
+            {filters.map((f) => (
+              <Button
+                key={f}
+                variant="ghost"
+                size="sm"
+                className="min-w-0 max-w-full px-2 aria-pressed:bg-muted"
+                aria-pressed={f === filter}
+                onClick={() => {
+                  select(f);
+                  reset();
+                  input.current?.focus();
+                }}
+              >
+                <span className="truncate">{f === "Here" ? active.scope.label : f}</span>
+              </Button>
+            ))}
+          </div>
+        </div>
+        <div className="sr-only" role="status">
+          {current ? current.title + ", " + (cursor + 1) + " of " + rows.length : "No matching threads"}
+        </div>
+        <div className="min-h-0 overflow-y-auto px-2 pb-2">
+          {rows.slice(0, limit).map((chat) => (
+            <div key={chat.key} className="flex items-center">
+              <ItemButton
+                size="xs"
+                ref={chat === current ? result : null}
+                className="min-w-0 flex-1 flex-nowrap items-start rounded-none hover:bg-hover-fill aria-[current=true]:bg-muted"
+                aria-label={chat.title}
+                aria-description={details(chat)}
+                aria-current={chat === current || undefined}
+                onClick={() => open(chat)}
+              >
+                <TypeGlyph type={chat.meta?.threadType} className="mt-0.5 size-4 shrink-0" />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-[13px] leading-[18px]">
+                  <span className="flex items-start gap-2">
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{chat.title}</span>
+                    {chat.meta && <ModelMark meta={chat.meta} className="max-w-[40%]" />}
+                  </span>
+                  <span className="truncate text-xs text-muted-foreground">{statusOf(chat)}</span>
+                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className="truncate">{chat.scope.place}</span>
+                    <HostGlyph bare environmentId={chat.environmentId} />
+                    <span className="max-w-[45%] shrink-0 truncate">{chat.computer}</span>
+                    {chat.offline && <span>Offline</span>}
+                  </span>
+                </span>
+              </ItemButton>
+              {tabs.length > 1 && tabs.includes(chat) && (
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className="size-8 shrink-0"
+                  aria-label={"Close tab " + chat.title}
+                  onClick={() => {
+                    input.current?.focus();
+                    close(chat);
+                  }}
+                >
+                  <X />
+                </Button>
+              )}
+            </div>
+          ))}
+          {!rows.length && <p className="px-2 py-4 text-[13px] text-muted-foreground">No matching threads.</p>}
+          {rows.length > limit && (
+            <Button size="sm" variant="ghost" onClick={() => show(limit + batch)}>
+              Show more chats
+            </Button>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
