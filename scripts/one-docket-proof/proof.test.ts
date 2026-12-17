@@ -1,11 +1,24 @@
 import { request } from 'node:http'
 import { macSocket } from './mac-key.mjs'
-import { checkWindows, inspect } from './audit.mjs'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { audit, checkWindows, inspect } from './audit.mjs'
+import {
+  cpSync,
+  existsSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  unlinkSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { prepare, checkProfile } from './mac-profile.mjs'
+import { macEnv, booted } from './mac.mjs'
+import { copyProfile, scratchName } from './mac-copy.mjs'
+import { prepare, checkProfile, profileStep, privateDatabase } from './mac-profile.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { merge } from './dump.mjs'
@@ -15,6 +28,40 @@ import { verify } from './bridge.mjs'
 import { jobFolder, verifyPeer } from './pair.mjs'
 import { steps } from './drive.mjs'
 import { invoke, scriptId } from './scripted.mjs'
+
+function pendingDatabase(db: DatabaseSync) {
+  const clear = [
+    'resume_after_boot',
+    'owed_starts',
+    'saved_queues',
+    'parked_reports',
+    'limit_stops',
+    'limit_resumes',
+    'device_offers',
+    'device_removals',
+    'device_rekeys',
+    'work_mail_nudge_routines',
+    'remote_pairings',
+    'remote_sessions',
+    'remote_push_activities',
+    'remote_push'
+  ]
+  for (const t of clear) db.exec(`CREATE TABLE ${t}(id); INSERT INTO ${t} VALUES(1);`)
+  db.exec(`CREATE TABLE remote_keys(id,hash,salt,webhook_url,webhook_secret);
+      INSERT INTO remote_keys VALUES(1,'hash','salt','url','secret');
+      CREATE TABLE work_held_acts(state,dismissed_at);
+      INSERT INTO work_held_acts VALUES ('held',NULL),('live',NULL),('failed',NULL),('scheduled',NULL),('sending',NULL),('stale',NULL),('sent',NULL);
+      CREATE TABLE work_outbox_requests(state);
+      INSERT INTO work_outbox_requests VALUES('open'),('answered');
+      CREATE TABLE work_routines(enabled); INSERT INTO work_routines VALUES(1);
+      CREATE TABLE sessions(status,busy_since,owes_first);
+      INSERT INTO sessions VALUES('running',1,1),('starting',1,0),('watching',1,0),('waiting',1,0),('queued',1,0),('idle',NULL,0);
+      CREATE TABLE settings(key,value); INSERT INTO settings(key) VALUES('remote.environments.a'),('remote.publicOrigin'),('work.enabled'),('landing:rearm:a'),('landing:promised:b'),('gate:waiting:c'),('review:run:d');
+      INSERT INTO settings VALUES('batch:a','{"armed":true,"phase":{},"ranChildren":[],"blocked":{},"steps":[{"status":"running"},{"status":"passed"}]}');
+      CREATE TABLE work_links_rows(work_host,code_host,sector_owner);
+      INSERT INTO work_links_rows VALUES('box','other','box'),('other','box',NULL);`)
+  return clear
+}
 
 describe('box proof', () => {
   it('fails closed if df fails or reports less than the hot file, WAL and ten GiB', () => {
@@ -28,36 +75,7 @@ describe('box proof', () => {
 
   it('removes pending work, strips copied secrets and maps only local links', () => {
     const db = new DatabaseSync(':memory:')
-    const clear = [
-      'resume_after_boot',
-      'owed_starts',
-      'saved_queues',
-      'parked_reports',
-      'limit_stops',
-      'limit_resumes',
-      'device_offers',
-      'device_removals',
-      'device_rekeys',
-      'work_mail_nudge_routines',
-      'remote_pairings',
-      'remote_sessions',
-      'remote_push_activities',
-      'remote_push'
-    ]
-    for (const t of clear) db.exec(`CREATE TABLE ${t}(id); INSERT INTO ${t} VALUES(1);`)
-    db.exec(`CREATE TABLE remote_keys(id,hash,salt,webhook_url,webhook_secret);
-      INSERT INTO remote_keys VALUES(1,'hash','salt','url','secret');
-      CREATE TABLE work_held_acts(state,dismissed_at);
-      INSERT INTO work_held_acts VALUES ('held',NULL),('live',NULL),('failed',NULL),('scheduled',NULL),('sending',NULL),('stale',NULL),('sent',NULL);
-      CREATE TABLE work_outbox_requests(state);
-      INSERT INTO work_outbox_requests VALUES('open'),('answered');
-      CREATE TABLE work_routines(enabled); INSERT INTO work_routines VALUES(1);
-      CREATE TABLE sessions(status,busy_since,owes_first);
-      INSERT INTO sessions VALUES('running',1,1),('starting',1,0),('watching',1,0),('waiting',1,0),('queued',1,0),('idle',NULL,0);
-      CREATE TABLE settings(key,value); INSERT INTO settings(key) VALUES('remote.environments.a'),('remote.publicOrigin'),('work.enabled'),('landing:rearm:a'),('landing:promised:b'),('gate:waiting:c'),('review:run:d');
-      INSERT INTO settings VALUES('batch:a','{"armed":true,"phase":{},"ranChildren":[],"blocked":{},"steps":[{"status":"running"},{"status":"passed"}]}');
-      CREATE TABLE work_links_rows(work_host,code_host,sector_owner);
-      INSERT INTO work_links_rows VALUES('box','other','box'),('other','box',NULL);`)
+    const clear = pendingDatabase(db)
     settle(db, 'box', 'copy')
     settle(db, 'box', 'copy')
     for (const t of clear) expect(db.prepare('SELECT * FROM ' + t).all()).toHaveLength(0)
@@ -268,22 +286,25 @@ describe('proof credential recovery', () => {
       rmSync(base, { recursive: true })
     }
   })
-  it('reports all outstanding proof keys but counts every new live credential', () => {
+  it('skips the live database for both offline modes', () => {
+    for (const mode of ['copy', 'pair']) expect(audit({ mode })).toEqual({ mode, skipped: true })
+  })
+  it('counts proof credentials and the run pairing even with a different name', () => {
     const db = new DatabaseSync(':memory:')
-    db.exec(`CREATE TABLE remote_keys(id,name,created_at,revoked_at);
-    INSERT INTO remote_keys VALUES('old','od-old',5,NULL),('other','regular',20,NULL),('used','od-done',21,22);
-    CREATE TABLE remote_pairings(created_at,consumed_at,expires_at);
-    INSERT INTO remote_pairings VALUES (19,NULL,100),(20,NULL,100),(21,22,100),(22,NULL,50);`)
-    expect(inspect(db, 20, 50)).toMatchObject({
+    db.exec(`CREATE TABLE remote_keys(id,name,created_at,revoked_at,created_by);
+    INSERT INTO remote_keys VALUES('old','od-old',5,NULL,NULL),('other','regular',20,NULL,'pairing:else'),('used','od-done',21,22,NULL);
+    CREATE TABLE remote_pairings(id,name,created_at,consumed_at,expires_at);
+    INSERT INTO remote_pairings VALUES ('a','od-old',19,NULL,100),('b','other',20,NULL,100),('c','od-used',21,22,100),('d','od-expired',22,NULL,50);`)
+    const run = { started: 20, pairing: 'mine' }
+    expect(inspect(db, run, 50)).toMatchObject({
       count: 1,
       proofKeys: [{ id: 'old', revoke: expect.stringContaining("revoke 5 'old'") }],
-      liveKeys: 1,
-      livePairings: 1
+      liveKeys: 0,
+      livePairings: 0
     })
-    db.exec(
-      'UPDATE remote_keys SET revoked_at=51; DELETE FROM remote_pairings WHERE created_at=20;'
-    )
-    expect(inspect(db, 20, 51)).toMatchObject({ count: 0, liveKeys: 0, livePairings: 0 })
+    db.exec(`INSERT INTO remote_keys VALUES ('e','od-proof',23,NULL,NULL),('f','renamed',24,NULL,'pairing:mine');
+      INSERT INTO remote_pairings VALUES ('mine','renamed',24,NULL,100),('g','od-proof',25,NULL,100)`)
+    expect(inspect(db, run, 51)).toMatchObject({ count: 2, liveKeys: 2, livePairings: 2 })
     db.close()
   })
 })
@@ -379,4 +400,122 @@ it('keeps Mac key issuance on the copy and rotates only its own last key', async
     server.close()
     rmSync(base, { recursive: true })
   }
+})
+
+describe('Mac launch without a device', () => {
+  const sourceId = 'env_' + 'a'.repeat(22)
+  const token = 'tc_new.test'
+  const info = {
+    liveId: 'old',
+    environmentId: 'copy',
+    token,
+    keyId: 'new',
+    digest: createHash('sha256').update(token).digest('hex'),
+    caps: ['read']
+  }
+  const clone = (src: string, to: string) => cpSync(src, to, { recursive: true })
+  it('copies hot and cold with an open writer, scrubs only the copy and verifies it again at boot', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'proof-mac-')))
+    const source = join(root, 'Docket')
+    mkdirSync(source)
+    symlinkSync(source, join(root, 'temp-code'))
+    const db = new DatabaseSync(join(source, 'docket.db'))
+    try {
+      db.exec('PRAGMA journal_mode=WAL')
+      pendingDatabase(db)
+      db.exec(`INSERT INTO settings VALUES('batch:old','{"armed":true}');
+        INSERT INTO work_links_rows VALUES('old','other','old');
+        CREATE TABLE launch_mirror_hosts(environment_id,environment);
+        CREATE TABLE launch_mirror_sessions(environment_id);`)
+      const cold = new DatabaseSync(join(source, 'docket-cold.db'))
+      cold.exec('CREATE TABLE history(n); INSERT INTO history VALUES(1)')
+      cold.close()
+      writeFileSync(join(source, 'environment.json'), JSON.stringify({ id: sourceId }))
+      symlinkSync('host-123', join(source, 'SingletonLock'))
+      mkdirSync(join(source, 'files'))
+      writeFileSync(join(source, 'files', 'keep'), 'copy')
+      symlinkSync(source, join(source, 'files', 'back'))
+      const run = copyProfile(root, clone)
+      const dir = join(root, scratchName)
+      expect(run.macId).not.toBe(sourceId)
+      expect(() => copyProfile(root, clone)).toThrow()
+      expect(readFileSync(join(dir, 'files', 'keep'), 'utf8')).toBe('copy')
+      expect(existsSync(join(dir, 'files', 'back'))).toBe(false)
+      const history = new DatabaseSync(join(dir, 'docket-cold.db'), { readOnly: true })
+      expect(history.prepare('SELECT n FROM history').get()).toEqual({ n: 1 })
+      history.close()
+      expect(() => profileStep('scrub', dir, { ...run, sourceId: run.macId }, info)).toThrow(
+        'fresh Mac'
+      )
+      for (const name of ['SingletonLock', 'docket.db-wal', 'docket-cold.db-wal']) {
+        const path = join(dir, name)
+        if (name === 'SingletonLock') symlinkSync('host-123', path)
+        else writeFileSync(path, '')
+        for (const action of ['scrub', 'install'])
+          expect(() => profileStep(action, dir, run, info)).toThrow(/lock|WAL/)
+        unlinkSync(path)
+      }
+      profileStep('scrub', dir, run, info)
+      profileStep('preflight', dir, run, info)
+      profileStep('install', dir, run, info)
+      expect(profileStep('check', dir, run, info)).toMatchObject({
+        sessions: 0,
+        work_routines: 0,
+        work_held_acts: 0,
+        owed_starts: 0
+      })
+      expect(db.prepare('SELECT COUNT(*) n FROM resume_after_boot').get()).toEqual({ n: 1 })
+      expect(db.prepare("SELECT count(*) n FROM sessions WHERE status='running'").get()).toEqual({
+        n: 1
+      })
+      const scratch = new DatabaseSync(join(dir, 'docket.db'))
+      try {
+        expect(
+          scratch.prepare("SELECT work_host FROM work_links_rows WHERE sector_owner='copy'").get()
+        ).toEqual({ work_host: 'copy' })
+        for (const [sql, pattern] of [
+          ['UPDATE work_routines SET enabled=1', 'work_routines'],
+          ["UPDATE sessions SET status='starting'", 'sessions'],
+          ["UPDATE settings SET value='{}' WHERE key='batch:old'", 'batch'],
+          ["INSERT INTO work_outbox_requests VALUES('open')", 'work_outbox_requests'],
+          ['INSERT INTO resume_after_boot VALUES(1)', 'resume_after_boot']
+        ]) {
+          scratch.exec(sql)
+          expect(() => profileStep('check', dir, run, info)).toThrow(pattern)
+          profileStep('scrub', dir, run, info)
+          profileStep('install', dir, run, info)
+        }
+      } finally {
+        scratch.close()
+      }
+      writeFileSync(join(dir, 'environment.json'), JSON.stringify({ id: sourceId }))
+      expect(() => profileStep('check', dir, run, info)).toThrow('fresh Mac')
+      symlinkSync(join(source, 'docket.db'), join(dir, 'docket.db-shm'))
+      expect(() => privateDatabase(dir, false)).toThrow('private database')
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true })
+    }
+  })
+  it('builds a fresh environment and requires the expected port, completed boot and clean logs', () => {
+    const env = macEnv('/proof', 19333)
+    expect(env).toMatchObject({
+      TEMP_CODE_USER_DATA: '/proof',
+      TEMP_CODE_ALIAX_DATA_DIR: '/proof/.od-proof/aliax',
+      TEMP_CODE_DEBUG_PORT: '19333',
+      TEMP_CODE_REMOTE_PORT: '0',
+      TEMP_CODE_NO_PROVIDER_CLI: '1',
+      TEMP_CODE_ONE_DOCKET_PROOF: '1'
+    })
+    expect(
+      Object.keys(env).some((k) => /^TEMP_CODE_(HUB_|APNS_|THREAD|INSTANCE|CALL)/.test(k))
+    ).toBe(false)
+    const clean =
+      'DevTools listening on ws://127.0.0.1:19333/devtools/browser/example\n[boot] 100 server-returned'
+    expect(booted(clean, 19333)).toBe(true)
+    expect(booted(clean, 19334)).toBe(false)
+    expect(booted('[boot] 100 server-returned', 19333)).toBe(false)
+    for (const line of ['the grant is removed', 'Deleted here'])
+      expect(() => booted(clean + line, 19333)).toThrow('Grant')
+  })
 })

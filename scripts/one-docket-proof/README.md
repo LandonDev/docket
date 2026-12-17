@@ -62,7 +62,7 @@ curl -fsS --unix-socket "$C/in.sock" http://localhost/healthz
 sqlite3 -readonly "$C/data/docket.db" 'SELECT count(*),max(made_at) FROM work_links_rows'
 ```
 
-This proof covers the **hot database only**. The 23 GB cold history and
+The box copy covers the **hot database only**. The 23 GB cold history and
 stats stay on the box. Long threads can look short. A new cold database in
 the copy contains only what the app archives during this run.
 
@@ -77,7 +77,7 @@ local Work links point to a fresh environment ID. Check `pending` in
 Every count must be zero. The host checkout stays read-only. An archive
 cleanup can report EROFS there.
 
-All modes use a private home, profile, Aliax dir, PID namespace, hostname
+All Linux modes use a private home, profile, Aliax dir, PID namespace, hostname
 and network with only loopback. The launcher builds the child environment from
 scratch with provider probes off. It hides the live data and VM directories.
 Copy readiness checks the app log, active rows, boot ledger, listener, sockets,
@@ -85,59 +85,83 @@ workspace reply and health. Only the remote listener reaches `in.sock`.
 The implicit admin socket stays inside. Never run tc-local on the host against
 the copy's server.json. Its port belongs to another network namespace.
 
-## Connect only the Mac profile copy
+## Launch a private Mac profile
 
-Leave the Mac disconnected until the master accepts the hardening.
-Use a stopped scratch profile at
-`~/Library/Application Support/temp-code-od-proof` with its own hot database
-made by `VACUUM INTO`. The Mac builder handles the rest of the profile copy,
-startup cleanup and isolated launch. Never run this against the installed
-app. The helper refuses linked database files, other paths and given devices.
-
-Use the reviewed scripts on the box and Mac. In a Mac shell with Node 22
-and the same revision of `mac-profile.mjs`, run the following before opening
-a tunnel. Set `BP` to the same absolute script path as `P` on the box.
-The example uses the proof worktree. The offline scrub drops all saved
-hosts and rewrites the launch mirror. The preflight refuses any remaining
-saved host, public or learned origin, or mirror route outside the copy.
+Keep the Mac disconnected until the master approves the launch scripts.
+First run `copy` on the box and wait for its checks above. The Mac needs
+Node 22.16 or newer, an unpackaged built tree, and noninteractive SSH
+access through the existing `box` alias. Use the reviewed scripts on both
+ends. On the Mac, run from the checkout containing the reviewed scripts.
+The only inputs are the built tree and the path of the remote Unix socket.
 
 ```bash
-set -eo pipefail
+set -e
 umask 077
-BP=/srv/agents/work/temp-code/.claude/worktrees/build-the-real-data-proof-rig/scripts/one-docket-proof/proof
-M="$PWD/scripts/one-docket-proof/mac-profile.mjs"
-test -f "$M"
-ssh -T box "$BP mac-info" | node "$M" scrub
-ssh -T box "$BP mac-info" | node "$M" preflight
-ssh -T box "$BP mac-key" | node "$M" install
+M="$PWD/scripts/one-docket-proof/mac.mjs"
+TREE=$(pwd -P)
+SOCKET=/srv/agents/home/.one-docket-proof/box-copy/in.sock
+D="$HOME/Library/Application Support/temp-code-od-proof"
+node "$M" start "$TREE" "$SOCKET" > "$HOME/od-proof-start.log" 2>&1 </dev/null &
 ```
 
-Only `copy` serves the private `mac.sock`. It mints a fresh desktop key on
-the copy, revoking the last one it issued. Never use a live key. Keep the
-pipe intact and tracing off. The token goes straight into the scratch
-profile. Never print it or save the response. Repeat from scrub if interrupted.
+Wait for `Ready` in `~/od-proof-start.log`. Do not drive a window on a
+timeout or error. The launcher starts only the tree's Electron binary.
+It uses `env -i`, a private home, vault and Work root, a short PATH, the
+proof switch, an ephemeral CDP port and no remote listener. It disables
+provider probes and directs provider and LifeOS endpoints to loopback.
+The Mac still has network access and real checkout paths. Use this profile
+only for inspection. Do not send a turn or change a real checkout.
 
-Docket forwards host TCP listeners, so the copy exposes only a Unix socket.
-Open the tunnel on the Mac and run the final check before **every** launch.
+The launcher reads the installed profile under `~/Library/Application Support`,
+checking `temp-code` then `Docket`. It never stops the installed app.
+It opens the source databases read-only, uses `VACUUM INTO` for hot and
+cold when present and `cp -c` for other profile data. It excludes links,
+lock files, boot instructions and the original identity. The scratch copy
+gets a new ID. Scrub and install refuse a single-instance lock, linked
+database, WAL or journal. Keep the source open as usual. Never remove
+a lock or WAL by hand.
+
+Before launching, the script clears the same pending work as the box
+copy and checks the result. It replaces saved routes and the launch
+mirror's routes with the one tunnel. It checks the public hello and
+installs a fresh key minted by the copy through its private `mac.sock`.
+The key stays out of logs and command arguments. No live key is needed.
+Startup fails if the key digest, host, profile identity or route changes.
+
+Before using CDP, and after each app restart, run the check again. It
+verifies the process markers, log, tunnel, identity, key and database.
+It refuses either grant-removal warning, any resumed work or a missing
+boot record. Only use the port in a successful check.
 
 ```bash
-ctl=$(mktemp -d)/proof
-ssh -fNM -S "$ctl" -o ExitOnForwardFailure=yes -L 127.0.0.1:18643:/srv/agents/home/.one-docket-proof/box-copy/in.sock box
-ssh -T box "$BP mac-info" | node "$M" check
+node "$M" check
+cat "$D/.od-proof/evidence.json"
 ```
 
-The check requires one saved host, the copy key's ID and digest, and only
-`ws://127.0.0.1:18643/ws` for that host and all relayed computers. It checks
-the tunnel's public hello against the copy ID without sending a key. On
-failure keep the app closed. Close only this tunnel with
-`ssh -S "$ctl" -O exit box` after stopping the scratch app or on failure.
-On the box, save any evidence you need before cleaning.
+Stop the scratch app and its tunnel by their recorded PIDs. The layout
+switch may relaunch Electron. A replacement PID must hold the scratch
+profile lock and carry the run marker. Save evidence before cleaning.
+
+```bash
+node "$M" stop
+node "$M" clean
+```
+
+Clean refuses a locked profile. A failed launch can leave a private
+directory for inspection. Stop and clean that run before starting again.
+Then on the box run
 
 ```bash
 "$P" stop box-copy
-"$P" audit box-copy
 "$P" clean box-copy
 ```
+
+The offline tests cover SQLite copying with an open writer, source
+preservation, identity and route checks, cleanup of pending work, lock and
+WAL refusals, launch variables and log checks. Only a Mac run can prove
+APFS cloning, the installed profile's actual contents, SSH forwarding,
+Electron startup and restart, CDP, grant safety, and shutdown on that
+machine. Check the six launch-mirror rows there.
 
 ## Run a Work thread on a second computer
 
@@ -211,8 +235,8 @@ pass `'[]'` to inspect tools alone. A script can request up to 20 calls to
 a tool error gives a nonzero exit. For example, `"$P" drive far -` should
 report that a Work Chat has no files place. Keep replies private.
 
-Stop both hosts together, save the evidence and check for changes on the
-live box. Start a fresh pair for each test that needs an empty peer.
+Stop both hosts together, save the evidence and confirm that the audit skipped
+the live box. Start a fresh pair for each test that needs an empty peer.
 
 ```bash
 "$P" stop box-copy
@@ -261,12 +285,12 @@ cp "$W"/*.png "$W"/{audit,evidence,revoked}.json "$E/"
 
 ## Check the result
 
-After stop, `audit.json` must show zero `liveKeys` and `livePairings`.
-The read-only check counts **all** live credentials created since
-`run.started`, including unrelated ones. A key remains active until revoked.
-A pairing remains active until consumed, cancelled or expired. Docket
-deletes cancelled offers and can keep consumed rows as history. An
-unrelated new credential can fail this check. Never revoke it for a proof.
+After a window stops, `audit.json` must show zero `liveKeys` and
+`livePairings`. It checks credentials made since this run began with an
+`od-` name or this window's pairing ID, even if the client used another
+name. Consumed, cancelled and expired pairings are inactive. Pairing
+a personal device cannot block cleanup. Both `copy` and `pair` skip the
+live check and record `skipped` in their audit files.
 
 A window pairs with a live read key. Exit, stop or the one-hour timeout
 revokes it. Check that `revoked.json` lists the evidence's `createdAt` and

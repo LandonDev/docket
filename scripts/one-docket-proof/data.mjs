@@ -47,15 +47,36 @@ const pending = {
   work_outbox_requests: " WHERE state='open'"
 }
 
-export function verifyBoot(db, environments) {
-  if (!Array.isArray(environments) || environments.length) throw Error('Copy has saved routes')
-  const counts = { environments: environments.length }
-  for (const [table, filter] of Object.entries(pending)) {
+export function verifyQuiet(db) {
+  const counts = {}
+  for (const [table, filter] of Object.entries({
+    ...pending,
+    sessions:
+      " WHERE status IN ('running','starting','watching','waiting','queued') OR owes_first=1",
+    work_routines: ' WHERE enabled != 0'
+  })) {
     const { n } = db.prepare('SELECT count(*) n FROM ' + table + filter).get()
     if (n !== 0) throw Error('Pending work after boot in ' + table)
     counts[table] = n
   }
+  for (const { value } of db.prepare("SELECT value FROM settings WHERE key GLOB 'batch:*'").all()) {
+    const b = JSON.parse(value)
+    if (
+      b.armed !== false ||
+      b.phase ||
+      b.gateCall ||
+      b.deployWatch ||
+      b.landingDebts?.length ||
+      (b.steps ?? []).some((s) => s.status === 'running')
+    )
+      throw Error('Pending batch work')
+  }
   return counts
+}
+
+export function verifyBoot(db, environments) {
+  if (!Array.isArray(environments) || environments.length) throw Error('Copy has saved routes')
+  return { environments: 0, ...verifyQuiet(db) }
 }
 
 export function settle(db, oldId, id) {
@@ -78,7 +99,7 @@ export function settle(db, oldId, id) {
       'blocked'
     ])
       delete batch[field]
-    for (const step of batch.steps) if (step.status === 'running') step.status = 'skipped'
+    for (const step of batch.steps ?? []) if (step.status === 'running') step.status = 'skipped'
     update.run(JSON.stringify(batch), key)
   }
   db.exec(`
@@ -92,10 +113,14 @@ export function settle(db, oldId, id) {
     DELETE FROM remote_sessions;
     DELETE FROM remote_push_activities;
     DELETE FROM remote_push;`)
+  remapLinks(db, oldId, id)
+  db.exec('COMMIT')
+}
+
+export function remapLinks(db, oldId, id) {
   for (const col of ['work_host', 'code_host', 'sector_owner']) {
     db.prepare('UPDATE work_links_rows SET ' + col + '=? WHERE ' + col + '=?').run(id, oldId)
   }
-  db.exec('COMMIT')
 }
 
 export function space(bytes, hot, wal) {

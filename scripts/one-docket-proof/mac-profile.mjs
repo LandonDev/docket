@@ -1,7 +1,7 @@
-// Standalone. Run on the stopped scratch profile only. No path or URL arguments.
+// The launch script calls these helpers on the scratch profile only.
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { lstatSync, realpathSync } from 'node:fs'
+import { read, remapLinks, settle, verifyQuiet } from './data.mjs'
 import { DatabaseSync } from 'node:sqlite'
 
 const origin = 'http://127.0.0.1:18643'
@@ -110,37 +110,69 @@ export function prepare(db, info, install) {
   }
 }
 
-if (process.argv[1] === import.meta.filename) {
-  const action = process.argv[2]
-  const dir = homedir() + '/Library/Application Support/temp-code-od-proof'
-  const file = dir + '/docket.db'
-  if (process.platform !== 'darwin' || !['scrub', 'preflight', 'install', 'check'].includes(action))
-    throw Error('Use scrub, preflight, install or check on the scratch Mac')
-  for (const path of [file, file + '-shm', file + '-wal', file + '-journal']) {
-    if (path !== file && !existsSync(path)) continue
-    if (realpathSync(path) !== path || statSync(path).nlink !== 1)
-      throw Error('Expected a private profile copy')
+const lstat = (path) => lstatSync(path, { throwIfNoEntry: false })
+
+export function privateDatabase(dir, writing) {
+  if (realpathSync(dir) !== dir) throw Error('Unexpected scratch path')
+  if (writing && lstat(dir + '/SingletonLock'))
+    throw Error('Scratch profile has a single-instance lock')
+  for (const name of ['docket.db', 'docket-cold.db']) {
+    const file = dir + '/' + name
+    for (const path of [file, file + '-shm', file + '-wal', file + '-journal']) {
+      const stat = lstat(path)
+      if (!stat && path !== dir + '/docket.db') continue
+      if (!stat?.isFile() || stat.nlink !== 1) throw Error('Expected private database files')
+      if (writing && (path.endsWith('-wal') || path.endsWith('-journal')))
+        throw Error('Scratch database has a WAL or journal')
+    }
   }
-  let info
+}
+
+export function checkIdentity(dir, run, info) {
+  const file = dir + '/environment.json'
+  if (!lstat(file)?.isFile() || lstat(file).nlink !== 1) throw Error('Unsafe identity file')
+  const { id } = read(file)
+  if (
+    !/^env_[A-Za-z0-9_-]{22}$/.test(id) ||
+    id !== run.macId ||
+    !run.sourceId ||
+    id === run.sourceId ||
+    id === info.liveId ||
+    id === info.environmentId
+  )
+    throw Error('Expected a fresh Mac identity')
+}
+
+// Both writers refuse locks before opening SQLite. Read checks can also run
+// after launch, against the app's own WAL. Never close or delete that WAL.
+export function profileStep(action, dir, run, info) {
+  identity(info)
+  const writing = action === 'scrub' || action === 'install'
+  privateDatabase(dir, writing)
+  checkIdentity(dir, run, info)
+  const db = new DatabaseSync(dir + '/docket.db', { readOnly: !writing })
   try {
-    info = JSON.parse(readFileSync(0, 'utf8'))
-  } catch {
-    throw Error('Missing copy response')
-  }
-  const db = new DatabaseSync(file, { readOnly: action === 'check' || action === 'preflight' })
-  try {
-    if (action === 'scrub' || action === 'install') prepare(db, info, action === 'install')
-    else checkProfile(db, info, action === 'check')
+    if (writing) db.exec('PRAGMA journal_mode=DELETE')
+    if (action === 'scrub') {
+      settle(db, run.sourceId, run.macId)
+      remapLinks(db, info.liveId, info.environmentId)
+      prepare(db, info, false)
+    }
+    const pending = verifyQuiet(db)
+    if (action === 'install') prepare(db, info, true)
+    checkProfile(db, info, action === 'install' || action === 'check')
+    return pending
   } finally {
     db.close()
   }
-  if (action === 'check') {
-    const hello = await fetch(origin + '/api/hello', {
-      redirect: 'error',
-      signal: AbortSignal.timeout(5000)
-    })
-    if (!hello.ok || (await hello.json()).environmentId !== info.environmentId)
-      throw Error('Tunnel does not reach the copy')
-  }
-  console.log('Proof profile ' + action + ' passed')
+}
+
+export async function checkTunnel(info) {
+  identity(info)
+  const hello = await fetch(origin + '/api/hello', {
+    redirect: 'error',
+    signal: AbortSignal.timeout(5000)
+  })
+  if (!hello.ok || (await hello.json()).environmentId !== info.environmentId)
+    throw Error('Tunnel does not reach the copy')
 }
