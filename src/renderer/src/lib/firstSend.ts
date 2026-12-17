@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { restoreRefusedDraft } from "./composerDrafts";
+import { draftField } from "./composerDrafts";
 import { chipPort } from "./contextChips";
 import { projectDrafts } from "./projectDrafts";
 import type { Attachment, Session } from "./session";
@@ -27,7 +27,7 @@ export function holdFirstSend(session: Session, key: string | null, text: string
     const saved = projectDrafts.settleSend(id, created);
     chipPort.get()?.settleSend?.(id, created);
     if (created || !reason) return false;
-    restoreRefusedDraft(id, saved ?? { segments: [{ text: words }], attachments }, reason);
+    draftField(id)?.restore(saved ?? { segments: [{ text: words }], attachments }, reason);
     return true;
   };
   const stop = sessionStore.onMetaChange(() => {

@@ -38,17 +38,21 @@ export function giveComposerFiles(sessionId: string, files: Attachment[]): void 
   drafts.set(sessionId, { segments: draft?.segments ?? [], attachments: [...(draft?.attachments ?? []), ...files] })
 }
 
-// A refusal belongs to the sending field, even after focus moves to another split.
-type Restore = (draft: ComposerDraft, reason: string) => void
-const restorers = new Map<string, Restore>()
+// A mounted field knows about changes since its last draft save. A refusal
+// belongs to that field even after focus moves to another split.
+type DraftField = {
+  hasChips: () => boolean
+  restore: (draft: ComposerDraft, reason: string) => void
+}
+const fields = new Map<string, DraftField>()
 
-export function onRefusedDraft(id: string, restore: Restore): () => void {
-  restorers.set(id, restore)
+export function registerDraftField(id: string, field: DraftField): () => void {
+  fields.set(id, field)
   return () => {
-    if (restorers.get(id) === restore) restorers.delete(id)
+    if (fields.get(id) === field) fields.delete(id)
   }
 }
 
-export function restoreRefusedDraft(id: string, draft: ComposerDraft, reason: string): void {
-  restorers.get(id)?.(draft, reason)
+export function draftField(id: string): DraftField | undefined {
+  return fields.get(id)
 }

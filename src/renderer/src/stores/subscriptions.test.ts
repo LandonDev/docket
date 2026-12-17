@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { leaf, newFileTab, newTab, newTerminalFile, type WorkspaceTab } from "../lib/layout";
 import { loadSelectedProject, saveSelectedProject } from "../lib/projectContext";
 import { newSession, type Session } from "../lib/session";
@@ -40,6 +40,8 @@ import {
   installIdleSweep as installSweep,
   skipForgetSessionIds,
 } from "./subscriptions";
+import { registerDraftField } from "../lib/composerDrafts";
+import { addContextChip, resetContextChips } from "../work/canvas/chips";
 import { projectDrafts } from "../lib/projectDrafts";
 import { initialTerminalsState, terminals, terminalsStore } from "./terminals";
 import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from "./workspace";
@@ -1050,6 +1052,30 @@ function draftPicksOf(s: Session) {
 }
 
 describe("installDraftTabSweep", () => {
+  it.each(["mention", "connector", "file", "paste", "paste before autosave"])("keeps a pane with only a %s", async (kind) => {
+    projectDrafts.reload();
+    const draft = session("s-a", { projectId: "p1" });
+    sessionStore.mutate([draft]);
+    projectDrafts.put("p1", {
+      ...draftPicksOf(draft),
+      segments: kind === "connector" ? [{ chip: { token: "/linear", name: "linear" } }] : [],
+      attachments: kind === "file" ? [{ kind: "file", id: "f", name: "a.csv", path: "/a.csv", size: 1 }] :
+        kind === "paste" ? [{ kind: "image", id: "i", name: "a.png", data: "abc", size: 3 }] : [],
+    });
+    if (kind === "paste before autosave") {
+      const unregister = registerDraftField(draft.id, { hasChips: () => true, restore: vi.fn() });
+      onTestFinished(unregister);
+    }
+    if (kind === "mention") addContextChip(draft.id, { kind: "task", label: "Call", ref: { at: "lifeos", table: "tasks", id: "t" } });
+    setTabs([tab("a"), tab("b")], "a");
+    teardown = installDraftTabSweep();
+    workspace.setActiveTabId("b");
+    await microtasks();
+    expect(workspaceTabsStore.getState().tabs.map(t => t.id)).toEqual(["a", "b"]);
+  });
+
+  afterEach(resetContextChips);
+
   it.each(["a", "b"])("defers starter cleanup while parked until the next real tab is %s", async (next) => {
     projectDrafts.reload();
     const draft = session("s-a", { projectId: "p1" });

@@ -88,7 +88,7 @@ import {
   type ComposerInputHandle,
   type ComposerToken
 } from './ComposerInput'
-import { onRefusedDraft, saveComposerDraft, takeComposerDraft, takeComposerFiles } from '../lib/composerDrafts'
+import { registerDraftField, saveComposerDraft, takeComposerDraft, takeComposerFiles } from '../lib/composerDrafts'
 import { projectDrafts, type DraftPlace } from '../lib/projectDrafts'
 import { commandMenuChunk, draftTypeChunk, lightboxChunk, talkChunk, workCanvasChunk, workComposerChunk } from '../surfaces/chunks'
 import { preloadWhenIdle } from '../lib/lazyChunk'
@@ -725,17 +725,20 @@ export function Composer({
     } else if (initialDraft) {
       el.restore([{ text: initialDraft }])
     }
-    const stop = sessionId && onRefusedDraft(sessionId, (refused, reason) => {
-      const later = el.snapshot()
-      if (segmentsText(refused.segments)) {
-        el.restore(later.length ? [...refused.segments, { text: '\n\n' }, ...later] : refused.segments)
+    const stop = sessionId && registerDraftField(sessionId, {
+      hasChips: () => !!(chipsRef.current.length || attachmentsRef.current.length),
+      restore: (refused, reason) => {
+        const later = el.snapshot()
+        if (segmentsText(refused.segments)) {
+          el.restore(later.length ? [...refused.segments, { text: '\n\n' }, ...later] : refused.segments)
+        }
+        if (refused.attachments.length) {
+          const files = mergeAttachments(refused.attachments, attachmentsRef.current)
+          setAttachments(files)
+          syncHasValue(el.value(), files)
+        }
+        setAttachNote(reason)
       }
-      if (refused.attachments.length) {
-        const files = mergeAttachments(refused.attachments, attachmentsRef.current)
-        setAttachments(files)
-        syncHasValue(el.value(), files)
-      }
-      setAttachNote(reason)
     })
     return () => {
       if (stop) stop()

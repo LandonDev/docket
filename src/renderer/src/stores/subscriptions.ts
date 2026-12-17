@@ -1,3 +1,5 @@
+import { draftField } from "../lib/composerDrafts";
+import { chipPort } from "../lib/contextChips";
 import { subagentPort } from "../lib/subagentPort";
 import { frameCovered, onCoverChange } from "../lib/paneCover";
 import type { Session } from "../lib/session";
@@ -537,12 +539,16 @@ export function installProjectDraftWriter(): Teardown {
 
 /** An unsent remembered draft: the only pane that leaves with its tab. */
 export function isUnsentDraft(sessionId: string): boolean {
-  if (!projectDrafts.keyOfDraft(sessionId) || !sessionStore.isDraft(sessionId)) return false;
+  const key = projectDrafts.keyOfDraft(sessionId);
+  if (!key || !sessionStore.isDraft(sessionId) || chipPort.get()?.count(sessionId)) return false;
+  // The field may be ahead of its debounced save. A parked pane has only its record.
+  const record = projectDrafts.get(key);
+  if (draftField(sessionId)?.hasChips() ?? (record?.attachments.length || record?.segments.some(s => "chip" in s))) return false;
   const session = sessionStore.get(sessionId);
   return !!session && session.blocks.length === 0 && !session.handoffCard;
 }
 
-/** A tab holding only a project's draft closes once another tab is active. */
+/** A tab holding only plain draft text closes once another tab is active. */
 export function installDraftTabSweep(): Teardown {
   let shown = workspaceTabsStore.getState().activeTabId;
   const sync = () => {
