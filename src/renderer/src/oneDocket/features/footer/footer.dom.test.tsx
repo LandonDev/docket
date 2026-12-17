@@ -10,8 +10,9 @@ import { draftKeyOf, projectDrafts } from "../../../lib/projectDrafts";
 import { newSession } from "../../../lib/session";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
-import { workSwitch, setWorkOn } from "../../../lib/workSwitch";
-import { project } from "../../../stores/project";
+import { registerToastAnchor, toastAnchor } from "../../../lib/toastAnchor";
+import { workStartPort, workSwitch, setWorkOn } from "../../../lib/workSwitch";
+import { project, projectStore } from "../../../stores/project";
 import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from "../../../stores/workspace";
 import Frame from "../../frame/Frame";
 import { fitTabs, readClosed } from "./chats";
@@ -312,7 +313,7 @@ it("keeps each loose home distinct in the live frame and recovers the project af
     expect(titles()).toHaveLength(id === "loose" ? 3 : 1);
     expect(selected()).toBe(button("Chat " + title));
     expect(screen.getByLabelText("Activity").classList.contains("one-compact")).toBe(true);
-    expect(button(id === "loose" ? "New thread in" : "Switch chats").getAttribute("aria-description")).toBe(place);
+    expect(button("New thread in").getAttribute("aria-description")).toBe(place);
   }
   await act(async () => {
     workspace.setActiveTabId(tabs[0]!.id);
@@ -321,21 +322,42 @@ it("keeps each loose home distinct in the live frame and recovers the project af
   expect(screen.queryByRole("button", { name: "Chat Title 1" })).toBeNull();
 });
 
-it("opens the workspace chat through its key and keeps global and Work routes separate", async () => {
+it("checks the current code project and starts drafts in both chat homes without visiting a prior thread", async () => {
   const { actions } = await setup(3, false, [], true);
-  fireEvent.click(button("New thread in"));
-  const menu = within(await screen.findByRole("menu"));
-  fireEvent.click(menu.getByText("Source"));
-  await waitFor(() => expect(actions.thread.mock.calls[0]?.[0]).toBe("loose"));
-  expect(actions.draft).not.toHaveBeenCalled();
-  for (const [name, action] of [
-    ["Work Chats", actions.workChats],
-    ["Chats", actions.chats],
-  ] as const) {
-    fireEvent.click(screen.getByRole("button", { name: /^(New thread in|Switch chats)$/ }));
-    fireEvent.click(within(await screen.findByRole("menu")).getByText(name));
-    expect(action).toHaveBeenCalledOnce();
+  const start = vi.fn(() => "draft");
+  vi.spyOn(workStartPort, "get").mockReturnValue(start);
+  for (const [name, path] of [["Work Chats", "~work"], ["Chats", "~"]]) {
+    fireEvent.click(button("New thread in"));
+    const menu = within(await screen.findByRole("menu"));
+    expect(menu.getByRole("menuitemcheckbox", { checked: true }).textContent).toContain("Alpha");
+    fireEvent.click(menu.getByText(name));
+    expect(projectStore.getState().projectCwd).toBe(path);
+    expect(start).toHaveBeenLastCalledWith(null, path);
   }
+  expect(actions.chats).not.toHaveBeenCalled();
+  expect(actions.workChats).not.toHaveBeenCalled();
+  expect(actions.thread).not.toHaveBeenCalled();
+});
+
+it("keeps All chats distinct on phones and seats toasts above the strip when a pane has no anchor", async () => {
+  vi.stubGlobal("innerWidth", 390);
+  const pane = document.createElement("div");
+  const release = registerToastAnchor(pane);
+  const { view } = await setup(2);
+  expect(strip().getByText("All chats")).toBeTruthy();
+  expect(toastAnchor()).toBe(pane);
+  const footer = screen.getByRole("navigation", { name: "Open chats" });
+  footer.setAttribute("inert", "");
+  release?.();
+  expect(toastAnchor()).toBeNull();
+  footer.removeAttribute("inert");
+  expect(toastAnchor()).toBe(footer);
+  const close = registerToastAnchor(pane);
+  expect(toastAnchor()).toBe(pane);
+  close?.();
+  expect(toastAnchor()).toBe(footer);
+  view.unmount();
+  expect(toastAnchor()).toBeNull();
 });
 
 it("recovers from malformed window state and closes the last of three toward its left", async () => {

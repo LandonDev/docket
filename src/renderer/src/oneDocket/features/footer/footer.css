@@ -13,7 +13,7 @@
 }
 .od-chat-scope {
   flex: none;
-  max-width: min(19%, 176px);
+  max-width: clamp(132px, 22%, 176px);
   padding-inline: 8px;
 }
 .od-chat-strip {
@@ -129,7 +129,7 @@
     gap: 4px;
   }
   .od-chat-scope {
-    max-width: 32%;
+    max-width: min(132px, 38%);
     padding-inline: 4px;
   }
   .od-chat-strip {

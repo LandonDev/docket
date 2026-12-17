@@ -2,7 +2,7 @@ import { createElement, useLayoutEffect } from 'react'
 import type { Entry, FramePorts } from '../../ports'
 import { commitResult, overviewPosition } from '../overview/navigation'
 import { threadKey } from '../../navigation/routes'
-import { resultPlaces } from '../results/places'
+import { useResultPlaces } from '../results/places'
 import { ReturnBar } from './ReturnBar'
 import { resultIndex, type Result } from './sequence'
 
@@ -14,7 +14,7 @@ export function ReturnControls({ ports }: { ports: FramePorts }) {
   useLayoutEffect(() => {
     if (position && index >= 0) commitResult(ports, position, index)
   }, [ports, position, index])
-  const places = resultPlaces(ports)
+  const places = useResultPlaces(ports)
   const current = position?.order[index]
   const place = current && places.get(threadKey(current.thread))
   return createElement(ReturnBar, {

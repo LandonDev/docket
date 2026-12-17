@@ -32,6 +32,8 @@ The footer lists the current project first. Choose it to open a draft
 without a repo, or choose a code project below it. A repo with no code
 project offers a loose draft. The shell picks the copy and keeps any
 unsent draft. Linked copies share one entry. Chats and Work Chats follow.
+Each opens its own draft. A check marks the current destination. When
+the pane has no toast anchor, the strip keeps notices above its controls.
 
 The bar shows titles from the open panes across the workspace. Hover or focus a
 title for the full name, model and run details. Left and Right
@@ -43,7 +45,7 @@ the current tab.
 Close hides a tab from this bar for the window session. Only the computer
 and thread IDs go into session storage. Native panes, drafts, attachments
 and thread history stay with their owners. Open a thread again to restore
-its tab. Chats opens search, as does the title on a phone. With focus in
+its tab. All chats opens search, as does the title on a phone. With focus in
 the bar, ⌘J (Ctrl+J on Windows and Linux) opens the same picker. Elsewhere
 the terminal keeps its shortcut. Search starts in the current scope and
 includes child threads. All searches the available history across scopes.

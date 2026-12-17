@@ -3,6 +3,7 @@ import { ChevronDown, X } from "../../../chrome/icons";
 import { Tip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { ItemButton } from "../../../components/ui/item";
+import { registerToastAnchor, subscribeToastAnchor, toastAnchor } from "../../../lib/toastAnchor";
 import { defineChunk } from "../../../lib/lazyChunk";
 import { bareKey, keyHint, modOrCtrl } from "../../../lib/keys";
 import { lastWord, TabName } from "../../../work/canvas/TabName";
@@ -30,7 +31,7 @@ function useFit(names: string[], active: number) {
   const rail = useRef<HTMLDivElement>(null);
   const measure = useRef<HTMLDivElement>(null);
   const [first, setFirst] = useState(0);
-  const [size, resize] = useState({ space: 0, widths: [] as number[], phone: false, compact: true });
+  const [size, resize] = useState({ space: 0, widths: [] as number[], phone: false });
   const titles = JSON.stringify(names);
   useLayoutEffect(() => {
     const el = rail.current;
@@ -44,7 +45,6 @@ function useFit(names: string[], active: number) {
         space,
         widths,
         phone: window.innerWidth < 680,
-        compact: el.closest("nav")!.parentElement!.clientWidth < 760,
       });
     };
     layout();
@@ -63,6 +63,24 @@ function useFit(names: string[], active: number) {
     if (!size.phone) setFirst(range.start);
   }, [range.start, size.phone]);
   return { ...size, ...range, widths, rail, measure };
+}
+
+// An empty draft can have no composer anchor. Seat the stack above the
+// strip in that case. A mounted pane or approval always takes precedence.
+function footerAnchor(el: HTMLElement | null) {
+  if (!el) return;
+  if (!toastAnchor()) return registerToastAnchor(el);
+  let release: (() => void) | undefined;
+  const stop = subscribeToastAnchor(() => {
+    if (toastAnchor()) return;
+    // Registration itself wakes listeners, even while a dialog parks us.
+    stop();
+    release = registerToastAnchor(el);
+  });
+  return () => {
+    stop();
+    release?.();
+  };
 }
 
 export function ChatPicker({ ports }: { ports: FramePorts }) {
@@ -93,7 +111,7 @@ const Strip = memo(function Strip({ ports, ref }: { ports: FooterPorts; ref: Ref
   );
   const names = tabs.map((tab) => tab.title);
   const cuts = tabEnds(names);
-  const { rail, measure, phone, compact, widths, space, start, end } = useFit(names, index);
+  const { rail, measure, phone, widths, space, start, end } = useFit(names, index);
   const trigger = useRef<HTMLButtonElement>(null);
   const key = active?.key;
 
@@ -190,7 +208,7 @@ const Strip = memo(function Strip({ ports, ref }: { ports: FooterPorts; ref: Ref
   const hidden = tabs.length - (end - start);
   const label = "Search " + active.scope.place;
   return (
-    <nav className="od-chat-strip" aria-label="Open chats" data-chat-footer="">
+    <nav ref={footerAnchor} className="od-chat-strip" aria-label="Open chats" data-chat-footer="">
       <div className="od-chat-rail" ref={rail}>
         <div ref={measure} aria-hidden className="od-chat-measure">
           {names.map((name, i) => (
@@ -261,7 +279,7 @@ const Strip = memo(function Strip({ ports, ref }: { ports: FooterPorts; ref: Ref
           aria-haspopup="dialog"
           onClick={() => search(true)}
         >
-          {compact || phone ? "Chats" : "All chats"}
+          All chats
           <ChevronDown aria-hidden />
         </Button>
       </Tip>

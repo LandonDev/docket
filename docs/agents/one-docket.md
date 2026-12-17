@@ -31,7 +31,8 @@ Settings, OneLayout mounts the same SettingsNav list in its side column.
 Its activity column lists a job’s threads and its linked repos’ threads
 together across computers. Read threads without a saved result stay in
 Recent. Each batch appears once. A shared repo’s thread follows its
-origin job, or the first owner when it has no origin. Only a list that
+origin job, or the first owner when it has no origin. The list and its
+unread badge share `identity.threadWorkspace`. Only a list that
 spans computers shows host glyphs. A filter or fold keeps that choice.
 
 [Chats](chats-outside-workspaces.md) lists global Chats first and Work

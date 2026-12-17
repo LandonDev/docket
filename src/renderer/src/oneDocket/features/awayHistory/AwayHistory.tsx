@@ -14,7 +14,7 @@ import { ModelMark } from "../../../surfaces/threads/ModelMark";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import { canEscape } from "../../frame/Frame";
 import { threadKey } from "../../navigation/routes";
-import { resultPlaces } from "../results/places";
+import { useResultPlaces } from "../results/places";
 import type { FramePorts, WorkspaceKey } from "../../ports";
 import { coverFrame, frameCovered } from "../../../lib/paneCover";
 import { watchHistory, type History, type RecordRow } from "./history";
@@ -120,13 +120,13 @@ function HistoryView({ hidden, close, open, ports }: {
   const [limit, show] = useState(50);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => watchHistory(setHistory), [attempt]);
+  const places = useResultPlaces(ports);
   const results = useMemo(() => {
-    const places = resultPlaces(ports);
     return matching(history.rows.map(row => {
       const place = places.get(threadKey(row));
       return place ? { ...row, ...place, workspace: place.label } : row;
     }), query);
-  }, [history.rows, query, ports]);
+  }, [history.rows, query, places]);
   const pending = history.hosts.some((h) => h.state === "loading");
 
   const available = history.hosts.some((h) => h.state === "online");

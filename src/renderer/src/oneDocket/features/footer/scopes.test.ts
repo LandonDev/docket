@@ -46,6 +46,9 @@ it("joins only linked projects, offers the job first and never guesses a missing
   expect(scopeOf({ ...filed, environmentId: "mac", projectId: "b" })?.key).toBe(active.key);
   expect(scopeOf({ ...filed, environmentId: "mac" })).toBeUndefined();
   expect(scopeOf({ ...loose, workspaceId: "gone" })).toBeUndefined();
+  const copy = scopeOf({ ...filed, environmentId: "mac", projectId: "b" })!;
+  expect(copy.choice).toBe(choices(active, true)[1].key);
+  expect(scopeOf({ ...loose, environmentId: "mac", workspaceId: "w" })?.choice).toBe(active.key);
   expect(choices(active, true).map(x => x.label)).toEqual(["Lab", "Alpha", "Chats", "Work Chats"]);
   expect(choices(active, false).map(x => x.label)).toEqual(["Lab", "Alpha", "Chats"]);
   expect(choices(active, true).slice(0, 2).map(x => x.route)).toEqual([
