@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { WorkspaceMeta } from '@shared/domain'
 import { withSettings } from './settings'
 import type { Work, WorkDeps } from '../ctx'
+import { JobRepos } from '../repoOpen'
 import { standIns } from './standIn'
 import { codeSideIs } from '../links/rule'
 import { jobLinkReaders } from '../links/rows'
@@ -14,6 +15,9 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   const links = new AsyncLocalStorage<{ rows: import('@shared/contract-work-links').WorkspaceLink[] }>()
   jobLinkReaders.set(deps.db, () => links.getStore()?.rows ?? [])
   const registry = deps.registry
+  const repos = new JobRepos(work, deps, service)
+  registry.prepareRepoTools = id => repos.prepare(id)
+  registry.checkOpenedRepo = session => repos.check(session)
   const rowOf = (id?: string | null) => id ? registry.listWorkspaces().find(w => w.id === id && w.kind === 'work' && w.home) : undefined
   const forThread = (id: string) => rowOf(work.ctx.scopeOf(id)?.workspaceId)
   const guidance = new StandInGuidance(deps, service, forThread)
@@ -43,6 +47,10 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   const { of, call } = tools
   tools.of = session => {
     const mounted = of(session)
+    if (mounted && session.scope === 'work' && mounted.scope.workspaceId) {
+      const open = repos.tool(session.id)
+      if (open) mounted.tools.push(open)
+    }
     const row = mounted && rowOf(mounted.scope.workspaceId)
     if (mounted && row && session.scope === 'work') mounted.tools.push({
       name: 'app_linked_workspaces', description: 'Ask the job’s home which code workspaces this job can use.',

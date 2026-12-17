@@ -280,7 +280,12 @@ describe('two jobs share a repo', () => {
       const delegated = rig.thread('far-project', { ...far, farStarter: 'project',
         linkFrom: { host: 'mac', workspaceId: 'code', by: 'thread', projectPress: true } })
       const unverified = rig.thread('far-unknown', { ...far, farStarter: 'unknown' })
-      const protectedRows = [t, child, grandchild, orphan, delegated, unverified,
+      const opened = rig.thread('opened', { ...work, openedRepo: {
+        linkId: 'live', workspaceId: 'ws-code', projectId: null, sector: 'purdue', base: '/base', target: 'main', cwd: '/private'
+      } })
+      const protectedRows = [t, child, grandchild, orphan, delegated, unverified, opened,
+        rig.thread('opened-child', { ...work, parentId: opened.id }),
+        rig.thread('opened-orphan', { ...work, projectPress: true }),
         rig.thread('far-child', { ...work, parentId: delegated.id }),
         rig.thread('unknown-child', { ...work, startedBy: unverified.id })]
       for (const row of protectedRows) {

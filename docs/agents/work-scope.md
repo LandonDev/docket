@@ -30,10 +30,11 @@ The third is "scope follows the parent". A thread a Work thread spawns or
 starts is a Work thread of the parent's own workspace (a Work Chat's is a
 Work Chat). A start across a link into a repo makes a marked code thread.
 
-**Where a project thread lives.** A project thread cannot move today.
-`freezeForMove` refuses a tree with a marked row. `linkedJob` needs the job
-on the thread’s own computer, so the thread lives on the job’s home
-computer until a later slice supports stand-ins.
+**Where a project thread lives.** A repo-side project start needs a local
+job for `linkedJob`. A job-side [repo_open](workspace-links.md#a-job-opens-a-repo)
+also works from a stand-in when the box and job home confirm the link.
+Neither kind can move. `freezeForMove` refuses the tree. Export and import
+also refuse the job’s opened checkout and rows carrying its press rule.
 
 **What the app enforces for [project threads](workspace-links.md#project-threads).**
 The local window or a remote key with `approve` can request a linked repo
@@ -147,7 +148,7 @@ a pillar knows (a guest link, a shared LifeOS document) is not guessed yet.
 | a message he sends on (Send to thread…, Report to Docket…) | the quoted words cross the fence either way, by his press alone (the host refuses any caller but the owner); the reference to the thread rides only where the receiver may already read it, and a Work thread's words go under the material line to every receiver, kept through each further send. A press opens no read | `forwardMessage`, src/main/server/forward.ts; [send-to-thread.md](send-to-thread.md) |
 | `send_to_agent`, `wait_for_agent`, `check_agent`, `answer_agent`, `interrupt_agent` | never a thread outside its scope, however it came to hang under it; across a link it checks and waits on a linked code workspace's threads and sends to and interrupts only the marked ones of its own link | `supervisedBy`, orchestration.ts; `acrossLink`, work/scope.ts |
 | a batch | one scope: a Work master takes only Work threads of its workspace and the marked code threads of its own link; a Work thread joins no other batch but a linked code workspace's code master's, and none on another host | `assertBatchScope`, sessions.ts (`batchMayHold`, work/scope.ts); `thread.adopt`, crossHostThreads.ts |
-| `merge_branch`, `report_findings`, `batch_gate`, `deploy_watch`, `batch_rules` | not listed, by Claude's server or by the stdio bridge (told `TEMP_CODE_SCOPE=work`, `WORK_HIDDEN`), and the app refuses their `app.*` methods for a Work row whichever harness asks. One exception: a Work master is listed `batch_rules` (the bridge is told `TEMP_CODE_MASTER=1` beside the scope), for the code threads it started across a link, and the engine holds its list to the land step alone ([workspace-links.md](workspace-links.md) "A batch that came from a job"). `plan_complete` is listed, as to a code thread: a Work plan completes through it | `codeToolsHidden`, src/shared/work/ids.ts; `appToolsMcp`, `workBridgeRefusal`, `workScopeEnv`, apptools.ts; scripts/app-mcp-bridge.mjs; `jobBatchProblem`, src/shared/contract-batch.ts |
+| `merge_branch`, `report_findings`, `batch_gate`, `deploy_watch`, `batch_rules` | Work hides and refuses these tools by default. A successful `repo_open` adds only `merge_branch`. Its diff reviewer gets `report_findings` and no Work tools. A Work master gets `batch_rules` with the land step alone. Work plans keep `plan_complete`. | `codeToolsHidden`, `appToolsMcp`, `workBridgeRefusal`, `workScopeEnv`, scripts/app-mcp-bridge.mjs, `jobBatchProblem` |
 | the Mac bridge's tools, computer use carried to a Mac | only when the workspace's Work settings name that Mac (`mayUseDesktop`); a Work Chat never. Checked when the tools are mounted and again at every call, so taking a Mac off the list stops a running thread | `mayUseFarDesktop`, work/scope.ts; the hook in drivers/claude.ts; every `mac.*` call at dispatch in macTools.ts (`MAC_NOT_FOR_WORKSPACE`), whichever harness makes it |
 | `windows_apps`, `windows_observe`, `windows_act`, `windows_batch`, `windows_result` (the Windows VM) | only a thread of a workspace whose Work settings turn on "Windows VM" (a job's Computers its threads may use) (`windowsVm`, on for a new Work workspace), on the host that keeps the VM, once it is set up; a Work Chat never. Checked when the tools are listed and again at every call, so turning the setting off stops a running thread. One thread uses the VM at a time | `vmOffered`, work/winvm/tools.ts; the lease, work/winvm/lease.ts; [work-winvm.md](work-winvm.md) "The service on the box" |
 | add-ons | its own Work workspace's rows, and the global rows marked for Work (`addons.for_work`); a child never sees more than its parent. On a host where Work's rule did not come up, a Work row reads none (`WORK_UNSCOPED`) | `workspaceIdOf`, `visibleAddons`, addons/scope.ts |

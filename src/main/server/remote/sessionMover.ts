@@ -246,8 +246,8 @@ export class SessionMover {
   private async prepare(rootId: string, moveId: string, to: string): Promise<PreparedBranch | null> {
     // Refuse before prepareBranch can push to origin, then recheck on export.
     const ids = subtreeIds(this.deps.host.db, rootId)
-    const mark = this.deps.host.db.prepare('SELECT link_from, far_starter FROM sessions WHERE id = ?')
-    checkProjectMove(this.deps.host, to, ids.map(id => mark.get(id) as { link_from: string | null; far_starter: string | null }))
+    const mark = this.deps.host.db.prepare('SELECT link_from, far_starter, opened_repo, project_press FROM sessions WHERE id = ?')
+    checkProjectMove(this.deps.host, to, ids.map(id => mark.get(id) as Record<string, string | number | null>))
     const row = this.deps.host.db.prepare(`SELECT cwd FROM sessions WHERE id = ?`).get(rootId) as { cwd: string } | undefined
     // A thread nobody wrote to yet carries nothing: no push, bundle or patch; it lands in the project copy there.
     if (!row || !hasUserText(this.deps.host.db, ids)) return null

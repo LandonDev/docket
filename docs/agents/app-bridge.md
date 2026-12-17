@@ -76,8 +76,13 @@ It keeps `merge_branch`. Its start and spawn tools offer only Work providers.
 The host checks the job again on each call, including calls from a bridge
 that still lists a revoked tool. A diff reviewer gets no Work token or job key.
 
-`listedTools` lists a thread only the tools it can use, each flag fixed at
-spawn by `bridgeMcpConfig`: the batch's tools (`BATCH_TOOLS`: `batch_rules`,
+On the job side, `repo_open` keeps `TEMP_CODE_SCOPE=work`. Success adds
+`merge_branch` to Claude’s app server and the HTTP and stdio lists. Stdio
+also sends `notifications/tools/list_changed`. On resume the host sets
+`TEMP_CODE_REPO_OPEN=1` from the row. The host checks the stored checkout
+at dispatch. Only the reviewer may report findings.
+
+`listedTools` uses the flags that `bridgeMcpConfig` sets at spawn for the batch's tools (`BATCH_TOOLS`: `batch_rules`,
 `batch_gate`, `deploy_watch`, `adopt_thread`, `archive_threads`) to a master
 (`TEMP_CODE_MASTER`) and to a code chat that may pin itself by starting a
 thread (`TEMP_CODE_MAY_PIN`, `chatPinsItself`), as Claude's `batchToolsFor`

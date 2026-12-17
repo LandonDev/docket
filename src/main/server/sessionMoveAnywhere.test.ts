@@ -231,6 +231,15 @@ describe('a move between two computers, through the box', () => {
     expect(pc.store.getSession(ROOT)?.linkFrom).toEqual(mark)
   })
 
+  it.each(['opened_repo', 'project_press'])('refuses %s before a move even when both hosts support project threads', async column => {
+    seed(mini, true)
+    seed(pc)
+    mini.db.prepare(`UPDATE sessions SET ${column} = ? WHERE id = ?`).run(column === 'project_press' ? 1 : '{}', ROOT)
+    await expect(mini.mover.move({ sessionId: ROOT, to: pc.env })).rejects.toThrow(/stay on this computer/)
+    expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
+    expect(row(pc)).toBeUndefined()
+  })
+
   it.each(['source', 'destination'])('keeps a far project starter without a link when the %s is older', async end => {
     seed(mini, true)
     seed(pc)

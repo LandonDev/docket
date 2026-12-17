@@ -61,6 +61,34 @@ removes a link. Nothing reaches a workspace that is not linked. The plan was `.t
   at the stamp with the named sentence (`refuseUnlinked`), so the mark never carries the link's grant into another
   repo.
 
+## A job opens a repo
+
+A Work thread in a job with links can call `repo_open` with a `workspaceId`
+from `app_linked_workspaces` and an optional local `projectId`. A Work Chat
+or a job without links has no such tool. A master can still start separate
+threads across a link.
+
+`work/repoOpen.ts` asks the box to confirm the job and reads the links
+from its home. Only the box, giver and his own registered computers can
+open a repo. A stand-in needs the live home too. The host finds the code
+workspace by its home id or shared link id. For a missing copy it asks
+the linked computer for a project and uses `ensureLinked` with its GitHub
+repo. The tool accepts no path, URL, branch, host or permission.
+
+`linkWorktreeFor` cuts `tc/link-<thread id>` from the project branch or
+the repo default. The thread keeps its job folder, Work scope and fence.
+`sessions.opened_repo` pins the grant, sector, local workspace, project,
+target, base folder and private checkout. The same request returns that
+checkout. Another repo needs another thread. The host records the stricter
+policy as soon as Git creates the tree, even if the last link check fails.
+A revoked link blocks opening and landing. The checkout stays on disk.
+
+The same app controls and shell limits as for a repo-side project thread
+apply below. The host checks the link and private branch again at landing.
+The thread gets the job material rule and checkout path at open and on
+later messages. His grants stop releasing its acts and its children’s acts.
+A move cannot take the checkout or drop that rule.
+
 ## Project threads
 
 To start one, pass the repo’s `workspaceId` or `projectId`, `scope: 'work'` and

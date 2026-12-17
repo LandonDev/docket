@@ -223,3 +223,34 @@ describe("skills through the bridge (index.ts's app.skill* calls skills/tools.ts
   })
 })
 
+
+it('refreshes the bridge after repo_open, keeps it on resume and gives only the reviewer report_findings', async () => {
+  const { bridgeFor } = await import(join(import.meta.dirname, '../../../../scripts/app-mcp-bridge.mjs'))
+  const env = { TEMP_CODE_SCOPE: 'work', TEMP_CODE_WORK_TOKEN: 'token', TEMP_CODE_SESSION: work.id }
+  const notify = vi.fn()
+  let approved = false
+  const send = vi.fn(async (method: string) => {
+    if (method === 'app.workTools') return { tools: [{ name: 'repo_open', inputSchema: { type: 'object' } }] }
+    if (method === 'app.workCall') return approved ? { content: [], structuredContent: { cwd: '/private' } } : { content: [], isError: true }
+    if (method === 'app.mergeBranch') return 'HELD'
+    throw Error(method)
+  })
+  const bridge = bridgeFor(env, send, notify)
+  const list = async (b = bridge) => (await b.reply({ id: 1, method: 'tools/list' })).result.tools.map((t: { name: string }) => t.name)
+  const call = async (name: string) => (await bridge.reply({ id: 2, method: 'tools/call', params: { name, arguments: {} } })).result
+  expect(await list()).not.toContain('merge_branch')
+  expect(await call('merge_branch')).toMatchObject({ isError: true })
+  await call('repo_open')
+  expect(await list()).not.toContain('merge_branch')
+  approved = true
+  await call('repo_open')
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ method: 'notifications/tools/list_changed' }))
+  expect(await list()).toContain('merge_branch')
+  expect(await call('merge_branch')).toMatchObject({ content: [{ text: 'HELD' }] })
+  expect(await list(bridgeFor({ ...env, TEMP_CODE_REPO_OPEN: '1' }, send))).toContain('merge_branch')
+  expect(await list()).not.toContain('batch_gate')
+  const reviewer = await list(bridgeFor({ ...env, TEMP_CODE_WORK_TOKEN: '', TEMP_CODE_REVIEWER: '1' }, send))
+  expect(reviewer).toContain('report_findings')
+  expect(reviewer).not.toContain('merge_branch')
+  expect(reviewer).not.toContain('repo_open')
+})

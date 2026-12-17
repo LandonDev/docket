@@ -48,8 +48,8 @@ import { runGateStep } from './gateRun'
 import { landsNothing } from './landsNothing'
 import { suppressSettleReports, waitForSettled } from './orchestration'
 import { harnessConfigFiles, landsNoHarnessFiles, linkBranch, MARKED_LANDS_AT_FULL_ACCESS, markedLandsOwnBranch, markedUnpushedWords } from './work/links/rule'
-import { marked } from './work/scope'
-import { projectThread } from '@shared/work/ids'
+import { marked as markedCode } from './work/scope'
+import { projectThread as repoThread } from '@shared/work/ids'
 import { PROJECT_MATERIAL_RULE } from './work/preamble'
 import type { SessionRegistry } from './sessions'
 
@@ -128,6 +128,10 @@ export interface MergeReviewGit {
   dropTree: typeof dropTree
 }
 
+// A Work row stays a Work row. Only its landing takes the marked repo rules.
+const markedLanding = (s: SessionMeta) => !!s.openedRepo || markedCode(s)
+const projectLanding = (s: SessionMeta) => !!s.openedRepo || repoThread(s)
+
 export interface MergeReviewDeps {
   registry: Pick<
     SessionRegistry,
@@ -142,7 +146,7 @@ export interface MergeReviewDeps {
     | 'lastTurnStopped'
   > &
     // The thread's line says where its landing stands (absent in tests that give a bare registry).
-    Partial<Pick<SessionRegistry, 'setLanding'>>
+    Partial<Pick<SessionRegistry, 'setLanding' | 'checkOpenedRepo'>>
   store: {
     getSetting(key: string): string | null
     setSetting(key: string, value: string | null): void
@@ -678,6 +682,8 @@ export class MergeReviews {
    *  aborting, or the turn ending any other way, cancels the landing
    *  before its merge. A call while a landing is in flight joins it. */
   mergeBranch(session: SessionMeta, args: { branch?: string; push?: boolean; cancel?: boolean }, signal?: AbortSignal): Promise<string> {
+    if (session.scope === 'work' && (!session.openedRepo || session.agentType === 'reviewer'))
+      return Promise.resolve('refused: open a linked repo in this Work thread first.')
     // A prototype shows looks and never lands, nor does a subagent under it, here or spawned here from another host (landsNothing.ts).
     if (landsNothing(session, { get: (id) => this.deps.registry.get(id), getSetting: (key) => this.deps.store.getSetting(key) })) return Promise.resolve(PROTOTYPE_NO_MERGE)
     const flying = this.flights.get(session.id)
@@ -1104,23 +1110,26 @@ export class MergeReviews {
   }
 
   private async mergeBranchNow(session: SessionMeta, args: { branch?: string; push?: boolean }, flight: Flight, named: () => void): Promise<Outcome> {
-    const project = session.projectId ? this.deps.registry.getProject(session.projectId) : null
-    const repoCwd = project?.cwd ?? session.cwd
-    const target = project?.branch ?? (await this.git.defaultBranchOf(repoCwd))
+    const opened = session.openedRepo
+    const projectId = opened ? opened.projectId : session.projectId
+    const project = projectId ? this.deps.registry.getProject(projectId) : null
+    const cwd = opened?.cwd ?? session.cwd
+    const repoCwd = opened?.base ?? project?.cwd ?? cwd
+    const target = opened?.target ?? project?.branch ?? (await this.git.defaultBranchOf(repoCwd))
     if (!target) return notLanded(`refused: ${repoCwd} has no project branch and no master or main to merge into`)
     // A marked code thread (docs/agents/workspace-links.md "What a marked thread keeps") lands the branch its own
     // worktree was made on and no other, and only at full access: the landing runs that branch's scripts as the app.
-    if (marked(session)) {
+    if (markedLanding(session)) {
       // Its own branch is the one its root's worktree was made on; a subagent of it works there too.
       let root = session
-      for (let up = 0; root.parentId && up < 32; up++) root = this.deps.registry.get(root.parentId) ?? { ...root, parentId: null }
-      const [assigned, own, asked] = [linkBranch(root.id), await this.git.branchOf(session.cwd), args.branch?.trim()]
+      for (let up = 0; !opened && root.parentId && up < 32; up++) root = this.deps.registry.get(root.parentId) ?? { ...root, parentId: null }
+      const [assigned, own, asked] = [linkBranch(root.id), await this.git.branchOf(cwd), args.branch?.trim()]
       if (own !== assigned || (asked && asked !== assigned)) return notLanded(markedLandsOwnBranch(assigned, own, asked))
       const barred = await this.markedBar(session)
       if (barred) return notLanded(barred)
     }
-    const branch = args.branch?.trim() || (await this.git.branchOf(session.cwd))
-    if (!branch) return notLanded(`refused: ${session.cwd} is not on a branch; pass \`branch\``)
+    const branch = args.branch?.trim() || (await this.git.branchOf(cwd))
+    if (!branch) return notLanded(`refused: ${cwd} is not on a branch; pass \`branch\``)
     flight.branch = branch
     flight.target = target
     named()
@@ -1141,12 +1150,12 @@ export class MergeReviews {
       }
     }
     // A marked code thread lands code, never a file his own threads load as instructions or settings (work/links/rule.ts).
-    if (marked(session)) {
+    if (markedLanding(session)) {
       const kept = await this.harnessFiles(repoCwd, target, bundle.head)
       if (kept.length) return notLanded(landsNoHarnessFiles(branch, target, kept))
     }
-    const { settings } = this.deps.registry.effectiveReview(session.projectId)
-    if (!settings.beforeMerge && !projectThread(session)) {
+    const { settings } = this.deps.registry.effectiveReview(projectId)
+    if (!settings.beforeMerge && !projectLanding(session)) {
       return this.mergeAndRow(session, flight, {
         runId: nanoid(10),
         sessionId: session.id,
@@ -1171,7 +1180,7 @@ export class MergeReviews {
     }
     // A head this thread already got through review merges without a second one.
     const passed = [...this.runs.values()].find(
-      (r) => r.sessionId === session.id && r.state === 'passed' && r.head === bundle.head && r.branch === branch && (!projectThread(session) || (r.base === bundle.base && r.target === target))
+      (r) => r.sessionId === session.id && r.state === 'passed' && r.head === bundle.head && r.branch === branch && (!projectLanding(session) || (r.base === bundle.base && r.target === target))
     )
     if (passed) {
       passed.push = push
@@ -1197,7 +1206,7 @@ export class MergeReviews {
     const words = `Review by ${label(run.provider, run.model)} failed to run (${failed})`
     return {
       ...notLanded(
-        `HELD: ${words}, in ${REVIEW_TRIES} tries; the merge did not run and nothing was merged into ${run.target}. Call ${MERGE_BRANCH_TOOL_NAME} again to land ${run.branch}: that call reviews it afresh. If the reviewer cannot run at all, the user can change${projectThread(session) ? '' : ' or turn off'} the review for this project in Settings → Reviews.`
+        `HELD: ${words}, in ${REVIEW_TRIES} tries; the merge did not run and nothing was merged into ${run.target}. Call ${MERGE_BRANCH_TOOL_NAME} again to land ${run.branch}: that call reviews it afresh. If the reviewer cannot run at all, the user can change${projectLanding(session) ? '' : ' or turn off'} the review for this project in Settings → Reviews.`
       ),
       ended: { outcome: 'refused', detail: `${words}, in ${REVIEW_TRIES} tries` }
     }
@@ -1376,7 +1385,7 @@ export class MergeReviews {
         return { failed: `the reviewer was still ${now.status === 'queued' ? 'queued' : 'starting'} after ${settings.maxMinutes} min and never began`, run }
       }
       run.state = 'done'
-      if (projectThread(session)) {
+      if (projectLanding(session)) {
         this.forget(run)
         return { failed: 'the reviewer timed out without a report', run }
       }
@@ -1399,7 +1408,7 @@ export class MergeReviews {
     const stub = this.stubBrief()
     return `<merge-review>
 You are the reviewer for a merge of branch ${bundle.branch} into ${bundle.target} in ${bundle.cwd}. Your working directory is a clean checkout of the commit under review (${bundle.head.slice(0, 10)}), made for this review: read the change there, not in any other folder, where files may have been edited since. Read-only: edit nothing, run nothing that changes the tree; read files and run git's read commands as you need.
-Find correctness defects in this change — behaviour that goes wrong under concrete inputs or states — not style, not taste. Verify every candidate against the code before reporting it: a finding you confirmed is CONFIRMED, one you could not is PLAUSIBLE. Rank the most severe first.${projectThread(session) ? `
+Find correctness defects in this change — behaviour that goes wrong under concrete inputs or states — not style, not taste. Verify every candidate against the code before reporting it: a finding you confirmed is CONFIRMED, one you could not is PLAUSIBLE. Rank the most severe first.${projectLanding(session) ? `
 Read the full diff and commit messages. Flag any job material that would leave the computer without the owner's explicit request. ${PROJECT_MATERIAL_RULE}` : ''}
 When done, call ${REPORT_FINDINGS_TOOL_NAME} ONCE with every finding (file, 1-indexed line, one-sentence summary, the concrete failure scenario, verdict), an empty list when the change is sound, then stop. Only that call counts; prose in your reply is not read.${again ? ` A first reviewer of this change ended without making that call, so its review counted for nothing: make the call, even with an empty list.` : ''}${stub}
 
@@ -1511,7 +1520,7 @@ ${bundle.diff}
         const asHeld = async (): Promise<MergeResult & { rebased: boolean }> => {
           open()
           // A marked thread's hold merges with no call of its own: its access and link are read now, as its call would.
-          const barred = marked(session) ? await this.markedBar(session) : null
+          const barred = markedLanding(session) ? await this.markedBar(session) : null
           if (barred) throw new MergeRefusal(`${barred.replace(/^refused: /, '')} ${hold.branch} stays held. Its thread calls ${MERGE_BRANCH_TOOL_NAME} again once it may land.`)
           open()
           // The close read again at the move and before the push (mergeBranch.ts `beforeMove`): a move made stays, and the
@@ -1527,7 +1536,7 @@ ${bundle.diff}
         const again = `Its thread calls ${MERGE_BRANCH_TOOL_NAME} again to land it.`
         // A marked code thread's landing has rules of its own, read under the lock at its own call (its access, what
         // it may land, what it may push): the batch's end rebases none of its work past them.
-        if (marked(session)) throw new MergeRefusal(`${hold.target} has moved since ${hold.branch} was held, and a thread a job started lands only through its own call. ${again}`)
+        if (markedLanding(session)) throw new MergeRefusal(`${hold.target} has moved since ${hold.branch} was held, and a thread a job started lands only through its own call. ${again}`)
         const worktree = await this.branchTree(session, hold)
         if (!worktree) throw new MergeRefusal(`${hold.target} has moved since ${hold.branch} was held, and ${hold.branch} is not checked out in any worktree of ${hold.cwd}, so it cannot be rebased here. ${again}`)
         const trees = await this.git.treesDirOf(this.treesRoot, hold.cwd)
@@ -1602,7 +1611,7 @@ ${bundle.diff}
     // live as an ordinary landing reads them, when the turn begins, before the rebase, and at the move and the push.
     const open = async (): Promise<void> => {
       await closedNow()
-      const barred = marked(session) ? await this.markedBar(session) : null
+      const barred = markedLanding(session) ? await this.markedBar(session) : null
       await closedNow()
       if (barred) throw new MergeRefusal(`${barred.replace(/^refused: /, '').replace(/\s*Nothing was merged\.?$/, '')} Merge anyway passes the review, not that; nothing was merged.`)
     }
@@ -1620,13 +1629,13 @@ ${bundle.diff}
           await open()
           const cwd = await this.branchTree(session, run)
           await open()
-          if (cwd && !projectThread(session)) await this.rebaseIfMoved(run, cwd)
+          if (cwd && !projectLanding(session)) await this.rebaseIfMoved(run, cwd)
           await open()
-          if (!marked(session)) return this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push, undefined, open)
+          if (!markedLanding(session)) return this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push, undefined, open)
           // His press passes the review, never the rule on what a marked thread lands: the branch as it stands now is
           // read, a commit made since the review with it, and that one commit is what merges.
           const head = await this.git.headOf(run.cwd, run.branch)
-          if (projectThread(session) && head !== run.head) throw new MergeRefusal('The branch changed since review. Call merge_branch again for a fresh review.')
+          if (projectLanding(session) && head !== run.head) throw new MergeRefusal('The branch changed since review. Call merge_branch again for a fresh review.')
           const kept = await this.harnessFiles(run.cwd, run.target, head)
           if (kept.length) throw new MergeRefusal(landsNoHarnessFiles(run.branch, run.target, kept).replace(/^refused: /, ''))
           return this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push, head, open)
@@ -1777,7 +1786,7 @@ ${bundle.diff}
     const stop = flight.cancel.signal
     if (stop.aborted) return { kind: 'cancelled' }
     this.stage(flight, { at: 'gate', step, since: this.now() })
-    const isMarked = marked(session)
+    const isMarked = markedLanding(session)
     // A marked thread's access and link are read again under the lock, before any git of the landing runs, and before
     // each step after that runs something as the app or moves something: he may lower the access or unlink at any
     // moment, and a landing must not go on under what he took away.
@@ -1790,9 +1799,9 @@ ${bundle.diff}
     let rebased = false
     try {
       // A rebase changes the diff. Never record a pass for a head the reviewer did not see.
-      if (projectThread(session) && await this.git.targetMoved(run.cwd, run.branch, run.target))
+      if (projectLanding(session) && await this.git.targetMoved(run.cwd, run.branch, run.target))
         throw new MergeRefusal('The target moved. Rebase the branch and call merge_branch again for a fresh review.')
-      if (!projectThread(session)) rebased = await this.rebaseIfMoved(run, cwd, true)
+      if (!projectLanding(session)) rebased = await this.rebaseIfMoved(run, cwd, true)
     } catch (err) {
       return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate: null, rebased: false }
     }
@@ -1890,6 +1899,12 @@ ${bundle.diff}
   private async markedBar(session: SessionMeta): Promise<string | null> {
     const below = (): boolean => session.permission !== 'auto' || (this.deps.registry.get(session.id) ?? session).permission !== 'auto'
     if (below()) return MARKED_LANDS_AT_FULL_ACCESS
+    if (session.openedRepo) {
+      if (!this.deps.registry.checkOpenedRepo) return 'refused: cannot confirm this job and repo.'
+      try { await this.deps.registry.checkOpenedRepo(session) }
+      catch (error) { return `refused: ${error instanceof Error ? error.message : String(error)}` }
+      return below() ? MARKED_LANDS_AT_FULL_ACCESS : null
+    }
     const unlinked = (await this.deps.linked?.(this.deps.registry.get(session.id) ?? session)) ?? null
     if (unlinked) return unlinked
     // The link read can wait on the job's host: the access is read again after it.
@@ -1954,7 +1969,8 @@ ${bundle.diff}
    *  its node_modules serve the app's own checkouts; no step runs there. */
   private async branchTree(session: SessionMeta, run: Pick<ReviewRun, 'branch' | 'target' | 'cwd'>): Promise<string | null> {
     if (run.branch === run.target) return run.cwd
-    if ((await this.git.branchOf(session.cwd)) === run.branch) return session.cwd
+    const cwd = session.openedRepo?.cwd ?? session.cwd
+    if ((await this.git.branchOf(cwd)) === run.branch) return cwd
     return this.git.worktreeOf(run.cwd, run.branch)
   }
 

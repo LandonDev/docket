@@ -718,6 +718,8 @@ export class MoveRefused extends Error {}
 
 /** Older hosts discard the pinned job and the press requirement on delegated Work. */
 export function checkProjectMove(host: MoveHost, peer: string, rows: readonly Row[]): void {
+  if (rows.some(row => row.opened_repo || row.project_press))
+    throw new MoveRefused('A thread that opened a repo and its children stay on this computer.')
   if (rows.some(row => row.far_starter === 'project' ||
       (typeof row.link_from === 'string' && row.link_from && projectPressRequired({ linkFrom: JSON.parse(row.link_from) }))) &&
       !host.projectMoves?.(peer)) throw new MoveRefused('Both computers must support project threads to move this thread.')

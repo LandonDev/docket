@@ -484,6 +484,11 @@ export const SessionMetaSchema = z.object({
   unreadVersion: z.number().int().nonnegative().optional(),
   scope: SessionScopeSchema.optional(),
   routineRunId: z.string().nullable().optional(),
+  projectPress: z.literal(true).optional(),
+  openedRepo: z.object({
+    linkId: z.string(), sector: z.string(), workspaceId: z.string(), projectId: z.string().nullable(),
+    base: z.string(), target: z.string(), cwd: z.string()
+  }).optional(),
   farStarter: z.enum(['clean', 'no-project', 'project', 'unknown']).optional(),
   linkFrom: z.object({ host: z.string(), workspaceId: z.string(), by: z.enum(['thread', 'owner']), projectSector: z.string().optional(), projectPress: z.literal(true).optional() }).optional(),
   workOutcome: ThreadOutcomeSchema.nullable().optional(),

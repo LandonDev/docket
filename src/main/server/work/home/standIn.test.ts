@@ -1,3 +1,9 @@
+import { execFileSync } from 'node:child_process'
+import { loadClaudeSdk } from '../../claudeSdk'
+import { appToolsMcp, withWorkTools, setAppWork, setAppToolsRegistry, workBridgeRefusal, workScopeEnv } from '../../apptools'
+import { addLink, dropLink } from '../links/store'
+import { PROJECT_MATERIAL_RULE } from '../preamble'
+import { SessionMetaSchema } from '@shared/wireSchemas'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { rules } from '../rules'
 import { addRule, editRule, listRules } from '../rules/store'
@@ -5,7 +11,7 @@ import { outbox } from '../outbox'
 import { outboxHostOf } from '../outbox/ctx'
 import { z } from 'zod'
 import { UNUSED_MS } from './cleanup'
-import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, basename } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -14,7 +20,7 @@ import type { HostKind } from '@shared/computerKind'
 import type { StandInRequest } from '@shared/contract-work-home'
 import { WORK_SETTING_KEY } from '@shared/work'
 import type { SessionMeta } from '@shared/events'
-import { reachConfirmed, scopeFactsOf } from '../scope'
+import { projectPressUp, reachConfirmed, scopeFactsOf } from '../scope'
 import { CrossHostAgents } from '../../crossHostAgents'
 import { openDb, Store } from '../../db'
 import { SessionRegistry } from '../../sessions'
@@ -69,7 +75,7 @@ function host(environmentId: string, route: HomeRoute) {
     }))
   }]), deps)
   work.ctx.lifeos.connected = () => true
-  return { db, store, work, registry, route, service: standIns(work.ctx) }
+  return { db, store, work, registry, route, deps, service: standIns(work.ctx) }
 }
 let box: ReturnType<typeof host>
 let peer: typeof box
@@ -491,4 +497,158 @@ it('checks active turns even without a desktop push and stops checking after the
   } finally {
     vi.useRealTimers()
   }
+})
+
+const localGit = (cwd: string, ...args: string[]) => execFileSync('git', [
+  '-C', cwd, '-c', 'user.name=Test', '-c', 'user.email=owner@example.invalid', ...args
+], { encoding: 'utf8' }).trim()
+
+async function linkedRepo() {
+  const owner = box.store.listWorkspaces()[0]!
+  const tree = join(root, 'site')
+  mkdirSync(tree)
+  localGit(tree, 'init', '-q', '-b', 'master')
+  localGit(tree, 'commit', '--allow-empty', '-qm', 'first')
+  const linkId = 'wl_us6SyCKUcKhm'
+  const ws = await peer.registry.createWorkspace(tree, 'Site', { linkId })
+  const jobRow = await peer.service.ensure(job, 'box')
+  const thread = await peer.registry.create({ threadType: 'chat', workspaceId: jobRow.id }, { eager: false })
+  const list = () => peer.work.tools.listing(thread).map(t => t.name)
+  await peer.registry.prepareRepoTools!(thread.id)
+  expect(list()).not.toContain('repo_open')
+  const link = addLink(box.db, {
+    workHost: 'box', workWorkspaceId: owner.id, workSector: job.sector, workName: owner.name,
+    codeHost: 'box', codeWorkspaceId: 'site-at-home', codeName: 'Site', codeLinkId: linkId
+  })
+  await peer.registry.prepareRepoTools!(thread.id)
+  expect(list()).toContain('repo_open')
+  const call = (workspaceId = ws.id, projectId?: string) =>
+    peer.work.tools.call(thread, 'repo_open', { workspaceId, projectId }, new AbortController().signal)
+  return { owner, tree, ws, thread, call, link, list }
+}
+
+it('opens only the live job link, keeps its private tree and press rule through later turns and never moves it', async () => {
+  vi.stubEnv('HOME', root)
+  try {
+    const { tree, thread, ws, call, link } = await linkedRepo()
+    const { registry, store } = peer
+    const before = localGit(tree, 'rev-parse', 'HEAD')
+    const child = await registry.create({ parentId: thread.id }, { eager: false })
+    const get = (id: string) => store.getSession(id)
+    expect(projectPressUp(get, child.id)).toBe(false)
+    expect(workBridgeRefusal('app.mergeBranch', { sessionId: thread.id }, get)).toContain('not a Work')
+    await expect(call('other')).rejects.toThrow(/other is not linked/)
+    await expect(call(ws.id, 'unknown')).rejects.toThrow(/not a project/)
+    expect(get(thread.id)?.openedRepo).toBeUndefined()
+    const result = await call('site-at-home')
+    expect(result.content[0]).toMatchObject({ text: expect.stringContaining(PROJECT_MATERIAL_RULE) })
+    const updated = get(thread.id)!
+    const repo = updated.openedRepo!
+    expect(SessionMetaSchema.parse(updated).openedRepo).toEqual(repo)
+    expect(updated).toMatchObject({ scope: 'work', cwd: thread.cwd })
+    expect(repo.workspaceId).toBe(ws.id)
+    expect(repo.cwd).not.toBe(tree)
+    expect(localGit(repo.cwd, 'branch', '--show-current')).toBe('tc/link-' + thread.id)
+    writeFileSync(join(repo.cwd, 'private.txt'), 'code')
+    expect(localGit(tree, 'rev-parse', 'HEAD')).toBe(before)
+    expect(localGit(tree, 'status', '--porcelain')).toBe('')
+    expect(await call()).toEqual(result)
+    expect(workScopeEnv(updated)).toMatchObject({ TEMP_CODE_SCOPE: 'work', TEMP_CODE_REPO_OPEN: '1' })
+    expect(workBridgeRefusal('app.mergeBranch', { sessionId: thread.id }, get)).toBeNull()
+    expect(workBridgeRefusal('app.batchGate', { sessionId: thread.id }, get)).toContain('not a Work')
+    expect(get(child.id)).toMatchObject({ projectPress: true })
+    const later = await registry.create({ parentId: thread.id }, { eager: false })
+    const grandchild = await registry.create({ parentId: later.id }, { eager: false })
+    expect(projectPressUp(get, thread.id)).toBe(true)
+    for (const id of [child.id, later.id, grandchild.id]) {
+      expect(get(id)?.openedRepo).toBeUndefined()
+      expect(projectPressUp(key => key === id ? get(id) : null, id)).toBe(true)
+      expect(workBridgeRefusal('app.mergeBranch', { sessionId: id }, get)).toContain('not a Work')
+    }
+    const reviewer = await registry.create({ parentId: thread.id, agentType: 'reviewer' }, { cwd: tree, eager: false })
+    expect(reviewer.cwd).toBe(tree)
+    expect(peer.work.tools.of(reviewer)).toBeNull()
+    expect(peer.work.ctx.scopeOf(reviewer.id)).toBeNull()
+    expect(workBridgeRefusal('app.reportFindings', { sessionId: reviewer.id }, get)).toBeNull()
+    await expect(registry.freezeForMove(thread.id, () => { throw Error('unexpected freeze') })).rejects.toThrow(/stay on this computer/)
+    await registry.checkOpenedRepo!(updated)
+    dropLink(box.db, link)
+    await expect(registry.checkOpenedRepo!(updated)).rejects.toThrow(/changed/)
+    await expect(call()).rejects.toThrow(/not linked/)
+    expect(get(thread.id)?.openedRepo).toEqual(repo)
+  } finally { vi.unstubAllEnvs() }
+})
+
+it.each(['given', 'managed'] as const)('a cached repo_open on a %s computer has no authority', async binding => {
+  const { thread, call } = await linkedRepo()
+  kind = binding
+  await expect(call()).rejects.toThrow(/own computers/)
+  expect(peer.store.getSession(thread.id)?.openedRepo).toBeUndefined()
+})
+
+it('the Claude SDK adds only merge_branch to the live app server after a successful open', async () => {
+  vi.stubEnv('HOME', root)
+  await loadClaudeSdk()
+  try {
+    const { thread, ws } = await linkedRepo()
+    setAppToolsRegistry(peer.registry)
+    setAppWork(peer.work)
+    const app = appToolsMcp(thread)
+    const options = withWorkTools({ mcpServers: { app } }, thread)
+    type Server = { instance: { _registeredTools: Record<string, { handler: (args: unknown, extra: unknown) => Promise<unknown> }> } }
+    const tools = (app as unknown as Server).instance._registeredTools
+    const work = (options.mcpServers!.work as unknown as Server).instance._registeredTools
+    expect(tools.merge_branch).toBeUndefined()
+    await expect(work.repo_open.handler({ workspaceId: 'outside' }, {})).resolves.toMatchObject({ isError: true })
+    expect(tools.merge_branch).toBeUndefined()
+    await expect(work.repo_open.handler({ workspaceId: ws.id }, {})).resolves.toMatchObject({ structuredContent: { target: 'master' } })
+    expect(tools.merge_branch).toBeDefined()
+    expect(tools.batch_gate).toBeUndefined()
+    const resumed = appToolsMcp(peer.registry.get(thread.id)!) as unknown as Server
+    expect(resumed.instance._registeredTools.merge_branch).toBeDefined()
+  } finally {
+    setAppWork(null)
+    vi.unstubAllEnvs()
+  }
+})
+
+it('checks the other job by name, fetches only by the home’s link and refuses to switch checkouts', async () => {
+  vi.stubEnv('HOME', root)
+  try {
+    const { owner, call, thread } = await linkedRepo()
+    const other = await peer.registry.createWorkspace(mkdtempSync(join(root, 'other-')), 'Other')
+    addLink(box.db, {
+      workHost: 'box', workWorkspaceId: 'other-job', workSector: 'cosmic', workName: 'Other job',
+      codeHost: 'peer', codeWorkspaceId: other.id, codeName: 'Other', codeLinkId: null
+    })
+    const fetchRepo = peer.deps.fetchJobRepo = vi.fn(async (_host: string, linkId: string) => {
+      const path = mkdtempSync(join(root, 'copy-'))
+      localGit(path, 'init', '-q', '-b', 'main')
+      localGit(path, 'commit', '--allow-empty', '-qm', 'first')
+      return (await peer.registry.createWorkspace(path, 'Copy', { linkId })).id
+    })
+    await expect(call(other.id)).rejects.toThrow(/Other is not linked to purdue/)
+    expect(fetchRepo).not.toHaveBeenCalled()
+    const link = addLink(box.db, {
+      workHost: 'box', workWorkspaceId: owner.id, workSector: 'purdue', workName: owner.name,
+      codeHost: 'box', codeWorkspaceId: 'remote', codeName: 'Copy', codeLinkId: 'wl_FzZZZCKUcKhm'
+    })
+    expect(await call('remote')).toMatchObject({ structuredContent: { target: 'main' } })
+    expect(fetchRepo).toHaveBeenCalledWith('box', link.codeLinkId)
+    expect(peer.store.getSession(thread.id)?.openedRepo?.linkId).toBe(link.id)
+    await expect(call()).rejects.toThrow(/already opened/)
+  } finally { vi.unstubAllEnvs() }
+})
+
+it('a local home must still prove ownership and the exact sector to the box', async () => {
+  const { owner, link } = await linkedRepo()
+  const t = await box.registry.create({ threadType: 'chat', workspaceId: owner.id }, { eager: false })
+  expect(box.work.tools.listing(t).map(x => x.name)).toContain('repo_open')
+  expect(await box.service.repoLinks(owner)).toEqual([link])
+  box.route.ownHost = () => false
+  expect(box.work.tools.listing(t).map(x => x.name)).not.toContain('repo_open')
+  await expect(box.service.repoLinks(owner)).rejects.toThrow(/own computers/)
+  box.route.ownHost = () => true
+  box.db.prepare('DELETE FROM work_job_homes WHERE sector = ?').run(job.sector)
+  await expect(box.service.repoLinks(owner)).rejects.toThrow(/confirm/)
 })

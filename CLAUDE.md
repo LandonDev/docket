@@ -414,7 +414,8 @@ Read the file a task touches before changing that subject.
   `mentionReachOf` (work-canvas.md). Find `WORK_VIEWS` in the classic column or Pages.
   Work and project threads keep their birth fence on Claude Code, Codex, Muse and
   Antigravity. In a linked repo, `scope: 'work'` and `fromJob` request one job’s tools.
-  Each diff needs review. Each held project act needs his press, including delegated
+  A job thread can open a linked repo with `repo_open`. Each diff needs review.
+  Each held project act needs his press, including delegated
   acts here or elsewhere ([work-scope.md](docs/agents/work-scope.md)).
   Use `ctx.held.create` for sends, posts, shares, bookings, submissions and edits to
   files others can open (`office.edit`, `google.edit`). The Outbox checks `mustBePerson`,

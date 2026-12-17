@@ -2981,9 +2981,35 @@ describe('a marked thread lands only while it may: its access and its link, read
   }
   const lower = (sid: string): void => void reg.sessions.set(sid, { ...reg.sessions.get(sid)!, permission: 'ask' as SessionMeta['permission'] })
 
-  it('requires a review of the project diff even with optional review off, and refuses any other branch', async () => {
+  function projectSide(impl: SessionMeta, side: string) {
+    if (side === 'repo') {
+      impl.linkFrom!.projectSector = 'purdue'
+      return
+    }
+    delete impl.linkFrom
+    impl.scope = 'work'
+    impl.projectId = null
+    impl.cwd = '/job'
+    impl.openedRepo = { workspaceId: 'w1', projectId: 'p1', sector: 'purdue', linkId: 'grant', cwd: '/wt', base: '/repo', target: 'master' }
+    reg.registry.checkOpenedRepo = vi.fn(async () => {})
+  }
+
+  it('checks the job repo again under the lock, and refuses even the assigned branch after unlink', async () => {
     const { reviews, impl, calls } = markedSetup()
-    impl.linkFrom!.projectSector = 'purdue'
+    impl.scope = 'work'
+    expect(await reviews.mergeBranch(impl, {})).toMatch(/open a linked repo/)
+    projectSide(impl, 'job')
+    const pending = reviews.mergeBranch(impl, {})
+    await tick()
+    reg.registry.checkOpenedRepo = async () => { throw Error('link gone') }
+    reviews.reportFindings(reg.reviewer()!, { findings: [] })
+    expect(await pending).toContain('link gone')
+    expect(calls).toEqual([])
+  })
+
+  it.each(['job', 'repo'])('%s side requires a review of the project diff even with optional review off, and refuses any other branch', async side => {
+    const { reviews, impl, calls } = markedSetup()
+    projectSide(impl, side)
     expect(await reviews.mergeBranch(impl, { branch: 'other' })).toContain('tc/link-')
     const pending = reviews.mergeBranch(impl, {})
     await tick()
@@ -2997,9 +3023,9 @@ describe('a marked thread lands only while it may: its access and its link, read
     expect(calls).toHaveLength(1)
   })
 
-  it.each(['same', 'base', 'target'])('reuses a project pass only for the same base and target (%s)', async change => {
+  it.each(['job', 'repo'].flatMap(side => ['same', 'base', 'target'].map(change => ({ side, change }))))('$side side reuses a project pass only for the same base and target ($change)', async ({ side, change }) => {
     const { reviews, impl, calls, merge, bundle } = markedSetup()
-    impl.linkFrom!.projectSector = 'purdue'
+    projectSide(impl, side)
     merge.mockRejectedValueOnce(new MergeRefusal('push failed'))
     const first = reviews.mergeBranch(impl, {})
     await tick()
@@ -3009,6 +3035,7 @@ describe('a marked thread lands only while it may: its access and its link, read
     if (change === 'base') bundle.base = 'base1111111'
     if (change === 'target') {
       bundle.target = 'release'
+      if (impl.openedRepo) impl.openedRepo.target = bundle.target
       const project = reg.registry.getProject(impl.projectId!)!
       reg.registry.getProject = () => ({ ...project, branch: bundle.target })
     }
@@ -3026,9 +3053,9 @@ describe('a marked thread lands only while it may: its access and its link, read
     expect(calls).toHaveLength(1)
   })
 
-  it('refuses Merge anyway when the project branch head changed after review', async () => {
+  it.each(['job', 'repo'])('%s side refuses Merge anyway when the project branch head changed after review', async side => {
     const { reviews, impl, calls, bundle } = markedSetup()
-    impl.linkFrom!.projectSector = 'purdue'
+    projectSide(impl, side)
     const pending = reviews.mergeBranch(impl, {})
     await tick()
     reviews.reportFindings(reg.reviewer()!, { findings: [finding()] })
@@ -3039,9 +3066,9 @@ describe('a marked thread lands only while it may: its access and its link, read
     expect(calls).toEqual([])
   })
 
-  it('holds a reviewed project branch when landing would rebase it', async () => {
+  it.each(['job', 'repo'])('%s side holds a reviewed project branch when landing would rebase it', async side => {
     const { reviews, impl, calls } = markedSetup({ targetMoved: true })
-    impl.linkFrom!.projectSector = 'purdue'
+    projectSide(impl, side)
     const pending = reviews.mergeBranch(impl, {})
     await tick()
     reviews.reportFindings(reg.reviewer()!, { findings: [] })
@@ -3049,11 +3076,11 @@ describe('a marked thread lands only while it may: its access and its link, read
     expect(calls).toEqual([])
   })
 
-  it('a project review cannot time out into a merge', async () => {
+  it.each(['job', 'repo'])('%s side a project review cannot time out into a merge', async side => {
     vi.useFakeTimers()
     reg.setReview({ ...ON, maxMinutes: 2 })
     const { reviews, impl, calls } = markedSetup()
-    impl.linkFrom!.projectSector = 'purdue'
+    projectSide(impl, side)
     const pending = reviews.mergeBranch(impl, {})
     await vi.advanceTimersByTimeAsync(5 * 60_000)
     expect(await pending).toMatch(/HELD: .*timed out/)

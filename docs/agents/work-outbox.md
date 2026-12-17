@@ -19,6 +19,12 @@ The thread cannot approve either item. Project acts carry `pressOnly`.
 Earned grants and “Approve everything automatically” leave them held,
 including items waiting when he turns on the switch.
 
+An ordinary Work thread keeps its grants until it opens a linked repo.
+`Store.openJobRepo` saves the checkout and stamps existing local descendants
+with `project_press` in one write. The registry checks new children and
+plan builds at birth. `projectPressUp` reads both marks even after unlink,
+resume or compaction. The existing stand-in hold still applies.
+
 The same rule covers threads the project starts or spawns, including a
 Work child in the same job and its children. `stampScope` keeps
 `linkFrom.projectPress` on the new row so the rule survives a deleted

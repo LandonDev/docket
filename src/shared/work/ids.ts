@@ -178,8 +178,8 @@ export function workAdmissionFor(
 }
 
 /** A delegated Work thread keeps its own scope. The flag only withholds automatic release. */
-export const projectPressRequired = (session: { linkFrom?: { by: string; projectSector?: string; projectPress?: true } | null }): boolean =>
-  projectThread(session) || session.linkFrom?.projectPress === true
+export const projectPressRequired = (session: { openedRepo?: unknown; projectPress?: true; linkFrom?: { by: string; projectSector?: string; projectPress?: true } | null }): boolean =>
+  !!session.openedRepo || !!session.projectPress || projectThread(session) || session.linkFrom?.projectPress === true
 
 /**
  * Whether a thread's words may reach a reader's model, or its state alone (docs/agents/workspace-links.md "Reach
@@ -203,11 +203,15 @@ export const statusOnlyReport = (child: { id: string; status: string }): string 
 
 /**
  * Whether the code tools are kept from a thread (docs/agents/workspace-links.md "What a marked thread keeps"):
- * `merge_branch`, `report_findings` and the batch's gate. A Work thread alone (a Work plan completes through `plan_complete` as a code plan does). A marked code thread
- * keeps them: it plans, lands its own branch through the gate and sits in a batch, inside every other part of the
- * fence. A project thread's diff goes through review before a push.
+ * Work keeps its scope after repo_open. It gains only merge_branch on that private checkout.
+ * Its reviewer may report findings. A marked code thread keeps the code tools inside its fence.
  */
-export const codeToolsHidden = (session: { scope?: SessionScope | null }): boolean => sessionScopeOf(session) === 'work'
+export const codeToolsHidden = (
+  session: { scope?: SessionScope | null; openedRepo?: unknown; agentType?: string | null },
+  method?: string
+): boolean => sessionScopeOf(session) === 'work' &&
+  !(method === 'app.mergeBranch' && session.openedRepo && session.agentType !== 'reviewer') &&
+  !(method === 'app.reportFindings' && session.agentType === 'reviewer')
 
 /**
  * Stamped by the host on what an agent makes in LifeOS (`outbox.origin`,

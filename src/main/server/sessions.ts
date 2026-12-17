@@ -238,7 +238,7 @@ import { MasterRules } from './masterRules'
 import { fencedSession, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
 import { batchMayHold, checkLinked, hostOf, linkedWorkspaceName, marked, oneJob, reachConfirmed, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
-import { composeWorkPreambled, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
+import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
   newWorkspaceLinkId,
@@ -4958,7 +4958,8 @@ export class SessionRegistry {
     // A code thread the host itself runs in a checkout of its own, whatever its project's folder: a merge's reviewer
     // reads the commit under review there (mergeReview.ts), never the project's shared checkout. The host's word
     // alone: a create from a client or a tool names no folder for a project's thread (`params.cwd`, above).
-    if (!stamp && internal.cwd) cwd = internal.cwd
+    if (internal.cwd && (!stamp || (params.agentType === 'reviewer' && params.parentId && this.store.getSession(params.parentId)?.openedRepo)))
+      cwd = internal.cwd
     const reportsRoot = this.reportsRootFor({
       projectId: params.projectId,
       workspaceId: workspace?.id ?? null,
@@ -5054,6 +5055,17 @@ export class SessionRegistry {
     // before the first send (a Work thread joins only its own job's batch, work/scope.ts batchMayHold).
     if (meta.masterId && !meta.parentId && !(internal.farWork && stamp && !this.store.getSession(meta.masterId))) this.assertBatchScope(meta, meta.masterId, !!internal.linkFrom && !stamped?.linkFrom)
     if (internal.farWork && stamp) this.farWorkStarted.add(id)
+    // Check again after the async parts of create. A parent may have opened
+    // its repo while the child waited for its folder or home.
+    if (stamp || linkFrom?.by === 'thread') {
+      const planner = meta.planPath && (meta.threadType === 'implementation' || meta.threadType === 'orchestration')
+        ? plannerOf(this.store.listSessions(), meta, x => this.workspaceIdOf(x)) : null
+      const sources = [meta.parentId, !meta.farStarter && meta.startedBy, planner?.id]
+      if (sources.some(key => {
+        const row = key && this.store.getSession(key)
+        return row && (row.openedRepo || row.projectPress)
+      })) meta.projectPress = true
+    }
     this.store.insertSession(meta)
     if (params.quietAway) this.store.setSetting(QUIET_AWAY_PREFIX + id, '1')
     // Made with its first message (`startWith`): owed it from the row's write, so a host that exits before the brief
@@ -5861,6 +5873,8 @@ export class SessionRegistry {
         if (this.closed) return 'failed'
         if (retryStill && !retryStill()) return stoodDown()
       }
+      // Keep the checkout and the material rule through a resume or provider compaction.
+      if (meta.scope === 'work' && !command && meta.openedRepo) prompt = `${repoNotice(meta.openedRepo, sessionId)}\n\n${prompt}`
       const deliver = (h: DriverHandle): Promise<void> => {
         // The driver has the owed brief from here: nothing is owed at a boot.
         if (owedRecord) this.dropKeptOwed(sessionId, text)
@@ -7811,6 +7825,8 @@ export class SessionRegistry {
   jobGuidance?: Pick<import('./work/home/guidance').StandInGuidance, 'prepare' | 'changed'>
   withJobSettings?: <T>(row: WorkspaceMeta, run: () => T | Promise<T>) => Promise<T>
   checkStandIn?: (row: WorkspaceMeta) => Promise<void>
+  prepareRepoTools?: (sessionId: string) => Promise<void>
+  checkOpenedRepo?: (session: SessionMeta) => Promise<void>
 
   /**
    * Work's say on a move (work/peer.ts sets it). A Work thread keeps its
@@ -7833,6 +7849,7 @@ export class SessionRegistry {
     const tree = this.sessionTree(rootId)
     const ids = tree.map((s) => s.id)
     // A marked code thread stays on its host: another host's build might not keep its fence (docs/agents/workspace-links.md).
+    if (tree.some(s => s.openedRepo || s.projectPress)) throw new WorkRefused('A thread that opened a repo and its children stay on this computer.')
     if (tree.some((s) => marked(s))) throw new WorkRefused("refused: a thread a job's thread started stays on its host; the thread stays here.")
     const work = tree.some((s) => sessionScopeOf(s) === 'work')
     const gate = this.workMove
@@ -8929,7 +8946,12 @@ export class SessionRegistry {
           }
         })
         const job = meta.scope === 'work' && workHomeOfSession(this.scopeFacts(), meta)
-        return job && typeof job !== 'string' && job.home && this.withJobSettings ? this.withJobSettings(job, start) : start()
+        if (!job || typeof job === 'string' || !job.home || !this.withJobSettings) return start()
+        return this.withJobSettings(job, async () => {
+          if (meta.agentType !== 'reviewer') await this.prepareRepoTools?.(sessionId)
+          if (this.closed) throw new BootStopped()
+          return start()
+        })
       })
       .then(async (handle) => {
         this.starting.delete(sessionId)

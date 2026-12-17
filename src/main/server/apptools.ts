@@ -268,6 +268,7 @@ export function withWorkTools(options: Options, session: SessionMeta): Options {
   // The bridge's listing, zones named (work/ctx.ts): one set of words for every harness.
   const tools = mount?.listing(session) ?? []
   if (!mount || tools.length === 0) return options
+  let listed = !!session.openedRepo
   const server = createSdkMcpServer({
     name: WORK_TOOL_SERVER,
     version: '0.1.0',
@@ -281,7 +282,17 @@ export function withWorkTools(options: Options, session: SessionMeta): Options {
           const live = registry?.get(session.id) ?? session
           const signal = (extra as { signal?: AbortSignal } | undefined)?.signal ?? new AbortController().signal
           try {
-            return await mount.call(live, t.name, args, signal)
+            const result = await mount.call(live, t.name, args, signal)
+            if (t.name === 'repo_open' && !listed && !result.isError && registry?.get(session.id)?.openedRepo) {
+              const app = options.mcpServers?.app
+              if (app?.type === 'sdk') {
+                app.instance.registerTool(MERGE_BRANCH_TOOL_NAME, {
+                  description: MERGE_BRANCH_TOOL_DESCRIPTION, inputSchema: MERGE_BRANCH_SHAPE
+                }, (params, extra) => mergeTool(session, params, extra.signal))
+                listed = true
+              }
+            }
+            return result
           } catch (err) {
             return { content: [{ type: 'text' as const, text: `error: ${err instanceof Error ? err.message : String(err)}` }], isError: true }
           }
@@ -424,13 +435,13 @@ export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.mergeBranc
  * link (batch.ts holds its list to the land step). A marked code thread lands its own branch and plans
  * (`codeToolsHidden`, docs/agents/workspace-links.md); the gate early is refused it.
  */
-export function workBridgeRefusal(method: string, params: unknown, get: (sessionId: string) => Pick<SessionMeta, 'scope' | 'isMaster' | 'parentId' | 'linkFrom'> | null | undefined): string | null {
+export function workBridgeRefusal(method: string, params: unknown, get: (sessionId: string) => Pick<SessionMeta, 'scope' | 'isMaster' | 'parentId' | 'linkFrom' | 'openedRepo'> & Partial<Pick<SessionMeta, 'agentType'>> | null | undefined): string | null {
   if (!WORK_HIDDEN_METHODS.has(method)) return null
   const { sessionId } = (params ?? {}) as { sessionId?: unknown }
   const caller = typeof sessionId === 'string' ? get(sessionId) : undefined
   // The gate early, and the box's deploy, are no fenced master's, a marked code master's neither (batch.ts `refusal` says why).
   if (caller && (method === 'app.batchGate' || method === 'app.deployWatch' || method === 'app.moveThread') && fencedSession(caller) && !codeToolsHidden(caller)) return `refused: ${method} is not offered to a thread a job's thread started; its batch's steps run when its threads are done`
-  if (!caller || !codeToolsHidden(caller)) return null
+  if (!caller || !codeToolsHidden(caller, method)) return null
   if (method === 'app.batchRules' && caller.isMaster && !caller.parentId) return null
   return `refused: ${method} is not a Work thread's tool`
 }
@@ -440,9 +451,9 @@ export function workBridgeRefusal(method: string, params: unknown, get: (session
  * `TEMP_CODE_MASTER`, a Work master is listed its batch's rules); a marked code thread that it is one, which keeps
  * the gate early off its list.
  */
-export function workScopeEnv(session: Pick<SessionMeta, 'scope' | 'linkFrom'> | null | undefined): Record<string, string> {
+export function workScopeEnv(session: Pick<SessionMeta, 'scope' | 'linkFrom' | 'openedRepo'> | null | undefined): Record<string, string> {
   if (!session || !fencedSession(session)) return {}
-  return { TEMP_CODE_SCOPE: codeToolsHidden(session) ? 'work' : 'marked' }
+  return { TEMP_CODE_SCOPE: codeToolsHidden(session) ? 'work' : 'marked', ...(session.openedRepo ? { TEMP_CODE_REPO_OPEN: '1' } : {}) }
 }
 
 /** MCP server entry for a codex thread's config override (config.toml
@@ -1350,6 +1361,7 @@ export function hasLinks(reg: SessionRegistry, caller: SessionMeta): boolean {
  * lives on this host; a code thread its linked jobs.
  */
 export function appLinkedWorkspaces(reg: SessionRegistry, caller: SessionMeta): Record<string, unknown>[] {
+  if (caller.agentType === 'reviewer' && caller.scope === 'work') return []
   const own = linkSideOfThread(reg, caller)
   if (!own) return []
   const facts = scopeFactsOf(reg)
@@ -1756,13 +1768,18 @@ function writesPlan(session: SessionMeta): boolean {
   return (session.threadType === 'planning' || session.threadType === 'project-plan') && !session.parentId
 }
 
+async function mergeTool(session: SessionMeta, args: { branch?: string; push?: boolean; cancel?: boolean }, signal?: AbortSignal) {
+  const reviews = mergeReviews()
+  const live = registry?.get(session.id) ?? session
+  return text(reviews ? await reviews.mergeBranch(live, args, signal) : 'refused: merge reviews are not available here')
+}
+
 export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstance {
   // cite_source exists only inside a research tree (the handle reboots on
   // a retype, so the check at boot is current); elsewhere it would only refuse.
   const research = registry?.researchRootOf(session.id) !== null
-  // A Work thread gets none of the code tools: no merge, no batch gate. Its scope was stamped at create, so the row says it.
+  // Opening a linked repo adds only merge_branch. The Work scope stays fixed.
   // A marked code thread keeps them, inside the rest of the fence: it lands its own branch (docs/agents/workspace-links.md).
-  const work = codeToolsHidden(session)
   const master = isMaster(session)
   const batchTools = batchToolsFor({ master, fenced: fencedSession(session), mayPin: chatPinsItself(session) })
   const batchTool = <T extends { _meta?: Record<string, unknown> }>(def: T): T => (master ? def : deferredTool(def))
@@ -1929,19 +1946,10 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       tool(NOTE_DECISION_TOOL_NAME, NOTE_DECISION_DESCRIPTION, NOTE_DECISION_SHAPE, async (args) =>
         text(registry ? appNoteDecision(registry, session, args) : 'app registry not ready')
       ),
-      // merge_branch on every code thread: the merge itself, with the project's
-      // review in front of it when that is on (mergeReview.ts).
-      ...(work
+      ...(codeToolsHidden(session, 'app.mergeBranch')
         ? []
-        : [
-            // The call's own abort signal goes with it: Stop ends the landing before its merge, not only the model's wait.
-            tool(MERGE_BRANCH_TOOL_NAME, MERGE_BRANCH_TOOL_DESCRIPTION, MERGE_BRANCH_SHAPE, async (args, x) => {
-              const reviews = mergeReviews()
-              const live = registry?.get(session.id) ?? session
-              const signal = (x as { signal?: AbortSignal } | undefined)?.signal
-              return text(reviews ? await reviews.mergeBranch(live, args, signal) : 'refused: merge reviews are not available here')
-            })
-          ]),
+        : [tool(MERGE_BRANCH_TOOL_NAME, MERGE_BRANCH_TOOL_DESCRIPTION, MERGE_BRANCH_SHAPE,
+            (args, x) => mergeTool(session, args, (x as { signal?: AbortSignal } | undefined)?.signal))]),
       // batch_rules, batch_gate, deploy_watch, adopt_thread, archive_threads and needs_you
       // on a master thread (batch.ts): what the app does when the batch is done,
       // the gate and release run early, a deploy's end reported, an existing thread brought into the
@@ -2050,9 +2058,9 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             })
           ]
         : []),
-      // report_findings only for the reviewer thread of a run, never a Work thread: the handle
+      // report_findings only for the reviewer thread of a run, including a job repo: the handle
       // boots after the run is registered, so the check at boot is current.
-      ...(!work && mergeReviews()?.isReviewer(session.id)
+      ...(!codeToolsHidden(session, 'app.reportFindings') && mergeReviews()?.isReviewer(session.id)
         ? [
             tool(REPORT_FINDINGS_TOOL_NAME, REPORT_FINDINGS_TOOL_DESCRIPTION, REPORT_FINDINGS_SHAPE, async (args) =>
               text(mergeReviews()?.reportFindings(session, args) ?? 'refused: merge reviews are not available here')

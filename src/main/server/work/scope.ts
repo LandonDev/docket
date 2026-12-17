@@ -215,7 +215,7 @@ export function workspaceOfSession(facts: ScopeFacts, session: Pick<SessionMeta,
  * its parent's workspace itself.
  */
 export function workScopeOf(facts: ScopeFacts, session: SessionMeta | null | undefined, here: { host: string; away(): boolean }): WorkScope | null {
-  if (!session) return null
+  if (!session || session.agentType === 'reviewer') return null
   const home = sessionScopeOf(session) === 'work' ? workHomeOfSession(facts, session) : projectJob(facts, session)
   if (!home) return null
   const workspace = typeof home === 'string' ? null : home
@@ -423,6 +423,7 @@ export function workHomeOfSession(facts: ScopeFacts, session: Pick<SessionMeta, 
 
 /** The add-on scope key of a thread: its Work workspace, `WORK_HOME` for a Work Chat, `WORK_ORPHAN` for one with no Work home; null for a code thread (addons/scope.ts). */
 export function workAddonScope(facts: ScopeFacts, session: SessionMeta): string | null {
+  if (session.agentType === 'reviewer') return null
   if (sessionScopeOf(session) !== 'work') return projectJob(facts, session)?.id ?? null
   const home = workHomeOfSession(facts, session)
   return home === 'chat' ? WORK_HOME : home === 'orphan' ? WORK_ORPHAN : home.id
@@ -925,7 +926,7 @@ type ProvenanceRow = Partial<Pick<SessionMeta, 'routineRunId' | 'parentId' | 'st
 
 /** Follow both parent and starter for older rows that predate the birth stamp.
  * Null means the host cannot prove a complete line. A missing row or a cycle cannot earn automatic release. */
-export function projectPressUp(get: (id: string) => (ProvenanceRow & Pick<SessionMeta, 'linkFrom'>) | null | undefined, sessionId: string): boolean | null {
+export function projectPressUp(get: (id: string) => (ProvenanceRow & Pick<SessionMeta, 'linkFrom' | 'projectPress' | 'openedRepo'>) | null | undefined, sessionId: string): boolean | null {
   const pending = [sessionId]
   let complete = true
   for (let hops = 0; pending.length; hops++) {

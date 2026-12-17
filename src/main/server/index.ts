@@ -4354,6 +4354,23 @@ export async function startServer(
       // The listener's own fence, so a module that reaches a file through an id judges a remote key as the listener would.
       remoteFence: { roots: () => remoteRoots(), denied: () => [computerHistoryRoot], secret: isOwnerSecret },
       hostLive: (envId) => deviceBindings.mayRoute(envId),
+      fetchJobRepo: async (host, linkId) => {
+        // Fetch only the linked workspace from the computer named by the job.
+        const candidates = (await projectLinker.uncopied(host))?.projects.filter(p => p.workspaceLinkId === linkId)
+        const copy = candidates?.find(p => p.mode === 'local') ?? candidates?.[0]
+        if (!copy?.workspaceGithubRepo) throw new Error('No linked checkout or GitHub repo is available on this computer.')
+        const args = { ...copy, clone: true }
+        const preview = await ensureLinked(linkedCopies, { ...args, dryRun: true })
+        if (preview.cwd && existsSync(preview.cwd)) {
+          const there = await linkedCopies.repoAt!(preview.cwd)
+          const row = registry.listWorkspaces().find(w => w.path === preview.cwd)
+          if (there?.toLowerCase() !== copy.workspaceGithubRepo.toLowerCase() || row?.kind === 'work' || (row?.linkId && row.linkId !== linkId))
+            throw new Error('The checkout here belongs to a different repo.')
+        }
+        const result = await ensureLinked(linkedCopies, args)
+        if (!result.project) throw new Error(result.note ?? 'Could not fetch this repo.')
+        return result.project.workspaceId
+      },
       homeRoute: {
         box: !!build.headless && !givenHost.current(),
         ownHost: () => !fenced() && selfKind() !== 'given',

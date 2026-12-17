@@ -181,6 +181,17 @@ export class StandIns {
     } catch { throw unavailable(jobName(this.ctx.db, row.home)) }
   }
 
+  /** A private checkout needs the live home even on a computer with its own job row. */
+  async repoLinks(row: WorkspaceMeta): Promise<WorkspaceLink[]> {
+    const job = this.checkLocal(row)
+    const { claim, links } = await this.ask({ job, read: 'links' })
+    const now = this.row(job.sector)
+    if (!now || now.id !== row.id || now.home !== row.home || !sameJob(job, this.checkLocal(now)) ||
+        claim.home !== (row.home ?? this.ctx.host) || !links) throw new Error(wrong)
+    return links.filter(l => l.workHost === claim.home && l.workSector === job.sector &&
+      (row.home || l.workWorkspaceId === row.id) && (builtInSector(job.sector) || l.sectorOwner === job.sectorOwner))
+  }
+
   /** The destination checks the link itself. The starter cannot supply a
    * home id, a code link id or a row to stamp on the new code thread. */
   async linkedJob(job: Job, from: string, code: LinkSide, grant?: string): Promise<LinkSide | null> {

@@ -4,7 +4,11 @@
   The reviewer must check the diff and commit messages for job material.
   Reviewers get no Work tools or job key. A timeout holds the merge.
   A pass applies only to the same head, base and target on that branch.
-  Even Merge anyway refuses a new project head.
+  Even Merge anyway refuses a new project head. After a Work thread calls
+  [repo_open](workspace-links.md#a-job-opens-a-repo), the host uses its
+  pinned repo for the diff and its private branch for the head. It checks
+  the job link again under the landing lock. The reviewer reads a separate
+  checkout of that head and keeps the Work fence.
   If the target moved, rebase and call `merge_branch` again.
 - For other threads, review defaults to off. Settings → Reviews holds the global set; a project's
   settings sheet (its Reviews section) overrides it whole, with "Use global

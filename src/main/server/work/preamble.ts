@@ -82,6 +82,15 @@ export function workPreambleHead(facts: WorkPreambleFacts): string {
   return [who(name, facts.child, facts.fromCode), material(they, their), sending(they), SECRETS, drafts(they), where(facts, they), ...folder].join('\n\n')
 }
 
+export function repoNotice(repo: { cwd: string; target: string }, id: string): string {
+  return [
+    `Use the private worktree at ${repo.cwd} on tc/link-${id}. Leave the main checkout alone.`,
+    `Call merge_branch to land only that branch into ${repo.target}. Each change needs review and full access.`,
+    'From now on, every send by this thread or its children waits for the owner’s approval.',
+    PROJECT_MATERIAL_RULE
+  ].join('\n')
+}
+
 export const PROJECT_MATERIAL_RULE = "Keep the job’s mail, files and people’s details out of commits, branch names, pull requests and commands that leave this computer unless the owner asked for exactly that."
 
 /**

@@ -1016,7 +1016,9 @@ export const ADDON_CALL_TOOLS = [
 export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'batch_gate', 'deploy_watch', 'batch_rules', 'move_thread'])
 
 /** Whether a Work thread is not listed a tool: the code tools, but for a Work master its batch's rules. */
-const workHides = (name, master = MASTER) => WORK_HIDDEN.has(name) && !(master && name === 'batch_rules')
+const workHides = (name, { master, reviewer, opened }) => WORK_HIDDEN.has(name) &&
+  !(master && name === 'batch_rules') && !(reviewer && name === 'report_findings') &&
+  !(opened && !reviewer && name === 'merge_branch')
 /** What a marked code thread is not listed of a code thread's tools: the gate early and the box's deploy (apptools.ts workBridgeRefusal). */
 const MARKED_HIDDEN = new Set(['batch_gate', 'deploy_watch', 'move_thread'])
 
@@ -1255,7 +1257,7 @@ export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_S
 }
 
 /** listedTools over a thread's own tool table and Mac tools (bridgeFor). */
-function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask }) {
+function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, opened }) {
   const tools = [
     ...table.filter((t) => (linked || t.name !== 'app_linked_workspaces') && (reviewer || t.name !== 'report_findings')),
     ...(ask ? ASK_TOOLS : []),
@@ -1281,7 +1283,7 @@ function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, 
     }
   }
   if (marked) return tools.filter((t) => !MARKED_HIDDEN.has(t.name))
-  return work ? tools.filter((t) => !workHides(t.name, master)) : tools
+  return work ? tools.filter((t) => !workHides(t.name, { master, reviewer, opened })) : tools
 }
 
 /** One Work tool as MCP lists it: the app's name, words and input schema, and its read-only word as an annotation. */
@@ -1444,7 +1446,7 @@ function toolsOf(providers) {
  * token last (callParams). `close` cancels the calls still running, as the
  * app does when a bridge's own socket closes.
  */
-export function bridgeFor(env, send) {
+export function bridgeFor(env, send, notify) {
   const session = env.TEMP_CODE_SESSION
   const appToken = env.TEMP_CODE_APP_TOKEN
   const macToken = env.TEMP_CODE_MAC_TOKEN
@@ -1457,6 +1459,7 @@ export function bridgeFor(env, send) {
     macToken,
     addons: env.TEMP_CODE_ADDONS === '1',
     work: env.TEMP_CODE_SCOPE === 'work',
+    opened: env.TEMP_CODE_REPO_OPEN === '1',
     linked: env.TEMP_CODE_LINKED === '1',
     master: env.TEMP_CODE_MASTER === '1',
     marked: env.TEMP_CODE_SCOPE === 'marked',
@@ -1504,7 +1507,7 @@ export function bridgeFor(env, send) {
   }
 
   async function callTool(name, args, id) {
-    const refused = (list.work && workHides(name, list.master) ? `refused: ${name} is not a Work thread's tool` : null) ?? argumentRefusal(name, args, name === 'app_start_thread' ? listFor(list) : ALL_LISTED)
+    const refused = (list.work && workHides(name, list) ? `refused: ${name} is not a Work thread's tool` : null) ?? argumentRefusal(name, args, name === 'app_start_thread' ? listFor(list) : ALL_LISTED)
     if (refused) return { content: [{ type: 'text', text: refused }], isError: true }
     if (name === 'update_plan') return { content: [{ type: 'text', text: 'task list updated' }] }
     // A question holds until he answers (no client deadline); a cancelled call withdraws its card (app.askCancel).
@@ -1530,7 +1533,12 @@ export function bridgeFor(env, send) {
     if (workToken && (await workTools()).some((t) => t.name === name)) {
       workCalls.add(id)
       try {
-        return workResult(await appRequest('app.workCall', { call: id, tool: name, args: args ?? {}, token: workToken }, 0))
+        const result = workResult(await appRequest('app.workCall', { call: id, tool: name, args: args ?? {}, token: workToken }, 0))
+        if (name === 'repo_open' && !result.isError && result.structuredContent?.cwd && !list.opened) {
+          list.opened = true
+          notify?.({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
+        }
+        return result
       } finally {
         workCalls.delete(id)
       }
@@ -1577,7 +1585,7 @@ export function bridgeFor(env, send) {
         return answer({
           result: {
             protocolVersion: params?.protocolVersion ?? '2025-03-26',
-            capabilities: { tools: {} },
+            capabilities: { tools: list.work && notify ? { listChanged: true } : {} },
             serverInfo: { name: 'temp-code-app', version: '0.1.0' }
           }
         })
@@ -1628,7 +1636,7 @@ if (runsAsBridge(import.meta.url, process.argv[1])) {
     console.error('app-mcp-bridge: TEMP_CODE_PORT, TEMP_CODE_SESSION and TEMP_CODE_APP_TOKEN are required')
     process.exit(1)
   }
-  const { reply } = bridgeFor(process.env, wsRequest)
+  const { reply } = bridgeFor(process.env, wsRequest, process.env.TEMP_CODE_MCP_HTTP === '1' ? undefined : out)
   const lines = createInterface({ input: process.stdin })
   if (process.env.TEMP_CODE_MCP_HTTP === '1') {
     // The driver holds stdin open for the thread's life: its end is the thread's.

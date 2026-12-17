@@ -248,8 +248,8 @@ export class ProjectLinker {
    * here, each as `project.cloneAll` takes it, and how many linked projects they hold. A Work workspace's and an
    * archived project are left out. Null with no link up.
    */
-  async uncopied(): Promise<{ projects: CloneAllArgs['projects']; linked: number } | null> {
-    const links = this.deps.peers.all().filter((l) => l.connected)
+  async uncopied(source?: string): Promise<{ projects: CloneAllArgs['projects']; linked: number } | null> {
+    const links = this.deps.peers.all().filter((l) => l.connected && (!source || l.id === source))
     if (!links.length) return null
     const here = new Set(this.deps.registry.listProjects().flatMap((p) => (p.linkId ? [p.linkId] : [])))
     const linked = new Set<string>()

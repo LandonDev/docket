@@ -191,6 +191,8 @@ describe('ProjectLinker: the checkouts Ready for work lacks', () => {
     )
     local.workspaces.push(ws('wm', '/m/shop', 1, { linkId: 'wl_s' }))
     local.projects.push(pr('am', 'wm', 'Alpha', 1, { linkId: 'pl_a' }))
+    expect(await linker.uncopied('some-other-host')).toBeNull()
+    expect(await linker.uncopied(link.id)).toEqual(await linker.uncopied())
     expect(await linker.uncopied()).toEqual({
       linked: 2,
       projects: [

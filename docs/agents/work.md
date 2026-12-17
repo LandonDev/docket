@@ -1232,6 +1232,8 @@ returns no tools for a reviewer or while Work is off. Work threads and
 [project threads](workspace-links.md#project-threads) get each module’s
 `tools(scope)` for the scope `ctx.scopeOf` gives. Other linked code threads
 get only `LINK_READ_TOOLS`. Unlinked code threads get no Work tools.
+A job with a linked repo also offers [repo_open](workspace-links.md#a-job-opens-a-repo).
+It adds `merge_branch` for one private checkout without changing Work scope.
 The mount skips and logs a bad name, a duplicate or an input that fails
 the `z.object` check.
 

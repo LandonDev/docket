@@ -501,6 +501,8 @@ export function openDb(path: string): DatabaseSync {
     `ALTER TABLE sessions ADD COLUMN routine_run_id TEXT`,
     // What this host could prove about the far starter at birth. NULL for local and older rows.
     `ALTER TABLE sessions ADD COLUMN far_starter TEXT`,
+    `ALTER TABLE sessions ADD COLUMN opened_repo TEXT`,
+    `ALTER TABLE sessions ADD COLUMN project_press INTEGER`,
     // JSON LinkFrom: the other side of a workspace link this thread came across, stamped once (docs/agents/workspace-links.md).
     `ALTER TABLE sessions ADD COLUMN link_from TEXT`,
     // JSON: what a Work subagent works on, with each thing's private source (work/working.ts); host-only, never on the row's meta.
@@ -739,6 +741,8 @@ interface SessionRowRaw {
   unread_version: number
   scope: string | null
   routine_run_id: string | null
+  opened_repo?: string | null
+  project_press?: number | null
   far_starter?: SessionMeta['farStarter'] | null
   link_from?: string | null
   created_at: number
@@ -814,6 +818,8 @@ function toMeta(r: SessionRowRaw): SessionMeta {
     // Work's two fields ride only a row that has them, so a code thread's meta is what it was.
     ...(r.scope === 'work' ? { scope: 'work' as const } : {}),
     ...(r.routine_run_id ? { routineRunId: r.routine_run_id } : {}),
+    ...(r.project_press ? { projectPress: true as const } : {}),
+    ...(r.opened_repo ? { openedRepo: JSON.parse(r.opened_repo) } : {}),
     ...(r.far_starter ? { farStarter: r.far_starter } : {}),
     ...(r.link_from ? { linkFrom: parseLinkFrom(r.link_from) } : {}),
     createdAt: r.created_at,
@@ -1104,8 +1110,8 @@ export class Store {
     this.turnIndex.markReady(meta.id)
     this
       .stmt(
-        `INSERT INTO sessions (id, parent_id, project_id, workspace_id, thread_type, plan_path, provider, model, reasoning, agent_type, title, cwd, status, archived, pinned, permission, fast, ultrafast, context_1m, busy_since, paused_at, frozen_active_elapsed, thread_rules, native_id, account_current, plan_completed_at, implementation_id, plan_thread_id, started_by, is_master, master_id, after_id, scope, routine_run_id, far_starter, link_from, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO sessions (id, parent_id, project_id, workspace_id, thread_type, plan_path, provider, model, reasoning, agent_type, title, cwd, status, archived, pinned, permission, fast, ultrafast, context_1m, busy_since, paused_at, frozen_active_elapsed, thread_rules, native_id, account_current, plan_completed_at, implementation_id, plan_thread_id, started_by, is_master, master_id, after_id, scope, routine_run_id, far_starter, link_from, project_press, opened_repo, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         meta.id,
@@ -1144,6 +1150,8 @@ export class Store {
         meta.routineRunId ?? null,
         meta.farStarter ?? null,
         meta.linkFrom ? JSON.stringify(meta.linkFrom) : null,
+        meta.projectPress ? 1 : null,
+        meta.openedRepo ? JSON.stringify(meta.openedRepo) : null,
         meta.createdAt,
         meta.updatedAt
       )
@@ -1246,6 +1254,28 @@ export class Store {
     if (next <= (cur.readAt ?? 0)) return null
     this.stmt(`UPDATE sessions SET read_at = ? WHERE id = ?`).run(next, id)
     return this.rowWritten(id)
+  }
+
+  /** repo_open is one-way. A move that froze this row first wins. */
+  openJobRepo(id: string, repo: NonNullable<SessionMeta['openedRepo']>): SessionMeta {
+    // One write also covers children already running here. Far starter ids
+    // belong to another host and cannot name a local ancestor.
+    const rows = this.stmt(`WITH RECURSIVE tree(id) AS (
+        SELECT id FROM sessions WHERE id = ? AND scope = 'work' AND opened_repo IS NULL
+          AND moving_to IS NULL AND moving_from IS NULL AND moved_to IS NULL
+        UNION
+        SELECT s.id FROM sessions s JOIN tree t ON s.parent_id = t.id OR
+          (s.far_starter IS NULL AND s.started_by = t.id) OR s.plan_thread_id = t.id
+      ) UPDATE sessions SET
+        opened_repo = CASE WHEN id = ? THEN ? ELSE opened_repo END,
+        project_press = CASE WHEN id = ? THEN project_press ELSE 1 END,
+        updated_at = ?
+      WHERE id IN (SELECT id FROM tree) RETURNING id`)
+      .all(id, id, JSON.stringify(repo), id, Date.now()) as { id: string }[]
+    if (!rows.length) throw new Error('This thread moved or already opened a repo.')
+    const opened = this.rowWritten(id)!
+    for (const row of rows) if (row.id !== id) this.rowWritten(row.id)
+    return opened
   }
 
   /** The person asked to see the thread again: unread until next seen. */
